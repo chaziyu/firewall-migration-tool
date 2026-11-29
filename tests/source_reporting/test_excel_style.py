@@ -77,7 +77,7 @@ def test_overflow_preserves_sanitized_text_and_formula_safe_chunks(write_only, v
         assert restored['Evidence']['A2'].value == expected
         return
     overflow = restored['Text Overflow']
-    for sheet_name, coordinate in [('Evidence', 'A2'), ('Evidence', 'B2'), ('Summary', 'B4')]:
+    for sheet_name, coordinate in [('Evidence', 'A2'), ('Evidence', 'B2'), ('Summary', 'C4')]:
         rows = [row for row in list(overflow.values)[1:] if row[:2] == (sheet_name, coordinate)]
         assert [row[2] for row in rows] == list(range(1, len(rows) + 1))
         assert all(row[3] == len(rows) for row in rows)
@@ -198,22 +198,25 @@ def test_summary_keeps_missing_metrics_safe_values_and_only_existing_links(write
     restored = load_workbook(BytesIO(output.getvalue()))
     summary = restored["Summary"]
     assert summary["A1"].value == "Vendor Configuration Report"
-    assert summary["B4"].value == "'\t=1+1"
-    assert summary["D4"].value == "Not reported"
-    assert summary["B7"].value == 0
-    assert summary["D7"].value == "Not reported"
+    assert summary.sheet_view.showGridLines
+    assert summary["A3"].value == "Category"
+    assert summary["C4"].value == "'\t=1+1"
+    assert summary["C5"].value == "Not reported"
+    errors = next(row for row in summary if len(row) >= 3 and row[1].value == "Errors")
+    assert errors[2].value == 0
+    warnings = next(row for row in summary if len(row) >= 3 and row[1].value == "Warnings")
+    assert warnings[2].value == "Not reported"
     objects = next(row for row in summary if row[0].value == "Objects")
     assert objects[1].value == 0
-    assert objects[1].alignment.horizontal == "right"
     assert objects[2].hyperlink.target == "#'Vendor''s Objects'!A1"
     missing = next(row for row in summary if row[0].value == "Unavailable")
     assert missing[1].value == "Not reported"
     assert missing[2].hyperlink is None
-    source_only = next(row for row in summary if row[0].value == "Source-only")
-    assert source_only[2].hyperlink.target == "#'Vendor''s Objects'!A1"
+    source_only = next(row for row in summary if len(row) >= 4 and row[1].value == "Source-only")
+    assert source_only[3].hyperlink.target == "#'Vendor''s Objects'!A1"
     assert all(cell.data_type != "f" for row in summary for cell in row)
     assert not summary.auto_filter.ref
-    assert summary.freeze_panes == "A5"
+    assert summary.freeze_panes == "A4"
     assert summary.page_setup.fitToWidth == 1
     assert restored[detail.title].column_dimensions["B"].hidden
     assert [cell.value for cell in restored[detail.title][2]] == ["object", "retained"]
@@ -245,22 +248,19 @@ def test_vendor_summaries_share_sections_links_and_profile_counts(vendor, report
             assert header.alignment.wrap_text
             assert detail.row_dimensions[header_row].height == 30
             assert detail.freeze_panes
-        sections = [row[0].value for row in summary if row[0].value in {
-            "SOURCE DETAILS", "VALIDATION", "CONFIGURATION INVENTORY", "SOURCE COVERAGE"}]
-        assert sections == ["SOURCE DETAILS", "VALIDATION", "CONFIGURATION INVENTORY", "SOURCE COVERAGE"]
+        categories = {row[0].value for row in summary if row[0].value}
+        assert {"Source Details", "Validation", "Source Coverage", "CONFIGURATION INVENTORY"} <= categories
         assert not summary.auto_filter.ref
         assert summary["A1"].fill.fgColor.rgb.endswith("17324D")
         assert all(cell.value != "Workbook navigation" for row in summary for cell in row)
-        assert any(row[index].value == "Source File" and row[index + 1].value == "review-input.conf"
-                   for row in summary for index in (0, 2, 4))
+        assert any(row[1].value == "Source File" and row[2].value == "review-input.conf"
+                   for row in summary if len(row) >= 3)
         inventory = []
         inside = False
         for row in summary:
             if row[0].value == "CONFIGURATION INVENTORY":
                 inside = True
-            elif row[0].value == "SOURCE COVERAGE":
-                break
-            elif inside and row[0].value != "Section":
+            elif inside and row[0].value:
                 inventory.append((row[0].value, row[1].value))
                 if row[2].hyperlink:
                     target = row[2].hyperlink.target[2:-4].replace("''", "'")

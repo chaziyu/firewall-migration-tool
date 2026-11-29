@@ -127,7 +127,6 @@ const SECTION_KEYS: Record<string, string[]> = {
     ...FORTIGATE_CORE_WIFI_SWITCH_TABS,
     'switch_lldp_profiles', 'switch_qos_policies', 'switch_vlan_policies',
   ],
-  'Diagnostics & Coverage': ['unresolved_references', 'references', 'relationships', 'extraction_coverage', 'source_inventory'],
   'System & Logs': [
     'system_global', 'system_dns', 'system_ntp', 'system_settings', 'device_setup_settings',
     'ha_config', 'ha_configs', 'system_password_policies', 'system_storages',
@@ -138,6 +137,7 @@ const SECTION_KEYS: Record<string, string[]> = {
     'syslog_server_profiles', 'email_server_profiles', 'snmptrap_server_profiles',
     'http_server_profiles', 'netflow_server_profiles', 'scp_server_profiles', 'ssh_server_profiles',
   ],
+  'Diagnostics & Coverage': ['unresolved_references', 'references', 'relationships', 'extraction_coverage', 'source_inventory'],
 }
 
 export type SubtypeFilter = {

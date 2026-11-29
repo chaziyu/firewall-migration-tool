@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import io
 import logging
+import os
 from dataclasses import asdict
 from time import perf_counter
 
@@ -28,8 +29,7 @@ from fwmigrate.source_reporting.lifecycle import (
     evaluate_paloalto_lifecycle,
 )
 from fwmigrate.source_reporting.options import ExcelReportLimitError
-from fwmigrate.vendors.fortigate.where_used import search_fortigate_where_used
-from fwmigrate.vendors.palo_alto.where_used import search_paloalto_where_used
+from fwmigrate.vendors.checkpoint.gaia import is_gaia_confd_initial
 from fwmigrate.web_support.request_source import SourceCacheExpiredError, analyze_request_source
 from fwmigrate.web_support.request_controls import limit_export_response, live_device_access_allowed
 from fwmigrate.web_support.public_errors import safe_validation_message
@@ -58,36 +58,53 @@ class _VendorAutoDetectError(ValueError):
     """Safe, user-facing vendor auto-detection error."""
 
 
+def _peek_upload_sample(uploaded, limit: int = 8192) -> str:
+    stream = getattr(uploaded, 'stream', None)
+    if stream is None or not hasattr(stream, 'read'):
+        return ''
+    pos = stream.tell() if hasattr(stream, 'tell') else 0
+    try:
+        raw = stream.read(limit)
+        if isinstance(raw, (bytes, bytearray)):
+            return raw.decode('utf-8', errors='replace')
+        if isinstance(raw, str):
+            return raw
+        return ''
+    finally:
+        if hasattr(stream, 'seek'):
+            stream.seek(pos)
+
+
 def _detect_source_vendor(uploaded) -> str:
-    """Resolve FortiGate or Palo Alto vendor from uploaded filename/header."""
-    filename = (getattr(uploaded, 'filename', None) or '').strip().lower()
-    if filename.endswith('.xml'):
+    """Resolve FortiGate, Palo Alto, or Check Point vendor from uploaded filename/header."""
+    filename = (getattr(uploaded, 'filename', None) or '').strip()
+    basename = os.path.basename(filename).lower()
+    if basename.endswith('.xml'):
         return 'palo_alto'
-    if filename.endswith(('.conf', '.cfg')):
-        return 'fortigate'
-    if filename.endswith('.txt'):
-        stream = getattr(uploaded, 'stream', None)
-        sample = ''
-        if stream is not None and hasattr(stream, 'read'):
-            pos = stream.tell() if hasattr(stream, 'tell') else 0
-            try:
-                raw = stream.read(8192)
-                if isinstance(raw, (bytes, bytearray)):
-                    sample = raw.decode('utf-8', errors='replace')
-                elif isinstance(raw, str):
-                    sample = raw
-            finally:
-                if hasattr(stream, 'seek'):
-                    stream.seek(pos)
+    if basename.endswith('.json'):
+        sample = _peek_upload_sample(uploaded)
+        if 'checkpoint-export-v1' in sample or '"responses"' in sample:
+            return 'checkpoint'
+        raise _VendorAutoDetectError(
+            'Could not auto-detect firewall vendor. Upload a FortiGate (.conf/.cfg/.txt), '
+            'Palo Alto PAN-OS (.xml), or Check Point (initial/.json/.txt/.cfg) configuration.'
+        )
+    if basename.endswith(('.conf', '.cfg', '.txt')) or '.' not in basename or basename.startswith('initial'):
+        sample = _peek_upload_sample(uploaded)
+        if is_gaia_confd_initial(sample):
+            return 'checkpoint'
         stripped = sample.lstrip().lower()
         if stripped.startswith('<?xml') or '<config' in stripped[:512]:
             return 'palo_alto'
         if any(marker in stripped for marker in _FORTIGATE_HEADER_MARKERS):
             return 'fortigate'
-        return 'fortigate'
+        if any(marker in stripped for marker in ('set interface ', 'set static-route ', 'add rba ')):
+            return 'checkpoint'
+        if basename.endswith(('.conf', '.cfg', '.txt')):
+            return 'fortigate'
     raise _VendorAutoDetectError(
-        'Could not auto-detect firewall vendor. Upload a FortiGate (.conf/.cfg/.txt) '
-        'or Palo Alto PAN-OS (.xml) configuration.'
+        'Could not auto-detect firewall vendor. Upload a FortiGate (.conf/.cfg/.txt), '
+        'Palo Alto PAN-OS (.xml), or Check Point (initial/.json/.txt/.cfg) configuration.'
     )
 
 
@@ -394,8 +411,12 @@ def register_source_routes(app, collector_registry=None) -> None:
                 return jsonify({'success': False, 'error': 'Search query is required'}), 400
             entry = analyze_request_source(payload, vendor, use_cache=True)
             if vendor == 'fortigate':
+                from fwmigrate.vendors.fortigate.where_used import search_fortigate_where_used
+
                 result = search_fortigate_where_used(entry.analysis.extracted.config, query)
             else:
+                from fwmigrate.vendors.palo_alto.where_used import search_paloalto_where_used
+
                 result = search_paloalto_where_used(entry.analysis.config, query)
             return jsonify({'success': True, **result})
         except SourceCacheExpiredError:

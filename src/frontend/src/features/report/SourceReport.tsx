@@ -700,8 +700,8 @@ export function SourceReport({
         'VPN',
         ...(hasSection('Users & Auth') ? ['Users & Auth'] : []),
         ...(data.vendor === 'fortigate' || hasSection('WiFi & Switch') ? ['WiFi & Switch'] : []),
-        ...(sections.some((item) => item.label === 'Diagnostics & Coverage') || validationRows.length > 0 ? ['Diagnostics & Coverage'] : []),
         ...(hasSection('System & Logs') ? ['System & Logs'] : []),
+        ...(sections.some((item) => item.label === 'Diagnostics & Coverage') || validationRows.length > 0 ? ['Diagnostics & Coverage'] : []),
         ...(sections.some((item) => item.label === 'Additional sections') ? ['Additional sections'] : []),
       ]
     },

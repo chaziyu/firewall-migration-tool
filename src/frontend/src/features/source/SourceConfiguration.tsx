@@ -15,6 +15,7 @@ import { detectUploadKind } from './autoDetect'
 import type { SourcePreviewData, SourceVendor } from './types'
 import { saveBlobWithFallback } from '../../utils/desktop'
 import { ConfigChatWidget } from '../chat/ConfigChatWidget'
+import './SourceConfiguration.css'
 
 export type WorkflowView = 'report' | 'collect' | 'migration'
 
@@ -76,7 +77,7 @@ export function SourceConfiguration({
     restoreWorkspace()
       .then((saved) => {
         if (!active) return
-        if (saved.preview && (saved.preview.vendor === 'fortigate' || saved.preview.vendor === 'palo_alto')) {
+        if (saved.preview && (saved.preview.vendor === 'fortigate' || saved.preview.vendor === 'palo_alto' || saved.preview.vendor === 'checkpoint')) {
           if (typeof rememberSourceDigest === 'function') {
             rememberSourceDigest(saved.preview.source_evidence, saved.preview.source_digest)
           }
@@ -138,7 +139,7 @@ export function SourceConfiguration({
     const detected = detectUploadKind(sourceFile.name)
     if (detected === 'unknown') {
       setError(
-        'Unsupported file type. Upload a FortiGate (.conf, .cfg, .txt), Palo Alto PAN-OS (.xml), or Palo Alto TSF (.zip) archive.',
+        'Unsupported file type. Upload a FortiGate (.conf, .cfg, .txt), Palo Alto PAN-OS (.xml), Check Point (initial, .json, .txt, .cfg), or Palo Alto TSF (.zip) archive.',
       )
       return
     }
@@ -187,7 +188,7 @@ export function SourceConfiguration({
     try {
       const result = await previewSource(sourceFile, 'auto')
       if (request !== analysisRequest.current) return
-      const resolvedVendor = result.vendor || (detected === 'palo_alto' ? 'palo_alto' : 'fortigate')
+      const resolvedVendor = result.vendor || (detected === 'palo_alto' ? 'palo_alto' : detected === 'checkpoint' ? 'checkpoint' : 'fortigate')
       setVendor(resolvedVendor)
       setPreview({ ...result, vendor: resolvedVendor, acquisition: 'Uploaded configuration' })
     } catch (cause) {
@@ -292,7 +293,7 @@ export function SourceConfiguration({
 
   if (!workspaceReady) return <LoadingState label="Restoring browser workspace…" />
 
-  const vendorDisplay = vendor === 'palo_alto' ? 'Palo Alto PAN-OS' : vendor === 'fortigate' ? 'FortiGate FortiOS' : 'Firewall'
+  const vendorDisplay = vendor === 'palo_alto' ? 'Palo Alto PAN-OS' : vendor === 'fortigate' ? 'FortiGate FortiOS' : vendor === 'checkpoint' ? 'Check Point' : 'Firewall'
 
   return (
     <main className="feature-content">
@@ -302,7 +303,7 @@ export function SourceConfiguration({
             <div className="fw-landing-eyebrow">Firewall Analysis Console</div>
             <h2 className="fw-landing-title">Inspect firewall configurations</h2>
             <p className="fw-landing-desc">
-              Drop a Palo Alto PAN-OS XML backup, FortiGate FortiOS configuration, or Technical Support File archive to audit policies, objects, interfaces, VPNs, and security posture.
+              Drop a Palo Alto PAN-OS XML backup, FortiGate FortiOS configuration, Check Point Gaia / R81+ export, or Technical Support File archive to audit policies, objects, interfaces, VPNs, and security posture.
             </p>
           </div>
 
@@ -313,10 +314,9 @@ export function SourceConfiguration({
                   <h3>Palo Alto Networks</h3>
                   <p>PAN-OS XML running or backup configs</p>
                 </div>
-                <span className="fw-badge fw-badge-info">PAN-OS</span>
+                <span className="fw-badge fw-badge-info">PAN-OS 10.x+</span>
               </div>
               <div className="vendor-card-meta">
-                <span className="fw-badge fw-badge-info">PAN-OS 10.x+</span>
                 <span className="fw-badge fw-badge-muted">.xml</span>
                 <span className="fw-badge fw-badge-muted">Max 50 MB</span>
               </div>
@@ -328,11 +328,24 @@ export function SourceConfiguration({
                   <h3>FortiGate</h3>
                   <p>FortiOS CLI configuration exports</p>
                 </div>
-                <span className="fw-badge fw-badge-warn">FortiOS</span>
+                <span className="fw-badge fw-badge-warn">FortiOS 6.x/7.x</span>
               </div>
               <div className="vendor-card-meta">
-                <span className="fw-badge fw-badge-warn">FortiOS 6.x / 7.x</span>
                 <span className="fw-badge fw-badge-muted">.conf · .cfg · .txt</span>
+                <span className="fw-badge fw-badge-muted">Max 50 MB</span>
+              </div>
+            </div>
+
+            <div className="vendor-card">
+              <div className="vendor-card-head">
+                <div>
+                  <h3>Check Point</h3>
+                  <p>Gaia confd initial &amp; R81+ JSON exports</p>
+                </div>
+                <span className="fw-badge fw-badge-info">Gaia / R81+</span>
+              </div>
+              <div className="vendor-card-meta">
+                <span className="fw-badge fw-badge-muted">initial · .json · .txt · .cfg</span>
                 <span className="fw-badge fw-badge-muted">Max 50 MB</span>
               </div>
             </div>
@@ -346,7 +359,6 @@ export function SourceConfiguration({
                 <span className="fw-badge fw-badge-info">TSF</span>
               </div>
               <div className="vendor-card-meta">
-                <span className="fw-badge fw-badge-info">Tree &amp; Full-Text Search</span>
                 <span className="fw-badge fw-badge-muted">.zip</span>
                 <span className="fw-badge fw-badge-muted">Max {tsfMaxZipMb} MB</span>
               </div>
@@ -362,8 +374,7 @@ export function SourceConfiguration({
             }
             file={file}
             onChange={updateFile}
-            accept=".xml,.conf,.cfg,.txt,.zip"
-            title="Drop configuration file (.xml, .conf, .cfg, .txt) or TSF archive (.zip)"
+            title="Drop configuration file (.xml, .conf, .cfg, .txt, .json, initial) or TSF archive (.zip)"
             helpText={`Automatic vendor detection · Configs up to 50 MB · TSF .zip up to ${tsfMaxZipMb} MB`}
           >
             {loading ? (

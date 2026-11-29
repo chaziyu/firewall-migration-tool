@@ -9,12 +9,15 @@ const vite = createSharedVite()
 before(() => vite.beforeHook())
 after(() => vite.afterHook())
 
-test('detectUploadKind classifies FortiGate, Palo Alto XML, TSF ZIP, and unknown files', () => {
+test('detectUploadKind classifies FortiGate, Palo Alto XML, Check Point, TSF ZIP, and unknown files', () => {
   assert.equal(detectUploadKind('panorama.xml'), 'palo_alto')
   assert.equal(detectUploadKind('PAN-OS.XML'), 'palo_alto')
   assert.equal(detectUploadKind('edge.conf'), 'fortigate')
   assert.equal(detectUploadKind('branch.cfg'), 'fortigate')
   assert.equal(detectUploadKind('backup.txt'), 'fortigate')
+  assert.equal(detectUploadKind('initial'), 'checkpoint')
+  assert.equal(detectUploadKind('initial_14.2v1'), 'checkpoint')
+  assert.equal(detectUploadKind('export.json'), 'checkpoint')
   assert.equal(detectUploadKind('techsupport.zip'), 'tsf')
   assert.equal(detectUploadKind('archive.tar.gz'), 'unknown')
 })
@@ -23,7 +26,7 @@ test('QuickSearchModal renders top-right dialog when open and nothing when close
   const { QuickSearchModal } = await vite.load('/src/features/report/QuickSearchModal.tsx')
   const closedHtml = renderToStaticMarkup(createElement(QuickSearchModal, {
     open: false,
-    onClose() {},
+    onClose() { },
     vendor: 'fortigate',
     sourceEvidence: { vendor: 'fortigate', source_text: '' },
   }))
@@ -31,7 +34,7 @@ test('QuickSearchModal renders top-right dialog when open and nothing when close
 
   const openHtml = renderToStaticMarkup(createElement(QuickSearchModal, {
     open: true,
-    onClose() {},
+    onClose() { },
     vendor: 'fortigate',
     sourceEvidence: { vendor: 'fortigate', source_text: '' },
   }))
@@ -46,7 +49,7 @@ test('PageHeader renders slim topbar actions and omits ZoomControl and ThemeColo
   const html = renderToStaticMarkup(createElement(PageHeader, {
     page: { title: 'Firewall Migration Tool', description: '' },
     theme: 'light',
-    onToggleTheme() {},
+    onToggleTheme() { },
     workspaceMeta: {
       vendorLabel: 'FortiGate FortiOS',
       filename: 'edge.conf',
@@ -56,9 +59,9 @@ test('PageHeader renders slim topbar actions and omits ZoomControl and ThemeColo
       canSearch: true,
       excelProfile: 'fast',
       exporting: false,
-      onOpenSearch() {},
-      onExcelProfileChange() {},
-      onExportExcel() {},
+      onOpenSearch() { },
+      onExcelProfileChange() { },
+      onExportExcel() { },
     },
   }))
   assert.ok(html.includes('FortiGate FortiOS'))
@@ -76,7 +79,7 @@ test('Sidebar renders monochrome section navigation and Load new config footer w
   const { Sidebar } = await vite.load('/src/components/layout/Sidebar.tsx')
   const html = renderToStaticMarkup(createElement(Sidebar, {
     collapsed: false,
-    onNewWorkspace() {},
+    onNewWorkspace() { },
     workspaceMeta: {
       vendorLabel: 'Palo Alto PAN-OS',
       filename: 'pa.xml',

@@ -12,13 +12,6 @@ from werkzeug.exceptions import HTTPException
 
 from fwmigrate.collection.snapshot import MAX_BYTES, sanitize_source
 from fwmigrate.source_reporting import source_reporters
-from fwmigrate.source_reporting.config_diff import diff_fortigate_configs, diff_paloalto_configs
-from fwmigrate.source_reporting.packet_trace import trace_fortigate_packet, trace_paloalto_packet
-from fwmigrate.source_reporting.policy_lookup import (
-    evaluate_fortigate_policy_lookup,
-    evaluate_paloalto_policy_lookup,
-)
-from fwmigrate.source_reporting.route_lookup import lookup_fortigate_route, lookup_paloalto_route
 from fwmigrate.web_support.public_errors import safe_validation_message
 from fwmigrate.web_support.reporting import ConfigurationDecodeError, SourceSizeError
 from fwmigrate.web_support.request_source import SourceCacheExpiredError, _read_uploaded_source, analyze_request_source
@@ -103,6 +96,8 @@ def register_simulator_routes(app) -> None:
             vendor, entry, payload = _parse_simulator_json()
             cfg = _extract_config(vendor, entry)
             if vendor == "fortigate":
+                from fwmigrate.source_reporting.policy_lookup import evaluate_fortigate_policy_lookup
+
                 result = evaluate_fortigate_policy_lookup(
                     cfg,
                     vdom=payload.get("vdom"),
@@ -113,6 +108,8 @@ def register_simulator_routes(app) -> None:
                     protocol=str(payload.get("protocol") or "any"),
                 )
             else:
+                from fwmigrate.source_reporting.policy_lookup import evaluate_paloalto_policy_lookup
+
                 result = evaluate_paloalto_policy_lookup(
                     cfg,
                     scope=payload.get("scope"),
@@ -145,8 +142,12 @@ def register_simulator_routes(app) -> None:
             cfg = _extract_config(vendor, entry)
             dest_ip = str(payload.get("dest_ip") or "")
             if vendor == "fortigate":
+                from fwmigrate.source_reporting.route_lookup import lookup_fortigate_route
+
                 result = lookup_fortigate_route(cfg, dest_ip, vdom=payload.get("vdom"))
             else:
+                from fwmigrate.source_reporting.route_lookup import lookup_paloalto_route
+
                 result = lookup_paloalto_route(
                     cfg,
                     dest_ip,
@@ -173,6 +174,8 @@ def register_simulator_routes(app) -> None:
             check_return = payload.get("check_return")
             check_return_flag = True if check_return is None else bool(check_return)
             if vendor == "fortigate":
+                from fwmigrate.source_reporting.packet_trace import trace_fortigate_packet
+
                 result = trace_fortigate_packet(
                     cfg,
                     src_ip=str(payload.get("src_ip") or ""),
@@ -183,6 +186,8 @@ def register_simulator_routes(app) -> None:
                     check_return=check_return_flag,
                 )
             else:
+                from fwmigrate.source_reporting.packet_trace import trace_paloalto_packet
+
                 result = trace_paloalto_packet(
                     cfg,
                     src_ip=str(payload.get("src_ip") or ""),
@@ -230,6 +235,8 @@ def register_simulator_routes(app) -> None:
 
             before_name = before_entry.source_name or "Current"
             if vendor == "fortigate":
+                from fwmigrate.source_reporting.config_diff import diff_fortigate_configs
+
                 result = diff_fortigate_configs(
                     before_entry.analysis.extracted.config,
                     after_analysis.extracted.config,
@@ -237,6 +244,8 @@ def register_simulator_routes(app) -> None:
                     after_name=after_name,
                 )
             else:
+                from fwmigrate.source_reporting.config_diff import diff_paloalto_configs
+
                 result = diff_paloalto_configs(
                     before_entry.analysis.config,
                     after_analysis.config,

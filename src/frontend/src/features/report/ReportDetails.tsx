@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { cellBadgeVariant, compactValue, detailGroups, fieldLabel, isMonoColumn, safeValue, type ReportRow } from './reportPresentation'
+import './ReportDetails.css'
 
 function ReportValue({ value, fieldKey = '' }: { value: unknown; fieldKey?: string }) {
   if (Array.isArray(value) && value.length && value.every((item) => item === null || typeof item !== 'object')) {

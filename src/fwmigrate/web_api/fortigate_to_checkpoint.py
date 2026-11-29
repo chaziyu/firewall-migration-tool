@@ -1,28 +1,41 @@
 """Transport for reviewed FortiGate to Check Point offline artifacts."""
 
+from functools import lru_cache
 import io
 import json
 import zipfile
 
 from flask import Response, jsonify, request, send_file
 
-from fwmigrate.conversion.fortigate_to_checkpoint.application import (
-    BINDINGS_FILE, COMMANDS_FILE, GAIA_FILE, MANAGEMENT_FILE, approve_design, build_artifact,
-    build_review, export_decisions, import_decisions, verify_export_artifact, source_vdoms,
-)
 from fwmigrate.collection.snapshot import parse_snapshot
 from fwmigrate.web_support.artifact_signing import verify_envelope
 from fwmigrate.web_support.request_source import analyze_request_source, _require_complete_collection
 
 
+@lru_cache(maxsize=1)
+def _app():
+    import fwmigrate.conversion.fortigate_to_checkpoint.application as mod
+
+    return mod
+
+
 def register_fortigate_to_checkpoint_routes(app):
     prefix = "/api/migration/fortigate_to_checkpoint"
     file_names = {
-        "management-operations": (MANAGEMENT_FILE, "application/json"),
-        "gaia-config": (GAIA_FILE, "text/plain"),
-        "bindings": (BINDINGS_FILE, "application/json"),
-        "management-commands": (COMMANDS_FILE, "text/plain"),
+        "management-operations": ("management-operations", "application/json"),
+        "gaia-config": ("gaia-config", "text/plain"),
+        "bindings": ("bindings", "application/json"),
+        "management-commands": ("management-commands", "text/plain"),
     }
+
+    def _file_spec(app_mod, action):
+        mapping = {
+            "management-operations": (app_mod.MANAGEMENT_FILE, "application/json"),
+            "gaia-config": (app_mod.GAIA_FILE, "text/plain"),
+            "bindings": (app_mod.BINDINGS_FILE, "application/json"),
+            "management-commands": (app_mod.COMMANDS_FILE, "text/plain"),
+        }
+        return mapping[action]
 
     def source_entry(payload):
         entry = analyze_request_source(payload, "fortigate")
@@ -42,8 +55,8 @@ def register_fortigate_to_checkpoint_routes(app):
         return {"target": entry.analysis, "target_source_text": text,
                 "target_metadata": payload.get("target_metadata")}
 
-    def approved_artifact(payload, entry):
-        artifact = verify_export_artifact(verify_envelope(payload.get("artifact")))
+    def approved_artifact(app_mod, payload, entry):
+        artifact = app_mod.verify_export_artifact(verify_envelope(payload.get("artifact")))
         if artifact.get("source_digest") != entry.source_digest:
             raise ValueError("Check Point artifact belongs to a different source")
         return artifact
@@ -52,13 +65,14 @@ def register_fortigate_to_checkpoint_routes(app):
         return {key: value if value is not None else "" for key, value in review["options"].to_dict().items()}
 
     def handle(action):
+        app_mod = _app()
         payload = request.get_json(silent=True)
         try:
             if not isinstance(payload, dict):
                 raise ValueError("A JSON object is required")
             if action in {"artifact-preview", "management-operations", "management-commands", "gaia-config", "bindings", "bundle"}:
                 entry = source_entry(payload)
-                artifact = approved_artifact(payload, entry)
+                artifact = approved_artifact(app_mod, payload, entry)
                 if action == "artifact-preview":
                     return jsonify({"success": True,
                                     "files": {name: {"text": row["content"],
@@ -67,7 +81,7 @@ def register_fortigate_to_checkpoint_routes(app):
                                                for name, row in artifact["files"].items()},
                                     "report": artifact["report"]})
                 if action in file_names:
-                    name, mimetype = file_names[action]
+                    name, mimetype = _file_spec(app_mod, action)
                     raw = artifact["files"][name]["content"].encode("utf-8")
                     return Response(raw, mimetype=mimetype,
                                     headers={"Content-Disposition": f'attachment; filename="{name}"'})
@@ -79,7 +93,7 @@ def register_fortigate_to_checkpoint_routes(app):
                                      json.dumps(artifact["report"], ensure_ascii=False,
                                                 sort_keys=True, indent=2) + "\n")
                     archive.writestr("migration_decisions.json", json.dumps(
-                        export_decisions(artifact["source_digest"], artifact["options"]),
+                        app_mod.export_decisions(artifact["source_digest"], artifact["options"]),
                         ensure_ascii=False, sort_keys=True, indent=2) + "\n")
                 bundle.seek(0)
                 return send_file(bundle, mimetype="application/zip", as_attachment=True,
@@ -88,34 +102,34 @@ def register_fortigate_to_checkpoint_routes(app):
             entry = source_entry(payload)
             if action == "decisions/import":
                 return jsonify({"success": True,
-                                "options": import_decisions(payload.get("document"), entry.source_digest)})
+                                "options": app_mod.import_decisions(payload.get("document"), entry.source_digest)})
             options = payload.get("options", {})
             if not isinstance(options, dict):
                 raise ValueError("Check Point target mapping options must be an object")
             if action == "decisions/export":
                 return jsonify({"success": True,
-                                "document": export_decisions(entry.source_digest, options)})
+                                "document": app_mod.export_decisions(entry.source_digest, options)})
             destination = target_evidence(payload)
-            review = build_review(entry.analysis, options, entry.source_digest, **destination)
+            review = app_mod.build_review(entry.analysis, options, entry.source_digest, **destination)
             if action == "requirements":
                 return jsonify({"success": True, "source_digest": entry.source_digest,
                                 "options": client_options(review),
-                                "source_vdoms": source_vdoms(entry.analysis.extracted.config),
+                                "source_vdoms": app_mod.source_vdoms(entry.analysis.extracted.config),
                                 "requirements": review["requirements"], "report": review["report"]})
             if action == "design/prepare":
                 return jsonify({"success": True, "source_digest": entry.source_digest,
                                 "options": client_options(review),
-                                "source_vdoms": source_vdoms(entry.analysis.extracted.config),
+                                "source_vdoms": app_mod.source_vdoms(entry.analysis.extracted.config),
                                 "draft": review["draft"],
                                 "requirements": review["requirements"], "report": review["report"]})
             if action == "design/approve":
                 draft = verify_envelope(payload.get("draft"))
-                approval = approve_design(review, draft, payload.get("selected_items"))
+                approval = app_mod.approve_design(review, draft, payload.get("selected_items"))
                 return jsonify({"success": True,
                                 "approval": approval})
             if action == "build":
                 approval = verify_envelope(payload.get("approval"))
-                artifact = build_artifact(entry.analysis, options, entry.source_digest, approval, **destination)
+                artifact = app_mod.build_artifact(entry.analysis, options, entry.source_digest, approval, **destination)
                 return jsonify({"success": True,
                                 "artifact": artifact})
             raise ValueError("Unsupported Check Point migration action")

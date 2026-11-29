@@ -1,0 +1,59 @@
+.report-details .fw-kv-row:has(> .fw-kv-row-val > .report-nested) {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 6px;
+}
+
+.report-details .fw-kv-row:has(> .fw-kv-row-val > .report-nested) > .fw-kv-row-label {
+  max-width: none;
+}
+
+.report-details .fw-kv-row:has(> .fw-kv-row-val > .report-nested) > .fw-kv-row-val {
+  width: 100%;
+  text-align: left;
+}
+
+.report-details .report-nested.fw-expander {
+  width: 100%;
+  text-align: left;
+  margin: 0;
+}
+
+.report-details .report-nested.fw-expander > summary {
+  padding: 6px 10px;
+  font-size: 12px;
+  text-align: left;
+}
+
+.report-details .report-nested .finding-nested {
+  padding: 8px 10px;
+  gap: 6px;
+  border-left: none;
+  border-top: 1px solid var(--line-divider);
+  text-align: left;
+}
+
+.report-details .report-nested .finding-nested > div {
+  display: grid;
+  grid-template-columns: minmax(110px, 40%) minmax(0, 1fr);
+  gap: 4px 12px;
+  align-items: baseline;
+  padding: 2px 0;
+}
+
+.report-details .report-nested .finding-nested dt,
+.report-details .report-nested .finding-nested dd {
+  margin: 0;
+  text-align: left;
+}
+
+.report-details .report-nested .finding-nested dd {
+  font-weight: 500;
+  color: var(--text-heading);
+}
+
+.report-details .fw-kv-row-val > .report-value-list {
+  text-align: left;
+  margin: 0;
+  padding-left: 16px;
+}

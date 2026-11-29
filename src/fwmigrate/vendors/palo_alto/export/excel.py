@@ -80,7 +80,12 @@ def _write_table(
     sheet.sheet_format.defaultRowHeight = 18
     sheet.row_dimensions[3].height = 30
     detail_columns = sum(header not in OWNER_COLUMNS for header in headers)
-    sheet.freeze_panes = "D4" if name in {"Interfaces", "Security Policies", "NAT Rules"} else "C4" if detail_columns > 12 else "A4"
+    sheet.freeze_panes = (
+        "B4" if name == "Interfaces"
+        else "D4" if name in {"Security Policies", "NAT Rules"}
+        else "C4" if detail_columns > 12
+        else "A4"
+    )
     for column, header in enumerate(headers, 1):
         dimension = sheet.column_dimensions[get_column_letter(column)]
         dimension.width = report_column_width(header)
@@ -94,17 +99,23 @@ def _write_table(
     title.fill, title.font = _TITLE_FILL, _TITLE_FONT
     title.alignment = _TITLE_ALIGNMENT
     sheet.append([title])
-    note = WriteOnlyCell(sheet, (
-        "FULL report. Row counts are listed in Summary. " if full else "FAST lightweight export. "
-    ) + "Analysis Status reports validation only; NO_VALIDATION_ISSUES does not imply complete extraction. "
-        "Source Inventory reports extraction coverage." + (" Source Inventory is available in FULL." if not full else "") + " " + REPORT_BODY_NOTE)
-    note.font = _MUTED_FONT
-    values = [note]
-    if full and len(headers) > 1:
+    if full:
+        note = WriteOnlyCell(sheet, (
+            "FULL report. Row counts are listed in Summary. "
+            "Analysis Status reports validation only; NO_VALIDATION_ISSUES does not imply complete extraction. "
+            "Source Inventory reports extraction coverage. " + REPORT_BODY_NOTE
+        ))
+        note.font = _MUTED_FONT
+        values = [note]
+        if len(headers) > 1:
+            link = WriteOnlyCell(sheet, "Back to Summary")
+            link.hyperlink, link.font, link.alignment = "#'Summary'!A1", _LINK_FONT, _LINK_ALIGNMENT
+            values = [note, *([None] * (len(headers) - 2)), link]
+        sheet.append(values)
+    else:
         link = WriteOnlyCell(sheet, "Back to Summary")
-        link.hyperlink, link.font, link.alignment = "#'Summary'!A1", _LINK_FONT, _LINK_ALIGNMENT
-        values = [note, *([None] * (len(headers) - 2)), link]
-    sheet.append(values)
+        link.hyperlink, link.font = "#'Summary'!A1", _LINK_FONT
+        sheet.append([link])
     cells = []
     for header in headers:
         cell = WriteOnlyCell(sheet, header)

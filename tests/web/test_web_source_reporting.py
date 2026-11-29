@@ -155,9 +155,8 @@ def test_snapshot_excel_preserves_collection_evidence(profile, vendor, source, s
     assert analyzed[0][0] == analyzed[0][1]
     workbook = load_workbook(io.BytesIO(response.data))
     try:
-        summary = {row[0]: row[1] for row in workbook["Summary"].values if row[0]}
-        assert any(row[index] == "Source File" and row[index + 1] == "snapshot.conf"
-                   for row in workbook["Summary"].values for index in (0, 2, 4))
+        summary = {row[1]: row[2] for row in workbook["Summary"].values if len(row) >= 3 and row[1]}
+        assert summary["Source File"] == "snapshot.conf"
         assert summary["Collection Status"] == status
         if status == "PARTIAL":
             assert "Missing configuration is unknown" in summary["Collection Completeness"]
@@ -207,8 +206,8 @@ def test_uploaded_excel_preserves_filename_without_inventing_collection(vendor, 
     workbook = load_workbook(io.BytesIO(response.data))
     try:
         assert "Collection Evidence" not in workbook.sheetnames
-        assert any(row[index] == "Source File" and row[index + 1] == "'=source.conf"
-                   for row in workbook["Summary"].values for index in (0, 2, 4))
+        assert any(row[1] == "Source File" and row[2] == "'=source.conf"
+                   for row in workbook["Summary"].values if len(row) >= 3)
         assert all(cell.data_type != "f" for row in workbook["Summary"] for cell in row)
     finally:
         workbook.close()

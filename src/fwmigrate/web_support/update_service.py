@@ -42,7 +42,7 @@ def get_app_version() -> str:
     try:
         return metadata.version("firewall-migration-tool")
     except Exception:
-        return "0.2.7"
+        return "0.2.8"
 
 
 APP_VERSION = get_app_version()
@@ -158,7 +158,7 @@ def check_for_updates(timeout: float = 4.0, *, is_loopback: bool = True) -> dict
     can_install = False
     install_method = None
     if newer:
-        if mode == "desktop" and selected_asset:
+        if mode == "desktop" and selected_asset and sums_asset:
             can_install = True
             install_method = "installer" if installer_asset else "portable_replace"
         elif mode == "source" and is_local_git_checkout():
@@ -199,6 +199,7 @@ def _download_bytes(url: str, timeout: float = 60.0) -> bytes:
 
 def _verify_sha256(file_bytes: bytes, filename: str, sums_text: str) -> bool:
     actual = hashlib.sha256(file_bytes).hexdigest().lower()
+    sums_text = sums_text.lstrip("\ufeff")
     for line in sums_text.splitlines():
         parts = line.strip().split()
         if len(parts) >= 2 and parts[1].strip("*") == filename:
@@ -274,22 +275,24 @@ def download_and_trigger_install() -> dict[str, Any]:
     if not target_asset or not target_asset.get("url"):
         raise RuntimeError("No Windows executable asset found on the latest GitHub Release.")
 
-    update_dir = Path(tempfile.gettempdir()) / "fw_migration_tool_update"
-    update_dir.mkdir(parents=True, exist_ok=True)
-    exe_name = Path(target_asset["name"]).name
-    exe_path = update_dir / exe_name
+    sums_asset = info.get("sums_asset")
+    if not (sums_asset and sums_asset.get("url")):
+        raise RuntimeError("Release is missing required SHA256SUMS.txt checksum manifest.")
+
+    sums_bytes = _download_bytes(sums_asset["url"], timeout=15.0)
+    sums_text = sums_bytes.decode("utf-8", errors="replace")
 
     exe_bytes = _download_bytes(target_asset["url"], timeout=120.0)
     if len(exe_bytes) < 1024 or not exe_bytes.startswith(b"MZ"):
         raise RuntimeError("Downloaded executable is invalid or corrupted.")
 
-    sums_asset = info.get("sums_asset")
-    if not (sums_asset and sums_asset.get("url")):
-        raise RuntimeError("Release is missing required SHA256SUMS.txt checksum manifest.")
-    sums_bytes = _download_bytes(sums_asset["url"], timeout=15.0)
-    sums_text = sums_bytes.decode("utf-8", errors="replace")
+    exe_name = Path(target_asset["name"]).name
     if not _verify_sha256(exe_bytes, exe_name, sums_text):
         raise RuntimeError("SHA-256 checksum verification failed for downloaded update.")
+
+    update_dir = Path(tempfile.gettempdir()) / "fw_migration_tool_update"
+    update_dir.mkdir(parents=True, exist_ok=True)
+    exe_path = update_dir / exe_name
 
     exe_path.write_bytes(exe_bytes)
     try:

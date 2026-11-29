@@ -97,7 +97,22 @@ def test_update_endpoints_enforce_cloud_guard_and_parse_release(monkeypatch):
     raw_exe = b"MZ" + (b"\x90" * 2048)
     digest = hashlib.sha256(raw_exe).hexdigest()
     assert update_service._verify_sha256(raw_exe, "FirewallMigrationTool-Setup-9.9.9.exe", f"{digest}  FirewallMigrationTool-Setup-9.9.9.exe\n")
+    assert update_service._verify_sha256(raw_exe, "FirewallMigrationTool-Setup-9.9.9.exe", f"\ufeff{digest}  FirewallMigrationTool-Setup-9.9.9.exe\n")
     assert not update_service._verify_sha256(raw_exe, "FirewallMigrationTool-Setup-9.9.9.exe", f"{'0' * 64}  FirewallMigrationTool-Setup-9.9.9.exe\n")
+
+    no_sums_release = {
+        **release_json,
+        "assets": [a for a in release_json["assets"] if a["name"] != "SHA256SUMS.txt"],
+    }
+    monkeypatch.setattr(
+        update_service.urllib.request,
+        "urlopen",
+        lambda req, timeout=4.0: FakeResp(json.dumps(no_sums_release).encode("utf-8")),
+    )
+    no_sums_info = update_service.check_for_updates(is_loopback=True)
+    assert no_sums_info["update_available"] is True
+    assert no_sums_info["can_auto_install"] is False
+    assert no_sums_info["install_method"] is None
 
     local_client = create_app({"TESTING": True, "WEB_MODE": "local"}).test_client()
     monkeypatch.setattr(update_service, "is_frozen_desktop_exe", lambda: False)
@@ -193,11 +208,18 @@ def test_update_install_requires_checksums_and_sanitizes_unexpected_errors(monke
             "sums_asset": None,
         },
     )
-    monkeypatch.setattr(update_service, "_download_bytes", lambda _url, timeout=120.0: b"MZ" + b"\x90" * 2048)
+    download_calls = []
+
+    def fake_download(url, timeout=120.0):
+        download_calls.append(url)
+        return b"MZ" + b"\x90" * 2048
+
+    monkeypatch.setattr(update_service, "_download_bytes", fake_download)
 
     missing_sums = local_client.post("/api/update/install", base_url="http://127.0.0.1:5000")
     assert missing_sums.status_code == 400
     assert "SHA256SUMS.txt" in missing_sums.get_json()["error"]
+    assert download_calls == []
 
     monkeypatch.setattr(
         update_service,

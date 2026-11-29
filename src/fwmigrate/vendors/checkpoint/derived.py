@@ -117,13 +117,14 @@ def build_checkpoint_derived_views(
     interface_completeness = _derived_completeness(collection, {
         "show-gateways-and-servers", "show-simple-gateways", "show-simple-clusters",
         "show-interoperable-devices", "show-security-zones", "gaia/show-configuration",
+        "gaia/confd-initial",
     }, source_plane="management")
     vpn_completeness = _derived_completeness(collection, {
         "show-vpn-communities-star", "show-vpn-communities-meshed",
         "show-vpn-communities-remote-access",
         "show-gateways-and-servers", "show-simple-gateways",
         "show-simple-clusters", "show-interoperable-devices",
-        "gaia/show-configuration", "gaia/show-vpn-tunnels",
+        "gaia/show-configuration", "gaia/confd-initial", "gaia/show-vpn-tunnels",
     }, source_plane="management")
     return CheckPointDerivedViews(
         references=references,

@@ -627,20 +627,7 @@ def _write_table_sheet_fast(
         _fast_cell(sheet, sheet_name, font=_TITLE_FONT, fill=_TITLE_FILL),
         *([None] * (max_col - 1)),
     ])
-    note_cell = _fast_cell(
-        sheet,
-        (
-            "FAST lightweight export. " + _POLICY_ACTION_NOTE
-            if sheet_name == "Policies"
-            else "FAST lightweight export; values preserve explicit source data and analysis columns."
-        ) + " " + REPORT_BODY_NOTE,
-        font=_MUTED_FONT,
-        alignment=Alignment(wrap_text=True, vertical="top"),
-    )
-    if max_col > 1:
-        sheet.append([note_cell, *([None] * (max_col - 2)), _back_to_summary_cell(sheet)])
-    else:
-        sheet.append([note_cell])
+    sheet.append([_back_to_summary_cell(sheet), *([None] * (max_col - 1))])
     cells = []
     for header in headers:
         cell = WriteOnlyCell(sheet, header)
@@ -725,11 +712,14 @@ def _write_source_inventory_sheet(
 
     row_count = 0
     source_rows = rows if rows is not None else _iter_fortigate_source_inventory_rows(context)
+    append = sheet.append
+    safe_cell = report_cell_value
+    check_dims = check_report_dimensions
     for values in source_rows:
         row_number = row_count + 4
-        check_report_dimensions(row_number, max_col)
-        sheet.append([report_cell_value(sheet, row_number, column, value)
-                      for column, value in enumerate(values, 1)])
+        check_dims(row_number, max_col)
+        append([safe_cell(sheet, row_number, column, value)
+                for column, value in enumerate(values, 1)])
         row_count += 1
 
     sheet.auto_filter.ref = f"A3:{last_col_letter}{row_count + 3}"
@@ -806,7 +796,7 @@ def _apply_widths(
 
 def _freeze_pane(sheet_name: str, headers: Sequence[str]) -> str:
     if sheet_name == "Interfaces":
-        return "D4"
+        return "B4"
     if sheet_name == "Policies":
         return "D4"
     if len(headers) > 12:

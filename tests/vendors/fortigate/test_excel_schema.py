@@ -247,7 +247,7 @@ end
     def test_presentation_and_review_contract(self):
         workbook = self._workbook()
         interfaces = workbook["Interfaces"]
-        self.assertEqual("D4", interfaces.freeze_panes)
+        self.assertEqual("B4", interfaces.freeze_panes)
         self.assertEqual("17324D", interfaces["A1"].fill.fgColor.rgb[-6:])
         self.assertEqual("0F766E", interfaces["A3"].fill.fgColor.rgb[-6:])
         self.assertTrue(interfaces.column_dimensions["V"].hidden)

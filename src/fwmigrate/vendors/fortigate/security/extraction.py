@@ -1,6 +1,6 @@
 """Helpers for retaining safe FortiGate source attributes during extraction."""
 
-from functools import cache
+from functools import cache, lru_cache
 import re
 from typing import Any, Dict, Mapping
 
@@ -123,11 +123,16 @@ def sanitize_source_attributes(
     source settings remain consistent with parser attribute naming.
     """
 
-    return {
-        (str(key) if preserve_keys else _normalize_source_key(key)):
-            sanitize_source_value(key, value, preserve_keys=preserve_keys)
-        for key, value in attributes.items()
-    }
+    if preserve_keys:
+        return {
+            str(key): _sanitize_normalized_value(_normalize_source_key(key), value, preserve_keys=True)
+            for key, value in attributes.items()
+        }
+    result: Dict[str, Any] = {}
+    for key, value in attributes.items():
+        norm_key = _normalize_source_key(key)
+        result[norm_key] = _sanitize_normalized_value(norm_key, value, preserve_keys=False)
+    return result
 
 
 def sanitize_source_value(
@@ -138,41 +143,56 @@ def sanitize_source_value(
 ) -> Any:
     """Redact one source value using the shared source-key policy."""
 
-    normalized_key = _normalize_source_key(key)
+    return _sanitize_normalized_value(_normalize_source_key(key), value, preserve_keys=preserve_keys)
 
+
+def _sanitize_normalized_value(
+    normalized_key: str,
+    value: Any,
+    *,
+    preserve_keys: bool = False,
+) -> Any:
     classification = _classify_source_key(normalized_key)
     if classification == 1:
         return value
     if classification == 2:
         return "[REDACTED]"
-    if isinstance(value, str):
+    t = type(value)
+    if t is str:
         if _FORTIOS_ENC_VALUE_RE.match(value):
             return "[REDACTED]"
         return value
-    if isinstance(value, dict):
+    if t is dict:
         return sanitize_source_attributes(value, preserve_keys=preserve_keys)
-    if isinstance(value, list):
+    if t is list:
         if (
             len(value) == 2
             and value[0] == "ENC"
-            and isinstance(value[1], str)
+            and type(value[1]) is str
             and _FORTIOS_ENC_TOKEN_RE.match(value[1])
         ):
             return "[REDACTED]"
         return [
             "[REDACTED]"
-            if isinstance(item, str) and _FORTIOS_ENC_VALUE_RE.match(item)
+            if (type(item) is str or isinstance(item, str)) and _FORTIOS_ENC_VALUE_RE.match(item)
             else sanitize_source_attributes(item, preserve_keys=preserve_keys)
-            if isinstance(item, (dict, Mapping))
+            if type(item) is dict or isinstance(item, Mapping)
             else item
             for item in value
         ]
+    if isinstance(value, str):
+        if _FORTIOS_ENC_VALUE_RE.match(value):
+            return "[REDACTED]"
+        return value
     if isinstance(value, Mapping):
         return sanitize_source_attributes(value, preserve_keys=preserve_keys)
     return value
 
 
+@lru_cache(maxsize=4096)
 def _normalize_source_key(key: str) -> str:
+    if type(key) is str:
+        return key.lower().replace("-", "_")
     return str(key).lower().replace("-", "_")
 
 

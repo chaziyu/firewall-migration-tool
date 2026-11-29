@@ -73,7 +73,9 @@ Open **[Firewall Migration Tool](https://firewall-migration-tool.onrender.com/)*
 
 ### Option 2: Download Windows Desktop App (`.exe`)
 
-Download **`FirewallMigrationTool-Setup-<version>.exe`** (installer) or **`FirewallMigrationTool.exe`** (portable standalone executable) from **[GitHub Releases](https://github.com/chaziyu/firewall-migration-tool/releases/latest)**.
+Download **`FirewallMigrationTool-Setup-<version>.exe`** (recommended Windows installer, fastest startup) from **[GitHub Releases](https://github.com/chaziyu/firewall-migration-tool/releases/latest)**.
+- **Recommended (`FirewallMigrationTool-Setup-<version>.exe`)**: Installs the `--onedir` app once so launches open immediately without unpacking to a temporary folder.
+- **Portable (`FirewallMigrationTool.exe`)**: Standalone single-file executable (`--onefile`) that requires no installation, though it unpacks its runtime bundle to `%TEMP%` on every launch.
 - Runs locally in a native desktop window with zero Python/Node setup required.
 - Includes automatic sidebar update checks & background upgrade handling for new releases, plus one-click native saving of Excel exports into Windows **Downloads**.
 
@@ -95,9 +97,9 @@ Download **`FirewallMigrationTool-Setup-<version>.exe`** (installer) or **`Firew
 [`Build Desktop App.bat`](Build%20Desktop%20App.bat) packages [`scripts/desktop_launcher.py`](scripts/desktop_launcher.py) (Flask + `pywebview` + bundled frontend) as a standalone Windows desktop app:
 
 ```bat
-"Build Desktop App.bat"            :: Builds portable .exe + installer (if Inno Setup 6 is installed)
-"Build Desktop App.bat" portable   :: Builds only dist\FirewallMigrationTool.exe (--onefile)
-"Build Desktop App.bat" installer  :: Builds --onedir bundle + dist\FirewallMigrationTool-Setup-<version>.exe
+"Build Desktop App.bat"            :: Builds installer (recommended) + portable .exe (if Inno Setup 6 is installed)
+"Build Desktop App.bat" installer  :: Builds --onedir bundle + dist\FirewallMigrationTool-Setup-<version>.exe (fastest startup)
+"Build Desktop App.bat" portable   :: Builds only dist\FirewallMigrationTool.exe (--onefile; unpacks on every launch)
 ```
 
 - **Inno Setup requirement**: Installer builds use [Inno Setup 6](https://jrsoftware.org/isinfo.php) (`winget install JRSoftware.InnoSetup`) and [`scripts/installer/FirewallMigrationTool.iss`](scripts/installer/FirewallMigrationTool.iss). Version is read from `pyproject.toml`.

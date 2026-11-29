@@ -56,7 +56,8 @@ def test_supported_fixtures_export_real_workbooks(name):
     assert "Validation" not in workbook.sheetnames
     assert "PAN-OS Source Inventory" in workbook.sheetnames
     assert workbook.sheetnames == list(SHEET_ORDER)
-    assert workbook["Summary"]["B5"].value == name
+    assert any(row[1].value == "Source File" and row[2].value == name
+               for row in workbook["Summary"] if len(row) >= 3)
 
 
 def test_complete_schema_is_retained_and_route_path_monitors_are_implemented():
@@ -70,10 +71,11 @@ def test_workbook_uses_fortigate_presentation_structure():
     workbook = _workbook("objects.xml")
     summary = workbook["Summary"]
     addresses = workbook["Addresses"]
-    assert summary["A3"].value == "SOURCE DETAILS"
-    assert summary.freeze_panes == "A5"
+    assert summary["A3"].value == "Category"
+    assert summary.freeze_panes == "A4"
     assert summary["A1"].fill.fgColor.rgb[-6:] == "17324D"
-    assert summary["C5"].value == "Export Profile"
+    assert any(row[1].value == "Export Profile" and row[2].value == "FULL"
+               for row in summary if len(row) >= 3)
     assert addresses["A1"].value == "Addresses"
     assert addresses["A3"].value == "Name"
     assert addresses.freeze_panes == "A4"
@@ -85,14 +87,16 @@ def test_workbook_uses_fortigate_presentation_structure():
 def test_summary_inventory_has_inline_links_to_exported_sheets(profile):
     workbook = _workbook("objects.xml", profile=profile)
     summary = workbook["Summary"]
-    links = [row for row in summary if row[2].hyperlink]
+    links = [row for row in summary if len(row) >= 3 and row[2].hyperlink]
     assert links
     assert all(row[2].value == "Open" for row in links)
     assert all(row[2].hyperlink.target == f"#'{row[0].value}'!A1" for row in links)
     assert all(row[0].value in workbook.sheetnames for row in links)
     assert all(cell.value != "Workbook navigation" for row in summary for cell in row)
-    assert summary["D5"].value == profile.value.upper()
-    assert summary["B5"].value == "objects.xml"
+    assert any(row[1].value == "Export Profile" and row[2].value == profile.value.upper()
+               for row in summary if len(row) >= 3)
+    assert any(row[1].value == "Source File" and row[2].value == "objects.xml"
+               for row in summary if len(row) >= 3)
 
 
 def test_source_and_derived_policy_order_are_separate():

@@ -1,7 +1,5 @@
 from __future__ import annotations
 
-from collections.abc import Iterator
-
 from .nodes import (
     CommandNode,
     CommentNode,
@@ -16,6 +14,17 @@ from .tokenizer import (
     Token,
     TokenType,
 )
+
+_CONFIG = TokenType.CONFIG
+_EDIT = TokenType.EDIT
+_SET = TokenType.SET
+_UNSET = TokenType.UNSET
+_APPEND = TokenType.APPEND
+_NEXT = TokenType.NEXT
+_END = TokenType.END
+_STRING = TokenType.STRING
+_COMMENT = TokenType.COMMENT
+_UNKNOWN = TokenType.UNKNOWN
 
 
 class ParserError(Exception):
@@ -42,16 +51,17 @@ class FortiGateParser:
     """
 
     def __init__(self, tokenizer: FortiGateTokenizer):
-        self.tokens: Iterator[Token] = iter(tokenizer.tokenize())
-        self._lookahead: Token | None = None
-        self._has_lookahead = False
+        self._tokens: list[Token] = list(tokenizer.tokenize())
+        self._index: int = 0
+        self._length: int = len(self._tokens)
 
     def parse(self) -> FortiGateConfigTree:
         tree = FortiGateConfigTree()
 
         while (token := self.peek()) is not None:
-            if token.type == TokenType.COMMENT:
-                comment = self.consume(TokenType.COMMENT)
+            token_type = token.type
+            if token_type is _COMMENT:
+                comment = self.consume(_COMMENT)
 
                 tree.comments.append(
                     CommentNode(
@@ -61,18 +71,18 @@ class FortiGateParser:
                 )
                 continue
 
-            if token.type == TokenType.CONFIG:
+            if token_type is _CONFIG:
                 tree.configs.append(self.parse_config())
                 continue
 
-            if token.type == TokenType.UNKNOWN:
+            if token_type is _UNKNOWN:
                 tree.unknown_commands.append(
                     self.parse_unknown_command()
                 )
                 continue
 
             raise ParserError(
-                f"Unexpected token {token.type.value!r} "
+                f"Unexpected token {token_type.value!r} "
                 f"at line {token.line_number}: {token.value!r}"
             )
 
@@ -83,7 +93,7 @@ class FortiGateParser:
     # ------------------------------------------------------------------
 
     def parse_config(self) -> ConfigNode:
-        config_token = self.consume(TokenType.CONFIG)
+        config_token = self.consume(_CONFIG)
 
         name = self.read_line_values(
             line_number=config_token.line_number
@@ -101,30 +111,27 @@ class FortiGateParser:
         )
 
         while (token := self.peek()) is not None:
-            if token.type == TokenType.END:
+            token_type = token.type
+            if token_type is _END:
                 node.end_line_number = self.consume(
-                    TokenType.END
+                    _END
                 ).line_number
                 return node
 
-            if token.type == TokenType.EDIT:
+            if token_type is _EDIT:
                 node.edits.append(self.parse_edit())
                 continue
 
-            if token.type == TokenType.CONFIG:
+            if token_type is _CONFIG:
                 node.children.append(self.parse_config())
                 continue
 
-            if token.type in {
-                TokenType.SET,
-                TokenType.UNSET,
-                TokenType.APPEND,
-            }:
+            if token_type is _SET or token_type is _UNSET or token_type is _APPEND:
                 node.commands.append(self.parse_command())
                 continue
 
-            if token.type == TokenType.COMMENT:
-                comment = self.consume(TokenType.COMMENT)
+            if token_type is _COMMENT:
+                comment = self.consume(_COMMENT)
 
                 node.comments.append(
                     CommentNode(
@@ -134,13 +141,13 @@ class FortiGateParser:
                 )
                 continue
 
-            if token.type == TokenType.UNKNOWN:
+            if token_type is _UNKNOWN:
                 node.commands.append(self.parse_unknown_command())
                 continue
 
             raise ParserError(
                 f"Unexpected token inside config {node.name!r}: "
-                f"{token.type.value!r} at line {token.line_number}"
+                f"{token_type.value!r} at line {token.line_number}"
             )
 
         raise ParserError(
@@ -149,7 +156,7 @@ class FortiGateParser:
         )
 
     def parse_edit(self) -> EditNode:
-        edit_token = self.consume(TokenType.EDIT)
+        edit_token = self.consume(_EDIT)
 
         values = self.read_line_values(
             line_number=edit_token.line_number
@@ -171,26 +178,23 @@ class FortiGateParser:
         )
 
         while (token := self.peek()) is not None:
-            if token.type == TokenType.NEXT:
+            token_type = token.type
+            if token_type is _NEXT:
                 node.end_line_number = self.consume(
-                    TokenType.NEXT
+                    _NEXT
                 ).line_number
                 return node
 
-            if token.type == TokenType.CONFIG:
+            if token_type is _CONFIG:
                 node.children.append(self.parse_config())
                 continue
 
-            if token.type in {
-                TokenType.SET,
-                TokenType.UNSET,
-                TokenType.APPEND,
-            }:
+            if token_type is _SET or token_type is _UNSET or token_type is _APPEND:
                 node.commands.append(self.parse_command())
                 continue
 
-            if token.type == TokenType.COMMENT:
-                comment = self.consume(TokenType.COMMENT)
+            if token_type is _COMMENT:
+                comment = self.consume(_COMMENT)
 
                 node.comments.append(
                     CommentNode(
@@ -200,26 +204,26 @@ class FortiGateParser:
                 )
                 continue
 
-            if token.type == TokenType.EDIT:
+            if token_type is _EDIT:
                 raise ParserError(
                     f"Nested 'edit' without closing previous edit "
                     f"at line {token.line_number}"
                 )
 
-            if token.type == TokenType.END:
+            if token_type is _END:
                 raise ParserError(
                     f"Expected 'next' before 'end' for edit "
                     f"{node.name!r} started at "
                     f"line {node.start_line_number}"
                 )
 
-            if token.type == TokenType.UNKNOWN:
+            if token_type is _UNKNOWN:
                 node.commands.append(self.parse_unknown_command())
                 continue
 
             raise ParserError(
                 f"Unexpected token inside edit {node.name!r}: "
-                f"{token.type.value!r} at line {token.line_number}"
+                f"{token_type.value!r} at line {token.line_number}"
             )
 
         raise ParserError(
@@ -237,13 +241,10 @@ class FortiGateParser:
         if token is None:
             raise ParserError("Unexpected end of token stream")
 
-        if token.type not in {
-            TokenType.SET,
-            TokenType.UNSET,
-            TokenType.APPEND,
-        }:
+        token_type = token.type
+        if token_type is not _SET and token_type is not _UNSET and token_type is not _APPEND:
             raise ParserError(
-                f"Expected command token, got {token.type.value!r}"
+                f"Expected command token, got {token_type.value!r}"
             )
 
         values = self.read_line_values(
@@ -260,14 +261,14 @@ class FortiGateParser:
         command_values = values[1:]
 
         return CommandNode(
-            operation=token.type.value,
+            operation=token_type.value,
             key=key,
             values=command_values,
             line_number=token.line_number,
         )
 
     def parse_unknown_command(self) -> UnknownCommandNode:
-        token = self.consume(TokenType.UNKNOWN)
+        token = self.consume(_UNKNOWN)
 
         values = self.read_line_values(
             line_number=token.line_number
@@ -284,19 +285,16 @@ class FortiGateParser:
     # ------------------------------------------------------------------
 
     def peek(self) -> Token | None:
-        if not self._has_lookahead:
-            self._lookahead = next(self.tokens, None)
-            self._has_lookahead = True
-
-        return self._lookahead
+        if self._index < self._length:
+            return self._tokens[self._index]
+        return None
 
     def next_token(self) -> Token | None:
-        token = self._lookahead if self._has_lookahead else next(self.tokens, None)
-
-        self._lookahead = None
-        self._has_lookahead = False
-
-        return token
+        idx = self._index
+        if idx < self._length:
+            self._index = idx + 1
+            return self._tokens[idx]
+        return None
 
     def consume(self, expected: TokenType) -> Token:
         token = self.next_token()
@@ -307,7 +305,7 @@ class FortiGateParser:
                 "but reached end of input"
             )
 
-        if token.type != expected:
+        if token.type is not expected:
             raise ParserError(
                 f"Expected {expected.value!r} at "
                 f"line {token.line_number}, "
@@ -322,12 +320,18 @@ class FortiGateParser:
         line_number: int,
     ) -> list[str]:
         values: list[str] = []
+        tokens = self._tokens
+        idx = self._index
+        length = self._length
 
-        while (token := self.peek()) is not None:
-            if token.type != TokenType.STRING or token.line_number != line_number:
+        while idx < length:
+            token = tokens[idx]
+            if token.type is not _STRING or token.line_number != line_number:
                 break
-            values.append(self.next_token().value)
+            values.append(token.value)
+            idx += 1
 
+        self._index = idx
         return values
 
 

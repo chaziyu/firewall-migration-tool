@@ -7,9 +7,9 @@ if "%MODE%"=="" set "MODE=all"
 
 if /i not "%MODE%"=="all" if /i not "%MODE%"=="portable" if /i not "%MODE%"=="installer" (
     echo Usage: %~nx0 [all^|portable^|installer]
-    echo   all       Build portable .exe and, if Inno Setup is installed, the Windows installer ^(default^)
-    echo   portable  Build only the standalone portable .exe ^(dist\FirewallMigrationTool.exe^)
-    echo   installer Build the --onedir app and Windows Setup installer ^(requires Inno Setup 6^)
+    echo   all       Build Windows installer ^(recommended^) and portable .exe ^(default^)
+    echo   installer Build the --onedir app and Windows Setup installer ^(recommended for fast startup; requires Inno Setup 6^)
+    echo   portable  Build only the standalone portable .exe ^(dist\FirewallMigrationTool.exe; --onefile unpacks on every launch^)
     exit /b 1
 )
 
@@ -76,7 +76,10 @@ echo Packaging standalone portable executable ^(version %APP_VERSION%^)...
 "%PYTHON%" -m PyInstaller --onefile %COMMON_PYINSTALLER_ARGS% scripts\desktop_launcher.py
 if errorlevel 1 goto :failed
 echo Portable build complete: "%~dp0dist\FirewallMigrationTool.exe"
-if /i "%MODE%"=="portable" exit /b 0
+if /i "%MODE%"=="portable" (
+    call :write_checksums
+    exit /b 0
+)
 
 :build_installer
 set "ISCC="
@@ -102,6 +105,7 @@ if "%ISCC%"=="" (
     echo Install it with: winget install JRSoftware.InnoSetup
     if /i "%MODE%"=="installer" goto :failed
     echo Skipping Windows installer build ^(portable .exe is ready^).
+    call :write_checksums
     exit /b 0
 )
 
@@ -117,6 +121,16 @@ if errorlevel 1 goto :failed
 
 echo.
 echo Installer build complete: "%~dp0dist\FirewallMigrationTool-Setup-%APP_VERSION%.exe"
+call :write_checksums
+exit /b 0
+
+:write_checksums
+"%PYTHON%" -c "import hashlib, pathlib; dist = pathlib.Path('dist'); files = [p for p in (dist / 'FirewallMigrationTool-Setup-%APP_VERSION%.exe', dist / 'FirewallMigrationTool.exe') if p.is_file()]; lines = [f'{hashlib.sha256(p.read_bytes()).hexdigest().lower()}  {p.name}' for p in files]; (dist / 'SHA256SUMS.txt').write_text('\n'.join(lines) + '\n', encoding='utf-8') if lines else None"
+if errorlevel 1 (
+    echo Warning: Failed to write dist\SHA256SUMS.txt
+) else (
+    echo Checksum manifest complete: "%~dp0dist\SHA256SUMS.txt"
+)
 exit /b 0
 
 :failed

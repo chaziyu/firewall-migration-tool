@@ -162,10 +162,10 @@ def test_excel_export_writes_offline_lifecycle_rows_without_network(monkeypatch)
     )
     assert fg_xlsx.status_code == 200
     fg_wb = load_workbook(io.BytesIO(fg_xlsx.data), read_only=True)
-    fg_summary = [[cell for cell in row[:2] if cell is not None] for row in fg_wb["Summary"].iter_rows(values_only=True)]
+    fg_summary = [row[:3] for row in fg_wb["Summary"].iter_rows(values_only=True)]
     fg_wb.close()
-    assert ["LIFECYCLE & FIRMWARE"] in fg_summary
-    assert any(row[0] == "Hardware Model" and row[1] == "FortiGate-60F" for row in fg_summary if len(row) >= 2)
+    assert any(row[0] == "Lifecycle & Firmware" and row[1] == "Hardware Model" and row[2] == "FortiGate-60F"
+               for row in fg_summary if len(row) >= 3)
 
     pa_xlsx = client.post(
         "/api/extract/excel",
@@ -178,7 +178,7 @@ def test_excel_export_writes_offline_lifecycle_rows_without_network(monkeypatch)
     )
     assert pa_xlsx.status_code == 200
     pa_wb = load_workbook(io.BytesIO(pa_xlsx.data), read_only=True)
-    pa_summary = [[cell for cell in row[:2] if cell is not None] for row in pa_wb["Summary"].iter_rows(values_only=True)]
+    pa_summary = [row[:3] for row in pa_wb["Summary"].iter_rows(values_only=True)]
     pa_wb.close()
-    assert ["LIFECYCLE & FIRMWARE"] in pa_summary
-    assert any(row[0] == "Current PAN-OS" and "11.1.4-h1" in str(row[1]) for row in pa_summary if len(row) >= 2)
+    assert any(row[0] == "Lifecycle & Firmware" and row[1] == "Current PAN-OS" and "11.1.4-h1" in str(row[2])
+               for row in pa_summary if len(row) >= 3)

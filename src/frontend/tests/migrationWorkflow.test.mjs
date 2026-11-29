@@ -216,6 +216,7 @@ function component(file, name, modules, { strictEffectReplay = false } = {}) {
         requireModule(dependency === '../../../api/client' ? '../../api/client' : dependency), hookExports)
       return hookExports
     }
+    if (key.endsWith('.css')) return {}
     assert.ok(key in modules, `Unexpected import: ${key}`)
     return modules[key]
   }

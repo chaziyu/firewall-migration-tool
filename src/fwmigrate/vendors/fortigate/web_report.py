@@ -10,8 +10,14 @@ from .derived import DerivedViews
 from .model.source import FGConfig
 from .validation.index import ValidationIssueIndex
 from .validation.models import ValidationResult
-from .security.extraction import sanitize_source_attributes
-from .security.extraction import sanitize_source_value
+from .security.extraction import (
+    _FORTIOS_ENC_TOKEN_RE,
+    _FORTIOS_ENC_VALUE_RE,
+    _classify_source_key,
+    _normalize_source_key,
+    sanitize_source_attributes,
+    sanitize_source_value,
+)
 from .extraction.result import ExtractionResult
 from .extraction.coverage import (
     build_typed_source_inventory, build_typed_source_identity_index,
@@ -70,23 +76,70 @@ def _source_evidence(
             {"extraction_coverage": coverage, "source_inventory": records})
 
 
+_PRIMITIVE_TYPES = (str, int, float, bool)
+
+
+def _sanitize_pre_sanitized_field(key: str, detail: Any) -> Any:
+    """Sanitize a field whose nested dict/BaseModel values were already sanitized by _source_details."""
+    norm_key = _normalize_source_key(key)
+    classification = _classify_source_key(norm_key)
+    if classification == 1:
+        return detail
+    if classification == 2:
+        return "[REDACTED]"
+    t = type(detail)
+    if t is str:
+        if _FORTIOS_ENC_VALUE_RE.match(detail):
+            return "[REDACTED]"
+        return detail
+    if t is list:
+        if (
+            len(detail) == 2
+            and detail[0] == "ENC"
+            and type(detail[1]) is str
+            and _FORTIOS_ENC_TOKEN_RE.match(detail[1])
+        ):
+            return "[REDACTED]"
+        return [
+            "[REDACTED]"
+            if (type(item) is str or isinstance(item, str)) and _FORTIOS_ENC_VALUE_RE.match(item)
+            else item
+            for item in detail
+        ]
+    if isinstance(detail, str) and _FORTIOS_ENC_VALUE_RE.match(detail):
+        return "[REDACTED]"
+    return detail
+
+
 def _source_details(value: Any) -> Any:
     """Retain explicit source detail and safe nested evidence without adding defaults."""
+    if value is None or type(value) in _PRIMITIVE_TYPES:
+        return value
     if isinstance(value, BaseModel):
         row = {}
+        fields_set = value.model_fields_set
         for name in type(value).model_fields:
             item = getattr(value, name)
             if name == "raw_extra":
                 row["additional_settings"] = _source_details(item)
             elif name == "explicit_fields":
                 row[name] = sorted(item)
-            elif isinstance(item, list) and not item and name not in value.model_fields_set:
+            elif type(item) is list and not item and name not in fields_set:
                 row[name] = None
             else:
-                row[name] = _source_details(item)
-        return sanitize_source_attributes(row)
-    if isinstance(value, dict):
-        return sanitize_source_attributes({key: _source_details(item) for key, item in value.items()})
+                detail = _source_details(item)
+                norm_name = _normalize_source_key(name)
+                row[norm_name] = _sanitize_pre_sanitized_field(norm_name, detail)
+        return row
+    t = type(value)
+    if t is dict:
+        row = {}
+        for key, item in value.items():
+            norm_key = _normalize_source_key(key)
+            row[norm_key] = _sanitize_pre_sanitized_field(norm_key, _source_details(item))
+        return row
+    if t is list or t is tuple:
+        return [_source_details(item) for item in value]
     if isinstance(value, (list, tuple)):
         return [_source_details(item) for item in value]
     if isinstance(value, (set, frozenset)):

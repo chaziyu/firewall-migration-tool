@@ -8,21 +8,6 @@ import logging
 from flask import jsonify, request, send_file
 from werkzeug.exceptions import HTTPException
 
-from fwmigrate.source_reporting.exposure import probe_exposure_targets
-from fwmigrate.source_reporting.pm_checklist import (
-    evaluate_fortigate_pm_checklist,
-    evaluate_paloalto_pm_checklist,
-    export_pm_checklist_excel,
-)
-from fwmigrate.vendors.fortigate.security_audit import (
-    build_fortigate_security_audit,
-    find_fortigate_exposure,
-)
-from fwmigrate.vendors.fortigate.ssl_to_ipsec import analyze_fortigate_ssl_to_ipsec
-from fwmigrate.vendors.palo_alto.security_audit import (
-    build_paloalto_security_audit,
-    find_paloalto_exposure,
-)
 from fwmigrate.web_support.public_errors import safe_validation_message
 from fwmigrate.web_support.reporting import ConfigurationDecodeError, SourceSizeError, _safe_vendor_filename
 from fwmigrate.web_support.request_controls import limit_export_response, live_device_access_allowed
@@ -50,12 +35,16 @@ def register_diagnostic_routes(app) -> None:
         try:
             vendor, entry = _parse_audit_request()
             if vendor == "fortigate":
+                from fwmigrate.vendors.fortigate.security_audit import build_fortigate_security_audit
+
                 audit = build_fortigate_security_audit(
                     entry.analysis.extracted.config,
                     entry.analysis.derived,
                     metadata=entry.analysis.extracted.source_metadata,
                 )
             else:
+                from fwmigrate.vendors.palo_alto.security_audit import build_paloalto_security_audit
+
                 audit = build_paloalto_security_audit(
                     entry.analysis.config,
                     entry.analysis.derived,
@@ -80,10 +69,16 @@ def register_diagnostic_routes(app) -> None:
         if not live_device_access_allowed(app):
             return jsonify({"success": False, "error": "Live exposure probing is disabled on this server."}), 403
         try:
+            from fwmigrate.source_reporting.exposure import probe_exposure_targets
+
             vendor, entry = _parse_audit_request()
             if vendor == "fortigate":
+                from fwmigrate.vendors.fortigate.security_audit import find_fortigate_exposure
+
                 findings = find_fortigate_exposure(entry.analysis.extracted.config)
             else:
+                from fwmigrate.vendors.palo_alto.security_audit import find_paloalto_exposure
+
                 findings = find_paloalto_exposure(entry.analysis.config, entry.analysis.derived)
             connect_fn = app.config.get("EXPOSURE_PROBE_CONNECT_FN")
             probe_result = probe_exposure_targets(findings, connect_fn=connect_fn)
@@ -106,12 +101,16 @@ def register_diagnostic_routes(app) -> None:
         try:
             vendor, entry = _parse_audit_request()
             if vendor == "fortigate":
+                from fwmigrate.source_reporting.pm_checklist import evaluate_fortigate_pm_checklist
+
                 result = evaluate_fortigate_pm_checklist(
                     entry.analysis.extracted.config,
                     entry.analysis.derived,
                     metadata=entry.analysis.extracted.source_metadata,
                 )
             else:
+                from fwmigrate.source_reporting.pm_checklist import evaluate_paloalto_pm_checklist
+
                 result = evaluate_paloalto_pm_checklist(
                     entry.analysis.config,
                     entry.analysis.derived,
@@ -134,6 +133,12 @@ def register_diagnostic_routes(app) -> None:
     def source_pm_lookup_export():
         """Export PM Lookup checklist evaluation to a formatted single-sheet Excel workbook."""
         try:
+            from fwmigrate.source_reporting.pm_checklist import (
+                evaluate_fortigate_pm_checklist,
+                evaluate_paloalto_pm_checklist,
+                export_pm_checklist_excel,
+            )
+
             vendor, entry = _parse_audit_request()
             if vendor == "fortigate":
                 result = evaluate_fortigate_pm_checklist(
@@ -169,6 +174,8 @@ def register_diagnostic_routes(app) -> None:
     def source_ssl_to_ipsec():
         """Run FortiGate SSL-VPN -> Dial-up IPSec (IKEv2) readiness audit & CLI draft."""
         try:
+            from fwmigrate.vendors.fortigate.ssl_to_ipsec import analyze_fortigate_ssl_to_ipsec
+
             payload = request.get_json(silent=True, cache=False)
             if not isinstance(payload, dict):
                 raise ValueError("SSL-to-IPSec request must be a JSON object")

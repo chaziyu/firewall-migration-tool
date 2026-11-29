@@ -2,7 +2,6 @@
 
 from openpyxl.cell import WriteOnlyCell
 from datetime import datetime, timezone
-from textwrap import wrap
 from re import compile as compile_regex
 
 from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
@@ -47,7 +46,7 @@ def readable_report_row(sheet, row_number, values):
         if sheet.parent.write_only:
             sheet._report_readability_columns = columns
     for value, (width, hidden) in zip(values, columns):
-        if isinstance(value, str) and not hidden and ("\n" in value or len(value) > width):
+        if (type(value) is str or isinstance(value, str)) and not hidden and ("\n" in value or len(value) > width):
             cell = WriteOnlyCell(sheet, value)
             cell.alignment = _BODY_ALIGNMENT
             result.append(cell)
@@ -98,102 +97,124 @@ def report_column_width(header) -> int:
 def write_report_summary(
     sheet, *, title, metadata, profile, validation, inventory, coverage=(), indicators=(), lifecycle=(),
 ) -> None:
-    """Present vendor-owned metrics without inferring source state or sheet availability."""
+    """Present vendor-owned metrics in two clean flat tables with header-only styling."""
     sheet._report_summary_written = True
-    sheet.sheet_view.showGridLines = False
+    sheet.sheet_view.showGridLines = True
     sheet.sheet_view.zoomScale = 90
-    sheet.freeze_panes = "A5"
+    sheet.sheet_format.defaultRowHeight = 18
+    sheet.freeze_panes = "A4"
     sheet.sheet_properties.pageSetUpPr.fitToPage = True
-    sheet.page_setup.orientation = "landscape"
+    sheet.page_setup.orientation = "portrait"
     sheet.page_setup.paperSize = Worksheet.PAPERSIZE_A4
     sheet.page_setup.fitToWidth, sheet.page_setup.fitToHeight = 1, 0
     sheet.print_options.horizontalCentered = True
-    for column, width in zip("ABCDEF", (38, 32, 28, 32, 28, 32)):
+    for column, width in zip("ABCD", (30, 36, 54, 16)):
         sheet.column_dimensions[column].width = width
-    separator = Border(bottom=Side(style="hair", color="E2E8F0"))
-    label_font = Font(bold=True, color="334155")
-    section_fill = PatternFill("solid", fgColor="EEF2F6")
     row_number = 0
+    col_widths = (30, 36, 54, 16)
 
-    def append(values, *, heading=False, title_band=False, labels=(), link=None):
+    def append_row(values, *, title_band=False, header=False, link_col=None, link_target=None):
         nonlocal row_number
         row_number += 1
-        # Streaming row dimensions must be set before appending the row.
-        lines = 1
-        for index, value in enumerate(values):
-            width = int(sheet.column_dimensions[get_column_letter(index + 1)].width) - 2
-            lines = max(lines, sum(max(1, len(wrap(line, width=width))) for line in str(value).split("\n")))
-        sheet.row_dimensions[row_number].height = 30 if title_band else 24 if heading else min(409, max(32, lines * 15 + 8))
+        values = tuple(values)
+        if title_band:
+            sheet.row_dimensions[row_number].height = 30
+        elif header:
+            sheet.row_dimensions[row_number].height = 26
+        else:
+            lines = 1
+            for idx, val in enumerate(values):
+                if isinstance(val, str) and idx < len(col_widths):
+                    w = max(1, col_widths[idx] - 2)
+                    if "\n" in val or len(val) > w:
+                        lines = max(lines, _bounded_wrap_lines(val, w))
+            if lines > 1:
+                sheet.row_dimensions[row_number].height = min(409, lines * 15 + 4)
+
         cells = []
-        for index, value in enumerate((*values, *([None] * (6 - len(values))))):
-            value = "Not reported" if value is None and index < len(values) else value
+        pad_len = 4 if (title_band or header) else len(values)
+        for index in range(pad_len):
+            raw = values[index] if index < len(values) else None
+            value = "Not reported" if raw is None and index < len(values) else raw
             cell = WriteOnlyCell(sheet, report_cell_value(sheet, row_number, index + 1, value))
             cell.row, cell.column = row_number, index + 1
-            cell.alignment = Alignment(
-                vertical="center", wrap_text=not title_band,
-                horizontal="right" if isinstance(value, (int, float)) else "left",
-                indent=1 if not heading and not title_band and (index in labels or link and index == 2) else 0,
-            )
-            if isinstance(value, int) and not isinstance(value, bool):
-                cell.number_format = "#,##0"
             if title_band:
                 cell.fill, cell.font = _TITLE_FILL, _TITLE_FONT
-            elif heading:
-                cell.fill, cell.font = section_fill, label_font
+                cell.alignment = Alignment(vertical="center", horizontal="left")
+            elif header:
+                style_report_header(cell)
             else:
-                cell.border = separator
-                if index in labels:
-                    cell.font = label_font
-            if link and index == 2:
-                target = link.replace("'", "''")
-                cell.hyperlink = f"#'{target}'!A1"
-                cell.font = Font(color="0563C1", underline="single")
+                if isinstance(value, int) and not isinstance(value, bool):
+                    cell.number_format = "#,##0"
+                elif isinstance(value, str) and index < len(col_widths) and ("\n" in value or len(value) > col_widths[index] - 2):
+                    cell.alignment = _BODY_ALIGNMENT
+                if link_target and link_col == index:
+                    target = link_target.replace("'", "''")
+                    cell.hyperlink = f"#'{target}'!A1"
+                    cell.font = Font(color="0563C1", underline="single")
             cells.append(cell)
         sheet.append(cells)
 
-    def pairs(values):
-        values = tuple(values)
-        for start in range(0, len(values), 3):
-            append([value for pair in values[start:start + 3] for value in pair], labels=(0, 2, 4))
+    def append_blank():
+        nonlocal row_number
+        row_number += 1
+        sheet.append(())
 
-    append([title], title_band=True)
-    sheet.append(())
-    row_number += 1
-    append(["SOURCE DETAILS"], heading=True)
-    pairs((*metadata, ("Export Profile", profile),
-           ("Generated UTC", datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S"))))
-    if lifecycle:
-        append(["LIFECYCLE & FIRMWARE"], heading=True)
-        for label, value in lifecycle:
-            append([label, value], labels=(0,))
-    append(["VALIDATION"], heading=True)
-    pairs(validation)
-    append(["CONFIGURATION INVENTORY"], heading=True)
-    append(["Section", "Count", "Sheet"], heading=True)
-    for label, count, target in inventory:
-        available = target in sheet.parent.sheetnames if target else False
-        append([label, count, "Open" if available else "Not exported"], labels=(0,),
-               link=target if available else None)
-    append(["SOURCE COVERAGE"], heading=True)
+    append_row([title], title_band=True)
+    append_blank()
+
+    # Table 1: Flat Overview (Source Details, Lifecycle, Validation, Coverage, Indicators)
+    append_row(["Category", "Metric", "Value", "Sheet"], header=True)
+    for label, value in (*metadata, ("Export Profile", profile),
+                         ("Generated UTC", datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S"))):
+        append_row(["Source Details", label, value])
+    for label, value in lifecycle:
+        append_row(["Lifecycle & Firmware", label, value])
+    for label, value in validation:
+        append_row(["Validation", label, value])
     for label, value, *target in coverage:
         link = target[0] if target and target[0] in sheet.parent.sheetnames else None
-        append([label, value, "Open"] if link else [label, value], labels=(0,), link=link)
-    if indicators:
-        append(["MIGRATION INDICATORS"], heading=True)
-        for label, value in indicators:
-            append([label, value], labels=(0,))
-    sheet.print_area = f"A1:F{row_number}"
+        if link:
+            append_row(["Source Coverage", label, value, "Open"], link_col=3, link_target=link)
+        else:
+            append_row(["Source Coverage", label, value])
+    for label, value in indicators:
+        append_row(["Migration Indicators", label, value])
+
+    append_blank()
+
+    # Table 2: Configuration Inventory (exported sheets first, then Not exported)
+    append_row(["CONFIGURATION INVENTORY", "Count", "Sheet"], header=True)
+    sheetnames = set(sheet.parent.sheetnames)
+    exported_rows = []
+    unexported_rows = []
+    for label, count, target in inventory:
+        available = target in sheetnames if target else False
+        entry = (label, count, target, available)
+        (exported_rows if available else unexported_rows).append(entry)
+    for label, count, target, available in (*exported_rows, *unexported_rows):
+        append_row(
+            [label, count, "Open" if available else "Not exported"],
+            link_col=2 if available else None,
+            link_target=target if available else None,
+        )
+
+    sheet.print_area = f"A1:D{row_number}"
 
 
 _FORMULA_PREFIX_CHARS = frozenset("=+-@\t\r\n ")
+_FORMULA_PREFIX_PRINTABLE = frozenset("=+-@ ")
 
 
 def excel_safe_value(value):
     """Make XML-prohibited characters visible and prevent source formulas."""
-    if type(value) is not str:
-        if not isinstance(value, str):
-            return value
+    if type(value) is not str and not isinstance(value, str):
+        return value
     if not value:
+        return value
+    if value.isprintable():
+        if value[0] in _FORMULA_PREFIX_PRINTABLE and value.lstrip().startswith(("=", "+", "-", "@")):
+            return "'" + value
         return value
     if _XML_UNSAFE.search(value) is not None:
         value = _XML_UNSAFE.sub(lambda match: f"\\u{ord(match.group()):04x}", value)
@@ -207,8 +228,10 @@ def excel_safe_value(value):
 
 def report_cell_value(sheet, row, column, value):
     """Preserve oversized sanitized text in ordered, worksheet-linked parts."""
+    if value is None or type(value) is int or type(value) is float:
+        return value
     value = excel_safe_value(value)
-    if not isinstance(value, str) or len(value) <= 32767:
+    if (type(value) is not str and not isinstance(value, str)) or len(value) <= 32767:
         return value
     workbook = sheet.parent
     overflow = getattr(workbook, "_report_text_overflow", None)
