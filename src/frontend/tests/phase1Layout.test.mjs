@@ -75,7 +75,7 @@ test('PageHeader renders slim topbar actions and omits ZoomControl and ThemeColo
   assert.ok(!html.includes('zoom-control'))
 })
 
-test('Sidebar renders monochrome section navigation and Load new config footer without Mode selector', async () => {
+test('Sidebar renders monochrome section navigation, hides zero-record sections, and puts Diagnostics under PARSER / DEBUG', async () => {
   const { Sidebar } = await vite.load('/src/components/layout/Sidebar.tsx')
   const html = renderToStaticMarkup(createElement(Sidebar, {
     collapsed: false,
@@ -87,11 +87,50 @@ test('Sidebar renders monochrome section navigation and Load new config footer w
       reportSections: [
         { label: 'Overview', count: null },
         { label: 'Policies & NAT', count: 12 },
+        { label: 'WiFi & Switch', count: 0 },
+        { label: 'Additional sections', count: 0 },
+        { label: 'Diagnostics & Coverage', count: 13856, group: 'debug' },
       ],
     },
   }))
   assert.ok(html.includes('Load new config'))
   assert.ok(html.includes('Policies &amp; NAT'))
+  assert.ok(!html.includes('WiFi &amp; Switch'))
+  assert.ok(!html.includes('Additional sections'))
+  assert.ok(html.includes('PARSER / DEBUG'))
+  assert.ok(html.includes('Diagnostics &amp; Coverage'))
+  assert.ok(!html.includes('13,856'))
   assert.ok(!html.includes('fw-mode-selector'))
   assert.ok(!html.includes('📊'))
+})
+
+test('PageHeader renders AI Assistant topbar button and ConfigChatWidget hides floating FAB when hideFloatingTrigger is set', async () => {
+  const { PageHeader } = await vite.load('/src/components/layout/PageHeader.tsx')
+  const { ConfigChatWidget } = await vite.load('/src/features/chat/ConfigChatWidget.tsx')
+  const headerHtml = renderToStaticMarkup(createElement(PageHeader, {
+    page: { title: 'Firewall Migration Tool', description: '' },
+    theme: 'light',
+    onToggleTheme() { },
+    workspaceMeta: { vendorLabel: 'FortiGate', filename: 'fw.conf', activeSection: 'Overview' },
+    workspaceActions: {
+      canSearch: false,
+      excelProfile: 'fast',
+      exporting: false,
+      chatOpen: false,
+      onToggleChat() { },
+      onOpenSearch() { },
+      onExcelProfileChange() { },
+      onExportExcel() { },
+    },
+  }))
+  assert.ok(headerHtml.includes('AI Assistant'))
+
+  const chatHtml = renderToStaticMarkup(createElement(ConfigChatWidget, {
+    vendor: 'FortiGate',
+    filename: 'fw.conf',
+    preview: { vendor: 'fortigate', sections: {} },
+    hideFloatingTrigger: true,
+    open: false,
+  }))
+  assert.ok(!chatHtml.includes('id="fw-chat-fab"'))
 })

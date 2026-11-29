@@ -1,0 +1,149 @@
+.wrap {
+  height: auto;
+  max-height: clamp(320px, 75svh, 820px);
+  max-width: 100%;
+  min-width: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  contain: layout style;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+}
+
+.table {
+  table-layout: fixed;
+  border-collapse: separate;
+  border-spacing: 0;
+  font-size: 12.5px;
+  width: 100%;
+}
+
+.table th {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  background: var(--surface-muted);
+  color: var(--text-muted);
+  font-size: 11px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  text-align: left;
+  padding: 8px var(--space-3);
+  border-bottom: 1px solid var(--line);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.table th:not(:last-child),
+.table td:not(:last-child) {
+  border-right: 1px solid var(--line-divider);
+}
+
+.sortableTh {
+  cursor: pointer;
+  user-select: none;
+}
+
+.sortableTh:hover {
+  color: var(--text-heading);
+  background: var(--surface-hover);
+}
+
+.singleLineRow {
+  height: 38px;
+}
+
+.clickableRow {
+  cursor: pointer;
+}
+
+.table tbody tr:not(.spacer):hover td {
+  background: var(--surface-muted);
+}
+
+.table tbody tr.selected td {
+  background: var(--color-primary-subtle);
+}
+
+.table td {
+  box-sizing: border-box;
+  min-width: 0;
+  padding: 6px var(--space-3);
+  border-bottom: 1px solid var(--line-divider);
+  color: var(--text-main);
+  vertical-align: middle;
+  transition: background-color var(--duration-fast) var(--ease-standard);
+}
+
+.table tbody tr:last-child td {
+  border-bottom: 0;
+}
+
+.singleLineCell {
+  display: block;
+  width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.wrapCell {
+  display: block;
+  width: 100%;
+  white-space: normal;
+  overflow-wrap: break-word;
+}
+
+.mutedValue {
+  color: var(--text-dim);
+}
+
+.mono {
+  font-family: var(--font-mono);
+  font-size: 12px;
+}
+
+.identityBtn {
+  display: block;
+  width: 100%;
+  max-width: 100%;
+  min-height: 24px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--text-heading);
+  font: inherit;
+  font-weight: 600;
+  text-align: left;
+  cursor: pointer;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.identityBtn:hover {
+  color: var(--color-primary);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.identityBtn:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+  border-radius: 3px;
+}
+
+.spacer td {
+  padding: 0;
+  border: 0;
+}
+
+.empty {
+  margin: 0;
+  padding: var(--space-4);
+  color: var(--text-muted);
+  font-size: var(--font-size-small);
+}

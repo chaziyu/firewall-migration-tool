@@ -308,7 +308,10 @@ export function compactValue(value: unknown): string {
   if (value === null) return 'Null / not reported'
   if (value === '') return '(empty string)'
   if (Array.isArray(value)) return value.length ? `${value.length} items` : '(empty list)'
-  if (typeof value === 'object') return `${Object.keys(value).length} fields`
+  if (typeof value === 'object') {
+    const count = Object.keys(value).length
+    return count === 0 ? '—' : `${count} fields`
+  }
   return String(value)
 }
 
@@ -676,19 +679,33 @@ const INTERFACE_DEFAULT_COLUMNS = new Set([
   'name', 'vdom', 'domain_id', 'device_name', 'device_id', 'scope',
   'kind', 'role', 'ip', 'vlanid', 'zone', 'virtual_routers', 'vrf', 'status', 'issues',
 ])
+function shouldHideRootOnlyVdom(rows: ReportRow[]): boolean {
+  if (!rows.length) return false
+  let sawRoot = false
+  for (const row of rows) {
+    const raw = row.vdom
+    if (raw == null || raw === '') continue
+    if (String(raw).trim().toLowerCase() !== 'root') return false
+    sawRoot = true
+  }
+  return sawRoot
+}
+
 export function defaultColumns(rows: ReportRow[], subsection = '', vendor = '', precomputedColumns?: string[]) {
   const columns = precomputedColumns ?? rowColumns(rows, subsection, vendor)
-  if (vendor === 'palo_alto' && PANOS_COLUMNS[subsection]) return columns.filter((key) => PANOS_COLUMNS[subsection].includes(key))
-  if (subsection === 'interface_topology') return columns.filter((key) => INTERFACE_DEFAULT_COLUMNS.has(key))
+  const hideRootVdom = shouldHideRootOnlyVdom(rows)
+  const filterVdom = (list: string[]) => (hideRootVdom ? list.filter((key) => key !== 'vdom') : list)
+  if (vendor === 'palo_alto' && PANOS_COLUMNS[subsection]) return filterVdom(columns.filter((key) => PANOS_COLUMNS[subsection].includes(key)))
+  if (subsection === 'interface_topology') return filterVdom(columns.filter((key) => INTERFACE_DEFAULT_COLUMNS.has(key)))
   const preferred = vendor === 'fortigate' ? FORTIGATE_COLUMNS[subsection]
     : vendor === 'cisco_ftd' ? CISCO_FTD_COLUMNS[subsection]
       : vendor === 'checkpoint' ? CHECKPOINT_COLUMNS[subsection]
         : undefined
   const selected = preferred ? columns.filter((key) => preferred.includes(key)) : []
-  return selected.length ? selected : columns.slice(0, 8)
+  return filterVdom(selected.length ? selected : columns.slice(0, 8))
 }
 export function cellSummary(value: unknown): string {
-  if (value == null) return 'Not reported'
+  if (value == null) return '—'
   if (typeof value !== 'object') return compactValue(value)
   if (Array.isArray(value)) {
     const defined: unknown[] = []
@@ -705,7 +722,8 @@ export function cellSummary(value: unknown): string {
   return compactValue(safeValue(value))
 }
 export function cellTooltip(value: unknown, summaryText: string): string {
-  if (value == null) return 'This value was not reported. No default is inferred. See details for the exact value.'
+  if (value == null) return 'Not reported in source configuration. No default is inferred. Open drawer for full record.'
+  if (summaryText === '—' && typeof value === 'object') return 'Empty object (0 reported fields).'
   if (Array.isArray(value) && value.length > 2) {
     const defined = value.filter((item) => item !== undefined)
     if (defined.length > 2) {
@@ -894,6 +912,19 @@ function formatIpMask(raw: unknown): string | null {
   }
   const text = nonEmptyText(raw)
   if (!text || isUnsetAddress(text)) return null
+  const matches = [...text.matchAll(/\b(\d{1,3}(?:\.\d{1,3}){3})(?:\s+(\d{1,3}(?:\.\d{1,3}){3})|(\/\d{1,2}))?\b/g)]
+  if (matches.length) {
+    const cleaned: string[] = []
+    for (const match of matches) {
+      const [, addr, mask, cidr] = match
+      const formatted = mask ? `${addr}/${mask}` : cidr ? `${addr}${cidr}` : addr
+      if (!isUnsetAddress(formatted) && !cleaned.includes(formatted)) {
+        cleaned.push(formatted)
+      }
+    }
+    if (cleaned.length) return cleaned.join(', ')
+    return null
+  }
   if (/^\S+\s+\S+$/.test(text)) return text.replace(/\s+/, '/')
   return text
 }
@@ -918,9 +949,14 @@ function extractSystemWan(sections: ReportRow): SystemOverviewItem {
     .sort((a, b) => Number(a.inactive) - Number(b.inactive))
 
   if (withIp.length) {
+    const primaryLabel = withIp[0].name ? `${withIp[0].name}: ${withIp[0].ip}` : withIp[0].ip
     const extras = withIp.slice(1, 3).map((item) => (item.name ? `${item.name}: ${item.ip}` : item.ip))
-    const detail = withIp.length > 3 ? `${extras.join(', ')} +${withIp.length - 3} more` : extras.join(', ') || null
-    return { label: 'WAN IP / Netmask', value: withIp[0].ip, detail }
+    const extraDetail = withIp.length > 3 ? `${extras.join(', ')} +${withIp.length - 3} more` : extras.join(', ') || null
+    return {
+      label: 'WAN IP / Netmask',
+      value: withIp[0].ip,
+      detail: extraDetail ?? (withIp[0].name && primaryLabel !== withIp[0].ip ? `Interface: ${withIp[0].name}` : null),
+    }
   }
 
   const sysSettings = asRows(sections.system_settings).find((row) => nonEmptyText(row.ip_address))
@@ -1302,7 +1338,13 @@ export function extendedSystemOverviewItems(
   const timezone = nonEmptyText(sysSettings.timezone)
   const swVersion = firstText(data.detail_version, data.source_version, summary.source_version)
 
-  return [
+  const deviceSetup = asRows(sections.device_setup_settings)[0] ?? {}
+  const advNode = asRecord(deviceSetup.advanced_routing)
+  const advRouting = firstText(sysSettings.advanced_routing, advNode.enable)
+  const mgmtSetup = asRecord(deviceSetup.management)
+  const dupMac = nonEmptyText(mgmtSetup['enable-duplicate-mac-detect'] ?? mgmtSetup.enable_duplicate_mac_detect)
+
+  const items: SystemOverviewItem[] = [
     base[0], // Hostname
     { label: 'Management IP', value: mgmtIp, detail: netmask ? `Netmask: ${netmask}` : null },
     { label: 'Default Gateway', value: defaultGw },
@@ -1322,6 +1364,15 @@ export function extendedSystemOverviewItems(
       detail: audit?.posture?.disk_sub || null,
     },
   ]
+  if (advRouting) {
+    const isOn = advRouting.toLowerCase() === 'on' || advRouting.toLowerCase() === 'yes'
+    items.push({ label: 'Advanced Routing', value: isOn ? 'On' : 'Off' })
+  }
+  if (dupMac) {
+    const enabled = dupMac.toLowerCase() === 'yes'
+    items.push({ label: 'Duplicate IP Detect', value: enabled ? 'Enable' : 'Disable' })
+  }
+  return items
 }
 
 export function applianceHeroInfo(
@@ -1373,49 +1424,28 @@ export function applianceHeroInfo(
   }
 
   const badges: HeroBadgeItem[] = []
-  const ha = haOverviewInfo(data)
-  if (ha) {
-    badges.push({
-      text: ha.enabled ? `HA Enabled · ${ha.title.replace(' Cluster', '')}` : 'Standalone',
-      variant: ha.enabled ? 'allow' : 'muted',
-    })
-  }
-  if (vendor === 'palo_alto') {
-    const sysSettings = asRows(sections.system_settings)[0] ?? {}
-    const deviceSetup = asRows(sections.device_setup_settings)[0] ?? {}
-    const advNode = asRecord(deviceSetup.advanced_routing)
-    const advRouting = firstText(sysSettings.advanced_routing, advNode.enable)
-    if (advRouting) {
-      const isOn = advRouting.toLowerCase() === 'on' || advRouting.toLowerCase() === 'yes'
-      badges.push({ text: `Advanced Routing: ${isOn ? 'On' : 'Off'}`, variant: isOn ? 'allow' : 'muted' })
-    }
-    const mgmtSetup = asRecord(deviceSetup.management)
-    const dupMac = nonEmptyText(mgmtSetup['enable-duplicate-mac-detect'] ?? mgmtSetup.enable_duplicate_mac_detect)
-    if (dupMac) {
-      const enabled = dupMac.toLowerCase() === 'yes'
-      badges.push({ text: `Duplicate IP: ${enabled ? 'Enable' : 'Disable'}`, variant: enabled ? 'info' : 'muted' })
-    }
-  }
-  if (lifecycle?.badge) {
+  if (lifecycle?.badge && (lifecycle.badge.variant === 'deny' || lifecycle.badge.variant === 'warn')) {
     badges.push({
       text: lifecycle.badge.text,
       variant: lifecycle.badge.variant,
     })
   }
   if (audit) {
-    const expCrit = audit.exposure.filter((item) => item.severity === 'critical').length
-    badges.push({
-      text: audit.exposure.length > 0
-        ? `Public Mgmt Exposed (${audit.exposure.length})`
-        : 'No Public Mgmt Exposure',
-      variant: expCrit > 0 ? 'deny' : audit.exposure.length > 0 ? 'warn' : 'allow',
-    })
+    if (audit.exposure.length > 0) {
+      const expCrit = audit.exposure.filter((item) => item.severity === 'critical').length
+      badges.push({
+        text: `Public Mgmt Exposed (${audit.exposure.length})`,
+        variant: expCrit > 0 ? 'deny' : 'warn',
+      })
+    }
     const actionable = audit.quick_audit.high_count + audit.quick_audit.med_count
-    badges.push({
-      text: actionable > 0 ? `Audit: ${actionable} Findings` : 'Audit: Clean',
-      variant: audit.quick_audit.high_count > 0 ? 'deny' : audit.quick_audit.med_count > 0 ? 'warn' : 'allow',
-      targetSection: 'Security Audit',
-    })
+    if (actionable > 0) {
+      badges.push({
+        text: `Audit: ${actionable} Findings`,
+        variant: audit.quick_audit.high_count > 0 ? 'deny' : 'warn',
+        targetSection: 'Security Audit',
+      })
+    }
     if (audit.certificate_summary.expired > 0) {
       badges.push({
         text: `Expired Certs (${audit.certificate_summary.expired})`,
@@ -1432,4 +1462,216 @@ export function applianceHeroInfo(
   }
 
   return { eyebrow, title: hostname, subtitle, badges }
+}
+
+const FORTIOS_TIMEZONES: Record<string, string> = {
+  '55': '(GMT+8:00) Beijing, Hong Kong, Urumqi',
+  '56': '(GMT+8:00) Irkutsk, Ulaan Bataar',
+  '57': '(GMT+8:00) Kuala Lumpur, Singapore',
+  '58': '(GMT+8:00) Perth',
+  '59': '(GMT+8:00) Taipei',
+}
+
+const SINGLETON_HIDDEN_KEYS = new Set([
+  'Source section',
+  'review',
+  'explicit_fields',
+  'unset_fields',
+  'cli_vdom',
+  'cli_scope',
+])
+
+function isEmptySingletonValue(value: unknown): boolean {
+  if (value == null || value === '') return true
+  if (Array.isArray(value)) return value.length === 0
+  if (typeof value === 'object') return Object.keys(value).length === 0
+  return false
+}
+
+function cleanSingletonValue(value: unknown): unknown {
+  if (Array.isArray(value)) {
+    return value.map(cleanSingletonValue)
+  }
+  if (value !== null && typeof value === 'object') {
+    const out: Record<string, unknown> = {}
+    for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
+      if (SINGLETON_HIDDEN_KEYS.has(k) || sensitiveKey(k, v)) continue
+      if (k === 'additional_settings' && isEmptySingletonValue(v)) continue
+      out[k] = cleanSingletonValue(v)
+    }
+    return out
+  }
+  return value
+}
+
+export function formatSingletonFieldValue(key: string, value: unknown, vendor = ''): string {
+  const cleaned = cleanSingletonValue(safeValue(value, key))
+  if (cleaned == null || cleaned === '') return '—'
+  if (Array.isArray(cleaned)) {
+    if (!cleaned.length) return '—'
+    return cleaned
+      .map((item) => {
+        if (item !== null && typeof item === 'object') {
+          const entries = Object.entries(item as Record<string, unknown>).filter(([, v]) => !isEmptySingletonValue(v))
+          if (!entries.length) return '—'
+          return entries.map(([k, v]) => `${fieldLabel(k)}: ${formatSingletonFieldValue(k, v, vendor)}`).join(' · ')
+        }
+        return String(item)
+      })
+      .join(', ')
+  }
+  if (typeof cleaned === 'object') {
+    const entries = Object.entries(cleaned as Record<string, unknown>).filter(([, v]) => !isEmptySingletonValue(v))
+    if (!entries.length) return '—'
+    return entries.map(([k, v]) => `${fieldLabel(k)}: ${formatSingletonFieldValue(k, v, vendor)}`).join(' · ')
+  }
+  const normalizedKey = key.toLowerCase()
+  const str = String(cleaned).trim()
+  if (vendor === 'fortigate') {
+    if (normalizedKey === 'timezone') {
+      const code = str.replace(/^0+(?=\d)/, '')
+      const label = FORTIOS_TIMEZONES[code]
+      if (label) return `${str} — ${label}`
+    }
+    if ((normalizedKey === 'admintimeout' || normalizedKey === 'syncinterval') && /^\d+$/.test(str)) {
+      return `${str} min`
+    }
+    if (normalizedKey === 'admin_lockout_duration' && /^\d+$/.test(str)) {
+      return `${str} s`
+    }
+  }
+  return str
+}
+
+const SYSTEM_GLOBAL_GROUPS: Array<[string, string[]]> = [
+  ['Identity & Locale', ['hostname', 'alias', 'timezone', 'vdom_mode', 'language', 'gui_theme', 'vdom', 'scope']],
+  ['Admin Access & Timeouts', [
+    'admintimeout', 'admin_port', 'admin_sport', 'admin_ssh_port', 'admin_ssh_grace_time',
+    'admin_lockout_threshold', 'admin_lockout_duration', 'admin_password_policy',
+    'admin_https_ssl_versions', 'admin_telnet_port', 'strong_crypto', 'gui_https_redirect',
+  ]],
+]
+
+export type SingletonPropertyGroup = {
+  title: string
+  fields: Array<{ key: string; label: string; value: string; mono: boolean }>
+}
+
+export type SingletonTableGroup = {
+  key: string
+  title: string
+  columns: string[]
+  rows: Array<Record<string, string>>
+}
+
+function isPlainRecord(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === 'object' && !Array.isArray(value)
+}
+
+function isObjectArray(value: unknown): value is Array<Record<string, unknown>> {
+  return Array.isArray(value) && value.length > 0 && value.some(isPlainRecord)
+}
+
+export function singletonPropertyGroups(
+  row: ReportRow,
+  subsection = '',
+  vendor = '',
+): { groups: SingletonPropertyGroup[]; tables: SingletonTableGroup[]; emptyFields: string[] } {
+  const safe = asRecord(safeValue(row))
+  const allKeys = Object.keys(safe).filter(
+    (key) => !SINGLETON_HIDDEN_KEYS.has(key) && !sensitiveKey(key, safe[key]),
+  )
+  const emptyFields: string[] = []
+  const scalarKeys: string[] = []
+  const nestedObjectKeys: string[] = []
+  const objectArrayKeys: string[] = []
+
+  for (const key of allKeys) {
+    const val = cleanSingletonValue(safe[key])
+    if (key === 'additional_settings' && isEmptySingletonValue(val)) {
+      continue
+    }
+    if (isEmptySingletonValue(val)) {
+      emptyFields.push(key)
+    } else if (isPlainRecord(val)) {
+      const nestedEntries = Object.entries(val).filter(([, nestedVal]) => !isEmptySingletonValue(nestedVal))
+      if (nestedEntries.length === 0) emptyFields.push(key)
+      else nestedObjectKeys.push(key)
+    } else if (isObjectArray(val)) {
+      objectArrayKeys.push(key)
+    } else {
+      scalarKeys.push(key)
+    }
+  }
+
+  const toItem = (key: string, val: unknown = safe[key]) => ({
+    key,
+    label: fieldLabel(key),
+    value: formatSingletonFieldValue(key, val, vendor),
+    mono: isMonoColumn(key) || /^(timezone|admintimeout|admin_.*port|primary|secondary|server|source_ip|hostname)$/i.test(key),
+  })
+
+  const groups: SingletonPropertyGroup[] = []
+  if (subsection === 'system_global') {
+    const used = new Set<string>()
+    const scalarSet = new Set(scalarKeys)
+    for (const [title, keys] of SYSTEM_GLOBAL_GROUPS) {
+      const matched = keys.filter((k) => scalarSet.has(k) && !used.has(k))
+      matched.forEach((k) => used.add(k))
+      if (matched.length) {
+        groups.push({ title, fields: matched.map((k) => toItem(k)) })
+      }
+    }
+    const rest = scalarKeys.filter((k) => !used.has(k))
+    if (rest.length) {
+      groups.push({ title: 'Logging & Management', fields: rest.map((k) => toItem(k)) })
+    }
+  } else if (scalarKeys.length) {
+    groups.push({
+      title: fieldLabel(subsection) || 'Configuration',
+      fields: scalarKeys.map((k) => toItem(k)),
+    })
+  }
+
+  for (const key of nestedObjectKeys) {
+    const cleaned = cleanSingletonValue(safe[key]) as Record<string, unknown>
+    const fields = Object.entries(cleaned)
+      .filter(([, v]) => !isEmptySingletonValue(v))
+      .map(([k, v]) => toItem(k, v))
+    if (fields.length) {
+      groups.push({ title: fieldLabel(key), fields })
+    }
+  }
+
+  const tables: SingletonTableGroup[] = []
+  for (const key of objectArrayKeys) {
+    const items = (cleanSingletonValue(safe[key]) as unknown[])
+      .filter(isPlainRecord)
+    if (!items.length) continue
+    const colOrder: string[] = []
+    const colSeen = new Set<string>()
+    for (const item of items) {
+      for (const [col, val] of Object.entries(item)) {
+        if (!colSeen.has(col) && !isEmptySingletonValue(val)) {
+          colSeen.add(col)
+          colOrder.push(col)
+        }
+      }
+    }
+    if (!colOrder.length) continue
+    tables.push({
+      key,
+      title: `${fieldLabel(key)} (${items.length})`,
+      columns: colOrder,
+      rows: items.map((item) => {
+        const formatted: Record<string, string> = {}
+        for (const col of colOrder) {
+          formatted[col] = formatSingletonFieldValue(col, item[col], vendor)
+        }
+        return formatted
+      }),
+    })
+  }
+
+  return { groups, tables, emptyFields }
 }

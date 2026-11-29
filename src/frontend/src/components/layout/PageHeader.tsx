@@ -1,10 +1,13 @@
 import { Button } from '../common/Button'
 import type { SidebarWorkspaceMeta } from './Sidebar'
+import styles from './Sidebar.module.css'
 
 export type WorkspaceTopbarActions = {
   canSearch: boolean
   excelProfile: 'fast' | 'full'
   exporting: boolean
+  chatOpen?: boolean
+  onToggleChat?: () => void
   onOpenSearch: () => void
   onExcelProfileChange: (profile: 'fast' | 'full') => void
   onExportExcel: () => void
@@ -75,7 +78,14 @@ export function PageHeader({
               )}
             </div>
           ) : (
-            <h1>{page.title}</h1>
+            <div className={styles.landingBrand}>
+              <span className={styles.landingBrandMark} aria-hidden="true">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round">
+                  <path d="M4 7h16m-4-4 4 4-4 4M20 17H4m4 4-4-4 4-4" />
+                </svg>
+              </span>
+              <h1>{page.title}</h1>
+            </div>
           )}
         </div>
       </div>
@@ -125,6 +135,22 @@ export function PageHeader({
                 <span>{workspaceActions.exporting ? 'Exporting…' : 'Export to Excel'}</span>
               </Button>
             </div>
+            {workspaceActions.onToggleChat && (
+              <Button
+                variant="secondary"
+                className={`fw-topbar-btn${workspaceActions.chatOpen ? ' active' : ''}`}
+                type="button"
+                aria-expanded={Boolean(workspaceActions.chatOpen)}
+                aria-label="Ask AI about this firewall config"
+                title="AI Config Assistant"
+                onClick={workspaceActions.onToggleChat}
+              >
+                <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                  <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" />
+                </svg>
+                <span>AI Assistant</span>
+              </Button>
+            )}
           </>
         )}
 

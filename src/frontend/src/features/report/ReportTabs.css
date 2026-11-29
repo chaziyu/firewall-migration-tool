@@ -1,0 +1,55 @@
+/* Wrapping subsection tabs & Empty-tab toggle */
+
+.fw-tablist-row {
+  display: flex;
+  align-items: center;
+  gap: 6px 10px;
+  flex-wrap: wrap;
+  position: relative;
+}
+
+.fw-tablist-row .fw-tablist {
+  flex: 1 1 auto;
+  flex-wrap: wrap;
+  min-width: 0;
+}
+
+.fw-empty-tabs-toggle {
+  margin-left: auto;
+  flex-shrink: 0;
+  padding: 5px 10px;
+  border: 1px dashed var(--line-strong);
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text-muted);
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.fw-empty-tabs-toggle:hover {
+  color: var(--text-heading);
+  border-color: var(--color-primary);
+  background: var(--surface-muted);
+}
+
+.fw-empty-tabs-toggle:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+}
+
+.source-report [role="tabpanel"]:focus:not(:focus-visible) {
+  outline: none;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .fw-tablist .fw-tab-btn,
+  .fw-subtablist .fw-subtab-btn {
+    transition:
+      background-color var(--duration-fast) var(--ease-standard),
+      border-color var(--duration-fast) var(--ease-standard),
+      color var(--duration-fast) var(--ease-standard);
+  }
+}

@@ -37,6 +37,24 @@ export function ReportDetails({ row, subsection = '', vendor = '', finding = fal
     dialog.querySelector<HTMLButtonElement>('[data-close]')?.focus()
     return () => { dialog.close(); if (trigger?.isConnected) trigger.focus() }
   }, [mobile])
+  useEffect(() => {
+    if (finding || typeof document === 'undefined' || typeof document.addEventListener !== 'function') return
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.ctrlKey || event.metaKey || event.altKey) return
+      const target = event.target as HTMLElement | null
+      const tag = target?.tagName?.toLowerCase()
+      if (tag === 'input' || tag === 'textarea' || tag === 'select' || target?.isContentEditable) return
+      if (event.key === 'ArrowUp' && previous) {
+        event.preventDefault()
+        previous()
+      } else if (event.key === 'ArrowDown' && next) {
+        event.preventDefault()
+        next()
+      }
+    }
+    document.addEventListener('keydown', onKeyDown)
+    return () => document.removeEventListener('keydown', onKeyDown)
+  }, [finding, previous, next])
   const scope = row.scope ?? row.vdom
   const identity = row.object_name ?? row.name ?? row.policy_name ?? row.display_name ?? row.policy_id ?? row.route_id
   const title = `${finding ? 'Finding' : fieldLabel(subsection) || 'Object'}: ${identity == null || identity === '' ? 'Details' : String(identity)}${scope == null ? '' : ` · ${String(scope)}`}`
@@ -56,7 +74,13 @@ export function ReportDetails({ row, subsection = '', vendor = '', finding = fal
       </div>
       <button data-close type="button" onClick={onClose} aria-label="Close details">×</button>
     </div>
-    {!finding && <div className="report-detail-navigation"><button type="button" className="secondary-button button-compact" disabled={!previous} onClick={previous}>← Previous object</button><button type="button" className="secondary-button button-compact" disabled={!next} onClick={next}>Next object →</button></div>}
+    {!finding && (
+      <div className="report-detail-navigation">
+        <button type="button" className="secondary-button button-compact" disabled={!previous} onClick={previous}>← Previous</button>
+        <button type="button" className="secondary-button button-compact" disabled={!next} onClick={next}>Next →</button>
+        <span className="fw-drawer-key-hint">↑ / ↓ step · Esc close</span>
+      </div>
+    )}
     <div className="finding-inspector-content" tabIndex={0}>
       {target && <button type="button" className="finding-object-link" onClick={onNavigate}>View {target.label.toLowerCase()} object →</button>}
       {groups.map((group) => {

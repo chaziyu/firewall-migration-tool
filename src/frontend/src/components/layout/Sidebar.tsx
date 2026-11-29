@@ -1,10 +1,19 @@
 import { UpdateChecker } from './UpdateChecker'
+import styles from './Sidebar.module.css'
 
 export type SidebarReportSection = {
   label: string
   count?: number | null
   tone?: 'danger' | 'warning'
+  group?: 'main' | 'debug'
 }
+
+const KEEP_ZERO_COUNT_SECTIONS = new Set([
+  'Overview',
+  'Security Audit',
+  'PM Lookup',
+  'Diagnostics & Coverage',
+])
 
 export type SidebarWorkspaceMeta = {
   vendorLabel: string
@@ -64,7 +73,45 @@ function renderSidebarBody({
   onSelectReportSection?: (section: string) => void
   onNewWorkspace?: () => void
 }) {
-  const hasSections = Boolean(workspaceMeta?.reportSections && workspaceMeta.reportSections.length > 0)
+  const visibleSections = (workspaceMeta?.reportSections ?? []).filter(
+    (sec) => sec.count !== 0 || KEEP_ZERO_COUNT_SECTIONS.has(sec.label),
+  )
+  const mainSections = visibleSections.filter(
+    (sec) => sec.group !== 'debug' && sec.label !== 'Diagnostics & Coverage',
+  )
+  const debugSections = visibleSections.filter(
+    (sec) => sec.group === 'debug' || sec.label === 'Diagnostics & Coverage',
+  )
+  const hasSections = visibleSections.length > 0
+
+  function renderSectionLink(sec: SidebarReportSection, showCount: boolean) {
+    const isActive = workspaceMeta?.activeSection === sec.label
+    return (
+      <a
+        key={sec.label}
+        href={`#report-tab-${encodeURIComponent(sec.label)}`}
+        role="tab"
+        aria-selected={isActive}
+        aria-label={sec.label}
+        className={`fw-nav-btn${isActive ? ' active' : ''}`}
+        aria-current={isActive ? 'location' : undefined}
+        onClick={(event) => {
+          event.preventDefault()
+          onSelectReportSection?.(sec.label)
+        }}
+      >
+        <span className="fw-nav-icon" aria-hidden="true">
+          <SectionIcon label={sec.label} />
+        </span>
+        <span className="fw-nav-text">{sec.label}</span>
+        {showCount && sec.count != null && (
+          <span className={`fw-nav-count${sec.tone ? ` fw-nav-count-${sec.tone}` : ''}`} aria-hidden="true">
+            {sec.count.toLocaleString()}
+          </span>
+        )}
+      </a>
+    )
+  }
 
   return (
     <>
@@ -86,34 +133,13 @@ function renderSidebarBody({
         <div className="fw-nav-group fw-nav-group-sections">
           <div className="fw-nav-label">Workspace</div>
           <nav className="fw-nav-list" role="tablist" aria-orientation="vertical" aria-label="Report sections navigation">
-            {workspaceMeta!.reportSections!.map((sec) => {
-              const isActive = workspaceMeta?.activeSection === sec.label
-              return (
-                <a
-                  key={sec.label}
-                  href={`#report-tab-${encodeURIComponent(sec.label)}`}
-                  role="tab"
-                  aria-selected={isActive}
-                  aria-label={sec.label}
-                  className={`fw-nav-btn${isActive ? ' active' : ''}`}
-                  aria-current={isActive ? 'location' : undefined}
-                  onClick={(event) => {
-                    event.preventDefault()
-                    onSelectReportSection?.(sec.label)
-                  }}
-                >
-                  <span className="fw-nav-icon" aria-hidden="true">
-                    <SectionIcon label={sec.label} />
-                  </span>
-                  <span className="fw-nav-text">{sec.label}</span>
-                  {sec.count != null && (
-                    <span className={`fw-nav-count${sec.tone ? ` fw-nav-count-${sec.tone}` : ''}`} aria-hidden="true">
-                      {sec.count.toLocaleString()}
-                    </span>
-                  )}
-                </a>
-              )
-            })}
+            {mainSections.map((sec) => renderSectionLink(sec, true))}
+            {debugSections.length > 0 && (
+              <div className={styles.debugSection} role="group" aria-label="Parser and debug sections">
+                <div className={styles.debugLabel}>PARSER / DEBUG</div>
+                {debugSections.map((sec) => renderSectionLink(sec, false))}
+              </div>
+            )}
           </nav>
         </div>
       )}

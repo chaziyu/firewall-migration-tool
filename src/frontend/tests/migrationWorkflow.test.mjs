@@ -50,17 +50,31 @@ test('sidebar renders monochrome sections when loaded and hides wordmark when co
   assert.ok(!JSON.stringify(collapsedTree).includes('MIGRATION TOOL'))
 })
 
-test('layout starts with sidebar collapsed and toggles desktop collapse and mobile drawer', async () => {
+test('layout hides sidebar on landing and toggles desktop collapse and mobile drawer when workspace is active', async () => {
   const harness = component('../src/components/layout/AppLayout.tsx', 'AppLayout', {
     './PageHeader': { PageHeader: 'PageHeader' },
     './Sidebar': { Sidebar: 'Sidebar' },
   })
+  const landingTree = await harness.render({
+    view: 'report',
+    liveDeviceAccess: false,
+    onViewChange: () => { },
+    page: { title: 'Configuration Report', description: 'Desc' },
+    theme: 'light',
+    onNewWorkspace: () => { },
+    onToggleTheme: () => { },
+  })
+  assert.equal(elements(landingTree).find((node) => node.type === 'Sidebar'), undefined)
+  assert.equal(elements(landingTree).find((node) => node.type === 'PageHeader').props.onCollapseClick, undefined)
+
+  const workspaceMeta = { vendorLabel: 'FortiGate', filename: 'fw.conf' }
   let tree = await harness.render({
     view: 'report',
     liveDeviceAccess: false,
     onViewChange: () => { },
     page: { title: 'Configuration Report', description: 'Desc' },
     theme: 'light',
+    workspaceMeta,
     onNewWorkspace: () => { },
     onToggleTheme: () => { },
   })
@@ -75,6 +89,7 @@ test('layout starts with sidebar collapsed and toggles desktop collapse and mobi
     onViewChange: () => { },
     page: { title: 'Configuration Report', description: 'Desc' },
     theme: 'light',
+    workspaceMeta,
     onNewWorkspace: () => { },
     onToggleTheme: () => { },
   })
@@ -86,6 +101,7 @@ test('layout starts with sidebar collapsed and toggles desktop collapse and mobi
     onViewChange: () => { },
     page: { title: 'Configuration Report', description: 'Desc' },
     theme: 'light',
+    workspaceMeta,
     onNewWorkspace: () => { },
     onToggleTheme: () => { },
   })
@@ -97,6 +113,7 @@ test('layout starts with sidebar collapsed and toggles desktop collapse and mobi
     onViewChange: () => { },
     page: { title: 'Configuration Report', description: 'Desc' },
     theme: 'light',
+    workspaceMeta,
     onNewWorkspace: () => { },
     onToggleTheme: () => { },
   })
@@ -194,7 +211,7 @@ function component(file, name, modules, { strictEffectReplay = false } = {}) {
     if (key === './components/MigrationSetUpload') return { MigrationSetUpload: 'SetUpload' }
     if (key === './components/MigrationConversionSettings') return { MigrationConversionSettings: 'ConversionSettings' }
     if (key === './components/MigrationIssueWorkspace') return { MigrationIssueWorkspace: 'IssueWorkspace' }
-    if (key === './UpdateChecker') return { UpdateChecker: 'UpdateChecker' }
+    if (key.endsWith('/UpdateChecker') || key === './UpdateChecker') return { UpdateChecker: 'UpdateChecker' }
     if (key === '../chat/ConfigChatWidget') return { ConfigChatWidget: 'ConfigChatWidget' }
     if (key === '../migration/fortigateToJuniperSrx/MigrationWorkflow') return { JuniperSRXMigrationWorkflow: 'JuniperSRX' }
     if (key === '../migration/fortigateToCiscoAsa/MigrationWorkflow') return { CiscoAsaMigrationWorkflow: 'CiscoAsa' }
