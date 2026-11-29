@@ -1,3 +1,49 @@
+.report-details.fw-inspector-drawer:not(.report-details-mobile) {
+  width: clamp(560px, 60vw, 960px);
+  max-width: calc(100vw - 36px);
+  background: var(--surface);
+  border-color: var(--line-strong);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .report-details.fw-inspector-drawer[open]:not(.report-details-mobile) {
+    animation: fwDrawerSlideIn var(--duration-panel) var(--ease-out);
+  }
+
+  .report-details.fw-inspector-drawer.report-details-mobile[open] {
+    animation: fwDialogFadeIn var(--duration-base) var(--ease-out);
+  }
+}
+
+@keyframes fwDrawerSlideIn {
+  from {
+    opacity: 0;
+    transform: translateX(18px);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
+@keyframes fwDialogFadeIn {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.fw-drawer-key-hint {
+  margin-left: auto;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: var(--text-muted);
+}
+
 .report-details .fw-kv-row:has(> .fw-kv-row-val > .report-nested) {
   flex-direction: column;
   align-items: stretch;

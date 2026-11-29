@@ -102,18 +102,19 @@ test('report table keeps a stable scroll viewport and row details', () => {
   try {
     const hooks = { useRef: () => ({ current: table }), useState: () => [undefined, () => {}], useEffect: (callback) => callback() }
     const exports = loadSourceReport(hooks, { extraExports: ['SourceRowsTable'] })
-    const tree = exports.SourceRowsTable({ rows: [{ name: 'port1' }], columns: ['name'], onSelect(row) { selected = row } })
+    const wrapper = exports.SourceRowsTable({ rows: [{ name: 'port1' }], columns: ['name'], onSelect(row) { selected = row } })
+    const tree = typeof wrapper.type === 'function' ? wrapper.type(wrapper.props) : wrapper
     const rendered = nodes(tree)
-    const tableWrap = rendered.find((node) => node.props.className === 'report-table-wrap')
+    const tableWrap = rendered.find((node) => String(node.props?.className ?? '').includes('report-table-wrap'))
     assert.equal(tableWrap.props.role, 'region')
     assert.equal(tableWrap.props.tabIndex, 0)
     assert.equal(tableWrap.props.style, undefined)
     assert.deepEqual(listeners, [], 'Table height does not listen for page scroll or resize')
     assert.equal(observerCreated, false, 'Table height does not use ResizeObserver')
-    const identity = rendered.find((node) => node.props.className === 'report-identity-content')
-    const details = nodes(identity).find((node) => node.props['aria-label'] === 'Details for port1')
-    details.props.onClick()
-    assert.equal(selected.name, 'port1', 'Rows retain their Details action')
+    const identityCell = rendered.find((node) => String(node.props?.className ?? '').includes('report-identity') && node.type === 'td')
+    const identityBtn = nodes(identityCell).find((node) => node.type === 'button')
+    identityBtn.props.onClick()
+    assert.equal(selected.name, 'port1', 'Clicking the primary identity cell selects the row')
 
     const css = readFileSync(new URL('../src/App.css', import.meta.url), 'utf8')
     const tableRule = css.match(/\.source-report \.report-table-wrap\s*\{([^}]*)\}/)?.[1] ?? ''
@@ -137,35 +138,47 @@ test('large report tables virtualize on initial mount before viewport measuremen
   }
   const exports = loadSourceReport(hooks, { extraExports: ['SourceRowsTable'] })
   const rows = Array.from({ length: 5209 }, (_, index) => ({ name: `addr-${index}`, vdom: 'root' }))
-  const tree = exports.SourceRowsTable({ rows, columns: ['name', 'vdom'], selected: null, hasSource: true, topology: false, onSelect() {} })
-  const renderedRows = nodes(tree).filter((node) => node.type === 'tr' && node.props.className !== 'report-virtual-spacer')
+  const wrapper = exports.SourceRowsTable({ rows, columns: ['name', 'vdom'], selected: null, hasSource: true, topology: false, onSelect() {} })
+  const tree = typeof wrapper.type === 'function' ? wrapper.type(wrapper.props) : wrapper
+  const renderedRows = nodes(tree).filter((node) => node.type === 'tr' && !String(node.props.className ?? '').includes('report-virtual-spacer'))
   assert.ok(renderedRows.length > 1 && renderedRows.length < 50, `Expected bounded initial window, got ${renderedRows.length} rows`)
 })
 
-test('FortiGate reports always expose WiFi & Switch and all seven core tabs even when empty', () => {
+test('FortiGate WiFi & Switch hides empty (0) tabs behind + Show empty tabs toggle', () => {
   const { hooks, resetCursor, isPending, clearPending } = createHookHarness()
   const exports = loadSourceReport(hooks, { overrides: { './ReportDetails': { ReportDetails: 'ReportDetails' } } })
   const data = { vendor: 'fortigate', sections: { wireless_wtps: [], wireless_vaps: [], wtp_profiles: [], wids_profiles: [], managed_switches: [], switch_port_policies: [], nac_policies: [] } }
   let activeSection = 'WiFi & Switch'
-  let tree
-  let attempts = 0
-  do {
-    assert.ok(++attempts < 25, 'Report entered a render loop')
-    clearPending()
-    resetCursor()
-    tree = exports.SourceReport({
-      data,
-      activeSection,
-      onSectionChange(next) { activeSection = next },
-      excelProfile: 'fast',
-      onExcelProfileChange() {},
-      exporting: false,
-      exportStatus: '',
-      onExport() {},
-    })
-  } while (isPending())
-  const rendered = nodes(tree)
-  const tabs = rendered.filter((node) => node.props.role === 'tab' && String(node.props.id ?? '').startsWith('subsection-tab-'))
+  const render = () => {
+    let tree
+    let attempts = 0
+    do {
+      assert.ok(++attempts < 25, 'Report entered a render loop')
+      clearPending()
+      resetCursor()
+      tree = exports.SourceReport({
+        data,
+        activeSection,
+        onSectionChange(next) { activeSection = next },
+        excelProfile: 'fast',
+        onExcelProfileChange() {},
+        exporting: false,
+        exportStatus: '',
+        onExport() {},
+      })
+    } while (isPending())
+    return nodes(tree)
+  }
+
+  let rendered = render()
+  let tabs = rendered.filter((node) => node.props.role === 'tab' && String(node.props.id ?? '').startsWith('subsection-tab-'))
+  assert.equal(tabs.length, 0)
+  const toggleBtn = rendered.find((node) => node.type === 'button' && String(node.props.className ?? '').includes('fw-empty-tabs-toggle'))
+  assert.equal(String(toggleBtn.props.children), '+ Show empty tabs (7)')
+
+  toggleBtn.props.onClick()
+  rendered = render()
+  tabs = rendered.filter((node) => node.props.role === 'tab' && String(node.props.id ?? '').startsWith('subsection-tab-'))
   assert.deepEqual(
     tabs.map((node) => node.props.id),
     [
@@ -181,7 +194,7 @@ test('FortiGate reports always expose WiFi & Switch and all seven core tabs even
   assert.ok(tabs.every((node) => String(node.props.children).includes('(0)')))
 })
 
-test('FortiGate Interfaces & Network always shows SD-WAN tab and renders FCR-style SD-WAN sections', async () => {
+test('FortiGate Interfaces & Network hides SD-WAN (0) behind toggle and shows SD-WAN when populated', async () => {
   const { hooks, resetCursor, isPending, clearPending } = createHookHarness()
   const exports = loadSourceReport(hooks, { overrides: { './ReportDetails': { ReportDetails: 'ReportDetails' } } })
 
@@ -208,9 +221,14 @@ test('FortiGate Interfaces & Network always shows SD-WAN tab and renders FCR-sty
     return nodes(tree)
   }
 
-  const emptyRendered = renderTree(emptyData)
+  let emptyRendered = renderTree(emptyData)
+  assert.equal(emptyRendered.find((node) => node.props.id === 'subsection-tab-sdwan'), undefined)
+  const emptyToggle = emptyRendered.find((node) => node.type === 'button' && String(node.props.className ?? '').includes('fw-empty-tabs-toggle'))
+  assert.equal(String(emptyToggle.props.children), '+ Show empty tabs (1)')
+  emptyToggle.props.onClick()
+  emptyRendered = renderTree(emptyData)
   const sdwanTabEmpty = emptyRendered.find((node) => node.props.id === 'subsection-tab-sdwan')
-  assert.ok(sdwanTabEmpty, 'SD-WAN tab should always be visible for FortiGate Interfaces & Network')
+  assert.ok(sdwanTabEmpty, 'SD-WAN (0) appears after toggling empty tabs')
   assert.equal(String(sdwanTabEmpty.props.children), 'SD-WAN (0)')
 
   const sdwanRows = [{

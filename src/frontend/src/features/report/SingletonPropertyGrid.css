@@ -1,0 +1,110 @@
+.fw-singleton-grid-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.fw-singleton-card {
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+  background: var(--surface);
+  padding: 14px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.fw-singleton-title {
+  margin: 0;
+  font-size: 11.5px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--text-muted);
+  padding-bottom: 8px;
+  border-bottom: 1px solid var(--line-divider);
+}
+
+.fw-singleton-kv {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px 12px;
+}
+
+.fw-singleton-subtable-wrap {
+  overflow-x: auto;
+  max-height: 360px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+}
+
+.fw-singleton-subtable {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13px;
+}
+
+.fw-singleton-subtable th {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  background: var(--surface-muted);
+  color: var(--text-muted);
+  font-size: 11px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  text-align: left;
+  padding: 7px 12px;
+  border-bottom: 1px solid var(--line);
+  white-space: nowrap;
+}
+
+.fw-singleton-subtable td {
+  padding: 7px 12px;
+  border-bottom: 1px solid var(--line-divider);
+  color: var(--text-main);
+  vertical-align: middle;
+}
+
+.fw-singleton-subtable tbody tr:last-child td {
+  border-bottom: 0;
+}
+
+.fw-singleton-subtable tbody tr:hover td {
+  background: var(--surface-muted);
+}
+
+.fw-singleton-empty-heading {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.fw-singleton-empty-caret {
+  display: inline-block;
+  font-size: 11px;
+  color: var(--text-muted);
+  transition: transform var(--duration-fast) var(--ease-standard);
+}
+
+.fw-singleton-empty-details[open] .fw-singleton-empty-caret {
+  transform: rotate(90deg);
+}
+
+.fw-singleton-empty-details > .ui-collapsible-summary:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+  border-radius: calc(var(--radius-sm) - 2px);
+}
+
+.fw-singleton-empty-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+@media (max-width: 720px) {
+  .fw-singleton-kv {
+    grid-template-columns: 1fr;
+  }
+}

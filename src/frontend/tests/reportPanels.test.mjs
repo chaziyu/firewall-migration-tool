@@ -136,7 +136,7 @@ const reportProps = (vendor) => ({
   onExport: () => {},
 })
 
-test('PmLookupPanel renders status filters, legend, and checklist rows without top hero card', async () => {
+test('PmLookupPanel renders triage/report sorting, neutral accent rows, and Copy Finding without top hero card', async () => {
   const { PmLookupPanel } = await vite.load('/src/features/report/PmLookupPanel.tsx')
   const html = renderToStaticMarkup(createElement(PmLookupPanel, {
     vendor: 'fortigate',
@@ -149,25 +149,27 @@ test('PmLookupPanel renders status filters, legend, and checklist rows without t
   assert.ok(html.includes('Warn (1)'))
   assert.ok(html.includes('Fail (1)'))
   assert.ok(html.includes('Info (1)'))
-  assert.ok(html.includes('Export Excel'))
-  assert.ok(html.includes('row-success'))
-  assert.ok(html.includes('row-danger'))
-  assert.ok(html.includes('row-warn'))
-  assert.ok(html.includes('row-info'))
+  assert.ok(html.includes('Triage Order'))
+  assert.ok(html.includes('Report Order'))
+  assert.ok(!html.includes('PM Excel'))
+  assert.ok(!html.includes('⬇ CSV'))
+  assert.ok(html.includes('Copy Finding'))
+  assert.ok(html.includes('fw-pm-row-pass'))
+  assert.ok(html.includes('fw-pm-row-fail'))
+  assert.ok(html.includes('fw-pm-row-warn'))
+  assert.ok(html.includes('fw-pm-row-info'))
+  assert.ok(!html.includes('row-success'))
   assert.ok(html.includes('Yes (Onboard SSD)'))
 })
 
-test('PmLookupPanel filters rows by status chip and search text', () => {
+test('PmLookupPanel sorts in triage order by default, groups in report order, and filters rows', () => {
   const { hooks, resetCursor } = createHookHarness()
   const modExports = loadCjs('../src/features/report/PmLookupPanel.tsx', {
     react: hooks,
     'react/jsx-runtime': jsxRuntime,
-    '../source/sourceApi': { fetchPmLookup: async () => SAMPLE_PM, downloadPmLookupExcel: async () => new Blob() },
-    '../../utils/desktop': { saveBlobWithFallback: async () => ({ status: 'downloaded', filename: 'fortigate_pm_lookup.xlsx' }) },
-    './reportPresentation': presentation,
+    '../source/sourceApi': { fetchPmLookup: async () => SAMPLE_PM },
     '../../components/common/ErrorBanner': { ErrorBanner: 'ErrorBanner' },
     '../../components/common/LoadingState': { LoadingState: 'LoadingState' },
-    '../../components/common/Toast': { Toast: 'Toast' },
   })
   const render = () => {
     resetCursor()
@@ -180,6 +182,17 @@ test('PmLookupPanel filters rows by status chip and search text', () => {
 
   let tree = render()
   assert.equal(tree.filter((n) => n.type === 'tr').length, 5) // header + 4 rows
+  const bodyRows = tree.filter((n) => n.type === 'tr' && String(n.props?.className ?? '').startsWith('fw-pm-row-'))
+  assert.deepEqual(
+    bodyRows.map((tr) => nodes(tr).find((n) => n.type === 'td')?.props?.children),
+    ['3.1', '6.5', '6.7', '1.1'],
+  )
+
+  const reportBtn = tree.find((n) => n.type === 'button' && n.props?.children === 'Report Order')
+  reportBtn.props.onClick()
+  tree = render()
+  const groupTitles = tree.filter((n) => n.type === 'span' && n.props?.className === 'fw-pm-group-title')
+  assert.equal(groupTitles.length, 3)
 
   const failBtn = tree.find((n) => n.type === 'button' && Array.isArray(n.props.children) && n.props.children[0] === 'Fail')
   failBtn.props.onClick()
@@ -575,14 +588,33 @@ test('VPN inspector subsection and labels integrate cleanly in reportPresentatio
         zones: ['VPN-ZONE'],
         phase2_count: 1,
         route_count: 1,
-        policy_count: 1,
-        finding_count: 1,
+        policy_count: 2,
+        finding_count: 2,
         phase1: { ike_version: '2', proposal: ['aes256-sha256'], dh_groups: [14] },
         phase2: [{ name: 'p2', local_selector: '10.10.1.0/24', remote_selector: '172.16.50.0/24' }],
         binding: { tunnel_interface: 'vpn-hq', zones: ['VPN-ZONE'], virtual_router: 'VDOM root' },
         routes: [{ route_id: 1, destination: '172.16.50.0/24', device: 'vpn-hq' }],
-        policies: [{ policy_id: 10, name: 'Allow-VPN', action: 'accept', nat: 'enable', status: 'enable' }],
-        findings: [{ severity: 'warning', code: 'ACCIDENTAL_NAT', message: 'NAT enabled on VPN policy' }],
+        policies: [
+          { policy_id: 10, name: 'Allow-VPN', action: 'accept', nat: 'enable', status: 'enable' },
+          { policy_id: 11, name: 'Allow-VPN-2', action: 'accept', nat: 'disable', status: 'enable' },
+        ],
+        findings: [
+          { severity: 'warning', code: 'ACCIDENTAL_NAT', message: 'NAT enabled on policy 10' },
+          { severity: 'warning', code: 'ACCIDENTAL_NAT', message: 'NAT enabled on policy 11' },
+        ],
+      },
+      {
+        health: 'healthy',
+        name: 'vpn-branch',
+        vdom: 'root',
+        remote_gateway: '198.51.100.2',
+        ike_version: '2',
+        tunnel_interface: 'vpn-branch',
+        zones: ['VPN-ZONE'],
+        phase2_count: 1,
+        route_count: 0,
+        policy_count: 0,
+        finding_count: 0,
       },
     ],
     vpn_tunnels: [{ name: 'vpn-hq' }],
@@ -591,13 +623,24 @@ test('VPN inspector subsection and labels integrate cleanly in reportPresentatio
   assert.ok(vpnGroup)
   assert.equal(vpnGroup.subsections[0].key, 'vpn_inspector')
 
-  const vpnHtml = renderToStaticMarkup(createElement(VpnInspectorView, {
+  const tableHtml = renderToStaticMarkup(createElement(VpnInspectorView, {
     rows: vpnGroup.subsections[0].rows,
     vendor: 'fortigate',
   }))
-  assert.ok(vpnHtml.includes('vpn-hq'))
-  assert.ok(vpnHtml.includes('ACCIDENTAL_NAT'))
-  assert.ok(vpnHtml.includes('Layer 4'))
+  assert.ok(tableHtml.includes('vpn-hq'))
+  assert.ok(tableHtml.includes('fw-vpn-health-dot'))
+  assert.ok(!tableHtml.includes('fw-vpn-drawer'), 'Drawer stays closed until a tunnel is selected')
+
+  const drawerHtml = renderToStaticMarkup(createElement(VpnInspectorView, {
+    rows: vpnGroup.subsections[0].rows,
+    vendor: 'fortigate',
+    initialSelectedName: 'vpn-hq',
+  }))
+  assert.ok(drawerHtml.includes('fw-vpn-drawer'))
+  assert.ok(drawerHtml.includes('Accidental NAT detected on 2 referencing policies'))
+  assert.ok(drawerHtml.includes('Phase 1 &amp; 2 Selectors (1)'))
+  assert.ok(drawerHtml.includes('Interface &amp; Routing (1)'))
+  assert.ok(drawerHtml.includes('Firewall Policies (2)'))
 
   const searchHtml = renderToStaticMarkup(createElement(WhereUsedPanel, {
     vendor: 'fortigate',

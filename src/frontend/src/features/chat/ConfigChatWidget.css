@@ -16,7 +16,7 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  transition: background 0.15s ease, border-color 0.15s ease;
+  transition: background-color var(--duration-fast) var(--ease-standard), border-color var(--duration-fast) var(--ease-standard);
 }
 
 .fw-chat-fab:hover {
@@ -33,18 +33,52 @@
 
 .fw-chat-panel {
   position: fixed;
-  bottom: 92px;
-  right: 24px;
+  top: 58px;
+  right: 16px;
   z-index: 9998;
-  background: var(--surface, #ffffff);
+  background: var(--surface);
   border: 1px solid var(--line-strong);
-  border-radius: 16px;
-  box-shadow: 0 20px 60px rgba(0, 0, 0, 0.38);
+  border-radius: 12px;
+  box-shadow: var(--shadow-popover);
   display: flex;
   flex-direction: column;
   overflow: hidden;
-  max-width: 94vw;
-  max-height: 84vh;
+  max-width: calc(100vw - 32px);
+  max-height: calc(100dvh - 76px);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .fw-chat-backdrop {
+    animation: fwChatBackdropIn var(--duration-base) var(--ease-out);
+  }
+
+  .fw-chat-panel:not(.size-overlay) {
+    animation: fwChatPopoverIn var(--duration-base) var(--ease-out);
+  }
+
+  .fw-chat-panel.size-overlay {
+    animation: fwChatBackdropIn var(--duration-base) var(--ease-out);
+  }
+}
+
+@keyframes fwChatPopoverIn {
+  from {
+    opacity: 0;
+    transform: translateY(-6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes fwChatBackdropIn {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
 }
 
 .fw-chat-panel.size-compact { width: 370px; height: 480px; }

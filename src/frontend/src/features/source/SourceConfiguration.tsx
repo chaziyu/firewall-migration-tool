@@ -15,6 +15,7 @@ import { detectUploadKind } from './autoDetect'
 import type { SourcePreviewData, SourceVendor } from './types'
 import { saveBlobWithFallback } from '../../utils/desktop'
 import { ConfigChatWidget } from '../chat/ConfigChatWidget'
+import { UpdateChecker } from '../../components/layout/UpdateChecker'
 import './SourceConfiguration.css'
 
 export type WorkflowView = 'report' | 'collect' | 'migration'
@@ -54,6 +55,7 @@ export function SourceConfiguration({
   )
   const [error, setError] = useState<string | null>(null)
   const [searchOpen, setSearchOpen] = useState(false)
+  const [chatOpen, setChatOpen] = useState(false)
   const analysisRequest = useRef(0)
   const exportRequest = useRef(0)
   const exportController = useRef<AbortController | null>(null)
@@ -206,6 +208,7 @@ export function SourceConfiguration({
     setExportError(null)
     setExporting(false)
     setSearchOpen(false)
+    setChatOpen(false)
     exportRequest.current++
     analysisRequest.current++
     if (tsfSessionIdRef.current) {
@@ -273,6 +276,8 @@ export function SourceConfiguration({
       canSearch,
       excelProfile,
       exporting,
+      chatOpen,
+      onToggleChat: () => setChatOpen((current) => !current),
       onOpenSearch: () => setSearchOpen(true),
       onExcelProfileChange: setExcelProfile,
       onExportExcel: () => void exportWorkbook(),
@@ -283,6 +288,7 @@ export function SourceConfiguration({
     canSearch,
     excelProfile,
     exporting,
+    chatOpen,
     setExcelProfile,
     exportWorkbook,
   ])
@@ -405,6 +411,7 @@ export function SourceConfiguration({
           <p className="fw-landing-caption">
             Files are processed in ephemeral session memory and cleared automatically when the workspace resets or expires.
           </p>
+          <UpdateChecker collapsed={false} />
         </section>
       )}
 
@@ -447,6 +454,9 @@ export function SourceConfiguration({
           vendor={vendorDisplay}
           filename={String(preview.source_evidence?.source_name || file?.name || 'config')}
           preview={preview}
+          open={chatOpen}
+          onOpenChange={setChatOpen}
+          hideFloatingTrigger
         />
       )}
     </main>

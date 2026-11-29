@@ -10,7 +10,7 @@ const vite = createSharedVite()
 before(() => vite.beforeHook())
 after(() => vite.afterHook())
 
-test('configuration summary renders each count once, preserves missing and zero values, and keeps informational rows plain', async () => {
+test('configuration summary renders 8 tiles once, preserves missing and zero values, and keeps informational rows plain', async () => {
   const { SourceReport } = await vite.load('/src/features/report/SourceReport.tsx')
   const render = (data) => renderToStaticMarkup(createElement(SourceReport, {
     data, excelProfile: 'fast', onExcelProfileChange() { }, exporting: false, exportStatus: '', onExport() { },
@@ -18,26 +18,25 @@ test('configuration summary renders each count once, preserves missing and zero 
   const data = { vendor: 'fortigate', summary: { objects: { policies: 1724, interfaces: 83, addresses: 6000, address_groups: 100, services: 100, service_groups: 56 }, unsupported_count: 2 }, sections: { schedules: [], nat: [{}, {}], routes: [{}], vpn_tunnels: [{}], unresolved_references: [] } }
   const beforeData = structuredClone(data)
   const html = render(data)
-  const table = html.match(/<table class="configuration-summary"[\s\S]*?<\/table>/)[0]
-  const rows = [...table.matchAll(/<tr[^>]*>([\s\S]*?)<\/tr>/g)].slice(1).map((match) => match[1])
-  const labels = ['Policies', 'Address/service objects', 'Interfaces', 'Schedules', 'NAT', 'Routes', 'VPN', 'Unresolved references', 'Unsupported / source-only']
-  const values = [1724, 6256, 83, 0, 2, 1, 1, 0, 2]
-  assert.equal(rows.length, labels.length)
-  rows.forEach((row, index) => {
-    assert.ok(row.includes(`>${labels[index]}<`))
-    assert.ok(row.includes(`<td>${values[index].toLocaleString()}</td>`))
-    assert.equal(row.includes('<button'), index < 8)
-    assert.equal(row.includes('›'), index < 8)
+  const strip = html.match(/<div class="fw-summary-strip"[\s\S]*?<\/section>/)[0]
+  const tiles = [...strip.matchAll(/<(button|div)[^>]*class="fw-summary-tile[^"]*"[^>]*>([\s\S]*?)<\/\1>/g)]
+  const labels = ['Policies', 'Objects', 'Interfaces', 'Schedules', 'NAT', 'Routes', 'VPN', 'Unresolved Refs']
+  const values = [1724, 6256, 83, 0, 2, 1, 1, 0]
+  assert.equal(tiles.length, labels.length)
+  tiles.forEach((tile, index) => {
+    assert.ok(tile[2].includes(`>${labels[index]}<`))
+    assert.ok(tile[2].includes(`>${values[index].toLocaleString()}<`))
+    assert.equal(tile[1], 'button')
+    assert.ok(tile[2].includes('›'))
   })
+  assert.ok(html.includes('Unsupported / source-only: 2'))
   assert.ok(!html.includes('About these counts'))
-  assert.ok(!table.includes('Review findings'))
-  assert.ok(!table.includes('configuration-summary-warning'))
+  assert.ok(!strip.includes('Review findings'))
+  assert.ok(!strip.includes('is-warning'))
   const missing = render({ vendor: 'fortigate' })
-  const missingTable = missing.match(/<table class="configuration-summary"[\s\S]*?<\/table>/)[0]
-  assert.equal((missingTable.match(/Not reported/g) ?? []).length, 7)
-  assert.ok(!missingTable.includes('Unresolved references'))
-  assert.ok(!missingTable.includes('Unsupported / source-only'))
-  assert.match(render({ vendor: 'fortigate', sections: { unresolved_references: [{}] } }), /class="configuration-summary-warning"/)
+  const missingStrip = missing.match(/<div class="fw-summary-strip"[\s\S]*?<\/section>/)[0]
+  assert.equal((missingStrip.match(/>—</g) ?? []).length, 8)
+  assert.match(render({ vendor: 'fortigate', sections: { unresolved_references: [{}] } }), /fw-summary-tile is-warning/)
   assert.deepEqual(data, beforeData)
   const { SourceOverview } = await vite.load('/src/features/source/SourceOverview.tsx')
   for (const count of [0, 1, 2]) {
@@ -73,11 +72,11 @@ test('summary buttons retain their section and subsection destinations', () => {
     }))
   }
   for (const [label, section, subsection] of [
-    ['Policies', 'Policies & NAT', 'policies'], ['Address/service objects', 'Objects', 'addresses'], ['Interfaces', 'Interfaces & Network', 'interfaces'],
-    ['Schedules', 'Objects', 'schedules'], ['NAT', 'Policies & NAT', 'nat'], ['Routes', 'Interfaces & Network', 'routes'], ['VPN', 'VPN'], ['Unresolved references', 'Diagnostics & Coverage', 'unresolved_references'],
+    ['Policies', 'Policies & NAT', 'policies'], ['Objects', 'Objects', 'addresses'], ['Interfaces', 'Interfaces & Network', 'interfaces'],
+    ['Schedules', 'Objects', 'schedules'], ['NAT', 'Policies & NAT', 'nat'], ['Routes', 'Interfaces & Network', 'routes'], ['VPN', 'VPN'], ['Unresolved Refs', 'Diagnostics & Coverage', 'unresolved_references'],
   ]) {
     const tree = render()
-    tree.find((node) => node.type === 'button' && node.props.children === label).props.onClick()
+    tree.find((node) => node.type === 'button' && nodes(node).some((child) => child.props?.children === label)).props.onClick()
     assert.equal(activeSection, section)
     const next = render()
     assert.ok(next.some((node) => node.props.role === 'tabpanel' && node.props['aria-label'] === section))
@@ -146,7 +145,7 @@ test('FortiGate source sections are reachable with useful columns and preserve s
     assert.ok(fields.some(([name]) => name === column))
     assert.ok(reportSearchText(subsection.rows[0]).includes(key === 'administrators' ? 'operator' : 'branch'))
   }
-  assert.equal(cellSummary(sections.ip_pools[0].type), 'Not reported')
+  assert.equal(cellSummary(sections.ip_pools[0].type), '—')
   assert.equal(cellSummary(sections.dhcp_servers[0].lease_time), '0')
   assert.equal(fieldLabel('vips'), 'Virtual IPs')
   assert.deepEqual(sections, before)
@@ -276,11 +275,13 @@ test('cached search preserves source and validation filtering across scopes and 
 test('preferred columns are vendor/subsection specific; all safe late fields stay selectable without changing rule order', () => {
   const rows = [{ policy_id: 9, vdom: 'root', name: 'first', source_addresses: ['all'], nat: false, password: 'synthetic-secret' }, { policy_id: 1, late_field: 0, status: null }]
   const before = structuredClone(rows)
-  assert.deepEqual(defaultColumns(rows, 'policies', 'fortigate'), ['policy_id', 'name', 'vdom', 'source_addresses', 'status'])
+  assert.deepEqual(defaultColumns(rows, 'policies', 'fortigate'), ['policy_id', 'name', 'source_addresses', 'status'])
+  const multiVdomRows = [{ policy_id: 9, vdom: 'root', name: 'first', source_addresses: ['all'], status: null }, { policy_id: 1, vdom: 'branch', status: null }]
+  assert.deepEqual(defaultColumns(multiVdomRows, 'policies', 'fortigate'), ['policy_id', 'name', 'vdom', 'source_addresses', 'status'])
   assert.ok(rowColumns(rows, 'policies', 'fortigate').includes('late_field'))
   assert.ok(rowColumns(rows, 'policies', 'fortigate').includes('nat'))
   assert.ok(!rowColumns(rows, 'policies', 'fortigate').includes('password'))
-  assert.deepEqual(defaultColumns(rows, 'policies', 'unknown'), rowColumns(rows).slice(0, 8))
+  assert.deepEqual(defaultColumns(rows, 'policies', 'unknown'), rowColumns(rows).filter((c) => c !== 'vdom').slice(0, 8))
   assert.deepEqual(rowColumns([{ 'Source section': 'unknown' }]), ['Source section'])
   assert.deepEqual(rows, before)
 })
@@ -289,8 +290,8 @@ test('cell summaries show useful list values and retain explicit empty/false/zer
   assert.equal(cellSummary(['all']), 'all')
   assert.equal(cellSummary(['HTTPS', 'DNS', 'SSH', 'PING']), 'HTTPS, DNS +2 more')
   for (const value of [false, 0, '', []]) assert.equal(cellSummary(value), compactValue(value))
-  assert.equal(cellSummary(null), 'Not reported')
-  assert.equal(cellSummary(undefined), 'Not reported')
+  assert.equal(cellSummary(null), '—')
+  assert.equal(cellSummary(undefined), '—')
   assert.notEqual(compactValue(null), compactValue(undefined))
   assert.equal(cellSummary([{ name: 'safe', token: 'synthetic-secret' }]), '1 fields')
 })
@@ -519,7 +520,7 @@ test('systemOverviewItems extracts FortiGate, PAN-OS, and missing system metadat
   }
   assert.deepEqual(systemOverviewItems(fortigateData), [
     { label: 'Hostname', value: 'myinfuatforti1' },
-    { label: 'WAN IP / Netmask', value: '103.230.127.147/255.255.255.0', detail: null },
+    { label: 'WAN IP / Netmask', value: '103.230.127.147/255.255.255.0', detail: 'Interface: wan1' },
     { label: 'Primary DNS', value: '1.1.1.1', detail: 'Secondary: 8.8.8.8' },
     { label: 'Serial Number', value: 'FG100E4Q17003638' },
     { label: 'Firmware Version', value: '7.2.13' },
@@ -530,11 +531,11 @@ test('systemOverviewItems extracts FortiGate, PAN-OS, and missing system metadat
     sections: {
       interfaces: [
         { name: 'wan1', ip: '0.0.0.0 0.0.0.0', status: 'down' },
-        { name: 'wan2', ip: '198.51.100.2 255.255.255.252', status: 'up' },
+        { name: 'wan2', ip: 'ource static any any destination static |103.230.127.57 |192.168.166.223', status: 'up' },
       ],
     },
   }
-  assert.equal(systemOverviewItems(multiWanFallback)[1].value, '198.51.100.2/255.255.255.252')
+  assert.equal(systemOverviewItems(multiWanFallback)[1].value, '103.230.127.57, 192.168.166.223')
 
   const panosData = {
     vendor: 'palo_alto',
@@ -639,7 +640,7 @@ test('Overview renders LifecycleCard and HA details; extendedSystemOverviewItems
 
   const html = renderToStaticMarkup(createElement(SourceReport, {
     data: fgData,
-    excelProfile: 'fast', onExcelProfileChange() {}, exporting: false, exportStatus: '', onExport() {},
+    excelProfile: 'fast', onExcelProfileChange() { }, exporting: false, exportStatus: '', onExport() { },
   }))
   assert.ok(html.includes('id="fg_lifecycle_card"'), 'Overview renders LifecycleCard')
   assert.ok(html.includes('id="fg_lifecycle_badge"'), 'LifecycleCard renders unique lifecycle badge id')
@@ -675,10 +676,11 @@ test('reportPresentation parity: PA HA group.mode, device_setup advanced_routing
 
   const paExt = extendedSystemOverviewItems(paData)
   assert.equal(paExt.find((i) => i.label === 'Default Gateway').value, '10.0.0.254')
+  assert.equal(paExt.find((i) => i.label === 'Advanced Routing').value, 'On')
+  assert.equal(paExt.find((i) => i.label === 'Duplicate IP Detect').value, 'Enable')
 
   const hero = applianceHeroInfo(paData, 'Palo Alto PAN-OS')
-  assert.ok(hero.badges.some((b) => b.text === 'Advanced Routing: On'))
-  assert.ok(hero.badges.some((b) => b.text === 'Duplicate IP: Enable'))
+  assert.equal(hero.badges.length, 0)
 
   const fgMgmtData = {
     vendor: 'fortigate',
@@ -758,4 +760,99 @@ test('SD-WAN groups under Interfaces & Network after interface_topology rather t
     ['interfaces', 'interface_topology', 'sdwan', 'routes'],
   )
   assert.equal(fieldLabel('sdwan'), 'SD-WAN')
+})
+
+test('System & Logs singletons render KeyValueGrid with FortiOS decoding while multi-row sections stay tables, and many tabs wrap directly without More dropdown', async () => {
+  const { SourceReport } = await vite.load('/src/features/report/SourceReport.tsx')
+  const sysHtml = renderToStaticMarkup(createElement(SourceReport, {
+    data: {
+      vendor: 'fortigate',
+      sections: {
+        system_global: [{ hostname: 'fg-edge', timezone: '57', admintimeout: 60, admin_sport: 8443 }],
+        snmp_communities: [{ id: 1, vdom: 'root' }, { id: 2, vdom: 'root' }],
+      },
+    },
+    activeSection: 'System & Logs',
+    excelProfile: 'fast', onExcelProfileChange() { }, exporting: false, exportStatus: '', onExport() { },
+  }))
+  assert.ok(sysHtml.includes('fw-singleton-grid-wrap'))
+  assert.ok(sysHtml.includes('Identity &amp; Locale'))
+  assert.ok(sysHtml.includes('Admin Access &amp; Timeouts'))
+  assert.ok(sysHtml.includes('57 — (GMT+8:00) Kuala Lumpur, Singapore'))
+  assert.ok(sysHtml.includes('60 min'))
+  assert.ok(!sysHtml.includes('report-table-wrap'))
+
+  const objectsHtml = renderToStaticMarkup(createElement(SourceReport, {
+    data: {
+      vendor: 'fortigate',
+      sections: {
+        addresses: [{ name: 'a1' }],
+        address_groups: [{ name: 'g1' }],
+        services: [{ name: 's1' }],
+        service_groups: [{ name: 'sg1' }],
+        schedules: [{ name: 'sch1' }],
+        virtual_servers: [{ name: 'vs1' }],
+        wildcard_fqdns: [{ name: 'wf1' }],
+        traffic_shapers: [{ name: 'ts1' }],
+      },
+    },
+    activeSection: 'Objects',
+    excelProfile: 'fast', onExcelProfileChange() { }, exporting: false, exportStatus: '', onExport() { },
+  }))
+  assert.ok(!objectsHtml.includes('More ('))
+  assert.ok(objectsHtml.includes('Wildcard FQDNs (1)'))
+  assert.ok(objectsHtml.includes('Traffic shapers (1)'))
+
+  const threatHtml = renderToStaticMarkup(createElement(SourceReport, {
+    data: {
+      vendor: 'fortigate',
+      sections: {
+        system_global: [{ hostname: 'fg-edge' }],
+        system_dns: [{ primary: '1.1.1.1' }],
+        system_ntp: [{ ntpsync: 'enable' }],
+        ha_config: [{ mode: 'standalone' }],
+        syslog_settings: [{ status: 'disable' }],
+        log_settings: [{ fwpolicy_implicit_log: 'enable' }],
+        log_threat_weights: [{
+          vdom: 'root',
+          status: null,
+          blocked_connection: null,
+          explicit_fields: ['web', 'application'],
+          additional_settings: {},
+          level: { low: 5, medium: 10, explicit_fields: ['low', 'medium'], additional_settings: {} },
+          web: [{ category: 2, level: 'high', explicit_fields: ['category', 'level'], additional_settings: {}, cli_vdom: 'root' }],
+          application: [{ category: 6, level: 'medium', explicit_fields: ['category', 'level'], additional_settings: {}, cli_vdom: 'root' }],
+        }],
+      },
+    },
+    activeSection: 'System & Logs',
+    excelProfile: 'fast', onExcelProfileChange() { }, exporting: false, exportStatus: '', onExport() { },
+  }))
+  assert.ok(!threatHtml.includes('More ('))
+  assert.ok(threatHtml.includes('Threat weight settings (1)'))
+
+  const threatViewHtml = renderToStaticMarkup(createElement(SourceReport, {
+    data: {
+      vendor: 'fortigate',
+      sections: {
+        log_threat_weights: [{
+          vdom: 'root',
+          status: null,
+          blocked_connection: null,
+          explicit_fields: ['web'],
+          additional_settings: {},
+          level: { low: 5, medium: 10, explicit_fields: ['low', 'medium'], additional_settings: {} },
+          web: [{ category: 2, level: 'high', explicit_fields: ['category', 'level'], additional_settings: {}, cli_vdom: 'root' }],
+        }],
+      },
+    },
+    activeSection: 'System & Logs',
+    excelProfile: 'fast', onExcelProfileChange() { }, exporting: false, exportStatus: '', onExport() { },
+  }))
+  assert.ok(!threatViewHtml.includes('5 fields'))
+  assert.ok(threatViewHtml.includes('fw-singleton-subtable'))
+  assert.ok(threatViewHtml.includes('Web (1)'))
+  assert.ok(threatViewHtml.includes('high'))
+  assert.ok(!threatViewHtml.includes('Explicit Fields'))
+  assert.ok(!threatViewHtml.includes('Additional Settings'))
 })

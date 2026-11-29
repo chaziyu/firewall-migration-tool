@@ -1,0 +1,120 @@
+/* VPN Inspector — Table status dots & 65% Tabbed Slide-Over Drawer */
+
+.fw-vpn-health-dot-wrap {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--text-muted);
+  font-size: 12px;
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+.fw-vpn-health-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--fw-allow);
+  flex-shrink: 0;
+}
+
+.report-details.fw-inspector-drawer.fw-vpn-drawer:not(.report-details-mobile) {
+  width: clamp(620px, 65vw, 1080px);
+  max-width: calc(100vw - 36px);
+}
+
+.fw-vpn-drawer-header-right {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.fw-vpn-drawer-counter {
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  color: var(--text-muted);
+}
+
+.fw-vpn-findings-box {
+  margin-bottom: 12px;
+}
+
+.fw-vpn-finding-group {
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  overflow: hidden;
+}
+
+.fw-vpn-finding-group + .fw-vpn-finding-group,
+.fw-vpn-finding-group + .vpn-inspector-finding-item,
+.vpn-inspector-finding-item + .fw-vpn-finding-group {
+  margin-top: 6px;
+}
+
+.fw-vpn-finding-group-summary {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  padding: 7px 10px;
+  background: var(--surface-muted);
+  cursor: pointer;
+  list-style: none;
+  font-size: 12.5px;
+  color: var(--text-heading);
+}
+
+.fw-vpn-finding-group-summary::-webkit-details-marker {
+  display: none;
+}
+
+.fw-vpn-finding-toggle-label {
+  margin-left: auto;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--color-primary);
+}
+
+.fw-vpn-finding-group-list {
+  list-style: none;
+  margin: 0;
+  padding: 6px 10px;
+  border-top: 1px solid var(--line-divider);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 12px;
+  color: var(--text-main);
+}
+
+.fw-vpn-drawer-tabs {
+  margin-bottom: 12px;
+}
+
+.fw-vpn-drawer-section {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.fw-vpn-drawer-subtable-wrap {
+  overflow-x: auto;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+}
+
+.fw-vpn-finding-group-summary:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: -2px;
+}
+
+.fw-vpn-drawer-section {
+  transition: opacity var(--duration-fast) var(--ease-standard);
+}
+
+.fw-vpn-nat-status {
+  white-space: nowrap;
+  font-size: 12px;
+}

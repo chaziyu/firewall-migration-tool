@@ -10,9 +10,11 @@ import { PolicyLookupPanel } from './PolicyLookupPanel'
 import { ReportDetails } from './ReportDetails'
 import { RouteLookupPanel } from './RouteLookupPanel'
 import { PublicExposureCard, SecurityAuditPanel } from './SecurityAuditPanel'
+import { SingletonPropertyGrid } from './SingletonPropertyGrid'
 import { SslToIpsecPanel } from './SslToIpsecPanel'
 import { SdwanView } from './SdwanView'
 import { VpnInspectorView } from './VpnInspectorView'
+import { DataTable, type DataTableColumn } from '../../components/common/DataTable'
 import { tabKeyboard } from '../../components/common/tabKeyboard'
 import { ErrorBanner } from '../../components/common/ErrorBanner'
 import { Toast } from '../../components/common/Toast'
@@ -118,7 +120,6 @@ function text(value: unknown): string {
   return String(value)
 }
 
-const ROW_HEIGHT = 40
 const VALIDATION_ROW_HEIGHT = 56
 const VIRTUAL_OVERSCAN = 8
 const VIRTUAL_THRESHOLD = 50
@@ -355,6 +356,8 @@ function emptySubsectionMessage(subsection: string): string {
   return messages[subsection] ?? 'No reported entries in this subsection.'
 }
 
+const SOURCE_ROW_HEIGHT = 38
+
 function SourceRowsTable({ rows, columns, selected, hasSource, topology, subsection = '', sortCol = null, sortAsc = true, onSort, onSelect }: {
   rows: Finding[]
   columns: string[]
@@ -367,73 +370,47 @@ function SourceRowsTable({ rows, columns, selected, hasSource, topology, subsect
   onSort?: (col: string) => void
   onSelect: (row: Finding) => void
 }) {
-  const { wrapRef, onScroll, startIndex, visibleRows, topSpacerHeight, bottomSpacerHeight } = useVirtualRows(rows, ROW_HEIGHT, columns)
-  const totalWidth = columns.reduce((sum, key) => sum + columnPixelWidth(key), 0)
+  const tableColumns: DataTableColumn<Finding>[] = columns.map((key) => ({
+    key,
+    label: topology && key === 'name' ? 'Interface' : fieldLabel(key),
+    widthPx: columnPixelWidth(key),
+    widthKind: columnWidth(key),
+    mono: isMonoColumn(key),
+    sortable: Boolean(onSort),
+    cellText: (row) => cellSummary(topology && key === 'name' ? row.display_name ?? row.name : row[key]),
+    cellTitle: (row, summaryText) => cellTooltip(topology && key === 'name' ? row.display_name ?? row.name : row[key], summaryText),
+    isMuted: (row) => {
+      const value = topology && key === 'name' ? row.display_name ?? row.name : row[key]
+      if (value == null) return true
+      if (typeof value === 'object' && !Array.isArray(value)) return Object.keys(value).length === 0
+      return false
+    },
+    renderCell: (row, _idx, summaryText) => {
+      const value = topology && key === 'name' ? row.display_name ?? row.name : row[key]
+      const badgeVariant = cellBadgeVariant(key, value)
+      return badgeVariant ? <span className={`fw-badge fw-badge-${badgeVariant}`}>{summaryText}</span> : summaryText
+    },
+  }))
 
-  if (!rows.length) return <p className="report-empty">{hasSource ? 'No rows match the current filters.' : emptySubsectionMessage(subsection)}</p>
-
-  return <div
-    ref={wrapRef}
-    className="report-table-wrap"
-    role="region"
-    aria-label="Source report rows"
-    tabIndex={0}
-    onScroll={onScroll}
-  >
-    <table className="report-table fw-table" style={{ width: `${totalWidth}px` }}>
-      <colgroup>{columns.map((key) => <col key={key} style={{ width: `${columnPixelWidth(key)}px` }} />)}</colgroup>
-      <thead>
-        <tr>
-          {columns.map((key, index) => {
-            const label = topology && key === 'name' ? 'Interface' : fieldLabel(key)
-            const isSorted = sortCol === key
-            return (
-              <th
-                key={key}
-                scope="col"
-                className={`report-column-${columnWidth(key)}${index === 0 ? ' report-identity' : ''}${onSort ? ' fw-sortable-th' : ''}`}
-                onClick={onSort ? () => onSort(key) : undefined}
-                title={onSort ? `Sort by ${label}` : undefined}
-              >
-                {label}
-                {isSorted ? (sortAsc ? ' ▲' : ' ▼') : ''}
-              </th>
-            )
-          })}
-        </tr>
-      </thead>
-      <tbody>
-        {topSpacerHeight > 0 && <tr aria-hidden="true" className="report-virtual-spacer"><td colSpan={columns.length} style={{ height: `${topSpacerHeight}px` }} /></tr>}
-        {visibleRows.map((row, offset) => {
-          const rowIndex = startIndex + offset
-          const semClass = rowSemanticClass(row, subsection)
-          const trClass = [selected === row ? 'selected' : '', semClass].filter(Boolean).join(' ')
-          return <tr className={trClass} key={`${row.name ?? row.policy_id ?? rowIndex}-${rowIndex}`} onClick={() => onSelect(row)}>
-            {columns.map((key, colIndex) => {
-              const value = topology && key === 'name' ? row.display_name ?? row.name : row[key]
-              const summaryText = cellSummary(value)
-              const badgeVariant = cellBadgeVariant(key, value)
-              const mono = isMonoColumn(key)
-              const cellClasses = [
-                'report-cell',
-                value == null ? 'report-not-reported' : '',
-                mono ? 'fw-cell-mono' : '',
-              ].filter(Boolean).join(' ')
-              const cell = (
-                <span className={cellClasses} title={cellTooltip(value, summaryText)}>
-                  {badgeVariant ? <span className={`fw-badge fw-badge-${badgeVariant}`}>{summaryText}</span> : summaryText}
-                </span>
-              )
-              return <td key={key} className={`report-column-${columnWidth(key)}${colIndex === 0 ? ' report-identity' : ''}`}>
-                {colIndex === 0 ? <div className="report-identity-content">{cell}<button type="button" className="finding-inline-link" aria-label={`Details for ${text(row.name ?? row.policy_id ?? row.route_id ?? value)}`} onClick={(event) => { event?.stopPropagation?.(); onSelect(row) }}>Details</button></div> : cell}
-              </td>
-            })}
-          </tr>
-        })}
-        {bottomSpacerHeight > 0 && <tr aria-hidden="true" className="report-virtual-spacer"><td colSpan={columns.length} style={{ height: `${bottomSpacerHeight}px` }} /></tr>}
-      </tbody>
-    </table>
-  </div>
+  return (
+    <DataTable
+      rows={rows}
+      columns={tableColumns}
+      rowKey={(row, rowIndex) => `${row.name ?? row.policy_id ?? rowIndex}-${rowIndex}`}
+      rowHeight={SOURCE_ROW_HEIGHT}
+      selectedRow={selected}
+      onRowClick={(row) => onSelect(row)}
+      rowClassName={(row) => rowSemanticClass(row, subsection)}
+      sortCol={sortCol}
+      sortAsc={sortAsc}
+      onSort={onSort}
+      emptyMessage={hasSource ? 'No rows match the current filters.' : emptySubsectionMessage(subsection)}
+      ariaLabel="Source report rows"
+      wrapClassName="report-table-wrap"
+      tableClassName="report-table fw-table"
+      resetKey={columns}
+    />
+  )
 }
 
 type SectionViewState = {
@@ -502,6 +479,7 @@ export function SourceReport({
   const [scope, setScope] = useState('')
   const [subsectionChoices, setSubsectionChoices] = useState<Record<string, string>>({})
   const [subtypeChoices, setSubtypeChoices] = useState<Record<string, string>>({})
+  const [showEmptyTabs, setShowEmptyTabs] = useState<Record<string, boolean>>({})
   const [selectedRow, setSelectedRow] = useState<Finding | null>(null)
   const validationRows = useMemo(() => asRows(sectionsData.validation), [sectionsData.validation])
   const counts = useMemo(() => reportCounts(data), [data])
@@ -509,7 +487,7 @@ export function SourceReport({
   const warningCount = counts.warnings
   const overviewMetrics: OverviewMetric[] = []
   overviewMetrics.push({ label: 'Policies', value: counts.policies, section: 'Policies & NAT', objectSection: 'policies' })
-  overviewMetrics.push({ label: 'Address/service objects', value: counts.objects, section: 'Objects', objectSection: 'addresses' })
+  overviewMetrics.push({ label: 'Objects', value: counts.objects, section: 'Objects', objectSection: 'addresses' })
   overviewMetrics.push({ label: 'Interfaces', value: counts.interfaces, section: 'Interfaces & Network', objectSection: 'interface_topology' })
   const schedulesGroup = sections.find((item) => item.label === 'Objects')?.subsections.find((s) => s.key === 'schedules')
   overviewMetrics.push({ label: 'Schedules', value: schedulesGroup ? schedulesGroup.rows.length : null, section: 'Objects', objectSection: 'schedules' })
@@ -520,9 +498,16 @@ export function SourceReport({
   const vpnGroup = sections.find((item) => item.label === 'VPN')
   overviewMetrics.push({ label: 'VPN', value: reportSectionRowCount(vpnGroup), section: 'VPN' })
   const unresolved = Array.isArray(sectionsData.unresolved_references) ? sectionsData.unresolved_references.length : null
-  if (sectionsData.unresolved_references) overviewMetrics.push({ label: 'Unresolved references', value: unresolved, section: 'Diagnostics & Coverage', objectSection: 'unresolved_references', tone: unresolved ? 'warning' : undefined })
-  const unsupported = Number(summary.unsupported_count ?? summary.source_only_count ?? 0)
-  if (summary.unsupported_count != null || summary.source_only_count != null) overviewMetrics.push({ label: 'Unsupported / source-only', value: unsupported })
+  const unsupportedCount = summary.unsupported_count != null || summary.source_only_count != null
+    ? Number(summary.unsupported_count ?? summary.source_only_count ?? 0)
+    : null
+  if (sectionsData.unresolved_references) {
+    overviewMetrics.push({ label: 'Unresolved Refs', value: unresolved, section: 'Diagnostics & Coverage', objectSection: 'unresolved_references', tone: unresolved ? 'warning' : undefined })
+  } else if (unsupportedCount !== null) {
+    overviewMetrics.push({ label: 'Unsupported', value: unsupportedCount, section: 'Diagnostics & Coverage', objectSection: 'extraction_coverage' })
+  } else {
+    overviewMetrics.push({ label: 'Unresolved Refs', value: null })
+  }
   const active = sections.find(({ label: sectionLabel }) => sectionLabel === activeSection)
   const isFortiGateWifiSwitch = data.vendor === 'fortigate' && activeSection === 'WiFi & Switch'
   const isFortiGateNetwork = data.vendor === 'fortigate' && activeSection === 'Interfaces & Network'
@@ -699,13 +684,13 @@ export function SourceReport({
         ...(hasSection('Security Profiles') ? ['Security Profiles'] : []),
         'VPN',
         ...(hasSection('Users & Auth') ? ['Users & Auth'] : []),
-        ...(data.vendor === 'fortigate' || hasSection('WiFi & Switch') ? ['WiFi & Switch'] : []),
+        ...(hasSection('WiFi & Switch') ? ['WiFi & Switch'] : []),
         ...(hasSection('System & Logs') ? ['System & Logs'] : []),
-        ...(sections.some((item) => item.label === 'Diagnostics & Coverage') || validationRows.length > 0 ? ['Diagnostics & Coverage'] : []),
-        ...(sections.some((item) => item.label === 'Additional sections') ? ['Additional sections'] : []),
+        ...(sections.some((item) => item.label === 'Diagnostics & Coverage' && item.rows.length > 0) || validationRows.length > 0 ? ['Diagnostics & Coverage'] : []),
+        ...(hasSection('Additional sections') ? ['Additional sections'] : []),
       ]
     },
-    [sections, supportsSecurityAudit, data.vendor, validationRows.length],
+    [sections, supportsSecurityAudit, validationRows.length],
   )
   const baseObjectTabs = isFortiGateWifiSwitch
     ? sourceSections
@@ -751,6 +736,18 @@ export function SourceReport({
     if (item === 'interface_topology' && activeSection === 'Interfaces & Network') return unifiedRows.length
     return effectiveSubsections.find((section) => section.key === item)?.rows.length ?? 0
   }
+  const explicitChoice = subsectionChoices[activeSection]
+  const emptyTabCount = objectTabs.filter((item) => tabRawCount(item) === 0 && item !== explicitChoice).length
+  const emptyTabsVisible = Boolean(showEmptyTabs[activeSection])
+  const visibleObjectTabs = objectTabs.filter((item) => emptyTabsVisible || tabRawCount(item) !== 0 || item === explicitChoice)
+  const isSingletonGrid =
+    activeSection === 'System & Logs'
+    && activeObjectSection !== 'config_warnings'
+    && subsectionRows.length === 1
+    && filteredRows.length === 1
+    && !search
+    && !effectiveScope
+    && activeSubtype === 'all'
   const tabLabel = (item: string) => {
     if (item === 'policy_lookup') return 'Policy Lookup'
     if (item === 'route_lookup') return 'Route Lookup'
@@ -818,11 +815,13 @@ export function SourceReport({
         }
       }
       if (label === 'Diagnostics & Coverage') {
-        const grp = sections.find((s) => s.label === label)
-        return { label, count: (reportSectionRowCount(grp) ?? 0) + validationRows.length }
+        return { label, count: null, group: 'debug' as const }
       }
       const grp = sections.find((s) => s.label === label)
       return { label, count: reportSectionRowCount(grp) }
+    }).filter((sec) => {
+      if (sec.label === 'Overview' || sec.label === 'Security Audit' || sec.label === 'PM Lookup' || sec.label === 'Diagnostics & Coverage') return true
+      return sec.count !== 0
     })
     window.dispatchEvent(new CustomEvent('fw-workspace-meta', {
       detail: {
@@ -848,11 +847,31 @@ export function SourceReport({
   }, [data.vendor, data.source_evidence, data.acquisition, activeSection, activeObjectSection, unifiedInterfaces, counts, errorCount, warningCount, sections, reportTabs, matchingPmData, auditData, validationRows.length])
 
   function renderOverviewMetric(item: OverviewMetric) {
-    return <tr key={item.label} className={item.tone ? `configuration-summary-${item.tone}` : undefined}>
-      <th scope="row">{item.section ? <button type="button" onClick={() => { changeSection(item.section!); if (item.objectSection) setSourceSection(item.objectSection, item.section) }}>{item.label}</button> : item.label}</th>
-      <td>{item.value === null ? 'Not reported' : item.value.toLocaleString()}</td>
-      <td aria-hidden="true">{item.section && '›'}</td>
-    </tr>
+    const className = `fw-summary-tile${item.tone ? ` is-${item.tone}` : ''}${item.section ? '' : ' is-static'}`
+    const content = (
+      <>
+        <span className="fw-summary-tile-top">
+          <span className="fw-summary-tile-label">{item.label}</span>
+          {item.section && <span className="fw-summary-tile-arrow" aria-hidden="true">›</span>}
+        </span>
+        <strong className={`fw-summary-tile-value${item.value === null ? ' is-muted' : ''}`}>
+          {item.value === null ? '—' : item.value.toLocaleString()}
+        </strong>
+      </>
+    )
+    if (item.section) {
+      return (
+        <button
+          key={item.label}
+          type="button"
+          className={className}
+          onClick={() => { changeSection(item.section!); if (item.objectSection) setSourceSection(item.objectSection, item.section) }}
+        >
+          {content}
+        </button>
+      )
+    }
+    return <div key={item.label} className={className}>{content}</div>
   }
 
   return <section className="panel source-report" aria-labelledby="report-title">
@@ -959,7 +978,7 @@ export function SourceReport({
           )}
         </section>
 
-        <div className={`fw-overview-bento${!activeLifecycle && !haInfo ? ' fw-overview-bento-single' : ''}`}>
+        <div className={`fw-overview-bento${!activeLifecycle ? ' fw-overview-bento-single' : ''}`}>
           <div className="fw-overview-main">
             <section className="fw-card fw-overview-panel" aria-labelledby="system-overview-title">
               <div className="fw-overview-panel-head">
@@ -971,7 +990,7 @@ export function SourceReport({
                     <dt className="fw-spec-label">{item.label}</dt>
                     <dd className="fw-spec-val-wrap">
                       <span className={item.value == null ? 'fw-spec-val system-overview-missing' : 'fw-spec-val'}>
-                        {item.value ?? 'Not reported'}
+                        {item.value ?? '—'}
                       </span>
                       {item.detail && <span className="fw-spec-detail">{item.detail}</span>}
                     </dd>
@@ -979,38 +998,36 @@ export function SourceReport({
                 ))}
               </dl>
             </section>
+
+            {haInfo && (
+              <section className="fw-card fw-overview-panel fw-ha-panel" aria-labelledby="ha-overview-title">
+                <div className="fw-overview-panel-head">
+                  <h3 className="fw-overview-panel-title" id="ha-overview-title">High Availability</h3>
+                  <span className={`fw-badge fw-badge-${haInfo.badgeVariant}`}>{haInfo.badgeText}</span>
+                </div>
+                <div className="fw-ha-summary">
+                  <div className="fw-ha-title">{haInfo.title}</div>
+                  <div className="fw-ha-sub">{haInfo.subtitle}</div>
+                </div>
+                {haInfo.enabled && haInfo.items.length > 0 && (
+                  <dl className="fw-spec-list fw-spec-list-compact" aria-label="High Availability details">
+                    {haInfo.items.map((item) => (
+                      <div key={item.label} className="fw-spec-row">
+                        <dt className="fw-spec-label">{item.label}</dt>
+                        <dd className="fw-spec-val-wrap">
+                          <span className="fw-spec-val">{item.value ?? '—'}</span>
+                        </dd>
+                      </div>
+                    ))}
+                  </dl>
+                )}
+              </section>
+            )}
           </div>
 
-          {(activeLifecycle || haInfo) && (
+          {activeLifecycle && (
             <div className="fw-overview-aside">
-              {activeLifecycle && (
-                <LifecycleCard lifecycle={activeLifecycle} onLifecycleResolved={setResolvedLifecycle} />
-              )}
-
-              {haInfo && (
-                <section className="fw-card fw-overview-panel fw-ha-panel" aria-labelledby="ha-overview-title">
-                  <div className="fw-overview-panel-head">
-                    <h3 className="fw-overview-panel-title" id="ha-overview-title">High Availability</h3>
-                    <span className={`fw-badge fw-badge-${haInfo.badgeVariant}`}>{haInfo.badgeText}</span>
-                  </div>
-                  <div className="fw-ha-summary">
-                    <div className="fw-ha-title">{haInfo.title}</div>
-                    <div className="fw-ha-sub">{haInfo.subtitle}</div>
-                  </div>
-                  {haInfo.enabled && haInfo.items.length > 0 && (
-                    <dl className="fw-spec-list fw-spec-list-compact" aria-label="High Availability details">
-                      {haInfo.items.map((item) => (
-                        <div key={item.label} className="fw-spec-row">
-                          <dt className="fw-spec-label">{item.label}</dt>
-                          <dd className="fw-spec-val-wrap">
-                            <span className="fw-spec-val">{item.value ?? '—'}</span>
-                          </dd>
-                        </div>
-                      ))}
-                    </dl>
-                  )}
-                </section>
-              )}
+              <LifecycleCard lifecycle={activeLifecycle} onLifecycleResolved={setResolvedLifecycle} />
             </div>
           )}
         </div>
@@ -1027,12 +1044,14 @@ export function SourceReport({
         <section className="fw-card fw-overview-panel fw-overview-summary-panel" aria-labelledby="configuration-summary-title">
           <div className="fw-overview-panel-head">
             <h3 className="fw-overview-panel-title" id="configuration-summary-title">Configuration summary</h3>
+            {unsupportedCount !== null && sectionsData.unresolved_references != null && (
+              <span className="fw-summary-meta-pill">
+                Unsupported / source-only: {unsupportedCount.toLocaleString()}
+              </span>
+            )}
           </div>
-          <div className="configuration-summary-wrap">
-            <table className="configuration-summary" aria-labelledby="configuration-summary-title">
-              <thead><tr><th scope="col">Section</th><th scope="col">Count</th><th scope="col"><span className="visually-hidden">Navigation</span></th></tr></thead>
-              <tbody>{overviewMetrics.map(renderOverviewMetric)}</tbody>
-            </table>
+          <div className="fw-summary-strip" role="region" aria-labelledby="configuration-summary-title">
+            {overviewMetrics.map(renderOverviewMetric)}
           </div>
         </section>
         </>}
@@ -1079,28 +1098,45 @@ export function SourceReport({
           }}
         />
       ) : <>
-        {!!objectTabs.length && <nav className="report-object-tabs fw-tablist" role="tablist" aria-label="Source subsections" onKeyDown={tabKeyboard}>
-          {objectTabs.map((item) => {
-            const isEmpty = tabRawCount(item) === 0
-            return (
+        {(visibleObjectTabs.length > 0 || emptyTabCount > 0) && (
+          <div className="fw-tablist-row">
+            {!!visibleObjectTabs.length && (
+              <nav className="report-object-tabs fw-tablist" role="tablist" aria-label="Source subsections" onKeyDown={tabKeyboard}>
+                {visibleObjectTabs.map((item) => {
+                  const isEmpty = tabRawCount(item) === 0
+                  return (
+                    <button
+                      type="button"
+                      role="tab"
+                      id={`subsection-tab-${encodeURIComponent(item)}`}
+                      aria-controls={`subsection-panel-${encodeURIComponent(item)}`}
+                      tabIndex={activeObjectSection === item ? 0 : -1}
+                      aria-selected={activeObjectSection === item}
+                      className={`fw-tab-btn${activeObjectSection === item ? ' active' : ''}${isEmpty ? ' fw-tab-btn--empty' : ''}`}
+                      key={item}
+                      onClick={() => setSourceSection(item)}
+                    >
+                      {tabLabel(item)}
+                    </button>
+                  )
+                })}
+              </nav>
+            )}
+
+            {emptyTabCount > 0 && (
               <button
                 type="button"
-                role="tab"
-                id={`subsection-tab-${encodeURIComponent(item)}`}
-                aria-controls={`subsection-panel-${encodeURIComponent(item)}`}
-                tabIndex={activeObjectSection === item ? 0 : -1}
-                aria-selected={activeObjectSection === item}
-                className={`fw-tab-btn${activeObjectSection === item ? ' active' : ''}${isEmpty ? ' fw-tab-btn--empty' : ''}`}
-                key={item}
-                onClick={() => setSourceSection(item)}
+                className="fw-empty-tabs-toggle"
+                aria-pressed={emptyTabsVisible}
+                onClick={() => setShowEmptyTabs((current) => ({ ...current, [activeSection]: !emptyTabsVisible }))}
               >
-                {tabLabel(item)}
+                {emptyTabsVisible ? `Hide empty tabs (${emptyTabCount})` : `+ Show empty tabs (${emptyTabCount})`}
               </button>
-            )
-          })}
-        </nav>}
+            )}
+          </div>
+        )}
         {objectTabs.filter((item) => item !== activeObjectSection).map((item) => <div key={item} hidden role="tabpanel" id={`subsection-panel-${encodeURIComponent(item)}`} aria-labelledby={`subsection-tab-${encodeURIComponent(item)}`} />)}
-        <div role="tabpanel" id={`subsection-panel-${encodeURIComponent(activeObjectSection)}`} aria-labelledby={`subsection-tab-${encodeURIComponent(activeObjectSection)}`} tabIndex={0}>
+        <div role="tabpanel" id={`subsection-panel-${encodeURIComponent(activeObjectSection)}`} aria-labelledby={`subsection-tab-${encodeURIComponent(activeObjectSection)}`}>
           {activeObjectSection === 'config_warnings' ? (
             <ValidationReport data={data} reportScope={scope} onReportScope={changeScope} active />
           ) : activeObjectSection === 'policy_lookup' && supportsSecurityAudit && data.source_evidence ? (
@@ -1189,30 +1225,34 @@ export function SourceReport({
               ))}
             </div>
           )}
-          <div className="report-toolbar fw-table-toolbar">
-            <label className="report-search-control"><span className="visually-hidden">Search report rows</span><input type="search" value={search} placeholder={unifiedInterfaces ? 'Filter topology rows...' : 'Filter rows...'} onChange={(event) => setSearch(event.target.value)} /></label>
-            <div className="report-filter-controls">
-              <select aria-label="Search column scope" className="fw-table-col-select" value={searchCol} onChange={(event) => updateView({ searchCol: event.target.value })}>
-                <option value="__all__">All columns</option>
-                {columns.map((col) => <option key={col} value={col}>{fieldLabel(col)}</option>)}
-              </select>
-              {scopes.length > 0 && <select aria-label="Filter report scope" value={effectiveScope} onChange={(event) => changeScope(event.target.value)}><option value="">All scopes</option>{scopes.map((item) => <option key={item} value={item}>{item}</option>)}</select>}
-              <button type="button" className="filter-clear" disabled={!search && !effectiveScope && !sortCol && searchCol === '__all__'} onClick={() => { updateView({ search: '', searchCol: '__all__', sortCol: null }); changeScope('') }}>Clear filters</button>
+          {!isSingletonGrid && (
+            <div className="report-toolbar fw-table-toolbar">
+              <label className="report-search-control"><span className="visually-hidden">Search report rows</span><input type="search" value={search} placeholder={unifiedInterfaces ? 'Filter topology rows...' : 'Filter rows...'} onChange={(event) => setSearch(event.target.value)} /></label>
+              <div className="report-filter-controls">
+                <select aria-label="Search column scope" className="fw-table-col-select" value={searchCol} onChange={(event) => updateView({ searchCol: event.target.value })}>
+                  <option value="__all__">All columns</option>
+                  {columns.map((col) => <option key={col} value={col}>{fieldLabel(col)}</option>)}
+                </select>
+                {scopes.length > 0 && <select aria-label="Filter report scope" value={effectiveScope} onChange={(event) => changeScope(event.target.value)}><option value="">All scopes</option>{scopes.map((item) => <option key={item} value={item}>{item}</option>)}</select>}
+                <button type="button" className="filter-clear" disabled={!search && !effectiveScope && !sortCol && searchCol === '__all__'} onClick={() => { updateView({ search: '', searchCol: '__all__', sortCol: null }); changeScope('') }}>Clear filters</button>
+              </div>
+              <div className="fw-table-toolbar-right">
+                <button
+                  type="button"
+                  className="secondary-button button-compact fw-csv-btn"
+                  onClick={() => downloadCsvRows(columns, filteredRows, `${data.vendor || 'firewall'}_${activeObjectSection || 'report'}.csv`)}
+                  title="Export filtered rows to CSV"
+                >
+                  ⬇ CSV
+                </button>
+                <details className="report-column-selector"><summary>Columns ({columns.length})</summary><div>{allColumns.map((key, index) => <label key={key}><input type="checkbox" checked={columns.includes(key)} disabled={index === 0} onChange={(event) => updateView({ columns: allColumns.filter((column) => column === allColumns[0] || (column === key ? event.target.checked : columns.includes(column))) })} />{fieldLabel(key)}</label>)}<button className="filter-clear" type="button" onClick={() => updateView({ columns: undefined })}>Reset columns</button></div></details>
+              </div>
             </div>
-            <div className="fw-table-toolbar-right">
-              <button
-                type="button"
-                className="secondary-button button-compact fw-csv-btn"
-                onClick={() => downloadCsvRows(columns, filteredRows, `${data.vendor || 'firewall'}_${activeObjectSection || 'report'}.csv`)}
-                title="Export filtered rows to CSV"
-              >
-                ⬇ CSV
-              </button>
-              <details className="report-column-selector"><summary>Columns ({columns.length})</summary><div>{allColumns.map((key, index) => <label key={key}><input type="checkbox" checked={columns.includes(key)} disabled={index === 0} onChange={(event) => updateView({ columns: allColumns.filter((column) => column === allColumns[0] || (column === key ? event.target.checked : columns.includes(column))) })} />{fieldLabel(key)}</label>)}<button className="filter-clear" type="button" onClick={() => updateView({ columns: undefined })}>Reset columns</button></div></details>
-            </div>
-          </div>
+          )}
           {activeObjectSection === 'vpn_inspector' ? (
             <VpnInspectorView rows={filteredRows} vendor={data.vendor} />
+          ) : isSingletonGrid ? (
+            <SingletonPropertyGrid row={filteredRows[0]} subsection={activeObjectSection} vendor={data.vendor} />
           ) : (
             <div className={`validation-workspace${currentSelected ? ' has-details' : ''}${unifiedInterfaces ? ' report-topology-view' : ''}`}>
               <SourceRowsTable

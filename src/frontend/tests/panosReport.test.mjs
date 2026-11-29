@@ -17,7 +17,7 @@ test('overview counts string references as well as structured reference rows', a
       data: { vendor: 'palo_alto', sections: { unresolved_references: refs } },
       excelProfile: 'full', onExcelProfileChange() {}, exporting: false, exportStatus: '', onExport() {},
     })).replace(/<!-- -->/g, '')
-    assert.match(html, new RegExp(`Unresolved references</button></th><td>${refs.length}</td>`))
+    assert.match(html, new RegExp(`Unresolved Refs[\\s\\S]*?<strong class="fw-summary-tile-value">${refs.length}</strong>`))
   }
 })
 
@@ -104,7 +104,7 @@ test('PAN-OS overview stays clean without repeating extraction coverage banners'
   const text = html.replace(/<!-- -->/g, '')
   assert.doesNotMatch(text, /2 source-only records|3 partial records|Review Extraction for/)
   assert.doesNotMatch(text, /report-tabs/)
-  assert.match(text, /Unsupported \/ source-only/)
+  assert.match(text, /Unsupported[\s\S]*?<strong class="fw-summary-tile-value">2<\/strong>/)
 })
 
 test('switching from scoped inventory to aggregate coverage does not filter away coverage rows', () => {

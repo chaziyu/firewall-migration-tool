@@ -101,6 +101,21 @@ export function createHookHarness() {
 }
 
 export function createSourceReportMocks(hooks, overrides = {}) {
+  const DataTable = loadCjs('../src/components/common/DataTable.tsx', {
+    react: hooks,
+    'react/jsx-runtime': jsxRuntime,
+    './DataTable.module.css': new Proxy({}, { get: (_t, prop) => String(prop) }),
+  }).DataTable
+  const KeyValueGrid = loadCjs('../src/components/common/KeyValueGrid.tsx', {
+    react: hooks,
+    'react/jsx-runtime': jsxRuntime,
+  }).KeyValueGrid
+  const SingletonPropertyGrid = loadCjs('../src/features/report/SingletonPropertyGrid.tsx', {
+    react: hooks,
+    'react/jsx-runtime': jsxRuntime,
+    '../../components/common/KeyValueGrid': { KeyValueGrid },
+    './reportPresentation': presentation,
+  }).SingletonPropertyGrid
   return {
     react: hooks,
     'react/jsx-runtime': jsxRuntime,
@@ -118,7 +133,9 @@ export function createSourceReportMocks(hooks, overrides = {}) {
     './SdwanView': { SdwanView: 'SdwanView' },
     './VpnInspectorView': { VpnInspectorView: 'VpnInspectorView' },
     './SecurityAuditPanel': { PublicExposureCard: 'PublicExposureCard', SecurityAuditPanel: 'SecurityAuditPanel' },
+    './SingletonPropertyGrid': { SingletonPropertyGrid },
     './SslToIpsecPanel': { SslToIpsecPanel: 'SslToIpsecPanel' },
+    '../../components/common/DataTable': { DataTable },
     '../../components/common/tabKeyboard': {},
     '../../components/common/ErrorBanner': {},
     '../../components/common/Toast': { Toast: 'Toast' },

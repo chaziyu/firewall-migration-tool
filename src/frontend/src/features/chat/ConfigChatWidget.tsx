@@ -22,12 +22,28 @@ const SUGGESTED_QUESTIONS = [
   'Which policies permit wide/any traffic or lack inspection profiles?',
 ]
 
-export function ConfigChatWidget({ vendor, filename, preview }: {
+export function ConfigChatWidget({
+  vendor,
+  filename,
+  preview,
+  open,
+  onOpenChange,
+  hideFloatingTrigger = false,
+}: {
   vendor: string
   filename: string
   preview: SourcePreviewData
+  open?: boolean
+  onOpenChange?: (open: boolean) => void
+  hideFloatingTrigger?: boolean
 }) {
-  const [isOpen, setIsOpen] = useState(false)
+  const [internalOpen, setInternalOpen] = useState(false)
+  const isOpen = open ?? internalOpen
+  const setIsOpen = (next: boolean | ((prev: boolean) => boolean)) => {
+    const resolved = typeof next === 'function' ? next(isOpen) : next
+    if (onOpenChange) onOpenChange(resolved)
+    else setInternalOpen(resolved)
+  }
   const [size, setSize] = useState<ChatSize>('compact')
   const [messages, setMessages] = useState<ChatMessage[]>([])
   const [question, setQuestion] = useState('')
@@ -153,19 +169,21 @@ export function ConfigChatWidget({ vendor, filename, preview }: {
       {isOpen && size === 'overlay' && (
         <div className="fw-chat-backdrop" onClick={() => setIsOpen(false)} aria-hidden="true" />
       )}
-      <button
-        type="button"
-        id="fw-chat-fab"
-        className="fw-chat-fab"
-        aria-expanded={isOpen}
-        aria-label="Ask AI about this firewall config"
-        title="Ask AI about this firewall config"
-        onClick={() => setIsOpen((open) => !open)}
-      >
-        <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-          <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" />
-        </svg>
-      </button>
+      {!hideFloatingTrigger && (
+        <button
+          type="button"
+          id="fw-chat-fab"
+          className="fw-chat-fab"
+          aria-expanded={isOpen}
+          aria-label="Ask AI about this firewall config"
+          title="Ask AI about this firewall config"
+          onClick={() => setIsOpen((current) => !current)}
+        >
+          <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+            <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" />
+          </svg>
+        </button>
+      )}
       {isOpen && (
         <section
           id="fw-chat-panel"
