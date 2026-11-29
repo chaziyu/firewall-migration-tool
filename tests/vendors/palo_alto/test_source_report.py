@@ -46,7 +46,10 @@ def test_palo_alto_source_preview_and_excel_are_registered():
     assert workbook.status_code == 200
     exported = load_workbook(io.BytesIO(workbook.data), read_only=True, data_only=True)
     assert "Interfaces" in exported.sheetnames
-    assert exported["Summary"]["B5"].value == "panos.xml"
+    assert any(
+        len(row) >= 3 and row[1] == "Source File" and row[2] == "panos.xml"
+        for row in exported["Summary"].iter_rows(values_only=True)
+    )
     assert {"PAN-OS Source Inventory", "Extraction Coverage", "PAN-OS Source Appendix"} <= set(exported.sheetnames)
 
 

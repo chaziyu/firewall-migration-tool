@@ -234,7 +234,11 @@ def test_fortigate_excel_ipv6_presence_includes_source_sections(profile, section
     output = BytesIO()
     reporter.export_excel(analysis, output, profile=profile)
     workbook = load_workbook(output)
-    summary = {row[0]: row[1] for row in workbook["Summary"].values}
+    summary = {
+        row[1]: row[2]
+        for row in workbook["Summary"].values
+        if len(row) >= 3 and row[1]
+    }
     assert summary["IPv6 Explicit Configuration Present"] == expected
     assert analysis.extracted.config.model_dump() == before
 
