@@ -135,6 +135,7 @@ export function createSourceReportMocks(hooks, overrides = {}) {
     './SecurityAuditPanel': { PublicExposureCard: 'PublicExposureCard', SecurityAuditPanel: 'SecurityAuditPanel' },
     './SingletonPropertyGrid': { SingletonPropertyGrid },
     './SslToIpsecPanel': { SslToIpsecPanel: 'SslToIpsecPanel' },
+    '../migration/UnifiedMigrationWorkflow': { UnifiedMigrationWorkflow: 'UnifiedMigrationWorkflow' },
     '../../components/common/DataTable': { DataTable },
     '../../components/common/tabKeyboard': {},
     '../../components/common/ErrorBanner': {},

@@ -15,13 +15,14 @@ from fwmigrate.vendors.juniper_srx.tokenizer import (
     JunosOperation,
     validate_input_mode,
 )
+from fwmigrate.vendors.juniper_srx.transcript import clean_junos_transcript
 
 
 class JuniperSRXParser:
     """Parse Junos source structure and delegate vendor semantics to the evaluator."""
 
     def __init__(self, content: str) -> None:
-        self.content = content
+        self.content = clean_junos_transcript(content)
         self.tokenizer = JuniperSetTokenizer()
         self.evaluator = JuniperCommandEvaluator()
         self.config = JuniperSRXConfig()

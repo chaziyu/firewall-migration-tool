@@ -1,3 +1,17 @@
+import type { SourceEvidence } from '../../storage/workspaceTypes'
+
+export type DestinationEvidence = {
+  source: SourceEvidence
+  metadata: { context: string; version: string; mode: string; complete_families: string[] }
+}
+
+export type MigrationCoverageReport = {
+  source_record_count: number
+  status_counts: Record<string, number>
+  records: Array<{ source_vdom: string | null; source_scope: string; source_path: string; source_name: string | null; status: string }>
+  inventory_available: boolean
+}
+
 export type DecisionMode = 'AUTO' | 'SUGGESTED' | 'REQUIRED' | 'UNSUPPORTED'
 export type DecisionReviewState = 'PENDING' | 'CONFIRMED'
 

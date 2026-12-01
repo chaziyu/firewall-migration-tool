@@ -14,6 +14,7 @@ import { SingletonPropertyGrid } from './SingletonPropertyGrid'
 import { SslToIpsecPanel } from './SslToIpsecPanel'
 import { SdwanView } from './SdwanView'
 import { VpnInspectorView } from './VpnInspectorView'
+import { UnifiedMigrationWorkflow } from '../migration/UnifiedMigrationWorkflow'
 import { DataTable, type DataTableColumn } from '../../components/common/DataTable'
 import { tabKeyboard } from '../../components/common/tabKeyboard'
 import { ErrorBanner } from '../../components/common/ErrorBanner'
@@ -671,6 +672,9 @@ export function SourceReport({
       })
     return () => { active = false }
   }, [supportsSecurityAudit, data.vendor, data.source_evidence])
+  const supportsUnifiedMigration = Boolean(
+    data.source_evidence && (data.vendor === 'fortigate' || data.vendor === 'palo_alto'),
+  )
   const reportTabs = useMemo(
     () => {
       const hasSection = (label: string) => sections.some((item) => item.label === label && item.rows.length > 0)
@@ -688,9 +692,10 @@ export function SourceReport({
         ...(hasSection('System & Logs') ? ['System & Logs'] : []),
         ...(sections.some((item) => item.label === 'Diagnostics & Coverage' && item.rows.length > 0) || validationRows.length > 0 ? ['Diagnostics & Coverage'] : []),
         ...(hasSection('Additional sections') ? ['Additional sections'] : []),
+        ...(supportsUnifiedMigration ? ['Convert / Migrate'] : []),
       ]
     },
-    [sections, supportsSecurityAudit, validationRows.length],
+    [sections, supportsSecurityAudit, supportsUnifiedMigration, validationRows.length],
   )
   const baseObjectTabs = isFortiGateWifiSwitch
     ? sourceSections
@@ -814,13 +819,16 @@ export function SourceReport({
           tone: fail > 0 ? ('danger' as const) : warn > 0 ? ('warning' as const) : undefined,
         }
       }
+      if (label === 'Convert / Migrate') {
+        return { label, count: null, group: 'migration' as const }
+      }
       if (label === 'Diagnostics & Coverage') {
         return { label, count: null, group: 'debug' as const }
       }
       const grp = sections.find((s) => s.label === label)
       return { label, count: reportSectionRowCount(grp) }
     }).filter((sec) => {
-      if (sec.label === 'Overview' || sec.label === 'Security Audit' || sec.label === 'PM Lookup' || sec.label === 'Diagnostics & Coverage') return true
+      if (sec.label === 'Overview' || sec.label === 'Security Audit' || sec.label === 'PM Lookup' || sec.label === 'Convert / Migrate' || sec.label === 'Diagnostics & Coverage') return true
       return sec.count !== 0
     })
     window.dispatchEvent(new CustomEvent('fw-workspace-meta', {
@@ -1096,6 +1104,12 @@ export function SourceReport({
               setPmState({ vendor: data.vendor, sourceEvidence: data.source_evidence, data: res })
             }
           }}
+        />
+      ) : activeSection === 'Convert / Migrate' && supportsUnifiedMigration && data.source_evidence ? (
+        <UnifiedMigrationWorkflow
+          preview={data}
+          sourceEvidence={data.source_evidence}
+          sourceKey={data.source_digest || String(data.source_evidence.source_name || data.vendor)}
         />
       ) : <>
         {(visibleObjectTabs.length > 0 || emptyTabCount > 0) && (

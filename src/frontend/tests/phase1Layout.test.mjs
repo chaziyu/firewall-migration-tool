@@ -9,9 +9,10 @@ const vite = createSharedVite()
 before(() => vite.beforeHook())
 after(() => vite.afterHook())
 
-test('detectUploadKind classifies FortiGate, Palo Alto XML, Check Point, TSF ZIP, and unknown files', () => {
+test('detectUploadKind classifies FortiGate, Palo Alto XML, Check Point, Juniper SRX, TSF ZIP, and unknown files', () => {
   assert.equal(detectUploadKind('panorama.xml'), 'palo_alto')
   assert.equal(detectUploadKind('PAN-OS.XML'), 'palo_alto')
+  assert.equal(detectUploadKind('srx.set'), 'juniper_srx')
   assert.equal(detectUploadKind('edge.conf'), 'fortigate')
   assert.equal(detectUploadKind('branch.cfg'), 'fortigate')
   assert.equal(detectUploadKind('backup.txt'), 'fortigate')

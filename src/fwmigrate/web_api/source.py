@@ -5,6 +5,7 @@ from __future__ import annotations
 import io
 import logging
 import os
+import re
 from dataclasses import asdict
 from time import perf_counter
 
@@ -53,12 +54,80 @@ _FORTIGATE_HEADER_MARKERS = (
     'config router ',
 )
 
+_JUNIPER_DISPLAY_SET_RE = re.compile(
+    r"^set[ \t]+(?:"
+    r"system[ \t]+(?:host-name|root-authentication|login|services|name-server|ntp|syslog)"
+    r"|security[ \t]+(?:zones|policies|nat|address-book|ike|ipsec|screen|flow|utm|idp|alg)"
+    r"|interfaces[ \t]+(?:ge-|xe-|reth|st0|lo0|irb|vlan|ae|fxp)"
+    r"|routing-options[ \t]+"
+    r"|routing-instances[ \t]+"
+    r"|applications[ \t]+"
+    r"|chassis[ \t]+"
+    r"|groups[ \t]+"
+    r"|version[ \t]+"
+    r")\b",
+    re.IGNORECASE | re.MULTILINE,
+)
+
+_JUNIPER_HIERARCHICAL_VERSION_RE = re.compile(
+    r"^[ \t]*version[ \t]+\d+\.\d+\S*[ \t]*;",
+    re.IGNORECASE | re.MULTILINE,
+)
+
+_JUNIPER_HIERARCHICAL_STANZA_RE = re.compile(
+    r"^[ \t]*(?:system|security|interfaces|chassis|routing-options|routing-instances"
+    r"|applications|policy-options|firewall|protocols|groups)[ \t]*\{",
+    re.IGNORECASE | re.MULTILINE,
+)
+
+_CISCO_ASA_MARKER_RE = re.compile(
+    r"^(?:"
+    r"ASA[ \t]+Version[ \t]+\d+"
+    r"|object[ \t]+(?:network|service)[ \t]+\S+"
+    r"|object-group[ \t]+(?:network|service|protocol|icmp-type)[ \t]+\S+"
+    r"|access-list[ \t]+\S+[ \t]+(?:extended|standard|remark)\b"
+    r"|access-group[ \t]+\S+[ \t]+(?:in|out)[ \t]+interface\b"
+    r"|[ \t]*nameif[ \t]+\S+"
+    r"|[ \t]*security-level[ \t]+\d+"
+    r"|nat[ \t]+\([^)]+,[^)]+\)[ \t]+"
+    r"|tunnel-group[ \t]+\S+[ \t]+(?:type|general-attributes|ipsec-attributes)\b"
+    r"|group-policy[ \t]+\S+[ \t]+(?:internal|attributes)\b"
+    r"|same-security-traffic[ \t]+permit\b"
+    r"|failover[ \t]+lan[ \t]+unit\b"
+    r")",
+    re.IGNORECASE | re.MULTILINE,
+)
+
+_AUTO_DETECT_ERROR_MSG = (
+    'Could not auto-detect firewall vendor. Upload a FortiGate (.conf/.cfg/.txt), '
+    'Palo Alto PAN-OS (.xml), Check Point (initial/.json/.txt/.cfg), '
+    'Cisco ASA (.cfg/.txt/.conf), or Juniper SRX (.set/.txt/.conf) configuration.'
+)
+
 
 class _VendorAutoDetectError(ValueError):
     """Safe, user-facing vendor auto-detection error."""
 
 
-def _peek_upload_sample(uploaded, limit: int = 8192) -> str:
+def _looks_like_juniper_srx(sample: str) -> bool:
+    normalized = sample.replace("\r\n", "\n")
+    if _JUNIPER_DISPLAY_SET_RE.search(normalized):
+        return True
+    if _JUNIPER_HIERARCHICAL_VERSION_RE.search(normalized):
+        return True
+    return (
+        "{" in normalized
+        and (";" in normalized or "}" in normalized)
+        and bool(_JUNIPER_HIERARCHICAL_STANZA_RE.search(normalized))
+    )
+
+
+def _looks_like_cisco_asa(sample: str) -> bool:
+    normalized = sample.replace("\r\n", "\n")
+    return bool(_CISCO_ASA_MARKER_RE.search(normalized))
+
+
+def _peek_upload_sample(uploaded, limit: int = 16384) -> str:
     stream = getattr(uploaded, 'stream', None)
     if stream is None or not hasattr(stream, 'read'):
         return ''
@@ -76,19 +145,18 @@ def _peek_upload_sample(uploaded, limit: int = 8192) -> str:
 
 
 def _detect_source_vendor(uploaded) -> str:
-    """Resolve FortiGate, Palo Alto, or Check Point vendor from uploaded filename/header."""
+    """Resolve FortiGate, Palo Alto, Check Point, Cisco ASA, or Juniper SRX vendor from uploaded filename/header."""
     filename = (getattr(uploaded, 'filename', None) or '').strip()
     basename = os.path.basename(filename).lower()
     if basename.endswith('.xml'):
         return 'palo_alto'
+    if basename.endswith('.set'):
+        return 'juniper_srx'
     if basename.endswith('.json'):
         sample = _peek_upload_sample(uploaded)
         if 'checkpoint-export-v1' in sample or '"responses"' in sample:
             return 'checkpoint'
-        raise _VendorAutoDetectError(
-            'Could not auto-detect firewall vendor. Upload a FortiGate (.conf/.cfg/.txt), '
-            'Palo Alto PAN-OS (.xml), or Check Point (initial/.json/.txt/.cfg) configuration.'
-        )
+        raise _VendorAutoDetectError(_AUTO_DETECT_ERROR_MSG)
     if basename.endswith(('.conf', '.cfg', '.txt')) or '.' not in basename or basename.startswith('initial'):
         sample = _peek_upload_sample(uploaded)
         if is_gaia_confd_initial(sample):
@@ -98,14 +166,15 @@ def _detect_source_vendor(uploaded) -> str:
             return 'palo_alto'
         if any(marker in stripped for marker in _FORTIGATE_HEADER_MARKERS):
             return 'fortigate'
+        if _looks_like_juniper_srx(sample):
+            return 'juniper_srx'
+        if _looks_like_cisco_asa(sample):
+            return 'cisco_asa'
         if any(marker in stripped for marker in ('set interface ', 'set static-route ', 'add rba ')):
             return 'checkpoint'
         if basename.endswith(('.conf', '.cfg', '.txt')):
             return 'fortigate'
-    raise _VendorAutoDetectError(
-        'Could not auto-detect firewall vendor. Upload a FortiGate (.conf/.cfg/.txt), '
-        'Palo Alto PAN-OS (.xml), or Check Point (initial/.json/.txt/.cfg) configuration.'
-    )
+    raise _VendorAutoDetectError(_AUTO_DETECT_ERROR_MSG)
 
 
 def register_source_routes(app, collector_registry=None) -> None:

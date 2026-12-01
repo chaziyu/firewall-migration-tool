@@ -79,7 +79,16 @@ export function SourceConfiguration({
     restoreWorkspace()
       .then((saved) => {
         if (!active) return
-        if (saved.preview && (saved.preview.vendor === 'fortigate' || saved.preview.vendor === 'palo_alto' || saved.preview.vendor === 'checkpoint')) {
+        if (
+          saved.preview
+          && (
+            saved.preview.vendor === 'fortigate'
+            || saved.preview.vendor === 'palo_alto'
+            || saved.preview.vendor === 'checkpoint'
+            || saved.preview.vendor === 'cisco_asa'
+            || saved.preview.vendor === 'juniper_srx'
+          )
+        ) {
           if (typeof rememberSourceDigest === 'function') {
             rememberSourceDigest(saved.preview.source_evidence, saved.preview.source_digest)
           }
@@ -141,7 +150,7 @@ export function SourceConfiguration({
     const detected = detectUploadKind(sourceFile.name)
     if (detected === 'unknown') {
       setError(
-        'Unsupported file type. Upload a FortiGate (.conf, .cfg, .txt), Palo Alto PAN-OS (.xml), Check Point (initial, .json, .txt, .cfg), or Palo Alto TSF (.zip) archive.',
+        'Unsupported file type. Upload a FortiGate (.conf, .cfg, .txt), Palo Alto PAN-OS (.xml), Check Point (initial, .json, .txt, .cfg), Cisco ASA (.cfg, .txt, .conf), Juniper SRX (.set, .txt, .conf), or Palo Alto TSF (.zip) archive.',
       )
       return
     }
@@ -190,7 +199,13 @@ export function SourceConfiguration({
     try {
       const result = await previewSource(sourceFile, 'auto')
       if (request !== analysisRequest.current) return
-      const resolvedVendor = result.vendor || (detected === 'palo_alto' ? 'palo_alto' : detected === 'checkpoint' ? 'checkpoint' : 'fortigate')
+      const resolvedVendor = result.vendor || (
+        detected === 'palo_alto' ? 'palo_alto'
+          : detected === 'checkpoint' ? 'checkpoint'
+            : detected === 'juniper_srx' ? 'juniper_srx'
+              : detected === 'cisco_asa' ? 'cisco_asa'
+                : 'fortigate'
+      )
       setVendor(resolvedVendor)
       setPreview({ ...result, vendor: resolvedVendor, acquisition: 'Uploaded configuration' })
     } catch (cause) {
@@ -299,7 +314,17 @@ export function SourceConfiguration({
 
   if (!workspaceReady) return <LoadingState label="Restoring browser workspace…" />
 
-  const vendorDisplay = vendor === 'palo_alto' ? 'Palo Alto PAN-OS' : vendor === 'fortigate' ? 'FortiGate FortiOS' : vendor === 'checkpoint' ? 'Check Point' : 'Firewall'
+  const vendorDisplay = vendor === 'palo_alto'
+    ? 'Palo Alto PAN-OS'
+    : vendor === 'fortigate'
+      ? 'FortiGate FortiOS'
+      : vendor === 'checkpoint'
+        ? 'Check Point'
+        : vendor === 'cisco_asa'
+          ? 'Cisco ASA'
+          : vendor === 'juniper_srx'
+            ? 'Juniper SRX'
+            : 'Firewall'
 
   return (
     <main className="feature-content">
@@ -309,7 +334,7 @@ export function SourceConfiguration({
             <div className="fw-landing-eyebrow">Firewall Analysis Console</div>
             <h2 className="fw-landing-title">Inspect firewall configurations</h2>
             <p className="fw-landing-desc">
-              Drop a Palo Alto PAN-OS XML backup, FortiGate FortiOS configuration, Check Point Gaia / R81+ export, or Technical Support File archive to audit policies, objects, interfaces, VPNs, and security posture.
+              Drop a Palo Alto PAN-OS XML backup, FortiGate FortiOS configuration, Check Point Gaia / R81+ export, Cisco ASA running-config, Juniper SRX Junos configuration, or Technical Support File archive to audit policies, objects, interfaces, VPNs, and security posture.
             </p>
           </div>
 
@@ -359,6 +384,34 @@ export function SourceConfiguration({
             <div className="vendor-card">
               <div className="vendor-card-head">
                 <div>
+                  <h3>Cisco ASA</h3>
+                  <p>ASA running-config CLI captures</p>
+                </div>
+                <span className="fw-badge fw-badge-warn">ASA 8.x/9.x</span>
+              </div>
+              <div className="vendor-card-meta">
+                <span className="fw-badge fw-badge-muted">.cfg · .txt · .conf</span>
+                <span className="fw-badge fw-badge-muted">Max 50 MB</span>
+              </div>
+            </div>
+
+            <div className="vendor-card">
+              <div className="vendor-card-head">
+                <div>
+                  <h3>Juniper SRX</h3>
+                  <p>Junos display-set &amp; hierarchical configs</p>
+                </div>
+                <span className="fw-badge fw-badge-info">Junos OS</span>
+              </div>
+              <div className="vendor-card-meta">
+                <span className="fw-badge fw-badge-muted">.set · .txt · .conf</span>
+                <span className="fw-badge fw-badge-muted">Max 50 MB</span>
+              </div>
+            </div>
+
+            <div className="vendor-card">
+              <div className="vendor-card-head">
+                <div>
                   <h3>Palo Alto TSF</h3>
                   <p>Technical Support File log archives</p>
                 </div>
@@ -380,7 +433,7 @@ export function SourceConfiguration({
             }
             file={file}
             onChange={updateFile}
-            title="Drop configuration file (.xml, .conf, .cfg, .txt, .json, initial) or TSF archive (.zip)"
+            title="Drop configuration file (.xml, .conf, .cfg, .txt, .set, .json, initial) or TSF archive (.zip)"
             helpText={`Automatic vendor detection · Configs up to 50 MB · TSF .zip up to ${tsfMaxZipMb} MB`}
           >
             {loading ? (
