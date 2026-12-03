@@ -2,6 +2,10 @@ import { useEffect, useState } from 'react'
 import type { LifecycleCardData } from '../source/types'
 import { fetchLifecycleStatus } from '../source/sourceApi'
 
+function isMutedLifecycleValue(value: string): boolean {
+  return /^(unknown(\s+model)?|—|n\/a)$/i.test(value.trim())
+}
+
 function fallbackSubtitle(card: LifecycleCardData): string {
   const prefix = card.vendor === 'palo_alto'
     ? 'PAN-OS branch support & patch status'
@@ -61,11 +65,9 @@ export function LifecycleCard({
       <div id={card.id} className="lifecycle-card">
         <div className="lifecycle-card-header">
           <div className="lifecycle-card-heading">
-            <h3 id={`${card.id}-title`} className="report-overview-heading fw-section-header">
-              <span className="dot" aria-hidden="true" />
+            <h3 id={`${card.id}-title`} className="fw-overview-panel-title">
               {card.title}
             </h3>
-            <p className="lifecycle-subtitle">{card.subtitle}</p>
           </div>
           <span id={card.badge.id} className={`fw-badge fw-badge-${card.badge.variant}`}>
             {card.badge.text}
@@ -75,10 +77,11 @@ export function LifecycleCard({
           {card.rows.map((row) => (
             <div key={row.label} className="lifecycle-row">
               <dt>{row.label}</dt>
-              <dd>{row.value}</dd>
+              <dd className={isMutedLifecycleValue(row.value) ? 'is-muted' : undefined}>{row.value}</dd>
             </div>
           ))}
         </dl>
+        {card.subtitle && <p className="lifecycle-subtitle">{card.subtitle}</p>}
       </div>
     </section>
   )

@@ -5,7 +5,6 @@ import tempfile
 import uuid
 import logging
 
-from pydantic import ValidationError
 from flask import Flask, Request as FlaskRequest, current_app, jsonify, request
 from werkzeug.exceptions import HTTPException
 from werkzeug.middleware.proxy_fix import ProxyFix
@@ -221,14 +220,12 @@ def create_app(test_config=None):
     def _invalid_request(error):
         return jsonify({'success': False, 'error': safe_validation_message(error, 'Invalid request')}), 400
 
-    @app.errorhandler(ValidationError)
-    def _invalid_model(_error):
-        return jsonify({'success': False, 'error': 'Invalid configuration fields'}), 400
-
     @app.errorhandler(Exception)
     def _unexpected_error(error):
         if isinstance(error, HTTPException):
             return error
+        if type(error).__name__ == 'ValidationError' and type(error).__module__.startswith('pydantic'):
+            return jsonify({'success': False, 'error': 'Invalid configuration fields'}), 400
         _LOGGER.error('Request processing failed')
         return jsonify({'success': False, 'error': 'Request processing failed', 'error_code': 'internal_error'}), 500
 

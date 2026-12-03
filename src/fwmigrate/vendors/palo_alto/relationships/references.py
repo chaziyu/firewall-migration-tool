@@ -3,7 +3,7 @@ from __future__ import annotations
 from functools import partial
 from ..identity import source_identity
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field as dataclass_field
 from collections.abc import Iterable
 from ipaddress import ip_address, ip_network
 
@@ -39,27 +39,57 @@ def _is_address_literal(name: str) -> bool:
         return False
 
 
+def _group_by_key(objects: tuple[PANIndexedObject, ...]) -> dict[tuple[str, str], tuple[PANIndexedObject, ...]]:
+    grouped: dict[tuple[str, str], list[PANIndexedObject]] = {}
+    for item in objects:
+        grouped.setdefault((item.family, item.name), []).append(item)
+    return {key: tuple(items) for key, items in grouped.items()}
+
+
 @dataclass(frozen=True, slots=True)
 class ReferenceIndex:
     objects: tuple[PANIndexedObject, ...]
     hierarchy: PANDeviceGroupHierarchy
     source_objects: tuple[PANIndexedObject, ...] = ()
+    _objects_by_key: dict[tuple[str, str], tuple[PANIndexedObject, ...]] = dataclass_field(init=False, repr=False, compare=False)
+    _source_objects_by_key: dict[tuple[str, str], tuple[PANIndexedObject, ...]] = dataclass_field(init=False, repr=False, compare=False)
+    _visible_scope_cache: dict[str | None, frozenset[str]] = dataclass_field(init=False, repr=False, compare=False)
+
+    def __post_init__(self) -> None:
+        object.__setattr__(self, "_objects_by_key", _group_by_key(self.objects))
+        object.__setattr__(self, "_source_objects_by_key", _group_by_key(self.source_objects))
+        object.__setattr__(self, "_visible_scope_cache", {})
+
+    def _allowed_scopes(self, scope: PANScope | None) -> frozenset[str]:
+        cache_key = pan_scope_identity(scope) if scope is not None else None
+        cached = self._visible_scope_cache.get(cache_key)
+        if cached is not None:
+            return cached
+        allowed = frozenset(visible_scopes(scope, self.hierarchy))
+        self._visible_scope_cache[cache_key] = allowed
+        return allowed
 
     def candidates(self, family: str, name: str, scope: PANScope | None) -> tuple[PANIndexedObject, ...]:
-        return self._visible(self.objects, family, name, scope)
+        bucket = self._objects_by_key.get((family, name))
+        return self._filter_visible(bucket, scope) if bucket else ()
 
     def source_candidates(self, family: str, name: str, scope: PANScope | None) -> tuple[PANIndexedObject, ...]:
-        return self._visible(self.source_objects, family, name, scope)
+        bucket = self._source_objects_by_key.get((family, name))
+        return self._filter_visible(bucket, scope) if bucket else ()
 
-    def _visible(self, objects: tuple[PANIndexedObject, ...], family: str, name: str, scope: PANScope | None) -> tuple[PANIndexedObject, ...]:
-        allowed = visible_scopes(scope, self.hierarchy)
-        def visible(item):
-            if item.scope is None:
-                return False
-            if item.scope.kind == "shared":
-                return "shared:shared" in allowed
-            return pan_scope_identity(item.scope) in allowed
-        return tuple(item for item in objects if item.family == family and item.name == name and visible(item))
+    def _filter_visible(
+        self,
+        bucket: tuple[PANIndexedObject, ...],
+        scope: PANScope | None,
+    ) -> tuple[PANIndexedObject, ...]:
+        allowed = self._allowed_scopes(scope)
+        has_shared = "shared:shared" in allowed
+        return tuple(
+            item
+            for item in bucket
+            if item.scope is not None
+            and (has_shared if item.scope.kind == "shared" else pan_scope_identity(item.scope) in allowed)
+        )
 
 
 def _objects(config: PANOSConfig) -> Iterable[PANIndexedObject]:

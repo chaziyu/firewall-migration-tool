@@ -7,6 +7,7 @@ from re import compile as compile_regex
 from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
 from openpyxl.utils import get_column_letter
 from openpyxl.worksheet.worksheet import Worksheet
+from .fast_xlsx import FastCell, FastWorksheet
 from .options import ExcelReportLimitError
 
 MAX_REPORT_ROWS = 1_048_576
@@ -38,18 +39,24 @@ def readable_report_row(sheet, row_number, values):
     """Wrap long visible business values; keep short and hidden evidence cells plain."""
     result = []
     lines = 1
-    columns = getattr(sheet, "_report_readability_columns", ()) if sheet.parent.write_only else ()
+    is_fast = isinstance(sheet, FastWorksheet)
+    is_write_only = is_fast or sheet.parent.write_only
+    columns = getattr(sheet, "_report_readability_columns", ()) if is_write_only else ()
     if len(columns) != len(values):
         columns = tuple((max(1, int(dimension.width or 28) - 2), dimension.hidden)
                         for dimension in (sheet.column_dimensions[get_column_letter(column)]
                                           for column in range(1, len(values) + 1)))
-        if sheet.parent.write_only:
+        if is_write_only:
             sheet._report_readability_columns = columns
+    wrap_style_id = sheet.parent.body_wrap_style_id if is_fast else None
     for value, (width, hidden) in zip(values, columns):
         if (type(value) is str or isinstance(value, str)) and not hidden and ("\n" in value or len(value) > width):
-            cell = WriteOnlyCell(sheet, value)
-            cell.alignment = _BODY_ALIGNMENT
-            result.append(cell)
+            if is_fast:
+                result.append(FastCell(value, style_id=wrap_style_id))
+            else:
+                cell = WriteOnlyCell(sheet, value)
+                cell.alignment = _BODY_ALIGNMENT
+                result.append(cell)
             if lines < 27:
                 lines = max(lines, _bounded_wrap_lines(value, width))
         else:
@@ -228,7 +235,7 @@ def excel_safe_value(value):
 
 def report_cell_value(sheet, row, column, value):
     """Preserve oversized sanitized text in ordered, worksheet-linked parts."""
-    if value is None or type(value) is int or type(value) is float:
+    if value is None or type(value) is int or type(value) is float or type(value) is bool:
         return value
     value = excel_safe_value(value)
     if (type(value) is not str and not isinstance(value, str)) or len(value) <= 32767:
@@ -244,10 +251,15 @@ def report_cell_value(sheet, row, column, value):
             style_fast_sheet(overflow)
     coordinate = f"{get_column_letter(column)}{row}"
     total = (len(value) + 32766) // 32767
+    is_fast_overflow = isinstance(overflow, FastWorksheet)
     for part, start in enumerate(range(0, len(value), 32767), 1):
-        cell = WriteOnlyCell(overflow, value[start:start + 32767])
-        # Explicit string cells protect chunks that happen to start with '='.
-        cell.data_type = "s"
+        chunk = value[start:start + 32767]
+        if is_fast_overflow:
+            cell = FastCell(chunk, data_type="s")
+        else:
+            cell = WriteOnlyCell(overflow, chunk)
+            # Explicit string cells protect chunks that happen to start with '='.
+            cell.data_type = "s"
         append_report_row(overflow, (sheet.title, coordinate, part, total, cell))
     overflow.auto_filter.ref = f"A1:E{overflow._report_row_count}"
     return f"See {overflow.title}: {sheet.title}!{coordinate} ({total} parts)"

@@ -4,7 +4,7 @@ from itertools import chain
 from pathlib import Path
 from typing import Any, BinaryIO, Iterable, Mapping
 
-from ....source_reporting.excel_lifecycle import report_workbook, save_report_workbook
+from ....source_reporting.excel_lifecycle import new_report_workbook, report_workbook, save_report_workbook
 
 from openpyxl import Workbook
 from openpyxl.cell import WriteOnlyCell
@@ -43,9 +43,19 @@ def _write_summary(
         is_exact_version=bool(context.config.detail_version),
         allow_online=False,
     )
+    serial_numbers = list(dict.fromkeys(
+        serial.strip()
+        for serial in (
+            *(item.scope.device_serial if item.scope else None for item in context.config.system_settings),
+            *(scope.device_serial for scope in context.config.scopes),
+        )
+        if isinstance(serial, str) and serial.strip()
+    ))
     write_report_summary(
         sheet, title="PAN-OS Configuration Report",
-        metadata=(("Hostname", context.config.hostname), ("PAN-OS Version", context.config.detail_version or context.config.source_version),
+        metadata=(("Hostname", context.config.hostname),
+                  ("Serial Number", ", ".join(serial_numbers) or None),
+                  ("PAN-OS Version", context.config.detail_version or context.config.source_version),
                   ("Scopes", "\n".join(context.derived.scope_identities) or None),
                   ("Source File", context.source_name)),
         profile=profile.value.upper(),
@@ -125,8 +135,11 @@ def _write_table(
     row_count = 0
     for row_count, row in enumerate(rows, 1):
         check_report_dimensions(row_count + 3, len(headers))
-        values = [report_cell_value(sheet, row_count + 3, column, row.get(header))
-                  for column, header in enumerate(headers, 1)]
+        values = [
+            None if (raw := row.get(header)) is None
+            else report_cell_value(sheet, row_count + 3, column, raw)
+            for column, header in enumerate(headers, 1)
+        ]
         if name not in {"PAN-OS Source Inventory", "Extraction Coverage", "PAN-OS Source Appendix"}:
             append_readable_report_row(sheet, row_count + 3, values)
         else:
@@ -137,7 +150,7 @@ def _write_table(
 
 
 def _build_workbook(context: _PANExcelContext, profile: ExcelExportProfile, workbook: Workbook | None = None) -> Workbook:
-    workbook = workbook if workbook is not None else Workbook(write_only=True)
+    workbook = workbook if workbook is not None else new_report_workbook(write_only=True)
     workbook.create_sheet("Summary")
     counts = {}
     no_rows = object()
@@ -166,7 +179,7 @@ def export_panos_excel(
 ) -> None:
     profile = ExcelExportProfile(profile)
     context = _PANExcelContext(analysis, source_name, collection_status=collection_status)
-    with report_workbook(Workbook(write_only=True)) as workbook:
+    with report_workbook(new_report_workbook(write_only=True)) as workbook:
         _build_workbook(context, profile, workbook=workbook)
         write_collection_evidence(workbook, collection_status, collection_parts, collection_warnings)
         if isinstance(output, (str, Path)):

@@ -15,6 +15,9 @@ from .source_model import PANExtractionIssue, PANSourceRecord, PANScope, pan_sco
 from .xml_loader import load_pan_source
 
 
+_EXCLUDED_UNSUPPORTED_ROOTS = frozenset({"config", "devices", "device", "shared", "vsys"})
+
+
 def _record_value(element: ET.Element) -> dict[str, object]:
     values: dict[str, object] = {}
     for child in element:
@@ -42,18 +45,21 @@ def build_panos_config(content: str) -> PANOSConfig:
     source = load_pan_source(content)
     sanitize_panos_element(source.root)
     scopes: list[PANScope] = []
+    seen_scope_ids: set[str] = set()
     records: list[PANSourceRecord] = []
     unknown_paths: list[str] = []
     extraction_issues: list[PANExtractionIssue] = []
     typed: dict[str, list[object]] = {collection: [] for collection in registered_typed_collections()}
-    preserved_branches: list[str] = []
+    preserved_branch_paths: set[tuple[str, ...]] = set()
     typed_domains = registered_typed_domains()
     for element, path, context in walk_pan_source(source.root):
-        if context.scope and pan_scope_identity(context.scope) not in {pan_scope_identity(item) for item in scopes}:
-            scopes.append(context.scope)
+        if context.scope:
+            scope_id = pan_scope_identity(context.scope)
+            if scope_id not in seen_scope_ids:
+                seen_scope_ids.add(scope_id)
+                scopes.append(context.scope)
         spec = match_path_spec(path)
-        path_string = "/".join(path)
-        if any(path_string.startswith(branch + "/") for branch in preserved_branches):
+        if preserved_branch_paths and any(path[:i] in preserved_branch_paths for i in range(1, len(path))):
             continue
         has_record = element.tag == "entry" or (spec is not None and spec.name in typed_domains)
         if has_record:
@@ -64,17 +70,18 @@ def build_panos_config(content: str) -> PANOSConfig:
             # Keep maximal unsupported branches that are outside an inventoried
             # entry. Their descendants cannot contain separate entry records, so
             # one source-only record preserves their path and sanitized evidence.
-            excluded_roots = {"config", "devices", "device", "shared", "vsys"}
-            has_entry_ancestor = "entry" in path[:-1]
-            has_entry_descendant = any(child.tag == "entry" for child in element.iter() if child is not element)
-            if path[-1] not in excluded_roots and not has_entry_ancestor and not has_entry_descendant:
+            if (
+                path[-1] not in _EXCLUDED_UNSUPPORTED_ROOTS
+                and "entry" not in path[:-1]
+                and not any(child.tag == "entry" for child in element.iter() if child is not element)
+            ):
                 records.append(_inventory_unsupported_branch(element, path, context, len(records) + 1))
-                preserved_branches.append(path_string)
+                preserved_branch_paths.add(path)
             continue
         else:
             source_order = len(records) + 1
         try:
-            result = extract_typed(element, path, context, source_order)
+            result = extract_typed(element, path, context, source_order, spec=spec)
         except Exception as error:
             # Inventory is source evidence; a typed-model defect must not make
             # the source disappear or prevent the remaining tree from loading.

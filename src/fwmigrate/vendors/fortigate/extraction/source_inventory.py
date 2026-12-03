@@ -5,7 +5,7 @@ from typing import Any
 
 from fwmigrate.extraction.sanitize import sanitize_raw_text
 
-from ..security.extraction import sanitize_source_value
+from ..security.extraction import _classify_source_key, _normalize_source_key, sanitize_source_value
 
 from ..nodes import (
     CommandNode,
@@ -187,6 +187,13 @@ def _command_record(
     )
 
 def _safe_command_values(key: str, values: list[str]) -> tuple[str, ...]:
+    classification = _classify_source_key(_normalize_source_key(key))
+    if classification == 1:
+        return tuple(values)
+    if classification == 2:
+        return ("[REDACTED]",)
+    if all(type(item) is str and "ENC" not in item for item in values):
+        return tuple(values)
     safe = sanitize_source_value(key, values)
     return (safe,) if isinstance(safe, str) else tuple(safe)
 
@@ -196,6 +203,13 @@ def _safe_evidence_value(key: str, value: Any) -> Any:
         return list(_safe_unknown_values(key.partition(":")[2], value))
     source_key = key.rsplit(":", 1)[-1]
     source_key = source_key.removeprefix("unparsed_").removeprefix("unsupported_append_")
+    classification = _classify_source_key(_normalize_source_key(source_key))
+    if classification == 1:
+        return value
+    if classification == 2:
+        return "[REDACTED]"
+    if type(value) is str and "ENC" not in value:
+        return value
     return sanitize_source_value(source_key, value)
 
 

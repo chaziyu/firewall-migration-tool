@@ -6,9 +6,18 @@ export interface DesktopSaveResult {
   error?: string
 }
 
+export interface DesktopOpenResult {
+  selected: boolean
+  cancelled?: boolean
+  filename?: string
+  content_base64?: string
+  error?: string
+}
+
 export interface PyWebViewApi {
   download_file?: (filename: string, contentBase64: string) => Promise<DesktopSaveResult>
   save_file?: (filename: string, contentBase64: string) => Promise<DesktopSaveResult>
+  open_file?: (accept?: string) => Promise<DesktopOpenResult>
 }
 
 declare global {
@@ -64,4 +73,26 @@ export async function saveBlobWithFallback(
     setTimeout(() => URL.revokeObjectURL(url), 1000)
   }
   return { status: 'downloaded', filename }
+}
+
+function base64ToBytes(contentBase64: string): Uint8Array<ArrayBuffer> {
+  const binary = atob(contentBase64)
+  const bytes = new Uint8Array(binary.length)
+  for (let i = 0; i < binary.length; i += 1) {
+    bytes[i] = binary.charCodeAt(i)
+  }
+  return bytes
+}
+
+export async function openFileWithDesktopApi(accept?: string): Promise<File | null> {
+  const api = getDesktopApi()
+  if (!api?.open_file) {
+    throw new Error('Desktop file picker is not available')
+  }
+  const result = await api.open_file(accept ?? '')
+  if (result?.cancelled) return null
+  if (!result?.selected || !result.filename || typeof result.content_base64 !== 'string') {
+    throw new Error(result?.error || 'Could not open file')
+  }
+  return new File([base64ToBytes(result.content_base64)], result.filename)
 }

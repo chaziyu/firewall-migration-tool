@@ -1,5 +1,14 @@
 import { useMemo, useState } from 'react'
-import { asRecord, asRows, cellBadgeVariant, downloadCsvRows, isMonoColumn } from './reportPresentation'
+import { DataTable, type DataTableColumn } from '../../components/common/DataTable'
+import {
+  asRecord,
+  asRows,
+  cellBadgeVariant,
+  columnWidth,
+  downloadCsvRows,
+  estimateColumnWidthPx,
+  isMonoColumn,
+} from './reportPresentation'
 import './SdwanView.css'
 
 type SdwanTableRow = Record<string, string | number | null>
@@ -222,6 +231,14 @@ function SdwanDataTable({
   const [searchCol, setSearchCol] = useState('__all__')
   const [sortCol, setSortCol] = useState<string | null>(null)
   const [sortAsc, setSortAsc] = useState(true)
+  const [wrapRows, setWrapRows] = useState(true)
+  const [visibleColKeys, setVisibleColKeys] = useState<string[] | undefined>(undefined)
+
+  const visibleColumns = useMemo(() => {
+    if (!visibleColKeys) return columns
+    const active = columns.filter((col) => visibleColKeys.includes(col.key))
+    return active.length ? active : columns
+  }, [columns, visibleColKeys])
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase()
@@ -231,7 +248,7 @@ function SdwanDataTable({
         if (searchCol !== '__all__') {
           return String(row[searchCol] ?? '').toLowerCase().includes(q)
         }
-        return columns.some((col) => String(row[col.key] ?? '').toLowerCase().includes(q))
+        return visibleColumns.some((col) => String(row[col.key] ?? '').toLowerCase().includes(q))
       })
     }
     if (sortCol) {
@@ -247,7 +264,7 @@ function SdwanDataTable({
       })
     }
     return next
-  }, [rows, columns, search, searchCol, sortCol, sortAsc])
+  }, [rows, visibleColumns, search, searchCol, sortCol, sortAsc])
 
   function onSort(key: string) {
     if (sortCol === key) setSortAsc(!sortAsc)
@@ -256,6 +273,46 @@ function SdwanDataTable({
       setSortAsc(true)
     }
   }
+
+  function clearFilters() {
+    setSearch('')
+    setSearchCol('__all__')
+    setSortCol(null)
+    setSortAsc(true)
+  }
+
+  function toggleColumn(key: string, checked: boolean) {
+    const nextKeys = columns
+      .filter((col, index) => index === 0 || (col.key === key ? checked : visibleColumns.some((c) => c.key === col.key)))
+      .map((col) => col.key)
+    setVisibleColKeys(nextKeys)
+    if (!checked && searchCol === key) {
+      setSearchCol('__all__')
+    }
+  }
+
+  const tableColumns: DataTableColumn<SdwanTableRow>[] = useMemo(
+    () =>
+      visibleColumns.map((col) => ({
+        key: col.key,
+        label: col.label,
+        headerTitle: col.label,
+        widthPx: estimateColumnWidthPx(col.key, filtered, {
+          label: col.label,
+          getValue: (row) => row[col.key],
+        }),
+        widthKind: columnWidth(col.key),
+        mono: isMonoColumn(col.key) || col.key === 'gateway' || col.key === 'seq' || col.key === 'id',
+        sortable: true,
+        cellText: (row) => String(row[col.key] ?? '—'),
+        isMuted: (row) => row[col.key] == null || row[col.key] === '' || row[col.key] === '—',
+        renderCell: (row, _idx, text) => {
+          const badge = col.key === 'status' ? cellBadgeVariant('status', row[col.key]) : null
+          return badge ? <span className={`fw-badge fw-badge-${badge}`}>{text}</span> : text
+        },
+      })),
+    [visibleColumns, filtered],
+  )
 
   return (
     <section className="sdwan-section">
@@ -273,77 +330,100 @@ function SdwanDataTable({
           ))}
         </div>
       )}
-      <div className="sdwan-table-card">
-        <div className="sdwan-table-toolbar">
+      <div className="report-toolbar fw-table-toolbar">
+        <label className="report-search-control">
+          <span className="visually-hidden">Filter {title}</span>
           <input
             type="search"
-            className="sdwan-search-input"
             value={search}
             placeholder="Filter rows..."
             aria-label={`Filter ${title}`}
             onChange={(event) => setSearch(event.target.value)}
           />
-          <div className="sdwan-toolbar-actions">
-            <select
-              aria-label={`Search column for ${title}`}
-              className="fw-table-col-select"
-              value={searchCol}
-              onChange={(event) => setSearchCol(event.target.value)}
-            >
-              <option value="__all__">All columns</option>
-              {columns.map((col) => (
-                <option key={col.key} value={col.key}>{col.label}</option>
-              ))}
-            </select>
-            <button
-              type="button"
-              className="secondary-button button-compact fw-csv-btn"
-              onClick={() => downloadCsvRows(columns.map((c) => c.key), filtered, csvFilename)}
-            >
-              ⬇ CSV
-            </button>
-          </div>
+        </label>
+        <div className="report-filter-controls">
+          <select
+            aria-label={`Search column for ${title}`}
+            className="fw-table-col-select"
+            value={searchCol}
+            onChange={(event) => setSearchCol(event.target.value)}
+          >
+            <option value="__all__">All columns</option>
+            {visibleColumns.map((col) => (
+              <option key={col.key} value={col.key}>{col.label}</option>
+            ))}
+          </select>
+          <button
+            type="button"
+            className="filter-clear"
+            disabled={!search && !sortCol && searchCol === '__all__'}
+            onClick={clearFilters}
+          >
+            Clear filters
+          </button>
         </div>
-        {!filtered.length ? (
-          <div className="sdwan-empty">
-            <p>{rows.length ? 'No rows match the current filters.' : emptyText}</p>
-          </div>
-        ) : (
-          <div className="sdwan-table-scroll">
-            <table className="sdwan-table fw-table">
-              <thead>
-                <tr>
-                  {columns.map((col) => (
-                    <th key={col.key} scope="col" onClick={() => onSort(col.key)}>
-                      {col.label}{sortCol === col.key ? (sortAsc ? ' ▲' : ' ▼') : ''}
-                    </th>
-                  ))}
-                </tr>
-              </thead>
-              <tbody>
-                {filtered.map((row, idx) => {
-                  const isDisabled = highlightDisabled && String(row.status ?? '').toLowerCase() === 'disable'
-                  return (
-                    <tr key={`${row.id ?? row.seq ?? row.name ?? idx}-${idx}`} className={isDisabled ? 'row-danger' : undefined}>
-                      {columns.map((col) => {
-                        const val = row[col.key]
-                        const badge = col.key === 'status' ? cellBadgeVariant('status', val) : null
-                        const mono = isMonoColumn(col.key) || col.key === 'gateway' || col.key === 'seq' || col.key === 'id'
-                        return (
-                          <td key={col.key} className={mono ? 'fw-cell-mono' : undefined}>
-                            {badge ? <span className={`fw-badge fw-badge-${badge}`}>{String(val)}</span> : String(val ?? '—')}
-                          </td>
-                        )
-                      })}
-                    </tr>
-                  )
-                })}
-              </tbody>
-            </table>
-          </div>
-        )}
-        <div className="sdwan-table-footer">{filtered.length} rows</div>
+        <div className="fw-table-toolbar-right">
+          <button
+            type="button"
+            className={`secondary-button button-compact fw-wrap-toggle${wrapRows ? ' active' : ''}`}
+            aria-pressed={wrapRows}
+            onClick={() => setWrapRows((current) => !current)}
+            title="Toggle multi-line wrapping for long cell values"
+          >
+            Wrap
+          </button>
+          <button
+            type="button"
+            className="secondary-button button-compact fw-csv-btn"
+            onClick={() => downloadCsvRows(visibleColumns.map((c) => c.key), filtered, csvFilename)}
+            title="Export filtered rows to CSV"
+          >
+            ⬇ CSV
+          </button>
+          <details className="report-column-selector">
+            <summary>Columns ({visibleColumns.length})</summary>
+            <div>
+              {columns.map((col, index) => (
+                <label key={col.key}>
+                  <input
+                    type="checkbox"
+                    checked={visibleColumns.some((c) => c.key === col.key)}
+                    disabled={index === 0}
+                    onChange={(event) => toggleColumn(col.key, event.target.checked)}
+                  />
+                  {col.label}
+                </label>
+              ))}
+              <button
+                className="filter-clear"
+                type="button"
+                onClick={() => {
+                  setVisibleColKeys(undefined)
+                }}
+              >
+                Reset columns
+              </button>
+            </div>
+          </details>
+        </div>
       </div>
+      <DataTable
+        rows={filtered}
+        columns={tableColumns}
+        rowKey={(row, idx) => `${row.id ?? row.seq ?? row.name ?? idx}-${idx}`}
+        rowHeight={wrapRows ? 64 : 38}
+        wrapRows={wrapRows}
+        resizable
+        rowClassName={(row) => (highlightDisabled && String(row.status ?? '').toLowerCase() === 'disable' ? 'row-danger' : '')}
+        sortCol={sortCol}
+        sortAsc={sortAsc}
+        onSort={onSort}
+        emptyMessage={rows.length ? 'No rows match the current filters.' : emptyText}
+        ariaLabel={title}
+        wrapClassName="report-table-wrap"
+        tableClassName="report-table fw-table"
+        resetKey={visibleColKeys}
+      />
     </section>
   )
 }

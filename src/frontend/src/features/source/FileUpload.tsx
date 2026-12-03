@@ -1,6 +1,7 @@
 import { useId, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 import { Button } from '../../components/common/Button'
+import { getDesktopApi, openFileWithDesktopApi } from '../../utils/desktop'
 
 export function FileUpload({ file, onChange, accept, title = 'Drop your configuration here', helpText, disabled = false, description, children, maxBytes, maxBytesForFile }: {
   file: File | null
@@ -42,9 +43,25 @@ export function FileUpload({ file, onChange, accept, title = 'Drop your configur
     onChange(null)
   }
 
+  function handleBrowseClick() {
+    if (disabled) return
+    const api = getDesktopApi()
+    if (!api?.open_file) {
+      input.current?.click()
+      return
+    }
+    void openFileWithDesktopApi(accept)
+      .then((picked) => {
+        if (picked) selectFile(picked)
+      })
+      .catch((err: unknown) => {
+        setError(err instanceof Error ? err.message : 'Could not open file')
+      })
+  }
+
   return (
     <div className="file-upload">
-      {!file && <button type="button" className="dropzone" disabled={disabled} onClick={() => input.current?.click()} onDragOver={(event) => event.preventDefault()} onDrop={(event) => {
+      {!file && <button type="button" className="dropzone" disabled={disabled} onClick={handleBrowseClick} onDragOver={(event) => event.preventDefault()} onDrop={(event) => {
         event.preventDefault()
         selectFile(event.dataTransfer.files[0])
       }}>
@@ -70,7 +87,7 @@ export function FileUpload({ file, onChange, accept, title = 'Drop your configur
             <span className="selected-file-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7"><path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9Zm0 0v6h6M8 13h8M8 17h5" /></svg></span>
             <span className="selected-file-details"><strong>{file.name}</strong><small>{formatFileSize(file.size)}{description && ` · ${description}`}</small></span>
             <div className="selected-file-actions">
-              <Button type="button" className="text-button" disabled={disabled} onClick={() => input.current?.click()}>Replace</Button>
+              <Button type="button" className="text-button" disabled={disabled} onClick={handleBrowseClick}>Replace</Button>
               <Button type="button" className="text-button" disabled={disabled} aria-label="Remove configuration file" onClick={removeFile}>×</Button>
             </div>
           </div>

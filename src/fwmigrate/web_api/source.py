@@ -23,14 +23,7 @@ from fwmigrate.source_reporting import (
     source_reporters,
 )
 from fwmigrate.source_reporting.web_report import normalize_web_report
-from fwmigrate.source_reporting.lifecycle import (
-    build_fortigate_lifecycle_card,
-    build_paloalto_lifecycle_card,
-    evaluate_fortigate_lifecycle,
-    evaluate_paloalto_lifecycle,
-)
 from fwmigrate.source_reporting.options import ExcelReportLimitError
-from fwmigrate.vendors.checkpoint.gaia import is_gaia_confd_initial
 from fwmigrate.web_support.request_source import SourceCacheExpiredError, analyze_request_source
 from fwmigrate.web_support.request_controls import limit_export_response, live_device_access_allowed
 from fwmigrate.web_support.public_errors import safe_validation_message
@@ -158,6 +151,8 @@ def _detect_source_vendor(uploaded) -> str:
             return 'checkpoint'
         raise _VendorAutoDetectError(_AUTO_DETECT_ERROR_MSG)
     if basename.endswith(('.conf', '.cfg', '.txt')) or '.' not in basename or basename.startswith('initial'):
+        from fwmigrate.vendors.checkpoint.gaia import is_gaia_confd_initial
+
         sample = _peek_upload_sample(uploaded)
         if is_gaia_confd_initial(sample):
             return 'checkpoint'
@@ -279,11 +274,21 @@ def register_source_routes(app, collector_registry=None) -> None:
         """Evaluate live hardware/firmware lifecycle status for FortiGate or PAN-OS."""
         vendor = (request.args.get('vendor') or '').strip().lower()
         if vendor == 'fortigate':
+            from fwmigrate.source_reporting.lifecycle import (
+                build_fortigate_lifecycle_card,
+                evaluate_fortigate_lifecycle,
+            )
+
             model = (request.args.get('model') or '').strip()
             firmware = (request.args.get('firmware') or '').strip()
             result = evaluate_fortigate_lifecycle(model, firmware, cache_only=False)
             return jsonify({'success': True, 'lifecycle': build_fortigate_lifecycle_card(result)})
         if vendor == 'palo_alto':
+            from fwmigrate.source_reporting.lifecycle import (
+                build_paloalto_lifecycle_card,
+                evaluate_paloalto_lifecycle,
+            )
+
             version = (request.args.get('version') or '').strip()
             exact_param = request.args.get('exact')
             is_exact = True if exact_param is None else _parse_bool(exact_param)

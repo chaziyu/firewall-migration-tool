@@ -29,7 +29,7 @@ class RequestSource:
 
 
 def _ensure_source_size(text: str) -> str:
-    if len(text) > MAX_BYTES or len(text.encode("utf-8")) > MAX_BYTES:
+    if len(text) > MAX_BYTES or (not text.isascii() and len(text) * 4 > MAX_BYTES and len(text.encode("utf-8")) > MAX_BYTES):
         raise SourceSizeError("Source configuration exceeds the size limit.")
     return text
 
@@ -99,8 +99,9 @@ def analyze_request_source(payload, vendor, *, target=False, metrics=None, use_c
                 cache.put(vendor, digest, analysis)
             return RequestSource(vendor, digest, analysis, name, None, {'vendor': vendor, 'source_text': sealed_text, 'source_name': name})
         raise ValueError('A vendor-native source file or snapshot is required')
+    text_bytes = text.encode('utf-8')
     hasher = hashlib.sha256()
-    hasher.update(text.encode('utf-8'))
+    hasher.update(text_bytes)
     hasher.update(b'\0')
     hasher.update(vendor.encode('utf-8'))
     digest = hasher.hexdigest()
@@ -108,7 +109,7 @@ def analyze_request_source(payload, vendor, *, target=False, metrics=None, use_c
     cache = current_app.extensions.get('analysis_cache') if (use_cache and has_app_context()) else None
     sealed_store = current_app.extensions.get('sealed_source_store') if (use_cache and has_app_context()) else None
     if sealed_store is not None:
-        sealed_store.put_text(vendor, digest, text)
+        sealed_store.put_bytes(vendor, digest, text_bytes)
     if cache is not None and metrics is None:
         analysis = cache.get_or_load(vendor, digest, lambda: source_reporters.get(vendor).analyze_source(text, **options))
     else:

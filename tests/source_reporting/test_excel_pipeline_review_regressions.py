@@ -276,3 +276,51 @@ def test_pan_failed_non_entry_extraction_retains_inventory_and_failure_status(mo
     assert (coverage.source_records, coverage.typed_objects, coverage.status) == (1, 0, "UNSUPPORTED")
     record = next(row for row in analysis.config.source_inventory if row.source_path.endswith("import/network/interface"))
     assert "ethernet1/1" in record.raw_xml
+
+
+def _summary_map(workbook) -> dict[object, object]:
+    return {
+        row[1]: row[2]
+        for row in workbook["Summary"].values
+        if len(row) >= 3 and row[1] is not None
+    }
+
+
+def test_all_vendors_excel_summary_records_serial_number():
+    from fwmigrate.vendors.checkpoint.source_report import CheckPointSourceReporter
+    from fwmigrate.vendors.cisco_asa.source_report import CiscoASASourceReporter
+    from fwmigrate.vendors.cisco_ftd.source_report import CiscoFTDSourceReporter
+    from fwmigrate.vendors.fortigate.source_report import FortiGateSourceReporter
+    from fwmigrate.vendors.juniper_srx.source_report import JuniperSRXSourceReporter
+
+    fg = FortiGateSourceReporter()
+    for source, expected in (
+        ("#config-version=FG100E-7.2.9-FW-build1688-240101:opmode=0:vdom=0:user=admin\n#serial_number=FG100E4Q17003638\nconfig system global\nset hostname fg-edge\nend\n", "FG100E4Q17003638"),
+        ("config system global\nset hostname fg-nosn\nend\n", "Not reported"),
+    ):
+        analysis = fg.analyze_source(source)
+        output = BytesIO()
+        fg.export_excel(analysis, output, profile="fast")
+        summary = _summary_map(load_workbook(BytesIO(output.getvalue())))
+        assert summary["Serial Number"] == expected
+
+    for source, expected in (
+        ('<config><devices><entry name="fw" serial="007200001234"><deviceconfig><system><hostname>pa-edge</hostname></system></deviceconfig></entry></devices></config>', "007200001234"),
+        ('<config><devices><entry name="fw"><deviceconfig><system><hostname>pa-nosn</hostname></system></deviceconfig></entry></devices></config>', "Not reported"),
+    ):
+        _, wb = export(PAN, source, profile="fast")
+        assert _summary_map(wb)["Serial Number"] == expected
+
+    vendor_cases = [
+        (CiscoASASourceReporter(), "hostname asa-edge\n"),
+        (CiscoFTDSourceReporter(), "hostname ftd-edge\n"),
+        (CheckPointSourceReporter(), json.dumps({"api-version": "1.9", "objects": []})),
+        (JuniperSRXSourceReporter(), "set system host-name srx-edge\n"),
+    ]
+    for reporter, source in vendor_cases:
+        analysis = reporter.analyze_source(source)
+        output = BytesIO()
+        reporter.export_excel(analysis, output, profile="fast")
+        summary = _summary_map(load_workbook(BytesIO(output.getvalue())))
+        assert "Serial Number" in summary
+        assert summary["Serial Number"] == "Not reported"

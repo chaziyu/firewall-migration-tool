@@ -104,13 +104,32 @@ class IdentityEvaluator:
         service = values[0] if values else None
         target = None
         cursor = 1
+        prefix_options: List[str] = []
         if family == "authorization" and service in {"command", "exec", "network", "http", "serial", "telnet", "ssh"}:
             cursor = 1
         if cursor < len(values) and values[cursor].lower() in {"console", "inside", "outside", "management", "interface"}:
             target, cursor = values[cursor], cursor + 1
-        server_group = values[cursor] if cursor < len(values) and values[cursor].upper() != "LOCAL" and values[cursor].lower() not in {"include", "exclude", "match", "access-list", "user", "user-group", "object-group-user"} else None
+        privilege_level: Optional[int] = None
+        if (
+            family == "accounting"
+            and service is not None
+            and service.lower() == "command"
+            and cursor + 1 < len(values)
+            and values[cursor].lower() == "privilege"
+            and values[cursor + 1].isdigit()
+        ):
+            privilege_level = int(values[cursor + 1])
+            prefix_options = values[cursor:cursor + 2]
+            cursor += 2
+        server_group = (
+            values[cursor]
+            if cursor < len(values)
+            and values[cursor].upper() != "LOCAL"
+            and values[cursor].lower() not in {"authentication-server", "include", "exclude", "match", "access-list", "user", "user-group", "object-group-user"}
+            else None
+        )
         cursor += 1 if server_group else 0
-        options = values[cursor:]
+        options = [*prefix_options, *values[cursor:]]
         fallback = any(value.upper() == "LOCAL" for value in values[1:])
         acl_reference = None
         user_identity = None
@@ -121,7 +140,11 @@ class IdentityEvaluator:
                 user_identity = options[pos + 1]
         cls = {"authentication": CiscoAAAAuthenticationRule, "authorization": CiscoAAAAuthorizationRule, "accounting": CiscoAAAAccountingRule}[family]
         record = cls(name=f"{family}:{index + 1}", service=service, management_protocol=service, target=target, server_group=server_group, fallback_local=fallback, interface=target, options=options, acl_reference=acl_reference, user_identity=user_identity, raw_line=sanitize_raw_text(line), raw_lines=[sanitize_raw_text(line)], source_attributes={"raw_command": sanitize_raw_text(line)})
-        if not server_group and not fallback:
+        if privilege_level is not None:
+            record.source_attributes["privilege_level"] = privilege_level
+        if not server_group and not fallback and not (
+            family == "authorization" and any(option.lower() == "authentication-server" for option in options)
+        ):
             record.extraction_status = "PARTIAL"
             record.requires_manual_review = True
             record.review_reasons.append("AAA rule has no resolvable server group or LOCAL fallback")
@@ -132,6 +155,13 @@ class IdentityEvaluator:
         parts = line.split()
         if len(parts) < 2:
             self._record_diagnostic(index + 1, line, "Malformed username command", "username")
+            self._aaa_record(line, index)
+            return
+        source_context = self._line_contexts.get(index + 1)
+        previous = next((item for item in self.config.local_users if item.username == parts[1] and item.source_context == source_context), None)
+        if len(parts) >= 3 and parts[2].lower() == "password-date" and previous is not None:
+            previous.raw_lines.append(sanitize_raw_text(line))
+            previous.source_attributes["password_date"] = " ".join(parts[3:])
             self._aaa_record(line, index)
             return
         record = CiscoLocalUser(name=parts[1], username=parts[1], raw_line=sanitize_raw_text(line), raw_lines=[sanitize_raw_text(line)], source_attributes={"raw_command": sanitize_raw_text(line)})

@@ -4,7 +4,9 @@
   max-width: 100%;
   min-width: 0;
   overflow: auto;
-  overscroll-behavior: contain;
+  scrollbar-gutter: stable;
+  overscroll-behavior-x: contain;
+  overscroll-behavior-y: auto;
   contain: layout style;
   border: 1px solid var(--line);
   border-radius: var(--radius-sm);
@@ -30,11 +32,27 @@
   text-transform: uppercase;
   letter-spacing: 0.04em;
   text-align: left;
-  padding: 8px var(--space-3);
+  padding: 7px var(--space-2);
   border-bottom: 1px solid var(--line);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  white-space: normal;
+  line-height: 1.2;
+  vertical-align: bottom;
+}
+
+.resizeHandle {
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  width: 6px;
+  cursor: col-resize;
+  touch-action: none;
+}
+
+.resizeHandle:hover,
+.resizeHandle:active {
+  background: var(--color-primary);
+  opacity: 0.45;
 }
 
 .table th:not(:last-child),
@@ -45,6 +63,7 @@
 .sortableTh {
   cursor: pointer;
   user-select: none;
+  transition: color var(--duration-fast) var(--ease-standard), background-color var(--duration-fast) var(--ease-standard);
 }
 
 .sortableTh:hover {
@@ -71,7 +90,7 @@
 .table td {
   box-sizing: border-box;
   min-width: 0;
-  padding: 6px var(--space-3);
+  padding: 6px var(--space-2);
   border-bottom: 1px solid var(--line-divider);
   color: var(--text-main);
   vertical-align: middle;
@@ -91,10 +110,14 @@
 }
 
 .wrapCell {
-  display: block;
+  display: -webkit-box;
   width: 100%;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
   white-space: normal;
-  overflow-wrap: break-word;
+  overflow-wrap: anywhere;
+  line-height: 1.35;
 }
 
 .mutedValue {

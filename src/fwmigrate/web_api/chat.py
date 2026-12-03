@@ -6,13 +6,6 @@ from hashlib import sha256
 
 from flask import jsonify, make_response, request
 
-from fwmigrate.web_support.chat_service import (
-    ask_gemini,
-    build_config_summary,
-    chat_store,
-    detect_vendor_from_content,
-    get_api_key_status,
-)
 from fwmigrate.web_support.request_controls import live_device_access_allowed
 
 _SESSION_COOKIE = "fwmigrate_chat_sid"
@@ -39,6 +32,8 @@ def _mismatch_message(sess) -> str | None:
 def register_chat_routes(app) -> None:
     @app.route("/api/chat", methods=["GET"])
     def chat_state():
+        from fwmigrate.web_support.chat_service import chat_store, get_api_key_status
+
         allow_env = live_device_access_allowed(app)
         sess = chat_store.get(request.cookies.get(_SESSION_COOKIE))
         if sess is None:
@@ -55,6 +50,8 @@ def register_chat_routes(app) -> None:
 
     @app.route("/api/chat/key", methods=["POST"])
     def chat_set_key():
+        from fwmigrate.web_support.chat_service import chat_store, get_api_key_status
+
         payload = request.get_json(silent=True) or {}
         if not isinstance(payload, dict):
             return jsonify({"success": False, "error": "Request body must be a JSON object."}), 400
@@ -71,6 +68,14 @@ def register_chat_routes(app) -> None:
 
     @app.route("/api/chat", methods=["POST"])
     def chat_ask():
+        from fwmigrate.web_support.chat_service import (
+            ask_gemini,
+            build_config_summary,
+            chat_store,
+            detect_vendor_from_content,
+            get_api_key_status,
+        )
+
         payload = request.get_json(silent=True) or {}
         if not isinstance(payload, dict):
             return jsonify({"success": False, "error": "Request body must be a JSON object."}), 400
@@ -132,6 +137,8 @@ def register_chat_routes(app) -> None:
 
     @app.route("/api/chat", methods=["DELETE"])
     def chat_clear():
+        from fwmigrate.web_support.chat_service import chat_store
+
         sess = chat_store.get(request.cookies.get(_SESSION_COOKIE))
         if sess is not None:
             sess.chat_history = []

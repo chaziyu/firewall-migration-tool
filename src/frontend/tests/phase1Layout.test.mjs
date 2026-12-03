@@ -74,6 +74,15 @@ test('PageHeader renders slim topbar actions and omits ZoomControl and ThemeColo
   assert.ok(html.includes('FULL'))
   assert.ok(!html.includes('color-picker-toggle'))
   assert.ok(!html.includes('zoom-control'))
+
+  const landingHtml = renderToStaticMarkup(createElement(PageHeader, {
+    page: { title: 'Firewall Migration Tool', description: '' },
+    theme: 'light',
+    onToggleTheme() { },
+    workspaceMeta: null,
+    workspaceActions: null,
+  }))
+  assert.ok(landingHtml.includes('color-picker-toggle'))
 })
 
 test('Sidebar renders monochrome section navigation, hides zero-record sections, and puts Diagnostics under PARSER / DEBUG', async () => {

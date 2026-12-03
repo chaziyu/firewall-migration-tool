@@ -92,3 +92,58 @@ test('saveBlobWithFallback prefers pywebview.api.download_file for native Downlo
     globalThis.window = originalWindow
   }
 })
+
+test('openFileWithDesktopApi decodes selected file into a File instance', async () => {
+  const { openFileWithDesktopApi } = loadDesktopUtils()
+  const originalWindow = globalThis.window
+  const openCalls = []
+  globalThis.window = {
+    pywebview: {
+      api: {
+        async open_file(accept) {
+          openCalls.push(accept)
+          return {
+            selected: true,
+            cancelled: false,
+            filename: 'edge.conf',
+            content_base64: Buffer.from('config system global\n', 'utf8').toString('base64'),
+          }
+        },
+      },
+    },
+  }
+  try {
+    const file = await openFileWithDesktopApi('.conf,.cfg')
+    assert.deepEqual(openCalls, ['.conf,.cfg'])
+    assert.ok(file instanceof File)
+    assert.equal(file.name, 'edge.conf')
+    assert.equal(await file.text(), 'config system global\n')
+  } finally {
+    globalThis.window = originalWindow
+  }
+})
+
+test('openFileWithDesktopApi returns null when cancelled and throws on error', async () => {
+  const { openFileWithDesktopApi } = loadDesktopUtils()
+  const originalWindow = globalThis.window
+  globalThis.window = {
+    pywebview: {
+      api: {
+        async open_file() {
+          return { selected: false, cancelled: true }
+        },
+      },
+    },
+  }
+  try {
+    assert.equal(await openFileWithDesktopApi('.xml'), null)
+    globalThis.window.pywebview.api.open_file = async () => ({
+      selected: false,
+      cancelled: false,
+      error: 'Permission denied',
+    })
+    await assert.rejects(() => openFileWithDesktopApi('.xml'), /Permission denied/)
+  } finally {
+    globalThis.window = originalWindow
+  }
+})

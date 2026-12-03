@@ -36,12 +36,16 @@ class _FakeWindow:
         self,
         dialog_type: int,
         *,
+        directory: str = "",
+        allow_multiple: bool = False,
         save_filename: str = "",
         file_types: tuple[str, ...] = (),
     ) -> object:
         self.dialog_calls.append(
             {
                 "dialog_type": dialog_type,
+                "directory": directory,
+                "allow_multiple": allow_multiple,
                 "save_filename": save_filename,
                 "file_types": file_types,
             }
@@ -50,7 +54,7 @@ class _FakeWindow:
 
 
 def _fake_webview() -> SimpleNamespace:
-    return SimpleNamespace(FileDialog=SimpleNamespace(SAVE=30), SAVE_DIALOG=30)
+    return SimpleNamespace(FileDialog=SimpleNamespace(OPEN=10, SAVE=30), OPEN_DIALOG=10, SAVE_DIALOG=30)
 
 
 def test_desktop_api_save_file_appends_xlsx_when_missing(tmp_path: Path) -> None:
@@ -81,6 +85,73 @@ def test_desktop_api_save_file_cancelled(tmp_path: Path) -> None:
     result = api.save_file("fortigate-source-report.xlsx", base64.b64encode(b"abc").decode("ascii"))
     assert result == {"saved": False, "cancelled": True}
     assert list(tmp_path.iterdir()) == []
+
+
+def test_desktop_api_open_file_remembers_last_folder(tmp_path: Path) -> None:
+    prefs_file = tmp_path / "prefs" / "desktop_prefs.json"
+    configs_dir = tmp_path / "configs"
+    configs_dir.mkdir()
+    sample_file = configs_dir / "fw.conf"
+    sample_file.write_bytes(b"config system global\nend\n")
+
+    window = _FakeWindow(dialog_result=[str(sample_file)])
+    api = DesktopApi(_fake_webview(), prefs_path=prefs_file)
+    api.attach_window(window)
+
+    first = api.open_file(".conf,.cfg")
+    assert first["selected"] is True
+    assert first["cancelled"] is False
+    assert first["filename"] == "fw.conf"
+    assert base64.b64decode(str(first["content_base64"])) == b"config system global\nend\n"
+    assert window.dialog_calls[0]["dialog_type"] == 10
+    assert window.dialog_calls[0]["directory"] == ""
+    assert window.dialog_calls[0]["allow_multiple"] is False
+    assert window.dialog_calls[0]["file_types"] == ("Configuration Files (*.conf;*.cfg)", "All files (*.*)")
+
+    second = api.open_file(".xml")
+    assert second["selected"] is True
+    assert window.dialog_calls[1]["directory"] == str(configs_dir)
+    assert window.dialog_calls[1]["file_types"] == ("Configuration Files (*.xml)", "All files (*.*)")
+
+
+def test_desktop_api_open_file_falls_back_if_saved_dir_missing(tmp_path: Path) -> None:
+    prefs_file = tmp_path / "desktop_prefs.json"
+    deleted_dir = tmp_path / "deleted-folder"
+    deleted_dir.mkdir()
+    sample_file = deleted_dir / "running.xml"
+    sample_file.write_bytes(b"<config/>")
+
+    window = _FakeWindow(dialog_result=[str(sample_file)])
+    api = DesktopApi(_fake_webview(), prefs_path=prefs_file)
+    api.attach_window(window)
+    assert api.open_file(".xml")["selected"] is True
+
+    sample_file.unlink()
+    deleted_dir.rmdir()
+
+    cancel_window = _FakeWindow(dialog_result=None)
+    api.attach_window(cancel_window)
+    cancelled = api.open_file("")
+    assert cancelled == {"selected": False, "cancelled": True}
+    assert cancel_window.dialog_calls[0]["directory"] == ""
+    assert cancel_window.dialog_calls[0]["file_types"] == ("All files (*.*)",)
+
+
+def test_desktop_api_open_file_cancel_does_not_overwrite_saved_dir(tmp_path: Path) -> None:
+    prefs_file = tmp_path / "desktop_prefs.json"
+    configs_dir = tmp_path / "configs"
+    configs_dir.mkdir()
+    sample_file = configs_dir / "fw.conf"
+    sample_file.write_bytes(b"data")
+
+    api = DesktopApi(_fake_webview(), prefs_path=prefs_file)
+    api.attach_window(_FakeWindow(dialog_result=[str(sample_file)]))
+    assert api.open_file(".conf")["selected"] is True
+
+    cancel_window = _FakeWindow(dialog_result=None)
+    api.attach_window(cancel_window)
+    assert api.open_file(".conf") == {"selected": False, "cancelled": True}
+    assert desktop_launcher._load_last_upload_dir(prefs_file) == str(configs_dir)
 
 
 class _FakeEvent:
@@ -280,3 +351,156 @@ def test_desktop_launcher_restores_and_saves_window_state_events(
         "width": 1024,
         "height": 720,
     }
+
+
+def test_close_splash_closes_and_clears_active_splash_idempotently(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    close_calls = 0
+
+    class _FakeSplash:
+        def close(self) -> None:
+            nonlocal close_calls
+            close_calls += 1
+
+    monkeypatch.setattr(desktop_launcher, "_active_splash", _FakeSplash())
+    desktop_launcher._close_splash()
+    desktop_launcher._close_splash()
+    assert close_calls == 1
+    assert desktop_launcher._active_splash is None
+
+
+def test_main_starts_and_closes_native_splash_around_startup(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    events_log: list[str] = []
+
+    class _FakeServer:
+        def serve_forever(self) -> None:
+            return None
+
+        def shutdown(self) -> None:
+            events_log.append("shutdown")
+
+    def _fake_start_splash() -> None:
+        events_log.append("splash_start")
+
+    def _fake_close_splash() -> None:
+        events_log.append("splash_close")
+
+    def _fake_start_backend() -> tuple[threading.Event, dict[str, object]]:
+        events_log.append("backend_start")
+        ready = threading.Event()
+        ready.set()
+        return ready, {"server": _FakeServer(), "url": "http://127.0.0.1:5000/"}
+
+    def _failing_start_backend() -> tuple[threading.Event, dict[str, object]]:
+        events_log.append("backend_fail")
+        ready = threading.Event()
+        ready.set()
+        return ready, {"error": RuntimeError("boom")}
+
+    window_events = SimpleNamespace(shown=_FakeEvent())
+    fake_webview = SimpleNamespace(
+        settings={},
+        screens=[],
+        create_window=lambda *_a, **_k: SimpleNamespace(events=window_events),
+        start=lambda *_a, **_k: window_events.shown.emit(),
+    )
+
+    monkeypatch.setenv("FWMIGRATE_WEB_MODE", "local")
+    monkeypatch.setenv("FWMIGRATE_FRONTEND_DIST_DIR", str(desktop_launcher._resolve_frontend_dist()))
+    monkeypatch.setitem(sys.modules, "webview", fake_webview)
+    monkeypatch.setattr(desktop_launcher, "_enable_dpi_awareness", lambda: events_log.append("dpi_init"))
+    monkeypatch.setattr(desktop_launcher, "_start_native_splash", _fake_start_splash)
+    monkeypatch.setattr(desktop_launcher, "_close_splash", _fake_close_splash)
+    monkeypatch.setattr(desktop_launcher, "_start_backend_async", _fake_start_backend)
+    monkeypatch.setattr(desktop_launcher, "_window_state_path", lambda: tmp_path / "window_state.json")
+
+    assert desktop_launcher.main([]) == 0
+    assert events_log[:3] == ["dpi_init", "splash_start", "backend_start"]
+    assert "splash_close" in events_log
+
+    events_log.clear()
+    monkeypatch.setattr(desktop_launcher, "_start_backend_async", _failing_start_backend)
+    with pytest.raises(RuntimeError, match="boom"):
+        desktop_launcher.main([])
+    assert events_log == ["dpi_init", "splash_start", "backend_fail", "splash_close"]
+
+
+def test_resolve_splash_image_finds_source_and_compiled_assets(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    resolved = desktop_launcher._resolve_splash_image()
+    assert resolved is not None
+    assert resolved.name == "splash.png"
+    assert resolved.is_file()
+
+    compiled_dir = tmp_path / "app"
+    compiled_assets = compiled_dir / "assets"
+    compiled_assets.mkdir(parents=True)
+    compiled_splash = compiled_assets / "splash.png"
+    compiled_splash.write_bytes(b"png")
+    fake_exe = compiled_dir / "FirewallMigrationTool.exe"
+    fake_exe.write_bytes(b"exe")
+
+    monkeypatch.setattr(sys, "executable", str(fake_exe))
+    monkeypatch.setattr(sys, "frozen", True, raising=False)
+    monkeypatch.delattr(sys, "_MEIPASS", raising=False)
+
+    assert desktop_launcher._resolve_splash_image() == compiled_splash.resolve()
+
+
+def test_native_splash_accepts_image_path(tmp_path: Path) -> None:
+    img = tmp_path / "splash.png"
+    img.write_bytes(b"png")
+    splash = desktop_launcher._NativeSplash(image_path=img)
+    assert splash._image_path == img
+
+
+def test_lazy_flask_wsgi_serves_static_before_flask_ready_and_delegates_api(tmp_path: Path) -> None:
+    import threading
+
+    dist_dir = tmp_path / "dist"
+    assets_dir = dist_dir / "assets"
+    assets_dir.mkdir(parents=True)
+    (dist_dir / "index.html").write_text("<html>ok</html>", encoding="utf-8")
+    (assets_dir / "app.js").write_text("console.log(1)", encoding="utf-8")
+
+    flask_ready = threading.Event()
+    called_paths: list[str] = []
+
+    def fake_flask(environ: dict[str, object], start_response: object) -> list[bytes]:
+        called_paths.append(str(environ["PATH_INFO"]))
+        body = b'{"ok":true}'
+        start_response("200 OK", [("Content-Type", "application/json"), ("Content-Length", str(len(body)))])  # type: ignore[operator]
+        return [body]
+
+    wsgi = desktop_launcher._LazyFlaskWSGI(dist_dir, flask_ready, {"app": fake_flask})
+
+    def call(method: str, path: str) -> tuple[str, dict[str, str], bytes]:
+        captured: dict[str, object] = {}
+
+        def start_response(status: str, headers: list[tuple[str, str]]) -> None:
+            captured["status"] = status
+            captured["headers"] = {k.lower(): v for k, v in headers}
+
+        body = b"".join(wsgi({"REQUEST_METHOD": method, "PATH_INFO": path}, start_response))
+        return str(captured["status"]), captured["headers"], body  # type: ignore[return-value]
+
+    status, headers, body = call("GET", "/")
+    assert status == "200 OK"
+    assert "text/html" in headers["content-type"]
+    assert body == b"<html>ok</html>"
+
+    status, headers, body = call("GET", "/assets/app.js")
+    assert status == "200 OK"
+    assert "javascript" in headers["content-type"]
+    assert body == b"console.log(1)"
+    assert called_paths == []
+
+    flask_ready.set()
+    status, headers, body = call("GET", "/api/health")
+    assert status == "200 OK"
+    assert body == b'{"ok":true}'
+    assert called_paths == ["/api/health"]

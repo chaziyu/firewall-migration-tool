@@ -112,12 +112,30 @@ export function PublicExposureCard({
   }
 
   const hasProbeTargets = audit.exposure.some((item) => (item.targets?.length ?? 0) > 0)
+  const isCompactClear = !audit.exposure.length && !probeError && !probeResult
+
+  if (isCompactClear) {
+    return (
+      <section
+        id="overview-public-exposure"
+        className="audit-section fw-overview-exposure fw-overview-status-strip"
+        aria-label="Public management and VIP exposure"
+      >
+        <div className="fw-ha-compact-main">
+          <h3 className="fw-overview-panel-title">
+            Public Management &amp; High-Risk VIP Exposure (0)
+          </h3>
+          <p className="audit-ok">No active interfaces with public IPs exposing HTTP/HTTPS/SSH or high-risk public VIPs detected.</p>
+        </div>
+        <span className="fw-badge fw-badge-muted">Clear</span>
+      </section>
+    )
+  }
 
   return (
     <section id="overview-public-exposure" className="audit-section fw-overview-exposure" aria-label="Public management and VIP exposure">
       <div className="audit-section-header">
-        <h3 className="report-overview-heading fw-section-header">
-          <span className="dot" aria-hidden="true" />
+        <h3 className="fw-overview-panel-title">
           Public Management &amp; High-Risk VIP Exposure ({audit.exposure.length})
         </h3>
         {hasProbeTargets && liveDeviceAccess && sourceEvidence && (

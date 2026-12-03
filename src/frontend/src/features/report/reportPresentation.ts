@@ -330,7 +330,7 @@ const CISCO_FTD_COLUMNS: Record<string, string[]> = {
 }
 
 const FORTIGATE_COLUMNS: Record<string, string[]> = {
-  policies: ['policy_id', 'name', 'vdom', 'source_interfaces', 'source_addresses', 'destination_interfaces', 'destination_addresses', 'services', 'action', 'schedule', 'logtraffic', 'status'],
+  policies: ['policy_id', 'name', 'vdom', 'source_interfaces', 'source_addresses', 'destination_interfaces', 'destination_addresses', 'services', 'action', 'status'],
   proxy_policies: ['policy_id', 'name', 'vdom', 'proxy', 'srcintf', 'srcaddr', 'dstintf', 'dstaddr', 'service', 'action', 'status'],
   auth_policies: ['policy_id', 'name', 'vdom', 'srcintf', 'srcaddr', 'dstaddr', 'active_auth_method', 'sso_auth_method', 'status'],
   interfaces: ['name', 'vdom', 'kind', 'ip', 'parent', 'members', 'role', 'status', 'mtu', 'distance', 'priority'],
@@ -534,10 +534,118 @@ export function fieldLabel(key: string) {
   }
   return labels[key] ?? key.replace(/_/g, ' ').replace(/\b\w/g, (letter) => letter.toUpperCase())
 }
+const TABLE_COLUMN_LABELS: Record<string, string> = {
+  policy_id: 'ID',
+  rule_id: 'ID',
+  route_id: 'ID',
+  rule_order: '#',
+  source_interfaces: 'Src Intf',
+  srcintf: 'Src Intf',
+  destination_interfaces: 'Dst Intf',
+  dstintf: 'Dst Intf',
+  source_addresses: 'Src Addr',
+  srcaddr: 'Src Addr',
+  destination_addresses: 'Dst Addr',
+  dstaddr: 'Dst Addr',
+  from_zones: 'Src Zone',
+  to_zones: 'Dst Zone',
+  logtraffic: 'Log',
+  status: 'Status',
+  associated_interface: 'Interface',
+  egress_interfaces: 'Egress Intf',
+  translated_addresses: 'Translated Addr',
+  translation_type: 'NAT Type',
+}
+
+export function tableColumnLabel(key: string): string {
+  return TABLE_COLUMN_LABELS[key] ?? fieldLabel(key)
+}
+
 export function columnWidth(key: string) {
   if (['policy_id', 'rule_id', 'route_id', 'position', 'sequence', 'action', 'status', 'vdom', 'scope', 'distance', 'pfs', 'nat'].includes(key)) return 'short'
   if (['name', 'policy_name', 'display_name'].includes(key)) return 'identity'
   return 'content'
+}
+
+const ID_WIDTH_KEYS = new Set([
+  'policy_id', 'rule_id', 'route_id', 'id', 'seq_num', 'position', 'sequence',
+  'rule_order', 'source_order', 'distance', 'priority', 'mtu', 'vlanid', 'tag',
+  'port', 'extport', 'mappedport', 'source_port', 'start_line_number', 'end_line_number',
+  'phase2_count', 'route_count', 'policy_count', 'finding_count', 'source_records', 'typed_objects',
+])
+
+const BADGE_FLAG_WIDTH_KEYS = new Set([
+  'action', 'status', 'disabled', 'vdom', 'scope', 'pfs', 'nat', 'role', 'kind', 'type',
+  'protocol', 'logtraffic', 'schedule', 'admin', 'arp_reply', 'mode', 'address_family',
+  'ike_version', 'extraction_status', 'health',
+])
+
+const INTERFACE_ZONE_WIDTH_KEYS = new Set([
+  'source_interfaces', 'destination_interfaces', 'srcintf', 'dstintf', 'from_zones', 'to_zones',
+  'interface', 'extintf', 'device', 'input_device', 'output_device', 'associated_interface',
+  'parent', 'zone', 'zones',
+])
+
+const IDENTITY_WIDTH_KEYS = new Set([
+  'name', 'policy_name', 'display_name', 'hostname', 'ssid', 'wtp_id', 'switch_id',
+])
+
+const LONG_TEXT_WIDTH_KEYS = new Set([
+  'comment', 'comments', 'description', 'values', 'source_path',
+])
+
+const BADGE_POTENTIAL_KEYS = new Set([
+  'action', 'status', 'disabled', 'kind', 'type', 'role', 'extraction_status',
+  'admin', 'ap_scan', 'mac_auth_bypass', 'eap_passthru', 'radius_timeout_overwrite',
+])
+
+function columnWidthBounds(key: string): [number, number] {
+  const normalized = key.toLowerCase()
+  if (ID_WIDTH_KEYS.has(normalized)) return [56, 110]
+  if (BADGE_FLAG_WIDTH_KEYS.has(normalized) || normalized.endsWith('_configured')) return [68, 128]
+  if (INTERFACE_ZONE_WIDTH_KEYS.has(normalized)) return [88, 165]
+  if (IDENTITY_WIDTH_KEYS.has(normalized)) return [72, 200]
+  if (LONG_TEXT_WIDTH_KEYS.has(normalized)) return [110, 240]
+  return [96, 225]
+}
+
+/**
+ * Estimates a column's pixel width from sampled cell values and its 2-line header label,
+ * clamped to semantic per-column bounds so sparse/short columns don't force horizontal scroll.
+ */
+export function estimateColumnWidthPx(
+  key: string,
+  rows: ReportRow[],
+  options?: { label?: string; getValue?: (row: ReportRow) => unknown },
+): number {
+  const [minPx, maxPx] = columnWidthBounds(key)
+  const sampleLimit = Math.min(rows.length, 200)
+  const lengths: number[] = []
+  const getValue = options?.getValue
+  for (let i = 0; i < sampleLimit; i += 1) {
+    const row = rows[i]
+    const rawText = cellSummary(getValue ? getValue(row) : row[key])
+    lengths.push(rawText === '—' ? 0 : rawText.length)
+  }
+
+  let charLen = 0
+  if (lengths.length > 0) {
+    lengths.sort((a, b) => a - b)
+    const p90Index = Math.min(lengths.length - 1, Math.floor((lengths.length - 1) * 0.9))
+    charLen = lengths[p90Index]
+  }
+
+  const charWidth = isMonoColumn(key) ? 7.4 : 7.0
+  const badgePad = BADGE_POTENTIAL_KEYS.has(key.toLowerCase()) ? 16 : 0
+  const contentPx = charLen * charWidth + 20 + badgePad
+
+  const label = options?.label ?? tableColumnLabel(key)
+  const words = label.trim().split(/\s+/).filter(Boolean)
+  const maxWordLen = words.length ? Math.max(...words.map((w) => w.length)) : 0
+  const halfLen = Math.ceil(label.length / 2)
+  const headerPx = Math.max(maxWordLen, halfLen) * 7.2 + 24
+
+  return Math.round(Math.min(maxPx, Math.max(minPx, contentPx, headerPx)))
 }
 
 const MONO_COLUMNS = new Set([
@@ -1552,9 +1660,31 @@ const SYSTEM_GLOBAL_GROUPS: Array<[string, string[]]> = [
   ]],
 ]
 
+const SINGLETON_METADATA_KEYS = new Set([
+  'scope',
+  'scope_name',
+  'scope_type',
+  'source_identity',
+  'source_inventory_order',
+  'source_path',
+  'source_file',
+  'source_line',
+  'source_section',
+])
+
+const BOOLEAN_SINGLETON_VALUE = /^(yes|no|true|false|enable|disable|enabled|disabled|on|off)$/i
+
+export type SingletonPropertyField = {
+  key: string
+  label: string
+  value: string
+  mono: boolean
+}
+
 export type SingletonPropertyGroup = {
   title: string
-  fields: Array<{ key: string; label: string; value: string; mono: boolean }>
+  fields: SingletonPropertyField[]
+  isBooleanGroup?: boolean
 }
 
 export type SingletonTableGroup = {
@@ -1572,17 +1702,29 @@ function isObjectArray(value: unknown): value is Array<Record<string, unknown>> 
   return Array.isArray(value) && value.length > 0 && value.some(isPlainRecord)
 }
 
+function withBooleanGroupFlag(title: string, fields: SingletonPropertyField[]): SingletonPropertyGroup {
+  const isBooleanGroup =
+    fields.length >= 2 && fields.every((field) => BOOLEAN_SINGLETON_VALUE.test(field.value.trim()))
+  return isBooleanGroup ? { title, fields, isBooleanGroup: true } : { title, fields }
+}
+
 export function singletonPropertyGroups(
   row: ReportRow,
   subsection = '',
   vendor = '',
-): { groups: SingletonPropertyGroup[]; tables: SingletonTableGroup[]; emptyFields: string[] } {
+): {
+  groups: SingletonPropertyGroup[]
+  tables: SingletonTableGroup[]
+  metadataFields: SingletonPropertyField[]
+  emptyFields: string[]
+} {
   const safe = asRecord(safeValue(row))
   const allKeys = Object.keys(safe).filter(
     (key) => !SINGLETON_HIDDEN_KEYS.has(key) && !sensitiveKey(key, safe[key]),
   )
   const emptyFields: string[] = []
   const scalarKeys: string[] = []
+  const metadataKeys: string[] = []
   const nestedObjectKeys: string[] = []
   const objectArrayKeys: string[] = []
 
@@ -1599,17 +1741,21 @@ export function singletonPropertyGroups(
       else nestedObjectKeys.push(key)
     } else if (isObjectArray(val)) {
       objectArrayKeys.push(key)
+    } else if (SINGLETON_METADATA_KEYS.has(key.toLowerCase())) {
+      metadataKeys.push(key)
     } else {
       scalarKeys.push(key)
     }
   }
 
-  const toItem = (key: string, val: unknown = safe[key]) => ({
+  const toItem = (key: string, val: unknown = safe[key]): SingletonPropertyField => ({
     key,
     label: fieldLabel(key),
     value: formatSingletonFieldValue(key, val, vendor),
     mono: isMonoColumn(key) || /^(timezone|admintimeout|admin_.*port|primary|secondary|server|source_ip|hostname)$/i.test(key),
   })
+
+  const metadataFields: SingletonPropertyField[] = metadataKeys.map((k) => toItem(k))
 
   const groups: SingletonPropertyGroup[] = []
   if (subsection === 'system_global') {
@@ -1619,27 +1765,47 @@ export function singletonPropertyGroups(
       const matched = keys.filter((k) => scalarSet.has(k) && !used.has(k))
       matched.forEach((k) => used.add(k))
       if (matched.length) {
-        groups.push({ title, fields: matched.map((k) => toItem(k)) })
+        groups.push(withBooleanGroupFlag(title, matched.map((k) => toItem(k))))
       }
     }
     const rest = scalarKeys.filter((k) => !used.has(k))
     if (rest.length) {
-      groups.push({ title: 'Logging & Management', fields: rest.map((k) => toItem(k)) })
+      groups.push(withBooleanGroupFlag('Logging & Management', rest.map((k) => toItem(k))))
     }
   } else if (scalarKeys.length) {
-    groups.push({
-      title: fieldLabel(subsection) || 'Configuration',
-      fields: scalarKeys.map((k) => toItem(k)),
-    })
+    groups.push(
+      withBooleanGroupFlag(
+        fieldLabel(subsection) || 'Configuration',
+        scalarKeys.map((k) => toItem(k)),
+      ),
+    )
   }
 
   for (const key of nestedObjectKeys) {
     const cleaned = cleanSingletonValue(safe[key]) as Record<string, unknown>
-    const fields = Object.entries(cleaned)
-      .filter(([, v]) => !isEmptySingletonValue(v))
-      .map(([k, v]) => toItem(k, v))
+    const nonEmptyEntries = Object.entries(cleaned).filter(([, v]) => !isEmptySingletonValue(v))
+    const fields: SingletonPropertyField[] = []
+    for (const [k, v] of nonEmptyEntries) {
+      if (isPlainRecord(v)) {
+        const subEntries = Object.entries(v).filter(([, subVal]) => !isEmptySingletonValue(subVal))
+        if (subEntries.length === 0) continue
+        const allScalars = subEntries.every(([, subVal]) => !isPlainRecord(subVal) && !isObjectArray(subVal))
+        if (allScalars) {
+          for (const [subKey, subVal] of subEntries) {
+            const item = toItem(subKey, subVal)
+            fields.push({
+              ...item,
+              key: `${k}.${subKey}`,
+              label: nonEmptyEntries.length === 1 ? item.label : `${fieldLabel(k)} · ${item.label}`,
+            })
+          }
+          continue
+        }
+      }
+      fields.push(toItem(k, v))
+    }
     if (fields.length) {
-      groups.push({ title: fieldLabel(key), fields })
+      groups.push(withBooleanGroupFlag(fieldLabel(key), fields))
     }
   }
 
@@ -1673,5 +1839,5 @@ export function singletonPropertyGroups(
     })
   }
 
-  return { groups, tables, emptyFields }
+  return { groups, tables, metadataFields, emptyFields }
 }

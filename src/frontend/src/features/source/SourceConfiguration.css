@@ -139,3 +139,20 @@
     grid-template-columns: 1fr;
   }
 }
+
+.dropzone {
+  transition:
+    border-color var(--duration-fast) var(--ease-standard),
+    background-color var(--duration-fast) var(--ease-standard);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .dropzone svg {
+    transition: transform var(--duration-fast) var(--ease-out);
+  }
+
+  .dropzone:hover svg,
+  .file-upload.dragging .dropzone svg {
+    transform: translateY(-3px);
+  }
+}

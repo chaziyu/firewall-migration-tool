@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { LifecycleCardData, PmChecklistResponse, SecurityAuditResponse, SourcePreviewData, SslToIpsecResponse } from '../source/types'
 import { fetchSecurityAudit } from '../source/sourceApi'
-import { activeSubsection, applianceHeroInfo, asRecord, asRows, cellBadgeVariant, compactValue, downloadCsvRows, extendedSystemOverviewItems, FORTIGATE_CORE_WIFI_SWITCH_TABS, haOverviewInfo, interfaceTopologyRows, isLifecycleCardData, isMonoColumn, matchingSourceRows, reportCounts, reportSections, reportSectionRowCount, reportSearchText, rowColumns, rowSemanticClass, rowSubtypeId, safeValue, sectionLegend, subtypeFilterTabs, defaultColumns, cellSummary, cellTooltip, columnWidth, fieldLabel, findingGroups, findingGroupKey } from './reportPresentation'
+import { activeSubsection, applianceHeroInfo, asRecord, asRows, cellBadgeVariant, compactValue, downloadCsvRows, estimateColumnWidthPx, extendedSystemOverviewItems, FORTIGATE_CORE_WIFI_SWITCH_TABS, haOverviewInfo, interfaceTopologyRows, isLifecycleCardData, isMonoColumn, matchingSourceRows, reportCounts, reportSections, reportSectionRowCount, reportSearchText, rowColumns, rowSemanticClass, rowSubtypeId, safeValue, sectionLegend, subtypeFilterTabs, defaultColumns, cellSummary, cellTooltip, columnWidth, fieldLabel, findingGroups, findingGroupKey, tableColumnLabel } from './reportPresentation'
 import { ConfigDiffPanel } from './ConfigDiffPanel'
 import { LifecycleCard } from './LifecycleCard'
 import { PacketTracePanel } from './PacketTracePanel'
@@ -337,13 +337,6 @@ function ValidationReport({ data, reportScope, onReportScope, active }: { data: 
   </div>
 }
 
-function columnPixelWidth(key: string): number {
-  const kind = columnWidth(key)
-  if (kind === 'short') return 118
-  if (kind === 'identity') return 240
-  return 230
-}
-
 function emptySubsectionMessage(subsection: string): string {
   const messages: Record<string, string> = {
     wireless_wtps: 'No managed FortiAPs configured.',
@@ -358,47 +351,59 @@ function emptySubsectionMessage(subsection: string): string {
 }
 
 const SOURCE_ROW_HEIGHT = 38
+const SOURCE_WRAPPED_ROW_HEIGHT = 54
 
-function SourceRowsTable({ rows, columns, selected, hasSource, topology, subsection = '', sortCol = null, sortAsc = true, onSort, onSelect }: {
+function SourceRowsTable({ rows, columns, selected, hasSource, topology, subsection = '', wrapRows = true, sortCol = null, sortAsc = true, onSort, onSelect }: {
   rows: Finding[]
   columns: string[]
   selected: Finding | null
   hasSource: boolean
   topology: boolean
   subsection?: string
+  wrapRows?: boolean
   sortCol?: string | null
   sortAsc?: boolean
   onSort?: (col: string) => void
   onSelect: (row: Finding) => void
 }) {
-  const tableColumns: DataTableColumn<Finding>[] = columns.map((key) => ({
-    key,
-    label: topology && key === 'name' ? 'Interface' : fieldLabel(key),
-    widthPx: columnPixelWidth(key),
-    widthKind: columnWidth(key),
-    mono: isMonoColumn(key),
-    sortable: Boolean(onSort),
-    cellText: (row) => cellSummary(topology && key === 'name' ? row.display_name ?? row.name : row[key]),
-    cellTitle: (row, summaryText) => cellTooltip(topology && key === 'name' ? row.display_name ?? row.name : row[key], summaryText),
-    isMuted: (row) => {
-      const value = topology && key === 'name' ? row.display_name ?? row.name : row[key]
-      if (value == null) return true
-      if (typeof value === 'object' && !Array.isArray(value)) return Object.keys(value).length === 0
-      return false
-    },
-    renderCell: (row, _idx, summaryText) => {
-      const value = topology && key === 'name' ? row.display_name ?? row.name : row[key]
-      const badgeVariant = cellBadgeVariant(key, value)
-      return badgeVariant ? <span className={`fw-badge fw-badge-${badgeVariant}`}>{summaryText}</span> : summaryText
-    },
-  }))
+  const tableColumns: DataTableColumn<Finding>[] = columns.map((key) => {
+    const label = topology && key === 'name' ? 'Interface' : tableColumnLabel(key)
+    const fullLabel = topology && key === 'name' ? 'Interface' : fieldLabel(key)
+    return {
+      key,
+      label,
+      headerTitle: fullLabel,
+      widthPx: estimateColumnWidthPx(key, rows, {
+        label,
+        getValue: (row) => (topology && key === 'name' ? row.display_name ?? row.name : row[key]),
+      }),
+      widthKind: columnWidth(key),
+      mono: isMonoColumn(key),
+      sortable: Boolean(onSort),
+      cellText: (row) => cellSummary(topology && key === 'name' ? row.display_name ?? row.name : row[key]),
+      cellTitle: (row, summaryText) => cellTooltip(topology && key === 'name' ? row.display_name ?? row.name : row[key], summaryText),
+      isMuted: (row) => {
+        const value = topology && key === 'name' ? row.display_name ?? row.name : row[key]
+        if (value == null) return true
+        if (typeof value === 'object' && !Array.isArray(value)) return Object.keys(value).length === 0
+        return false
+      },
+      renderCell: (row, _idx, summaryText) => {
+        const value = topology && key === 'name' ? row.display_name ?? row.name : row[key]
+        const badgeVariant = cellBadgeVariant(key, value)
+        return badgeVariant ? <span className={`fw-badge fw-badge-${badgeVariant}`}>{summaryText}</span> : summaryText
+      },
+    }
+  })
 
   return (
     <DataTable
       rows={rows}
       columns={tableColumns}
       rowKey={(row, rowIndex) => `${row.name ?? row.policy_id ?? rowIndex}-${rowIndex}`}
-      rowHeight={SOURCE_ROW_HEIGHT}
+      rowHeight={wrapRows ? SOURCE_WRAPPED_ROW_HEIGHT : SOURCE_ROW_HEIGHT}
+      wrapRows={wrapRows}
+      resizable
       selectedRow={selected}
       onRowClick={(row) => onSelect(row)}
       rowClassName={(row) => rowSemanticClass(row, subsection)}
@@ -481,6 +486,7 @@ export function SourceReport({
   const [subsectionChoices, setSubsectionChoices] = useState<Record<string, string>>({})
   const [subtypeChoices, setSubtypeChoices] = useState<Record<string, string>>({})
   const [showEmptyTabs, setShowEmptyTabs] = useState<Record<string, boolean>>({})
+  const [wrapRows, setWrapRows] = useState(true)
   const [selectedRow, setSelectedRow] = useState<Finding | null>(null)
   const validationRows = useMemo(() => asRows(sectionsData.validation), [sectionsData.validation])
   const counts = useMemo(() => reportCounts(data), [data])
@@ -770,7 +776,7 @@ export function SourceReport({
   const exposureWarnings = useMemo(() => validationRows.filter((row) => row.domain === 'interface' && row.field === 'allowaccess'), [validationRows])
   const vendorDisplayName = VENDOR_DISPLAY_NAMES[String(data.vendor ?? '')] || String(data.vendor || 'Configuration')
   const systemItems = extendedSystemOverviewItems(data, auditData, activeLifecycle)
-  const HERO_DUPLICATE_LABELS = new Set(['Hostname', 'Model', 'Firmware Version', 'Software Version', 'Timezone', 'Serial Number'])
+  const HERO_DUPLICATE_LABELS = new Set(['Hostname', 'Model', 'Firmware Version', 'Software Version', 'Timezone'])
   const filteredSystemItems = systemItems.filter((item) => !HERO_DUPLICATE_LABELS.has(item.label))
   const displaySystemItems = filteredSystemItems.length > 0 ? filteredSystemItems : systemItems
   const scopeList = Array.isArray(summary.scopes) && summary.scopes.length > 0 ? summary.scopes.join(', ') : null
@@ -1008,28 +1014,38 @@ export function SourceReport({
             </section>
 
             {haInfo && (
-              <section className="fw-card fw-overview-panel fw-ha-panel" aria-labelledby="ha-overview-title">
-                <div className="fw-overview-panel-head">
-                  <h3 className="fw-overview-panel-title" id="ha-overview-title">High Availability</h3>
+              haInfo.enabled ? (
+                <section className="fw-card fw-overview-panel fw-ha-panel" aria-labelledby="ha-overview-title">
+                  <div className="fw-overview-panel-head">
+                    <h3 className="fw-overview-panel-title" id="ha-overview-title">High Availability</h3>
+                    <span className={`fw-badge fw-badge-${haInfo.badgeVariant}`}>{haInfo.badgeText}</span>
+                  </div>
+                  <div className="fw-ha-summary">
+                    <div className="fw-ha-title">{haInfo.title}</div>
+                    <div className="fw-ha-sub">{haInfo.subtitle}</div>
+                  </div>
+                  {haInfo.items.length > 0 && (
+                    <dl className="fw-spec-list fw-spec-list-compact" aria-label="High Availability details">
+                      {haInfo.items.map((item) => (
+                        <div key={item.label} className="fw-spec-row">
+                          <dt className="fw-spec-label">{item.label}</dt>
+                          <dd className="fw-spec-val-wrap">
+                            <span className="fw-spec-val">{item.value ?? '—'}</span>
+                          </dd>
+                        </div>
+                      ))}
+                    </dl>
+                  )}
+                </section>
+              ) : (
+                <section className="fw-card fw-overview-panel fw-ha-panel fw-ha-panel-compact" aria-labelledby="ha-overview-title">
+                  <div className="fw-ha-compact-main">
+                    <h3 className="fw-overview-panel-title" id="ha-overview-title">High Availability</h3>
+                    <span className="fw-ha-compact-text">{haInfo.title}</span>
+                  </div>
                   <span className={`fw-badge fw-badge-${haInfo.badgeVariant}`}>{haInfo.badgeText}</span>
-                </div>
-                <div className="fw-ha-summary">
-                  <div className="fw-ha-title">{haInfo.title}</div>
-                  <div className="fw-ha-sub">{haInfo.subtitle}</div>
-                </div>
-                {haInfo.enabled && haInfo.items.length > 0 && (
-                  <dl className="fw-spec-list fw-spec-list-compact" aria-label="High Availability details">
-                    {haInfo.items.map((item) => (
-                      <div key={item.label} className="fw-spec-row">
-                        <dt className="fw-spec-label">{item.label}</dt>
-                        <dd className="fw-spec-val-wrap">
-                          <span className="fw-spec-val">{item.value ?? '—'}</span>
-                        </dd>
-                      </div>
-                    ))}
-                  </dl>
-                )}
-              </section>
+                </section>
+              )
             )}
           </div>
 
@@ -1188,11 +1204,13 @@ export function SourceReport({
           ) : activeObjectSection === 'sdwan' && data.vendor === 'fortigate' ? (
             <>
               {scopes.length > 0 && (
-                <div className="sdwan-scope-bar">
-                  <select aria-label="Filter report scope" value={effectiveScope} onChange={(event) => changeScope(event.target.value)}>
-                    <option value="">All scopes</option>
-                    {scopes.map((item) => <option key={item} value={item}>{item}</option>)}
-                  </select>
+                <div className="report-toolbar fw-table-toolbar sdwan-scope-bar">
+                  <div className="report-filter-controls">
+                    <select aria-label="Filter report scope" value={effectiveScope} onChange={(event) => changeScope(event.target.value)}>
+                      <option value="">All scopes</option>
+                      {scopes.map((item) => <option key={item} value={item}>{item}</option>)}
+                    </select>
+                  </div>
                 </div>
               )}
               <SdwanView rows={subsectionRows} scope={effectiveScope} />
@@ -1253,6 +1271,15 @@ export function SourceReport({
               <div className="fw-table-toolbar-right">
                 <button
                   type="button"
+                  className={`secondary-button button-compact fw-wrap-toggle${wrapRows ? ' active' : ''}`}
+                  aria-pressed={wrapRows}
+                  onClick={() => setWrapRows((current) => !current)}
+                  title="Toggle multi-line wrapping for long cell values"
+                >
+                  Wrap
+                </button>
+                <button
+                  type="button"
                   className="secondary-button button-compact fw-csv-btn"
                   onClick={() => downloadCsvRows(columns, filteredRows, `${data.vendor || 'firewall'}_${activeObjectSection || 'report'}.csv`)}
                   title="Export filtered rows to CSV"
@@ -1276,6 +1303,7 @@ export function SourceReport({
                 hasSource={subsectionRows.length > 0}
                 topology={activeObjectSection === 'interface_topology'}
                 subsection={activeObjectSection}
+                wrapRows={wrapRows}
                 sortCol={sortCol}
                 sortAsc={sortAsc}
                 onSort={toggleSort}

@@ -91,8 +91,21 @@ class _PANExcelContext:
         return (*exact, *legacy, *fallback)
 
 
-def _scope_key(scope: PANScope | None) -> str:
-    return scope.model_dump_json() if scope else "<unscoped>"
+def _scope_key(scope: PANScope | None) -> tuple | str:
+    if scope is None:
+        return "<unscoped>"
+    prov = tuple(sorted(scope.template_provenance.items())) if scope.template_provenance else ()
+    return (
+        scope.kind,
+        scope.name,
+        scope.device_name,
+        scope.device_serial,
+        scope.vsys,
+        scope.device_group,
+        scope.parent_device_group,
+        scope.template_stack,
+        prov,
+    )
 
 
 def _base(context: _PANExcelContext, item: Any, object_type: str) -> dict[str, Any]:

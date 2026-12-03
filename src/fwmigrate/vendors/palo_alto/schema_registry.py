@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+from functools import lru_cache
 from types import MappingProxyType
 from typing import Mapping
 
@@ -36,6 +37,8 @@ class PANPathSpec:
 
 
 _REGISTRY: dict[str, PANPathSpec] = {}
+_SUFFIX_INDEX: dict[tuple[str, ...], PANPathSpec] = {}
+_SUFFIX_LENGTHS: tuple[int, ...] = ()
 
 # Structural containers that may legitimately appear before a registered
 # vendor-object suffix. Unknown containers fail closed so a future PAN-OS
@@ -67,6 +70,7 @@ _STRUCTURAL_CONTEXT_SEGMENTS = frozenset({
 })
 
 
+@lru_cache(maxsize=1)
 def _known_context_segments() -> frozenset[str]:
     suffix_segments = {
         segment
@@ -94,29 +98,43 @@ def _context_is_supported(path: tuple[str, ...], spec: PANPathSpec) -> bool:
     return all(segment in known for segment in prefix)
 
 
+def _longest_suffix_match(path: tuple[str, ...]) -> PANPathSpec | None:
+    path_len = len(path)
+    for length in _SUFFIX_LENGTHS:
+        if path_len >= length:
+            spec = _SUFFIX_INDEX.get(path[-length:])
+            if spec is not None:
+                return spec
+    return None
+
 
 def register_path(spec: PANPathSpec) -> None:
+    global _SUFFIX_LENGTHS
     if spec.name in _REGISTRY:
         raise ValueError(f"PAN-OS path already registered: {spec.name!r}")
-    if any(item.path_suffix == spec.path_suffix for item in _REGISTRY.values()):
+    if spec.path_suffix in _SUFFIX_INDEX:
         raise ValueError(f"PAN-OS path suffix already registered: {spec.path_suffix!r}")
     _REGISTRY[spec.name] = spec
+    _SUFFIX_INDEX[spec.path_suffix] = spec
+    _SUFFIX_LENGTHS = tuple(sorted({len(s) for s in _SUFFIX_INDEX}, reverse=True))
+    _known_context_segments.cache_clear()
+    match_path_spec.cache_clear()
 
 
 def get_path_spec(name: str) -> PANPathSpec | None:
     return _REGISTRY.get(name)
 
 
+@lru_cache(maxsize=4096)
 def match_path_spec(path: tuple[str, ...]) -> PANPathSpec | None:
-    matches = [spec for spec in _REGISTRY.values() if path[-len(spec.path_suffix):] == spec.path_suffix]
-    match = max(matches, key=lambda spec: len(spec.path_suffix), default=None)
+    match = _longest_suffix_match(path)
     if match is None or not _context_is_supported(path, match):
         return None
     ancestors = [
         spec
         for end in range(1, len(path))
-        for spec in _REGISTRY.values()
-        if path[:end][-len(spec.path_suffix):] == spec.path_suffix
+        for length in _SUFFIX_LENGTHS
+        if end >= length and (spec := _SUFFIX_INDEX.get(path[end - length:end])) is not None
     ]
     if ancestors and not (
         match.name == "interface_unit"

@@ -2843,12 +2843,12 @@ body:has(.finding-inspector[open]) {
   box-sizing: border-box;
   min-width: 0;
   max-width: none;
-  padding: 6px var(--space-3);
+  padding: 6px var(--space-2);
   overflow-wrap: normal;
 }
 
 .source-report .report-table tbody tr:not(.report-virtual-spacer) {
-  height: 40px;
+  min-height: 38px;
   cursor: pointer;
 }
 
@@ -2876,9 +2876,9 @@ body:has(.finding-inspector[open]) {
   top: 0;
   z-index: 2;
   background: var(--surface-muted);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  white-space: normal;
+  line-height: 1.2;
+  vertical-align: bottom;
 }
 
 .source-report .report-cell {
@@ -2963,15 +2963,15 @@ body:has(.finding-inspector[open]) {
 }
 
 .source-report .report-column-short {
-  min-width: 100px;
+  min-width: 56px;
 }
 
 .source-report .report-column-identity {
-  min-width: 200px;
+  min-width: 72px;
 }
 
 .source-report .report-column-content {
-  min-width: 240px;
+  min-width: 80px;
 }
 
 .source-report .report-identity {

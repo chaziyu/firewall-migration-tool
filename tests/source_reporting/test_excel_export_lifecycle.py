@@ -33,8 +33,8 @@ def test_real_reporters_clean_up_failed_streams_without_touching_another_export(
         existing = set(ALL_TEMP_FILES)
         with pytest.MonkeyPatch.context() as mp:
             if failure == 'rows':
-                from openpyxl.worksheet._write_only import WriteOnlyWorksheet
-                original = WriteOnlyWorksheet.append
+                from fwmigrate.source_reporting.fast_xlsx import FastWorksheet
+                original = FastWorksheet.append
                 calls = 0
 
                 def broken(sheet, values):
@@ -44,11 +44,12 @@ def test_real_reporters_clean_up_failed_streams_without_touching_another_export(
                         raise RuntimeError('row failure')
                     return original(sheet, values)
 
-                mp.setattr(WriteOnlyWorksheet, 'append', broken)
+                mp.setattr(FastWorksheet, 'append', broken)
             else:
                 def fail_write(*args, **kwargs):
                     raise RuntimeError('save failure')
 
+                mp.setattr('fwmigrate.source_reporting.excel_lifecycle._ReportFastExcelWriter.write_worksheet', fail_write)
                 mp.setattr('fwmigrate.source_reporting.excel_lifecycle._ReportExcelWriter.write_worksheet', fail_write)
             with pytest.raises(RuntimeError, match='failure'):
                 reporter.export_excel(analysis, BytesIO(), profile='fast')

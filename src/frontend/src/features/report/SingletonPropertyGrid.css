@@ -4,6 +4,13 @@
   gap: 12px;
 }
 
+.fw-singleton-cards-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  align-items: start;
+}
+
 .fw-singleton-card {
   border: 1px solid var(--line);
   border-radius: var(--radius-md);
@@ -11,7 +18,11 @@
   padding: 14px 16px;
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 8px;
+}
+
+.fw-singleton-card-wide {
+  grid-column: 1 / -1;
 }
 
 .fw-singleton-title {
@@ -26,8 +37,78 @@
 }
 
 .fw-singleton-kv {
+  grid-template-columns: 1fr;
+  gap: 0;
+}
+
+.fw-singleton-kv-wide {
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 8px 12px;
+  gap: 0 24px;
+}
+
+.fw-singleton-kv .ui-kv-item {
+  padding: 7px 0;
+  border: 0;
+  border-bottom: 1px solid var(--line-divider);
+  border-radius: 0;
+  background: transparent;
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 12px;
+}
+
+.fw-singleton-kv .ui-kv-item:last-child {
+  border-bottom: 0;
+}
+
+.fw-singleton-kv .ui-kv-item dt {
+  flex: 0 0 auto;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--text-muted);
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+}
+
+.fw-singleton-kv .ui-kv-item dd {
+  margin: 0;
+  text-align: right;
+  font-size: var(--font-size-small);
+  color: var(--text-heading);
+  word-break: break-word;
+}
+
+.fw-singleton-flag-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.fw-singleton-flag-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: var(--surface-muted);
+  font-size: var(--font-size-small);
+}
+
+.fw-singleton-flag-label {
+  color: var(--text-main);
+  font-weight: 500;
+}
+
+.fw-singleton-flag-value-on {
+  color: var(--fw-allow);
+  font-weight: 600;
+}
+
+.fw-singleton-flag-value-off {
+  color: var(--text-muted);
+  font-weight: 600;
 }
 
 .fw-singleton-subtable-wrap {
@@ -104,7 +185,9 @@
 }
 
 @media (max-width: 720px) {
-  .fw-singleton-kv {
+  .fw-singleton-cards-grid,
+  .fw-singleton-kv,
+  .fw-singleton-kv-wide {
     grid-template-columns: 1fr;
   }
 }

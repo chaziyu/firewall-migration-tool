@@ -50,7 +50,7 @@ jobs:
     needs: check-release
     if: needs.check-release.outputs.should_build == 'true'
     runs-on: windows-latest
-    timeout-minutes: 30
+    timeout-minutes: 60
     steps:
       - name: Checkout
         uses: actions/checkout@v6
@@ -75,20 +75,16 @@ jobs:
             choco install innosetup -y --no-progress
           )
 
-      - name: Build portable executable and Windows installer
+      - name: Build Windows installer (Nuitka)
         shell: cmd
-        run: call "Build Desktop App.bat" all
+        run: call "Build Desktop App (Nuitka).bat" installer
 
       - name: Generate SHA256SUMS.txt
         shell: pwsh
         run: |
-          $targets = @()
-          $targets += Get-ChildItem "dist\FirewallMigrationTool-Setup-*.exe" -ErrorAction SilentlyContinue
-          if (Test-Path "dist\FirewallMigrationTool.exe") {
-            $targets += Get-Item "dist\FirewallMigrationTool.exe"
-          }
+          $targets = @(Get-ChildItem "dist\FirewallMigrationTool-Setup-*.exe" -ErrorAction SilentlyContinue)
           if ($targets.Count -eq 0) {
-            throw "No built desktop executables found in dist\."
+            throw "No built Windows installer found in dist\."
           }
           $lines = foreach ($file in $targets) {
             $hash = (Get-FileHash -LiteralPath $file.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
@@ -104,7 +100,6 @@ jobs:
           name: windows-desktop-${{ needs.check-release.outputs.tag }}
           path: |
             dist/FirewallMigrationTool-Setup-*.exe
-            dist/FirewallMigrationTool.exe
             dist/SHA256SUMS.txt
           if-no-files-found: error
 
@@ -116,7 +111,6 @@ jobs:
         run: |
           $tag = "${{ needs.check-release.outputs.tag }}"
           $files = @(Get-ChildItem "dist\FirewallMigrationTool-Setup-*.exe" | ForEach-Object { $_.FullName }) + @(
-            "dist\FirewallMigrationTool.exe"
             "dist\SHA256SUMS.txt"
           )
           gh release create $tag @files --target "${{ github.sha }}" --title $tag --generate-notes

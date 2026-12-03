@@ -3,13 +3,11 @@ setlocal EnableExtensions
 cd /d "%~dp0"
 
 set "MODE=%~1"
-if "%MODE%"=="" set "MODE=all"
+if "%MODE%"=="" set "MODE=installer"
 
-if /i not "%MODE%"=="all" if /i not "%MODE%"=="portable" if /i not "%MODE%"=="installer" (
-    echo Usage: %~nx0 [all^|portable^|installer]
-    echo   all       Build Windows installer ^(recommended^) and portable .exe ^(default^)
-    echo   installer Build the --onedir app and Windows Setup installer ^(recommended for fast startup; requires Inno Setup 6^)
-    echo   portable  Build only the standalone portable .exe ^(dist\FirewallMigrationTool.exe; --onefile unpacks on every launch^)
+if /i not "%MODE%"=="installer" (
+    echo Usage: %~nx0 [installer]
+    echo   installer Build the --onedir app and Windows Setup installer ^(default; requires Inno Setup 6^)
     exit /b 1
 )
 
@@ -64,24 +62,8 @@ if defined PYTHON3T_DLL (
     set "EXTRA_PYINSTALLER_ARGS=--add-binary "%PYTHON3T_DLL%;.""
 )
 
-set "COMMON_PYINSTALLER_ARGS=--noconfirm --clean --windowed --noupx --name FirewallMigrationTool --icon "%~dp0scripts\assets\app.ico" --splash "%~dp0scripts\assets\splash.png" --manifest "%~dp0scripts\assets\FirewallMigrationTool.manifest" --specpath build --add-data "%~dp0src\frontend\dist;frontend_dist" %EXTRA_PYINSTALLER_ARGS% --copy-metadata firewall-migration-tool --collect-submodules fwmigrate --collect-data fwmigrate --collect-data tzdata --collect-all webview --exclude-module gunicorn --exclude-module pytest --exclude-module _pytest --exclude-module pip --exclude-module setuptools --exclude-module wheel --exclude-module webview.platforms.cocoa --exclude-module webview.platforms.gtk --exclude-module webview.platforms.qt --exclude-module webview.platforms.android --exclude-module webview.platforms.cef"
+set "COMMON_PYINSTALLER_ARGS=--noconfirm --clean --windowed --noupx --name FirewallMigrationTool --icon "%~dp0scripts\assets\app.ico" --splash "%~dp0scripts\assets\splash.png" --manifest "%~dp0scripts\assets\FirewallMigrationTool.manifest" --specpath build --add-data "%~dp0src\frontend\dist;frontend_dist" %EXTRA_PYINSTALLER_ARGS% --copy-metadata firewall-migration-tool --collect-submodules fwmigrate --collect-data fwmigrate --collect-data tzdata --collect-all webview --exclude-module gunicorn --exclude-module pytest --exclude-module _pytest --exclude-module pip --exclude-module setuptools --exclude-module wheel --exclude-module fwmigrate.main --exclude-module tkinter --exclude-module unittest --exclude-module doctest --exclude-module pydoc --exclude-module pdb --exclude-module webview.platforms.cocoa --exclude-module webview.platforms.gtk --exclude-module webview.platforms.qt --exclude-module webview.platforms.android --exclude-module webview.platforms.cef"
 
-if /i "%MODE%"=="portable" goto :build_portable
-if /i "%MODE%"=="all" goto :build_portable
-goto :build_installer
-
-:build_portable
-echo.
-echo Packaging standalone portable executable ^(version %APP_VERSION%^)...
-"%PYTHON%" -m PyInstaller --onefile %COMMON_PYINSTALLER_ARGS% scripts\desktop_launcher.py
-if errorlevel 1 goto :failed
-echo Portable build complete: "%~dp0dist\FirewallMigrationTool.exe"
-if /i "%MODE%"=="portable" (
-    call :write_checksums
-    exit /b 0
-)
-
-:build_installer
 set "ISCC="
 for %%P in (
     "%ProgramFiles(x86)%\Inno Setup 6\ISCC.exe"
@@ -103,10 +85,7 @@ if "%ISCC%"=="" (
     echo.
     echo Inno Setup 6 ^(ISCC.exe^) was not found.
     echo Install it with: winget install JRSoftware.InnoSetup
-    if /i "%MODE%"=="installer" goto :failed
-    echo Skipping Windows installer build ^(portable .exe is ready^).
-    call :write_checksums
-    exit /b 0
+    goto :failed
 )
 
 echo.
@@ -125,7 +104,7 @@ call :write_checksums
 exit /b 0
 
 :write_checksums
-"%PYTHON%" -c "import hashlib, pathlib; dist = pathlib.Path('dist'); files = [p for p in (dist / 'FirewallMigrationTool-Setup-%APP_VERSION%.exe', dist / 'FirewallMigrationTool.exe') if p.is_file()]; lines = [f'{hashlib.sha256(p.read_bytes()).hexdigest().lower()}  {p.name}' for p in files]; (dist / 'SHA256SUMS.txt').write_text('\n'.join(lines) + '\n', encoding='utf-8') if lines else None"
+"%PYTHON%" -c "import hashlib, pathlib; dist = pathlib.Path('dist'); target = dist / 'FirewallMigrationTool-Setup-%APP_VERSION%.exe'; lines = [f'{hashlib.sha256(target.read_bytes()).hexdigest().lower()}  {target.name}'] if target.is_file() else []; (dist / 'SHA256SUMS.txt').write_text('\n'.join(lines) + '\n', encoding='utf-8') if lines else None"
 if errorlevel 1 (
     echo Warning: Failed to write dist\SHA256SUMS.txt
 ) else (

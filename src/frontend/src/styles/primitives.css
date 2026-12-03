@@ -105,3 +105,63 @@
   word-break: break-word;
 }
 .ui-kv-mono { font-family: var(--font-mono); }
+
+/* Lightweight GPU-composited micro-interactions and transitions */
+:where(.primary-button, .secondary-button, .outline-button, .fw-topbar-btn, .fw-subtab-btn) {
+  transition:
+    background-color var(--duration-fast) var(--ease-standard),
+    border-color var(--duration-fast) var(--ease-standard),
+    color var(--duration-fast) var(--ease-standard),
+    transform var(--duration-fast) var(--ease-standard);
+}
+
+:where(.primary-button, .secondary-button, .outline-button, .fw-topbar-btn, .fw-subtab-btn):active:not(:disabled) {
+  transform: scale(0.98);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .report-column-selector[open] > div {
+    animation: fwPopoverDropIn var(--duration-fast) var(--ease-out);
+  }
+
+  .fw-expander[open] > .fw-expander-body,
+  .fw-expander[open] > dl,
+  .ui-collapsible[open] > .ui-collapsible-body {
+    animation: fwContentFadeIn var(--duration-fast) var(--ease-standard);
+  }
+
+  .fw-qs-modal {
+    animation: fwModalPopIn var(--duration-base) var(--ease-out);
+  }
+}
+
+@keyframes fwPopoverDropIn {
+  from {
+    opacity: 0;
+    transform: translateY(-4px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes fwContentFadeIn {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes fwModalPopIn {
+  from {
+    opacity: 0;
+    transform: translateY(-6px) scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}

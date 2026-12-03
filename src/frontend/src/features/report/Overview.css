@@ -27,13 +27,15 @@
 
 .source-report .fw-overview-aside .lifecycle-card {
   flex: 1 1 auto;
-  padding: 12px 14px;
+  padding: 14px 16px;
   gap: 10px;
 }
 
 .source-report .fw-overview-aside .lifecycle-card-header {
   flex-wrap: nowrap;
-  align-items: flex-start;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
 }
 
 .source-report .fw-overview-aside .lifecycle-card-header .fw-badge {
@@ -41,9 +43,88 @@
 }
 
 .source-report .fw-overview-aside .lifecycle-rows {
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 8px 14px;
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 0;
+  padding-top: 4px;
+  margin: 0;
+}
+
+.source-report .fw-overview-aside .lifecycle-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 12px;
+  padding: 7px 0;
+  border-bottom: 1px solid var(--line-divider);
+}
+
+.source-report .fw-overview-aside .lifecycle-row:last-child {
+  border-bottom: 0;
+}
+
+.source-report .fw-overview-aside .lifecycle-row dt {
+  flex: 0 0 auto;
+  font-size: 12px;
+  color: var(--text-muted);
+  font-weight: 500;
+}
+
+.source-report .fw-overview-aside .lifecycle-row dd {
+  margin: 0;
+  text-align: right;
+  font-size: var(--font-size-small);
+  font-weight: 600;
+  color: var(--text-heading);
+}
+
+.source-report .fw-overview-aside .lifecycle-row dd.is-muted {
+  color: var(--text-muted);
+  font-weight: 500;
+}
+
+.source-report .fw-overview-aside .lifecycle-subtitle {
+  margin: auto 0 0;
   padding-top: 8px;
+  border-top: 1px solid var(--line-divider);
+  font-size: 11px;
+  color: var(--text-muted);
+  line-height: 1.4;
+}
+
+.source-report .fw-ha-panel-compact {
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 14px;
+}
+
+.source-report .fw-ha-compact-main {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  min-width: 0;
+}
+
+.source-report .fw-ha-compact-text {
+  font-size: var(--font-size-small);
+  color: var(--text-muted);
+}
+
+.source-report .fw-overview-status-strip {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding: 10px 14px;
+}
+
+.source-report .fw-overview-status-strip .audit-ok {
+  margin: 0;
+  font-size: var(--font-size-small);
 }
 
 .source-report .fw-summary-strip {
@@ -141,10 +222,6 @@
 @media (max-width: 560px) {
   .source-report .fw-overview-aside .lifecycle-card-header {
     flex-wrap: wrap;
-  }
-
-  .source-report .fw-overview-aside .lifecycle-rows {
-    grid-template-columns: 1fr;
   }
 
   .source-report .fw-summary-strip {

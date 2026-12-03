@@ -3,32 +3,15 @@
 from __future__ import annotations
 
 import atexit
-import shutil
 import threading
 import uuid
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from flask import current_app, jsonify, request, send_file
 
-from fwmigrate.tsf.extractor import (
-    DEFAULT_SESSIONS_ROOT,
-    cleanup_old_sessions,
-    cleanup_session,
-    is_valid_session_id,
-    validate_and_extract,
-)
-from fwmigrate.tsf.file_preview import human_size, page_containing_line, preview_file
-from fwmigrate.tsf.indexer import (
-    IndexState,
-    build_file_index,
-    drop_index,
-    get_index,
-    list_dir,
-    search_content,
-    start_content_indexing,
-)
-from fwmigrate.tsf.search import search_by_filename
+if TYPE_CHECKING:
+    from fwmigrate.tsf.indexer import IndexState
 
 _MAX_TRACKED_JOBS = 64
 _SEARCH_LIMIT = 300
@@ -39,10 +22,14 @@ def _sessions_root(app=None) -> Path:
     configured = target.config.get("TSF_SESSIONS_DIR")
     if configured:
         return Path(configured)
+    from fwmigrate.tsf.extractor import DEFAULT_SESSIONS_ROOT
+
     return DEFAULT_SESSIONS_ROOT
 
 
 def _resolve_session_dir(session_id: str) -> Path | None:
+    from fwmigrate.tsf.extractor import is_valid_session_id
+
     if not is_valid_session_id(session_id):
         return None
     root = _sessions_root().resolve()
@@ -55,6 +42,9 @@ def _resolve_session_dir(session_id: str) -> Path | None:
 
 
 def _require_tsf_index(session_id: str) -> tuple[IndexState | None, tuple[Any, int] | None]:
+    from fwmigrate.tsf.extractor import is_valid_session_id
+    from fwmigrate.tsf.indexer import get_index
+
     if not is_valid_session_id(session_id):
         return None, (jsonify({"success": False, "error": "Invalid TSF session ID."}), 400)
     idx = get_index(session_id)
@@ -72,12 +62,16 @@ def register_tsf_routes(app) -> None:
     app.extensions["tsf_jobs_lock"] = jobs_lock
     app.extensions["tsf_active_sessions"] = active_sessions
 
-    sessions_root = _sessions_root(app)
-
     def _cleanup_on_exit() -> None:
         with jobs_lock:
             session_ids = list(active_sessions)
             active_sessions.clear()
+        if not session_ids:
+            return
+        from fwmigrate.tsf.extractor import cleanup_session
+        from fwmigrate.tsf.indexer import drop_index
+
+        sessions_root = _sessions_root(app)
         for sid in session_ids:
             drop_index(sid)
             cleanup_session(sid, sessions_root=sessions_root)
@@ -93,6 +87,8 @@ def register_tsf_routes(app) -> None:
 
     @app.route("/api/tsf/upload", methods=["POST"])
     def tsf_upload():
+        from fwmigrate.tsf.extractor import cleanup_old_sessions
+
         if "file" not in request.files:
             return jsonify({"success": False, "error": "A TSF .zip file is required."}), 400
         uploaded = request.files["file"]
@@ -104,6 +100,7 @@ def register_tsf_routes(app) -> None:
         max_zip_bytes = max_zip_mb * 1024 * 1024
         ttl_hours = float(app.config.get("TSF_SESSION_TTL_HOURS", 6))
 
+        sessions_root = _sessions_root(app)
         cleanup_old_sessions(max_age_hours=ttl_hours, sessions_root=sessions_root)
         sessions_root.mkdir(parents=True, exist_ok=True)
 
@@ -151,6 +148,9 @@ def register_tsf_routes(app) -> None:
             }
 
         def _worker() -> None:
+            from fwmigrate.tsf.extractor import cleanup_session, validate_and_extract
+            from fwmigrate.tsf.indexer import build_file_index, drop_index, start_content_indexing
+
             def _on_progress(frac: float, msg: str) -> None:
                 with jobs_lock:
                     job = jobs.get(job_id)
@@ -230,6 +230,8 @@ def register_tsf_routes(app) -> None:
 
     @app.route("/api/tsf/progress/<job_id>", methods=["GET"])
     def tsf_progress(job_id: str):
+        from fwmigrate.tsf.extractor import is_valid_session_id
+
         if not is_valid_session_id(job_id):
             return jsonify({"success": False, "error": "Invalid TSF job ID."}), 400
         with jobs_lock:
@@ -256,6 +258,9 @@ def register_tsf_routes(app) -> None:
 
     @app.route("/api/tsf/tree", methods=["GET"])
     def tsf_tree():
+        from fwmigrate.tsf.file_preview import human_size
+        from fwmigrate.tsf.indexer import list_dir
+
         session_id = request.args.get("session_id", "")
         idx, err = _require_tsf_index(session_id)
         if err is not None:
@@ -281,6 +286,8 @@ def register_tsf_routes(app) -> None:
 
     @app.route("/api/tsf/file", methods=["GET"])
     def tsf_file():
+        from fwmigrate.tsf.file_preview import human_size, page_containing_line, preview_file
+
         session_id = request.args.get("session_id", "")
         idx, err = _require_tsf_index(session_id)
         if err is not None:
@@ -325,6 +332,10 @@ def register_tsf_routes(app) -> None:
 
     @app.route("/api/tsf/search", methods=["GET"])
     def tsf_search():
+        from fwmigrate.tsf.file_preview import human_size
+        from fwmigrate.tsf.indexer import search_content
+        from fwmigrate.tsf.search import search_by_filename
+
         session_id = request.args.get("session_id", "")
         idx, err = _require_tsf_index(session_id)
         if err is not None:
@@ -396,10 +407,14 @@ def register_tsf_routes(app) -> None:
 
     @app.route("/api/tsf/session/<session_id>", methods=["DELETE"])
     def tsf_delete_session(session_id: str):
+        import shutil
+        from fwmigrate.tsf.extractor import cleanup_session, is_valid_session_id
+        from fwmigrate.tsf.indexer import drop_index
+
         if not is_valid_session_id(session_id):
             return jsonify({"success": False, "error": "Invalid TSF session ID."}), 400
         drop_index(session_id)
-        cleanup_session(session_id, sessions_root=sessions_root)
+        cleanup_session(session_id, sessions_root=_sessions_root(app))
         # Fallback: remove directly if sessions_root came from os.environ
         session_dir = _resolve_session_dir(session_id)
         if session_dir is not None and session_dir.exists():

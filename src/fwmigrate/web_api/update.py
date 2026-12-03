@@ -7,7 +7,6 @@ import logging
 from flask import jsonify
 
 from fwmigrate.web_support.request_controls import live_device_access_allowed
-from fwmigrate.web_support.update_service import check_for_updates, download_and_trigger_install
 
 _LOGGER = logging.getLogger(__name__)
 _SAFE_UPDATE_PREFIXES = (
@@ -36,6 +35,8 @@ def _safe_update_error(exc: Exception) -> str:
 def register_update_routes(app) -> None:
     @app.route("/api/update/check", methods=["GET"])
     def check_update():
+        from fwmigrate.web_support.update_service import check_for_updates
+
         is_loopback = live_device_access_allowed(app)
         return jsonify(check_for_updates(is_loopback=is_loopback))
 
@@ -47,6 +48,8 @@ def register_update_routes(app) -> None:
                 "error": "Self-update is only allowed from local loopback desktop or source sessions.",
             }), 403
         try:
+            from fwmigrate.web_support.update_service import download_and_trigger_install
+
             return jsonify(download_and_trigger_install())
         except (ValueError, RuntimeError) as exc:
             return jsonify({"success": False, "error": _safe_update_error(exc)}), 400

@@ -95,10 +95,12 @@ def extract_typed(
     path: tuple[str, ...],
     context: PANWalkContext,
     source_order: int,
+    *,
+    spec: PANPathSpec | None = None,
 ) -> tuple[str, object] | None:
-    spec: PANPathSpec | None = match_path_spec(path)
-    if spec is None or spec.name not in _EXTRACTORS:
+    resolved_spec = spec if spec is not None else match_path_spec(path)
+    if resolved_spec is None or resolved_spec.name not in _EXTRACTORS:
         return None
-    collection, extractor = _EXTRACTORS[spec.name]
-    model = extractor(element, path, context, source_order, spec)
+    collection, extractor = _EXTRACTORS[resolved_spec.name]
+    model = extractor(element, path, context, source_order, resolved_spec)
     return (collection, model) if model is not None else None

@@ -57,7 +57,9 @@ export function ReportDetails({ row, subsection = '', vendor = '', finding = fal
   }, [finding, previous, next])
   const scope = row.scope ?? row.vdom
   const identity = row.object_name ?? row.name ?? row.policy_name ?? row.display_name ?? row.policy_id ?? row.route_id
-  const title = `${finding ? 'Finding' : fieldLabel(subsection) || 'Object'}: ${identity == null || identity === '' ? 'Details' : String(identity)}${scope == null ? '' : ` · ${String(scope)}`}`
+  const displayIdentity = identity == null || identity === '' ? 'Details' : String(identity)
+  const displayTitle = `${displayIdentity}${scope == null ? '' : ` · ${String(scope)}`}`
+  const title = `${finding ? 'Finding' : fieldLabel(subsection) || 'Object'}: ${displayTitle}`
   const groups = detailGroups(row, subsection, vendor)
   return <dialog ref={ref} className={`report-details fw-inspector-drawer${mobile ? ' report-details-mobile' : ''}`} aria-label={title} onCancel={(event) => { event.preventDefault(); onClose() }} onKeyDown={(event) => {
     if (event.key === 'Escape') { event.preventDefault(); onClose() }
@@ -68,19 +70,21 @@ export function ReportDetails({ row, subsection = '', vendor = '', finding = fal
     else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first?.focus() }
   }}>
     <div className="finding-inspector-header">
-      <div>
+      <div className="fw-drawer-title-block">
         <div className="fw-inspector-eyebrow">{finding ? 'Validation Inspector' : fieldLabel(subsection) || 'Object Inspector'}</div>
-        <h3>{title}</h3>
+        <h3>{displayTitle}</h3>
       </div>
-      <button data-close type="button" onClick={onClose} aria-label="Close details">×</button>
+      <div className="fw-drawer-header-actions">
+        {!finding && (
+          <div className="fw-drawer-nav-group">
+            <span className="fw-drawer-key-hint">↑ / ↓ · Esc</span>
+            <button type="button" className="secondary-button button-compact" disabled={!previous} onClick={previous} aria-label="Previous item" title="Previous (↑)">← Prev</button>
+            <button type="button" className="secondary-button button-compact" disabled={!next} onClick={next} aria-label="Next item" title="Next (↓)">Next →</button>
+          </div>
+        )}
+        <button data-close type="button" className="fw-drawer-close-btn" onClick={onClose} aria-label="Close details">×</button>
+      </div>
     </div>
-    {!finding && (
-      <div className="report-detail-navigation">
-        <button type="button" className="secondary-button button-compact" disabled={!previous} onClick={previous}>← Previous</button>
-        <button type="button" className="secondary-button button-compact" disabled={!next} onClick={next}>Next →</button>
-        <span className="fw-drawer-key-hint">↑ / ↓ step · Esc close</span>
-      </div>
-    )}
     <div className="finding-inspector-content" tabIndex={0}>
       {target && <button type="button" className="finding-object-link" onClick={onNavigate}>View {target.label.toLowerCase()} object →</button>}
       {groups.map((group) => {

@@ -136,7 +136,7 @@ const reportProps = (vendor) => ({
   onExport: () => {},
 })
 
-test('PmLookupPanel renders triage/report sorting, neutral accent rows, and Copy Finding without top hero card', async () => {
+test('PmLookupPanel renders triage sorting, neutral accent rows, and Copy Finding without top hero card', async () => {
   const { PmLookupPanel } = await vite.load('/src/features/report/PmLookupPanel.tsx')
   const html = renderToStaticMarkup(createElement(PmLookupPanel, {
     vendor: 'fortigate',
@@ -149,8 +149,8 @@ test('PmLookupPanel renders triage/report sorting, neutral accent rows, and Copy
   assert.ok(html.includes('Warn (1)'))
   assert.ok(html.includes('Fail (1)'))
   assert.ok(html.includes('Info (1)'))
-  assert.ok(html.includes('Triage Order'))
-  assert.ok(html.includes('Report Order'))
+  assert.ok(!html.includes('Triage Order'))
+  assert.ok(!html.includes('Report Order'))
   assert.ok(!html.includes('PM Excel'))
   assert.ok(!html.includes('⬇ CSV'))
   assert.ok(html.includes('Copy Finding'))
@@ -162,7 +162,7 @@ test('PmLookupPanel renders triage/report sorting, neutral accent rows, and Copy
   assert.ok(html.includes('Yes (Onboard SSD)'))
 })
 
-test('PmLookupPanel sorts in triage order by default, groups in report order, and filters rows', () => {
+test('PmLookupPanel sorts in triage order and filters rows', () => {
   const { hooks, resetCursor } = createHookHarness()
   const modExports = loadCjs('../src/features/report/PmLookupPanel.tsx', {
     react: hooks,
@@ -187,12 +187,7 @@ test('PmLookupPanel sorts in triage order by default, groups in report order, an
     bodyRows.map((tr) => nodes(tr).find((n) => n.type === 'td')?.props?.children),
     ['3.1', '6.5', '6.7', '1.1'],
   )
-
-  const reportBtn = tree.find((n) => n.type === 'button' && n.props?.children === 'Report Order')
-  reportBtn.props.onClick()
-  tree = render()
-  const groupTitles = tree.filter((n) => n.type === 'span' && n.props?.className === 'fw-pm-group-title')
-  assert.equal(groupTitles.length, 3)
+  assert.equal(tree.some((n) => n.type === 'button' && (n.props?.children === 'Triage Order' || n.props?.children === 'Report Order')), false)
 
   const failBtn = tree.find((n) => n.type === 'button' && Array.isArray(n.props.children) && n.props.children[0] === 'Fail')
   failBtn.props.onClick()

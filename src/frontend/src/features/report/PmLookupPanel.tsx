@@ -6,7 +6,6 @@ import { ErrorBanner } from '../../components/common/ErrorBanner'
 import { LoadingState } from '../../components/common/LoadingState'
 
 type StatusFilter = 'all' | 'fail' | 'warn' | 'info' | 'pass'
-type SortMode = 'triage' | 'report'
 
 const TRIAGE_RANK: Record<string, number> = {
   fail: 0,
@@ -69,7 +68,6 @@ export function PmLookupPanel({
     error: string | null
   } | null>(null)
   const [statusFilter, setStatusFilter] = useState<StatusFilter>('all')
-  const [sortMode, setSortMode] = useState<SortMode>('triage')
   const [search, setSearch] = useState('')
   const [copiedNo, setCopiedNo] = useState<string | null>(null)
 
@@ -115,34 +113,12 @@ export function PmLookupPanel({
     })
 
     return filtered.slice().sort((a, b) => {
-      if (sortMode === 'triage') {
-        const ra = TRIAGE_RANK[a.status.trim().toLowerCase()] ?? 9
-        const rb = TRIAGE_RANK[b.status.trim().toLowerCase()] ?? 9
-        if (ra !== rb) return ra - rb
-      }
+      const ra = TRIAGE_RANK[a.status.trim().toLowerCase()] ?? 9
+      const rb = TRIAGE_RANK[b.status.trim().toLowerCase()] ?? 9
+      if (ra !== rb) return ra - rb
       return compareReportNo(a, b)
     })
-  }, [data?.rows, statusFilter, sortMode, search])
-
-  const categoryGroups = useMemo(() => {
-    const groups = new Map<string, { title: string; major: number; rows: PmChecklistRow[] }>()
-    for (const row of filteredRows.slice().sort(compareReportNo)) {
-      const [major] = parseSectionNo(row.no)
-      const label = row.category || 'General'
-      const key = `${major}:${label}`
-      const existing = groups.get(key)
-      if (existing) {
-        existing.rows.push(row)
-      } else {
-        groups.set(key, {
-          title: Number.isFinite(major) && major < 999 ? `${major}.0 ${label}` : label,
-          major,
-          rows: [row],
-        })
-      }
-    }
-    return [...groups.values()].sort((a, b) => a.major - b.major)
-  }, [filteredRows])
+  }, [data?.rows, statusFilter, search])
 
   async function handleCopyFinding(row: PmChecklistRow) {
     if (typeof navigator === 'undefined' || !navigator.clipboard) return
@@ -157,13 +133,13 @@ export function PmLookupPanel({
     }
   }
 
-  function renderChecklistTable(rows: PmChecklistRow[], showCategory: boolean) {
+  function renderChecklistTable(rows: PmChecklistRow[]) {
     return (
       <div className="report-table-wrap" role="region" aria-label="Preventive Maintenance checklist">
         <table className="report-table fw-table fw-pm-table fw-pm-checklist-table">
           <colgroup>
             <col style={{ width: '58px' }} />
-            {showCategory && <col style={{ width: '132px' }} />}
+            <col style={{ width: '132px' }} />
             <col style={{ width: '185px' }} />
             <col style={{ width: '82px' }} />
             <col style={{ width: '32%' }} />
@@ -173,7 +149,7 @@ export function PmLookupPanel({
           <thead>
             <tr>
               <th scope="col">No.</th>
-              {showCategory && <th scope="col">Category</th>}
+              <th scope="col">Category</th>
               <th scope="col">Task</th>
               <th scope="col">Status</th>
               <th scope="col">Config Finding</th>
@@ -187,7 +163,7 @@ export function PmLookupPanel({
               return (
                 <tr key={row.no} className={pmAccentClass(row.status)}>
                   <td className="fw-cell-mono">{row.no}</td>
-                  {showCategory && <td>{row.category}</td>}
+                  <td>{row.category}</td>
                   <td><strong>{row.task}</strong></td>
                   <td>
                     <span className={`fw-badge fw-badge-${pmBadgeVariant(row.status)}`}>
@@ -262,25 +238,6 @@ export function PmLookupPanel({
           ))}
         </div>
 
-        <div className="fw-pm-sort-group" role="group" aria-label="Sort PM checks">
-          <button
-            type="button"
-            aria-pressed={sortMode === 'triage'}
-            className={`fw-pm-sort-btn${sortMode === 'triage' ? ' active' : ''}`}
-            onClick={() => setSortMode('triage')}
-          >
-            Triage Order
-          </button>
-          <button
-            type="button"
-            aria-pressed={sortMode === 'report'}
-            className={`fw-pm-sort-btn${sortMode === 'report' ? ' active' : ''}`}
-            onClick={() => setSortMode('report')}
-          >
-            Report Order
-          </button>
-        </div>
-
         <label className="report-search-control">
           <span className="visually-hidden">Filter PM checks</span>
           <input
@@ -294,31 +251,8 @@ export function PmLookupPanel({
 
       {!filteredRows.length ? (
         <p className="report-empty">No PM checks match the current filter.</p>
-      ) : sortMode === 'triage' ? (
-        renderChecklistTable(filteredRows, true)
       ) : (
-        <div className="fw-pm-groups">
-          {categoryGroups.map((group) => {
-            const failCount = group.rows.filter((r) => r.status.trim().toLowerCase() === 'fail').length
-            const warnCount = group.rows.filter((r) => r.status.trim().toLowerCase() === 'warn').length
-            return (
-              <details key={group.title} className="fw-pm-group" open>
-                <summary className="fw-pm-group-summary">
-                  <span className="fw-pm-group-title">
-                    <span className="fw-pm-group-chevron" aria-hidden="true">▸</span>
-                    {group.title}
-                  </span>
-                  <span className="fw-pm-group-meta">
-                    {failCount > 0 && <span className="fw-badge fw-badge-deny">{failCount} Fail</span>}
-                    {warnCount > 0 && <span className="fw-badge fw-badge-warn">{warnCount} Warn</span>}
-                    <span className="fw-badge fw-badge-muted">{group.rows.length} checks</span>
-                  </span>
-                </summary>
-                {renderChecklistTable(group.rows, false)}
-              </details>
-            )
-          })}
-        </div>
+        renderChecklistTable(filteredRows)
       )}
     </div>
   )

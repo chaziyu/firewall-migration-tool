@@ -3,9 +3,11 @@ services:
     name: firewall-migration-tool
     runtime: python
     plan: free
-    buildCommand: pip install . && cd src/frontend && npm ci && npm run build
+    buildCommand: pip install -e . && cd src/frontend && npm ci && npm run build
     startCommand: gunicorn -c gunicorn.conf.py --bind 0.0.0.0:$PORT --timeout 120 "fwmigrate.web:create_app()"
     envVars:
+      - key: FWMIGRATE_FRONTEND_DIST_DIR
+        value: src/frontend/dist
       - key: FWMIGRATE_WEB_MODE
         value: public
       - key: FWMIGRATE_TRUSTED_PROXY_FOR

@@ -10,6 +10,7 @@ const DEFAULT_VIRTUAL_VIEWPORT_HEIGHT = 600
 export type DataTableColumn<T> = {
   key: string
   label: string
+  headerTitle?: string
   widthPx?: number
   widthKind?: 'short' | 'identity' | 'content'
   mono?: boolean
@@ -75,6 +76,7 @@ function useVirtualRows<T>(rows: T[], rowHeight: number, threshold: number, over
   return {
     wrapRef,
     onScroll,
+    virtualize,
     startIndex,
     visibleRows: virtualize ? rows.slice(startIndex, endIndex) : rows,
     topSpacerHeight: startIndex * rowHeight,
@@ -90,6 +92,7 @@ export function DataTable<T>({
   virtualThreshold = DEFAULT_VIRTUAL_THRESHOLD,
   virtualOverscan = DEFAULT_VIRTUAL_OVERSCAN,
   wrapRows = false,
+  resizable = false,
   selectedRow = null,
   onRowClick,
   rowClassName,
@@ -109,6 +112,7 @@ export function DataTable<T>({
   virtualThreshold?: number
   virtualOverscan?: number
   wrapRows?: boolean
+  resizable?: boolean
   selectedRow?: T | null
   onRowClick?: (row: T, index: number) => void
   rowClassName?: (row: T, index: number) => string
@@ -121,21 +125,72 @@ export function DataTable<T>({
   tableClassName?: string
   resetKey?: unknown
 }) {
-  const { wrapRef, onScroll, startIndex, visibleRows, topSpacerHeight, bottomSpacerHeight } = useVirtualRows(
+  const { wrapRef, onScroll, virtualize, startIndex, visibleRows, topSpacerHeight, bottomSpacerHeight } = useVirtualRows(
     rows,
     rowHeight,
     virtualThreshold,
     virtualOverscan,
     resetKey,
   )
+  const [rawOverrides, setWidthOverrides] = useState<Record<string, number>>({})
+  const widthOverrides = rawOverrides ?? {}
+  const dragCleanupRef = useRef<(() => void) | null>(null)
+
+  useEffect(() => () => {
+    dragCleanupRef.current?.()
+    dragCleanupRef.current = null
+  }, [])
 
   if (!rows.length) {
     return <p className={`report-empty ${styles.empty}`}>{emptyMessage}</p>
   }
 
-  const totalWidth = columns.every((col) => typeof col.widthPx === 'number')
-    ? columns.reduce((sum, col) => sum + (col.widthPx ?? 0), 0)
+  const effectiveWidths = columns.map((col) => widthOverrides[col.key] ?? col.widthPx)
+  const totalWidth = effectiveWidths.every((width) => typeof width === 'number')
+    ? effectiveWidths.reduce((sum, width) => sum + (width ?? 0), 0)
     : null
+
+  function startResize(event: React.MouseEvent<HTMLSpanElement>, col: DataTableColumn<T>, currentWidth?: number) {
+    event.preventDefault()
+    event.stopPropagation()
+    dragCleanupRef.current?.()
+    const th = event.currentTarget.closest('th')
+    const startWidth = currentWidth ?? th?.getBoundingClientRect().width ?? 120
+    const startX = event.clientX
+
+    const onMouseMove = (moveEvent: MouseEvent) => {
+      const nextWidth = Math.round(Math.min(600, Math.max(48, startWidth + (moveEvent.clientX - startX))))
+      setWidthOverrides((prev) => ({ ...(prev ?? {}), [col.key]: nextWidth }))
+    }
+
+    const cleanup = () => {
+      if (typeof window !== 'undefined') {
+        window.removeEventListener('mousemove', onMouseMove)
+        window.removeEventListener('mouseup', cleanup)
+      }
+      if (dragCleanupRef.current === cleanup) {
+        dragCleanupRef.current = null
+      }
+    }
+
+    dragCleanupRef.current = cleanup
+    if (typeof window !== 'undefined') {
+      window.addEventListener('mousemove', onMouseMove)
+      window.addEventListener('mouseup', cleanup)
+    }
+  }
+
+  function resetColumnWidth(event: React.MouseEvent<HTMLSpanElement>, key: string) {
+    event.preventDefault()
+    event.stopPropagation()
+    setWidthOverrides((prev) => {
+      const current = prev ?? {}
+      if (!(key in current)) return current
+      const next = { ...current }
+      delete next[key]
+      return next
+    })
+  }
 
   return (
     <div
@@ -151,9 +206,10 @@ export function DataTable<T>({
         style={totalWidth ? { width: `${totalWidth}px` } : undefined}
       >
         <colgroup>
-          {columns.map((col) => (
-            <col key={col.key} style={col.widthPx ? { width: `${col.widthPx}px` } : undefined} />
-          ))}
+          {columns.map((col, index) => {
+            const width = effectiveWidths[index]
+            return <col key={col.key} style={width ? { width: `${width}px` } : undefined} />
+          })}
         </colgroup>
         <thead>
           <tr>
@@ -165,16 +221,29 @@ export function DataTable<T>({
                 index === 0 ? 'report-identity' : '',
                 sortable ? `${styles.sortableTh} fw-sortable-th` : '',
               ].filter(Boolean).join(' ')
+              const baseTitle = col.headerTitle ?? col.label
               return (
                 <th
                   key={col.key}
                   scope="col"
                   className={thClasses || undefined}
                   onClick={sortable ? () => onSort?.(col.key) : undefined}
-                  title={sortable ? `Sort by ${col.label}` : col.label}
+                  title={sortable ? `Sort by ${baseTitle}` : baseTitle}
                 >
                   {col.label}
                   {isSorted ? (sortAsc ? ' ▲' : ' ▼') : ''}
+                  {resizable && (
+                    <span
+                      className={styles.resizeHandle}
+                      role="separator"
+                      aria-orientation="vertical"
+                      aria-label={`Resize ${baseTitle} column`}
+                      title="Drag to resize column (double-click to auto-fit)"
+                      onClick={(event) => event.stopPropagation()}
+                      onDoubleClick={(event) => resetColumnWidth(event, col.key)}
+                      onMouseDown={(event) => startResize(event, col, effectiveWidths[index])}
+                    />
+                  )}
                 </th>
               )
             })}
@@ -200,6 +269,7 @@ export function DataTable<T>({
               <tr
                 key={rowKey(row, rowIndex)}
                 className={trClasses || undefined}
+                style={virtualize && wrapRows ? { height: `${rowHeight}px` } : undefined}
                 onClick={onRowClick ? () => onRowClick(row, rowIndex) : undefined}
               >
                 {columns.map((col, colIndex) => {

@@ -159,7 +159,7 @@ def _sanitize_normalized_value(
         return "[REDACTED]"
     t = type(value)
     if t is str:
-        if _FORTIOS_ENC_VALUE_RE.match(value):
+        if "ENC" in value and _FORTIOS_ENC_VALUE_RE.match(value):
             return "[REDACTED]"
         return value
     if t is dict:
@@ -174,14 +174,14 @@ def _sanitize_normalized_value(
             return "[REDACTED]"
         return [
             "[REDACTED]"
-            if (type(item) is str or isinstance(item, str)) and _FORTIOS_ENC_VALUE_RE.match(item)
+            if (type(item) is str or isinstance(item, str)) and "ENC" in item and _FORTIOS_ENC_VALUE_RE.match(item)
             else sanitize_source_attributes(item, preserve_keys=preserve_keys)
             if type(item) is dict or isinstance(item, Mapping)
             else item
             for item in value
         ]
     if isinstance(value, str):
-        if _FORTIOS_ENC_VALUE_RE.match(value):
+        if "ENC" in value and _FORTIOS_ENC_VALUE_RE.match(value):
             return "[REDACTED]"
         return value
     if isinstance(value, Mapping):

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import * as presentation from '../src/features/report/reportPresentation.ts'
-import { activeSubsection, applianceHeroInfo, interfaceTopologyRows, matchingSourceRows, reportSections, reportSectionRowCount, reportCounts, reportSearchText, compactValue, rowColumns, safeValue, defaultColumns, cellSummary, detailGroups, extendedSystemOverviewItems, findingGroups, findingGroupKey, fieldLabel, haOverviewInfo, systemOverviewItems } from '../src/features/report/reportPresentation.ts'
+import { activeSubsection, applianceHeroInfo, estimateColumnWidthPx, interfaceTopologyRows, matchingSourceRows, reportSections, reportSectionRowCount, reportCounts, reportSearchText, compactValue, rowColumns, safeValue, defaultColumns, cellSummary, detailGroups, extendedSystemOverviewItems, findingGroups, findingGroupKey, fieldLabel, haOverviewInfo, systemOverviewItems, tableColumnLabel } from '../src/features/report/reportPresentation.ts'
 import { createHookHarness, createSharedVite, loadSourceReport, nodes } from './testHelpers.mjs'
 
 const vite = createSharedVite()
@@ -589,7 +589,7 @@ test('SourceReport Overview renders System Overview and HA without Validation ca
   }))
   assert.ok(html.includes('id="system-overview-title"'), 'Overview renders System & Network')
   assert.ok(!html.includes('fw-overview-validation-panel'), 'Overview omits Validation card')
-  for (const expected of ['myinfuatforti1', '103.230.127.147/255.255.255.0', '1.1.1.1', 'Secondary: 8.8.8.8', 'FG100E4Q17003638', '7.2.13']) {
+  for (const expected of ['myinfuatforti1', '103.230.127.147/255.255.255.0', '1.1.1.1', 'Secondary: 8.8.8.8', 'FG100E4Q17003638', '7.2.13', '>Serial Number<']) {
     assert.ok(html.includes(expected), `Missing expected value: ${expected}`)
   }
   for (const dupLabel of ['>Hostname<', '>Model<', '>Firmware Version<']) {
@@ -597,6 +597,43 @@ test('SourceReport Overview renders System Overview and HA without Validation ca
   }
   assert.ok(html.includes('fw-hero-card'), 'Overview renders Appliance Hero banner')
   assert.ok(html.includes('id="ha-overview-title"'), 'Overview renders High Availability section')
+
+  const paHtml = renderToStaticMarkup(createElement(SourceReport, {
+    data: {
+      vendor: 'palo_alto',
+      hostname: 'pa-edge',
+      scopes: [{ device_serial: '007200001234' }],
+      sections: {
+        system_settings: [{ ip_address: '198.51.100.10', netmask: '255.255.255.0' }],
+      },
+    },
+    excelProfile: 'fast', onExcelProfileChange() { }, exporting: false, exportStatus: '', onExport() { },
+  }))
+  assert.ok(paHtml.includes('>Serial Number<'), 'PAN-OS Overview renders Serial Number in System & Network')
+  assert.ok(paHtml.includes('007200001234'), 'PAN-OS Overview renders serial number value')
+
+  const asaHtml = renderToStaticMarkup(createElement(SourceReport, {
+    data: {
+      vendor: 'cisco_asa',
+      hostname: 'asa-edge',
+      source_metadata: { serial_number: 'ASA12345678' },
+      sections: {},
+    },
+    excelProfile: 'fast', onExcelProfileChange() { }, exporting: false, exportStatus: '', onExport() { },
+  }))
+  assert.ok(asaHtml.includes('>Serial Number<'), 'Cisco ASA Overview renders Serial Number in System & Network')
+  assert.ok(asaHtml.includes('ASA12345678'), 'Cisco ASA Overview renders serial number value')
+
+  const missingSerialHtml = renderToStaticMarkup(createElement(SourceReport, {
+    data: {
+      vendor: 'juniper_srx',
+      hostname: 'srx-edge',
+      sections: {},
+    },
+    excelProfile: 'fast', onExcelProfileChange() { }, exporting: false, exportStatus: '', onExport() { },
+  }))
+  assert.ok(missingSerialHtml.includes('>Serial Number<'), 'Vendor without serial still renders Serial Number row')
+  assert.ok(missingSerialHtml.includes('—'), 'Vendor without serial renders fallback dash')
 })
 
 test('Overview renders LifecycleCard and HA details; extendedSystemOverviewItems includes posture and admin ports', async () => {
@@ -855,4 +892,76 @@ test('System & Logs singletons render KeyValueGrid with FortiOS decoding while m
   assert.ok(threatViewHtml.includes('high'))
   assert.ok(!threatViewHtml.includes('Explicit Fields'))
   assert.ok(!threatViewHtml.includes('Additional Settings'))
+})
+
+test('tableColumnLabel provides concise table headers while fieldLabel keeps full names', () => {
+  assert.equal(tableColumnLabel('policy_id'), 'ID')
+  assert.equal(tableColumnLabel('source_interfaces'), 'Src Intf')
+  assert.equal(tableColumnLabel('source_addresses'), 'Src Addr')
+  assert.equal(tableColumnLabel('destination_interfaces'), 'Dst Intf')
+  assert.equal(tableColumnLabel('destination_addresses'), 'Dst Addr')
+  assert.equal(tableColumnLabel('logtraffic'), 'Log')
+  assert.equal(fieldLabel('policy_id'), 'Policy ID')
+  assert.equal(fieldLabel('source_interfaces'), 'Source Interfaces')
+  assert.equal(fieldLabel('destination_addresses'), 'Destination Addresses')
+})
+
+test('estimateColumnWidthPx adapts to content, shrinks empty columns, and ignores single outliers', () => {
+  const rows = Array.from({ length: 20 }, (_, i) => ({
+    policy_id: i + 1,
+    name: null,
+    source_interfaces: ['port10'],
+    source_addresses: i === 19
+      ? ['extremely_long_outlier_address_name_that_should_not_blow_up_the_whole_table_width']
+      : [`net-10.0.${i}.0/24`],
+    action: 'accept',
+  }))
+
+  const idWidth = estimateColumnWidthPx('policy_id', rows)
+  const emptyNameWidth = estimateColumnWidthPx('name', rows)
+  const intfWidth = estimateColumnWidthPx('source_interfaces', rows)
+  const addrWidth = estimateColumnWidthPx('source_addresses', rows)
+  const actionWidth = estimateColumnWidthPx('action', rows)
+
+  assert.ok(idWidth >= 56 && idWidth <= 75, `Expected compact ID width, got ${idWidth}`)
+  assert.equal(emptyNameWidth, 72)
+  assert.ok(intfWidth >= 88 && intfWidth <= 120, `Expected compact interface width, got ${intfWidth}`)
+  assert.ok(addrWidth > intfWidth && addrWidth < 200, `Expected p90 address width ignoring outlier, got ${addrWidth}`)
+  assert.ok(actionWidth >= 68 && actionWidth <= 105, `Expected compact action width, got ${actionWidth}`)
+
+  const namedRows = rows.map((row, i) => ({ ...row, name: `Allow_Campus_Web_Access_${i}` }))
+  assert.ok(estimateColumnWidthPx('name', namedRows) > emptyNameWidth)
+})
+
+test('FortiGate policies default columns keep core 5-tuple + action + status and leave secondary columns optional', () => {
+  const rows = [{
+    policy_id: 1,
+    name: 'Allow-Web',
+    vdom: 'root',
+    source_interfaces: ['port1'],
+    source_addresses: ['LAN'],
+    destination_interfaces: ['port2'],
+    destination_addresses: ['all'],
+    services: ['HTTPS'],
+    action: 'accept',
+    schedule: 'always',
+    logtraffic: 'all',
+    status: 'enable',
+  }]
+  const defaults = defaultColumns(rows, 'policies', 'fortigate')
+  assert.deepEqual(defaults, [
+    'policy_id',
+    'name',
+    'source_interfaces',
+    'source_addresses',
+    'destination_interfaces',
+    'destination_addresses',
+    'services',
+    'action',
+    'status',
+  ])
+  const all = rowColumns(rows, 'policies', 'fortigate')
+  for (const optional of ['schedule', 'logtraffic']) {
+    assert.ok(all.includes(optional), `${optional} remains available in rowColumns`)
+  }
 })

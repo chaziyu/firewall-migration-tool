@@ -466,13 +466,19 @@ def test_excel_selector_reaches_real_vendor_profiles(vendor, fixture, excluded, 
         evidence = preview.get_json()["source_evidence"]
     import fwmigrate.source_reporting.excel_lifecycle as excel_lifecycle
     original_writer = excel_lifecycle._ReportExcelWriter
+    original_fast_writer = excel_lifecycle._ReportFastExcelWriter
     write_modes = []
 
     def writer_factory(workbook, archive):
         write_modes.append(workbook.write_only)
         return original_writer(workbook, archive)
 
+    def fast_writer_factory(workbook, archive):
+        write_modes.append(workbook.write_only)
+        return original_fast_writer(workbook, archive)
+
     monkeypatch.setattr(excel_lifecycle, "_ReportExcelWriter", writer_factory)
+    monkeypatch.setattr(excel_lifecycle, "_ReportFastExcelWriter", fast_writer_factory)
     workbooks = {}
     for profile in ("fast", "full"):
         if transport == "preview":

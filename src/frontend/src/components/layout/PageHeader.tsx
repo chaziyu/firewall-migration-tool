@@ -1,4 +1,5 @@
 import { Button } from '../common/Button'
+import { ThemeColorPicker } from './ThemeColorPicker'
 import type { SidebarWorkspaceMeta } from './Sidebar'
 import styles from './Sidebar.module.css'
 
@@ -153,6 +154,8 @@ export function PageHeader({
             )}
           </>
         )}
+
+        {!workspaceMeta && <ThemeColorPicker theme={theme} />}
 
         <Button
           variant="secondary"

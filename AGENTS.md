@@ -5,7 +5,7 @@
 - **Stack & layout**: React/Vite (`src/frontend/`) + Flask (`src/fwmigrate/web.py`) + CLI (`src/fwmigrate/main.py`). Under `src/fwmigrate/`: `web_api/` (routes), `web_support/` (transport, signing, controls, errors, frontend serving), `vendors/<vendor>/`, `source_reporting/`, `extraction/`, `collection/`, and `conversion/<pair>/`.
 - **Tests**: `tests/` (`architecture/`, `source_reporting/`, `vendors/<vendor>/`, `web/`, `fixtures/`); Playwright scripts in `scripts/browser/`.
 - **Local dev & build**: Flask serves `src/frontend/dist/` (`/` returns `503` if missing; build with `npm ci && npm run build` in `src/frontend`). `Start Local.bat` builds `dist/` if needed and runs Flask on `127.0.0.1:5000`.
-- **Desktop packaging**: `Build Desktop App.bat [all|portable|installer]` packages `scripts/desktop_launcher.py` (`pywebview` + Flask + `dist/`) via PyInstaller and/or Inno Setup (`scripts/installer/FirewallMigrationTool.iss`).
+- **Desktop packaging**: `Build Desktop App.bat [installer]` packages `scripts/desktop_launcher.py` (`pywebview` + Flask + `dist/`) as a PyInstaller `--onedir` bundle and Inno Setup installer (`scripts/installer/FirewallMigrationTool.iss`).
 - **Hosting & access**: Single-worker Gunicorn (`gunicorn.conf.py`, `WEB_MODE=public` default); `MAX_CONCURRENT_REQUESTS` and `MAX_CONCURRENT_EXPORTS` are process-local. Live collection requires `WEB_MODE=local` + loopback (`403` in `public`).
 - **Runtimes**: Node 24 (`.node-version`) and Python 3.14 (`.python-version`).
 

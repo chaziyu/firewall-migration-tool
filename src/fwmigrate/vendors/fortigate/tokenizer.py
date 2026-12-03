@@ -161,9 +161,25 @@ class FortiGateTokenizer:
             and "\\" not in command
             and "\r" not in command
             and "\n" not in command
-            and _SIMPLE_QUOTED_COMMAND.fullmatch(command)
         ):
-            return [part[1:-1] if part.startswith('"') else part for part in _QUOTED_PARTS.findall(command)]
+            if (
+                command.isascii()
+                and "\x0b" not in command
+                and "\x0c" not in command
+                and command.count('"') == 2
+            ):
+                q1 = command.find('"')
+                q2 = command.find('"', q1 + 1)
+                if (q1 == 0 or command[q1 - 1] in " \t") and (
+                    q2 + 1 == len(command) or command[q2 + 1] in " \t"
+                ):
+                    parts = command[:q1].split()
+                    parts.append(command[q1 + 1:q2])
+                    if q2 + 1 < len(command):
+                        parts.extend(command[q2 + 1:].split())
+                    return parts
+            if _SIMPLE_QUOTED_COMMAND.fullmatch(command):
+                return [part[1:-1] if part.startswith('"') else part for part in _QUOTED_PARTS.findall(command)]
         return None
 
     @staticmethod

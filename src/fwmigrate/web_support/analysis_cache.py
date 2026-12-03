@@ -43,7 +43,7 @@ class SealedPayload:
     @classmethod
     def seal(cls, plaintext: bytes) -> SealedPayload:
         key = secrets.token_bytes(32)
-        compressed = zlib.compress(plaintext, level=6)
+        compressed = zlib.compress(plaintext, level=1)
         return cls(ciphertext=_xor_bytes(compressed, key), key=key)
 
     def unseal(self) -> bytes:
@@ -142,6 +142,9 @@ class SealedSourceStore:
 
     def put_text(self, vendor_id: str, source_digest: str, text: str) -> None:
         self._cache.put(vendor_id, source_digest, SealedPayload.seal(text.encode("utf-8")))
+
+    def put_bytes(self, vendor_id: str, source_digest: str, raw_utf8: bytes) -> None:
+        self._cache.put(vendor_id, source_digest, SealedPayload.seal(raw_utf8))
 
     def get_text(self, vendor_id: str, source_digest: str) -> str | None:
         sealed = self._cache.get(vendor_id, source_digest)

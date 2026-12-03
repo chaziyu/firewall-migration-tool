@@ -97,9 +97,8 @@ Download **`FirewallMigrationTool-Setup-<version>.exe`** (recommended Windows in
 [`Build Desktop App.bat`](Build%20Desktop%20App.bat) packages [`scripts/desktop_launcher.py`](scripts/desktop_launcher.py) (Flask + `pywebview` + bundled frontend) as a standalone Windows desktop app:
 
 ```bat
-"Build Desktop App.bat"            :: Builds installer (recommended) + portable .exe (if Inno Setup 6 is installed)
-"Build Desktop App.bat" installer  :: Builds --onedir bundle + dist\FirewallMigrationTool-Setup-<version>.exe (fastest startup)
-"Build Desktop App.bat" portable   :: Builds only dist\FirewallMigrationTool.exe (--onefile; unpacks on every launch)
+"Build Desktop App.bat"            :: Builds --onedir bundle + dist\FirewallMigrationTool-Setup-<version>.exe
+"Build Desktop App.bat" installer  :: Same as above (default)
 ```
 
 - **Inno Setup requirement**: Installer builds use [Inno Setup 6](https://jrsoftware.org/isinfo.php) (`winget install JRSoftware.InnoSetup`) and [`scripts/installer/FirewallMigrationTool.iss`](scripts/installer/FirewallMigrationTool.iss). Version is read from `pyproject.toml`.

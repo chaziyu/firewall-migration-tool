@@ -7,9 +7,10 @@ from time import perf_counter
 from typing import Any, BinaryIO, Iterable, Mapping, Sequence
 
 from ....source_reporting.excel_style import check_report_dimensions, REPORT_BODY_NOTE, report_cell_value, append_readable_report_row, style_report_header, write_report_summary
+from ....source_reporting.fast_xlsx import FastCell, FastWorksheet
 from ....source_reporting.lifecycle import build_fortigate_lifecycle_excel_rows, evaluate_fortigate_lifecycle
 
-from ....source_reporting.excel_lifecycle import report_workbook, save_report_workbook
+from ....source_reporting.excel_lifecycle import new_report_workbook, report_workbook, save_report_workbook
 
 from openpyxl import Workbook
 from openpyxl.cell import WriteOnlyCell
@@ -198,7 +199,7 @@ def export_excel(
     if metrics is not None and profile is ExcelExportProfile.FAST:
         metrics.add_stage("excel_context", (perf_counter() - context_started) * 1000)
 
-    with report_workbook(Workbook(write_only=True)) as workbook:
+    with report_workbook(new_report_workbook(write_only=True)) as workbook:
         build_started = perf_counter()
         workbook = _build_workbook(
             context,
@@ -257,13 +258,17 @@ class _ExcelContext:
             if record.source_path.startswith("system interface "):
                 parent = record.parent_objects[0] if record.parent_objects else None
                 self.nested_source_by_parent[(record.vdom, "system interface", parent)].append(record)
-            ipv6_explicit = ipv6_explicit or record.source_path.startswith((
-                "firewall address6", "firewall addrgrp6", "firewall ippool6",
-                "firewall vip6", "firewall vipgrp6", "router static6",
-            )) or any(
-                "ipv6" in _normalize_key(key) or "ip6" in _normalize_key(key)
-                for key in (*record.source_path.split(), *record.values)
-            )
+            if not ipv6_explicit:
+                ipv6_explicit = record.source_path.startswith((
+                    "firewall address6", "firewall addrgrp6", "firewall ippool6",
+                    "firewall vip6", "firewall vipgrp6", "router static6",
+                )) or (
+                    "6" in record.source_path
+                    and any("ipv6" in _normalize_key(key) or "ip6" in _normalize_key(key) for key in record.source_path.split())
+                ) or any(
+                    "6" in key and ("ipv6" in _normalize_key(key) or "ip6" in _normalize_key(key))
+                    for key in record.values
+                )
 
         self.source_paths = frozenset(self.source_by_path)
         self.vdoms = frozenset(vdoms)
@@ -305,6 +310,8 @@ class _ExcelContext:
         names: Iterable[Any],
         domains: Iterable[str] | None = None,
     ) -> tuple[ValidationIssue, ...]:
+        if not self.validation.issues:
+            return ()
         vdom = str(vdom or "")
         names = tuple(
             dict.fromkeys(
@@ -348,7 +355,7 @@ def _build_workbook(
     if context.profile is ExcelExportProfile.FAST:
         return _build_fast_workbook(context, metrics=metrics, workbook=workbook)
 
-    workbook = workbook if workbook is not None else Workbook(write_only=True)
+    workbook = workbook if workbook is not None else new_report_workbook(write_only=True)
     if not workbook.write_only and workbook.active is not None:
         workbook.remove(workbook.active)
 
@@ -379,7 +386,7 @@ def _build_fast_workbook(
     metrics: ExcelExportMetrics | None = None,
     workbook: Workbook | None = None,
 ) -> Workbook:
-    workbook = workbook if workbook is not None else Workbook(write_only=True)
+    workbook = workbook if workbook is not None else new_report_workbook(write_only=True)
     workbook.create_sheet("Summary")
     no_rows = object()
     other_sheet_total = 0.0
@@ -444,7 +451,9 @@ def _fast_cell(
     font: Font | None = None,
     fill: PatternFill | None = None,
     alignment: Alignment | None = None,
-) -> WriteOnlyCell:
+) -> WriteOnlyCell | FastCell:
+    if isinstance(sheet, FastWorksheet):
+        return FastCell(value, font=font, fill=fill, alignment=alignment)
     cell = WriteOnlyCell(sheet, value)
     if font is not None:
         cell.font = font
@@ -476,6 +485,7 @@ def _build_summary(
     write_report_summary(
         workbook["Summary"], title="FortiGate Configuration Report",
         metadata=(("Hostname", _hostname(context)),
+                  ("Serial Number", meta.serial_number),
                   ("FortiOS Version", meta.fortios_version),
                   ("VDOMs", "\n".join(_vdoms(context)) or None),
                   ("Source File", context.source_name or None)),
@@ -578,7 +588,8 @@ def _write_table_sheet(
         row_number = row_count + 3
         check_report_dimensions(row_number, len(headers))
         values = [
-            report_cell_value(sheet, row_number, column, _excel_value(row.get(header)))
+            None if (raw := row.get(header)) is None
+            else report_cell_value(sheet, row_number, column, _excel_value(raw))
             for column, header in enumerate(headers, 1)
         ]
         if first_detail_col >= 0 and row.get("First Detail"):
@@ -643,8 +654,11 @@ def _write_table_sheet_fast(
         row_count += 1
         row_number = row_count + 3
         check_report_dimensions(row_number, len(headers))
-        values = [report_cell_value(sheet, row_number, column, _excel_value(row.get(header)))
-                  for column, header in enumerate(headers, 1)]
+        values = [
+            None if (raw := row.get(header)) is None
+            else report_cell_value(sheet, row_number, column, _excel_value(raw))
+            for column, header in enumerate(headers, 1)
+        ]
         if first_detail_col >= 0 and row.get("First Detail"):
             target_sheet, target_cell = row["First Detail"].split("!", 1)
             cell = _fast_cell(sheet, "Open detail", font=_LINK_FONT, alignment=_BODY_ALIGNMENT)
@@ -718,8 +732,10 @@ def _write_source_inventory_sheet(
     for values in source_rows:
         row_number = row_count + 4
         check_dims(row_number, max_col)
-        append([safe_cell(sheet, row_number, column, value)
-                for column, value in enumerate(values, 1)])
+        append([
+            None if value is None else safe_cell(sheet, row_number, column, value)
+            for column, value in enumerate(values, 1)
+        ])
         row_count += 1
 
     sheet.auto_filter.ref = f"A3:{last_col_letter}{row_count + 3}"

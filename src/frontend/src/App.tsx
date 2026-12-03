@@ -7,6 +7,7 @@ import { AppLayout } from './components/layout/AppLayout'
 import type { WorkspaceTopbarActions } from './components/layout/PageHeader'
 import type { SidebarWorkspaceMeta } from './components/layout/Sidebar'
 import { SourceConfiguration } from './features/source/SourceConfiguration'
+import { buildColorTheme, COLOR_STORAGE_KEY, CUSTOM_COLOR_PROPERTIES, normalizeHex } from './styles/themeColor'
 
 const landingPage = {
   title: 'Firewall Migration Tool',
@@ -44,8 +45,16 @@ export default function App() {
   }, [])
 
   useEffect(() => {
-    document.documentElement.dataset.theme = theme
+    const root = document.documentElement
+    root.dataset.theme = theme
     try { localStorage.setItem('fwmigrate-theme', theme) } catch { /* Theme remains active for this page. */ }
+    let savedHex: string | null
+    try { savedHex = normalizeHex(localStorage.getItem(COLOR_STORAGE_KEY)) } catch { savedHex = null }
+    const properties = savedHex ? buildColorTheme(savedHex, theme) : null
+    for (const property of CUSTOM_COLOR_PROPERTIES) {
+      if (properties) root.style.setProperty(property, properties[property])
+      else root.style.removeProperty(property)
+    }
   }, [theme])
 
   useEffect(() => {
