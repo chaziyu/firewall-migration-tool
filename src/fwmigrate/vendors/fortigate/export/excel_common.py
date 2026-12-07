@@ -100,10 +100,12 @@ _VISIBLE_MODEL_FIELDS_BY_SHEET: dict[str, frozenset[str]] = {
         "seq_num", "interface", "zone", "gateway", "source", "cost", "weight", "priority", "status",
     }),
     "SD-WAN Health Checks": frozenset({
-        "name", "server", "members", "protocol", "interval", "failtime", "recoverytime",
+        "name", "server", "system_dns", "members", "protocol", "interval", "failtime",
+        "recoverytime", "latency_threshold", "jitter_threshold", "packetloss_threshold", "sla",
     }),
     "SD-WAN Rules": frozenset({
-        "id", "name", "status", "mode", "src", "dst", "priority_members", "health_check", "priority_zone",
+        "id", "name", "status", "mode", "link_cost_factor", "src", "dst",
+        "protocol", "start_port", "end_port", "priority_members", "health_check", "priority_zone",
     }),
     "SSL VPN Authentication Rules": frozenset({
         "id", "auth", "cipher", "client_cert", "realm", "source_interface", "source_address",
@@ -521,6 +523,26 @@ def _excel_value(value: Any) -> Any:
 def _plain_value(value: Any) -> Any:
     if value is None:
         return None
+    t = type(value)
+    if t is str or t is int or t is float:
+        return value
+    if t is bool:
+        return "Yes" if value else "No"
+    if t is dict:
+        return "\n".join(
+            f"{key} = {_plain_value(item)}"
+            for key, item in value.items()
+        )
+    if t is list or t is tuple:
+        if not value:
+            return ""
+        if all(type(item) is str and item for item in value):
+            return "\n".join(value)
+        return "\n".join(
+            str(_plain_value(item))
+            for item in value
+            if item not in (None, "", [], {})
+        )
 
     if isinstance(value, Enum):
         return value.value
@@ -534,7 +556,7 @@ def _plain_value(value: Any) -> Any:
             for key, item in value.items()
         )
 
-    if isinstance(value, (list, tuple, set, frozenset)):
+    if isinstance(value, (set, frozenset)):
         return "\n".join(
             str(_plain_value(item))
             for item in value

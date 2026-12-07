@@ -2,12 +2,12 @@
 
 from openpyxl.cell import WriteOnlyCell
 from datetime import datetime, timezone
-from textwrap import wrap
 from re import compile as compile_regex
 
 from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
 from openpyxl.utils import get_column_letter
 from openpyxl.worksheet.worksheet import Worksheet
+from .fast_xlsx import FastCell, FastWorksheet
 from .options import ExcelReportLimitError
 
 MAX_REPORT_ROWS = 1_048_576
@@ -22,6 +22,8 @@ _HEADER_FILL = PatternFill("solid", fgColor="0F766E")
 _HEADER_FONT = Font(color="FFFFFF", bold=True, size=10)
 _TITLE_FILL = PatternFill("solid", fgColor="17324D")
 _TITLE_FONT = Font(color="FFFFFF", bold=True, size=14)
+_TITLE_ALIGNMENT = Alignment(vertical="center")
+_LINK_FONT = Font(color="0563C1", underline="single")
 _HEADER_ALIGNMENT = Alignment(wrap_text=True, vertical="center")
 _BODY_ALIGNMENT = Alignment(wrap_text=True, vertical="top")
 REPORT_BODY_NOTE = "Long values use bounded-height rows; use the formula bar for full cell text."
@@ -39,18 +41,24 @@ def readable_report_row(sheet, row_number, values):
     """Wrap long visible business values; keep short and hidden evidence cells plain."""
     result = []
     lines = 1
-    columns = getattr(sheet, "_report_readability_columns", ()) if sheet.parent.write_only else ()
+    is_fast = isinstance(sheet, FastWorksheet)
+    is_write_only = is_fast or sheet.parent.write_only
+    columns = getattr(sheet, "_report_readability_columns", ()) if is_write_only else ()
     if len(columns) != len(values):
         columns = tuple((max(1, int(dimension.width or 28) - 2), dimension.hidden)
                         for dimension in (sheet.column_dimensions[get_column_letter(column)]
                                           for column in range(1, len(values) + 1)))
-        if sheet.parent.write_only:
+        if is_write_only:
             sheet._report_readability_columns = columns
+    wrap_style_id = sheet.parent.body_wrap_style_id if is_fast else None
     for value, (width, hidden) in zip(values, columns):
-        if isinstance(value, str) and not hidden and ("\n" in value or len(value) > width):
-            cell = WriteOnlyCell(sheet, value)
-            cell.alignment = _BODY_ALIGNMENT
-            result.append(cell)
+        if (type(value) is str or isinstance(value, str)) and not hidden and ("\n" in value or len(value) > width):
+            if is_fast:
+                result.append(FastCell(value, style_id=wrap_style_id))
+            else:
+                cell = WriteOnlyCell(sheet, value)
+                cell.alignment = _BODY_ALIGNMENT
+                result.append(cell)
             if lines < 27:
                 lines = max(lines, _bounded_wrap_lines(value, width))
         else:
@@ -62,7 +70,7 @@ def readable_report_row(sheet, row_number, values):
 
 
 def _bounded_wrap_lines(value, width):
-    """Estimate only enough lines to reach Excel's row-height cap."""
+    """Estimate only enough lines to reach Excel's row-height cap without slow textwrap regexes."""
     lines = 0
     max_single_line = width * 27
     for line in value.split("\n", 27):
@@ -72,7 +80,7 @@ def _bounded_wrap_lines(value, width):
         elif line_len > max_single_line:
             return 27
         else:
-            lines += max(1, len(wrap(line, width=width)))
+            lines += (line_len + width - 1) // width
         if lines >= 27:
             return 27
     return lines
@@ -96,100 +104,126 @@ def report_column_width(header) -> int:
 
 
 def write_report_summary(
-    sheet, *, title, metadata, profile, validation, inventory, coverage=(), indicators=(),
+    sheet, *, title, metadata, profile, validation, inventory, coverage=(), indicators=(), lifecycle=(),
 ) -> None:
-    """Present vendor-owned metrics without inferring source state or sheet availability."""
+    """Present vendor-owned metrics in two clean flat tables with header-only styling."""
     sheet._report_summary_written = True
-    sheet.sheet_view.showGridLines = False
+    sheet.sheet_view.showGridLines = True
     sheet.sheet_view.zoomScale = 90
-    sheet.freeze_panes = "A5"
+    sheet.sheet_format.defaultRowHeight = 18
+    sheet.freeze_panes = "A4"
     sheet.sheet_properties.pageSetUpPr.fitToPage = True
-    sheet.page_setup.orientation = "landscape"
+    sheet.page_setup.orientation = "portrait"
     sheet.page_setup.paperSize = Worksheet.PAPERSIZE_A4
     sheet.page_setup.fitToWidth, sheet.page_setup.fitToHeight = 1, 0
     sheet.print_options.horizontalCentered = True
-    for column, width in zip("ABCDEF", (38, 32, 28, 32, 28, 32)):
+    for column, width in zip("ABCD", (30, 36, 54, 16)):
         sheet.column_dimensions[column].width = width
-    separator = Border(bottom=Side(style="hair", color="E2E8F0"))
-    label_font = Font(bold=True, color="334155")
-    section_fill = PatternFill("solid", fgColor="EEF2F6")
     row_number = 0
+    col_widths = (30, 36, 54, 16)
 
-    def append(values, *, heading=False, title_band=False, labels=(), link=None):
+    def append_row(values, *, title_band=False, header=False, link_col=None, link_target=None):
         nonlocal row_number
         row_number += 1
-        # Streaming row dimensions must be set before appending the row.
-        lines = 1
-        for index, value in enumerate(values):
-            width = int(sheet.column_dimensions[get_column_letter(index + 1)].width) - 2
-            lines = max(lines, sum(max(1, len(wrap(line, width=width))) for line in str(value).split("\n")))
-        sheet.row_dimensions[row_number].height = 30 if title_band else 24 if heading else min(409, max(32, lines * 15 + 8))
+        values = tuple(values)
+        if title_band:
+            sheet.row_dimensions[row_number].height = 30
+        elif header:
+            sheet.row_dimensions[row_number].height = 26
+        else:
+            lines = 1
+            for idx, val in enumerate(values):
+                if isinstance(val, str) and idx < len(col_widths):
+                    w = max(1, col_widths[idx] - 2)
+                    if "\n" in val or len(val) > w:
+                        lines = max(lines, _bounded_wrap_lines(val, w))
+            if lines > 1:
+                sheet.row_dimensions[row_number].height = min(409, lines * 15 + 4)
+
         cells = []
-        for index, value in enumerate((*values, *([None] * (6 - len(values))))):
-            value = "Not reported" if value is None and index < len(values) else value
+        pad_len = 4 if (title_band or header) else len(values)
+        for index in range(pad_len):
+            raw = values[index] if index < len(values) else None
+            value = "Not reported" if raw is None and index < len(values) else raw
             cell = WriteOnlyCell(sheet, report_cell_value(sheet, row_number, index + 1, value))
             cell.row, cell.column = row_number, index + 1
-            cell.alignment = Alignment(
-                vertical="center", wrap_text=not title_band,
-                horizontal="right" if isinstance(value, (int, float)) else "left",
-                indent=1 if not heading and not title_band and (index in labels or link and index == 2) else 0,
-            )
-            if isinstance(value, int) and not isinstance(value, bool):
-                cell.number_format = "#,##0"
             if title_band:
                 cell.fill, cell.font = _TITLE_FILL, _TITLE_FONT
-            elif heading:
-                cell.fill, cell.font = section_fill, label_font
+                cell.alignment = Alignment(vertical="center", horizontal="left")
+            elif header:
+                style_report_header(cell)
             else:
-                cell.border = separator
-                if index in labels:
-                    cell.font = label_font
-            if link and index == 2:
-                target = link.replace("'", "''")
-                cell.hyperlink = f"#'{target}'!A1"
-                cell.font = Font(color="0563C1", underline="single")
+                if isinstance(value, int) and not isinstance(value, bool):
+                    cell.number_format = "#,##0"
+                elif isinstance(value, str) and index < len(col_widths) and ("\n" in value or len(value) > col_widths[index] - 2):
+                    cell.alignment = _BODY_ALIGNMENT
+                if link_target and link_col == index:
+                    target = link_target.replace("'", "''")
+                    cell.hyperlink = f"#'{target}'!A1"
+                    cell.font = Font(color="0563C1", underline="single")
             cells.append(cell)
         sheet.append(cells)
 
-    def pairs(values):
-        values = tuple(values)
-        for start in range(0, len(values), 3):
-            append([value for pair in values[start:start + 3] for value in pair], labels=(0, 2, 4))
+    def append_blank():
+        nonlocal row_number
+        row_number += 1
+        sheet.append(())
 
-    append([title], title_band=True)
-    sheet.append(())
-    row_number += 1
-    append(["SOURCE DETAILS"], heading=True)
-    pairs((*metadata, ("Export Profile", profile),
-           ("Generated UTC", datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S"))))
-    append(["VALIDATION"], heading=True)
-    pairs(validation)
-    append(["CONFIGURATION INVENTORY"], heading=True)
-    append(["Section", "Count", "Sheet"], heading=True)
-    for label, count, target in inventory:
-        available = target in sheet.parent.sheetnames if target else False
-        append([label, count, "Open" if available else "Not exported"], labels=(0,),
-               link=target if available else None)
-    append(["SOURCE COVERAGE"], heading=True)
+    append_row([title], title_band=True)
+    append_blank()
+
+    # Table 1: Flat Overview (Source Details, Lifecycle, Validation, Coverage, Indicators)
+    append_row(["Category", "Metric", "Value", "Sheet"], header=True)
+    for label, value in (*metadata, ("Export Profile", profile),
+                         ("Generated UTC", datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S"))):
+        append_row(["Source Details", label, value])
+    for label, value in lifecycle:
+        append_row(["Lifecycle & Firmware", label, value])
+    for label, value in validation:
+        append_row(["Validation", label, value])
     for label, value, *target in coverage:
         link = target[0] if target and target[0] in sheet.parent.sheetnames else None
-        append([label, value, "Open"] if link else [label, value], labels=(0,), link=link)
-    if indicators:
-        append(["MIGRATION INDICATORS"], heading=True)
-        for label, value in indicators:
-            append([label, value], labels=(0,))
-    sheet.print_area = f"A1:F{row_number}"
+        if link:
+            append_row(["Source Coverage", label, value, "Open"], link_col=3, link_target=link)
+        else:
+            append_row(["Source Coverage", label, value])
+    for label, value in indicators:
+        append_row(["Migration Indicators", label, value])
+
+    append_blank()
+
+    # Table 2: Configuration Inventory (exported sheets first, then Not exported)
+    append_row(["CONFIGURATION INVENTORY", "Count", "Sheet"], header=True)
+    sheetnames = set(sheet.parent.sheetnames)
+    exported_rows = []
+    unexported_rows = []
+    for label, count, target in inventory:
+        available = target in sheetnames if target else False
+        entry = (label, count, target, available)
+        (exported_rows if available else unexported_rows).append(entry)
+    for label, count, target, available in (*exported_rows, *unexported_rows):
+        append_row(
+            [label, count, "Open" if available else "Not exported"],
+            link_col=2 if available else None,
+            link_target=target if available else None,
+        )
+
+    sheet.print_area = f"A1:D{row_number}"
 
 
 _FORMULA_PREFIX_CHARS = frozenset("=+-@\t\r\n ")
+_FORMULA_PREFIX_PRINTABLE = frozenset("=+-@ ")
 
 
 def excel_safe_value(value):
     """Make XML-prohibited characters visible and prevent source formulas."""
-    if type(value) is not str:
-        if not isinstance(value, str):
-            return value
+    if type(value) is not str and not isinstance(value, str):
+        return value
     if not value:
+        return value
+    if value.isprintable():
+        if value[0] in _FORMULA_PREFIX_PRINTABLE and value.lstrip().startswith(("=", "+", "-", "@")):
+            return "'" + value
         return value
     if _XML_UNSAFE.search(value) is not None:
         value = _XML_UNSAFE.sub(lambda match: f"\\u{ord(match.group()):04x}", value)
@@ -203,8 +237,10 @@ def excel_safe_value(value):
 
 def report_cell_value(sheet, row, column, value):
     """Preserve oversized sanitized text in ordered, worksheet-linked parts."""
+    if value is None or type(value) is int or type(value) is float or type(value) is bool:
+        return value
     value = excel_safe_value(value)
-    if not isinstance(value, str) or len(value) <= 32767:
+    if (type(value) is not str and not isinstance(value, str)) or len(value) <= 32767:
         return value
     workbook = sheet.parent
     overflow = getattr(workbook, "_report_text_overflow", None)
@@ -214,15 +250,21 @@ def report_cell_value(sheet, row, column, value):
         overflow.column_dimensions["E"].width = 60
         append_report_row(overflow, ("Source Sheet", "Source Cell", "Part", "Total Parts", "Text"))
         if not workbook.write_only:
-            style_fast_sheet(overflow)
+            style_fast_sheet(overflow, header_row=getattr(overflow, "_report_header_row", 1))
     coordinate = f"{get_column_letter(column)}{row}"
     total = (len(value) + 32766) // 32767
+    is_fast_overflow = isinstance(overflow, FastWorksheet)
     for part, start in enumerate(range(0, len(value), 32767), 1):
-        cell = WriteOnlyCell(overflow, value[start:start + 32767])
-        # Explicit string cells protect chunks that happen to start with '='.
-        cell.data_type = "s"
+        chunk = value[start:start + 32767]
+        if is_fast_overflow:
+            cell = FastCell(chunk, data_type="s")
+        else:
+            cell = WriteOnlyCell(overflow, chunk)
+            # Explicit string cells protect chunks that happen to start with '='.
+            cell.data_type = "s"
         append_report_row(overflow, (sheet.title, coordinate, part, total, cell))
-    overflow.auto_filter.ref = f"A1:E{overflow._report_row_count}"
+    first_row = getattr(overflow, "_report_header_row", 1)
+    overflow.auto_filter.ref = f"A{first_row}:E{overflow._report_row_count + first_row - 1}"
     return f"See {overflow.title}: {sheet.title}!{coordinate} ({total} parts)"
 
 
@@ -247,28 +289,53 @@ def style_fast_sheet(sheet, *, header_row: int = 1) -> None:
 def append_report_row(sheet, values) -> None:
     """Append vendor-owned values to either a normal or streaming worksheet."""
     count = getattr(sheet, "_report_row_count", 0)
-    row = count + 1 if sheet.parent.write_only else sheet._current_row + 1
     values = tuple(values)
-    check_report_dimensions(row, len(values))
-    values = tuple(report_cell_value(sheet, row, column, value) for column, value in enumerate(values, 1))
     if not sheet.parent.write_only:
+        if count == 0 and sheet.title != "Summary":
+            sheet._report_header_row = 3
+            sheet.append([sheet.title])
+            title_cell = sheet.cell(1, 1)
+            title_cell.fill, title_cell.font, title_cell.alignment = _TITLE_FILL, _TITLE_FONT, _TITLE_ALIGNMENT
+            sheet.row_dimensions[1].height = 24
+            sheet.append(["Back to Summary"])
+            link_cell = sheet.cell(2, 1)
+            link_cell.hyperlink, link_cell.font = "#'Summary'!A1", _LINK_FONT
+        row = sheet._current_row + 1
+        check_report_dimensions(row, len(values))
+        values = tuple(report_cell_value(sheet, row, column, value) for column, value in enumerate(values, 1))
         sheet.append(values)
         sheet._report_row_count = count + 1
         return
+    header_row = getattr(sheet, "_report_header_row", 1 if sheet.title == "Summary" else 3)
+    row = count + header_row
+    check_report_dimensions(row, len(values))
+    values = tuple(report_cell_value(sheet, row, column, value) for column, value in enumerate(values, 1))
     if count == 0:
-        values = tuple(values)
         sheet._report_column_count = len(values)
+        sheet._report_header_row = header_row
         sheet.sheet_view.showGridLines = True
         sheet.sheet_view.zoomScale = 90
         sheet.sheet_format.defaultColWidth = 28
         sheet.sheet_format.defaultRowHeight = 18
-        sheet.row_dimensions[1].height = 30
-        sheet.freeze_panes = "A2"
-        cells = []
         for column, value in enumerate(values, 1):
             dimension = sheet.column_dimensions[get_column_letter(column)]
             if dimension.width == 13:
                 dimension.width = report_column_width(value)
+        if header_row == 3:
+            sheet.row_dimensions[1].height = 24
+            sheet.row_dimensions[3].height = 30
+            sheet.freeze_panes = "A4"
+            title = WriteOnlyCell(sheet, sheet.title)
+            title.fill, title.font, title.alignment = _TITLE_FILL, _TITLE_FONT, _TITLE_ALIGNMENT
+            sheet.append([title])
+            link = WriteOnlyCell(sheet, "Back to Summary")
+            link.hyperlink, link.font = "#'Summary'!A1", _LINK_FONT
+            sheet.append([link])
+        else:
+            sheet.row_dimensions[1].height = 30
+            sheet.freeze_panes = "A2"
+        cells = []
+        for value in values:
             cell = WriteOnlyCell(sheet, value)
             style_report_header(cell)
             cells.append(cell)
@@ -304,21 +371,23 @@ def finish_report_workbook(workbook, *, summary_title: str | None = None) -> Non
             if sheet.title == "Summary":
                 continue
             if workbook.write_only:
-                first_row = 1
+                first_row = getattr(sheet, "_report_header_row", 1)
                 sheet.auto_filter.ref = (
                     f"A{first_row}:{get_column_letter(sheet._report_column_count)}"
                     f"{sheet._report_row_count + first_row - 1}"
                 )
             else:
-                style_fast_sheet(sheet)
-                sheet.cell(1, 1).hyperlink = "#'Summary'!A1"
+                header_row = getattr(sheet, "_report_header_row", 1)
+                style_fast_sheet(sheet, header_row=header_row)
+                if header_row == 1:
+                    sheet.cell(1, 1).hyperlink = "#'Summary'!A1"
         return
     if workbook.write_only:
         append_report_navigation(workbook)
         for sheet in workbook.worksheets:
             if sheet.title == "Summary":
                 continue
-            first_row = 1
+            first_row = getattr(sheet, "_report_header_row", 1)
             sheet.auto_filter.ref = (
                 f"A{first_row}:{get_column_letter(sheet._report_column_count)}{sheet._report_row_count + first_row - 1}"
             )
@@ -337,7 +406,7 @@ def finish_report_workbook(workbook, *, summary_title: str | None = None) -> Non
             summary.column_dimensions[get_column_letter(column)].width = 28
     summary = workbook["Summary"]
     for sheet in workbook.worksheets:
-        style_fast_sheet(sheet, header_row=2 if sheet is summary and summary_title else 1)
+        style_fast_sheet(sheet, header_row=2 if sheet is summary and summary_title else getattr(sheet, "_report_header_row", 1))
     if summary_title:
         for column in range(1, summary.max_column + 1):
             cell = summary.cell(2, column)

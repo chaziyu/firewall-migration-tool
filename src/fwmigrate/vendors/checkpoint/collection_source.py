@@ -4,11 +4,15 @@ import json
 
 from fwmigrate.extraction.sanitize import sanitize_source_attributes
 
+from .gaia import is_gaia_confd_initial, sanitize_gaia_confd_text
+
 
 class CheckPointCollectedSourceSanitizer:
     vendor_id = "checkpoint"
 
     def sanitize(self, source_text: str) -> str:
+        if is_gaia_confd_initial(source_text):
+            return sanitize_gaia_confd_text(source_text)
         data = json.loads(source_text)
         if not isinstance(data, dict):
             raise ValueError("The vendor source must be a JSON object.")

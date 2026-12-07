@@ -2,7 +2,7 @@
 ; Builds a per-user (or optional all-users) Windows installer from the PyInstaller --onedir output.
 
 #ifndef AppVersion
-  #define AppVersion "0.2.1"
+  #define AppVersion "0.0.1"
 #endif
 
 #define AppName "Firewall Migration Tool"
@@ -25,7 +25,7 @@ DisableProgramGroupPage=yes
 PrivilegesRequired=lowest
 PrivilegesRequiredOverridesAllowed=dialog
 CloseApplications=yes
-CloseApplicationsFilter={#AppExeName}
+CloseApplicationsFilter={#AppExeName},fwmigrate-server.exe
 RestartApplications=no
 OutputDir=..\..\dist
 OutputBaseFilename=FirewallMigrationTool-Setup-{#AppVersion}
@@ -44,8 +44,10 @@ Name: "english"; MessagesFile: "compiler:Default.isl"
 Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"; Flags: unchecked
 
 [InstallDelete]
-; Remove stale PyInstaller _internal files before installing an updated version.
+; Remove stale bundle directories before installing an updated version.
 Type: filesandordirs; Name: "{app}\_internal"
+Type: filesandordirs; Name: "{app}\backend"
+Type: filesandordirs; Name: "{app}\frontend_dist"
 
 [Files]
 Source: "..\..\dist\FirewallMigrationTool\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
@@ -57,3 +59,37 @@ Name: "{autodesktop}\{#AppName}"; Filename: "{app}\{#AppExeName}"; Tasks: deskto
 
 [Run]
 Filename: "{app}\{#AppExeName}"; Description: "{cm:LaunchProgram,{#StringChange(AppName, '&', '&&')}}"; Flags: nowait postinstall skipifsilent
+
+[Code]
+const
+  WebView2ClientGuid = '{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}';
+
+function HasValidWebView2Version(const RootKey: Integer; const SubKeyName: String): Boolean;
+var
+  Version: String;
+begin
+  Result := RegQueryStringValue(RootKey, SubKeyName, 'pv', Version) and
+            (Version <> '') and
+            (Version <> '0.0.0.0');
+end;
+
+function IsWebView2Installed(): Boolean;
+begin
+  Result :=
+    HasValidWebView2Version(HKLM, 'SOFTWARE\WOW6432Node\Microsoft\EdgeUpdate\Clients\' + WebView2ClientGuid) or
+    HasValidWebView2Version(HKLM, 'SOFTWARE\Microsoft\EdgeUpdate\Clients\' + WebView2ClientGuid) or
+    HasValidWebView2Version(HKCU, 'Software\Microsoft\EdgeUpdate\Clients\' + WebView2ClientGuid);
+end;
+
+function InitializeSetup(): Boolean;
+begin
+  Result := True;
+  if (not IsWebView2Installed()) and (not WizardSilent()) then
+  begin
+    Result := MsgBox(
+      'Microsoft Edge WebView2 Runtime was not detected on this system.' + #13#10 + #13#10 +
+      'Firewall Migration Tool requires WebView2 Runtime to run. Do you want to continue the installation anyway?',
+      mbConfirmation, MB_YESNO
+    ) = IDYES;
+  end;
+end;

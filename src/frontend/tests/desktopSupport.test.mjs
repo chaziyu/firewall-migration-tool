@@ -58,3 +58,158 @@ test('saveBlobWithFallback returns cancelled when desktop save dialog is cancell
     globalThis.window = originalWindow
   }
 })
+
+test('saveBlobWithFallback prefers pywebview.api.save_file for native Save dialog', async () => {
+  const { saveBlobWithFallback } = loadDesktopUtils()
+  const originalWindow = globalThis.window
+  const saveCalls = []
+  let downloadFileCalled = false
+  globalThis.window = {
+    pywebview: {
+      api: {
+        async download_file() {
+          downloadFileCalled = true
+          return { saved: true, cancelled: false }
+        },
+        async save_file(filename, contentBase64) {
+          saveCalls.push({ filename, contentBase64 })
+          return { saved: true, cancelled: false, filename: 'edge-fortigate-report-1.xlsx', path: 'C:\\Users\\demo\\Documents\\edge-fortigate-report-1.xlsx' }
+        },
+      },
+    },
+  }
+  try {
+    const blob = new Blob(['xlsx-bytes'])
+    const result = await saveBlobWithFallback(blob, 'edge-fortigate-report.xlsx')
+    assert.equal(downloadFileCalled, false)
+    assert.equal(saveCalls.length, 1)
+    assert.deepEqual(result, {
+      status: 'saved',
+      filename: 'edge-fortigate-report-1.xlsx',
+      path: 'C:\\Users\\demo\\Documents\\edge-fortigate-report-1.xlsx',
+    })
+  } finally {
+    globalThis.window = originalWindow
+  }
+})
+
+test('saveBlobWithFallback falls back to pywebview.api.download_file when save_file is absent', async () => {
+  const { saveBlobWithFallback } = loadDesktopUtils()
+  const originalWindow = globalThis.window
+  const downloadCalls = []
+  globalThis.window = {
+    pywebview: {
+      api: {
+        async download_file(filename, contentBase64) {
+          downloadCalls.push({ filename, contentBase64 })
+          return { saved: true, cancelled: false, filename, path: 'C:\\Users\\demo\\Downloads\\edge-fortigate-report.xlsx' }
+        },
+      },
+    },
+  }
+  try {
+    const blob = new Blob(['xlsx-bytes'])
+    const result = await saveBlobWithFallback(blob, 'edge-fortigate-report.xlsx')
+    assert.equal(downloadCalls.length, 1)
+    assert.deepEqual(result, {
+      status: 'saved',
+      filename: 'edge-fortigate-report.xlsx',
+      path: 'C:\\Users\\demo\\Downloads\\edge-fortigate-report.xlsx',
+    })
+  } finally {
+    globalThis.window = originalWindow
+  }
+})
+
+test('openFileWithDesktopApi decodes selected file into a File instance', async () => {
+  const { openFileWithDesktopApi } = loadDesktopUtils()
+  const originalWindow = globalThis.window
+  const openCalls = []
+  globalThis.window = {
+    pywebview: {
+      api: {
+        async open_file(accept) {
+          openCalls.push(accept)
+          return {
+            selected: true,
+            cancelled: false,
+            filename: 'edge.conf',
+            content_base64: Buffer.from('config system global\n', 'utf8').toString('base64'),
+          }
+        },
+      },
+    },
+  }
+  try {
+    const file = await openFileWithDesktopApi('.conf,.cfg')
+    assert.deepEqual(openCalls, ['.conf,.cfg'])
+    assert.ok(file instanceof File)
+    assert.equal(file.name, 'edge.conf')
+    assert.equal(await file.text(), 'config system global\n')
+  } finally {
+    globalThis.window = originalWindow
+  }
+})
+
+test('openFileWithDesktopApi returns null when cancelled and throws on error', async () => {
+  const { openFileWithDesktopApi } = loadDesktopUtils()
+  const originalWindow = globalThis.window
+  globalThis.window = {
+    pywebview: {
+      api: {
+        async open_file() {
+          return { selected: false, cancelled: true }
+        },
+      },
+    },
+  }
+  try {
+    assert.equal(await openFileWithDesktopApi('.xml'), null)
+    globalThis.window.pywebview.api.open_file = async () => ({
+      selected: false,
+      cancelled: false,
+      error: 'Permission denied',
+    })
+    await assert.rejects(() => openFileWithDesktopApi('.xml'), /Permission denied/)
+  } finally {
+    globalThis.window = originalWindow
+  }
+})
+
+test('openFileWithDesktopApi fetches streamed download_url for large desktop files', async () => {
+  const { openFileWithDesktopApi } = loadDesktopUtils()
+  const originalWindow = globalThis.window
+  const originalFetch = globalThis.fetch
+  const fetchCalls = []
+  globalThis.window = {
+    pywebview: {
+      api: {
+        async open_file() {
+          return {
+            selected: true,
+            cancelled: false,
+            filename: 'large-tsf.zip',
+            download_url: '/_desktop_open/tok123',
+          }
+        },
+      },
+    },
+  }
+  globalThis.fetch = async (url, init) => {
+    fetchCalls.push({ url, init })
+    return new Response(new Uint8Array([80, 75, 3, 4]), { status: 200 })
+  }
+  try {
+    const file = await openFileWithDesktopApi('.zip')
+    assert.ok(file instanceof File)
+    assert.equal(file.name, 'large-tsf.zip')
+    assert.deepEqual(Array.from(new Uint8Array(await file.arrayBuffer())), [80, 75, 3, 4])
+    assert.deepEqual(fetchCalls, [{ url: '/_desktop_open/tok123', init: { credentials: 'same-origin' } }])
+
+    globalThis.fetch = async () => new Response('missing', { status: 404 })
+    await assert.rejects(() => openFileWithDesktopApi('.zip'), /Could not read selected file/)
+  } finally {
+    globalThis.window = originalWindow
+    globalThis.fetch = originalFetch
+  }
+})

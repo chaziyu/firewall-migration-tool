@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type PointerEvent } from 'react'
 import { buildColorTheme, COLOR_STORAGE_KEY, CUSTOM_COLOR_PROPERTIES, DEFAULT_COLOR, hexToHsv, hsvToHex, normalizeHex, type HsvColor, type ThemeMode } from '../../styles/themeColor'
 
 const presets = [
-  { name: 'Sage', color: null },
+  { name: 'Blue', color: null },
   { name: 'Ocean', color: '#367fa0' },
   { name: 'Lavender', color: '#8871b5' },
   { name: 'Rose', color: '#b66b83' },
@@ -101,7 +101,7 @@ export function ThemeColorPicker({ theme }: { theme: ThemeMode }) {
         const valid = normalizeHex(value)
         if (valid) setColor(hexToHsv(valid))
       }} /></label>
-      {invalidHex && <p className="color-hex-error" id="color-hex-error">Enter six hex digits, for example #798777.</p>}
+      {invalidHex && <p className="color-hex-error" id="color-hex-error">Enter six hex digits, for example #2563eb.</p>}
       <div className="color-presets" role="group" aria-label="Color presets">{presets.map((preset) => <button key={preset.name} type="button" className="color-preset" aria-label={`${preset.name} color`} aria-pressed={customHex === preset.color} title={preset.name} onClick={() => choose(preset.color ? hexToHsv(preset.color) : null)}><span style={{ background: preset.color ?? DEFAULT_COLOR }} aria-hidden="true" /></button>)}</div>
       <button className="secondary-button color-reset" type="button" disabled={color === null && hexDraft === null} onClick={() => choose(null)}>Reset to original palette</button>
     </div>

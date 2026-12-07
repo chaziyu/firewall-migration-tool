@@ -1,0 +1,84 @@
+/* Global Ctrl+K Quick Search Modal — anchored at top right */
+.fw-qs-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 1100;
+  background: rgba(15, 23, 42, 0.24);
+}
+
+.fw-qs-dialog {
+  position: fixed;
+  top: 58px;
+  right: 16px;
+  left: auto;
+  width: min(680px, calc(100vw - 32px));
+  max-height: calc(100dvh - 76px);
+  display: flex;
+  flex-direction: column;
+  background: var(--surface);
+  border: 1px solid var(--line-strong);
+  border-radius: 10px;
+  box-shadow: var(--shadow-popover);
+  overflow: hidden;
+}
+
+.fw-qs-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 14px;
+  border-bottom: 1px solid var(--line-divider);
+  background: var(--surface-muted);
+}
+
+.fw-qs-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13.5px;
+  font-weight: 700;
+  color: var(--text-heading);
+}
+
+.fw-qs-subtitle {
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--text-muted);
+}
+
+.fw-qs-close-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--surface);
+  color: var(--text-muted);
+  cursor: pointer;
+}
+
+.fw-qs-close-btn:hover {
+  border-color: var(--line-strong);
+  color: var(--text-heading);
+}
+
+.fw-qs-body {
+  padding: 12px 14px;
+  overflow-y: auto;
+  flex: 1 1 auto;
+}
+
+.where-used-body-compact {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.fw-qs-tip {
+  margin: 0;
+  font-size: 12px;
+  color: var(--text-muted);
+}

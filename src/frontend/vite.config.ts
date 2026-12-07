@@ -5,6 +5,8 @@ export default defineConfig({
   plugins: [react()],
 
   build: {
+    sourcemap: false,
+    reportCompressedSize: false,
     rolldownOptions: {
       output: {
         manualChunks(id) {

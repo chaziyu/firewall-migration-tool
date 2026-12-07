@@ -1,68 +1,316 @@
-import type { WorkflowView } from '../../features/source/SourceConfiguration'
+import type { ReactNode } from 'react'
+import { UpdateChecker } from './UpdateChecker'
+import { ZoomControl } from './ZoomControl'
+import styles from './Sidebar.module.css'
 
-const navigation: Array<{ id: WorkflowView; label: string }> = [
-  { id: 'report', label: 'Configuration report' },
-  { id: 'collect', label: 'Live collection' },
-  { id: 'migration', label: 'Plan migration' },
-]
+export type WorkspaceMode = 'report' | 'collect' | 'migration' | 'sanitize'
 
-const navIcons: Record<WorkflowView, string> = {
-  report: 'M14 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V9Zm0 0v6h7M8 13h8M8 17h8',
-  collect: 'M12 8V4m0 0H8m4 0 3 3m-3 1a4 4 0 1 0 4 4M5.5 16H2v6h7v-6H5.5Zm13 0H15v6h7v-6h-3.5ZM12 12v4m-6.5 0v-4h13v4',
-  migration: 'M4 18a2.5 2.5 0 1 0 0 .1M20 8a2.5 2.5 0 1 0 0 .1M6.5 18H9a4 4 0 0 0 4-4v-1a4 4 0 0 1 4-4h.5m-3-3 3 3-3 3',
+export type SidebarReportSection = {
+  label: string
+  count?: number | null
+  tone?: 'danger' | 'warning'
+  group?: 'main' | 'debug' | 'migration'
 }
 
-function renderSidebarBody({ view, liveDeviceAccess, collapsed, onSelect }: {
-  view: WorkflowView
-  liveDeviceAccess: boolean
+const KEEP_ZERO_COUNT_SECTIONS = new Set([
+  'Overview',
+  'Security Audit',
+  'PM Lookup',
+  'Convert / Migrate',
+  'Sanitize & Export',
+  'Diagnostics & Coverage',
+])
+
+export type SidebarWorkspaceMeta = {
+  vendorLabel: string
+  filename: string
+  errors?: number
+  warnings?: number
+  activeSection?: string
+  activeSubsectionLabel?: string
+  reportSections?: SidebarReportSection[]
+}
+
+const SECTION_ICON_PATHS: Record<string, string> = {
+  Overview: 'M4 5h6v6H4zM14 5h6v6h-6zM4 14h6v6H4zM14 14h6v6h-6z',
+  'Security Audit': 'M12 3 5 6v6c0 4.5 3 7.8 7 9 4-1.2 7-4.5 7-9V6l-7-3Zm-2.5 9 1.8 1.8 3.5-3.6',
+  'PM Lookup': 'M9 5H7a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-2M9 5a2 2 0 0 1 2-2h2a2 2 0 0 1 2 2v0a2 2 0 0 1-2 2h-2a2 2 0 0 1-2-2Zm0 9 2 2 4-4',
+  'Convert / Migrate': 'M7 7h11l-3-3m3 3-3 3M17 17H6l3 3m-3-3 3-3',
+  'Sanitize & Export': 'M12 3 5 6v6c0 4.5 3 7.8 7 9 4-1.2 7-4.5 7-9V6l-7-3Zm-3 9h6',
+  'Policies & NAT': 'M4 6h16M4 12h16M4 18h10M17 16l3 2-3 2',
+  Objects: 'M12 3 4 7.5 12 12l8-4.5L12 3ZM4 12l8 4.5 8-4.5M4 16.5 12 21l8-4.5',
+  'Interfaces & Network': 'M4 6h5v4H4zM15 6h5v4h-5zM9.5 14h5v4h-5zM6.5 10v2h11v-2M12 12v2',
+  'Security Profiles': 'M7 11V7a5 5 0 0 1 10 0v4M5 11h14v9H5z',
+  VPN: 'M15 7a4 4 0 1 1-3.4 6.1L7 17.7V20H4.5v-2.5L9.9 12A4 4 0 0 1 15 7Z',
+  'Users & Auth': 'M16 19v-1a4 4 0 0 0-4-4H7a4 4 0 0 0-4 4v1M9.5 10a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7ZM21 19v-1a3.5 3.5 0 0 0-2.5-3.3M16.5 3.3a3.5 3.5 0 0 1 0 6.4',
+  'WiFi & Switch': 'M5 12.5a10 10 0 0 1 14 0M8.5 15.5a5.5 5.5 0 0 1 7 0M12 19h.01',
+  'System & Logs': 'M4 6h16v12H4zM8 10h8M8 14h5',
+  'TSF Explorer': 'M3 7a2 2 0 0 1 2-2h5l2 2h7a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7Z',
+  'Diagnostics & Coverage': 'M9 4h6M9 4a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2V6a2 2 0 0 0-2-2M9 10h6M9 14h4',
+  'Additional sections': 'M12 4v16M4 12h16',
+  'Read Config': 'M6 4h9l4 4v12H6zM14 4v4h4M9 12h6M9 16h4',
+  'Live Collect': 'M4 6h16v10H4zM8 20h8M12 16v4M8 11l2 2-2 2M12.5 14H16',
+  'Convert Config': 'M7 7h11l-3-3m3 3-3 3M17 17H6l3 3m-3-3 3-3',
+  'Sanitize Config': 'M12 3 5 6v6c0 4.5 3 7.8 7 9 4-1.2 7-4.5 7-9V6l-7-3Zm-3 9h6',
+}
+
+const WORKSPACE_MODES: Array<{ id: WorkspaceMode; label: string; badge?: string }> = [
+  { id: 'report', label: 'Read Config' },
+  { id: 'collect', label: 'Live Collect' },
+  { id: 'migration', label: 'Convert Config' },
+  { id: 'sanitize', label: 'Sanitize Config' },
+]
+
+function SectionIcon({ label }: { label: string }) {
+  const path = SECTION_ICON_PATHS[label] ?? 'M6 4h9l4 4v12H6z'
+  return (
+    <svg
+      className="fw-nav-svg"
+      viewBox="0 0 24 24"
+      width="15"
+      height="15"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.7"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      <path d={path} />
+    </svg>
+  )
+}
+
+function renderSidebarBody({
+  collapsed,
+  onToggleCollapse,
+  isDrawer = false,
+  workspaceMeta,
+  onSelectReportSection,
+  onNewWorkspace,
+  sidebarContent,
+  activeMode = 'report',
+  onSelectMode,
+  liveDeviceAccess = false,
+}: {
   collapsed: boolean
-  onSelect: (view: WorkflowView) => void
+  onToggleCollapse?: () => void
+  isDrawer?: boolean
+  workspaceMeta?: SidebarWorkspaceMeta | null
+  onSelectReportSection?: (section: string) => void
+  onNewWorkspace?: () => void
+  sidebarContent?: ReactNode
+  activeMode?: WorkspaceMode
+  onSelectMode?: (mode: WorkspaceMode) => void
+  liveDeviceAccess?: boolean
 }) {
+  const visibleSections = (workspaceMeta?.reportSections ?? []).filter(
+    (sec) => sec.count !== 0 || KEEP_ZERO_COUNT_SECTIONS.has(sec.label),
+  )
+  const hasSections = visibleSections.length > 0
+
+  function renderSectionLink(sec: SidebarReportSection, showCount: boolean) {
+    const isActive = workspaceMeta?.activeSection === sec.label
+    return (
+      <a
+        key={sec.label}
+        href={`#report-tab-${encodeURIComponent(sec.label)}`}
+        role="tab"
+        aria-selected={isActive}
+        aria-label={sec.label}
+        className={`fw-nav-btn${isActive ? ' active' : ''}`}
+        aria-current={isActive ? 'location' : undefined}
+        onClick={(event) => {
+          event.preventDefault()
+          onSelectReportSection?.(sec.label)
+        }}
+      >
+        <span className="fw-nav-icon" aria-hidden="true">
+          <SectionIcon label={sec.label} />
+        </span>
+        <span className="fw-nav-text">{sec.label}</span>
+        {showCount && sec.count != null && (
+          <span className={`fw-nav-count${sec.tone ? ` fw-nav-count-${sec.tone}` : ''}`} aria-hidden="true">
+            {sec.count.toLocaleString()}
+          </span>
+        )}
+      </a>
+    )
+  }
+
   return (
     <>
-      <a className="brand" href="/" aria-label="Firewall Migration Tool home" title="Firewall Migration Tool">
-        <span className="brand-mark" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round"><path d="M4 7h16m-4-4 4 4-4 4M20 17H4m4 4-4-4 4-4" /></svg></span>
-        {!collapsed && <span className="brand-wordmark"><span>Firewall</span><small>MIGRATION TOOL</small></span>}
-      </a>
-      <nav className="workflow-nav" aria-label="Workflow">
-        {navigation.filter((item) => liveDeviceAccess || item.id !== 'collect').map((item) => <button
-          key={item.id}
-          type="button"
-          title={collapsed ? item.label : undefined}
-          aria-label={item.label}
-          aria-current={view === item.id ? 'page' : undefined}
-          onClick={() => onSelect(item.id)}
-        ><svg className="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d={navIcons[item.id]} /></svg>{!collapsed && <span>{item.label}</span>}</button>)}
-      </nav>
+      <div className={styles.sidebarHeader}>
+        <a className="brand" href="/" aria-label="Firewall Migration Tool home" title="Firewall Migration Tool">
+          <span className="brand-mark" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round">
+              <path d="M4 7h16m-4-4 4 4-4 4M20 17H4m4 4-4-4 4-4" />
+            </svg>
+          </span>
+          {!collapsed && (
+            <span className="brand-wordmark">
+              <span>Firewall</span>
+              <small>MIGRATION TOOL</small>
+            </span>
+          )}
+        </a>
+        {onToggleCollapse && (
+          <button
+            type="button"
+            className={styles.collapseToggle}
+            aria-expanded={!collapsed}
+            aria-label={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
+            title={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
+            onClick={onToggleCollapse}
+          >
+            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <rect x="3" y="4" width="18" height="16" rx="2" />
+              <path d="M9 4v16" />
+              {collapsed ? <path d="m14 10 2 2-2 2" /> : <path d="m16 10-2 2 2 2" />}
+            </svg>
+          </button>
+        )}
+      </div>
+
+      {!collapsed && sidebarContent ? (
+        <div className={styles.customSidebarSlot}>{sidebarContent}</div>
+      ) : !collapsed && hasSections ? (
+        <div className="fw-nav-group fw-nav-group-sections">
+          <div className="fw-nav-label">Workspace</div>
+          <nav className="fw-nav-list" role="tablist" aria-orientation="vertical" aria-label="Report sections navigation">
+            {visibleSections.map((sec) => {
+              const showCount = sec.group !== 'debug' && sec.group !== 'migration' && sec.label !== 'Diagnostics & Coverage'
+              return renderSectionLink(sec, showCount)
+            })}
+          </nav>
+        </div>
+      ) : !collapsed && onSelectMode && (
+        <div className="fw-nav-group fw-nav-group-sections">
+          <div className="fw-nav-label">Workspace Mode</div>
+          <nav className="fw-nav-list" role="tablist" aria-orientation="vertical" aria-label="Workspace mode navigation">
+            {WORKSPACE_MODES.map((item, index) => {
+              const isActive = activeMode === item.id
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  role="tab"
+                  aria-selected={isActive}
+                  aria-label={`${index + 1}. ${item.label}`}
+                  className={`fw-nav-btn${isActive ? ' active' : ''}`}
+                  onClick={() => onSelectMode(item.id)}
+                >
+                  <span className="fw-nav-icon" aria-hidden="true">
+                    <SectionIcon label={item.label} />
+                  </span>
+                  <span className="fw-nav-text">{index + 1}. {item.label}</span>
+                  {item.id === 'collect' && !liveDeviceAccess && (
+                    <span className="fw-nav-count" aria-label="Local mode only">Local</span>
+                  )}
+                </button>
+              )
+            })}
+          </nav>
+        </div>
+      )}
+
+      <div className="fw-sidebar-bottom">
+        {workspaceMeta && onNewWorkspace && (
+          <button
+            type="button"
+            className="fw-sidebar-reset-btn"
+            title={collapsed ? 'Load new config' : undefined}
+            aria-label="Load new config"
+            onClick={() => {
+              if (typeof window === 'undefined' || typeof window.confirm !== 'function' || window.confirm('Load a new configuration? This clears the current session from this window.')) {
+                onNewWorkspace()
+              }
+            }}
+          >
+            <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <path d="M12 16V4m0 0-4 4m4-4 4 4M4 17v2a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-2" />
+            </svg>
+            {!collapsed && <span>Load new config</span>}
+          </button>
+        )}
+        <ZoomControl collapsed={collapsed} bindShortcuts={!isDrawer} className={styles.sidebarZoom} />
+        <UpdateChecker collapsed={collapsed} />
+      </div>
     </>
   )
 }
 
-export function Sidebar({ view, onViewChange, liveDeviceAccess, collapsed = false, mobileOpen = false, onClose }: {
-  view: WorkflowView
-  liveDeviceAccess: boolean
-  onViewChange: (view: WorkflowView) => void
+export function Sidebar({
+  collapsed = false,
+  onToggleCollapse,
+  mobileOpen = false,
+  onClose,
+  workspaceMeta,
+  onSelectReportSection,
+  onNewWorkspace,
+  sidebarContent,
+  sidebarWidthPx,
+  activeMode,
+  onSelectMode,
+  liveDeviceAccess,
+}: {
   collapsed?: boolean
+  onToggleCollapse?: () => void
   mobileOpen?: boolean
   onClose?: () => void
+  workspaceMeta?: SidebarWorkspaceMeta | null
+  onSelectReportSection?: (section: string) => void
+  onNewWorkspace?: () => void
+  sidebarContent?: ReactNode
+  sidebarWidthPx?: number | null
+  activeMode?: WorkspaceMode
+  onSelectMode?: (mode: WorkspaceMode) => void
+  liveDeviceAccess?: boolean
 }) {
+  const sidebarStyle = !collapsed && sidebarWidthPx ? { width: `min(${sidebarWidthPx}px, 38vw)` } : undefined
+
   return (
     <>
-      <aside className={collapsed ? 'sidebar collapsed' : 'sidebar'} aria-label="Main navigation">
-        {renderSidebarBody({ view, liveDeviceAccess, collapsed, onSelect: onViewChange })}
+      <aside className={collapsed ? 'sidebar collapsed' : 'sidebar'} style={sidebarStyle} aria-label="Main navigation">
+        {renderSidebarBody({
+          collapsed,
+          onToggleCollapse,
+          workspaceMeta,
+          onSelectReportSection,
+          onNewWorkspace,
+          sidebarContent,
+          activeMode,
+          onSelectMode,
+          liveDeviceAccess,
+        })}
       </aside>
       {mobileOpen && (
         <div className="sidebar-mobile-backdrop" role="presentation">
           <div className="sidebar-mobile-scrim" onClick={onClose} />
           <aside className="sidebar-mobile-drawer" aria-label="Mobile navigation">
             {renderSidebarBody({
-              view,
-              liveDeviceAccess,
               collapsed: false,
-              onSelect: (nextView) => {
-                onViewChange(nextView)
+              isDrawer: true,
+              workspaceMeta,
+              sidebarContent,
+              activeMode,
+              liveDeviceAccess,
+              onSelectMode: onSelectMode
+                ? (mode) => {
+                    onSelectMode(mode)
+                    onClose?.()
+                  }
+                : undefined,
+              onSelectReportSection: (sec) => {
+                onSelectReportSection?.(sec)
                 onClose?.()
               },
+              onNewWorkspace: onNewWorkspace
+                ? () => {
+                    onNewWorkspace()
+                    onClose?.()
+                  }
+                : undefined,
             })}
           </aside>
         </div>

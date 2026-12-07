@@ -1,5 +1,5 @@
 import type { SourceEvidence } from '../../../storage/workspaceTypes'
-import type { DestinationEvidence } from '../components/DestinationSnapshot'
+import type { DestinationEvidence } from '../types'
 
 export type SRXOptions = {
   source_scope: string | null

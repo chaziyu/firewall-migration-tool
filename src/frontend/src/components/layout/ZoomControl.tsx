@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 
 const ZOOM_STORAGE_KEY = 'fwmigrate-zoom'
-const DEFAULT_ZOOM = 90
+const DEFAULT_ZOOM = 100
 const MIN_ZOOM = 70
 const MAX_ZOOM = 150
 const ZOOM_STEP = 10
@@ -19,7 +19,15 @@ function readSavedZoom(): number {
   }
 }
 
-export function ZoomControl() {
+export function ZoomControl({
+  collapsed = false,
+  bindShortcuts = true,
+  className = '',
+}: {
+  collapsed?: boolean
+  bindShortcuts?: boolean
+  className?: string
+} = {}) {
   const [zoom, setZoom] = useState<number>(readSavedZoom)
 
   useEffect(() => {
@@ -38,6 +46,7 @@ export function ZoomControl() {
   }, [zoom])
 
   useEffect(() => {
+    if (!bindShortcuts) return
     const onKeyDown = (event: KeyboardEvent) => {
       if (!(event.ctrlKey || event.metaKey) || event.altKey) return
       if (event.key === '=' || event.key === '+') {
@@ -48,15 +57,17 @@ export function ZoomControl() {
         setZoom((current) => clampZoom(current - ZOOM_STEP))
       } else if (event.key === '0') {
         event.preventDefault()
-        setZoom(100)
+        setZoom(DEFAULT_ZOOM)
       }
     }
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
-  }, [])
+  }, [bindShortcuts])
+
+  if (collapsed) return null
 
   return (
-    <div className="zoom-control" role="group" aria-label="Page zoom">
+    <div className={className ? `zoom-control ${className}` : 'zoom-control'} role="group" aria-label="Page zoom">
       <button
         type="button"
         className="secondary-button zoom-step"
@@ -70,10 +81,10 @@ export function ZoomControl() {
       <button
         type="button"
         className="secondary-button zoom-reset"
-        onClick={() => setZoom(100)}
-        disabled={zoom === 100}
-        aria-label={`Page zoom ${zoom}%, click to reset to 100%`}
-        title="Reset zoom to 100% (Ctrl+0)"
+        onClick={() => setZoom(DEFAULT_ZOOM)}
+        disabled={zoom === DEFAULT_ZOOM}
+        aria-label={`Page zoom ${zoom}%, click to reset to ${DEFAULT_ZOOM}%`}
+        title={`Reset zoom to ${DEFAULT_ZOOM}% (Ctrl+0)`}
       >
         {zoom}%
       </button>

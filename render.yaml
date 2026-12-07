@@ -1,0 +1,30 @@
+services:
+  - type: web
+    name: firewall-migration-tool
+    runtime: python
+    plan: free
+    buildCommand: pip install -e . && cd src/frontend && npm ci && npm run build
+    startCommand: gunicorn -c gunicorn.conf.py --bind 0.0.0.0:$PORT --timeout 120 "fwmigrate.web:create_app()"
+    envVars:
+      - key: FWMIGRATE_FRONTEND_DIST_DIR
+        value: src/frontend/dist
+      - key: FWMIGRATE_WEB_MODE
+        value: public
+      - key: FWMIGRATE_TRUSTED_PROXY_FOR
+        value: "1"
+      - key: FWMIGRATE_TRUSTED_PROXY_PROTO
+        value: "1"
+      - key: FWMIGRATE_ANALYSIS_CACHE_MAX_ENTRIES
+        value: "2"
+      - key: FWMIGRATE_ANALYSIS_CACHE_TTL_SECONDS
+        value: "600"
+      - key: FWMIGRATE_MAX_CONCURRENT_REQUESTS
+        value: "1"
+      - key: FWMIGRATE_MAX_CONCURRENT_EXPORTS
+        value: "1"
+      - key: FWMIGRATE_API_RATE_LIMIT_PER_MINUTE
+        value: "20"
+      - key: FWMIGRATE_TSF_MAX_ZIP_MB
+        value: "30"
+      - key: FWMIGRATE_TSF_SESSION_TTL_HOURS
+        value: "1"

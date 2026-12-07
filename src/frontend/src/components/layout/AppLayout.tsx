@@ -1,40 +1,68 @@
 import { useState, type ReactNode } from 'react'
-import { PageHeader } from './PageHeader'
-import { Sidebar } from './Sidebar'
-import type { WorkflowView } from '../../features/source/SourceConfiguration'
+import { PageHeader, type WorkspaceTopbarActions } from './PageHeader'
+import { Sidebar, type SidebarWorkspaceMeta, type WorkspaceMode } from './Sidebar'
 
-export function AppLayout({ children, view, onViewChange, page, theme, onNewWorkspace, onToggleTheme, liveDeviceAccess }: {
+export function AppLayout({
+  children,
+  page,
+  theme,
+  onNewWorkspace,
+  onToggleTheme,
+  defaultCollapsed = true,
+  workspaceMeta,
+  workspaceActions,
+  onSelectReportSection,
+  sidebarContent,
+  sidebarWidthPx,
+  activeMode,
+  onSelectMode,
+  liveDeviceAccess,
+}: {
   children: ReactNode
-  view: WorkflowView
-  liveDeviceAccess: boolean
-  onViewChange: (view: WorkflowView) => void
   page: { title: string; description: string }
   theme: 'light' | 'dark'
   onNewWorkspace: () => void
   onToggleTheme: () => void
+  defaultCollapsed?: boolean
+  workspaceMeta?: SidebarWorkspaceMeta | null
+  workspaceActions?: WorkspaceTopbarActions | null
+  onSelectReportSection?: (section: string) => void
+  sidebarContent?: ReactNode
+  sidebarWidthPx?: number | null
+  activeMode?: WorkspaceMode
+  onSelectMode?: (mode: WorkspaceMode) => void
+  liveDeviceAccess?: boolean
 }) {
-  const [collapsed, setCollapsed] = useState(true)
+  const [collapsed, setCollapsed] = useState(defaultCollapsed)
   const [mobileOpen, setMobileOpen] = useState(false)
+  const showSidebar = Boolean(workspaceMeta || onSelectMode)
 
   return (
-    <div className="app-layout">
-      <Sidebar
-        view={view}
-        onViewChange={onViewChange}
-        liveDeviceAccess={liveDeviceAccess}
-        collapsed={collapsed}
-        mobileOpen={mobileOpen}
-        onClose={() => setMobileOpen(false)}
-      />
-      <main className="app-content">
+    <div className="app-layout fw-shell">
+      {showSidebar && (
+        <Sidebar
+          collapsed={collapsed}
+          onToggleCollapse={() => setCollapsed((current) => !current)}
+          mobileOpen={mobileOpen}
+          onClose={() => setMobileOpen(false)}
+          workspaceMeta={workspaceMeta}
+          onSelectReportSection={onSelectReportSection}
+          onNewWorkspace={onNewWorkspace}
+          sidebarContent={sidebarContent}
+          sidebarWidthPx={sidebarWidthPx}
+          activeMode={activeMode}
+          onSelectMode={onSelectMode}
+          liveDeviceAccess={liveDeviceAccess}
+        />
+      )}
+      <main className="app-content fw-main">
         <PageHeader
           page={page}
           theme={theme}
-          collapsed={collapsed}
-          onCollapseClick={() => setCollapsed((current) => !current)}
-          onMenuClick={() => setMobileOpen(true)}
-          onNewWorkspace={onNewWorkspace}
+          onMenuClick={showSidebar ? () => setMobileOpen(true) : undefined}
           onToggleTheme={onToggleTheme}
+          workspaceMeta={workspaceMeta}
+          workspaceActions={workspaceActions}
         />
         {children}
       </main>

@@ -178,6 +178,8 @@ def build_asa_preview(result: ASASourceResult) -> dict[str, Any]:
     }
     return {
         "vendor": "cisco_asa", "hostname": config.hostname,
+        "serial_number": config.serial_number,
+        "source_version": config.version,
         "summary": {"objects": {"interfaces": len(config.interfaces), "addresses": len(config.network_objects),
                     "address_groups": len(config.network_groups), "services": len(config.service_objects),
                     "service_groups": len(config.service_groups), "policies": len(config.access_rules),
@@ -185,6 +187,8 @@ def build_asa_preview(result: ASASourceResult) -> dict[str, Any]:
                     "validation": {"issue_count": len(validation_rows),
                                    "severity_counts": {"error": sum(row["severity"] == "error" for row in validation_rows),
                                                        "warning": sum(row["severity"] == "warning" for row in validation_rows)}},
+                    "serial_number": config.serial_number,
+                    "source_version": config.version,
                     "scopes": scopes,
                     "interfaces": len(config.interfaces), "network_objects": len(config.network_objects),
                     "network_groups": len(config.network_groups), "access_rules": len(config.access_rules),

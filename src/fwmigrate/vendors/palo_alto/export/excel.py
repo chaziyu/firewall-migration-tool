@@ -4,7 +4,7 @@ from itertools import chain
 from pathlib import Path
 from typing import Any, BinaryIO, Iterable, Mapping
 
-from ....source_reporting.excel_lifecycle import report_workbook, save_report_workbook
+from ....source_reporting.excel_lifecycle import new_report_workbook, report_workbook, save_report_workbook
 
 from openpyxl import Workbook
 from openpyxl.cell import WriteOnlyCell
@@ -14,6 +14,7 @@ from openpyxl.utils import get_column_letter
 from ....source_reporting.options import ExcelExportProfile
 from ....source_reporting.collection_excel import collection_summary, write_collection_evidence
 from ....source_reporting.excel_style import check_report_dimensions, REPORT_BODY_NOTE, excel_safe_value, report_cell_value, append_readable_report_row, report_column_width, style_report_header, write_report_summary
+from ....source_reporting.lifecycle import build_paloalto_lifecycle_excel_rows, evaluate_paloalto_lifecycle
 
 from .excel_rows import ROW_BUILDERS, _PANExcelContext
 from .excel_schema import SHEET_ORDER, HIDDEN_COLUMNS_BY_DEFAULT, SHEET_HEADERS, OWNER_COLUMNS
@@ -37,9 +38,24 @@ def _write_summary(
     sheet = workbook["Summary"] if "Summary" in workbook.sheetnames else workbook.create_sheet("Summary")
     coverage_sheets = {"Review Required", "Unresolved References", "Unsupported",
                        "PAN-OS Source Inventory", "Extraction Coverage", "PAN-OS Source Appendix"}
+    lifecycle_result = evaluate_paloalto_lifecycle(
+        context.config.detail_version or context.config.source_version,
+        is_exact_version=bool(context.config.detail_version),
+        allow_online=False,
+    )
+    serial_numbers = list(dict.fromkeys(
+        serial.strip()
+        for serial in (
+            *(item.scope.device_serial if item.scope else None for item in context.config.system_settings),
+            *(scope.device_serial for scope in context.config.scopes),
+        )
+        if isinstance(serial, str) and serial.strip()
+    ))
     write_report_summary(
         sheet, title="PAN-OS Configuration Report",
-        metadata=(("Hostname", context.config.hostname), ("PAN-OS Version", context.config.source_version),
+        metadata=(("Hostname", context.config.hostname),
+                  ("Serial Number", ", ".join(serial_numbers) or None),
+                  ("PAN-OS Version", context.config.detail_version or context.config.source_version),
                   ("Scopes", "\n".join(context.derived.scope_identities) or None),
                   ("Source File", context.source_name)),
         profile=profile.value.upper(),
@@ -60,6 +76,7 @@ def _write_summary(
                       "Use FULL for complete source traceability." if profile is ExcelExportProfile.FAST else
                       "FULL includes PAN-OS Source Inventory, Extraction Coverage, and PAN-OS Source Appendix."
                   ))),
+        lifecycle=build_paloalto_lifecycle_excel_rows(lifecycle_result),
     )
 
 
@@ -73,7 +90,12 @@ def _write_table(
     sheet.sheet_format.defaultRowHeight = 18
     sheet.row_dimensions[3].height = 30
     detail_columns = sum(header not in OWNER_COLUMNS for header in headers)
-    sheet.freeze_panes = "D4" if name in {"Interfaces", "Security Policies", "NAT Rules"} else "C4" if detail_columns > 12 else "A4"
+    sheet.freeze_panes = (
+        "B4" if name == "Interfaces"
+        else "D4" if name in {"Security Policies", "NAT Rules"}
+        else "C4" if detail_columns > 12
+        else "A4"
+    )
     for column, header in enumerate(headers, 1):
         dimension = sheet.column_dimensions[get_column_letter(column)]
         dimension.width = report_column_width(header)
@@ -87,17 +109,23 @@ def _write_table(
     title.fill, title.font = _TITLE_FILL, _TITLE_FONT
     title.alignment = _TITLE_ALIGNMENT
     sheet.append([title])
-    note = WriteOnlyCell(sheet, (
-        "FULL report. Row counts are listed in Summary. " if full else "FAST lightweight export. "
-    ) + "Analysis Status reports validation only; NO_VALIDATION_ISSUES does not imply complete extraction. "
-        "Source Inventory reports extraction coverage." + (" Source Inventory is available in FULL." if not full else "") + " " + REPORT_BODY_NOTE)
-    note.font = _MUTED_FONT
-    values = [note]
-    if full and len(headers) > 1:
+    if full:
+        note = WriteOnlyCell(sheet, (
+            "FULL report. Row counts are listed in Summary. "
+            "Analysis Status reports validation only; NO_VALIDATION_ISSUES does not imply complete extraction. "
+            "Source Inventory reports extraction coverage. " + REPORT_BODY_NOTE
+        ))
+        note.font = _MUTED_FONT
+        values = [note]
+        if len(headers) > 1:
+            link = WriteOnlyCell(sheet, "Back to Summary")
+            link.hyperlink, link.font, link.alignment = "#'Summary'!A1", _LINK_FONT, _LINK_ALIGNMENT
+            values = [note, *([None] * (len(headers) - 2)), link]
+        sheet.append(values)
+    else:
         link = WriteOnlyCell(sheet, "Back to Summary")
-        link.hyperlink, link.font, link.alignment = "#'Summary'!A1", _LINK_FONT, _LINK_ALIGNMENT
-        values = [note, *([None] * (len(headers) - 2)), link]
-    sheet.append(values)
+        link.hyperlink, link.font = "#'Summary'!A1", _LINK_FONT
+        sheet.append([link])
     cells = []
     for header in headers:
         cell = WriteOnlyCell(sheet, header)
@@ -107,8 +135,11 @@ def _write_table(
     row_count = 0
     for row_count, row in enumerate(rows, 1):
         check_report_dimensions(row_count + 3, len(headers))
-        values = [report_cell_value(sheet, row_count + 3, column, row.get(header))
-                  for column, header in enumerate(headers, 1)]
+        values = [
+            None if (raw := row.get(header)) is None
+            else report_cell_value(sheet, row_count + 3, column, raw)
+            for column, header in enumerate(headers, 1)
+        ]
         if name not in {"PAN-OS Source Inventory", "Extraction Coverage", "PAN-OS Source Appendix"}:
             append_readable_report_row(sheet, row_count + 3, values)
         else:
@@ -119,7 +150,7 @@ def _write_table(
 
 
 def _build_workbook(context: _PANExcelContext, profile: ExcelExportProfile, workbook: Workbook | None = None) -> Workbook:
-    workbook = workbook if workbook is not None else Workbook(write_only=True)
+    workbook = workbook if workbook is not None else new_report_workbook(write_only=True)
     workbook.create_sheet("Summary")
     counts = {}
     no_rows = object()
@@ -148,7 +179,7 @@ def export_panos_excel(
 ) -> None:
     profile = ExcelExportProfile(profile)
     context = _PANExcelContext(analysis, source_name, collection_status=collection_status)
-    with report_workbook(Workbook(write_only=True)) as workbook:
+    with report_workbook(new_report_workbook(write_only=True)) as workbook:
         _build_workbook(context, profile, workbook=workbook)
         write_collection_evidence(workbook, collection_status, collection_parts, collection_warnings)
         if isinstance(output, (str, Path)):

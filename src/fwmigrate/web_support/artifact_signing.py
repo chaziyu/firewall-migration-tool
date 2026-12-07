@@ -1,8 +1,6 @@
 """Validate browser-held workspace envelopes and artifact command integrity."""
 import hashlib
 
-from fwmigrate.conversion.fortigate_to_palo_alto.rendering.renderer import RenderedMigration
-
 
 def verify_envelope(value):
     if not isinstance(value, dict):
@@ -24,4 +22,6 @@ def verify_artifact(value):
     if (value.get('command_count') != len(commands) or value.get('command_sha256') != digest
             or report.get('command_sha256') != digest):
         raise ValueError('Artifact command count or SHA-256 does not match')
+    from fwmigrate.conversion.fortigate_to_palo_alto.rendering.renderer import RenderedMigration
+
     return RenderedMigration(tuple(commands), report)

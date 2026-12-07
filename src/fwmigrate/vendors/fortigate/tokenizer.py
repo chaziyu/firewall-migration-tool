@@ -1,6 +1,5 @@
 import dataclasses
 import enum
-import io
 import re
 import shlex
 from typing import Iterator
@@ -53,9 +52,15 @@ class FortiGateTokenizer:
         start_line_number: int | None = None
         quote: str | None = None
         escaped = False
+        Token_ = Token
+        COMMENT = TokenType.COMMENT
+        STRING = TokenType.STRING
+        UNKNOWN = TokenType.UNKNOWN
+        get_type = _TOKEN_TYPES.get
+        split_simple = self._split_simple_quoted_command
 
         for line_number, raw_line in enumerate(
-            io.StringIO(self.text),
+            self.text.splitlines(keepends=True),
             start=1,
         ):
             physical_line = raw_line[:-1] if raw_line.endswith("\n") else raw_line
@@ -63,27 +68,30 @@ class FortiGateTokenizer:
                 physical_line = physical_line[:-1]
             stripped = physical_line.strip()
 
-            # Ignore empty lines outside a multiline command.
-            if not logical_lines and not stripped:
-                continue
-
-            # Preserve standalone comments.
-            if not logical_lines and stripped.startswith("#"):
-                yield Token(
-                    TokenType.COMMENT,
-                    stripped,
-                    line_number,
-                )
-                continue
-
-            if not logical_lines and not any(character in physical_line for character in ('"', "'", "\\")):
-                yield from self._tokens_from_parts(physical_line.split(), line_number)
-                continue
-
             if not logical_lines:
-                parts = self._split_simple_quoted_command(physical_line)
+                # Ignore empty lines outside a multiline command.
+                if not stripped:
+                    continue
+
+                # Preserve standalone comments.
+                if stripped.startswith("#"):
+                    yield Token_(COMMENT, stripped, line_number)
+                    continue
+
+                if '"' not in physical_line and "'" not in physical_line and "\\" not in physical_line:
+                    parts = physical_line.split()
+                    if parts:
+                        yield Token_(get_type(parts[0].lower(), UNKNOWN), parts[0], line_number)
+                        for part in parts[1:]:
+                            yield Token_(STRING, part, line_number)
+                    continue
+
+                parts = split_simple(physical_line)
                 if parts is not None:
-                    yield from self._tokens_from_parts(parts, line_number)
+                    if parts:
+                        yield Token_(get_type(parts[0].lower(), UNKNOWN), parts[0], line_number)
+                        for part in parts[1:]:
+                            yield Token_(STRING, part, line_number)
                     continue
                 start_line_number = line_number
 
@@ -109,10 +117,10 @@ class FortiGateTokenizer:
 
             assert start_line_number is not None
 
-            yield from self._tokens_from_parts(
-                parts,
-                start_line_number,
-            )
+            if parts:
+                yield Token_(get_type(parts[0].lower(), UNKNOWN), parts[0], start_line_number)
+                for part in parts[1:]:
+                    yield Token_(STRING, part, start_line_number)
 
             logical_lines.clear()
             start_line_number = None
@@ -123,15 +131,15 @@ class FortiGateTokenizer:
         if logical_lines:
             assert start_line_number is not None
 
-            yield Token(
-                TokenType.UNKNOWN,
+            yield Token_(
+                UNKNOWN,
                 "\n".join(logical_lines),
                 start_line_number,
             )
 
     @staticmethod
     def _split_command(command: str) -> list[str]:
-        if not any(character in command for character in ('"', "'", "\\")):
+        if '"' not in command and "'" not in command and "\\" not in command:
             return command.split()
 
         parts = FortiGateTokenizer._split_simple_quoted_command(command)
@@ -148,8 +156,30 @@ class FortiGateTokenizer:
     @staticmethod
     def _split_simple_quoted_command(command: str) -> list[str] | None:
         # Only complete whole-token double quotes; complex syntax keeps the scanner.
-        if not any(character in command for character in ("'", "\\", "\r", "\n")) and _SIMPLE_QUOTED_COMMAND.fullmatch(command):
-            return [part[1:-1] if part.startswith('"') else part for part in _QUOTED_PARTS.findall(command)]
+        if (
+            "'" not in command
+            and "\\" not in command
+            and "\r" not in command
+            and "\n" not in command
+        ):
+            if (
+                command.isascii()
+                and "\x0b" not in command
+                and "\x0c" not in command
+                and command.count('"') == 2
+            ):
+                q1 = command.find('"')
+                q2 = command.find('"', q1 + 1)
+                if (q1 == 0 or command[q1 - 1] in " \t") and (
+                    q2 + 1 == len(command) or command[q2 + 1] in " \t"
+                ):
+                    parts = command[:q1].split()
+                    parts.append(command[q1 + 1:q2])
+                    if q2 + 1 < len(command):
+                        parts.extend(command[q2 + 1:].split())
+                    return parts
+            if _SIMPLE_QUOTED_COMMAND.fullmatch(command):
+                return [part[1:-1] if part.startswith('"') else part for part in _QUOTED_PARTS.findall(command)]
         return None
 
     @staticmethod

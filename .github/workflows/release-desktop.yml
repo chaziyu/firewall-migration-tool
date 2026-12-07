@@ -55,11 +55,16 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v6
 
-      - name: Set up Python
-        uses: actions/setup-python@v7
+      - name: Set up uv and Python 3.14
+        uses: astral-sh/setup-uv@v5
         with:
-          python-version: "3.14"
-          cache: pip
+          enable-cache: true
+
+      - name: Install Python 3.14 via uv
+        shell: pwsh
+        run: |
+          $env:UV_PYTHON_INSTALL_DIR = Join-Path (Get-Location) ".python"
+          uv python install 3.14
 
       - name: Set up Node
         uses: actions/setup-node@v7
@@ -75,17 +80,32 @@ jobs:
             choco install innosetup -y --no-progress
           )
 
-      - name: Build portable executable and Windows installer
+      - name: Build Windows installer (PyInstaller)
         shell: cmd
-        run: call "Build Desktop App.bat" all
+        run: call "Build Desktop App.bat" installer
+
+      - name: Generate SHA256SUMS.txt
+        shell: pwsh
+        run: |
+          $targets = @(Get-ChildItem "dist\FirewallMigrationTool-Setup-*.exe" -ErrorAction SilentlyContinue)
+          if ($targets.Count -eq 0) {
+            throw "No built Windows installer found in dist\."
+          }
+          $lines = foreach ($file in $targets) {
+            $hash = (Get-FileHash -LiteralPath $file.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
+            "$hash  $($file.Name)"
+          }
+          $utf8NoBom = [System.Text.UTF8Encoding]::new($false)
+          [System.IO.File]::WriteAllText((Join-Path (Get-Location) "dist\SHA256SUMS.txt"), ($lines -join "`n") + "`n", $utf8NoBom)
+          Get-Content "dist\SHA256SUMS.txt"
 
       - name: Upload build artifacts
         uses: actions/upload-artifact@v4
         with:
           name: windows-desktop-${{ needs.check-release.outputs.tag }}
           path: |
-            dist/FirewallMigrationTool.exe
             dist/FirewallMigrationTool-Setup-*.exe
+            dist/SHA256SUMS.txt
           if-no-files-found: error
 
       - name: Tag and publish GitHub Release
@@ -95,7 +115,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           $tag = "${{ needs.check-release.outputs.tag }}"
-          $files = @(
-            "dist\FirewallMigrationTool.exe"
-          ) + (Get-ChildItem "dist\FirewallMigrationTool-Setup-*.exe" | ForEach-Object { $_.FullName })
+          $files = @(Get-ChildItem "dist\FirewallMigrationTool-Setup-*.exe" | ForEach-Object { $_.FullName }) + @(
+            "dist\SHA256SUMS.txt"
+          )
           gh release create $tag @files --target "${{ github.sha }}" --title $tag --generate-notes

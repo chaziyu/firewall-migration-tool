@@ -210,7 +210,7 @@ end
             "System Settings", "Session Helpers", "Router Settings", "IPS Settings",
             "Protocol Options", "Per-IP Shapers",
             "SSL VPN Host Checks", "SSL VPN Host Check Items", "User Group Guests",
-            "NAC Policies", "Kerberos Keytabs", "KMIP Servers", "SDN Proxies",
+            "Kerberos Keytabs", "KMIP Servers", "SDN Proxies",
             "IPv6 Address Templates", "On-Demand Sniffers", "Affinity Interrupts",
             "Serial Ports", "Firewall Regions", "Vendor MACs",
             "Schedules",
@@ -247,7 +247,7 @@ end
     def test_presentation_and_review_contract(self):
         workbook = self._workbook()
         interfaces = workbook["Interfaces"]
-        self.assertEqual("D4", interfaces.freeze_panes)
+        self.assertEqual("B4", interfaces.freeze_panes)
         self.assertEqual("17324D", interfaces["A1"].fill.fgColor.rgb[-6:])
         self.assertEqual("0F766E", interfaces["A3"].fill.fgColor.rgb[-6:])
         self.assertTrue(interfaces.column_dimensions["V"].hidden)

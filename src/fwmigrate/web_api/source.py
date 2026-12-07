@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import io
 import logging
+import os
+import re
 from dataclasses import asdict
 from time import perf_counter
 
@@ -22,8 +24,9 @@ from fwmigrate.source_reporting import (
 )
 from fwmigrate.source_reporting.web_report import normalize_web_report
 from fwmigrate.source_reporting.options import ExcelReportLimitError
-from fwmigrate.web_support.request_source import analyze_request_source
+from fwmigrate.web_support.request_source import SourceCacheExpiredError, analyze_request_source
 from fwmigrate.web_support.request_controls import limit_export_response, live_device_access_allowed
+from fwmigrate.web_support.public_errors import safe_validation_message
 from fwmigrate.web_support.reporting import (
     ConfigurationDecodeError,
     SourceSizeError,
@@ -33,6 +36,140 @@ from fwmigrate.web_support.reporting import (
 )
 
 _LOGGER = logging.getLogger(__name__)
+
+_FORTIGATE_HEADER_MARKERS = (
+    '#config-version=',
+    'config system global',
+    'config system interface',
+    'config system vdom',
+    'config vdom',
+    'config firewall ',
+    'config router ',
+)
+
+_JUNIPER_DISPLAY_SET_RE = re.compile(
+    r"^set[ \t]+(?:"
+    r"system[ \t]+(?:host-name|root-authentication|login|services|name-server|ntp|syslog)"
+    r"|security[ \t]+(?:zones|policies|nat|address-book|ike|ipsec|screen|flow|utm|idp|alg)"
+    r"|interfaces[ \t]+(?:ge-|xe-|reth|st0|lo0|irb|vlan|ae|fxp)"
+    r"|routing-options[ \t]+"
+    r"|routing-instances[ \t]+"
+    r"|applications[ \t]+"
+    r"|chassis[ \t]+"
+    r"|groups[ \t]+"
+    r"|version[ \t]+"
+    r")\b",
+    re.IGNORECASE | re.MULTILINE,
+)
+
+_JUNIPER_HIERARCHICAL_VERSION_RE = re.compile(
+    r"^[ \t]*version[ \t]+\d+\.\d+\S*[ \t]*;",
+    re.IGNORECASE | re.MULTILINE,
+)
+
+_JUNIPER_HIERARCHICAL_STANZA_RE = re.compile(
+    r"^[ \t]*(?:system|security|interfaces|chassis|routing-options|routing-instances"
+    r"|applications|policy-options|firewall|protocols|groups)[ \t]*\{",
+    re.IGNORECASE | re.MULTILINE,
+)
+
+_CISCO_ASA_MARKER_RE = re.compile(
+    r"^(?:"
+    r"ASA[ \t]+Version[ \t]+\d+"
+    r"|object[ \t]+(?:network|service)[ \t]+\S+"
+    r"|object-group[ \t]+(?:network|service|protocol|icmp-type)[ \t]+\S+"
+    r"|access-list[ \t]+\S+[ \t]+(?:extended|standard|remark)\b"
+    r"|access-group[ \t]+\S+[ \t]+(?:in|out)[ \t]+interface\b"
+    r"|[ \t]*nameif[ \t]+\S+"
+    r"|[ \t]*security-level[ \t]+\d+"
+    r"|nat[ \t]+\([^)]+,[^)]+\)[ \t]+"
+    r"|tunnel-group[ \t]+\S+[ \t]+(?:type|general-attributes|ipsec-attributes)\b"
+    r"|group-policy[ \t]+\S+[ \t]+(?:internal|attributes)\b"
+    r"|same-security-traffic[ \t]+permit\b"
+    r"|failover[ \t]+lan[ \t]+unit\b"
+    r")",
+    re.IGNORECASE | re.MULTILINE,
+)
+
+_AUTO_DETECT_ERROR_MSG = (
+    'Could not auto-detect firewall vendor. Upload a FortiGate (.conf/.cfg/.txt), '
+    'Palo Alto PAN-OS (.xml), Check Point (initial/.json/.txt/.cfg), '
+    'Cisco ASA (.cfg/.txt/.conf), or Juniper SRX (.set/.txt/.conf) configuration.'
+)
+
+
+class _VendorAutoDetectError(ValueError):
+    """Safe, user-facing vendor auto-detection error."""
+
+
+def _looks_like_juniper_srx(sample: str) -> bool:
+    normalized = sample.replace("\r\n", "\n")
+    if _JUNIPER_DISPLAY_SET_RE.search(normalized):
+        return True
+    if _JUNIPER_HIERARCHICAL_VERSION_RE.search(normalized):
+        return True
+    return (
+        "{" in normalized
+        and (";" in normalized or "}" in normalized)
+        and bool(_JUNIPER_HIERARCHICAL_STANZA_RE.search(normalized))
+    )
+
+
+def _looks_like_cisco_asa(sample: str) -> bool:
+    normalized = sample.replace("\r\n", "\n")
+    return bool(_CISCO_ASA_MARKER_RE.search(normalized))
+
+
+def _peek_upload_sample(uploaded, limit: int = 16384) -> str:
+    stream = getattr(uploaded, 'stream', None)
+    if stream is None or not hasattr(stream, 'read'):
+        return ''
+    pos = stream.tell() if hasattr(stream, 'tell') else 0
+    try:
+        raw = stream.read(limit)
+        if isinstance(raw, (bytes, bytearray)):
+            return raw.decode('utf-8', errors='replace')
+        if isinstance(raw, str):
+            return raw
+        return ''
+    finally:
+        if hasattr(stream, 'seek'):
+            stream.seek(pos)
+
+
+def _detect_source_vendor(uploaded) -> str:
+    """Resolve FortiGate, Palo Alto, Check Point, Cisco ASA, or Juniper SRX vendor from uploaded filename/header."""
+    filename = (getattr(uploaded, 'filename', None) or '').strip()
+    basename = os.path.basename(filename).lower()
+    if basename.endswith('.xml'):
+        return 'palo_alto'
+    if basename.endswith('.set'):
+        return 'juniper_srx'
+    if basename.endswith('.json'):
+        sample = _peek_upload_sample(uploaded)
+        if 'checkpoint-export-v1' in sample or '"responses"' in sample:
+            return 'checkpoint'
+        raise _VendorAutoDetectError(_AUTO_DETECT_ERROR_MSG)
+    if basename.endswith(('.conf', '.cfg', '.txt')) or '.' not in basename or basename.startswith('initial'):
+        from fwmigrate.vendors.checkpoint.gaia import is_gaia_confd_initial
+
+        sample = _peek_upload_sample(uploaded)
+        if is_gaia_confd_initial(sample):
+            return 'checkpoint'
+        stripped = sample.lstrip().lower()
+        if stripped.startswith('<?xml') or '<config' in stripped[:512]:
+            return 'palo_alto'
+        if any(marker in stripped for marker in _FORTIGATE_HEADER_MARKERS):
+            return 'fortigate'
+        if _looks_like_juniper_srx(sample):
+            return 'juniper_srx'
+        if _looks_like_cisco_asa(sample):
+            return 'cisco_asa'
+        if any(marker in stripped for marker in ('set interface ', 'set static-route ', 'add rba ')):
+            return 'checkpoint'
+        if basename.endswith(('.conf', '.cfg', '.txt')):
+            return 'fortigate'
+    raise _VendorAutoDetectError(_AUTO_DETECT_ERROR_MSG)
 
 
 def register_source_routes(app, collector_registry=None) -> None:
@@ -52,7 +189,12 @@ def register_source_routes(app, collector_registry=None) -> None:
 
     @app.route('/api/capabilities', methods=['GET'])
     def capabilities():
-        return jsonify({'live_device_access': live_device_access_allowed(app)})
+        return jsonify({
+            'live_device_access': live_device_access_allowed(app),
+            'tsf_enabled': True,
+            'tsf_max_zip_mb': int(app.config.get('TSF_MAX_ZIP_MB', 500)),
+            'max_upload_mb': int(app.config.get('MAX_UPLOAD_MB', 500 if app.config.get('WEB_MODE') == 'local' else 50)),
+        })
 
     @app.route('/api/vendors', methods=['GET'])
     def list_vendors():
@@ -64,7 +206,7 @@ def register_source_routes(app, collector_registry=None) -> None:
                 'vendor_id': reporter.vendor_id,
                 'display_name': getattr(reporter, 'display_name', reporter.vendor_id),
                 'file_extensions': list(reporter.supported_extensions),
-                'max_source_bytes': MAX_BYTES,
+                'max_source_bytes': int(app.config.get('MAX_SOURCE_BYTES', MAX_BYTES)),
                 'max_snapshot_bytes': MAX_BYTES,
                 'web_report': True,
                 'live_collection': (
@@ -90,11 +232,14 @@ def register_source_routes(app, collector_registry=None) -> None:
             if 'file' not in request.files or request.files['file'].filename == '':
                 return jsonify({'success': False, 'error': 'A configuration file is required'}), 400
 
+            if source_vendor.strip().lower() == 'auto':
+                source_vendor = _detect_source_vendor(request.files['file'])
+
             metrics = SourceReportMetrics() if _parse_bool(request.form.get('collect_metrics')) else None
             started = perf_counter()
             reporter = source_reporters.get(source_vendor)
             source_vendor = reporter.vendor_id
-            entry = analyze_request_source({}, source_vendor, metrics=metrics)
+            entry = analyze_request_source({}, source_vendor, metrics=metrics, use_cache=True)
             analysis = entry.analysis
             preview_options = {'include_source_commands': False} if source_vendor == 'fortigate' else {}
             report = _timed(metrics, 'web_preview_construction', lambda: normalize_web_report(reporter.build_preview(analysis, **preview_options), source_vendor, copy=False))
@@ -110,9 +255,13 @@ def register_source_routes(app, collector_registry=None) -> None:
             return jsonify(response)
         except ConfigurationDecodeError:
             return jsonify({'success': False, 'error': 'Configuration file is not valid UTF-8.', 'stage': 'decode'}), 400
+        except _VendorAutoDetectError as exc:
+            return jsonify({'success': False, 'error': str(exc)}), 400
         except KeyError:
             return jsonify({'success': False, 'error': 'Unsupported source vendor'}), 400
         except SourceSizeError:
+            raise
+        except SourceCacheExpiredError:
             raise
         except ValueError:
             return jsonify({'success': False, 'error': 'Invalid source configuration'}), 400
@@ -120,6 +269,37 @@ def register_source_routes(app, collector_registry=None) -> None:
             raise
         except Exception:
             return jsonify({'success': False, 'error': 'Source preview failed'}), 500
+
+    @app.route('/api/lifecycle', methods=['GET'])
+    def evaluate_lifecycle():
+        """Evaluate live hardware/firmware lifecycle status for FortiGate or PAN-OS."""
+        vendor = (request.args.get('vendor') or '').strip().lower()
+        if vendor == 'fortigate':
+            from fwmigrate.source_reporting.lifecycle import (
+                build_fortigate_lifecycle_card,
+                evaluate_fortigate_lifecycle,
+            )
+
+            model = (request.args.get('model') or '').strip()
+            firmware = (request.args.get('firmware') or '').strip()
+            result = evaluate_fortigate_lifecycle(model, firmware, cache_only=False)
+            return jsonify({'success': True, 'lifecycle': build_fortigate_lifecycle_card(result)})
+        if vendor == 'palo_alto':
+            from fwmigrate.source_reporting.lifecycle import (
+                build_paloalto_lifecycle_card,
+                evaluate_paloalto_lifecycle,
+            )
+
+            version = (request.args.get('version') or '').strip()
+            exact_param = request.args.get('exact')
+            is_exact = True if exact_param is None else _parse_bool(exact_param)
+            result = evaluate_paloalto_lifecycle(
+                version,
+                is_exact_version=is_exact,
+                cache_only=False,
+            )
+            return jsonify({'success': True, 'lifecycle': build_paloalto_lifecycle_card(result)})
+        return jsonify({'success': False, 'error': 'Unsupported lifecycle vendor'}), 400
 
     def collection_options():
         if not live_collection_allowed():
@@ -219,7 +399,7 @@ def register_source_routes(app, collector_registry=None) -> None:
                 else None
             )
             total_started = perf_counter()
-            default_profile = ExcelExportProfile.FULL if source_vendor == 'palo_alto' else ExcelExportProfile.FAST
+            default_profile = ExcelExportProfile.FAST
             profile_value = request.form.get('excel_profile') or payload.get('excel_profile') or default_profile.value
             try:
                 profile = ExcelExportProfile(profile_value)
@@ -229,7 +409,7 @@ def register_source_routes(app, collector_registry=None) -> None:
                 return jsonify({'error': 'source_vendor must be a string'}), 400
             reporter = source_reporters.get(source_vendor)
             source_vendor = reporter.vendor_id
-            entry = analyze_request_source(payload, source_vendor, metrics=metrics)
+            entry = analyze_request_source(payload, source_vendor, metrics=metrics, use_cache=True)
             analysis = entry.analysis
             workbook = io.BytesIO()
             export_started = perf_counter()
@@ -284,10 +464,61 @@ def register_source_routes(app, collector_registry=None) -> None:
             return jsonify({'error': 'Vendor-native Excel is not available'}), 422
         except SourceSizeError:
             raise
+        except SourceCacheExpiredError:
+            raise
         except ValueError:
             return jsonify({'success': False, 'error': 'Invalid source configuration'}), 400
         except HTTPException:
             raise
         except Exception:
             return jsonify({'error': 'Source Excel export failed'}), 500
+
+    def _run_where_used(forced_vendor: str | None = None):
+        try:
+            payload = request.get_json(silent=True, cache=False)
+            if not isinstance(payload, dict):
+                return jsonify({'success': False, 'error': 'Where-used request must be a JSON object'}), 400
+            vendor = (forced_vendor or payload.get('source_vendor') or '').strip().lower()
+            if vendor not in {'fortigate', 'palo_alto'}:
+                return jsonify({'success': False, 'error': 'Where-used search supports fortigate and palo_alto only'}), 400
+            query = payload.get('query')
+            if not isinstance(query, str) or not query.strip():
+                return jsonify({'success': False, 'error': 'Search query is required'}), 400
+            entry = analyze_request_source(payload, vendor, use_cache=True)
+            if vendor == 'fortigate':
+                from fwmigrate.vendors.fortigate.where_used import search_fortigate_where_used
+
+                result = search_fortigate_where_used(entry.analysis.extracted.config, query)
+            else:
+                from fwmigrate.vendors.palo_alto.where_used import search_paloalto_where_used
+
+                result = search_paloalto_where_used(entry.analysis.config, query)
+            return jsonify({'success': True, **result})
+        except SourceCacheExpiredError:
+            raise
+        except ConfigurationDecodeError:
+            return jsonify({'success': False, 'error': 'Configuration file is not valid UTF-8.'}), 400
+        except SourceSizeError:
+            raise
+        except ValueError as exc:
+            return jsonify({'success': False, 'error': safe_validation_message(exc, 'Invalid where-used request')}), 400
+        except HTTPException:
+            raise
+        except Exception:
+            return jsonify({'success': False, 'error': 'Where-used search failed'}), 500
+
+    @app.route('/api/source/where-used', methods=['POST'])
+    def source_where_used():
+        """Search IPv4/CIDR/object references across FortiGate or PAN-OS source state."""
+        return _run_where_used()
+
+    @app.route('/api/fg/where-used', methods=['POST'])
+    def fg_where_used():
+        """Search IPv4/CIDR/object references across FortiGate source state."""
+        return _run_where_used('fortigate')
+
+    @app.route('/api/pa/where-used', methods=['POST'])
+    def pa_where_used():
+        """Search IPv4/CIDR/object references across PAN-OS source state."""
+        return _run_where_used('palo_alto')
 

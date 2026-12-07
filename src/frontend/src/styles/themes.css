@@ -2,26 +2,53 @@
 
 :root[data-theme='dark'] {
   color-scheme: dark;
-  --canvas: #1e261f;
-  --surface: #29332a;
-  --surface-muted: #303b30;
-  --surface-hover: #3a4738;
-  --text-heading: var(--palette-cream);
-  --text-main: #e1e5d9;
-  --text-muted: #bbc5b5;
-  --line: #8a9885;
-  --line-divider: #8a9885;
-  --line-strong: var(--palette-olive);
-  --color-primary: var(--palette-soft-sage);
-  --color-primary-hover: #d0e1c9;
-  --color-on-primary: #253222;
-  --color-primary-subtle: #3d4f38;
-  --color-accent: var(--palette-sage);
-  --warning: #e2be84;
-  --danger: #efb3a0;
-  --success: var(--palette-soft-sage);
-  --bg-input: #222d23;
-  --shadow-panel: 0 3px 16px #10191024;
-  --shadow-popover: 0 12px 32px #10191066;
-  --backdrop: #101910a6;
+  --canvas: #0b1120;
+  --surface: #0f172a;
+  --surface-muted: #1e293b;
+  --surface-hover: #334155;
+  --sidebar: #0f172a;
+  --text-heading: #f8fafc;
+  --text-main: #e2e8f0;
+  --text-muted: #94a3b8;
+  --text-dim: #64748b;
+  --line: #475569;
+  --line-divider: #36465f;
+  --line-strong: #64748b;
+  --color-primary: #3b82f6;
+  --color-primary-hover: #60a5fa;
+  --color-on-primary: #ffffff;
+  --color-primary-subtle: rgba(59, 130, 246, 0.16);
+  --color-accent: #94a3b8;
+  --warning: #f59e0b;
+  --danger: #ef4444;
+  --success: #22c55e;
+  --bg-input: #0f172a;
+  --shadow-panel: 0 3px 16px rgba(2, 6, 23, 0.45);
+  --shadow-popover: 0 12px 32px rgba(2, 6, 23, 0.7);
+  --backdrop: rgba(2, 6, 23, 0.7);
+
+  /* Firewall Config Reader semantic badges & row highlight tokens (dark) */
+  --fw-allow: #22c55e;
+  --fw-allow-soft: rgba(34, 197, 94, 0.15);
+  --fw-warn: #f59e0b;
+  --fw-warn-soft: rgba(245, 158, 11, 0.15);
+  --fw-deny: #ef4444;
+  --fw-deny-soft: rgba(239, 68, 68, 0.15);
+  --fw-info: #60a5fa;
+  --fw-info-soft: rgba(96, 165, 250, 0.16);
+  --fw-purple: #c084fc;
+  --fw-purple-soft: rgba(192, 132, 252, 0.15);
+
+  --fw-row-danger-bg: #2d1619;
+  --fw-row-danger-text: #fca5a5;
+  --fw-row-warn-bg: #2b2312;
+  --fw-row-warn-text: #fde68a;
+  --fw-row-success-bg: #13291d;
+  --fw-row-success-text: #86efac;
+  --fw-row-info-bg: #16293d;
+  --fw-row-info-text: #bae6fd;
+  --fw-row-purple-bg: #261930;
+  --fw-row-purple-text: #e9d5ff;
+  --fw-row-muted-bg: #1e293b;
+  --fw-row-muted-text: #cbd5e1;
 }

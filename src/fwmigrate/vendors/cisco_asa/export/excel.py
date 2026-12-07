@@ -3,7 +3,7 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any
 
-from ....source_reporting.excel_lifecycle import report_workbook, save_report_workbook
+from ....source_reporting.excel_lifecycle import new_report_workbook, report_workbook, save_report_workbook
 from ....source_reporting.options import ExcelExportProfile
 from ....source_reporting.excel_style import append_report_row, finish_report_workbook, write_report_summary
 from .excel_schema import SHEET_HEADERS, SHEET_ORDER
@@ -81,11 +81,10 @@ def export_asa_excel(
     collection_parts: Any = (),
     collection_warnings: Any = (),
 ) -> Any:
-    from openpyxl import Workbook
     from fwmigrate.source_reporting.collection_excel import collection_summary, write_collection_evidence
 
     profile = ExcelExportProfile(profile)
-    with report_workbook(Workbook(write_only=profile is ExcelExportProfile.FAST)) as workbook:
+    with report_workbook(new_report_workbook(write_only=profile is ExcelExportProfile.FAST)) as workbook:
         if not workbook.write_only:
             workbook.remove(workbook.active)
         config = result.config
@@ -287,7 +286,9 @@ def export_asa_excel(
         write_collection_evidence(workbook, collection_status, collection_parts or (), collection_warnings or ())
         write_report_summary(
             workbook["Summary"], title="Cisco ASA Configuration Report", profile=profile.value.upper(),
-            metadata=(("Hostname", config.hostname), ("Version", None),
+            metadata=(("Hostname", config.hostname),
+                      ("Serial Number", getattr(config, "serial_number", None)),
+                      ("Version", getattr(config, "version", None)),
                       ("Contexts", "\n".join(item.name for item in config.contexts) or None),
                       ("Source File", source_name)),
             validation=(("Errors", len(result.validation.errors)), ("Warnings", len(result.validation.warnings)),

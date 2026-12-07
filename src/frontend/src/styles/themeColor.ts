@@ -1,7 +1,7 @@
 export type ThemeMode = 'light' | 'dark'
 export type HsvColor = { hue: number; saturation: number; value: number }
 
-export const DEFAULT_COLOR = '#798777'
+export const DEFAULT_COLOR = '#2563eb'
 export const COLOR_STORAGE_KEY = 'fwmigrate-color'
 
 export function normalizeHex(value: unknown): string | null {

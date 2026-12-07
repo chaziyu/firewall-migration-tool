@@ -5,7 +5,7 @@ from __future__ import annotations
 import ipaddress
 import re
 from fwmigrate.vendors.cisco_asa.acl_parser import parse_endpoint
-from fwmigrate.vendors.cisco_asa.model.management import CiscoDNSServerGroup, CiscoEnableCredential, CiscoICMPManagementRule, CiscoLoggingSetting, CiscoManagementAccessRule, CiscoManagementSetting, CiscoNTPServer, CiscoSNMPSetting
+from fwmigrate.vendors.cisco_asa.model.management import CiscoConnectionControl, CiscoDNSServerGroup, CiscoEnableCredential, CiscoICMPManagementRule, CiscoLoggingSetting, CiscoManagementAccessRule, CiscoManagementSetting, CiscoNTPServer, CiscoSNMPSetting
 from fwmigrate.vendors.cisco_asa.net_utils import normalize_ipv4_network
 from fwmigrate.extraction.sanitize import sanitize_raw_text
 from . import _mark_explicit
@@ -105,6 +105,42 @@ class ManagementEvaluator:
                 elif token.lower() == "key" and pos + 1 < len(parts): item.key_id = parts[pos + 1]
             self.config.ntp_servers.append(item); return
         if command in {"ssh", "http", "telnet"}:
+            subcommand = parts[1].lower() if len(parts) > 1 else ""
+            is_global_setting = (
+                (command == "telnet" and subcommand == "timeout")
+                or (
+                    command == "ssh"
+                    and subcommand
+                    in {
+                        "timeout",
+                        "scopy",
+                        "stricthostkeycheck",
+                        "key-exchange",
+                        "version",
+                        "cipher",
+                        "dh-group",
+                        "authentication-retries",
+                        "disconnect",
+                    }
+                )
+            )
+            if is_global_setting:
+                safe = sanitize_raw_text(line)
+                setting_record = CiscoConnectionControl(
+                    name=f"{command}:{line_number}",
+                    setting=f"{command} {subcommand}".strip(),
+                    values=parts[2:],
+                    control_type=command,
+                    raw_lines=[safe],
+                    source_order=line_number,
+                    source_attributes={"raw_command": safe},
+                    extraction_status="SOURCE_ONLY",
+                    requires_manual_review=False,
+                )
+                self.config.connection_controls.append(
+                    self._with_source_context(setting_record, line_number)
+                )
+                return
             ipv6_form = len(parts) >= 3 and ":" in parts[1]
             item = CiscoManagementAccessRule(
                 name=f"{command}:{line_number}",

@@ -29,6 +29,7 @@ def write_collection_evidence(workbook, status, parts, warnings):
     for warning in warnings:
         append_report_row(sheet, (None, None, None, None, sanitize_raw_text(warning)))
     if workbook.write_only:
-        sheet.auto_filter.ref = f"A1:{get_column_letter(len(headers))}{sheet._report_row_count}"
+        first_row = getattr(sheet, "_report_header_row", 1)
+        sheet.auto_filter.ref = f"A{first_row}:{get_column_letter(len(headers))}{sheet._report_row_count + first_row - 1}"
     else:
-        style_fast_sheet(sheet)
+        style_fast_sheet(sheet, header_row=getattr(sheet, "_report_header_row", 1))

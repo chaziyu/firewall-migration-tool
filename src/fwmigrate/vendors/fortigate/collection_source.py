@@ -1,9 +1,33 @@
 """Sanitize portable FortiGate CLI evidence without changing non-secret commands."""
 import re
-from itertools import groupby
 
 from .tokenizer import FortiGateTokenizer
-from .security.extraction import sanitize_source_value
+from .security.extraction import _classify_source_key, _normalize_source_key
+
+
+_ENC_TOKEN_RE = re.compile(r"^[A-Za-z0-9+/=]{16,}$")
+_ENC_LINE_RE = re.compile(r"\bENC\s+[A-Za-z0-9+/=]{16,}")
+_CMD_KEY_RE = re.compile(r"^[ \t]*(set|append)[ \t]+(\S+)", re.IGNORECASE)
+_INDENT_RE = re.compile(r"[^\S\n]*")
+
+
+def _contains_fortios_enc(values: list[str]) -> bool:
+    for idx in range(2, len(values) - 1):
+        if values[idx] == "ENC" and _ENC_TOKEN_RE.match(values[idx + 1]):
+            return True
+    return any(_ENC_LINE_RE.search(item) for item in values[2:])
+
+
+def _command_op_and_key(values: list[str]) -> tuple[str | None, str | None]:
+    if not values:
+        return None, None
+    first = values[0]
+    if len(values) > 1 and first.lower() in {"set", "append"}:
+        return first, values[1]
+    match = _CMD_KEY_RE.match(first)
+    if match:
+        return match.group(1), match.group(2)
+    return None, None
 
 
 class FortiGateCollectedSourceSanitizer:
@@ -11,17 +35,88 @@ class FortiGateCollectedSourceSanitizer:
 
     def sanitize(self, source_text):
         lines = source_text.splitlines(keepends=True)
-        groups = [(number, list(tokens)) for number, tokens in groupby(
-            FortiGateTokenizer(source_text).tokenize(), key=lambda item: item.line_number)]
-        for index, (number, tokens) in enumerate(groups):
-            values = [item.value for item in tokens]
-            match = re.match(r'\s*(?:set|append)\s+(\S+)', values[0], re.IGNORECASE)
-            key = values[1] if len(values) > 1 and values[0].lower() in {'set', 'append'} else match[1] if match else None
-            if key and sanitize_source_value(key, 'workspace-secret-probe') == '[REDACTED]':
-                end = groups[index + 1][0] - 1 if index + 1 < len(groups) else len(lines)
-                operation = values[0] if len(values) > 1 else values[0].strip().split()[0]
-                indent = re.match(r'\s*', lines[number - 1])[0].replace('\n', '')
-                lines[number - 1] = f'{indent}{operation} {key} "[REDACTED]"\n'
-                for offset in range(number, end):
-                    lines[offset] = '\n'
-        return ''.join(lines)
+        modified = False
+        logical_lines: list[str] = []
+        start_idx = 0
+        quote: str | None = None
+        escaped = False
+        scan_state = FortiGateTokenizer._scan_lexical_state
+        split_command = FortiGateTokenizer._split_command
+        split_simple = FortiGateTokenizer._split_simple_quoted_command
+        classify = _classify_source_key
+        normalize_key = _normalize_source_key
+
+        def redact_span(start: int, end_inclusive: int, op: str, key: str) -> None:
+            nonlocal modified
+            modified = True
+            indent = _INDENT_RE.match(lines[start]).group(0)
+            lines[start] = f'{indent}{op} {key} "[REDACTED]"\n'
+            for offset in range(start + 1, end_inclusive + 1):
+                lines[offset] = "\n"
+
+        for idx, raw_line in enumerate(lines):
+            physical_line = raw_line[:-1] if raw_line.endswith("\n") else raw_line
+            if physical_line.endswith("\r"):
+                physical_line = physical_line[:-1]
+
+            if not logical_lines:
+                stripped = physical_line.strip()
+                if not stripped or stripped[0] == "#":
+                    continue
+                if '"' not in physical_line and "'" not in physical_line and "\\" not in physical_line:
+                    low4 = stripped[:4].lower()
+                    if low4 in ("set ", "set\t") or stripped[:7].lower() in ("append ", "append\t"):
+                        parts = stripped.split()
+                        if len(parts) > 1:
+                            op, key = parts[0], parts[1]
+                            if classify(normalize_key(key)) == 2 or (
+                                "ENC" in physical_line and _contains_fortios_enc(parts)
+                            ):
+                                redact_span(idx, idx, op, key)
+                    continue
+
+                parts = split_simple(physical_line)
+                if parts is not None:
+                    op, key = _command_op_and_key(parts)
+                    if key is not None and (
+                        classify(normalize_key(key)) == 2
+                        or ("ENC" in physical_line and _contains_fortios_enc(parts))
+                    ):
+                        redact_span(idx, idx, op, key)
+                    continue
+                start_idx = idx
+
+            logical_lines.append(physical_line)
+            quote, escaped = scan_state(
+                physical_line + ("\n" if raw_line.endswith("\n") else ""),
+                quote=quote,
+                escaped=escaped,
+            )
+            if quote is not None or escaped:
+                continue
+
+            logical_command = "\n".join(logical_lines)
+            logical_lines.clear()
+            try:
+                values = split_command(logical_command)
+            except ValueError:
+                values = [logical_command]
+            op, key = _command_op_and_key(values)
+            if key is not None and (
+                classify(normalize_key(key)) == 2
+                or ("ENC" in logical_command and _contains_fortios_enc(values))
+            ):
+                redact_span(start_idx, idx, op, key)
+            quote = None
+            escaped = False
+
+        if logical_lines:
+            logical_command = "\n".join(logical_lines)
+            op, key = _command_op_and_key([logical_command])
+            if key is not None and (
+                classify(normalize_key(key)) == 2
+                or ("ENC" in logical_command and _contains_fortios_enc([logical_command]))
+            ):
+                redact_span(start_idx, len(lines) - 1, op, key)
+
+        return "".join(lines) if modified else source_text
