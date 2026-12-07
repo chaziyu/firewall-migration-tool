@@ -7,8 +7,7 @@ from time import perf_counter
 from typing import Any, BinaryIO, Iterable, Mapping, Sequence
 
 from ....source_reporting.excel_style import check_report_dimensions, REPORT_BODY_NOTE, excel_safe_value, report_cell_value, append_readable_report_row, style_report_header, write_report_summary
-from ....source_reporting.fast_xlsx import FastWorksheet, _fast_xlsx_native
-from ....source_reporting.fast_xlsx import FastCell, FastWorksheet
+from ....source_reporting.fast_xlsx import FastCell, FastWorksheet, _fast_xlsx_native
 from ....source_reporting.lifecycle import build_fortigate_lifecycle_excel_rows, evaluate_fortigate_lifecycle
 
 from ....source_reporting.excel_lifecycle import new_report_workbook, report_workbook, save_report_workbook
