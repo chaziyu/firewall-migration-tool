@@ -82,12 +82,13 @@ test('PageHeader renders slim topbar actions and omits ZoomControl and ThemeColo
 
   const landingHtml = renderToStaticMarkup(createElement(PageHeader, {
     page: { title: 'Firewall Migration Tool', description: '' },
-    theme: 'light',
-    onToggleTheme() { },
+    hasSidebar: true,
     workspaceMeta: null,
     workspaceActions: null,
   }))
-  assert.ok(landingHtml.includes('color-picker-toggle'))
+  assert.ok(!landingHtml.includes('color-picker-toggle'))
+  assert.ok(!landingHtml.includes('theme-toggle'))
+  assert.ok(!landingHtml.includes('Firewall Migration Tool'))
 })
 
 test('Sidebar renders unified monochrome section navigation and hides zero-record sections', async () => {
@@ -96,6 +97,8 @@ test('Sidebar renders unified monochrome section navigation and hides zero-recor
     collapsed: false,
     onToggleCollapse() { },
     onNewWorkspace() { },
+    theme: 'light',
+    onToggleTheme() { },
     workspaceMeta: {
       vendorLabel: 'Palo Alto PAN-OS',
       filename: 'pa.xml',
@@ -122,6 +125,10 @@ test('Sidebar renders unified monochrome section navigation and hides zero-recor
   assert.ok(!html.includes('13,856'))
   assert.ok(!html.includes('fw-mode-selector'))
   assert.ok(!html.includes('📊'))
+  assert.ok(html.includes('color-picker-toggle'))
+  assert.ok(html.includes('theme-toggle'))
+  assert.ok(html.indexOf('color-picker-toggle') < html.indexOf('zoom-control'))
+  assert.ok(html.indexOf('theme-toggle') < html.indexOf('zoom-control'))
   assert.ok(html.includes('zoom-control'))
   assert.ok(html.includes('100%'))
   assert.ok(html.includes('aria-label="Collapse sidebar"'))
@@ -131,12 +138,16 @@ test('Sidebar renders unified monochrome section navigation and hides zero-recor
     collapsed: true,
     onToggleCollapse() { },
     onNewWorkspace() { },
+    theme: 'light',
+    onToggleTheme() { },
     workspaceMeta: {
       vendorLabel: 'Palo Alto PAN-OS',
       filename: 'pa.xml',
       activeSection: 'Overview',
     },
   }))
+  assert.ok(!collapsedHtml.includes('color-picker-toggle'))
+  assert.ok(!collapsedHtml.includes('theme-toggle'))
   assert.ok(!collapsedHtml.includes('zoom-control'))
   assert.ok(collapsedHtml.includes('aria-label="Expand sidebar"'))
   assert.ok(collapsedHtml.includes('aria-expanded="false"'))

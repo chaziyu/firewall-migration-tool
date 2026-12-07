@@ -1,37 +1,8 @@
 /* Phase 3 Simulators & Structural Config Diff */
-.fw-sim-panel {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-}
-
-.fw-sim-card,
 .fw-sim-result {
   display: flex;
   flex-direction: column;
   gap: 12px;
-  padding: 14px 16px;
-  background: var(--surface);
-}
-
-.fw-sim-header {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 12px;
-}
-
-.fw-sim-title {
-  margin: 0;
-  font-size: 14px;
-  font-weight: 600;
-  color: var(--text-heading);
-}
-
-.fw-sim-subtitle {
-  margin: 2px 0 0;
-  font-size: 12.5px;
-  color: var(--text-muted);
 }
 
 .fw-sim-form {

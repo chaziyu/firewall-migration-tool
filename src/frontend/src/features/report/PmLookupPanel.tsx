@@ -4,6 +4,7 @@ import type { PmChecklistResponse, PmChecklistRow } from '../source/types'
 import { fetchPmLookup } from '../source/sourceApi'
 import { ErrorBanner } from '../../components/common/ErrorBanner'
 import { LoadingState } from '../../components/common/LoadingState'
+import { FilterToolbar } from '../../components/templates'
 
 type StatusFilter = 'all' | 'fail' | 'warn' | 'info' | 'pass'
 
@@ -190,31 +191,28 @@ export function PmLookupPanel({
         Evaluated {summary.total} backup-config verifiable Preventive Maintenance checks (live-only metrics such as CPU, memory, uptime, PSU, and license expiry are omitted).
       </p>
 
-      <div className="report-toolbar fw-table-toolbar">
-        <div className="fw-pm-filter-group" role="group" aria-label="Filter PM checks by status">
-          {filters.map((item) => (
-            <button
-              key={item.id}
-              type="button"
-              aria-pressed={statusFilter === item.id}
-              className={`fw-pm-filter-btn${statusFilter === item.id ? ' active' : ''}`}
-              onClick={() => setStatusFilter(item.id)}
-            >
-              {item.label} ({item.count})
-            </button>
-          ))}
-        </div>
-
-        <label className="report-search-control">
-          <span className="visually-hidden">Filter PM checks</span>
-          <input
-            type="search"
-            value={search}
-            placeholder="Filter checks or findings…"
-            onChange={(event) => setSearch(event.target.value)}
-          />
-        </label>
-      </div>
+      <FilterToolbar
+        query={search}
+        onQueryChange={setSearch}
+        placeholder="Filter checks or findings…"
+        resultCount={filteredRows.length}
+        totalCount={data.rows.length}
+        filters={
+          <div className="fw-pm-filter-group" role="group" aria-label="Filter PM checks by status">
+            {filters.map((item) => (
+              <button
+                key={item.id}
+                type="button"
+                aria-pressed={statusFilter === item.id}
+                className={`fw-pm-filter-btn${statusFilter === item.id ? ' active' : ''}`}
+                onClick={() => setStatusFilter(item.id)}
+              >
+                {item.label} ({item.count})
+              </button>
+            ))}
+          </div>
+        }
+      />
 
       {!filteredRows.length ? (
         <p className="report-empty">No PM checks match the current filter.</p>

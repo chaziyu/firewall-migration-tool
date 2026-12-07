@@ -170,6 +170,7 @@ test('PmLookupPanel sorts in triage order and filters rows', () => {
     '../source/sourceApi': { fetchPmLookup: async () => SAMPLE_PM },
     '../../components/common/ErrorBanner': { ErrorBanner: 'ErrorBanner' },
     '../../components/common/LoadingState': { LoadingState: 'LoadingState' },
+    '../../components/templates': { FilterToolbar: ({ filters }) => filters },
   })
   const render = () => {
     resetCursor()
@@ -189,7 +190,9 @@ test('PmLookupPanel sorts in triage order and filters rows', () => {
   )
   assert.equal(tree.some((n) => n.type === 'button' && (n.props?.children === 'Triage Order' || n.props?.children === 'Report Order')), false)
 
-  const failBtn = tree.find((n) => n.type === 'button' && Array.isArray(n.props.children) && n.props.children[0] === 'Fail')
+  const toolbar = tree.find((n) => n.props?.filters)
+  const filterNodes = toolbar ? nodes(toolbar.props.filters) : tree
+  const failBtn = filterNodes.find((n) => n.type === 'button' && Array.isArray(n.props.children) && n.props.children[0] === 'Fail')
   failBtn.props.onClick()
   tree = render()
   assert.equal(tree.filter((n) => n.type === 'tr').length, 2) // header + 1 fail row

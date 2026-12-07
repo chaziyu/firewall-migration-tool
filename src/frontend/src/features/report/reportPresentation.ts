@@ -1,64 +1,39 @@
-export type ReportRow = Record<string, unknown>
-
-const SENSITIVE_KEY = /raw_extra|password(?!_configured$)|secret(?!_configured$)|credential(?!_configured$)|token(?!_configured$)|private.?key(?!_configured$)|psk(?!_configured$)/i
-const AUTHENTICATION_METADATA = new Set([
-  'password_label', 'save_user_credentials', 'domain_credentials', 'user_credential_or_client_cert_required',
-  'fortitoken', 'passwd_policy', 'passwd_time', 'password_policy', 'password_profile', 'admin_password_policy',
-  'password_policy_scope', 'password_expiry_warning', 'password_renewal', 'password_encoding', 'reuse_password',
-  'login_password_change', 'login_passwd_change', 'password_protected', 'expiration_period',
-  'expiration_warning_period', 'post_expiration_grace_period', 'post_expiration_admin_login_count',
-  'minimum_length', 'password_history_count', 'new_password_differs_by_characters',
-])
-function sensitiveKey(key: string, value?: unknown) {
-  return SENSITIVE_KEY.test(key) && !(AUTHENTICATION_METADATA.has(key.replaceAll('-', '_')) && (value == null || typeof value === 'string' || typeof value === 'boolean' || typeof value === 'number'))
-}
-export function asRecord(value: unknown): ReportRow {
-  return value !== null && typeof value === 'object' && !Array.isArray(value) ? value as ReportRow : {}
-}
-export function asRows(value: unknown): ReportRow[] {
-  return Array.isArray(value) ? value.filter((row): row is ReportRow => row !== null && typeof row === 'object' && !Array.isArray(row)) : []
-}
-export function safeValue(value: unknown, key = ''): unknown {
-  if (key && sensitiveKey(key, value)) return undefined
-  if (value === null || typeof value !== 'object') return value
-  if (Array.isArray(value)) {
-    let changed = false
-    const result: unknown[] = []
-    for (let i = 0; i < value.length; i++) {
-      const item = value[i]
-      const next = safeValue(item)
-      if (next !== item) changed = true
-      if (next !== undefined) result.push(next)
-      else changed = true
-    }
-    return changed ? result : value
-  }
-  let changed = false
-  const record = value as ReportRow
-  const result: ReportRow = {}
-  for (const name in record) {
-    if (!Object.hasOwn(record, name)) continue
-    const item = record[name]
-    if (sensitiveKey(name, item)) {
-      changed = true
-      continue
-    }
-    const next = safeValue(item, name)
-    if (next !== item) changed = true
-    result[name] = next
-  }
-  return changed ? result : value
-}
-
-// Rows remain immutable for the lifetime of a source preview.
-const reportSearchIndex = new WeakMap<ReportRow, string>()
-export function reportSearchText(row: ReportRow): string {
-  const cached = reportSearchIndex.get(row)
-  if (cached !== undefined) return cached
-  const text = JSON.stringify(row, (key, value) => (key && sensitiveKey(key, value) ? undefined : value)).toLowerCase()
-  reportSearchIndex.set(row, text)
-  return text
-}
+import {
+  asRecord,
+  asRows,
+  cellSummary,
+  isMonoColumn,
+  rowSemanticClass,
+  safeValue,
+  sensitiveKey,
+  type ReportRow,
+} from './reportFormatting.ts'
+import { writeCsvRows } from './reportCsv.ts'
+import {
+  CHECKPOINT_COLUMNS,
+  CISCO_FTD_COLUMNS,
+  FORTIGATE_COLUMNS,
+  FORTIGATE_DETAILS,
+  PANOS_COLUMNS,
+  TABLE_COLUMN_LABELS,
+} from './reportSchemas.ts'
+export {
+  asRecord,
+  asRows,
+  cellBadgeVariant,
+  cellSummary,
+  cellTooltip,
+  columnWidth,
+  compactValue,
+  isMonoColumn,
+  reportSearchText,
+  rowSemanticClass,
+  safeValue,
+  sensitiveKey,
+  type ReportRow,
+} from './reportFormatting.ts'
+export { csvEscape } from './reportCsv.ts'
+export { VALIDATION_TARGETS, validationTarget } from './validationTargets.ts'
 
 export const FORTIGATE_CORE_WIFI_SWITCH_TABS = [
   'wireless_wtps',
@@ -303,176 +278,6 @@ export function reportCounts(data: { summary?: ReportRow; sections?: ReportRow }
   }
 }
 
-export function compactValue(value: unknown): string {
-  if (value === undefined) return 'Unknown / not reported'
-  if (value === null) return 'Null / not reported'
-  if (value === '') return '(empty string)'
-  if (Array.isArray(value)) return value.length ? `${value.length} items` : '(empty list)'
-  if (typeof value === 'object') {
-    const count = Object.keys(value).length
-    return count === 0 ? '—' : `${count} fields`
-  }
-  return String(value)
-}
-
-const CISCO_FTD_COLUMNS: Record<string, string[]> = {
-  policies: ['policy_id', 'policy_name', 'rule_id', 'name', 'position', 'domain_id', 'device_name', 'source_interfaces', 'source_addresses', 'destination_interfaces', 'destination_addresses', 'services', 'action'],
-  nat: ['policy_id', 'policy_name', 'rule_id', 'name', 'position', 'sequence', 'domain_id', 'device_name', 'translation_type', 'egress_interfaces', 'translated_addresses'],
-  interfaces: ['name', 'device_name', 'device_id', 'domain_id', 'kind', 'ip', 'zone', 'status'],
-  interface_topology: ['display_name', 'name', 'device_name', 'device_id', 'domain_id', 'kind', 'ip', 'parent', 'physical_interfaces'],
-  addresses: ['name', 'domain_id', 'device_name', 'type', 'value', 'address_family'],
-  address_groups: ['name', 'domain_id', 'device_name', 'members'],
-  services: ['name', 'domain_id', 'device_name', 'protocol', 'port'],
-  service_groups: ['name', 'domain_id', 'device_name', 'members'],
-  schedules: ['name', 'domain_id', 'device_name', 'value'],
-  routes: ['route_id', 'name', 'domain_id', 'device_name', 'virtual_router_name', 'destination', 'gateway', 'status'],
-  vpn_tunnels: ['name', 'domain_id', 'device_name', 'parent_policy_name', 'kind', 'peer'],
-}
-
-const FORTIGATE_COLUMNS: Record<string, string[]> = {
-  policies: ['policy_id', 'name', 'vdom', 'source_interfaces', 'source_addresses', 'destination_interfaces', 'destination_addresses', 'services', 'action', 'status'],
-  proxy_policies: ['policy_id', 'name', 'vdom', 'proxy', 'srcintf', 'srcaddr', 'dstintf', 'dstaddr', 'service', 'action', 'status'],
-  auth_policies: ['policy_id', 'name', 'vdom', 'srcintf', 'srcaddr', 'dstaddr', 'active_auth_method', 'sso_auth_method', 'status'],
-  interfaces: ['name', 'vdom', 'kind', 'ip', 'parent', 'members', 'role', 'status', 'mtu', 'distance', 'priority'],
-  interface_topology: ['display_name', 'name', 'vdom', 'kind', 'ip', 'parent'],
-  addresses: ['name', 'vdom', 'type', 'value', 'associated_interface'],
-  address_groups: ['name', 'vdom', 'members', 'exclude_members'],
-  address6_templates: ['name', 'vdom', 'ip6', 'subnet_segment_count'],
-  wildcard_fqdns: ['name', 'vdom', 'wildcard_fqdn', 'comment'],
-  local_users: ['name', 'vdom', 'type', 'status', 'two_factor', 'ldap_server', 'radius_server', 'fortitoken'],
-  administrators: ['name', 'vdom', 'accprofile', 'vdoms', 'trusthosts', 'remote_auth', 'two_factor'],
-  services: ['name', 'vdom', 'protocol', 'port', 'source_port'],
-  service_groups: ['name', 'vdom', 'members'],
-  routes: ['route_id', 'vdom', 'destination', 'gateway', 'device', 'distance', 'status'],
-  policy_routes: ['seq_num', 'vdom', 'address_family', 'input_device', 'src', 'dst', 'gateway', 'output_device', 'action', 'status'],
-  router_bgp: ['vdom', 'bgp_as', 'router_id', 'ebgp_multipath', 'ibgp_multipath', 'graceful_restart'],
-  router_ospf: ['vdom', 'router_id', 'distance', 'abr_type', 'bfd'],
-  prefix_lists: ['name', 'vdom', 'address_family', 'comments'],
-  route_maps: ['name', 'vdom', 'comments'],
-  nat: ['policy_id', 'policy_name', 'vdom', 'translation_type', 'egress_interfaces', 'pool_names', 'translated_addresses'],
-  vips: ['name', 'vdom', 'address_family', 'extip', 'extintf', 'mappedip', 'portforward', 'extport', 'mappedport'],
-  virtual_servers: ['name', 'vdom', 'extip', 'extintf', 'extport', 'server_type', 'ldb_method', 'monitor', 'status'],
-  vip_groups: ['name', 'vdom', 'address_family', 'interface', 'members'],
-  ip_pools: ['name', 'vdom', 'address_family', 'type', 'startip', 'endip', 'associated_interface', 'arp_reply'],
-  traffic_shapers: ['name', 'vdom', 'guaranteed_bandwidth', 'maximum_bandwidth', 'bandwidth_unit', 'priority', 'per_policy'],
-  ldb_monitors: ['name', 'vdom', 'type', 'port', 'interval', 'timeout', 'retry'],
-  antivirus_profiles: ['name', 'vdom', 'feature_set', 'inspection_mode', 'scan_mode', 'comment'],
-  webfilter_profiles: ['name', 'vdom', 'feature_set', 'inspection_mode', 'urlfilter_table', 'comment'],
-  urlfilter_tables: ['id', 'name', 'vdom', 'comment'],
-  dnsfilter_profiles: ['name', 'vdom', 'block_action', 'block_botnet', 'safe_search', 'comment'],
-  application_lists: ['name', 'vdom', 'other_application_action', 'deep_app_inspection', 'comment'],
-  file_filter_profiles: ['name', 'vdom', 'feature_set', 'log', 'scan_archive_contents', 'comment'],
-  emailfilter_profiles: ['name', 'vdom', 'feature_set', 'spam_filtering', 'comment'],
-  voip_profiles: ['name', 'vdom', 'feature_set', 'sip_status', 'sip_rtp', 'comment'],
-  waf_profiles: ['name', 'vdom', 'extended_log', 'external', 'comment'],
-  ssl_ssh_profiles: ['name', 'vdom', 'caname', 'server_cert_mode', 'ssl_exemption_ip_rating', 'comment'],
-  profile_groups: ['name', 'vdom', 'av_profile', 'webfilter_profile', 'ips_sensor', 'application_list', 'ssl_ssh_profile'],
-  ldap_servers: ['name', 'vdom', 'server', 'port', 'cnid', 'dn', 'secure', 'password_configured'],
-  radius_servers: ['name', 'vdom', 'server', 'auth_type', 'radius_port', 'secret_configured'],
-  tacacs_servers: ['name', 'vdom', 'server', 'port', 'authen_type', 'secret_configured'],
-  fsso_servers: ['name', 'vdom', 'server', 'port', 'type', 'ssl', 'password_configured'],
-  fortitokens: ['serial_number', 'vdom', 'status', 'license', 'seed_configured', 'comments'],
-  password_policies: ['name', 'vdom', 'minimum_length', 'expire_status', 'expire_days', 'reuse_password'],
-  wireless_wtps: ['wtp_id', 'name', 'vdom', 'admin', 'wtp_profile', 'location', 'comment'],
-  wireless_vaps: ['name', 'vdom', 'ssid', 'local_bridging', 'vlanid', 'security', 'schedule', 'status', 'passphrase_configured'],
-  wtp_profiles: ['name', 'vdom', 'platform', 'ap_country', 'dtls_policy', 'comment'],
-  wids_profiles: ['name', 'vdom', 'ap_scan', 'sensor_mode', 'comment'],
-  managed_switches: ['switch_id', 'name', 'vdom', 'switch_group', 'status', 'platform', 'sn', 'firmware_provision_version', 'version'],
-  switch_port_policies: ['name', 'vdom', 'user_group', 'guest_vlan', 'guest_auth_delay', 'mac_auth_bypass', 'eap_passthru', 'radius_timeout_overwrite', 'fortilink', 'qos_policy', 'vlan_policy'],
-  nac_policies: ['name', 'vdom', 'category', 'hw_vendor', 'mac', 'assign_vlan', 'matched_devices', 'switch_group', 'status'],
-  system_global: ['hostname', 'alias', 'timezone', 'vdom_mode', 'admintimeout', 'admin_port', 'admin_sport', 'admin_ssh_port'],
-  system_dns: ['vdom', 'primary', 'secondary', 'protocol', 'domain', 'dns_over_tls'],
-  system_ntp: ['vdom', 'ntpsync', 'type', 'syncinterval', 'server_mode'],
-  ha_config: ['mode', 'group_id', 'group_name', 'priority', 'override', 'schedule', 'monitor', 'password_configured'],
-  snmp_communities: ['id', 'vdom', 'status', 'community_configured', 'events', 'vdoms'],
-  snmp_users: ['name', 'vdom', 'status', 'security_level', 'auth_proto', 'auth_pwd_configured', 'priv_proto', 'priv_pwd_configured'],
-  syslog_settings: ['syslog_name', 'vdom', 'status', 'server', 'mode', 'port', 'facility', 'format'],
-  fortianalyzer_settings: ['target_name', 'vdom', 'status', 'server', 'source_ip', 'upload_option', 'reliable', 'enc_algorithm'],
-  log_fortiguard_settings: ['vdom', 'status', 'upload_option', 'upload_interval', 'enc_algorithm', 'interface'],
-  log_settings: ['vdom', 'fwpolicy_implicit_log', 'fwpolicy6_implicit_log', 'local_in_allow', 'local_in_deny_unicast', 'local_out', 'brief_traffic_format'],
-  log_threat_weights: ['vdom', 'status', 'blocked_connection', 'failed_connection', 'url_block_detected', 'botnet_connection_detected'],
-  system_password_policies: ['vdom', 'status', 'apply_to', 'minimum_length', 'expire_status', 'expire_day', 'reuse_password'],
-  system_storages: ['name', 'vdom', 'status', 'media_status', 'device', 'partition', 'size', 'usage'],
-  local_in_policies: ['policy_id', 'vdom', 'address_family', 'intf', 'srcaddr', 'dstaddr', 'service', 'action', 'status'],
-  certificates: ['name', 'store', 'vdom', 'source', 'ca_identifier', 'private_key_configured', 'password_configured', 'comments'],
-  saml_servers: ['name', 'vdom', 'cert', 'entity_id', 'idp_entity_id', 'idp_cert', 'user_name', 'group_name'],
-  dhcp_servers: ['id', 'vdom', 'interface', 'status', 'default_gateway', 'netmask', 'lease_time'],
-  vpn_tunnels: ['name', 'vdom', 'interface', 'remote_gateway', 'ike_version', 'proposal'],
-  vpn_inspector: ['health', 'name', 'vdom', 'remote_gateway', 'ike_version', 'tunnel_interface', 'zones', 'phase2_count', 'route_count', 'policy_count', 'finding_count'],
-  vpn_phase2: ['name', 'vdom', 'phase1', 'source_range', 'destination_range', 'proposal', 'pfs'],
-  ssl_vpn_bookmarks: ['name', 'vdom', 'owner_name', 'apptype', 'host', 'url'],
-  ssl_vpn_portals: ['name', 'vdom', 'tunnel_mode', 'web_mode', 'ip_pools', 'split_tunneling'],
-  ssl_vpn_clients: ['name', 'vdom', 'interface', 'server', 'port', 'status', 'psk_configured'],
-  schedules: ['name', 'vdom', 'type', 'days', 'start', 'end'],
-  source_inventory: ['source_path', 'name', 'vdom', 'cli_scope', 'parent_objects', 'extraction_status', 'start_line_number', 'end_line_number'],
-  extraction_coverage: ['source_path', 'status', 'source_records', 'typed_objects', 'source_only_records', 'empty_sections', 'model_gaps', 'typed_with_additional_settings'],
-}
-const CHECKPOINT_COLUMNS: Record<string, string[]> = {
-  addresses: ['name', 'scope', 'type', 'address_family', 'ipv4_value', 'ipv4_mask_length', 'ipv4_range_end', 'ipv6_value', 'ipv6_mask_length', 'value'],
-}
-const PANOS_COLUMNS: Record<string, string[]> = {
-  policies: ['rule_order', 'name', 'scope', 'from_zones', 'source_addresses', 'to_zones', 'destination_addresses', 'application', 'services', 'action', 'disabled'],
-  default_security_rules: ['name', 'scope', 'action', 'disabled', 'log_start', 'log_end', 'profile_setting'],
-  qos_rules: ['rule_order', 'name', 'scope', 'from_zones', 'to_zones', 'source', 'destination', 'application', 'qos_class', 'disabled'],
-  pbf_rules: ['rule_order', 'name', 'scope', 'from_zones', 'from_interfaces', 'source', 'destination', 'action', 'egress_interface', 'nexthop', 'disabled'],
-  decryption_rules: ['rule_order', 'name', 'scope', 'from_zones', 'to_zones', 'source', 'destination', 'service', 'action', 'profile', 'disabled'],
-  tunnel_inspect_rules: ['rule_order', 'name', 'scope', 'from_zones', 'to_zones', 'source', 'destination', 'tunnel_protocol', 'action', 'profile'],
-  app_override_rules: ['rule_order', 'name', 'scope', 'from_zones', 'to_zones', 'source', 'destination', 'protocol', 'port', 'application'],
-  authentication_rules: ['rule_order', 'name', 'scope', 'from_zones', 'to_zones', 'source_user', 'authentication_enforcement', 'action', 'disabled'],
-  dos_rules: ['rule_order', 'name', 'scope', 'from_zones', 'to_zones', 'source', 'destination', 'action', 'protection', 'disabled'],
-  nat: ['rule_order', 'name', 'scope', 'from_zones', 'source_addresses', 'to_zones', 'destination_addresses', 'service', 'source_translation', 'destination_translation', 'dynamic_destination_translation', 'disabled'],
-  interface_topology: ['name', 'scope', 'kind', 'ip', 'tag', 'zone', 'virtual_routers'],
-  management_profiles: ['name', 'scope', 'protocols', 'permitted_ips'],
-  interface_imports: ['name', 'scope', 'interfaces', 'virtual_routers'],
-  virtual_routers: ['name', 'scope', 'interfaces', 'bgp', 'ospf', 'ecmp', 'admin_dists'],
-  logical_routers: ['name', 'scope', 'vrfs'],
-  addresses: ['name', 'scope', 'type', 'value', 'tags', 'description'],
-  address_groups: ['name', 'scope', 'members', 'dynamic_filter', 'tags'],
-  application_groups: ['name', 'scope', 'members', 'disable_override'],
-  regions: ['name', 'scope', 'addresses', 'geo_location'],
-  dynamic_user_groups: ['name', 'scope', 'filter', 'tags', 'description'],
-  external_lists: ['name', 'scope', 'url', 'certificate_profile', 'username', 'password_configured', 'description'],
-  custom_url_categories: ['name', 'scope', 'type', 'list_entries', 'description'],
-  antivirus_profiles: ['name', 'scope', 'packet_capture', 'decoders', 'description'],
-  anti_spyware_profiles: ['name', 'scope', 'cloud_inline_analysis', 'rules', 'description'],
-  url_filtering_profiles: ['name', 'scope', 'allow', 'alert', 'block', 'safe_search_enforcement'],
-  file_blocking_profiles: ['name', 'scope', 'rules', 'description'],
-  wildfire_profiles: ['name', 'scope', 'rules', 'description'],
-  data_filtering_profiles: ['name', 'scope', 'data_capture', 'rules', 'description'],
-  dos_protection_profiles: ['name', 'scope', 'type', 'flood', 'resource', 'description'],
-  decryption_profiles: ['name', 'scope', 'ssl_forward_proxy', 'ssl_inbound_proxy', 'ssl_protocol_settings'],
-  log_forwarding_profiles: ['name', 'scope', 'enhanced_application_logging', 'match_list', 'description'],
-  authentication_profiles: ['name', 'scope', 'user_domain', 'username_modifier', 'allow_list'],
-  authentication_sequences: ['name', 'scope', 'authentication_profiles', 'use_domain_find_profile'],
-  vlans: ['name', 'scope', 'virtual_interface', 'interfaces'],
-  virtual_wires: ['name', 'scope', 'interface1', 'interface2', 'tag_allowed'],
-  gre_tunnels: ['name', 'scope', 'tunnel_interface', 'local_address', 'peer_address', 'ttl', 'disabled'],
-  dns_proxies: ['name', 'scope', 'interfaces', 'default_primary', 'default_secondary', 'cache'],
-  zone_protection_profiles: ['name', 'scope', 'flood', 'scan', 'discard_ip_spoof', 'tcp_reject_non_syn'],
-  monitor_profiles: ['name', 'scope', 'interval', 'threshold', 'action'],
-  lldp_profiles: ['name', 'scope', 'mode', 'snmp_syslog_notification'],
-  bfd_profiles: ['name', 'scope', 'mode', 'min_tx_interval', 'min_rx_interval', 'multiplier'],
-  system_settings: ['hostname', 'scope', 'ip_address', 'netmask', 'default_gateway', 'timezone', 'domain', 'advanced_routing'],
-  ha_configs: ['name', 'scope', 'enabled', 'mode', 'group', 'interface'],
-  certificates: ['name', 'scope', 'common_name', 'ca', 'not_valid_before', 'not_valid_after', 'private_key_configured'],
-  ssl_tls_service_profiles: ['name', 'scope', 'certificate', 'protocol_settings'],
-  radius_server_profiles: ['name', 'scope', 'timeout', 'retries', 'servers', 'secret_configured'],
-  ldap_server_profiles: ['name', 'scope', 'ldap_type', 'ssl', 'base', 'bind_dn', 'bind_password_configured', 'servers'],
-  tacplus_server_profiles: ['name', 'scope', 'protocol', 'timeout', 'servers', 'secret_configured'],
-  syslog_server_profiles: ['name', 'scope', 'servers'],
-  email_server_profiles: ['name', 'scope', 'servers'],
-  snmptrap_server_profiles: ['name', 'scope', 'version'],
-  services: ['name', 'scope', 'protocol', 'port', 'source_port'],
-  service_groups: ['name', 'scope', 'members'],
-  schedules: ['name', 'scope', 'recurring', 'non_recurring'],
-  vpn_tunnels: ['name', 'scope', 'interface', 'ike_gateways', 'ipsec_crypto_profile', 'tunnel_monitor'],
-  vpn_inspector: ['health', 'name', 'scope', 'remote_gateway', 'ike_version', 'tunnel_interface', 'zones', 'virtual_router', 'phase2_count', 'route_count', 'policy_count', 'finding_count'],
-  ipsec_tunnels: ['name', 'scope', 'tunnel_interface', 'ike_gateways', 'ipsec_crypto_profile', 'tunnel_monitor'],
-  vpn_phase2: ['name', 'tunnel', 'scope', 'address_family', 'local', 'remote', 'protocol', 'local_port', 'remote_port'],
-  ike_gateways: ['name', 'scope', 'local_interface', 'peer_address', 'ike_version', 'authentication_method', 'pre_shared_key_configured'],
-  extraction_coverage: ['domain', 'status', 'source_records', 'typed_objects', 'unknown_paths'],
-  source_inventory: ['name', 'scope', 'kind', 'source_path', 'source_order', 'extraction_status', 'values'],
-}
 export function fieldLabel(key: string) {
   const labels: Record<string, string> = {
     policy_id: 'Policy ID', rule_id: 'Rule ID', route_id: 'Route ID', sdwan: 'SD-WAN',
@@ -534,37 +339,8 @@ export function fieldLabel(key: string) {
   }
   return labels[key] ?? key.replace(/_/g, ' ').replace(/\b\w/g, (letter) => letter.toUpperCase())
 }
-const TABLE_COLUMN_LABELS: Record<string, string> = {
-  policy_id: 'ID',
-  rule_id: 'ID',
-  route_id: 'ID',
-  rule_order: '#',
-  source_interfaces: 'Src Intf',
-  srcintf: 'Src Intf',
-  destination_interfaces: 'Dst Intf',
-  dstintf: 'Dst Intf',
-  source_addresses: 'Src Addr',
-  srcaddr: 'Src Addr',
-  destination_addresses: 'Dst Addr',
-  dstaddr: 'Dst Addr',
-  from_zones: 'Src Zone',
-  to_zones: 'Dst Zone',
-  logtraffic: 'Log',
-  status: 'Status',
-  associated_interface: 'Interface',
-  egress_interfaces: 'Egress Intf',
-  translated_addresses: 'Translated Addr',
-  translation_type: 'NAT Type',
-}
-
 export function tableColumnLabel(key: string): string {
   return TABLE_COLUMN_LABELS[key] ?? fieldLabel(key)
-}
-
-export function columnWidth(key: string) {
-  if (['policy_id', 'rule_id', 'route_id', 'id', 'position', 'sequence', 'action', 'status', 'disabled', 'vdom', 'scope', 'distance', 'pfs', 'nat', 'type', 'kind', 'role', 'protocol', 'address_family', 'mode'].includes(key)) return 'short'
-  if (['name', 'policy_name', 'display_name'].includes(key)) return 'identity'
-  return 'content'
 }
 
 const ID_WIDTH_KEYS = new Set([
@@ -646,77 +422,6 @@ export function estimateColumnWidthPx(
   const headerPx = Math.max(maxWordLen, halfLen) * 6.4 + 14
 
   return Math.round(Math.min(maxPx, Math.max(minPx, contentPx, headerPx)))
-}
-
-const MONO_COLUMNS = new Set([
-  'ip', 'value', 'ipv4_value', 'ipv6_value', 'destination', 'gateway', 'remote_gateway',
-  'extip', 'mappedip', 'startip', 'endip', 'port', 'source_port', 'extport', 'mappedport',
-  'vlanid', 'tag', 'rule_uuid', 'source_path', 'local', 'remote', 'peer_address', 'peer',
-  'policy_id', 'rule_id', 'route_id', 'rule_order', 'source_order', 'start_line_number', 'end_line_number',
-])
-
-export function isMonoColumn(key: string): boolean {
-  return MONO_COLUMNS.has(key.toLowerCase())
-}
-
-export function cellBadgeVariant(key: string, value: unknown): 'allow' | 'deny' | 'warn' | 'info' | 'purple' | 'muted' | null {
-  if (value == null || typeof value === 'object') return null
-  const col = key.toLowerCase()
-  const val = String(value).trim().toLowerCase()
-  if (!val) return null
-
-  if (col === 'action') {
-    if (val === 'accept' || val === 'allow' || val === 'pass' || val === 'exempt' || val === ' trust') return 'allow'
-    if (val === 'deny' || val === 'drop' || val === 'block' || val.startsWith('reset') || val === 'reject') return 'deny'
-    if (val === 'alert' || val === 'warning' || val === 'monitor' || val === 'authenticate') return 'warn'
-  }
-  if (col === 'status' || col === 'extraction_status' || col === 'admin' || col === 'ap_scan') {
-    if (val === 'enable' || val === 'enabled' || val === 'up' || val === 'online' || val === 'true' || val === 'typed' || val === 'complete' || val === 'success') return 'allow'
-    if (val === 'disable' || val === 'disabled' || val === 'down' || val === 'offline' || val === 'false' || val === 'failed') return 'deny'
-    if (val === 'partial' || val === 'source_only' || val === 'warning' || val === 'model_gap') return 'warn'
-  }
-  if (col === 'mac_auth_bypass' || col === 'eap_passthru' || col === 'radius_timeout_overwrite') {
-    if (val === 'enable' || val === 'enabled' || val === 'true') return 'allow'
-    if (val === 'disable' || val === 'disabled' || val === 'false') return 'muted'
-  }
-  if (col === 'disabled') {
-    if (val === 'yes' || val === 'true') return 'deny'
-    if (val === 'no' || val === 'false') return 'allow'
-  }
-  if (col === 'kind' || col === 'type' || col === 'role') {
-    if (val === 'zone') return 'muted'
-    if (val.includes('vlan') || val.includes('sub') || val === 'tunnel' || val === 'loopback') return 'purple'
-    if (val.includes('switch') || val === 'aggregate' || val === 'redundant' || val === 'ae') return 'info'
-  }
-  return null
-}
-
-export function rowSemanticClass(row: ReportRow, subsection = ''): string {
-  const status = String(row.status ?? '').trim().toLowerCase()
-  const admin = String(row.admin ?? '').trim().toLowerCase()
-  const disabled = String(row.disabled ?? '').trim().toLowerCase()
-  const action = String(row.action ?? '').trim().toLowerCase()
-  const kind = String(row.kind ?? row.type ?? '').trim().toLowerCase()
-  const extraction = String(row.extraction_status ?? '').trim().toUpperCase()
-
-  if (status === 'disable' || status === 'disabled' || admin === 'disable' || admin === 'disabled' || row.status === false || disabled === 'yes' || row.disabled === true) {
-    return 'row-danger'
-  }
-  if (action === 'deny' || action === 'drop' || action === 'block' || action.startsWith('reset')) {
-    return 'row-danger'
-  }
-  if ((Array.isArray(row.issues) && row.issues.length > 0) || extraction === 'PARTIAL' || extraction === 'SOURCE_ONLY') {
-    return 'row-warn'
-  }
-  if (subsection === 'interfaces' || subsection === 'interface_topology') {
-    if (kind === 'zone') return 'row-zone'
-    if (kind.includes('switch') || kind === 'aggregate' || kind === 'redundant' || kind === 'ae') return 'row-info'
-    if (kind.includes('vlan') || kind.includes('sub') || kind === 'tunnel' || row.vlanid != null || row.tag != null) return 'row-sub'
-  }
-  if (action === 'accept' || action === 'allow' || action === 'pass' || action === 'exempt') {
-    return 'row-success'
-  }
-  return ''
 }
 
 export function sectionLegend(subsection: string, rows: ReportRow[]): Array<{ label: string; variant: string }> {
@@ -811,96 +516,6 @@ export function defaultColumns(rows: ReportRow[], subsection = '', vendor = '', 
         : undefined
   const selected = preferred ? columns.filter((key) => preferred.includes(key)) : []
   return filterVdom(selected.length ? selected : columns.slice(0, 8))
-}
-export function cellSummary(value: unknown): string {
-  if (value == null) return '—'
-  if (typeof value !== 'object') return compactValue(value)
-  if (Array.isArray(value)) {
-    const defined: unknown[] = []
-    for (const item of value) {
-      if (item !== undefined) defined.push(item)
-    }
-    if (!defined.length) return '(empty list)'
-    const shown = defined.slice(0, 2).map((item) => {
-      if (item !== null && typeof item === 'object') return compactValue(safeValue(item))
-      return cellSummary(item)
-    })
-    return `${shown.join(', ')}${defined.length > 2 ? ` +${defined.length - 2} more` : ''}`
-  }
-  return compactValue(safeValue(value))
-}
-export function cellTooltip(value: unknown, summaryText: string): string {
-  if (value == null) return 'Not reported in source configuration. No default is inferred. Open drawer for full record.'
-  if (summaryText === '—' && typeof value === 'object') return 'Empty object (0 reported fields).'
-  if (Array.isArray(value) && value.length > 2) {
-    const defined = value.filter((item) => item !== undefined)
-    if (defined.length > 2) {
-      const limit = 25
-      const shown = defined.slice(0, limit).map((item) => (item !== null && typeof item === 'object' ? compactValue(safeValue(item)) : cellSummary(item)))
-      return `${shown.join(', ')}${defined.length > limit ? ` (+${defined.length - limit} more — open Details)` : ''}`
-    }
-  }
-  return summaryText
-}
-const FORTIGATE_DETAILS: Record<string, Array<[string, string[]]>> = {
-  policies: [
-    ['Source', ['source_interfaces', 'source_addresses', 'source_addresses_ipv6', 'source_address_negate_ipv6']],
-    ['Destination', ['destination_interfaces', 'destination_addresses', 'destination_addresses_ipv6', 'destination_address_negate_ipv6']],
-    ['Services and schedule', ['services', 'schedule']],
-    ['Authentication', ['groups', 'users']],
-    ['Inspection', ['utm_status', 'inspection_mode', 'profile_type', 'profile_group', 'av_profile', 'ips_sensor', 'webfilter_profile', 'dnsfilter_profile', 'application_list', 'ssl_ssh_profile']],
-    ['Logging', ['logtraffic', 'comments']],
-    ['Reported action/settings', ['action', 'status', 'nat', 'per_ip_shaper', 'profile_protocol_options']],
-  ],
-  interfaces: [
-    ['Addressing', ['ip', 'secondary_ips', 'management_ip', 'dhcp_relay_ip', 'dhcp_renew_time', 'defaultgw']],
-    ['Topology', ['kind', 'type', 'parent', 'members', 'aggregate', 'physical_interfaces', 'topology_path', 'lacp_mode', 'lacp_speed', 'aggregate_type', 'min_links']],
-    ['Routing & Link', ['mtu', 'tcp_mss', 'distance', 'priority', 'ha_priority', 'weight', 'snmp_index', 'link_up_delay', 'link_down_delay', 'vrf', 'vlanid']],
-    ['Reported settings', ['role', 'status', 'allowaccess', 'mode', 'alias', 'description', 'review']],
-  ],
-  administrators: [
-    ['Identity & Access', ['name', 'vdom', 'accprofile', 'accprofile_override', 'vdoms', 'trusthosts', 'ip6_trusthosts', 'schedule']],
-    ['Authentication', ['remote_auth', 'remote_group', 'peer_auth', 'peer_group', 'two_factor', 'two_factor_authentication', 'two_factor_notification', 'fortitoken', 'email_to', 'sms_phone', 'sms_server', 'sms_custom_server', 'ssh_certificate', 'guest_auth', 'guest_usergroups', 'ssh_key_configured', 'password_configured']],
-    ['Reported settings', ['comments', 'review']],
-  ],
-  interface_topology: [['Addressing', ['ip']], ['Derived topology', ['kind', 'type', 'parent', 'members', 'aggregate', 'physical_interfaces', 'topology_path']], ['Reported settings', ['role', 'status', 'review']]],
-  addresses: [['Address definition', ['type', 'value', 'address_family', 'associated_interface']], ['Reported settings', ['comment', 'review']]],
-  address_groups: [['Membership', ['members', 'exclude_members', 'address_family']], ['Reported settings', ['comment', 'review']]],
-  service_groups: [['Membership', ['members']], ['Reported settings', ['generated', 'comment', 'review']]],
-  services: [['Protocol and ports', ['protocol', 'protocol_number', 'port', 'source_port', 'icmp_code', 'icmp_type']], ['Reported settings', ['generated', 'comment', 'review']]],
-  routes: [['Routing', ['address_family', 'destination', 'destination_address', 'gateway', 'device', 'distance', 'priority']], ['Reported settings', ['status', 'review']]],
-  nat: [['Translation', ['translation_type', 'egress_interfaces', 'pool_names', 'translated_addresses']], ['Reported settings', ['review']]],
-  vpn_tunnels: [['Endpoints', ['interface', 'remote_gateway', 'physical_interfaces', 'topology_path', 'aggregate']], ['Reported protection', ['ike_version', 'proposal', 'type', 'review']]],
-  vpn_phase2: [['Selectors', ['phase1', 'source_range', 'source_range6', 'destination_range', 'destination_range6']], ['Reported protection', ['proposal', 'pfs', 'dh_groups', 'review']]],
-  wireless_wtps: [
-    ['Identity & Profile', ['wtp_id', 'name', 'vdom', 'admin', 'wtp_profile', 'wtp_mode', 'location', 'comment']],
-    ['Overrides & Hardware', ['wan_port_mode', 'override_wan_port_mode', 'led_state', 'override_led_state', 'allowaccess', 'override_allowaccess', 'image_download', 'mesh_bridge_enable', 'login_passwd_configured']],
-  ],
-  wireless_vaps: [
-    ['SSID & Forwarding', ['name', 'ssid', 'vdom', 'status', 'broadcast_ssid', 'local_bridging', 'local_standalone', 'local_standalone_nat', 'vlanid', 'schedule']],
-    ['Security & Auth', ['security', 'encrypt', 'auth', 'passphrase_configured', 'radius_server', 'radius_mac_auth', 'radius_mac_auth_server', 'usergroup', 'selected_usergroups', 'portal_type', 'pmf']],
-    ['Clients & Radio', ['max_clients', 'max_clients_ap', 'intra_vap_privacy', 'dynamic_vlan', 'vlan_pooling', 'mpsk', 'mpsk_profile', 'quarantine']],
-  ],
-  wtp_profiles: [
-    ['Profile & Platform', ['name', 'vdom', 'platform', 'platform_config', 'ap_country', 'comment']],
-    ['Radio & Tunneling', ['dtls_policy', 'max_clients', 'handoff_roaming', 'handoff_rssi', 'handoff_sta_thresh', 'split_tunneling_acl_path', 'split_tunneling_acl_local_ap_subnet', 'allowaccess', 'led_state', 'poe_mode', 'wan_port_mode', 'lldp', 'login_passwd_configured']],
-  ],
-  wids_profiles: [
-    ['WIDS Detection', ['name', 'vdom', 'ap_scan', 'ap_scan_passive', 'sensor_mode', 'rogue_scan', 'wireless_bridge', 'comment']],
-    ['Flood & Attack Thresholds', ['deauth_broadcast', 'null_ssid_probe_resp', 'long_duration_attack', 'invalid_mac_oui', 'weak_wep_iv', 'auth_frame_flood', 'assoc_frame_flood', 'reassoc_flood', 'probe_flood', 'disassoc_flood', 'deauth_flood', 'asleap_attack']],
-  ],
-  managed_switches: [
-    ['Switch Identity', ['switch_id', 'name', 'vdom', 'switch_group', 'status', 'platform', 'sn', 'firmware_provision_version', 'version', 'switch_profile', 'description']],
-    ['Uplink & Ports', ['directly_connected', 'fsw_wan1_peer', 'fsw_wan1_admin', 'fsw_wan2_peer', 'fsw_wan2_admin', 'poe_detection_type', 'max_allowed_trunk_members', 'owner_vdom', 'ports']],
-  ],
-  switch_port_policies: [
-    ['Authentication & VLAN', ['name', 'vdom', 'user_group', 'guest_vlan', 'guest_auth_delay', 'mac_auth_bypass', 'eap_passthru', 'radius_timeout_overwrite']],
-    ['Link & Policies', ['fortilink', 'qos_policy', 'vlan_policy', 'bounce_port_link', 'description']],
-  ],
-  nac_policies: [
-    ['Match Criteria', ['name', 'vdom', 'source_path', 'category', 'hw_vendor', 'hw_version', 'mac', 'os', 'family', 'host', 'firewall_address', 'user', 'user_group', 'ems_tag', 'fortivoice_tag']],
-    ['Action & Switch Binding', ['status', 'assign_vlan', 'matched_devices', 'switch_fortilink', 'switch_group', 'switch_mac_policy', 'ssid_policy', 'mode', 'onboarding_vlan', 'auto_auth', 'bounce_nac_port', 'description']],
-  ],
 }
 export function detailGroups(row: ReportRow, subsection = '', vendor = '') {
   const definitions: Array<[string, string[]]> = [
@@ -1131,34 +746,13 @@ export function isLifecycleCardData(value: unknown): value is import('../source/
   )
 }
 
-export function csvEscape(val: unknown): string {
-  const s = val == null ? '' : typeof val === 'object' ? cellSummary(val) : String(val)
-  if (/[",\n\r]/.test(s)) {
-    return '"' + s.replace(/"/g, '""') + '"'
-  }
-  return s
-}
-
 export function downloadCsvRows(
   columns: string[],
   rows: ReportRow[],
   filename: string,
   headerLookup: (col: string) => string = fieldLabel,
 ) {
-  if (typeof document === 'undefined' || typeof Blob === 'undefined') return
-  const lines = [columns.map((c) => csvEscape(headerLookup(c))).join(',')]
-  for (const r of rows) {
-    lines.push(columns.map((c) => csvEscape(r[c])).join(','))
-  }
-  const blob = new Blob([lines.join('\r\n')], { type: 'text/csv;charset=utf-8;' })
-  const url = URL.createObjectURL(blob)
-  const a = document.createElement('a')
-  a.href = url
-  a.download = filename || 'export.csv'
-  document.body.appendChild(a)
-  a.click()
-  document.body.removeChild(a)
-  setTimeout(() => URL.revokeObjectURL(url), 1000)
+  writeCsvRows(columns, rows, filename, headerLookup)
 }
 
 export function systemOverviewItems(data: ReportRow): SystemOverviewItem[] {

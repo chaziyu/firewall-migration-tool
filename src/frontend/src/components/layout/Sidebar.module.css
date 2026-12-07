@@ -3,7 +3,8 @@
   align-items: center;
   justify-content: space-between;
   gap: var(--space-2);
-  height: 50px;
+  height: 54px;
+  padding-top: 2px;
   border-bottom: 1px solid var(--line-divider);
   margin-bottom: 0;
   flex-shrink: 0;
@@ -117,4 +118,41 @@
   min-height: var(--control-height-compact);
   padding: 4px 6px;
   font-size: 12px;
+}
+
+.sidebarThemeRow {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-1);
+  width: 100%;
+}
+
+.sidebarThemeRow :global(.theme-picker) {
+  width: 100%;
+}
+
+.sidebarThemeRow :global(.color-picker-toggle),
+.sidebarThemeToggle {
+  width: 100%;
+  min-height: var(--control-height-compact);
+  padding: 4px 8px;
+  font-size: 12px;
+  font-weight: 600;
+  justify-content: center;
+  gap: 6px;
+  border-radius: var(--radius-sm);
+}
+
+.sidebarThemeRow :global(.color-picker-swatch) {
+  width: 13px;
+  height: 13px;
+  flex-shrink: 0;
+}
+
+.sidebarThemeRow :global(.color-picker-panel) {
+  position: fixed;
+  top: auto;
+  bottom: 92px;
+  left: 12px;
+  right: auto;
 }

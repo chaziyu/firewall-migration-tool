@@ -93,8 +93,8 @@
 
 .brand-mark {
   display: grid;
-  width: 30px;
-  height: 30px;
+  width: 32px;
+  height: 32px;
   flex-shrink: 0;
   place-items: center;
   border: 1px solid var(--line);
@@ -104,13 +104,13 @@
 }
 
 .brand-mark svg {
-  width: 18px;
-  height: 18px;
+  width: 19px;
+  height: 19px;
 }
 
 .brand-wordmark {
   color: var(--text-heading);
-  font: 600 16px/1.1 var(--font-display);
+  font: 600 17px/1.1 var(--font-display);
   letter-spacing: -0.02em;
 }
 
@@ -118,7 +118,7 @@
   display: block;
   margin-top: 3px;
   color: var(--sidebar-text);
-  font: 600 7.5px/1 var(--font-ui);
+  font: 600 8px/1 var(--font-ui);
   letter-spacing: 1.8px;
 }
 
@@ -393,11 +393,15 @@
 .page-header.fw-workspace-bar {
   min-height: 56px;
   padding: 10px var(--page-gutter);
-  margin: 0 auto 14px;
-  border-bottom: 1px solid var(--line-divider);
-  background: var(--surface);
+  margin: 0 auto 8px;
   gap: 12px;
   align-items: center;
+}
+
+.page-header.fw-workspace-bar.fw-workspace-bar-empty {
+  min-height: 0;
+  padding: 0;
+  margin: 0;
 }
 
 .page-header-leading {
@@ -570,13 +574,16 @@
   flex-wrap: wrap;
 }
 
-.fw-topbar-btn {
+.page-header.fw-workspace-bar .fw-topbar-btn {
+  box-sizing: border-box;
   display: inline-flex;
   align-items: center;
   gap: 6px;
+  height: 32px;
   min-height: 32px;
-  padding: 4px 10px;
+  padding: 0 10px;
   font-size: 12.5px;
+  line-height: 1;
   white-space: nowrap;
 }
 
@@ -586,9 +593,11 @@
   gap: 4px;
 }
 
-.fw-topbar-profile-select {
+.page-header.fw-workspace-bar .fw-topbar-profile-select {
+  box-sizing: border-box;
+  height: 32px;
   min-height: 32px;
-  padding: 4px 8px;
+  padding: 0 8px;
   border: 1px solid var(--line);
   border-radius: var(--radius-sm);
   background: var(--bg-input);
@@ -646,6 +655,12 @@
     align-items: flex-start;
     gap: 14px;
     padding: var(--space-5) var(--page-gutter);
+  }
+
+  .page-header.fw-workspace-bar.fw-workspace-bar-empty {
+    min-height: 56px;
+    padding: 10px var(--page-gutter);
+    margin: 0 auto 8px;
   }
 
   .page-header h1 {

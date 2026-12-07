@@ -1,7 +1,7 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useDeferredValue, useEffect, useMemo, useState } from 'react'
 import type { LifecycleCardData, PmChecklistResponse, SecurityAuditResponse, SourcePreviewData, SslToIpsecResponse } from '../source/types'
 import { fetchSecurityAudit } from '../source/sourceApi'
-import { activeSubsection, applianceHeroInfo, asRecord, asRows, cellBadgeVariant, compactValue, downloadCsvRows, estimateColumnWidthPx, extendedSystemOverviewItems, FORTIGATE_CORE_WIFI_SWITCH_TABS, haOverviewInfo, interfaceTopologyRows, isLifecycleCardData, isMonoColumn, matchingSourceRows, reportCounts, reportSections, reportSectionRowCount, reportSearchText, rowColumns, rowSemanticClass, rowSubtypeId, safeValue, sectionLegend, subtypeFilterTabs, defaultColumns, cellSummary, cellTooltip, columnWidth, fieldLabel, findingGroups, findingGroupKey, tableColumnLabel } from './reportPresentation'
+import { activeSubsection, applianceHeroInfo, asRecord, asRows, downloadCsvRows, extendedSystemOverviewItems, FORTIGATE_CORE_WIFI_SWITCH_TABS, haOverviewInfo, interfaceTopologyRows, isLifecycleCardData, reportCounts, reportSections, reportSectionRowCount, reportSearchText, rowColumns, rowSubtypeId, safeValue, sectionLegend, subtypeFilterTabs, defaultColumns, cellSummary, fieldLabel } from './reportPresentation'
 import { ConfigDiffPanel } from './ConfigDiffPanel'
 import { LifecycleCard } from './LifecycleCard'
 import { PacketTracePanel } from './PacketTracePanel'
@@ -11,413 +11,20 @@ import { ReportDetails } from './ReportDetails'
 import { RouteLookupPanel } from './RouteLookupPanel'
 import { PublicExposureCard, SecurityAuditPanel } from './SecurityAuditPanel'
 import { SingletonPropertyGrid } from './SingletonPropertyGrid'
+import { SourceRowsTable } from './SourceRowsTable'
 import { SslToIpsecPanel } from './SslToIpsecPanel'
 import { SdwanView } from './SdwanView'
+import { ValidationReport } from './ValidationFindingsView'
 import { VpnInspectorView } from './VpnInspectorView'
 import { UnifiedMigrationWorkflow } from '../migration/UnifiedMigrationWorkflow'
-import { DataTable, type DataTableColumn } from '../../components/common/DataTable'
 import { tabKeyboard } from '../../components/common/tabKeyboard'
 import { ErrorBanner } from '../../components/common/ErrorBanner'
 import { Toast } from '../../components/common/Toast'
+import { useWorkspaceOptional } from '../../context/useWorkspace'
 
 type Finding = Record<string, unknown>
 const EMPTY_ROWS: Finding[] = []
-type ValidationTarget = { section: string; label: string; rows: unknown[] }
 type OverviewMetric = { label: string; value: number | null; section?: string; objectSection?: string; tone?: string }
-
-const VALIDATION_TARGETS: Record<string, [string, string]> = {
-  nat: ['nat', 'NAT'],
-  interface: ['interfaces', 'Interfaces'],
-  address: ['addresses', 'Addresses'],
-  address6: ['addresses', 'Addresses'],
-  address_group: ['address_groups', 'Address groups'],
-  service: ['services', 'Services'],
-  service_group: ['service_groups', 'Service groups'],
-  policy: ['policies', 'Policies'],
-  'default-security-rule': ['default_security_rules', 'Default security rules'],
-  'security-profile-group': ['security_profile_groups', 'Security profile groups'],
-  schedule: ['schedules', 'Schedules'],
-  scheduler: ['schedules', 'Schedules'],
-  time_range: ['schedules', 'Schedules'],
-  route: ['routes', 'Routes'],
-  static_route: ['routes', 'Routes'],
-  'static-route': ['routes', 'Routes'],
-  static_route6: ['routes', 'Routes'],
-  vpn: ['vpn_tunnels', 'VPN tunnels'],
-  'ipsec-tunnel': ['vpn_tunnels', 'VPN tunnels'],
-  ipsec_phase1: ['vpn_tunnels', 'VPN tunnels'],
-  vpn_phase2: ['vpn_phase2', 'VPN phase 2'],
-  zone: ['zones', 'Zones'],
-  administrator: ['administrators', 'Administrators'],
-  'admin-role': ['admin_roles', 'Admin roles'],
-  'dhcp-server': ['dhcp_servers', 'DHCP servers'],
-  'sdwan-rule': ['sdwan_rules', 'SD-WAN rules'],
-  profile_group: ['profile_groups', 'Profile groups'],
-  protocol_options: ['protocol_options', 'Protocol options'],
-  per_ip_shaper: ['per_ip_shapers', 'Per-IP shapers'],
-  ips_sensor: ['ips_sensors', 'IPS sensors'],
-  av_profile: ['antivirus_profiles', 'Antivirus profiles'],
-  webfilter_profile: ['webfilter_profiles', 'Web filter profiles'],
-  dnsfilter_profile: ['dnsfilter_profiles', 'DNS filter profiles'],
-  application_list: ['application_lists', 'Application lists'],
-  ssl_ssh_profile: ['ssl_ssh_profiles', 'SSL-SSH profiles'],
-  proxy_policy: ['proxy_policies', 'Proxy policies'],
-  auth_policy: ['auth_policies', 'Auth policies'],
-  policy_route: ['policy_routes', 'Policy routes'],
-  policy_route6: ['policy_routes', 'Policy routes'],
-  ldap_server: ['ldap_servers', 'LDAP servers'],
-  radius_server: ['radius_servers', 'RADIUS servers'],
-  tacacs_server: ['tacacs_servers', 'TACACS+ servers'],
-  kerberos_keytab: ['kerberos_keytabs', 'Kerberos keytabs'],
-  wireless_vap: ['wireless_vaps', 'SSIDs'],
-  wireless_wtp: ['wireless_wtps', 'Managed FortiAPs'],
-  wtp_profile: ['wtp_profiles', 'FortiAP Profiles'],
-  wids_profile: ['wids_profiles', 'WIDS Profiles'],
-  managed_switch: ['managed_switches', 'Managed FortiSwitches'],
-  managed_switch_port: ['managed_switches', 'Managed FortiSwitches'],
-  switch_port_policy: ['switch_port_policies', 'Port Policies'],
-  nac_policy: ['nac_policies', 'NAC Policies'],
-  'application-group': ['application_groups', 'Application groups'],
-  'external-list': ['external_lists', 'External dynamic lists'],
-  'custom-url-category': ['custom_url_categories', 'Custom URL categories'],
-  'dynamic-user-group': ['dynamic_user_groups', 'Dynamic user groups'],
-  'antivirus-profile': ['antivirus_profiles', 'Antivirus profiles'],
-  'anti-spyware-profile': ['anti_spyware_profiles', 'Anti-Spyware profiles'],
-  'url-filtering-profile': ['url_filtering_profiles', 'URL filtering profiles'],
-  'file-blocking-profile': ['file_blocking_profiles', 'File blocking profiles'],
-  'wildfire-analysis-profile': ['wildfire_profiles', 'WildFire profiles'],
-  'data-filtering-profile': ['data_filtering_profiles', 'Data filtering profiles'],
-  'dos-protection-profile': ['dos_protection_profiles', 'DoS protection profiles'],
-  'decryption-profile': ['decryption_profiles', 'Decryption profiles'],
-  'log-setting': ['log_forwarding_profiles', 'Log forwarding profiles'],
-  'authentication-profile': ['authentication_profiles', 'Authentication profiles'],
-  'authentication-sequence': ['authentication_sequences', 'Authentication sequences'],
-  'ssl-tls-service-profile': ['ssl_tls_service_profiles', 'SSL/TLS service profiles'],
-  certificate: ['certificates', 'Certificates'],
-  'zone-protection-profile': ['zone_protection_profiles', 'Zone protection profiles'],
-  'bfd-profile': ['bfd_profiles', 'BFD profiles'],
-  'qos-rule': ['qos_rules', 'QoS rules'],
-  'pbf-rule': ['pbf_rules', 'PBF rules'],
-  'decryption-rule': ['decryption_rules', 'Decryption rules'],
-  'tunnel-inspect-rule': ['tunnel_inspect_rules', 'Tunnel inspect rules'],
-  'app-override-rule': ['app_override_rules', 'App override rules'],
-  'authentication-rule': ['authentication_rules', 'Authentication rules'],
-  'dos-rule': ['dos_rules', 'DoS rules'],
-  vlan: ['vlans', 'VLANs'],
-  'virtual-wire': ['virtual_wires', 'Virtual wires'],
-  'gre-tunnel': ['gre_tunnels', 'GRE tunnels'],
-  'dns-proxy': ['dns_proxies', 'DNS proxies'],
-}
-
-function validationTarget(finding: Finding) {
-  return VALIDATION_TARGETS[String(finding.object_type ?? '').toLowerCase()]
-    ?? VALIDATION_TARGETS[String(finding.domain ?? '').toLowerCase()]
-}
-
-function text(value: unknown): string {
-  if (value === null || value === undefined || value === '') return compactValue(value)
-  if (Array.isArray(value)) return value.length ? value.map(text).join(', ') : '(empty list)'
-  if (typeof value === 'object') return 'Structured details'
-  return String(value)
-}
-
-const VALIDATION_ROW_HEIGHT = 56
-const VIRTUAL_OVERSCAN = 8
-const VIRTUAL_THRESHOLD = 50
-// Bounds initial mount before clientHeight is measured so large tables never render thousands of DOM rows.
-const DEFAULT_VIRTUAL_VIEWPORT_HEIGHT = 600
-
-function useVirtualRows<T>(rows: T[], rowHeight: number, resetKey: unknown) {
-  const wrapRef = useRef<HTMLDivElement>(null)
-  const rafRef = useRef<number | null>(null)
-  const [scrollState, setScrollState] = useState({ scrollTop: 0, viewportHeight: 0 })
-
-  useEffect(() => {
-    const element = wrapRef.current
-    if (!element) return
-    if (element.scrollTop) element.scrollTop = 0
-    const nextHeight = element.clientHeight ?? 0
-    setScrollState((current) => (current.scrollTop === 0 && current.viewportHeight === nextHeight ? current : { scrollTop: 0, viewportHeight: nextHeight }))
-  }, [rows, resetKey])
-
-  useEffect(() => () => {
-    if (rafRef.current !== null && typeof cancelAnimationFrame === 'function') {
-      cancelAnimationFrame(rafRef.current)
-    }
-  }, [])
-
-  function onScroll(event: React.UIEvent<HTMLDivElement>) {
-    const target = event.currentTarget
-    const nextTop = target.scrollTop
-    const nextHeight = target.clientHeight
-    const apply = () => {
-      rafRef.current = null
-      setScrollState((current) => (current.scrollTop === nextTop && current.viewportHeight === nextHeight ? current : { scrollTop: nextTop, viewportHeight: nextHeight }))
-    }
-    if (typeof requestAnimationFrame === 'function') {
-      if (rafRef.current !== null) cancelAnimationFrame(rafRef.current)
-      rafRef.current = requestAnimationFrame(apply)
-    } else {
-      apply()
-    }
-  }
-
-  const virtualize = rows.length > VIRTUAL_THRESHOLD
-  const effectiveHeight = (scrollState?.viewportHeight ?? 0) > 0 ? scrollState.viewportHeight : DEFAULT_VIRTUAL_VIEWPORT_HEIGHT
-  const scrollTop = scrollState?.scrollTop ?? 0
-  const startIndex = virtualize ? Math.max(0, Math.floor(scrollTop / rowHeight) - VIRTUAL_OVERSCAN) : 0
-  const endIndex = virtualize ? Math.min(rows.length, Math.ceil((scrollTop + effectiveHeight) / rowHeight) + VIRTUAL_OVERSCAN) : rows.length
-  return {
-    wrapRef,
-    onScroll,
-    startIndex,
-    visibleRows: virtualize ? rows.slice(startIndex, endIndex) : rows,
-    topSpacerHeight: startIndex * rowHeight,
-    bottomSpacerHeight: (rows.length - endIndex) * rowHeight,
-  }
-}
-
-function ValidationSummary({ rows, activeGroup, onGroupChange }: {
-  rows: Finding[]
-  activeGroup: string
-  onGroupChange: (key: string) => void
-}) {
-  const ordered = findingGroups(rows)
-  let errors = 0
-  let warnings = 0
-  for (const row of rows) {
-    const sev = String(row.severity).toLowerCase()
-    if (sev === 'error') errors += 1
-    else if (sev === 'warning') warnings += 1
-  }
-
-  return <section className="validation-summary" aria-label="Validation summary">
-    <div className="validation-counts"><strong>{rows.length} {rows.length === 1 ? 'finding' : 'findings'}</strong><span>{errors} {errors === 1 ? 'error' : 'errors'}</span><span>{warnings} {warnings === 1 ? 'warning' : 'warnings'}</span></div>
-    {!!ordered.length && <div className="validation-groups" aria-label="Finding groups">{ordered.map((group) => {
-      const key = group.key; return (
-        <button type="button" key={key} className={`validation-group ${activeGroup === key ? 'active' : ''}`} aria-pressed={activeGroup === key} onClick={() => onGroupChange(activeGroup === key ? '' : key)}>
-          <span className={`finding-severity severity-${String(group.row.severity ?? 'other').toLowerCase()}`}>{text(group.row.severity || 'Issue')}</span>
-          <span className="finding-group-count">{group.count}</span>
-          <span>{text(group.row.message || group.row.field || group.row.domain || 'Validation finding')}</span>
-        </button>
-      )
-    })}</div>}
-  </section>
-}
-
-function ValidationFilters({ rows, search, scope, severity, activeGroup, onSearch, onScope, onSeverity, onClear }: {
-  rows: Finding[]
-  search: string
-  scope: string
-  severity: string
-  activeGroup: string
-  onSearch: (value: string) => void
-  onScope: (value: string) => void
-  onSeverity: (value: string) => void
-  onClear: () => void
-}) {
-  const scopes = useMemo(
-    () => [...new Set(rows.map((row) => String(row.scope || row.vdom || '')).filter(Boolean))].sort(),
-    [rows],
-  )
-  return <div className="validation-filters" aria-label="Validation filters">
-    <label>Search findings<input value={search} onChange={(event) => onSearch(event.target.value)} placeholder="Search findings" /></label>
-    <label>Severity<select value={severity} onChange={(event) => onSeverity(event.target.value)}><option value="">All severities</option>{[...new Set(['error', 'warning', ...rows.map((row) => String(row.severity ?? '').toLowerCase()).filter(Boolean)])].map((item) => <option key={item} value={item}>{fieldLabel(item)}</option>)}</select></label>
-    <label>Scope<select value={scope} onChange={(event) => onScope(event.target.value)}><option value="">All scopes</option>{scopes.map((item) => <option key={item} value={item}>{item}</option>)}</select></label>
-    <button type="button" className="filter-clear" disabled={!search && !scope && !severity && !activeGroup} onClick={onClear}>Clear filters</button>
-  </div>
-}
-
-function renderValidationRows(
-  visibleRows: Finding[],
-  startIndex: number,
-  selected: Finding | null,
-  grouped: boolean,
-  onSelect: (row: Finding) => void,
-  onNavigate: (row: Finding) => void,
-) {
-  return visibleRows.map((row, offset) => {
-    const index = startIndex + offset
-    const targetInfo = validationTarget(row)
-    return <tr key={`${row.code ?? ''}-${row.domain ?? ''}-${row.object_name ?? ''}-${index}`} className={selected === row ? 'selected' : ''} onClick={() => onSelect(row)}>
-      <td><div className="validation-object-cell"><strong>{text(row.object_name)}</strong>{row.object_name != null && targetInfo != null ? <button type="button" className="finding-inline-link" onClick={(event) => { event.stopPropagation(); onNavigate(row) }}>View object →</button> : null}</div></td>
-      <td>{text(row.scope ?? row.vdom)}</td><td>{text(row.domain)}<br />{text(row.field)}</td>
-      <td><span className={`finding-severity severity-${String(row.severity ?? 'other').toLowerCase()}`}>{text(row.severity ?? 'Issue')}</span></td>
-      {!grouped && <td><button type="button" className="finding-message" onClick={(event) => { event.stopPropagation(); onSelect(row) }}>{text(row.message)}</button></td>}
-    </tr>
-  })
-}
-
-function VirtualizedValidationTable({ rows, selected, onSelect, onNavigate, grouped }: {
-  rows: Finding[]
-  selected: Finding | null
-  onSelect: (row: Finding) => void
-  onNavigate: (row: Finding) => void
-  grouped: boolean
-}) {
-  const { wrapRef, onScroll, startIndex, visibleRows, topSpacerHeight, bottomSpacerHeight } = useVirtualRows(rows, VALIDATION_ROW_HEIGHT, grouped)
-  const colCount = grouped ? 4 : 5
-  return <div ref={wrapRef} className="validation-table-wrap" onScroll={onScroll}><table className="validation-table"><thead><tr><th>Object</th><th>Scope</th><th>Domain / field</th><th>Severity</th>{!grouped && <th>Finding</th>}</tr></thead>
-    <tbody>
-      {topSpacerHeight > 0 && <tr aria-hidden="true" className="report-virtual-spacer"><td colSpan={colCount} style={{ height: `${topSpacerHeight}px` }} /></tr>}
-      {renderValidationRows(visibleRows, startIndex, selected, grouped, onSelect, onNavigate)}
-      {bottomSpacerHeight > 0 && <tr aria-hidden="true" className="report-virtual-spacer"><td colSpan={colCount} style={{ height: `${bottomSpacerHeight}px` }} /></tr>}
-    </tbody></table></div>
-}
-
-function ValidationTable({ rows, selected, onSelect, onNavigate, grouped }: {
-  rows: Finding[]
-  selected: Finding | null
-  onSelect: (row: Finding) => void
-  onNavigate: (row: Finding) => void
-  grouped: boolean
-}) {
-  if (!rows.length) return <p className="validation-empty">No findings match the current filters.</p>
-  if (rows.length > VIRTUAL_THRESHOLD) {
-    return <VirtualizedValidationTable rows={rows} selected={selected} onSelect={onSelect} onNavigate={onNavigate} grouped={grouped} />
-  }
-  return <div className="validation-table-wrap"><table className="validation-table"><thead><tr><th>Object</th><th>Scope</th><th>Domain / field</th><th>Severity</th>{!grouped && <th>Finding</th>}</tr></thead>
-    <tbody>{renderValidationRows(rows, 0, selected, grouped, onSelect, onNavigate)}</tbody></table></div>
-}
-
-function ValidationReport({ data, reportScope, onReportScope, active }: { data: SourcePreviewData; reportScope: string; onReportScope: (scope: string) => void; active: boolean }) {
-  const sections = asRecord(data.sections)
-  const allRows = useMemo(() => asRows(sections.validation), [sections.validation])
-  const [search, setSearch] = useState('')
-  const [severity, setSeverity] = useState('')
-  const [activeGroup, setActiveGroup] = useState('')
-  const [selected, setSelected] = useState<Finding | null>(null)
-  const [target, setTarget] = useState<ValidationTarget | null>(null)
-  const scopes = useMemo(() => [...new Set(allRows.map((row) => String(row.scope || row.vdom || '')).filter(Boolean))], [allRows])
-  const scope = scopes.includes(reportScope) ? reportScope : ''
-  const [requestedScope, setRequestedScope] = useState(reportScope)
-  if (requestedScope !== reportScope) { setRequestedScope(reportScope); setSelected(null); setTarget(null) }
-
-  const matchingRows = useMemo(() => {
-    const query = search.toLowerCase()
-    if (!query && !scope && !severity) return allRows
-    return allRows.filter((row) => {
-      if (scope && (row.scope || row.vdom) !== scope) return false
-      if (severity && String(row.severity || '').toLowerCase() !== severity) return false
-      if (query) return reportSearchText(row).includes(query)
-      return true
-    })
-  }, [allRows, scope, severity, search])
-  const matchingGroups = useMemo(() => findingGroups(matchingRows), [matchingRows])
-  const group = matchingGroups.find((item) => item.key === activeGroup)
-  const filteredRows = useMemo(() => matchingRows.filter((row) => !activeGroup
-    || findingGroupKey(row) === activeGroup), [matchingRows, activeGroup])
-
-  function clearFilters() {
-    setSearch('')
-    onReportScope('')
-    setSeverity('')
-    setActiveGroup('')
-  }
-
-  function navigateToObject(finding: Finding) {
-    const route = validationTarget(finding)
-    if (!route || finding.object_name == null) return
-    const rows = matchingSourceRows(asRows(sections[route[0]]), finding)
-    setSelected(finding)
-    setTarget({ section: route[0], label: route[1], rows: rows.map((row) => safeValue(row)) })
-  }
-
-  return <div className="validation-report">
-    <h3>Config warnings</h3>
-    <ValidationFilters rows={allRows} search={search} scope={scope} severity={severity} activeGroup={group?.key ?? ''} onSearch={(value) => { setSearch(value); setSelected(null) }} onScope={(value) => { onReportScope(value); setSelected(null) }} onSeverity={(value) => { setSeverity(value); setSelected(null) }} onClear={() => { clearFilters(); setSelected(null) }} />
-    <ValidationSummary rows={matchingRows} activeGroup={group?.key ?? ''} onGroupChange={(key) => { setActiveGroup(key); setSelected(null) }} />
-    {group && <p className="validation-group-explanation"><strong>{group.count} affected findings</strong> · {text(group.row.message)}</p>}
-    <div className={`validation-workspace${selected && filteredRows.includes(selected) ? ' has-details' : ''}`}>
-      <ValidationTable rows={filteredRows} selected={selected} grouped={!!group} onSelect={(row) => { setSelected(row); setTarget(null) }} onNavigate={navigateToObject} />
-      {active && selected && filteredRows.includes(selected) && <ReportDetails finding row={selected} target={target} onNavigate={() => navigateToObject(selected)} onClose={() => { setSelected(null); setTarget(null) }} />}
-    </div>
-    {!allRows.length && <p className="validation-empty">No config warnings were reported.</p>}
-    {!!scopes.length && <p className="validation-scope-note">Findings are reported for {scopes.length} {scopes.length === 1 ? 'scope' : 'scopes'}.</p>}
-  </div>
-}
-
-function emptySubsectionMessage(subsection: string): string {
-  const messages: Record<string, string> = {
-    wireless_wtps: 'No managed FortiAPs configured.',
-    wireless_vaps: 'No SSIDs configured.',
-    wtp_profiles: 'No FortiAP profiles configured.',
-    wids_profiles: 'No WIDS profiles configured.',
-    managed_switches: 'No managed FortiSwitches configured.',
-    switch_port_policies: 'No port policies configured.',
-    nac_policies: 'No NAC policies configured.',
-  }
-  return messages[subsection] ?? 'No reported entries in this subsection.'
-}
-
-const SOURCE_ROW_HEIGHT = 30
-const SOURCE_WRAPPED_ROW_HEIGHT = 44
-
-function SourceRowsTable({ rows, columns, selected, hasSource, topology, subsection = '', wrapRows = false, sortCol = null, sortAsc = true, onSort, onSelect }: {
-  rows: Finding[]
-  columns: string[]
-  selected: Finding | null
-  hasSource: boolean
-  topology: boolean
-  subsection?: string
-  wrapRows?: boolean
-  sortCol?: string | null
-  sortAsc?: boolean
-  onSort?: (col: string) => void
-  onSelect: (row: Finding) => void
-}) {
-  const tableColumns: DataTableColumn<Finding>[] = columns.map((key) => {
-    const label = topology && key === 'name' ? 'Interface' : tableColumnLabel(key)
-    const fullLabel = topology && key === 'name' ? 'Interface' : fieldLabel(key)
-    return {
-      key,
-      label,
-      headerTitle: fullLabel,
-      widthPx: estimateColumnWidthPx(key, rows, {
-        label,
-        getValue: (row) => (topology && key === 'name' ? row.display_name ?? row.name : row[key]),
-      }),
-      widthKind: columnWidth(key),
-      mono: isMonoColumn(key),
-      sortable: Boolean(onSort),
-      cellText: (row) => cellSummary(topology && key === 'name' ? row.display_name ?? row.name : row[key]),
-      cellTitle: (row, summaryText) => cellTooltip(topology && key === 'name' ? row.display_name ?? row.name : row[key], summaryText),
-      isMuted: (row) => {
-        const value = topology && key === 'name' ? row.display_name ?? row.name : row[key]
-        if (value == null) return true
-        if (typeof value === 'object' && !Array.isArray(value)) return Object.keys(value).length === 0
-        return false
-      },
-      renderCell: (row, _idx, summaryText) => {
-        const value = topology && key === 'name' ? row.display_name ?? row.name : row[key]
-        const badgeVariant = cellBadgeVariant(key, value)
-        return badgeVariant ? <span className={`fw-badge fw-badge-${badgeVariant}`}>{summaryText}</span> : summaryText
-      },
-    }
-  })
-
-  return (
-    <DataTable
-      rows={rows}
-      columns={tableColumns}
-      rowKey={(row, rowIndex) => `${row.name ?? row.policy_id ?? rowIndex}-${rowIndex}`}
-      rowHeight={wrapRows ? SOURCE_WRAPPED_ROW_HEIGHT : SOURCE_ROW_HEIGHT}
-      wrapRows={wrapRows}
-      resizable
-      selectedRow={selected}
-      onRowClick={(row) => onSelect(row)}
-      rowClassName={(row) => rowSemanticClass(row, subsection)}
-      sortCol={sortCol}
-      sortAsc={sortAsc}
-      onSort={onSort}
-      emptyMessage={hasSource ? 'No rows match the current filters.' : emptySubsectionMessage(subsection)}
-      ariaLabel="Source report rows"
-      wrapClassName="report-table-wrap"
-      tableClassName="report-table fw-table"
-      resetKey={columns}
-    />
-  )
-}
 
 type SectionViewState = {
   search: string
@@ -461,6 +68,8 @@ export function SourceReport({
   initialSection?: string
   allowMigration?: boolean
 }) {
+  const workspace = useWorkspaceOptional()
+  const setWorkspaceMeta = workspace?.setWorkspaceMeta
   const sectionsData = asRecord(data.sections)
   const sections = useMemo(() => reportSections(asRecord(data.sections)), [data.sections])
   const summary = asRecord(data.summary)
@@ -592,6 +201,7 @@ export function SourceReport({
   }, [activeSection, sections, subsectionRows])
   const view = views[activeObjectSection] ?? { search: '' }
   const search = view.search
+  const deferredSearch = useDeferredValue(search)
   const searchCol = view.searchCol ?? '__all__'
   const sortCol = view.sortCol ?? null
   const sortAsc = view.sortAsc ?? true
@@ -616,7 +226,7 @@ export function SourceReport({
   }
   function changeScope(value: string) { setScope(value); setSelectedRow(null) }
   const filteredRows = useMemo(() => {
-    const query = search.toLowerCase()
+    const query = deferredSearch.toLowerCase()
     let rows = subsectionRows
     if (query || effectiveScope || activeSubtype !== 'all') {
       rows = subsectionRows.filter((row) => {
@@ -643,7 +253,7 @@ export function SourceReport({
       })
     }
     return rows
-  }, [subsectionRows, effectiveScope, activeObjectSection, activeSubtype, search, searchCol, sortCol, sortAsc, columns, unifiedInterfaces])
+  }, [subsectionRows, effectiveScope, activeObjectSection, activeSubtype, deferredSearch, searchCol, sortCol, sortAsc, columns, unifiedInterfaces])
   const subtypeTotalCount = activeSubtype === 'all' ? subsectionRows.length : (subtypeTabs.find((item) => item.id === activeSubtype)?.count ?? subsectionRows.length)
   const subsectionCount = search || effectiveScope || activeSubtype !== 'all' ? `${filteredRows.length} of ${subtypeTotalCount}` : subsectionRows.length
   const matchingAuditState =
@@ -791,22 +401,19 @@ export function SourceReport({
   const heroInfo = applianceHeroInfo(data, vendorDisplayName, activeLifecycle, auditData)
   const legendItems = useMemo(() => sectionLegend(activeObjectSection, subsectionRows), [activeObjectSection, subsectionRows])
 
-  useEffect(() => {
-    if (typeof window === 'undefined' || typeof window.addEventListener !== 'function') return
-    const onSelectSection = (event: Event) => {
-      const next = (event as CustomEvent<string>).detail
-      if (next && reportTabs.includes(next)) {
-        if (onSectionChange) onSectionChange(next)
-        else setInternalActiveSection(next)
-        setSelectedRow(null)
-      }
+  const selectedReportRequest = workspace?.selectedReportSection ?? null
+  const [handledSectionSeq, setHandledSectionSeq] = useState(0)
+  if (selectedReportRequest && selectedReportRequest.seq !== handledSectionSeq) {
+    setHandledSectionSeq(selectedReportRequest.seq)
+    if (reportTabs.includes(selectedReportRequest.section)) {
+      if (!onSectionChange) setInternalActiveSection(selectedReportRequest.section)
+      else queueMicrotask(() => onSectionChange(selectedReportRequest.section))
+      setSelectedRow(null)
     }
-    window.addEventListener('fw-select-report-section', onSelectSection)
-    return () => window.removeEventListener('fw-select-report-section', onSelectSection)
-  })
+  }
 
   useEffect(() => {
-    if (typeof window === 'undefined' || typeof window.dispatchEvent !== 'function') return
+    if (!setWorkspaceMeta) return
     const vendorLabel = VENDOR_DISPLAY_NAMES[String(data.vendor ?? '')] || String(data.vendor || 'Configuration')
     const filename = String(data.source_evidence?.source_name || data.acquisition || 'Loaded source')
     const sidebarSections = reportTabs.map((label) => {
@@ -844,28 +451,26 @@ export function SourceReport({
       if (sec.label === 'Overview' || sec.label === 'Security Audit' || sec.label === 'PM Lookup' || sec.label === 'Convert / Migrate' || sec.label === 'Diagnostics & Coverage') return true
       return sec.count !== 0
     })
-    window.dispatchEvent(new CustomEvent('fw-workspace-meta', {
-      detail: {
-        vendorLabel,
-        filename,
-        errors: errorCount,
-        warnings: warningCount,
-        activeSection,
-        activeSubsectionLabel: activeObjectSection === 'policy_lookup'
-          ? 'Policy Lookup'
-          : activeObjectSection === 'route_lookup'
-            ? 'Route Lookup'
-            : activeObjectSection === 'ssl_to_ipsec'
-              ? 'SSL-to-IPSec Assistant'
-              : activeObjectSection === 'config_warnings'
-                ? 'Config Warnings'
-                : unifiedInterfaces
-                  ? 'Interface Topology'
-                  : fieldLabel(activeObjectSection),
-        reportSections: sidebarSections,
-      },
-    }))
-  }, [data.vendor, data.source_evidence, data.acquisition, activeSection, activeObjectSection, unifiedInterfaces, counts, errorCount, warningCount, sections, reportTabs, matchingPmData, auditData, validationRows.length])
+    setWorkspaceMeta({
+      vendorLabel,
+      filename,
+      errors: errorCount,
+      warnings: warningCount,
+      activeSection,
+      activeSubsectionLabel: activeObjectSection === 'policy_lookup'
+        ? 'Policy Lookup'
+        : activeObjectSection === 'route_lookup'
+          ? 'Route Lookup'
+          : activeObjectSection === 'ssl_to_ipsec'
+            ? 'SSL-to-IPSec Assistant'
+            : activeObjectSection === 'config_warnings'
+              ? 'Config Warnings'
+              : unifiedInterfaces
+                ? 'Interface Topology'
+                : fieldLabel(activeObjectSection),
+      reportSections: sidebarSections,
+    })
+  }, [data.vendor, data.source_evidence, data.acquisition, activeSection, activeObjectSection, unifiedInterfaces, counts, errorCount, warningCount, sections, reportTabs, matchingPmData, auditData, validationRows.length, setWorkspaceMeta])
 
   function renderOverviewMetric(item: OverviewMetric) {
     const className = `fw-summary-tile${item.tone ? ` is-${item.tone}` : ''}${item.section ? '' : ' is-static'}`

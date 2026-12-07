@@ -1,36 +1,36 @@
-import { restoreWorkspace, saveWorkspace } from '../../storage/workspaceStore'
 import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { AlertBox } from '../../components/common/AlertBox'
-import { Button } from '../../components/common/Button'
 import { ErrorBanner } from '../../components/common/ErrorBanner'
 import { LoadingState } from '../../components/common/LoadingState'
 import type { WorkspaceTopbarActions } from '../../components/layout/PageHeader'
 import type { WorkspaceMode } from '../../components/layout/Sidebar'
-import { FileUpload } from './FileUpload'
-import { LiveCollection, type CollectionResult } from './LiveCollection'
-import { VendorSelect } from './VendorSelect'
-import { SourceReport } from '../report/SourceReport'
-import { QuickSearchModal } from '../report/QuickSearchModal'
-import { TsfExplorer } from '../tsf/TsfExplorer'
+import { useWorkspaceOptional } from '../../context/useWorkspace'
+import { restoreWorkspace, saveWorkspace } from '../../storage/workspaceStore'
+import { saveBlobWithFallback } from '../../utils/desktop'
 import { deleteTsfSession, fetchTsfProgress, uploadTsfArchive } from '../tsf/tsfApi'
 import type { TsfSessionInfo } from '../tsf/types'
-import { downloadSourceWorkbook, loadSourceVendors, previewSource, rememberSourceDigest } from './sourceApi'
 import { detectUploadKind } from './autoDetect'
+import type { CollectionResult } from './LiveCollection'
+import { downloadSourceWorkbook, loadSourceVendors, previewSource, rememberSourceDigest } from './sourceApi'
+import { SourceIntakeView } from './SourceIntakeView'
+import { WorkspaceRouter } from './WorkspaceRouter'
 import type { SourcePreviewData, SourceVendor, SourceVendorOption } from './types'
-import { saveBlobWithFallback } from '../../utils/desktop'
-import { ConfigChatWidget } from '../chat/ConfigChatWidget'
-import { ConfigurationSanitizerPanel } from '../sanitizer/ConfigurationSanitizerPanel'
-import { UNIFIED_PAIR_CATALOG } from '../migration/unifiedMigrationAdapter'
-import { UnifiedMigrationWorkflow } from '../migration/UnifiedMigrationWorkflow'
 import './SourceConfiguration.css'
 
 export type WorkflowView = WorkspaceMode
 
+const VENDOR_LABELS: Record<string, string> = {
+  palo_alto: 'Palo Alto PAN-OS',
+  fortigate: 'FortiGate FortiOS',
+  checkpoint: 'Check Point',
+  cisco_asa: 'Cisco ASA',
+  juniper_srx: 'Juniper SRX',
+}
+
 export function SourceConfiguration({
-  view = 'report',
-  liveDeviceAccess = false,
-  tsfMaxZipMb = 500,
-  maxUploadMb = 500,
+  view: viewProp,
+  liveDeviceAccess: liveDeviceAccessProp,
+  tsfMaxZipMb: tsfMaxZipMbProp,
+  maxUploadMb: maxUploadMbProp,
   onViewChange,
   onWorkspaceActionsChange,
   onSidebarSlotChange,
@@ -43,6 +43,15 @@ export function SourceConfiguration({
   onWorkspaceActionsChange?: (actions: WorkspaceTopbarActions | null) => void
   onSidebarSlotChange?: (slot: { content: ReactNode; widthPx?: number | null } | null) => void
 }) {
+  const workspace = useWorkspaceOptional()
+  const view = viewProp ?? workspace?.activeMode ?? 'report'
+  const liveDeviceAccess = liveDeviceAccessProp ?? workspace?.liveDeviceAccess ?? false
+  const tsfMaxZipMb = tsfMaxZipMbProp ?? workspace?.tsfMaxZipMb ?? 500
+  const maxUploadMb = maxUploadMbProp ?? workspace?.maxUploadMb ?? 500
+  const handleViewChange = onViewChange ?? workspace?.setActiveMode
+  const handleActionsChange = onWorkspaceActionsChange ?? workspace?.setWorkspaceActions
+  const handleSidebarSlotChange = onSidebarSlotChange ?? workspace?.setSidebarSlot
+
   const maxConfigUploadBytes = maxUploadMb * 1024 * 1024
   const [vendor, setVendor] = useState<SourceVendor>('')
   const [file, setFile] = useState<File | null>(null)
@@ -125,45 +134,32 @@ export function SourceConfiguration({
     }
   }, [workspaceReady, preview])
 
+  const setWorkspaceMeta = workspace?.setWorkspaceMeta
+
   useEffect(() => {
-    if (typeof window === 'undefined' || typeof window.dispatchEvent !== 'function') return
+    if (!setWorkspaceMeta) return
     if (tsfSession) {
-      window.dispatchEvent(new CustomEvent('fw-workspace-meta', {
-        detail: {
-          vendorLabel: 'Palo Alto TSF',
-          filename: tsfSession.filename,
-          activeSection: 'TSF Explorer',
-          reportSections: [{ label: 'TSF Explorer', count: tsfSession.totalFiles }],
-        },
-      }))
+      setWorkspaceMeta({
+        vendorLabel: 'Palo Alto TSF',
+        filename: tsfSession.filename,
+        activeSection: 'TSF Explorer',
+        reportSections: [{ label: 'TSF Explorer', count: tsfSession.totalFiles }],
+      })
       return
     }
     if (!preview) {
-      window.dispatchEvent(new CustomEvent('fw-workspace-meta', { detail: null }))
+      setWorkspaceMeta(null)
       return
     }
     if (view === 'migration') {
-      const label = vendor === 'palo_alto'
-        ? 'Palo Alto PAN-OS'
-        : vendor === 'fortigate'
-          ? 'FortiGate FortiOS'
-          : vendor === 'checkpoint'
-            ? 'Check Point'
-            : vendor === 'cisco_asa'
-              ? 'Cisco ASA'
-              : vendor === 'juniper_srx'
-                ? 'Juniper SRX'
-                : 'Firewall'
-      window.dispatchEvent(new CustomEvent('fw-workspace-meta', {
-        detail: {
-          vendorLabel: label,
-          filename: String(preview.source_evidence?.source_name || file?.name || 'config'),
-          activeSection: 'Convert Config',
-          reportSections: [],
-        },
-      }))
+      setWorkspaceMeta({
+        vendorLabel: VENDOR_LABELS[vendor] ?? 'Firewall',
+        filename: String(preview.source_evidence?.source_name || file?.name || 'config'),
+        activeSection: 'Convert Config',
+        reportSections: [],
+      })
     }
-  }, [preview, tsfSession, view, vendor, file])
+  }, [preview, tsfSession, view, vendor, file, setWorkspaceMeta])
 
   useEffect(() => {
     if (!liveDeviceAccess || view !== 'collect' || collectVendors !== null) return
@@ -288,7 +284,7 @@ export function SourceConfiguration({
     }
     setTsfSession(null)
     setTsfProgress(null)
-    onSidebarSlotChange?.(null)
+    handleSidebarSlotChange?.(null)
     void saveWorkspace({ deterministicDraft: null, artifact: null }).catch((cause) => setError(String(cause)))
     setLoading(false)
     setPreview(null)
@@ -298,7 +294,7 @@ export function SourceConfiguration({
     setFile(nextFile)
     clearAnalysis()
     if (nextFile && openMigration) {
-      onViewChange?.('migration')
+      handleViewChange?.('migration')
     }
     setError(null)
     if (nextFile) void analyse(nextFile)
@@ -311,7 +307,7 @@ export function SourceConfiguration({
     }
     setError(null)
     setVendor(resolvedVendor)
-    onViewChange?.('report')
+    handleViewChange?.('report')
     setPreview({ ...result.preview, vendor: resolvedVendor, acquisition: 'Live collection' })
   }
 
@@ -352,12 +348,12 @@ export function SourceConfiguration({
   }, [previewId, preview, vendor, excelProfile, file])
 
   useEffect(() => {
-    if (!onWorkspaceActionsChange) return
+    if (!handleActionsChange) return
     if (!preview) {
-      onWorkspaceActionsChange(null)
+      handleActionsChange(null)
       return
     }
-    onWorkspaceActionsChange({
+    handleActionsChange({
       canSearch,
       excelProfile,
       exporting,
@@ -368,7 +364,7 @@ export function SourceConfiguration({
       onExportExcel: () => void exportWorkbook(),
     })
   }, [
-    onWorkspaceActionsChange,
+    handleActionsChange,
     preview,
     canSearch,
     excelProfile,
@@ -379,298 +375,69 @@ export function SourceConfiguration({
   ])
 
   useEffect(() => () => {
-    onWorkspaceActionsChange?.(null)
-  }, [onWorkspaceActionsChange])
+    handleActionsChange?.(null)
+  }, [handleActionsChange])
 
   if (!workspaceReady) return <LoadingState label="Restoring browser workspace…" />
 
-  const vendorDisplay = vendor === 'palo_alto'
-    ? 'Palo Alto PAN-OS'
-    : vendor === 'fortigate'
-      ? 'FortiGate FortiOS'
-      : vendor === 'checkpoint'
-        ? 'Check Point'
-        : vendor === 'cisco_asa'
-          ? 'Cisco ASA'
-          : vendor === 'juniper_srx'
-            ? 'Juniper SRX'
-            : 'Firewall'
-
-  const fortigatePairs = UNIFIED_PAIR_CATALOG.filter((item) => item.sourceVendor === 'fortigate')
-  const paloAltoPairs = UNIFIED_PAIR_CATALOG.filter((item) => item.sourceVendor === 'palo_alto')
+  const vendorDisplay = VENDOR_LABELS[vendor] ?? 'Firewall'
   const activeCollectVendor = collectVendors?.find((item) => item.vendor_id === collectVendorId) ?? collectVendors?.[0]
+  const showIntake = !preview && !tsfSession && (view === 'report' || view === 'collect' || view === 'migration')
 
   return (
     <main className="feature-content">
-      {!preview && !tsfSession && view === 'report' && (
-        <section id="source-configuration" className="source-configuration fw-landing-panel" aria-label="Source configuration">
-          <div className="fw-landing-header">
-            <div className="fw-landing-eyebrow">Mode 1 · Read Config</div>
-            <h2 className="fw-landing-title">Inspect firewall configurations</h2>
-            <p className="fw-landing-desc">
-              Audit policies, objects, interfaces, VPNs, and security posture from an exported config or TSF archive.
-            </p>
-          </div>
-
-          <FileUpload
-            maxBytes={maxConfigUploadBytes}
-            maxBytesForFile={(selected) =>
-              detectUploadKind(selected.name) === 'tsf'
-                ? tsfMaxZipMb * 1024 * 1024
-                : maxConfigUploadBytes
-            }
-            file={file}
-            onChange={updateFile}
-            title="Drop a config file or TSF archive here"
-            helpText={`Auto-detects vendor · Configs up to ${maxUploadMb} MB · TSF up to ${tsfMaxZipMb} MB · Processed in memory only`}
-          >
-            {loading ? (
-              tsfProgress ? (
-                <div className="tsf-upload-progress" role="status" aria-live="polite">
-                  <div className="tsf-progress-track">
-                    <div
-                      className="tsf-progress-fill"
-                      style={{ width: `${Math.round(Math.max(0.03, Math.min(1, tsfProgress.progress)) * 100)}%` }}
-                    />
-                  </div>
-                  <div className="tsf-progress-meta">
-                    <span>{tsfProgress.message}</span>
-                    <span>{Math.round(tsfProgress.progress * 100)}%</span>
-                  </div>
-                </div>
-              ) : (
-                <LoadingState label="Detecting vendor and preparing configuration inventory…" />
-              )
-            ) : error ? (
-              <>
-                <ErrorBanner message={error} />
-                <Button type="button" className="text-button" onClick={() => void analyse()}>Retry</Button>
-              </>
-            ) : null}
-          </FileUpload>
-
-          <div className="fw-supported-strip" aria-label="Supported configuration formats">
-            <span className="fw-supported-label">Supported formats</span>
-            <div className="fw-supported-chips">
-              <span className="fw-supported-chip"><strong>PAN-OS</strong> <code>.xml</code></span>
-              <span className="fw-supported-chip"><strong>FortiGate</strong> <code>.conf · .cfg · .txt</code></span>
-              <span className="fw-supported-chip"><strong>Check Point</strong> <code>initial · .json · .txt · .cfg</code></span>
-              <span className="fw-supported-chip"><strong>Cisco ASA</strong> <code>.cfg · .txt · .conf</code></span>
-              <span className="fw-supported-chip"><strong>Juniper SRX</strong> <code>.set · .txt · .conf</code></span>
-              <span className="fw-supported-chip"><strong>PA TSF</strong> <code>.zip · .tgz · .tar.gz</code></span>
-            </div>
-          </div>
-        </section>
-      )}
-
-      {!preview && !tsfSession && view === 'collect' && (
-        <section id="live-collection-panel" className="source-configuration fw-landing-panel" aria-label="Live device collection">
-          <div className="fw-landing-header">
-            <div className="fw-landing-eyebrow">Mode 2 · Live Collect</div>
-            <h2 className="fw-landing-title">Collect configuration from a live firewall</h2>
-            <p className="fw-landing-desc">
-              Connect read-only to a supported firewall appliance to retrieve its running configuration, open the full analysis report, and save a reusable JSON snapshot.
-            </p>
-          </div>
-
-          {!liveDeviceAccess ? (
-            <div className="fw-mode-notice">
-              <AlertBox tone="info" title="Available in Local / Desktop mode only">
-                <p>
-                  Live device collection is disabled in public web mode because it requires direct loopback access (<code>WEB_MODE=local</code>). Use Read Config to upload an exported configuration or snapshot instead.
-                </p>
-              </AlertBox>
-              <div className="fw-landing-actions">
-                <Button type="button" variant="secondary" onClick={() => onViewChange?.('report')}>
-                  Switch to Read Config
-                </Button>
-              </div>
-            </div>
-          ) : collectVendorsError ? (
-            <ErrorBanner message={collectVendorsError} />
-          ) : collectVendors === null ? (
-            <LoadingState label="Loading live collection connectors…" />
-          ) : collectVendors.length === 0 ? (
-            <AlertBox tone="warn" title="No live collection connectors available">
-              <p>No vendors reported live collection support on this server.</p>
-            </AlertBox>
-          ) : (
-            <div className="fw-collect-body">
-              <VendorSelect
-                value={activeCollectVendor?.vendor_id ?? ''}
-                onChange={setCollectVendorId}
-                vendors={collectVendors}
-              />
-              <LiveCollection
-                vendor={activeCollectVendor}
-                onCollected={handleCollected}
-              />
-            </div>
-          )}
-        </section>
-      )}
-
-      {!preview && !tsfSession && view === 'migration' && (
-        <section id="convert-config-panel" className="source-configuration fw-landing-panel" aria-label="Convert configuration">
-          <div className="fw-landing-header">
-            <div className="fw-landing-eyebrow">Mode 3 · Convert Config</div>
-            <h2 className="fw-landing-title">Convert firewall configurations</h2>
-            <p className="fw-landing-desc">
-              Upload a FortiGate or Palo Alto PAN-OS configuration to jump straight into target platform selection, interface/zone mapping, and target CLI/JSON generation.
-            </p>
-          </div>
-
-          <div className="fw-migration-pairs-grid" aria-label="Supported migration pairs">
-            <div className="vendor-card">
-              <div className="vendor-card-head">
-                <div>
-                  <h3>From FortiGate (.conf · .cfg · .txt)</h3>
-                  <p>Convert FortiOS policies, objects, NAT, routes, and VPNs</p>
-                </div>
-                <span className="fw-badge fw-badge-warn">{fortigatePairs.length} targets</span>
-              </div>
-              <div className="vendor-card-meta">
-                {fortigatePairs.map((pair) => (
-                  <span key={pair.id} className="fw-badge fw-badge-muted">{pair.targetLabel}</span>
-                ))}
-              </div>
-            </div>
-
-            <div className="vendor-card">
-              <div className="vendor-card-head">
-                <div>
-                  <h3>From Palo Alto PAN-OS (.xml)</h3>
-                  <p>Convert PAN-OS security rules, objects, zones, NAT, and VPNs</p>
-                </div>
-                <span className="fw-badge fw-badge-info">{paloAltoPairs.length} targets</span>
-              </div>
-              <div className="vendor-card-meta">
-                {paloAltoPairs.map((pair) => (
-                  <span key={pair.id} className="fw-badge fw-badge-muted">{pair.targetLabel}</span>
-                ))}
-              </div>
-            </div>
-          </div>
-
-          <FileUpload
-            maxBytes={maxConfigUploadBytes}
-            file={file}
-            onChange={(nextFile) => updateFile(nextFile, true)}
-            title="Drop source configuration (.xml, .conf, .cfg, .txt) to start conversion"
-            helpText={`FortiGate or Palo Alto PAN-OS configs up to ${maxUploadMb} MB · Opens directly on Convert / Migrate`}
-          >
-            {loading ? (
-              <LoadingState label="Detecting vendor and preparing conversion workspace…" />
-            ) : error ? (
-              <>
-                <ErrorBanner message={error} />
-                <Button type="button" className="text-button" onClick={() => void analyse()}>Retry</Button>
-              </>
-            ) : null}
-          </FileUpload>
-
-          {liveDeviceAccess && (
-            <div className="fw-landing-actions">
-              <Button
-                type="button"
-                variant="secondary"
-                className="button-compact"
-                onClick={() => onViewChange?.('collect')}
-              >
-                Or collect from a live device
-              </Button>
-            </div>
-          )}
-        </section>
-      )}
-
-      {!preview && !tsfSession && view === 'sanitize' && (
-        <ConfigurationSanitizerPanel
-          onOpenSanitized={(nextFile) => {
-            onViewChange?.('report')
-            updateFile(nextFile, false)
-          }}
+      {showIntake && (
+        <SourceIntakeView
+          view={view}
+          file={file}
+          loading={loading}
+          error={error}
+          tsfProgress={tsfProgress}
+          maxUploadMb={maxUploadMb}
+          tsfMaxZipMb={tsfMaxZipMb}
+          maxConfigUploadBytes={maxConfigUploadBytes}
+          liveDeviceAccess={liveDeviceAccess}
+          collectVendors={collectVendors}
+          collectVendorsError={collectVendorsError}
+          activeCollectVendor={activeCollectVendor}
+          onSelectCollectVendor={setCollectVendorId}
+          onCollected={handleCollected}
+          onSelectFile={updateFile}
+          onRetry={() => void analyse()}
+          onSwitchView={(nextView) => handleViewChange?.(nextView)}
         />
       )}
 
-      {tsfSession && (
-        <div className="workflow-panel">
-          <TsfExplorer
-            key={tsfSession.sessionId}
-            session={tsfSession}
-            onSidebarSlotChange={onSidebarSlotChange}
-          />
-        </div>
-      )}
-
-      {preview && view === 'migration' && (
-        <div className="workflow-panel">
-          {(vendor === 'fortigate' || vendor === 'palo_alto') && preview.source_evidence ? (
-            <UnifiedMigrationWorkflow
-              key={previewId}
-              preview={preview}
-              sourceEvidence={preview.source_evidence}
-              sourceKey={preview.source_digest || String(preview.source_evidence.source_name || preview.vendor)}
-              onSidebarSlotChange={onSidebarSlotChange}
-              onSwitchToReadConfig={() => onViewChange?.('report')}
-            />
-          ) : (
-            <section className="source-configuration fw-landing-panel" aria-label="Convert configuration unavailable">
-              <AlertBox tone="info" title={`Conversion is not available for ${vendorDisplay}`}>
-                <p>
-                  Configuration conversion currently supports FortiGate and Palo Alto PAN-OS source configurations. You can still inspect this configuration in Read Config.
-                </p>
-              </AlertBox>
-              <div className="fw-landing-actions">
-                <Button type="button" variant="secondary" onClick={() => onViewChange?.('report')}>
-                  Inspect in Read Config
-                </Button>
-              </div>
-            </section>
-          )}
-        </div>
-      )}
-
-      {preview && view !== 'migration' && (
-        <div className="workflow-panel">
-          <SourceReport
-            key={previewId}
-            data={preview}
-            initialSection="Overview"
-            allowMigration={false}
-            liveDeviceAccess={liveDeviceAccess}
-            excelProfile={excelProfile}
-            onExcelProfileChange={setExcelProfile}
-            exporting={exporting}
-            exportStatus={exportStatus}
-            onDismissExportStatus={() => setExportStatus('')}
-            exportError={exportError}
-            onExport={() => void exportWorkbook()}
-          />
-        </div>
-      )}
+      <WorkspaceRouter
+        view={view}
+        preview={preview}
+        previewId={previewId}
+        vendor={vendor}
+        vendorDisplay={vendorDisplay}
+        filename={String(preview?.source_evidence?.source_name || file?.name || 'config')}
+        tsfSession={tsfSession}
+        liveDeviceAccess={liveDeviceAccess}
+        canSearch={canSearch}
+        searchOpen={searchOpen}
+        onCloseSearch={() => setSearchOpen(false)}
+        chatOpen={chatOpen}
+        onChatOpenChange={setChatOpen}
+        excelProfile={excelProfile}
+        onExcelProfileChange={setExcelProfile}
+        exporting={exporting}
+        exportStatus={exportStatus}
+        onDismissExportStatus={() => setExportStatus('')}
+        exportError={exportError}
+        onExport={() => void exportWorkbook()}
+        onViewChange={(nextView) => handleViewChange?.(nextView)}
+        onOpenSanitized={(nextFile) => {
+          handleViewChange?.('report')
+          updateFile(nextFile, false)
+        }}
+        onSidebarSlotChange={handleSidebarSlotChange}
+      />
 
       {error && preview && <ErrorBanner message={error} />}
-
-      {preview && canSearch && preview.source_evidence && (
-        <QuickSearchModal
-          open={searchOpen}
-          onClose={() => setSearchOpen(false)}
-          vendor={vendor}
-          sourceEvidence={preview.source_evidence}
-        />
-      )}
-
-      {preview && (
-        <ConfigChatWidget
-          vendor={vendorDisplay}
-          filename={String(preview.source_evidence?.source_name || file?.name || 'config')}
-          preview={preview}
-          open={chatOpen}
-          onOpenChange={setChatOpen}
-          hideFloatingTrigger
-        />
-      )}
     </main>
   )
 }

@@ -66,17 +66,18 @@
   display: flex;
   flex-direction: column;
   gap: 16px;
+  padding-top: clamp(var(--space-5), 5vh, 44px);
 }
 
 .fw-landing-header {
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: 6px;
 }
 
 .fw-landing-eyebrow {
   font-family: var(--font-mono);
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 700;
   text-transform: uppercase;
   letter-spacing: 0.06em;
@@ -85,8 +86,9 @@
 
 .fw-landing-title {
   margin: 0;
-  font-size: 20px;
+  font-size: 24px;
   font-weight: 700;
+  line-height: 1.25;
   color: var(--text-heading);
   letter-spacing: -0.02em;
 }

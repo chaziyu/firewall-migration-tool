@@ -1,4 +1,6 @@
 import type { ReactNode } from 'react'
+import { Button } from '../common/Button'
+import { ThemeColorPicker } from './ThemeColorPicker'
 import { UpdateChecker } from './UpdateChecker'
 import { ZoomControl } from './ZoomControl'
 import styles from './Sidebar.module.css'
@@ -92,6 +94,8 @@ function renderSidebarBody({
   activeMode = 'report',
   onSelectMode,
   liveDeviceAccess = false,
+  theme,
+  onToggleTheme,
 }: {
   collapsed: boolean
   onToggleCollapse?: () => void
@@ -103,6 +107,8 @@ function renderSidebarBody({
   activeMode?: WorkspaceMode
   onSelectMode?: (mode: WorkspaceMode) => void
   liveDeviceAccess?: boolean
+  theme?: 'light' | 'dark'
+  onToggleTheme?: () => void
 }) {
   const visibleSections = (workspaceMeta?.reportSections ?? []).filter(
     (sec) => sec.count !== 0 || KEEP_ZERO_COUNT_SECTIONS.has(sec.label),
@@ -233,6 +239,30 @@ function renderSidebarBody({
             {!collapsed && <span>Load new config</span>}
           </button>
         )}
+        {!collapsed && theme && onToggleTheme && (
+          <div className={styles.sidebarThemeRow}>
+            <ThemeColorPicker theme={theme} />
+            <Button
+              variant="secondary"
+              className={`theme-toggle ${styles.sidebarThemeToggle}`}
+              type="button"
+              onClick={onToggleTheme}
+              aria-pressed={theme === 'dark'}
+            >
+              {theme === 'dark' ? (
+                <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                  <circle cx="12" cy="12" r="4" />
+                  <path d="M12 2v2m0 16v2M4.9 4.9l1.4 1.4m11.4 11.4 1.4 1.4M2 12h2m16 0h2M4.9 19.1l1.4-1.4m11.4-1.4 1.4-1.4" />
+                </svg>
+              ) : (
+                <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                  <path d="M20 15a8 8 0 1 1-11-11 7 7 0 0 0 11 11Z" />
+                </svg>
+              )}
+              <span>{theme === 'dark' ? 'Light' : 'Dark'}</span>
+            </Button>
+          </div>
+        )}
         <ZoomControl collapsed={collapsed} bindShortcuts={!isDrawer} className={styles.sidebarZoom} />
         <UpdateChecker collapsed={collapsed} />
       </div>
@@ -253,6 +283,8 @@ export function Sidebar({
   activeMode,
   onSelectMode,
   liveDeviceAccess,
+  theme,
+  onToggleTheme,
 }: {
   collapsed?: boolean
   onToggleCollapse?: () => void
@@ -266,6 +298,8 @@ export function Sidebar({
   activeMode?: WorkspaceMode
   onSelectMode?: (mode: WorkspaceMode) => void
   liveDeviceAccess?: boolean
+  theme?: 'light' | 'dark'
+  onToggleTheme?: () => void
 }) {
   const sidebarStyle = !collapsed && sidebarWidthPx ? { width: `min(${sidebarWidthPx}px, 38vw)` } : undefined
 
@@ -282,6 +316,8 @@ export function Sidebar({
           activeMode,
           onSelectMode,
           liveDeviceAccess,
+          theme,
+          onToggleTheme,
         })}
       </aside>
       {mobileOpen && (
@@ -295,6 +331,8 @@ export function Sidebar({
               sidebarContent,
               activeMode,
               liveDeviceAccess,
+              theme,
+              onToggleTheme,
               onSelectMode: onSelectMode
                 ? (mode) => {
                     onSelectMode(mode)

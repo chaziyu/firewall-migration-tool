@@ -1,0 +1,175 @@
+import { lazy, Suspense, type ReactNode } from 'react'
+import { AlertBox } from '../../components/common/AlertBox'
+import { Button } from '../../components/common/Button'
+import { LoadingState } from '../../components/common/LoadingState'
+import type { WorkspaceMode } from '../../components/layout/Sidebar'
+import type { TsfSessionInfo } from '../tsf/types'
+import type { SourcePreviewData, SourceVendor } from './types'
+
+const SourceReport = lazy(() =>
+  import('../report/SourceReport').then((m) => ({ default: m.SourceReport })),
+)
+const UnifiedMigrationWorkflow = lazy(() =>
+  import('../migration/UnifiedMigrationWorkflow').then((m) => ({ default: m.UnifiedMigrationWorkflow })),
+)
+const TsfExplorer = lazy(() =>
+  import('../tsf/TsfExplorer').then((m) => ({ default: m.TsfExplorer })),
+)
+const ConfigurationSanitizerPanel = lazy(() =>
+  import('../sanitizer/ConfigurationSanitizerPanel').then((m) => ({ default: m.ConfigurationSanitizerPanel })),
+)
+const QuickSearchModal = lazy(() =>
+  import('../report/QuickSearchModal').then((m) => ({ default: m.QuickSearchModal })),
+)
+const ConfigChatWidget = lazy(() =>
+  import('../chat/ConfigChatWidget').then((m) => ({ default: m.ConfigChatWidget })),
+)
+
+export type WorkspaceRouterProps = {
+  view: WorkspaceMode
+  preview: SourcePreviewData | null
+  previewId: string
+  vendor: SourceVendor
+  vendorDisplay: string
+  filename: string
+  tsfSession: TsfSessionInfo | null
+  liveDeviceAccess: boolean
+  canSearch: boolean
+  searchOpen: boolean
+  onCloseSearch: () => void
+  chatOpen: boolean
+  onChatOpenChange: (open: boolean) => void
+  excelProfile: 'fast' | 'full'
+  onExcelProfileChange: (profile: 'fast' | 'full') => void
+  exporting: boolean
+  exportStatus: string
+  onDismissExportStatus: () => void
+  exportError: string | null
+  onExport: () => void
+  onViewChange: (view: WorkspaceMode) => void
+  onOpenSanitized: (file: File) => void
+  onSidebarSlotChange?: (slot: { content: ReactNode; widthPx?: number | null } | null) => void
+}
+
+export function WorkspaceRouter({
+  view,
+  preview,
+  previewId,
+  vendor,
+  vendorDisplay,
+  filename,
+  tsfSession,
+  liveDeviceAccess,
+  canSearch,
+  searchOpen,
+  onCloseSearch,
+  chatOpen,
+  onChatOpenChange,
+  excelProfile,
+  onExcelProfileChange,
+  exporting,
+  exportStatus,
+  onDismissExportStatus,
+  exportError,
+  onExport,
+  onViewChange,
+  onOpenSanitized,
+  onSidebarSlotChange,
+}: WorkspaceRouterProps) {
+  return (
+    <>
+      {!preview && !tsfSession && view === 'sanitize' && (
+        <Suspense fallback={<LoadingState label="Loading configuration sanitizer…" />}>
+          <ConfigurationSanitizerPanel onOpenSanitized={onOpenSanitized} />
+        </Suspense>
+      )}
+
+      {tsfSession && (
+        <div className="workflow-panel">
+          <Suspense fallback={<LoadingState label="Loading TSF Explorer…" />}>
+            <TsfExplorer
+              key={tsfSession.sessionId}
+              session={tsfSession}
+              onSidebarSlotChange={onSidebarSlotChange}
+            />
+          </Suspense>
+        </div>
+      )}
+
+      {preview && view === 'migration' && (
+        <div className="workflow-panel">
+          {(vendor === 'fortigate' || vendor === 'palo_alto') && preview.source_evidence ? (
+            <Suspense fallback={<LoadingState label="Loading migration workflow…" />}>
+              <UnifiedMigrationWorkflow
+                key={previewId}
+                preview={preview}
+                sourceEvidence={preview.source_evidence}
+                sourceKey={preview.source_digest || String(preview.source_evidence.source_name || preview.vendor)}
+                onSidebarSlotChange={onSidebarSlotChange}
+                onSwitchToReadConfig={() => onViewChange('report')}
+              />
+            </Suspense>
+          ) : (
+            <section className="source-configuration fw-landing-panel" aria-label="Convert configuration unavailable">
+              <AlertBox tone="info" title={`Conversion is not available for ${vendorDisplay}`}>
+                <p>
+                  Configuration conversion currently supports FortiGate and Palo Alto PAN-OS source configurations. You can still inspect this configuration in Read Config.
+                </p>
+              </AlertBox>
+              <div className="fw-landing-actions">
+                <Button type="button" variant="secondary" onClick={() => onViewChange('report')}>
+                  Inspect in Read Config
+                </Button>
+              </div>
+            </section>
+          )}
+        </div>
+      )}
+
+      {preview && view !== 'migration' && (
+        <div className="workflow-panel">
+          <Suspense fallback={<LoadingState label="Loading configuration report…" />}>
+            <SourceReport
+              key={previewId}
+              data={preview}
+              initialSection="Overview"
+              allowMigration={false}
+              liveDeviceAccess={liveDeviceAccess}
+              excelProfile={excelProfile}
+              onExcelProfileChange={onExcelProfileChange}
+              exporting={exporting}
+              exportStatus={exportStatus}
+              onDismissExportStatus={onDismissExportStatus}
+              exportError={exportError}
+              onExport={onExport}
+            />
+          </Suspense>
+        </div>
+      )}
+
+      {preview && canSearch && preview.source_evidence && searchOpen && (
+        <Suspense fallback={null}>
+          <QuickSearchModal
+            open={searchOpen}
+            onClose={onCloseSearch}
+            vendor={vendor}
+            sourceEvidence={preview.source_evidence}
+          />
+        </Suspense>
+      )}
+
+      {preview && chatOpen && (
+        <Suspense fallback={null}>
+          <ConfigChatWidget
+            vendor={vendorDisplay}
+            filename={filename}
+            preview={preview}
+            open={chatOpen}
+            onOpenChange={onChatOpenChange}
+            hideFloatingTrigger
+          />
+        </Suspense>
+      )}
+    </>
+  )
+}

@@ -73,6 +73,9 @@ export function createHookHarness() {
       }
       return slots[index].value
     },
+    useDeferredValue(value) {
+      return value
+    },
     useCallback(callback, dependencies) {
       return hooks.useMemo(() => callback, dependencies)
     },
@@ -117,6 +120,17 @@ export function createSourceReportMocks(hooks, overrides = {}) {
     '../../components/common/KeyValueGrid': { KeyValueGrid },
     './reportPresentation': presentation,
   }).SingletonPropertyGrid
+  const validationModule = loadCjs('../src/features/report/ValidationFindingsView.tsx', {
+    react: hooks,
+    'react/jsx-runtime': jsxRuntime,
+    './reportPresentation': presentation,
+    './ReportDetails': {},
+  })
+  const SourceRowsTable = loadCjs('../src/features/report/SourceRowsTable.tsx', {
+    'react/jsx-runtime': jsxRuntime,
+    '../../components/common/DataTable': { DataTable },
+    './reportPresentation': presentation,
+  }).SourceRowsTable
   return {
     react: hooks,
     'react/jsx-runtime': jsxRuntime,
@@ -132,6 +146,8 @@ export function createSourceReportMocks(hooks, overrides = {}) {
     './LifecycleCard': { isLifecycleCardData: () => false, LifecycleCard: 'LifecycleCard' },
     './WhereUsedPanel': { WhereUsedPanel: 'WhereUsedPanel' },
     './SdwanView': { SdwanView: 'SdwanView' },
+    './SourceRowsTable': { SourceRowsTable },
+    './ValidationFindingsView': validationModule,
     './VpnInspectorView': { VpnInspectorView: 'VpnInspectorView' },
     './SecurityAuditPanel': { PublicExposureCard: 'PublicExposureCard', SecurityAuditPanel: 'SecurityAuditPanel' },
     './SingletonPropertyGrid': { SingletonPropertyGrid },
@@ -142,13 +158,25 @@ export function createSourceReportMocks(hooks, overrides = {}) {
     '../../components/common/tabKeyboard': {},
     '../../components/common/ErrorBanner': {},
     '../../components/common/Toast': { Toast: 'Toast' },
+    '../../context/useWorkspace': { useWorkspaceOptional: () => null },
     ...overrides,
   }
 }
 
 export function loadSourceReport(hooks, { overrides = {}, extraExports = [] } = {}) {
-  const append = extraExports.length ? `export { ${extraExports.join(', ')} }` : ''
-  return loadCjs('../src/features/report/SourceReport.tsx', createSourceReportMocks(hooks, overrides), { append })
+  const mocks = createSourceReportMocks(hooks, overrides)
+  const validationMod = mocks['./ValidationFindingsView'] ?? {}
+  const fromValidation = {}
+  const remaining = []
+  for (const name of extraExports) {
+    if (name in validationMod) fromValidation[name] = validationMod[name]
+    else remaining.push(name)
+  }
+  const append = remaining.length ? `export { ${remaining.join(', ')} }` : ''
+  return {
+    ...fromValidation,
+    ...loadCjs('../src/features/report/SourceReport.tsx', mocks, { append }),
+  }
 }
 
 export function createSharedVite() {

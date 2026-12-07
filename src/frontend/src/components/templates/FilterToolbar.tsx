@@ -1,0 +1,64 @@
+import type { ReactNode } from 'react'
+import styles from './FilterToolbar.module.css'
+
+export type FilterToolbarProps = {
+  query: string
+  onQueryChange: (next: string) => void
+  placeholder?: string
+  resultCount?: number
+  totalCount?: number
+  filters?: ReactNode
+  actions?: ReactNode
+  className?: string
+}
+
+export function FilterToolbar({
+  query,
+  onQueryChange,
+  placeholder = 'Filter rows…',
+  resultCount,
+  totalCount,
+  filters,
+  actions,
+  className = '',
+}: FilterToolbarProps) {
+  const showCounts = typeof resultCount === 'number'
+  const countLabel = typeof totalCount === 'number' && resultCount !== totalCount
+    ? `${resultCount} / ${totalCount}`
+    : `${resultCount}`
+
+  return (
+    <div className={[styles.toolbar, className].filter(Boolean).join(' ')}>
+      <div className={styles.left}>
+        <div className={styles.searchWrap}>
+          <input
+            type="search"
+            className={styles.searchInput}
+            value={query}
+            onChange={(event) => onQueryChange(event.target.value)}
+            placeholder={placeholder}
+            aria-label={placeholder}
+          />
+          {query && (
+            <button
+              type="button"
+              className={styles.clearBtn}
+              onClick={() => onQueryChange('')}
+              aria-label="Clear filter"
+              title="Clear filter"
+            >
+              ×
+            </button>
+          )}
+        </div>
+        {showCounts && (
+          <span className={styles.countText} aria-live="polite">
+            {countLabel}
+          </span>
+        )}
+        {filters && <div className={styles.filters}>{filters}</div>}
+      </div>
+      {actions && <div className={styles.actions}>{actions}</div>}
+    </div>
+  )
+}

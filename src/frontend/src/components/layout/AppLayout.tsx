@@ -53,14 +53,15 @@ export function AppLayout({
           activeMode={activeMode}
           onSelectMode={onSelectMode}
           liveDeviceAccess={liveDeviceAccess}
+          theme={theme}
+          onToggleTheme={onToggleTheme}
         />
       )}
       <main className="app-content fw-main">
         <PageHeader
           page={page}
-          theme={theme}
+          hasSidebar={showSidebar}
           onMenuClick={showSidebar ? () => setMobileOpen(true) : undefined}
-          onToggleTheme={onToggleTheme}
           workspaceMeta={workspaceMeta}
           workspaceActions={workspaceActions}
         />
