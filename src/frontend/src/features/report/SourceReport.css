@@ -689,7 +689,9 @@ body:has(.finding-inspector[open]) {
 .source-report .report-toolbar input[type='search'],
 .source-report .report-toolbar select,
 .source-report .report-toolbar > .report-column-selector > summary,
-.source-report .report-toolbar .report-filter-controls > button {
+.source-report .report-toolbar .report-filter-controls > button,
+.source-report .report-toolbar .fw-table-toolbar-right > button,
+.source-report .report-toolbar .fw-table-toolbar-right > .report-column-selector > summary {
   box-sizing: border-box;
   height: var(--control-height-compact);
   min-height: var(--control-height-compact);
@@ -906,6 +908,18 @@ body:has(.finding-inspector[open]) {
   display: block;
   white-space: nowrap;
   margin-bottom: 6px;
+}
+
+.fw-legend-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.fw-legend-bar .fw-empty-tabs-toggle {
+  margin-left: auto;
 }
 
 .fw-table-toolbar-right {

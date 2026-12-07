@@ -505,7 +505,7 @@ export function SourceReport({
     {exportError && <ErrorBanner message={exportError} />}
     {exportStatus && <Toast message={exportStatus} onDismiss={onDismissExportStatus} />}
     <div role="tabpanel" id={`report-panel-${encodeURIComponent(activeSection)}`} aria-label={activeSection} tabIndex={0}>
-      {activeSection === 'Overview' ? <>
+      {activeSection === 'Overview' ? <div key="Overview" className="fw-panel-enter">
         {supportsSecurityAudit && (
           <nav className="report-object-tabs fw-tablist" role="tablist" aria-label="Overview subsections" onKeyDown={tabKeyboard}>
             <button
@@ -691,8 +691,8 @@ export function SourceReport({
           </div>
         </section>
         </>}
-      </> : activeSection === 'Security Audit' ? (
-        <>
+      </div> : activeSection === 'Security Audit' ? (
+        <div key="Security Audit" className="fw-panel-enter">
           <section className="fw-card fw-card-flex fw-hero-card" aria-label="Security audit summary">
             <div className="fw-hero-heading">
               <div className="fw-hero-eyebrow">Security Audit</div>
@@ -721,18 +721,20 @@ export function SourceReport({
               externalError={auditError}
             />
           ) : null}
-        </>
+        </div>
       ) : activeSection === 'PM Lookup' && supportsSecurityAudit && data.source_evidence ? (
-        <PmLookupPanel
-          vendor={data.vendor ?? ''}
-          sourceEvidence={data.source_evidence}
-          initialData={matchingPmData}
-          onLoaded={(res) => {
-            if (data.vendor && data.source_evidence) {
-              setPmState({ vendor: data.vendor, sourceEvidence: data.source_evidence, data: res })
-            }
-          }}
-        />
+        <div key="PM Lookup" className="fw-panel-enter">
+          <PmLookupPanel
+            vendor={data.vendor ?? ''}
+            sourceEvidence={data.source_evidence}
+            initialData={matchingPmData}
+            onLoaded={(res) => {
+              if (data.vendor && data.source_evidence) {
+                setPmState({ vendor: data.vendor, sourceEvidence: data.source_evidence, data: res })
+              }
+            }}
+          />
+        </div>
       ) : activeSection === 'Convert / Migrate' && showConvertSection && data.source_evidence ? (
         <UnifiedMigrationWorkflow
           preview={data}
@@ -765,6 +767,28 @@ export function SourceReport({
               </nav>
             )}
 
+            {emptyTabCount > 0 && legendItems.length === 0 && (
+              <button
+                type="button"
+                className="fw-empty-tabs-toggle"
+                aria-pressed={emptyTabsVisible}
+                onClick={() => setShowEmptyTabs((current) => ({ ...current, [activeSection]: !emptyTabsVisible }))}
+              >
+                {emptyTabsVisible ? `Hide empty tabs (${emptyTabCount})` : `+ Show empty tabs (${emptyTabCount})`}
+              </button>
+            )}
+          </div>
+        )}
+        {legendItems.length > 0 && (
+          <div className="fw-legend-bar">
+            <div className="fw-legend" aria-label="Table color legend">
+              {legendItems.map((item) => (
+                <span key={item.label} className={`fw-legend-item fw-legend-${item.variant}`}>
+                  <span className="fw-legend-swatch" aria-hidden="true" />
+                  {item.label}
+                </span>
+              ))}
+            </div>
             {emptyTabCount > 0 && (
               <button
                 type="button"
@@ -778,7 +802,7 @@ export function SourceReport({
           </div>
         )}
         {objectTabs.filter((item) => item !== activeObjectSection).map((item) => <div key={item} hidden role="tabpanel" id={`subsection-panel-${encodeURIComponent(item)}`} aria-labelledby={`subsection-tab-${encodeURIComponent(item)}`} />)}
-        <div role="tabpanel" id={`subsection-panel-${encodeURIComponent(activeObjectSection)}`} aria-labelledby={`subsection-tab-${encodeURIComponent(activeObjectSection)}`}>
+        <div key={`${activeSection}:${activeObjectSection}`} className="fw-panel-enter" role="tabpanel" id={`subsection-panel-${encodeURIComponent(activeObjectSection)}`} aria-labelledby={`subsection-tab-${encodeURIComponent(activeObjectSection)}`}>
           {activeObjectSection === 'config_warnings' ? (
             <ValidationReport data={data} reportScope={scope} onReportScope={changeScope} active />
           ) : activeObjectSection === 'policy_lookup' && supportsSecurityAudit && data.source_evidence ? (
@@ -858,16 +882,6 @@ export function SourceReport({
                 </button>
               ))}
             </nav>
-          )}
-          {legendItems.length > 0 && (
-            <div className="fw-legend" aria-label="Table color legend">
-              {legendItems.map((item) => (
-                <span key={item.label} className={`fw-legend-item fw-legend-${item.variant}`}>
-                  <span className="fw-legend-swatch" aria-hidden="true" />
-                  {item.label}
-                </span>
-              ))}
-            </div>
           )}
           {!isSingletonGrid && (
             <div className="report-toolbar fw-table-toolbar">

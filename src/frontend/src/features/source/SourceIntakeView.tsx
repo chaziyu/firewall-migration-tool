@@ -8,6 +8,11 @@ import { FileUpload } from './FileUpload'
 import { LiveCollection, type CollectionResult } from './LiveCollection'
 import type { SourceVendor, SourceVendorOption } from './types'
 import { VendorSelect } from './VendorSelect'
+import panOsLogo from '../../assets/vendors/pan-os.png'
+import fortigateLogo from '../../assets/vendors/fortigate.png'
+import checkpointLogo from '../../assets/vendors/checkpoint.png'
+import ciscoAsaLogo from '../../assets/vendors/cisco-asa.png'
+import juniperLogo from '../../assets/vendors/juniper.png'
 
 export type SourceIntakeViewProps = {
   view: 'report' | 'collect' | 'migration'
@@ -53,7 +58,7 @@ export function SourceIntakeView({
 
   if (view === 'report') {
     return (
-      <section id="source-configuration" className="source-configuration fw-landing-panel" aria-label="Source configuration">
+      <section key="report" id="source-configuration" className="source-configuration fw-landing-panel fw-panel-enter" aria-label="Source configuration">
         <div className="fw-landing-header">
           <div className="fw-landing-eyebrow">Mode 1 · Read Config</div>
           <h2 className="fw-landing-title">Inspect firewall configurations</h2>
@@ -102,12 +107,12 @@ export function SourceIntakeView({
         <div className="fw-supported-strip" aria-label="Supported configuration formats">
           <span className="fw-supported-label">Supported formats</span>
           <div className="fw-supported-chips">
-            <span className="fw-supported-chip"><strong>PAN-OS</strong> <code>.xml</code></span>
-            <span className="fw-supported-chip"><strong>FortiGate</strong> <code>.conf · .cfg · .txt</code></span>
-            <span className="fw-supported-chip"><strong>Check Point</strong> <code>initial · .json · .txt · .cfg</code></span>
-            <span className="fw-supported-chip"><strong>Cisco ASA</strong> <code>.cfg · .txt · .conf</code></span>
-            <span className="fw-supported-chip"><strong>Juniper SRX</strong> <code>.set · .txt · .conf</code></span>
-            <span className="fw-supported-chip"><strong>PA TSF</strong> <code>.zip · .tgz · .tar.gz</code></span>
+            <span className="fw-supported-chip"><img src={panOsLogo} alt="" className="fw-supported-chip-logo" /><strong>PAN-OS</strong> <code>.xml</code></span>
+            <span className="fw-supported-chip"><img src={fortigateLogo} alt="" className="fw-supported-chip-logo" /><strong>FortiGate</strong> <code>.conf · .cfg · .txt</code></span>
+            <span className="fw-supported-chip"><img src={checkpointLogo} alt="" className="fw-supported-chip-logo" /><strong>Check Point</strong> <code>initial · .json · .txt · .cfg</code></span>
+            <span className="fw-supported-chip"><img src={ciscoAsaLogo} alt="" className="fw-supported-chip-logo" /><strong>Cisco ASA</strong> <code>.cfg · .txt · .conf</code></span>
+            <span className="fw-supported-chip"><img src={juniperLogo} alt="" className="fw-supported-chip-logo" /><strong>Juniper SRX</strong> <code>.set · .txt · .conf</code></span>
+            <span className="fw-supported-chip"><img src={panOsLogo} alt="" className="fw-supported-chip-logo" /><strong>PA TSF</strong> <code>.zip · .tgz · .tar.gz</code></span>
           </div>
         </div>
       </section>
@@ -116,7 +121,7 @@ export function SourceIntakeView({
 
   if (view === 'collect') {
     return (
-      <section id="live-collection-panel" className="source-configuration fw-landing-panel" aria-label="Live device collection">
+      <section key="collect" id="live-collection-panel" className="source-configuration fw-landing-panel fw-panel-enter" aria-label="Live device collection">
         <div className="fw-landing-header">
           <div className="fw-landing-eyebrow">Mode 2 · Live Collect</div>
           <h2 className="fw-landing-title">Collect configuration from a live firewall</h2>
@@ -164,7 +169,7 @@ export function SourceIntakeView({
   }
 
   return (
-    <section id="convert-config-panel" className="source-configuration fw-landing-panel" aria-label="Convert configuration">
+    <section key="migration" id="convert-config-panel" className="source-configuration fw-landing-panel fw-panel-enter" aria-label="Convert configuration">
       <div className="fw-landing-header">
         <div className="fw-landing-eyebrow">Mode 3 · Convert Config</div>
         <h2 className="fw-landing-title">Convert firewall configurations</h2>

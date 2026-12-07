@@ -80,7 +80,9 @@ export function WorkspaceRouter({
     <>
       {!preview && !tsfSession && view === 'sanitize' && (
         <Suspense fallback={<LoadingState label="Loading configuration sanitizer…" />}>
-          <ConfigurationSanitizerPanel onOpenSanitized={onOpenSanitized} />
+          <div key="sanitizer" className="fw-panel-enter">
+            <ConfigurationSanitizerPanel onOpenSanitized={onOpenSanitized} />
+          </div>
         </Suspense>
       )}
 
