@@ -15,6 +15,11 @@ from fwmigrate.vendors.juniper_srx.extraction import (
     sanitize_tokens,
 )
 
+try:
+    from . import _juniper_native
+except ImportError:  # pragma: no cover - pure-Python fallback when native extension is absent
+    _juniper_native = None
+
 
 class JunosOperation(str, Enum):
     SET = "set"
@@ -164,6 +169,39 @@ class JuniperSetTokenizer:
         from .syntax import mask_comments
 
         content = mask_comments(content)
+
+        if _juniper_native is not None and "\x0b" not in content and "\x0c" not in content:
+            raw_lines = content.splitlines()
+            for line_idx, tokens in _juniper_native.tokenize_display_set(content):
+                if tokens is None:
+                    stripped = raw_lines[line_idx - 1].strip()
+                    try:
+                        normalized_line = self._normalize_brackets(stripped)
+                        lexer = shlex.shlex(normalized_line, posix=True)
+                        lexer.whitespace_split = True
+                        lexer.commenters = "#"
+                        tokens = list(lexer)
+                    except Exception as ex:
+                        bad_tokens = stripped.split()
+                        sanitized_raw = sanitize_junos_command(bad_tokens)
+                        commands.append(
+                            JunosCommand(
+                                operation=JunosOperation.UNKNOWN,
+                                tokens=bad_tokens,
+                                raw_sanitized=sanitized_raw,
+                                line_number=line_idx,
+                                normalized_line_number=line_idx,
+                                source_order=line_idx,
+                                parse_error=f"Lexical error: {ex}",
+                                extraction_status=ExtractionStatus.PARSE_ERROR,
+                                requires_manual_review=True,
+                            )
+                        )
+                        continue
+                    if not tokens:
+                        continue
+                commands.append(self.command_from_tokens(tokens, line_idx))
+            return commands
 
         for line_idx, raw_line in enumerate(content.splitlines(), 1):
             stripped = raw_line.strip()

@@ -7,7 +7,7 @@ from re import compile as compile_regex
 from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
 from openpyxl.utils import get_column_letter
 from openpyxl.worksheet.worksheet import Worksheet
-from .fast_xlsx import FastCell, FastWorksheet
+from .fast_xlsx import FastCell, FastWorksheet, _fast_xlsx_native
 from .options import ExcelReportLimitError
 
 MAX_REPORT_ROWS = 1_048_576
@@ -37,19 +37,24 @@ def style_report_header(cell) -> None:
     cell.border = _HEADER_BORDER
 
 
+def _readability_columns(sheet, num_cols: int):
+    is_fast = isinstance(sheet, FastWorksheet)
+    is_write_only = is_fast or sheet.parent.write_only
+    columns = getattr(sheet, "_report_readability_columns", ()) if is_write_only else ()
+    if len(columns) != num_cols:
+        columns = tuple((max(1, int(dimension.width or 28) - 2), bool(dimension.hidden))
+                        for dimension in (sheet.column_dimensions[get_column_letter(column)]
+                                          for column in range(1, num_cols + 1)))
+        if is_write_only:
+            sheet._report_readability_columns = columns
+    return columns, is_fast
+
+
 def readable_report_row(sheet, row_number, values):
     """Wrap long visible business values; keep short and hidden evidence cells plain."""
     result = []
     lines = 1
-    is_fast = isinstance(sheet, FastWorksheet)
-    is_write_only = is_fast or sheet.parent.write_only
-    columns = getattr(sheet, "_report_readability_columns", ()) if is_write_only else ()
-    if len(columns) != len(values):
-        columns = tuple((max(1, int(dimension.width or 28) - 2), dimension.hidden)
-                        for dimension in (sheet.column_dimensions[get_column_letter(column)]
-                                          for column in range(1, len(values) + 1)))
-        if is_write_only:
-            sheet._report_readability_columns = columns
+    columns, is_fast = _readability_columns(sheet, len(values))
     wrap_style_id = sheet.parent.body_wrap_style_id if is_fast else None
     for value, (width, hidden) in zip(values, columns):
         if (type(value) is str or isinstance(value, str)) and not hidden and ("\n" in value or len(value) > width):
@@ -86,8 +91,38 @@ def _bounded_wrap_lines(value, width):
     return lines
 
 
-def append_readable_report_row(sheet, row_number, values):
+def append_readable_report_row(sheet, row_number, values, *, sanitize: bool = False):
     """Release dimensions after a streaming row has consumed its formatting."""
+    serialize_fn = getattr(_fast_xlsx_native, "serialize_readable_row", None)
+    if serialize_fn is not None and isinstance(sheet, FastWorksheet) and not sheet.closed and sheet._rows_file is not None:
+        columns, _ = _readability_columns(sheet, len(values))
+        row_num = sheet._row_num + 1
+        sheet._row_num = row_num
+        rdim = sheet.row_dimensions.pop(row_num, None)
+        if rdim is None:
+            outline_level = 0
+            explicit_height = None
+        else:
+            outline_level = int(rdim.outlineLevel) if rdim.outlineLevel else 0
+            explicit_height = rdim.height
+        sheet._rows_file.write(
+            serialize_fn(
+                row_num,
+                values,
+                columns,
+                sheet.parent.body_wrap_style_id,
+                outline_level,
+                explicit_height,
+                sanitize,
+                FastCell,
+                sheet.parent._styles.register_cell,
+                sheet._hyperlinks,
+                excel_safe_value,
+            )
+        )
+        return
+    if sanitize:
+        values = [excel_safe_value(v) for v in values]
     sheet.append(readable_report_row(sheet, row_number, values))
     if sheet.parent.write_only:
         sheet.row_dimensions.pop(row_number, None)

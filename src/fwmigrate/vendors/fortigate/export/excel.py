@@ -6,7 +6,8 @@ from pathlib import Path
 from time import perf_counter
 from typing import Any, BinaryIO, Iterable, Mapping, Sequence
 
-from ....source_reporting.excel_style import check_report_dimensions, REPORT_BODY_NOTE, report_cell_value, append_readable_report_row, style_report_header, write_report_summary
+from ....source_reporting.excel_style import check_report_dimensions, REPORT_BODY_NOTE, excel_safe_value, report_cell_value, append_readable_report_row, style_report_header, write_report_summary
+from ....source_reporting.fast_xlsx import FastWorksheet, _fast_xlsx_native
 from ....source_reporting.fast_xlsx import FastCell, FastWorksheet
 from ....source_reporting.lifecycle import build_fortigate_lifecycle_excel_rows, evaluate_fortigate_lifecycle
 
@@ -649,26 +650,40 @@ def _write_table_sheet_fast(
     first_detail_col = headers.index("First Detail") if sheet_name == "Review Summary" and "First Detail" in headers else -1
     severity_col = headers.index("Severity") if sheet_name == "Review Required" and "Severity" in headers else -1
 
+    use_native_row = getattr(_fast_xlsx_native, "serialize_readable_row", None) is not None and isinstance(sheet, FastWorksheet)
     row_count = 0
     for row in rows:
         row_count += 1
         row_number = row_count + 3
         check_report_dimensions(row_number, len(headers))
-        values = [
-            None if (raw := row.get(header)) is None
-            else report_cell_value(sheet, row_number, column, _excel_value(raw))
-            for column, header in enumerate(headers, 1)
-        ]
+        if use_native_row:
+            values = []
+            for column, header in enumerate(headers, 1):
+                raw = row.get(header)
+                if raw is None:
+                    values.append(None)
+                else:
+                    val = _excel_value(raw)
+                    if type(val) is str and len(val) >= 32700:
+                        val = report_cell_value(sheet, row_number, column, val)
+                    values.append(val)
+        else:
+            values = [
+                None if (raw := row.get(header)) is None
+                else report_cell_value(sheet, row_number, column, _excel_value(raw))
+                for column, header in enumerate(headers, 1)
+            ]
         if first_detail_col >= 0 and row.get("First Detail"):
             target_sheet, target_cell = row["First Detail"].split("!", 1)
             cell = _fast_cell(sheet, "Open detail", font=_LINK_FONT, alignment=_BODY_ALIGNMENT)
             cell.hyperlink = f"#'{target_sheet}'!{target_cell}"
             values[first_detail_col] = cell
         if severity_col >= 0:
-            severity = str(values[severity_col] or "").lower()
+            sev_val = excel_safe_value(values[severity_col]) if use_native_row else values[severity_col]
+            severity = str(sev_val or "").lower()
             fill = _ERROR_FILL if severity == "error" else _REVIEW_FILL
-            values[severity_col] = _fast_cell(sheet, values[severity_col], fill=fill, alignment=_BODY_ALIGNMENT)
-        append_readable_report_row(sheet, row_number, values)
+            values[severity_col] = _fast_cell(sheet, sev_val, fill=fill, alignment=_BODY_ALIGNMENT)
+        append_readable_report_row(sheet, row_number, values, sanitize=use_native_row)
 
     if row_count:
         sheet.auto_filter.ref = f"A3:{get_column_letter(max_col)}{row_count + 3}"

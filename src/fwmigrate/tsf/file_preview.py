@@ -5,6 +5,11 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from pathlib import Path
 
+try:
+    from . import _tsf_native
+except ImportError:  # pragma: no cover - pure-Python fallback when native extension is absent
+    _tsf_native = None
+
 MAX_READ_BYTES = 10 * 1024 * 1024  # Retained constant for backward-compatible imports
 LINES_PER_PAGE = 500
 BINARY_DETECT_BYTES = 8192
@@ -161,33 +166,36 @@ def preview_file(
 
             encoding = _detect_encoding(sample)
             lpp = max(1, lines_per_page)
-            page_offsets: list[int] = [0]
-            total_lines = 0
+            if _tsf_native is not None:
+                total_lines, page_offsets = _tsf_native.index_preview_offsets(str(abs_path), file_size, lpp)
+            else:
+                page_offsets = [0]
+                total_lines = 0
 
-            if file_size > 0:
-                fh.seek(0)
-                offset = 0
-                lines_seen = 0
-                last_byte = b""
-                while True:
-                    chunk = fh.read(_SCAN_CHUNK_BYTES)
-                    if not chunk:
-                        break
-                    last_byte = chunk[-1:]
-                    pos = 0
+                if file_size > 0:
+                    fh.seek(0)
+                    offset = 0
+                    lines_seen = 0
+                    last_byte = b""
                     while True:
-                        nl_idx = chunk.find(b"\n", pos)
-                        if nl_idx == -1:
+                        chunk = fh.read(_SCAN_CHUNK_BYTES)
+                        if not chunk:
                             break
+                        last_byte = chunk[-1:]
+                        pos = 0
+                        while True:
+                            nl_idx = chunk.find(b"\n", pos)
+                            if nl_idx == -1:
+                                break
+                            lines_seen += 1
+                            next_off = offset + nl_idx + 1
+                            if lines_seen % lpp == 0 and next_off < file_size:
+                                page_offsets.append(next_off)
+                            pos = nl_idx + 1
+                        offset += len(chunk)
+                    if last_byte and last_byte != b"\n":
                         lines_seen += 1
-                        next_off = offset + nl_idx + 1
-                        if lines_seen % lpp == 0 and next_off < file_size:
-                            page_offsets.append(next_off)
-                        pos = nl_idx + 1
-                    offset += len(chunk)
-                if last_byte and last_byte != b"\n":
-                    lines_seen += 1
-                total_lines = lines_seen
+                    total_lines = lines_seen
     except OSError as exc:
         return PreviewResult(
             success=False,
@@ -256,6 +264,14 @@ def search_in_file(
         return []
 
     q_lower = query.lower()
+    if _tsf_native is not None and q_lower.isascii():
+        return _tsf_native.search_single_file(
+            str(result.file_path),
+            q_lower,
+            result.encoding,
+            max_matches,
+        )
+
     q_ascii = q_lower.encode("ascii") if q_lower.isascii() else None
     matches: list[tuple[int, str]] = []
 
@@ -277,6 +293,8 @@ def search_in_file(
 
 
 def _is_binary(data: bytes) -> bool:
+    if _tsf_native is not None:
+        return bool(_tsf_native.is_binary(data))
     sample = data[:BINARY_DETECT_BYTES]
     if not sample:
         return False

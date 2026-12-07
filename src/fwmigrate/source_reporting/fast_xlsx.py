@@ -17,6 +17,11 @@ from openpyxl.utils import get_column_letter
 from openpyxl.utils.indexed_list import IndexedList
 from openpyxl.writer.theme import theme_xml
 
+try:
+    from . import _fast_xlsx_native
+except ImportError:  # pragma: no cover - pure-Python fallback when native extension is absent
+    _fast_xlsx_native = None
+
 
 _COL_LETTERS: tuple[str, ...] = ("", *(get_column_letter(i) for i in range(1, 257)))
 _CELL_REF_RE = re.compile(r"^([A-Za-z]+)(\d+)$")
@@ -518,7 +523,7 @@ class FastWorksheet:
 
         rdim = self.row_dimensions.pop(row_num, None)
         if rdim is None:
-            row_parts = [f'<row r="{row_str}">']
+            row_open = f'<row r="{row_str}">'
         else:
             attrs = [f'r="{row_str}"']
             if rdim.outlineLevel:
@@ -527,10 +532,25 @@ class FastWorksheet:
                 h = rdim.height
                 h_str = str(int(h)) if h == int(h) else str(h)
                 attrs.append(f'ht="{h_str}" customHeight="1"')
-            row_parts = [f'<row {" ".join(attrs)}>']
+            row_open = f'<row {" ".join(attrs)}>'
 
         register_cell = self.parent._styles.register_cell
         hyperlinks = self._hyperlinks
+
+        if _fast_xlsx_native is not None:
+            self._rows_file.write(
+                _fast_xlsx_native.serialize_row(
+                    row_num,
+                    row_open,
+                    values,
+                    FastCell,
+                    register_cell,
+                    hyperlinks,
+                )
+            )
+            return
+
+        row_parts = [row_open]
 
         for col_idx, item in enumerate(values, 1):
             if item is None:

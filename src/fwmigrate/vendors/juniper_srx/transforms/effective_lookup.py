@@ -19,6 +19,8 @@ class EffectiveJunosLookup:
     def __init__(self, statements=()):
         self._inherited = {}
         self._local = {}
+        self._inherited_prefixes = {}
+        self._local_prefixes = {}
         self._inactive = {}
         self.has_source = False
         for item in statements:
@@ -33,32 +35,48 @@ class EffectiveJunosLookup:
             context = item.get("context", "root")
             path = context_local_path(context, item.get("target_path") or ())
             if path:
-                index = self._inherited if item.get("origin") == "inherited-group" else self._local
+                is_inherited = item.get("origin") == "inherited-group"
+                index = self._inherited if is_inherited else self._local
+                prefixes = self._inherited_prefixes if is_inherited else self._local_prefixes
                 index.setdefault(context, set()).add(path)
+                p_bucket = prefixes.setdefault(context, set())
+                for end in range(1, len(path) + 1):
+                    p_bucket.add(path[:end])
 
     @staticmethod
-    def _contains(paths, *targets):
-        targets = (tuple(target) for target in targets)
-        return any(path[:len(target)] == target for target in targets for path in paths)
+    def _contains(prefix_set, *targets):
+        if not prefix_set:
+            return False
+        return any(tuple(target) in prefix_set for target in targets)
 
     def contains(self, context, *paths):
         """Keep inherited-only semantics for existing callers."""
-        return self._contains(self._inherited.get(context, ()), *paths)
+        return self._contains(self._inherited_prefixes.get(context), *paths)
 
     def contains_effective_path(self, context, *paths):
-        return any(self._contains(index.get(context, ()), path)
-                   and not self.hierarchy_is_inactive(context, path)
-                   for index in (self._inherited, self._local) for path in paths)
+        inh = self._inherited_prefixes.get(context)
+        loc = self._local_prefixes.get(context)
+        for path in paths:
+            tp = tuple(path)
+            if ((inh and tp in inh) or (loc and tp in loc)) and not self.hierarchy_is_inactive(context, tp):
+                return True
+        return False
 
     def path_is_effective(self, context, path):
         """Check one exact local or inherited source hierarchy path."""
         return self.contains_effective_path(context, path)
 
     def hierarchy_is_inactive(self, context, *paths):
-        inactive = self._inactive.get(context, ())
-        return any(tuple(target)[:len(prefix)] == prefix
-                   for prefix in inactive for target in paths)
+        inactive = self._inactive.get(context)
+        if not inactive:
+            return False
+        for target in paths:
+            tp = tuple(target)
+            for end in range(len(tp) + 1):
+                if tp[:end] in inactive:
+                    return True
+        return False
 
     def explicit_object_is_effective(self, context, path):
         path = tuple(path)
-        return self._contains(self._local.get(context, ()), path) and not self.hierarchy_is_inactive(context, path)
+        return self._contains(self._local_prefixes.get(context), path) and not self.hierarchy_is_inactive(context, path)

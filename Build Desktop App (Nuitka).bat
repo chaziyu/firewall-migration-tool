@@ -38,7 +38,7 @@ echo Installing/updating backend and Nuitka desktop packaging dependencies...
 if errorlevel 1 goto :failed
 
 for /f "tokens=3 delims= " %%V in ('findstr /b /c:"version = " pyproject.toml') do set "APP_VERSION=%%~V"
-if "%APP_VERSION%"=="" set "APP_VERSION=0.0.1"
+if "%APP_VERSION%"=="" set "APP_VERSION=0.0.2"
 
 echo Building frontend production bundle...
 if exist "src\frontend\node_modules" (

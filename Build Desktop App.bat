@@ -73,7 +73,7 @@ echo Installing/updating backend and desktop packaging dependencies via uv...
 if errorlevel 1 goto :failed
 
 for /f "tokens=3 delims= " %%V in ('findstr /b /c:"version = " pyproject.toml') do set "APP_VERSION=%%~V"
-if "%APP_VERSION%"=="" set "APP_VERSION=0.0.1"
+if "%APP_VERSION%"=="" set "APP_VERSION=0.0.2"
 
 echo Building frontend production bundle...
 if exist "src\frontend\node_modules" (
@@ -152,6 +152,11 @@ if "%ISCC%"=="" (
     echo Install it with: winget install JRSoftware.InnoSetup
     goto :failed
 )
+
+echo.
+echo Compiling optional native C++ Python extensions...
+"%PYTHON%" scripts\build_native_exts.py
+if errorlevel 1 goto :failed
 
 echo.
 echo Packaging headless PyInstaller backend ^(version %APP_VERSION%^)...
