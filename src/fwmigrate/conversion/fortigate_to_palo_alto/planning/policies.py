@@ -6,9 +6,14 @@ import json
 
 from fwmigrate.conversion.fortigate_to_palo_alto.models import PANMigrationStatus, PlannedSecurityRule
 from fwmigrate.conversion.fortigate_to_palo_alto.planning.services import service_target
-from fwmigrate.vendors.fortigate.fortios.predefined_services import is_predefined_service_reference
+from fwmigrate.vendors.fortigate.fortios.predefined_services import (
+    FORTIOS_PREDEFINED_TCP_UDP_SPECS,
+    is_predefined_service_reference,
+)
 from fwmigrate.vendors.fortigate.transform.effective_values import effective_value
 from .addresses import address_references, explicit_all_vdoms, vip_group_addresses
+from .vips import vip_port_translation, vip_service_name
+from ..target.name_validation import object_description_issue
 
 
 INSPECTION_FIELDS = ('utm_status', 'profile_group', 'av_profile', 'ips_sensor', 'webfilter_profile',
@@ -92,12 +97,14 @@ def plan_policies(source: Any, options: Any, derived: Any = None, *, explicit_al
         *getattr(getattr(derived, "services", None), "groups", ()),
     )}
     zone_names = {(item.vdom or "root", item.name) for item in getattr(source, "zones", ())}
+    vips_by_key = {(vip.vdom or "root", vip.name): vip for vip in getattr(source, "vips", ())}
     precedence = snat_precedence_warnings(source, options, derived)
     for policy in getattr(source, "policies", ()):
-        warnings = list(ipv6_match_warnings(policy))
+        ipv6_warnings = ipv6_match_warnings(policy)
+        ipv6_configured = bool(ipv6_warnings)
+        warnings = list(ipv6_warnings)
         destinations, group_warnings = vip_group_addresses(source, policy.vdom, policy.dstaddr or ())
         warnings.extend(group_warnings)
-        ipv6_configured = bool(warnings)
         warnings.extend(precedence.get((policy.vdom or 'root', policy.policy_id), ()))
         if policy.srcintf is None or policy.dstintf is None:
             warnings.append("policy interface match is not explicit in the source")
@@ -116,8 +123,29 @@ def plan_policies(source: Any, options: Any, derived: Any = None, *, explicit_al
             else:
                 warnings.append("PING mixed with other services requires manual application matching")
         for name in policy.service or ():
-            if name not in service_names and is_predefined_service_reference(name) and name not in {"ALL", "HTTP", "HTTPS", "DNS", "PING"}:
+            if (
+                name not in service_names
+                and is_predefined_service_reference(name)
+                and name not in {"ALL", "HTTPS", "PING", *FORTIOS_PREDEFINED_TCP_UDP_SPECS}
+            ):
                 warnings.append(f"predefined service {name!r} requires manual target semantics")
+        port_forwarded_vips = [
+            vip for dest in destinations
+            if (vip := vips_by_key.get((policy.vdom or "root", dest))) is not None
+            and vip_port_translation(vip, derived) is not None
+        ]
+        if port_forwarded_vips and policy.service == ["ALL"] and "ALL" not in service_names:
+            if len(port_forwarded_vips) == len(destinations):
+                services = tuple(dict.fromkeys(
+                    service_target(
+                        vip_service_name(vip, derived),
+                        service_names,
+                        getattr(options, "service_names", {}).get(policy.vdom, {}),
+                    )
+                    for vip in port_forwarded_vips
+                ))
+            else:
+                warnings.append("policy mixes port-forwarded VIPs with other destinations under ALL service; manual service splitting is required")
         from_zones = _zones(policy.srcintf or (), policy.vdom, options, warnings, zone_names)
         to_zones = _zones(policy.dstintf or (), policy.vdom, options, warnings, zone_names)
         if policy.service_negate in {"enable", "yes", "1"}:
@@ -157,11 +185,16 @@ def plan_policies(source: Any, options: Any, derived: Any = None, *, explicit_al
             warnings.append(f"policy logging {policy.logtraffic!r} requires manual target semantics")
         if policy.logtraffic == "disable":
             log_start = "no"
+        if description_issue := object_description_issue(getattr(policy, "comments", None)):
+            warnings.append(description_issue)
+        send_deny_packet = policy.raw_extra.get("send-deny-packet")
+        if send_deny_packet not in {None, "disable"}:
+            warnings.append("policy send-deny-packet requires manual target reject/reset design")
         for key in policy.raw_extra:
-            if key not in {"uuid", "global-label", "label"}:
+            if key not in {"uuid", "global-label", "label", "send-deny-packet"}:
                 warnings.append(f"unclassified policy setting {key!r} requires manual review")
         action_value = policy.action if policy.action is not None else effective_value(derived, policy.vdom, 'policy', policy.policy_id, 'action')
-        action = {"accept": "allow", "deny": "deny"}.get((action_value or "").lower())
+        action = {"accept": "allow", "deny": "drop"}.get((action_value or "").lower())
         if action is None:
             warnings.append("unsupported or missing policy action")
         status = PANMigrationStatus.SUPPORTED if not warnings else PANMigrationStatus.PARTIAL
@@ -203,7 +236,7 @@ def _zones(names, vdom, options, warnings, zone_names=()):
             result.append(mapping.target_zone)
         else:
             warnings.append(f"missing target zone mapping for {name!r}")
-    return tuple(result)
+    return tuple(dict.fromkeys(result))
 
 
 def _interface_mapping(options, vdom, name, zone_names=()):

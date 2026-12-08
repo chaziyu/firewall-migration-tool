@@ -6,6 +6,7 @@ from typing import Any
 
 from fwmigrate.conversion.fortigate_to_palo_alto.models import PANMigrationStatus, PlannedStaticRoute
 from fwmigrate.vendors.fortigate.relationships.references import ReferenceKind
+from fwmigrate.vendors.fortigate.transform.effective_values import effective_value
 
 
 def plan_routes(source: Any, options: Any, derived: Any = None):
@@ -14,8 +15,11 @@ def plan_routes(source: Any, options: Any, derived: Any = None):
         warnings = []
         mapping = getattr(options, "vdoms", {}).get(route.vdom)
         virtual_router = mapping.virtual_router if mapping else None
-        destination = _normalize_subnet(route.dst) if route.dst else None
-        if route.dst and destination is None:
+        raw_dst = route.dst
+        if raw_dst is None and not route.dstaddr:
+            raw_dst = effective_value(derived, route.vdom, "static_route", route.seq_num, "dst")
+        destination = _normalize_subnet(raw_dst) if raw_dst else None
+        if raw_dst and destination is None:
             warnings.append("route destination is not a valid explicit IPv4 subnet")
         if not destination and route.dstaddr:
             address = None

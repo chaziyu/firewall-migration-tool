@@ -2,6 +2,8 @@
   display: flex;
   flex-direction: column;
   gap: var(--space-4);
+  min-width: 0;
+  max-width: 100%;
 }
 
 .targetBar {
@@ -71,6 +73,8 @@
   border: 1px solid var(--line);
   border-radius: var(--radius-md);
   box-shadow: var(--shadow-panel);
+  min-width: 0;
+  max-width: 100%;
 }
 
 .cardHeader {
@@ -79,6 +83,13 @@
   align-items: center;
   justify-content: space-between;
   gap: var(--space-2);
+}
+
+.resultTitleRow {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  flex-wrap: wrap;
 }
 
 .cardTitle {
@@ -200,6 +211,27 @@
   font-size: var(--font-size-small);
 }
 
+.resultSearchInput {
+  flex: 0 1 320px;
+  width: 100%;
+  max-width: 320px;
+  min-width: 180px;
+  height: var(--control-height-compact);
+  padding: 0 var(--space-3);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-sm);
+  background: var(--bg-input);
+  color: var(--text-main);
+  font-size: var(--font-size-small);
+}
+
+.resultCount {
+  margin-left: auto;
+  font-size: 12px;
+  color: var(--text-muted);
+  white-space: nowrap;
+}
+
 .categorySelect {
   height: var(--control-height-compact);
   padding: 0 var(--space-3);
@@ -239,6 +271,9 @@
 }
 
 .tableScroll {
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
   max-height: 55vh;
   overflow: auto;
   border: 1px solid var(--line-divider);
@@ -246,16 +281,14 @@
 }
 
 .mappingTable,
-.scopeTable,
-.resultTable {
+.scopeTable {
   width: 100%;
   border-collapse: collapse;
   font-size: var(--font-size-small);
 }
 
 .mappingTable thead th,
-.scopeTable thead th,
-.resultTable thead th {
+.scopeTable thead th {
   position: sticky;
   top: 0;
   z-index: 1;
@@ -270,22 +303,19 @@
 }
 
 .mappingTable tbody td,
-.scopeTable tbody td,
-.resultTable tbody td {
+.scopeTable tbody td {
   padding: var(--space-2) var(--space-3);
   border-bottom: 1px solid var(--line-divider);
   vertical-align: middle;
 }
 
 .mappingTable tbody tr:last-child td,
-.scopeTable tbody tr:last-child td,
-.resultTable tbody tr:last-child td {
+.scopeTable tbody tr:last-child td {
   border-bottom: 0;
 }
 
 .mappingTable tbody tr:hover,
-.scopeTable tbody tr:hover,
-.resultTable tbody tr:hover {
+.scopeTable tbody tr:hover {
   background: var(--surface-muted);
 }
 
@@ -338,12 +368,32 @@
 
 .kpiTile {
   display: flex;
-  flex-direction: column;
-  gap: var(--space-1);
-  padding: var(--space-3);
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-3);
   background: var(--surface-muted);
   border: 1px solid var(--line-divider);
   border-radius: var(--radius-sm);
+  font-family: var(--font-ui);
+  cursor: pointer;
+  transition: background-color var(--duration-fast) var(--ease-standard),
+    border-color var(--duration-fast) var(--ease-standard);
+}
+
+.kpiTile:hover {
+  background: var(--surface-hover);
+}
+
+.kpiTile:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 1px;
+}
+
+.kpiTileActive {
+  border-color: var(--color-primary);
+  background: var(--color-primary-subtle);
 }
 
 .kpiLabel {
@@ -352,77 +402,80 @@
   color: var(--text-muted);
 }
 
+.kpiTileActive .kpiLabel {
+  color: var(--color-primary);
+}
+
 .kpiValue {
-  font-size: var(--font-size-title);
+  font-size: var(--font-size-body);
   font-weight: 700;
   font-family: var(--font-mono);
   color: var(--text-heading);
 }
 
-.summaryGrid {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
-  gap: var(--space-2);
-}
-
-.summaryTile {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--space-2);
-  padding: var(--space-2) var(--space-3);
-  background: var(--surface-muted);
-  border: 1px solid var(--line-divider);
-  border-radius: var(--radius-sm);
-  font-size: var(--font-size-small);
-}
-
-.summaryCount {
-  font-weight: 600;
-  color: var(--text-heading);
-  font-family: var(--font-mono);
-}
-
-.actions {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-2);
+.kpiTileActive .kpiValue {
+  color: var(--color-primary);
 }
 
 .tabBar {
   display: flex;
   flex-wrap: wrap;
-  gap: var(--space-2);
-  padding-top: var(--space-2);
-  border-top: 1px solid var(--line-divider);
+  gap: var(--space-4);
+  border-bottom: 1px solid var(--line-divider);
 }
 
 .tabButton {
-  height: var(--control-height-compact);
-  padding: 0 var(--space-3);
-  border: 1px solid var(--line);
-  border-radius: var(--radius-sm);
-  background: var(--surface-muted);
-  color: var(--text-main);
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-2) 0;
+  margin-bottom: -1px;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  border-radius: 0;
+  background: transparent;
+  color: var(--text-muted);
+  font-family: var(--font-ui);
   font-size: var(--font-size-small);
   font-weight: 600;
   cursor: pointer;
+  transition: color var(--duration-fast) var(--ease-standard),
+    border-color var(--duration-fast) var(--ease-standard);
 }
 
 .tabButton:hover {
-  background: var(--surface-hover);
+  color: var(--text-heading);
+}
+
+.tabButton:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
 }
 
 .tabButtonActive {
-  background: var(--color-primary);
-  border-color: var(--color-primary);
-  color: var(--color-on-primary);
+  color: var(--color-primary);
+  border-bottom-color: var(--color-primary);
+  background: transparent;
+}
+
+.tabCount {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: var(--surface-muted);
+  color: var(--text-muted);
+}
+
+.tabButtonActive .tabCount {
+  background: var(--color-primary-subtle);
+  color: var(--color-primary);
 }
 
 .sectionSubTabs {
   display: flex;
   flex-wrap: wrap;
+  align-items: center;
   gap: var(--space-1);
 }
 
@@ -430,31 +483,46 @@
   display: inline-flex;
   align-items: center;
   gap: var(--space-2);
-  height: var(--control-height-compact);
+  height: 28px;
   padding: 0 var(--space-3);
-  border: 1px solid var(--line);
-  border-radius: var(--radius-sm);
-  background: var(--surface);
-  color: var(--text-main);
+  border: 1px solid transparent;
+  border-radius: 999px;
+  background: var(--surface-muted);
+  color: var(--text-muted);
+  font-family: var(--font-ui);
   font-size: 12px;
-  font-weight: 600;
+  font-weight: 500;
   cursor: pointer;
+  transition: background-color var(--duration-fast) var(--ease-standard),
+    color var(--duration-fast) var(--ease-standard),
+    border-color var(--duration-fast) var(--ease-standard);
 }
 
 .subTabBtn:hover {
   background: var(--surface-hover);
+  color: var(--text-heading);
+}
+
+.subTabBtn:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 1px;
 }
 
 .subTabBtnActive {
   background: var(--color-primary-subtle);
   border-color: var(--color-primary);
-  color: var(--text-heading);
+  color: var(--color-primary);
+  font-weight: 600;
 }
 
 .subTabCount {
   font-family: var(--font-mono);
   font-size: 11px;
   color: var(--text-muted);
+}
+
+.subTabBtnActive .subTabCount {
+  color: var(--color-primary);
 }
 
 .excludedSummary {

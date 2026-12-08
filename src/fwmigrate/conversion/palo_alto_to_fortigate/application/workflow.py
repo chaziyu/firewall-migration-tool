@@ -13,6 +13,7 @@ from ..review.workflow import build_review_issues
 from ..target.comparison import classify_target_reuse
 from ..target.evidence import build_target_evidence
 from ..design.proposals import build_target_proposals
+from ..planning.source_findings import classify_validation_findings
 from ..planning.source_scope import identity, in_scope, select_source_scope
 
 
@@ -23,8 +24,12 @@ def run_migration_pipeline(analysis, options=None, *, target=None, target_digest
         raise ValueError("Invalid reverse-pair mapping document") from exc
     source, derived = analysis.config, analysis.derived
     plan = PaloAltoToFortiGatePlanner().plan(source, derived, parsed)
-    if any(issue.severity == "error" for issue in analysis.validation.issues):
-        plan = replace(plan, findings=(*plan.findings, "Source validation errors require correction before conversion."))
+    scope, _ = select_source_scope(source, parsed)
+    validation_findings = classify_validation_findings(analysis.validation.issues, plan.items, scope)
+    if validation_findings:
+        scoped_findings = tuple(dict.fromkeys((*plan.scoped_findings, *validation_findings)))
+        global_findings = tuple(dict.fromkeys((*plan.findings, *(f.message for f in validation_findings if f.scope == "GLOBAL_FATAL"))))
+        plan = replace(plan, findings=global_findings, scoped_findings=scoped_findings)
     evidence = build_target_evidence(target, target_digest) if target is not None else None
     plan = replace(plan, items=classify_target_reuse(plan.items, evidence, parsed))
     rendered = FGCLIRenderer().render(plan, parsed, approved=approved)

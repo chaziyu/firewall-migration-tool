@@ -1,0 +1,188 @@
+"""Read-only domain, policy-package, and access-layer scoping for Check Point."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from typing import Any
+
+from ..models import CPPANFinding
+from ..options import CPPANMigrationOptions
+
+
+def _obj_domain(obj: Any) -> str | None:
+    return getattr(obj, "domain", None) or getattr(obj, "domain_uid", None)
+
+
+def available_domains(config: Any) -> tuple[str, ...]:
+    names: set[str] = set()
+    for d in getattr(config, "domains", ()) or ():
+        if getattr(d, "name", None):
+            names.add(str(d.name))
+    for bucket in (
+        "hosts", "networks", "address_ranges", "groups", "services", "service_groups",
+        "policy_packages", "access_layers", "access_rules", "nat_rules",
+    ):
+        for item in getattr(config, bucket, ()) or ():
+            dom = getattr(item, "domain", None)
+            if dom:
+                names.add(str(dom))
+    return tuple(sorted(names))
+
+
+def source_scopes(config: Any) -> tuple[str, ...]:
+    domains = available_domains(config)
+    return domains if domains else ("default",)
+
+
+@dataclass(frozen=True, slots=True)
+class ScopedCheckPointConfig:
+    """Read-only domain/package/layer-filtered projection of CheckPointConfig."""
+
+    scope_label: str
+    selected_domain: str | None
+    selected_package: str | None
+    selected_layer: str | None
+    hosts: tuple[Any, ...]
+    networks: tuple[Any, ...]
+    address_ranges: tuple[Any, ...]
+    dns_domains: tuple[Any, ...]
+    wildcard_addresses: tuple[Any, ...]
+    dynamic_addresses: tuple[Any, ...]
+    updatable_objects: tuple[Any, ...]
+    groups: tuple[Any, ...]
+    groups_with_exclusion: tuple[Any, ...]
+    services: tuple[Any, ...]
+    service_groups: tuple[Any, ...]
+    times: tuple[Any, ...]
+    time_groups: tuple[Any, ...]
+    security_zones: tuple[Any, ...]
+    access_layers: tuple[Any, ...]
+    access_rules: tuple[Any, ...]
+    nat_rules: tuple[Any, ...]
+    gaia_interfaces: tuple[Any, ...]
+    gaia_static_routes: tuple[Any, ...]
+
+
+def resolve_source_scope(
+    config: Any,
+    options: CPPANMigrationOptions,
+) -> tuple[ScopedCheckPointConfig | None, CPPANFinding | None]:
+    domains = available_domains(config)
+    selected_domain = options.source_domain
+    if len(domains) > 1:
+        if not selected_domain:
+            return None, CPPANFinding(
+                code="SOURCE_DOMAIN_REQUIRED",
+                severity="error",
+                message=f"Multi-domain Check Point export requires explicit source_domain (available: {', '.join(domains)}).",
+                source_path="domains",
+                blocking=True,
+            )
+        if selected_domain not in domains:
+            return None, CPPANFinding(
+                code="SOURCE_DOMAIN_UNKNOWN",
+                severity="error",
+                message=f"Requested source_domain '{selected_domain}' not found in {list(domains)}.",
+                source_path="domains",
+                blocking=True,
+            )
+    elif len(domains) == 1:
+        if selected_domain and selected_domain not in {domains[0], "default"}:
+            return None, CPPANFinding(
+                code="SOURCE_DOMAIN_UNKNOWN",
+                severity="error",
+                message=f"Requested source_domain '{selected_domain}' does not match '{domains[0]}'.",
+                source_path="domains",
+                blocking=True,
+            )
+        selected_domain = domains[0]
+    else:
+        if selected_domain == "default":
+            selected_domain = None
+
+    def _in_domain(item: Any) -> bool:
+        if selected_domain is None:
+            return True
+        dom = _obj_domain(item)
+        return dom in {None, selected_domain}
+
+    packages = [p for p in getattr(config, "policy_packages", ()) or () if _in_domain(p)]
+    pkg_names = sorted({p.name for p in packages if getattr(p, "name", None)})
+    selected_pkg = options.policy_package
+    if not selected_pkg and len(pkg_names) == 1:
+        selected_pkg = pkg_names[0]
+    elif not selected_pkg and len(pkg_names) > 1:
+        return None, CPPANFinding(
+            code="POLICY_PACKAGE_REQUIRED",
+            severity="error",
+            message=f"Multiple Check Point policy packages present ({', '.join(pkg_names)}); specify policy_package.",
+            source_path="policy_packages",
+            blocking=True,
+        )
+    elif selected_pkg and pkg_names and selected_pkg not in pkg_names:
+        return None, CPPANFinding(
+            code="POLICY_PACKAGE_UNKNOWN",
+            severity="error",
+            message=f"Requested policy_package '{selected_pkg}' not found in {pkg_names}.",
+            source_path="policy_packages",
+            blocking=True,
+        )
+
+    layers = [ly for ly in getattr(config, "access_layers", ()) or () if _in_domain(ly) and not getattr(ly, "parent_rule_uid", None)]
+    layer_names = sorted({ly.name for ly in layers if getattr(ly, "name", None)})
+    selected_layer = options.access_layer
+    if not selected_layer and len(layer_names) == 1:
+        selected_layer = layer_names[0]
+    elif selected_layer and layer_names and selected_layer not in layer_names:
+        return None, CPPANFinding(
+            code="ACCESS_LAYER_UNKNOWN",
+            severity="error",
+            message=f"Requested access_layer '{selected_layer}' not found in {layer_names}.",
+            source_path="access_layers",
+            blocking=True,
+        )
+
+    def _keep(items: Any) -> tuple[Any, ...]:
+        return tuple(item for item in (items or ()) if _in_domain(item))
+
+    access_rules = tuple(
+        r
+        for r in _keep(getattr(config, "access_rules", ()))
+        if (selected_pkg is None or getattr(r, "package", None) in {None, selected_pkg})
+        and (selected_layer is None or getattr(r, "layer", None) in {None, selected_layer})
+    )
+    nat_rules = tuple(
+        r
+        for r in _keep(getattr(config, "nat_rules", ()))
+        if (selected_pkg is None or getattr(r, "package", None) in {None, selected_pkg})
+    )
+
+    scope_label = selected_domain or "default"
+    return (
+        ScopedCheckPointConfig(
+            scope_label=scope_label,
+            selected_domain=selected_domain,
+            selected_package=selected_pkg,
+            selected_layer=selected_layer,
+            hosts=_keep(getattr(config, "hosts", ())),
+            networks=_keep(getattr(config, "networks", ())),
+            address_ranges=_keep(getattr(config, "address_ranges", ())),
+            dns_domains=_keep(getattr(config, "dns_domains", ())),
+            wildcard_addresses=_keep(getattr(config, "wildcard_addresses", ())),
+            dynamic_addresses=_keep(getattr(config, "dynamic_addresses", ())),
+            updatable_objects=_keep(getattr(config, "updatable_objects", ())),
+            groups=_keep(getattr(config, "groups", ())),
+            groups_with_exclusion=_keep(getattr(config, "groups_with_exclusion", ())),
+            services=_keep(getattr(config, "services", ())),
+            service_groups=_keep(getattr(config, "service_groups", ())),
+            times=_keep(getattr(config, "times", ())),
+            time_groups=_keep(getattr(config, "time_groups", ())),
+            security_zones=_keep(getattr(config, "security_zones", ())),
+            access_layers=tuple(layers),
+            access_rules=access_rules,
+            nat_rules=nat_rules,
+            gaia_interfaces=tuple(getattr(config, "gaia_interfaces", ()) or ()),
+            gaia_static_routes=tuple(getattr(config, "gaia_static_routes", ()) or ()),
+        ),
+        None,
+    )

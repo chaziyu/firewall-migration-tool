@@ -115,6 +115,36 @@ FORTIOS_PREDEFINED_SERVICE_GROUPS: frozenset[str] = frozenset(
 )
 
 
+FORTIOS_PREDEFINED_TCP_UDP_SPECS: dict[str, tuple[tuple[str, str], ...]] = {
+    "HTTP": (("tcp", "80"),),
+    "SSH": (("tcp", "22"),),
+    "TELNET": (("tcp", "23"),),
+    "SMTP": (("tcp", "25"),),
+    "SMTPS": (("tcp", "465"),),
+    "TFTP": (("udp", "69"),),
+    "POP3": (("tcp", "110"),),
+    "POP3S": (("tcp", "995"),),
+    "IMAP": (("tcp", "143"),),
+    "IMAPS": (("tcp", "993"),),
+    "LDAP": (("tcp", "389"),),
+    "LDAP_UDP": (("udp", "389"),),
+    "SMB": (("tcp", "445"),),
+    "SYSLOG": (("udp", "514"),),
+    "MS-SQL": (("tcp", "1433"),),
+    "MYSQL": (("tcp", "3306"),),
+    "RDP": (("tcp", "3389"),),
+    "BGP": (("tcp", "179"),),
+    "SQUID": (("tcp", "3128"),),
+    "RADIUS": (("udp", "1812-1813"),),
+    "ALL_TCP": (("tcp", "1-65535"),),
+    "ALL_UDP": (("udp", "1-65535"),),
+    "DNS": (("tcp", "53"), ("udp", "53")),
+    "NTP": (("tcp", "123"), ("udp", "123")),
+    "SNMP": (("tcp", "161-162"), ("udp", "161-162")),
+    "KERBEROS": (("tcp", "88"), ("udp", "88")),
+}
+
+
 def is_predefined_service(name: str) -> bool:
     """Return True when `name` is a known FortiOS built-in service."""
 

@@ -5,7 +5,7 @@ import { UpdateChecker } from './UpdateChecker'
 import { ZoomControl } from './ZoomControl'
 import styles from './Sidebar.module.css'
 
-export type WorkspaceMode = 'report' | 'collect' | 'migration' | 'sanitize'
+export type WorkspaceMode = 'report' | 'collect' | 'migration' | 'sanitize' | 'portable_cli'
 
 export type SidebarReportSection = {
   label: string
@@ -19,6 +19,7 @@ const KEEP_ZERO_COUNT_SECTIONS = new Set([
   'Security Audit',
   'PM Lookup',
   'Convert / Migrate',
+  'Portable CLI',
   'Sanitize & Export',
   'Diagnostics & Coverage',
 ])
@@ -54,6 +55,7 @@ const SECTION_ICON_PATHS: Record<string, string> = {
   'Live Collect': 'M4 6h16v10H4zM8 20h8M12 16v4M8 11l2 2-2 2M12.5 14H16',
   'Convert Config': 'M7 7h11l-3-3m3 3-3 3M17 17H6l3 3m-3-3 3-3',
   'Sanitize Config': 'M12 3 5 6v6c0 4.5 3 7.8 7 9 4-1.2 7-4.5 7-9V6l-7-3Zm-3 9h6',
+  'Portable CLI': 'M8 9l3 3-3 3m5 0h3M5 4h14a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2Z',
 }
 
 const WORKSPACE_MODES: Array<{ id: WorkspaceMode; label: string; badge?: string }> = [
@@ -61,6 +63,7 @@ const WORKSPACE_MODES: Array<{ id: WorkspaceMode; label: string; badge?: string 
   { id: 'collect', label: 'Live Collect' },
   { id: 'migration', label: 'Convert Config' },
   { id: 'sanitize', label: 'Sanitize Config' },
+  { id: 'portable_cli', label: 'Portable CLI' },
 ]
 
 function SectionIcon({ label }: { label: string }) {
@@ -212,6 +215,9 @@ function renderSidebarBody({
                   <span className="fw-nav-text">{index + 1}. {item.label}</span>
                   {item.id === 'collect' && !liveDeviceAccess && (
                     <span className="fw-nav-count" aria-label="Local mode only">Local</span>
+                  )}
+                  {item.id === 'portable_cli' && (
+                    <span className="fw-nav-count" aria-label="FortiGate only">FortiGate</span>
                   )}
                 </button>
               )

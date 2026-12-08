@@ -116,11 +116,11 @@ def validate_plan(plan: PANMigrationPlan) -> MigrationValidationResult:
 
     for item in _items(plan):
         key = _key(item)
-        if item.source_object_type in {"address", "address_group", "service", "service_group"}:
+        if item.source_object_type in {"address", "address_group", "service", "service_group", "schedule", "security_rule", "nat_rule", "static_route"}:
             name = item.target_name or item.source_name
             if not isinstance(name, str) or not name.strip() or not re.fullmatch(r"[A-Za-z0-9_. -]{1,63}", name):
                 add("invalid_target_object_name", "target object name must contain 1 to 63 letters, numbers, spaces, hyphens, periods or underscores", item)
-        if item.source_object_type in {"address", "address_group", "service"}:
+        if item.source_object_type in {"address", "address_group", "service", "security_rule"}:
             if issue := object_description_issue(getattr(item, "description", None)):
                 add("invalid_target_description", issue, item)
         if item.source_object_type == "zone":
@@ -251,7 +251,7 @@ def validate_plan(plan: PANMigrationPlan) -> MigrationValidationResult:
             if lease_type not in {None, "unlimited", "timeout"}:
                 add("unsupported_dhcp_lease", "DHCP server has an unsupported lease type", item)
             if lease_type == "timeout" and (
-                not isinstance(lease_timeout, int) or not 0 <= lease_timeout <= 1_000_000
+                type(lease_timeout) is not int or not 1 <= lease_timeout <= 1_000_000
             ):
                 add("invalid_dhcp_lease", "DHCP timeout is outside the PAN-OS supported range", item)
             if lease_type != "timeout" and lease_timeout is not None:
@@ -295,7 +295,7 @@ def validate_plan(plan: PANMigrationPlan) -> MigrationValidationResult:
                     add("missing_nat_address", "NAT rule is missing source or destination match", item)
                 if not item.service:
                     add("missing_nat_service", "NAT rule has no explicit service match", item)
-                if not item.to_interface:
+                if item.source_interface_address and not item.to_interface:
                     add("missing_nat_interface", "NAT rule has no mapped target interface", item)
                 if not item.source_translation_type or (
                     not item.source_interface_address and not item.translated_addresses
@@ -438,11 +438,11 @@ def validate_plan(plan: PANMigrationPlan) -> MigrationValidationResult:
             if _key(rule) not in renderable:
                 continue
             before = _key(rule) in renderable
-            predecessor = predecessors.get(item_key(rule))
-            if predecessor is not None and _key(predecessor) not in renderable:
-                add("policy_predecessor_not_renderable",
-                    f"Preceding active policy {predecessor.source_vdom} / {predecessor.source_name} "
-                    f"(ID {predecessor.source_policy_id}) is not renderable", rule)
+            for predecessor in predecessors.get(item_key(rule), ()):
+                if _key(predecessor) not in renderable:
+                    add("policy_predecessor_not_renderable",
+                        f"Preceding active policy {predecessor.source_vdom} / {predecessor.source_name} "
+                        f"(ID {predecessor.source_policy_id}) is not renderable", rule)
             for field, values, accepted in (
                 ("from_zones", rule.from_zones, ("zones",)),
                 ("to_zones", rule.to_zones, ("zones",)),
@@ -491,9 +491,9 @@ def validate_plan(plan: PANMigrationPlan) -> MigrationValidationResult:
                     add("missing_nat_service", "NAT rule has no explicit service match", rule)
                 else:
                     require_reference(rule, rule.service, ("services", "service_groups"))
-                if not rule.to_interface:
+                if rule.source_interface_address and not rule.to_interface:
                     add("missing_nat_interface", "NAT rule has no mapped target interface", rule)
-                elif plan.interfaces:
+                elif rule.to_interface and plan.interfaces:
                     require_reference(rule, rule.to_interface, ("interfaces",), code="missing_interface")
             if rule.source_kind == "vip":
                 for value in (*rule.source_addresses, *rule.destination_addresses):

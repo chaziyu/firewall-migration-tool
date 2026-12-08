@@ -92,7 +92,7 @@ class PaloAltoToCiscoFTDPlanner:
                 item(obj, "interface", blockers=("FTD_DEVICE_INTERFACE_TOPOLOGY_AND_ASSIGNMENT_REQUIRED",))
             )
         for router in source.virtual_routers:
-            for obj in router.static_routes:
+            for obj in (router.static_routes or ()):
                 manual.append(
                     item(obj, "static_route", blockers=("FTD_ROUTING_AND_EVIDENCE_REQUIRED",))
                 )

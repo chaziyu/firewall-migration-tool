@@ -68,9 +68,9 @@ def test_web_approval_preview_download_bundle_share_exact_bytes(setup_reverse):
     assert preview.get_json()["text"].encode() == commands.data
     assert hashlib.sha256(commands.data).hexdigest() == artifact["command_sha256"]
     with zipfile.ZipFile(io.BytesIO(bundle.data)) as archive:
+        assert set(archive.namelist()) == {"fortigate_config.conf", "source_inventory.xlsx"}
         assert archive.read("fortigate_config.conf") == commands.data
         assert archive.read("source_inventory.xlsx").startswith(b"PK")
-        assert json.loads(archive.read("migration_decisions.json"))["source_vendor"] == "palo_alto"
 
 
 def test_proposal_first_api_approval_bundle_and_cli_use_one_resolved_design(setup_reverse, tmp_path):
@@ -97,11 +97,10 @@ def test_proposal_first_api_approval_bundle_and_cli_use_one_resolved_design(setu
     response = client.post(PREFIX + "/bundle", json={"artifact": artifact, "source": payload["source"]})
     assert response.status_code == 200
     with zipfile.ZipFile(io.BytesIO(response.data)) as archive:
+        assert set(archive.namelist()) == {"fortigate_config.conf", "source_inventory.xlsx"}
         assert archive.read("fortigate_config.conf") == command_bytes
-        mapping_text = archive.read("target_mapping.yaml").decode()
-        assert yaml.safe_load(mapping_text) == review["resolved_options"]
-        report = json.loads(archive.read("migration_report.json"))
-        assert report["effective_values"] == review["effective_values"]
+    assert artifact["report"]["effective_values"] == review["effective_values"]
+    mapping_text = yaml.safe_dump(review["resolved_options"], sort_keys=False)
     source, mapping, output = tmp_path / "panos.xml", tmp_path / "mapping.yaml", tmp_path / "output"
     source.write_text(SOURCE, encoding="utf-8")
     mapping.write_text(mapping_text, encoding="utf-8")
@@ -301,3 +300,125 @@ def test_source_secrets_never_enter_draft_commands_report_or_workbook(setup_reve
                     assert all(seed.encode() not in workbook.read(part) for part in workbook.namelist())
             else:
                 assert seed.encode() not in content
+
+
+def test_unknown_paths_still_convert_valid_objects_and_surface_manual_review_item():
+    from dataclasses import replace
+    from fwmigrate.conversion.palo_alto_to_fortigate.application import approve_design, build_artifact, build_review
+    from fwmigrate.source_reporting import source_reporters
+
+    analysis = source_reporters.get("palo_alto").analyze_source(SOURCE)
+    with_unknown = replace(
+        analysis,
+        config=analysis.config.model_copy(update={"unknown_paths": ["config/devices/entry/custom-unparsed"]}),
+    )
+    opts = _mapping_options(analysis)
+    review = build_review(with_unknown, opts, "digest-unknown")
+    items = review["draft"]["configuration"]
+    by_family = {}
+    for item in items:
+        by_family.setdefault(item["family"], []).append(item)
+    assert any(i["render_disposition"] == "CREATE" for i in by_family["address"])
+    assert any(i["render_disposition"] == "CREATE" for i in by_family["service"])
+    assert any(i["render_disposition"] == "CREATE" for i in by_family["policy"])
+    unknown_review = [i for i in by_family["manual"] if i["target_name"] == "source_unknown_paths"]
+    assert len(unknown_review) == 1
+    assert unknown_review[0]["render_disposition"] == "BLOCK"
+    assert "unparsed PAN-OS XML path(s)" in unknown_review[0]["blocking_reasons"][0]
+
+    selected = [i["key"] for i in items if i["family"] == "policy"]
+    approval = approve_design(review, review["draft"], selected)
+    artifact = build_artifact(with_unknown, opts, "digest-unknown", approval)
+    assert artifact["report"]["plan_status"] == "PARTIAL"
+    assert "config firewall address" in artifact["commands"]
+    assert "config firewall policy" in artifact["commands"]
+
+
+def test_security_policy_with_active_profile_setting_blocks_while_empty_converts(setup_reverse):
+    from fwmigrate.conversion.palo_alto_to_fortigate.planning.source_scope import identity
+    from fwmigrate.source_reporting import source_reporters
+
+    client, _ = setup_reverse
+    followup_rule = (
+        '<entry name="allow-followup"><from><member>trust</member></from><to><member>untrust</member></to>'
+        '<source><member>clients</member></source><destination><member>any</member></destination>'
+        '<source-user><member>any</member></source-user><application><member>any</member></application>'
+        '<service><member>web</member></service><category><member>any</member></category>'
+        '<action>allow</action><rule-type>universal</rule-type><negate-source>no</negate-source>'
+        '<negate-destination>no</negate-destination><disabled>no</disabled><log-start>no</log-start>'
+        '<log-end>yes</log-end><profile-setting/></entry>'
+    )
+    text = SOURCE.replace(
+        "<rulebase>",
+        '<profile-group><entry name="default-prof"/></profile-group><rulebase>',
+        1,
+    ).replace(
+        "<rules><entry ",
+        "<rules>" + followup_rule + "<entry ",
+        1,
+    ).replace(
+        "<log-end>yes</log-end></entry></rules>",
+        "<log-end>yes</log-end><profile-setting><group><member>default-prof</member></group></profile-setting></entry></rules>",
+        1,
+    )
+    analysis = source_reporters.get("palo_alto").analyze_source(text)
+    opts = _mapping_options(analysis)
+    opts["policy_settings"] = {
+        identity(rule, "policy"): {"schedule": "always"} for rule in analysis.config.security_rules
+    }
+    payload = {"source": {"vendor": "palo_alto", "source_text": text}, "options": opts}
+    review = client.post(PREFIX + "/design/prepare", json=payload).get_json()
+    policies_by_name = {i["source_name"]: i for i in review["draft"]["configuration"] if i["family"] == "policy"}
+    assert len(policies_by_name) == 2
+
+    active_policy = next(i for name, i in policies_by_name.items() if name != "allow-followup")
+    assert active_policy["render_disposition"] == "BLOCK"
+    assert active_policy["coverage_status"] == "BLOCKED"
+    assert any("cannot silently disable inspection" in r for r in active_policy["blocking_reasons"])
+
+    empty_policy = policies_by_name["allow-followup"]
+    assert empty_policy["render_disposition"] == "CREATE"
+    assert empty_policy["coverage_status"] == "CONVERTED"
+
+    # Approving only the verified-empty policy works and never exports the active-profile rule with utm-status disable.
+    draft = review["draft"]
+    approval = client.post(
+        PREFIX + "/design/approve",
+        json={**payload, "draft": draft, "selected_items": [empty_policy["key"]]},
+    ).get_json()["approval"]
+    artifact = client.post(PREFIX + "/build", json={**payload, "approval": approval}).get_json()["artifact"]
+    joined = "\n".join(artifact["commands"])
+    assert 'set name "allow-followup"' in joined
+    assert f'set name "{active_policy["target_name"]}"' not in joined
+    assert 'set utm-status "disable"' in joined
+
+
+def test_extraction_issues_still_block_entire_conversion():
+    from dataclasses import replace
+    from fwmigrate.conversion.palo_alto_to_fortigate.application import build_review
+    from fwmigrate.source_reporting import source_reporters
+    from fwmigrate.vendors.palo_alto.model.source import PANExtractionIssue
+
+    analysis = source_reporters.get("palo_alto").analyze_source(SOURCE)
+    broken_config = analysis.config.model_copy(
+        update={
+            "extraction_issues": [
+                PANExtractionIssue(
+                    source_path="config/devices/entry/vsys/entry/address",
+                    source_name="net",
+                    source_order=1,
+                    exception_type="ValueError",
+                    message="Simulated extraction error",
+                )
+            ]
+        }
+    )
+    broken_analysis = replace(analysis, config=broken_config)
+    review = build_review(broken_analysis, _mapping_options(analysis), "deadbeef")
+    assert review["report"]["plan_status"] == "PARTIAL"
+    assert "Source extraction or topology is incomplete; correct the source before executable conversion." in review["report"]["findings"]
+    assert all(
+        item["render_disposition"] == "BLOCK"
+        for item in review["draft"]["configuration"]
+        if item["family"] in {"address", "service", "policy"}
+    )

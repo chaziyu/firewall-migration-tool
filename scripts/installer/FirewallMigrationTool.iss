@@ -2,7 +2,16 @@
 ; Builds a per-user (or optional all-users) Windows installer from the PyInstaller --onedir output.
 
 #ifndef AppVersion
-  #define AppVersion "0.0.2"
+  #define AppVersion "0.0.3"
+#endif
+#ifndef FastCompression
+  #define FastCompression "0"
+#endif
+#ifndef StageDir
+  #define StageDir "..\..\installer\dist\FirewallMigrationTool"
+#endif
+#ifndef OutputDirPath
+  #define OutputDirPath "..\..\installer"
 #endif
 
 #define AppName "Firewall Migration Tool"
@@ -27,12 +36,17 @@ PrivilegesRequiredOverridesAllowed=dialog
 CloseApplications=yes
 CloseApplicationsFilter={#AppExeName},fwmigrate-server.exe
 RestartApplications=no
-OutputDir=..\..\dist
+OutputDir={#OutputDirPath}
 OutputBaseFilename=FirewallMigrationTool-Setup-{#AppVersion}
 SetupIconFile=..\..\scripts\assets\app.ico
 UninstallDisplayIcon={app}\{#AppExeName}
+#if Str(FastCompression) == "1"
+Compression=lzma2/fast
+SolidCompression=no
+#else
 Compression=lzma2/ultra64
 SolidCompression=yes
+#endif
 WizardStyle=modern
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
@@ -50,7 +64,7 @@ Type: filesandordirs; Name: "{app}\backend"
 Type: filesandordirs; Name: "{app}\frontend_dist"
 
 [Files]
-Source: "..\..\dist\FirewallMigrationTool\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
+Source: "{#StageDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
 
 [Icons]
 Name: "{group}\{#AppName}"; Filename: "{app}\{#AppExeName}"

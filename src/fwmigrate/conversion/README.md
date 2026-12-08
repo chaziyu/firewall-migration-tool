@@ -5,6 +5,11 @@ This package contains directional migration planning. It is separate from source
 Implemented directional pairs:
 
 ```text
+Cisco ASA → FortiGate (reviewed offline export, FortiOS 7.4.6 Central NAT)
+Cisco ASA → Palo Alto PAN-OS (reviewed offline `.set` export, PAN-OS 11.1)
+Cisco ASA → Cisco FTD (reviewed offline FMC REST API request specification)
+Check Point R81 → Palo Alto PAN-OS (reviewed offline `.set` export, PAN-OS 11.1)
+Check Point R81 → FortiGate (reviewed offline `.conf` export, FortiOS 7.4.6 Central NAT)
 FortiGate → Palo Alto PAN-OS (reviewed offline export)
 FortiGate → Juniper SRX (reviewed offline export)
 FortiGate → Cisco ASA (reviewed offline export)

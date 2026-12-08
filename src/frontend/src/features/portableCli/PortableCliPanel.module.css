@@ -1,0 +1,223 @@
+.panel {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+
+.header {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: var(--space-3);
+  flex-wrap: wrap;
+}
+
+.sourceToggle {
+  display: flex;
+  gap: var(--space-4);
+  flex-wrap: wrap;
+}
+
+.radioLabel,
+.checkLabel {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  font-size: var(--font-size-small);
+  color: var(--text-main);
+  cursor: pointer;
+}
+
+.presetsRow {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  flex-wrap: wrap;
+}
+
+.presetsLabel {
+  font-size: var(--font-size-small);
+  font-weight: 600;
+  color: var(--text-muted);
+}
+
+.categoryGrid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(245px, 1fr));
+  gap: var(--space-3);
+}
+
+.categoryCard {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  padding: var(--space-3);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+  background: var(--surface);
+  cursor: pointer;
+  transition:
+    border-color var(--duration-fast) var(--ease-standard),
+    background-color var(--duration-fast) var(--ease-standard);
+}
+
+.categoryCard:hover {
+  border-color: var(--line-strong);
+  background: var(--surface-muted);
+}
+
+.categoryCardActive {
+  border-color: var(--color-primary);
+  background: var(--color-primary-subtle);
+}
+
+.categoryTop {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+
+.categoryTitle {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  font-weight: 600;
+  font-size: var(--font-size-body);
+  color: var(--text-heading);
+}
+
+.categoryDesc {
+  font-size: var(--font-size-small);
+  color: var(--text-muted);
+  line-height: 1.4;
+}
+
+.categoryMeta {
+  font-size: var(--font-size-small);
+  color: var(--text-muted);
+}
+
+.controlsBox {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  padding: var(--space-3);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: var(--surface-muted);
+}
+
+.controlsRow {
+  display: flex;
+  gap: var(--space-4);
+  flex-wrap: wrap;
+  align-items: flex-end;
+}
+
+.fieldGroup {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  min-width: 210px;
+}
+
+.fieldGroup label {
+  font-size: var(--font-size-small);
+  font-weight: 600;
+  color: var(--text-heading);
+}
+
+.selectInput,
+.textInput {
+  padding: 6px 10px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-sm);
+  background: var(--bg-input);
+  color: var(--text-heading);
+  font-size: var(--font-size-small);
+}
+
+.ifaceGrid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+  gap: var(--space-2);
+}
+
+.ifaceRow {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.ifaceSource {
+  min-width: 96px;
+  font-family: var(--font-mono);
+  font-size: var(--font-size-small);
+  color: var(--text-heading);
+}
+
+.actionsRow {
+  display: flex;
+  gap: var(--space-2);
+  flex-wrap: wrap;
+  align-items: center;
+}
+
+.blockList {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.blockCard {
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+  background: var(--surface);
+  overflow: hidden;
+}
+
+.blockHead {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: var(--space-3);
+  padding: var(--space-3);
+  background: var(--surface-muted);
+  border-bottom: 1px solid var(--line);
+  flex-wrap: wrap;
+}
+
+.blockTitle {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  flex-wrap: wrap;
+  font-weight: 600;
+  color: var(--text-heading);
+}
+
+.blockStats {
+  font-size: var(--font-size-small);
+  color: var(--text-muted);
+}
+
+.codePreview {
+  margin: 0;
+  padding: var(--space-3);
+  max-height: 360px;
+  overflow: auto;
+  background: var(--terminal-bg);
+  color: var(--terminal-text);
+  font-family: var(--font-mono);
+  font-size: var(--font-size-small);
+  line-height: 1.45;
+  white-space: pre;
+  user-select: text;
+}
+
+.note {
+  margin: 0;
+  font-size: var(--font-size-small);
+  color: var(--text-muted);
+}

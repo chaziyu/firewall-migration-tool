@@ -67,6 +67,8 @@ def build_target_proposals(source, derived, options, evidence=None):
     interfaces = [item for item in (*source.interfaces, *source.interface_units)
                   if item.scope and item.scope.device_name == scope.device_name]
     names.update(item.parent for item in interfaces if item.name in names and getattr(item, "parent", None))
+    names.update(item.name for item in source.interfaces
+                 if item.scope and item.scope.device_name == scope.device_name and getattr(item, "aggregate_group", None) in names)
     selected = sorted((item for item in interfaces if item.name in names), key=lambda item: item.name)
     assumed_layout = evidence is None and "ports" not in profile
     layout = {}
@@ -74,8 +76,9 @@ def build_target_proposals(source, derived, options, evidence=None):
         counts = Counter(item.name for item in selected)
         for item in selected:
             match = re.fullmatch(r"ethernet1/([1-9]\d*)", item.name or "")
+            is_agg_member = bool(getattr(item, "aggregate_group", None))
             if (not match or counts[item.name] != 1 or item.interface_family != "ethernet"
-                    or getattr(item, "parent", None) or item.mode != "layer3"):
+                    or getattr(item, "parent", None) or (item.mode != "layer3" and not is_agg_member)):
                 continue
             target = values["interfaces"].get(item.name, "port" + match[1])
             if re.fullmatch(r"port[1-9]\d*", target):
@@ -87,7 +90,8 @@ def build_target_proposals(source, derived, options, evidence=None):
     used = set(values["interfaces"].values()) | set(values["zones"].values())
     pool = sorted(set(ports) - used, key=lambda name: tuple((0, int(part)) if part.isdigit() else (1, part) for part in re.split(r"(\d+)", name)))
     for item in selected:
-        if item.name in values["interfaces"] or item.interface_family != "ethernet" or getattr(item, "parent", None) or item.mode != "layer3":
+        is_agg_member = bool(getattr(item, "aggregate_group", None))
+        if item.name in values["interfaces"] or item.interface_family != "ethernet" or getattr(item, "parent", None) or (item.mode != "layer3" and not is_agg_member):
             continue
         port = layout.get(item.name) if assumed_layout else pool[0] if pool else None
         if port not in pool:
@@ -97,7 +101,16 @@ def build_target_proposals(source, derived, options, evidence=None):
             "Assumed same-layout offline mapping; review target hardware and cabling before approval." if assumed_layout
             else "Proposed port allocation from declared inventory; confirm cabling.", "ASSUMED_LAYOUT" if assumed_layout else "DERIVED")
         used.add(port)
-    units = [item for item in selected if item.interface_family == "ethernet" and getattr(item, "parent", None)
+    aggregates = [item for item in selected if item.interface_family == "aggregate-ethernet" and not getattr(item, "parent", None)]
+    for item in aggregates:
+        if item.name in values["interfaces"]:
+            continue
+        candidate = item.name if re.fullmatch(r"[A-Za-z0-9_.-]{1,15}", item.name or "") and item.name not in used and item.name not in ports else None
+        if not candidate:
+            candidate = allocate_plan_names([item], "interface", reserved=used | set(ports) | {"any"}, limit=15)[identity(item, "interface")]
+        values["interfaces"][item.name] = propose("interfaces:" + item.name, candidate, "Proposed aggregate interface name from source.")
+        used.add(candidate)
+    units = [item for item in selected if item.interface_family in {"ethernet", "aggregate-ethernet"} and getattr(item, "parent", None)
              and item.parent in values["interfaces"] and str(item.tag or "").isdigit() and 1 <= int(item.tag) <= 4094]
     for item in units:
         if item.name in values["interfaces"]:
@@ -106,6 +119,14 @@ def build_target_proposals(source, derived, options, evidence=None):
         if len(candidate) > 15 or candidate in used or candidate in ports:
             candidate = allocate_plan_names([item], "interface", reserved=used | set(ports) | {"any"}, limit=15)[identity(item, "interface")]
         values["interfaces"][item.name] = propose("interfaces:" + item.name, candidate, "Proposed VLAN interface using the mapped parent and explicit source tag.")
+        used.add(candidate)
+    loopbacks = [item for item in selected if item.interface_family == "loopback"]
+    for item in loopbacks:
+        if item.name in values["interfaces"]:
+            continue
+        sanitized = re.sub(r"[^A-Za-z0-9_.-]", "", (item.name or "").replace(".", "_"))[:15]
+        candidate = sanitized if sanitized and sanitized not in used and sanitized not in ports else allocate_plan_names([item], "interface", reserved=used | set(ports) | {"any"}, limit=15)[identity(item, "interface")]
+        values["interfaces"][item.name] = propose("interfaces:" + item.name, candidate, "Proposed loopback interface name from source.")
         used.add(candidate)
     zones = [item for item in source.zones if in_scope(item, scope) and item.network_type == "layer3"]
     reserved = {zone.name for zone in zones if zone.name and zone.name.casefold() in {"any", "all"}}

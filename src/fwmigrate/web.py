@@ -2,12 +2,19 @@ import os
 import io
 import secrets
 import tempfile
+from typing import Any
 import uuid
 import logging
 
 from flask import Flask, Request as FlaskRequest, current_app, jsonify, request
+from flask.json.provider import DefaultJSONProvider
 from werkzeug.exceptions import HTTPException
 from werkzeug.middleware.proxy_fix import ProxyFix
+
+try:
+    import orjson as _orjson
+except ImportError:  # pragma: no cover - stdlib fallback when optional wheel is absent
+    _orjson = None
 
 from fwmigrate.web_support.analysis_cache import AnalysisCache, SealedSourceStore, cache_settings_from_app
 from fwmigrate.web_support.request_controls import live_device_access_allowed, register_request_controls
@@ -22,6 +29,11 @@ from fwmigrate.source_reporting import source_reporters as source_reporters
 from fwmigrate.source_reporting.builtin import register_builtin_source_reporters
 from fwmigrate.web_api.migration import register_migration_routes
 from fwmigrate.web_api.migration_pairs import register_migration_pair_routes
+from fwmigrate.web_api.checkpoint_to_fortigate import register_checkpoint_to_fortigate_routes
+from fwmigrate.web_api.checkpoint_to_palo_alto import register_checkpoint_to_palo_alto_routes
+from fwmigrate.web_api.cisco_asa_to_cisco_ftd import register_cisco_asa_to_cisco_ftd_routes
+from fwmigrate.web_api.cisco_asa_to_fortigate import register_cisco_asa_to_fortigate_routes
+from fwmigrate.web_api.cisco_asa_to_palo_alto import register_cisco_asa_to_palo_alto_routes
 from fwmigrate.web_api.fortigate_to_juniper_srx import register_fortigate_to_juniper_srx_routes
 from fwmigrate.web_api.fortigate_to_cisco_asa import register_fortigate_to_cisco_asa_routes
 from fwmigrate.web_api.fortigate_to_checkpoint import register_fortigate_to_checkpoint_routes
@@ -32,6 +44,7 @@ from fwmigrate.web_api.palo_alto_to_checkpoint import register_palo_alto_to_chec
 from fwmigrate.web_api.palo_alto_to_cisco_ftd import register_palo_alto_to_cisco_ftd_routes
 from fwmigrate.web_api.source import register_source_routes
 from fwmigrate.web_api.diagnostics import register_diagnostic_routes
+from fwmigrate.web_api.portable_cli import register_portable_cli_routes
 from fwmigrate.web_api.sanitizer import register_sanitizer_routes
 from fwmigrate.web_api.simulators import register_simulator_routes
 from fwmigrate.web_api.tsf import register_tsf_routes
@@ -80,8 +93,56 @@ class _MemoryOnlyUploadRequest(FlaskRequest):
         return io.BytesIO()
 
 
+class _OrjsonJSONProvider(DefaultJSONProvider):
+    """Fast UTF-8 JSON provider backed by orjson with DefaultJSONProvider fallback."""
+
+    sort_keys = False
+
+    def _orjson_option(self, *, sort_keys: bool, indent: Any) -> int:
+        assert _orjson is not None
+        option = _orjson.OPT_NON_STR_KEYS | _orjson.OPT_PASSTHROUGH_DATETIME
+        if sort_keys:
+            option |= _orjson.OPT_SORT_KEYS
+        if indent == 2:
+            option |= _orjson.OPT_INDENT_2
+        return option
+
+    def dumps(self, obj: Any, **kwargs: Any) -> str:
+        if _orjson is None:
+            return super().dumps(obj, **kwargs)
+        unsupported = set(kwargs) - {"default", "sort_keys", "indent"}
+        if unsupported or kwargs.get("indent") not in {None, 2}:
+            return super().dumps(obj, **kwargs)
+        default = kwargs.get("default", self.default)
+        sort_keys = kwargs.get("sort_keys", self.sort_keys)
+        option = self._orjson_option(sort_keys=sort_keys, indent=kwargs.get("indent"))
+        try:
+            return _orjson.dumps(obj, default=default, option=option).decode("utf-8")
+        except (TypeError, ValueError):
+            return super().dumps(obj, **kwargs)
+
+    def loads(self, s: str | bytes, **kwargs: Any) -> Any:
+        if _orjson is None or kwargs:
+            return super().loads(s, **kwargs)
+        return _orjson.loads(s)
+
+    def response(self, *args: Any, **kwargs: Any):
+        if _orjson is None:
+            return super().response(*args, **kwargs)
+        obj = self._prepare_response_obj(args, kwargs)
+        indent = 2 if ((self.compact is None and self._app.debug) or self.compact is False) else None
+        option = self._orjson_option(sort_keys=self.sort_keys, indent=indent)
+        try:
+            payload = _orjson.dumps(obj, default=self.default, option=option) + b"\n"
+        except (TypeError, ValueError):
+            return super().response(*args, **kwargs)
+        return self._app.response_class(payload, mimetype=self.mimetype)
+
+
 class _LocalFlask(Flask):
     """Route local loopback app.run() calls through the dual-stack HTTP/1.1 server."""
+
+    json_provider_class = _OrjsonJSONProvider
 
     def run(self, host=None, port=None, debug=None, load_dotenv=True, **options):
         resolved_host = host or '127.0.0.1'
@@ -246,11 +307,17 @@ def create_app(test_config=None):
     register_source_routes(app, collector_registry=app.config.get('SOURCE_COLLECTOR_REGISTRY'))
     register_diagnostic_routes(app)
     register_sanitizer_routes(app)
+    register_portable_cli_routes(app)
     register_simulator_routes(app)
     register_tsf_routes(app)
     register_update_routes(app)
     register_chat_routes(app)
     register_migration_pair_routes(app)
+    register_checkpoint_to_fortigate_routes(app)
+    register_checkpoint_to_palo_alto_routes(app)
+    register_cisco_asa_to_cisco_ftd_routes(app)
+    register_cisco_asa_to_fortigate_routes(app)
+    register_cisco_asa_to_palo_alto_routes(app)
     register_fortigate_to_juniper_srx_routes(app)
     register_fortigate_to_cisco_asa_routes(app)
     register_fortigate_to_checkpoint_routes(app)

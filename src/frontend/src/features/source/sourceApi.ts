@@ -10,6 +10,8 @@ import type {
   PmChecklistResponse,
   PolicyLookupRequest,
   PolicyLookupResponse,
+  PortableCliRequestOptions,
+  PortableCliResponse,
   RouteLookupRequest,
   RouteLookupResponse,
   SanitizeRequestOptions,
@@ -279,4 +281,36 @@ export function sanitizeUploadedConfig(
   formData.append('mask_comments', options.mask_comments ? 'true' : 'false')
   formData.append('custom_keywords', options.custom_keywords)
   return postForm<SanitizeResponse>('/api/source/sanitize', formData)
+}
+
+export function generateFortiGatePortableCliLoaded(
+  source: SourceEvidence,
+  options: PortableCliRequestOptions,
+): Promise<PortableCliResponse> {
+  return postSourceJson<PortableCliResponse>('/api/fortigate/portable-cli', 'fortigate', source, {
+    ...(options.categories ? { categories: options.categories } : {}),
+    secret_mode: options.secret_mode,
+    ...(options.vdoms ? { vdoms: options.vdoms } : {}),
+    strip_vdom_wrapper: options.strip_vdom_wrapper,
+    interface_map: options.interface_map,
+  })
+}
+
+export function generateFortiGatePortableCliUpload(
+  file: File,
+  options: PortableCliRequestOptions,
+): Promise<PortableCliResponse> {
+  const formData = new FormData()
+  formData.append('file', file)
+  formData.append('source_vendor', 'fortigate')
+  if (options.categories) {
+    formData.append('categories', JSON.stringify(options.categories))
+  }
+  formData.append('secret_mode', options.secret_mode)
+  if (options.vdoms) {
+    formData.append('vdoms', JSON.stringify(options.vdoms))
+  }
+  formData.append('strip_vdom_wrapper', options.strip_vdom_wrapper ? 'true' : 'false')
+  formData.append('interface_map', JSON.stringify(options.interface_map))
+  return postForm<PortableCliResponse>('/api/fortigate/portable-cli', formData)
 }

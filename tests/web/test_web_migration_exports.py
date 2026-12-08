@@ -494,29 +494,29 @@ def test_complete_mappings_create_zip_for_same_plan_artifact():
     response = client.post("/api/migration/bundle", json={"artifact": plan["artifact"], "source": preview_id})
     assert response.status_code == 200
     with zipfile.ZipFile(io.BytesIO(response.data)) as archive:
-        assert set(archive.namelist()) == {"palo_alto_config.set", "migration_report.json", "migration_decisions.json", "target_mapping.yaml", "source_inventory.xlsx"}
+        assert set(archive.namelist()) == {"palo_alto_config.set", "source_inventory.xlsx"}
         assert archive.read("palo_alto_config.set").strip()
-        report = json.loads(archive.read("migration_report.json"))
-        decisions = json.loads(archive.read("migration_decisions.json"))
-        assert report["commands"] == plan["command_count"]
-        assert decisions["format_version"] == 4
-        assert decisions["source_vendor"] == "fortigate"
-        root_vsys = next(item for item in decisions["decisions"] if item["source_kind"] == "vdom" and item["target_field"] == "vsys")
-        assert root_vsys["value"] == "vsys1"
-        assert root_vsys["review_state"] == "CONFIRMED"
-        import yaml
-        saved_mapping = yaml.safe_load(archive.read("target_mapping.yaml"))
-        assert saved_mapping["vdoms"]["root"] == {"vsys": "vsys1", "virtual_router": "default"}
-        assert saved_mapping["interfaces"]["root"]["lan"] == {
-            "target_interface": "ethernet1/1", "target_zone": "trust",
-        }
-        assert saved_mapping["interfaces"]["root"]["wan"] == {
-            "target_interface": "ethernet1/2", "target_zone": "untrust",
-        }
-        assert saved_mapping["zones"]["root"] == {
-            "trust": {"target_zone": "trust"},
-            "untrust": {"target_zone": "untrust"},
-        }
+        assert archive.read("source_inventory.xlsx").startswith(b"PK")
+    report = plan["report"]
+    decisions = plan["decision_document"]
+    assert report["commands"] == plan["command_count"]
+    assert decisions["format_version"] == 4
+    assert decisions["source_vendor"] == "fortigate"
+    root_vsys = next(item for item in decisions["decisions"] if item["source_kind"] == "vdom" and item["target_field"] == "vsys")
+    assert root_vsys["value"] == "vsys1"
+    assert root_vsys["review_state"] == "CONFIRMED"
+    saved_mapping = plan["artifact"]["mapping"]
+    assert saved_mapping["vdoms"]["root"] == {"vsys": "vsys1", "virtual_router": "default"}
+    assert saved_mapping["interfaces"]["root"]["lan"] == {
+        "target_interface": "ethernet1/1", "target_zone": "trust",
+    }
+    assert saved_mapping["interfaces"]["root"]["wan"] == {
+        "target_interface": "ethernet1/2", "target_zone": "untrust",
+    }
+    assert saved_mapping["zones"]["root"] == {
+        "trust": {"target_zone": "trust"},
+        "untrust": {"target_zone": "untrust"},
+    }
 
 
 def test_vsys_only_mapping_renders_objects_and_keeps_policy_for_review():
@@ -534,10 +534,10 @@ def test_vsys_only_mapping_renders_objects_and_keeps_policy_for_review():
     response = client.post("/api/migration/bundle", json={"artifact": plan["artifact"], "source": preview_id})
     assert response.status_code == 200
     with zipfile.ZipFile(io.BytesIO(response.data)) as archive:
+        assert set(archive.namelist()) == {"palo_alto_config.set", "source_inventory.xlsx"}
         commands = archive.read("palo_alto_config.set").decode()
-        report = json.loads(archive.read("migration_report.json"))
     assert "allow-web" not in commands
-    assert any(item["source_name"] == "allow-web" and not item["renderable"] for item in report["items"])
+    assert any(item["source_name"] == "allow-web" and not item["renderable"] for item in plan["report"]["items"])
 
 
 def test_candidate_validation_failure_maps_to_rendered_migration_item_when_unique():

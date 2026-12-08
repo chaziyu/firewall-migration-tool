@@ -15,6 +15,8 @@ set "PYTHON=%~dp0.venv\Scripts\python.exe"
 set "UV_PYTHON_INSTALL_DIR=%~dp0.python"
 set "TOOLS_DIR=%~dp0.tools"
 set "WEBVIEW2_DIR=%TOOLS_DIR%\webview2"
+set "INSTALLER_ROOT=%~dp0installer"
+set "INSTALLER_BUILD=%INSTALLER_ROOT%\build"
 set "UV_BIN="
 
 where node >nul 2>&1
@@ -73,7 +75,7 @@ echo Installing/updating backend and desktop packaging dependencies via uv...
 if errorlevel 1 goto :failed
 
 for /f "tokens=3 delims= " %%V in ('findstr /b /c:"version = " pyproject.toml') do set "APP_VERSION=%%~V"
-if "%APP_VERSION%"=="" set "APP_VERSION=0.0.2"
+if "%APP_VERSION%"=="" set "APP_VERSION=0.0.3"
 
 echo Building frontend production bundle...
 if exist "src\frontend\node_modules" (
@@ -97,7 +99,7 @@ if defined PYTHON3T_DLL (
     set "EXTRA_PYINSTALLER_ARGS=--add-binary "%PYTHON3T_DLL%;.""
 )
 
-set "COMMON_PYINSTALLER_ARGS=--noconfirm --clean --windowed --noupx --name fwmigrate-server --icon "%~dp0scripts\assets\app.ico" --manifest "%~dp0scripts\assets\FirewallMigrationTool.manifest" --specpath build --distpath "%~dp0build\pyinstaller_dist" %EXTRA_PYINSTALLER_ARGS% --copy-metadata firewall-migration-tool --collect-submodules fwmigrate --collect-data fwmigrate --collect-data tzdata --exclude-module webview --exclude-module pythonnet --exclude-module clr_loader --exclude-module gunicorn --exclude-module pytest --exclude-module _pytest --exclude-module pip --exclude-module setuptools --exclude-module wheel --exclude-module fwmigrate.main --exclude-module tkinter --exclude-module unittest --exclude-module doctest --exclude-module pydoc --exclude-module pdb"
+set "COMMON_PYINSTALLER_ARGS=--noconfirm --clean --windowed --noupx --name fwmigrate-server --icon "%~dp0scripts\assets\app.ico" --manifest "%~dp0scripts\assets\FirewallMigrationTool.manifest" --workpath "%INSTALLER_BUILD%\pyinstaller_work" --specpath "%INSTALLER_BUILD%\pyinstaller_spec" --distpath "%INSTALLER_BUILD%\pyinstaller_dist" %EXTRA_PYINSTALLER_ARGS% --copy-metadata firewall-migration-tool --collect-submodules fwmigrate --collect-data fwmigrate --collect-data tzdata --exclude-module webview --exclude-module pythonnet --exclude-module clr_loader --exclude-module gunicorn --exclude-module pytest --exclude-module _pytest --exclude-module pip --exclude-module setuptools --exclude-module wheel --exclude-module fwmigrate.main --exclude-module tkinter --exclude-module unittest --exclude-module doctest --exclude-module pydoc --exclude-module pdb"
 
 set "WEBVIEW2_INC=%WEBVIEW2_DIR%\build\native\include"
 set "WEBVIEW2_LIB=%WEBVIEW2_DIR%\build\native\x64\WebView2LoaderStatic.lib"
@@ -155,7 +157,7 @@ if "%ISCC%"=="" (
 
 echo.
 echo Compiling optional native C++ Python extensions...
-"%PYTHON%" scripts\build_native_exts.py
+"%PYTHON%" scripts\build_native_exts.py --obj-dir "%INSTALLER_BUILD%\native_exts"
 if errorlevel 1 goto :failed
 
 echo.
@@ -165,18 +167,18 @@ if errorlevel 1 goto :failed
 
 echo.
 echo Staging desktop distribution directory...
-set "STAGE_DIR=%~dp0dist\FirewallMigrationTool"
+set "STAGE_DIR=%INSTALLER_ROOT%\dist\FirewallMigrationTool"
 if exist "%STAGE_DIR%" rmdir /s /q "%STAGE_DIR%"
 mkdir "%STAGE_DIR%\backend"
 if errorlevel 1 goto :failed
-xcopy /E /I /Q /Y "%~dp0build\pyinstaller_dist\fwmigrate-server\*" "%STAGE_DIR%\backend\" >nul
+xcopy /E /I /Q /Y "%INSTALLER_BUILD%\pyinstaller_dist\fwmigrate-server\*" "%STAGE_DIR%\backend\" >nul
 if errorlevel 1 goto :failed
 xcopy /E /I /Q /Y "%~dp0src\frontend\dist\*" "%STAGE_DIR%\frontend_dist\" >nul
 if errorlevel 1 goto :failed
 
 echo.
 echo Compiling native Win32 WebView2 launcher...
-set "NATIVE_OBJ_DIR=%~dp0build\native_launcher"
+set "NATIVE_OBJ_DIR=%INSTALLER_BUILD%\native_launcher"
 if not exist "%NATIVE_OBJ_DIR%" mkdir "%NATIVE_OBJ_DIR%"
 if defined VCVARS64 (
     call "%VCVARS64%" >nul
@@ -191,20 +193,20 @@ cd /d "%~dp0"
 
 echo.
 echo Building Windows installer...
-"%ISCC%" /DAppVersion=%APP_VERSION% "%~dp0scripts\installer\FirewallMigrationTool.iss"
+"%ISCC%" /DAppVersion=%APP_VERSION% /DFastCompression=0 /DStageDir="%STAGE_DIR%" /DOutputDirPath="%INSTALLER_ROOT%" "%~dp0scripts\installer\FirewallMigrationTool.iss"
 if errorlevel 1 goto :failed
 
 echo.
-echo Installer build complete: "%~dp0dist\FirewallMigrationTool-Setup-%APP_VERSION%.exe"
+echo Installer build complete: "%INSTALLER_ROOT%\FirewallMigrationTool-Setup-%APP_VERSION%.exe"
 call :write_checksums
 exit /b 0
 
 :write_checksums
-"%PYTHON%" -c "import hashlib, pathlib; dist = pathlib.Path('dist'); target = dist / 'FirewallMigrationTool-Setup-%APP_VERSION%.exe'; lines = [f'{hashlib.sha256(target.read_bytes()).hexdigest().lower()}  {target.name}'] if target.is_file() else []; (dist / 'SHA256SUMS.txt').write_text('\n'.join(lines) + '\n', encoding='utf-8') if lines else None"
+"%PYTHON%" -c "import hashlib, pathlib; inst = pathlib.Path('installer'); target = inst / 'FirewallMigrationTool-Setup-%APP_VERSION%.exe'; lines = [f'{hashlib.sha256(target.read_bytes()).hexdigest().lower()}  {target.name}'] if target.is_file() else []; (inst / 'SHA256SUMS.txt').write_text('\n'.join(lines) + '\n', encoding='utf-8') if lines else None"
 if errorlevel 1 (
-    echo Warning: Failed to write dist\SHA256SUMS.txt
+    echo Warning: Failed to write installer\SHA256SUMS.txt
 ) else (
-    echo Checksum manifest complete: "%~dp0dist\SHA256SUMS.txt"
+    echo Checksum manifest complete: "%INSTALLER_ROOT%\SHA256SUMS.txt"
 )
 exit /b 0
 

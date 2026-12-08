@@ -7,6 +7,11 @@ import ipaddress
 import re
 from typing import Iterable, Literal
 
+try:
+    from . import _ip_native
+except ImportError:  # pragma: no cover - pure-Python fallback when native extension is absent
+    _ip_native = None
+
 QueryMode = Literal["ip", "cidr", "range", "name"]
 
 _RANGE_RE = re.compile(r"^\s*(\d{1,3}(?:\.\d{1,3}){3})\s*[-–]\s*(\d{1,3}(?:\.\d{1,3}){3})\s*$")
@@ -27,7 +32,7 @@ class ParsedQuery:
     needle_lower: str
 
 
-def parse_ipv4_range(text: str | None) -> tuple[int, int] | None:
+def _py_parse_ipv4_range(text: str | None) -> tuple[int, int] | None:
     """Parse an IPv4 address, CIDR, space-netmask, or dash-range into inclusive integer bounds."""
     if not text or not isinstance(text, str):
         return None
@@ -65,6 +70,13 @@ def parse_ipv4_range(text: str | None) -> tuple[int, int] | None:
         return None
     val = int(addr)
     return val, val
+
+
+def parse_ipv4_range(text: str | None) -> tuple[int, int] | None:
+    """Parse an IPv4 address, CIDR, space-netmask, or dash-range into inclusive integer bounds."""
+    if _ip_native is not None:
+        return _ip_native.parse_ipv4_range(text)
+    return _py_parse_ipv4_range(text)
 
 
 def parse_where_used_query(raw: str) -> ParsedQuery:

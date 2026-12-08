@@ -16,6 +16,7 @@ def build_deterministic_draft(plan, rendered, requirements, options, source_dige
                     "proposals": list(proposals), "effective_values": list(effective_values)})
     body = {"envelope_type": "fg_migration_draft_v1", "schema_version": 1, "context": context,
             "configuration": rendered.report["items"], "decisions": requirements["decisions"], "findings": list(plan.findings),
+            "scoped_findings": [f.to_dict() for f in getattr(plan, "scoped_findings", ())],
             "readiness": {"deployment": {"eligible": False, "reason": "FortiGate export only."}}}
     body["digest"] = digest(body)
     return body

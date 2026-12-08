@@ -50,6 +50,7 @@ class SourceObjectRecord:
     end_line_number: int | None
     cli_scope: str = "vdom"
     cli_path: tuple[str, ...] = ()
+    values_sanitized: bool = False
 
 
 def capture_source_objects(
@@ -162,6 +163,7 @@ def _make_record(
         end_line_number=end_line_number,
         cli_scope=cli_scope,
         cli_path=cli_path,
+        values_sanitized=True,
     )
 
 

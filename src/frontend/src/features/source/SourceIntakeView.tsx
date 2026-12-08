@@ -2,6 +2,7 @@ import { AlertBox } from '../../components/common/AlertBox'
 import { Button } from '../../components/common/Button'
 import { ErrorBanner } from '../../components/common/ErrorBanner'
 import { LoadingState } from '../../components/common/LoadingState'
+import type { WorkspaceMode } from '../../components/layout/Sidebar'
 import { UNIFIED_PAIR_CATALOG } from '../migration/unifiedMigrationAdapter'
 import { detectUploadKind } from './autoDetect'
 import { FileUpload } from './FileUpload'
@@ -31,7 +32,7 @@ export type SourceIntakeViewProps = {
   onCollected: (result: CollectionResult) => void
   onSelectFile: (file: File | null, openMigration?: boolean) => void
   onRetry: () => void
-  onSwitchView: (view: 'report' | 'collect' | 'migration' | 'sanitize') => void
+  onSwitchView: (view: WorkspaceMode) => void
 }
 
 export function SourceIntakeView({
@@ -55,6 +56,8 @@ export function SourceIntakeView({
 }: SourceIntakeViewProps) {
   const fortigatePairs = UNIFIED_PAIR_CATALOG.filter((item) => item.sourceVendor === 'fortigate')
   const paloAltoPairs = UNIFIED_PAIR_CATALOG.filter((item) => item.sourceVendor === 'palo_alto')
+  const ciscoAsaPairs = UNIFIED_PAIR_CATALOG.filter((item) => item.sourceVendor === 'cisco_asa')
+  const checkpointPairs = UNIFIED_PAIR_CATALOG.filter((item) => item.sourceVendor === 'checkpoint')
 
   if (view === 'report') {
     return (
@@ -174,7 +177,7 @@ export function SourceIntakeView({
         <div className="fw-landing-eyebrow">Mode 3 · Convert Config</div>
         <h2 className="fw-landing-title">Convert firewall configurations</h2>
         <p className="fw-landing-desc">
-          Upload a FortiGate or Palo Alto PAN-OS configuration to jump straight into target platform selection, interface/zone mapping, and target CLI/JSON generation.
+          Upload a FortiGate, Palo Alto PAN-OS, or Cisco ASA configuration to jump straight into target platform selection, interface/zone mapping, and target CLI/JSON generation.
         </p>
       </div>
 
@@ -208,14 +211,44 @@ export function SourceIntakeView({
             ))}
           </div>
         </div>
+
+        <div className="vendor-card">
+          <div className="vendor-card-head">
+            <div>
+              <h3>From Cisco ASA (.cfg · .conf · .txt)</h3>
+              <p>Convert ASA ACLs, objects, NAT, routes, and site-to-site VPNs</p>
+            </div>
+            <span className="fw-badge fw-badge-info">{ciscoAsaPairs.length} targets</span>
+          </div>
+          <div className="vendor-card-meta">
+            {ciscoAsaPairs.map((pair) => (
+              <span key={pair.id} className="fw-badge fw-badge-muted">{pair.targetLabel}</span>
+            ))}
+          </div>
+        </div>
+
+        <div className="vendor-card">
+          <div className="vendor-card-head">
+            <div>
+              <h3>From Check Point R81 (.json · .txt · .cfg)</h3>
+              <p>Convert Check Point objects, rules, NAT, and Gaia routing</p>
+            </div>
+            <span className="fw-badge fw-badge-info">{checkpointPairs.length} targets</span>
+          </div>
+          <div className="vendor-card-meta">
+            {checkpointPairs.map((pair) => (
+              <span key={pair.id} className="fw-badge fw-badge-muted">{pair.targetLabel}</span>
+            ))}
+          </div>
+        </div>
       </div>
 
       <FileUpload
         maxBytes={maxConfigUploadBytes}
         file={file}
         onChange={(nextFile) => onSelectFile(nextFile, true)}
-        title="Drop source configuration (.xml, .conf, .cfg, .txt) to start conversion"
-        helpText={`FortiGate or Palo Alto PAN-OS configs up to ${maxUploadMb} MB · Opens directly on Convert / Migrate`}
+        title="Drop source configuration (.xml, .conf, .cfg, .txt, .json) to start conversion"
+        helpText={`FortiGate, Palo Alto PAN-OS, Cisco ASA, or Check Point configs up to ${maxUploadMb} MB · Opens directly on Convert / Migrate`}
       >
         {loading ? (
           <LoadingState label="Detecting vendor and preparing conversion workspace…" />

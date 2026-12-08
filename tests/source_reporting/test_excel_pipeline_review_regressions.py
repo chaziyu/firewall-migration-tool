@@ -324,3 +324,88 @@ def test_all_vendors_excel_summary_records_serial_number():
         summary = _summary_map(load_workbook(BytesIO(output.getvalue())))
         assert "Serial Number" in summary
         assert summary["Serial Number"] == "Not reported"
+
+
+def test_remaining_vendors_fast_and_full_excel_exports_use_streaming_workbook(monkeypatch):
+    import fwmigrate.source_reporting.excel_lifecycle as excel_lifecycle
+    from fwmigrate.source_reporting.fast_xlsx import FastStreamWorkbook
+    from fwmigrate.vendors.checkpoint.source_report import CheckPointSourceReporter
+    from fwmigrate.vendors.cisco_asa.source_report import CiscoASASourceReporter
+    from fwmigrate.vendors.cisco_ftd.source_report import CiscoFTDSourceReporter
+    from fwmigrate.vendors.juniper_srx.source_report import JuniperSRXSourceReporter
+
+    used_writers: list[tuple[str, str, bool, bool]] = []
+    original_fast_writer = excel_lifecycle._ReportFastExcelWriter
+    active_case = ["", ""]
+
+    def spy_fast_writer(workbook, archive):
+        used_writers.append((active_case[0], active_case[1], isinstance(workbook, FastStreamWorkbook), workbook.write_only))
+        return original_fast_writer(workbook, archive)
+
+    def forbid_non_streaming_writer(workbook, archive):
+        raise AssertionError(f"Non-streaming _ReportExcelWriter used for {active_case}")
+
+    monkeypatch.setattr(excel_lifecycle, "_ReportFastExcelWriter", spy_fast_writer)
+    monkeypatch.setattr(excel_lifecycle, "_ReportExcelWriter", forbid_non_streaming_writer)
+
+    cases = [
+        (
+            "checkpoint",
+            CheckPointSourceReporter(),
+            json.dumps({
+                "api-version": "1.9",
+                "objects": [
+                    {"uid": "h1", "name": "web-1", "type": "host", "ipv4-address": "192.0.2.10"},
+                ],
+            }),
+            "Hosts",
+        ),
+        (
+            "cisco_asa",
+            CiscoASASourceReporter(),
+            "hostname asa-edge\nobject network web-1\n host 192.0.2.10\n",
+            "Network Objects",
+        ),
+        (
+            "cisco_ftd",
+            CiscoFTDSourceReporter(),
+            json.dumps({
+                "format": "cisco-fmc-rest-export-v1",
+                "source": "fmc-rest-api",
+                "domain": {"id": "d1", "name": "Global"},
+                "objects": {"hosts": [{"id": "h1", "name": "web-1", "value": "192.0.2.10"}]},
+                "access_policies": [],
+                "nat_policies": [],
+            }),
+            "Managed Objects",
+        ),
+        (
+            "juniper_srx",
+            JuniperSRXSourceReporter(),
+            "set system host-name srx-edge\nset security address-book global address web-1 192.0.2.10/32\n",
+            "Address Books",
+        ),
+    ]
+
+    for vendor_name, reporter, source, detail_sheet in cases:
+        analysis = reporter.analyze_source(source)
+        for profile in ("fast", "full"):
+            active_case[:] = [vendor_name, profile]
+            output = BytesIO()
+            reporter.export_excel(analysis, output, profile=profile)
+            wb = load_workbook(BytesIO(output.getvalue()))
+            assert wb.sheetnames[0] == "Summary"
+            assert any(cell.hyperlink is not None for row in wb["Summary"] for cell in row)
+            sheet = wb[detail_sheet]
+            assert sheet["A2"].value == "Back to Summary"
+            assert sheet["A2"].hyperlink.target == "#'Summary'!A1"
+            assert sheet.freeze_panes == "A4"
+            assert sheet.auto_filter.ref
+            if vendor_name == "checkpoint":
+                headers = [cell.value for cell in sheet[3]]
+                hidden_col = headers.index("Additional Settings") + 1
+                from openpyxl.utils import get_column_letter
+                assert sheet.column_dimensions[get_column_letter(hidden_col)].hidden
+
+    assert len(used_writers) == 8
+    assert all(is_fast and is_write_only for _, _, is_fast, is_write_only in used_writers)

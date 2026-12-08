@@ -18,6 +18,9 @@ const TsfExplorer = lazy(() =>
 const ConfigurationSanitizerPanel = lazy(() =>
   import('../sanitizer/ConfigurationSanitizerPanel').then((m) => ({ default: m.ConfigurationSanitizerPanel })),
 )
+const PortableCliPanel = lazy(() =>
+  import('../portableCli/PortableCliPanel').then((m) => ({ default: m.PortableCliPanel })),
+)
 const QuickSearchModal = lazy(() =>
   import('../report/QuickSearchModal').then((m) => ({ default: m.QuickSearchModal })),
 )
@@ -86,6 +89,14 @@ export function WorkspaceRouter({
         </Suspense>
       )}
 
+      {!preview && !tsfSession && view === 'portable_cli' && (
+        <Suspense fallback={<LoadingState label="Loading Portable CLI generator…" />}>
+          <div key="portable-cli" className="fw-panel-enter">
+            <PortableCliPanel />
+          </div>
+        </Suspense>
+      )}
+
       {tsfSession && (
         <div className="workflow-panel">
           <Suspense fallback={<LoadingState label="Loading TSF Explorer…" />}>
@@ -100,7 +111,7 @@ export function WorkspaceRouter({
 
       {preview && view === 'migration' && (
         <div className="workflow-panel">
-          {(vendor === 'fortigate' || vendor === 'palo_alto') && preview.source_evidence ? (
+          {(vendor === 'fortigate' || vendor === 'palo_alto' || vendor === 'cisco_asa') && preview.source_evidence ? (
             <Suspense fallback={<LoadingState label="Loading migration workflow…" />}>
               <UnifiedMigrationWorkflow
                 key={previewId}
@@ -115,7 +126,7 @@ export function WorkspaceRouter({
             <section className="source-configuration fw-landing-panel" aria-label="Convert configuration unavailable">
               <AlertBox tone="info" title={`Conversion is not available for ${vendorDisplay}`}>
                 <p>
-                  Configuration conversion currently supports FortiGate and Palo Alto PAN-OS source configurations. You can still inspect this configuration in Read Config.
+                  Configuration conversion currently supports FortiGate, Palo Alto PAN-OS, and Cisco ASA source configurations. You can still inspect this configuration in Read Config.
                 </p>
               </AlertBox>
               <div className="fw-landing-actions">
@@ -128,7 +139,36 @@ export function WorkspaceRouter({
         </div>
       )}
 
-      {preview && view !== 'migration' && (
+      {preview && view === 'portable_cli' && (
+        <div className="workflow-panel">
+          {vendor === 'fortigate' && preview.source_evidence ? (
+            <Suspense fallback={<LoadingState label="Loading Portable CLI generator…" />}>
+              <PortableCliPanel
+                key={previewId}
+                vendor={vendor}
+                sourceEvidence={preview.source_evidence}
+                currentFilename={filename}
+                onBack={() => onViewChange('report')}
+              />
+            </Suspense>
+          ) : (
+            <section className="source-configuration fw-landing-panel" aria-label="Portable CLI unavailable">
+              <AlertBox tone="info" title={`Portable CLI is not available for ${vendorDisplay}`}>
+                <p>
+                  Mode 5 · Portable CLI currently supports FortiGate (.conf / .cfg / .txt) configurations only. You can inspect this configuration in Read Config or upload a FortiGate file after starting a new workspace.
+                </p>
+              </AlertBox>
+              <div className="fw-landing-actions">
+                <Button type="button" variant="secondary" onClick={() => onViewChange('report')}>
+                  Inspect in Read Config
+                </Button>
+              </div>
+            </section>
+          )}
+        </div>
+      )}
+
+      {preview && view !== 'migration' && view !== 'portable_cli' && (
         <div className="workflow-panel">
           <Suspense fallback={<LoadingState label="Loading configuration report…" />}>
             <SourceReport
@@ -144,6 +184,7 @@ export function WorkspaceRouter({
               onDismissExportStatus={onDismissExportStatus}
               exportError={exportError}
               onExport={onExport}
+              onOpenPortableCli={() => onViewChange('portable_cli')}
             />
           </Suspense>
         </div>

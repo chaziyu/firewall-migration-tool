@@ -3,15 +3,29 @@ setlocal EnableExtensions
 cd /d "%~dp0"
 
 set "MODE=%~1"
-if "%MODE%"=="" set "MODE=installer"
+if "%MODE%"=="" set "MODE=fast"
 
-if /i not "%MODE%"=="installer" (
-    echo Usage: "%~nx0" [installer]
-    echo   installer Build the Nuitka --standalone app and Windows Setup installer ^(default; requires Inno Setup 6^)
+if /i not "%MODE%"=="fast" if /i not "%MODE%"=="release" (
+    echo Usage: "%~nx0" [fast^|release]
+    echo   fast     Incremental Nuitka-hotspots + PyInstaller + WebView2 build with fast installer compression ^(default^)
+    echo   release  Clean Nuitka-hotspots + full dependency/frontend sync + ultra64 installer compression
     exit /b 1
 )
 
+set "FAST_COMPRESSION=1"
+set "NUITKA_CLEAN_FLAG="
+if /i "%MODE%"=="release" (
+    set "FAST_COMPRESSION=0"
+    set "NUITKA_CLEAN_FLAG=--clean"
+)
+
 set "PYTHON=%~dp0.venv\Scripts\python.exe"
+set "UV_PYTHON_INSTALL_DIR=%~dp0.python"
+set "TOOLS_DIR=%~dp0.tools"
+set "WEBVIEW2_DIR=%TOOLS_DIR%\webview2"
+set "INSTALLER_ROOT=%~dp0installer"
+set "INSTALLER_BUILD=%INSTALLER_ROOT%\build"
+set "UV_BIN="
 
 where node >nul 2>&1
 if errorlevel 1 (
@@ -24,21 +38,66 @@ if errorlevel 1 (
     goto :failed
 )
 
-if not exist "%PYTHON%" (
-    echo Creating the Python environment...
-    python -m venv .venv
-    if errorlevel 1 (
-        echo Install Python 3.14 or newer and add it to PATH, then retry.
-        goto :failed
+where uv >nul 2>&1
+if not errorlevel 1 (
+    set "UV_BIN=uv"
+    goto :uv_ready
+)
+if exist "%TOOLS_DIR%\uv.exe" (
+    set "UV_BIN=%TOOLS_DIR%\uv.exe"
+    goto :uv_ready
+)
+
+echo Bootstrapping isolated uv into .tools\ ...
+if not exist "%TOOLS_DIR%" mkdir "%TOOLS_DIR%"
+powershell -NoProfile -ExecutionPolicy Bypass -Command "$env:UV_INSTALL_DIR='%TOOLS_DIR%'; $env:UV_NO_MODIFY_PATH='1'; irm https://astral.sh/uv/install.ps1 | iex"
+if errorlevel 1 (
+    echo Failed to download uv. Install uv manually, then retry.
+    goto :failed
+)
+if not exist "%TOOLS_DIR%\uv.exe" (
+    echo uv.exe was not found in .tools\ after installation.
+    goto :failed
+)
+set "UV_BIN=%TOOLS_DIR%\uv.exe"
+
+:uv_ready
+if exist "%PYTHON%" (
+    "%PYTHON%" -c "import sys; assert sys.version_info >= (3, 14)" >nul 2>&1
+    if not errorlevel 1 goto :python_ready
+    echo Existing .venv is incompatible or incomplete. Rebuilding with Python 3.14...
+    rmdir /s /q "%~dp0.venv"
+)
+
+echo Ensuring isolated Python 3.14 runtime in .python\ ...
+"%UV_BIN%" python install 3.14
+if errorlevel 1 goto :failed
+
+echo Creating .venv with Python 3.14...
+"%UV_BIN%" venv .venv --python 3.14
+if errorlevel 1 goto :failed
+
+:python_ready
+if /i "%MODE%"=="fast" (
+    "%PYTHON%" -c "import fwmigrate, PyInstaller, ordered_set, zstandard, nuitka.Version; v = tuple(int(''.join(c for c in p if c.isdigit()) or 0) for p in nuitka.Version.getNuitkaVersion().split('.')[:2]); assert v >= (4, 2)" >nul 2>&1
+    if not errorlevel 1 (
+        echo Skipping Python dependency install in fast mode ^(environment ready^).
+        goto :deps_ready
     )
 )
 
-echo Installing/updating backend and Nuitka desktop packaging dependencies...
-"%PYTHON%" -m pip install -e ".[collection]" nuitka ordered-set zstandard pywebview
+echo Installing/updating backend, PyInstaller, and Nuitka ^>=4.2 via uv...
+"%UV_BIN%" pip install --python "%PYTHON%" -e ".[collection]" pyinstaller "nuitka>=4.2" ordered-set zstandard
 if errorlevel 1 goto :failed
 
+:deps_ready
 for /f "tokens=3 delims= " %%V in ('findstr /b /c:"version = " pyproject.toml') do set "APP_VERSION=%%~V"
-if "%APP_VERSION%"=="" set "APP_VERSION=0.0.2"
+if "%APP_VERSION%"=="" set "APP_VERSION=0.0.3"
+
+if /i "%MODE%"=="fast" if exist "src\frontend\dist\index.html" (
+    echo Skipping frontend build in fast mode ^(src\frontend\dist\index.html exists^).
+    goto :frontend_ready
+)
 
 echo Building frontend production bundle...
 if exist "src\frontend\node_modules" (
@@ -53,6 +112,46 @@ if errorlevel 1 goto :failed
 if not exist "src\frontend\dist\index.html" (
     echo Frontend build did not produce src\frontend\dist\index.html.
     goto :failed
+)
+
+:frontend_ready
+set "PYTHON3T_DLL="
+set "EXTRA_PYINSTALLER_ARGS="
+for /f "usebackq delims=" %%D in (`call "%PYTHON%" -c "import pathlib, sys; p = pathlib.Path(sys.base_prefix) / 'abi3t-compat' / 'python3t.dll'; print(p if p.is_file() else '')"`) do set "PYTHON3T_DLL=%%D"
+if defined PYTHON3T_DLL (
+    set "EXTRA_PYINSTALLER_ARGS=--add-binary "%PYTHON3T_DLL%;.""
+)
+
+set "COMMON_PYINSTALLER_ARGS=--noconfirm --clean --windowed --noupx --name fwmigrate-server --icon "%~dp0scripts\assets\app.ico" --manifest "%~dp0scripts\assets\FirewallMigrationTool.manifest" --workpath "%INSTALLER_BUILD%\pyinstaller_work" --specpath "%INSTALLER_BUILD%\pyinstaller_spec" --distpath "%INSTALLER_BUILD%\pyinstaller_dist" %EXTRA_PYINSTALLER_ARGS% --copy-metadata firewall-migration-tool --collect-submodules fwmigrate --collect-data fwmigrate --collect-data tzdata --exclude-module webview --exclude-module pythonnet --exclude-module clr_loader --exclude-module gunicorn --exclude-module pytest --exclude-module _pytest --exclude-module pip --exclude-module setuptools --exclude-module wheel --exclude-module fwmigrate.main --exclude-module tkinter --exclude-module unittest --exclude-module doctest --exclude-module pydoc --exclude-module pdb"
+
+set "WEBVIEW2_INC=%WEBVIEW2_DIR%\build\native\include"
+set "WEBVIEW2_LIB=%WEBVIEW2_DIR%\build\native\x64\WebView2LoaderStatic.lib"
+if not exist "%WEBVIEW2_INC%\WebView2.h" goto :fetch_webview2
+if not exist "%WEBVIEW2_LIB%" goto :fetch_webview2
+goto :webview2_ready
+
+:fetch_webview2
+echo Fetching Microsoft.Web.WebView2 SDK into .tools\webview2\ ...
+if not exist "%WEBVIEW2_DIR%" mkdir "%WEBVIEW2_DIR%"
+powershell -NoProfile -ExecutionPolicy Bypass -Command "Invoke-WebRequest -Uri 'https://www.nuget.org/api/v2/package/Microsoft.Web.WebView2/1.0.2903.40' -OutFile '%WEBVIEW2_DIR%\webview2.nupkg.zip'; Expand-Archive -Path '%WEBVIEW2_DIR%\webview2.nupkg.zip' -DestinationPath '%WEBVIEW2_DIR%' -Force; Remove-Item '%WEBVIEW2_DIR%\webview2.nupkg.zip' -Force"
+if errorlevel 1 goto :failed
+if not exist "%WEBVIEW2_INC%\WebView2.h" goto :failed
+if not exist "%WEBVIEW2_LIB%" goto :failed
+
+:webview2_ready
+set "VCVARS64="
+set "VSWHERE=%ProgramFiles(x86)%\Microsoft Visual Studio\Installer\vswhere.exe"
+if exist "%VSWHERE%" (
+    for /f "usebackq delims=" %%I in (`"%VSWHERE%" -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath`) do (
+        if exist "%%~I\VC\Auxiliary\Build\vcvars64.bat" set "VCVARS64=%%~I\VC\Auxiliary\Build\vcvars64.bat"
+    )
+)
+if not defined VCVARS64 (
+    where cl.exe >nul 2>&1
+    if errorlevel 1 (
+        echo MSVC C++ build tools ^(cl.exe / vcvars64.bat^) were not found.
+        goto :failed
+    )
 )
 
 set "ISCC="
@@ -80,79 +179,71 @@ if "%ISCC%"=="" (
 )
 
 echo.
-echo Compiling Nuitka --standalone bundle ^(version %APP_VERSION%^)...
-"%PYTHON%" -m nuitka ^
-    --standalone ^
-    --assume-yes-for-downloads ^
-    --windows-console-mode=disable ^
-    --output-dir=build\nuitka ^
-    --output-filename=FirewallMigrationTool.exe ^
-    --windows-icon-from-ico="%~dp0scripts\assets\app.ico" ^
-    --include-data-dir="%~dp0src\frontend\dist=frontend_dist" ^
-    --include-data-files="%~dp0scripts\assets\splash.png=assets/splash.png" ^
-    --include-package=fwmigrate ^
-    --include-package-data=fwmigrate ^
-    --include-package-data=tzdata ^
-    --include-package-data=pythonnet ^
-    --include-package-data=clr_loader ^
-    --include-distribution-metadata=firewall-migration-tool ^
-    --nofollow-import-to=pytest ^
-    --nofollow-import-to=_pytest ^
-    --nofollow-import-to=gunicorn ^
-    --nofollow-import-to=pip ^
-    --nofollow-import-to=setuptools ^
-    --nofollow-import-to=wheel ^
-    --nofollow-import-to=fwmigrate.main ^
-    --nofollow-import-to=tkinter ^
-    --nofollow-import-to=unittest ^
-    --nofollow-import-to=doctest ^
-    --nofollow-import-to=pydoc ^
-    --nofollow-import-to=pdb ^
-    scripts\desktop_launcher.py
+echo Compiling native C++17 Python extensions...
+"%PYTHON%" scripts\build_native_exts.py --obj-dir "%INSTALLER_BUILD%\native_exts"
 if errorlevel 1 goto :failed
 
-set "MT_EXE="
-for /f "delims=" %%P in ('where mt.exe 2^>nul') do (
-    set "MT_EXE=%%~P"
-    goto :found_mt
-)
-for /d %%D in ("%ProgramFiles(x86)%\Windows Kits\10\bin\*") do (
-    if exist "%%~D\x64\mt.exe" set "MT_EXE=%%~D\x64\mt.exe"
-)
-:found_mt
-if not "%MT_EXE%"=="" (
-    echo Embedding application manifest into FirewallMigrationTool.exe...
-    "%MT_EXE%" -nologo -manifest "%~dp0scripts\assets\FirewallMigrationTool.manifest" -outputresource:"%~dp0build\nuitka\desktop_launcher.dist\FirewallMigrationTool.exe;#1"
+echo.
+echo Compiling Nuitka hot modules and staging mixed source tree...
+"%PYTHON%" scripts\build_nuitka_modules.py %NUITKA_CLEAN_FLAG% --build-root "%INSTALLER_BUILD%"
+if errorlevel 1 goto :failed
+
+echo.
+echo Packaging hybrid Nuitka + PyInstaller backend ^(version %APP_VERSION%, mode %MODE%^)...
+"%PYTHON%" scripts\build_nuitka_modules.py --build-root "%INSTALLER_BUILD%" --run-pyinstaller -- --onedir %COMMON_PYINSTALLER_ARGS% scripts\desktop_server.py
+if errorlevel 1 goto :failed
+
+echo.
+echo Staging desktop distribution directory...
+set "STAGE_DIR=%INSTALLER_ROOT%\dist\FirewallMigrationTool"
+if exist "%STAGE_DIR%" rmdir /s /q "%STAGE_DIR%"
+mkdir "%STAGE_DIR%\backend"
+if errorlevel 1 goto :failed
+xcopy /E /I /Q /Y "%INSTALLER_BUILD%\pyinstaller_dist\fwmigrate-server\*" "%STAGE_DIR%\backend\" >nul
+if errorlevel 1 goto :failed
+xcopy /E /I /Q /Y "%~dp0src\frontend\dist\*" "%STAGE_DIR%\frontend_dist\" >nul
+if errorlevel 1 goto :failed
+
+echo.
+echo Verifying frozen backend loads compiled .pyd extensions...
+"%PYTHON%" scripts\build_nuitka_modules.py --verify-dist "%STAGE_DIR%\backend"
+if errorlevel 1 goto :failed
+
+echo.
+echo Compiling native Win32 WebView2 launcher...
+set "NATIVE_OBJ_DIR=%INSTALLER_BUILD%\native_launcher"
+if not exist "%NATIVE_OBJ_DIR%" mkdir "%NATIVE_OBJ_DIR%"
+if defined VCVARS64 (
+    call "%VCVARS64%" >nul
     if errorlevel 1 goto :failed
-) else (
-    echo Warning: mt.exe not found; skipping Windows manifest embedding.
+    cd /d "%~dp0"
 )
+rc.exe /nologo /fo "%NATIVE_OBJ_DIR%\resource.res" "%~dp0scripts\native_launcher\resource.rc"
+if errorlevel 1 goto :failed
+cl.exe /nologo /O2 /MT /EHsc /std:c++17 /DUNICODE /D_UNICODE /DNDEBUG /I "%WEBVIEW2_INC%" /Fo"%NATIVE_OBJ_DIR%\\" /Fe"%STAGE_DIR%\FirewallMigrationTool.exe" "%~dp0scripts\native_launcher\main.cpp" "%NATIVE_OBJ_DIR%\resource.res" /link /SUBSYSTEM:WINDOWS "%WEBVIEW2_LIB%" user32.lib gdi32.lib shell32.lib ole32.lib oleaut32.lib shlwapi.lib advapi32.lib crypt32.lib bcrypt.lib winhttp.lib
+if errorlevel 1 goto :failed
+cd /d "%~dp0"
 
 echo.
-echo Staging Nuitka output for Inno Setup...
-"%PYTHON%" -c "import pathlib, shutil; src = pathlib.Path('build/nuitka/desktop_launcher.dist'); dst = pathlib.Path('dist/FirewallMigrationTool'); fe_src = pathlib.Path('src/frontend/dist'); fe_dst = dst / 'frontend_dist'; shutil.rmtree(dst, ignore_errors=True); dst.parent.mkdir(parents=True, exist_ok=True); shutil.copytree(src, dst); shutil.rmtree(fe_dst, ignore_errors=True); shutil.copytree(fe_src, fe_dst)"
+echo Building Windows installer ^(FastCompression=%FAST_COMPRESSION%^)...
+"%ISCC%" /DAppVersion=%APP_VERSION% /DFastCompression=%FAST_COMPRESSION% /DStageDir="%STAGE_DIR%" /DOutputDirPath="%INSTALLER_ROOT%" "%~dp0scripts\installer\FirewallMigrationTool.iss"
 if errorlevel 1 goto :failed
 
 echo.
-echo Building Windows installer...
-"%ISCC%" /DAppVersion=%APP_VERSION% "%~dp0scripts\installer\FirewallMigrationTool.iss"
-if errorlevel 1 goto :failed
-
-echo.
-echo Installer build complete: "%~dp0dist\FirewallMigrationTool-Setup-%APP_VERSION%.exe"
+echo Installer build complete: "%INSTALLER_ROOT%\FirewallMigrationTool-Setup-%APP_VERSION%.exe"
 call :write_checksums
 exit /b 0
 
 :write_checksums
-"%PYTHON%" -c "import hashlib, pathlib; dist = pathlib.Path('dist'); target = dist / 'FirewallMigrationTool-Setup-%APP_VERSION%.exe'; lines = [f'{hashlib.sha256(target.read_bytes()).hexdigest().lower()}  {target.name}'] if target.is_file() else []; (dist / 'SHA256SUMS.txt').write_text('\n'.join(lines) + '\n', encoding='utf-8') if lines else None"
+"%PYTHON%" -c "import hashlib, pathlib; inst = pathlib.Path('installer'); target = inst / 'FirewallMigrationTool-Setup-%APP_VERSION%.exe'; lines = [f'{hashlib.sha256(target.read_bytes()).hexdigest().lower()}  {target.name}'] if target.is_file() else []; (inst / 'SHA256SUMS.txt').write_text('\n'.join(lines) + '\n', encoding='utf-8') if lines else None"
 if errorlevel 1 (
-    echo Warning: Failed to write dist\SHA256SUMS.txt
+    echo Warning: Failed to write installer\SHA256SUMS.txt
 ) else (
-    echo Checksum manifest complete: "%~dp0dist\SHA256SUMS.txt"
+    echo Checksum manifest complete: "%INSTALLER_ROOT%\SHA256SUMS.txt"
 )
 exit /b 0
 
 :failed
 echo.
-echo Nuitka desktop build failed.
+echo Nuitka hybrid desktop build failed.
 exit /b 1

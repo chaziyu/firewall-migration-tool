@@ -4,6 +4,7 @@ from typing import Any
 from dataclasses import replace
 
 from fwmigrate.conversion.fortigate_to_palo_alto.models import PANMigrationStatus, PlannedService, PlannedServiceGroup
+from fwmigrate.vendors.fortigate.fortios.predefined_services import FORTIOS_PREDEFINED_TCP_UDP_SPECS
 from .vips import vip_port_translation, vip_service_name
 from ..target.name_validation import object_description_issue
 
@@ -62,21 +63,26 @@ def plan_services(derived: Any, options: Any = None, source: Any = None):
     references = {(policy.vdom, name) for policy in getattr(source, "policies", ()) for name in policy.service or ()}
     references.update((group.vdom, name) for group in result.groups for name in group.members or ())
     for vdom, name in sorted(references):
-        if (vdom, name) in explicit_names or name not in {"HTTP", "DNS"}:
+        if (vdom, name) in explicit_names or name not in FORTIOS_PREDEFINED_TCP_UDP_SPECS:
             continue
         vsys = getattr(getattr(options, "vdoms", {}).get(vdom), "vsys", None) if options else None
-        if name == "HTTP":
+        entries = FORTIOS_PREDEFINED_TCP_UDP_SPECS[name]
+        name_map = getattr(options, "service_names", {}).get(vdom, {})
+        if len(entries) == 1:
+            protocol, port = entries[0]
             services.append(PlannedService(source_vdom=vdom, source_kind="predefined_service",
-                source_object_type="service", source_name=name, target_vsys=vsys, target_name=getattr(options, "service_names", {}).get(vdom, {}).get(name, name),
-                status=PANMigrationStatus.SUPPORTED, protocol="tcp", destination_port="80"))
+                source_object_type="service", source_name=name, target_vsys=vsys,
+                target_name=name_map.get(name, name),
+                status=PANMigrationStatus.SUPPORTED, protocol=protocol, destination_port=port))
         else:
-            for protocol in ("tcp", "udp"):
-                target = f"FG-DNS-{protocol.upper()}"
+            for protocol, port in entries:
+                target = f"FG-{name}-{protocol.upper()}"
                 services.append(PlannedService(source_vdom=vdom, source_kind="predefined_service",
-                    source_object_type="service", source_name=target, target_vsys=vsys, target_name=getattr(options, "service_names", {}).get(vdom, {}).get(target, target),
+                    source_object_type="service", source_name=target, target_vsys=vsys,
+                    target_name=name_map.get(target, target),
                     status=PANMigrationStatus.SUPPORTED if (vdom, target) not in explicit_names else PANMigrationStatus.MANUAL_REVIEW,
-                    warnings=() if (vdom, target) not in explicit_names else ("generated DNS service name conflicts with source",),
-                    protocol=protocol, destination_port="53"))
+                    warnings=() if (vdom, target) not in explicit_names else (f"generated {name} service name conflicts with source",),
+                    protocol=protocol, destination_port=port))
     groups = tuple(PlannedServiceGroup(
         source_vdom=item.vdom, source_kind="service_group", source_object_type="service_group",
         source_name=item.name,
@@ -92,23 +98,32 @@ def plan_services(derived: Any, options: Any = None, source: Any = None):
     ) for item in result.groups)
     checked_groups = []
     for group, normalized in zip(groups, result.groups):
+        notes = ()
         if normalized.generated:
             extra = _source_service_warnings(source_services.get((group.source_vdom or "root", group.source_name), ()))
         else:
             extra = _source_service_warnings(source_groups.get((group.source_vdom or "root", group.source_name), ()))
             originals = source_groups.get((group.source_vdom or "root", group.source_name), ())
             if len(originals) == 1 and originals[0].comment is not None:
-                extra += ('service-group comment has no verified PAN-OS description path; manual metadata review required',)
-        checked_groups.append(replace(group, status=PANMigrationStatus.UNSUPPORTED,
-                                      warnings=tuple(dict.fromkeys((*group.warnings, *extra)))) if extra else group)
+                notes = ('Source service-group comment is preserved as source-only evidence; PAN-OS service groups have no description field',)
+        if extra or notes:
+            checked_groups.append(replace(
+                group,
+                status=PANMigrationStatus.UNSUPPORTED if extra else group.status,
+                warnings=tuple(dict.fromkeys((*group.warnings, *extra, *notes))),
+            ))
+        else:
+            checked_groups.append(group)
     groups = tuple(checked_groups)
     for vdom, name in sorted(references):
-        if name == "DNS" and (vdom, name) not in explicit_names:
+        entries = FORTIOS_PREDEFINED_TCP_UDP_SPECS.get(name)
+        if entries and len(entries) > 1 and (vdom, name) not in explicit_names:
+            child_names = tuple(f"FG-{name}-{protocol.upper()}" for protocol, _ in entries)
             groups += (PlannedServiceGroup(source_vdom=vdom, source_kind="predefined_service",
                 source_object_type="service_group", source_name=name,
                 target_vsys=getattr(getattr(options, "vdoms", {}).get(vdom), "vsys", None) if options else None,
                 target_name=name, status=PANMigrationStatus.SUPPORTED,
-                members=tuple(getattr(options, "service_names", {}).get(vdom, {}).get(n, n) for n in ("FG-DNS-TCP", "FG-DNS-UDP"))),)
+                members=tuple(getattr(options, "service_names", {}).get(vdom, {}).get(n, n) for n in child_names)),)
     for vip in getattr(source, 'vips', ()):
         ports = vip_port_translation(vip, derived)
         if ports is None:

@@ -67,20 +67,10 @@ def register_fortigate_to_juniper_srx_routes(app):
                 source_reporters.get("fortigate").export_excel(
                     entry.analysis, workbook, source_name=entry.source_name,
                 )
-                import yaml
 
                 bundle = io.BytesIO()
                 with zipfile.ZipFile(bundle, "w", zipfile.ZIP_DEFLATED) as archive:
                     archive.writestr("juniper_config.set", command_bytes)
-                    archive.writestr("migration_report.json", json.dumps(artifact["report"], indent=2))
-                    archive.writestr(
-                        "migration_decisions.json",
-                        json.dumps(app_mod.export_decisions(artifact["source_digest"], artifact["options"]), indent=2),
-                    )
-                    archive.writestr(
-                        "target_mapping.yaml",
-                        yaml.safe_dump(artifact["options"], sort_keys=False),
-                    )
                     archive.writestr("source_inventory.xlsx", workbook.getvalue())
                 bundle.seek(0)
                 return send_file(

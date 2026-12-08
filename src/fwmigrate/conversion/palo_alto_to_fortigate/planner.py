@@ -4,19 +4,23 @@ from dataclasses import replace
 from .models import FGMigrationPlan, FGPlannedItem, digest
 from .options import FGMigrationOptions
 from .planning.context import PlanningContext
+from .planning.source_findings import classify_extraction_findings
 from .planning.source_scope import select_source_scope
 from .planning.objects import plan_addresses, plan_services, plan_schedules
 from .planning.topology import plan_interfaces, plan_zones, plan_routes
-from .planning.policies import plan_policies
-from .planning.nat import plan_nat
+from .planning.vpn import plan_vpn
+from .planning.policies import plan_default_policies, plan_policies
+from .planning.nat import link_nat_and_policies, plan_nat
 from .recommendations.support_guidance import manual_inventory
 from .target.profile import profile_findings
 from fwmigrate.vendors.palo_alto.source_model import pan_scope_identity
 
 
+INDEPENDENT_FAMILIES = frozenset({"address", "address_group", "service", "service_group", "schedule", "manual"})
+
+
 def _scope_topology_blockers(items, issues, scope):
     global_issues = []
-    independent = {"address", "address_group", "service", "service_group", "schedule", "manual"}
     for issue in issues:
         if (issue.category not in {"interface-topology", "interface-import"} or issue.source_scope is None
                 or issue.source_scope.kind not in {"device", "vsys"}):
@@ -35,7 +39,7 @@ def _scope_topology_blockers(items, issues, scope):
         if relevant:
             # Unmapped topology cannot prove a traffic slice safe; independent objects remain reviewable.
             items = [replace(item, reasons=tuple(dict.fromkeys((*item.reasons, reason))))
-                     if item.key in affected or (not affected and item.family not in independent) else item for item in items]
+                     if item.key in affected or (not affected and item.family not in INDEPENDENT_FAMILIES) else item for item in items]
         if not affected:
             key = "source-topology:" + digest((issue_scope, issue.source_name, issue.message))
             if not any(item.key == key for item in items):
@@ -57,26 +61,32 @@ class PaloAltoToFortiGatePlanner:
             return FGMigrationPlan(tuple(manual_inventory(source, ())), findings)
         ctx = PlanningContext(source, derived, options, scope)
         interfaces = plan_interfaces(ctx)
-        items = [*plan_addresses(ctx), *plan_services(ctx), *plan_schedules(ctx), *interfaces, *plan_zones(ctx, interfaces), *plan_routes(ctx, interfaces)]
+        vpn_items, tunnel_to_phase1, consumed_vpn_sources = plan_vpn(ctx, interfaces)
+        zones = plan_zones(ctx, interfaces, tunnel_to_phase1=tunnel_to_phase1)
+        items = [*plan_addresses(ctx), *plan_services(ctx), *plan_schedules(ctx), *interfaces, *vpn_items, *zones, *plan_routes(ctx, interfaces, tunnel_to_phase1=tunnel_to_phase1)]
         nat = plan_nat(ctx)
-        policies = plan_policies(ctx)
-        dnat_hosts = [item for item in nat if item.family == "dnat_address"]
-        if len(dnat_hosts) == 1 and len(policies) == 1:
-            settings = dict(policies[0].settings)
-            settings.update({"dstaddr": (dnat_hosts[0].target_name,), "match-vip-only": ("enable",)})
-            policies = [replace(policies[0], settings=tuple(settings.items()))]
-        if nat:
-            # Unknown NAT overlap blocks every affected traffic rule until a verified independent slice exists.
-            nat_dependencies = tuple(i.key for i in nat if i.family != "inactive_nat")
-            policies = [replace(item, dependencies=(*item.dependencies, *nat_dependencies)) for item in policies]
+        policies = link_nat_and_policies(ctx, nat, plan_policies(ctx))
         items.extend((*nat, *policies))
         items.extend(ctx.predefined_services.values())
         if policies:
-            items.append(FGPlannedItem("default-behavior:" + options.source_scope, "manual", options.source_scope,
-                "Default security and intrazone behavior", "", "default_behavior", options.vdom, "",
-                reasons=("Default security and intrazone equivalence remains manual; generated zones explicitly deny intrazone traffic.",), disposition="BLOCK"))
-        items.extend(manual_inventory(source, items))
+            if options.profile.get("intrazone_fallback") == "generate":
+                items.extend(plan_default_policies(ctx, zones, policies, start_index=len(policies) + 1))
+            else:
+                items.append(FGPlannedItem("default-behavior:" + options.source_scope, "manual", options.source_scope,
+                    "Default security and intrazone behavior", "", "default_behavior", options.vdom, "",
+                    reasons=("Default security and intrazone equivalence remains manual; generated zones explicitly deny intrazone traffic.",), disposition="BLOCK"))
+        items.extend(manual_inventory(source, items, extra_represented=consumed_vpn_sources))
         items, global_issues = _scope_topology_blockers(items, derived.relationship_issues, scope)
-        if source.extraction_issues or source.unknown_paths or global_issues:
-            findings += ("Source extraction or topology is incomplete; correct the source before executable conversion.",)
-        return FGMigrationPlan(tuple(items), findings)
+        extraction_findings = classify_extraction_findings(source.extraction_issues, items, scope)
+        findings = tuple(dict.fromkeys((*findings, *(f.message for f in extraction_findings if f.scope == "GLOBAL_FATAL"))))
+        if global_issues:
+            reason = "Source extraction or topology is incomplete; correct the source before executable conversion."
+            items = [replace(item, reasons=tuple(dict.fromkeys((*item.reasons, reason))))
+                     if item.family not in INDEPENDENT_FAMILIES else item for item in items]
+            items.append(FGPlannedItem("source-global-issues:" + options.source_scope, "manual", options.source_scope,
+                "Source topology", "", "source_topology", "", "", reasons=(reason,), disposition="BLOCK"))
+        if source.unknown_paths:
+            items.append(FGPlannedItem("source-unknown-paths:" + options.source_scope, "manual", options.source_scope,
+                "Unparsed PAN-OS XML paths", "", "source_unknown_paths", "", "",
+                reasons=(f"{len(source.unknown_paths)} unparsed PAN-OS XML path(s) require manual review.",), disposition="BLOCK"))
+        return FGMigrationPlan(tuple(items), findings, scoped_findings=extraction_findings)

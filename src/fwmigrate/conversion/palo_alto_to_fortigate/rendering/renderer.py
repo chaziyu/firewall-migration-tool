@@ -7,7 +7,20 @@ from pathlib import Path
 from ..models import FGRenderedMigration
 from ..options import safe_text
 from ..plan_dependencies import ordered_items, render_blockers
+from ..planning.source_findings import NON_BLOCKING_SCOPES
 from ..validation import validate_plan
+
+
+def _coverage_status(item, disposition):
+    if item.family == "inactive_nat":
+        return "INACTIVE"
+    if item.family == "manual":
+        return "MANUAL"
+    if disposition == "REUSE":
+        return "REUSED"
+    if disposition in {"CREATE", "CONFIGURE"}:
+        return "CONVERTED"
+    return "BLOCKED"
 
 
 def quoted(value):
@@ -29,8 +42,8 @@ class FGCLIRenderer:
         for item in ordered:
             reasons = blockers[item.key]
             disposition = "BLOCK" if reasons else item.disposition
-            rows.append({**item.to_dict(), "render_disposition": disposition, "blocking_reasons": list(reasons),
-                         "approved": approved is None or item.key in approved})
+            rows.append({**item.to_dict(), "render_disposition": disposition, "coverage_status": _coverage_status(item, disposition),
+                         "blocking_reasons": list(reasons), "approved": approved is None or item.key in approved})
             if disposition not in {"CREATE", "CONFIGURE"}:
                 continue
             multi = options.profile.get("vdom_mode") == "multi"
@@ -45,10 +58,14 @@ class FGCLIRenderer:
             if multi:
                 commands.extend(("end",) if item.global_scope else ("next", "end"))
         counts = Counter(row["render_disposition"] for row in rows)
-        status = "PARTIAL" if counts["BLOCK"] or plan.findings else "READY" if commands else "READY_NO_CHANGES"
+        coverage_counts = Counter(row["coverage_status"] for row in rows)
+        scoped_findings = getattr(plan, "scoped_findings", ())
+        has_blocking_findings = bool(plan.findings) or any(f.scope not in NON_BLOCKING_SCOPES for f in scoped_findings)
+        status = "PARTIAL" if counts["BLOCK"] or has_blocking_findings else "READY" if commands else "READY_NO_CHANGES"
         text = "\n".join(commands)
         report = {"source_vendor": "palo_alto", "target_vendor": "fortigate", "plan_status": status,
-                  "items": rows, "findings": list(plan.findings), "render_summary": dict(counts),
+                  "items": rows, "findings": list(plan.findings), "scoped_findings": [f.to_dict() for f in scoped_findings],
+                  "render_summary": dict(counts), "coverage_summary": dict(coverage_counts),
                   "command_count": len(commands), "command_count_unit": "CLI lines", "command_sha256": hashlib.sha256(text.encode()).hexdigest(),
                   "deployment_eligibility": {"eligible": False, "reason": "FortiGate export only; live application is not implemented."}}
         return FGRenderedMigration(tuple(commands), report)

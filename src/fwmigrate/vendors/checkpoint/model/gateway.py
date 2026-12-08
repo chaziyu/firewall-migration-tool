@@ -8,9 +8,15 @@ from .common import CheckPointObjectReference, CheckPointSourceObject
 class CPGatewayInterface(CheckPointSourceObject):
     ipv4_address: str | None = Field(default=None, alias="ipv4-address")
     ipv4_network_mask: str | None = Field(default=None, alias="ipv4-network-mask")
+    ipv4_mask_length: int | None = Field(default=None, alias="ipv4-mask-length")
     ipv6_address: str | None = Field(default=None, alias="ipv6-address")
+    ipv6_mask_length: int | None = Field(default=None, alias="ipv6-mask-length")
+    interface_type: str | None = Field(default=None, alias="interface-type")
     zone: CheckPointObjectReference | str | None = Field(default=None, alias="security-zone")
     topology: str | None = None
+    topology_settings: dict | None = Field(default=None, alias="topology-settings")
+    anti_spoofing: bool | None = Field(default=None, alias="anti-spoofing")
+    anti_spoofing_settings: dict | None = Field(default=None, alias="anti-spoofing-settings")
 
 
 class CPGateway(CheckPointSourceObject):

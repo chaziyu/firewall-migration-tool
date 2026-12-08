@@ -423,11 +423,11 @@ def build_deterministic_draft(config, derived, decisions, *, source_digest, targ
         naming_issues = naming_issues_by_source.get((item.source_vdom or "root", item.source_kind, item.source_name), ())
         reasons.extend(naming_issues)
         if item.source_object_type == "security_rule":
-            predecessor = predecessors.get(key)
-            if predecessor is not None and (dispositions[item_key(predecessor)].value == "BLOCK"
-                    or target_identity(predecessor) not in validation.renderable_item_keys):
-                reasons.append(f"Preceding active policy {predecessor.source_vdom} / {predecessor.source_name} "
-                               f"(ID {predecessor.source_policy_id}) is blocked")
+            for predecessor in predecessors.get(key, ()):
+                if (dispositions[item_key(predecessor)].value == "BLOCK"
+                        or target_identity(predecessor) not in validation.renderable_item_keys):
+                    reasons.append(f"Preceding active policy {predecessor.source_vdom} / {predecessor.source_name} "
+                                   f"(ID {predecessor.source_policy_id}) is blocked")
         reasons.extend(blockers.get(key, ()))
         if any(rows[parent].status != "READY" for parent in required if parent in rows):
             reasons.append("Resolve the related mapping decisions")

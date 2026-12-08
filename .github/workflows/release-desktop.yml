@@ -87,25 +87,25 @@ jobs:
       - name: Generate SHA256SUMS.txt
         shell: pwsh
         run: |
-          $targets = @(Get-ChildItem "dist\FirewallMigrationTool-Setup-*.exe" -ErrorAction SilentlyContinue)
+          $targets = @(Get-ChildItem "installer\FirewallMigrationTool-Setup-*.exe" -ErrorAction SilentlyContinue)
           if ($targets.Count -eq 0) {
-            throw "No built Windows installer found in dist\."
+            throw "No built Windows installer found in installer\."
           }
           $lines = foreach ($file in $targets) {
             $hash = (Get-FileHash -LiteralPath $file.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
             "$hash  $($file.Name)"
           }
           $utf8NoBom = [System.Text.UTF8Encoding]::new($false)
-          [System.IO.File]::WriteAllText((Join-Path (Get-Location) "dist\SHA256SUMS.txt"), ($lines -join "`n") + "`n", $utf8NoBom)
-          Get-Content "dist\SHA256SUMS.txt"
+          [System.IO.File]::WriteAllText((Join-Path (Get-Location) "installer\SHA256SUMS.txt"), ($lines -join "`n") + "`n", $utf8NoBom)
+          Get-Content "installer\SHA256SUMS.txt"
 
       - name: Upload build artifacts
         uses: actions/upload-artifact@v4
         with:
           name: windows-desktop-${{ needs.check-release.outputs.tag }}
           path: |
-            dist/FirewallMigrationTool-Setup-*.exe
-            dist/SHA256SUMS.txt
+            installer/FirewallMigrationTool-Setup-*.exe
+            installer/SHA256SUMS.txt
           if-no-files-found: error
 
       - name: Tag and publish GitHub Release
@@ -115,7 +115,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           $tag = "${{ needs.check-release.outputs.tag }}"
-          $files = @(Get-ChildItem "dist\FirewallMigrationTool-Setup-*.exe" | ForEach-Object { $_.FullName }) + @(
-            "dist\SHA256SUMS.txt"
+          $files = @(Get-ChildItem "installer\FirewallMigrationTool-Setup-*.exe" | ForEach-Object { $_.FullName }) + @(
+            "installer\SHA256SUMS.txt"
           )
           gh release create $tag @files --target "${{ github.sha }}" --title $tag --generate-notes

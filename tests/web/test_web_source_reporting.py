@@ -685,3 +685,38 @@ def test_all_vendors_default_excel_export_has_back_to_summary_in_row_2(vendor, f
     finally:
         workbook.close()
 
+
+def test_orjson_provider_handles_standard_and_fallback_types():
+    from dataclasses import dataclass
+    from datetime import datetime, timezone
+    import uuid
+
+    @dataclass
+    class _Row:
+        name: str
+        count: int
+
+    app = create_app({"TESTING": True})
+    uid = uuid.UUID("12345678-1234-5678-1234-567812345678")
+    now = datetime(2026, 12, 8, 10, 0, 0, tzinfo=timezone.utc)
+    payload = {
+        "row": _Row("fw", 2),
+        "uuid": uid,
+        "ts": now,
+        1: "int-key",
+        "big": 1 << 80,
+    }
+    serialized = app.json.dumps(payload)
+    decoded = app.json.loads(serialized)
+    assert decoded["row"] == {"name": "fw", "count": 2}
+    assert decoded["uuid"] == str(uid)
+    assert decoded["ts"] == "Tue, 08 Dec 2026 10:00:00 GMT"
+    assert decoded["1"] == "int-key"
+    assert decoded["big"] == 1 << 80
+
+    with app.app_context():
+        resp = app.json.response({"ok": True, 2: "two", "ts": now})
+        assert resp.mimetype == "application/json"
+        assert resp.get_json() == {"ok": True, "2": "two", "ts": "Tue, 08 Dec 2026 10:00:00 GMT"}
+
+

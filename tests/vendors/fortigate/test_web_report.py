@@ -945,6 +945,37 @@ end
         self.assertEqual(6, wb["SD-WAN Rules"]["H4"].value)
         wb.close()
 
+    def test_sanitize_pre_sanitized_field_redacts_enc_in_lists_and_ignores_non_strings(self):
+        from fwmigrate.vendors.fortigate.web_report import _sanitize_pre_sanitized_field, _source_rows
+
+        enc_token = "ENC " + ("A" * 24)
+        self.assertEqual("[REDACTED]", _sanitize_pre_sanitized_field("custom", enc_token))
+        self.assertEqual("[REDACTED]", _sanitize_pre_sanitized_field("custom", ["ENC", "A" * 24]))
+        self.assertEqual(["safe", "[REDACTED]"], _sanitize_pre_sanitized_field("custom", ["safe", enc_token]))
+        self.assertEqual(42, _sanitize_pre_sanitized_field("custom", 42))
+        self.assertIsNone(_sanitize_pre_sanitized_field("custom", None))
+
+        policy = FGPolicy(
+            policy_id=7,
+            srcintf=["port1"],
+            srcaddr=["all"],
+            comments="plain comment",
+            raw_extra={"custom-enc": enc_token, "safe-key": "keep"},
+            explicit_fields={"srcintf", "srcaddr", "comments"},
+        )
+        rows = _source_rows([policy], ("comments", "groups"))
+        self.assertEqual(
+            [
+                {
+                    "comments": "plain comment",
+                    "groups": None,
+                    "additional_settings": {"custom_enc": "[REDACTED]", "safe_key": "keep"},
+                    "explicit_fields": ["comments", "srcaddr", "srcintf"],
+                }
+            ],
+            rows,
+        )
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -60,6 +60,9 @@ class VPNEvaluator:
         elif lowered[:2] == ["set", "transform-set"]:
             self._append_unique(record.transform_sets, tokens[2:])
             _mark_explicit(record, "transform_sets")
+        elif lowered[:3] == ["set", "ikev1", "transform-set"] and len(tokens) >= 4:
+            self._append_unique(record.transform_sets, tokens[3:])
+            _mark_explicit(record, "transform_sets")
         elif lowered[:2] == ["set", "ikev2"] and len(tokens) >= 4 and lowered[2] in {"ipsec-proposal", "ipsec-proposals"}:
             self._append_unique(record.ikev2_proposals, tokens[3:])
             _mark_explicit(record, "ikev2_proposals")

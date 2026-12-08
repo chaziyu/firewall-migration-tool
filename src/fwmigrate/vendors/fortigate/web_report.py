@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from collections import Counter, defaultdict
+from functools import cache
 from typing import Any, Iterable
 
 from pydantic import BaseModel
@@ -46,7 +47,12 @@ def _source_evidence(
             "name": record.object_name, "vdom": record.vdom, "source_path": record.source_path,
             "cli_scope": record.cli_scope, "cli_path": list(record.cli_path),
             "parent_objects": list(record.parent_objects), "extraction_status": status,
-            "values": sanitize_source_attributes(record.values, preserve_keys=True), "explicit_fields": list(record.explicit_fields),
+            "values": (
+                dict(record.values)
+                if record.values_sanitized
+                else sanitize_source_attributes(record.values, preserve_keys=True)
+            ),
+            "explicit_fields": list(record.explicit_fields),
             "unset_fields": list(record.unset_fields), "start_line_number": record.start_line_number,
             "end_line_number": record.end_line_number,
         }
@@ -89,7 +95,7 @@ def _sanitize_pre_sanitized_field(key: str, detail: Any) -> Any:
         return "[REDACTED]"
     t = type(detail)
     if t is str:
-        if _FORTIOS_ENC_VALUE_RE.match(detail):
+        if "ENC" in detail and _FORTIOS_ENC_VALUE_RE.match(detail):
             return "[REDACTED]"
         return detail
     if t is list:
@@ -102,34 +108,71 @@ def _sanitize_pre_sanitized_field(key: str, detail: Any) -> Any:
             return "[REDACTED]"
         return [
             "[REDACTED]"
-            if (type(item) is str or isinstance(item, str)) and _FORTIOS_ENC_VALUE_RE.match(item)
+            if (type(item) is str or isinstance(item, str))
+            and "ENC" in item
+            and _FORTIOS_ENC_VALUE_RE.match(item)
             else item
             for item in detail
         ]
-    if isinstance(detail, str) and _FORTIOS_ENC_VALUE_RE.match(detail):
+    if isinstance(detail, str) and "ENC" in detail and _FORTIOS_ENC_VALUE_RE.match(detail):
         return "[REDACTED]"
     return detail
 
 
-def _source_details(value: Any) -> Any:
+@cache
+def _all_model_fields(
+    model_type: type[BaseModel],
+) -> tuple[tuple[str, str], ...]:
+    fields: list[tuple[str, str]] = []
+    for name in model_type.model_fields:
+        if name == "raw_extra":
+            fields.append(("raw_extra", "additional_settings"))
+        elif name == "explicit_fields":
+            fields.append(("explicit_fields", "explicit_fields"))
+        else:
+            fields.append((name, _normalize_source_key(name)))
+    return tuple(fields)
+
+
+@cache
+def _projected_model_fields(
+    model_type: type[BaseModel],
+    allowed_fields: frozenset[str],
+) -> tuple[tuple[str, str], ...]:
+    return tuple(
+        (name, target_key)
+        for name, target_key in _all_model_fields(model_type)
+        if name in {"raw_extra", "explicit_fields"} or target_key in allowed_fields
+    )
+
+
+def _source_details(
+    value: Any,
+    *,
+    allowed_fields: frozenset[str] | None = None,
+) -> Any:
     """Retain explicit source detail and safe nested evidence without adding defaults."""
     if value is None or type(value) in _PRIMITIVE_TYPES:
         return value
     if isinstance(value, BaseModel):
         row = {}
         fields_set = value.model_fields_set
-        for name in type(value).model_fields:
+        field_pairs = (
+            _projected_model_fields(type(value), allowed_fields)
+            if allowed_fields is not None
+            else _all_model_fields(type(value))
+        )
+        for name, target_key in field_pairs:
             item = getattr(value, name)
             if name == "raw_extra":
-                row["additional_settings"] = _source_details(item)
+                row[target_key] = _source_details(item)
             elif name == "explicit_fields":
-                row[name] = sorted(item)
+                row[target_key] = sorted(item)
             elif type(item) is list and not item and name not in fields_set:
-                row[name] = None
+                row[target_key] = None
             else:
                 detail = _source_details(item)
-                norm_name = _normalize_source_key(name)
-                row[norm_name] = _sanitize_pre_sanitized_field(norm_name, detail)
+                row[target_key] = _sanitize_pre_sanitized_field(target_key, detail)
         return row
     t = type(value)
     if t is dict:
@@ -167,12 +210,15 @@ def _review(*groups: Iterable[str]) -> str | None:
 
 def _source_rows(items: Iterable[Any], fields: tuple[str, ...]) -> list[dict[str, Any]]:
     """Project reviewed source fields plus sanitized evidence and explicitness."""
+    allowed = frozenset(fields)
+    keep = allowed | {"additional_settings", "explicit_fields"}
     rows = []
     for item in items:
-        details = _source_details(item)
-        row = {key: value for key, value in details.items()
-               if key in fields or key in {"additional_settings", "explicit_fields"}}
-        rows.append(row)
+        if isinstance(item, BaseModel):
+            rows.append(_source_details(item, allowed_fields=allowed))
+        else:
+            details = _source_details(item)
+            rows.append({key: value for key, value in details.items() if key in keep})
     return rows
 
 

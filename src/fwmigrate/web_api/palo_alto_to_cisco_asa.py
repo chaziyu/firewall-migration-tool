@@ -2,7 +2,6 @@
 
 from functools import lru_cache
 import io
-import json
 import zipfile
 
 from flask import Response, jsonify, request, send_file
@@ -39,15 +38,10 @@ def register_palo_alto_to_cisco_asa_routes(app):
                 _require_complete_collection(entry)
                 if entry.source_digest != artifact["source_digest"]:
                     raise ValueError("Bundle source differs from the approved artifact")
-                import yaml
-
                 workbook, bundle = io.BytesIO(), io.BytesIO()
                 source_reporters.get("palo_alto").export_excel(entry.analysis, workbook, source_name=entry.source_name)
                 with zipfile.ZipFile(bundle, "w", zipfile.ZIP_DEFLATED) as archive:
                     archive.writestr("asa_config.cfg", artifact["command_text"].encode("utf-8"))
-                    archive.writestr("migration_report.json", json.dumps(artifact["report"], indent=2))
-                    archive.writestr("migration_decisions.json", json.dumps(app_mod.export_decisions(artifact["source_digest"], artifact["options"]), indent=2))
-                    archive.writestr("target_mapping.yaml", yaml.safe_dump(artifact["options"], sort_keys=True))
                     archive.writestr("source_inventory.xlsx", workbook.getvalue())
                 bundle.seek(0)
                 return send_file(bundle, mimetype="application/zip", as_attachment=True,
