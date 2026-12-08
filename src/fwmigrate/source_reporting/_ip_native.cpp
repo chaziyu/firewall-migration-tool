@@ -359,7 +359,7 @@ PyObject* PyDifferenceIntervalsU64(PyObject* /*self*/, PyObject* args) {
                 break;
             }
             if (s2.lo > cur) {
-                out.push_back({cur, std::min(s1.hi, s2.lo - 1ULL)});
+                out.push_back({cur, std::min(s1.hi, s2.lo - uint64_t{1})});
             }
             if (s2.hi >= s1.hi) {
                 cur = s1.hi + 1ULL;
