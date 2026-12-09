@@ -1,0 +1,109 @@
+; Inno Setup script for Firewall Migration Tool
+; Builds a per-user (or optional all-users) Windows installer from the PyInstaller --onedir output.
+
+#ifndef AppVersion
+  #define AppVersion "0.0.4"
+#endif
+#ifndef FastCompression
+  #define FastCompression "0"
+#endif
+#ifndef StageDir
+  #define StageDir "..\..\installer\dist\FirewallMigrationTool"
+#endif
+#ifndef OutputDirPath
+  #define OutputDirPath "..\..\installer"
+#endif
+
+#define AppName "Firewall Migration Tool"
+#define AppPublisher "Firewall Migration Tool"
+#define AppExeName "FirewallMigrationTool.exe"
+
+[Setup]
+; Stable GUID so newer installers upgrade the existing installation in-place.
+AppId={{8F6A2E54-9C1D-4E7A-B3C2-5A4D7E9F1B02}
+AppName={#AppName}
+AppVersion={#AppVersion}
+AppVerName={#AppName} {#AppVersion}
+AppPublisher={#AppPublisher}
+DefaultDirName={autopf}\{#AppName}
+DefaultGroupName={#AppName}
+AllowNoIcons=yes
+DisableProgramGroupPage=yes
+; Allow standard users to install to %LocalAppData%\Programs without admin rights,
+; while still offering an "All users" choice when elevated.
+PrivilegesRequired=lowest
+PrivilegesRequiredOverridesAllowed=dialog
+CloseApplications=yes
+CloseApplicationsFilter={#AppExeName},fwmigrate-server.exe
+RestartApplications=no
+OutputDir={#OutputDirPath}
+OutputBaseFilename=FirewallMigrationTool-Setup-{#AppVersion}
+SetupIconFile=..\..\scripts\assets\app.ico
+UninstallDisplayIcon={app}\{#AppExeName}
+#if Str(FastCompression) == "1"
+Compression=lzma2/fast
+SolidCompression=no
+#else
+Compression=lzma2/ultra64
+SolidCompression=yes
+#endif
+WizardStyle=modern
+ArchitecturesAllowed=x64compatible
+ArchitecturesInstallIn64BitMode=x64compatible
+
+[Languages]
+Name: "english"; MessagesFile: "compiler:Default.isl"
+
+[Tasks]
+Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"; Flags: unchecked
+
+[InstallDelete]
+; Remove stale bundle directories before installing an updated version.
+Type: filesandordirs; Name: "{app}\_internal"
+Type: filesandordirs; Name: "{app}\backend"
+Type: filesandordirs; Name: "{app}\frontend_dist"
+
+[Files]
+Source: "{#StageDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
+
+[Icons]
+Name: "{group}\{#AppName}"; Filename: "{app}\{#AppExeName}"
+Name: "{group}\Uninstall {#AppName}"; Filename: "{uninstallexe}"
+Name: "{autodesktop}\{#AppName}"; Filename: "{app}\{#AppExeName}"; Tasks: desktopicon
+
+[Run]
+Filename: "{app}\{#AppExeName}"; Description: "{cm:LaunchProgram,{#StringChange(AppName, '&', '&&')}}"; Flags: nowait postinstall skipifsilent
+
+[Code]
+const
+  WebView2ClientGuid = '{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}';
+
+function HasValidWebView2Version(const RootKey: Integer; const SubKeyName: String): Boolean;
+var
+  Version: String;
+begin
+  Result := RegQueryStringValue(RootKey, SubKeyName, 'pv', Version) and
+            (Version <> '') and
+            (Version <> '0.0.0.0');
+end;
+
+function IsWebView2Installed(): Boolean;
+begin
+  Result :=
+    HasValidWebView2Version(HKLM, 'SOFTWARE\WOW6432Node\Microsoft\EdgeUpdate\Clients\' + WebView2ClientGuid) or
+    HasValidWebView2Version(HKLM, 'SOFTWARE\Microsoft\EdgeUpdate\Clients\' + WebView2ClientGuid) or
+    HasValidWebView2Version(HKCU, 'Software\Microsoft\EdgeUpdate\Clients\' + WebView2ClientGuid);
+end;
+
+function InitializeSetup(): Boolean;
+begin
+  Result := True;
+  if (not IsWebView2Installed()) and (not WizardSilent()) then
+  begin
+    Result := MsgBox(
+      'Microsoft Edge WebView2 Runtime was not detected on this system.' + #13#10 + #13#10 +
+      'Firewall Migration Tool requires WebView2 Runtime to run. Do you want to continue the installation anyway?',
+      mbConfirmation, MB_YESNO
+    ) = IDYES;
+  end;
+end;
