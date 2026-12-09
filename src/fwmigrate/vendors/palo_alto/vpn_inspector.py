@@ -233,7 +233,7 @@ def build_paloalto_vpn_inspector(config: PANOSConfig, derived: PANOSDerivedViews
 
         # Automated Misconfiguration Checks
         findings: list[dict[str, str]] = []
-        tunnel_disabled = _is_yes((tunnel.raw_extra or {}).get("disabled") if isinstance(tunnel.raw_extra, dict) else None) or any_gw_disabled
+        tunnel_disabled = _is_yes(tunnel.disabled) or any_gw_disabled
         if tunnel_disabled:
             findings.append({
                 "severity": "critical",
