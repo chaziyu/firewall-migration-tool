@@ -45,6 +45,7 @@ function AppShell() {
       liveDeviceAccess={liveDeviceAccess}
       onSelectReportSection={selectReportSection}
       onNewWorkspace={() => void newWorkspace()}
+      resetting={resetting}
       onToggleTheme={toggleTheme}
     >
       {workspaceError && <ErrorBanner message={workspaceError} />}

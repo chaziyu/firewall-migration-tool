@@ -45,7 +45,7 @@ def extract_ipsec_tunnel(element: ET.Element, path: tuple[str, ...], context: PA
         explicit.add("ipsec_crypto_profile")
     return PANIPsecTunnel(
         name=element.get("name"), source_path="/".join(path), scope=context.scope, source_order=source_order,
-        tunnel_interface=_scalar_or_member(element, "tunnel-interface"), ipsec_crypto_profile=crypto_profile,
+        tunnel_interface=_scalar_or_member(element, "tunnel-interface"), disabled=value(element, "disabled"), ipsec_crypto_profile=crypto_profile,
         **monitor_values, globalprotect_satellite=value(element, "global-protect-satellite"),
         ike_gateways=gateway_names, raw_extra=extra, explicit_fields=explicit,
     )

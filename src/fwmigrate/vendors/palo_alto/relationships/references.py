@@ -113,6 +113,7 @@ def _objects(config: PANOSConfig) -> Iterable[PANIndexedObject]:
         "globalprotect-gateway": config.globalprotect_gateways,
         "tag": config.tags, "zone": config.zones,
         "application-group": config.application_groups,
+        "application": config.custom_applications,
         "external-list": config.external_lists,
         "custom-url-category": config.custom_url_categories,
         "dynamic-user-group": config.dynamic_user_groups,
@@ -148,9 +149,12 @@ def build_reference_index(config: PANOSConfig) -> ReferenceIndex:
     return ReferenceIndex(tuple(_objects(config)), build_scope_hierarchy(config.scopes), source_objects)
 
 
-def _resolve(index: ReferenceIndex, owner, field: str, name: str, families: tuple[str, ...], *, owner_family: str, source_only: bool = False) -> PANReferenceResolution:
+def _resolve(
+    index: ReferenceIndex, owner, field: str, name: str, families: tuple[str, ...], *,
+    owner_family: str, source_only: bool = False, owner_identity: tuple | None = None,
+) -> PANReferenceResolution:
     owner_path = getattr(owner, "source_path", None)
-    resolution = partial(PANReferenceResolution, owner_identity=source_identity(owner))
+    resolution = partial(PANReferenceResolution, owner_identity=source_identity(owner) if owner_identity is None else owner_identity)
     if name in {"any", "application-default"}:
         return resolution("SOURCE_ONLY", owner.name, field, name, families[0], owner.scope, resolution_reason="PAN-OS special value", owner_family=owner_family, owner_source_path=owner_path)
     if source_only:
@@ -314,8 +318,10 @@ def resolve_references(config: PANOSConfig, index: ReferenceIndex | None = None)
             result.append(_resolve(index, group, "tags", name, ("tag",), owner_family="address-group"))
     for group in config.application_groups:
         for name in group.members or ():
-            matched = bool(index.candidates("application-group", name, group.scope))
-            result.append(_resolve(index, group, "members", name, ("application-group",), owner_family="application-group", source_only=not matched))
+            matched_group = bool(index.candidates("application-group", name, group.scope))
+            matched_application = bool(index.candidates("application", name, group.scope))
+            family = "application-group" if matched_group else "application"
+            result.append(_resolve(index, group, "members", name, (family,), owner_family="application-group", source_only=not (matched_group or matched_application)))
     for address in config.addresses:
         for name in address.tags or ():
             result.append(_resolve(index, address, "tags", name, ("tag",), owner_family="address"))
@@ -328,6 +334,7 @@ def resolve_references(config: PANOSConfig, index: ReferenceIndex | None = None)
         for name in group.tags or ():
             result.append(_resolve(index, group, "tags", name, ("tag",), owner_family="service-group"))
     for rule in config.security_rules:
+        resolve_rule = partial(_resolve, index, rule, owner_family="policy", owner_identity=source_identity(rule))
         for field, names, families, source_only in (
             ("from_zones", rule.from_zones, ("zone",), False), ("to_zones", rule.to_zones, ("zone",), False),
             ("source", rule.source, source_families, False), ("destination", rule.destination, source_families, False),
@@ -335,17 +342,19 @@ def resolve_references(config: PANOSConfig, index: ReferenceIndex | None = None)
             ("tags", rule.tags, ("tag",), False),
         ):
             for name in names or ():
-                result.append(_resolve(index, rule, field, name, families, owner_family="policy", source_only=source_only))
+                result.append(resolve_rule(field, name, families, source_only=source_only))
         for name in rule.application or ():
             matched = bool(index.candidates("application-group", name, rule.scope))
-            result.append(_resolve(index, rule, "application", name, ("application-group",) if matched else ("application",), owner_family="policy", source_only=not matched))
+            family = "application-group" if matched else "application"
+            source_only = not (matched or index.candidates("application", name, rule.scope))
+            result.append(resolve_rule("application", name, (family,), source_only=source_only))
         for name in rule.category or ():
             if name != "any" and index.candidates("custom-url-category", name, rule.scope):
-                result.append(_resolve(index, rule, "category", name, ("custom-url-category",), owner_family="policy"))
+                result.append(resolve_rule("category", name, ("custom-url-category",)))
         for name in rule.source_user or ():
             _append_user_reference(result, index, rule, "source_user", name, "policy")
         if rule.log_setting:
-            result.append(_resolve(index, rule, "log_setting", rule.log_setting, ("log-setting",), owner_family="policy", source_only="log-setting" not in present_families))
+            result.append(resolve_rule("log_setting", rule.log_setting, ("log-setting",), source_only="log-setting" not in present_families))
         _append_profile_setting_references(result, index, rule, "policy", present_families)
     for rule in config.default_security_rules:
         for name in rule.tags or ():
@@ -354,9 +363,10 @@ def resolve_references(config: PANOSConfig, index: ReferenceIndex | None = None)
             result.append(_resolve(index, rule, "log_setting", rule.log_setting, ("log-setting",), owner_family="default-security-rule", source_only="log-setting" not in present_families))
         _append_profile_setting_references(result, index, rule, "default-security-rule", present_families)
     for rule in config.nat_rules:
+        resolve_rule = partial(_resolve, index, rule, owner_family="nat", owner_identity=source_identity(rule))
         for field, names, families in (("from_zones", rule.from_zones, ("zone",)), ("to_zones", rule.to_zones, ("zone",)), ("source", rule.source, ("address", "address-group")), ("destination", rule.destination, ("address", "address-group")), ("service", (rule.service,) if rule.service else (), ("service", "service-group")), ("tags", rule.tags, ("tag",))):
             for name in names or ():
-                result.append(_resolve(index, rule, field, name, families, owner_family="nat"))
+                result.append(resolve_rule(field, name, families))
         if rule.to_interface:
             result.append(_resolve_interface(index, rule, "to_interface", rule.to_interface, owner_family="nat"))
         if rule.source_translation and getattr(rule.source_translation, "interface", None):
@@ -365,7 +375,7 @@ def resolve_references(config: PANOSConfig, index: ReferenceIndex | None = None)
             for attr in ("translated_address", "translated_addresses"):
                 names = getattr(branch, attr, None) if branch else None
                 for name in (names if isinstance(names, (list, tuple)) else (names,) if names else ()):
-                    result.append(_resolve(index, rule, f"{field}.{attr}", name, ("address", "address-group"), owner_family="nat"))
+                    result.append(resolve_rule(f"{field}.{attr}", name, ("address", "address-group")))
     for owner in (*config.interfaces, *config.interface_units):
         for name in owner.ipv4_addresses or ():
             _append_network_address_reference(result, index, owner, "ipv4_addresses", name, "interface")
@@ -449,12 +459,16 @@ def resolve_references(config: PANOSConfig, index: ReferenceIndex | None = None)
                 if name:
                     family = field.replace("_", "-")
                     result.append(_resolve(index, owner, field, name, (family,), owner_family=owner_family, source_only=family not in present_families))
+            for client_auth in owner.client_authentication or ():
+                if client_auth.authentication_profile:
+                    families = ("authentication-profile", "authentication-sequence")
+                    result.append(_resolve(index, owner, "client_authentication.authentication_profile",
+                                           client_auth.authentication_profile, families,
+                                           owner_family=owner_family,
+                                           source_only=not any(family in present_families for family in families)))
             if owner_family == "globalprotect-gateway":
                 if owner.local_interface:
                     result.append(_resolve_interface(index, owner, "local_interface", owner.local_interface, owner_family=owner_family))
-                for client_auth in owner.client_authentication or ():
-                    if client_auth.authentication_profile:
-                        result.append(_resolve(index, owner, "client_authentication.authentication_profile", client_auth.authentication_profile, ("authentication-profile",), owner_family=owner_family, source_only="authentication-profile" not in present_families))
     for ext_owner_family, rules in (
         ("qos-rule", config.qos_rules),
         ("pbf-rule", config.pbf_rules),

@@ -4,6 +4,7 @@ from copy import deepcopy
 from dataclasses import dataclass
 from enum import Enum
 import io
+from types import SimpleNamespace
 import unittest
 
 from openpyxl import load_workbook
@@ -24,7 +25,9 @@ from fwmigrate.vendors.fortigate.export.excel import (
     _model_rows,
     _normalized_source_values,
     _overlay_safe_raw,
+    _write_source_inventory_sheet,
 )
+from fwmigrate.source_reporting.excel_lifecycle import new_report_workbook, report_workbook, save_report_workbook
 from fwmigrate.vendors.fortigate.export.excel_schema import SHEET_HEADERS, SHEET_ORDER
 from fwmigrate.vendors.fortigate.extraction.extractor import extract_fortigate_config
 from fwmigrate.vendors.fortigate.parser import parse_fortigate_config
@@ -32,6 +35,29 @@ from fwmigrate.vendors.fortigate.validation.validator import validate_config
 from fwmigrate.vendors.fortigate.model.policy import FGPolicy
 from fwmigrate.source_reporting import ExcelExportProfile
 from fwmigrate.source_reporting import ExcelExportMetrics
+
+
+def test_source_inventory_repeated_text_keeps_cell_safety_and_overflow_coordinates():
+    output = io.BytesIO()
+    long_value = "a" * 32768
+    rows = [(" =1+1", "\x01", long_value)] * 2
+    with report_workbook(new_report_workbook()) as workbook:
+        _write_source_inventory_sheet(workbook, SimpleNamespace(profile=ExcelExportProfile.FULL), rows=rows)
+        save_report_workbook(workbook, output)
+    output.seek(0)
+
+    restored = load_workbook(output)
+    inventory = restored["FortiGate Source Inventory"]
+    overflow = restored["Text Overflow"]
+    for row in (4, 5):
+        assert inventory[f"A{row}"].value == "' =1+1"
+        assert inventory[f"A{row}"].data_type == "s"
+        assert inventory[f"B{row}"].value == r"\u0001"
+        assert f"!C{row}" in inventory[f"C{row}"].value
+        parts = [values[4] for values in overflow.iter_rows(min_row=4, values_only=True)
+                 if values[1] == f"C{row}"]
+        assert "".join(parts) == long_value
+    restored.close()
 
 
 _SAMPLE_CONFIG = r"""
@@ -258,6 +284,102 @@ class ExcelReportTest(unittest.TestCase):
         assert all(cell.value != "Workbook navigation" for row in summary for cell in row)
         assert list(full["FortiGate Source Inventory"].iter_rows(min_row=3, values_only=True))
         assert list(full["Extraction Coverage"].iter_rows(min_row=3, values_only=True))
+
+    def test_new_dns_ssl_dlp_and_automation_sheets_keep_summary_links_in_fast_and_full(self):
+        source = '''config dnsfilter domain-filter
+    edit 12
+        set name deny-table
+        config entries
+            edit 7
+                set domain "blocked.example.invalid"
+                set type wildcard
+                set action block
+            next
+        end
+    next
+end
+config dnsfilter profile
+    edit dns-profile
+        config domain-filter
+            set domain-filter-table 12
+        end
+    next
+end
+config firewall ssl-ssh-profile
+    edit inspect
+        config https
+            set status deep-inspection
+        end
+        config ssl-exempt
+            edit 9
+                set type wildcard-fqdn
+                set wildcard-fqdn "*.trusted.example"
+            next
+        end
+    next
+end
+config dlp profile
+    edit inspect-dlp
+        config rule
+            edit 3
+                set action block
+                set sensor sensor-a
+            next
+        end
+    next
+end
+config dlp sensor
+    edit sensor-a
+        config entries
+            edit 2
+                set dictionary dict-a
+            next
+        end
+    next
+end
+config system automation-trigger
+    edit trigger-a
+        set event-type reboot
+    next
+end
+config system automation-action
+    edit action-a
+        set action-type script
+        set script "inert evidence"
+    next
+end
+config system automation-stitch
+    edit stitch-a
+        set status disable
+        set trigger trigger-a
+        config actions
+            edit 8
+                set action action-a
+                set delay 10
+            next
+        end
+    next
+end
+'''
+        expected = {
+            "DNS Domain Filter Tables", "DNS Domain Filter Entries", "SSL-SSH Protocol Settings",
+            "SSL-SSH Exemptions", "DLP Profiles", "DLP Rules", "DLP Dependencies",
+            "Automation Stitches", "Automation Triggers", "Automation Actions", "Automation Chain",
+        }
+        for profile in (ExcelExportProfile.FAST, ExcelExportProfile.FULL):
+            workbook = self._workbook(source, profile)
+            self.assertTrue(expected <= set(workbook.sheetnames))
+            links = {cell.hyperlink.target for row in workbook["Summary"].iter_rows() for cell in row if cell.hyperlink}
+            self.assertIn("#'DNS Domain Filter Tables'!A1", links)
+            self.assertIn("#'Automation Stitches'!A1", links)
+            if profile == ExcelExportProfile.FULL:
+                profile_headers, profile_rows = self._rows(workbook["DNS Filter Profiles"])
+                profile_row = next(row for row in profile_rows if row[profile_headers.index("Name")] == "dns-profile")
+                self.assertEqual("deny-table", profile_row[profile_headers.index("Domain Filter Table Name")])
+                self.assertEqual("Resolved", profile_row[profile_headers.index("Domain Filter Table Resolution")])
+            headers, rows = self._rows(workbook["Automation Chain"])
+            self.assertEqual(8, rows[0][headers.index("Action ID")])
+            self.assertEqual(0, rows[0][headers.index("Order")])
 
     def test_fast_preserves_values_and_uses_low_style_table_writer(self):
         full = self._workbook(profile=ExcelExportProfile.FULL)

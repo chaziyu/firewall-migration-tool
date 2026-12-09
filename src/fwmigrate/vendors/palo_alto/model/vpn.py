@@ -62,6 +62,7 @@ class PANIPsecProxyID(PANNestedSourceModel):
 
 class PANIPsecTunnel(PANNamedSourceModel):
     tunnel_interface: str | None = None
+    disabled: str | None = None
     key_type: str | None = None
     ike_gateways: list[str] | None = None
     ipsec_crypto_profile: str | None = None

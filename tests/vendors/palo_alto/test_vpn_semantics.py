@@ -1,4 +1,5 @@
 from fwmigrate.vendors.palo_alto.source_builder import build_panos_config
+from fwmigrate.vendors.palo_alto.source_report import PaloAltoSourceReporter
 
 
 def test_vpn_xml_reaches_typed_gateways_profiles_and_tunnels():
@@ -25,6 +26,42 @@ def test_vpn_xml_reaches_typed_gateways_profiles_and_tunnels():
     assert tunnel.name == "vpn-main"
     assert tunnel.tunnel_interface == "tunnel.1"
     assert tunnel.ike_gateways == ["gw1"]
+
+
+def test_disabled_ipsec_interface_reference_is_warning_for_exact_scoped_owner():
+    analysis = PaloAltoSourceReporter().analyze_source("""<config><devices>
+      <entry name='fw-a'><vsys><entry name='vsys1'><network><ipsec>
+        <entry name='shared-name'><disabled>yes</disabled><tunnel-interface>missing-a</tunnel-interface></entry>
+      </ipsec></network></entry></vsys></entry>
+      <entry name='fw-b'><vsys><entry name='vsys1'><network><ipsec>
+        <entry name='shared-name'><disabled>no</disabled><tunnel-interface>missing-b</tunnel-interface></entry>
+        <entry name='omitted'><tunnel-interface>missing-c</tunnel-interface></entry>
+      </ipsec></network></entry></vsys></entry>
+    </devices></config>""")
+    issues = [issue for issue in analysis.validation.issues if issue.domain == "reference" and issue.field == "tunnel_interface"]
+    severities = {issue.source_name: issue.severity for issue in issues}
+
+    assert [item.disabled for item in analysis.config.ipsec_tunnels] == ["yes", "no", None]
+    assert severities == {"shared-name": "error", "omitted": "error"}
+    assert next(issue for issue in issues if issue.source_scope.device_name == "fw-a").severity == "warning"
+    assert next(issue for issue in issues if issue.source_scope.device_name == "fw-b" and issue.source_name == "shared-name").severity == "error"
+
+
+def test_ike_crypto_hash_alias_keeps_authentication_compatibility_and_conflicts():
+    source = """<config><shared><network><ike><crypto-profiles><ike-crypto-profiles>
+      <entry name='hash-only'><hash><member>sha256</member><member>sha384</member></hash></entry>
+      <entry name='authentication-only'><authentication><member>sha1</member></authentication></entry>
+      <entry name='empty'><authentication/></entry>
+      <entry name='conflict'><authentication><member>sha256</member></authentication><hash><member>sha1</member></hash></entry>
+    </ike-crypto-profiles></crypto-profiles></ike></network></shared></config>"""
+    profiles = {item.name: item for item in build_panos_config(source).ike_crypto_profiles}
+
+    assert profiles["hash-only"].authentication_algorithms == ["sha256", "sha384"]
+    assert "authentication_algorithms" in profiles["hash-only"].explicit_fields
+    assert profiles["authentication-only"].authentication_algorithms == ["sha1"]
+    assert profiles["empty"].authentication_algorithms == []
+    assert profiles["conflict"].authentication_algorithms == ["sha256"]
+    assert profiles["conflict"].raw_extra["hash"] == {"member": "sha1"}
 
 
 def test_ipsec_proxy_ids_extract_both_auto_key_families_without_manual_secrets():

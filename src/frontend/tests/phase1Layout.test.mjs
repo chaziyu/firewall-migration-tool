@@ -91,6 +91,25 @@ test('PageHeader renders slim topbar actions and omits ZoomControl and ThemeColo
   assert.ok(!landingHtml.includes('Firewall Migration Tool'))
 })
 
+test('AppLayout renders a closed, labelled workspace confirmation with Cancel first', async () => {
+  const { AppLayout } = await vite.load('/src/components/layout/AppLayout.tsx')
+  const html = renderToStaticMarkup(createElement(AppLayout, {
+    page: { title: 'Firewall Migration Tool', description: '' },
+    theme: 'light',
+    onNewWorkspace() { },
+    onToggleTheme() { },
+    resetting: false,
+    workspaceMeta: { vendorLabel: 'FortiGate', filename: 'edge.conf' },
+  }))
+
+  assert.match(html, /aria-haspopup="dialog"/)
+  const [dialog] = html.match(/<dialog\b[^>]*>[\s\S]*?<\/dialog>/) ?? []
+  assert.ok(dialog)
+  assert.doesNotMatch(dialog, /<dialog[^>]*\sopen\b/)
+  assert.match(dialog, /aria-labelledby="workspace-reset-title" aria-describedby="workspace-reset-description"/)
+  assert.match(dialog, /<button[^>]*>Cancel<\/button><button[^>]*>Load new config<\/button>/)
+})
+
 test('Sidebar renders unified monochrome section navigation and hides zero-record sections', async () => {
   const { Sidebar } = await vite.load('/src/components/layout/Sidebar.tsx')
   const html = renderToStaticMarkup(createElement(Sidebar, {

@@ -434,6 +434,44 @@ end
         coverage_values = [cell.value for row in workbook["Extraction Coverage"].iter_rows() for cell in row]
         self.assertNotIn("preserve-me", coverage_values)
 
+    def test_dlp_and_automation_coverage_matches_source_identity(self):
+        _, workbook = self._report('''
+config dlp filepattern
+    edit shared
+        config entries
+            edit "*.example"
+                set filter-type pattern
+            next
+        end
+    next
+end
+config dlp dictionary
+    edit shared
+        config entries
+            edit 01
+                set pattern example
+            next
+        end
+    next
+end
+config system automation-trigger
+    edit event
+        config fields
+            edit 1
+                set value example
+            next
+        end
+    next
+end
+''')
+        headers, rows = self._rows(workbook["Extraction Coverage"])
+        coverage = {row[headers.index("Source Section")]: row for row in rows}
+        for path in ("dlp filepattern", "dlp filepattern entries", "dlp dictionary",
+                     "dlp dictionary entries", "system automation-trigger fields"):
+            with self.subTest(path=path):
+                self.assertEqual(1, coverage[path][headers.index("Typed Objects")])
+                self.assertEqual(0, coverage[path][headers.index("Model Gaps")])
+
     def test_fully_typed_input_counts_model_instances_not_source_records(self):
         extracted, workbook = self._report('''
 config system interface

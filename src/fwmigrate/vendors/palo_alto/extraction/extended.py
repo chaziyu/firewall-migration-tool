@@ -16,7 +16,7 @@ from ..model.extended_sections import (
     PANSystemSettings, PANHAConfig, PANDeviceSetupSetting,
     PANQoSRule, PANPBFRule, PANDecryptionRule, PANTunnelInspectRule,
     PANAppOverrideRule, PANAuthenticationRule, PANDoSRule,
-    PANApplicationGroup, PANRegion, PANDynamicUserGroup,
+    PANApplicationGroup, PANCustomApplication, PANRegion, PANDynamicUserGroup,
     PANHIPObject, PANHIPProfile, PANExternalList, PANCustomURLCategory,
     PANDataPattern, PANCustomThreat,
     PANAntivirusProfile, PANAntiSpywareProfile, PANURLFilteringProfile,
@@ -167,11 +167,20 @@ def extract_ike_gateway(element, path, context, source_order, spec):
 
 def extract_ike_crypto(element, path, context, source_order, spec):
     item = _named(PANIKECryptoProfile, element, path, context, source_order, spec)
+    authentication = element.find("authentication")
+    hash_node = element.find("hash")
     for field, tag in (("encryption_algorithms", "encryption"), ("authentication_algorithms", "authentication"), ("dh_groups", "dh-group")):
         node = element.find(tag)
+        if field == "authentication_algorithms" and node is None:
+            node = hash_node
         if node is not None:
             setattr(item, field, [_text(member) or "" for member in node.findall("member")])
             item.explicit_fields.add(field)
+    if authentication is not None and hash_node is not None:
+        auth_values = [_text(member) or "" for member in authentication.findall("member")]
+        hash_values = [_text(member) or "" for member in hash_node.findall("member")]
+        if auth_values != hash_values:
+            item.raw_extra["hash"] = structured_xml_capture(hash_node)
     lifetime = element.find("lifetime")
     branch = next(iter(lifetime), None) if lifetime is not None else None
     if branch is not None:
@@ -534,6 +543,14 @@ def extract_structured(
     return extract
 
 
+def extract_custom_application(element, path, context, source_order, spec):
+    item = _named(PANCustomApplication, element, path, context, source_order, spec)
+    signature = element.find("signature")
+    if signature is not None:
+        item.raw_extra["signature"] = sanitize_panos_attributes(structured_xml_capture(signature))
+    return item
+
+
 def extract_system_settings(element: ET.Element, path: tuple[str, ...], context: PANWalkContext, source_order: int, spec: PANPathSpec):
     extractor = extract_structured(
         PANSystemSettings,
@@ -765,6 +782,7 @@ EXTRACTORS = {
     "authentication_rule": ("authentication_rules", extract_structured(PANAuthenticationRule, rulebase=True)),
     "dos_rule": ("dos_rules", extract_dos_rule),
     "application_group": ("application_groups", extract_named(PANApplicationGroup)),
+    "custom_application": ("custom_applications", extract_custom_application),
     "region": ("regions", extract_structured(PANRegion, dict_fields={"geo-location": "geo_location"})),
     "dynamic_user_group": ("dynamic_user_groups", extract_named(PANDynamicUserGroup)),
     "hip_object": ("hip_objects", extract_structured(PANHIPObject, dict_fields={"host-info": "host_info", "network-info": "network_info", "patch-management": "patch_management", "disk-backup": "disk_backup", "disk-encryption": "disk_encryption", "mobile-device": "mobile_device", "certificate": "certificate"})),

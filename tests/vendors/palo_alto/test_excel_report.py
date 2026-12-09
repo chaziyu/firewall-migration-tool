@@ -184,6 +184,54 @@ def test_source_appendix_does_not_repeat_nested_entry_evidence():
     assert entry_name_values.count("child") == 1
 
 
+def test_source_appendix_element_rows_match_legacy_xml_with_tail_and_carriage_return():
+    from dataclasses import replace
+    from fwmigrate.vendors.palo_alto.export.excel_rows import _PANExcelContext, _source_appendix_rows
+    from fwmigrate.vendors.palo_alto.source_model import PANSourceRecord
+
+    source = """<config><shared><profiles><vulnerability>
+      <entry name="same"><description>first&#13;second</description><empty/><rules><entry name="nested"><severity>high</severity></entry></rules></entry>
+      <entry name="tail"><future>retained</future></entry>tail evidence
+    </vulnerability></profiles><future-settings mode="kept"><flag/></future-settings>
+      <network><sdwan><traffic-distribution-profile><entry name="malformed"><link><entry><weight><member>not-a-scalar</member></weight></entry></link></entry></traffic-distribution-profile></sdwan></network>
+    </shared>
+    <devices><entry name="fw"><vsys><entry name="vsys1"><address><entry name="same"><ip-netmask>192.0.2.1</ip-netmask></entry></address></entry></vsys></entry></devices></config>"""
+    reporter = PaloAltoSourceReporter()
+    analysis = reporter.analyze_source(source)
+    original = list(_source_appendix_rows(_PANExcelContext(analysis, None)))
+    legacy_records = [PANSourceRecord(**record.model_dump()) for record in analysis.config.source_inventory]
+    legacy_config = analysis.config.model_copy(update={"source_inventory": legacy_records})
+    legacy = list(_source_appendix_rows(_PANExcelContext(replace(analysis, config=legacy_config), None)))
+
+    direct_rows = [row for row in original if row["Object"] != "tail"]
+    legacy_rows = [row for row in legacy if row["Object"] != "tail"]
+    assert direct_rows == legacy_rows
+    assert any(row["Object"] == "tail" for row in original)
+    assert any(row["Evidence Value"] == "first\nsecond" for row in original)
+    assert any(row["Evidence Value"] == "yes" and row["Evidence Path"].endswith("/empty") for row in original)
+    assert any(row["Evidence Value"] == "tail" for row in original)
+    assert not any(row["Evidence Value"] == "tail evidence" for row in original)
+    names = [row["Evidence Value"] for row in original if row["Evidence Path"].endswith("/@name")]
+    assert names.count("same") == 2
+    assert names.count("nested") == 1
+
+
+def test_full_export_does_not_parse_retained_record_xml(monkeypatch):
+    from fwmigrate.vendors.palo_alto.export import excel_rows
+
+    source = "<config><shared><address>" + "".join(
+        f'<entry name="host-{index}"><ip-netmask>192.0.2.1</ip-netmask></entry>' for index in range(10)
+    ) + "</address></shared></config>"
+    reporter = PaloAltoSourceReporter()
+    analysis = reporter.analyze_source(source)
+
+    def unexpected_parse(_xml):
+        raise AssertionError("FULL export parsed a retained source record")
+
+    monkeypatch.setattr(excel_rows.ET, "fromstring", unexpected_parse)
+    reporter.export_excel(analysis, io.BytesIO(), profile="full")
+
+
 def test_full_streaming_export_preserves_all_rows_layout_and_collection_evidence():
     from copy import deepcopy
     from openpyxl.utils import get_column_letter

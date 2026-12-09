@@ -21,10 +21,16 @@ TARGET_MODULES: tuple[str, ...] = (
     "fwmigrate.vendors.fortigate.extraction.selected_sections",
     "fwmigrate.vendors.fortigate.extraction.coverage",
     "fwmigrate.vendors.fortigate.extraction.common",
+    "fwmigrate.vendors.fortigate.extraction.extractor",
     "fwmigrate.vendors.fortigate.relationships.references",
+    "fwmigrate.vendors.fortigate.export.excel",
     "fwmigrate.vendors.fortigate.export.excel_rows",
     "fwmigrate.vendors.fortigate.export.excel_common",
     "fwmigrate.vendors.fortigate.web_report",
+    "fwmigrate.vendors.palo_alto.source_builder",
+    "fwmigrate.vendors.palo_alto.source_accounting",
+    "fwmigrate.vendors.palo_alto.export.excel",
+    "fwmigrate.vendors.palo_alto.export.excel_rows",
 )
 
 # Optional single-file third-party module whitelist (empty by default).

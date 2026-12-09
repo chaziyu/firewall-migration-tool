@@ -157,6 +157,7 @@ export function createSourceReportMocks(hooks, overrides = {}) {
     '../../components/common/DataTable': { DataTable },
     '../../components/common/tabKeyboard': {},
     '../../components/common/ErrorBanner': {},
+    '../../components/common/LoadingState': {},
     '../../components/common/Toast': { Toast: 'Toast' },
     '../../context/useWorkspace': { useWorkspaceOptional: () => null },
     ...overrides,

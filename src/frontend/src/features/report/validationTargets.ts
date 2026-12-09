@@ -81,6 +81,10 @@ export const VALIDATION_TARGETS: Record<string, [string, string]> = {
   'virtual-wire': ['virtual_wires', 'Virtual wires'],
   'gre-tunnel': ['gre_tunnels', 'GRE tunnels'],
   'dns-proxy': ['dns_proxies', 'DNS proxies'],
+  dlp_rule: ['dlp_profiles', 'DLP profiles'],
+  dlp_dependency: ['dlp_dependencies', 'DLP dependencies'],
+  dlp_dictionary_entry: ['dlp_dependencies', 'DLP dependencies'],
+  automation_stitch: ['automation_stitches', 'Automation stitches'],
 }
 
 export function validationTarget(finding: Record<string, unknown>) {

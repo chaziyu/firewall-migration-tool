@@ -44,6 +44,27 @@ def test_fortigate_reporter_is_registered_and_keeps_analysis_opaque():
     assert not hasattr(analysis.extracted, "canonical_ir")
 
 
+def test_progressive_preview_reuses_source_coverage(monkeypatch):
+    from fwmigrate.vendors.fortigate import web_report
+
+    reporter = source_reporters.get("fortigate")
+    analysis = reporter.analyze_source(SOURCE)
+    classify = web_report.classify_source_evidence
+    classifications = []
+
+    def track(extracted):
+        classifications.append(extracted)
+        return classify(extracted)
+
+    monkeypatch.setattr(web_report, "classify_source_evidence", track)
+    initial = reporter.build_preview(analysis, defer_details=True)
+    inventory = reporter.build_preview(analysis, detail_section="source_inventory")
+
+    assert classifications == [analysis.extracted]
+    assert initial["sections"]["source_inventory"] == []
+    assert len(inventory["rows"]) == initial["summary"]["records"]
+
+
 def test_source_preview_exposes_sla_resolution_dos_state_and_referenced_catalog_only():
     source = '''config system sdwan
     config health-check

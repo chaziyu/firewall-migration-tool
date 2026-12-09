@@ -54,6 +54,13 @@ class ReferenceKind(str, Enum):
     EMAILFILTER_PROFILE = "emailfilter_profile"
     VOIP_PROFILE = "voip_profile"
     WAF_PROFILE = "waf_profile"
+    DLP_PROFILE = "dlp_profile"
+    DLP_SENSOR = "dlp_sensor"
+    DLP_DICTIONARY = "dlp_dictionary"
+    DLP_DATA_TYPE = "dlp_data_type"
+    DLP_FILEPATTERN = "dlp_filepattern"
+    AUTOMATION_TRIGGER = "automation_trigger"
+    AUTOMATION_ACTION = "automation_action"
     TRAFFIC_SHAPER = "traffic_shaper"
     INTERNET_SERVICE_NAME = "internet_service_name"
     LDB_MONITOR = "ldb_monitor"
@@ -354,6 +361,21 @@ def build_reference_index(
     _add_named(index, ReferenceKind.EMAILFILTER_PROFILE, config.emailfilter_profiles)
     _add_named(index, ReferenceKind.VOIP_PROFILE, config.voip_profiles)
     _add_named(index, ReferenceKind.WAF_PROFILE, config.waf_profiles)
+    _add_named(index, ReferenceKind.DLP_PROFILE, config.dlp_profiles)
+    for kind, objects in ((ReferenceKind.AUTOMATION_TRIGGER, config.automation_triggers),
+                          (ReferenceKind.AUTOMATION_ACTION, config.automation_actions)):
+        for item in objects:
+            index.add(kind, vdom="global" if item.cli_scope == "global" else (item.vdom or "root"),
+                      name=item.name, target=item)
+    for item in config.dlp_dependencies:
+        kind = {
+            "dlp sensor": ReferenceKind.DLP_SENSOR,
+            "dlp dictionary": ReferenceKind.DLP_DICTIONARY,
+            "dlp data-type": ReferenceKind.DLP_DATA_TYPE,
+            "dlp filepattern": ReferenceKind.DLP_FILEPATTERN,
+        }.get(item.source_path)
+        if kind is not None:
+            index.add(kind, vdom=item.vdom or "root", name=item.name or "", target=item)
     _add_named(index, ReferenceKind.TRAFFIC_SHAPER, config.traffic_shapers)
     _add_named(index, ReferenceKind.LDB_MONITOR, config.ldb_monitors)
     _add_named(index, ReferenceKind.LDAP_SERVER, config.ldap_servers)
@@ -407,6 +429,29 @@ def resolve_scoped_reference(
         return "Ambiguous", None
     target = index.get(kind, vdom=vdom, name=name)
     return ("Resolved", target) if target is not None else ("Missing", None)
+
+
+def index_dns_domain_filter_tables(config: FGConfig) -> dict[tuple[str, int | None], list[Any]]:
+    tables: dict[tuple[str, int | None], list[Any]] = {}
+    for item in config.dns_domain_filter_tables:
+        tables.setdefault((item.vdom or "root", item.id), []).append(item)
+    return tables
+
+
+def resolve_dns_domain_filter_table(
+    config: FGConfig, *, vdom: str, table_id: int | None,
+    tables: dict[tuple[str, int | None], list[Any]] | None = None,
+) -> tuple[str, Any | None]:
+    if table_id is None:
+        return "Not configured", None
+    if tables is None:
+        tables = index_dns_domain_filter_tables(config)
+    matches = tables.get((vdom or "root", table_id), ())
+    if not matches:
+        return "Missing", None
+    if len(matches) > 1:
+        return "Ambiguous", None
+    return "Resolved", matches[0]
 
 
 def collect_broken_references(
@@ -774,11 +819,18 @@ def collect_broken_references(
             ("file_filter_profile", ReferenceKind.FILE_FILTER_PROFILE),
             ("emailfilter_profile", ReferenceKind.EMAILFILTER_PROFILE),
             ("waf_profile", ReferenceKind.WAF_PROFILE),
+            ("dlp_profile", ReferenceKind.DLP_PROFILE),
         ):
             val = getattr(policy, field, None)
             if val and index.objects.get(kind):
                 check(source_kind="policy", vdom=policy.vdom, source_name=source_name,
                       source_field=field, names=(val,), kinds=(kind,))
+
+        dlp_profile = policy.raw_extra.get("dlp-profile", policy.raw_extra.get("dlp_profile"))
+        if dlp_profile:
+            check(source_kind="policy", vdom=policy.vdom, source_name=source_name,
+                  source_field="dlp_profile", names=(dlp_profile,) if isinstance(dlp_profile, str) else dlp_profile,
+                  kinds=(ReferenceKind.DLP_PROFILE,))
 
         check(source_kind="policy", vdom=policy.vdom, source_name=source_name,
               source_field="internet_service_name", names=policy.internet_service_name or (),
@@ -831,9 +883,10 @@ def collect_broken_references(
             ("emailfilter_profile", ReferenceKind.EMAILFILTER_PROFILE),
             ("voip_profile", ReferenceKind.VOIP_PROFILE),
             ("waf_profile", ReferenceKind.WAF_PROFILE),
+            ("dlp_profile", ReferenceKind.DLP_PROFILE),
         ):
             val = getattr(group, field, None)
-            if val and index.objects.get(kind):
+            if val and (index.objects.get(kind) or kind == ReferenceKind.DLP_PROFILE):
                 check(source_kind="profile_group", vdom=group.vdom, source_name=group.name,
                       source_field=field, names=(val,), kinds=(kind,))
 
@@ -867,9 +920,10 @@ def collect_broken_references(
             ("file_filter_profile", ReferenceKind.FILE_FILTER_PROFILE, True),
             ("emailfilter_profile", ReferenceKind.EMAILFILTER_PROFILE, True),
             ("waf_profile", ReferenceKind.WAF_PROFILE, True),
+            ("dlp_profile", ReferenceKind.DLP_PROFILE, True),
         ):
             val = getattr(proxy, field, None)
-            if val and (not gated or index.objects.get(kind)):
+            if val and (not gated or index.objects.get(kind) or kind == ReferenceKind.DLP_PROFILE):
                 check(source_kind="proxy_policy", vdom=proxy.vdom, source_name=pname,
                       source_field=field, names=(val,), kinds=(kind,))
 
@@ -887,6 +941,42 @@ def collect_broken_references(
         ):
             check(source_kind="auth_policy", vdom=auth.vdom, source_name=aname,
                   source_field=field, names=names or (), kinds=kinds)
+
+    for profile in config.dlp_profiles:
+        for rule in profile.children:
+            for field, kind in (("sensor", ReferenceKind.DLP_SENSOR), ("dictionary", ReferenceKind.DLP_DICTIONARY),
+                                ("data_type", ReferenceKind.DLP_DATA_TYPE), ("filepattern", ReferenceKind.DLP_FILEPATTERN)):
+                value = rule.values.get(field)
+                if value:
+                    check(source_kind="dlp_rule", vdom=profile.vdom or "root", source_name=f"{profile.name}:{rule.name}",
+                          source_field=field, names=value if isinstance(value, (list, tuple)) else (value,), kinds=(kind,))
+    builtin_data_types = {"keyword", "regex", "hex", "credit-card", "ssn-us"}
+    for dependency in config.dlp_dependencies:
+        references = {
+            "dlp sensor": (("dictionary", ReferenceKind.DLP_DICTIONARY), ("filepattern", ReferenceKind.DLP_FILEPATTERN), ("data_type", ReferenceKind.DLP_DATA_TYPE)),
+            "dlp dictionary": (("data_type", ReferenceKind.DLP_DATA_TYPE),),
+        }.get(dependency.source_path, ())
+        for field, kind in references:
+            value = dependency.values.get(field)
+            if value:
+                check(source_kind="dlp_dependency", vdom=dependency.vdom or "root", source_name=dependency.name or "<unnamed>",
+                      source_field=field, names=value if isinstance(value, (list, tuple)) else (value,), kinds=(kind,))
+        if dependency.source_path == "dlp dictionary":
+            for entry in dependency.children:
+                data_type = entry.values.get("type")
+                if data_type and data_type not in builtin_data_types:
+                    check(source_kind="dlp_dictionary_entry", vdom=dependency.vdom or "root", source_name=f"{dependency.name}:{entry.name}",
+                          source_field="type", names=(data_type,), kinds=(ReferenceKind.DLP_DATA_TYPE,))
+
+    for stitch in config.automation_stitches:
+        vdom = "global" if stitch.cli_scope == "global" else (stitch.vdom or "root")
+        if stitch.trigger:
+            check(source_kind="automation_stitch", vdom=vdom, source_name=stitch.name,
+                  source_field="trigger", names=(stitch.trigger,), kinds=(ReferenceKind.AUTOMATION_TRIGGER,))
+        for action in stitch.actions:
+            if action.action:
+                check(source_kind="automation_stitch", vdom=vdom, source_name=stitch.name,
+                      source_field="action", names=(action.action,), kinds=(ReferenceKind.AUTOMATION_ACTION,))
 
     for proute in config.policy_routes:
         rname = str(proute.seq_num) if proute.seq_num is not None else "<unnamed>"

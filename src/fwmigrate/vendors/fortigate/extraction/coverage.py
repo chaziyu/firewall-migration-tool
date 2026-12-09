@@ -23,7 +23,7 @@ class TypedSourceSpec:
 @dataclass(frozen=True, slots=True)
 class TypedSourceObject:
     identity: tuple[str | None, str, str | None, tuple[str, ...]]
-    model: BaseModel
+    model: BaseModel | Mapping[str, Any]
 
 
 TypedSourceIdentity = tuple[str | None, str, str | None, tuple[str, ...]]
@@ -175,6 +175,32 @@ _SPECS = (
     TypedSourceSpec("webfilter profile ftgd-wf filters", "webfilter_profiles", ("ftgd_filters",), ("name",), "id"),
     TypedSourceSpec("webfilter urlfilter", "urlfilter_tables", object_field="id"),
     TypedSourceSpec("webfilter urlfilter entries", "urlfilter_tables", ("entries",), ("id",), "id"),
+    TypedSourceSpec("dnsfilter domain-filter", "dns_domain_filter_tables", object_field="id"),
+    TypedSourceSpec("dnsfilter domain-filter entries", "dns_domain_filter_tables", ("entries",), ("id",), "id"),
+    TypedSourceSpec("dlp profile", "dlp_profiles"),
+    TypedSourceSpec("dlp profile rule", "dlp_profiles", ("children",), ("name",)),
+    TypedSourceSpec("dlp sensor", "dlp_dependencies", filter_field="source_path", filter_value="dlp sensor"),
+    TypedSourceSpec(
+        "dlp sensor entries", "dlp_dependencies", ("children",), ("name",),
+        filter_field="source_path", filter_value="dlp sensor",
+    ),
+    TypedSourceSpec("dlp dictionary", "dlp_dependencies", filter_field="source_path", filter_value="dlp dictionary"),
+    TypedSourceSpec(
+        "dlp dictionary entries", "dlp_dependencies", ("children",), ("name",),
+        filter_field="source_path", filter_value="dlp dictionary",
+    ),
+    TypedSourceSpec("dlp data-type", "dlp_dependencies", filter_field="source_path", filter_value="dlp data-type"),
+    TypedSourceSpec("dlp filepattern", "dlp_dependencies", filter_field="source_path", filter_value="dlp filepattern"),
+    TypedSourceSpec(
+        "dlp filepattern entries", "dlp_dependencies", ("children",), ("name",),
+        filter_field="source_path", filter_value="dlp filepattern",
+    ),
+    TypedSourceSpec("system automation-trigger", "automation_triggers"),
+    TypedSourceSpec("system automation-trigger fields", "automation_triggers", ("fields",), ("name",), "id"),
+    TypedSourceSpec("system automation-action", "automation_actions"),
+    TypedSourceSpec("system automation-action http-headers", "automation_actions", ("http_headers",), ("name",), "id"),
+    TypedSourceSpec("system automation-stitch", "automation_stitches"),
+    TypedSourceSpec("system automation-stitch actions", "automation_stitches", ("actions",), ("name",), "id"),
     TypedSourceSpec("webfilter ftgd-local-cat", "webfilter_local_categories"),
     TypedSourceSpec("webfilter ftgd-local-rating", "webfilter_local_ratings", object_field="url"),
     TypedSourceSpec("webfilter override", "webfilter_overrides", object_field="id"),
@@ -188,6 +214,15 @@ _SPECS = (
     TypedSourceSpec("voip profile", "voip_profiles"),
     TypedSourceSpec("waf profile", "waf_profiles"),
     TypedSourceSpec("firewall ssl-ssh-profile", "ssl_ssh_profiles"),
+    TypedSourceSpec("firewall ssl-ssh-profile ssl", "ssl_ssh_profiles", ("protocols",), ("name",), None),
+    TypedSourceSpec("firewall ssl-ssh-profile https", "ssl_ssh_profiles", ("protocols",), ("name",), None),
+    TypedSourceSpec("firewall ssl-ssh-profile ftps", "ssl_ssh_profiles", ("protocols",), ("name",), None),
+    TypedSourceSpec("firewall ssl-ssh-profile imaps", "ssl_ssh_profiles", ("protocols",), ("name",), None),
+    TypedSourceSpec("firewall ssl-ssh-profile pop3s", "ssl_ssh_profiles", ("protocols",), ("name",), None),
+    TypedSourceSpec("firewall ssl-ssh-profile smtps", "ssl_ssh_profiles", ("protocols",), ("name",), None),
+    TypedSourceSpec("firewall ssl-ssh-profile ssh", "ssl_ssh_profiles", ("protocols",), ("name",), None),
+    TypedSourceSpec("firewall ssl-ssh-profile dot", "ssl_ssh_profiles", ("protocols",), ("name",), None),
+    TypedSourceSpec("firewall ssl-ssh-profile ssl-exempt", "ssl_ssh_profiles", ("exemptions",), ("name",), "id"),
     TypedSourceSpec("user ldap", "ldap_servers"),
     TypedSourceSpec("user radius", "radius_servers"),
     TypedSourceSpec("user tacacs+", "tacacs_servers"),
@@ -276,7 +311,11 @@ def build_typed_source_inventory(config: FGConfig) -> TypedSourceInventory:
     return inventory
 
 
-def _source_id(model: BaseModel, field: str) -> str | None:
+def _source_id(model: BaseModel | Mapping[str, Any], field: str) -> str | None:
+    if isinstance(model, Mapping):
+        value = model.get(field)
+        return None if value is None else str(value)
+
     value = getattr(model, field, None)
     if value is None:
         extra = getattr(model, "raw_extra", {})

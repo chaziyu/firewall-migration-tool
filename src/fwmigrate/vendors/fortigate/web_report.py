@@ -8,7 +8,7 @@ from pydantic import BaseModel
 
 from .report_values import address_value, policy_nat_entries, policy_nat_review
 from .derived import DerivedViews
-from .relationships.references import ReferenceKind, resolve_internet_service_name, resolve_scoped_reference, resolve_sdwan_service_sla
+from .relationships.references import ReferenceKind, resolve_internet_service_name, resolve_scoped_reference, resolve_sdwan_service_sla, resolve_dns_domain_filter_table, index_dns_domain_filter_tables, ReferenceIndex
 from .model.source import FGConfig
 from .validation.index import ValidationIssueIndex
 from .validation.models import ValidationResult
@@ -32,18 +32,32 @@ from ...source_reporting.lifecycle import (
 from .vpn_inspector import build_fortigate_vpn_inspector
 
 
+def classify_source_evidence(extracted: ExtractionResult) -> tuple[tuple[str, ...], dict[str, int]]:
+    typed = build_typed_source_inventory(extracted.config)
+    index = build_typed_source_identity_index(typed)
+    statuses = tuple(
+        extraction_status(supports_path(record.source_path), find_typed_source_object(index, record), record)
+        for record in extracted.source_objects
+    )
+    return statuses, {path: len(items) for path, items in typed.items() if items}
+
+
 def _source_evidence(
     extracted: ExtractionResult,
     *,
     include_commands: bool = True,
+    include_inventory: bool = True,
+    source_coverage: tuple[tuple[str, ...], dict[str, int]] | None = None,
 ) -> tuple[dict[str, Any], dict[str, Any]]:
-    typed = build_typed_source_inventory(extracted.config)
-    index = build_typed_source_identity_index(typed)
+    record_statuses, typed_counts = source_coverage if source_coverage is not None else classify_source_evidence(extracted)
     by_path: dict[str, Counter] = defaultdict(Counter)
     records = []
-    for record in extracted.source_objects:
-        status = extraction_status(supports_path(record.source_path), find_typed_source_object(index, record), record)
+    counts: Counter = Counter()
+    for record, status in zip(extracted.source_objects, record_statuses, strict=True):
         by_path[record.source_path][status] += 1
+        counts[status] += 1
+        if not include_inventory:
+            continue
         entry: dict[str, Any] = {
             "name": record.object_name, "vdom": record.vdom, "source_path": record.source_path,
             "cli_scope": record.cli_scope, "cli_path": list(record.cli_path),
@@ -68,16 +82,15 @@ def _source_evidence(
             entry["command_count"] = len(record.commands)
         records.append(entry)
     coverage = []
-    for path in sorted(set(by_path) | {path for path, items in typed.items() if items}):
+    for path in sorted(by_path.keys() | typed_counts.keys()):
         statuses = by_path[path]
         coverage.append({
-            "source_path": path, "source_records": sum(statuses.values()), "typed_objects": len(typed.get(path, ())),
+            "source_path": path, "source_records": sum(statuses.values()), "typed_objects": typed_counts.get(path, 0),
             "status": "MODEL_GAP" if statuses["MODEL_GAP"] else next(iter(statuses)) if len(statuses) == 1 else "MIXED",
             "source_only_records": statuses["SOURCE_ONLY"], "empty_sections": statuses["EMPTY_SECTION"],
             "model_gaps": statuses["MODEL_GAP"], "typed_with_additional_settings": statuses["TYPED_WITH_RAW_EXTRA"],
         })
-    counts = Counter(row["extraction_status"] for row in records)
-    return ({"records": len(records), "source_only_count": counts["SOURCE_ONLY"],
+    return ({"records": len(extracted.source_objects), "source_only_count": counts["SOURCE_ONLY"],
              "unsupported_count": counts["SOURCE_ONLY"], "empty_section_count": counts["EMPTY_SECTION"],
              "model_gap_count": counts["MODEL_GAP"], "typed_with_additional_settings_count": counts["TYPED_WITH_RAW_EXTRA"]},
             {"extraction_coverage": coverage, "source_inventory": records})
@@ -191,6 +204,25 @@ def _source_details(
     return value
 
 
+def _dnsfilter_profile_details(config: FGConfig, profile: Any, tables) -> dict[str, Any]:
+    details = _source_details(profile)
+    status, table = resolve_dns_domain_filter_table(
+        config, vdom=profile.vdom or "root", table_id=profile.domain_filter_table, tables=tables
+    )
+    details["domain_filter_table_resolution"] = status
+    details["domain_filter_table_name"] = table.name if table is not None else None
+    return details
+
+
+def _ssl_ssh_profile_details(index: ReferenceIndex, profile: Any) -> dict[str, Any]:
+    details = _source_details(profile)
+    for exemption in details.get("exemptions") or []:
+        selector = exemption.get("address") if exemption.get("type") == "address" else exemption.get("address6")
+        kind = ReferenceKind.ADDRESS if exemption.get("type") == "address" else ReferenceKind.ADDRESS6
+        exemption["address_resolution"] = [resolve_scoped_reference(index, kind=kind, vdom=profile.vdom or "root", name=selector)[0]] if selector and exemption.get("type") in {"address", "address6"} else []
+    return details
+
+
 def _messages(
     issue_index: ValidationIssueIndex,
     *,
@@ -298,6 +330,8 @@ def _object_counts(config: FGConfig) -> dict[str, int]:
         "antivirus_profiles": len(config.antivirus_profiles),
         "webfilter_profiles": len(config.webfilter_profiles),
         "urlfilter_tables": len(config.urlfilter_tables),
+        "dns_domain_filter_tables": len(config.dns_domain_filter_tables),
+        "dns_domain_filter_entries": sum(len(item.entries) for item in config.dns_domain_filter_tables),
         "webfilter_local_categories": len(config.webfilter_local_categories),
         "webfilter_local_ratings": len(config.webfilter_local_ratings),
         "webfilter_overrides": len(config.webfilter_overrides),
@@ -308,6 +342,13 @@ def _object_counts(config: FGConfig) -> dict[str, int]:
         "voip_profiles": len(config.voip_profiles),
         "waf_profiles": len(config.waf_profiles),
         "ssl_ssh_profiles": len(config.ssl_ssh_profiles),
+        "ssl_ssh_protocol_settings": sum(len(item.protocols) for item in config.ssl_ssh_profiles),
+        "ssl_ssh_exemptions": sum(len(item.exemptions) for item in config.ssl_ssh_profiles),
+        "dlp_profiles": len(config.dlp_profiles),
+        "dlp_dependencies": len(config.dlp_dependencies),
+        "automation_stitches": len(config.automation_stitches),
+        "automation_triggers": len(config.automation_triggers),
+        "automation_actions": len(config.automation_actions),
         "ldap_servers": len(config.ldap_servers),
         "radius_servers": len(config.radius_servers),
         "tacacs_servers": len(config.tacacs_servers),
@@ -453,6 +494,29 @@ def _interface_topology_rows(
     return result
 
 
+def _address_rows(config: FGConfig, issue_index: ValidationIssueIndex) -> list[dict[str, Any]]:
+    return [
+        {
+            "name": item.name,
+            "vdom": item.vdom,
+            "address_family": item.address_family,
+            "type": item.type,
+            "value": address_value(item),
+            "associated_interface": item.associated_interface,
+            "comment": item.comment,
+            "review": _review(
+                _messages(
+                    issue_index,
+                    vdom=item.vdom,
+                    names=(item.name,),
+                    domains=("address", "address6"),
+                )
+            ),
+        }
+        for item in config.addresses
+    ]
+
+
 def build_web_report(
     config: FGConfig,
     derived: DerivedViews,
@@ -461,10 +525,19 @@ def build_web_report(
     top_level_sections: int,
     extracted: ExtractionResult | None = None,
     include_source_commands: bool = True,
+    defer_details: bool = False,
+    detail_section: str | None = None,
+    source_coverage: tuple[tuple[str, ...], dict[str, int]] | None = None,
 ) -> dict[str, Any]:
     """Build a secret-safe presentation model for the browser report."""
 
+    if detail_section == "source_inventory":
+        return {"rows": _source_evidence(
+            extracted, include_commands=include_source_commands, source_coverage=source_coverage,
+        )[1]["source_inventory"] if extracted else []}
     issue_index = ValidationIssueIndex(validation)
+    if detail_section == "addresses":
+        return {"rows": _address_rows(config, issue_index)}
     topology = {(item.vdom, item.name): item for item in derived.topology.interfaces}
     vpn_topology = {(item.vdom, item.name): item for item in derived.topology.vpns}
     nat_counts, nat = policy_nat_entries(config, derived)
@@ -537,26 +610,7 @@ def build_web_report(
             }
         )
 
-    addresses = [
-        {
-            "name": item.name,
-            "vdom": item.vdom,
-            "address_family": item.address_family,
-            "type": item.type,
-            "value": address_value(item),
-            "associated_interface": item.associated_interface,
-            "comment": item.comment,
-            "review": _review(
-                _messages(
-                    issue_index,
-                    vdom=item.vdom,
-                    names=(item.name,),
-                    domains=("address", "address6"),
-                )
-            ),
-        }
-        for item in config.addresses
-    ]
+    addresses = [] if defer_details else _address_rows(config, issue_index)
 
     address_groups = [
         {
@@ -941,6 +995,7 @@ def build_web_report(
                 row[f"{label}_bandwidth_unit"] = target.bandwidth_unit if target else None
         row["reference_status"] = "; ".join(ref_status) or "No shaper references"
 
+    dns_tables = index_dns_domain_filter_tables(config) if config.dnsfilter_profiles else {}
     source_sections = {
         "zones": _source_rows(config.zones, ("name", "vdom", "members", "description", "intrazone")),
         "user_groups": _source_rows(config.user_groups, ("name", "vdom", "id", "group_type", "members", "matches", "guests",
@@ -1092,16 +1147,22 @@ def build_web_report(
         "antivirus_profiles": [_source_details(item) for item in config.antivirus_profiles],
         "webfilter_profiles": [_source_details(item) for item in config.webfilter_profiles],
         "urlfilter_tables": [_source_details(item) for item in config.urlfilter_tables],
+        "dns_domain_filter_tables": [_source_details(item) for item in config.dns_domain_filter_tables],
         "webfilter_local_categories": [_source_details(item) for item in config.webfilter_local_categories],
         "webfilter_local_ratings": [_source_details(item) for item in config.webfilter_local_ratings],
         "webfilter_overrides": [_source_details(item) for item in config.webfilter_overrides],
-        "dnsfilter_profiles": [_source_details(item) for item in config.dnsfilter_profiles],
+        "dnsfilter_profiles": [_dnsfilter_profile_details(config, item, dns_tables) for item in config.dnsfilter_profiles],
         "application_lists": [_source_details(item) for item in config.application_lists],
         "file_filter_profiles": [_source_details(item) for item in config.file_filter_profiles],
         "emailfilter_profiles": [_source_details(item) for item in config.emailfilter_profiles],
         "voip_profiles": [_source_details(item) for item in config.voip_profiles],
         "waf_profiles": [_source_details(item) for item in config.waf_profiles],
-        "ssl_ssh_profiles": [_source_details(item) for item in config.ssl_ssh_profiles],
+        "ssl_ssh_profiles": [_ssl_ssh_profile_details(derived.references, item) for item in config.ssl_ssh_profiles],
+        "dlp_profiles": [_source_details(item) for item in config.dlp_profiles],
+        "dlp_dependencies": [_source_details(item) for item in config.dlp_dependencies],
+        "automation_stitches": [_source_details(item) for item in config.automation_stitches],
+        "automation_triggers": [_source_details(item) for item in config.automation_triggers],
+        "automation_actions": [_source_details(item) for item in config.automation_actions],
         "ldap_servers": [_source_details(item) for item in config.ldap_servers],
         "radius_servers": [_source_details(item) for item in config.radius_servers],
         "tacacs_servers": [_source_details(item) for item in config.tacacs_servers],
@@ -1143,7 +1204,6 @@ def build_web_report(
             row["vdom"]
             for rows in (
                 interfaces,
-                addresses,
                 address_groups,
                 services,
                 service_groups,
@@ -1165,11 +1225,14 @@ def build_web_report(
             )
             for row in rows
             if row.get("vdom")
-        }
+        } | {item.vdom for item in config.addresses if item.vdom}
     )
 
     evidence_summary, evidence_sections = (
-        _source_evidence(extracted, include_commands=include_source_commands)
+        _source_evidence(
+            extracted, include_commands=include_source_commands, include_inventory=not defer_details,
+            source_coverage=source_coverage,
+        )
         if extracted is not None
         else ({}, {})
     )

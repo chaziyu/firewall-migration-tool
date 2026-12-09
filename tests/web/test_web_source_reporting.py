@@ -80,6 +80,42 @@ EXCEL_SOURCE_CASES = (
 )
 
 
+@pytest.mark.parametrize(("vendor", "fixture"), [
+    ("fortigate", "example_fortigate.conf"),
+    ("palo_alto", "example_palo_alto.xml"),
+])
+def test_progressive_preview_matches_full_and_restores_expired_source(vendor, fixture):
+    source = (Path(__file__).resolve().parents[1] / "fixtures" / fixture).read_bytes()
+    client = create_app({"TESTING": True}).test_client()
+
+    def preview(**options):
+        response = client.post("/api/preview", data={
+            "source_vendor": vendor, "file": (io.BytesIO(source), fixture), **options,
+        })
+        assert response.status_code == 200
+        return response.get_json()
+
+    full, initial = preview(), preview(defer_details="true")
+    deferred = initial.pop("deferred_sections")
+    restored_client = create_app({"TESTING": True}).test_client()
+    for section, count in deferred.items():
+        assert initial["sections"][section] == []
+        assert count == len(full["sections"][section]) > 0
+        request = {"source_vendor": vendor, "source_digest": initial["source_digest"], "section": section}
+        response = client.post("/api/preview/section", json=request)
+        assert response.status_code == 200
+        initial["sections"][section] = response.get_json()["rows"]
+
+        assert restored_client.post("/api/preview/section", json=request).status_code == 410
+        request.pop("source_digest")
+        response = restored_client.post("/api/preview/section", json={**request, "source": initial["source_evidence"]})
+        assert response.status_code == 200
+        assert response.get_json()["rows"] == initial["sections"][section]
+        restored_client = create_app({"TESTING": True}).test_client()
+    assert set(deferred) == {"addresses", "source_inventory"}
+    assert initial == full
+
+
 @pytest.mark.parametrize('profile', ['fast', 'full'])
 @pytest.mark.parametrize('vendor,source', EXCEL_SOURCE_CASES, ids=[case[0] for case in EXCEL_SOURCE_CASES])
 def test_all_vendor_exports_preserve_oversized_sanitized_evidence(profile, vendor, source):

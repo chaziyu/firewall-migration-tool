@@ -26,9 +26,9 @@ class PANGroupMapping(PANNamedSourceModel):
     user_name_attributes: list[str] | None = None
     user_email_attributes: list[str] | None = None
     group_email_attributes: list[str] | None = None
-    alternate_username_1: str | None = None
-    alternate_username_2: str | None = None
-    alternate_username_3: str | None = None
+    alternate_username_1: str | list[str] | None = None
+    alternate_username_2: str | list[str] | None = None
+    alternate_username_3: str | list[str] | None = None
     container_object_attributes: list[str] | None = None
     last_modify_attribute: str | None = None
     group_include_list: list[str] | None = None

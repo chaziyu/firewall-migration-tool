@@ -27,6 +27,307 @@ end
     assert config.address6_templates[0].segments[0].values[0].value == "10"
 
 
+def test_dns_domain_filter_and_ssl_inspection_details_preserve_source_order_and_scope():
+    analysis = _analysis('''config vdom
+    edit root
+        config dnsfilter domain-filter
+            edit 12
+                set comment root-table
+                config entries
+                    edit 4
+                        set domain "*.example.com"
+                        set type wildcard
+                        set status enable
+                    next
+                    edit 2
+                        set domain "blocked.example.com"
+                        set type simple
+                        set action block
+                    next
+                end
+            next
+            edit 13
+                set comment empty-table
+            next
+        end
+        config dnsfilter profile
+            edit profile-root
+                config domain-filter
+                    set domain-filter-table 12
+                end
+            next
+        end
+        config firewall ssl-ssh-profile
+            edit inspect
+                config https
+                    set status deep-inspection
+                end
+                config ssl-exempt
+                    edit 8
+                        set type wildcard-fqdn
+                        set wildcard-fqdn "*.trusted.example"
+                    next
+                    edit 3
+                        set type fortiguard-category
+                        set fortiguard-category 3
+                        set status enable
+                    next
+                    edit 5
+                        set type address
+                        set address ssl-target
+                    next
+                    edit 6
+                        set type address
+                        set address missing-target
+                    next
+                end
+            next
+        end
+    next
+    edit tenant
+        config dnsfilter domain-filter
+            edit 12
+                set comment tenant-table
+            next
+        end
+        config firewall ssl-ssh-profile
+            edit inspect
+                config https
+                end
+                config ssl-exempt
+                    edit 5
+                        set type address
+                        set address ssl-target
+                    next
+                end
+            next
+        end
+    next
+end
+config firewall address
+    edit ssl-target
+        set subnet 192.0.2.50 255.255.255.255
+    next
+end
+''')
+    config = analysis.extracted.config
+
+    root_tables = [item for item in config.dns_domain_filter_tables if item.vdom == "root"]
+    tenant_tables = [item for item in config.dns_domain_filter_tables if item.vdom == "tenant"]
+    assert [item.id for item in root_tables] == [12, 13]
+    assert root_tables[0].entries[0].id == 4
+    assert root_tables[0].entries[1].id == 2
+    assert root_tables[0].entries[0].action is None
+    assert root_tables[1].entries == []
+    assert tenant_tables[0].id == root_tables[0].id
+    profile = config.dnsfilter_profiles[0]
+    assert profile.domain_filter_table == 12
+    from fwmigrate.vendors.fortigate.relationships.references import resolve_dns_domain_filter_table
+    assert resolve_dns_domain_filter_table(config, vdom="root", table_id=12) == ("Resolved", root_tables[0])
+    assert resolve_dns_domain_filter_table(config, vdom="tenant", table_id=12) == ("Resolved", tenant_tables[0])
+    root_ssl = next(item for item in config.ssl_ssh_profiles if item.vdom == "root")
+    tenant_ssl = next(item for item in config.ssl_ssh_profiles if item.vdom == "tenant")
+    assert root_ssl.protocols[0].protocol == "https"
+    assert tenant_ssl.protocols[0].protocol == "https"
+    assert tenant_ssl.protocols[0].explicit_fields == set()
+    assert [item.id for item in root_ssl.exemptions] == [8, 3, 5, 6]
+    assert root_ssl.exemptions[0].wildcard_fqdn == "*.trusted.example"
+    assert root_ssl.exemptions[1].fortiguard_category == 3
+    profile_detail = next(item for item in FortiGateSourceReporter().build_preview(analysis)["sections"]["ssl_ssh_profiles"] if item["vdom"] == "tenant")
+    assert profile_detail["exemptions"][0]["address_resolution"] == ["Missing"]
+
+
+def test_dlp_and_automation_extraction_keeps_order_and_safe_action_presence():
+    config = _analysis('''config dlp profile
+    edit inspect
+        set summary-proto smtp
+        config rule
+            edit 20
+                set status enable
+                set action log-only
+                set sensor sensor-a
+                set file-size 100
+                set proto smtp
+            next
+            edit 4
+                set status disable
+            next
+        end
+    next
+end
+config dlp sensor
+    edit sensor-a
+        config entries
+            edit 3
+                set status enable
+                set action log-only
+            next
+        end
+    next
+end
+config dlp dictionary
+    edit dict-a
+    next
+end
+config dlp data-type
+    edit type-a
+    next
+end
+config dlp filepattern
+    edit pattern-a
+        config entries
+            edit 9
+                set pattern "*.secret"
+            next
+        end
+    next
+end
+config system automation-trigger
+    edit trigger-a
+        set trigger-type event-based
+        set event-type system-event
+        config fields
+            edit 2
+                set id logid
+                set value 101
+            next
+        end
+    next
+end
+config system automation-action
+    edit action-a
+        set action-type script
+        set status enable
+        set delay 5
+        set script "do secret"
+    next
+end
+config system automation-stitch
+    edit stitch-a
+        set status disable
+        set trigger trigger-a
+        config actions
+            edit 8
+                set action action-a
+                set required enable
+                set delay 10
+            next
+        end
+    next
+end
+''').extracted.config
+
+    assert [item.id for item in config.dlp_profiles[0].children] == [20, 4]
+    assert config.dlp_profiles[0].raw_extra == {"summary-proto": "smtp"}
+    assert config.dlp_profiles[0].children[0].raw_extra == {"file-size": "100", "proto": ["smtp"]}
+    assert config.dlp_dependencies[0].children[0].id == 3
+    assert config.dlp_dependencies[-1].children[0].id == 9
+    assert config.automation_triggers[0].fields[0]["value"] == "101"
+    assert config.automation_actions[0].script_configured is True
+    assert "script" not in config.automation_actions[0].values
+    assert config.automation_stitches[0].status == "disable"
+    assert config.automation_stitches[0].actions[0].id == 8
+    assert config.automation_stitches[0].actions[0].order == 0
+
+
+def test_dlp_missing_targets_are_reported_and_policy_evidence_is_preserved():
+    analysis = _analysis('''config firewall policy
+    edit 1
+        set dlp-profile missing-profile
+    next
+end
+config dlp profile
+    edit inspect
+        config rule
+            edit 9
+                set sensor missing-sensor
+            next
+        end
+    next
+end
+config firewall proxy-policy
+    edit 2
+        set dlp-profile missing-profile
+    next
+end
+config dlp sensor
+    edit scope-test
+    next
+end
+config vdom
+    edit tenant
+        config dlp profile
+            edit tenant-profile
+                config rule
+                    edit 3
+                        set sensor scope-test
+                    next
+                end
+            next
+        end
+    next
+end
+''')
+    config = analysis.extracted.config
+    assert config.policies[0].raw_extra.get("dlp-profile") == "missing-profile"
+    assert any(item.source_field == "dlp_profile" and item.reference == "missing-profile" for item in analysis.derived.broken_references)
+    assert any(item.source_field == "sensor" and item.reference == "missing-sensor" for item in analysis.derived.broken_references)
+    assert any(item.source_kind == "dlp_rule" and item.source_vdom == "tenant" and item.reference == "scope-test" for item in analysis.derived.broken_references)
+    assert any(item.source_kind == "proxy_policy" and item.reference == "missing-profile" for item in analysis.derived.broken_references)
+
+
+def test_automation_references_respect_global_and_vdom_scope():
+    analysis = _analysis('''config global
+    config system automation-trigger
+        edit same-trigger
+        next
+    end
+    config system automation-action
+        edit same-action
+        next
+    end
+    config system automation-stitch
+        edit global-stitch
+            set trigger same-trigger
+            config actions
+                edit 17
+                    set action same-action
+                next
+            end
+        next
+    end
+end
+config vdom
+    edit tenant
+        config system automation-trigger
+            edit same-trigger
+            next
+        end
+        config system automation-action
+            edit same-action
+            next
+        end
+        config system automation-stitch
+            edit tenant-stitch
+                set status disable
+                set trigger missing-trigger
+                config actions
+                    edit 17
+                        set action same-action
+                    next
+                end
+            next
+        end
+    next
+end
+''')
+    config = analysis.extracted.config
+    assert [(item.name, item.cli_scope) for item in config.automation_triggers] == [("same-trigger", "global"), ("same-trigger", "vdom")]
+    assert config.automation_stitches[0].actions[0].id == 17
+    assert not any(item.source_kind == "automation_stitch" and item.source_name == "global-stitch" for item in analysis.derived.broken_references)
+    assert any(item.source_kind == "automation_stitch" and item.source_name == "tenant-stitch" and item.reference == "missing-trigger" for item in analysis.derived.broken_references)
+
+
 def test_nac_policy_keeps_source_references():
     analysis = _analysis('''config user nac-policy
     edit known-device

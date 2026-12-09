@@ -31,7 +31,7 @@ from .extended_sections import (
     PANSystemSettings, PANHAConfig, PANDeviceSetupSetting,
     PANQoSRule, PANPBFRule, PANDecryptionRule, PANTunnelInspectRule,
     PANAppOverrideRule, PANAuthenticationRule, PANDoSRule,
-    PANApplicationGroup, PANRegion, PANDynamicUserGroup,
+    PANApplicationGroup, PANCustomApplication, PANRegion, PANDynamicUserGroup,
     PANHIPObject, PANHIPProfile, PANExternalList, PANCustomURLCategory,
     PANDataPattern, PANCustomThreat,
     PANAntivirusProfile, PANAntiSpywareProfile, PANURLFilteringProfile,
@@ -115,6 +115,7 @@ class PANOSConfig(BaseModel):
 
     # Extended Objects & Security Profiles
     application_groups: list[PANApplicationGroup] = Field(default_factory=list)
+    custom_applications: list[PANCustomApplication] = Field(default_factory=list)
     regions: list[PANRegion] = Field(default_factory=list)
     dynamic_user_groups: list[PANDynamicUserGroup] = Field(default_factory=list)
     hip_objects: list[PANHIPObject] = Field(default_factory=list)

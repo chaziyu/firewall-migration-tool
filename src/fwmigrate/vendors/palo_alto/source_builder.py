@@ -32,13 +32,17 @@ def _record_value(element: ET.Element) -> dict[str, object]:
 
 
 def _inventory_record(element: ET.Element, path: tuple[str, ...], context, source_order: int) -> PANSourceRecord:
-    return PANSourceRecord(kind=path[-2] if len(path) > 1 else "entry", source_path="/".join(path), name=element.get("name"), scope=context.scope, rulebase_position=context.rulebase_position, values=_record_value(element), source_order=source_order, raw_xml=ET.tostring(element, encoding="unicode"))
+    record = PANSourceRecord(kind=path[-2] if len(path) > 1 else "entry", source_path="/".join(path), name=element.get("name"), scope=context.scope, rulebase_position=context.rulebase_position, values=_record_value(element), source_order=source_order, source_ancestry=context.source_ancestry)
+    record._retain_source_element(element)
+    return record
 
 
 def _inventory_unsupported_branch(element: ET.Element, path: tuple[str, ...], context, source_order: int) -> PANSourceRecord:
-    return PANSourceRecord(kind=element.tag, source_path="/".join(path), name=element.get("name"), scope=context.scope,
+    record = PANSourceRecord(kind=element.tag, source_path="/".join(path), name=element.get("name"), scope=context.scope,
         rulebase_position=context.rulebase_position, values=_record_value(element),
-        source_order=source_order, raw_xml=ET.tostring(element, encoding="unicode"))
+        source_order=source_order, source_ancestry=context.source_ancestry)
+    record._retain_source_element(element)
+    return record
 
 
 def build_panos_config(content: str) -> PANOSConfig:
@@ -46,6 +50,7 @@ def build_panos_config(content: str) -> PANOSConfig:
     sanitize_panos_element(source.root)
     scopes: list[PANScope] = []
     seen_scope_ids: set[str] = set()
+    previous_scope: PANScope | None = None
     records: list[PANSourceRecord] = []
     unknown_paths: list[str] = []
     extraction_issues: list[PANExtractionIssue] = []
@@ -53,14 +58,17 @@ def build_panos_config(content: str) -> PANOSConfig:
     preserved_branch_paths: set[tuple[str, ...]] = set()
     typed_domains = registered_typed_domains()
     for element, path, context in walk_pan_source(source.root):
-        if context.scope:
-            scope_id = pan_scope_identity(context.scope)
-            if scope_id not in seen_scope_ids:
-                seen_scope_ids.add(scope_id)
-                scopes.append(context.scope)
-        spec = match_path_spec(path)
+        scope = context.scope
+        if scope is not previous_scope:
+            previous_scope = scope
+            if scope is not None:
+                scope_id = pan_scope_identity(scope)
+                if scope_id not in seen_scope_ids:
+                    seen_scope_ids.add(scope_id)
+                    scopes.append(scope)
         if preserved_branch_paths and any(path[:i] in preserved_branch_paths for i in range(1, len(path))):
             continue
+        spec = match_path_spec(path)
         has_record = element.tag == "entry" or (spec is not None and spec.name in typed_domains)
         if has_record:
             record_builder = _inventory_record if element.tag == "entry" else _inventory_unsupported_branch

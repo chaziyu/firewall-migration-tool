@@ -3,8 +3,8 @@ from __future__ import annotations
 import xml.etree.ElementTree as ET
 
 from ..model import (
-    PANBGPConfig, PANBGPPeer, PANBGPPeerGroup, PANLogicalRouter, PANOSPFConfig,
-    PANOSPFInterface, PANOSPFArea, PANOSPFv3Config, PANRIPConfig,
+    PANBGPConfig, PANBGPPeer, PANBGPPeerGroup, PANBGPPolicyRule, PANBGPPrefixMatch, PANLogicalRouter, PANOSPFConfig,
+    PANOSPFInterface, PANOSPFArea, PANOSPFAreaRange, PANOSPFExportRule, PANOSPFv3Config, PANRIPConfig,
     PANRedistributionProfile, PANRoutePathMonitor, PANRoutePathMonitorTarget,
     PANStaticRoute, PANVRF, PANVirtualRouter,
 )
@@ -19,20 +19,36 @@ def _extract_ospf_interface(element: ET.Element) -> PANOSPFInterface:
 
 
 def _extract_ospf(element: ET.Element, *, v3: bool = False) -> PANOSPFConfig:
-    extra, explicit = typed_fields(element, {"enable", "router-id", "area"}, {"router-id": "router_id", "area": "areas"})
+    extra, explicit = typed_fields(element, {"enable", "router-id", "area", "reject-default-route", "allow-redist-default-route", "export-rules"}, {"router-id": "router_id", "area": "areas", "reject-default-route": "reject_default_route", "allow-redist-default-route": "allow_redist_default_route", "export-rules": "export_rules"})
     areas: list[PANOSPFArea] = []
     area_node = element.find("area")
     if area_node is not None:
         for area in area_node:
             interface_node = area.find("interface")
             interfaces = [_extract_ospf_interface(item) for item in interface_node] if interface_node is not None else None
-            area_extra, area_explicit = typed_fields(area, {"type", "interface"}, {"type": "area_type", "interface": "interfaces"})
+            area_extra, area_explicit = typed_fields(area, {"type", "interface", "range"}, {"type": "area_type", "interface": "interfaces", "range": "ranges"})
             type_node = area.find("type")
             type_branch = next(iter(type_node), None) if type_node is not None else None
             area_type = type_branch.tag if type_branch is not None else value(area, "type")
-            areas.append(PANOSPFArea(name=area.get("name"), area_type=area_type, interfaces=interfaces, raw_extra=area_extra, explicit_fields=area_explicit))
+            range_node = area.find("range")
+            ranges = []
+            for entry in range_node.findall("entry") if range_node is not None else ():
+                range_extra, range_explicit = typed_fields(entry, {"advertise"})
+                ranges.append(PANOSPFAreaRange(prefix=entry.get("name"), advertise=value(entry, "advertise"), raw_extra=range_extra, explicit_fields=range_explicit))
+            if range_node is not None:
+                area_explicit.add("ranges")
+            areas.append(PANOSPFArea(name=area.get("name"), area_type=area_type, ranges=ranges if range_node is not None else None, interfaces=interfaces, raw_extra=area_extra, explicit_fields=area_explicit))
+    export_node = element.find("export-rules")
+    export_rules = None
+    if export_node is not None:
+        export_rules = []
+        for entry in export_node.findall("entry"):
+            rule_extra, rule_explicit = typed_fields(entry, {"new-path-type"}, {"new-path-type": "new_path_type"})
+            if entry.find("new-path-type") is not None:
+                rule_explicit.add("new_path_type")
+            export_rules.append(PANOSPFExportRule(name=entry.get("name"), new_path_type=values(entry, "new-path-type"), raw_extra=rule_extra, explicit_fields=rule_explicit))
     model = PANOSPFv3Config if v3 else PANOSPFConfig
-    return model(enable=value(element, "enable"), router_id=value(element, "router-id"), areas=areas or None, raw_extra=extra, explicit_fields=explicit)
+    return model(enable=value(element, "enable"), router_id=value(element, "router-id"), areas=areas if area_node is not None else None, reject_default_route=value(element, "reject-default-route"), allow_redist_default_route=value(element, "allow-redist-default-route"), export_rules=export_rules, raw_extra=extra, explicit_fields=explicit)
 
 
 def _extract_bgp_peers(group: ET.Element) -> list[PANBGPPeer] | None:
@@ -66,13 +82,72 @@ def _extract_bgp_peer_groups(element: ET.Element) -> list[PANBGPPeerGroup] | Non
     return groups or None
 
 
+def _extract_bgp_policy_rules(element: ET.Element, direction: str) -> list[PANBGPPolicyRule] | None:
+    container = element.find(f"policy/{direction}")
+    if container is None:
+        return None
+    rules_node = container.find("rules")
+    rules: list[PANBGPPolicyRule] = []
+    for rule in list(rules_node) if rules_node is not None else ():
+        extra, explicit = typed_fields(rule, {"enable", "used-by", "action", "match"})
+        explicit.difference_update({"used-by", "match"})
+        if rule.find("used-by") is not None:
+            explicit.add("peers")
+        attributes = extra.get("@attributes", {})
+        attributes.pop("name", None)
+        if not attributes:
+            extra.pop("@attributes", None)
+        match = rule.find("match")
+        if match is not None and match.find("route-table") is not None:
+            explicit.add("route_table")
+        prefix_node = match.find("address-prefix") if match is not None else None
+        prefixes = []
+        if prefix_node is not None:
+            for prefix in prefix_node.findall("entry"):
+                prefix_extra, prefix_explicit = typed_fields(prefix, {"exact"})
+                prefix_extra.get("@attributes", {}).pop("name", None)
+                if not prefix_extra.get("@attributes"):
+                    prefix_extra.pop("@attributes", None)
+                prefix_explicit.add("prefix")
+                prefixes.append(PANBGPPrefixMatch(prefix=prefix.get("name"), exact=value(prefix, "exact"),
+                                                    raw_extra=prefix_extra, explicit_fields=prefix_explicit))
+            explicit.add("prefix_matches")
+        match_extra = raw_extra(match, {"address-prefix", "route-table"}) if match is not None else {}
+        if match_extra:
+            extra["match"] = match_extra
+        action = rule.find("action")
+        if action is not None and len(action):
+            extra["action"] = structured_xml_capture(action)
+            action_value = None
+        else:
+            action_value = value(rule, "action")
+        rules.append(PANBGPPolicyRule(
+            name=rule.get("name"), enable=value(rule, "enable"), peers=values(rule, "used-by"),
+            prefix_matches=prefixes if prefix_node is not None else None,
+            route_table=values(match, "route-table") if match is not None else None,
+            action=action_value, raw_extra=extra, explicit_fields=explicit,
+        ))
+    return rules
+
+
 def _extract_bgp(element: ET.Element) -> PANBGPConfig:
-    extra, explicit = typed_fields(element, {"enable", "router-id", "local-as", "bfd", "redist-rules", "peer-group"}, {"router-id": "router_id", "local-as": "local_as", "bfd": "bfd_profile", "redist-rules": "redistribution_rules", "peer-group": "peer_groups"})
+    extra, explicit = typed_fields(element, {"enable", "router-id", "local-as", "bfd", "redist-rules", "peer-group", "policy"}, {"router-id": "router_id", "local-as": "local_as", "bfd": "bfd_profile", "redist-rules": "redistribution_rules", "peer-group": "peer_groups"})
     redist = element.find("redist-rules")
     redistribution = [item.get("name") for item in redist if item.get("name") is not None] if redist is not None else None
     if redist is not None:
         extra["redist-rules"] = structured_xml_capture(redist)
-    return PANBGPConfig(enable=value(element, "enable"), router_id=value(element, "router-id"), local_as=value(element, "local-as"), bfd_profile=value(element.find("bfd"), "profile"), redistribution_rules=redistribution, peer_groups=_extract_bgp_peer_groups(element), raw_extra=extra, explicit_fields=explicit)
+    policy = element.find("policy")
+    if policy is not None:
+        policy_extra = raw_extra(policy, {"import", "export"})
+        if policy_extra:
+            extra["policy"] = policy_extra
+    import_rules = _extract_bgp_policy_rules(element, "import")
+    export_rules = _extract_bgp_policy_rules(element, "export")
+    if element.find("policy/import") is not None:
+        explicit.add("import_rules")
+    if element.find("policy/export") is not None:
+        explicit.add("export_rules")
+    return PANBGPConfig(enable=value(element, "enable"), router_id=value(element, "router-id"), local_as=value(element, "local-as"), bfd_profile=value(element.find("bfd"), "profile"), redistribution_rules=redistribution, peer_groups=_extract_bgp_peer_groups(element), import_rules=import_rules, export_rules=export_rules, raw_extra=extra, explicit_fields=explicit)
 
 
 def _extract_rip(element: ET.Element) -> PANRIPConfig:
@@ -84,6 +159,8 @@ def _extract_rip(element: ET.Element) -> PANRIPConfig:
 def _extract_redistribution_profiles(element: ET.Element) -> list[PANRedistributionProfile] | None:
     profile_node = element.find("redist-profile")
     if profile_node is None:
+        profile_node = element.find("protocol/redist-profile")
+    if profile_node is None:
         return None
     profiles: list[PANRedistributionProfile] = []
     for profile in profile_node:
@@ -92,7 +169,14 @@ def _extract_redistribution_profiles(element: ET.Element) -> list[PANRedistribut
         filter_node = profile.find("filter")
         if filter_node is not None:
             extra["filter"] = structured_xml_capture(filter_node)
-        profiles.append(PANRedistributionProfile(name=profile.get("name"), priority=value(profile, "priority"), action=value(profile, "action"), raw_extra=extra, explicit_fields=explicit))
+        filter_fields = {}
+        if filter_node is not None:
+            for field, tag in (("filter_type", "type"), ("interfaces", "interface"), ("destinations", "destination")):
+                node = filter_node.find(tag)
+                if node is not None:
+                    filter_fields[field] = values(filter_node, tag)
+                    explicit.add(field)
+        profiles.append(PANRedistributionProfile(name=profile.get("name"), priority=value(profile, "priority"), action=value(profile, "action"), **filter_fields, raw_extra=extra, explicit_fields=explicit))
     return profiles or None
 
 

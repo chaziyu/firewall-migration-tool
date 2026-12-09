@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from collections import defaultdict
+from functools import lru_cache
 from itertools import chain
 from pathlib import Path
 from time import perf_counter
@@ -566,7 +567,7 @@ def _write_table_sheet(
 
     header_cells = []
     for header in headers:
-        cell = WriteOnlyCell(sheet, header)
+        cell = _fast_cell(sheet, header)
         style_report_header(cell)
         header_cells.append(cell)
     sheet.append(header_cells)
@@ -730,7 +731,7 @@ def _write_source_inventory_sheet(
 
     header_cells = []
     for header in headers:
-        cell = WriteOnlyCell(sheet, header)
+        cell = _fast_cell(sheet, header)
         style_report_header(cell)
         header_cells.append(cell)
     sheet.append(header_cells)
@@ -738,13 +739,16 @@ def _write_source_inventory_sheet(
     row_count = 0
     source_rows = rows if rows is not None else _iter_fortigate_source_inventory_rows(context)
     append = sheet.append
-    safe_cell = report_cell_value
+    # Adjacent command rows repeat short provenance fields. Long text needs
+    # the normal per-cell path so overflow links retain the actual coordinates.
+    safe_short_text = lru_cache(maxsize=256)(excel_safe_value)
     check_dims = check_report_dimensions
     for values in source_rows:
         row_number = row_count + 4
         check_dims(row_number, max_col)
         append([
-            None if value is None else safe_cell(sheet, row_number, column, value)
+            (safe_short_text(value) if len(value) <= 512 else report_cell_value(sheet, row_number, column, value))
+            if isinstance(value, str) else value
             for column, value in enumerate(values, 1)
         ])
         row_count += 1
@@ -899,6 +903,15 @@ def _inventory_counts(context: _ExcelContext) -> list[tuple[str, int, str]]:
         ("Virtual IPs", len(config.vips) + len(config.vips6), "Virtual IPs"),
         ("Routes", len(config.static_routes), "Routes"),
         ("VPN Tunnels", len(config.ipsec_phase1), "VPN Tunnels"),
+        ("DNS Domain Filter Tables", len(config.dns_domain_filter_tables), "DNS Domain Filter Tables"),
+        ("DNS Domain Filter Entries", sum(len(item.entries) for item in config.dns_domain_filter_tables), "DNS Domain Filter Entries"),
+        ("SSL-SSH Protocol Settings", sum(len(item.protocols) for item in config.ssl_ssh_profiles), "SSL-SSH Protocol Settings"),
+        ("SSL-SSH Exemptions", sum(len(item.exemptions) for item in config.ssl_ssh_profiles), "SSL-SSH Exemptions"),
+        ("DLP Profiles", len(config.dlp_profiles), "DLP Profiles"),
+        ("DLP Dependencies", len(config.dlp_dependencies), "DLP Dependencies"),
+        ("Automation Stitches", len(config.automation_stitches), "Automation Stitches"),
+        ("Automation Triggers", len(config.automation_triggers), "Automation Triggers"),
+        ("Automation Actions", len(config.automation_actions), "Automation Actions"),
         ("Policy IPsec Phase 1", len(config.ipsec_policy_phase1), "Policy IPsec Phase 1"),
         ("Policy IPsec Phase 2", len(config.ipsec_policy_phase2), "Policy IPsec Phase 2"),
         ("VPN Phase 2", len(config.ipsec_phase2), "VPN Phase 2"),

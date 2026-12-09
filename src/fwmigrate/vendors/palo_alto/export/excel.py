@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from functools import lru_cache
 from itertools import chain
 from pathlib import Path
 from typing import Any, BinaryIO, Iterable, Mapping
@@ -14,6 +15,7 @@ from openpyxl.utils import get_column_letter
 from ....source_reporting.options import ExcelExportProfile
 from ....source_reporting.collection_excel import collection_summary, write_collection_evidence
 from ....source_reporting.excel_style import check_report_dimensions, REPORT_BODY_NOTE, excel_safe_value, report_cell_value, append_readable_report_row, report_column_width, style_report_header, write_report_summary
+from ....source_reporting.fast_xlsx import FastCell, FastWorksheet
 from ....source_reporting.lifecycle import build_paloalto_lifecycle_excel_rows, evaluate_paloalto_lifecycle
 
 from .excel_rows import ROW_BUILDERS, _PANExcelContext
@@ -84,6 +86,7 @@ def _write_table(
 ) -> int:
     headers = SHEET_HEADERS[name]
     sheet = workbook.create_sheet(name)
+    streaming = isinstance(sheet, FastWorksheet)
     sheet.sheet_view.showGridLines = True
     sheet.sheet_view.zoomScale = 90
     sheet.sheet_format.defaultRowHeight = 18
@@ -122,20 +125,28 @@ def _write_table(
         sheet.append([link])
     cells = []
     for header in headers:
-        cell = WriteOnlyCell(sheet, header)
+        cell = FastCell(header) if streaming else WriteOnlyCell(sheet, header)
         style_report_header(cell)
         cells.append(cell)
     sheet.append(cells)
+    # Short metadata repeats across rows. Longer values still need cell-level overflow handling.
+    safe_short_text = lru_cache(maxsize=256)(excel_safe_value)
+    readable = name not in {"PAN-OS Source Inventory", "Extraction Coverage", "PAN-OS Source Appendix"}
     row_count = 0
     for row_count, row in enumerate(rows, 1):
-        check_report_dimensions(row_count + 3, len(headers))
-        values = [
-            None if (raw := row.get(header)) is None
-            else report_cell_value(sheet, row_count + 3, column, raw)
-            for column, header in enumerate(headers, 1)
-        ]
-        if name not in {"PAN-OS Source Inventory", "Extraction Coverage", "PAN-OS Source Appendix"}:
-            append_readable_report_row(sheet, row_count + 3, values)
+        row_number = row_count + 3
+        check_report_dimensions(row_number, len(headers))
+        values = []
+        for column, header in enumerate(headers, 1):
+            value = row.get(header)
+            if isinstance(value, str):
+                if len(value) <= 512:
+                    value = safe_short_text(value)
+                else:
+                    value = report_cell_value(sheet, row_number, column, value)
+            values.append(value)
+        if readable:
+            append_readable_report_row(sheet, row_number, values)
         else:
             sheet.append(values)
     if row_count:

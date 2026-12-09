@@ -73,6 +73,24 @@ class PANBGPPeerGroup(BaseModel):
     explicit_fields: set[str] = Field(default_factory=set)
 
 
+class PANBGPPrefixMatch(BaseModel):
+    prefix: str | None = None
+    exact: str | None = None
+    raw_extra: dict[str, Any] = Field(default_factory=dict)
+    explicit_fields: set[str] = Field(default_factory=set)
+
+
+class PANBGPPolicyRule(BaseModel):
+    name: str | None = None
+    enable: str | None = None
+    peers: list[str] | None = None
+    prefix_matches: list[PANBGPPrefixMatch] | None = None
+    route_table: list[str] | None = None
+    action: str | None = None
+    raw_extra: dict[str, Any] = Field(default_factory=dict)
+    explicit_fields: set[str] = Field(default_factory=set)
+
+
 class PANBGPConfig(BaseModel):
     enable: str | None = None
     router_id: str | None = None
@@ -80,6 +98,8 @@ class PANBGPConfig(BaseModel):
     bfd_profile: str | None = None
     redistribution_rules: list[str] | None = None
     peer_groups: list[PANBGPPeerGroup] | None = None
+    import_rules: list[PANBGPPolicyRule] | None = None
+    export_rules: list[PANBGPPolicyRule] | None = None
     raw_extra: dict[str, Any] = Field(default_factory=dict)
     explicit_fields: set[str] = Field(default_factory=set)
 
@@ -99,7 +119,22 @@ class PANOSPFInterface(BaseModel):
 class PANOSPFArea(BaseModel):
     name: str | None = None
     area_type: str | None = None
+    ranges: list["PANOSPFAreaRange"] | None = None
     interfaces: list[PANOSPFInterface] | None = None
+    raw_extra: dict[str, Any] = Field(default_factory=dict)
+    explicit_fields: set[str] = Field(default_factory=set)
+
+
+class PANOSPFAreaRange(BaseModel):
+    prefix: str | None = None
+    advertise: str | None = None
+    raw_extra: dict[str, Any] = Field(default_factory=dict)
+    explicit_fields: set[str] = Field(default_factory=set)
+
+
+class PANOSPFExportRule(BaseModel):
+    name: str | None = None
+    new_path_type: list[str] | None = None
     raw_extra: dict[str, Any] = Field(default_factory=dict)
     explicit_fields: set[str] = Field(default_factory=set)
 
@@ -108,6 +143,9 @@ class PANOSPFConfig(BaseModel):
     enable: str | None = None
     router_id: str | None = None
     areas: list[PANOSPFArea] | None = None
+    reject_default_route: str | None = None
+    allow_redist_default_route: str | None = None
+    export_rules: list[PANOSPFExportRule] | None = None
     raw_extra: dict[str, Any] = Field(default_factory=dict)
     explicit_fields: set[str] = Field(default_factory=set)
 
@@ -127,6 +165,9 @@ class PANRedistributionProfile(BaseModel):
     name: str | None = None
     priority: str | None = None
     action: str | None = None
+    filter_type: list[str] | None = None
+    interfaces: list[str] | None = None
+    destinations: list[str] | None = None
     raw_extra: dict[str, Any] = Field(default_factory=dict)
     explicit_fields: set[str] = Field(default_factory=set)
 

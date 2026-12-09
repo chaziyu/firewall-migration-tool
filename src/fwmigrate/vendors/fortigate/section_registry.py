@@ -2091,6 +2091,12 @@ register_section(
     )
 )
 
+register_section(SectionSpec(source_path="dnsfilter domain-filter", scalar_fields=_fields("name", "comment")))
+register_section(SectionSpec(
+    source_path="dnsfilter domain-filter entries",
+    scalar_fields=_fields("domain", "type", "action", "status"),
+))
+
 register_section(
     SectionSpec(
         source_path="webfilter ftgd-local-cat",
@@ -2249,6 +2255,42 @@ register_section(
         ),
     )
 )
+
+register_section(SectionSpec(
+    source_path="firewall ssl-ssh-profile ssl-exempt",
+    integer_fields=_fields("fortiguard-category"),
+    scalar_fields=_fields("type", "address", "address6", "wildcard-fqdn", "regex", "status"),
+))
+
+for _dlp_path in ("dlp profile", "dlp sensor", "dlp dictionary", "dlp data-type", "dlp filepattern"):
+    register_section(SectionSpec(
+        source_path=_dlp_path,
+        list_fields=_fields("proto", "sensor"),
+        integer_fields=_fields("look-back"),
+        scalar_fields=_fields("comment", "status", "action", "feature-set", "match-type", "severity", "dictionary", "data-type", "filepattern", "file-pattern", "protocol", "direction", "replacemsg-group", "pattern", "verify", "transform", "eval"),
+    ))
+for _dlp_child_path in ("dlp profile rule", "dlp sensor entries", "dlp dictionary entries", "dlp filepattern entries"):
+    register_section(SectionSpec(
+        source_path=_dlp_child_path,
+        list_fields=_fields("proto", "sensor"),
+        integer_list_fields=_fields("file-type"),
+        integer_fields=_fields("count", "look-back"),
+        scalar_fields=_fields("name", "status", "action", "severity", "match-type", "dictionary", "data-type", "filepattern", "file-pattern", "protocol", "direction", "pattern", "comment", "type", "repeat", "filter-type"),
+    ))
+
+register_section(SectionSpec(
+    source_path="system automation-trigger",
+    scalar_fields=_fields("trigger-type", "event-type", "status", "logid", "ioc-level", "fabric-event-name", "severity", "field", "filter", "interface", "local-in-policy", "system-event", "tag", "threshold", "timeframe"),
+))
+register_section(SectionSpec(source_path="system automation-trigger fields", scalar_fields=_fields("id", "value", "required")))
+register_section(SectionSpec(
+    source_path="system automation-action",
+    integer_fields=_fields("delay"),
+    scalar_fields=_fields("action-type", "status", "protocol", "method", "url", "script", "http-url", "http-headers", "http-body", "email-to", "email-subject", "email-body", "message", "required", "security-tag"),
+))
+register_section(SectionSpec(source_path="system automation-stitch", scalar_fields=_fields("status", "trigger", "description")))
+register_section(SectionSpec(source_path="system automation-stitch actions", integer_fields=_fields("delay"), scalar_fields=_fields("action", "required")))
+register_section(SectionSpec(source_path="system automation-action http-headers", scalar_fields=_fields("key", "value")))
 
 for _ssl_proto in ("https", "ftps", "imaps", "pop3s", "smtps", "ssl", "dot"):
     register_section(

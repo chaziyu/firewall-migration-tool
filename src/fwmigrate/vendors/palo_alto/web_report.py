@@ -34,7 +34,9 @@ def _jsonable(value: Any) -> Any:
     return value
 
 
-def build_panos_preview(analysis: PaloAltoSourceResult) -> dict[str, Any]:
+def build_panos_preview(
+    analysis: PaloAltoSourceResult, *, defer_details: bool = False, detail_section: str | None = None,
+) -> dict[str, Any]:
     config = analysis.config
     records = config.source_inventory
     identity_reviews = defaultdict(list)
@@ -65,24 +67,34 @@ def build_panos_preview(analysis: PaloAltoSourceResult) -> dict[str, Any]:
             "rulebase_position": getattr(item, "rulebase_position", None),
         }
 
-    def review(item: Any) -> list[str]:
-        scope_id = _scope_id(getattr(item, "scope", None))
+    def build_inventory_rows():
+        return [{"extraction_status": analysis.accounting.inventory_status(record),
+                           "kind": record.kind, "source_path": record.source_path, "name": record.name,
+                           "source_order": record.source_order, "values": record.values, **scope_fields(record)}
+                          for record in records]
+
+    if detail_section == "source_inventory":
+        return {"rows": build_inventory_rows()}
+
+    def review(item: Any, identity: tuple, scope_id: str) -> list[str]:
         name = getattr(item, "name", None)
         path = getattr(item, "source_path", None)
-        return [*identity_reviews.get(source_identity(item), []),
+        return [*identity_reviews.get(identity, []),
                 *(reviews.get((scope_id, path, name), []) or
                   (review_fallbacks.get((scope_id, name), []) if path is None else []))]
 
     def source_row(item: Any) -> dict[str, Any]:
         fields = item.model_dump(mode="json", exclude={"scope", "raw_extra", "explicit_fields"})
+        identity = source_identity(item)
+        scope = scope_fields(item)
         # Child metadata uses the same report key as parent metadata; keep the API alias.
         for name in ("client_authentication", "client_configs"):
             for child in fields.get(name) or ():
                 child["additional_settings"] = child["raw_extra"]
         return {**fields,
-                "source_identity": list(source_identity(item)),
+                "source_identity": list(identity),
                 "additional_settings": item.raw_extra, "explicit_fields": sorted(item.explicit_fields),
-                "review": review(item), **scope_fields(item)}
+                "review": review(item, identity, scope["scope"]), **scope}
 
     def rule_rows(items):
         positions = defaultdict(int)
@@ -93,7 +105,7 @@ def build_panos_preview(analysis: PaloAltoSourceResult) -> dict[str, Any]:
             yield {**source_row(item), "policy_id": item.source_order, "rule_order": positions[key],
                    "rule_uuid": item.raw_extra.get("@attributes", {}).get("uuid")}
 
-    addresses = [
+    addresses = [] if defer_details else [
         {
             **source_row(item),
             "name": item.name,
@@ -101,18 +113,18 @@ def build_panos_preview(analysis: PaloAltoSourceResult) -> dict[str, Any]:
             "type": next((field for field in ("ip_netmask", "ip_range", "ip_wildcard", "fqdn") if getattr(item, field)), None),
             "address_family": "IPv6" if ":" in (item.ip_netmask or item.ip_range or item.ip_wildcard or "") else "IPv4" if item.ip_netmask or item.ip_range or item.ip_wildcard else None,
             "associated_interface": None,
-            "review": review(item),
-            **scope_fields(item),
         }
         for item in config.addresses
     ]
+    if detail_section == "addresses":
+        return {"rows": addresses}
     address_groups = [{**source_row(item), "members": item.static_members, "address_family": None, "exclude_members": []} for item in config.address_groups]
     services = []
     for item in config.services:
         protocol = item.tcp or item.udp
         services.append({**source_row(item), "protocol": "tcp" if item.tcp else "udp" if item.udp else None,
                          "port": protocol.port if protocol else None, "source_port": protocol.source_port if protocol else None,
-                         "generated": False, "review": review(item), **scope_fields(item)})
+                         "generated": False})
     service_groups = [{**source_row(item), "generated": False} for item in config.service_groups]
     policies = [{**row, "source_interfaces": row["from_zones"], "destination_interfaces": row["to_zones"],
                  "source_addresses": row["source"], "destination_addresses": row["destination"],
@@ -147,8 +159,6 @@ def build_panos_preview(analysis: PaloAltoSourceResult) -> dict[str, Any]:
             "source_translation_interface": getattr(source_translation, "interface", None),
             "source_translation_ip": getattr(source_translation, "ip", None),
             "egress_interfaces": [item.to_interface] if item.to_interface else item.to_zones,
-            "review": review(item),
-            **scope_fields(item),
         })
     interface_by_key = {
         (_scope_id(item.scope), item.name): item
@@ -158,13 +168,13 @@ def build_panos_preview(analysis: PaloAltoSourceResult) -> dict[str, Any]:
     interface_rows = []
     for item in analysis.derived.interface_topology:
         source = interface_by_key.get((item.scope, item.interface))
-        interface_rows.append({**(source_row(source) if source else {}),
+        interface_rows.append({**(source_row(source) if source else {"scope": item.scope}),
                                "name": item.interface, "display_name": item.interface, "kind": item.kind,
                                "ip": getattr(source, "ipv4_addresses", None), "zone": item.zones, "parent": item.parent,
                                "virtual_routers": item.virtual_routers, "imported_vsys": item.imported_vsys,
                                "aggregate": item.aggregate, "physical_interfaces": item.physical_interfaces,
                                "status": "EXTRACTED", "review": item.issues,
-                               **(scope_fields(source) if source else {"scope": item.scope}), "_scope": item.scope,
+                               "_scope": item.scope,
                                "_attached_tunnels": item.attached_tunnels})
     topology_rows = {(row["_scope"], row["name"]): row for row in interface_rows}
     children = defaultdict(list)
@@ -215,29 +225,27 @@ def build_panos_preview(analysis: PaloAltoSourceResult) -> dict[str, Any]:
             "ike_gateways": item.ike_gateways,
             "ipsec_crypto_profile": item.ipsec_crypto_profile,
             "topology_path": topology.path if topology else (),
-            "review": review(item),
-            **scope_fields(item),
         })
     routes = []
     for router in config.virtual_routers:
         for item in router.static_routes or ():
             routes.append({**source_row(item), "route_id": item.name, "destination": item.destination, "gateway": item.nexthop_ip_address or item.nexthop,
                            "device": item.interface, "distance": item.admin_distance, "status": "EXTRACTED",
-                           "review": review(item), **scope_fields(router), "router_type": "virtual-router",
+                           **scope_fields(router), "router_type": "virtual-router",
                            "router": router.name, "vrf": None})
     for router in config.logical_routers:
         for vrf in router.vrfs or ():
             for item in vrf.static_routes or ():
                 routes.append({**source_row(item), "route_id": item.name, "destination": item.destination, "gateway": item.nexthop_ip_address or item.nexthop,
                                "device": item.interface, "distance": item.admin_distance, "status": "EXTRACTED",
-                               "review": review(item), **scope_fields(router), "router_type": "logical-router",
+                               **scope_fields(router), "router_type": "logical-router",
                                "router": router.name, "vrf": vrf.name})
     validation_rows = [{"severity": item.severity, "domain": item.domain, "object_name": item.source_name,
                         "object_type": item.object_type, "source_path": item.source_path,
                         "source_identity": list(item.source_identity),
                         "field": item.field, "message": item.message, **scope_fields(item.source_scope)}
                        for item in analysis.validation.issues]
-    object_counts = {"interfaces": sum(row.get("kind") != "vpn" for row in interface_rows), "addresses": len(addresses), "address_groups": len(address_groups),
+    object_counts = {"interfaces": sum(row.get("kind") != "vpn" for row in interface_rows), "addresses": len(config.addresses), "address_groups": len(address_groups),
                      "services": len(services), "service_groups": len(service_groups), "policies": len(policies),
                      "nat": len(nat_rows), "routes": len(routes), "vulnerability_profiles": len(config.vulnerability_profiles),
                      "dhcp_servers": len(config.dhcp_servers), "sdwan_rules": len(config.sdwan_rules),
@@ -268,6 +276,7 @@ def build_panos_preview(analysis: PaloAltoSourceResult) -> dict[str, Any]:
                      "authentication_rules": len(config.authentication_rules),
                      "dos_rules": len(config.dos_rules),
                      "application_groups": len(config.application_groups),
+                     "applications": len(config.custom_applications),
                      "regions": len(config.regions),
                      "dynamic_user_groups": len(config.dynamic_user_groups),
                      "hip_objects": len(config.hip_objects),
@@ -322,10 +331,7 @@ def build_panos_preview(analysis: PaloAltoSourceResult) -> dict[str, Any]:
                      "user_id_settings": len(config.user_id_settings),
                      "log_setting_categories": len(config.log_setting_categories)}
     vdoms = sorted({scope.vsys for scope in config.scopes if scope.vsys})
-    inventory_rows = [{"extraction_status": analysis.accounting.inventory_status(record),
-                       "kind": record.kind, "source_path": record.source_path, "name": record.name,
-                       "source_order": record.source_order, "values": record.values, **scope_fields(record)}
-                      for record in records]
+    inventory_rows = [] if defer_details else build_inventory_rows()
     coverage = [_jsonable(item) for item in analysis.accounting.coverage]
     source_only_count = sum(status == "SOURCE_ONLY" for status in analysis.accounting.record_statuses.values())
     unsupported_count = sum(status == "UNSUPPORTED" for status in analysis.accounting.record_statuses.values())
@@ -415,6 +421,7 @@ def build_panos_preview(analysis: PaloAltoSourceResult) -> dict[str, Any]:
         "unresolved_references": [_jsonable(item) for item in analysis.derived.reference_resolutions if item.status != "RESOLVED"],
         "validation": [_jsonable(issue) for issue in analysis.validation.issues],
         "sections": {
+            "applications": [source_row(item) for item in config.custom_applications],
             **{name: [source_row(item) for item in getattr(config, name)] for name in (
                 "tags", "schedules", "zones", "security_profile_groups", "admin_roles",
                 "dhcp_servers", "sdwan_rules", "administrators", "local_users", "local_user_groups",
@@ -424,7 +431,7 @@ def build_panos_preview(analysis: PaloAltoSourceResult) -> dict[str, Any]:
                 "sdwan_saas_quality_profiles", "sdwan_error_correction_profiles",
                 "management_profiles", "interface_imports", "virtual_routers", "logical_routers",
                 "system_settings", "ha_configs", "device_setup_settings",
-                "application_groups", "regions", "dynamic_user_groups",
+                "application_groups", "custom_applications", "regions", "dynamic_user_groups",
                 "hip_objects", "hip_profiles", "external_lists", "custom_url_categories",
                 "data_patterns", "custom_threats",
                 "antivirus_profiles", "anti_spyware_profiles", "url_filtering_profiles",

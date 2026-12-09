@@ -44,7 +44,10 @@ class PaloAltoSourceReporter:
     def build_preview(self, analysis: PaloAltoSourceResult, **options: Any) -> dict[str, Any]:
         from .web_report import build_panos_preview
 
-        return build_panos_preview(analysis)
+        return build_panos_preview(
+            analysis, defer_details=bool(options.get("defer_details")),
+            detail_section=options.get("detail_section"),
+        )
 
     def export_excel(self, analysis: PaloAltoSourceResult, output: Any, profile: ExcelExportProfile | str = ExcelExportProfile.FULL, **options: Any) -> Any:
         from .export.excel import export_panos_excel

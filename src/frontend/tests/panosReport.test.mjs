@@ -64,6 +64,43 @@ test('PAN-OS parsed collections, proxy IDs and every source inventory record sta
   assert.ok(defaultColumns([{ name: 'proxy', local: '192.0.2.0/24', remote: '198.51.100.0/24' }], 'vpn_phase2', 'palo_alto').includes('local'))
 })
 
+test('PAN-OS portal, URL inline and coverage fields remain available to CSV export', async () => {
+  const originalDocument = globalThis.document
+  const originalCreateObjectURL = URL.createObjectURL
+  let exported
+  try {
+    globalThis.document = { body: { appendChild() {}, removeChild() {} }, createElement: () => ({ click() {} }) }
+    URL.createObjectURL = (blob) => { exported = blob; return 'blob:test' }
+    const portal = { name: 'portal', local_interface: 'ethernet1/1', local_ip: '192.0.2.10',
+      client_authentication: [{ authentication_profile: 'auth-sequence' }] }
+    const portalColumns = defaultColumns([portal], 'globalprotect_portals', 'palo_alto')
+    for (const key of ['local_interface', 'local_ip', 'client_authentication']) assert.ok(portalColumns.includes(key), key)
+    presentation.downloadCsvRows(portalColumns, [portal], 'portals.csv')
+    let csv = await exported.text()
+    assert.ok(csv.includes('ethernet1/1'))
+    assert.ok(csv.includes('Client Authentication'))
+
+    const profile = { name: 'url-profile', local_inline_cat: 'local-control', cloud_inline_cat: 'cloud-control' }
+    const profileColumns = defaultColumns([profile], 'url_filtering_profiles', 'palo_alto')
+    for (const key of ['local_inline_cat', 'cloud_inline_cat']) assert.ok(profileColumns.includes(key), key)
+    presentation.downloadCsvRows(profileColumns, [profile], 'url-filtering.csv')
+    csv = await exported.text()
+    assert.ok(csv.includes('local-control'))
+    assert.ok(csv.includes('cloud-control'))
+
+    const serviceCoverage = { domain: 'service', source_records: 86, typed_objects: 86, status: 'EXTRACTED' }
+    const coverageColumns = defaultColumns([serviceCoverage], 'extraction_coverage', 'palo_alto')
+    presentation.downloadCsvRows(coverageColumns, [serviceCoverage], 'coverage.csv')
+    csv = await exported.text()
+    assert.ok(csv.includes('service'))
+    assert.equal((csv.match(/86/g) ?? []).length, 2)
+    assert.ok(csv.includes('EXTRACTED'))
+  } finally {
+    globalThis.document = originalDocument
+    URL.createObjectURL = originalCreateObjectURL
+  }
+})
+
 test('report preserves safe authentication metadata while hiding credential values at every nesting level', () => {
   const row = { name: 'gateway', password: 'PASSWORD_SENTINEL', private_key: 'PRIVATE_SENTINEL',
     password_label: 'Password prompt', save_user_credentials: '1', user_credential_or_client_cert_required: 'no',

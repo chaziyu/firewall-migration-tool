@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from functools import cached_property
 from time import perf_counter
 from typing import Any
 
@@ -20,7 +21,7 @@ from .validation.models import ValidationResult
 from .validation.validator import validate_config
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True)
 class FortiGateSourceResult:
     """Opaque FortiGate analysis result crossing the shared boundary."""
 
@@ -28,6 +29,12 @@ class FortiGateSourceResult:
     derived: DerivedViews
     validation: ValidationResult
     top_level_sections: int
+
+    @cached_property
+    def source_coverage(self) -> tuple[tuple[str, ...], dict[str, int]]:
+        from .web_report import classify_source_evidence
+
+        return classify_source_evidence(self.extracted)
 
 
 class FortiGateSourceReporter:
@@ -84,6 +91,7 @@ class FortiGateSourceReporter:
     ) -> dict[str, Any]:
         from .web_report import build_web_report
 
+        detail_section = options.get("detail_section")
         return build_web_report(
             analysis.extracted.config,
             analysis.derived,
@@ -91,6 +99,9 @@ class FortiGateSourceReporter:
             top_level_sections=analysis.top_level_sections,
             extracted=analysis.extracted,
             include_source_commands=bool(options.get("include_source_commands", True)),
+            defer_details=bool(options.get("defer_details")),
+            detail_section=detail_section,
+            source_coverage=analysis.source_coverage if detail_section != "addresses" else None,
         )
 
     def export_excel(

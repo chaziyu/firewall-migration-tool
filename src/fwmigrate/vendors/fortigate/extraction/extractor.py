@@ -10,6 +10,8 @@ from .address import extract_addresses
 from .admin import extract_admin
 from .dhcp import extract_dhcp
 from .external_resource import extract_external_resources
+from .dlp import extract_dlp
+from .automation import extract_automation
 from .interfaces import extract_interfaces
 from .ip_pools import extract_ip_pools
 from .central_snat import extract_central_snat
@@ -88,6 +90,8 @@ def extract_fortigate_config(
         extract_shaping_policies(index, source)
         extract_session_helpers(index, source)
         extract_selected_sections(index, source)
+        extract_dlp(index, source)
+        extract_automation(index, source)
 
         # Routing / VPN / SD-WAN.
         extract_routes(index, source)
