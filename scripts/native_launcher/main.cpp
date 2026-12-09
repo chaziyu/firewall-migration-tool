@@ -1093,7 +1093,8 @@ bool SpawnBackendProcess(AppState& app, bool browserMode) {
     app.job_object = CreateJobObjectW(nullptr, nullptr);
     if (app.job_object) {
         JOBOBJECT_EXTENDED_LIMIT_INFORMATION info{};
-        info.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
+        // The updater leaves this job so Setup can close the launcher without terminating itself.
+        info.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE | JOB_OBJECT_LIMIT_BREAKAWAY_OK;
         SetInformationJobObject(app.job_object, JobObjectExtendedLimitInformation, &info, sizeof(info));
     }
 

@@ -324,11 +324,15 @@ def test_installer_update_restarts_native_launcher(tmp_path, monkeypatch):
     monkeypatch.setattr(update_service, "_download_bytes", lambda *_args, **_kw: f"{digest}  {installer}\n".encode())
     monkeypatch.setattr(update_service, "_download_asset", download_asset)
     monkeypatch.setattr(update_service, "_verify_authenticode_if_required", lambda _path: None)
-    monkeypatch.setattr(update_service.subprocess, "Popen", lambda args, **_kw: commands.append(args))
+    monkeypatch.setattr(update_service.subprocess, "CREATE_BREAKAWAY_FROM_JOB", 0x01000000, raising=False)
+    monkeypatch.setattr(update_service.subprocess, "Popen", lambda args, **kw: commands.append((args, kw)))
     monkeypatch.setattr(update_service.threading.Timer, "start", lambda _timer: None)
 
     assert update_service.download_and_trigger_install()["ok"] is True
-    script = Path(commands[0][-1]).read_bytes()
+    args, options = commands[0]
+    assert options["creationflags"] & update_service.subprocess.CREATE_BREAKAWAY_FROM_JOB
+    script = Path(args[-1]).read_bytes()
+    assert b'/LOG="' in script
     assert script.endswith(f'if errorlevel 1 exit /b 1\r\nstart "" "{launcher}"\r\n'.encode())
     assert str(backend).encode() not in script
 
