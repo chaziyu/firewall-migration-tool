@@ -253,7 +253,7 @@ end
         self.assertTrue(interfaces.column_dimensions["V"].hidden)
         self.assertTrue(interfaces.column_dimensions["W"].hidden)
         self.assertTrue(interfaces.auto_filter.ref.startswith("A3:"))
-        self.assertEqual("#'Summary'!A1", interfaces[2][interfaces.max_column - 1].hyperlink.target)
+        self.assertEqual("#'Summary'!A1", interfaces["A2"].hyperlink.target)
 
         for sheet_name, headers in SHEET_HEADERS.items():
             if sheet_name == "Summary":
