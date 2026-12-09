@@ -75,7 +75,7 @@ echo Installing/updating backend and desktop packaging dependencies via uv...
 if errorlevel 1 goto :failed
 
 for /f "tokens=3 delims= " %%V in ('findstr /b /c:"version = " pyproject.toml') do set "APP_VERSION=%%~V"
-if "%APP_VERSION%"=="" set "APP_VERSION=0.0.4"
+if "%APP_VERSION%"=="" set "APP_VERSION=0.0.6"
 
 echo Building frontend production bundle...
 if exist "src\frontend\node_modules" (

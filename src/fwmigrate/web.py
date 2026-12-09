@@ -48,6 +48,7 @@ from fwmigrate.web_api.portable_cli import register_portable_cli_routes
 from fwmigrate.web_api.sanitizer import register_sanitizer_routes
 from fwmigrate.web_api.simulators import register_simulator_routes
 from fwmigrate.web_api.tsf import register_tsf_routes
+from fwmigrate.web_api.update import register_update_routes
 from fwmigrate.web_api.chat import register_chat_routes
 from fwmigrate.web_support.frontend import register_frontend_routes
 
@@ -309,6 +310,7 @@ def create_app(test_config=None):
     register_portable_cli_routes(app)
     register_simulator_routes(app)
     register_tsf_routes(app)
+    register_update_routes(app)
     register_chat_routes(app)
     register_migration_pair_routes(app)
     register_checkpoint_to_fortigate_routes(app)

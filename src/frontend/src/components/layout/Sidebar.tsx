@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react'
 import { Button } from '../common/Button'
 import { ThemeColorPicker } from './ThemeColorPicker'
+import { UpdateChecker } from './UpdateChecker'
 import { ZoomControl } from './ZoomControl'
 import styles from './Sidebar.module.css'
 
@@ -266,6 +267,7 @@ function renderSidebarBody({
           </div>
         )}
         <ZoomControl collapsed={collapsed} bindShortcuts={!isDrawer} className={styles.sidebarZoom} />
+        <UpdateChecker collapsed={collapsed} />
       </div>
     </>
   )

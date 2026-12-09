@@ -92,7 +92,7 @@ if errorlevel 1 goto :failed
 
 :deps_ready
 for /f "tokens=3 delims= " %%V in ('findstr /b /c:"version = " pyproject.toml') do set "APP_VERSION=%%~V"
-if "%APP_VERSION%"=="" set "APP_VERSION=0.0.4"
+if "%APP_VERSION%"=="" set "APP_VERSION=0.0.6"
 
 if /i "%MODE%"=="fast" if exist "src\frontend\dist\index.html" (
     echo Skipping frontend build in fast mode ^(src\frontend\dist\index.html exists^).

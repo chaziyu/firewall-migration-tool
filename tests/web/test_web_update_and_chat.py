@@ -1,15 +1,19 @@
-"""Tests for native Windows download helper and AI chatbox API."""
+"""Tests for native Windows download helper, auto-updater endpoints, and AI chatbox API."""
 
 from __future__ import annotations
 
 import base64
+import hashlib
 import io
 import json
 import sys
 from pathlib import Path
+from types import SimpleNamespace
+
+import pytest
 
 from fwmigrate.web import create_app
-from fwmigrate.web_support import chat_service, desktop_downloads
+from fwmigrate.web_support import chat_service, desktop_downloads, update_service
 
 
 def test_unique_export_path_avoids_collisions(tmp_path: Path):
@@ -48,11 +52,145 @@ def test_desktop_api_download_file_saves_directly_without_dialog(tmp_path: Path,
     assert Path(str(res2["path"])).exists()
 
 
-def test_updater_endpoints_are_removed_in_local_mode():
-    client = create_app({"TESTING": True, "WEB_MODE": "local"}).test_client()
+def test_update_endpoints_enforce_cloud_guard_and_parse_release(tmp_path: Path, monkeypatch):
+    public_client = create_app({"TESTING": True, "WEB_MODE": "public"}).test_client()
+    cloud_check = public_client.get("/api/update/check")
+    assert cloud_check.status_code == 200
+    assert cloud_check.get_json()["mode"] == "cloud"
+    assert cloud_check.get_json()["update_available"] is False
+    assert public_client.post("/api/update/install").status_code == 403
 
-    assert client.get("/api/update/check").status_code == 404
-    assert client.post("/api/update/install").status_code == 404
+    release_json = {
+        "tag_name": "v9.9.9",
+        "html_url": "https://github.com/chaziyu/firewall-migration-tool/releases/tag/v9.9.9",
+        "body": "Bug fixes and improvements",
+        "assets": [
+            {
+                "name": "FirewallMigrationTool-Setup-9.9.9.exe",
+                "browser_download_url": "https://github.com/chaziyu/firewall-migration-tool/releases/download/v9.9.9/FirewallMigrationTool-Setup-9.9.9.exe",
+                "size": 4096,
+            },
+            {
+                "name": "SHA256SUMS.txt",
+                "browser_download_url": "https://github.com/chaziyu/firewall-migration-tool/releases/download/v9.9.9/SHA256SUMS.txt",
+            },
+        ],
+    }
+
+    class FakeResp(io.BytesIO):
+        def __init__(self, body: bytes, *, status=200, headers=None):
+            super().__init__(body)
+            self.status = status
+            self.headers = headers or {}
+
+        def getcode(self):
+            return self.status
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_args):
+            return False
+
+    request_urls = []
+    request_user_agents = []
+    monkeypatch.setattr(
+        update_service.urllib.request,
+        "urlopen",
+        lambda req, timeout=4.0: (
+            request_urls.append(req.full_url)
+            or request_user_agents.append(req.get_header("User-agent"))
+            or FakeResp(json.dumps(release_json).encode("utf-8"))
+        ),
+    )
+    monkeypatch.setattr(update_service, "is_frozen_desktop_exe", lambda: True)
+    info = update_service.check_for_updates(is_loopback=True)
+    assert info["mode"] == "desktop"
+    assert info["update_available"] is True
+    assert info["can_auto_install"] is True
+    assert info["install_method"] == "installer"
+    assert request_urls == [f"{update_service.WORKER_BASE}/latest"]
+    assert request_user_agents == ["Mozilla/5.0"]
+    expected_asset_base = f"{update_service.WORKER_BASE}/v9.9.9/"
+    assert info["installer_asset"]["url"] == expected_asset_base + "FirewallMigrationTool-Setup-9.9.9.exe"
+    assert info["sums_asset"]["url"] == expected_asset_base + "SHA256SUMS.txt"
+
+    raw_exe = b"MZ" + (b"\x90" * 2048)
+    digest = hashlib.sha256(raw_exe).hexdigest()
+    assert update_service._verify_sha256(raw_exe, "FirewallMigrationTool-Setup-9.9.9.exe", f"{digest}  FirewallMigrationTool-Setup-9.9.9.exe\n")
+    assert update_service._verify_sha256(raw_exe, "FirewallMigrationTool-Setup-9.9.9.exe", f"\ufeff{digest}  FirewallMigrationTool-Setup-9.9.9.exe\n")
+    assert not update_service._verify_sha256(raw_exe, "FirewallMigrationTool-Setup-9.9.9.exe", f"{'0' * 64}  FirewallMigrationTool-Setup-9.9.9.exe\n")
+
+    streamed = tmp_path / "installer.part"
+    range_requests = []
+
+    def ranged_response(req, timeout=120.0):
+        range_requests.append(req)
+        if req.get_method() == "HEAD":
+            return FakeResp(b"", headers={"Content-Length": str(len(raw_exe)), "Accept-Ranges": "bytes"})
+        start, end = map(int, req.get_header("Range").removeprefix("bytes=").split("-"))
+        return FakeResp(
+            raw_exe[start:end + 1],
+            status=206,
+            headers={"Content-Range": f"bytes {start}-{end}/{len(raw_exe)}"},
+        )
+
+    monkeypatch.setattr(update_service.urllib.request, "urlopen", ranged_response)
+    size, streamed_digest, prefix = update_service._download_asset(
+        expected_asset_base + "FirewallMigrationTool-Setup-9.9.9.exe", streamed, workers=4,
+    )
+    assert (size, streamed_digest, prefix) == (len(raw_exe), digest, b"MZ")
+    assert streamed.read_bytes() == raw_exe
+    assert sum(req.get_method() == "GET" for req in range_requests) == 4
+    assert all(req.get_header("User-agent") == "Mozilla/5.0" for req in range_requests)
+    assert update_service._verify_sha256_digest(
+        streamed_digest, "FirewallMigrationTool-Setup-9.9.9.exe",
+        f"{digest}  FirewallMigrationTool-Setup-9.9.9.exe\n",
+    )
+
+    fallback = tmp_path / "installer-fallback.part"
+    fallback_methods = []
+
+    def no_length_response(req, timeout=120.0):
+        fallback_methods.append(req.get_method())
+        return FakeResp(b"" if req.get_method() == "HEAD" else raw_exe, headers={"Accept-Ranges": "bytes"})
+
+    monkeypatch.setattr(update_service.urllib.request, "urlopen", no_length_response)
+    assert update_service._download_asset(
+        expected_asset_base + "FirewallMigrationTool-Setup-9.9.9.exe", fallback,
+    ) == (len(raw_exe), digest, b"MZ")
+    assert fallback.read_bytes() == raw_exe
+    assert fallback_methods == ["HEAD", "GET"]
+    with pytest.raises(ValueError, match="untrusted host"):
+        update_service._download_bytes(
+            "https://github.com/chaziyu/firewall-migration-tool/releases/download/v9.9.9/SHA256SUMS.txt",
+        )
+
+    no_sums_release = {
+        **release_json,
+        "assets": [a for a in release_json["assets"] if a["name"] != "SHA256SUMS.txt"],
+    }
+    monkeypatch.setattr(
+        update_service.urllib.request,
+        "urlopen",
+        lambda req, timeout=4.0: FakeResp(json.dumps(no_sums_release).encode("utf-8")),
+    )
+    no_sums_info = update_service.check_for_updates(is_loopback=True)
+    assert no_sums_info["update_available"] is True
+    assert no_sums_info["can_auto_install"] is False
+    assert no_sums_info["install_method"] is None
+
+    local_client = create_app({"TESTING": True, "WEB_MODE": "local"}).test_client()
+    monkeypatch.setattr(update_service, "is_frozen_desktop_exe", lambda: False)
+    monkeypatch.setattr(update_service, "is_local_git_checkout", lambda: True)
+    monkeypatch.setattr(
+        update_service.subprocess,
+        "run",
+        lambda *a, **kw: SimpleNamespace(returncode=0, stdout="Already up to date.\n", stderr=""),
+    )
+    res = local_client.post("/api/update/install", base_url="http://127.0.0.1:5000")
+    assert res.status_code == 200
+    assert res.get_json()["method"] == "git_pull"
 
 
 def test_chat_endpoints_key_isolation_summary_and_history(monkeypatch):
@@ -117,6 +255,47 @@ def test_chat_session_store_ttl_and_clear_all(monkeypatch):
     sess2.gemini_api_key = "synthetic-key"
     store.clear_all()
     assert store.get(sess2.session_id) is None
+
+
+def test_update_install_requires_checksums_and_sanitizes_unexpected_errors(monkeypatch):
+    local_client = create_app({"TESTING": True, "WEB_MODE": "local"}).test_client()
+    monkeypatch.setattr(update_service, "is_frozen_desktop_exe", lambda: True)
+    monkeypatch.setattr(
+        update_service,
+        "check_for_updates",
+        lambda timeout=8.0, is_loopback=True: {
+            "checked": True,
+            "update_available": True,
+            "latest_version": "9.9.9",
+            "installer_asset": {
+                "name": "FirewallMigrationTool-Setup-9.9.9.exe",
+                "url": "https://github.com/chaziyu/firewall-migration-tool/releases/download/v9.9.9/FirewallMigrationTool-Setup-9.9.9.exe",
+            },
+            "sums_asset": None,
+        },
+    )
+    download_calls = []
+
+    def fake_download(url, timeout=120.0):
+        download_calls.append(url)
+        return b"MZ" + b"\x90" * 2048
+
+    monkeypatch.setattr(update_service, "_download_bytes", fake_download)
+
+    missing_sums = local_client.post("/api/update/install", base_url="http://127.0.0.1:5000")
+    assert missing_sums.status_code == 400
+    assert "SHA256SUMS.txt" in missing_sums.get_json()["error"]
+    assert download_calls == []
+
+    monkeypatch.setattr(
+        update_service,
+        "check_for_updates",
+        lambda **_kw: (_ for _ in ()).throw(OSError("C:\\secret\\internal\\path")),
+    )
+    unexpected = local_client.post("/api/update/install", base_url="http://127.0.0.1:5000")
+    assert unexpected.status_code == 500
+    assert unexpected.get_json()["error"] == "Update installation failed."
+    assert "secret" not in unexpected.get_json()["error"]
 
 
 def test_gemini_rest_uses_header_key_not_query_param(monkeypatch):

@@ -77,6 +77,44 @@ test('ConfigChatWidget toggles panel, saves session key, and sends chat prompt',
   }
 })
 
+test('UpdateChecker checks releases and automatically installs an available desktop update', async () => {
+  const { UpdateChecker } = await vite.load('/src/components/layout/UpdateChecker.tsx')
+  assert.ok(renderToStaticMarkup(createElement(UpdateChecker, { collapsed: false })).includes('Check update'))
+
+  const { hooks, resetCursor } = createHookHarness()
+  const modExports = loadCjs('../src/components/layout/UpdateChecker.tsx', {
+    react: hooks,
+    'react/jsx-runtime': jsxRuntime,
+  })
+  const originalStorage = globalThis.sessionStorage
+  const originalFetch = globalThis.fetch
+  const memory = new Map()
+  const calls = []
+  globalThis.sessionStorage = {
+    getItem: (key) => memory.get(key) ?? null,
+    setItem: (key, value) => memory.set(key, value),
+  }
+  globalThis.fetch = async (url, init = {}) => {
+    calls.push(`${init.method || 'GET'} ${url}`)
+    return {
+      ok: true,
+      json: async () => url === '/api/update/check'
+        ? { mode: 'desktop', checked: true, current_version: '0.0.5', latest_version: '0.0.6', update_available: true, can_auto_install: true, install_method: 'installer' }
+        : { ok: true, method: 'installer', message: 'Update v0.0.6 verified and launched.' },
+    }
+  }
+  try {
+    resetCursor()
+    const tree = nodes(modExports.UpdateChecker({ collapsed: false }))
+    await tree.find((node) => node.props?.className === 'fw-update-check-link').props.onClick()
+    await new Promise((resolve) => setTimeout(resolve, 10))
+    assert.deepEqual(calls, ['GET /api/update/check', 'POST /api/update/install'])
+  } finally {
+    globalThis.fetch = originalFetch
+    globalThis.sessionStorage = originalStorage
+  }
+})
+
 test('apiFetch retries 429 and sourceApi sends source_digest with 410 fallback', async () => {
   const { apiFetch } = await vite.load('/src/api/client.ts')
   const { previewSource, fetchSecurityAudit } = await vite.load('/src/features/source/sourceApi.ts')

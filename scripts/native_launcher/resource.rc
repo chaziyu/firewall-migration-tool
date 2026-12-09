@@ -19,11 +19,11 @@ BEGIN
         BEGIN
             VALUE "CompanyName",      "Firewall Migration Tool"
             VALUE "FileDescription",  "Firewall Migration Tool"
-            VALUE "FileVersion",      "0.0.4"
+            VALUE "FileVersion",      "0.0.6"
             VALUE "InternalName",     "FirewallMigrationTool"
             VALUE "OriginalFilename", "FirewallMigrationTool.exe"
             VALUE "ProductName",      "Firewall Migration Tool"
-            VALUE "ProductVersion",   "0.0.4"
+            VALUE "ProductVersion",   "0.0.6"
         END
     END
     BLOCK "VarFileInfo"
