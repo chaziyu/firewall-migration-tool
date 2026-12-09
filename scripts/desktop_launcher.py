@@ -987,12 +987,18 @@ class _LazyFlaskWSGI:
         flask_state: dict[str, Any],
         open_file_store: _DesktopOpenFileStore | None = None,
         desktop_token: str | None = None,
+        require_desktop_token: bool = False,
     ) -> None:
         self._dist_dir = dist_dir
         self._flask_ready = flask_ready
         self._flask_state = flask_state
         self._open_file_store = open_file_store
         self._desktop_token = desktop_token
+        self._require_desktop_token = require_desktop_token
+
+    def _has_desktop_token(self, environ: dict[str, Any]) -> bool:
+        provided = str(environ.get("HTTP_X_DESKTOP_TOKEN") or "")
+        return bool(self._desktop_token and provided.isascii() and secrets.compare_digest(provided, self._desktop_token))
 
     def _delegate_to_flask(self, environ: dict[str, Any], start_response: Any) -> Any:
         self._flask_ready.wait()
@@ -1083,10 +1089,7 @@ class _LazyFlaskWSGI:
 
         if method != "POST":
             return _json_error("405 Method Not Allowed", "Method Not Allowed")
-        if not self._desktop_token or self._open_file_store is None:
-            return _json_error("403 Forbidden", "Forbidden")
-        provided = str(environ.get("HTTP_X_DESKTOP_TOKEN") or "")
-        if not provided or not secrets.compare_digest(provided, self._desktop_token):
+        if self._open_file_store is None or not self._has_desktop_token(environ):
             return _json_error("403 Forbidden", "Forbidden")
 
         raw_len = str(environ.get("CONTENT_LENGTH") or "").strip()
@@ -1132,6 +1135,12 @@ class _LazyFlaskWSGI:
         return [body]
 
     def __call__(self, environ: dict[str, Any], start_response: Any) -> Any:
+        if self._require_desktop_token and not self._has_desktop_token(environ):
+            start_response(
+                "403 Forbidden",
+                [("Content-Type", "text/plain; charset=utf-8"), ("Content-Length", "9"), ("Cache-Control", "no-store")],
+            )
+            return [b"Forbidden"]
         method = str(environ.get("REQUEST_METHOD", "GET")).upper()
         path_info = str(environ.get("PATH_INFO", "/") or "/")
         if self._open_file_store is not None and path_info == "/_desktop_open/register":

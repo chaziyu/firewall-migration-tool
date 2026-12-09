@@ -114,7 +114,7 @@ function renderSidebarBody({
   onToggleTheme?: () => void
 }) {
   const visibleSections = (workspaceMeta?.reportSections ?? []).filter(
-    (sec) => sec.count !== 0 || KEEP_ZERO_COUNT_SECTIONS.has(sec.label),
+    (sec) => sec.label !== 'Portable CLI' && (sec.count !== 0 || KEEP_ZERO_COUNT_SECTIONS.has(sec.label)),
   )
   const hasSections = visibleSections.length > 0
 

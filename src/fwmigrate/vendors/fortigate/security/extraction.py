@@ -1,6 +1,7 @@
 """Helpers for retaining safe FortiGate source attributes during extraction."""
 
 from functools import cache, lru_cache
+from enum import IntEnum
 import re
 from typing import Any, Dict, Mapping
 
@@ -110,6 +111,12 @@ NON_SECRET_CREDENTIAL_METADATA = frozenset({
 })
 
 
+class SourceKeyClassification(IntEnum):
+    INSPECT_VALUE = 0
+    SAFE = 1
+    SENSITIVE = 2
+
+
 def sanitize_source_attributes(
     attributes: Mapping[str, Any],
     *,
@@ -197,13 +204,17 @@ def _normalize_source_key(key: str) -> str:
 
 
 @cache
-def _classify_source_key(normalized_key: str) -> int:
+def classify_source_key(normalized_key: str) -> SourceKeyClassification:
+    normalized_key = _normalize_source_key(normalized_key)
     if normalized_key in NON_SECRET_CREDENTIAL_METADATA:
-        return 1
+        return SourceKeyClassification.SAFE
     if (
         normalized_key in _SENSITIVE_EXACT_KEYS
         or normalized_key.endswith(_SENSITIVE_KEY_SUFFIXES)
         or _HISTORY_KEY_RE.fullmatch(normalized_key) is not None
     ):
-        return 2
-    return 0
+        return SourceKeyClassification.SENSITIVE
+    return SourceKeyClassification.INSPECT_VALUE
+
+
+_classify_source_key = classify_source_key

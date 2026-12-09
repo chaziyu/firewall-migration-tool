@@ -57,6 +57,7 @@ export type LifecycleCardData = {
 }
 
 export type SourcePreviewData = {
+  schema_version?: 2
   source_evidence?: import('../../storage/workspaceTypes').SourceEvidence
   source_digest?: string
   vendor?: string

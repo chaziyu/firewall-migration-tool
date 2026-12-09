@@ -24,7 +24,7 @@ from fwmigrate.source_reporting import (
 )
 from fwmigrate.source_reporting.web_report import normalize_web_report
 from fwmigrate.source_reporting.options import ExcelReportLimitError
-from fwmigrate.web_support.request_source import SourceCacheExpiredError, analyze_request_source
+from fwmigrate.web_support.request_source import SourceCacheExpiredError, analyze_request_source, cache_source_analysis, compute_source_digest
 from fwmigrate.web_support.request_controls import limit_export_response, live_device_access_allowed
 from fwmigrate.web_support.public_errors import safe_validation_message
 from fwmigrate.web_support.reporting import (
@@ -377,14 +377,18 @@ def register_source_routes(app, collector_registry=None) -> None:
             if source.status == CollectionStatus.FAILED or not source.source_text.strip():
                 return jsonify({'success': False, 'error': 'Collection returned no usable source.'}), 502
             snapshot = make_snapshot(source)
+            digest = compute_source_digest(snapshot['source_text'], source.vendor_id, collection_snapshot=True)
             reporter = source_reporters.get(source.vendor_id)
             analysis = reporter.analyze_source(snapshot['source_text'])
+            cache_source_analysis(source.vendor_id, digest, analysis, snapshot['source_text'])
+            preview = normalize_web_report(reporter.build_preview(analysis), source.vendor_id, copy=False)
+            preview['source_digest'] = digest
             return jsonify({
                 'success': True,
                 'collection': {'vendor': source.vendor_id, 'method': source.method, 'status': snapshot['status'],
                                'parts': snapshot['parts'], 'warnings': snapshot['warnings']},
-                'preview': normalize_web_report(reporter.build_preview(analysis), source.vendor_id, copy=False),
-                'snapshot': snapshot,
+                'preview': preview,
+                'snapshot': snapshot, 'source_digest': digest,
             })
         except HTTPException:
             raise
@@ -403,12 +407,16 @@ def register_source_routes(app, collector_registry=None) -> None:
             if len(raw) > MAX_BYTES:
                 raise SourceSizeError("Snapshot exceeds the size limit")
             source = parse_snapshot(raw)
+            digest = compute_source_digest(source.source_text, source.vendor_id, collection_snapshot=True)
             reporter = source_reporters.get(source.vendor_id)
             snapshot = make_snapshot(source)
             analysis = reporter.analyze_source(snapshot['source_text'])
-            return jsonify({'success': True, 'vendor_id': source.vendor_id, 'snapshot': snapshot,
+            cache_source_analysis(source.vendor_id, digest, analysis, snapshot['source_text'])
+            preview = normalize_web_report(reporter.build_preview(analysis), source.vendor_id, copy=False)
+            preview['source_digest'] = digest
+            return jsonify({'success': True, 'vendor_id': source.vendor_id, 'snapshot': snapshot, 'source_digest': digest,
                             'collection': {'status': source.status.value, 'parts': [asdict(part) for part in source.parts],
-                                           'warnings': source.warnings}, 'preview': normalize_web_report(reporter.build_preview(analysis), source.vendor_id, copy=False)})
+                                           'warnings': source.warnings}, 'preview': preview})
         except SourceSizeError:
             raise
         except ValueError:

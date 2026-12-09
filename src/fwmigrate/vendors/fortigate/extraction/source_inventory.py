@@ -5,7 +5,11 @@ from typing import Any
 
 from fwmigrate.extraction.sanitize import sanitize_raw_text
 
-from ..security.extraction import _classify_source_key, _normalize_source_key, sanitize_source_value
+from ..security.extraction import (
+    SourceKeyClassification,
+    classify_source_key,
+    sanitize_source_value,
+)
 
 from ..nodes import (
     CommandNode,
@@ -191,10 +195,10 @@ def _command_record(
 def _safe_command_values(key: str, values: list[str], *, source_path: str = "") -> tuple[str, ...]:
     if source_path.startswith("system automation-action") and _automation_sensitive_key(key, source_path):
         return ("Configured" if values else "Not configured",)
-    classification = _classify_source_key(_normalize_source_key(key))
-    if classification == 1:
+    classification = classify_source_key(key)
+    if classification is SourceKeyClassification.SAFE:
         return tuple(values)
-    if classification == 2:
+    if classification is SourceKeyClassification.SENSITIVE:
         return ("[REDACTED]",)
     if all(type(item) is str and "ENC" not in item for item in values):
         return tuple(values)
@@ -209,10 +213,10 @@ def _safe_evidence_value(key: str, value: Any, *, source_path: str = "") -> Any:
         return list(_safe_unknown_values(key.partition(":")[2], value, source_path=source_path))
     source_key = key.rsplit(":", 1)[-1]
     source_key = source_key.removeprefix("unparsed_").removeprefix("unsupported_append_")
-    classification = _classify_source_key(_normalize_source_key(source_key))
-    if classification == 1:
+    classification = classify_source_key(source_key)
+    if classification is SourceKeyClassification.SAFE:
         return value
-    if classification == 2:
+    if classification is SourceKeyClassification.SENSITIVE:
         return "[REDACTED]"
     if type(value) is str and "ENC" not in value:
         return value
@@ -232,8 +236,11 @@ def _safe_unknown_values(key: str, values: list[str], *, source_path: str = "") 
     return tuple(sanitize_raw_text(" ".join(values)).split())
 
 
-def _automation_sensitive_key(key: str, source_path: str = "") -> bool:
-    return (source_path != "system automation-action") or key.lower().replace("_", "-") in {
+_AUTOMATION_SENSITIVE_KEYS = frozenset({
         "script", "http-url", "http-headers", "http-body", "email-body", "email-from", "email-to", "email-subject",
         "uri", "message", "aws-api-key", "alicloud-access-key-secret",
-    } or (source_path.endswith("http-headers") and key.lower() in {"key", "value"})
+})
+
+
+def _automation_sensitive_key(key: str, source_path: str = "") -> bool:
+    return (source_path != "system automation-action") or key.lower().replace("_", "-") in _AUTOMATION_SENSITIVE_KEYS or (source_path.endswith("http-headers") and key.lower() in {"key", "value"})

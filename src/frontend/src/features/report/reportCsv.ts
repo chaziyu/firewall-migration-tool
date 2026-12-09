@@ -1,7 +1,8 @@
 import { cellSummary, type ReportRow } from './reportFormatting.ts'
 
 export function csvEscape(val: unknown): string {
-  const s = val == null ? '' : typeof val === 'object' ? cellSummary(val) : String(val)
+  let s = val == null ? '' : typeof val === 'object' ? cellSummary(val) : String(val)
+  if (/^[=+\-@\t\r]/.test(s)) s = `'${s}`
   if (/[",\n\r]/.test(s)) {
     return '"' + s.replace(/"/g, '""') + '"'
   }

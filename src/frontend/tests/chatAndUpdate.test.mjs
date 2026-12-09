@@ -53,7 +53,7 @@ test('ConfigChatWidget toggles panel, saves session key, and sends chat prompt',
   const origFetch = globalThis.fetch
   const calls = []
   globalThis.fetch = async (url, init = {}) => {
-    calls.push({ url, method: init.method || 'GET', body: init.body })
+    calls.push({ url, method: init.method || 'GET', body: init.body, signal: init.signal })
     return {
       ok: true,
       json: async () => ({
@@ -124,7 +124,7 @@ test('apiFetch retries 429 and sourceApi sends source_digest with 410 fallback',
   let auditAttempt = 0
   let retryAttempt = 0
   globalThis.fetch = async (url, init = {}) => {
-    calls.push({ url, method: init.method || 'GET', body: init.body })
+    calls.push({ url, method: init.method || 'GET', body: init.body, signal: init.signal })
     if (url === '/api/retry-test') {
       retryAttempt += 1
       if (retryAttempt === 1) {
@@ -167,13 +167,15 @@ test('apiFetch retries 429 and sourceApi sends source_digest with 410 fallback',
 
     const fakeFile = new File(['config system global\nend'], 'fw.conf', { type: 'text/plain' })
     const pv = await previewSource(fakeFile, 'fortigate')
-    const audit = await fetchSecurityAudit('fortigate', pv.source_evidence)
+    const controller = new AbortController()
+    const audit = await fetchSecurityAudit('fortigate', pv.source_evidence, { signal: controller.signal })
     assert.equal(audit.success, true)
     const auditCalls = calls.filter((c) => c.url === '/api/source/audit').map((c) => JSON.parse(c.body))
     assert.equal(auditCalls.length, 2)
     assert.equal(auditCalls[0].source_digest, 'a'.repeat(64))
     assert.equal(auditCalls[0].source, undefined)
     assert.ok(auditCalls[1].source && auditCalls[1].source.source_text)
+    assert.ok(calls.filter((c) => c.url === '/api/source/audit').every((c) => c.signal === controller.signal))
   } finally {
     globalThis.fetch = origFetch
   }

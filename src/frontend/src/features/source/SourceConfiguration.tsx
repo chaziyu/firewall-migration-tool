@@ -10,7 +10,7 @@ import { deleteTsfSession, fetchTsfProgress, uploadTsfArchive } from '../tsf/tsf
 import type { TsfSessionInfo } from '../tsf/types'
 import { detectUploadKind } from './autoDetect'
 import type { CollectionResult } from './LiveCollection'
-import { downloadSourceWorkbook, loadSourceVendors, previewSource, rememberSourceDigest } from './sourceApi'
+import { downloadSourceWorkbook, getEvidenceIdentity, loadSourceVendors, previewSource, rememberSourceDigest } from './sourceApi'
 import { SourceIntakeView } from './SourceIntakeView'
 import { WorkspaceRouter } from './WorkspaceRouter'
 import type { SourcePreviewData, SourceVendor, SourceVendorOption } from './types'
@@ -59,8 +59,8 @@ export function SourceConfiguration({
   const [tsfSession, setTsfSession] = useState<TsfSessionInfo | null>(null)
   const [tsfProgress, setTsfProgress] = useState<{ progress: number; message: string } | null>(null)
   const previewId = useMemo(
-    () => preview?.source_digest || (preview?.source_evidence ? JSON.stringify(preview.source_evidence) : ''),
-    [preview],
+    () => getEvidenceIdentity(preview?.source_evidence, preview?.source_digest),
+    [preview?.source_digest, preview?.source_evidence],
   )
   const [workspaceReady, setWorkspaceReady] = useState(false)
   const [loading, setLoading] = useState(false)
@@ -302,13 +302,14 @@ export function SourceConfiguration({
 
   function handleCollected(result: CollectionResult) {
     const resolvedVendor = result.vendor_id || result.preview.vendor || collectVendorId || 'fortigate'
+    const evidence = result.snapshot
     if (typeof rememberSourceDigest === 'function') {
-      rememberSourceDigest(result.preview.source_evidence, result.preview.source_digest)
+      rememberSourceDigest(evidence, result.preview.source_digest)
     }
     setError(null)
     setVendor(resolvedVendor)
     handleViewChange?.('report')
-    setPreview({ ...result.preview, source_evidence: result.snapshot, vendor: resolvedVendor, acquisition: 'Live collection' })
+    setPreview({ ...result.preview, source_evidence: evidence, vendor: resolvedVendor, acquisition: 'Live collection' })
   }
 
   const exportWorkbook = useCallback(async () => {

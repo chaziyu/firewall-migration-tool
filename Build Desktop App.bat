@@ -71,11 +71,13 @@ if errorlevel 1 goto :failed
 
 :python_ready
 echo Installing/updating backend and desktop packaging dependencies via uv...
-"%UV_BIN%" pip install --python "%PYTHON%" -e ".[collection]" pyinstaller
+"%UV_BIN%" pip install --python "%PYTHON%" --reinstall-package firewall-migration-tool -e ".[collection]" pyinstaller
 if errorlevel 1 goto :failed
 
 for /f "tokens=3 delims= " %%V in ('findstr /b /c:"version = " pyproject.toml') do set "APP_VERSION=%%~V"
-if "%APP_VERSION%"=="" set "APP_VERSION=0.0.6"
+if "%APP_VERSION%"=="" set "APP_VERSION=0.0.7"
+"%PYTHON%" -c "from importlib.metadata import version; v = version('firewall-migration-tool'); raise SystemExit(0 if v == '%APP_VERSION%' else f'Package metadata version {v} does not match installer version %APP_VERSION%.')"
+if errorlevel 1 goto :failed
 
 echo Building frontend production bundle...
 if exist "src\frontend\node_modules" (

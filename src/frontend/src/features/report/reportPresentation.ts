@@ -14,6 +14,7 @@ import {
   CISCO_FTD_COLUMNS,
   FORTIGATE_COLUMNS,
   FORTIGATE_DETAILS,
+  PANOS_DETAILS,
   PANOS_COLUMNS,
   TABLE_COLUMN_LABELS,
 } from './reportSchemas.ts'
@@ -34,190 +35,7 @@ export {
 } from './reportFormatting.ts'
 export { csvEscape } from './reportCsv.ts'
 export { VALIDATION_TARGETS, validationTarget } from './validationTargets.ts'
-
-export const FORTIGATE_CORE_WIFI_SWITCH_TABS = [
-  'wireless_wtps',
-  'wireless_vaps',
-  'wtp_profiles',
-  'wids_profiles',
-  'managed_switches',
-  'switch_port_policies',
-  'nac_policies',
-] as const
-
-const SECTION_KEYS: Record<string, string[]> = {
-  'Policies & NAT': [
-    'policies', 'security_policies', 'security_rules', 'default_security_rules',
-    'nat', 'nat_rules', 'translations', 'central_snat', 'vips', 'vip_groups', 'ip_pools', 'dos_policies', 'dos_policy_anomalies', 'shaping_policies',
-    'proxy_policies', 'auth_policies', 'local_in_policies', 'access_control_policies', 'access_rules',
-    'sdwan_rules', 'qos_rules', 'pbf_rules', 'decryption_rules',
-    'tunnel_inspect_rules', 'app_override_rules', 'authentication_rules', 'dos_rules',
-  ],
-  Objects: [
-    'addresses', 'addresses_ipv6', 'address_groups', 'address6_templates', 'wildcard_fqdns',
-    'services', 'service_groups', 'service_categories', 'internet_service_names',
-    'schedules', 'schedule_groups', 'time_ranges',
-    'network_objects', 'network_groups', 'protocol_port_objects',
-    'protocol_options', 'per_ip_shapers', 'traffic_shapers', 'virtual_servers', 'ldb_monitors',
-    'applications', 'application_groups', 'regions', 'external_lists', 'custom_url_categories',
-    'data_patterns', 'custom_threats', 'tags', 'device_objects', 'hip_objects', 'hip_profiles',
-    'session_helpers', 'external_resources', 'firewall_regions', 'vendor_macs',
-  ],
-  'Interfaces & Network': [
-    'interfaces', 'interface_topology', 'sdwan', 'interface_imports', 'zones', 'vlans', 'virtual_wires',
-    'routes', 'static_routes', 'routing_instances', 'virtual_routers', 'logical_routers',
-    'router_settings', 'router_bgp', 'router_ospf', 'router_ospf6', 'router_rip',
-    'policy_routes', 'prefix_lists', 'route_maps', 'aspath_lists', 'community_lists', 'router_multicast',
-    'dhcp_servers', 'dns_proxies', 'management_profiles', 'qos_interfaces', 'qos_profiles',
-    'zone_protection_profiles', 'monitor_profiles', 'lldp_profiles', 'bfd_profiles',
-  ],
-  'Security Profiles': [
-    'security_profile_groups', 'profile_groups', 'vulnerability_profiles', 'ips_sensors', 'ips_settings',
-    'antivirus_profiles', 'anti_spyware_profiles', 'webfilter_profiles', 'urlfilter_tables',
-    'webfilter_local_categories', 'webfilter_local_ratings', 'webfilter_overrides',
-    'dnsfilter_profiles', 'dns_domain_filter_tables', 'application_lists', 'file_filter_profiles', 'emailfilter_profiles',
-    'voip_profiles', 'waf_profiles', 'ssl_ssh_profiles', 'dlp_profiles', 'dlp_dependencies',
-    'automation_stitches', 'automation_triggers', 'automation_actions',
-    'url_filtering_profiles', 'file_blocking_profiles', 'wildfire_profiles', 'data_filtering_profiles',
-    'dos_protection_profiles', 'decryption_profiles',
-  ],
-  VPN: [
-    'vpn_inspector', 'vpn_tunnels', 'vpn_phase2', 'policy_vpn_phase1', 'policy_vpn_phase2',
-    'ssl_vpn_settings', 'ssl_vpn_realms', 'ssl_vpn_bookmarks', 'ssl_vpn_portals',
-    'ssl_vpn_clients', 'ssl_vpn_host_check_software',
-    'ike_gateways', 'ike_crypto_profiles', 'ipsec_crypto_profiles', 'ipsec_tunnels', 'gre_tunnels',
-    'globalprotect_portals', 'globalprotect_gateways', 'gp_clientless_apps', 'gp_clientless_app_groups', 'gp_mdms',
-    'kmip_servers',
-  ],
-  'Users & Auth': [
-    'local_users', 'guest_users', 'local_user_groups', 'user_groups', 'dynamic_user_groups', 'group_mappings',
-    'ldap_servers', 'radius_servers', 'tacacs_servers', 'fsso_servers', 'fsso_pollings',
-    'fortitokens', 'user_settings', 'password_policies',
-    'radius_server_profiles', 'ldap_server_profiles', 'tacplus_server_profiles',
-    'kerberos_server_profiles', 'saml_idp_server_profiles', 'mfa_server_profiles',
-    'authentication_profiles', 'authentication_sequences', 'certificates', 'ssl_tls_service_profiles',
-    'password_complexities', 'password_profiles', 'user_id_agents', 'user_id_settings',
-    'administrators', 'admin_roles', 'admin_profiles', 'kerberos_keytabs', 'saml_servers',
-  ],
-  'WiFi & Switch': [
-    ...FORTIGATE_CORE_WIFI_SWITCH_TABS,
-    'switch_lldp_profiles', 'switch_qos_policies', 'switch_vlan_policies',
-  ],
-  'System & Logs': [
-    'system_global', 'system_dns', 'system_ntp', 'system_settings', 'device_setup_settings',
-    'ha_config', 'ha_configs', 'system_password_policies', 'system_storages',
-    'snmp_sysinfo', 'snmp_communities', 'snmp_users', 'fortiguard',
-    'syslog_settings', 'fortianalyzer_settings', 'log_fortiguard_settings',
-    'log_memory_settings', 'log_disk_settings', 'log_settings', 'log_threat_weights',
-    'log_forwarding_profiles', 'log_setting_categories',
-    'syslog_server_profiles', 'email_server_profiles', 'snmptrap_server_profiles',
-    'http_server_profiles', 'netflow_server_profiles', 'scp_server_profiles', 'ssh_server_profiles',
-  ],
-  'Diagnostics & Coverage': ['unresolved_references', 'references', 'relationships', 'extraction_coverage', 'source_inventory'],
-}
-
-export type SubtypeFilter = {
-  id: string
-  label: string
-  count: number
-}
-
-function addressSubtype(row: ReportRow): string {
-  const raw = String(row.type ?? row.address_type ?? '').trim().toLowerCase()
-  if (!raw) return 'other'
-  if (/^(ipmask|subnet|ip-netmask|netmask|cidr|host|ip|ip4|ip6|ip-prefix)$/.test(raw)) return 'subnet'
-  if (/^(iprange|ip-range|range)$/.test(raw)) return 'range'
-  if (raw === 'fqdn') return 'fqdn'
-  if (/^(interface-subnet|interface_subnet)$/.test(raw)) return 'interface_subnet'
-  if (/^(wildcard|wildcard-fqdn|ip-wildcard|host-regex)$/.test(raw)) return 'wildcard'
-  return 'other'
-}
-
-function serviceSubtype(row: ReportRow): string {
-  const raw = String(row.protocol ?? row.type ?? '').trim().toLowerCase()
-  if (!raw) return 'other'
-  if (raw.includes('icmp')) return 'icmp'
-  if (/(tcp|udp|sctp)/.test(raw)) return 'tcp_udp'
-  return 'other'
-}
-
-export function rowSubtypeId(subsectionKey: string, row: ReportRow): string {
-  if (subsectionKey === 'addresses' || subsectionKey === 'addresses_ipv6') return addressSubtype(row)
-  if (subsectionKey === 'services') return serviceSubtype(row)
-  return 'all'
-}
-
-export function subtypeFilterTabs(subsectionKey: string, rows: ReportRow[]): SubtypeFilter[] {
-  if (!rows.length) return []
-  const labels: Record<string, Record<string, string>> = {
-    addresses: {
-      subnet: 'Subnet / IP Mask',
-      range: 'IP Range',
-      fqdn: 'FQDN',
-      interface_subnet: 'Interface Subnet',
-      wildcard: 'Wildcard / Regex',
-      other: 'Other',
-    },
-    addresses_ipv6: {
-      subnet: 'Subnet / Prefix',
-      range: 'IP Range',
-      fqdn: 'FQDN',
-      interface_subnet: 'Interface Subnet',
-      wildcard: 'Wildcard / Regex',
-      other: 'Other',
-    },
-    services: {
-      tcp_udp: 'TCP / UDP',
-      icmp: 'ICMP',
-      other: 'Other',
-    },
-  }
-  const map = labels[subsectionKey]
-  if (!map) return []
-  const counts = new Map<string, number>()
-  for (const row of rows) {
-    const id = rowSubtypeId(subsectionKey, row)
-    counts.set(id, (counts.get(id) ?? 0) + 1)
-  }
-  const buckets = Object.entries(map)
-    .filter(([id]) => (counts.get(id) ?? 0) > 0)
-    .map(([id, label]) => ({ id, label, count: counts.get(id) ?? 0 }))
-  if (buckets.length < 2) return []
-  return [{ id: 'all', label: 'All', count: rows.length }, ...buckets]
-}
-
-export function reportSections(sections: ReportRow) {
-  const groups: Array<{ label: string; subsections: Array<{ key: string; rows: ReportRow[] }>; rows: ReportRow[] }> = []
-  for (const [key, value] of Object.entries(sections)) {
-    if (key === 'validation') continue
-    const normalized = key.toLowerCase().replace(/[ -]/g, '_')
-    const label = Object.entries(SECTION_KEYS).find(([, keys]) => keys.includes(normalized))?.[0] ?? 'Additional sections'
-    let group = groups.find((item) => item.label === label)
-    if (!group) { group = { label, subsections: [], rows: [] }; groups.push(group) }
-    const values = Array.isArray(value) ? value : [value]
-    const rows = values.map((item) => ({ ...asRecord(safeValue(item)), ...(item === null || typeof item !== 'object' || Array.isArray(item) ? { value: safeValue(item) } : {}), 'Source section': key }))
-    group.subsections.push({ key, rows })
-    group.rows.push(...rows)
-  }
-  for (const group of groups) {
-    const preferred = SECTION_KEYS[group.label] ?? []
-    group.subsections.sort((a, b) => {
-      const rank = (key: string) => { const index = preferred.indexOf(key.toLowerCase().replace(/[ -]/g, '_')); return index < 0 ? preferred.length : index }
-      return rank(a.key) - rank(b.key)
-    })
-  }
-  return groups
-}
-
-export function reportSectionRowCount(section: ReturnType<typeof reportSections>[number] | undefined) {
-  if (!section) return null
-  if (section.label === 'Interfaces & Network') {
-    const iface = section.subsections.find((item) => item.key.toLowerCase().replace(/[ -]/g, '_') === 'interfaces')
-    if (iface) return iface.rows.length
-    if (section.subsections.some((item) => item.key.toLowerCase().replace(/[ -]/g, '_') === 'interface_topology')) return null
-  }
-  return section.rows.length
-}
+export { FORTIGATE_CORE_WIFI_SWITCH_TABS, rowSubtypeId, subtypeFilterTabs, reportSections, reportSectionRowCount, activeSubsection } from './presentation/sectionGrouping.ts'
 
 export function interfaceTopologyRows(inventory: ReportRow[], topology: ReportRow[]) {
   const topologyByName = new Map<unknown, number>()
@@ -335,7 +153,7 @@ export function fieldLabel(key: string) {
     virtual_wires: 'Virtual wires', gre_tunnels: 'GRE tunnels', dns_proxies: 'DNS proxies',
     zone_protection_profiles: 'Zone Protection profiles', lldp_profiles: 'LLDP profiles', bfd_profiles: 'BFD profiles',
     ssl_tls_service_profiles: 'SSL/TLS service profiles', radius_server_profiles: 'RADIUS server profiles', ldap_server_profiles: 'LDAP server profiles',
-    tacplus_server_profiles: ['TACACS+ server profiles'][0], syslog_server_profiles: 'Syslog server profiles',
+    tacplus_server_profiles: 'TACACS+ server profiles', syslog_server_profiles: 'Syslog server profiles',
     email_server_profiles: 'Email server profiles', snmptrap_server_profiles: 'SNMP trap profiles', http_server_profiles: 'HTTP server profiles',
     extraction_coverage: 'Extraction coverage', source_inventory: 'Source inventory'
   }
@@ -524,7 +342,8 @@ export function detailGroups(row: ReportRow, subsection = '', vendor = '') {
     ['Identity', ['name', 'policy_id', 'rule_id', 'rule_uuid', 'rule_order', 'source_order', 'source_id', 'route_id', 'policy_name', 'display_name', 'object_name', 'source_name', 'vdom', 'scope', 'Source section']],
     ...(vendor === 'cisco_ftd' ? [['Source scope', ['source_context', 'domain_id', 'device_id', 'device_name',
       'virtual_router_id', 'virtual_router_name', 'parent_policy_id', 'parent_policy_name']]] as Array<[string, string[]]> : []),
-    ...(vendor === 'fortigate' && FORTIGATE_DETAILS[subsection] || [['Reported fields', defaultColumns([row], subsection, vendor)]] as Array<[string, string[]]>),
+    ...((vendor === 'fortigate' ? FORTIGATE_DETAILS[subsection] : vendor === 'palo_alto' ? PANOS_DETAILS[subsection] : undefined)
+      ?? [['Reported fields', defaultColumns([row], subsection, vendor)]]),
     ['Additional fields', Object.keys(row)],
   ]
   const used = new Set<string>()
@@ -554,10 +373,6 @@ export function findingGroups(rows: ReportRow[]) {
   }
   const rank = (row: ReportRow) => String(row.severity).toLowerCase() === 'error' ? 0 : String(row.severity).toLowerCase() === 'warning' ? 1 : 2
   return [...groups.values()].sort((a, b) => rank(a.row) - rank(b.row) || b.count - a.count)
-}
-
-export function activeSubsection(subsections: Array<{ key: string; rows: ReportRow[] }>, requested: string) {
-  return subsections.find((item) => item.key === requested) ?? subsections.find((item) => item.rows.length > 0) ?? subsections[0]
 }
 
 export function matchingSourceRows(rows: ReportRow[], finding: ReportRow) {

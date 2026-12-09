@@ -75,11 +75,12 @@ export async function postForm<T>(path: string, formData: FormData): Promise<T> 
   return data as T
 }
 
-export async function postJson<T>(path: string, payload: unknown): Promise<T> {
+export async function postJson<T>(path: string, payload: unknown, signal?: AbortSignal): Promise<T> {
   const response = await apiFetch(path, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(payload),
+    signal,
   })
   const data = await readJsonResponse(response)
   if (!response.ok || (isRecord(data) && data.success === false)) {

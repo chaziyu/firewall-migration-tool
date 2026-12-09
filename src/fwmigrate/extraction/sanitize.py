@@ -72,6 +72,15 @@ REDACTED_PLACEHOLDER = "[REDACTED]"
 _SENSITIVE_EXACT_KEYS_NORM = frozenset(item.replace("_", "-") for item in SENSITIVE_EXACT_KEYS)
 _SENSITIVE_KEY_PREFIXES_NORM = tuple(prefix.replace("_", "-") for prefix in SENSITIVE_KEY_PREFIXES)
 _CAMEL_TO_KEBAB_RE = re.compile(r"(?<=[a-z0-9])(?=[A-Z])")
+_ASA_NTP_KEY_RE = re.compile(r"(?im)^([ \t]*ntp[ \t]+authentication-key[ \t]+\S+[ \t]+\S+)[ \t]+[^ \t\r\n][^\r\n]*$")
+_ASA_SNMP_AUTH_RE = re.compile(r"(?im)^(\s*snmp-server\s+user\s+[^\r\n]*?\bauth\s+(?:md5|sha(?:-?\d+)?)\s+)((?:\"[^\"]*\"|'[^']*'|[^\s\r\n]+))")
+_ASA_SNMP_PRIV_RE = re.compile(r"(?im)^(\s*snmp-server\s+user\s+[^\r\n]*?\bpriv\s+(?:des|3des|aes(?:\s+(?:128|192|256))?)\s+)((?:\"[^\"]*\"|'[^']*'|[^\s\r\n]+))")
+_HTTP_AUTH_HEADER_RE = re.compile(r"(?im)^(\s*(?:authorization|cookie|set-cookie|x-chkp-sid)\s*:\s*).+$")
+_CISCO_ENC_SECRET_RE = re.compile(r"((?:password|secret|pre-?shared-key|preshared-key))(\s+)(?:0|7)(\s+)(?:\"[^\"]*\"|'[^']*'|[^\s\r\n]+)", re.IGNORECASE)
+_CLI_SECRET_KEY_PATTERN = r"password(?:-hash)?|phash|authpwd|privpwd|one-time-password|passcode|shared-secret|sic-name|sic-password|secret|(?<!-)key|login-password|common-password|bind-password|new-?pass(?:word)?|pre-?shared-key|preshared-key|private-key|api-key|token|psk|community|ddns-key|ddns_key|agent-user-override-key|agent_user_override_key"
+_CLI_SECRET_RE = re.compile(rf"({_CLI_SECRET_KEY_PATTERN})(\s+)((?:ascii|plain-text|cleartext|hex|encrypted|0|7)\s+)?(?:\"[^\"]*\"|'[^']*'|[^\s\r\n]+)", re.IGNORECASE)
+_DICT_SECRET_RE = re.compile(rf"([\"'](?:{_CLI_SECRET_KEY_PATTERN})[\"']\s*:\s*)(?:\"[^\"]*\"|'[^']*'|[^,}}\r\n]+)", re.IGNORECASE)
+_RAW_TEXT_KEYS = frozenset({"raw", "raw-command", "cli-text", "error", "command-output"})
 
 
 @lru_cache(maxsize=4096)
@@ -104,9 +113,10 @@ def is_sensitive_key(key: str) -> bool:
 
 def sanitize_source_value(key: str, value: Any) -> Any:
     """Sanitize a value if its key is sensitive, or recursively sanitize dicts and lists."""
-    normalized_key = _CAMEL_TO_KEBAB_RE.sub("-", key.strip()).lower().replace("_", "-")
-    if isinstance(value, bool) and normalized_key.endswith(("configured", "present")):
-        return value
+    if isinstance(value, bool):
+        normalized_key = _normalize_kebab_key(key)
+        if normalized_key.endswith(("configured", "present")):
+            return value
     if is_sensitive_key(key):
         return REDACTED_PLACEHOLDER
 
@@ -114,9 +124,7 @@ def sanitize_source_value(key: str, value: Any) -> Any:
         return sanitize_source_attributes(value)
     if isinstance(value, list):
         return [sanitize_source_value(key, item) for item in value]
-    if isinstance(value, str) and key.strip().lower().replace("_", "-") in {
-        "raw", "raw-command", "cli-text", "error", "command-output"
-    }:
+    if isinstance(value, str) and _normalize_kebab_key(key) in _RAW_TEXT_KEYS:
         return sanitize_raw_text(value)
     return value
 
@@ -131,6 +139,11 @@ def sanitize_source_attributes(attrs: Dict[str, Any]) -> Dict[str, Any]:
             else sanitize_source_value(str(key), value) for key, value in attrs.items()}
 
 
+@lru_cache(maxsize=4096)
+def _normalize_kebab_key(key: str) -> str:
+    return _CAMEL_TO_KEBAB_RE.sub("-", key.strip()).lower().replace("_", "-")
+
+
 def _py_sanitize_raw_text(text: str) -> str:
     """Sanitize secrets in raw command output, Gaia lines, or config text."""
     if not text or text.isspace():
@@ -139,52 +152,25 @@ def _py_sanitize_raw_text(text: str) -> str:
     # ASA NTP authentication keys place the secret after a key ID and
     # algorithm. Redact the secret-bearing tail before the generic "key"
     # sanitizer can mistake the non-secret key ID for the credential.
-    text = re.sub(
-        r"(?im)^([ \t]*ntp[ \t]+authentication-key[ \t]+\S+[ \t]+\S+)[ \t]+[^ \t\r\n][^\r\n]*$",
-        rf"\1 {REDACTED_PLACEHOLDER}", text,
-    )
+    text = _ASA_NTP_KEY_RE.sub(rf"\1 {REDACTED_PLACEHOLDER}", text)
 
     # ASA SNMPv3 credentials follow algorithm names rather than secret keys.
-    token = r'(?:"[^"]*"|\'[^\']*\'|[^\s\r\n]+)'
-    text = re.sub(
-        rf"(?im)^(\s*snmp-server\s+user\s+[^\r\n]*?\bauth\s+(?:md5|sha(?:-?\d+)?)\s+)({token})",
-        rf"\1{REDACTED_PLACEHOLDER}", text,
-    )
-    text = re.sub(
-        rf"(?im)^(\s*snmp-server\s+user\s+[^\r\n]*?\bpriv\s+(?:des|3des|aes(?:\s+(?:128|192|256))?)\s+)({token})",
-        rf"\1{REDACTED_PLACEHOLDER}", text,
-    )
+    text = _ASA_SNMP_AUTH_RE.sub(rf"\1{REDACTED_PLACEHOLDER}", text)
+    text = _ASA_SNMP_PRIV_RE.sub(rf"\1{REDACTED_PLACEHOLDER}", text)
 
-    text = re.sub(r"(?im)^(\s*(?:authorization|cookie|set-cookie|x-chkp-sid)\s*:\s*).+$",
-                  rf"\1{REDACTED_PLACEHOLDER}", text)
+    text = _HTTP_AUTH_HEADER_RE.sub(rf"\1{REDACTED_PLACEHOLDER}", text)
 
     # Mask password hashes or cleartext in known CLI patterns (e.g. set user admin password-hash ...)
-    key_pattern = (
-        r"password(?:-hash)?|phash|authpwd|privpwd|one-time-password|passcode|shared-secret|sic-name|sic-password|"
-        r"secret|(?<!-)key|password|login-password|common-password|bind-password|new-?pass(?:word)?|pre-?shared-key|preshared-key|private-key|api-key|token|psk|community|ddns-key|ddns_key|agent-user-override-key|agent_user_override_key"
-    )
     # Cisco-style credentials may place an encryption type between the key
     # and the secret (for example, ``password 0 value``).
-    sanitized = re.sub(
-        r"((?:password|secret|pre-?shared-key|preshared-key))(\s+)(?:0|7)(\s+)(?:\"[^\"]*\"|'[^']*'|[^\s\r\n]+)",
-        r"\1\2[REDACTED]",
-        text,
-        flags=re.IGNORECASE,
-    )
-    sanitized = re.sub(
-        rf"({key_pattern})(\s+)((?:ascii|plain-text|cleartext|hex|encrypted|0|7)\s+)?(?:\"[^\"]*\"|'[^']*'|[^\s\r\n]+)",
+    sanitized = _CISCO_ENC_SECRET_RE.sub(r"\1\2[REDACTED]", text)
+    sanitized = _CLI_SECRET_RE.sub(
         lambda match: f"{match.group(1)}{match.group(2)}{match.group(3) or ''}{REDACTED_PLACEHOLDER}",
         sanitized,
-        flags=re.IGNORECASE,
     )
     # Also cover serialized Python/JSON dictionaries used in diagnostic raw_capture.
-    sanitized = re.sub(
-        rf"([\"'](?:{key_pattern})[\"']\s*:\s*)(?:\"[^\"]*\"|'[^']*'|[^,}}\r\n]+)",
-        rf"\1'{REDACTED_PLACEHOLDER}'",
-        sanitized,
-        flags=re.IGNORECASE,
-    )
-    return _py_sanitize_xml_secret_text(sanitized)
+    sanitized = _DICT_SECRET_RE.sub(rf"\1'{REDACTED_PLACEHOLDER}'", sanitized)
+    return _py_sanitize_xml_secret_text(sanitized) if "<" in sanitized else sanitized
 
 
 def sanitize_raw_text(text: str) -> str:
@@ -198,6 +184,8 @@ def sanitize_raw_text(text: str) -> str:
 
 def _py_sanitize_xml_secret_text(text: str) -> str:
     """Redact XML element text with a single pass, preserving other evidence."""
+    if "<" not in text:
+        return text
     output = []
     stack = []
     position = 0

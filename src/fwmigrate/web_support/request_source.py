@@ -44,6 +44,27 @@ def _ensure_source_size(text: str) -> str:
     return text
 
 
+def compute_source_digest(text: str, vendor: str, *, collection_snapshot: bool = False) -> str:
+    hasher = hashlib.sha256()
+    hasher.update(text.encode('utf-8'))
+    hasher.update(b'\0')
+    hasher.update(vendor.encode('utf-8'))
+    if collection_snapshot and vendor == 'cisco_asa':
+        hasher.update(b'\0collection-snapshot-v1')
+    return hasher.hexdigest()
+
+
+def cache_source_analysis(vendor: str, digest: str, analysis: object, text: str) -> None:
+    if not has_app_context() or vendor == "cisco_asa":
+        return
+    cache = current_app.extensions.get("analysis_cache")
+    sealed_store = current_app.extensions.get("sealed_source_store")
+    if cache is not None:
+        cache.put(vendor, digest, analysis)
+    if sealed_store is not None:
+        sealed_store.put_bytes(vendor, digest, text.encode("utf-8"))
+
+
 def _read_uploaded_source(uploaded) -> str:
     limit = _max_source_bytes()
     raw = uploaded.read(limit + 1)
@@ -113,13 +134,7 @@ def analyze_request_source(payload, vendor, *, target=False, metrics=None, use_c
             return RequestSource(vendor, digest, analysis, name, None, {'vendor': vendor, 'source_text': sealed_text, 'source_name': name})
         raise ValueError('A vendor-native source file or snapshot is required')
     text_bytes = text.encode('utf-8')
-    hasher = hashlib.sha256()
-    hasher.update(text_bytes)
-    hasher.update(b'\0')
-    hasher.update(vendor.encode('utf-8'))
-    if asa_snapshot:
-        hasher.update(b'\0collection-snapshot-v1')
-    digest = hasher.hexdigest()
+    digest = compute_source_digest(text, vendor, collection_snapshot=asa_snapshot)
     options = {'metrics': metrics} if metrics is not None else {}
     cache = current_app.extensions.get('analysis_cache') if (use_cache and has_app_context() and not asa_snapshot) else None
     sealed_store = current_app.extensions.get('sealed_source_store') if (use_cache and has_app_context() and not asa_snapshot) else None

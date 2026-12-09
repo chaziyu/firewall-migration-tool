@@ -41,7 +41,7 @@ def get_app_version() -> str:
     try:
         return metadata.version("firewall-migration-tool")
     except Exception:
-        return "0.0.6"
+        return "0.0.7"
 
 
 APP_VERSION = get_app_version()
@@ -379,11 +379,14 @@ def download_and_trigger_install() -> dict[str, Any]:
     current_exe = sys.executable
     batch_path = update_dir / "run_update.cmd"
     if installer:
+        launcher = Path(current_exe).parent.parent / "FirewallMigrationTool.exe"
+        restart_exe = launcher if launcher.is_file() else current_exe
         batch_contents = (
             "@echo off\r\n"
             "ping 127.0.0.1 -n 3 > nul\r\n"
             f'"{exe_path}" /VERYSILENT /SUPPRESSMSGBOXES /NORESTART /CLOSEAPPLICATIONS\r\n'
-            f'start "" "{current_exe}"\r\n'
+            "if errorlevel 1 exit /b 1\r\n"
+            f'start "" "{restart_exe}"\r\n'
         )
     else:
         batch_contents = (
@@ -392,7 +395,7 @@ def download_and_trigger_install() -> dict[str, Any]:
             f'move /Y "{exe_path}" "{current_exe}"\r\n'
             f'start "" "{current_exe}"\r\n'
         )
-    batch_path.write_text(batch_contents, encoding="utf-8")
+    batch_path.write_text(batch_contents, encoding="utf-8", newline="")
 
     creationflags = getattr(subprocess, "CREATE_NO_WINDOW", 0) | getattr(
         subprocess, "DETACHED_PROCESS", 0

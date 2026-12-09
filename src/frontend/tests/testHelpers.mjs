@@ -85,8 +85,17 @@ export function createHookHarness() {
     useId() {
       return hooks.useMemo(() => 'test-id', [])
     },
-    useEffect(fn) {
-      pendingEffects.push(fn)
+    useEffect(fn, dependencies) {
+      const index = cursor++
+      const previous = slots[index]
+      if (!previous || !dependencies || dependencies.some((value, i) => !Object.is(value, previous.dependencies?.[i]))) {
+        pendingEffects.push(() => {
+          previous?.cleanup?.()
+          const cleanup = fn()
+          slots[index] = { dependencies, cleanup }
+          return cleanup
+        })
+      }
     },
   }
   return {
@@ -127,6 +136,7 @@ export function createSourceReportMocks(hooks, overrides = {}) {
     './ReportDetails': {},
   })
   const SourceRowsTable = loadCjs('../src/features/report/SourceRowsTable.tsx', {
+    react: hooks,
     'react/jsx-runtime': jsxRuntime,
     '../../components/common/DataTable': { DataTable },
     './reportPresentation': presentation,

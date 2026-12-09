@@ -193,6 +193,33 @@ def test_source_model_kwargs_resolves_each_source_key_once(monkeypatch):
     assert zone.explicit_fields == {"members"}
 
 
+def test_multi_edit_sequence_uses_list_input_and_extraction_cache(monkeypatch):
+    from fwmigrate.vendors.fortigate.nodes import CommandNode, EditNode
+
+    calls = []
+    original = common.evaluate_commands
+
+    def capture(commands, **kwargs):
+        calls.append(commands)
+        return original(commands, **kwargs)
+
+    monkeypatch.setattr(common, "evaluate_commands", capture)
+    edits = (
+        EditNode("ldap", commands=[CommandNode("set", "server", ["first"])]),
+        EditNode("ldap", commands=[CommandNode("set", "port", ["389"])]),
+    )
+    cache = common.CommandEvaluationCache()
+
+    with common.use_evaluation_cache(cache):
+        first = common.evaluate_edit_sequence("user ldap", edits)
+        second = common.evaluate_edit_sequence("user ldap", edits)
+
+    assert first is second
+    assert len(calls) == 1
+    assert type(calls[0]) is list
+    assert first.values == {"server": "first", "port": 389}
+
+
 def test_user_group_membership_preserves_missing_empty_and_command_state():
     for commands, expected in (
         ('', None), ('set member', []), ('set member alice', ['alice']),

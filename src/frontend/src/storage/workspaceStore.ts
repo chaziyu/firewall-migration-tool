@@ -45,7 +45,24 @@ function sameSourceEvidence(nextPreview: Workspace['preview'], prevPreview: Work
     && typeof prevPreview?.source_digest === 'string' && prevPreview.source_digest) {
     return nextPreview.source_digest === prevPreview.source_digest
   }
-  return JSON.stringify(nextPreview?.source_evidence) === JSON.stringify(prevPreview?.source_evidence)
+  const next = nextPreview?.source_evidence
+  const prev = prevPreview?.source_evidence
+  return next === prev || Boolean(next && prev && next.source_name === prev.source_name
+    && next.source_text.length === prev.source_text.length
+    && next.source_text.slice(0, 128) === prev.source_text.slice(0, 128)
+    && next.source_text.slice(-128) === prev.source_text.slice(-128))
+}
+
+function sameDecisionDocument(next: Workspace['decisionDocument'], prev: Workspace['decisionDocument']): boolean {
+  return next === prev || Boolean(next && prev && next.source_digest === prev.source_digest
+    && next.format_version === prev.format_version && next.decisions === prev.decisions)
+}
+
+function sameTargetSource(next: Workspace['targetSource'], prev: Workspace['targetSource']): boolean {
+  return next === prev || Boolean(next && prev && next.source_name === prev.source_name
+    && next.source_text.length === prev.source_text.length
+    && next.source_text.slice(0, 128) === prev.source_text.slice(0, 128)
+    && next.source_text.slice(-128) === prev.source_text.slice(-128))
 }
 
 export function saveWorkspace(update: Partial<Workspace>): Promise<void> {
@@ -54,12 +71,11 @@ export function saveWorkspace(update: Partial<Workspace>): Promise<void> {
   const modeChanged = update.workflowMode !== undefined && update.workflowMode !== (current.workflowMode ?? 'offline')
   const pairChanged = update.migrationPairId !== undefined && update.migrationPairId !== current.migrationPairId
   const contextChanged = (update.preview !== undefined && !sameSourceEvidence(update.preview, current.preview))
-    || (update.targetSource !== undefined && update.targetSource !== current.targetSource && JSON.stringify(update.targetSource) !== JSON.stringify(current.targetSource))
+    || (update.targetSource !== undefined && !sameTargetSource(update.targetSource, current.targetSource))
     || (update.targetDevice !== undefined && update.targetDevice !== current.targetDevice)
     || (update.referenceRole !== undefined && update.referenceRole !== current.referenceRole)
     || modeChanged || pairChanged
-  const decisionsChanged = update.decisionDocument !== undefined
-    && JSON.stringify(update.decisionDocument) !== JSON.stringify(current.decisionDocument)
+  const decisionsChanged = update.decisionDocument !== undefined && !sameDecisionDocument(update.decisionDocument, current.decisionDocument)
   const derivedStateChanged = contextChanged || decisionsChanged
   current = {
     panosMigration: contextChanged ? null : update.panosMigration === undefined ? current.panosMigration : update.panosMigration,

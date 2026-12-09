@@ -16,6 +16,7 @@
 #include <shobjidl.h>
 #include <wincrypt.h>
 #include <winhttp.h>
+#include <wrl/client.h>
 
 #include "WebView2.h"
 
@@ -31,6 +32,7 @@
 #include <map>
 #include <sstream>
 #include <string>
+#include <string_view>
 #include <thread>
 #include <utility>
 #include <vector>
@@ -690,19 +692,13 @@ uint64_t GetMaxDesktopOpenBytes() {
 }
 
 std::string GenerateDesktopToken() {
-    uint8_t bytes[16] = {};
+    uint8_t bytes[32] = {};
     if (BCryptGenRandom(nullptr, bytes, sizeof(bytes), BCRYPT_USE_SYSTEM_PREFERRED_RNG) != 0) {
-        LARGE_INTEGER ctr{};
-        QueryPerformanceCounter(&ctr);
-        uint64_t seed = static_cast<uint64_t>(ctr.QuadPart) ^ static_cast<uint64_t>(GetCurrentProcessId());
-        for (size_t i = 0; i < sizeof(bytes); ++i) {
-            seed = seed * 6364136223846793005ULL + 1442695040888963407ULL;
-            bytes[i] = static_cast<uint8_t>(seed >> 56);
-        }
+        return {};
     }
     static constexpr char kHex[] = "0123456789abcdef";
     std::string hex;
-    hex.reserve(32);
+    hex.reserve(sizeof(bytes) * 2);
     for (uint8_t b : bytes) {
         hex.push_back(kHex[(b >> 4) & 0x0F]);
         hex.push_back(kHex[b & 0x0F]);
@@ -1092,6 +1088,7 @@ bool ParseReadyUrl(const std::string& line, std::string& outUrl, uint16_t& outPo
 
 bool SpawnBackendProcess(AppState& app, bool browserMode) {
     app.desktop_token = GenerateDesktopToken();
+    if (app.desktop_token.empty()) return false;
 
     app.job_object = CreateJobObjectW(nullptr, nullptr);
     if (app.job_object) {
@@ -1141,6 +1138,7 @@ bool SpawnBackendProcess(AppState& app, bool browserMode) {
             cmdLine = L"\"" + venvPy.wstring() + L"\" \"" + serverPy.wstring() + L"\" --ready-stdout";
         }
     }
+    if (browserMode) cmdLine += L" --browser-mode";
 
     fs::path logPath = GetLauncherLogPath();
     HANDLE stderrLogHandle = CreateFileW(
@@ -1192,6 +1190,7 @@ bool SpawnBackendProcess(AppState& app, bool browserMode) {
             &pi);
     }
 
+    SetEnvironmentVariableW(L"FWMIGRATE_DESKTOP_TOKEN", nullptr);
     CloseHandle(stdoutWrite);
     CloseHandle(stdinRead);
     if (stderrLogHandle != INVALID_HANDLE_VALUE) {
@@ -1287,8 +1286,50 @@ void ShutdownBackend(AppState& app) {
     }
 }
 
+bool IsBackendUrl(const AppState& app, const wchar_t* uri) {
+    if (!uri || !app.backend_ready) return false;
+    const std::wstring prefix = L"http://127.0.0.1:" + std::to_wstring(app.backend_port) + L"/";
+    return std::wstring_view(uri).compare(0, prefix.size(), prefix) == 0;
+}
+
+HRESULT ConfigureDesktopRequests(AppState& app) {
+    const std::wstring filter = L"http://127.0.0.1:" + std::to_wstring(app.backend_port) + L"/*";
+    Microsoft::WRL::ComPtr<ICoreWebView2_22> webview22;
+    HRESULT hr = app.webview->QueryInterface(IID_PPV_ARGS(&webview22));
+    if (SUCCEEDED(hr)) {
+        hr = webview22->AddWebResourceRequestedFilterWithRequestSourceKinds(
+            filter.c_str(), COREWEBVIEW2_WEB_RESOURCE_CONTEXT_ALL, COREWEBVIEW2_WEB_RESOURCE_REQUEST_SOURCE_KINDS_ALL);
+    } else {
+        hr = app.webview->AddWebResourceRequestedFilter(filter.c_str(), COREWEBVIEW2_WEB_RESOURCE_CONTEXT_ALL);
+    }
+    if (FAILED(hr)) return hr;
+
+    auto* handler = ComCallback<ICoreWebView2WebResourceRequestedEventHandler, ICoreWebView2*, ICoreWebView2WebResourceRequestedEventArgs*>::Create(
+        [&app, token = Utf8ToWide(app.desktop_token)](ICoreWebView2*, ICoreWebView2WebResourceRequestedEventArgs* args) {
+            Microsoft::WRL::ComPtr<ICoreWebView2WebResourceRequest> request;
+            PWSTR uri = nullptr;
+            if (FAILED(args->get_Request(&request)) || !request || FAILED(request->get_Uri(&uri))) return;
+            const bool isBackend = IsBackendUrl(app, uri);
+            CoTaskMemFree(uri);
+            if (!isBackend) return;
+            Microsoft::WRL::ComPtr<ICoreWebView2HttpRequestHeaders> headers;
+            if (SUCCEEDED(request->get_Headers(&headers)) && headers) {
+                headers->SetHeader(L"X-Desktop-Token", token.c_str());
+            }
+        });
+    EventRegistrationToken token{};
+    hr = app.webview->add_WebResourceRequested(handler, &token);
+    handler->Release();
+    return hr;
+}
+
 void TryNavigateWhenReady(AppState& app) {
     if (app.navigated || !app.backend_ready || !app.webview_ready || !app.webview) return;
+    if (FAILED(ConfigureDesktopRequests(app))) {
+        MessageBoxW(app.hwnd, L"Could not secure the WebView2 connection to the local backend.", kWindowTitle, MB_OK | MB_ICONERROR);
+        PostMessageW(app.hwnd, WM_CLOSE, 0, 0);
+        return;
+    }
     app.navigated = true;
     std::wstring wurl = Utf8ToWide(app.backend_url);
     app.webview->Navigate(wurl.c_str());
@@ -1677,6 +1718,37 @@ void InitializeWebView2(AppState& app) {
                     if (app.webview) {
                         ApplyWebViewSettings(app.webview);
 
+                        auto* navigationHandler = ComCallback<ICoreWebView2NavigationStartingEventHandler, ICoreWebView2*, ICoreWebView2NavigationStartingEventArgs*>::Create(
+                            [&app](ICoreWebView2*, ICoreWebView2NavigationStartingEventArgs* args) {
+                                PWSTR uri = nullptr;
+                                args->get_Uri(&uri);
+                                if (!IsBackendUrl(app, uri)) args->put_Cancel(TRUE);
+                                CoTaskMemFree(uri);
+                            });
+                        EventRegistrationToken navigationToken{};
+                        const HRESULT navigationHr = app.webview->add_NavigationStarting(navigationHandler, &navigationToken);
+                        navigationHandler->Release();
+
+                        auto* newWindowHandler = ComCallback<ICoreWebView2NewWindowRequestedEventHandler, ICoreWebView2*, ICoreWebView2NewWindowRequestedEventArgs*>::Create(
+                            [&app](ICoreWebView2*, ICoreWebView2NewWindowRequestedEventArgs* args) {
+                                args->put_Handled(TRUE);
+                                PWSTR uri = nullptr;
+                                BOOL userInitiated = FALSE;
+                                args->get_IsUserInitiated(&userInitiated);
+                                if (userInitiated && SUCCEEDED(args->get_Uri(&uri)) && uri &&
+                                    std::wstring_view(uri).compare(0, 8, L"https://") == 0) {
+                                    ShellExecuteW(app.hwnd, L"open", uri, nullptr, nullptr, SW_SHOWNORMAL);
+                                }
+                                CoTaskMemFree(uri);
+                            });
+                        EventRegistrationToken newWindowToken{};
+                        const HRESULT newWindowHr = app.webview->add_NewWindowRequested(newWindowHandler, &newWindowToken);
+                        newWindowHandler->Release();
+                        if (FAILED(navigationHr) || FAILED(newWindowHr)) {
+                            PostMessageW(app.hwnd, WM_CLOSE, 0, 0);
+                            return;
+                        }
+
                         static constexpr wchar_t kBridgeScript[] =
                             LR"JS((function() {
   if (window.pywebview && window.pywebview.api) return;
@@ -1730,6 +1802,11 @@ void InitializeWebView2(AppState& app) {
                         auto* msgHandler = ComCallback<ICoreWebView2WebMessageReceivedEventHandler, ICoreWebView2*, ICoreWebView2WebMessageReceivedEventArgs*>::Create(
                             [&app](ICoreWebView2*, ICoreWebView2WebMessageReceivedEventArgs* args) {
                                 if (!args || !app.hwnd) return;
+                                PWSTR source = nullptr;
+                                args->get_Source(&source);
+                                const bool trusted = IsBackendUrl(app, source);
+                                CoTaskMemFree(source);
+                                if (!trusted) return;
                                 PWSTR rawMsg = nullptr;
                                 if (SUCCEEDED(args->TryGetWebMessageAsString(&rawMsg)) && rawMsg) {
                                     auto* payload = new std::string(WideToUtf8(rawMsg));

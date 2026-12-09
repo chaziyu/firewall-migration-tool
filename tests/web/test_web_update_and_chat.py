@@ -298,6 +298,41 @@ def test_update_install_requires_checksums_and_sanitizes_unexpected_errors(monke
     assert "secret" not in unexpected.get_json()["error"]
 
 
+def test_installer_update_restarts_native_launcher(tmp_path, monkeypatch):
+    launcher = tmp_path / "FirewallMigrationTool.exe"
+    launcher.touch()
+    backend = tmp_path / "backend" / "fwmigrate-server.exe"
+    installer = "FirewallMigrationTool-Setup-9.9.9.exe"
+    payload = b"MZ" + b"\x00" * 2048
+    digest = hashlib.sha256(payload).hexdigest()
+
+    def download_asset(_url, path):
+        path.write_bytes(payload)
+        return len(payload), digest, payload[:2]
+
+    commands = []
+    monkeypatch.setattr(update_service.sys, "executable", str(backend))
+    monkeypatch.setattr(update_service.tempfile, "gettempdir", lambda: str(tmp_path))
+    monkeypatch.setattr(update_service, "is_frozen_desktop_exe", lambda: True)
+    monkeypatch.setattr(update_service, "check_for_updates", lambda **_kw: {
+        "checked": True,
+        "update_available": True,
+        "latest_version": "9.9.9",
+        "installer_asset": {"name": installer, "url": "installer"},
+        "sums_asset": {"url": "checksums"},
+    })
+    monkeypatch.setattr(update_service, "_download_bytes", lambda *_args, **_kw: f"{digest}  {installer}\n".encode())
+    monkeypatch.setattr(update_service, "_download_asset", download_asset)
+    monkeypatch.setattr(update_service, "_verify_authenticode_if_required", lambda _path: None)
+    monkeypatch.setattr(update_service.subprocess, "Popen", lambda args, **_kw: commands.append(args))
+    monkeypatch.setattr(update_service.threading.Timer, "start", lambda _timer: None)
+
+    assert update_service.download_and_trigger_install()["ok"] is True
+    script = Path(commands[0][-1]).read_bytes()
+    assert script.endswith(f'if errorlevel 1 exit /b 1\r\nstart "" "{launcher}"\r\n'.encode())
+    assert str(backend).encode() not in script
+
+
 def test_gemini_rest_uses_header_key_not_query_param(monkeypatch):
     captured = {}
 

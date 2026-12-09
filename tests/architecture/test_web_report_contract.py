@@ -17,6 +17,8 @@ def test_normalize_web_report_adds_empty_sections_without_mutating_input():
     assert normalized["sections"]["interfaces"] == [{"name": "wan"}]
     assert isinstance(normalized["summary"], dict)
     assert isinstance(normalized["sections"], dict)
+    assert normalized["schema_version"] == 2
+    assert normalized["vendor"] == "example"
     assert all(name in normalized["sections"] for name in REPORT_SECTIONS)
     json.dumps(normalized)
 
@@ -53,3 +55,9 @@ def test_owned_report_matches_copy_and_detaches_all_modified_maps():
     assert isinstance(owned["summary"], dict)
     assert isinstance(owned["sections"], dict)
     assert all(name in owned["sections"] for name in REPORT_SECTIONS)
+
+
+def test_web_report_v2_preserves_source_digest():
+    normalized = normalize_web_report({"summary": {}, "source_digest": "a" * 64}, "example")
+    assert normalized["schema_version"] == 2
+    assert normalized["source_digest"] == "a" * 64

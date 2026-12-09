@@ -28,9 +28,7 @@ class SectionIndex:
         ordered_entries: list[IndexedConfig] = []
         source_entries: list[IndexedConfig] = []
         grouped: dict[str, list[IndexedConfig]] = {}
-        entries_by_node: dict[int, IndexedConfig] = {}
-
-        def walk_ordered(
+        def walk(
             node: ConfigNode,
             *,
             vdom: str | None,
@@ -41,7 +39,7 @@ class SectionIndex:
         ) -> None:
             if node.name == "global":
                 for child in node.children:
-                    walk_ordered(
+                    walk(
                         child, vdom=None, parent_path=None, parent_objects=(),
                         cli_scope="global", cli_path=(*cli_path, "global"),
                     )
@@ -49,7 +47,7 @@ class SectionIndex:
             if node.name == "vdom":
                 for edit in node.edits:
                     for child in edit.children:
-                        walk_ordered(
+                        walk(
                             child,
                             vdom=edit.name,
                             parent_path=None,
@@ -75,10 +73,10 @@ class SectionIndex:
 
             ordered_entries.append(entry)
             grouped.setdefault(node.name, []).append(entry)
-            entries_by_node[id(node)] = entry
-
+            source_entries.append(entry)
+            source_before_children = len(source_entries)
             for child in node.children:
-                walk_ordered(
+                walk(
                     child,
                     vdom=vdom,
                     parent_path=source_path,
@@ -86,9 +84,11 @@ class SectionIndex:
                     cli_scope=cli_scope,
                     cli_path=entry.cli_path,
                 )
+            child_source_slice = source_entries[source_before_children:]
+            del source_entries[source_before_children:]
             for edit in node.edits:
                 for child in edit.children:
-                    walk_ordered(
+                    walk(
                         child,
                         vdom=vdom,
                         parent_path=source_path,
@@ -96,35 +96,15 @@ class SectionIndex:
                         cli_scope=cli_scope,
                         cli_path=(*entry.cli_path, edit.name),
                     )
-
-        def walk_source(node: ConfigNode) -> None:
-            if node.name == "global":
-                for child in node.children:
-                    walk_source(child)
-                return
-            if node.name == "vdom":
-                for edit in node.edits:
-                    for child in edit.children:
-                        walk_source(child)
-                return
-
-            source_entries.append(entries_by_node[id(node)])
-            for edit in node.edits:
-                for child in edit.children:
-                    walk_source(child)
-            for child in node.children:
-                walk_source(child)
+            source_entries.extend(child_source_slice)
 
         for root in tree.configs:
-            walk_ordered(
+            walk(
                 root,
                 vdom="root",
                 parent_path=None,
                 parent_objects=(),
             )
-        for root in tree.configs:
-            walk_source(root)
-
         return cls(
             entries=tuple(ordered_entries),
             source_entries=tuple(source_entries),

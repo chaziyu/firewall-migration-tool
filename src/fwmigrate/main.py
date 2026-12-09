@@ -127,14 +127,15 @@ def migrate(ctx, input, output, source_vendor, target_vendor, zone_map, target_c
             intent = stream.read()
 
     with open(input, encoding="utf-8") as stream:
-        analysis = source_reporters.get("fortigate").analyze_source(stream.read())
+        source_text = sanitize_source("fortigate", stream.read())
+    analysis = source_reporters.get("fortigate").analyze_source(source_text)
 
     target = None
     selected_device = None
     target_evidence = None
     if target_config:
         with open(target_config, encoding="utf-8") as stream:
-            target_text = stream.read()
+            target_text = sanitize_source("palo_alto", stream.read())
         target = source_reporters.get("palo_alto").analyze_source(target_text)
         target_digest = hashlib.sha256()
         target_digest.update(target_text.encode("utf-8"))
