@@ -52,7 +52,9 @@ class CollectionCompletenessRecord(BaseModel):
     layer: Optional[str] = None
     layer_uid: Optional[str] = None
     layer_name: Optional[str] = None
+    parent_rule_uid: Optional[str] = None
     gateway: Optional[str] = None
+    gateway_uid: Optional[str] = None
     status: CollectionStatus
     complete: bool
     object_count: Optional[int] = None
@@ -76,7 +78,10 @@ class CheckPointCollectionDiagnostic(BaseModel):
     layer: str | None = None
     layer_uid: str | None = None
     layer_name: str | None = None
+    parent_rule_uid: str | None = None
     gateway: str | None = None
+    gateway_uid: str | None = None
+    cluster_member: str | None = None
     status: CollectionStatus
     complete: bool = False
     error: str | None = None
@@ -102,10 +107,11 @@ class CheckPointResponse(BaseModel):
     layer: Optional[str] = None
     layer_uid: Optional[str] = None
     layer_name: Optional[str] = None
+    parent_rule_uid: Optional[str] = None
     parent_layer: Optional[str] = None
     parent_layer_uid: Optional[str] = None
-    parent_rule_uid: Optional[str] = None
     gateway: Optional[str] = None
+    gateway_uid: Optional[str] = None
     source_response: Optional[str] = None
     cluster_member: Optional[str] = None
     from_index: Optional[int] = Field(default=None, alias="from")
@@ -155,7 +161,9 @@ class CheckPointExportBundle(BaseModel):
     domain: Optional[str] = None
     domain_uid: Optional[str] = None
     domain_name: Optional[str] = None
+    domain_type: Optional[str] = None
     gateway: Optional[str] = None
+    gateway_uid: Optional[str] = None
     selected_domain: Optional[str] = None
     selected_domain_uid: Optional[str] = None
     selected_package: Optional[str] = None

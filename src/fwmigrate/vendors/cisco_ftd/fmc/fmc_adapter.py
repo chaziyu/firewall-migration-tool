@@ -186,7 +186,7 @@ class CiscoFMCBundleParser:
 
         def adapt_static_route(item, index, *, device_id, device_name, collection_family,
                                virtual_router_id=None, virtual_router_name=None):
-            gateway = item.get("gateway")
+            gateway = item.get("gateway") if item.get("gateway") is not None else item.get("gatewayAddress")
             if isinstance(gateway, dict) and "object" in gateway:
                 gateway_ref = reference(gateway["object"])
             elif isinstance(gateway, dict) and "literal" in gateway:
@@ -210,7 +210,7 @@ class CiscoFMCBundleParser:
             explicit = [field for field, present in (
                 ("interface", "interfaceName" in item or "interface" in item),
                 ("destination", destination is not None), ("selected_networks", "selectedNetworks" in item),
-                ("gateway", "gateway" in item), ("address_family", "addressFamily" in item),
+                ("gateway", "gateway" in item or "gatewayAddress" in item), ("address_family", "addressFamily" in item),
                 ("metric", "metricValue" in item or "metric" in item),
                 ("sla_monitor", tracking_ref is not None), ("route_tracking", "routeTracking" in item),
                 ("tunneled", "isTunneled" in item),

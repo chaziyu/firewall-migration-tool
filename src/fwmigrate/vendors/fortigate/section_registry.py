@@ -1076,6 +1076,38 @@ register_section(
     )
 )
 
+register_section(SectionSpec(
+    source_path="system sdwan service sla",
+    integer_fields=_fields("id"),
+))
+
+register_section(SectionSpec(
+    source_path="firewall internet-service-name",
+    integer_fields=_fields("internet-service-id"),
+))
+
+register_section(SectionSpec(
+    source_path="firewall DoS-policy",
+    list_fields=_fields("interface", "srcaddr", "dstaddr", "service"),
+    integer_fields=_fields("policyid"),
+    scalar_fields=_fields("status"),
+))
+
+register_section(SectionSpec(
+    source_path="firewall DoS-policy anomaly",
+    integer_fields=_fields("threshold"),
+    scalar_fields=_fields("status", "action", "log", "log-packet"),
+))
+
+register_section(SectionSpec(
+    source_path="firewall shaping-policy",
+    list_fields=_fields("srcintf", "dstintf", "srcaddr", "dstaddr", "service"),
+    integer_fields=_fields("id"),
+    scalar_fields=_fields(
+        "status", "schedule", "traffic-shaper", "traffic-shaper-reverse", "per-ip-shaper"
+    ),
+))
+
 
 # ----------------------------------------------------------------------
 # SSL VPN

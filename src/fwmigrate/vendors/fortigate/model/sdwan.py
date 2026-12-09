@@ -41,6 +41,7 @@ class FGSDWANMember(BaseModel):
 
 
 class FGSDWANHealthCheckSLA(BaseModel):
+    health_check: str | None = None
     id: int | None = None
 
     latency_threshold: int | None = None
@@ -85,6 +86,13 @@ class FGSDWANHealthCheck(BaseModel):
     )
 
 
+class FGSDWANServiceSLA(BaseModel):
+    health_check: str
+    id: int | None = None
+    raw_extra: dict[str, Any] = Field(default_factory=dict)
+    explicit_fields: set[str] = Field(default_factory=set)
+
+
 class FGSDWANService(BaseModel):
     id: int | None = None
 
@@ -117,6 +125,7 @@ class FGSDWANService(BaseModel):
     health_check: list[str] = Field(
         default_factory=list
     )
+    sla: list[FGSDWANServiceSLA] = Field(default_factory=list)
 
     raw_extra: dict[str, Any] = Field(
         default_factory=dict
@@ -124,6 +133,8 @@ class FGSDWANService(BaseModel):
     explicit_fields: set[str] = Field(
         default_factory=set
     )
+
+
 
 
 class FGSDWAN(BaseModel):

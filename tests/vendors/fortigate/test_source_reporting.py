@@ -44,6 +44,84 @@ def test_fortigate_reporter_is_registered_and_keeps_analysis_opaque():
     assert not hasattr(analysis.extracted, "canonical_ir")
 
 
+def test_source_preview_exposes_sla_resolution_dos_state_and_referenced_catalog_only():
+    source = '''config system sdwan
+    config health-check
+        edit probe
+            config sla
+                edit 1
+                    set latency-threshold 60
+                next
+            end
+        next
+    end
+    config service
+        edit 4
+            config sla
+                edit probe
+                    set id 1
+                next
+            end
+        next
+    end
+end
+config firewall DoS-policy
+    edit 7
+        config anomaly
+            edit tcp_syn_flood
+                set status enable
+                set action block
+            next
+        end
+    next
+    edit 8
+    next
+end
+config firewall internet-service-name
+    edit Referenced
+        set internet-service-id 88
+    next
+    edit Unused
+        set internet-service-id 99
+    next
+end
+config firewall shaper traffic-shaper
+    edit forwarded
+        set maximum-bandwidth 500
+        set bandwidth-unit mbps
+    next
+end
+config firewall shaping-policy
+    edit 3
+        set traffic-shaper forwarded
+        set traffic-shaper-reverse missing-shaper
+    next
+end
+config firewall policy
+    edit 12
+        set internet-service enable
+        set internet-service-name Referenced
+    next
+end
+'''
+    reporter = source_reporters.get("fortigate")
+    analysis = reporter.analyze_source(source)
+    preview = reporter.build_preview(analysis)
+    sdwan = preview["sections"]["sdwan"][0]
+    service_sla = sdwan["services"][0]["sla"][0]
+    assert service_sla["resolution_status"] == "Resolved"
+    assert service_sla["target"]["latency_threshold"] == 60
+    assert len(sdwan["health_checks"]) == 1
+    assert preview["sections"]["dos_policy_anomalies"][0]["action_review"] == "Explicit block"
+    assert preview["sections"]["dos_policy_anomalies"][1]["anomaly"] is None
+    assert [row["name"] for row in preview["sections"]["internet_service_names"]] == ["Referenced"]
+    assert preview["sections"]["policies"][0]["internet_service_catalog"][0]["internet_service_id"] == 88
+    shaping = preview["sections"]["shaping_policies"][0]
+    assert shaping["forward_maximum_bandwidth"] == 500
+    assert shaping["forward_bandwidth_unit"] == "mbps"
+    assert "missing-shaper (Missing)" in shaping["reference_status"]
+
+
 def test_fortigate_metrics_are_detailed_without_source_values():
     metrics = SourceReportMetrics()
     analysis = source_reporters.get("fortigate").analyze_source(SOURCE, metrics=metrics)

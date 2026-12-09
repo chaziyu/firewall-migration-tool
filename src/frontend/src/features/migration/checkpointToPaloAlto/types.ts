@@ -3,6 +3,8 @@ import type { DestinationEvidence, MigrationStage } from '../types'
 
 export type CPPANOptions = {
   source_domain: string
+  source_gateway?: string
+  gaia_gateway?: string
   policy_package: string
   access_layer: string
   target_vsys: string

@@ -8,6 +8,7 @@ from pydantic import BaseModel
 
 from .report_values import address_value, policy_nat_entries, policy_nat_review
 from .derived import DerivedViews
+from .relationships.references import ReferenceKind, resolve_internet_service_name, resolve_scoped_reference, resolve_sdwan_service_sla
 from .model.source import FGConfig
 from .validation.index import ValidationIssueIndex
 from .validation.models import ValidationResult
@@ -670,6 +671,18 @@ def build_web_report(
     for item, detail in zip(config.policies, policy_details):
         key = (item.vdom, item.policy_id)
         nat_items = nat.get(key, ())
+        service_catalog = []
+        for direction, names, enabled in (
+            ("Destination", item.internet_service_name or (), item.internet_service),
+            ("Source", item.internet_service_src_name or (), item.internet_service_src),
+        ):
+            for name in names:
+                resolution, target = resolve_internet_service_name(derived.references, vdom=item.vdom, name=name)
+                service_catalog.append({
+                    "direction": direction, "name": name, "enabled": enabled,
+                    "internet_service_id": target.internet_service_id if target else None,
+                    "resolution_status": resolution,
+                })
         policies.append(
             {
                 **detail,
@@ -692,6 +705,7 @@ def build_web_report(
                 "action": item.action,
                 "nat": item.nat,
                 "status": item.status,
+                "internet_service_catalog": service_catalog,
                 "review": _review(
                     policy_nat_review(key, nat_counts, nat_items),
                     _messages(
@@ -881,6 +895,52 @@ def build_web_report(
         for item in derived.broken_references
     ]
 
+    sdwan_rows = _source_rows(config.sdwans, ("vdom", "status", "load_balance_mode", "zones", "members", "health_checks", "services"))
+    for source, sdwan in zip(sdwan_rows, config.sdwans):
+        for rule_row, rule in zip(source.get("services") or (), sdwan.services):
+            for sla_row, sla in zip(rule_row.get("sla") or (), rule.sla):
+                status, target = resolve_sdwan_service_sla(sdwan, sla)
+                sla_row["resolution_status"] = status
+                sla_row["target"] = _source_details(target) if target is not None else None
+
+    internet_service_rows = []
+    seen_services = set()
+    for policy in config.policies:
+        for direction, names in (("Destination", policy.internet_service_name or ()),
+                                 ("Source", policy.internet_service_src_name or ())):
+            for name in names:
+                key = (policy.vdom, name)
+                if key in seen_services:
+                    continue
+                seen_services.add(key)
+                status, target = resolve_internet_service_name(derived.references, vdom=policy.vdom, name=name)
+                internet_service_rows.append({
+                    "name": name, "vdom": policy.vdom,
+                    "internet_service_id": target.internet_service_id if target else None,
+                    "resolution_status": status,
+                })
+
+    shaping_rows = _source_rows(config.shaping_policies, ("policy_id", "order", "vdom", "status", "srcintf", "dstintf", "srcaddr", "dstaddr", "service", "schedule", "traffic_shaper", "traffic_shaper_reverse", "per_ip_shaper"))
+    for row, policy in zip(shaping_rows, config.shaping_policies):
+        related = (
+            ("forward", ReferenceKind.TRAFFIC_SHAPER, policy.traffic_shaper),
+            ("reverse", ReferenceKind.TRAFFIC_SHAPER, policy.traffic_shaper_reverse),
+            ("per_ip", ReferenceKind.PER_IP_SHAPER, policy.per_ip_shaper),
+        )
+        ref_status = []
+        for label, kind, name in related:
+            status, target = resolve_scoped_reference(derived.references, kind=kind, vdom=policy.vdom, name=name)
+            if name:
+                ref_status.append(f"{label}: {name} ({status})")
+            if label == "per_ip":
+                row["per_ip_max_bandwidth"] = target.max_bandwidth if target else None
+                row["per_ip_bandwidth_unit"] = target.bandwidth_unit if target else None
+            else:
+                row[f"{label}_guaranteed_bandwidth"] = target.guaranteed_bandwidth if target else None
+                row[f"{label}_maximum_bandwidth"] = target.maximum_bandwidth if target else None
+                row[f"{label}_bandwidth_unit"] = target.bandwidth_unit if target else None
+        row["reference_status"] = "; ".join(ref_status) or "No shaper references"
+
     source_sections = {
         "zones": _source_rows(config.zones, ("name", "vdom", "members", "description", "intrazone")),
         "user_groups": _source_rows(config.user_groups, ("name", "vdom", "id", "group_type", "members", "matches", "guests",
@@ -891,7 +951,22 @@ def build_web_report(
                                                        "scan_botnet_connections", "extended_log", "replacemsg_group", "entries")),
         "external_resources": _source_rows(config.external_resources, ("name", "vdom", "type", "resource", "comments", "refresh_rate")),
         "service_categories": _source_rows(config.service_categories, ("name", "vdom", "comment")),
-        "sdwan": _source_rows(config.sdwans, ("vdom", "status", "load_balance_mode", "zones", "members", "health_checks", "services")),
+        "sdwan": sdwan_rows,
+        "dos_policies": _source_rows(config.dos_policies, ("policy_id", "vdom", "status", "interface", "srcaddr", "dstaddr", "service", "anomalies")),
+        "shaping_policies": shaping_rows,
+        "internet_service_names": internet_service_rows,
+        "dos_policy_anomalies": [
+            {"policy_id": policy.policy_id, "policy_status": policy.status,
+             "anomaly": anomaly.name if anomaly else None,
+             "anomaly_status": anomaly.status if anomaly else None,
+             "threshold": anomaly.threshold if anomaly else None,
+             "action": anomaly.action if anomaly else None,
+             "action_review": "Explicit block" if anomaly and anomaly.action and anomaly.action.lower() == "block" and "action" in anomaly.explicit_fields else None,
+             "log": anomaly.log if anomaly else None,
+             "log_packet": anomaly.log_packet if anomaly else None, "vdom": policy.vdom}
+            for policy in config.dos_policies
+            for anomaly in (policy.anomalies or (None,))
+        ],
         "ssl_vpn_settings": _source_rows(config.ssl_vpn_settings, ("vdom", "status", "source_interface", "source_address",
             "source_address6", "tunnel_ip_pools", "tunnel_ipv6_pools", "default_portal", "port", "servercert",
             "dns_server1", "dns_server2", "ssl_min_proto_ver", "ssl_max_proto_ver", "auth_timeout", "idle_timeout", "authentication_rules")),

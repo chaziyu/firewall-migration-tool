@@ -116,7 +116,11 @@ def load_checkpoint_input(content: str) -> Tuple[CheckPointExportBundle, ScopeSe
                 command=gaia_command,
                 data=gaia_data,
                 domain=gaia.get("domain") or bundle.domain,
+                domain_uid=gaia.get("domain_uid") or bundle.domain_uid,
+                domain_name=gaia.get("domain_name") or bundle.domain_name,
+                domain_type=gaia.get("domain_type") or bundle.domain_type,
                 gateway=gaia.get("gateway") or bundle.gateway,
+                gateway_uid=gaia.get("gateway_uid"),
                 source_response=gaia.get("source_response"),
                 cluster_member=gaia.get("cluster_member"),
                 collection_status=gaia.get("collection_status", "OK"),
@@ -295,10 +299,10 @@ def _resolve_scope(bundle: CheckPointExportBundle) -> ScopeSelectionResult:
 
 def group_response_pages(
     target: Union[CheckPointExportBundle, List[CheckPointResponse]],
-) -> Dict[Tuple[str, Optional[str], Optional[str], Optional[str], Optional[str]], List[CheckPointResponse]]:
+) -> Dict[Tuple[str, Optional[str], Optional[str], Optional[str], Optional[str], Optional[str]], List[CheckPointResponse]]:
     """Group responses by unique operation signature (command, domain, package, layer, gateway)."""
     responses = target.responses if isinstance(target, CheckPointExportBundle) else target
-    grouped: Dict[Tuple[str, Optional[str], Optional[str], Optional[str], Optional[str]], List[CheckPointResponse]] = {}
+    grouped: Dict[Tuple[str, Optional[str], Optional[str], Optional[str], Optional[str], Optional[str]], List[CheckPointResponse]] = {}
     for resp in responses:
         cmd = canonicalize_command(resp.command)
         key = (
@@ -306,7 +310,8 @@ def group_response_pages(
             resp.domain_uid or resp.domain_name or resp.domain,
             resp.package_uid or resp.package,
             resp.layer_uid or resp.layer,
-            resp.gateway,
+            resp.parent_rule_uid,
+            resp.gateway_uid or resp.gateway,
         )
         grouped.setdefault(key, []).append(resp)
     return grouped
@@ -314,20 +319,37 @@ def group_response_pages(
 
 def build_rulebase_safety_map(
     target: Union[CheckPointExportBundle, List[CheckPointResponse]],
-) -> Dict[Tuple[str, Optional[str], Optional[str], Optional[str], Optional[str]], RulebaseSafetyState]:
+) -> Dict[Tuple[str, Optional[str], Optional[str], Optional[str], Optional[str], Optional[str]], RulebaseSafetyState]:
     """Validate every grouped response before any rule transformation occurs."""
-    safety: Dict[Tuple[str, Optional[str], Optional[str], Optional[str], Optional[str]], RulebaseSafetyState] = {}
+    safety: Dict[Tuple[str, Optional[str], Optional[str], Optional[str], Optional[str], Optional[str]], RulebaseSafetyState] = {}
+    bundle = target if isinstance(target, CheckPointExportBundle) else None
     for key, pages in group_response_pages(target).items():
         valid, reason = validate_pagination(pages)
         reasons = [] if valid else ["incomplete-pagination", str(reason)]
         if any(not collection_status_is_success(page.collection_status) for page in pages):
             valid = False
             reasons.extend(["collection-error", "failed-source-command"])
+        if bundle:
+            command, domain, package, layer, parent_rule_uid, gateway = key
+            for manifest in bundle.collection_completeness.values():
+                manifest_scope = (
+                    manifest.domain_uid or manifest.domain_name or manifest.domain,
+                    manifest.package_uid or manifest.package_name or manifest.package,
+                    manifest.layer_uid or manifest.layer_name or manifest.layer,
+                    manifest.parent_rule_uid,
+                    manifest.gateway_uid or manifest.gateway,
+                )
+                if manifest.command == command and all(
+                    not left or not right or left == right
+                    for left, right in zip((domain, package, layer, parent_rule_uid, gateway), manifest_scope)
+                ) and (not manifest.complete or not collection_status_is_success(manifest.status)):
+                    valid = False
+                    reasons.extend(["manifest-incomplete", manifest.error_code or manifest.error_message or manifest.status.value])
         safety[key] = RulebaseSafetyState(complete=valid, reasons=list(dict.fromkeys(reasons)))
     return safety
 
 
-def validate_pagination(pages: List[CheckPointResponse]) -> Tuple[bool, Optional[str]]:
+def validate_pagination(pages: List[CheckPointResponse], *, require_complete: bool = True) -> Tuple[bool, Optional[str]]:
     """
     Validate that a sequence of response pages forms a complete, contiguous range.
     Returns (True, None) if complete, or (False, reason) if incomplete or inconsistent.
@@ -355,7 +377,7 @@ def validate_pagination(pages: List[CheckPointResponse]) -> Tuple[bool, Optional
 
     if total == 0 and len(pages) == 1:
         page = pages[0]
-        payload = page.data.get("objects", page.data.get("rulebase"))
+        payload = page.data.get("objects", page.data.get("rulebase", page.data.get(page.expected_response_shape)))
         if payload in ([], {}):
             # R81 commands may encode an empty native range as 1..0 (and some
             # exported bundles use 0..0). Both are legitimate empty success.
@@ -402,9 +424,13 @@ def validate_pagination(pages: List[CheckPointResponse]) -> Tuple[bool, Optional
             expected_count = t - f + 1
             if actual_count != expected_count:
                 return False, "Rulebase pagination metadata does not match native payload count"
+        elif page.expected_response_shape and isinstance(page.data.get(page.expected_response_shape), list):
+            actual_count = len(page.data[page.expected_response_shape])
+            if actual_count != t - f + 1:
+                return False, "Pagination metadata does not match payload count"
         expected_from = t + 1
 
-    if total is not None and (expected_from - 1) < total:
+    if require_complete and total is not None and (expected_from - 1) < total:
         return False, f"Incomplete pagination: collected up to {expected_from - 1} of total {total}"
 
     return True, None

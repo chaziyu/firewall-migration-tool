@@ -12,7 +12,7 @@ from time import perf_counter
 from flask import jsonify, request, send_file
 from werkzeug.exceptions import HTTPException, RequestEntityTooLarge
 
-from fwmigrate.collection import CollectionStatus, source_collectors
+from fwmigrate.collection import CollectionError, CollectionStatus, source_collectors
 from fwmigrate.collection.snapshot import MAX_BYTES, make_snapshot, parse_snapshot
 from fwmigrate.source_reporting import (
     ExcelExportMetrics,
@@ -327,6 +327,10 @@ def register_source_routes(app, collector_registry=None) -> None:
             return jsonify({'success': True, 'status': 'CONNECTED'})
         except HTTPException:
             raise
+        except CollectionError:
+            if collector.vendor_id == 'cisco_asa':
+                return jsonify({'success': False, 'error': 'ASA connection or configuration-read authorization failed.'}), 502
+            return jsonify({'success': False, 'error': 'Connection failed. Check the device and credentials.'}), 502
         except Exception:
             return jsonify({'success': False, 'error': 'Connection failed. Check the device and credentials.'}), 502
 
@@ -350,13 +354,17 @@ def register_source_routes(app, collector_registry=None) -> None:
             analysis = reporter.analyze_source(snapshot['source_text'])
             return jsonify({
                 'success': True,
-                'collection': {'vendor': source.vendor_id, 'method': source.method, 'status': source.status.value,
+                'collection': {'vendor': source.vendor_id, 'method': source.method, 'status': snapshot['status'],
                                'parts': snapshot['parts'], 'warnings': snapshot['warnings']},
                 'preview': normalize_web_report(reporter.build_preview(analysis), source.vendor_id, copy=False),
                 'snapshot': snapshot,
             })
         except HTTPException:
             raise
+        except CollectionError:
+            if collector.vendor_id == 'cisco_asa':
+                return jsonify({'success': False, 'error': 'ASA rejected or could not verify a configuration read.'}), 502
+            return jsonify({'success': False, 'error': 'Collection or extraction failed. Check the device configuration and connection.'}), 502
         except Exception:
             return jsonify({'success': False, 'error': 'Collection or extraction failed. Check the device configuration and connection.'}), 502
 

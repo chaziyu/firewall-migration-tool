@@ -175,3 +175,32 @@ def test_web_cp_to_fg_rejects_tampered_artifact(cp_fg_client):
     tampered["command_text"] += "\nconfig firewall address\nend"
     resp = client.post(PREFIX + "/commands", json={"artifact": tampered})
     assert resp.status_code == 400
+
+
+def test_partial_checkpoint_bundle_remains_reportable_but_blocks_conversion(cp_fg_client):
+    client, payload = cp_fg_client
+    source = json.loads(payload["source"]["source_text"])
+    source["collection_completeness"] = {
+        "access": {
+            "command": "show-access-rulebase", "package": "Standard", "layer": "Network",
+            "status": "API_ERROR", "complete": False, "error_message": "A rulebase page failed.",
+        }
+    }
+    partial_text = json.dumps(source)
+    partial_payload = {**payload, "source": {**payload["source"], "source_text": partial_text}}
+
+    review = client.post(PREFIX + "/design/prepare", json=partial_payload)
+    assert review.status_code == 200, review.get_json()
+    assert any("SOURCE_COLLECTION_INCOMPLETE" in row["blockers"] for row in review.get_json()["report"]["items"])
+    approve = client.post(PREFIX + "/design/approve", json={
+        **partial_payload,
+        "draft": review.get_json()["draft"],
+        "selected_items": [row["key"] for row in review.get_json()["report"]["items"]],
+    })
+    assert approve.status_code == 400
+
+    excel = client.post("/api/extract/excel", json={
+        "source_vendor": "checkpoint", "source": partial_payload["source"],
+    })
+    assert excel.status_code == 200
+    assert excel.data.startswith(b"PK")

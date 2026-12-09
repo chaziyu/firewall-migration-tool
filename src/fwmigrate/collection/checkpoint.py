@@ -42,6 +42,7 @@ class CheckPointCollector:
         {"name": "package", "label": "Policy package", "type": "text", "required": False},
         {"name": "layer", "label": "Access layer", "type": "text", "required": False},
         {"name": "gateway", "label": "Gateway", "type": "text", "required": False},
+        {"name": "gaia_member", "label": "Gaia cluster member", "type": "text", "required": False},
         {"name": "gaia_host", "label": "Gaia SSH host (optional)", "type": "text", "required": False},
         {"name": "gaia_port", "label": "Gaia SSH port", "type": "number", "required": False, "default": 22},
         {"name": "gaia_username", "label": "Gaia username", "type": "text", "required": False},
@@ -54,7 +55,7 @@ class CheckPointCollector:
         self.command_registry = R81_COMMAND_REGISTRY if command_registry is None else command_registry
 
     def validate_options(self, connection):
-        options = validate_connection(connection, port=443, optional=("domain", "package", "layer", "gateway", "gaia_host", "gaia_username", "gaia_password"))
+        options = validate_connection(connection, port=443, optional=("domain", "package", "layer", "gateway", "gaia_member", "gaia_host", "gaia_username", "gaia_password"))
         options["verify_tls"] = connection.get("verify_tls", True)
         if not isinstance(options["verify_tls"], bool):
             raise ValueError("verify_tls must be a boolean.")
@@ -86,6 +87,8 @@ class CheckPointCollector:
                 raise CollectionError("Check Point login did not return a session ID.")
             session.headers["X-chkp-sid"] = sid
             session._fwmigrate_api_version = login_data.get("api-server-version")
+            domain = login_data.get("domain") if isinstance(login_data.get("domain"), dict) else {}
+            session._fwmigrate_domain = sanitize_source_attributes(domain)
             return session, base
         except Exception as exc:
             session.close()
@@ -118,10 +121,15 @@ class CheckPointCollector:
         parts = []
         layer_states = {}
         try:
+            login_domain = getattr(session, "_fwmigrate_domain", {})
+            bundle.domain_uid = login_domain.get("uid")
+            bundle.domain_name = login_domain.get("name")
+            bundle.domain_type = login_domain.get("type")
+            bundle.selected_domain_uid = bundle.domain_uid if options["domain"] else None
             for command, spec in self.command_registry.items():
                 selectors = self._plan_selectors(command, spec, bundle, options)
                 if not selectors and spec.required:
-                    scope = self._response_scope(spec, options)
+                    scope = self._response_scope(spec, options, bundle=bundle)
                     bundle.collection_completeness[self._operation_key(command, scope)] = CollectionCompletenessRecord(
                         command=command, status=CPStatus.NOT_ATTEMPTED, complete=False,
                         error_message="Required operation could not be scheduled because its selector was unavailable.",
@@ -129,21 +137,31 @@ class CheckPointCollector:
                     )
                     parts.append(CollectionPart(command, CPStatus.NOT_ATTEMPTED.value, False))
                 for selector in selectors:
+                    if command == "show-access-rulebase" and selector:
+                        identity = self._layer_identity(options["domain"] or None, selector[1], bundle)
+                        if identity and layer_states.get(identity) in {"in_progress", "complete"}:
+                            continue
                     self._collect_command(session, base, command, spec, selector, bundle, parts, options, layer_states)
                 if command == "show-domains" and not options["domain"]:
-                    domains = _discovered_domains(bundle)
+                    domains = _domain_inventory(bundle)
                     if len(domains) > 1:
-                        raise CollectionError(
-                            "Multiple Check Point management Domains were discovered. "
-                            "Select a Domain explicitly before collection."
-                        )
+                        options = dict(options, _domain_ambiguous=True)
                     if len(domains) == 1:
                         resolved_options = dict(options)
-                        resolved_options["domain"] = domains[0]
+                        resolved_options["domain"] = domains[0].get("name") or domains[0].get("uid")
                         self._close(session, base)
                         session, base = self._open(resolved_options)
                         options = resolved_options
-                        bundle.selected_domain = domains[0]
+                        bundle.selected_domain = resolved_options["domain"]
+                        bundle.selected_domain_uid = domains[0].get("uid")
+                        bundle.domain_name = domains[0].get("name")
+                        bundle.domain_type = domains[0].get("type")
+                    elif not domains:
+                        discovery = next((item for item in bundle.responses if item.command == "show-domains"), None)
+                        if discovery and collection_status_is_success(discovery.collection_status):
+                            bundle.collection_scope = "standalone"
+                        else:
+                            options = dict(options, _domain_unknown=True)
             if options["gaia_host"]:
                 self._collect_gaia(options, bundle, parts)
         finally:
@@ -173,6 +191,52 @@ class CheckPointCollector:
 
     @staticmethod
     def _plan_selectors(command, spec, bundle, options):
+        if command == "show-domains":
+            return [] if options["domain"] else [None]
+        if spec.scope_type == "GLOBAL" and command != "show-domains":
+            selected = CheckPointCollector._inventory_object(bundle, "show-domains", options["domain"])
+            is_global = (selected and str(selected.get("type", "")).casefold() == "global-domain") or (
+                bundle.domain_type == "global-domain" and options.get("domain") == (bundle.domain_name or bundle.domain)
+            )
+            if not is_global:
+                return []
+        if spec.scope_type != "GLOBAL" and not options.get("domain"):
+            if options.get("_domain_ambiguous") or options.get("_domain_unknown"):
+                return []
+        if command == "show-threat-rulebase":
+            packages = [item for response in bundle.responses if response.command == "show-packages"
+                        and (not options.get("domain") or response.domain in (None, options["domain"]))
+                        for item in response.data.get("objects", []) if isinstance(item, dict)
+                        and (not options.get("package") or options["package"] in {item.get("uid"), item.get("name")})]
+            references = [ref for package in packages for ref in package.get("threat-layers", [])]
+            by_uid = {item.get("uid"): item for response in bundle.responses if response.command == "show-threat-layers"
+                      for item in response.data.get("threat-layers", []) if isinstance(item, dict) and item.get("uid")}
+            selectors = []
+            for reference in references:
+                layer = reference if isinstance(reference, dict) else by_uid.get(reference, {})
+                name = layer.get("name") or layer.get("uid")
+                if name and not any(existing.get("name") == name for existing in selectors):
+                    selectors.append({"name": name, "_layer_uid": layer.get("uid")})
+            if not selectors and not options.get("package"):
+                selectors = [{"name": item.get("name") or item.get("uid"), "_layer_uid": item.get("uid")}
+                             for response in bundle.responses if response.command == "show-threat-layers"
+                             for item in response.data.get("threat-layers", [])
+                             if isinstance(item, dict) and (item.get("name") or item.get("uid"))]
+            return selectors
+        if command == "show-threat-rule-exception-rulebase":
+            selectors = []
+            for response in bundle.responses:
+                if response.command != "show-threat-rulebase" or not response.layer:
+                    continue
+                from fwmigrate.vendors.checkpoint.rulebase import flatten_rulebase
+                for rule, _section in flatten_rulebase(response.data.get("rulebase", [])):
+                    if not isinstance(rule, dict) or rule.get("type") in {"threat-section", "access-section"}:
+                        continue
+                    rule_name = rule.get("uid") or rule.get("name") or rule.get("rule-number")
+                    if rule_name is not None:
+                        selectors.append({"name": response.layer, "rule_name": rule_name,
+                                          "_layer_uid": response.layer_uid, "_rule_uid": rule.get("uid")})
+            return selectors
         if spec.scope_type == "PACKAGE":
             selected = options["package"]
             inventory_command, selector_key = "show-packages", "package"
@@ -182,6 +246,19 @@ class CheckPointCollector:
         else:
             return [None]
         if selected:
+            if spec.scope_type == "ACCESS_LAYER" and options.get("package"):
+                package = CheckPointCollector._inventory_object(bundle, "show-packages", options["package"])
+                layer = CheckPointCollector._inventory_object(bundle, inventory_command, selected)
+                references = package.get("access-layers", package.get("access_layers", [])) if package else []
+                identities = {selected}
+                if layer:
+                    identities.update(value for value in (layer.get("uid"), layer.get("name")) if value)
+                if not isinstance(references, list) or not any(
+                    (reference in identities if isinstance(reference, str) else
+                     isinstance(reference, dict) and bool(identities & {reference.get("uid"), reference.get("name")}))
+                    for reference in references
+                ):
+                    return []
             return [(selector_key, selected)]
         if spec.scope_type == "ACCESS_LAYER" and options["package"]:
             package = next((item for response in bundle.responses if response.command == "show-packages"
@@ -209,14 +286,14 @@ class CheckPointCollector:
         return [
             (selector_key, item["name"])
             for response in bundle.responses if response.command == inventory_command
-            for item in response.data.get("objects", [])
+            for item in response.data.get("objects", response.data.get("threat-layers", []))
             if isinstance(item, dict) and item.get("name")
         ]
 
     def _collect_command(self, session, base, command, spec, selector, bundle, parts, options, layer_states,
                          parent_layer_uid=None, parent_rule_uid=None, seen_inline=None):
         offset = 0
-        scope = self._response_scope(spec, options, selector)
+        scope = self._response_scope(spec, options, selector, bundle)
         operation_key = self._operation_key(command, scope)
         page_records = []
         inline_entries = []
@@ -226,10 +303,16 @@ class CheckPointCollector:
             if identity:
                 layer_states[identity] = "in_progress"
         for page in range(100):
-            payload = {"limit": 500, "offset": offset} if spec.pagination_required else {}
+            payload = {"limit": spec.page_limit, "offset": offset} if spec.pagination_required else {}
             if spec.details_level_full:
                 payload["details-level"] = "full"
-            if selector:
+            if spec.use_object_dictionary and self._supports_api_version(
+                getattr(session, "_fwmigrate_api_version", None), spec.minimum_api_version
+            ):
+                payload["use-object-dictionary"] = True
+            if isinstance(selector, dict):
+                payload.update({key: value for key, value in selector.items() if not key.startswith("_")})
+            elif selector:
                 payload[selector[0]] = selector[1]
             try:
                 response = session.post(base + command, json=payload, timeout=(15, 60), allow_redirects=False)
@@ -242,27 +325,42 @@ class CheckPointCollector:
                 items = data[spec.expected_response_shape]
                 if not isinstance(items, list):
                     raise CollectionError("Check Point returned an unexpected item list.")
+                if spec.pagination_required and any(data.get(key) is None for key in ("from", "to", "total")):
+                    raise CollectionError("Check Point paginated response is missing native pagination metadata.")
                 status = CPStatus.SUCCESS_WITH_DATA if items else CPStatus.SUCCESS_EMPTY
-                total = data.get("total", len(items))
-                record = CheckPointResponse(command=command, data=sanitize_source_attributes(data), **scope,
+                response_scope = {key: value for key, value in scope.items() if key != "parent_rule_uid"}
+                record = CheckPointResponse(command=command, data=sanitize_source_attributes(data), **response_scope,
                                             scope_type=spec.scope_type.lower(),
-                                            parent_layer_uid=parent_layer_uid, parent_rule_uid=parent_rule_uid,
+                                            parent_layer_uid=parent_layer_uid,
+                                            parent_rule_uid=scope.get("parent_rule_uid") or parent_rule_uid,
                                             collection_status=status, object_count=len(items),
-                                            from_index=data.get("from", offset + 1), to_index=data.get("to", offset + len(items)), total=total)
+                                            from_index=data.get("from"), to_index=data.get("to"), total=data.get("total"),
+                                            expected_response_shape=spec.expected_response_shape)
                 bundle.responses.append(record)
                 page_records.append(record)
                 inline_entries.extend(items)
                 parts.append(CollectionPart(command, status.value, True, len(items)))
-                to_index = data.get("to", offset + len(items))
-                bundle.collection_completeness[operation_key] = CollectionCompletenessRecord(command=command, status=status, complete=True, object_count=to_index, **scope)
-                if not spec.pagination_required or to_index >= total:
+                to_index = data.get("to")
+                if spec.pagination_required:
+                    valid, _ = validate_pagination(page_records, require_complete=False)
+                    if not valid:
+                        raise CollectionError("Check Point pagination metadata is inconsistent.")
+                if not spec.pagination_required or to_index >= data["total"]:
                     valid, _ = validate_pagination(page_records)
                     if not valid:
                         bundle.collection_completeness[operation_key].complete = False
                         bundle.collection_completeness[operation_key].status = CPStatus.API_ERROR
                         bundle.collection_completeness[operation_key].error_message = "Pagination metadata is inconsistent."
                         parts.append(CollectionPart(command, CPStatus.API_ERROR.value, False))
+                        if command == "show-access-rulebase" and selector and identity:
+                            layer_states[identity] = "failed"
                     elif command == "show-access-rulebase":
+                        if identity:
+                            layer_states[identity] = "complete"
+                        bundle.collection_completeness[operation_key] = CollectionCompletenessRecord(
+                            command=command, status=status, complete=True,
+                            object_count=sum(page.object_count or 0 for page in page_records), **scope,
+                        )
                         root_uid = next((item.data.get("uid") for item in page_records if item.data.get("uid")), None)
                         for rule in self._inline_references(inline_entries):
                             reference = rule.get("inline-layer")
@@ -302,6 +400,11 @@ class CheckPointCollector:
                                         item.collection_warnings.append(encoded_parent)
                             # Response pages remain unique by layer for pagination grouping.
                             # Keep every shared-layer parent edge in the existing evidence field.
+                    else:
+                        bundle.collection_completeness[operation_key] = CollectionCompletenessRecord(
+                            command=command, status=status, complete=True,
+                            object_count=sum(page.object_count or 0 for page in page_records), **scope,
+                        )
                     return
                 if not items:
                     raise CollectionError("Check Point pagination stopped early.")
@@ -328,19 +431,75 @@ class CheckPointCollector:
         bundle.collection_completeness[operation_key] = CollectionCompletenessRecord(command=command, status=CPStatus.API_ERROR, complete=False, error_message="Pagination page limit exceeded.", **scope)
 
     @staticmethod
-    def _response_scope(spec, options, selector=None):
+    def _response_scope(spec, options, selector=None, bundle=None):
         scope = {}
-        if spec.scope_type != "GLOBAL":
-            scope["domain"] = options["domain"] or None
+        selected_domain = options["domain"] or None
+        domain_obj = CheckPointCollector._inventory_object(bundle, "show-domains", selected_domain)
+        if spec.scope_type != "GLOBAL" or (spec.command != "show-domains" and options.get("domain")):
+            scope["domain"] = selected_domain
+            if domain_obj:
+                scope.update(domain_uid=domain_obj.get("uid"), domain_name=domain_obj.get("name"),
+                             domain_type=domain_obj.get("type"))
+            elif bundle and selected_domain and selected_domain == (bundle.selected_domain or bundle.domain_name or bundle.domain):
+                scope.update(domain_uid=bundle.selected_domain_uid or bundle.domain_uid,
+                             domain_name=bundle.domain_name, domain_type=bundle.domain_type)
         if spec.scope_type == "PACKAGE":
-            scope["package"] = (selector[1] if selector else options["package"]) or None
+            selected = (selector[1] if selector else options["package"]) or None
+            package = CheckPointCollector._inventory_object(bundle, "show-packages", selected)
+            scope.update(package=selected, package_uid=package.get("uid") if package else None,
+                         package_name=package.get("name") if package else None)
         elif spec.scope_type == "ACCESS_LAYER":
-            scope["layer"] = (selector[1] if selector else options["layer"]) or None
+            selected = (selector[1] if selector else options["layer"]) or None
+            layer = CheckPointCollector._inventory_object(bundle, "show-access-layers", selected)
+            scope.update(layer=selected, layer_uid=layer.get("uid") if layer else None,
+                         layer_name=layer.get("name") if layer else None)
+            if options.get("package"):
+                package = CheckPointCollector._inventory_object(bundle, "show-packages", options["package"])
+                scope.update(package=options["package"], package_uid=package.get("uid") if package else None,
+                             package_name=package.get("name") if package else None)
+        elif spec.scope_type in {"THREAT_LAYER", "THREAT_EXCEPTION"}:
+            selected = selector.get("name") if isinstance(selector, dict) else None
+            layer = CheckPointCollector._inventory_object(bundle, "show-threat-layers", selected)
+            scope.update(layer=selected, layer_uid=(selector.get("_layer_uid") if isinstance(selector, dict) else None) or (layer.get("uid") if layer else None),
+                         layer_name=selected)
+            if options.get("package"):
+                package = CheckPointCollector._inventory_object(bundle, "show-packages", options["package"])
+                scope.update(package=options["package"], package_uid=package.get("uid") if package else None,
+                             package_name=package.get("name") if package else None)
+            if isinstance(selector, dict):
+                scope["parent_rule_uid"] = selector.get("_rule_uid")
+        if options.get("gateway"):
+            gateway = CheckPointCollector._inventory_object(bundle, "show-gateways-and-servers", options["gateway"])
+            scope["gateway"] = options["gateway"]
+            if gateway:
+                scope["gateway_uid"] = gateway.get("uid")
         return scope
 
     @staticmethod
+    def _inventory_object(bundle, command, identity):
+        if not bundle or not identity:
+            return None
+        matches = [
+            item for response in bundle.responses if response.command == command
+            for item in response.data.get("objects", response.data.get("threat-layers", []))
+            if isinstance(item, dict) and identity in {item.get("uid"), item.get("name")}
+        ]
+        return matches[0] if len(matches) == 1 else None
+
+    @staticmethod
+    def _supports_api_version(actual, minimum):
+        if not actual or not minimum:
+            return False
+        def parts(value):
+            match = re.search(r"\d+(?:\.\d+)*", str(value))
+            return tuple(int(piece) for piece in match.group(0).split(".")) if match else ()
+        version, required = parts(actual), parts(minimum)
+        width = max(len(version), len(required))
+        return bool(version and required and version + (0,) * (width - len(version)) >= required + (0,) * (width - len(required)))
+
+    @staticmethod
     def _operation_key(command, scope):
-        identity = "|".join(f"{key}={scope[key]}" for key in ("domain", "package", "layer", "gateway") if scope.get(key))
+        identity = "|".join(f"{key}={scope[key]}" for key in ("domain_uid", "domain", "package_uid", "package", "layer_uid", "layer", "parent_rule_uid", "gateway_uid", "gateway") if scope.get(key))
         return f"{command}|{identity}" if identity else command
 
     @staticmethod
@@ -404,6 +563,23 @@ class CheckPointCollector:
         parts.append(CollectionPart(command, CPStatus.NOT_ATTEMPTED.value, False))
 
     def _collect_gaia(self, options, bundle, parts):
+        gateway = self._inventory_object(bundle, "show-gateways-and-servers", options.get("gateway"))
+        if not gateway:
+            self._record_gaia_identity_failure(bundle, parts, options, CPStatus.NOT_ATTEMPTED, "Gaia collection requires a uniquely selected management gateway or cluster member.")
+            return
+        members = gateway.get("members", []) if isinstance(gateway, dict) else []
+        selected_member = next((item for item in members if isinstance(item, dict)
+                                and options.get("gaia_member") in {item.get("uid"), item.get("name")}), None)
+        if options.get("gaia_member") and selected_member is None:
+            self._record_gaia_identity_failure(bundle, parts, options, CPStatus.NOT_ATTEMPTED, "Selected Gaia member is not a documented member of the management cluster.")
+            return
+        if "cluster" in str(gateway.get("type", "")).casefold() and not options.get("gaia_member"):
+            self._record_gaia_identity_failure(bundle, parts, options, CPStatus.NOT_ATTEMPTED, "Select a cluster member before collecting Gaia configuration.")
+            return
+        target = (selected_member.get("name") if selected_member else None) or gateway.get("name") or options.get("gateway")
+        if not target:
+            self._record_gaia_identity_failure(bundle, parts, options, CPStatus.NOT_ATTEMPTED, "Selected management device has no verified hostname identity.")
+            return
         connection = None
         try:
             connection = self.gaia_connection_factory(
@@ -422,7 +598,6 @@ class CheckPointCollector:
             bundle.gaia_responses.append({
                 "command": "gaia/show-configuration",
                 "data": {"cli_text": ""},
-                "gateway": options["gateway"] or None,
                 "collection_status": CPStatus.TRANSPORT_ERROR.value,
                 "error": "Gaia SSH collection failed.",
             })
@@ -430,6 +605,33 @@ class CheckPointCollector:
             return
 
         try:
+            try:
+                identity_text = connection.send_command("show hostname", read_timeout=30)
+                if len(identity_text.encode("utf-8")) > 100_000:
+                    raise CollectionError("Gaia identity output exceeds the size limit.")
+                safe_identity = sanitize_raw_text(identity_text)
+                actual = _gaia_hostname(safe_identity)
+            except Exception:
+                self._record_gaia_identity_failure(bundle, parts, options, CPStatus.TRANSPORT_ERROR, "Gaia device identity could not be verified.")
+                return
+            if not actual or actual.casefold() != target.casefold():
+                bundle.gaia_responses.append({
+                    "command": "gaia/identity",
+                    "data": {"command_output": safe_identity},
+                    "domain": bundle.selected_domain or bundle.domain_name or bundle.domain,
+                    "domain_uid": bundle.selected_domain_uid or bundle.domain_uid,
+                    "domain_name": bundle.domain_name,
+                    "gateway": options.get("gateway"),
+                    "gateway_uid": gateway.get("uid"),
+                    "cluster_member": options.get("gaia_member"),
+                    "scope_type": "gateway",
+                    "collection_status": CPStatus.API_ERROR.value,
+                    "error": "Gaia identity did not match the selected management device.",
+                })
+                parts.append(CollectionPart("gaia/identity", CPStatus.API_ERROR.value, False))
+                return
+            options = dict(options, _verified_gaia_gateway=target, _verified_gateway_uid=gateway.get("uid"),
+                           _verified_cluster_member=options.get("gaia_member"))
             self._collect_gaia_command(
                 connection, "gaia/show-configuration", "show configuration",
                 bundle, parts, options, data_key="cli_text",
@@ -441,6 +643,18 @@ class CheckPointCollector:
                 )
         finally:
             connection.disconnect()
+
+    @staticmethod
+    def _record_gaia_identity_failure(bundle, parts, options, status, message):
+        bundle.gaia_responses.append({
+            "command": "gaia/identity", "data": {"command_output": ""},
+            "domain": bundle.selected_domain or bundle.domain_name or bundle.domain,
+            "domain_uid": bundle.selected_domain_uid or bundle.domain_uid,
+            "domain_name": bundle.domain_name,
+            "gateway": options.get("gateway"), "cluster_member": options.get("gaia_member"),
+            "scope_type": "gateway", "collection_status": status.value, "error": message,
+        })
+        parts.append(CollectionPart("gaia/identity", status.value, False))
 
     @staticmethod
     def _collect_gaia_command(
@@ -456,7 +670,12 @@ class CheckPointCollector:
                 bundle.gaia_responses.append({
                     "command": source_command,
                     "data": {data_key: ""},
-                    "gateway": options["gateway"] or None,
+                    "domain": bundle.selected_domain or bundle.domain_name or bundle.domain,
+                    "domain_uid": bundle.selected_domain_uid or bundle.domain_uid,
+                    "domain_name": bundle.domain_name,
+                    "gateway": options.get("_verified_gaia_gateway"),
+                    "gateway_uid": options.get("_verified_gateway_uid"),
+                    "cluster_member": options.get("_verified_cluster_member"),
                     "scope_type": "gateway",
                     "parser_consumer": "gaia-config" if data_key == "cli_text" else "source-inventory",
                     "expected_response_shape": data_key,
@@ -470,7 +689,12 @@ class CheckPointCollector:
             bundle.gaia_responses.append({
                 "command": source_command,
                 "data": {data_key: safe_content},
-                "gateway": options["gateway"] or None,
+                "domain": bundle.selected_domain or bundle.domain_name or bundle.domain,
+                "domain_uid": bundle.selected_domain_uid or bundle.domain_uid,
+                "domain_name": bundle.domain_name,
+                    "gateway": options.get("_verified_gaia_gateway"),
+                    "gateway_uid": options.get("_verified_gateway_uid"),
+                    "cluster_member": options.get("_verified_cluster_member"),
                 "scope_type": "gateway",
                 "parser_consumer": "gaia-config" if data_key == "cli_text" else "source-inventory",
                 "expected_response_shape": data_key,
@@ -485,7 +709,12 @@ class CheckPointCollector:
             bundle.gaia_responses.append({
                 "command": source_command,
                 "data": {data_key: ""},
-                "gateway": options["gateway"] or None,
+                "domain": bundle.selected_domain or bundle.domain_name or bundle.domain,
+                "domain_uid": bundle.selected_domain_uid or bundle.domain_uid,
+                "domain_name": bundle.domain_name,
+                "gateway": options.get("_verified_gaia_gateway"),
+                "gateway_uid": options.get("_verified_gateway_uid"),
+                "cluster_member": options.get("_verified_cluster_member"),
                 "scope_type": "gateway",
                 "parser_consumer": "gaia-config" if data_key == "cli_text" else "source-inventory",
                 "expected_response_shape": data_key,
@@ -535,6 +764,13 @@ def _collector_version():
         return None
 
 
+def _gaia_hostname(content):
+    lines = [line.strip() for line in str(content).splitlines() if line.strip()]
+    if len(lines) == 1:
+        return lines[0].split(":", 1)[1].strip() if lines[0].lower().startswith("hostname:") else lines[0]
+    return None
+
+
 def _collection_stats(bundle):
     management = tuple(bundle.collection_completeness.values())
     gaia = tuple(bundle.gaia_responses)
@@ -557,6 +793,11 @@ def _collection_stats(bundle):
 
 
 def _discovered_domains(bundle):
+    return tuple(item.get("name") or item.get("uid") for item in _domain_inventory(bundle)
+                 if item.get("name") or item.get("uid"))
+
+
+def _domain_inventory(bundle):
     result = []
     for response in bundle.responses:
         if response.command != "show-domains":
@@ -564,9 +805,9 @@ def _discovered_domains(bundle):
         for item in response.data.get("objects", []):
             if not isinstance(item, dict):
                 continue
-            identity = item.get("name") or item.get("uid")
-            if identity and identity not in result:
-                result.append(str(identity))
+            identity = item.get("uid") or item.get("name")
+            if identity and all((entry.get("uid") or entry.get("name")) != identity for entry in result):
+                result.append(item)
     return tuple(result)
 
 

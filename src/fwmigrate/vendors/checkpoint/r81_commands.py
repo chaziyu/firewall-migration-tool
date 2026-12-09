@@ -19,11 +19,14 @@ class R81CommandSpec:
     pagination_required: bool = True
     required: bool = False
     details_level_full: bool = False
+    page_limit: int = 500
+    use_object_dictionary: bool = False
+    minimum_api_version: str | None = None
 
 
 R81_COMMAND_REGISTRY: Dict[str, R81CommandSpec] = {
     # Management/domain and gateway inventory.
-    "show-domains": R81CommandSpec("show-domains", scope_type="GLOBAL", required=True),
+    "show-domains": R81CommandSpec("show-domains", scope_type="GLOBAL", required=False),
     "show-gateways-and-servers": R81CommandSpec("show-gateways-and-servers", required=True, details_level_full=True),
     "show-simple-gateways": R81CommandSpec("show-simple-gateways", details_level_full=True),
     "show-simple-clusters": R81CommandSpec("show-simple-clusters", details_level_full=True),
@@ -64,7 +67,7 @@ R81_COMMAND_REGISTRY: Dict[str, R81CommandSpec] = {
     # Time and policy metadata.
     "show-times": R81CommandSpec("show-times", details_level_full=True),
     "show-time-groups": R81CommandSpec("show-time-groups", details_level_full=True),
-    "show-packages": R81CommandSpec("show-packages", required=True),
+    "show-packages": R81CommandSpec("show-packages", required=True, details_level_full=True),
     "show-access-layers": R81CommandSpec("show-access-layers", details_level_full=True),
     "show-global-assignments": R81CommandSpec("show-global-assignments", scope_type="GLOBAL"),
     # Application/identity inventory currently collected by the R81 path.
@@ -86,20 +89,25 @@ R81_COMMAND_REGISTRY: Dict[str, R81CommandSpec] = {
     # Threat Prevention / rulebases.
     "show-threat-profiles": R81CommandSpec("show-threat-profiles", details_level_full=True),
     "show-access-rulebase": R81CommandSpec(
-        "show-access-rulebase", expected_response_shape="rulebase", scope_type="ACCESS_LAYER", required=True
+        "show-access-rulebase", expected_response_shape="rulebase", scope_type="ACCESS_LAYER", required=True,
+        details_level_full=True, use_object_dictionary=True, minimum_api_version="1.8"
     ),
     "show-nat-rulebase": R81CommandSpec(
-        "show-nat-rulebase", expected_response_shape="rulebase", scope_type="PACKAGE", required=True
+        "show-nat-rulebase", expected_response_shape="rulebase", scope_type="PACKAGE", required=True,
+        details_level_full=True, use_object_dictionary=True, minimum_api_version="1.8"
     ),
+    "show-threat-layers": R81CommandSpec("show-threat-layers", expected_response_shape="threat-layers", details_level_full=True),
     "show-threat-rulebase": R81CommandSpec(
-        "show-threat-rulebase", expected_response_shape="rulebase", scope_type="PACKAGE"
+        "show-threat-rulebase", expected_response_shape="rulebase", scope_type="THREAT_LAYER", details_level_full=True,
+        use_object_dictionary=True, minimum_api_version="1.8"
     ),
     "show-threat-rule-exception-rulebase": R81CommandSpec(
-        "show-threat-rule-exception-rulebase", expected_response_shape="rulebase", scope_type="PACKAGE"
+        "show-threat-rule-exception-rulebase", expected_response_shape="rulebase", scope_type="THREAT_EXCEPTION", details_level_full=True,
     ),
     # Official R81 HTTPS Inspection rulebase command.
     "show-https-rulebase": R81CommandSpec(
-        "show-https-rulebase", expected_response_shape="rulebase", scope_type="PACKAGE"
+        "show-https-rulebase", expected_response_shape="rulebase", scope_type="DOMAIN", details_level_full=True,
+        use_object_dictionary=True, minimum_api_version="1.8"
     ),
 }
 

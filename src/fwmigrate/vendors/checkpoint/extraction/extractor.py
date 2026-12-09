@@ -52,6 +52,9 @@ def extract_checkpoint_config(
             package=response.package,
             layer=response.layer,
             gateway=response.gateway,
+            parent_rule_uid=response.parent_rule_uid,
+            gateway_uid=response.gateway_uid,
+            cluster_member=response.cluster_member,
             status=_group_status(pages),
             complete=state.complete and all(collection_status_is_success(page.collection_status) for page in pages),
             error=next((page.error for page in pages if page.error), None),
@@ -64,6 +67,10 @@ def extract_checkpoint_config(
             records = extract_gaia_records(response)
         elif response.command.lower() in _POLICY_EXTRACTORS:
             records = _POLICY_EXTRACTORS[response.command.lower()](response)
+            dictionary = response.data.get("objects-dictionary")
+            if dictionary is not None:
+                object_response = response.model_copy(update={"command": "show-objects", "data": {"objects": dictionary}})
+                records.extend(extract_object_records(object_response))
         else:
             records = extract_object_records(response)
         for bucket, item in records:
@@ -76,11 +83,42 @@ def extract_checkpoint_config(
             else:
                 reconcile_append(destination, item)
 
-    represented = {(item.command, item.domain, item.package, item.layer, item.gateway) for item in collection}
+    for diagnostic in collection:
+        manifest_matches = [
+            item for item in bundle.collection_completeness.values()
+            if item.command == diagnostic.command
+            and all(
+                not left or not right or left == right
+                for left, right in (
+                    (diagnostic.domain_uid or diagnostic.domain, item.domain_uid or item.domain_name or item.domain),
+                    (diagnostic.package_uid or diagnostic.package, item.package_uid or item.package_name or item.package),
+                    (diagnostic.layer_uid or diagnostic.layer, item.layer_uid or item.layer_name or item.layer),
+                    (diagnostic.parent_rule_uid, item.parent_rule_uid),
+                    (diagnostic.gateway, item.gateway),
+                )
+            )
+        ]
+        failures = [
+            item for item in manifest_matches
+            if not item.complete or not collection_status_is_success(item.status)
+        ]
+        if failures:
+            failure = failures[0]
+            diagnostic.status = failure.status
+            diagnostic.complete = False
+            diagnostic.error = diagnostic.error or failure.error_message
+            diagnostic.error_code = diagnostic.error_code or failure.error_code
+
+    represented = {
+        (item.command, item.domain_uid or item.domain, item.package_uid or item.package,
+         item.layer_uid or item.layer, item.parent_rule_uid, item.gateway)
+        for item in collection
+    }
     for item in bundle.collection_completeness.values():
         command = item.command
-        identity = (command, item.domain_name or item.domain, item.package_name or item.package,
-                    item.layer_name or item.layer, item.gateway)
+        identity = (command, item.domain_uid or item.domain_name or item.domain,
+                    item.package_uid or item.package_name or item.package,
+                    item.layer_uid or item.layer_name or item.layer, item.parent_rule_uid, item.gateway)
         if identity not in represented:
             collection.append(CheckPointCollectionDiagnostic(
                 command=command, source_plane="management", domain=item.domain_name or item.domain,
@@ -88,6 +126,7 @@ def extract_checkpoint_config(
                 package=item.package_name or item.package, package_uid=item.package_uid,
                 package_name=item.package_name, layer=item.layer_name or item.layer,
                 layer_uid=item.layer_uid, layer_name=item.layer_name, gateway=item.gateway,
+                parent_rule_uid=item.parent_rule_uid,
                 status=item.status, complete=item.complete, error=item.error_message,
                 error_code=item.error_code,
             ))
@@ -112,7 +151,7 @@ def _merge_pages(pages: list[CheckPointResponse]) -> CheckPointResponse:
         pages = sorted(pages, key=lambda page: page.from_index or 0)
     merged = pages[0].model_copy(deep=True)
     data = dict(merged.data)
-    for key in ("objects", "rulebase", "rules", "items", "interfaces", "routes"):
+    for key in ("objects", "objects-dictionary", "rulebase", "rules", "items", "interfaces", "routes"):
         values = [page.data.get(key) for page in pages if key in page.data]
         if not values:
             continue

@@ -44,7 +44,6 @@ def register_checkpoint_to_fortigate_routes(app):
                         headers={"Content-Disposition": 'attachment; filename="fortigate_config.conf"'},
                     )
                 entry = analyze_request_source(payload, "checkpoint")
-                _require_complete_collection(entry)
                 if entry.source_digest != artifact["source_digest"]:
                     raise ValueError("Bundle source differs from the approved artifact")
                 workbook, bundle = io.BytesIO(), io.BytesIO()
@@ -63,7 +62,6 @@ def register_checkpoint_to_fortigate_routes(app):
                 )
 
             entry = analyze_request_source(payload, "checkpoint")
-            _require_complete_collection(entry)
             options = payload.get("options", {})
             if not isinstance(options, dict):
                 raise ValueError("Target mapping options must be an object")

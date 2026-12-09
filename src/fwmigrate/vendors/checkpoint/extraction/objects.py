@@ -108,7 +108,7 @@ def _dispatch(response: CheckPointResponse, value: dict[str, Any]) -> Dispatch |
     command = response.command.lower()
     kind = str(value.get("type") or "").strip().lower()
     dispatch = _COMMAND_DISPATCH.get(command)
-    if dispatch is None and command == "show-objects":
+    if dispatch is None and (command == "show-objects" or kind in _TYPE_DISPATCH):
         dispatch = _TYPE_DISPATCH.get(kind)
     if dispatch is None or (dispatch[2] is not None and kind and kind not in dispatch[2]):
         return None

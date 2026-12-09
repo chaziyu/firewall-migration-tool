@@ -30,6 +30,8 @@ def _normalize_map(raw: Any, label: str) -> MappingProxyType[str, str]:
 @dataclass(frozen=True, slots=True)
 class CPPANMigrationOptions:
     source_domain: str | None = None
+    source_gateway: str | None = None
+    gaia_gateway: str | None = None
     policy_package: str | None = None
     access_layer: str | None = None
     target_vsys: str = "vsys1"
@@ -39,7 +41,7 @@ class CPPANMigrationOptions:
     zone_mapping: dict[str, str] = field(default_factory=dict)
 
     def __post_init__(self) -> None:
-        for field_name in ("source_domain", "policy_package", "access_layer"):
+        for field_name in ("source_domain", "source_gateway", "gaia_gateway", "policy_package", "access_layer"):
             object.__setattr__(self, field_name, _text(getattr(self, field_name), field_name))
         vsys = _text(self.target_vsys, "target_vsys") or "vsys1"
         vr = _text(self.virtual_router, "virtual_router") or "default"
@@ -55,6 +57,8 @@ class CPPANMigrationOptions:
     def to_dict(self) -> dict[str, Any]:
         return {
             "source_domain": self.source_domain,
+            "source_gateway": self.source_gateway,
+            "gaia_gateway": self.gaia_gateway,
             "policy_package": self.policy_package,
             "access_layer": self.access_layer,
             "target_vsys": self.target_vsys,

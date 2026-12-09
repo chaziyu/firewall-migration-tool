@@ -1,9 +1,12 @@
 from concurrent.futures import ThreadPoolExecutor
 import io
+import pytest
 
 from fwmigrate.web import create_app, source_reporters
 from fwmigrate.web_support.analysis_cache import AnalysisCache, SealedSourceStore
 from fwmigrate.web_support.request_source import analyze_request_source
+from fwmigrate.collection.contracts import CollectedSource, CollectionPart, CollectionStatus
+from fwmigrate.collection.snapshot import make_snapshot
 
 
 def test_analysis_cache_lru_ttl_and_thread_safety():
@@ -75,3 +78,19 @@ def test_analyze_request_source_uses_app_cache_only_when_requested(monkeypatch):
     assert first.analysis is second.analysis
     assert third.analysis is not first.analysis
     assert len(calls) == 2
+
+
+def test_asa_collection_snapshot_does_not_enter_text_only_digest_cache():
+    app = create_app({"TESTING": True, "WEB_MODE": "local"})
+    source = "hostname asa-cache\ninterface GigabitEthernet0/0\n nameif outside\n"
+    snapshot = make_snapshot(CollectedSource(
+        "cisco_asa", source, "asa.cfg", "ssh", CollectionStatus.SUCCESS,
+        {"multi_context": False}, (CollectionPart("running-config", "SUCCESS", True, 1),),
+    ))
+    with app.test_request_context("/api/test", method="POST", json={"source": snapshot}):
+        entry = analyze_request_source({"source": snapshot}, "cisco_asa", use_cache=True)
+    assert app.extensions["analysis_cache"].get("cisco_asa", entry.source_digest) is None
+    assert app.extensions["sealed_source_store"].get_text("cisco_asa", entry.source_digest) is None
+    with app.test_request_context("/api/test", method="POST", json={"source_digest": entry.source_digest}):
+        with pytest.raises(ValueError, match="Cached source expired"):
+            analyze_request_source({"source_digest": entry.source_digest}, "cisco_asa", use_cache=True)

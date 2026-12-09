@@ -25,6 +25,7 @@ export const VALIDATION_TARGETS: Record<string, [string, string]> = {
   'admin-role': ['admin_roles', 'Admin roles'],
   'dhcp-server': ['dhcp_servers', 'DHCP servers'],
   'sdwan-rule': ['sdwan_rules', 'SD-WAN rules'],
+  sdwan_rule: ['sdwan_rules', 'SD-WAN rules'],
   profile_group: ['profile_groups', 'Profile groups'],
   protocol_options: ['protocol_options', 'Protocol options'],
   per_ip_shaper: ['per_ip_shapers', 'Per-IP shapers'],

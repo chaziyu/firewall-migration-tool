@@ -86,6 +86,11 @@ test('Excel controls explain vendor evidence and retain progress and disabled st
   }
 })
 
+test('live collection snapshot is retained as report evidence for immediate Excel export', () => {
+  const source = readFileSync(new URL('../src/features/source/SourceConfiguration.tsx', import.meta.url), 'utf8')
+  assert.match(source, /setPreview\(\{ \.\.\.result\.preview, source_evidence: result\.snapshot, vendor: resolvedVendor, acquisition: 'Live collection' \}\)/)
+})
+
 test('report table keeps a stable scroll viewport and row details', () => {
   const originalWindow = globalThis.window
   const originalObserver = globalThis.ResizeObserver
@@ -241,8 +246,8 @@ test('FortiGate Interfaces & Network hides SD-WAN (0) behind toggle and shows SD
     status: 'enable',
     zones: [{ name: 'virtual-wan-link' }],
     members: [{ seq_num: 1, interface: 'wan1', zone: 'virtual-wan-link', gateway: '192.0.2.1', status: 'enable' }],
-    health_checks: [{ name: 'PingCheck', server: '8.8.8.8', protocol: 'ping', members: [1], sla: [{ id: 1, latency_threshold: 300 }] }],
-    services: [{ id: 1, name: 'VideoConferencing', src: ['192.168.4.0/23'], mode: 'priority', link_cost_factor: 'bibandwidth', health_check: ['PingCheck'], priority_members: [1], status: 'enable' }],
+    health_checks: [{ name: 'PingCheck', server: '8.8.8.8', protocol: 'ping', members: [1], sla: [{ id: 1, health_check: 'PingCheck', latency_threshold: null, jitter_threshold: 20 }] }],
+    services: [{ id: 1, name: 'VideoConferencing', src: ['192.168.4.0/23'], mode: 'priority', link_cost_factor: 'bibandwidth', health_check: ['PingCheck'], sla: [{ health_check: 'PingCheck', id: 1, resolution_status: 'Resolved' }], priority_members: [1], status: 'enable' }],
   }]
   const sdwanData = {
     vendor: 'fortigate',
@@ -271,6 +276,8 @@ test('FortiGate Interfaces & Network hides SD-WAN (0) behind toggle and shows SD
   assert.ok(html.includes('Performance SLA'))
   assert.ok(html.includes('VideoConferencing'))
   assert.ok(html.includes('PingCheck'))
+  assert.ok(html.includes('Resolved'))
+  assert.ok(html.includes('SLA Target IDs'))
   assert.ok(html.includes('report-toolbar'))
   assert.ok(html.includes('report-table fw-table'))
   assert.ok(html.includes('Clear filters'))

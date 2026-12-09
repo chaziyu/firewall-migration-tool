@@ -11,13 +11,20 @@ from fwmigrate.vendors.fortigate.export.excel_schema import SHEET_HEADERS
 from fwmigrate.vendors.fortigate.extraction.extractor import extract_fortigate_config
 from fwmigrate.vendors.fortigate.extraction.coverage import (
     TypedSourceObject,
+    build_typed_source_inventory,
     build_typed_source_identity_index,
+    extraction_status,
     find_typed_source_object,
+    supports_path,
 )
 from fwmigrate.vendors.fortigate.extraction.source_inventory import SourceObjectRecord
 from fwmigrate.vendors.fortigate.parser import parse_fortigate_config
 from fwmigrate.source_reporting import ExcelExportProfile
 from fwmigrate.vendors.fortigate.validation.validator import validate_config
+from fwmigrate.vendors.fortigate.relationships.references import (
+    resolve_internet_service_name,
+    resolve_sdwan_service_sla,
+)
 
 
 class CoverageAccountingTest(unittest.TestCase):
@@ -69,6 +76,303 @@ class CoverageAccountingTest(unittest.TestCase):
 
         self.assertIs(first_model, find_typed_source_object(identity_index, self._record(("parent-a",))).model)
         self.assertIs(second_model, find_typed_source_object(identity_index, self._record(("parent-b",))).model)
+
+    def test_source_report_sections_keep_nested_identity_and_scope(self):
+        source = '''config vdom
+    edit root
+        config system sdwan
+            config health-check
+                edit probe-a
+                    config sla
+                        edit 1
+                            set latency-threshold 80
+                        next
+                        edit 2
+                            set latency-threshold 140
+                        next
+                    end
+                next
+            end
+            config health-check
+                edit probe-b
+                    config sla
+                        edit 2
+                            set jitter-threshold 15
+                        next
+                    end
+                next
+            end
+            config service
+                edit 12
+                    config sla
+                        edit probe-a
+                            set id 2
+                        next
+                    edit probe-a
+                        next
+                        edit missing-check
+                            set id 9
+                        next
+                    end
+                next
+                edit 13
+                    set health-check probe-a
+                next
+            end
+        end
+        config firewall DoS-policy
+            edit 7
+                set status enable
+                config anomaly
+                    edit tcp_syn_flood
+                        set status enable
+                        set threshold malformed
+                        set action block
+                        set log enable
+                    next
+                end
+            next
+            edit 8
+                config anomaly
+                    edit udp_flood
+                        set action pass
+                    next
+                end
+            next
+        end
+        config firewall shaping-policy
+            edit 40
+                set traffic-shaper shared
+                set traffic-shaper-reverse reverse-only
+                set per-ip-shaper shared
+            next
+            edit 10
+                set traffic-shaper absent
+            next
+        end
+        config firewall shaper traffic-shaper
+            edit shared
+                set guaranteed-bandwidth 700
+                set maximum-bandwidth 1200
+                set bandwidth-unit kbps
+            next
+            edit reverse-only
+                set maximum-bandwidth 2000
+                set bandwidth-unit mbps
+            next
+        end
+        config firewall shaper per-ip-shaper
+            edit shared
+                set max-bandwidth 99
+                set bandwidth-unit kbps
+            next
+        end
+        config firewall internet-service-name
+            edit Cloud-A
+                set internet-service-id 1001
+            next
+            edit Invalid-ID
+                set internet-service-id bad
+            next
+        end
+        config firewall policy
+            edit 15
+                set internet-service enable
+                set internet-service-name Cloud-A
+                set internet-service-src enable
+                set internet-service-src-name Cloud-A
+            next
+            edit 16
+                set status disable
+                set internet-service disable
+                set internet-service-name Cloud-A
+            next
+            edit 17
+                set internet-service enable
+                set internet-service-name Missing-Catalog-Entry
+            next
+        end
+    next
+    edit branch
+        config system sdwan
+            config health-check
+                edit probe-a
+                    config sla
+                        edit 2
+                            set packetloss-threshold 4
+                        next
+                    end
+                next
+            end
+            config service
+                edit 12
+                    config sla
+                        edit probe-a
+                            set id 2
+                        next
+                    end
+                next
+            end
+        end
+        config firewall DoS-policy
+            edit 7
+                set status disable
+            next
+        end
+        config firewall internet-service-name
+            edit Cloud-A
+                set internet-service-id 2002
+            next
+        end
+        config firewall policy
+            edit 15
+                set internet-service enable
+                set internet-service-name Cloud-A
+            next
+        end
+    next
+end
+'''
+        extracted = extract_fortigate_config(parse_fortigate_config(source))
+        config = extracted.config
+        root, branch = config.sdwans
+        self.assertEqual("probe-a", root.health_checks[0].sla[1].health_check)
+        self.assertEqual(["Resolved", "Missing target ID", "Missing health check"], [
+            resolve_sdwan_service_sla(root, item)[0] for item in root.services[0].sla
+        ])
+        self.assertEqual(140, resolve_sdwan_service_sla(root, root.services[0].sla[0])[1].latency_threshold)
+        self.assertEqual("Resolved", resolve_sdwan_service_sla(branch, branch.services[0].sla[0])[0])
+        self.assertEqual(["probe-a"], root.services[1].health_check)
+        self.assertIsNone(config.dos_policies[0].anomalies[0].threshold)
+        self.assertEqual("malformed", config.dos_policies[0].anomalies[0].raw_extra["unparsed_threshold"])
+        self.assertEqual(["block", "pass"], [policy.anomalies[0].action for policy in config.dos_policies[:2]])
+        self.assertEqual([40, 10], [item.policy_id for item in config.shaping_policies])
+        self.assertEqual([1, 2], [item.order for item in config.shaping_policies])
+        self.assertEqual(1001, config.internet_service_names[0].internet_service_id)
+        self.assertIsNone(config.internet_service_names[1].internet_service_id)
+        self.assertIsNone(config.dos_policies[1].status)
+        self.assertEqual([], config.dos_policies[2].anomalies)
+        self.assertEqual("probe-a", root.services[0].sla[0].health_check)
+        self.assertEqual(["enable", "disable"], [config.policies[0].internet_service, config.policies[1].internet_service])
+        references = build_derived_views(config).references
+        self.assertEqual(1001, resolve_internet_service_name(references, vdom="root", name="Cloud-A")[1].internet_service_id)
+        self.assertEqual(2002, resolve_internet_service_name(references, vdom="branch", name="Cloud-A")[1].internet_service_id)
+        self.assertEqual("Invalid ID", resolve_internet_service_name(references, vdom="root", name="Invalid-ID")[0])
+        self.assertEqual("Unavailable", resolve_internet_service_name(references, vdom="root", name="Missing-Catalog-Entry")[0])
+        unresolved_slas = [item for item in build_derived_views(config).broken_references if item.source_kind == "sdwan_rule"]
+        self.assertEqual(2, len(unresolved_slas))
+        self.assertTrue(all(item.source_field == "sla" for item in unresolved_slas))
+
+        identity_index = build_typed_source_identity_index(build_typed_source_inventory(config))
+        for record in extracted.source_objects:
+            if record.source_path in {
+                "system sdwan health-check sla", "system sdwan service sla",
+                "firewall DoS-policy", "firewall DoS-policy anomaly",
+                "firewall shaping-policy", "firewall internet-service-name",
+            }:
+                typed = find_typed_source_object(identity_index, record)
+                self.assertIsNotNone(typed, record.source_path)
+                self.assertNotEqual("MODEL_GAP", extraction_status(supports_path(record.source_path), typed, record))
+
+    def test_new_source_report_sheets_work_in_full_and_fast_exports(self):
+        source = '''config system sdwan
+    config health-check
+        edit probe-a
+            config sla
+                edit 1
+                    set latency-threshold 75
+                next
+                edit 2
+                next
+            end
+        next
+    end
+    config service
+        edit 42
+            config sla
+                edit probe-a
+                    set id 2
+                next
+            end
+        next
+    end
+end
+config firewall DoS-policy
+    edit 7
+        set status enable
+    next
+    edit 8
+        config anomaly
+            edit tcp_syn_flood
+                set status enable
+                set threshold 500
+                set action block
+            next
+        end
+    next
+end
+config firewall shaper traffic-shaper
+    edit forward
+        set guaranteed-bandwidth 100
+        set maximum-bandwidth 900
+        set bandwidth-unit kbps
+    next
+    edit reverse
+        set maximum-bandwidth 4
+        set bandwidth-unit mbps
+    next
+end
+config firewall shaper per-ip-shaper
+    edit per-ip
+        set max-bandwidth 75
+        set bandwidth-unit kbps
+    next
+end
+config firewall shaping-policy
+    edit 30
+        set status enable
+        set traffic-shaper forward
+        set traffic-shaper-reverse reverse
+        set per-ip-shaper per-ip
+    next
+    edit 10
+        set traffic-shaper absent
+    next
+end
+config firewall internet-service-name
+    edit Cloud-A
+        set internet-service-id 1001
+    next
+end
+config firewall policy
+    edit 9
+        set status disable
+        set internet-service enable
+        set internet-service-name Cloud-A
+        set internet-service-src enable
+        set internet-service-src-name Missing
+    next
+end
+'''
+        for profile in (ExcelExportProfile.FULL, ExcelExportProfile.FAST):
+            extracted, workbook = self._report(source, profile)
+            self.assertEqual(1, workbook["SD-WAN Health Checks"].max_row - 3)
+            self.assertEqual(2, workbook["SD-WAN SLA Targets"].max_row - 3)
+            self.assertEqual(2, workbook["DoS Policies"].max_row - 3)
+            self.assertEqual(2, workbook["Shaping Policies"].max_row - 3)
+            self.assertEqual(2, workbook["Internet Service Names"].max_row - 3)
+            headers, rows = self._rows(workbook["SD-WAN Rules"])
+            resolution = rows[0][headers.index("SLA Target Resolution")]
+            self.assertIn("Resolved", resolution)
+            headers, rows = self._rows(workbook["Shaping Policies"])
+            self.assertEqual("kbps", rows[0][headers.index("Forward Unit")])
+            self.assertEqual("mbps", rows[0][headers.index("Reverse Unit")])
+            self.assertIn("Missing", rows[1][headers.index("Reference Status")])
+            headers, rows = self._rows(workbook["Policies"])
+            self.assertIn("Missing", rows[0][headers.index("Source Internet Service Mapping Review")])
+            summary = workbook["Summary"]
+            summary_row = next(row[0].row for row in summary.iter_rows() if row[0].value == "SD-WAN SLA Targets")
+            self.assertIsNotNone(summary.cell(summary_row, 3).hyperlink)
 
 
     def test_workbook_keeps_registration_model_coverage_and_raw_extra_separate(self):

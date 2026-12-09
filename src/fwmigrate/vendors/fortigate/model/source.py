@@ -41,7 +41,9 @@ from .vpn_ssl import (
 )
 from .zone import FGZone
 from .external_resource import FGExternalResource
-from .firewall_policy_extra import FGPerIPShaper, FGProtocolOptionsProfile, FGSecurityPolicy
+from .firewall_policy_extra import FGPerIPShaper, FGProtocolOptionsProfile, FGSecurityPolicy, FGShapingPolicy
+from .dos_policy import FGDoSPolicy
+from .internet_service import FGInternetServiceName
 from .session_helper import FGSessionHelper
 from .selected_sections import (
     FGNACPolicy, FGAddress6Template, FGIPSSettings, FGKMIPServer, FGKerberosKeytab,
@@ -99,6 +101,9 @@ class FGConfig(BaseModel):
     security_policies: list[FGSecurityPolicy] = Field(default_factory=list)
     protocol_options: list[FGProtocolOptionsProfile] = Field(default_factory=list)
     per_ip_shapers: list[FGPerIPShaper] = Field(default_factory=list)
+    shaping_policies: list[FGShapingPolicy] = Field(default_factory=list)
+    dos_policies: list[FGDoSPolicy] = Field(default_factory=list)
+    internet_service_names: list[FGInternetServiceName] = Field(default_factory=list)
     session_helpers: list[FGSessionHelper] = Field(default_factory=list)
     nac_policies: list[FGNACPolicy] = Field(default_factory=list)
     address6_templates: list[FGAddress6Template] = Field(default_factory=list)

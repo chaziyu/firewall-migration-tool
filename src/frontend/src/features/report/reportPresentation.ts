@@ -48,14 +48,14 @@ export const FORTIGATE_CORE_WIFI_SWITCH_TABS = [
 const SECTION_KEYS: Record<string, string[]> = {
   'Policies & NAT': [
     'policies', 'security_policies', 'security_rules', 'default_security_rules',
-    'nat', 'nat_rules', 'translations', 'central_snat', 'vips', 'vip_groups', 'ip_pools',
+    'nat', 'nat_rules', 'translations', 'central_snat', 'vips', 'vip_groups', 'ip_pools', 'dos_policies', 'dos_policy_anomalies', 'shaping_policies',
     'proxy_policies', 'auth_policies', 'local_in_policies', 'access_control_policies', 'access_rules',
     'sdwan_rules', 'qos_rules', 'pbf_rules', 'decryption_rules',
     'tunnel_inspect_rules', 'app_override_rules', 'authentication_rules', 'dos_rules',
   ],
   Objects: [
     'addresses', 'addresses_ipv6', 'address_groups', 'address6_templates', 'wildcard_fqdns',
-    'services', 'service_groups', 'service_categories',
+    'services', 'service_groups', 'service_categories', 'internet_service_names',
     'schedules', 'schedule_groups', 'time_ranges',
     'network_objects', 'network_groups', 'protocol_port_objects',
     'protocol_options', 'per_ip_shapers', 'traffic_shapers', 'virtual_servers', 'ldb_monitors',

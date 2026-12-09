@@ -55,6 +55,7 @@ class ReferenceKind(str, Enum):
     VOIP_PROFILE = "voip_profile"
     WAF_PROFILE = "waf_profile"
     TRAFFIC_SHAPER = "traffic_shaper"
+    INTERNET_SERVICE_NAME = "internet_service_name"
     LDB_MONITOR = "ldb_monitor"
 
     LDAP_SERVER = "ldap_server"
@@ -71,6 +72,7 @@ class ReferenceKind(str, Enum):
     SWITCH_VLAN_POLICY = "switch_vlan_policy"
 
     SDWAN_ZONE = "sdwan_zone"
+    SDWAN_HEALTH_CHECK_SLA = "sdwan_health_check_sla"
 
 
 @dataclass(frozen=True, slots=True)
@@ -100,6 +102,25 @@ class DuplicateObject:
     kind: ReferenceKind
     vdom: str
     name: str
+
+
+def resolve_sdwan_service_sla(sdwan: Any, sla: Any) -> tuple[str, Any | None]:
+    """Resolve a service SLA selector to one target in its owning VDOM."""
+    if not sla.health_check:
+        return "Missing health check", None
+    health_checks = [item for item in sdwan.health_checks if item.name == sla.health_check]
+    if not health_checks:
+        return "Missing health check", None
+    if len(health_checks) > 1:
+        return "Ambiguous health check", None
+    if sla.id is None:
+        return "Missing target ID", None
+    targets = [item for item in health_checks[0].sla if item.id == sla.id]
+    if not targets:
+        return "Missing target", None
+    if len(targets) > 1:
+        return "Ambiguous target", None
+    return "Resolved", targets[0]
 
 
 @dataclass(slots=True)
@@ -316,6 +337,7 @@ def build_reference_index(
     )
     _add_named(index, ReferenceKind.PROTOCOL_OPTIONS, config.protocol_options)
     _add_named(index, ReferenceKind.PER_IP_SHAPER, config.per_ip_shapers)
+    _add_named(index, ReferenceKind.INTERNET_SERVICE_NAME, config.internet_service_names)
 
     _add_named(
         index,
@@ -362,6 +384,29 @@ def build_reference_index(
             )
 
     return index
+
+
+def resolve_internet_service_name(index: ReferenceIndex, *, vdom: str, name: str) -> tuple[str, Any | None]:
+    if any(item.kind == ReferenceKind.INTERNET_SERVICE_NAME and item.vdom == vdom and item.name == name
+           for item in index.duplicates):
+        return "Ambiguous", None
+    target = index.get(ReferenceKind.INTERNET_SERVICE_NAME, vdom=vdom, name=name)
+    if target is None:
+        return "Unavailable", None
+    if target.internet_service_id is None:
+        return "Invalid ID", target
+    return "Resolved", target
+
+
+def resolve_scoped_reference(
+    index: ReferenceIndex, *, kind: ReferenceKind, vdom: str, name: str | None
+) -> tuple[str, Any | None]:
+    if not name:
+        return "Not configured", None
+    if any(item.kind == kind and item.vdom == vdom and item.name == name for item in index.duplicates):
+        return "Ambiguous", None
+    target = index.get(kind, vdom=vdom, name=name)
+    return ("Resolved", target) if target is not None else ("Missing", None)
 
 
 def collect_broken_references(
@@ -735,6 +780,40 @@ def collect_broken_references(
                 check(source_kind="policy", vdom=policy.vdom, source_name=source_name,
                       source_field=field, names=(val,), kinds=(kind,))
 
+        check(source_kind="policy", vdom=policy.vdom, source_name=source_name,
+              source_field="internet_service_name", names=policy.internet_service_name or (),
+              kinds=(ReferenceKind.INTERNET_SERVICE_NAME,))
+        check(source_kind="policy", vdom=policy.vdom, source_name=source_name,
+              source_field="internet_service_src_name", names=policy.internet_service_src_name or (),
+              kinds=(ReferenceKind.INTERNET_SERVICE_NAME,))
+
+    for policy in config.shaping_policies:
+        source_name = str(policy.policy_id) if policy.policy_id is not None else "<unnamed>"
+        for field, names, kinds in (
+            ("srcintf", policy.srcintf, policy_interface_like),
+            ("dstintf", policy.dstintf, policy_interface_like),
+            ("srcaddr", policy.srcaddr, ipv4_address_like),
+            ("dstaddr", policy.dstaddr, destination_address_like),
+            ("service", policy.service, service_like),
+            ("schedule", (policy.schedule,) if policy.schedule else (), schedule_like),
+            ("traffic_shaper", (policy.traffic_shaper,) if policy.traffic_shaper else (), (ReferenceKind.TRAFFIC_SHAPER,)),
+            ("traffic_shaper_reverse", (policy.traffic_shaper_reverse,) if policy.traffic_shaper_reverse else (), (ReferenceKind.TRAFFIC_SHAPER,)),
+            ("per_ip_shaper", (policy.per_ip_shaper,) if policy.per_ip_shaper else (), (ReferenceKind.PER_IP_SHAPER,)),
+        ):
+            check(source_kind="shaping_policy", vdom=policy.vdom, source_name=source_name,
+                  source_field=field, names=names, kinds=kinds)
+
+    for policy in config.dos_policies:
+        source_name = str(policy.policy_id) if policy.policy_id is not None else "<unnamed>"
+        for field, names, kinds in (
+            ("interface", policy.interface, policy_interface_like),
+            ("srcaddr", policy.srcaddr, ipv4_address_like),
+            ("dstaddr", policy.dstaddr, destination_address_like),
+            ("service", policy.service, service_like),
+        ):
+            check(source_kind="dos_policy", vdom=policy.vdom, source_name=source_name,
+                  source_field=field, names=names, kinds=kinds)
+
     for group in config.profile_groups:
         if group.ips_sensor:
             check(source_kind="profile_group", vdom=group.vdom, source_name=group.name,
@@ -983,6 +1062,19 @@ def collect_broken_references(
                         ReferenceKind.SDWAN_ZONE,
                     ),
                 )
+
+        for service in sdwan.services:
+            for sla in service.sla:
+                status, _ = resolve_sdwan_service_sla(sdwan, sla)
+                if status != "Resolved":
+                    issues.append(BrokenReference(
+                        source_kind="sdwan_rule",
+                        source_vdom=sdwan.vdom or "root",
+                        source_name=str(service.id) if service.id is not None else "<unnamed>",
+                        source_field="sla",
+                        reference=f"{sla.health_check or '<missing>'} #{sla.id if sla.id is not None else '<missing ID>'}: {status}",
+                        expected_kinds=(ReferenceKind.SDWAN_HEALTH_CHECK_SLA,),
+                    ))
 
     for administrator in config.administrators:
         if administrator.accprofile:

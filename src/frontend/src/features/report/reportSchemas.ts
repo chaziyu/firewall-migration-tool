@@ -13,7 +13,12 @@ export const CISCO_FTD_COLUMNS: Record<string, string[]> = {
 }
 
 export const FORTIGATE_COLUMNS: Record<string, string[]> = {
-  policies: ['policy_id', 'name', 'vdom', 'source_interfaces', 'source_addresses', 'destination_interfaces', 'destination_addresses', 'services', 'action', 'status'],
+  policies: ['policy_id', 'name', 'vdom', 'source_interfaces', 'source_addresses', 'destination_interfaces', 'destination_addresses', 'services', 'action', 'status', 'internet_service', 'internet_service_name', 'internet_service_src', 'internet_service_src_name', 'internet_service_catalog'],
+  sdwan: ['vdom', 'status', 'load_balance_mode', 'zones', 'members', 'health_checks', 'services'],
+  dos_policies: ['policy_id', 'vdom', 'status', 'interface', 'srcaddr', 'dstaddr', 'service', 'anomalies'],
+  dos_policy_anomalies: ['policy_id', 'policy_status', 'anomaly', 'anomaly_status', 'threshold', 'action', 'action_review', 'log', 'log_packet', 'vdom'],
+  shaping_policies: ['order', 'policy_id', 'vdom', 'status', 'srcintf', 'dstintf', 'srcaddr', 'dstaddr', 'service', 'schedule', 'traffic_shaper', 'forward_guaranteed_bandwidth', 'forward_maximum_bandwidth', 'forward_bandwidth_unit', 'traffic_shaper_reverse', 'reverse_guaranteed_bandwidth', 'reverse_maximum_bandwidth', 'reverse_bandwidth_unit', 'per_ip_shaper', 'per_ip_max_bandwidth', 'per_ip_bandwidth_unit', 'reference_status'],
+  internet_service_names: ['name', 'vdom', 'internet_service_id', 'resolution_status'],
   proxy_policies: ['policy_id', 'name', 'vdom', 'proxy', 'srcintf', 'srcaddr', 'dstintf', 'dstaddr', 'service', 'action', 'status'],
   auth_policies: ['policy_id', 'name', 'vdom', 'srcintf', 'srcaddr', 'dstaddr', 'active_auth_method', 'sso_auth_method', 'status'],
   interfaces: ['name', 'vdom', 'kind', 'ip', 'parent', 'members', 'role', 'status', 'mtu', 'distance', 'priority'],
@@ -191,7 +196,12 @@ export const FORTIGATE_DETAILS: Record<string, Array<[string, string[]]>> = {
     ['Inspection', ['utm_status', 'inspection_mode', 'profile_type', 'profile_group', 'av_profile', 'ips_sensor', 'webfilter_profile', 'dnsfilter_profile', 'application_list', 'ssl_ssh_profile']],
     ['Logging', ['logtraffic', 'comments']],
     ['Reported action/settings', ['action', 'status', 'nat', 'per_ip_shaper', 'profile_protocol_options']],
+    ['Internet Service mapping', ['internet_service', 'internet_service_name', 'internet_service_src', 'internet_service_src_name', 'internet_service_catalog']],
   ],
+  dos_policies: [['Policy & anomaly state', ['policy_id', 'status', 'interface', 'srcaddr', 'dstaddr', 'service', 'anomalies']]],
+  dos_policy_anomalies: [['Cutover review', ['policy_id', 'policy_status', 'anomaly', 'anomaly_status', 'threshold', 'action', 'log', 'log_packet']]],
+  shaping_policies: [['Rule and references', ['order', 'policy_id', 'status', 'srcintf', 'dstintf', 'srcaddr', 'dstaddr', 'service', 'schedule', 'traffic_shaper', 'traffic_shaper_reverse', 'per_ip_shaper', 'reference_status']], ['Explicit bandwidth', ['forward_guaranteed_bandwidth', 'forward_maximum_bandwidth', 'forward_bandwidth_unit', 'reverse_guaranteed_bandwidth', 'reverse_maximum_bandwidth', 'reverse_bandwidth_unit', 'per_ip_max_bandwidth', 'per_ip_bandwidth_unit']]],
+  internet_service_names: [['Referenced catalog entry', ['name', 'vdom', 'internet_service_id', 'resolution_status']]],
   interfaces: [
     ['Addressing', ['ip', 'secondary_ips', 'management_ip', 'dhcp_relay_ip', 'dhcp_renew_time', 'defaultgw']],
     ['Topology', ['kind', 'type', 'parent', 'members', 'aggregate', 'physical_interfaces', 'topology_path', 'lacp_mode', 'lacp_speed', 'aggregate_type', 'min_links']],

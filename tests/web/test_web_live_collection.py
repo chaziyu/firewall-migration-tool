@@ -1,10 +1,11 @@
 import base64
 import io
 import json
+import pytest
 
 from openpyxl import load_workbook
 
-from fwmigrate.collection import CollectedSource, CollectionStatus, source_collectors
+from fwmigrate.collection import CollectedSource, CollectionPart, CollectionStatus, source_collectors
 from fwmigrate.web import create_app
 
 
@@ -36,7 +37,8 @@ def test_collect_failure_does_not_return_credentials(monkeypatch):
 def test_asa_collection_snapshot_preview_and_excel(monkeypatch):
     client = create_app({"TESTING": True, "WEB_MODE": "local"}).test_client()
     monkeypatch.setattr(source_collectors.get("cisco_asa"), "collect", lambda options: CollectedSource(
-        "cisco_asa", SOURCE, "live-cisco-asa.cfg", "ssh", CollectionStatus.SUCCESS
+        "cisco_asa", SOURCE, "live-cisco-asa.cfg", "ssh", CollectionStatus.SUCCESS,
+        {"multi_context": False}, (CollectionPart("running-config", "SUCCESS", True, 1),)
     ))
     response = client.post("/api/collection/collect", json=_payload())
     assert response.status_code == 200
@@ -53,6 +55,17 @@ def test_asa_collection_snapshot_preview_and_excel(monkeypatch):
     assert workbook.status_code == 200
     assert "Interfaces" in load_workbook(io.BytesIO(workbook.data), read_only=True).sheetnames
     assert b"do-not-save" not in workbook.data
+
+
+def test_collection_snapshot_rejects_more_than_the_outer_part_limit():
+    from fwmigrate.collection.snapshot import make_snapshot
+
+    source = CollectedSource("fortigate", "config system global\nend\n", "large.conf", "ssh",
+                             CollectionStatus.SUCCESS,
+                             parts=tuple(CollectionPart(f"resource/{index}", "EMPTY", True, 0) for index in range(501)))
+
+    with pytest.raises(ValueError, match="too many resource parts"):
+        make_snapshot(source)
 
 
 def test_collection_validates_vendor_and_port():
@@ -78,6 +91,23 @@ def test_partial_collection_keeps_preview(monkeypatch):
     assert response.get_json()["collection"]["status"] == "PARTIAL"
     assert response.get_json()['snapshot']['status'] == 'PARTIAL'
     assert response.get_json()['snapshot']['warnings'] == ['Some source unavailable']
+
+
+def test_partial_asa_snapshot_keeps_excel_preview_but_blocks_migration():
+    from fwmigrate.collection.snapshot import make_snapshot
+
+    client = create_app({'TESTING': True}).test_client()
+    snapshot = make_snapshot(CollectedSource('cisco_asa', SOURCE, 'partial.cfg', 'ssh', CollectionStatus.PARTIAL,
+                                             {'multi_context': False}, (CollectionPart('running-config', 'PARTIAL', False, 1),)))
+    excel = client.post('/api/extract/excel', json={'source_vendor': 'cisco_asa', 'source': snapshot})
+    assert excel.status_code == 200
+    for path in ('/api/migration/cisco_asa_to_fortigate/review',
+                 '/api/migration/cisco_asa_to_palo_alto/review',
+                 '/api/migration/cisco_asa_to_cisco_ftd/requirements'):
+        response = client.post(path, json={'source': snapshot})
+        assert response.status_code == 400
+        if 'cisco_ftd' not in path:
+            assert 'complete live collection' in response.get_json()['error']
 
 
 def test_partial_fortigate_snapshot_blocks_migration_but_manual_upload_is_allowed():
