@@ -25,7 +25,6 @@ _TITLE_FONT = Font(color="FFFFFF", bold=True, size=14)
 _MUTED_FONT = Font(color="64748B", italic=True)
 _LINK_FONT = Font(color="0563C1", underline="single")
 _TITLE_ALIGNMENT = Alignment(vertical="center")
-_LINK_ALIGNMENT = Alignment(horizontal="right")
 
 
 def _excel_safe(value: Any) -> Any:
@@ -103,12 +102,14 @@ def _write_table(
     if full:
         sheet.merged_cells.add(f"A1:{get_column_letter(len(headers))}1")
         if len(headers) > 2:
-            sheet.merged_cells.add(f"A2:{get_column_letter(len(headers) - 1)}2")
+            sheet.merged_cells.add(f"B2:{get_column_letter(len(headers))}2")
         sheet.row_dimensions[1].height = 24
     title = WriteOnlyCell(sheet, name)
     title.fill, title.font = _TITLE_FILL, _TITLE_FONT
     title.alignment = _TITLE_ALIGNMENT
     sheet.append([title])
+    link = WriteOnlyCell(sheet, "Back to Summary")
+    link.hyperlink, link.font = "#'Summary'!A1", _LINK_FONT
     if full:
         note = WriteOnlyCell(sheet, (
             "FULL report. Row counts are listed in Summary. "
@@ -116,15 +117,8 @@ def _write_table(
             "Source Inventory reports extraction coverage. " + REPORT_BODY_NOTE
         ))
         note.font = _MUTED_FONT
-        values = [note]
-        if len(headers) > 1:
-            link = WriteOnlyCell(sheet, "Back to Summary")
-            link.hyperlink, link.font, link.alignment = "#'Summary'!A1", _LINK_FONT, _LINK_ALIGNMENT
-            values = [note, *([None] * (len(headers) - 2)), link]
-        sheet.append(values)
+        sheet.append([link, note])
     else:
-        link = WriteOnlyCell(sheet, "Back to Summary")
-        link.hyperlink, link.font = "#'Summary'!A1", _LINK_FONT
         sheet.append([link])
     cells = []
     for header in headers:

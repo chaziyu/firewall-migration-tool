@@ -539,7 +539,7 @@ def _write_table_sheet(
     if max_col > 1:
         sheet.merged_cells.add(f"A1:{last_col_letter}1")
     if max_col > 2:
-        sheet.merged_cells.add(f"A2:{get_column_letter(max_col - 1)}2")
+        sheet.merged_cells.add(f"B2:{last_col_letter}2")
 
     no_rows = object()
     row_iter = iter(rows)
@@ -562,10 +562,7 @@ def _write_table_sheet(
         font=_MUTED_FONT,
         alignment=Alignment(wrap_text=True, vertical="top"),
     )
-    if max_col > 1:
-        sheet.append([note_cell, *([None] * (max_col - 2)), _back_to_summary_cell(sheet)])
-    else:
-        sheet.append([note_cell])
+    sheet.append([_back_to_summary_cell(sheet), note_cell])
 
     header_cells = []
     for header in headers:
@@ -712,7 +709,7 @@ def _write_source_inventory_sheet(
 
     last_col_letter = get_column_letter(max_col)
     sheet.merged_cells.add(f"A1:{last_col_letter}1")
-    sheet.merged_cells.add(f"A2:{get_column_letter(max_col - 1)}2")
+    sheet.merged_cells.add(f"B2:{last_col_letter}2")
 
     title_cell = _fast_cell(
         sheet,
@@ -729,7 +726,7 @@ def _write_source_inventory_sheet(
         font=_MUTED_FONT,
         alignment=Alignment(wrap_text=True, vertical="top"),
     )
-    sheet.append([note_cell, *([None] * (max_col - 2)), _back_to_summary_cell(sheet)])
+    sheet.append([_back_to_summary_cell(sheet), note_cell])
 
     header_cells = []
     for header in headers:

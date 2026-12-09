@@ -1411,7 +1411,7 @@ end
         self.assertEqual("A4", inventory.freeze_panes)
         self.assertEqual(f"A3:{get_column_letter(inventory.max_column)}{len(inventory_rows) + 3}", inventory.auto_filter.ref)
         self.assertEqual(60, inventory.column_dimensions["I"].width)
-        self.assertEqual("#'Summary'!A1", inventory[2][inventory.max_column - 1].hyperlink.target)
+        self.assertEqual("#'Summary'!A1", inventory["A2"].hyperlink.target)
         self.assertTrue(
             all(
                 cell.fill.fill_type is None
@@ -1527,7 +1527,7 @@ end
 
         nat_headers, nat_rows = self._rows(workbook["NAT Rules"])
         self.assertEqual(1, next(row for row in nat_rows if row[nat_headers.index("Rule #")] == 1)[nat_headers.index("Policy Order")])
-        self.assertIn("Derived policy NAT view", workbook["NAT Rules"]["A2"].value)
+        self.assertIn("Derived policy NAT view", workbook["NAT Rules"]["B2"].value)
 
         detail_rows = list(workbook["Review Required"].iter_rows(min_row=4, values_only=True))
         summary_rows = list(workbook["Review Summary"].iter_rows(min_row=4, values_only=False))
@@ -1713,8 +1713,8 @@ end
         assert any(row['Object Type'] == 'Service Group' and row['Generated'] == 'Yes' for row in derived)
         assert any(row['Source Service'] == 'mixed' and row['Generated'] == 'Yes' for row in derived)
         if profile == ExcelExportProfile.FULL:
-            assert 'Native FortiGate source objects' in workbook['Services']['A2'].value
-            assert 'Derived FortiGate service transformation output' in workbook['Derived Service Expansions']['A2'].value
+            assert 'Native FortiGate source objects' in workbook['Services']['B2'].value
+            assert 'Derived FortiGate service transformation output' in workbook['Derived Service Expansions']['B2'].value
     assert analysis.extracted.config == before
 
 

@@ -80,13 +80,15 @@ def test_workbook_uses_fortigate_presentation_structure():
     assert addresses["A3"].value == "Name"
     assert addresses.freeze_panes == "A4"
     assert addresses.auto_filter.ref
-    assert addresses.cell(2, addresses.max_column).value == "Back to Summary"
 
 
 @pytest.mark.parametrize("profile", [ExcelExportProfile.FULL, ExcelExportProfile.FAST])
 def test_summary_inventory_has_inline_links_to_exported_sheets(profile):
     workbook = _workbook("objects.xml", profile=profile)
     summary = workbook["Summary"]
+    for sheet in workbook.worksheets[1:]:
+        assert sheet["A2"].value == "Back to Summary"
+        assert sheet["A2"].hyperlink.target == "#'Summary'!A1"
     links = [row for row in summary if len(row) >= 3 and row[2].hyperlink]
     assert links
     assert all(row[2].value == "Open" for row in links)
@@ -184,7 +186,7 @@ def test_plain_writer_preserves_values_and_layout_after_reload():
     assert sheet["A3"].font.sz == 10
     assert sheet["A3"].alignment.wrap_text
     assert sheet.row_dimensions[3].height == 30
-    assert sheet["A2"].value.startswith("FULL report. Row counts are listed in Summary.")
+    assert sheet["B2"].value.startswith("FULL report. Row counts are listed in Summary.")
     assert sheet.auto_filter.ref == f"A3:{get_column_letter(len(SHEET_HEADERS['Security Policies']))}8"
     assert sheet.freeze_panes == "D4"
     hidden = HIDDEN_COLUMNS_BY_DEFAULT.get("Security Policies", ())
