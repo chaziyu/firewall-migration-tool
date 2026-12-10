@@ -89,7 +89,7 @@ def main() -> int:
         else:
             raise RuntimeError("Gunicorn did not serve the frontend before the readiness deadline")
 
-        asset = re.search(r"(?:src|href)=\"([^\"]+/assets/[^\"]+)\"", html)
+        asset = re.search(r"(?:src|href)=\"([^\"]*/assets/[^\"]+)\"", html)
         if not asset:
             raise RuntimeError("Built Vite entry asset was not referenced by the root page")
         with _request(base + asset.group(1)) as response:
