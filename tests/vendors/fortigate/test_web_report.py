@@ -51,6 +51,56 @@ end
     assert row["source_addresses"] is None and row["services"] is None
     assert rows[1]["source_addresses"] is None
     assert analysis.extracted.config.model_dump() == before
+
+
+def test_administrator_remote_group_projection_is_scoped_and_secret_safe():
+    source = '''config user ldap
+ edit directory
+  set server 192.0.2.10
+  set password "never-export-this-secret"
+ next
+end
+config user group
+ edit operators
+  config match
+   edit 1
+    set server-name directory
+    set group-name "CN=Operators"
+   next
+   edit 2
+    set server-name radius-not-in-source
+    set group-name "Remote Operators"
+   next
+  end
+ next
+end
+config system admin
+ edit alice
+  set remote-auth enable
+  set remote-group operators
+ next
+ edit missing
+  set remote-auth enable
+  set remote-group absent
+ next
+end
+'''
+    reporter = FortiGateSourceReporter()
+    analysis = reporter.analyze_source(source)
+    report = reporter.build_preview(analysis)
+    alice, missing = report["sections"]["administrators"]
+    assert alice["remote_group"] == "operators"
+    assert alice["remote_group_status"] == "resolved"
+    assert (alice["remote_group_resolved_name"], alice["remote_group_resolved_vdom"]) == ("operators", "root")
+    assert alice["remote_group_matches"] == [
+        {"server_name": "directory", "group_name": "CN=Operators", "server_type": "LDAP"},
+        {"server_name": "radius-not-in-source", "group_name": "Remote Operators", "server_type": "Other"},
+    ]
+    assert missing["remote_group_status"] == "missing"
+    assert "Missing from source" in missing["review"]
+    serialized = json.dumps(report)
+    assert "never-export-this-secret" not in serialized
+    assert "raw_extra" not in serialized
     config = FGConfig(policies=[FGPolicy(policy_id=0, srcaddr=[], service=[])])
     derived = build_derived_views(config)
     empty = build_web_report(config, derived, validate_config(config, derived=derived), top_level_sections=1)

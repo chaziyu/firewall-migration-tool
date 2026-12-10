@@ -1,6 +1,67 @@
 from fwmigrate.vendors.cisco_asa.source_report import extract_cisco_asa_source
 
 
+def test_ipsec_profile_lifetimes_preview_and_full_excel_projection():
+    from io import BytesIO
+
+    from openpyxl import load_workbook
+
+    from fwmigrate.vendors.cisco_asa.source_report import CiscoASASourceReporter
+
+    config_text = """\
+crypto ipsec profile NUMERIC
+ set security-association lifetime seconds 3600
+ set security-association lifetime kilobytes 1048576
+crypto ipsec profile UNLIMITED
+ set security-association lifetime kilobytes UNLIMITED
+crypto ipsec profile OMITTED
+crypto ipsec profile SECONDS_UNLIMITED
+ set security-association lifetime seconds unlimited
+crypto ipsec profile PARTIAL
+ set unsupported-example value
+hostname ASA-LIFETIME-TEST
+"""
+    reporter = CiscoASASourceReporter()
+    result = reporter.analyze_source(config_text)
+    profiles = {item.name: item for item in result.config.ipsec_profiles}
+
+    assert profiles["NUMERIC"].sa_lifetime_seconds == 3600
+    assert profiles["NUMERIC"].sa_lifetime_kilobytes == 1048576
+    assert {"sa_lifetime_seconds", "sa_lifetime_kilobytes"}.issubset(profiles["NUMERIC"].explicit_fields)
+    assert profiles["UNLIMITED"].sa_lifetime_kilobytes == "unlimited"
+    assert "sa_lifetime_kilobytes" in profiles["UNLIMITED"].explicit_fields
+    assert profiles["OMITTED"].sa_lifetime_seconds is None
+    assert profiles["OMITTED"].sa_lifetime_kilobytes is None
+    assert profiles["OMITTED"].explicit_fields.isdisjoint({"sa_lifetime_seconds", "sa_lifetime_kilobytes"})
+    assert profiles["SECONDS_UNLIMITED"].sa_lifetime_seconds is None
+    assert profiles["SECONDS_UNLIMITED"].extraction_status == "PARTIAL"
+    assert profiles["SECONDS_UNLIMITED"].review_reasons == ["Unsupported IPsec profile child syntax"]
+    assert profiles["PARTIAL"].extraction_status == "PARTIAL"
+    assert profiles["PARTIAL"].requires_manual_review is True
+    assert profiles["PARTIAL"].review_reasons == ["Unsupported IPsec profile child syntax"]
+    assert profiles["PARTIAL"].raw_extra["unmodeled_lines"] == ["set unsupported-example value"]
+    assert result.config.hostname == "ASA-LIFETIME-TEST"
+
+    preview = reporter.build_preview(result)
+    assert preview["source"]["vpn"]["ipsec_profiles"][1]["sa_lifetime_kilobytes"] == "unlimited"
+    assert preview["sections"]["ipsec_profiles"][1]["sa_lifetime_kilobytes"] == "unlimited"
+
+    output = BytesIO()
+    reporter.export_excel(result, output, profile="full")
+    output.seek(0)
+    worksheet = load_workbook(output, data_only=True)["IPsec Profiles"]
+    header_row = next(row for row in range(1, worksheet.max_row + 1)
+                      if worksheet.cell(row, 1).value == "Name")
+    headers = [cell.value for cell in worksheet[header_row]]
+    lifetime_column = headers.index("Sa Lifetime Kilobytes") + 1
+    rows = {worksheet.cell(row, 1).value: worksheet.cell(row, lifetime_column).value
+            for row in range(header_row + 1, worksheet.max_row + 1)}
+    assert rows["NUMERIC"] == 1048576
+    assert isinstance(rows["NUMERIC"], int)
+    assert rows["UNLIMITED"] == "unlimited"
+    assert rows["OMITTED"] is None
+
+
 def test_reopened_object_network_nat_aaa_console_global_ssh_telnet_and_multi_timeouts():
     config_text = """
 ! ASA Version 9.7(1)

@@ -176,6 +176,7 @@ def build_asa_preview(result: ASASourceResult) -> dict[str, Any]:
         "vpn_tunnels": vpn_rows, "vpn_phase2": [], "validation": validation_rows,
         "unresolved_references": unresolved_rows,
     }
+    sections["ipsec_profiles"] = source["vpn"]["ipsec_profiles"]
     return {
         "vendor": "cisco_asa", "hostname": config.hostname,
         "serial_number": config.serial_number,

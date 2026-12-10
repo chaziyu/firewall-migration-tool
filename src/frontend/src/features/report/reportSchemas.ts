@@ -28,7 +28,7 @@ export const FORTIGATE_COLUMNS: Record<string, string[]> = {
   address6_templates: ['name', 'vdom', 'ip6', 'subnet_segment_count'],
   wildcard_fqdns: ['name', 'vdom', 'wildcard_fqdn', 'comment'],
   local_users: ['name', 'vdom', 'type', 'status', 'two_factor', 'ldap_server', 'radius_server', 'fortitoken'],
-  administrators: ['name', 'vdom', 'accprofile', 'vdoms', 'trusthosts', 'remote_auth', 'two_factor'],
+  administrators: ['name', 'vdom', 'accprofile', 'vdoms', 'trusthosts', 'remote_auth', 'remote_group', 'remote_group_resolved_vdom', 'remote_group_status', 'two_factor'],
   services: ['name', 'vdom', 'protocol', 'port', 'source_port'],
   service_groups: ['name', 'vdom', 'members'],
   routes: ['route_id', 'vdom', 'destination', 'gateway', 'device', 'distance', 'status'],
@@ -45,7 +45,7 @@ export const FORTIGATE_COLUMNS: Record<string, string[]> = {
   traffic_shapers: ['name', 'vdom', 'guaranteed_bandwidth', 'maximum_bandwidth', 'bandwidth_unit', 'priority', 'per_policy'],
   ldb_monitors: ['name', 'vdom', 'type', 'port', 'interval', 'timeout', 'retry'],
   antivirus_profiles: ['name', 'vdom', 'feature_set', 'inspection_mode', 'scan_mode', 'comment'],
-  webfilter_profiles: ['name', 'vdom', 'feature_set', 'inspection_mode', 'urlfilter_table', 'comment'],
+  webfilter_profiles: ['name', 'vdom', 'feature_set', 'inspection_mode', 'urlfilter_table', 'ftgd_wf_options', 'ftgd_wf_overrides', 'ftgd_wf_exempt_quota', 'ftgd_wf_rate_image_urls', 'comment'],
   urlfilter_tables: ['id', 'name', 'vdom', 'comment'],
   dns_domain_filter_tables: ['id', 'name', 'vdom', 'comment', 'entries'],
   dnsfilter_profiles: ['name', 'vdom', 'block_action', 'block_botnet', 'safe_search', 'domain_filter_table', 'domain_filter_table_name', 'domain_filter_table_resolution', 'comment'],
@@ -65,6 +65,9 @@ export const FORTIGATE_COLUMNS: Record<string, string[]> = {
   radius_servers: ['name', 'vdom', 'server', 'auth_type', 'radius_port', 'secret_configured'],
   tacacs_servers: ['name', 'vdom', 'server', 'port', 'authen_type', 'secret_configured'],
   fsso_servers: ['name', 'vdom', 'server', 'port', 'type', 'ssl', 'password_configured'],
+  fsso_groups: ['name', 'vdom', 'server_name', 'server_resolution', 'user_groups', 'policy_ids', 'id', 'connector_source'],
+  multicast_addresses: ['name', 'vdom', 'family', 'start_ip', 'end_ip', 'ip6', 'visibility'],
+  multicast_policies: ['policy_id', 'vdom', 'uuid', 'srcintf', 'dstintf', 'srcaddr', 'srcaddr_resolution', 'dstaddr', 'dstaddr_resolution', 'action'],
   fortitokens: ['serial_number', 'vdom', 'status', 'license', 'seed_configured', 'comments'],
   password_policies: ['name', 'vdom', 'minimum_length', 'expire_status', 'expire_days', 'reuse_password'],
   wireless_wtps: ['wtp_id', 'name', 'vdom', 'admin', 'wtp_profile', 'location', 'comment'],
@@ -175,6 +178,9 @@ export const PANOS_COLUMNS: Record<string, string[]> = {
 
 export const TABLE_COLUMN_LABELS: Record<string, string> = {
   policy_id: 'ID',
+  remote_group: 'Remote Group',
+  remote_group_resolved_vdom: 'Remote Group VDOM',
+  remote_group_status: 'Remote Group Status',
   rule_id: 'ID',
   route_id: 'ID',
   rule_order: '#',
@@ -197,6 +203,10 @@ export const TABLE_COLUMN_LABELS: Record<string, string> = {
 }
 
 export const FORTIGATE_DETAILS: Record<string, Array<[string, string[]]>> = {
+  webfilter_profiles: [['FortiGuard Web Filter Settings', ['ftgd_wf', 'ftgd_filters']]],
+  fsso_groups: [['Group and Server', ['name', 'vdom', 'server_name', 'server_resolution', 'connector_source', 'user_groups', 'policy_ids', 'id']]],
+  multicast_addresses: [['Address', ['name', 'family', 'vdom', 'start_ip', 'end_ip', 'ip6', 'visibility']]],
+  multicast_policies: [['Policy and Selectors', ['policy_id', 'vdom', 'uuid', 'srcintf', 'dstintf', 'srcaddr', 'srcaddr_resolution', 'dstaddr', 'dstaddr_resolution', 'action']]],
   dns_domain_filter_tables: [['Table and Entries', ['id', 'name', 'vdom', 'comment', 'entries']]],
   dnsfilter_profiles: [['Domain Filter Table Reference', ['name', 'vdom', 'domain_filter_table', 'domain_filter_table_name', 'domain_filter_table_resolution', 'block_action', 'comment']]],
   dlp_profiles: [['Profile and Rules', ['name', 'vdom', 'status', 'action', 'source_path', 'values', 'children']]],
@@ -227,7 +237,7 @@ export const FORTIGATE_DETAILS: Record<string, Array<[string, string[]]>> = {
   ],
   administrators: [
     ['Identity & Access', ['name', 'vdom', 'accprofile', 'accprofile_override', 'vdoms', 'trusthosts', 'ip6_trusthosts', 'schedule']],
-    ['Authentication', ['remote_auth', 'remote_group', 'peer_auth', 'peer_group', 'two_factor', 'two_factor_authentication', 'two_factor_notification', 'fortitoken', 'email_to', 'sms_phone', 'sms_server', 'sms_custom_server', 'ssh_certificate', 'guest_auth', 'guest_usergroups', 'ssh_key_configured', 'password_configured']],
+    ['Authentication', ['remote_auth', 'remote_group', 'remote_group_status', 'remote_group_resolved_name', 'remote_group_resolved_vdom', 'remote_group_matches', 'peer_auth', 'peer_group', 'two_factor', 'two_factor_authentication', 'two_factor_notification', 'fortitoken', 'email_to', 'sms_phone', 'sms_server', 'sms_custom_server', 'ssh_certificate', 'guest_auth', 'guest_usergroups', 'ssh_key_configured', 'password_configured']],
     ['Reported settings', ['comments', 'review']],
   ],
   interface_topology: [['Addressing', ['ip']], ['Derived topology', ['kind', 'type', 'parent', 'members', 'aggregate', 'physical_interfaces', 'topology_path']], ['Reported settings', ['role', 'status', 'review']]],

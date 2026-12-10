@@ -28,6 +28,7 @@ from .admin import (
 from .dhcp import FGDHCPServer
 from .user import (
     FGLocalUser,
+    FGFSSOGroup,
     FGUserGroup,
 )
 from .vpn_ssl import (
@@ -43,6 +44,7 @@ from .zone import FGZone
 from .external_resource import FGExternalResource
 from .firewall_policy_extra import FGPerIPShaper, FGProtocolOptionsProfile, FGSecurityPolicy, FGShapingPolicy
 from .dos_policy import FGDoSPolicy
+from .multicast import FGMulticastAddress, FGMulticastPolicy
 from .internet_service import FGInternetServiceName
 from .session_helper import FGSessionHelper
 from .dlp import FGDLPRecord
@@ -76,6 +78,8 @@ class FGConfig(BaseModel):
     """Aggregate of extracted FortiGate source objects."""
 
     interfaces: list[FGInterface] = Field(default_factory=list)
+    multicast_addresses: list[FGMulticastAddress] = Field(default_factory=list)
+    multicast_policies: list[FGMulticastPolicy] = Field(default_factory=list)
     dlp_profiles: list[FGDLPRecord] = Field(default_factory=list)
     dlp_dependencies: list[FGDLPRecord] = Field(default_factory=list)
     automation_triggers: list[FGAutomationTrigger] = Field(default_factory=list)
@@ -152,6 +156,7 @@ class FGConfig(BaseModel):
 
     local_users: list[FGLocalUser] = Field(default_factory=list)
     user_groups: list[FGUserGroup] = Field(default_factory=list)
+    fsso_groups: list[FGFSSOGroup] = Field(default_factory=list)
 
     service_categories: list[FGServiceCategory] = Field(default_factory=list)
 

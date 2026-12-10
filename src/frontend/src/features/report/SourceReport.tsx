@@ -127,6 +127,7 @@ export function SourceReport({
   const [showEmptyTabs, setShowEmptyTabs] = useState<Record<string, boolean>>({})
   const [wrapRows, setWrapRows] = useState(false)
   const [selectedRow, setSelectedRow] = useState<Finding | null>(null)
+  const [pendingUserGroupTarget, setPendingUserGroupTarget] = useState<{ name: string; vdom: string } | null>(null)
   const validationRows = useMemo(() => asRows(sectionsData.validation), [sectionsData.validation])
   const counts = useMemo(() => reportCounts(data), [data])
   const errorCount = counts.errors
@@ -296,16 +297,35 @@ export function SourceReport({
   }
   function setSourceSection(value: string, section = activeSection) { setSubsectionChoices((current) => ({ ...current, [section]: value })); setSelectedRow(null) }
   function changeSection(value: string) {
+    setPendingUserGroupTarget(null)
     if (onSectionChange) onSectionChange(value)
     else setInternalActiveSection(value)
     setSelectedRow(null)
   }
   function changeScope(value: string) { setScope(value); setSelectedRow(null) }
+  function navigateToUserGroup(name: string, vdom: string) {
+    const targetRow = sections
+      .find((section) => section.label === 'Users & Auth')?.subsections
+      .find((subsection) => subsection.key === 'user_groups')?.rows
+      .find((row) => row.name === name && row.vdom === vdom) ?? null
+    changeSection('Users & Auth')
+    setPendingUserGroupTarget({ name, vdom })
+    setSelectedRow(targetRow)
+    setSubsectionChoices((current) => ({ ...current, 'Users & Auth': 'user_groups' }))
+    setSubtypeChoices((current) => ({ ...current, user_groups: 'all' }))
+    setScope(vdom)
+    setViews((current) => ({
+      ...current,
+      user_groups: { ...current.user_groups, search: '', searchCol: '__all__', sortCol: null, sortAsc: true },
+    }))
+  }
   const filteredRows = useMemo(() => {
     const query = deferredSearch.toLowerCase()
     let rows = subsectionRows
     if (query || effectiveScope || activeSubtype !== 'all') {
       rows = subsectionRows.filter((row) => {
+        if (pendingUserGroupTarget && activeSection === 'Users & Auth' && activeObjectSection === 'user_groups'
+          && row.name === pendingUserGroupTarget.name && row.vdom === pendingUserGroupTarget.vdom) return true
         if (effectiveScope && String(row.scope ?? row.vdom ?? '') !== effectiveScope) return false
         if (!unifiedInterfaces && activeObjectSection && row['Source section'] !== activeObjectSection) return false
         if (activeSubtype !== 'all' && rowSubtypeId(activeObjectSection, row) !== activeSubtype) return false
@@ -330,7 +350,7 @@ export function SourceReport({
       rows = keyed.map(({ row }) => row)
     }
     return rows
-  }, [subsectionRows, effectiveScope, activeObjectSection, activeSubtype, deferredSearch, searchCol, sortCol, sortAsc, columns, unifiedInterfaces])
+  }, [subsectionRows, effectiveScope, activeObjectSection, activeSection, activeSubtype, deferredSearch, searchCol, sortCol, sortAsc, columns, unifiedInterfaces, pendingUserGroupTarget])
   const subtypeTotalCount = activeSubtype === 'all' ? subsectionRows.length : (subtypeTabs.find((item) => item.id === activeSubtype)?.count ?? subsectionRows.length)
   const subsectionCount = search || effectiveScope || activeSubtype !== 'all' ? `${filteredRows.length} of ${subtypeTotalCount}` : subsectionRows.length
   const matchingAuditState =
@@ -469,8 +489,23 @@ export function SourceReport({
     const label = COMPACT_TAB_LABELS[item] ?? subsectionLabel(item)
     return `${label} (${count})`
   }
-  const selectedIndex = selectedRow ? filteredRows.indexOf(selectedRow) : -1
+  const pendingTargetIndex = pendingUserGroupTarget && activeSection === 'Users & Auth' && activeObjectSection === 'user_groups'
+    ? filteredRows.findIndex((row) => row.name === pendingUserGroupTarget.name && row.vdom === pendingUserGroupTarget.vdom)
+    : -1
+  const selectedIndex = pendingTargetIndex >= 0 ? pendingTargetIndex : selectedRow ? filteredRows.indexOf(selectedRow) : -1
   const currentSelected = selectedIndex >= 0 ? selectedRow : null
+  const selectedGroupTarget = currentSelected
+    && data.vendor === 'fortigate'
+    && activeObjectSection === 'administrators'
+    && currentSelected.remote_group_status === 'resolved'
+    && typeof currentSelected.remote_group_resolved_name === 'string'
+    && typeof currentSelected.remote_group_resolved_vdom === 'string'
+    ? {
+      name: currentSelected.remote_group_resolved_name,
+      vdom: currentSelected.remote_group_resolved_vdom,
+      rows: [{ name: currentSelected.remote_group_resolved_name, vdom: currentSelected.remote_group_resolved_vdom }],
+    }
+    : null
   const exposureWarnings = useMemo(() => validationRows.filter((row) => row.domain === 'interface' && row.field === 'allowaccess'), [validationRows])
   const vendorDisplayName = VENDOR_DISPLAY_NAMES[String(data.vendor ?? '')] || String(data.vendor || 'Configuration')
   const systemItems = extendedSystemOverviewItems(data, auditData, activeLifecycle)
@@ -1036,9 +1071,9 @@ export function SourceReport({
                 sortCol={sortCol}
                 sortAsc={sortAsc}
                 onSort={toggleSort}
-                onSelect={setSelectedRow}
+                onSelect={(row) => { setPendingUserGroupTarget(null); setSelectedRow(row) }}
               />
-              {currentSelected && <ReportDetails row={currentSelected} subsection={activeObjectSection} vendor={data.vendor} onClose={() => setSelectedRow(null)} previous={selectedIndex > 0 ? () => setSelectedRow(filteredRows[selectedIndex - 1]) : undefined} next={selectedIndex < filteredRows.length - 1 ? () => setSelectedRow(filteredRows[selectedIndex + 1]) : undefined} />}
+              {currentSelected && <ReportDetails row={currentSelected} subsection={activeObjectSection} vendor={data.vendor} target={selectedGroupTarget ? { label: 'User group', rows: selectedGroupTarget.rows } : undefined} onNavigate={selectedGroupTarget ? () => navigateToUserGroup(selectedGroupTarget.name, selectedGroupTarget.vdom) : undefined} onClose={() => { setPendingUserGroupTarget(null); setSelectedRow(null) }} previous={selectedIndex > 0 ? () => { setPendingUserGroupTarget(null); setSelectedRow(filteredRows[selectedIndex - 1]) } : undefined} next={selectedIndex < filteredRows.length - 1 ? () => { setPendingUserGroupTarget(null); setSelectedRow(filteredRows[selectedIndex + 1]) } : undefined} />}
             </div>
           )}
           </>}

@@ -77,6 +77,35 @@ class CoverageAccountingTest(unittest.TestCase):
         self.assertIs(first_model, find_typed_source_object(identity_index, self._record(("parent-a",))).model)
         self.assertIs(second_model, find_typed_source_object(identity_index, self._record(("parent-b",))).model)
 
+    def test_static_route_coverage_is_scoped_by_address_family(self):
+        source = '''config router static
+    edit 1
+        set dst 192.0.2.0 255.255.255.0
+    next
+    edit 2
+        set dst 198.51.100.0 255.255.255.0
+    next
+end
+config router static6
+    edit 1
+        set dst 2001:db8::/64
+    next
+end
+'''
+        extracted, workbook = self._report(source)
+        headers, rows = self._rows(workbook["Extraction Coverage"])
+        coverage = {row[headers.index("Source Section")]: row for row in rows}
+
+        for path, count in (("router static", 2), ("router static6", 1)):
+            row = coverage[path]
+            self.assertEqual(count, row[headers.index("Source Records")])
+            self.assertEqual(count, row[headers.index("Typed Objects")])
+            self.assertEqual(0, row[headers.index("Model Gaps")])
+        self.assertEqual(3, len(extracted.config.static_routes))
+        validation = validate_config(extracted.config, derived=build_derived_views(extracted.config))
+        validation_text = str(validation).lower()
+        self.assertNotIn("duplicate route", validation_text)
+
     def test_source_report_sections_keep_nested_identity_and_scope(self):
         source = '''config vdom
     edit root

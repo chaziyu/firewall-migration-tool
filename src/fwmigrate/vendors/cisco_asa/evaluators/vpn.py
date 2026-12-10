@@ -261,9 +261,11 @@ class VPNEvaluator:
                     elif lowered[:2] == ["set", "pfs"] and len(parts) > 2:
                         record.pfs = " ".join(parts[2:])
                         _mark_explicit(record, "pfs")
-                    elif lowered[:3] == ["set", "security-association", "lifetime"] and len(parts) == 5 and parts[3].lower() in {"seconds", "kilobytes"} and parts[4].isdigit():
-                        setattr(record, f"sa_lifetime_{parts[3].lower()}", int(parts[4]))
-                        _mark_explicit(record, f"sa_lifetime_{parts[3].lower()}")
+                    elif lowered[:3] == ["set", "security-association", "lifetime"] and len(parts) == 5 and parts[3].lower() in {"seconds", "kilobytes"} and (parts[4].isdigit() or (parts[3].lower() == "kilobytes" and parts[4].lower() == "unlimited")):
+                        field = f"sa_lifetime_{parts[3].lower()}"
+                        value = "unlimited" if parts[4].lower() == "unlimited" else int(parts[4])
+                        setattr(record, field, value)
+                        _mark_explicit(record, field)
                     elif lowered[:2] == ["set", "trustpoint"] and len(parts) == 3:
                         record.trustpoint = parts[2]
                         _mark_explicit(record, "trustpoint")

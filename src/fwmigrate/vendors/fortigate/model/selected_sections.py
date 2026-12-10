@@ -1059,6 +1059,19 @@ class FGWebFilterFTGDFilter(BaseModel):
     explicit_fields: set[str] = Field(default_factory=set)
 
 
+class FGWebFilterFTGDSettings(BaseModel):
+    options: list[str] = Field(default_factory=list)
+    overrides: list[str] = Field(default_factory=list)
+    exempt_quota: str | None = None
+    max_quota_timeout: int | None = None
+    rate_crl_urls: int | None = None
+    rate_css_urls: int | None = None
+    rate_image_urls: int | None = None
+    rate_javascript_urls: int | None = None
+    raw_extra: dict[str, Any] = Field(default_factory=dict)
+    explicit_fields: set[str] = Field(default_factory=set)
+
+
 class FGWebFilterProfile(BaseModel):
     name: str
     vdom: str | None = "root"
@@ -1085,6 +1098,7 @@ class FGWebFilterProfile(BaseModel):
     youtube_restrict: str | None = None
     ftgd_options: list[str] = Field(default_factory=list)
     ftgd_ovrd: list[str] = Field(default_factory=list)
+    ftgd_wf: FGWebFilterFTGDSettings | None = None
     ftgd_filters: list[FGWebFilterFTGDFilter] = Field(default_factory=list)
     raw_extra: dict[str, Any] = Field(default_factory=dict)
     explicit_fields: set[str] = Field(default_factory=set)

@@ -5,6 +5,7 @@ from typing import Protocol
 
 from ..model.user import (
     FGLocalUser,
+    FGFSSOGroup,
     FGUserGroup,
     FGUserGroupGuest,
     FGUserGroupMatch,
@@ -31,6 +32,7 @@ class UserConfig(Protocol):
 
     local_users: list[FGLocalUser]
     user_groups: list[FGUserGroup]
+    fsso_groups: list[FGFSSOGroup]
 
 
 def extract_users(
@@ -39,6 +41,20 @@ def extract_users(
 ) -> None:
     _extract_local_users(tree, config)
     _extract_user_groups(tree, config)
+    _extract_fsso_groups(tree, config)
+
+
+def _extract_fsso_groups(tree: SectionIndex, config: UserConfig) -> None:
+    section_path = "user adgrp"
+    for source, edits in iter_grouped_section_edits(tree, section_path):
+        evaluation = evaluate_edit_sequence(section_path, edits)
+        attributes = source_model_kwargs(
+            evaluation,
+            model_type=FGFSSOGroup,
+            name=source.edit.name,
+            vdom=source.vdom,
+        )
+        config.fsso_groups.append(FGFSSOGroup(**attributes))
 
 
 def _extract_local_users(

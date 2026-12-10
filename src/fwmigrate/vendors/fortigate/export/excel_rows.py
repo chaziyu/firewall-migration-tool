@@ -95,6 +95,9 @@ def rows_for_sheet(
         "Local Users": _local_user_rows,
         "User Groups": _user_group_rows,
         "User Group Matches": _user_group_match_rows,
+        "FSSO Groups": _fsso_group_rows,
+        "Multicast Addresses": _multicast_address_rows,
+        "Multicast Policies": _multicast_policy_rows,
         "Administrators": _administrator_rows,
         "Admin Profiles": _admin_profile_rows,
         "Admin Profile Permissions": _admin_permission_rows,
@@ -1551,6 +1554,36 @@ def _user_group_rows(context: _ExcelContext, headers: Sequence[str]) -> list[dic
         },
         domains=('user_group',),
     )
+
+
+def _fsso_group_rows(context: _ExcelContext, headers: Sequence[str]) -> list[dict[str, Any]]:
+    rows = list(_model_rows(context, context.config.fsso_groups, headers, {
+        "Name": "name", "Configured Server": "server_name", "Connector Source": "connector_source",
+        "ID": "id", "VDOM": "vdom",
+    }, domains=("fsso_group",)))
+    for item, row, evidence in zip(context.config.fsso_groups, rows, context.derived.fsso_group_evidence, strict=True):
+        row.update({"Server Resolution": evidence.server_resolution, "User Groups": evidence.user_groups, "Policy IDs": evidence.policy_ids})
+        _add_analysis_status(row, context, vdom=item.vdom or "root", names=(item.name,), domains=("fsso_group",))
+    return rows
+
+
+def _multicast_address_rows(context: _ExcelContext, headers: Sequence[str]) -> list[dict[str, Any]]:
+    return _model_rows(context, context.config.multicast_addresses, headers, {
+        "Name": "name", "Family": "family", "Start IP": "start_ip", "End IP": "end_ip",
+        "IPv6 Prefix": "ip6", "Visibility": "visibility", "VDOM": "vdom",
+    }, domains=("multicast_address",))
+
+
+def _multicast_policy_rows(context: _ExcelContext, headers: Sequence[str]) -> list[dict[str, Any]]:
+    rows = list(_model_rows(context, context.config.multicast_policies, headers, {
+        "Policy ID": "policy_id", "UUID": "uuid", "Source Interfaces": "srcintf", "Destination Interfaces": "dstintf",
+        "Source Addresses": "srcaddr", "Multicast Destinations": "dstaddr", "Action": "action", "VDOM": "vdom",
+    }, domains=("multicast_policy",)))
+    for item, row in zip(context.config.multicast_policies, rows, strict=True):
+        relations = context.derived.multicast_policy_references.get((item.vdom or "root", item.policy_id), {})
+        row["Source Address Resolution"] = relations.get("srcaddr", ())
+        row["Destination Resolution"] = relations.get("dstaddr", ())
+    return rows
 def _user_group_match_rows(context: _ExcelContext, headers: Sequence[str]) -> Iterator[dict[str, Any]]:
     for group in context.config.user_groups:
         for item in group.matches:
@@ -1568,7 +1601,7 @@ def _user_group_match_rows(context: _ExcelContext, headers: Sequence[str]) -> It
 
 
 def _administrator_rows(context: _ExcelContext, headers: Sequence[str]) -> list[dict[str, Any]]:
-    return _model_rows(
+    rows = list(_model_rows(
         context,
         context.config.administrators,
         headers,
@@ -1582,6 +1615,12 @@ def _administrator_rows(context: _ExcelContext, headers: Sequence[str]) -> list[
             "Two Factor Notification": "two_factor_notification",
             "Remote Auth": "remote_auth",
             "Remote Group": "remote_group",
+            "Remote Group VDOM": lambda item: _administrator_remote_group(context, item).resolved_vdom,
+            "Remote Group Status": lambda item: _administrator_remote_group(context, item).status,
+            "LDAP Group Matches": lambda item: [
+                {"Server Name": match.server_name, "Group Name": match.group_name}
+                for match in _administrator_remote_group(context, item).ldap_matches
+            ],
             "Credential Configured": lambda item: (
                 bool(item.password_configured or item.ssh_key_configured)
             ),
@@ -1594,7 +1633,22 @@ def _administrator_rows(context: _ExcelContext, headers: Sequence[str]) -> list[
             "Additional Settings": "raw_extra",
         },
         domains=('administrator',), issue_vdom='root',
-    )
+    ))
+    for item, row in zip(context.config.administrators, rows):
+        _add_analysis_status(
+            row,
+            context,
+            vdom=item.cli_vdom or "global",
+            names=(item.name,),
+            domains=("administrator",),
+        )
+    return rows
+
+
+def _administrator_remote_group(context: _ExcelContext, item: Any):
+    return context.derived.administrator_remote_groups[(item.cli_vdom or "global", item.name)]
+
+
 def _admin_profile_rows(context: _ExcelContext, headers: Sequence[str]) -> list[dict[str, Any]]:
     return _model_rows(
         context,
@@ -1753,7 +1807,7 @@ def _av_profile_rows(context: _ExcelContext, headers: Sequence[str]) -> list[dic
 def _webfilter_profile_rows(context: _ExcelContext, headers: Sequence[str]) -> list[dict[str, Any]]:
     return _model_rows(
         context, context.config.webfilter_profiles, headers,
-        {"Name": "name", "Feature Set": "feature_set", "Inspection Mode": "inspection_mode", "URL Filter Table": "urlfilter_table", "Log All URL": "log_all_url", "Extended Log": "extended_log", "Safe Search": "safe_search", "Comments": "comment", "VDOM": "vdom"},
+        {"Name": "name", "Feature Set": "feature_set", "Inspection Mode": "inspection_mode", "URL Filter Table": "urlfilter_table", "Log All URL": "log_all_url", "Extended Log": "extended_log", "Safe Search": "safe_search", "FortiGuard Options": lambda item: item.ftgd_wf.options if item.ftgd_wf else item.ftgd_options, "FortiGuard Overrides": lambda item: item.ftgd_wf.overrides if item.ftgd_wf else item.ftgd_ovrd, "Exempt Quota": lambda item: item.ftgd_wf.exempt_quota if item.ftgd_wf else None, "Rate CRL URLs": lambda item: item.ftgd_wf.rate_crl_urls if item.ftgd_wf else None, "Rate CSS URLs": lambda item: item.ftgd_wf.rate_css_urls if item.ftgd_wf else None, "Rate Image URLs": lambda item: item.ftgd_wf.rate_image_urls if item.ftgd_wf else None, "Rate JavaScript URLs": lambda item: item.ftgd_wf.rate_javascript_urls if item.ftgd_wf else None, "Comments": "comment", "VDOM": "vdom"},
         domains=("webfilter_profile",),
     )
 

@@ -104,6 +104,17 @@ test('PAN-OS details use logical groups and omit sensitive fields', () => {
   }
 })
 
+test('ASA IPsec profiles appear in the VPN report group as source rows', () => {
+  const profiles = [{ name: 'profile-a', sa_lifetime_kilobytes: 'unlimited' }]
+  const vpn = presentation.reportSections({ ipsec_profiles: profiles })
+  assert.equal(vpn.length, 1)
+  assert.equal(vpn[0].label, 'VPN')
+  assert.equal(vpn[0].subsections[0].key, 'ipsec_profiles')
+  assert.deepEqual(vpn[0].subsections[0].rows[0], {
+    name: 'profile-a', sa_lifetime_kilobytes: 'unlimited', 'Source section': 'ipsec_profiles',
+  })
+})
+
 test('topology rows render without load-more truncation, reset on filters, and keep full inspector values', () => {
   const { hooks, resetCursor, isPending, clearPending } = createHookHarness()
   const exports = loadSourceReport(hooks, { overrides: { './ReportDetails': { ReportDetails: 'ReportDetails' } } })
@@ -156,6 +167,93 @@ test('topology rows render without load-more truncation, reset on filters, and k
   assert.equal(table().props.rows.length, 1)
   assert.equal(tree.some((node) => node.props.children === 'Load more rows'), false)
   assert.deepEqual(data, beforeData)
+})
+
+test('administrator remote groups navigate to the exact VDOM row and reset destination filters', () => {
+  const harness = createHookHarness()
+  const exports = loadSourceReport(harness.hooks, { overrides: { './ReportDetails': { ReportDetails: 'ReportDetails' } } })
+  const admin = { name: 'global-admin', vdom: null, remote_group: 'operators', remote_group_status: 'resolved', remote_group_resolved_name: 'operators', remote_group_resolved_vdom: 'branch' }
+  const rootGroup = { name: 'operators', vdom: 'root' }
+  const branchGroup = { name: 'operators', vdom: 'branch' }
+  const data = { vendor: 'fortigate', sections: { administrators: [admin], user_groups: [rootGroup, branchGroup] } }
+  let activeSection = 'Users & Auth'
+  function render() {
+    let tree
+    for (let attempt = 0; attempt < 8; attempt++) {
+      harness.resetCursor()
+      tree = nodes(exports.SourceReport({ data, activeSection, onSectionChange(next) { activeSection = next }, exportStatus: '' }))
+      harness.flushEffects()
+    }
+    return tree
+  }
+  let tree = render()
+  tree.find((node) => node.props.id === 'subsection-tab-user_groups')?.props.onClick()
+  tree = render()
+  tree.find((node) => node.props['aria-label'] === 'Filter report scope')?.props.onChange({ target: { value: 'root' } })
+  tree = render()
+  tree.find((node) => node.type === 'input' && node.props.type === 'search')?.props.onChange({ target: { value: 'no matching group' } })
+  tree = render()
+  assert.equal(tree.find((node) => node.type?.name === 'SourceRowsTable').props.rows.length, 0)
+  tree.find((node) => node.props['aria-label'] === 'Filter report scope')?.props.onChange({ target: { value: '' } })
+  tree = render()
+  tree.find((node) => node.props.id === 'subsection-tab-administrators')?.props.onClick()
+  tree = render()
+  const table = () => tree.find((node) => node.type?.name === 'SourceRowsTable')
+  assert.equal(table().props.rows[0].name, 'global-admin')
+  table().props.onSelect(table().props.rows[0])
+  tree = render()
+  let details = tree.find((node) => node.type === 'ReportDetails')
+  assert.equal(details.props.target.label, 'User group')
+  assert.equal(typeof details.props.onNavigate, 'function')
+  details.props.onNavigate()
+  tree = render()
+  details = tree.find((node) => node.type === 'ReportDetails')
+  assert.equal(activeSection, 'Users & Auth')
+  assert.equal(details.props.subsection, 'user_groups')
+  assert.equal(details.props.row.vdom, 'branch')
+  assert.equal(details.props.row.name, 'operators')
+
+  const older = { name: 'old-preview', vdom: 'root', remote_group: 'operators' }
+  const missing = { name: 'missing-admin', vdom: 'root', remote_group: 'absent', remote_group_status: 'missing', review: 'Missing from source' }
+  const olderHarness = createHookHarness()
+  const olderExports = loadSourceReport(olderHarness.hooks, { overrides: { './ReportDetails': { ReportDetails: 'ReportDetails' } } })
+  const olderData = { vendor: 'fortigate', sections: { administrators: [older], user_groups: [rootGroup, branchGroup] } }
+  let olderTree
+  for (let attempt = 0; attempt < 8; attempt++) {
+    olderHarness.resetCursor()
+    olderTree = nodes(olderExports.SourceReport({ data: olderData, activeSection: 'Users & Auth', exportStatus: '' }))
+    olderHarness.flushEffects()
+  }
+  olderTree.find((node) => node.props.id === 'subsection-tab-administrators')?.props.onClick()
+  for (let attempt = 0; attempt < 8; attempt++) {
+    olderHarness.resetCursor()
+    olderTree = nodes(olderExports.SourceReport({ data: olderData, activeSection: 'Users & Auth', exportStatus: '' }))
+    olderHarness.flushEffects()
+  }
+  olderTree.find((node) => node.type?.name === 'SourceRowsTable').props.onSelect(olderTree.find((node) => node.type?.name === 'SourceRowsTable').props.rows[0])
+  for (let attempt = 0; attempt < 8; attempt++) {
+    olderHarness.resetCursor()
+    olderTree = nodes(olderExports.SourceReport({ data: olderData, activeSection: 'Users & Auth', exportStatus: '' }))
+    olderHarness.flushEffects()
+  }
+  details = olderTree.find((node) => node.type === 'ReportDetails')
+  assert.equal(details.props.target, undefined)
+  assert.equal(details.props.onNavigate, undefined)
+  olderData.sections = { ...olderData.sections, administrators: [missing] }
+  for (let attempt = 0; attempt < 8; attempt++) {
+    olderHarness.resetCursor()
+    olderTree = nodes(olderExports.SourceReport({ data: olderData, activeSection: 'Users & Auth', exportStatus: '' }))
+    olderHarness.flushEffects()
+  }
+  olderTree.find((node) => node.type?.name === 'SourceRowsTable').props.onSelect(olderTree.find((node) => node.type?.name === 'SourceRowsTable').props.rows[0])
+  for (let attempt = 0; attempt < 8; attempt++) {
+    olderHarness.resetCursor()
+    olderTree = nodes(olderExports.SourceReport({ data: olderData, activeSection: 'Users & Auth', exportStatus: '' }))
+    olderHarness.flushEffects()
+  }
+  details = olderTree.find((node) => node.type === 'ReportDetails')
+  assert.equal(details.props.row.remote_group_status, 'missing')
+  assert.equal(details.props.target, undefined)
 })
 
 test('Excel controls explain vendor evidence and retain progress and disabled states', async () => {

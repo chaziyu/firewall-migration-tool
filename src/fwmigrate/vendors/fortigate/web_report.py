@@ -320,6 +320,8 @@ def _object_counts(config: FGConfig) -> dict[str, int]:
         "aspath_lists": len(config.aspath_lists),
         "community_lists": len(config.community_lists),
         "router_multicast": len(config.router_multicast),
+        "multicast_addresses": len(config.multicast_addresses),
+        "multicast_policies": len(config.multicast_policies),
         "system_ipam": len(config.system_ipam),
         "fortiextenders": len(config.fortiextenders),
         "proxy_policies": len(config.proxy_policies),
@@ -353,6 +355,7 @@ def _object_counts(config: FGConfig) -> dict[str, int]:
         "radius_servers": len(config.radius_servers),
         "tacacs_servers": len(config.tacacs_servers),
         "fsso_servers": len(config.fsso_servers),
+        "fsso_groups": len(config.fsso_groups),
         "fsso_pollings": len(config.fsso_pollings),
         "fortitokens": len(config.fortitokens),
         "user_settings": len(config.user_settings),
@@ -995,11 +998,43 @@ def build_web_report(
                 row[f"{label}_bandwidth_unit"] = target.bandwidth_unit if target else None
         row["reference_status"] = "; ".join(ref_status) or "No shaper references"
 
+    administrators = []
+    for item in config.administrators:
+        resolution = derived.administrator_remote_groups.get((item.cli_vdom or "global", item.name))
+        administrators.append({
+            **{key: value for key, value in _source_details(item).items() if key != "cli_vdom"},
+            "vdom": item.cli_vdom,
+            "remote_group_status": resolution.status if resolution else None,
+            "remote_group_resolved_name": resolution.resolved_name if resolution else None,
+            "remote_group_resolved_vdom": resolution.resolved_vdom if resolution else None,
+            "remote_group_matches": [
+                {
+                    "server_name": match.server_name,
+                    "group_name": match.group_name,
+                    "server_type": "LDAP" if match.is_ldap else "Other",
+                }
+                for match in resolution.matches
+            ] if resolution else [],
+            "review": _review(_messages(
+                issue_index,
+                vdom=item.cli_vdom or "global",
+                names=(item.name,),
+                domains=("administrator",),
+            )),
+        })
+
     dns_tables = index_dns_domain_filter_tables(config) if config.dnsfilter_profiles else {}
     source_sections = {
         "zones": _source_rows(config.zones, ("name", "vdom", "members", "description", "intrazone")),
         "user_groups": _source_rows(config.user_groups, ("name", "vdom", "id", "group_type", "members", "matches", "guests",
                                                          "authtimeout", "auth_concurrent_override", "auth_concurrent_value")),
+        "fsso_groups": [
+            {**_source_details(item),
+             "server_resolution": evidence.server_resolution,
+             "user_groups": list(evidence.user_groups),
+             "policy_ids": list(evidence.policy_ids)}
+            for item, evidence in zip(config.fsso_groups, derived.fsso_group_evidence, strict=True)
+        ],
         "admin_profiles": [{**{key: value for key, value in _source_details(item).items() if key != "scope"},
                             "profile_scope": item.scope, "vdom": item.cli_vdom} for item in config.admin_profiles],
         "ips_sensors": _source_rows(config.ips_sensors, ("name", "vdom", "comment", "block_malicious_url",
@@ -1048,11 +1083,7 @@ def build_web_report(
             ("name", "vdom", "id", "type", "status", "two_factor", "ldap_server", "radius_server",
              "tacacs_server", "authtimeout", "passwd_time", "passwd_policy", "email_to"),
         ),
-        "administrators": [
-            {**{key: value for key, value in _source_details(item).items() if key != "cli_vdom"},
-             "vdom": item.cli_vdom}
-            for item in config.administrators
-        ],
+        "administrators": administrators,
         "dhcp_servers": _source_rows(
             config.dhcp_servers,
             ("id", "vdom", "interface", "status", "server_type", "ip_mode", "default_gateway",
@@ -1145,7 +1176,14 @@ def build_web_report(
             ("name", "vdom", "type", "status", "extip", "extintf", "extport", "server_type", "ldb_method", "monitor", "realservers", "comment"),
         ),
         "antivirus_profiles": [_source_details(item) for item in config.antivirus_profiles],
-        "webfilter_profiles": [_source_details(item) for item in config.webfilter_profiles],
+        "webfilter_profiles": [
+            {**_source_details(item),
+             "ftgd_wf_options": (item.ftgd_wf.options if item.ftgd_wf else item.ftgd_options),
+             "ftgd_wf_overrides": (item.ftgd_wf.overrides if item.ftgd_wf else item.ftgd_ovrd),
+             "ftgd_wf_exempt_quota": item.ftgd_wf.exempt_quota if item.ftgd_wf else None,
+             "ftgd_wf_rate_image_urls": item.ftgd_wf.rate_image_urls if item.ftgd_wf else None}
+            for item in config.webfilter_profiles
+        ],
         "urlfilter_tables": [_source_details(item) for item in config.urlfilter_tables],
         "dns_domain_filter_tables": [_source_details(item) for item in config.dns_domain_filter_tables],
         "webfilter_local_categories": [_source_details(item) for item in config.webfilter_local_categories],
@@ -1167,6 +1205,13 @@ def build_web_report(
         "radius_servers": [_source_details(item) for item in config.radius_servers],
         "tacacs_servers": [_source_details(item) for item in config.tacacs_servers],
         "fsso_servers": [_source_details(item) for item in config.fsso_servers],
+        "multicast_addresses": [_source_details(item) for item in config.multicast_addresses],
+        "multicast_policies": [
+            {**_source_details(item),
+             "srcaddr_resolution": list(derived.multicast_policy_references.get((item.vdom or "root", item.policy_id), {}).get("srcaddr", ())),
+             "dstaddr_resolution": list(derived.multicast_policy_references.get((item.vdom or "root", item.policy_id), {}).get("dstaddr", ()))}
+            for item in config.multicast_policies
+        ],
         "fsso_pollings": [_source_details(item) for item in config.fsso_pollings],
         "fortitokens": [_source_details(item) for item in config.fortitokens],
         "user_settings": [_source_details(item) for item in config.user_settings],

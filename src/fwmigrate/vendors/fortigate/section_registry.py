@@ -1271,6 +1271,28 @@ register_section(
 
 register_section(
     SectionSpec(
+        source_path="user adgrp",
+        integer_fields=_fields("id"),
+        scalar_fields=_fields("server-name", "connector-source"),
+    )
+)
+
+register_section(SectionSpec(
+    source_path="firewall multicast-address",
+    scalar_fields=_fields("start-ip", "end-ip", "visibility"),
+))
+register_section(SectionSpec(
+    source_path="firewall multicast-address6",
+    scalar_fields=_fields("ip6", "visibility"),
+))
+register_section(SectionSpec(
+    source_path="firewall multicast-policy",
+    list_fields=_fields("srcintf", "dstintf", "srcaddr", "dstaddr"),
+    scalar_fields=_fields("uuid", "action"),
+))
+
+register_section(
+    SectionSpec(
         source_path="user group match",
         scalar_fields=_fields(
             "server-name",

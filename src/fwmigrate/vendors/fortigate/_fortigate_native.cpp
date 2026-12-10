@@ -573,7 +573,7 @@ private:
             cls_.unknown_cls, kw.get(), py_vals.get(), ln.get(), nullptr);
     }
 
-    PyObject* ParseEdit() {
+    PyObject* ParseEdit(bool allow_implicit_end) {
         const NativeToken& edit_tok = Consume(TokType::EDIT);
         std::vector<std::string_view> vals;
         ReadLineValues(edit_tok.line_number, vals);
@@ -640,6 +640,23 @@ private:
                     "Nested 'edit' without closing previous edit at line " + std::to_string(tok->line_number));
             }
             if (tok->type == TokType::END) {
+                if (allow_implicit_end) {
+                    PyRef py_name(PyStr(name));
+                    PyRef s_ln(PyLong_FromSsize_t(edit_tok.line_number));
+                    PyRef e_ln(PyLong_FromSsize_t(tok->line_number));
+                    if (!py_name || !s_ln || !e_ln) {
+                        return nullptr;
+                    }
+                    return PyObject_CallFunctionObjArgs(
+                        cls_.edit_cls,
+                        py_name.get(),
+                        commands.get(),
+                        children.get(),
+                        comments.get(),
+                        s_ln.get(),
+                        e_ln.get(),
+                        nullptr);
+                }
                 throw ParseException(
                     "Expected 'next' before 'end' for edit '" + name + "' started at line " +
                     std::to_string(edit_tok.line_number));
@@ -703,7 +720,7 @@ private:
                     nullptr);
             }
             if (tok->type == TokType::EDIT) {
-                PyRef ed(ParseEdit());
+                PyRef ed(ParseEdit(name == "vdom"));
                 if (!ed || PyList_Append(edits.get(), ed.get()) < 0) {
                     return nullptr;
                 }

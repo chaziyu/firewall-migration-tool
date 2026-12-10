@@ -32,7 +32,7 @@ const SECTION_KEYS: Record<string, string[]> = {
     'interfaces', 'interface_topology', 'sdwan', 'interface_imports', 'zones', 'vlans', 'virtual_wires',
     'routes', 'static_routes', 'routing_instances', 'virtual_routers', 'logical_routers',
     'router_settings', 'router_bgp', 'router_ospf', 'router_ospf6', 'router_rip',
-    'policy_routes', 'prefix_lists', 'route_maps', 'aspath_lists', 'community_lists', 'router_multicast',
+    'policy_routes', 'prefix_lists', 'route_maps', 'aspath_lists', 'community_lists', 'router_multicast', 'multicast_addresses', 'multicast_policies',
     'dhcp_servers', 'dns_proxies', 'management_profiles', 'qos_interfaces', 'qos_profiles',
     'zone_protection_profiles', 'monitor_profiles', 'lldp_profiles', 'bfd_profiles',
   ],
@@ -47,7 +47,7 @@ const SECTION_KEYS: Record<string, string[]> = {
     'dos_protection_profiles', 'decryption_profiles',
   ],
   VPN: [
-    'vpn_inspector', 'vpn_tunnels', 'vpn_phase2', 'policy_vpn_phase1', 'policy_vpn_phase2',
+    'vpn_inspector', 'vpn_tunnels', 'vpn_phase2', 'policy_vpn_phase1', 'policy_vpn_phase2', 'ipsec_profiles',
     'ssl_vpn_settings', 'ssl_vpn_realms', 'ssl_vpn_bookmarks', 'ssl_vpn_portals',
     'ssl_vpn_clients', 'ssl_vpn_host_check_software',
     'ike_gateways', 'ike_crypto_profiles', 'ipsec_crypto_profiles', 'ipsec_tunnels', 'gre_tunnels',
@@ -56,7 +56,7 @@ const SECTION_KEYS: Record<string, string[]> = {
   ],
   'Users & Auth': [
     'local_users', 'guest_users', 'local_user_groups', 'user_groups', 'dynamic_user_groups', 'group_mappings',
-    'ldap_servers', 'radius_servers', 'tacacs_servers', 'fsso_servers', 'fsso_pollings',
+    'ldap_servers', 'radius_servers', 'tacacs_servers', 'fsso_servers', 'fsso_groups', 'fsso_pollings',
     'fortitokens', 'user_settings', 'password_policies',
     'radius_server_profiles', 'ldap_server_profiles', 'tacplus_server_profiles',
     'kerberos_server_profiles', 'saml_idp_server_profiles', 'mfa_server_profiles',

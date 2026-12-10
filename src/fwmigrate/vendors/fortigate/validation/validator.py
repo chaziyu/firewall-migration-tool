@@ -136,6 +136,24 @@ def validate_config(
             )
         )
 
+    for administrator in config.administrators:
+        if not administrator.remote_group:
+            continue
+        scope = administrator.cli_vdom if administrator.cli_vdom is not None else "global"
+        resolution = derived.administrator_remote_groups.get((scope, administrator.name))
+        if resolution is not None and resolution.status == "missing":
+            issues.append(ValidationIssue(
+                severity=ValidationSeverity.WARNING,
+                domain="administrator",
+                vdom=scope,
+                object_name=administrator.name,
+                field="remote_group",
+                message=(
+                    f"Missing from source: administrator {administrator.name!r} references "
+                    f"remote user group {administrator.remote_group!r}. The backup may be incomplete."
+                ),
+            ))
+
     # --------------------------------------------------------------
     # Broken references
     # --------------------------------------------------------------

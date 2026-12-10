@@ -19,7 +19,7 @@ from ..model.selected_sections import (
     FGRouterMulticast, FGMulticastInterface, FGSystemIPAM, FGFortiExtender,
     FGProxyPolicy, FGAuthPolicy, FGTrafficShaper, FGLDBMonitor,
     FGAntivirusProfile, FGAVProtocolConfig,
-    FGWebFilterProfile, FGWebFilterFTGDFilter,
+    FGWebFilterProfile, FGWebFilterFTGDFilter, FGWebFilterFTGDSettings,
     FGURLFilterTable, FGURLFilterEntry, FGDNSDomainFilterTable, FGDNSDomainFilterEntry,
     FGWebFilterLocalCategory, FGWebFilterLocalRating, FGWebFilterOverride,
     FGDNSFilterProfile, FGDNSFilterFTGDFilter,
@@ -589,6 +589,12 @@ def _extract_webfilter_profiles(tree, config):
         ftgd_child = get_child_config(source.edit, "ftgd-wf")
         if ftgd_child is not None:
             ftgd_eval = evaluate_config(f"{path} ftgd-wf", ftgd_child)
+            settings = source_model_kwargs(
+                ftgd_eval,
+                model_type=FGWebFilterFTGDSettings,
+                field_map={"ovrd": "overrides"},
+            )
+            values["ftgd_wf"] = FGWebFilterFTGDSettings(**settings)
             for key, target in (("options", "ftgd_options"), ("ovrd", "ftgd_ovrd")):
                 if key in ftgd_eval.values:
                     values[target] = ftgd_eval.values[key]

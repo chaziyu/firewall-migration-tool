@@ -1,5 +1,5 @@
 from __future__ import annotations
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Literal, Optional, Union
 from pydantic import BaseModel, Field
 from .base import CiscoSourceRecord
 
@@ -42,11 +42,12 @@ class CiscoIPsecTransformSet(CiscoSourceRecord):
 class CiscoIPsecProfile(CiscoSourceRecord):
     extraction_status: str = "EXTRACTED"
     requires_manual_review: bool = False
+    review_reasons: List[str] = Field(default_factory=list)
     ikev1_transform_sets: List[str] = Field(default_factory=list)
     ikev2_ipsec_proposals: List[str] = Field(default_factory=list)
     pfs: Optional[str] = None
     sa_lifetime_seconds: Optional[int] = None
-    sa_lifetime_kilobytes: Optional[int] = None
+    sa_lifetime_kilobytes: Optional[Union[int, Literal["unlimited"]]] = None
     trustpoint: Optional[str] = None
     responder_only: Optional[bool] = None
 

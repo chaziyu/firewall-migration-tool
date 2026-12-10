@@ -110,3 +110,13 @@ class FGUserGroup(BaseModel):
 
     raw_extra: dict[str, Any] = Field(default_factory=dict)
     explicit_fields: set[str] = Field(default_factory=set)
+
+
+class FGFSSOGroup(BaseModel):
+    name: str
+    vdom: str | None = "root"
+    server_name: str | None = None
+    id: int | None = None
+    connector_source: str | None = None
+    raw_extra: dict[str, Any] = Field(default_factory=dict)
+    explicit_fields: set[str] = Field(default_factory=set)

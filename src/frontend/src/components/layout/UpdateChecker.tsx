@@ -189,7 +189,7 @@ export function UpdateChecker({ collapsed = false }: { collapsed?: boolean }) {
 
   if (collapsed || info?.mode === 'cloud') return null
 
-  const versionText = `v${info?.current_version || '0.0.10'}`
+  const versionText = `v${info?.current_version || '0.0.11'}`
 
   return (
     <div className="fw-sidebar-footer">
