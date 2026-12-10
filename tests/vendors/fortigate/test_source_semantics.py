@@ -1,3 +1,5 @@
+import os
+
 from fwmigrate.vendors.fortigate.command_evaluator import CommandEvaluation
 from fwmigrate.vendors.fortigate import command_evaluator
 from fwmigrate.vendors.fortigate.extraction import common
@@ -24,6 +26,8 @@ end
 def test_native_parser_entry_point_delegates_and_returns_tree(monkeypatch):
     import pytest
 
+    if os.environ.get("FWMIGRATE_NATIVE_MODE") == "off":
+        pytest.skip("Native parser delegation is covered by the required-native job")
     native = pytest.importorskip("fwmigrate.vendors.fortigate._fortigate_native")
     original = native.parse_fortigate_config
     calls = []

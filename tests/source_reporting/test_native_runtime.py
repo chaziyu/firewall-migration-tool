@@ -1,3 +1,4 @@
+import os
 from io import BytesIO
 from types import ModuleType
 
@@ -72,6 +73,8 @@ def test_required_loader_rejects_disabled_native_feature(monkeypatch):
 
 
 def test_fast_worksheet_native_and_python_paths_write_equivalent_xlsx(monkeypatch):
+    if os.environ.get("FWMIGRATE_NATIVE_MODE") == "off":
+        pytest.skip("Native worksheet delegation is covered by the required-native job")
     native = pytest.importorskip("fwmigrate.source_reporting._fast_xlsx_native")
     original = native.serialize_row
     native_calls = []

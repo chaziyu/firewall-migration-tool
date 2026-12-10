@@ -57,7 +57,7 @@ def main() -> int:
     _docker("build", "--platform=linux/amd64", "--tag", IMAGE, ".")
     _docker(
         "run", "--rm", "--entrypoint", "python", IMAGE, "-c",
-        "from pathlib import Path; import fwmigrate; p=Path(fwmigrate.__file__).parent/'source_reporting/lifecycle_data'; assert list(p.glob('*.json'))",
+        "from importlib.resources import files; p=files('fwmigrate').joinpath('source_reporting','lifecycle_data'); assert any(item.name.endswith('.json') for item in p.iterdir())",
     )
     _assert_startup_rejects_missing_extension()
 
