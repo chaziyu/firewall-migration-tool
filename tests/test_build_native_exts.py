@@ -3,7 +3,7 @@ from types import ModuleType
 
 import pytest
 
-from scripts.build_native_exts import ROOT, _EXTENSIONS, _build_fingerprint, native_extension_modules
+from scripts.build_native_exts import ROOT, _EXTENSIONS, _build_fingerprint, _extension_output_path, native_extension_modules
 from scripts.verify_native_runtime import _validate_module
 
 
@@ -26,6 +26,15 @@ def test_native_module_list_is_derived_from_build_manifest():
     ]
     assert len(expected) == 6
     assert native_extension_modules() == tuple(expected)
+
+
+def test_native_output_root_is_the_fwmigrate_package_directory(tmp_path):
+    source = ROOT / "src/fwmigrate/tsf/_tsf_native.cpp"
+    package_root = tmp_path / "site-packages/fwmigrate"
+
+    assert _extension_output_path("_tsf_native", source, ".so", package_root) == (
+        package_root / "tsf/_tsf_native.so"
+    )
 
 
 def _fake_extension(module_name, path, exports=()):

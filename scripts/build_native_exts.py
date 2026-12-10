@@ -76,6 +76,13 @@ def native_extension_modules() -> tuple[str, ...]:
     )
 
 
+def _extension_output_path(name: str, source: Path, suffix: str, output_root: Path | None) -> Path:
+    if output_root is None:
+        return source.with_name(f"{name}{suffix}")
+    package_path = source.parent.relative_to(ROOT / "src" / "fwmigrate")
+    return output_root / package_path / f"{name}{suffix}"
+
+
 def _local_dependencies(sources: tuple[Path, ...]) -> tuple[Path, ...]:
     pending = list(sources)
     dependencies: set[Path] = set()
@@ -121,11 +128,8 @@ def build_extension(
     if not sources:
         raise ValueError(f"Native extension {name} requires at least one source file")
     ext_suffix = sysconfig.get_config_var("EXT_SUFFIX") or (".pyd" if os.name == "nt" else ".so")
-    if output_root is None:
-        out = sources[0].with_name(f"{name}{ext_suffix}")
-    else:
-        package_path = sources[0].parent.relative_to(ROOT / "src")
-        out = output_root / package_path / f"{name}{ext_suffix}"
+    out = _extension_output_path(name, sources[0], ext_suffix, output_root)
+    if output_root is not None:
         out.parent.mkdir(parents=True, exist_ok=True)
     obj_dir = obj_root / name
     obj_dir.mkdir(parents=True, exist_ok=True)
