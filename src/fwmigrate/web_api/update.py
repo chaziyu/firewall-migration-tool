@@ -22,6 +22,9 @@ _SAFE_UPDATE_PREFIXES = (
     "Local directory is not a git repository",
     "git pull failed",
     "Refusing to download update from untrusted host",
+    "An update is already being staged",
+    "A verified update is already staged",
+    "A previous update attempt could not be recovered safely",
 )
 
 

@@ -1,4 +1,4 @@
-"""GitHub Releases update checker, SHA-256 verified downloader, and silent self-updater."""
+"""GitHub Releases update checker, verified downloader, and desktop update staging."""
 
 from __future__ import annotations
 
@@ -12,7 +12,9 @@ import subprocess
 import sys
 import tempfile
 import threading
+import time
 import tomllib
+import uuid
 import urllib.error
 import urllib.request
 from importlib import metadata
@@ -41,7 +43,7 @@ def get_app_version() -> str:
     try:
         return metadata.version("firewall-migration-tool")
     except Exception:
-        return "0.0.9"
+        return "0.0.10"
 
 
 APP_VERSION = get_app_version()
@@ -69,6 +71,24 @@ def is_frozen_desktop_exe() -> bool:
 def is_local_git_checkout() -> bool:
     """Return True when running from a local git clone with git available on PATH."""
     return not is_frozen_desktop_exe() and (ROOT_DIR / ".git").exists() and shutil.which("git") is not None
+
+
+def _native_update_staging_enabled() -> bool:
+    return str(os.environ.get("FWMIGRATE_NATIVE_UPDATE_STAGING", "")).strip() == "1"
+
+
+def _update_staging_root() -> Path:
+    local_app_data = os.environ.get("LOCALAPPDATA")
+    if not local_app_data:
+        raise RuntimeError("Native update staging requires a per-user application data directory.")
+    return Path(local_app_data) / "FirewallMigrationTool" / "updates"
+
+
+def _release_staging_lock(lock_dir: Path) -> None:
+    try:
+        lock_dir.rmdir()
+    except OSError:
+        pass
 
 
 def get_runtime_mode(is_loopback: bool) -> str:
@@ -179,6 +199,9 @@ def check_for_updates(timeout: float = 4.0, *, is_loopback: bool = True) -> dict
         "sums_asset": sums_asset,
         "can_auto_install": can_install,
         "install_method": install_method,
+        "native_update_staging": bool(
+            mode == "desktop" and _native_update_staging_enabled() and installer_asset and sums_asset
+        ),
     }
 
 
@@ -353,13 +376,55 @@ def download_and_trigger_install() -> dict[str, Any]:
     if not (sums_asset and sums_asset.get("url")):
         raise RuntimeError("Release is missing required SHA256SUMS.txt checksum manifest.")
 
+    native_staging = _native_update_staging_enabled() and bool(installer)
+
     sums_bytes = _download_bytes(sums_asset["url"], timeout=15.0)
     sums_text = sums_bytes.decode("utf-8", errors="replace")
 
     exe_name = Path(target_asset["name"]).name
-    update_dir = Path(tempfile.gettempdir()) / "fw_migration_tool_update"
-    update_dir.mkdir(parents=True, exist_ok=True)
-    exe_path = update_dir / exe_name
+    if native_staging:
+        update_dir = _update_staging_root()
+        update_dir.mkdir(parents=True, exist_ok=True)
+        lock_dir = update_dir / ".staging-lock"
+        try:
+            lock_dir.mkdir()
+        except FileExistsError:
+            try:
+                if time.time() - lock_dir.stat().st_mtime > 7200:
+                    shutil.rmtree(lock_dir)
+                    lock_dir.mkdir()
+                else:
+                    raise RuntimeError("An update is already being staged for this installation.")
+            except OSError as exc:
+                raise RuntimeError("An update is already being staged for this installation.") from exc
+        try:
+            now = time.time()
+            for previous in update_dir.iterdir():
+                if not previous.is_dir() or previous == lock_dir:
+                    continue
+                try:
+                    if now - previous.stat().st_mtime > 7 * 86400:
+                        shutil.rmtree(previous)
+                    elif (previous / "handoff.json").is_file():
+                        raise RuntimeError("A verified update is already staged for this installation.")
+                except OSError:
+                    raise RuntimeError("A previous update attempt could not be recovered safely.")
+        except Exception:
+            _release_staging_lock(lock_dir)
+            raise
+        attempt_id = uuid.uuid4().hex
+        attempt_dir = update_dir / attempt_id
+        try:
+            attempt_dir.mkdir()
+        except Exception:
+            _release_staging_lock(lock_dir)
+            raise
+        exe_path = attempt_dir / exe_name
+    else:
+        update_dir = Path(tempfile.gettempdir()) / "fw_migration_tool_update"
+        update_dir.mkdir(parents=True, exist_ok=True)
+        exe_path = update_dir / exe_name
+        attempt_id = ""
     download_path = exe_path.with_suffix(exe_path.suffix + ".part")
     try:
         size, digest, prefix = _download_asset(target_asset["url"], download_path)
@@ -369,13 +434,57 @@ def download_and_trigger_install() -> dict[str, Any]:
             raise RuntimeError("SHA-256 checksum verification failed for downloaded update.")
         download_path.replace(exe_path)
     except Exception:
-        download_path.unlink(missing_ok=True)
+        try:
+            download_path.unlink(missing_ok=True)
+        except OSError:
+            pass
+        if native_staging:
+            try:
+                shutil.rmtree(attempt_dir)
+            except OSError:
+                pass
+            _release_staging_lock(lock_dir)
         raise
     try:
         _verify_authenticode_if_required(exe_path)
     except Exception:
-        exe_path.unlink(missing_ok=True)
+        try:
+            exe_path.unlink(missing_ok=True)
+        except OSError:
+            pass
+        if native_staging:
+            try:
+                shutil.rmtree(attempt_dir)
+            except OSError:
+                pass
+            _release_staging_lock(lock_dir)
         raise
+    if native_staging:
+        try:
+            record = {
+                "schema_version": 1,
+                "attempt_id": attempt_id,
+                "target_version": str(info["latest_version"]),
+                "installer_basename": exe_name,
+                "sha256": digest,
+            }
+            (attempt_dir / "handoff.json").write_text(json.dumps(record, separators=(",", ":")), encoding="utf-8")
+            return {
+                "ok": True,
+                "method": "installer",
+                "staged": True,
+                "attempt_id": attempt_id,
+                "latest_version": info["latest_version"],
+                "message": f"Update v{info['latest_version']} is verified and ready to install.",
+            }
+        except Exception:
+            try:
+                shutil.rmtree(attempt_dir)
+            except OSError:
+                pass
+            raise
+        finally:
+            _release_staging_lock(lock_dir)
     current_exe = sys.executable
     batch_path = update_dir / "run_update.cmd"
     if installer:

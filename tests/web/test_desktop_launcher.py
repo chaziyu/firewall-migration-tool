@@ -12,6 +12,7 @@ import pytest
 
 from fwmigrate.web_support.chat_service import chat_store
 from scripts import desktop_launcher
+from scripts import desktop_server
 from scripts.desktop_launcher import DesktopApi
 
 
@@ -22,7 +23,6 @@ class _FakeWindow:
         self.restored_calls = 0
         self.dialog_calls: list[dict[str, object]] = []
         self._dialog_result = dialog_result
-
     def resize(self, width: int, height: int) -> None:
         self.resized.append((width, height))
 
@@ -51,6 +51,17 @@ class _FakeWindow:
             }
         )
         return self._dialog_result
+
+
+def test_native_readiness_waits_for_readable_index_and_cancels(tmp_path: Path) -> None:
+    index = tmp_path / "index.html"
+    stop = threading.Event()
+    threading.Timer(0.05, lambda: index.write_text("<html/>", encoding="utf-8")).start()
+    assert desktop_server._wait_for_frontend_index(index, stop, timeout=1.0)
+    assert not desktop_server._wait_for_frontend_index(tmp_path / "missing.html", stop, timeout=0.05)
+
+    stop.set()
+    assert not desktop_server._wait_for_frontend_index(tmp_path / "later.html", stop, timeout=1.0)
 
 
 def _fake_webview() -> SimpleNamespace:

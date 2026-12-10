@@ -9,6 +9,7 @@ export interface UpdateCheckResponse {
   release_url?: string
   release_notes?: string
   can_auto_install: boolean
+  native_update_staging?: boolean
   install_method?: 'installer' | 'portable_replace' | 'git_pull' | null
   error?: string
 }
@@ -30,6 +31,7 @@ export function UpdateChecker({ collapsed = false }: { collapsed?: boolean }) {
   const [statusLabel, setStatusLabel] = useState<string | null>(null)
   const [installMessage, setInstallMessage] = useState<string | null>(null)
   const [installError, setInstallError] = useState<string | null>(null)
+  const [stagedAttemptId, setStagedAttemptId] = useState<string | null>(null)
   const mounted = useRef(true)
 
   useEffect(() => {
@@ -54,12 +56,31 @@ export function UpdateChecker({ collapsed = false }: { collapsed?: boolean }) {
     const isGitPull = data.install_method === 'git_pull'
     setInstallMessage(isGitPull ? `Updating to v${latest} via git pull…` : `Auto-downloading & installing v${latest}…`)
     try {
+      if (stagedAttemptId) {
+        const bridge = typeof window !== 'undefined' ? window.pywebview?.api : undefined
+        if (!bridge?.install_update) throw new Error('Native update handoff is unavailable. The verified update remains staged; retry from the desktop app.')
+        const handoff = await bridge.install_update(stagedAttemptId)
+        if (!mounted.current) return
+        if (!handoff?.ok) throw new Error(handoff?.error || 'Native update handoff failed. The app is still running.')
+        setStagedAttemptId(null)
+        setInstallMessage(handoff.message || `Installing v${latest}…`)
+        return
+      }
       const res = await fetch('/api/update/install', { method: 'POST' })
-      const payload = (await res.json()) as { ok?: boolean; message?: string; error?: string }
+      const payload = (await res.json()) as { ok?: boolean; message?: string; error?: string; staged?: boolean; attempt_id?: string }
       if (!mounted.current) return
       if (!res.ok || payload.ok === false) {
         setInstallError(payload.error || `Update failed (${res.status})`)
         setInstallMessage(null)
+      } else if (payload.staged && payload.attempt_id) {
+        setStagedAttemptId(payload.attempt_id)
+        const bridge = typeof window !== 'undefined' ? window.pywebview?.api : undefined
+        if (!bridge?.install_update) throw new Error('Native update handoff is unavailable. The verified update remains staged; retry from the desktop app.')
+        const handoff = await bridge.install_update(payload.attempt_id)
+        if (!mounted.current) return
+        if (!handoff?.ok) throw new Error(handoff?.error || 'Native update handoff failed. The app is still running.')
+        setStagedAttemptId(null)
+        setInstallMessage(handoff.message || payload.message || `Installing v${latest}…`)
       } else {
         setInstallMessage(payload.message || `Updated to v${latest}.`)
       }
@@ -70,7 +91,7 @@ export function UpdateChecker({ collapsed = false }: { collapsed?: boolean }) {
     } finally {
       if (mounted.current) setInstalling(false)
     }
-  }, [])
+  }, [stagedAttemptId])
 
   const runCheck = useCallback(async (manual: boolean) => {
     if (!mounted.current) return
@@ -168,7 +189,7 @@ export function UpdateChecker({ collapsed = false }: { collapsed?: boolean }) {
 
   if (collapsed || info?.mode === 'cloud') return null
 
-  const versionText = `v${info?.current_version || '0.0.9'}`
+  const versionText = `v${info?.current_version || '0.0.10'}`
 
   return (
     <div className="fw-sidebar-footer">

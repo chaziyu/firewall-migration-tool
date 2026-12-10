@@ -75,7 +75,7 @@ echo Installing/updating backend and desktop packaging dependencies via uv...
 if errorlevel 1 goto :failed
 
 for /f "tokens=3 delims= " %%V in ('findstr /b /c:"version = " pyproject.toml') do set "APP_VERSION=%%~V"
-if "%APP_VERSION%"=="" set "APP_VERSION=0.0.9"
+if "%APP_VERSION%"=="" set "APP_VERSION=0.0.10"
 "%PYTHON%" -c "from importlib.metadata import version; v = version('firewall-migration-tool'); raise SystemExit(0 if v == '%APP_VERSION%' else f'Package metadata version {v} does not match installer version %APP_VERSION%.')"
 if errorlevel 1 goto :failed
 
@@ -194,6 +194,8 @@ if defined VCVARS64 (
 rc.exe /nologo /fo "%NATIVE_OBJ_DIR%\resource.res" "%~dp0scripts\native_launcher\resource.rc"
 if errorlevel 1 goto :failed
 cl.exe /nologo /O2 /MT /EHsc /std:c++17 /DUNICODE /D_UNICODE /DNDEBUG /I "%WEBVIEW2_INC%" /Fo"%NATIVE_OBJ_DIR%\\" /Fe"%STAGE_DIR%\FirewallMigrationTool.exe" "%~dp0scripts\native_launcher\main.cpp" "%NATIVE_OBJ_DIR%\resource.res" /link /SUBSYSTEM:WINDOWS "%WEBVIEW2_LIB%" user32.lib gdi32.lib shell32.lib ole32.lib oleaut32.lib shlwapi.lib advapi32.lib crypt32.lib bcrypt.lib winhttp.lib
+if errorlevel 1 goto :failed
+cl.exe /nologo /O2 /MT /EHsc /std:c++17 /DUNICODE /D_UNICODE /DNDEBUG /Fo"%NATIVE_OBJ_DIR%\\" /Fe"%STAGE_DIR%\FirewallMigrationToolUpdater.exe" "%~dp0scripts\native_launcher\update_helper.cpp" /link /SUBSYSTEM:WINDOWS user32.lib shell32.lib advapi32.lib bcrypt.lib comctl32.lib
 if errorlevel 1 goto :failed
 cd /d "%~dp0"
 

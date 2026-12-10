@@ -337,6 +337,43 @@ def test_installer_update_restarts_native_launcher(tmp_path, monkeypatch):
     assert str(backend).encode() not in script
 
 
+def test_native_installer_update_stages_verified_attempt_without_exit_or_setup(tmp_path, monkeypatch):
+    installer = "FirewallMigrationTool-Setup-9.9.9.exe"
+    payload = b"MZ" + b"\x00" * 2048
+    digest = hashlib.sha256(payload).hexdigest()
+    monkeypatch.setenv("FWMIGRATE_NATIVE_UPDATE_STAGING", "1")
+    monkeypatch.setenv("LOCALAPPDATA", str(tmp_path))
+    monkeypatch.setattr(update_service, "is_frozen_desktop_exe", lambda: True)
+    monkeypatch.setattr(update_service, "check_for_updates", lambda **_kw: {
+        "checked": True,
+        "update_available": True,
+        "latest_version": "9.9.9",
+        "installer_asset": {"name": installer, "url": "https://example.invalid/installer"},
+        "sums_asset": {"url": "https://example.invalid/checksums"},
+    })
+    monkeypatch.setattr(update_service, "_download_bytes", lambda *_args, **_kw: f"{digest}  {installer}\n".encode())
+    monkeypatch.setattr(update_service, "_download_asset", lambda _url, path: (path.write_bytes(payload) or len(payload), digest, payload[:2]))
+    monkeypatch.setattr(update_service, "_verify_authenticode_if_required", lambda _path: None)
+    monkeypatch.setattr(update_service.subprocess, "Popen", lambda *_args, **_kwargs: pytest.fail("staging must not launch setup"))
+    monkeypatch.setattr(update_service.threading.Timer, "start", lambda *_args: pytest.fail("staging must not exit the backend"))
+
+    result = update_service.download_and_trigger_install()
+    assert result["staged"] is True
+    attempt = tmp_path / "FirewallMigrationTool" / "updates" / result["attempt_id"]
+    record = json.loads((attempt / "handoff.json").read_text(encoding="utf-8"))
+    assert record == {
+        "schema_version": 1,
+        "attempt_id": result["attempt_id"],
+        "target_version": "9.9.9",
+        "installer_basename": installer,
+        "sha256": digest,
+    }
+    assert (attempt / installer).read_bytes() == payload
+
+    with pytest.raises(RuntimeError, match="already staged"):
+        update_service.download_and_trigger_install()
+
+
 def test_gemini_rest_uses_header_key_not_query_param(monkeypatch):
     captured = {}
 
