@@ -4,6 +4,7 @@ from fwmigrate.vendors.fortigate.extraction import common
 from fwmigrate.vendors.fortigate.extraction.source_metadata import capture_source_metadata
 from fwmigrate.vendors.fortigate.model.zone import FGZone
 from fwmigrate.vendors.fortigate.parser import parse_fortigate_config
+from fwmigrate.vendors.fortigate import parser as fortigate_parser
 from fwmigrate.vendors.fortigate.source_report import FortiGateSourceReporter
 from fwmigrate.vendors.fortigate.nodes import CommandNode, UnknownCommandNode
 
@@ -18,6 +19,27 @@ end
     analysis = FortiGateSourceReporter().analyze_source(source)
     interface = next(item for item in analysis.extracted.config.interfaces if item.name == "wan1")
     assert interface.ip == "192.0.2.10 255.255.255.0"
+
+
+def test_native_parser_entry_point_delegates_and_returns_tree(monkeypatch):
+    import pytest
+
+    native = pytest.importorskip("fwmigrate.vendors.fortigate._fortigate_native")
+    original = native.parse_fortigate_config
+    calls = []
+
+    def delegated(*args):
+        calls.append(args[0])
+        return original(*args)
+
+    monkeypatch.setattr(native, "parse_fortigate_config", delegated)
+    tree = fortigate_parser.parse_fortigate_config(
+        "config system interface\n edit wan1\n set ip 192.0.2.1 255.255.255.0\n next\nend\n"
+    )
+
+    assert calls
+    assert tree.configs[0].name == "system interface"
+    assert tree.configs[0].edits[0].commands[0].key == "ip"
 
 
 def test_capture_source_metadata_from_config_version_header():

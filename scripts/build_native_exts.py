@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import argparse
+import hashlib
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -55,26 +57,85 @@ def _python_lib_dir() -> Path:
     return Path(sysconfig.get_config_var("LIBDIR") or base)
 
 
-_EXTENSIONS: tuple[tuple[str, Path], ...] = (
-    ("_tsf_native", ROOT / "src/fwmigrate/tsf/_tsf_native.cpp"),
-    ("_fast_xlsx_native", ROOT / "src/fwmigrate/source_reporting/_fast_xlsx_native.cpp"),
-    ("_ip_native", ROOT / "src/fwmigrate/source_reporting/_ip_native.cpp"),
-    ("_sanitize_native", ROOT / "src/fwmigrate/extraction/_sanitize_native.cpp"),
-    ("_fortigate_native", ROOT / "src/fwmigrate/vendors/fortigate/_fortigate_native.cpp"),
-    ("_juniper_native", ROOT / "src/fwmigrate/vendors/juniper_srx/_juniper_native.cpp"),
+_EXTENSIONS: tuple[tuple[str, tuple[Path, ...]], ...] = (
+    ("_tsf_native", (ROOT / "src/fwmigrate/tsf/_tsf_native.cpp",)),
+    ("_fast_xlsx_native", (ROOT / "src/fwmigrate/source_reporting/_fast_xlsx_native.cpp",)),
+    ("_ip_native", (ROOT / "src/fwmigrate/source_reporting/_ip_native.cpp",)),
+    ("_sanitize_native", (ROOT / "src/fwmigrate/extraction/_sanitize_native.cpp",)),
+    ("_fortigate_native", (ROOT / "src/fwmigrate/vendors/fortigate/_fortigate_native.cpp",)),
+    ("_juniper_native", (ROOT / "src/fwmigrate/vendors/juniper_srx/_juniper_native.cpp",)),
 )
 
 
-def build_extension(name: str, src: Path, obj_root: Path = DEFAULT_OBJ_ROOT) -> Path:
+def native_extension_modules() -> tuple[str, ...]:
+    """Return the import names represented by the native build manifest."""
+    return tuple(
+        ".".join((*source.parent.relative_to(ROOT / "src").parts, name))
+        for name, sources in _EXTENSIONS
+        for source in sources[:1]
+    )
+
+
+def _local_dependencies(sources: tuple[Path, ...]) -> tuple[Path, ...]:
+    pending = list(sources)
+    dependencies: set[Path] = set()
+    while pending:
+        source = pending.pop()
+        source = source.resolve()
+        if source in dependencies:
+            continue
+        dependencies.add(source)
+        for include in re.findall(r'^\s*#\s*include\s+"([^"]+)"', source.read_text(encoding="utf-8", errors="replace"), re.MULTILINE):
+            candidates = (source.parent / include, ROOT / include)
+            dependency = next((path.resolve() for path in candidates if path.is_file()), None)
+            if dependency is not None and dependency not in dependencies:
+                pending.append(dependency)
+    return tuple(sorted(dependencies))
+
+
+def _build_fingerprint(sources: tuple[Path, ...]) -> str:
+    digest = hashlib.sha256()
+    digest.update(sys.version.encode("utf-8"))
+    digest.update(str(sysconfig.get_config_var("EXT_SUFFIX")).encode("utf-8"))
+    digest.update(sys.platform.encode("utf-8"))
+    digest.update(("/O2 /MD /EHsc /std:c++17 /DNDEBUG" if os.name == "nt" else "-O3 -std=c++17 -shared -fPIC").encode("ascii"))
+    for path in _local_dependencies(sources):
+        try:
+            relative = path.relative_to(ROOT).as_posix()
+        except ValueError:
+            relative = str(path)
+        digest.update(relative.encode("utf-8"))
+        digest.update(b"\0")
+        digest.update(path.read_bytes())
+        digest.update(b"\0")
+    return digest.hexdigest()
+
+
+def build_extension(
+    name: str,
+    src: Path | tuple[Path, ...],
+    obj_root: Path = DEFAULT_OBJ_ROOT,
+    output_root: Path | None = None,
+) -> Path:
+    sources = (src,) if isinstance(src, Path) else tuple(src)
+    if not sources:
+        raise ValueError(f"Native extension {name} requires at least one source file")
     ext_suffix = sysconfig.get_config_var("EXT_SUFFIX") or (".pyd" if os.name == "nt" else ".so")
-    out = src.with_name(f"{name}{ext_suffix}")
-    if out.is_file() and out.stat().st_mtime >= src.stat().st_mtime:
+    if output_root is None:
+        out = sources[0].with_name(f"{name}{ext_suffix}")
+    else:
+        package_path = sources[0].parent.relative_to(ROOT / "src")
+        out = output_root / package_path / f"{name}{ext_suffix}"
+        out.parent.mkdir(parents=True, exist_ok=True)
+    obj_dir = obj_root / name
+    obj_dir.mkdir(parents=True, exist_ok=True)
+    fingerprint_path = obj_dir / "build.fingerprint"
+    fingerprint = _build_fingerprint(sources)
+    if out.is_file() and fingerprint_path.is_file() and fingerprint_path.read_text(encoding="ascii") == fingerprint:
         return out
     include_dir = Path(sysconfig.get_path("include"))
 
     if os.name == "nt":
-        obj_dir = obj_root / name
-        obj_dir.mkdir(parents=True, exist_ok=True)
         lib_dir = _python_lib_dir()
         py_lib = lib_dir / f"python{sys.version_info.major}{sys.version_info.minor}.lib"
         if not py_lib.is_file():
@@ -82,7 +143,9 @@ def build_extension(name: str, src: Path, obj_root: Path = DEFAULT_OBJ_ROOT) -> 
 
         cl_cmd = (
             f'cl.exe /nologo /O2 /MD /EHsc /std:c++17 /DNDEBUG '
-            f'/I "{include_dir}" /Fo"{obj_dir}\\\\" "{src}" '
+            f'/I "{include_dir}" /Fo"{obj_dir}\\\\" '
+            + " ".join(f'"{source}"' for source in sources)
+            + ' '
             f'/link /DLL /IMPLIB:"{obj_dir}\\{name}.lib" /OUT:"{out}" "{py_lib}"'
         )
         if shutil.which("cl.exe") is None:
@@ -95,6 +158,7 @@ def build_extension(name: str, src: Path, obj_root: Path = DEFAULT_OBJ_ROOT) -> 
             proc = subprocess.run(cl_cmd, cwd=ROOT, shell=True, check=False)
         if proc.returncode != 0:
             raise RuntimeError(f"cl.exe failed for {name} with exit code {proc.returncode}")
+        fingerprint_path.write_text(fingerprint, encoding="ascii")
         return out
 
     cxx = shutil.which("c++") or shutil.which("g++") or shutil.which("clang++")
@@ -107,13 +171,14 @@ def build_extension(name: str, src: Path, obj_root: Path = DEFAULT_OBJ_ROOT) -> 
         "-shared",
         "-fPIC",
         f"-I{include_dir}",
-        str(src),
+        *(str(source) for source in sources),
         "-o",
         str(out),
     ]
     if sys.platform == "darwin":
         cmd.extend(["-undefined", "dynamic_lookup"])
     subprocess.run(cmd, cwd=ROOT, check=True)
+    fingerprint_path.write_text(fingerprint, encoding="ascii")
     return out
 
 
@@ -125,11 +190,21 @@ def main(argv: list[str] | None = None) -> int:
         default=DEFAULT_OBJ_ROOT,
         help="Directory for intermediate C++ object and import library files.",
     )
+    parser.add_argument(
+        "--output-root",
+        type=Path,
+        help="Optional fwmigrate package root for extension outputs (for isolated installs).",
+    )
     args = parser.parse_args(argv)
     obj_root = args.obj_dir if args.obj_dir.is_absolute() else (ROOT / args.obj_dir)
-    for name, src in _EXTENSIONS:
-        out = build_extension(name, src, obj_root=obj_root)
-        print(f"Built {out.relative_to(ROOT)}")
+    output_root = args.output_root.resolve() if args.output_root else None
+    for name, sources in _EXTENSIONS:
+        out = build_extension(name, sources, obj_root=obj_root, output_root=output_root)
+        try:
+            display_path = out.relative_to(ROOT)
+        except ValueError:
+            display_path = out
+        print(f"Built {display_path}")
     return 0
 
 

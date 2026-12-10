@@ -53,6 +53,10 @@ if errorlevel 1 goto :failed
 
 :python_ready
 
+echo Checking optional native extensions...
+"%PYTHON%" -c "import fwmigrate.source_reporting.fast_xlsx, fwmigrate.vendors.fortigate.parser; from fwmigrate.native_runtime import native_status; print(native_status())"
+if errorlevel 1 goto :failed
+
 if exist "src\frontend\dist\index.html" goto :frontend_ready
 
 where node >nul 2>&1

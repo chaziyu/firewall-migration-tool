@@ -15,11 +15,11 @@ from .tokenizer import (
     Token,
     TokenType,
 )
+from fwmigrate.native_runtime import load_extension
 
-try:
-    from . import _fortigate_native
-except ImportError:  # pragma: no cover - pure-Python fallback when native extension is absent
-    _fortigate_native = None
+_fortigate_native = load_extension(
+    "fwmigrate.vendors.fortigate._fortigate_native", feature="fortigate_extraction"
+)
 
 _CONFIG = TokenType.CONFIG
 _EDIT = TokenType.EDIT

@@ -9,16 +9,14 @@ from typing import List, Optional, Sequence
 from pydantic import BaseModel, Field
 
 from fwmigrate.extraction.models import ExtractionStatus
+from fwmigrate.native_runtime import load_extension
 from fwmigrate.vendors.juniper_srx.extraction import (
     has_access_denied_token,
     sanitize_junos_command,
     sanitize_tokens,
 )
 
-try:
-    from . import _juniper_native
-except ImportError:  # pragma: no cover - pure-Python fallback when native extension is absent
-    _juniper_native = None
+_juniper_native = load_extension("fwmigrate.vendors.juniper_srx._juniper_native")
 
 
 class JunosOperation(str, Enum):

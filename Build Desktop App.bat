@@ -75,7 +75,7 @@ echo Installing/updating backend and desktop packaging dependencies via uv...
 if errorlevel 1 goto :failed
 
 for /f "tokens=3 delims= " %%V in ('findstr /b /c:"version = " pyproject.toml') do set "APP_VERSION=%%~V"
-if "%APP_VERSION%"=="" set "APP_VERSION=0.0.8"
+if "%APP_VERSION%"=="" set "APP_VERSION=0.0.9"
 "%PYTHON%" -c "from importlib.metadata import version; v = version('firewall-migration-tool'); raise SystemExit(0 if v == '%APP_VERSION%' else f'Package metadata version {v} does not match installer version %APP_VERSION%.')"
 if errorlevel 1 goto :failed
 
@@ -176,6 +176,10 @@ if errorlevel 1 goto :failed
 xcopy /E /I /Q /Y "%INSTALLER_BUILD%\pyinstaller_dist\fwmigrate-server\*" "%STAGE_DIR%\backend\" >nul
 if errorlevel 1 goto :failed
 xcopy /E /I /Q /Y "%~dp0src\frontend\dist\*" "%STAGE_DIR%\frontend_dist\" >nul
+if errorlevel 1 goto :failed
+
+echo Verifying packaged native extensions...
+"%PYTHON%" scripts\build_nuitka_modules.py --verify-native-only "%STAGE_DIR%\backend"
 if errorlevel 1 goto :failed
 
 echo.

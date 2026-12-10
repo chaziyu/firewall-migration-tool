@@ -17,10 +17,11 @@ from openpyxl.utils import get_column_letter
 from openpyxl.utils.indexed_list import IndexedList
 from openpyxl.writer.theme import theme_xml
 
-try:
-    from . import _fast_xlsx_native
-except ImportError:  # pragma: no cover - pure-Python fallback when native extension is absent
-    _fast_xlsx_native = None
+from fwmigrate.native_runtime import load_extension
+
+_fast_xlsx_native = load_extension(
+    "fwmigrate.source_reporting._fast_xlsx_native", feature="excel_rows"
+)
 
 
 _COL_LETTERS: tuple[str, ...] = ("", *(get_column_letter(i) for i in range(1, 257)))

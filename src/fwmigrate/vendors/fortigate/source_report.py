@@ -58,7 +58,10 @@ class FortiGateSourceReporter:
                 metrics.add(stage, (perf_counter() - started) * 1000)
 
         if metrics is not None:
-            metrics.set_metadata("source_byte_count", len(source.encode("utf-8")))
+            byte_count = metrics.metadata.get("input_bytes")
+            if byte_count is None:
+                byte_count = len(source.encode("utf-8"))
+            metrics.set_metadata("source_byte_count", byte_count)
             metrics.set_metadata("physical_line_count", source.count("\n") + (1 if source else 0))
 
         tree = timed("fortigate_parse", lambda: parse_fortigate_config(source))

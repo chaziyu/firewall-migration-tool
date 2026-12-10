@@ -44,6 +44,8 @@ jobs:
   test:
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    env:
+      FWMIGRATE_NATIVE_MODE: required
     steps:
       - name: Checkout
         uses: actions/checkout@v6
@@ -56,12 +58,49 @@ jobs:
         run: |
           python -m pip install --upgrade pip
           python -m pip install -e ".[dev]"
-      - name: Import smoke test on supported Python
-        run: python -c "import fwmigrate.web; import fwmigrate.conversion.fortigate_to_palo_alto.pipeline"
       - name: Build native extensions
         run: python scripts/build_native_exts.py
+      - name: Verify all native extensions and exports
+        run: python scripts/verify_native_runtime.py --install-root src
+      - name: Import application on supported Python
+        run: python -c "import fwmigrate.web; import fwmigrate.conversion.fortigate_to_palo_alto.pipeline"
       - name: Run test suite
         run: python -m pytest -n auto -q
+
+  fallback:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      FWMIGRATE_NATIVE_MODE: off
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+      - name: Set up Python
+        uses: actions/setup-python@v7
+        with:
+          python-version: "3.14"
+          cache: pip
+      - name: Install project
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -e ".[dev]"
+      - name: Run pure-Python fallback suite
+        run: python -m pytest -n auto -q
+
+  docker-smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+      - name: Set up Python
+        uses: actions/setup-python@v7
+        with:
+          python-version: "3.14"
+      - name: Install host XLSX reader
+        run: python -m pip install "openpyxl>=3.1.0"
+      - name: Build and smoke-test Linux runtime image
+        run: python scripts/docker_image_smoke.py
 
   release-dependencies:
     runs-on: ubuntu-latest

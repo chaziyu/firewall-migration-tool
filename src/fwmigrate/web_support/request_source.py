@@ -45,8 +45,12 @@ def _ensure_source_size(text: str) -> str:
 
 
 def compute_source_digest(text: str, vendor: str, *, collection_snapshot: bool = False) -> str:
+    return _compute_source_digest_bytes(text.encode('utf-8'), vendor, collection_snapshot=collection_snapshot)
+
+
+def _compute_source_digest_bytes(raw_utf8: bytes, vendor: str, *, collection_snapshot: bool = False) -> str:
     hasher = hashlib.sha256()
-    hasher.update(text.encode('utf-8'))
+    hasher.update(raw_utf8)
     hasher.update(b'\0')
     hasher.update(vendor.encode('utf-8'))
     if collection_snapshot and vendor == 'cisco_asa':
@@ -122,9 +126,13 @@ def analyze_request_source(payload, vendor, *, target=False, metrics=None, use_c
             options = {'metrics': metrics} if metrics is not None else {}
             cache = current_app.extensions.get('analysis_cache') if has_app_context() else None
             sealed_store = current_app.extensions.get('sealed_source_store') if has_app_context() else None
-            analysis = cache.get(vendor, digest) if (cache is not None and metrics is None) else None
+            analysis = cache.get(vendor, digest) if cache is not None else None
             if analysis is not None:
+                if metrics is not None:
+                    metrics.set_metadata('cache_hit', True)
                 return RequestSource(vendor, digest, analysis, name, None, None)
+            if metrics is not None:
+                metrics.set_metadata('cache_hit', False)
             sealed_text = sealed_store.get_text(vendor, digest) if sealed_store is not None else None
             if sealed_text is None:
                 raise SourceCacheExpiredError('Cached source expired; please re-send configuration.')
@@ -134,18 +142,27 @@ def analyze_request_source(payload, vendor, *, target=False, metrics=None, use_c
             return RequestSource(vendor, digest, analysis, name, None, {'vendor': vendor, 'source_text': sealed_text, 'source_name': name})
         raise ValueError('A vendor-native source file or snapshot is required')
     text_bytes = text.encode('utf-8')
-    digest = compute_source_digest(text, vendor, collection_snapshot=asa_snapshot)
+    digest = _compute_source_digest_bytes(text_bytes, vendor, collection_snapshot=asa_snapshot)
+    if metrics is not None:
+        metrics.set_metadata('input_bytes', len(text_bytes))
     options = {'metrics': metrics} if metrics is not None else {}
     cache = current_app.extensions.get('analysis_cache') if (use_cache and has_app_context() and not asa_snapshot) else None
     sealed_store = current_app.extensions.get('sealed_source_store') if (use_cache and has_app_context() and not asa_snapshot) else None
     if sealed_store is not None:
         sealed_store.put_bytes(vendor, digest, text_bytes)
-    if cache is not None and metrics is None:
-        analysis = cache.get_or_load(vendor, digest, lambda: source_reporters.get(vendor).analyze_source(text, **options))
+    if cache is not None:
+        loaded = False
+
+        def load_analysis():
+            nonlocal loaded
+            loaded = True
+            return _timed(metrics, 'source analysis', lambda: source_reporters.get(vendor).analyze_source(text, **options))
+
+        analysis = cache.get_or_load(vendor, digest, load_analysis)
+        if metrics is not None:
+            metrics.set_metadata('cache_hit', not loaded)
     else:
         analysis = _timed(metrics, 'source analysis', lambda: source_reporters.get(vendor).analyze_source(text, **options))
-        if cache is not None:
-            cache.put(vendor, digest, analysis)
     return RequestSource(vendor, digest, analysis, name, status, evidence)
 
 

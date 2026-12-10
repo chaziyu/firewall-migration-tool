@@ -342,6 +342,12 @@ def main(argv: list[str] | None = None) -> int:
         help="Verify compiled .pyd modules inside a packaged PyInstaller backend directory.",
     )
     parser.add_argument(
+        "--verify-native-only",
+        type=Path,
+        default=None,
+        help="Verify only the optional native extensions in a PyInstaller backend directory.",
+    )
+    parser.add_argument(
         "--run-pyinstaller",
         action="store_true",
         help="Invoke PyInstaller with staged paths and AST-extracted hidden imports (args after '--').",
@@ -359,6 +365,9 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.verify_dist is not None:
         verify_frozen_backend(args.verify_dist)
+        return 0
+    if args.verify_native_only is not None:
+        verify_frozen_backend(args.verify_native_only, expected_modules=NATIVE_EXTENSIONS, nuitka_modules=())
         return 0
 
     cache_dir = build_root / "nuitka_modules"
