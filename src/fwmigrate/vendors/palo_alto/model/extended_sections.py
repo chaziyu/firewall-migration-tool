@@ -1,8 +1,9 @@
 from __future__ import annotations
 
 from typing import Any
+from pydantic import Field
 
-from .common import PANNamedSourceModel
+from .common import PANNamedSourceModel, PANNestedSourceModel
 
 
 # ----------------------------------------------------------------------
@@ -29,9 +30,17 @@ class PANSystemSettings(PANNamedSourceModel):
     ntp_servers: dict[str, Any] | None = None
     service: dict[str, Any] | None = None
     route: dict[str, Any] | None = None
+    service_routes: list["PANManagementServiceRoute"] | None = None
     panorama: dict[str, Any] | None = None
     snmp_setting: dict[str, Any] | None = None
+    ssh: dict[str, Any] | None = None
+    update_schedule: dict[str, Any] | None = None
     permitted_ip: list[str] | None = None
+
+
+class PANManagementServiceRoute(PANNestedSourceModel):
+    name: str | None = None
+    settings: dict[str, Any] = Field(default_factory=dict)
 
 
 class PANHAConfig(PANNamedSourceModel):
@@ -95,7 +104,9 @@ class PANPBFRule(PANNamedSourceModel):
     schedule: str | None = None
     action: str | None = None
     egress_interface: str | None = None
+    nexthop_type: str | None = None
     nexthop: str | None = None
+    forwarding_monitor: dict[str, Any] | None = None
     enforce_symmetric_return: dict[str, Any] | None = None
     active_active_device_binding: str | None = None
     negate_source: str | None = None
@@ -214,6 +225,9 @@ class PANCustomApplication(PANNamedSourceModel):
     technology: str | None = None
     risk: str | None = None
     description: str | None = None
+    signature: dict[str, Any] | None = None
+    default: dict[str, Any] | None = None
+    tunnel_other_application: str | None = None
 
 
 class PANRegion(PANNamedSourceModel):
@@ -279,12 +293,63 @@ class PANAntivirusProfile(PANNamedSourceModel):
     decoders: list[dict[str, Any]] | None = None
     applications: list[dict[str, Any]] | None = None
     threat_exceptions: list[dict[str, Any]] | None = None
+    inline_file_models: list[dict[str, Any]] | None = None
+    wildfire_hold_mode: str | None = None
+
+
+class PANDNSSecurityCategory(PANNestedSourceModel):
+    name: str | None = None
+    action: str | None = None
+    log_level: str | None = None
+    packet_capture: str | None = None
+
+
+class PANDNSSignatureList(PANNestedSourceModel):
+    name: str | None = None
+    action: str | None = None
+    packet_capture: str | None = None
+
+
+class PANDNSException(PANNestedSourceModel):
+    name: str | None = None
+
+
+class PANDNSSinkhole(PANNestedSourceModel):
+    ipv4_address: str | None = None
+    ipv6_address: str | None = None
+
+
+class PANInlineCloudModel(PANNestedSourceModel):
+    name: str | None = None
+    inline_policy_action: str | None = None
+    local_deep_learning: str | None = None
+
+
+class PANSpywareExemptIP(PANDNSException):
+    source_index: int | None = None
+
+
+class PANSpywareSignatureException(PANNestedSourceModel):
+    name: str | None = None
+    action: str | None = None
+    action_settings: dict[str, Any] | None = None
+    packet_capture: str | None = None
+    exempt_ips: list[PANSpywareExemptIP] | None = None
+    exempt_ip_members: list[str] | None = None
 
 
 class PANAntiSpywareProfile(PANNamedSourceModel):
     description: str | None = None
     cloud_inline_analysis: str | None = None
     botnet_domains: dict[str, Any] | None = None
+    inline_cloud_models: list[PANInlineCloudModel] | None = None
+    signature_exceptions: list[PANSpywareSignatureException] | None = None
+    dns_signature_lists: list[PANDNSSignatureList] | None = None
+    dns_allow_list: list[PANDNSException] | None = None
+    dns_threat_exceptions: list[PANDNSException] | None = None
+    dns_sinkhole: PANDNSSinkhole | None = None
+    dns_security_categories: list[PANDNSSecurityCategory] | None = None
+    advanced_dns_security_categories: list[PANDNSSecurityCategory] | None = None
     rules: list[dict[str, Any]] | None = None
     threat_exceptions: list[dict[str, Any]] | None = None
 
@@ -413,6 +478,10 @@ class PANZoneProtectionProfile(PANNamedSourceModel):
     discard_loose_source_routing: str | None = None
     tcp_reject_non_syn: str | None = None
     asymmetric_path: str | None = None
+    net_inspection: dict[str, Any] | None = None
+    non_ip_protocol: dict[str, Any] | None = None
+    discard_ip_frag: str | None = None
+    strict_ip_check: str | None = None
 
 
 class PANMonitorProfile(PANNamedSourceModel):
@@ -543,6 +612,7 @@ class PANNetflowServerProfile(PANNamedSourceModel):
     template_refresh_rate: dict[str, Any] | None = None
     active_timeout: str | None = None
     export_pan_fields: str | None = None
+    export_enterprise_fields: str | None = None
     servers: list[dict[str, Any]] | None = None
 
 

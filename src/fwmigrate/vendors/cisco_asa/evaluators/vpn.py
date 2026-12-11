@@ -8,7 +8,7 @@ import shlex
 from typing import List
 
 from fwmigrate.vendors.cisco_asa.model.identity import CiscoCommandPrivilege
-from fwmigrate.vendors.cisco_asa.model.vpn import CiscoTrustpointRecord, CiscoCryptoMap, CiscoGroupPolicy, CiscoIKEPolicy, CiscoIKEv2Proposal, CiscoIPsecProfile, CiscoIPsecTransformSet, CiscoTunnelGroup, CiscoVPNAddressAssignment, CiscoVPNAddressPool, CiscoWebVPNConfig
+from fwmigrate.vendors.cisco_asa.model.vpn import CiscoCryptoGlobalSetting, CiscoCryptoMap, CiscoDynamicAccessPolicy, CiscoGroupPolicy, CiscoIKEPolicy, CiscoIKEv2Proposal, CiscoIPsecProfile, CiscoIPsecTransformSet, CiscoTrustpointRecord, CiscoTunnelGroup, CiscoVPNAddressAssignment, CiscoVPNAddressPool, CiscoWCCPSetting, CiscoWebVPNConfig
 from fwmigrate.extraction.sanitize import sanitize_raw_text
 from . import _mark_explicit
 
@@ -26,7 +26,8 @@ class VPNEvaluator:
                            and item.source_context == context), None)
             if record is None:
                 record = CiscoCryptoMap(name=name, map_name=name, source_order=line_number,
-                                        raw_lines=[], source_attributes={"raw_command": line})
+                                        raw_lines=[], extraction_status="EXTRACTED",
+                                        source_attributes={"raw_command": line})
                 _mark_explicit(record, "map_name", "source_order")
                 self.config.crypto_maps.append(self._with_source_context(record, line_number))
             record.interface_attachment = interface
@@ -43,7 +44,8 @@ class VPNEvaluator:
         if record is None:
             record = CiscoCryptoMap(name=name, map_name=name, sequence=sequence, is_dynamic=dynamic,
                                     map_type="dynamic" if dynamic else "static", source_order=line_number,
-                                    raw_lines=[], source_attributes={"raw_command": line})
+                                    raw_lines=[], extraction_status="EXTRACTED",
+                                    source_attributes={"raw_command": line})
             _mark_explicit(record, "map_name", "sequence", "is_dynamic", "map_type", "source_order")
             self.config.crypto_maps.append(self._with_source_context(record, line_number))
         safe_line = sanitize_raw_text(line)
@@ -124,8 +126,11 @@ class VPNEvaluator:
                 record.dh_group = value
                 self._append_unique(record.dh_groups, values)
                 _mark_explicit(record, "dh_group", "dh_groups")
-            elif key == "lifetime" and len(parts) == 2 and parts[1].isdigit():
-                record.lifetime_seconds = int(parts[1])
+            elif key == "lifetime" and (
+                (len(parts) == 2 and parts[1].isdigit())
+                or (len(parts) == 3 and parts[1].lower() == "seconds" and parts[2].isdigit())
+            ):
+                record.lifetime_seconds = int(parts[-1])
                 _mark_explicit(record, "lifetime_seconds")
             elif key == "lifetime":
                 record.extraction_status = "PARSE_ERROR"
@@ -242,6 +247,7 @@ class VPNEvaluator:
                     name=f"{match.group(1)}:{match.group(2)}", version=match.group(1),
                     number=int(match.group(2)), raw_lines=[line, *children],
                     explicit_fields={"version", "number"},
+                    extraction_status="EXTRACTED", requires_manual_review=False,
                     source_attributes={"raw_command": line, "subcommands": children},
                 ), index + 1))
                 self._parse_ike_child(self.config.ike_policies[-1], children, index + 1)
@@ -315,10 +321,20 @@ class VPNEvaluator:
                 mark_handled(index, block_end)
                 match = re.match(r"^crypto\s+ipsec\s+(?:ikev[12]\s+)?transform-set\s+(\S+)\s*(.*)$", line, re.I)
                 values = match.group(2).split()
+                source_context = self._line_contexts.get(index + 1)
+                if values[:1] == ["mode"]:
+                    record = next((item for item in reversed(self.config.ipsec_transform_sets)
+                                   if item.name == match.group(1) and item.source_context == source_context), None)
+                    if record is not None and len(values) == 2:
+                        record.mode = values[1]
+                        record.raw_lines.append(sanitize_raw_text(line))
+                        _mark_explicit(record, "mode")
+                        continue
                 self.config.ipsec_transform_sets.append(self._with_source_context(CiscoIPsecTransformSet(
                     name=match.group(1), encryption=values[0] if values else None,
                     authentication=" ".join(values[1:]) or None, raw_line=sanitize_raw_text(line),
                     raw_lines=[sanitize_raw_text(line)],
+                    extraction_status="EXTRACTED",
                     explicit_fields=({"encryption"} if values else set()) | ({"authentication"} if len(values) > 1 else set()),
                     source_attributes={"raw_command": line}), index + 1))
                 record = self.config.ipsec_transform_sets[-1]
@@ -491,8 +507,80 @@ class VPNEvaluator:
                 mark_handled(index, index + 1)
                 self._parse_aaa_rule(line, index)
             elif lower.startswith("username "):
+                end = block_end if len(line.split()) >= 3 and line.split()[2].lower() == "attributes" else index + 1
+                mark_handled(index, end)
+                self._parse_local_username(line, index, children if end > index + 1 else None)
+            elif re.fullmatch(r"crypto\s+ikev([12])\s+enable\s+(\S+)", line, re.I):
                 mark_handled(index, index + 1)
-                self._parse_local_username(line, index)
+                match = re.fullmatch(r"crypto\s+ikev([12])\s+enable\s+(\S+)", line, re.I)
+                version, interface = match.groups()
+                self.config.crypto_settings.append(self._with_source_context(CiscoCryptoGlobalSetting(
+                    name=f"ikev{version}-enable:{interface}", setting_type="ike-enable",
+                    ike_version=f"ikev{version}", interface=interface, raw_lines=[sanitize_raw_text(line)],
+                    raw_line=sanitize_raw_text(line), extraction_status="EXTRACTED", requires_manual_review=False,
+                ), index + 1))
+            elif re.fullmatch(r"crypto\s+ikev2\s+remote-access\s+trustpoint\s+(\S+)", line, re.I):
+                mark_handled(index, index + 1)
+                trustpoint = line.split()[-1]
+                self.config.crypto_settings.append(self._with_source_context(CiscoCryptoGlobalSetting(
+                    name=f"ikev2-remote-access-trustpoint:{trustpoint}", setting_type="remote-access-trustpoint",
+                    ike_version="ikev2", value=trustpoint, raw_lines=[sanitize_raw_text(line)],
+                    raw_line=sanitize_raw_text(line), extraction_status="EXTRACTED", requires_manual_review=False,
+                ), index + 1))
+            elif re.fullmatch(r"crypto\s+isakmp\s+identity\s+(\S+)", line, re.I):
+                mark_handled(index, index + 1)
+                value = line.split()[-1]
+                self.config.crypto_settings.append(self._with_source_context(CiscoCryptoGlobalSetting(
+                    name="isakmp-identity", setting_type="isakmp-identity", value=value,
+                    raw_lines=[sanitize_raw_text(line)], raw_line=sanitize_raw_text(line),
+                    extraction_status="EXTRACTED", requires_manual_review=False,
+                ), index + 1))
+            elif re.fullmatch(r"crypto\s+ipsec\s+security-association\s+pmtu-aging\s+(\S+)", line, re.I):
+                mark_handled(index, index + 1)
+                value = line.split()[-1]
+                self.config.crypto_settings.append(self._with_source_context(CiscoCryptoGlobalSetting(
+                    name="ipsec-pmtu-aging", setting_type="ipsec-pmtu-aging", value=value,
+                    raw_lines=[sanitize_raw_text(line)], raw_line=sanitize_raw_text(line),
+                    extraction_status="EXTRACTED", requires_manual_review=False,
+                ), index + 1))
+            elif re.fullmatch(r"wccp\s+interface\s+\S+\s+\S+\s+redirect\s+(?:in|out)", line, re.I):
+                mark_handled(index, index + 1)
+                _, _, interface, service_id, _, direction = line.split()
+                record = next((item for item in self.config.wccp_settings if item.service_id == service_id and item.source_context == self._line_contexts.get(index + 1)), None)
+                if record is None:
+                    record = CiscoWCCPSetting(name=f"wccp:{service_id}", service_id=service_id,
+                                              extraction_status="EXTRACTED", requires_manual_review=False)
+                    self.config.wccp_settings.append(self._with_source_context(record, index + 1))
+                record.interface, record.direction = interface, direction.lower()
+                record.raw_lines.append(sanitize_raw_text(line))
+            elif re.match(r"^wccp\s+\S+\s+redirect-list\s+", lower):
+                mark_handled(index, index + 1)
+                parts = line.split()
+                service_id = parts[1]
+                record = next((item for item in self.config.wccp_settings if item.service_id == service_id and item.source_context == self._line_contexts.get(index + 1)), None)
+                if record is None:
+                    record = CiscoWCCPSetting(name=f"wccp:{service_id}", service_id=service_id,
+                                              extraction_status="EXTRACTED", requires_manual_review=False)
+                    self.config.wccp_settings.append(self._with_source_context(record, index + 1))
+                for key, field in (("redirect-list", "redirect_acl"), ("group-list", "group_acl")):
+                    if key in [part.lower() for part in parts]:
+                        position = [part.lower() for part in parts].index(key)
+                        if position + 1 < len(parts):
+                            setattr(record, field, parts[position + 1])
+                record.password_present = "password" in [part.lower() for part in parts]
+                record.raw_lines.append(sanitize_raw_text(line))
+            elif re.fullmatch(r"dynamic-access-policy-record\s+\S+", line, re.I):
+                mark_handled(index, block_end)
+                name = line.split()[1]
+                record = CiscoDynamicAccessPolicy(
+                    name=name, raw_lines=[sanitize_raw_text(line), *[sanitize_raw_text(child) for child in children]],
+                    extraction_status="PARTIAL" if children else "EXTRACTED",
+                    requires_manual_review=bool(children),
+                )
+                if children:
+                    record.raw_extra["unmodeled_lines"] = [sanitize_raw_text(child) for child in children]
+                    record.review_reasons.append("Dynamic access policy child settings are source-preserved")
+                self.config.dynamic_access_policies.append(self._with_source_context(record, index + 1))
             elif lower.startswith("class-map") and not raw[:1].isspace():
                 mark_handled(index, block_end)
                 self.config.class_maps.append(self._with_source_context(self._parse_class_map_block(lines, index), index + 1))

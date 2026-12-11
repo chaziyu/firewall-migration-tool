@@ -31,6 +31,27 @@ class CiscoIKEv2Proposal(CiscoSourceRecord):
     review_reasons: List[str] = Field(default_factory=list)
 
 
+class CiscoCryptoGlobalSetting(CiscoSourceRecord):
+    setting_type: str
+    ike_version: Optional[str] = None
+    interface: Optional[str] = None
+    value: Optional[str] = None
+
+
+class CiscoWCCPSetting(CiscoSourceRecord):
+    service_id: str
+    redirect_acl: Optional[str] = None
+    group_acl: Optional[str] = None
+    password_present: bool = False
+    interface: Optional[str] = None
+    direction: Optional[str] = None
+    raw_options: List[str] = Field(default_factory=list)
+
+
+class CiscoDynamicAccessPolicy(CiscoSourceRecord):
+    pass
+
+
 class CiscoIPsecTransformSet(CiscoSourceRecord):
     encryption: Optional[str] = None
     authentication: Optional[str] = None

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import * as presentation from '../src/features/report/reportPresentation.ts'
-import { activeSubsection, applianceHeroInfo, estimateColumnWidthPx, interfaceTopologyRows, matchingSourceRows, reportSections, reportSectionRowCount, reportCounts, reportSearchText, compactValue, rowColumns, safeValue, defaultColumns, cellSummary, detailGroups, extendedSystemOverviewItems, findingGroups, findingGroupKey, fieldLabel, haOverviewInfo, systemOverviewItems, tableColumnLabel } from '../src/features/report/reportPresentation.ts'
+import { activeSubsection, applianceHeroInfo, estimateColumnWidthPx, interfaceTopologyRows, interfaceTopologyViewRows, matchingSourceRows, reportSections, reportSectionRowCount, reportCounts, reportSearchText, compactValue, rowColumns, safeValue, defaultColumns, cellSummary, detailGroups, extendedSystemOverviewItems, findingGroups, findingGroupKey, fieldLabel, haOverviewInfo, systemOverviewItems, tableColumnLabel } from '../src/features/report/reportPresentation.ts'
 import { createHookHarness, createSharedVite, loadSourceReport, nodes } from './testHelpers.mjs'
 
 const vite = createSharedVite()
@@ -186,6 +186,57 @@ test('interface topology rows retain topology relationships and enrich only uniq
   assert.equal(fieldLabel('allowaccess'), 'Management access')
   assert.equal(fieldLabel('issues'), 'Topology issues')
   assert.equal(fieldLabel('physical_interfaces'), 'Underlying ports')
+})
+
+test('FortiGate topology keeps hierarchy while searching, sorting siblings, and collapsing parents', () => {
+  const root = { name: 'agg1', vdom: 'root', kind: 'aggregate', topology_id: 'i0', topology_parent_id: null }
+  const port1 = { name: 'port1', vdom: 'root', kind: 'physical', topology_id: 'i1', topology_parent_id: 'i0' }
+  const vlan = { name: 'users.20', vdom: 'root', kind: 'vlan', topology_id: 'i2', topology_parent_id: 'i1' }
+  const vpn = { name: 'vpn1', vdom: 'root', kind: 'vpn', topology_id: 'v0', topology_parent_id: 'i0' }
+  const branchRoot = { name: 'a-agg', vdom: 'branch', kind: 'aggregate', topology_id: 'i3', topology_parent_id: null }
+  const rows = [root, port1, vlan, vpn, branchRoot]
+  const expanded = interfaceTopologyViewRows(rows, rows, { searching: false, collapsedIds: new Set() })
+  assert.deepEqual(expanded, rows)
+  assert.deepEqual(interfaceTopologyViewRows(rows, rows, { searching: false, collapsedIds: new Set(['i0']) }), [root, branchRoot])
+  assert.deepEqual(interfaceTopologyViewRows(rows, [vlan], { searching: true, collapsedIds: new Set(['i0']) }), [root, port1, vlan])
+  assert.deepEqual(interfaceTopologyViewRows(rows, rows, { searching: false, collapsedIds: new Set(), sortKey: 'name', ascending: true }), [branchRoot, root, port1, vlan, vpn])
+})
+
+test('FortiGate topology columns and address display keep source semantics', async () => {
+  const rows = [
+    { name: 'port1', alias: null, description: 'WAN uplink', vdom: 'branch', kind: 'physical', role: 'wan', vrf: 3,
+      ip: '192.0.2.9 255.255.255.0', security_zone: 'outside', sdwan_zone: 'internet', status: 'down', topology_id: 'i0', topology_parent_id: null, topology_child_count: 2, topology_depth: 0 },
+    { name: 'port1.1', vdom: 'branch', kind: 'physical', topology_id: 'i1', topology_parent_id: 'i0', topology_child_count: 1, topology_depth: 1 },
+    { name: 'vlan20', vdom: 'branch', kind: 'vlan', topology_id: 'i2', topology_parent_id: 'i1', topology_child_count: 0, topology_depth: 2 },
+    { name: 'port2', vdom: 'branch', kind: 'physical', topology_id: 'i3', topology_parent_id: 'i0', topology_child_count: 0, topology_depth: 1 },
+  ]
+  const columns = rowColumns(rows, 'interface_topology', 'fortigate')
+  const defaults = defaultColumns(rows, 'interface_topology', 'fortigate')
+  for (const key of ['alias', 'description', 'security_zone', 'sdwan_zone', 'vdom']) assert.ok(defaults.includes(key))
+  assert.ok(columns.includes('role'))
+  assert.ok(columns.includes('vrf'))
+  assert.ok(!defaults.includes('role'))
+  assert.ok(!defaults.includes('vrf'))
+  const otherVendorDefaults = defaultColumns([{ name: 'ethernet1', scope: 'vsys1', kind: 'physical', role: 'layer3', ip: '192.0.2.1/24', zone: 'trust', virtual_routers: ['default'], vrf: 1, status: 'up', issues: [] }], 'interface_topology', 'other_vendor')
+  for (const key of ['role', 'zone', 'virtual_routers', 'vrf']) assert.ok(otherVendorDefaults.includes(key))
+  assert.equal(presentation.interfaceAddressDisplay(rows[0].ip), '192.0.2.9/24')
+  assert.equal(presentation.interfaceAddressDisplay('192.0.2.9/24'), '192.0.2.9/24')
+  assert.equal(presentation.interfaceAddressDisplay('192.0.2.1'), '192.0.2.1')
+  assert.equal(presentation.interfaceAddressDisplay('192.0.2.1 255.0.255.0'), '192.0.2.1 255.0.255.0')
+  assert.equal(presentation.interfaceAddressDisplay('999.0.2.1 255.255.255.0'), '999.0.2.1 255.255.255.0')
+  assert.equal(presentation.rowSemanticClass({ status: 'down', kind: 'physical' }, 'interface_topology'), '')
+  assert.equal(presentation.rowSemanticClass({ status: 'disabled', issues: ['review'], kind: 'physical' }, 'interface_topology'), 'row-warn')
+  const { SourceRowsTable } = await vite.load('/src/features/report/SourceRowsTable.tsx')
+  const html = renderToStaticMarkup(createElement(SourceRowsTable, {
+    rows, columns: ['name', 'alias', 'ip'], selected: null, hasSource: true, topology: true,
+    collapsedTopologyIds: new Set(), onToggleTopology() { }, onSelect() { },
+  }))
+  assert.ok(html.includes('WAN uplink'))
+  assert.ok(html.includes('192.0.2.9/24'))
+  assert.ok(html.includes('class="topology-connector"'))
+  assert.ok(html.includes('M8 0 V50'))
+  assert.ok(html.includes('M8 50 H24'))
+  assert.ok(html.includes('M8 0 V100'))
 })
 
 test('object subsections pin top 4 pills and place remaining types in a More menu', async () => {

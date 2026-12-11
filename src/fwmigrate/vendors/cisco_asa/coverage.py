@@ -21,9 +21,7 @@ SYSTEM_MANAGEMENT_PARTIAL = {
     "sysopt connection permit-vpn",
 }
 CONTEXT_PARTIAL = {"context", "admin-context", "allocate-interface", "config-url", "resource-class"}
-SOURCE_ONLY = {
-    "flow-export", "certificate/trustpoint", "dynamic-routing", "sla-monitor",
-}
+SOURCE_ONLY = {"flow-export", "certificate/trustpoint", "sla-monitor"}
 VPN_PARTIAL = {
     "crypto ikev1 policy", "crypto ikev2 policy", "crypto ipsec", "crypto map",
     "tunnel-group", "group-policy", "webvpn",
@@ -36,6 +34,10 @@ def classify_cisco_asa_coverage(sections: list[SourceSectionResult]) -> None:
         if section.path in EXTRACTED:
             section.status = ExtractionStatus.EXTRACTED
             section.parser_handler = "CiscoASAParser.parse_raw"
+        elif section.path == "dynamic-routing":
+            section.status = ExtractionStatus.PARTIAL
+            section.parser_handler = "CiscoASAParser.parse_raw"
+            section.notes.append("BGP process and address-family fields are structured where verified; other routing protocols remain source-preserved.")
         elif section.path in PARTIAL:
             section.status = ExtractionStatus.PARTIAL
             section.parser_handler = "CiscoASAParser.parse_raw"

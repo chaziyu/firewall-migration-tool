@@ -3,6 +3,34 @@ from __future__ import annotations
 from typing import Any, Literal
 
 from pydantic import BaseModel, Field
+from .priority_sections import FGWebFilterWebSettings
+
+
+class FGAntivirusSettings(BaseModel):
+    vdom: str | None = "root"
+    machine_learning_detection: str | None = None
+    grayware: str | None = None
+    unset_fields: set[str] = Field(default_factory=set)
+    raw_extra: dict[str, Any] = Field(default_factory=dict)
+    explicit_fields: set[str] = Field(default_factory=set)
+
+
+class FGNetflowCollector(BaseModel):
+    id: int | None = None
+    collector_ip: str | None = None
+    collector_port: int | None = None
+    source_ip: str | None = None
+    interface_select_method: str | None = None
+    interface: str | None = None
+    raw_extra: dict[str, Any] = Field(default_factory=dict)
+    explicit_fields: set[str] = Field(default_factory=set)
+
+
+class FGSystemNetflow(BaseModel):
+    vdom: str | None = "root"
+    collectors: list[FGNetflowCollector] = Field(default_factory=list)
+    raw_extra: dict[str, Any] = Field(default_factory=dict)
+    explicit_fields: set[str] = Field(default_factory=set)
 
 
 class FGNACPolicy(BaseModel):
@@ -836,6 +864,34 @@ class FGRouterMulticast(BaseModel):
     explicit_fields: set[str] = Field(default_factory=set)
 
 
+class FGIPAMExclusion(BaseModel):
+    id: int | None = None
+    exclude_subnet: str | None = None
+    raw_extra: dict[str, Any] = Field(default_factory=dict)
+    explicit_fields: set[str] = Field(default_factory=set)
+
+
+class FGIPAMPool(BaseModel):
+    name: str
+    subnet: str | None = None
+    description: str | None = None
+    exclusions: list[FGIPAMExclusion] = Field(default_factory=list)
+    raw_extra: dict[str, Any] = Field(default_factory=dict)
+    explicit_fields: set[str] = Field(default_factory=set)
+
+
+class FGIPAMRule(BaseModel):
+    name: str
+    device: list[str] = Field(default_factory=list)
+    interface: list[str] = Field(default_factory=list)
+    role: str | None = None
+    dhcp: str | None = None
+    pool: str | None = None
+    description: str | None = None
+    raw_extra: dict[str, Any] = Field(default_factory=dict)
+    explicit_fields: set[str] = Field(default_factory=set)
+
+
 class FGSystemIPAM(BaseModel):
     vdom: str | None = "root"
     status: str | None = None
@@ -844,6 +900,8 @@ class FGSystemIPAM(BaseModel):
     manage_lan_addresses: str | None = None
     manage_lan_extension_addresses: str | None = None
     manage_ssid_addresses: str | None = None
+    pools: list[FGIPAMPool] = Field(default_factory=list)
+    rules: list[FGIPAMRule] = Field(default_factory=list)
     raw_extra: dict[str, Any] = Field(default_factory=dict)
     explicit_fields: set[str] = Field(default_factory=set)
 
@@ -876,6 +934,15 @@ class FGFortiExtender(BaseModel):
 # ----------------------------------------------------------------------
 # Extended Policies, Shapers & Load Balance Monitors
 # ----------------------------------------------------------------------
+
+
+class FGProxyAddress(BaseModel):
+    name: str
+    vdom: str | None = "root"
+    type: str | None = None
+    host_regex: str | None = None
+    raw_extra: dict[str, Any] = Field(default_factory=dict)
+    explicit_fields: set[str] = Field(default_factory=set)
 
 
 class FGProxyPolicy(BaseModel):
@@ -1100,6 +1167,7 @@ class FGWebFilterProfile(BaseModel):
     ftgd_ovrd: list[str] = Field(default_factory=list)
     ftgd_wf: FGWebFilterFTGDSettings | None = None
     ftgd_filters: list[FGWebFilterFTGDFilter] = Field(default_factory=list)
+    web_settings: "FGWebFilterWebSettings | None" = None
     raw_extra: dict[str, Any] = Field(default_factory=dict)
     explicit_fields: set[str] = Field(default_factory=set)
 
@@ -1313,6 +1381,13 @@ class FGEmailFilterProfile(BaseModel):
     explicit_fields: set[str] = Field(default_factory=set)
 
 
+class FGSIPSettings(BaseModel):
+    values: dict[str, Any] = Field(default_factory=dict)
+    unset_fields: set[str] = Field(default_factory=set)
+    raw_extra: dict[str, Any] = Field(default_factory=dict)
+    explicit_fields: set[str] = Field(default_factory=set)
+
+
 class FGVoIPProfile(BaseModel):
     name: str
     vdom: str | None = "root"
@@ -1324,8 +1399,17 @@ class FGVoIPProfile(BaseModel):
     sip_invite_rate: int | None = None
     sip_register_rate: int | None = None
     sip_log_violations: str | None = None
+    sip: FGSIPSettings | None = None
     raw_extra: dict[str, Any] = Field(default_factory=dict)
     explicit_fields: set[str] = Field(default_factory=set)
+
+
+class FGWAFChild(BaseModel):
+    source_path: str
+    values: dict[str, Any] = Field(default_factory=dict)
+    raw_extra: dict[str, Any] = Field(default_factory=dict)
+    explicit_fields: set[str] = Field(default_factory=set)
+    unset_fields: set[str] = Field(default_factory=set)
 
 
 class FGWAFProfile(BaseModel):
@@ -1335,6 +1419,7 @@ class FGWAFProfile(BaseModel):
     extended_log: str | None = None
     external: str | None = None
     replacemsg_group: str | None = None
+    children: list[FGWAFChild] = Field(default_factory=list)
     raw_extra: dict[str, Any] = Field(default_factory=dict)
     explicit_fields: set[str] = Field(default_factory=set)
 
@@ -2012,6 +2097,29 @@ class FGUserGuest(BaseModel):
     expiration: int | None = None
     password_configured: bool = False
     comment: str | None = None
+    raw_extra: dict[str, Any] = Field(default_factory=dict)
+    explicit_fields: set[str] = Field(default_factory=set)
+
+
+class FGSwitch8021XPolicy(BaseModel):
+    name: str
+    vdom: str | None = "root"
+    user_group: list[str] = Field(default_factory=list)
+    mac_auth_bypass: str | None = None
+    open_auth: str | None = None
+    eap_passthru: str | None = None
+    guest_vlan: str | None = None
+    auth_fail_vlan: str | None = None
+    authserver_timeout_vlan: str | None = None
+    raw_extra: dict[str, Any] = Field(default_factory=dict)
+    explicit_fields: set[str] = Field(default_factory=set)
+
+
+class FGSwitchLocalAccessPolicy(BaseModel):
+    name: str
+    vdom: str | None = "root"
+    mgmt_allowaccess: list[str] = Field(default_factory=list)
+    internal_allowaccess: list[str] = Field(default_factory=list)
     raw_extra: dict[str, Any] = Field(default_factory=dict)
     explicit_fields: set[str] = Field(default_factory=set)
 

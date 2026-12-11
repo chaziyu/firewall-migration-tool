@@ -13,6 +13,39 @@ from . import _mark_explicit
 
 class ManagementEvaluator:
 
+    def _parse_additional_source_setting(self, line: str, line_number: int) -> bool:
+        parts = line.split()
+        if not parts:
+            return False
+        negated = parts[0].lower() == "no"
+        tokens = parts[1:] if negated else parts
+        prefixes = (
+            ("xlate per-session", 2), ("ftp mode", 2), ("console timeout", 2),
+            ("snmp cpu threshold", 3), ("arp timeout", 2),
+            ("arp permit-nonconnected", 2), ("arp rate-limit", 2),
+            ("icmp unreachable rate-limit", 3), ("pager lines", 2),
+            ("asdm image", 2), ("asdm history", 2), ("user-identity default-domain", 2),
+            ("priority-queue", 1), ("prompt hostname", 2), ("jumbo-frame", 1),
+            ("call-home reporting", 2), ("hpm topn", 2), ("mac-address auto", 2),
+            ("boot system", 2),
+        )
+        for prefix, count in prefixes:
+            expected = prefix.split()
+            if [value.lower() for value in tokens[:count]] != expected:
+                continue
+            setting = prefix
+            record = CiscoManagementSetting(
+                name=f"source-setting:{line_number}", setting=setting,
+                enabled=not negated, negated=negated, values=tokens[count:],
+                raw_line=sanitize_raw_text(line), raw_lines=[sanitize_raw_text(line)],
+                source_order=line_number, extraction_status="PARTIAL", requires_manual_review=True,
+                source_attributes={"raw_command": sanitize_raw_text(line)},
+            )
+            record.review_reasons.append("Command values are preserved; semantic support is incomplete")
+            self.config.management_settings.append(self._with_source_context(record, line_number))
+            return True
+        return False
+
     def _parse_ntp_authentication_command(self, line: str, line_number: int) -> bool:
         lower = line.lower().strip()
         negated = lower.startswith("no ")
@@ -60,6 +93,8 @@ class ManagementEvaluator:
     def _parse_management_command_base(self, line: str, line_number: int) -> None:
         parts = line.split(); lower = line.lower(); command = parts[0].lower()
         if self._parse_ntp_authentication_command(line, line_number):
+            return
+        if self._parse_additional_source_setting(line, line_number):
             return
         self._legacy_management(line)
         system = self._ensure_system_settings(line_number)

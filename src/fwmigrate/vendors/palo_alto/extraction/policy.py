@@ -38,7 +38,17 @@ def _common(element: ET.Element, path: tuple[str, ...], context: PANWalkContext,
 
 def extract_security_rule(element: ET.Element, path: tuple[str, ...], context: PANWalkContext, source_order: int, spec: PANPathSpec) -> PANSecurityRule | None:
     extra, explicit = _fields(element, spec)
-    return PANSecurityRule(**_common(element, path, context, source_order), from_zones=values(element, "from"), to_zones=values(element, "to"), source=values(element, "source"), destination=values(element, "destination"), source_user=values(element, "source-user"), application=values(element, "application"), service=values(element, "service"), category=values(element, "category"), source_hip=values(element, "source-hip"), destination_hip=values(element, "destination-hip"), negate_source=value(element, "negate-source"), negate_destination=value(element, "negate-destination"), schedule=value(element, "schedule"), action=value(element, "action"), rule_type=value(element, "rule-type"), description=value(element, "description"), tags=values(element, "tag"), group_tag=value(element, "group-tag"), log_start=value(element, "log-start"), log_end=value(element, "log-end"), log_setting=value(element, "log-setting"), disabled=value(element, "disabled"), profile_setting=_profile(element), disable_inspect=value(element, "disable-inspect"), disable_server_response_inspection=value(element, "disable-server-response-inspection"), icmp_unreachable=value(element, "icmp-unreachable"), saas_user_list=values(element, "saas-user-list"), saas_tenant_list=values(element, "saas-tenant-list"), raw_extra=extra, explicit_fields=explicit)
+    direct = value(element, "disable-server-response-inspection")
+    option = element.find("option")
+    nested = value(option, "disable-server-response-inspection")
+    if nested is not None:
+        explicit.add("disable_server_response_inspection")
+    if direct is not None and nested is not None and direct != nested:
+        extra["conflicting-source-fields"] = {"disable-server-response-inspection": {"direct": direct, "option": structured_xml_capture(option)}}
+        resolved = None
+    else:
+        resolved = direct if direct is not None else nested
+    return PANSecurityRule(**_common(element, path, context, source_order), from_zones=values(element, "from"), to_zones=values(element, "to"), source=values(element, "source"), destination=values(element, "destination"), source_user=values(element, "source-user"), application=values(element, "application"), service=values(element, "service"), category=values(element, "category"), source_hip=values(element, "source-hip"), destination_hip=values(element, "destination-hip"), negate_source=value(element, "negate-source"), negate_destination=value(element, "negate-destination"), schedule=value(element, "schedule"), action=value(element, "action"), rule_type=value(element, "rule-type"), description=value(element, "description"), tags=values(element, "tag"), group_tag=value(element, "group-tag"), log_start=value(element, "log-start"), log_end=value(element, "log-end"), log_setting=value(element, "log-setting"), disabled=value(element, "disabled"), profile_setting=_profile(element), disable_inspect=value(element, "disable-inspect"), disable_server_response_inspection=resolved, icmp_unreachable=value(element, "icmp-unreachable"), saas_user_list=values(element, "saas-user-list"), saas_tenant_list=values(element, "saas-tenant-list"), raw_extra=extra, explicit_fields=explicit)
 
 
 def extract_default_security_rule(element: ET.Element, path: tuple[str, ...], context: PANWalkContext, source_order: int, spec: PANPathSpec) -> PANDefaultSecurityRule | None:

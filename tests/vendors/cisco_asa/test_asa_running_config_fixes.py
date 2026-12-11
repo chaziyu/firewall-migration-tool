@@ -220,7 +220,7 @@ tunnel-group TG_VPN general-attributes
     users = [item for item in result.config.local_users if item.username == "bnmdcadm"]
     assert len(users) == 1
     assert users[0].source_attributes["password_date"] == "Feb 9 2021"
-    assert users[0].extraction_status == "SOURCE_ONLY"
+    assert users[0].extraction_status == "EXTRACTED"
     assert users[0].review_reasons == []
 
     # 2. Serial Number & Version extracted across config, preview, and Excel Summary
@@ -244,4 +244,150 @@ tunnel-group TG_VPN general-attributes
     # 3. No duplicate "No Cisco ASA extraction handler" warnings for handled source-only blocks
     no_handler = [item for item in result.config.unsupported_commands if item.get("reason") == "No Cisco ASA extraction handler"]
     assert no_handler == []
+
+
+def test_acl_object_destination_and_service_group_are_disambiguated():
+    config_text = """\
+object network WEB01
+ host 10.0.0.10
+object-group service WEB_PORTS tcp
+ port-object eq www
+ port-object eq https
+access-list outside_access extended permit tcp any4 object WEB01 object-group WEB_PORTS
+access-group outside_access global
+"""
+    result = extract_cisco_asa_source(config_text)
+    rule = result.config.access_rules[0]
+    assert rule.destination_endpoint.type == "object"
+    assert rule.destination_endpoint.value == "WEB01"
+    assert rule.source_port is None
+    assert rule.destination_port.operator == "object-group"
+    assert rule.destination_port.object_name == "WEB_PORTS"
+    assert not [issue for issue in result.derived.relationship_issues if issue.status.value != "RESOLVED"]
+
+
+def test_transform_set_mode_and_username_attributes_merge_without_duplicate_references():
+    config_text = """\
+crypto ipsec ikev1 transform-set TS1 esp-aes esp-sha-hmac
+crypto ipsec ikev1 transform-set TS1 mode transport
+username remote-user password example encrypted
+username remote-user attributes
+ service-type remote-access
+"""
+    result = extract_cisco_asa_source(config_text)
+    assert len(result.config.ipsec_transform_sets) == 1
+    transform = result.config.ipsec_transform_sets[0]
+    assert (transform.encryption, transform.authentication, transform.mode) == ("esp-aes", "esp-sha-hmac", "transport")
+    users = [item for item in result.config.local_users if item.username == "remote-user"]
+    assert len(users) == 1
+    assert users[0].service_type == "remote-access"
+    assert users[0].password_present
+    assert "example" not in " ".join(users[0].raw_lines)
+    assert not [issue for issue in result.derived.relationship_issues if issue.status.value == "AMBIGUOUS"]
+
+
+def test_null0_route_and_bgp_process_are_typed_and_reported():
+    from io import BytesIO
+
+    from openpyxl import load_workbook
+
+    from fwmigrate.vendors.cisco_asa.source_report import CiscoASASourceReporter
+
+    config_text = """\
+interface GigabitEthernet0/0
+ nameif outside
+ security-level 0
+ ip address 192.0.2.1 255.255.255.0
+route Null0 10.0.0.0 255.0.0.0 200
+router bgp 65002
+ bgp log-neighbor-changes
+ bgp graceful-restart
+ address-family ipv4 unicast
+  neighbor 192.0.2.2 remote-as 65003
+  neighbor 192.0.2.2 activate
+  network 10.0.0.0 mask 255.0.0.0
+  maximum-paths 2
+  no auto-summary
+  no synchronization
+ exit-address-family
+"""
+    reporter = CiscoASASourceReporter()
+    result = reporter.analyze_source(config_text)
+    assert not [issue for issue in result.derived.relationship_issues if issue.reference_name == "Null0"]
+    process = result.config.bgp_processes[0]
+    assert process.autonomous_system == 65002
+    routing_coverage = next(item for item in result.source_sections if item.path == "dynamic-routing")
+    assert routing_coverage.status.value == "PARTIAL"
+    family = process.address_families[0]
+    assert family.name == "ipv4 unicast"
+    assert family.neighbors[0].remote_as == 65003
+    assert family.neighbors[0].active is True
+    assert family.networks[0].mask == "255.0.0.0"
+    assert (family.maximum_paths, family.auto_summary, family.synchronization) == (2, False, False)
+    preview = reporter.build_preview(result)
+    assert preview["source"]["routing"]["bgp"][0]["autonomous_system"] == 65002
+    output = BytesIO()
+    reporter.export_excel(result, output)
+    output.seek(0)
+    workbook = load_workbook(output, read_only=True, data_only=True)
+    bgp_rows = list(workbook["BGP"].iter_rows(values_only=True))
+    assert len(bgp_rows) == 4
+    assert bgp_rows[3][2] == 65002
+
+
+def test_crypto_global_wccp_dap_and_partial_device_settings_are_reported_safely():
+    from io import BytesIO
+
+    from openpyxl import load_workbook
+
+    from fwmigrate.vendors.cisco_asa.source_report import CiscoASASourceReporter
+
+    config_text = """\
+crypto ikev1 enable outside
+crypto ikev2 enable outside
+crypto ikev2 remote-access trustpoint VPN-TP
+crypto isakmp identity address
+crypto ipsec security-association pmtu-aging 10
+wccp web-cache redirect-list WCCP-ACL group-list WCCP-GROUP password ********
+wccp interface inside web-cache redirect in
+dynamic-access-policy-record DfltAccessPolicy
+ftp mode passive
+no pager lines 24
+arp timeout 14400
+"""
+    reporter = CiscoASASourceReporter()
+    result = reporter.analyze_source(config_text)
+
+    assert {item.setting_type for item in result.config.crypto_settings} == {
+        "ike-enable", "remote-access-trustpoint", "isakmp-identity", "ipsec-pmtu-aging",
+    }
+    wccp = result.config.wccp_settings[0]
+    assert (wccp.service_id, wccp.redirect_acl, wccp.group_acl) == ("web-cache", "WCCP-ACL", "WCCP-GROUP")
+    assert wccp.password_present is True
+    assert wccp.interface == "inside" and wccp.direction == "in"
+    assert len(result.config.dynamic_access_policies) == 1
+
+    settings = {item.setting: item for item in result.config.management_settings
+                if item.name.startswith("source-setting:")}
+    assert settings["ftp mode"].values == ["passive"]
+    assert settings["pager lines"].negated is True
+    assert settings["pager lines"].values == ["24"]
+    assert all(item.extraction_status == "PARTIAL" and item.requires_manual_review
+               for item in settings.values())
+
+    output = BytesIO()
+    reporter.export_excel(result, output, profile="full")
+    output.seek(0)
+    workbook = load_workbook(output, data_only=True)
+    assert workbook["Crypto Settings"].max_row >= 2
+    assert workbook["WCCP"].max_row >= 2
+    assert workbook["Dynamic Access Policies"].max_row >= 2
+    device_settings = workbook["Device Settings"]
+    header_row = next(row for row in range(1, device_settings.max_row + 1)
+                      if device_settings.cell(row, 1).value == "Name")
+    device_headers = [cell.value for cell in device_settings[header_row]]
+    assert "Values" in device_headers
+    assert "Negated" in device_headers
+    assert not any("********" in str(cell.value)
+                   for sheet in workbook.worksheets for row in sheet.iter_rows() for cell in row)
 

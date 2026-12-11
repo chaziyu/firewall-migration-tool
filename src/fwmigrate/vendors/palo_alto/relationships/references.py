@@ -130,6 +130,7 @@ def _objects(config: PANOSConfig) -> Iterable[PANIndexedObject]:
         "authentication-sequence": config.authentication_sequences,
         "qos-profile": config.qos_profiles,
         "zone-protection-profile": config.zone_protection_profiles,
+        "netflow-server-profile": config.netflow_server_profiles,
         "bfd-profile": config.bfd_profiles,
         "certificate": config.certificates,
         "ssl-tls-service-profile": config.ssl_tls_service_profiles,
@@ -234,6 +235,35 @@ def _resolve_interface(index: ReferenceIndex, owner, field: str, name: str, *, o
     if len(candidates) > 1:
         return resolution("AMBIGUOUS", owner.name, field, name, "interface", owner.scope, resolution_reason="multiple same-device interface candidates; effective template precedence is not extracted", owner_family=owner_family, owner_source_path=owner_path)
     return resolution("UNRESOLVED", owner.name, field, name, "interface", owner.scope, resolution_reason="no interface with this name exists on the explicit source device", owner_family=owner_family, owner_source_path=owner_path)
+
+
+def _resolve_zone_protection(index: ReferenceIndex, zone, name: str) -> PANReferenceResolution:
+    result = _resolve(index, zone, "zone_protection_profile", name, ("zone-protection-profile",), owner_family="zone")
+    if result.status != "UNRESOLVED":
+        return result
+    device = _scope_device(zone.scope)
+    if not device:
+        return PANReferenceResolution("SOURCE_ONLY", zone.name, "zone_protection_profile", name,
+                                      "zone-protection-profile", zone.scope,
+                                      resolution_reason="profile ownership requires explicit device context",
+                                      owner_family="zone", owner_source_path=zone.source_path,
+                                      owner_identity=source_identity(zone))
+    candidates = tuple(item for item in index.objects if item.family == "zone-protection-profile"
+                       and item.name == name and item.scope is not None and item.scope.kind == "device"
+                       and _scope_device(item.scope) == device)
+    if len(candidates) == 1:
+        target = candidates[0]
+        return PANReferenceResolution("RESOLVED", zone.name, "zone_protection_profile", name,
+                                      "zone-protection-profile", zone.scope, target.scope, target.source_path,
+                                      "one profile on the same explicit device", "zone", zone.source_path,
+                                      source_identity(zone))
+    if len(candidates) > 1:
+        return PANReferenceResolution("AMBIGUOUS", zone.name, "zone_protection_profile", name,
+                                      "zone-protection-profile", zone.scope,
+                                      resolution_reason="multiple same-device profile candidates",
+                                      owner_family="zone", owner_source_path=zone.source_path,
+                                      owner_identity=source_identity(zone))
+    return result
 
 
 _PROFILE_FAMILIES = {
@@ -377,6 +407,9 @@ def resolve_references(config: PANOSConfig, index: ReferenceIndex | None = None)
                 for name in (names if isinstance(names, (list, tuple)) else (names,) if names else ()):
                     result.append(resolve_rule(f"{field}.{attr}", name, ("address", "address-group")))
     for owner in (*config.interfaces, *config.interface_units):
+        if owner.netflow_profile:
+            result.append(_resolve(index, owner, "netflow_profile", owner.netflow_profile,
+                                   ("netflow-server-profile",), owner_family="interface"))
         for name in owner.ipv4_addresses or ():
             _append_network_address_reference(result, index, owner, "ipv4_addresses", name, "interface")
         if owner.sdwan_interface_profile:
@@ -385,7 +418,7 @@ def resolve_references(config: PANOSConfig, index: ReferenceIndex | None = None)
         for name in zone.members or ():
             result.append(_resolve_interface(index, zone, "members", name, owner_family="zone"))
         if zone.zone_protection_profile:
-            result.append(_resolve(index, zone, "zone_protection_profile", zone.zone_protection_profile, ("zone-protection-profile",), owner_family="zone", source_only="zone-protection-profile" not in present_families))
+            result.append(_resolve_zone_protection(index, zone, zone.zone_protection_profile))
         if zone.log_setting:
             result.append(_resolve(index, zone, "log_setting", zone.log_setting, ("log-setting",), owner_family="zone", source_only="log-setting" not in present_families))
     for group in config.security_profile_groups:

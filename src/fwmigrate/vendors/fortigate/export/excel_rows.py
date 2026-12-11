@@ -16,6 +16,7 @@ from ..security.extraction import sanitize_source_attributes
 from ..transform.policies import effective_policy_action
 from ..report_values import address_value, credential_presence, policy_nat_entries, policy_nat_review
 from ..relationships.references import ReferenceKind, resolve_internet_service_name, resolve_scoped_reference, resolve_sdwan_service_sla, resolve_dns_domain_filter_table, index_dns_domain_filter_tables, build_reference_index
+from ..relationships.references import resolve_ipam_pool, resolve_switch_8021x_refs, resolve_proxy_address_refs
 from .excel_schema import SHEET_ORDER
 from .excel_common import (
     _VISIBLE_MODEL_FIELDS_BY_SHEET,
@@ -76,6 +77,8 @@ def rows_for_sheet(
         "DHCP IP Ranges": _dhcp_ip_range_rows,
         "DHCP Exclude Ranges": _dhcp_exclude_range_rows,
         "DHCP Reservations": _dhcp_reservation_rows,
+        "DHCPv6 Servers": _dhcp6_server_rows,
+        "Hardware Switches": _hardware_switch_rows,
         "SD-WAN": _sdwan_rows,
         "SD-WAN Zones": _sdwan_zone_rows,
         "SD-WAN Members": _sdwan_member_rows,
@@ -92,6 +95,11 @@ def rows_for_sheet(
         "SSL VPN Authentication Rules": _ssl_auth_rule_rows,
         "NTP Settings": _ntp_setting_rows,
         "NTP Servers": _ntp_server_rows,
+        "VDOM Operating Settings": _system_settings_rows,
+        "IKE Settings": _ike_settings_rows,
+        "NetFlow Collectors": _netflow_collector_rows,
+        "IPAM Pools": _ipam_pool_rows,
+        "IPAM Rules": _ipam_rule_rows,
         "Local Users": _local_user_rows,
         "User Groups": _user_group_rows,
         "User Group Matches": _user_group_match_rows,
@@ -106,7 +114,16 @@ def rows_for_sheet(
         "IPS Exempt IPs": _ips_exempt_rows,
         "Security Profiles": _security_profile_rows,
         "Antivirus Profiles": _av_profile_rows,
+        "Antivirus Settings": _av_settings_rows,
+        "Protocol Options": _protocol_options_rows,
         "Web Filter Profiles": _webfilter_profile_rows,
+        "Web Search Engines": _web_search_engine_rows,
+        "ICAP Profiles": _icap_profile_rows,
+        "Virtual Patch Profiles": _virtual_patch_profile_rows,
+        "FortiClient EMS": _fctems_rows,
+        "SSH Proxy Settings": _ssh_setting_rows,
+        "SSH Local CAs": lambda context, headers: _ssh_local_credential_rows(context.config.ssh_local_cas),
+        "SSH Local Keys": lambda context, headers: _ssh_local_credential_rows(context.config.ssh_local_keys),
         "DNS Filter Profiles": _dnsfilter_profile_rows,
         "DNS Domain Filter Tables": _dns_domain_filter_table_rows,
         "DNS Domain Filter Entries": _dns_domain_filter_entry_rows,
@@ -126,6 +143,7 @@ def rows_for_sheet(
         "Automation Actions": _automation_action_rows,
         "Automation Chain": _automation_chain_rows,
         "Proxy Policies": _proxy_policy_rows,
+        "Proxy Addresses": _proxy_address_rows,
         "Auth Policies": _auth_policy_rows,
         "Traffic Shapers": _traffic_shaper_rows,
         "LDB Monitors": _ldb_monitor_rows,
@@ -145,6 +163,11 @@ def rows_for_sheet(
         "WIDS Profiles": _wids_profile_rows,
         "Managed Switches": _managed_switch_rows,
         "Switch Port Policies": _switch_port_policy_rows,
+        "Switch 8021X Policies": _switch_8021x_rows,
+        "Switch Local Access": _switch_local_access_rows,
+        "Switch LLDP Profiles": _switch_lldp_rows,
+        "Switch QoS Policies": _switch_qos_rows,
+        "Switch VLAN Policies": _switch_vlan_rows,
         "NAC Policies": _nac_policy_rows,
         "Syslog Settings": _syslog_setting_rows,
         "External Resources": _external_resource_rows,
@@ -288,6 +311,9 @@ def _interface_rows(context: _ExcelContext, headers: Sequence[str]) -> Iterator[
             "Members": interface.members,
             "Status": _enabled_text(interface.status),
             "Description": interface.description,
+            "NetFlow Sampler": interface.netflow_sampler, "Speed": interface.speed,
+            "Source Check": interface.src_check, "Secondary IP Enabled": interface.secondary_ip,
+            "FortiIPAM Managed": interface.ip_managed_by_fortiipam,
             "VDOM": interface.vdom,
             "Topology Issues": list(top.issues) if top else [],
             "Source Explicit Fields": sorted(interface.explicit_fields),
@@ -612,6 +638,9 @@ def _policy_rows(context: _ExcelContext, headers: Sequence[str]) -> Iterator[dic
             "Application List": item.application_list,
             "DNS Filter": item.dnsfilter_profile,
             "SSL/SSH Profile": item.ssl_ssh_profile,
+            "CASB Profile": item.casb_profile,
+            "ICAP Profile": item.icap_profile,
+            "Virtual Patch Profile": item.virtual_patch_profile,
             "Log Setting": item.logtraffic,
             "Comments": item.comments,
             "Status": _enabled_text(item.status),
@@ -931,6 +960,7 @@ def _vpn_phase1_rows(
             "Remote Gateway DDNS": item.remotegw_ddns,
             "Type": item.type,
             "IKE Version": item.ike_version,
+            "Peer Type": item.peertype, "Net Device": item.net_device, "IKE Transport": item.transport,
             "IKE Mode": item.mode,
             "Authentication Method": item.authmethod,
             "Remote Authentication Method": item.authmethod_remote,
@@ -1265,6 +1295,7 @@ def _sdwan_health_rows(context: _ExcelContext, headers: Sequence[str]) -> Iterat
                 "Members": item.members,
                 "Protocol": item.protocol,
                 "Interval": item.interval,
+                "Probe Timeout (ms)": item.probe_timeout,
                 "Fail Time": item.failtime,
                 "Recovery Time": item.recoverytime,
                 "Latency (ms)": item.latency_threshold if item.latency_threshold is not None else (first_sla.latency_threshold if first_sla else None),
@@ -1796,18 +1827,229 @@ def _security_profile_rows(
     )
 
 
+def _switch_8021x_rows(context: _ExcelContext, headers: Sequence[str]):
+    for item in context.config.switch_8021x_policies:
+        yield {"Name": item.name, "VDOM": item.vdom, "User Groups": item.user_group,
+               "Guest VLAN": item.guest_vlan, "Auth Fail VLAN": item.auth_fail_vlan,
+               "Timeout VLAN": item.authserver_timeout_vlan, "MAC Auth Bypass": item.mac_auth_bypass,
+               "Open Auth": item.open_auth, "EAP Pass Through": item.eap_passthru,
+               "Reference Resolution": resolve_switch_8021x_refs(context.derived.references, item),
+               "Additional Settings": _additional_settings(item)}
+
+
+def _switch_local_access_rows(context: _ExcelContext, headers: Sequence[str]):
+    for item in context.config.switch_local_access_policies:
+        yield {"Name": item.name, "VDOM": item.vdom, "Management Access": item.mgmt_allowaccess,
+               "Internal Access": item.internal_allowaccess, "Additional Settings": _additional_settings(item)}
+
+
+def _switch_lldp_rows(context: _ExcelContext, headers: Sequence[str]):
+    for item in context.config.switch_lldp_profiles:
+        yield {
+            "Name": item.name, "VDOM": item.vdom, "MED TLVs": item.med_tlvs,
+            "Auto ISL": item.auto_isl, "Auto ISL Hello Timer": item.auto_isl_hello_timer,
+            "Auto ISL Receive Timeout": item.auto_isl_receive_timeout,
+            "Auto ISL Port Group": item.auto_isl_port_group,
+            "Additional Settings": _additional_settings(item),
+        }
+
+
+def _switch_qos_rows(context: _ExcelContext, headers: Sequence[str]):
+    for item in context.config.switch_qos_policies:
+        yield {
+            "Name": item.name, "VDOM": item.vdom, "Default CoS": item.default_cos,
+            "Queue Policy": item.queue_policy, "Additional Settings": _additional_settings(item),
+        }
+
+
+def _switch_vlan_rows(context: _ExcelContext, headers: Sequence[str]):
+    for item in context.config.switch_vlan_policies:
+        yield {
+            "Name": item.name, "VDOM": item.vdom, "Description": item.description,
+            "FortiLink": item.fortilink, "VLAN": item.vlan,
+            "Allowed VLANs": item.allowed_vlans, "Untagged VLANs": item.untagged_vlans,
+            "Allowed VLANs All": item.allowed_vlans_all, "Discard Mode": item.discard_mode,
+            "Additional Settings": _additional_settings(item),
+        }
+
+
+def _ipam_pool_rows(context: _ExcelContext, headers: Sequence[str]):
+    for ipam in context.config.system_ipam:
+        for pool in ipam.pools:
+            yield {"Name": pool.name, "Subnet": pool.subnet, "Description": pool.description,
+                   "Exclusions": [item.model_dump(mode="json") for item in pool.exclusions],
+                   "VDOM": ipam.vdom, "Additional Settings": _additional_settings(pool)}
+
+
+def _ipam_rule_rows(context: _ExcelContext, headers: Sequence[str]):
+    for ipam in context.config.system_ipam:
+        for rule in ipam.rules:
+            yield {"Name": rule.name, "Device": rule.device, "Interface": rule.interface, "Role": rule.role,
+                   "DHCP": rule.dhcp, "Pool": rule.pool, "Pool Resolution": resolve_ipam_pool(ipam, rule.pool),
+                   "Description": rule.description, "VDOM": ipam.vdom, "Additional Settings": _additional_settings(rule)}
+
+
+def _netflow_collector_rows(context: _ExcelContext, headers: Sequence[str]) -> Iterator[dict[str, Any]]:
+    for config in context.config.system_netflow:
+        for item in config.collectors:
+            yield {"ID": item.id, "Collector IP": item.collector_ip, "Collector Port": item.collector_port,
+                   "Source IP": item.source_ip, "Interface Selection": item.interface_select_method,
+                   "Interface": item.interface, "VDOM": config.vdom, "Additional Settings": _additional_settings(item)}
+
+
+def _system_settings_rows(context: _ExcelContext, headers: Sequence[str]) -> Iterator[dict[str, Any]]:
+    for item in context.config.system_settings:
+        yield {
+            "VDOM": item.vdom, "Operation Mode": item.opmode, "NGFW Mode": item.ngfw_mode,
+            "Inspection Mode": item.inspection_mode, "Central NAT": item.central_nat,
+            "Management IPv4": item.manageip or item.ip, "Management IPv6": item.manageip6 or item.ip6,
+            "Additional Settings": _additional_settings(item),
+        }
+
+
+def _ike_settings_rows(context: _ExcelContext, headers: Sequence[str]) -> Iterator[dict[str, Any]]:
+    for item in context.config.system_ike:
+        yield {
+            "DH Keypair Cache": item.dh_keypair_cache, "DH Keypair Count": item.dh_keypair_count,
+            "DH Keypair Throttle": item.dh_keypair_throttle, "DH Mode": item.dh_mode,
+            "DH Multiprocess": item.dh_multiprocess, "DH Worker Count": item.dh_worker_count,
+            "Embryonic Limit": item.embryonic_limit,
+            "DH Groups": [group.model_dump(mode="json") for group in item.dh_groups],
+            "Additional Settings": _additional_settings(item),
+        }
+
+
+def _dhcp6_server_rows(context: _ExcelContext, headers: Sequence[str]) -> Iterator[dict[str, Any]]:
+    for item in context.config.dhcp6_servers:
+        yield {
+            "ID": item.id, "VDOM": item.vdom, "Interface": item.interface, "Status": item.status,
+            "Subnet": item.subnet, "IP Mode": item.ip_mode, "Prefix Mode": item.prefix_mode,
+            "Rapid Commit": item.rapid_commit, "Lease Time": item.lease_time,
+            "DNS Service": item.dns_service, "DNS Search List": item.dns_search_list,
+            "DNS Servers": [value for value in (item.dns_server1, item.dns_server2, item.dns_server3, item.dns_server4) if value],
+            "Domain": item.domain,
+            "IP Ranges": [child.model_dump(mode="json") for child in item.ip_ranges],
+            "Prefix Ranges": [child.model_dump(mode="json") for child in item.prefix_ranges],
+            "Options": [child.model_dump(mode="json") for child in item.options],
+            "Additional Settings": _additional_settings(item),
+        }
+
+
+def _hardware_switch_rows(context: _ExcelContext, headers: Sequence[str]) -> Iterator[dict[str, Any]]:
+    for item in context.config.virtual_switches:
+        yield {
+            "Type": "virtual", "Name": item.name, "VDOM": item.vdom,
+            "Physical Switch": item.physical_switch, "VLAN": item.vlan,
+            "Ports": [port.model_dump(mode="json") for port in item.ports],
+            "SPAN": item.span, "SPAN Source Ports": item.span_source_port,
+            "SPAN Destination Port": item.span_dest_port,
+            "Additional Settings": _additional_settings(item),
+        }
+    for item in context.config.physical_switches:
+        yield {
+            "Type": "physical", "Name": item.name, "VDOM": item.vdom,
+            "Age Enabled": item.age_enable, "Age Value": item.age_val,
+            "Additional Settings": _additional_settings(item),
+        }
+
+
+def _web_search_engine_rows(context: _ExcelContext, headers: Sequence[str]) -> Iterator[dict[str, Any]]:
+    for item in context.config.webfilter_search_engines:
+        yield {
+            "Name": item.name, "VDOM": item.vdom, "Hostname": item.hostname,
+            "URL": item.url, "Query": item.query, "Charset": item.charset,
+            "Safe Search": item.safesearch, "Safe Search String": item.safesearch_str,
+            "Additional Settings": _additional_settings(item),
+        }
+
+
+def _icap_profile_rows(context: _ExcelContext, headers: Sequence[str]) -> Iterator[dict[str, Any]]:
+    for item in context.config.icap_profiles:
+        yield {
+            "Name": item.name, "VDOM": item.vdom, "Request": item.request,
+            "Response": item.response, "Request Server": item.request_server,
+            "Response Server": item.response_server, "Request Path": item.request_path,
+            "Response Path": item.response_path, "Request Failure": item.request_failure,
+            "Response Failure": item.response_failure, "Response Default Action": item.respmod_default_action,
+            "Streaming Bypass": item.streaming_content_bypass, "File Transfer": item.file_transfer,
+            "File Transfer Server": item.file_transfer_server, "File Transfer Path": item.file_transfer_path,
+            "Methods": item.methods, "Timeout": item.timeout, "Preview": item.preview,
+            "Preview Data Length": item.preview_data_length,
+            "Headers": [header.model_dump(mode="json") for header in item.headers],
+            "Additional Settings": _additional_settings(item),
+        }
+
+
+def _virtual_patch_profile_rows(context: _ExcelContext, headers: Sequence[str]) -> Iterator[dict[str, Any]]:
+    for item in context.config.virtual_patch_profiles:
+        yield {
+            "Name": item.name, "VDOM": item.vdom, "Severity": item.severity,
+            "Action": item.action, "Logging": item.log, "Comment": item.comment,
+            "Additional Settings": _additional_settings(item),
+        }
+
+
+def _fctems_rows(context: _ExcelContext, headers: Sequence[str]) -> Iterator[dict[str, Any]]:
+    for item in context.config.fctems:
+        yield {
+            "ID": item.id, "Name": item.name, "Status": item.status, "Server": item.server,
+            "HTTPS Port": item.https_port, "Source IP": item.source_ip,
+            "Interface Selection": item.interface_select_method, "Interface": item.interface,
+            "Capabilities": item.capabilities, "Pull Tags": item.pull_tags,
+            "Pull Vulnerabilities": item.pull_vulnerabilities, "Pull Malware Hash": item.pull_malware_hash,
+            "Pull Sysinfo": item.pull_sysinfo, "Certificate": item.certificate,
+            "Verifying CA": item.verifying_ca, "Tenant ID": item.tenant_id,
+            "Cloud Access Key Configured": item.access_key_configured,
+            "Additional Settings": _additional_settings(item),
+        }
+
+
+def _ssh_setting_rows(context: _ExcelContext, headers: Sequence[str]) -> Iterator[dict[str, Any]]:
+    for item in context.config.ssh_settings:
+        yield {
+            "CA Name": item.caname, "Untrusted CA Name": item.untrusted_caname,
+            "Host Trusted Checking": item.host_trusted_checking,
+            "DSA Host Key": item.hostkey_dsa1024, "ECDSA 256 Host Key": item.hostkey_ecdsa256,
+            "ECDSA 384 Host Key": item.hostkey_ecdsa384, "ECDSA 521 Host Key": item.hostkey_ecdsa521,
+            "ED25519 Host Key": item.hostkey_ed25519, "RSA 2048 Host Key": item.hostkey_rsa2048,
+            "Additional Settings": _additional_settings(item),
+        }
+
+
+def _ssh_local_credential_rows(items: Sequence[Any]) -> Iterator[dict[str, Any]]:
+    for item in items:
+        yield {
+            "Name": item.name, "Source": item.source,
+            "Private Key Configured": item.private_key_configured,
+            "Password Configured": item.password_configured,
+            "Public Key Configured": item.public_key_configured,
+            "Additional Settings": _additional_settings(item),
+        }
+
+
+def _av_settings_rows(context: _ExcelContext, headers: Sequence[str]):
+    return _model_rows(context, context.config.antivirus_settings, headers,
+                       {"VDOM": "vdom", "Machine Learning Detection": "machine_learning_detection", "Grayware": "grayware", "Unset Fields": "unset_fields"})
+
+
 def _av_profile_rows(context: _ExcelContext, headers: Sequence[str]) -> list[dict[str, Any]]:
     return _model_rows(
         context, context.config.antivirus_profiles, headers,
-        {"Name": "name", "Feature Set": "feature_set", "Inspection Mode": "inspection_mode", "Scan Mode": "scan_mode", "AV Virus Log": "av_virus_log", "AV Block Log": "av_block_log", "Extended Log": "extended_log", "Comments": "comment", "VDOM": "vdom"},
+        {"Name": "name", "Feature Set": "feature_set", "Inspection Mode": "inspection_mode", "Scan Mode": "scan_mode", "AV Virus Log": "av_virus_log", "AV Block Log": "av_block_log", "Extended Log": "extended_log", "Comments": "comment", "VDOM": "vdom", "Protocols": "protocols"},
         domains=("antivirus_profile",),
     )
+
+
+def _protocol_options_rows(context: _ExcelContext, headers: Sequence[str]) -> list[dict[str, Any]]:
+    return _model_rows(context, context.config.protocol_options, headers,
+                       {"Name": "name", "VDOM": "vdom", "Comments": "comment", "Protocols": "protocols"},
+                       domains=("protocol_options",))
 
 
 def _webfilter_profile_rows(context: _ExcelContext, headers: Sequence[str]) -> list[dict[str, Any]]:
     return _model_rows(
         context, context.config.webfilter_profiles, headers,
-        {"Name": "name", "Feature Set": "feature_set", "Inspection Mode": "inspection_mode", "URL Filter Table": "urlfilter_table", "Log All URL": "log_all_url", "Extended Log": "extended_log", "Safe Search": "safe_search", "FortiGuard Options": lambda item: item.ftgd_wf.options if item.ftgd_wf else item.ftgd_options, "FortiGuard Overrides": lambda item: item.ftgd_wf.overrides if item.ftgd_wf else item.ftgd_ovrd, "Exempt Quota": lambda item: item.ftgd_wf.exempt_quota if item.ftgd_wf else None, "Rate CRL URLs": lambda item: item.ftgd_wf.rate_crl_urls if item.ftgd_wf else None, "Rate CSS URLs": lambda item: item.ftgd_wf.rate_css_urls if item.ftgd_wf else None, "Rate Image URLs": lambda item: item.ftgd_wf.rate_image_urls if item.ftgd_wf else None, "Rate JavaScript URLs": lambda item: item.ftgd_wf.rate_javascript_urls if item.ftgd_wf else None, "Comments": "comment", "VDOM": "vdom"},
+        {"Name": "name", "Feature Set": "feature_set", "Inspection Mode": "inspection_mode", "URL Filter Table": "urlfilter_table", "Log All URL": "log_all_url", "Extended Log": "extended_log", "Safe Search": "safe_search", "FortiGuard Options": lambda item: item.ftgd_wf.options if item.ftgd_wf else item.ftgd_options, "FortiGuard Overrides": lambda item: item.ftgd_wf.overrides if item.ftgd_wf else item.ftgd_ovrd, "Exempt Quota": lambda item: item.ftgd_wf.exempt_quota if item.ftgd_wf else None, "Rate CRL URLs": lambda item: item.ftgd_wf.rate_crl_urls if item.ftgd_wf else None, "Rate CSS URLs": lambda item: item.ftgd_wf.rate_css_urls if item.ftgd_wf else None, "Rate Image URLs": lambda item: item.ftgd_wf.rate_image_urls if item.ftgd_wf else None, "Rate JavaScript URLs": lambda item: item.ftgd_wf.rate_javascript_urls if item.ftgd_wf else None, "Comments": "comment", "VDOM": "vdom", "Web Settings": lambda item: item.web_settings.model_dump(mode="json") if item.web_settings else None},
         domains=("webfilter_profile",),
     )
 
@@ -1855,15 +2097,20 @@ def _emailfilter_profile_rows(context: _ExcelContext, headers: Sequence[str]) ->
 def _voip_profile_rows(context: _ExcelContext, headers: Sequence[str]) -> list[dict[str, Any]]:
     return _model_rows(
         context, context.config.voip_profiles, headers,
-        {"Name": "name", "Feature Set": "feature_set", "SIP Status": "sip_status", "SIP RTP": "sip_rtp", "SIP Strict Register": "sip_strict_register", "SIP Invite Rate": "sip_invite_rate", "SIP Register Rate": "sip_register_rate", "Comments": "comment", "VDOM": "vdom"},
+        {"Name": "name", "Feature Set": "feature_set", "SIP Status": "sip_status", "SIP RTP": "sip_rtp", "SIP Strict Register": "sip_strict_register", "SIP Invite Rate": "sip_invite_rate", "SIP Register Rate": "sip_register_rate", "Comments": "comment", "VDOM": "vdom", "SIP Settings": "sip"},
         domains=("voip_profile",),
     )
+
+
+def _proxy_address_rows(context: _ExcelContext, headers: Sequence[str]):
+    return _model_rows(context, context.config.proxy_addresses, headers,
+                       {"Name": "name", "VDOM": "vdom", "Type": "type", "Host Regex": "host_regex"})
 
 
 def _waf_profile_rows(context: _ExcelContext, headers: Sequence[str]) -> list[dict[str, Any]]:
     return _model_rows(
         context, context.config.waf_profiles, headers,
-        {"Name": "name", "Extended Log": "extended_log", "External": "external", "Replacement Message Group": "replacemsg_group", "Comments": "comment", "VDOM": "vdom"},
+        {"Name": "name", "Extended Log": "extended_log", "External": "external", "Replacement Message Group": "replacemsg_group", "Comments": "comment", "VDOM": "vdom", "Child Settings": "children"},
         domains=("waf_profile",),
     )
 
@@ -1911,7 +2158,11 @@ def _dlp_rule_rows(context, headers):
 
 
 def _dlp_dependency_rows(context, headers):
-    return [{"Type": item.source_path, "Name": item.name, "ID": item.id, "VDOM": item.vdom, "Status": item.status, "Action": item.action, "Source Path": item.source_path, "Source Values": item.values} for item in context.config.dlp_dependencies]
+    rows = []
+    for item in context.config.dlp_dependencies:
+        rows.append({"Type": item.source_path, "Name": item.name, "ID": item.id, "VDOM": item.vdom, "Status": item.status, "Action": item.action, "Source Path": item.source_path, "Source Values": item.values})
+        rows.extend({"Type": child.source_path, "Name": child.name, "ID": child.id, "VDOM": item.vdom, "Status": child.status, "Action": child.action, "Source Path": child.source_path, "Source Values": child.values, "Parent": item.name} for child in item.children)
+    return rows
 
 
 def _automation_stitch_rows(context, headers):
@@ -1933,7 +2184,7 @@ def _automation_chain_rows(context, headers):
 def _proxy_policy_rows(context: _ExcelContext, headers: Sequence[str]) -> list[dict[str, Any]]:
     return _model_rows(
         context, context.config.proxy_policies, headers,
-        {"Policy ID": "policy_id", "Name": "name", "Proxy Type": "proxy", "Status": "status", "Source Interface": "srcintf", "Destination Interface": "dstintf", "Source Addresses": "srcaddr", "Destination Addresses": "dstaddr", "Services": "service", "Action": "action", "Schedule": "schedule", "Profile Group": "profile_group", "Web Filter": "webfilter_profile", "AV Profile": "av_profile", "SSL/SSH Profile": "ssl_ssh_profile", "Comments": "comments", "VDOM": "vdom"},
+        {"Policy ID": "policy_id", "Name": "name", "Proxy Type": "proxy", "Status": "status", "Source Interface": "srcintf", "Destination Interface": "dstintf", "Source Addresses": "srcaddr", "Destination Addresses": "dstaddr", "Services": "service", "Action": "action", "Schedule": "schedule", "Profile Group": "profile_group", "Web Filter": "webfilter_profile", "AV Profile": "av_profile", "SSL/SSH Profile": "ssl_ssh_profile", "Comments": "comments", "VDOM": "vdom", "Address Resolution": lambda item: resolve_proxy_address_refs(context.derived.references, item)},
         domains=("proxy_policy",),
     )
 

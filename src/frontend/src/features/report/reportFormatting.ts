@@ -112,6 +112,21 @@ export function isMonoColumn(key: string): boolean {
   return MONO_COLUMNS.has(key.toLowerCase())
 }
 
+export function interfaceAddressDisplay(value: unknown): unknown {
+  if (typeof value !== 'string' || value.includes('/')) return value
+  const parts = value.trim().split(/\s+/)
+  if (parts.length !== 2 || !parts.every((part) => /^\d{1,3}(?:\.\d{1,3}){3}$/.test(part))) return value
+  const octets = parts.map((part) => part.split('.').map(Number))
+  if (octets.some((items) => items.some((item) => !Number.isInteger(item) || item < 0 || item > 255))) return value
+  const bits = octets[1].map((item) => item.toString(2).padStart(8, '0')).join('')
+  if (!/^1*0*$/.test(bits)) return value
+  return `${parts[0]}/${bits.indexOf('0') < 0 ? 32 : bits.indexOf('0')}`
+}
+
+export function topologyRowIdentity(row: ReportRow, index: number): string {
+  return typeof row.topology_id === 'string' ? row.topology_id : `legacy:${index}`
+}
+
 export function cellBadgeVariant(key: string, value: unknown): 'allow' | 'deny' | 'warn' | 'info' | 'purple' | 'muted' | null {
   if (value == null || typeof value === 'object') return null
   const col = key.toLowerCase()
@@ -152,7 +167,10 @@ export function rowSemanticClass(row: ReportRow, subsection = ''): string {
   const kind = String(row.kind ?? row.type ?? '').trim().toLowerCase()
   const extraction = String(row.extraction_status ?? '').trim().toUpperCase()
 
-  if (status === 'disable' || status === 'disabled' || admin === 'disable' || admin === 'disabled' || row.status === false || disabled === 'yes' || row.disabled === true) {
+  const topologyWarning = subsection === 'interface_topology'
+    && ((Array.isArray(row.topology_issues) && row.topology_issues.length > 0) || (Array.isArray(row.issues) && row.issues.length > 0))
+  if (topologyWarning) return 'row-warn'
+  if (status === 'disable' || status === 'disabled' || admin === 'disable' || admin === 'disabled' || (subsection !== 'interface_topology' && (row.status === false || disabled === 'yes' || row.disabled === true))) {
     return 'row-danger'
   }
   if (action === 'deny' || action === 'drop' || action === 'block' || action.startsWith('reset')) {

@@ -85,6 +85,13 @@ def _record_lines(record: BaseModel, source_positions: Dict[str, list[int]]) -> 
     for raw_line in getattr(record, "raw_lines", ()):
         positions = source_positions.get(sanitize_raw_text(str(raw_line)).strip(), ())
         lines.update(positions)
+    source_attributes = getattr(record, "source_attributes", None)
+    if isinstance(source_attributes, dict):
+        for command in source_attributes.get("mtu_source_history", ()):
+            if isinstance(command, dict):
+                line_number = command.get("line_number")
+                if isinstance(line_number, int) and line_number > 0:
+                    lines.add(line_number)
     raw_extra = getattr(record, "raw_extra", {})
     if isinstance(raw_extra, dict):
         for raw_line in raw_extra.get("unmodeled_lines", ()):

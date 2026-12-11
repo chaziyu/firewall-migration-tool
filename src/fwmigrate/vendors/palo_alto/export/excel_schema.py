@@ -189,6 +189,7 @@ SHEET_HEADERS: dict[str, tuple[str, ...]] = {
         "Name",
         "Type",
         "Value",
+        "Interface",
         "Tags",
         "Description",
         "Scope Type",
@@ -364,6 +365,7 @@ SHEET_HEADERS: dict[str, tuple[str, ...]] = {
         "Name",
         "Rule Count",
         "Exception Count",
+        "Inline Models",
         "Scope Type",
         "Scope Name",
         "Analysis Status",
@@ -378,6 +380,7 @@ SHEET_HEADERS: dict[str, tuple[str, ...]] = {
         "Threat Name",
         "Host",
         "Vendor IDs",
+        "CVEs",
         "Severities",
         "Category",
         "Action",
@@ -875,7 +878,9 @@ SHEET_HEADERS: dict[str, tuple[str, ...]] = {
         "Authentication Method",
         "Pre-Shared Key Configured",
         "Local ID",
+        "Local ID Type",
         "Peer ID",
+        "Peer ID Type",
         "IKEv1 DPD Enabled",
         "IKEv1 DPD Interval",
         "IKEv1 DPD Retry",
@@ -883,6 +888,7 @@ SHEET_HEADERS: dict[str, tuple[str, ...]] = {
         "IKEv2 DPD Interval",
         "NAT Traversal",
         "NAT Traversal Keepalive",
+        "NAT Traversal UDP Checksum",
         "Passive Mode",
         "Fragmentation",
         "Scope Type",
@@ -1127,7 +1133,7 @@ SHEET_HEADERS: dict[str, tuple[str, ...]] = {
 }
 
 
-SHEET_HEADERS["Interfaces"] += ("VLAN Tag", "MTU", "Management Profile", "Link State", "Speed", "Duplex")
+SHEET_HEADERS["Interfaces"] += ("VLAN Tag", "MTU", "Management Profile", "Link State", "Speed", "Duplex", "NetFlow Profile", "NDP Proxy Enabled", "LLDP Enabled", "Upstream NAT Static IP")
 SHEET_HEADERS["IPsec Tunnels"] += ("Tunnel Monitor Destination IP", "Tunnel Monitor Profile", "Tunnel Monitor Proxy ID")
 
 _PAN_META_COLS = (
@@ -1141,14 +1147,14 @@ _PAN_META_COLS = (
 
 SHEET_HEADERS.update({
     "QoS Rules": ("Name", "Rulebase Position", "Source Order", "From Zones", "To Zones", "Source Addresses", "Destination Addresses", "Services", "QoS Class", "Schedule", "Disabled", "Tags", "Description", *_PAN_META_COLS),
-    "PBF Rules": ("Name", "Rulebase Position", "Source Order", "From Zones", "From Interfaces", "Source Addresses", "Destination Addresses", "Applications", "Services", "Action", "Egress Interface", "Nexthop", "Disabled", "Description", *_PAN_META_COLS),
+    "PBF Rules": ("Name", "Rulebase Position", "Source Order", "From Zones", "From Interfaces", "Source Addresses", "Destination Addresses", "Source User", "Applications", "Services", "Schedule", "Action", "Egress Interface", "Nexthop Type", "Nexthop", "Forwarding Monitor", "Enforce Symmetric Return", "Active-Active Device Binding", "Negate Source", "Negate Destination", "Disabled", "Tags", "Description", *_PAN_META_COLS),
     "Decryption Rules": ("Name", "Rulebase Position", "Source Order", "From Zones", "To Zones", "Source Addresses", "Destination Addresses", "Services", "Action", "Profile", "Log Setting", "Disabled", "Description", *_PAN_META_COLS),
     "Tunnel Inspect Rules": ("Name", "Rulebase Position", "Source Order", "From Zones", "To Zones", "Source Addresses", "Destination Addresses", "Tunnel Protocol", "Action", "Profile", "Disabled", "Description", *_PAN_META_COLS),
     "App Override Rules": ("Name", "Rulebase Position", "Source Order", "From Zones", "To Zones", "Source Addresses", "Destination Addresses", "Protocol", "Port", "Application", "Disabled", "Description", *_PAN_META_COLS),
     "Authentication Rules": ("Name", "Rulebase Position", "Source Order", "From Zones", "To Zones", "Source Addresses", "Destination Addresses", "Services", "Authentication Enforcement", "Action", "Timeout", "Disabled", "Description", *_PAN_META_COLS),
     "DoS Rules": ("Name", "Rulebase Position", "Source Order", "From Zones", "To Zones", "Source Addresses", "Destination Addresses", "Services", "Schedule", "Log Setting", "Disabled", "Description", *_PAN_META_COLS),
     "Application Groups": ("Name", "Members", "Disable Override", *_PAN_META_COLS),
-    "Custom Applications": ("Name", "Category", "Subcategory", "Technology", "Risk", "Description", *_PAN_META_COLS),
+    "Custom Applications": ("Name", "Category", "Subcategory", "Technology", "Risk", "Description", "Signature", "Default", "Tunnel Other Application", *_PAN_META_COLS),
     "Regions": ("Name", "Addresses", "Geo Location", *_PAN_META_COLS),
     "Dynamic User Groups": ("Name", "Filter", "Tags", "Description", *_PAN_META_COLS),
     "Device Objects": ("Name", "Source", "Tags", "Description", *_PAN_META_COLS),
@@ -1158,8 +1164,8 @@ SHEET_HEADERS.update({
     "Custom URL Categories": ("Name", "Type", "List Entries", "Description", *_PAN_META_COLS),
     "Data Patterns": ("Name", "Pattern Type", "Description", *_PAN_META_COLS),
     "Custom Threats": ("Name", "Threat Type", "Threat Name", "Severity", "Category", "Comment", *_PAN_META_COLS),
-    "Antivirus Profiles": ("Name", "Packet Capture", "Decoders", "Applications", "Threat Exceptions", "Description", *_PAN_META_COLS),
-    "Anti-Spyware Profiles": ("Name", "Cloud Inline Analysis", "Botnet Domains", "Rules", "Threat Exceptions", "Description", *_PAN_META_COLS),
+    "Antivirus Profiles": ("Name", "Packet Capture", "Decoders", "Applications", "Threat Exceptions", "Inline File Models", "WildFire Hold Mode", "Description", *_PAN_META_COLS),
+    "Anti-Spyware Profiles": ("Name", "Cloud Inline Analysis", "Botnet Domains", "DNS Security Categories", "Advanced DNS Security Categories", "DNS Signature Lists", "DNS Allow List", "DNS Threat Exceptions", "DNS Sinkhole", "Inline Cloud Models", "Signature Exceptions", "Rules", "Threat Exceptions", "Description", *_PAN_META_COLS),
     "URL Filtering Profiles": ("Name", "Allow", "Alert", "Block", "Continue", "Override", "Local Inline Category", "Cloud Inline Category", "Safe Search Enforcement", "Description", *_PAN_META_COLS),
     "File Blocking Profiles": ("Name", "Rules", "Description", *_PAN_META_COLS),
     "WildFire Profiles": ("Name", "Rules", "Description", *_PAN_META_COLS),
@@ -1177,7 +1183,7 @@ SHEET_HEADERS.update({
     "DNS Proxies": ("Name", "Interfaces", "Default Primary", "Default Secondary", "Domain Servers", *_PAN_META_COLS),
     "QoS Interfaces": ("Name", "Regular Traffic", "Tunnel Traffic", *_PAN_META_COLS),
     "QoS Profiles": ("Name", "Class Bandwidth Type", *_PAN_META_COLS),
-    "Zone Protection Profiles": ("Name", "Discard IP Spoof", "TCP Reject Non-SYN", "Asymmetric Path", "Flood", "Scan", "Description", *_PAN_META_COLS),
+    "Zone Protection Profiles": ("Name", "Discard IP Spoof", "TCP Reject Non-SYN", "Asymmetric Path", "Flood", "Scan", "Network Inspection", "Non-IP Protocol", "Discard IP Fragments", "Strict IP Check", "Description", *_PAN_META_COLS),
     "Monitor Profiles": ("Name", "Interval", "Threshold", "Action", *_PAN_META_COLS),
     "LLDP Profiles": ("Name", "Mode", "SNMP Syslog Notification", "Option TLVs", *_PAN_META_COLS),
     "BFD Profiles": ("Name", "Mode", "Min Tx Interval", "Min Rx Interval", "Multiplier", "Detection Mode", "Hold Time", *_PAN_META_COLS),
@@ -1186,7 +1192,7 @@ SHEET_HEADERS.update({
     "GP Clientless Apps": ("Name", "App URL", "Description", *_PAN_META_COLS),
     "GP Clientless App Groups": ("Name", "Members", "Description", *_PAN_META_COLS),
     "GP MDM Servers": ("Name", "Server", "Port", "Description", *_PAN_META_COLS),
-    "System Settings": ("Name", "Hostname", "IP Address", "Netmask", "Default Gateway", "Timezone", "Domain", "Advanced Routing", "DNS Setting", "NTP Servers", *_PAN_META_COLS),
+    "System Settings": ("Name", "Hostname", "IP Address", "Netmask", "Default Gateway", "Timezone", "Domain", "Advanced Routing", "DNS Setting", "NTP Servers", "Service Routes", "SSH", "Update Schedule", *_PAN_META_COLS),
     "High Availability": ("Name", "Enabled", "Mode", "Group", "Interface", "Election Option", "State Synchronization", *_PAN_META_COLS),
     "Device Setup Settings": ("Name", "Config", "Management", "WildFire", "TCP", "Session", "Logging", "Alarm", *_PAN_META_COLS),
     "RADIUS Server Profiles": ("Name", "Protocol", "Timeout", "Retries", "Servers", "Secret Configured", *_PAN_META_COLS),
@@ -1201,7 +1207,7 @@ SHEET_HEADERS.update({
     "Email Server Profiles": ("Name", "Servers", *_PAN_META_COLS),
     "SNMP Trap Profiles": ("Name", "Version", *_PAN_META_COLS),
     "HTTP Server Profiles": ("Name", "Tag Registration", "Servers", *_PAN_META_COLS),
-    "NetFlow Server Profiles": ("Name", "Active Timeout", "Export PAN Fields", "Servers", *_PAN_META_COLS),
+    "NetFlow Server Profiles": ("Name", "Active Timeout", "Export PAN Fields", "Export Enterprise Fields", "Template Refresh Rate", "Servers", *_PAN_META_COLS),
     "SCP Server Profiles": ("Name", "Hostname", "Port", "Username", "Password Configured", "Protocol", *_PAN_META_COLS),
     "SSH Server Profiles": ("Name", "Hostname", "Port", "Username", "Password Configured", "Protocol", *_PAN_META_COLS),
     "Password Complexity": ("Name", "Enabled", "Minimum Length", "Min Uppercase", "Min Lowercase", "Min Numeric", "Min Special", "Password History Count", *_PAN_META_COLS),

@@ -53,13 +53,13 @@ from .selected_sections import (
     FGNACPolicy, FGAddress6Template, FGIPSSettings, FGKMIPServer, FGKerberosKeytab,
     FGRouterSettings, FGSDNProxy, FGOnDemandSniffer, FGAffinityInterrupt,
     FGSerialPort, FGFirewallRegion, FGVendorMAC,
-    FGSystemGlobal, FGSystemDNS, FGSystemNTP, FGSystemHA,
+    FGSystemGlobal, FGSystemDNS, FGSystemNTP, FGSystemHA, FGSystemNetflow,
     FGSNMPSysinfo, FGSNMPCommunity, FGSNMPUser, FGFortiGuard,
     FGRouterBGP, FGRouterOSPF, FGRouterOSPF6, FGRouterRIP,
     FGPolicyRoute, FGPrefixList, FGRouteMap, FGASPathList, FGCommunityList,
     FGRouterMulticast, FGSystemIPAM, FGFortiExtender,
-    FGProxyPolicy, FGAuthPolicy, FGTrafficShaper, FGLDBMonitor,
-    FGAntivirusProfile, FGWebFilterProfile, FGURLFilterTable, FGDNSDomainFilterTable,
+    FGProxyPolicy, FGProxyAddress, FGAuthPolicy, FGTrafficShaper, FGLDBMonitor,
+    FGAntivirusProfile, FGAntivirusSettings, FGWebFilterProfile, FGURLFilterTable, FGDNSDomainFilterTable,
     FGWebFilterLocalCategory, FGWebFilterLocalRating, FGWebFilterOverride,
     FGDNSFilterProfile, FGApplicationList, FGFileFilterProfile,
     FGEmailFilterProfile, FGVoIPProfile, FGWAFProfile, FGSSLSSHProfile,
@@ -68,9 +68,14 @@ from .selected_sections import (
     FGWirelessVAP, FGWirelessWTP, FGWirelessWTPProfile, FGWirelessWIDSProfile,
     FGManagedSwitch, FGSyslogSetting, FGLogMemorySetting, FGLogDiskSetting,
     FGLogSetting, FGLogThreatWeight,
-    FGUserGuest, FGSwitchPortPolicy, FGSwitchLLDPProfile, FGSwitchQoSPolicy, FGSwitchVLANPolicy,
+    FGUserGuest, FGSwitchPortPolicy, FGSwitch8021XPolicy, FGSwitchLocalAccessPolicy, FGSwitchLLDPProfile, FGSwitchQoSPolicy, FGSwitchVLANPolicy,
     FGCertificate, FGLocalInPolicy, FGFortiAnalyzerSetting, FGLogFortiGuardSetting,
     FGSystemStorage, FGSAMLServer,
+)
+from .priority_sections import (
+    FGDHCPv6Server, FGPhysicalSwitch, FGSystemIKE, FGSystemSettings,
+    FGFCTEMSEntry, FGSSHLocalCredential, FGSSHSetting, FGVirtualPatchProfile,
+    FGICAPProfile, FGVirtualSwitch, FGWebFilterSearchEngine,
 )
 
 
@@ -168,6 +173,8 @@ class FGConfig(BaseModel):
 
     # System / HA / SNMP / DNS / NTP / FortiGuard
     system_global: tuple[FGSystemGlobal, ...] = ()
+    system_settings: list[FGSystemSettings] = Field(default_factory=list)
+    system_ike: list[FGSystemIKE] = Field(default_factory=list)
     system_dns: tuple[FGSystemDNS, ...] = ()
     system_ntp: tuple[FGSystemNTP, ...] = ()
     ha_config: list[FGSystemHA] = Field(default_factory=list)
@@ -188,17 +195,30 @@ class FGConfig(BaseModel):
     community_lists: list[FGCommunityList] = Field(default_factory=list)
     router_multicast: list[FGRouterMulticast] = Field(default_factory=list)
     system_ipam: list[FGSystemIPAM] = Field(default_factory=list)
+    system_netflow: list[FGSystemNetflow] = Field(default_factory=list)
+    dhcp6_servers: list[FGDHCPv6Server] = Field(default_factory=list)
+    virtual_switches: list[FGVirtualSwitch] = Field(default_factory=list)
+    physical_switches: list[FGPhysicalSwitch] = Field(default_factory=list)
     fortiextenders: list[FGFortiExtender] = Field(default_factory=list)
 
     # Extended Policies & Shapers
     proxy_policies: list[FGProxyPolicy] = Field(default_factory=list)
+    proxy_addresses: list[FGProxyAddress] = Field(default_factory=list)
     auth_policies: list[FGAuthPolicy] = Field(default_factory=list)
     traffic_shapers: list[FGTrafficShaper] = Field(default_factory=list)
     ldb_monitors: list[FGLDBMonitor] = Field(default_factory=list)
 
     # Security Profiles
     antivirus_profiles: list[FGAntivirusProfile] = Field(default_factory=list)
+    antivirus_settings: list[FGAntivirusSettings] = Field(default_factory=list)
     webfilter_profiles: list[FGWebFilterProfile] = Field(default_factory=list)
+    webfilter_search_engines: list[FGWebFilterSearchEngine] = Field(default_factory=list)
+    icap_profiles: list[FGICAPProfile] = Field(default_factory=list)
+    virtual_patch_profiles: list[FGVirtualPatchProfile] = Field(default_factory=list)
+    fctems: list[FGFCTEMSEntry] = Field(default_factory=list)
+    ssh_settings: list[FGSSHSetting] = Field(default_factory=list)
+    ssh_local_cas: list[FGSSHLocalCredential] = Field(default_factory=list)
+    ssh_local_keys: list[FGSSHLocalCredential] = Field(default_factory=list)
     urlfilter_tables: list[FGURLFilterTable] = Field(default_factory=list)
     dns_domain_filter_tables: list[FGDNSDomainFilterTable] = Field(default_factory=list)
     webfilter_local_categories: list[FGWebFilterLocalCategory] = Field(default_factory=list)
@@ -236,6 +256,8 @@ class FGConfig(BaseModel):
     log_threat_weights: list[FGLogThreatWeight] = Field(default_factory=list)
     guest_users: list[FGUserGuest] = Field(default_factory=list)
     switch_port_policies: list[FGSwitchPortPolicy] = Field(default_factory=list)
+    switch_8021x_policies: list[FGSwitch8021XPolicy] = Field(default_factory=list)
+    switch_local_access_policies: list[FGSwitchLocalAccessPolicy] = Field(default_factory=list)
     switch_lldp_profiles: list[FGSwitchLLDPProfile] = Field(default_factory=list)
     switch_qos_policies: list[FGSwitchQoSPolicy] = Field(default_factory=list)
     switch_vlan_policies: list[FGSwitchVLANPolicy] = Field(default_factory=list)

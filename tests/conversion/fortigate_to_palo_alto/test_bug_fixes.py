@@ -61,6 +61,36 @@ def _base_options(**kwargs):
     )
 
 
+def test_typed_reporting_fields_preserve_conversion_review_gates():
+    source = '''config system interface
+ edit port1
+  set type physical
+  set ip 192.0.2.1 255.255.255.0
+  set secondary-IP enable
+  set src-check disable
+  config secondaryip
+   edit 1
+    set ip 192.0.2.2 255.255.255.0
+   next
+  end
+ next
+end
+config vpn ipsec phase1-interface
+ edit tunnel
+  set transport tcp
+ next
+end
+'''
+    src, derived = _analyze_fgt(source)
+    opts = _base_options(interfaces={"root": {"port1": InterfaceMapping(target_interface="ethernet1/1", target_zone="trust")}})
+    plan = FortiGateToPaloAltoPlanner().plan(src, derived, opts, include_interface_zones=True)
+    interface = next(item for item in plan.interfaces if item.source_name == "port1")
+    assert not any("Secondary IPv4 activation" in warning for warning in interface.warnings)
+    assert any("preserved unsupported source semantics" in warning for warning in interface.warnings)
+    vpn = next(item for item in plan.ike_crypto_profiles if item.source_name == "tunnel")
+    assert any("preserved unsupported source semantics" in warning for warning in vpn.warnings)
+
+
 # ---------------------------------------------------------------------------
 # 1. Wildcard mask bit polarity & delimiter conversion
 # ---------------------------------------------------------------------------

@@ -14,7 +14,7 @@ from fwmigrate.vendors.fortigate.model.source import FGConfig
 from fwmigrate.vendors.fortigate.model.vpn import FGIPsecPhase1, FGIPsecPhase2
 from fwmigrate.vendors.fortigate.source_report import FortiGateSourceReporter
 from fwmigrate.vendors.fortigate.validation.validator import validate_config
-from fwmigrate.vendors.fortigate.web_report import build_web_report
+from fwmigrate.vendors.fortigate.web_report import _interface_topology_rows, build_web_report
 
 
 def test_report_keeps_policy_inspection_authentication_and_absent_lists():
@@ -205,7 +205,7 @@ end
     assert analysis.extracted.config.model_dump() == before
     missing_model = ExtractionResult(config=FGConfig(), source_objects=analysis.extracted.source_objects)
     gaps = reporter.build_preview(replace(analysis, extracted=missing_model))
-    assert gaps["summary"]["model_gap_count"] == 1
+    assert gaps["summary"]["model_gap_count"] == 4
     assert next(row for row in gaps["sections"]["extraction_coverage"]
                 if row["source_path"] == "firewall address")["status"] == "MODEL_GAP"
 
@@ -1025,6 +1025,45 @@ end
             ],
             rows,
         )
+def test_interface_topology_resolves_scoped_switch_aggregate_zone_sdwan_and_preserves_bad_edges():
+    def iface(name, vdom="root", *, kind="physical", parent=None, members=(), aggregate=None):
+        return {"name": name, "vdom": vdom, "kind": kind, "parent": parent, "members": list(members), "aggregate": aggregate}
+
+    interfaces = [
+        {**iface("agg1", kind="aggregate", members=("port1", "port2"), aggregate="agg1"), "hierarchy_parent_index": None},
+        {**iface("port1"), "hierarchy_parent_index": 0, "security_zone": "inside", "sdwan_zone": "wan-zone"},
+        {**iface("port2"), "hierarchy_parent_index": 0},
+        {**iface("users.20", kind="vlan", parent="port1"), "hierarchy_parent_index": 1},
+        {**iface("switch1"), "hierarchy_parent_index": None},
+        {**iface("port3"), "hierarchy_parent_index": 4},
+        {**iface("agg1", "branch"), "hierarchy_parent_index": None},
+        {**iface("missing-child", parent="absent"), "hierarchy_parent_index": None, "topology_issues": ["Parent not found"]},
+        {**iface("cycle-a", parent="cycle-b"), "hierarchy_parent_index": 9},
+        {**iface("cycle-b", parent="cycle-a"), "hierarchy_parent_index": None, "topology_issues": ["cycle edge unresolved"]},
+        {**iface("dupe-parent"), "hierarchy_parent_index": None},
+        {**iface("dupe-parent"), "hierarchy_parent_index": None},
+        {**iface("ambiguous-child", parent="dupe-parent"), "hierarchy_parent_index": None, "topology_issues": ["ambiguous parent"]},
+    ]
+    vpns = [{"name": "vpn-port1", "vdom": "root", "interface": "port1", "remote_gateway": "203.0.113.1"}]
+
+    rows = _interface_topology_rows(interfaces, vpns)
+    by_name = {}
+    for row in rows:
+        by_name.setdefault((row.get("vdom"), row["name"]), []).append(row)
+    assert len(rows) == len(interfaces) + len(vpns)
+    assert len({row["topology_id"] for row in rows}) == len(rows)
+    assert by_name[("root", "agg1")][0]["topology_child_count"] == 2
+    assert by_name[("root", "port1")][0]["topology_parent_id"] == by_name[("root", "agg1")][0]["topology_id"]
+    assert by_name[("root", "port1")][0]["security_zone"] == "inside"
+    assert by_name[("root", "port1")][0]["sdwan_zone"] == "wan-zone"
+    assert by_name[("root", "users.20")][0]["topology_parent_id"] == by_name[("root", "port1")][0]["topology_id"]
+    assert by_name[("root", "port3")][0]["topology_parent_id"] == by_name[("root", "switch1")][0]["topology_id"]
+    assert by_name[("root", "missing-child")][0]["topology_parent_id"] is None
+    assert "not found" in by_name[("root", "missing-child")][0]["topology_issues"][0]
+    assert "cycle" in " ".join(by_name[("root", "cycle-b")][0]["topology_issues"]).lower()
+    assert "ambiguous" in " ".join(by_name[("root", "ambiguous-child")][0]["topology_issues"]).lower()
+    assert by_name[("root", "agg1")][0]["topology_id"] != by_name[("branch", "agg1")][0]["topology_id"]
+    assert by_name[("root", "vpn-port1")][0]["topology_parent_id"] == by_name[("root", "port1")][0]["topology_id"]
 
 
 if __name__ == "__main__":

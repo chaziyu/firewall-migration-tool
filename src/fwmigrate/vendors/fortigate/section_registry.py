@@ -166,6 +166,7 @@ register_section(
             "aggregate-type",
             "management-ip",
             "dhcp-relay-ip",
+            "netflow-sampler", "speed", "src-check", "secondary-IP", "ip-managed-by-fortiipam",
         ),
     )
 )
@@ -580,6 +581,9 @@ register_section(
             "file-filter-profile",
             "emailfilter-profile",
             "waf-profile",
+            "casb-profile",
+            "icap-profile",
+            "virtual-patch-profile",
 
             "logtraffic",
             "comments",
@@ -731,6 +735,30 @@ register_section(
     )
 )
 
+register_section(SectionSpec(source_path="antivirus settings", scalar_fields=_fields("machine-learning-detection", "grayware")))
+register_section(SectionSpec(source_path="firewall proxy-address", scalar_fields=_fields("type", "host-regex")))
+WAF_CHILD_PATHS = (
+    "waf profile signature",
+    *(f"waf profile signature main-class {value}" for value in ("100000000", "110000000", "30000000", "50000000", "70000000", "80000000", "90000000")),
+    *(f"waf profile constraint {name}" for name in ("content-length", "header-length", "hostname", "line-length", "malformed", "max-cookie", "max-header-line", "max-range-segment", "max-url-param", "method", "param-length", "url-param-length", "version")),
+)
+for _waf_child_path in WAF_CHILD_PATHS:
+    register_section(SectionSpec(source_path=_waf_child_path, list_fields=_fields("disabled-signature"),
+        integer_fields=_fields("length", "max-length"), scalar_fields=_fields("status", "action", "severity", "log")))
+register_section(SectionSpec(source_path="switch-controller security-policy 802-1X",
+    list_fields=_fields("user-group"), scalar_fields=_fields("mac-auth-bypass", "open-auth", "eap-passthru", "guest-vlan", "auth-fail-vlan", "authserver-timeout-vlan")))
+register_section(SectionSpec(source_path="switch-controller security-policy local-access",
+    list_fields=_fields("mgmt-allowaccess", "internal-allowaccess")))
+
+for _protocol in ("cifs", "dns", "ftp", "http", "imap", "mapi", "nntp", "pop3", "smtp", "ssh"):
+    register_section(SectionSpec(
+        source_path=f"firewall profile-protocol-options {_protocol}",
+        integer_list_fields=_fields("ports"),
+        list_fields=_fields("options"),
+        integer_fields=_fields("oversize-limit", "uncompressed-oversize-limit", "uncompressed-nest-limit"),
+        scalar_fields=_fields("status", "inspect-all", "scan-bzip2"),
+    ))
+
 register_section(
     SectionSpec(
         source_path="firewall shaper per-ip-shaper",
@@ -820,6 +848,7 @@ register_section(
             "localid",
             "localid-type",
             "peerid",
+            "peertype", "net-device", "transport",
             "comments",
         ),
     )
@@ -1025,6 +1054,7 @@ register_section(
         ),
         integer_fields=_fields(
             "interval",
+            "probe-timeout",
             "failtime",
             "recoverytime",
             "latency-threshold",
@@ -1597,6 +1627,102 @@ register_section(
     )
 )
 
+register_section(SectionSpec(
+    source_path="system settings",
+    scalar_fields=_fields(
+        "opmode", "ngfw-mode", "inspection-mode", "central-nat", "manageip", "manageip6",
+        "ip", "ip6", "device", "gateway", "gateway6",
+    ),
+))
+register_section(SectionSpec(
+    source_path="system ike",
+    integer_fields=_fields("dh-keypair-count", "dh-worker-count", "embryonic-limit"),
+    scalar_fields=_fields("dh-keypair-cache", "dh-keypair-throttle", "dh-mode", "dh-multiprocess"),
+))
+for _dh_group in range(1, 33):
+    register_section(SectionSpec(
+        source_path=f"system ike dh-group-{_dh_group}",
+        integer_fields=_fields("keypair-count"),
+        scalar_fields=_fields("keypair-cache", "mode"),
+    ))
+register_section(SectionSpec(
+    source_path="system dhcp6 server",
+    integer_fields=_fields("lease-time"),
+    scalar_fields=_fields(
+        "interface", "status", "subnet", "ip-mode", "prefix-mode", "rapid-commit",
+        "dns-service", "dns-search-list", "dns-server1", "dns-server2", "dns-server3",
+        "dns-server4", "domain",
+    ),
+))
+register_section(SectionSpec(
+    source_path="system dhcp6 server ip-range",
+    scalar_fields=_fields("start-ip", "end-ip"),
+))
+register_section(SectionSpec(
+    source_path="system dhcp6 server prefix-range",
+    integer_fields=_fields("prefix-length"),
+    scalar_fields=_fields("start-prefix", "end-prefix"),
+))
+register_section(SectionSpec(
+    source_path="system dhcp6 server options",
+    integer_fields=_fields("code"),
+    scalar_fields=_fields("type", "ip6", "value"),
+))
+register_section(SectionSpec(
+    source_path="system virtual-switch",
+    integer_fields=_fields("vlan"),
+    scalar_fields=_fields("physical-switch", "span", "span-dest-port", "span-direction", "span-source-port"),
+))
+register_section(SectionSpec(source_path="system virtual-switch port", scalar_fields=_fields("alias")))
+register_section(SectionSpec(
+    source_path="system physical-switch",
+    integer_fields=_fields("age-val"),
+    scalar_fields=_fields("age-enable"),
+))
+register_section(SectionSpec(
+    source_path="icap profile",
+    list_fields=_fields("file-transfer", "methods"),
+    integer_fields=_fields("timeout", "preview-data-length"),
+    scalar_fields=_fields(
+        "204-response", "204-size-limit", "chunk-encap", "comment", "extension-feature",
+        "file-transfer-failure", "file-transfer-path", "file-transfer-server", "icap-block-log",
+        "ocr-only", "preview", "replacemsg-group", "request", "request-failure",
+        "request-path", "request-server", "respmod-default-action", "response",
+        "response-failure", "response-path", "response-req-hdr", "response-server",
+        "scan-progress-interval", "streaming-content-bypass",
+    ),
+))
+register_section(SectionSpec(
+    source_path="icap profile icap-headers",
+    scalar_fields=_fields("base64-encoding", "content", "name"),
+))
+register_section(SectionSpec(
+    source_path="virtual-patch profile",
+    list_fields=_fields("severity"),
+    scalar_fields=_fields("comment", "action", "log"),
+))
+register_section(SectionSpec(
+    source_path="endpoint-control fctems",
+    list_fields=_fields("capabilities"),
+    integer_fields=_fields("call-timeout", "ems-id", "https-port", "out-of-sync-threshold"),
+    scalar_fields=_fields(
+        "dirty-reason", "fortinetone-cloud-authentication", "interface", "interface-select-method",
+        "name", "pull-malware-hash", "pull-sysinfo", "pull-tags", "pull-vulnerabilities",
+        "send-tags-to-all-vdoms", "serial-number", "server", "source-ip", "status", "tenant-id",
+        "trust-ca-cn", "verifying-ca", "websocket-override", "certificate",
+    ),
+))
+register_section(SectionSpec(
+    source_path="firewall ssh setting",
+    scalar_fields=_fields(
+        "caname", "host-trusted-checking", "hostkey-dsa1024", "hostkey-ecdsa256",
+        "hostkey-ecdsa384", "hostkey-ecdsa521", "hostkey-ed25519", "hostkey-rsa2048",
+        "untrusted-caname",
+    ),
+))
+for _ssh_key_path in ("firewall ssh local-ca", "firewall ssh local-key"):
+    register_section(SectionSpec(source_path=_ssh_key_path, scalar_fields=_fields("source")))
+
 register_section(
     SectionSpec(
         source_path="system dns",
@@ -1609,6 +1735,15 @@ register_section(
         ),
     )
 )
+
+register_section(SectionSpec(source_path="system ipam pools", scalar_fields=_fields("subnet", "description")))
+register_section(SectionSpec(source_path="system ipam pools exclude", scalar_fields=_fields("exclude-subnet")))
+register_section(SectionSpec(source_path="system ipam rules", list_fields=_fields("device", "interface"), scalar_fields=_fields("role", "dhcp", "pool", "description")))
+register_section(SectionSpec(source_path="system netflow",
+    integer_fields=_fields("active-flow-timeout", "inactive-flow-timeout", "template-tx-timeout", "template-tx-counter")))
+register_section(SectionSpec(source_path="system netflow collectors",
+    integer_fields=_fields("collector-port"),
+    scalar_fields=_fields("collector-ip", "source-ip", "interface-select-method", "interface")))
 
 register_section(
     SectionSpec(
@@ -2078,6 +2213,11 @@ register_section(
     )
 )
 
+register_section(SectionSpec(
+    source_path="webfilter search-engine",
+    scalar_fields=_fields("hostname", "query", "safesearch", "safesearch-str", "url", "charset"),
+))
+
 register_section(
     SectionSpec(
         source_path="webfilter profile ftgd-wf",
@@ -2253,6 +2393,10 @@ register_section(
             "open-via-pinhole", "open-record-route-pinhole", "strict-register",
             "block-unk", "block-long-lines", "log-violations", "log-call-summary",
             "nat-trace", "ips-rtp",
+            "malformed-request-line", *[f"malformed-header-{name}" for name in (
+                "via", "from", "to", "call-id", "cseq", "rack", "rseq", "contact", "record-route", "route",
+                "expires", "content-type", "content-length", "max-forwards", "allow", "p-asserted-identity",
+                "sdp-v", "sdp-o", "sdp-s", "sdp-i", "sdp-c", "sdp-b", "sdp-z", "sdp-k", "sdp-a", "sdp-t", "sdp-r", "sdp-m")],
         ),
     )
 )
@@ -2294,8 +2438,8 @@ for _dlp_path in ("dlp profile", "dlp sensor", "dlp dictionary", "dlp data-type"
 for _dlp_child_path in ("dlp profile rule", "dlp sensor entries", "dlp dictionary entries", "dlp filepattern entries"):
     register_section(SectionSpec(
         source_path=_dlp_child_path,
-        list_fields=_fields("proto", "sensor"),
-        integer_list_fields=_fields("file-type"),
+        list_fields=_fields("proto", "sensor", *(["file-type"] if _dlp_child_path == "dlp filepattern entries" else [])),
+        integer_list_fields=_fields(*([] if _dlp_child_path == "dlp filepattern entries" else ["file-type"])),
         integer_fields=_fields("count", "look-back"),
         scalar_fields=_fields("name", "status", "action", "severity", "match-type", "dictionary", "data-type", "filepattern", "file-pattern", "protocol", "direction", "pattern", "comment", "type", "repeat", "filter-type"),
     ))

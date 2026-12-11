@@ -9,9 +9,12 @@ import {
   estimateColumnWidthPx,
   isMonoColumn,
 } from './reportPresentation'
+import { ReportDetails } from './ReportDetails'
 import './SdwanView.css'
 
-type SdwanTableRow = Record<string, string | number | null>
+type SdwanTableRow = Record<string, unknown> & {
+  detailRow?: Record<string, unknown>
+}
 
 type SdwanColumn = {
   key: string
@@ -46,6 +49,7 @@ const SLA_COLUMNS: SdwanColumn[] = [
   { key: 'server', label: 'Detect Server' },
   { key: 'protocol', label: 'Protocol' },
   { key: 'interval', label: 'Interval (ms)' },
+  { key: 'probe_timeout', label: 'Probe timeout (ms)' },
   { key: 'recoverytime', label: 'Recovery Threshold' },
   { key: 'members', label: 'Members' },
   { key: 'latency', label: 'Latency (ms)' },
@@ -131,6 +135,12 @@ function buildZoneMemberRows(entry: Record<string, unknown>): SdwanTableRow[] {
           cost: member.cost != null ? Number(member.cost) : '—',
           priority: member.priority != null ? Number(member.priority) : '—',
           status: titleStatus(member.status, 'Enable'),
+          detailRow: {
+            ...member,
+            vdom: entry.vdom,
+            display_name: `${zoneName} · ${strOrDash(member.interface)}`,
+            resolved_zone: zoneName,
+          },
         })
       }
     } else {
@@ -142,6 +152,7 @@ function buildZoneMemberRows(entry: Record<string, unknown>): SdwanTableRow[] {
         cost: '—',
         priority: '—',
         status: '—',
+        detailRow: { ...zone, vdom: entry.vdom },
       })
     }
   }
@@ -156,6 +167,12 @@ function buildZoneMemberRows(entry: Record<string, unknown>): SdwanTableRow[] {
       cost: member.cost != null ? Number(member.cost) : '—',
       priority: member.priority != null ? Number(member.priority) : '—',
       status: titleStatus(member.status, 'Enable'),
+      detailRow: {
+        ...member,
+        vdom: entry.vdom,
+        display_name: strOrDash(member.interface),
+        resolved_zone: String(member.zone ?? '').trim() || 'virtual-wan-link',
+      },
     })
   })
 
@@ -184,6 +201,7 @@ function buildRuleRows(entry: Record<string, unknown>): SdwanTableRow[] {
       port: formatPortRange(rule.start_port, rule.end_port),
       protocol: formatProtocol(rule.protocol),
       status: titleStatus(rule.status, 'Enable'),
+      detailRow: { ...rule, vdom: entry.vdom },
     }
   })
 }
@@ -211,6 +229,7 @@ function buildSlaRows(entry: Record<string, unknown>): SdwanTableRow[] {
       server,
       protocol,
       interval: hc.interval != null ? Number(hc.interval) : '—',
+      probe_timeout: hc.probe_timeout != null ? Number(hc.probe_timeout) : '—',
       recoverytime: hc.recoverytime != null ? Number(hc.recoverytime) : '—',
       members,
       latency: latency != null ? Number(latency) : '—',
@@ -218,6 +237,7 @@ function buildSlaRows(entry: Record<string, unknown>): SdwanTableRow[] {
       packetloss: packetloss != null ? Number(packetloss) : '—',
       target_ids: targetIds.length ? targetIds.join(', ') : '—',
       selected_by: selectedBy.length ? selectedBy.join('; ') : '—',
+      detailRow: { ...hc, vdom: entry.vdom },
     }
   })
 }
@@ -245,6 +265,7 @@ function SdwanDataTable({
   const [sortAsc, setSortAsc] = useState(true)
   const [wrapRows, setWrapRows] = useState(true)
   const [visibleColKeys, setVisibleColKeys] = useState<string[] | undefined>(undefined)
+  const [selectedRow, setSelectedRow] = useState<SdwanTableRow | null>(null)
 
   const visibleColumns = useMemo(() => {
     if (!visibleColKeys) return columns
@@ -350,7 +371,7 @@ function SdwanDataTable({
             value={search}
             placeholder="Filter rows..."
             aria-label={`Filter ${title}`}
-            onChange={(event) => setSearch(event.target.value)}
+            onChange={(event) => { setSearch(event.target.value); setSelectedRow(null) }}
           />
         </label>
         <div className="report-filter-controls">
@@ -369,7 +390,7 @@ function SdwanDataTable({
             type="button"
             className="filter-clear"
             disabled={!search && !sortCol && searchCol === '__all__'}
-            onClick={clearFilters}
+            onClick={() => { clearFilters(); setSelectedRow(null) }}
           >
             Clear filters
           </button>
@@ -426,6 +447,8 @@ function SdwanDataTable({
         rowHeight={wrapRows ? 64 : 38}
         wrapRows={wrapRows}
         resizable
+        selectedRow={selectedRow}
+        onRowClick={setSelectedRow}
         rowClassName={(row) => (highlightDisabled && String(row.status ?? '').toLowerCase() === 'disable' ? 'row-danger' : '')}
         sortCol={sortCol}
         sortAsc={sortAsc}
@@ -436,6 +459,18 @@ function SdwanDataTable({
         tableClassName="report-table fw-table"
         resetKey={visibleColKeys}
       />
+      {selectedRow && <ReportDetails
+        row={selectedRow.detailRow ?? selectedRow}
+        subsection={title}
+        vendor="fortigate"
+        onClose={() => setSelectedRow(null)}
+        previous={filtered.indexOf(selectedRow) > 0
+          ? () => setSelectedRow(filtered[filtered.indexOf(selectedRow) - 1])
+          : undefined}
+        next={filtered.indexOf(selectedRow) >= 0 && filtered.indexOf(selectedRow) < filtered.length - 1
+          ? () => setSelectedRow(filtered[filtered.indexOf(selectedRow) + 1])
+          : undefined}
+      />}
     </section>
   )
 }

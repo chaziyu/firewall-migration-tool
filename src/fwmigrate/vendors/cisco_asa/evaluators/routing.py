@@ -6,7 +6,7 @@ import ipaddress
 import re
 from typing import Optional, Tuple
 from fwmigrate.vendors.cisco_asa.model.base import CiscoSourceRecord
-from fwmigrate.vendors.cisco_asa.model.routing import CiscoSLAMonitor, CiscoTrack, CiscoStaticRoute, CiscoRouteMap, CiscoRouteMapRule
+from fwmigrate.vendors.cisco_asa.model.routing import CiscoBGPAddressFamily, CiscoBGPNeighbor, CiscoBGPNetwork, CiscoBGPProcess, CiscoSLAMonitor, CiscoTrack, CiscoStaticRoute, CiscoRouteMap, CiscoRouteMapRule
 from fwmigrate.vendors.cisco_asa.net_utils import normalize_ipv4_network
 from fwmigrate.extraction.sanitize import sanitize_raw_text
 from . import _mark_explicit
@@ -189,9 +189,84 @@ class RoutingEvaluator:
                     record.target = child_parts[-1]
             self.config.sla_monitors.append(self._with_source_context(record, index + 1))
         elif re.match(r"^router\s+\S+", lower):
-            record = CiscoSourceRecord(name=f"router:{index + 1}", raw_lines=[line] + children,
-                                        source_attributes={"protocol": line.split()[1], "raw_command": line})
-            self.config.dynamic_routing.append(self._with_source_context(record, index + 1))
+            bgp = re.fullmatch(r"router\s+bgp\s+(\d+)", line, re.I)
+            if bgp:
+                process = CiscoBGPProcess(
+                    name=f"bgp:{bgp.group(1)}", autonomous_system=int(bgp.group(1)),
+                    raw_lines=[line], source_attributes={"raw_command": line},
+                    extraction_status="EXTRACTED", requires_manual_review=False,
+                )
+                family = None
+                for child in children:
+                    parts = child.split()
+                    words = [part.lower() for part in parts]
+                    process.raw_lines.append(sanitize_raw_text(child))
+                    if words == ["bgp", "log-neighbor-changes"]:
+                        process.log_neighbor_changes = True
+                    elif words == ["bgp", "graceful-restart"]:
+                        process.graceful_restart = True
+                    elif words[:1] == ["address-family"] and len(parts) >= 2:
+                        family_name = " ".join(parts[1:])
+                        family = next((item for item in process.address_families if item.name == family_name), None)
+                        if family is None:
+                            family = CiscoBGPAddressFamily(name=family_name)
+                            process.address_families.append(family)
+                    elif words == ["exit-address-family"]:
+                        family = None
+                    elif words[:1] == ["neighbor"] and len(parts) >= 3:
+                        owner = family or next((item for item in process.address_families if item.name == "global"), None)
+                        if owner is None:
+                            owner = CiscoBGPAddressFamily(name="global")
+                            process.address_families.append(owner)
+                        neighbor = next((item for item in owner.neighbors if item.address == parts[1]), None)
+                        if neighbor is None:
+                            neighbor = CiscoBGPNeighbor(address=parts[1])
+                            owner.neighbors.append(neighbor)
+                        neighbor.raw_lines.append(sanitize_raw_text(child))
+                        if words[2:3] == ["remote-as"] and len(parts) == 4 and parts[3].isdigit():
+                            neighbor.remote_as = int(parts[3])
+                        elif words[2:3] == ["activate"] and len(parts) == 3:
+                            neighbor.active = True
+                        else:
+                            process.raw_extra.setdefault("unmodeled_lines", []).append(sanitize_raw_text(child))
+                    elif words[:1] == ["network"] and len(parts) in {2, 4}:
+                        owner = family or next((item for item in process.address_families if item.name == "global"), None)
+                        if owner is None:
+                            owner = CiscoBGPAddressFamily(name="global")
+                            process.address_families.append(owner)
+                        mask = parts[3] if len(parts) == 4 and words[2] == "mask" else None
+                        if len(parts) == 2 or mask is not None:
+                            owner.networks.append(CiscoBGPNetwork(network=parts[1], mask=mask, raw_line=sanitize_raw_text(child)))
+                        else:
+                            process.raw_extra.setdefault("unmodeled_lines", []).append(sanitize_raw_text(child))
+                    elif words[:1] == ["maximum-paths"] and len(parts) == 2 and parts[1].isdigit():
+                        owner = family or next((item for item in process.address_families if item.name == "global"), None)
+                        if owner is None:
+                            owner = CiscoBGPAddressFamily(name="global")
+                            process.address_families.append(owner)
+                        owner.maximum_paths = int(parts[1])
+                        owner.raw_lines.append(sanitize_raw_text(child))
+                    elif words == ["no", "auto-summary"] or words == ["no", "synchronization"]:
+                        owner = family or next((item for item in process.address_families if item.name == "global"), None)
+                        if owner is None:
+                            owner = CiscoBGPAddressFamily(name="global")
+                            process.address_families.append(owner)
+                        if words[1] == "auto-summary":
+                            owner.auto_summary = False
+                        else:
+                            owner.synchronization = False
+                        owner.raw_lines.append(sanitize_raw_text(child))
+                    else:
+                        process.raw_extra.setdefault("unmodeled_lines", []).append(sanitize_raw_text(child))
+                if process.raw_extra.get("unmodeled_lines"):
+                    process.extraction_status = "PARTIAL"
+                    process.requires_manual_review = True
+                    process.review_reasons.append("Unmodeled BGP commands were preserved")
+                self.config.bgp_processes.append(self._with_source_context(process, index + 1))
+            else:
+                record = CiscoSourceRecord(name=f"router:{index + 1}", raw_lines=[line] + children,
+                                            source_attributes={"protocol": line.split()[1], "raw_command": line})
+                self.config.dynamic_routing.append(self._with_source_context(record, index + 1))
 
 
 def _valid_ip(value: str) -> bool:

@@ -261,6 +261,9 @@ def export_asa_excel(
                     values = (values,)
                 if name in {"DNS Settings", "System Settings", "HTTP Server"}:
                     values = management_records(config, spec[0])
+                if name == "Device Settings":
+                    values = (item for item in values
+                              if getattr(item, "name", "").startswith("source-setting:"))
                 if len(spec) == 3:
                     values = (child for parent in values for child in (getattr(parent, spec[1], ()) or ()))
                     fields = spec[2].split()

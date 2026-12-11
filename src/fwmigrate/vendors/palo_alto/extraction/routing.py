@@ -147,7 +147,10 @@ def _extract_bgp(element: ET.Element) -> PANBGPConfig:
         explicit.add("import_rules")
     if element.find("policy/export") is not None:
         explicit.add("export_rules")
-    return PANBGPConfig(enable=value(element, "enable"), router_id=value(element, "router-id"), local_as=value(element, "local-as"), bfd_profile=value(element.find("bfd"), "profile"), redistribution_rules=redistribution, peer_groups=_extract_bgp_peer_groups(element), import_rules=import_rules, export_rules=export_rules, raw_extra=extra, explicit_fields=explicit)
+    for tag, field in (("dampening-profile", "dampening_profiles"), ("routing-options", "routing_options")):
+        if element.find(tag) is not None:
+            explicit.add(field)
+    return PANBGPConfig(enable=value(element, "enable"), router_id=value(element, "router-id"), local_as=value(element, "local-as"), bfd_profile=value(element.find("bfd"), "profile"), redistribution_rules=redistribution, peer_groups=_extract_bgp_peer_groups(element), import_rules=import_rules, export_rules=export_rules, dampening_profiles=extra.get("dampening-profile") if isinstance(extra.get("dampening-profile"), dict) else None, routing_options=extra.get("routing-options") if isinstance(extra.get("routing-options"), dict) else None, raw_extra=extra, explicit_fields=explicit)
 
 
 def _extract_rip(element: ET.Element) -> PANRIPConfig:

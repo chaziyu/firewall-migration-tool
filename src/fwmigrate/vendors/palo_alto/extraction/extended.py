@@ -13,13 +13,13 @@ from ..model import (
     PANSDWANTrafficDistributionLink, PANSDWANTrafficDistributionProfile, PANVulnerabilityProfile,
 )
 from ..model.extended_sections import (
-    PANSystemSettings, PANHAConfig, PANDeviceSetupSetting,
+    PANSystemSettings, PANManagementServiceRoute, PANHAConfig, PANDeviceSetupSetting,
     PANQoSRule, PANPBFRule, PANDecryptionRule, PANTunnelInspectRule,
     PANAppOverrideRule, PANAuthenticationRule, PANDoSRule,
     PANApplicationGroup, PANCustomApplication, PANRegion, PANDynamicUserGroup,
     PANHIPObject, PANHIPProfile, PANExternalList, PANCustomURLCategory,
     PANDataPattern, PANCustomThreat,
-    PANAntivirusProfile, PANAntiSpywareProfile, PANURLFilteringProfile,
+    PANAntivirusProfile, PANAntiSpywareProfile, PANDNSSecurityCategory, PANDNSSignatureList, PANDNSException, PANDNSSinkhole, PANInlineCloudModel, PANSpywareExemptIP, PANSpywareSignatureException, PANURLFilteringProfile,
     PANFileBlockingProfile, PANWildFireProfile, PANDataFilteringProfile,
     PANDoSProtectionProfile, PANDecryptionProfile, PANLogForwardingProfile,
     PANAuthenticationProfile, PANAuthenticationSequence,
@@ -146,11 +146,13 @@ def extract_ike_gateway(element, path, context, source_order, spec):
             item.explicit_fields.update({"peer_address_type", "peer_address"})
     authentication = element.find("authentication")
     if authentication is not None:
-        item.raw_extra["authentication"] = sanitize_source_attributes(structured_xml_capture(authentication))
         branch = next(iter(authentication), None)
         if branch is not None:
             item.authentication_method = branch.tag
             item.explicit_fields.add("authentication_method")
+        auth_extra = raw_extra(authentication, {"pre-shared-key"})
+        if auth_extra:
+            item.raw_extra["authentication"] = auth_extra
     for field, tag in (("local_id", "local-id"), ("peer_id", "peer-id")):
         node = element.find(tag)
         if node is not None:
@@ -158,7 +160,18 @@ def extract_ike_gateway(element, path, context, source_order, spec):
                 setattr(item, field, _text(node))
                 item.explicit_fields.add(field)
             else:
-                item.raw_extra[tag] = sanitize_source_attributes(structured_xml_capture(node))
+                value_node = node.find("id")
+                type_node = node.find("type")
+                if value_node is not None:
+                    setattr(item, field, _text(value_node))
+                    item.explicit_fields.add(field)
+                if type_node is not None:
+                    type_field = f"{field}_type"
+                    setattr(item, type_field, _text(type_node))
+                    item.explicit_fields.add(type_field)
+                unknown = raw_extra(node, {"id", "type"})
+                if unknown:
+                    item.raw_extra[tag] = unknown
     if any(element.find(source_path) is not None for source_path in ("pre-shared-key", "authentication/pre-shared-key", "authentication/pre-shared-key/key")):
         item.pre_shared_key_configured = True
         item.explicit_fields.add("pre_shared_key_configured")
@@ -216,6 +229,10 @@ def extract_ipsec_crypto(element, path, context, source_order, spec):
 
 def extract_vulnerability(element, path, context, source_order, spec):
     item = _named(PANVulnerabilityProfile, element, path, context, source_order, spec)
+    inline = element.find("mica-engine-vulnerability-enabled")
+    if inline is not None:
+        item.inline_models = _entry_list_capture(inline)
+        item.explicit_fields.add("inline_models")
     for child_tag, model in (("rules", PANVulnerabilityRule), ("threat-exception", PANVulnerabilityException), ("exceptions", PANVulnerabilityException)):
         if child_tag == "exceptions" and element.find("threat-exception") is not None:
             continue
@@ -228,6 +245,8 @@ def extract_vulnerability(element, path, context, source_order, spec):
         for entry in child.findall("entry"):
             exception = child_tag != "rules"
             known = {"threat-name", "host", "vendor-id", "severity", "category", "action", "packet-capture"}
+            if not exception and entry.find("cve") is not None and not entry.find("cve").attrib and all(child.tag == "member" and not child.attrib and not len(child) for child in entry.find("cve")):
+                known.add("cve")
             if exception:
                 known.update({"time-interval", "time-threshold", "time-track-by", "time-attribute", "exempt-ips", "exempt-ip"})
             extra = raw_extra(entry, known)
@@ -243,6 +262,8 @@ def extract_vulnerability(element, path, context, source_order, spec):
                 for field, tag in (("time_interval", "time-interval"), ("time_threshold", "time-threshold"), ("time_track_by", "time-track-by")):
                     data[field] = data.get(field) or _value(entry, tag)
             data["vendor_ids"] = _value(entry, "vendor-id")
+            if "cve" in known:
+                data["cves"] = [(_text(member) or "") for member in entry.findall("cve/member")]
             data["severities"] = _value(entry, "severity")
             action = entry.find("action")
             branch = next(iter(action), None) if action is not None else None
@@ -259,10 +280,19 @@ def extract_vulnerability(element, path, context, source_order, spec):
                     extra["action"] = action_extra
             if exception:
                 data["exempt_ips"] = _exempt_ips(entry)
+                for tag in ("exempt-ips", "exempt-ip"):
+                    container = entry.find(tag)
+                    if container is not None and (container.attrib or any(
+                        child.tag not in {"entry", "member"} or len(child)
+                        or (child.tag == "entry" and (not child.get("name") or set(child.attrib) != {"name"}))
+                        or (child.tag == "member" and (child.attrib or not _text(child)))
+                        for child in container
+                    )):
+                        extra[tag] = sanitize_panos_attributes(structured_xml_capture(container))
             data = {key: value for key, value in data.items() if value is not None}
             data["name"] = entry.get("name")
             data["raw_extra"] = extra
-            explicit_map = {"vendor-id": "vendor_ids", "severity": "severities", "exempt-ip": "exempt_ips", "exempt-ips": "exempt_ips"}
+            explicit_map = {"vendor-id": "vendor_ids", "cve": "cves", "severity": "severities", "exempt-ip": "exempt_ips", "exempt-ips": "exempt_ips"}
             data["explicit_fields"] = {explicit_map.get(child.tag, child.tag.replace("-", "_")) for child in entry if child.tag in known and child.tag != "time-attribute"}
             if exception:
                 time_attribute = entry.find("time-attribute")
@@ -285,14 +315,13 @@ def _extract_block_ip(element):
 
 def _exempt_ips(element):
     for tag in ("exempt-ips", "exempt-ip"):
-        value = _value(element, tag)
-        if value is None:
+        container = element.find(tag)
+        if container is None:
             continue
-        if isinstance(value, list):
-            return value
-        if isinstance(value, dict):
-            return list(value.values())
-        return [value]
+        if not len(container):
+            return [_text(container)] if _text(container) else []
+        return [value for child in container
+                if (value := child.get("name") if child.tag == "entry" else _text(child) if child.tag == "member" else None)]
     return None
 
 
@@ -543,11 +572,135 @@ def extract_structured(
     return extract
 
 
+def extract_anti_spyware(element, path, context, source_order, spec):
+    item = extract_structured(
+        PANAntiSpywareProfile, dict_fields={"botnet-domains": "botnet_domains"},
+        entry_list_fields={"rules": "rules", "threat-exception": "threat_exceptions"},
+    )(element, path, context, source_order, spec)
+    for tag, field in (("dns-security-categories", "dns_security_categories"),
+                       ("advanced-dns-security-categories", "advanced_dns_security_categories")):
+        container = element.find(f"botnet-domains/{tag}")
+        if container is None:
+            continue
+        categories = []
+        for entry in container.findall("entry"):
+            values = {}
+            handled = set()
+            for source, target in (("action", "action"), ("log-level", "log_level"), ("packet-capture", "packet_capture")):
+                nodes = entry.findall(source)
+                if len(nodes) == 1 and not list(nodes[0]) and not nodes[0].attrib:
+                    handled.add(source)
+                    values[target] = _text(nodes[0])
+            categories.append(PANDNSSecurityCategory(
+                name=entry.get("name"), raw_extra=raw_extra(entry, handled),
+                explicit_fields=set(values), **values,
+            ))
+        setattr(item, field, categories)
+        item.explicit_fields.add(field)
+    for tag, field, cls in (("lists", "dns_signature_lists", PANDNSSignatureList),
+                            ("whitelist", "dns_allow_list", PANDNSException),
+                            ("threat-exception", "dns_threat_exceptions", PANDNSException)):
+        container = element.find(f"botnet-domains/{tag}")
+        if container is None:
+            continue
+        items = []
+        for entry in container.findall("entry"):
+            values, handled = {}, set()
+            if cls is PANDNSSignatureList:
+                nodes = entry.findall("action")
+                if len(nodes) == 1 and not nodes[0].attrib and len(nodes[0]) == 1:
+                    branch = nodes[0][0]
+                    if not branch.attrib and not len(branch) and not (branch.text or "").strip():
+                        values["action"] = branch.tag
+                        handled.add("action")
+                nodes = entry.findall("packet-capture")
+                if len(nodes) == 1 and not nodes[0].attrib and not len(nodes[0]):
+                    values["packet_capture"] = _text(nodes[0])
+                    handled.add("packet-capture")
+            items.append(cls(name=entry.get("name"), raw_extra=raw_extra(entry, handled),
+                             explicit_fields=set(values), **values))
+        setattr(item, field, items)
+        item.explicit_fields.add(field)
+    sinkhole = element.find("botnet-domains/sinkhole")
+    if sinkhole is not None:
+        values, handled = {}, set()
+        for tag, field in (("ipv4-address", "ipv4_address"), ("ipv6-address", "ipv6_address")):
+            nodes = sinkhole.findall(tag)
+            if len(nodes) == 1 and not nodes[0].attrib and not len(nodes[0]):
+                values[field] = _text(nodes[0])
+                handled.add(tag)
+        item.dns_sinkhole = PANDNSSinkhole(raw_extra=raw_extra(sinkhole, handled),
+                                           explicit_fields=set(values), **values)
+        item.explicit_fields.add("dns_sinkhole")
+    models = element.find("mica-engine-spyware-enabled")
+    if models is not None:
+        item.inline_cloud_models = []
+        for entry in models.findall("entry"):
+            fields, handled = {}, set()
+            for tag, target in (("inline-policy-action", "inline_policy_action"), ("local-deep-learning", "local_deep_learning")):
+                nodes = entry.findall(tag)
+                if len(nodes) == 1 and not nodes[0].attrib and not len(nodes[0]):
+                    fields[target] = _text(nodes[0])
+                    handled.add(tag)
+            item.inline_cloud_models.append(PANInlineCloudModel(name=entry.get("name"), raw_extra=raw_extra(entry, handled), explicit_fields=set(fields), **fields))
+        item.explicit_fields.add("inline_cloud_models")
+        container_extra = raw_extra(models, {"entry"})
+        if container_extra:
+            item.raw_extra["mica-engine-spyware-enabled"] = container_extra
+        else:
+            item.raw_extra.pop("mica-engine-spyware-enabled", None)
+    exceptions = element.find("threat-exception")
+    if exceptions is not None:
+        item.signature_exceptions = []
+        for entry in exceptions.findall("entry"):
+            fields, handled = {}, set()
+            packet = entry.findall("packet-capture")
+            if len(packet) == 1 and not packet[0].attrib and not len(packet[0]):
+                fields["packet_capture"] = _text(packet[0])
+                handled.add("packet-capture")
+            actions = entry.findall("action")
+            if len(actions) == 1 and not actions[0].attrib and len(actions[0]) == 1 and not (actions[0].text or "").strip():
+                branch = actions[0][0]
+                if not branch.attrib and not (branch.text or "").strip():
+                    fields["action"] = branch.tag
+                    if len(branch):
+                        fields["action_settings"] = sanitize_panos_attributes(structured_xml_capture(branch))
+                    handled.add("action")
+            containers = entry.findall("exempt-ip")
+            if len(containers) == 1:
+                container = containers[0]
+                exempt, members = [], []
+                for position, ip in enumerate(container):
+                    if ip.tag == "entry":
+                        exempt.append(PANSpywareExemptIP(name=ip.get("name"), source_index=position, raw_extra=raw_extra(ip, set())))
+                    elif ip.tag == "member" and not ip.attrib and not len(ip):
+                        members.append(_text(ip) or "")
+                fields["exempt_ips"] = exempt
+                if members:
+                    fields["exempt_ip_members"] = members
+                valid_members = all(not ip.attrib and not len(ip) for ip in container.findall("member"))
+                unknown = raw_extra(container, {"entry", "member"} if valid_members else {"entry"})
+                if unknown:
+                    fields.setdefault("raw_extra", {})["exempt-ip"] = unknown
+                handled.add("exempt-ip")
+            extra = raw_extra(entry, handled)
+            extra.update(fields.pop("raw_extra", {}))
+            item.signature_exceptions.append(PANSpywareSignatureException(name=entry.get("name"), raw_extra=extra, explicit_fields=set(fields), **fields))
+        item.explicit_fields.add("signature_exceptions")
+    return item
+
+
 def extract_custom_application(element, path, context, source_order, spec):
     item = _named(PANCustomApplication, element, path, context, source_order, spec)
+    default = element.find("default")
+    if default is not None:
+        captured = structured_xml_capture(default)
+        item.default = sanitize_panos_attributes(captured) if isinstance(captured, dict) else {"value": sanitize_panos_attributes(captured)}
+        item.explicit_fields.add("default")
     signature = element.find("signature")
     if signature is not None:
-        item.raw_extra["signature"] = sanitize_panos_attributes(structured_xml_capture(signature))
+        item.signature = sanitize_panos_attributes(structured_xml_capture(signature))
+        item.explicit_fields.add("signature")
     return item
 
 
@@ -562,6 +715,8 @@ def extract_system_settings(element: ET.Element, path: tuple[str, ...], context:
             "route": "route",
             "panorama": "panorama",
             "snmp-setting": "snmp_setting",
+            "ssh": "ssh",
+            "update-schedule": "update_schedule",
         },
     )
     item = extractor(element, path, context, source_order, spec)
@@ -574,6 +729,17 @@ def extract_system_settings(element: ET.Element, path: tuple[str, ...], context:
     if perm is not None:
         item.permitted_ip = [entry.get("name") or _text(entry) or "" for entry in perm.findall("entry")]
         item.explicit_fields.add("permitted_ip")
+    service_routes = element.findall("route/service/entry")
+    if service_routes:
+        item.service_routes = []
+        for entry in service_routes:
+            captured = structured_xml_capture(entry)
+            settings = dict(captured) if isinstance(captured, dict) else {}
+            settings.pop("@attributes", None)
+            item.service_routes.append(PANManagementServiceRoute(
+                name=entry.get("name"), settings=sanitize_panos_attributes(settings),
+            ))
+        item.explicit_fields.add("service_routes")
     return item
 
 
@@ -610,10 +776,17 @@ def extract_pbf_rule(element: ET.Element, path: tuple[str, ...], context: PANWal
                     item.explicit_fields.add("egress_interface")
                 nh_node = branch.find("nexthop")
                 if nh_node is not None:
-                    ip_addr = nh_node.find("ip-address")
-                    item.nexthop = _text(ip_addr) if ip_addr is not None else _text(nh_node)
+                    next_hop = next(iter(nh_node), None)
+                    item.nexthop_type = next_hop.tag if next_hop is not None else None
+                    item.nexthop = _text(next_hop) if next_hop is not None else _text(nh_node)
+                    if item.nexthop_type:
+                        item.explicit_fields.add("nexthop_type")
                     item.explicit_fields.add("nexthop")
-                fwd_extra = raw_extra(branch, {"egress-interface", "nexthop"})
+                monitor = branch.find("monitor")
+                if monitor is not None:
+                    item.forwarding_monitor = sanitize_panos_attributes(structured_xml_capture(monitor))
+                    item.explicit_fields.add("forwarding_monitor")
+                fwd_extra = raw_extra(branch, {"egress-interface", "nexthop", "monitor"})
                 if fwd_extra:
                     item.raw_extra["action"] = {"forward": fwd_extra}
         elif _text(action_node):
@@ -792,8 +965,8 @@ EXTRACTORS = {
     "data_pattern": ("data_patterns", extract_structured(PANDataPattern, dict_fields={"pattern-type": "pattern_type"})),
     "custom_threat_vulnerability": ("custom_threats", extract_structured(PANCustomThreat, dict_fields={"default-action": "default_action"}, static_attrs={"threat_type": "vulnerability"})),
     "custom_threat_spyware": ("custom_threats", extract_structured(PANCustomThreat, dict_fields={"default-action": "default_action"}, static_attrs={"threat_type": "spyware"})),
-    "antivirus_profile": ("antivirus_profiles", extract_structured(PANAntivirusProfile, entry_list_fields={"decoder": "decoders", "application": "applications", "threat-exception": "threat_exceptions"})),
-    "anti_spyware_profile": ("anti_spyware_profiles", extract_structured(PANAntiSpywareProfile, dict_fields={"botnet-domains": "botnet_domains"}, entry_list_fields={"rules": "rules", "threat-exception": "threat_exceptions"})),
+    "antivirus_profile": ("antivirus_profiles", extract_structured(PANAntivirusProfile, entry_list_fields={"decoder": "decoders", "application": "applications", "threat-exception": "threat_exceptions", "mlav-engine-filebased-enabled": "inline_file_models"})),
+    "anti_spyware_profile": ("anti_spyware_profiles", extract_anti_spyware),
     "url_filtering_profile": ("url_filtering_profiles", extract_structured(PANURLFilteringProfile, dict_fields={"credential-enforcement": "credential_enforcement"})),
     "file_blocking_profile": ("file_blocking_profiles", extract_structured(PANFileBlockingProfile, entry_list_fields={"rules": "rules"})),
     "wildfire_profile": ("wildfire_profiles", extract_structured(PANWildFireProfile, entry_list_fields={"rules": "rules"})),
@@ -809,7 +982,7 @@ EXTRACTORS = {
     "dns_proxy": ("dns_proxies", extract_dns_proxy),
     "qos_interface": ("qos_interfaces", extract_structured(PANQoSInterface, dict_fields={"regular-traffic": "regular_traffic", "tunnel-traffic": "tunnel_traffic"})),
     "qos_profile": ("qos_profiles", extract_structured(PANQoSProfile, dict_fields={"class-bandwidth-type": "class_bandwidth_type"})),
-    "zone_protection_profile": ("zone_protection_profiles", extract_structured(PANZoneProtectionProfile, dict_fields={"flood": "flood"}, entry_list_fields={"scan": "scan"})),
+    "zone_protection_profile": ("zone_protection_profiles", extract_structured(PANZoneProtectionProfile, dict_fields={"flood": "flood", "net-inspection": "net_inspection", "non-ip-protocol": "non_ip_protocol"}, entry_list_fields={"scan": "scan"})),
     "monitor_profile": ("monitor_profiles", extract_named(PANMonitorProfile)),
     "lldp_profile": ("lldp_profiles", extract_structured(PANLLDPProfile, dict_fields={"option-tlvs": "option_tlvs"})),
     "bfd_profile": ("bfd_profiles", extract_named(PANBFDProfile)),

@@ -7,7 +7,7 @@ from ..model.selected_sections import (
     FGIPSSettings, FGKMIPServer, FGKMIPServerEntry, FGKerberosKeytab, FGRouterSettings,
     FGSDNProxy, FGOnDemandSniffer, FGAffinityInterrupt, FGSerialPort,
     FGFirewallRegion, FGVendorMAC,
-    FGSystemGlobal, FGSystemDNS, FGSystemNTP, FGNTPServerEntry,
+    FGSystemGlobal, FGSystemDNS, FGSystemNTP, FGNTPServerEntry, FGSystemNetflow, FGNetflowCollector,
     FGSystemHA, FGHAMgmtInterface,
     FGSNMPSysinfo, FGSNMPCommunity, FGSNMPCommunityHost, FGSNMPUser, FGFortiGuard,
     FGRouterBGP, FGBGPNeighbor, FGBGPNetwork, FGBGPRedistribute,
@@ -16,16 +16,16 @@ from ..model.selected_sections import (
     FGPolicyRoute, FGPrefixList, FGPrefixListRule,
     FGRouteMap, FGRouteMapRule, FGASPathList, FGASPathListRule,
     FGCommunityList, FGCommunityListRule,
-    FGRouterMulticast, FGMulticastInterface, FGSystemIPAM, FGFortiExtender,
-    FGProxyPolicy, FGAuthPolicy, FGTrafficShaper, FGLDBMonitor,
-    FGAntivirusProfile, FGAVProtocolConfig,
+    FGRouterMulticast, FGMulticastInterface, FGSystemIPAM, FGIPAMPool, FGIPAMRule, FGIPAMExclusion, FGFortiExtender,
+    FGProxyPolicy, FGProxyAddress, FGAuthPolicy, FGTrafficShaper, FGLDBMonitor,
+    FGAntivirusProfile, FGAntivirusSettings, FGAVProtocolConfig,
     FGWebFilterProfile, FGWebFilterFTGDFilter, FGWebFilterFTGDSettings,
     FGURLFilterTable, FGURLFilterEntry, FGDNSDomainFilterTable, FGDNSDomainFilterEntry,
     FGWebFilterLocalCategory, FGWebFilterLocalRating, FGWebFilterOverride,
     FGDNSFilterProfile, FGDNSFilterFTGDFilter,
     FGApplicationList, FGApplicationListEntry,
     FGFileFilterProfile, FGFileFilterRule,
-    FGEmailFilterProfile, FGVoIPProfile, FGWAFProfile,
+    FGEmailFilterProfile, FGVoIPProfile, FGSIPSettings, FGWAFProfile, FGWAFChild,
     FGSSLSSHProfile, FGSSLSSHProtocolConfig, FGSSLSSHExemption,
     FGLDAPServer, FGRADIUSServer, FGTACACSServer, FGFSSOServer, FGFSSOPolling,
     FGFortiToken, FGUserSetting, FGPasswordPolicy, FGSystemPasswordPolicy,
@@ -34,13 +34,22 @@ from ..model.selected_sections import (
     FGSyslogSetting, FGLogMemorySetting, FGLogDiskSetting, FGLogSetting,
     FGLogThreatWeight, FGThreatWeightLevel, FGThreatWeightIPS,
     FGThreatWeightMalware, FGThreatWeightCategoryEntry,
-    FGUserGuest, FGSwitchPortPolicy, FGSwitchLLDPProfile, FGSwitchQoSPolicy, FGSwitchVLANPolicy,
+    FGUserGuest, FGSwitchPortPolicy, FGSwitch8021XPolicy, FGSwitchLocalAccessPolicy, FGSwitchLLDPProfile, FGSwitchQoSPolicy, FGSwitchVLANPolicy,
     FGCertificate, FGLocalInPolicy, FGFortiAnalyzerSetting, FGLogFortiGuardSetting,
     FGSystemStorage, FGSAMLServer,
 )
-from ..nodes import CommandNode
+from ..model.priority_sections import (
+    FGSystemSettings, FGSystemIKE, FGSystemIKEDHGroup, FGDHCPv6Server,
+    FGDHCPv6Range, FGDHCPv6PrefixRange, FGDHCPv6Option,
+    FGVirtualSwitch, FGVirtualSwitchPort, FGPhysicalSwitch,
+    FGWebFilterSearchEngine, FGWebFilterWebSettings, FGICAPProfile, FGICAPHeader,
+    FGVirtualPatchProfile,
+    FGFCTEMSEntry, FGSSHSetting, FGSSHLocalCredential,
+)
+from ..nodes import CommandNode, ConfigNode
+from ..security.extraction import sanitize_source_attributes
 from .common import (
-    evaluate_config, evaluate_edit, evaluate_edit_sequence, get_child_config,
+    combine_source_edits, evaluate_config, evaluate_edit, evaluate_edit_sequence, get_child_config,
     iter_grouped_section_edits, iter_section_configs, iter_section_edits, source_model_kwargs,
 )
 from .section_index import SectionIndex
@@ -68,6 +77,16 @@ def extract_selected_sections(tree: SectionIndex, config: FGConfig) -> None:
     _extract_tuple_config_settings(tree, config, "system global", "system_global", FGSystemGlobal)
     _extract_tuple_config_settings(tree, config, "system dns", "system_dns", FGSystemDNS)
     _extract_system_ntp(tree, config)
+    _extract_system_netflow(tree, config)
+    _extract_config_settings(tree, config, "system settings", "system_settings", FGSystemSettings)
+    _extract_system_ike(tree, config)
+    _simple_edits(tree, config, "virtual-patch profile", "virtual_patch_profiles", FGVirtualPatchProfile)
+    _extract_icap_profiles(tree, config)
+    _extract_fctems(tree, config)
+    _extract_ssh_proxy(tree, config)
+    _extract_dhcp6_servers(tree, config)
+    _extract_virtual_switches(tree, config)
+    _simple_edits(tree, config, "system physical-switch", "physical_switches", FGPhysicalSwitch)
     _extract_system_ha(tree, config)
     _extract_config_settings(tree, config, "system snmp sysinfo", "snmp_sysinfo", FGSNMPSysinfo)
     _extract_snmp_communities(tree, config)
@@ -87,18 +106,21 @@ def extract_selected_sections(tree: SectionIndex, config: FGConfig) -> None:
     _extract_aspath_lists(tree, config)
     _extract_community_lists(tree, config)
     _extract_router_multicast(tree, config)
-    _extract_config_settings(tree, config, "system ipam", "system_ipam", FGSystemIPAM)
+    _extract_system_ipam(tree, config)
     _extract_fortiextenders(tree, config)
 
     # Extended Policies & Shapers
     _extract_numbered_policies(tree, config, "firewall proxy-policy", "proxy_policies", FGProxyPolicy)
+    _simple_edits(tree, config, "firewall proxy-address", "proxy_addresses", FGProxyAddress)
     _extract_numbered_policies(tree, config, "firewall auth-policy", "auth_policies", FGAuthPolicy)
     _simple_edits(tree, config, "firewall shaper traffic-shaper", "traffic_shapers", FGTrafficShaper)
     _simple_edits(tree, config, "firewall ldb-monitor", "ldb_monitors", FGLDBMonitor)
 
     # Security Profiles
+    _extract_antivirus_settings(tree, config)
     _extract_antivirus_profiles(tree, config)
     _extract_webfilter_profiles(tree, config)
+    _simple_edits(tree, config, "webfilter search-engine", "webfilter_search_engines", FGWebFilterSearchEngine)
     _extract_urlfilter_tables(tree, config)
     _extract_dns_domain_filter_tables(tree, config)
     _simple_edits(tree, config, "webfilter ftgd-local-cat", "webfilter_local_categories", FGWebFilterLocalCategory)
@@ -109,7 +131,7 @@ def extract_selected_sections(tree: SectionIndex, config: FGConfig) -> None:
     _extract_file_filter_profiles(tree, config)
     _simple_edits(tree, config, "emailfilter profile", "emailfilter_profiles", FGEmailFilterProfile)
     _extract_voip_profiles(tree, config)
-    _simple_edits(tree, config, "waf profile", "waf_profiles", FGWAFProfile)
+    _extract_waf_profiles(tree, config)
     _extract_ssl_ssh_profiles(tree, config)
 
     # User & Auth Extensions
@@ -142,6 +164,8 @@ def extract_selected_sections(tree: SectionIndex, config: FGConfig) -> None:
     _extract_log_threat_weight(tree, config)
     _extract_guest_users(tree, config)
     _simple_edits(tree, config, "switch-controller port-policy", "switch_port_policies", FGSwitchPortPolicy)
+    _simple_edits(tree, config, "switch-controller security-policy 802-1X", "switch_8021x_policies", FGSwitch8021XPolicy)
+    _simple_edits(tree, config, "switch-controller security-policy local-access", "switch_local_access_policies", FGSwitchLocalAccessPolicy)
     _simple_edits(tree, config, "switch-controller lldp-profile", "switch_lldp_profiles", FGSwitchLLDPProfile)
     _simple_edits(tree, config, "switch-controller qos qos-policy", "switch_qos_policies", FGSwitchQoSPolicy)
     _simple_edits(tree, config, "switch-controller vlan-policy", "switch_vlan_policies", FGSwitchVLANPolicy)
@@ -279,6 +303,79 @@ def _extract_sdn_proxy(tree, config):
         values["password_configured"] = _secret_present(source.edit, "password")
         values["raw_extra"].pop("password", None)
         config.sdn_proxies.append(FGSDNProxy(**values))
+
+
+def _extract_antivirus_settings(tree, config):
+    path = "antivirus settings"
+    groups = {}
+    for source in iter_section_configs(tree, path):
+        groups.setdefault((source.cli_scope, source.vdom), []).append(source.config)
+    combined_configs = []
+    for (_, vdom), blocks in groups.items():
+        combined = ConfigNode(name=path, commands=[command for block in blocks for command in block.commands])
+        combined_configs.append(combined)
+        evaluation = evaluate_config(path, combined)
+        values = source_model_kwargs(evaluation, model_type=FGAntivirusSettings, vdom=vdom)
+        values["unset_fields"] = set(evaluation.unset_fields)
+        config.antivirus_settings.append(FGAntivirusSettings(**values))
+
+
+def _extract_system_ipam(tree, config):
+    path = "system ipam"
+    groups = {}
+    for source in iter_section_configs(tree, path):
+        groups.setdefault((source.cli_scope, source.vdom), []).append(source.config)
+    combined_configs = []
+    for (_, vdom), blocks in groups.items():
+        combined = ConfigNode(name=path, commands=[command for block in blocks for command in block.commands])
+        combined_configs.append(combined)
+        values = source_model_kwargs(evaluate_config(path, combined), model_type=FGSystemIPAM, vdom=vdom)
+        for section, model, field in (("pools", FGIPAMPool, "pools"), ("rules", FGIPAMRule, "rules")):
+            grouped = {}
+            for block in blocks:
+                for child in block.children:
+                    if child.name == section:
+                        for edit in child.edits:
+                            grouped.setdefault(edit.name, []).append(edit)
+            for name, edits in grouped.items():
+                attrs = source_model_kwargs(evaluate_edit_sequence(f"{path} {section}", edits), model_type=model, name=name)
+                if section == "pools":
+                    exclusions = {}
+                    for edit in edits:
+                        for child in edit.children:
+                            if child.name == "exclude":
+                                for subedit in child.edits:
+                                    exclusions.setdefault(subedit.name, []).append(subedit)
+                    for subname, subedits in exclusions.items():
+                        sub = source_model_kwargs(evaluate_edit_sequence(f"{path} pools exclude", subedits), model_type=FGIPAMExclusion)
+                        _assign_numeric_id(sub, subname)
+                        attrs.setdefault("exclusions", []).append(FGIPAMExclusion(**sub))
+                values.setdefault(field, []).append(model(**attrs))
+        config.system_ipam.append(FGSystemIPAM(**values))
+
+
+def _extract_system_netflow(tree, config):
+    path = "system netflow"
+    groups = {}
+    for source in iter_section_configs(tree, path):
+        groups.setdefault((source.cli_scope, source.vdom), []).append(source.config)
+    combined_configs = []
+    for (_, vdom), blocks in groups.items():
+        combined = ConfigNode(name=path, commands=[command for block in blocks for command in block.commands])
+        combined_configs.append(combined)
+        values = source_model_kwargs(evaluate_config(path, combined), model_type=FGSystemNetflow, vdom=vdom)
+        collector_edits = {}
+        for block in blocks:
+            for child in block.children:
+                if child.name == "collectors":
+                    for edit in child.edits:
+                        collector_edits.setdefault(edit.name, []).append(edit)
+        for name, edits in collector_edits.items():
+            evaluation = evaluate_edit_sequence(f"{path} collectors", edits)
+            attrs = source_model_kwargs(evaluation, model_type=FGNetflowCollector)
+            _assign_numeric_id(attrs, name)
+            values.setdefault("collectors", []).append(FGNetflowCollector(**attrs))
+        config.system_netflow.append(FGSystemNetflow(**values))
 
 
 def _extract_system_ntp(tree, config):
@@ -577,6 +674,9 @@ def _extract_webfilter_profiles(tree, config):
         web_child = get_child_config(source.edit, "web")
         if web_child is not None:
             web_eval = evaluate_config(f"{path} web", web_child)
+            values["web_settings"] = FGWebFilterWebSettings(**source_model_kwargs(
+                web_eval, model_type=FGWebFilterWebSettings, vdom=source.vdom,
+            ))
             for key, target in (
                 ("urlfilter-table", "urlfilter_table"),
                 ("block-invalid-url", "block_invalid_url"),
@@ -608,6 +708,119 @@ def _extract_webfilter_profiles(tree, config):
                     _assign_numeric_id(child_values, edit.name)
                     values["ftgd_filters"].append(FGWebFilterFTGDFilter(**child_values))
         config.webfilter_profiles.append(FGWebFilterProfile(**values))
+
+
+def _extract_system_ike(tree, config):
+    path = "system ike"
+    for source in iter_section_configs(tree, path):
+        evaluation = evaluate_config(path, source.config)
+        values = source_model_kwargs(evaluation, model_type=FGSystemIKE)
+        for child in source.config.children:
+            if not child.name.startswith("dh-group-"):
+                continue
+            child_path = f"{path} {child.name}"
+            child_values = source_model_kwargs(
+                evaluate_config(child_path, child), model_type=FGSystemIKEDHGroup,
+            )
+            child_values["group"] = child.name.removeprefix("dh-group-")
+            values.setdefault("dh_groups", []).append(FGSystemIKEDHGroup(**child_values))
+        config.system_ike.append(FGSystemIKE(**values))
+
+
+def _extract_icap_profiles(tree, config):
+    path = "icap profile"
+    for source in iter_section_edits(tree, path):
+        values = source_model_kwargs(
+            evaluate_edit(path, source.edit), model_type=FGICAPProfile,
+            name=source.edit.name, vdom=source.vdom,
+        )
+        headers = get_child_config(source.edit, "icap-headers")
+        if headers is not None:
+            values["headers"] = []
+            for edit in headers.edits:
+                child = source_model_kwargs(
+                    evaluate_edit(f"{path} icap-headers", edit), model_type=FGICAPHeader,
+                )
+                _assign_numeric_id(child, edit.name)
+                values["headers"].append(FGICAPHeader(**child))
+        config.icap_profiles.append(FGICAPProfile(**values))
+
+
+def _extract_fctems(tree, config):
+    path = "endpoint-control fctems"
+    for source in iter_section_edits(tree, path):
+        values = source_model_kwargs(
+            evaluate_edit(path, source.edit), model_type=FGFCTEMSEntry,
+            secret_flags={"cloud-authentication-access-key": "access_key_configured"},
+        )
+        _assign_numeric_id(values, source.edit.name)
+        config.fctems.append(FGFCTEMSEntry(**values))
+
+
+def _extract_ssh_proxy(tree, config):
+    for source in iter_section_configs(tree, "firewall ssh setting"):
+        values = source_model_kwargs(
+            evaluate_config("firewall ssh setting", source.config), model_type=FGSSHSetting,
+        )
+        config.ssh_settings.append(FGSSHSetting(**values))
+    for path, destination in (
+        ("firewall ssh local-ca", config.ssh_local_cas),
+        ("firewall ssh local-key", config.ssh_local_keys),
+    ):
+        for source in iter_section_edits(tree, path):
+            values = source_model_kwargs(
+                evaluate_edit(path, source.edit), model_type=FGSSHLocalCredential,
+                name=source.edit.name,
+                secret_flags={"private-key": "private_key_configured", "password": "password_configured"},
+            )
+            values["public_key_configured"] = _secret_present(source.edit, "public-key")
+            values["raw_extra"].pop("public-key", None)
+            destination.append(FGSSHLocalCredential(**values))
+
+
+def _extract_dhcp6_servers(tree, config):
+    path = "system dhcp6 server"
+    for source in iter_section_edits(tree, path):
+        values = source_model_kwargs(
+            evaluate_edit(path, source.edit), model_type=FGDHCPv6Server, vdom=source.vdom,
+        )
+        _assign_numeric_id(values, source.edit.name)
+        for child_name, field, model_type in (
+            ("ip-range", "ip_ranges", FGDHCPv6Range),
+            ("prefix-range", "prefix_ranges", FGDHCPv6PrefixRange),
+            ("options", "options", FGDHCPv6Option),
+        ):
+            child = get_child_config(source.edit, child_name)
+            if child is None:
+                continue
+            rows = []
+            for edit in child.edits:
+                item = source_model_kwargs(
+                    evaluate_edit(f"{path} {child_name}", edit), model_type=model_type,
+                )
+                _assign_numeric_id(item, edit.name)
+                rows.append(model_type(**item))
+            values[field] = rows
+        config.dhcp6_servers.append(FGDHCPv6Server(**values))
+
+
+def _extract_virtual_switches(tree, config):
+    path = "system virtual-switch"
+    for source in iter_section_edits(tree, path):
+        values = source_model_kwargs(
+            evaluate_edit(path, source.edit), model_type=FGVirtualSwitch,
+            name=source.edit.name, vdom=source.vdom,
+        )
+        ports = get_child_config(source.edit, "port")
+        if ports is not None:
+            values["ports"] = []
+            for edit in ports.edits:
+                port_values = source_model_kwargs(
+                    evaluate_edit(f"{path} port", edit), model_type=FGVirtualSwitchPort,
+                    name=edit.name,
+                )
+                values["ports"].append(FGVirtualSwitchPort(**port_values))
+        config.virtual_switches.append(FGVirtualSwitch(**values))
 
 
 def _extract_urlfilter_tables(tree, config):
@@ -705,12 +918,20 @@ def _extract_file_filter_profiles(tree, config):
 
 def _extract_voip_profiles(tree, config):
     path = "voip profile"
-    for source in iter_section_edits(tree, path):
-        evaluation = evaluate_edit(path, source.edit)
+    combined_edits = []
+    for source, edits in iter_grouped_section_edits(tree, path):
+        evaluation = evaluate_edit_sequence(path, edits)
         values = source_model_kwargs(evaluation, model_type=FGVoIPProfile, name=source.edit.name, vdom=source.vdom)
-        sip_child = get_child_config(source.edit, "sip")
+        combined = combine_source_edits(edits)
+        combined_edits.append(combined)
+        sip_child = get_child_config(combined, "sip")
         if sip_child is not None:
             sip_eval = evaluate_config(f"{path} sip", sip_child)
+            values["sip"] = FGSIPSettings(
+                values=sanitize_source_attributes(sip_eval.values, preserve_keys=True),
+                raw_extra=sanitize_source_attributes(sip_eval.untyped_values, preserve_keys=True),
+                explicit_fields=set(sip_eval.explicit_fields), unset_fields=set(sip_eval.unset_fields),
+            )
             for key, target in (
                 ("status", "sip_status"),
                 ("rtp", "sip_rtp"),
@@ -723,6 +944,34 @@ def _extract_voip_profiles(tree, config):
                     values[target] = sip_eval.values[key]
                     values["explicit_fields"].add(target)
         config.voip_profiles.append(FGVoIPProfile(**values))
+
+
+def _extract_waf_profiles(tree, config):
+    path = "waf profile"
+    combined_configs = []
+    for source, edits in iter_grouped_section_edits(tree, path):
+        values = source_model_kwargs(evaluate_edit_sequence(path, edits), model_type=FGWAFProfile, name=source.edit.name, vdom=source.vdom)
+        children = []
+        blocks = {}
+        def walk(node, parent_path):
+            child_path = f"{parent_path} {node.name}"
+            if node.commands:
+                blocks.setdefault(child_path, []).append(node)
+            for child in node.children:
+                walk(child, child_path)
+        for edit in edits:
+            for child in edit.children:
+                walk(child, path)
+        for child_path, nodes in blocks.items():
+            combined = ConfigNode(name=child_path, commands=[command for node in nodes for command in node.commands])
+            combined_configs.append(combined)
+            result = evaluate_config(child_path, combined)
+            children.append(FGWAFChild(source_path=child_path,
+                values=sanitize_source_attributes(result.values, preserve_keys=True),
+                raw_extra=sanitize_source_attributes(result.untyped_values, preserve_keys=True),
+                explicit_fields=set(result.explicit_fields), unset_fields=set(result.unset_fields)))
+        values["children"] = children
+        config.waf_profiles.append(FGWAFProfile(**values))
 
 
 def _extract_ssl_ssh_profiles(tree, config):

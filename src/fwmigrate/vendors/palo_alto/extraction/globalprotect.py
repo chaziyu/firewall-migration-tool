@@ -132,6 +132,8 @@ def extract_portal(element: ET.Element, path: tuple[str, ...], context: PANWalkC
     client_authentication = _entries(portal_config, "client-auth") if portal_config is not None else None
     ssl_profile = _value(portal_config, "ssl-tls-service-profile") if portal_config is not None else None
     client_config = element.find("client-config")
+    if client_config is None and portal_config is not None:
+        client_config = portal_config.find("client-config")
     client_configs = _entries(client_config, "configs") if client_config is not None else None
     client_configs = client_configs if client_configs is not None else _entries(element, "client-config")
     clientless = element.find("clientless-vpn")

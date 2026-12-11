@@ -113,6 +113,10 @@ export function createHookHarness() {
 }
 
 export function createSourceReportMocks(hooks, overrides = {}) {
+  const { getEvidenceIdentity } = loadCjs('../src/features/source/sourceApi.ts', {
+    '../../api/client': {},
+    '../migration/pairApi': {},
+  })
   const DataTable = loadCjs('../src/components/common/DataTable.tsx', {
     react: hooks,
     'react/jsx-runtime': jsxRuntime,
@@ -145,7 +149,6 @@ export function createSourceReportMocks(hooks, overrides = {}) {
     react: hooks,
     'react/jsx-runtime': jsxRuntime,
     './reportPresentation': presentation,
-    '../source/sourceApi': { fetchSecurityAudit: async () => null },
     './ConfigDiffPanel': { ConfigDiffPanel: 'ConfigDiffPanel' },
     './PacketTracePanel': { PacketTracePanel: 'PacketTracePanel' },
     './PmLookupPanel': { PmLookupPanel: 'PmLookupPanel' },
@@ -171,6 +174,11 @@ export function createSourceReportMocks(hooks, overrides = {}) {
     '../../components/common/Toast': { Toast: 'Toast' },
     '../../context/useWorkspace': { useWorkspaceOptional: () => null },
     ...overrides,
+    '../source/sourceApi': {
+      getEvidenceIdentity,
+      fetchSecurityAudit: async () => null,
+      ...overrides['../source/sourceApi'],
+    },
   }
 }
 

@@ -73,6 +73,10 @@ def _extract_phase1(
             name=source.edit.name,
             vdom=source.vdom,
         )
+        # Preserve existing conversion review gates while exposing these fields in reports.
+        for key in ("peertype", "net-device", "transport"):
+            if key in evaluation.values:
+                attributes["raw_extra"][key] = evaluation.values[key]
 
         secret_state = _evaluate_secret_state(
             (command for edit in edits for command in edit.commands),

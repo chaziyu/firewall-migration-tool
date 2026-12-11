@@ -90,12 +90,12 @@ bool VerifyDigest(const fs::path& file, const std::wstring& expected) {
         BCryptGetProperty(alg, BCRYPT_HASH_LENGTH, reinterpret_cast<PUCHAR>(&hash_len), sizeof(hash_len), &got, 0) == 0;
     std::string object(object_len, '\0'), digest(hash_len, '\0');
     if (ok) ok = BCryptCreateHash(alg, &hash, reinterpret_cast<PUCHAR>(object.data()), object_len, nullptr, 0, 0) == 0;
-    char buffer[1024 * 1024];
+    std::vector<char> buffer(1024 * 1024);
     DWORD read = 0;
     while (ok) {
-        if (!ReadFile(h, buffer, sizeof(buffer), &read, nullptr)) { ok = false; break; }
+        if (!ReadFile(h, buffer.data(), static_cast<DWORD>(buffer.size()), &read, nullptr)) { ok = false; break; }
         if (!read) break;
-        ok = BCryptHashData(hash, reinterpret_cast<PUCHAR>(buffer), read, 0) == 0;
+        ok = BCryptHashData(hash, reinterpret_cast<PUCHAR>(buffer.data()), read, 0) == 0;
     }
     if (ok) ok = BCryptFinishHash(hash, reinterpret_cast<PUCHAR>(digest.data()), hash_len, 0) == 0;
     if (hash) BCryptDestroyHash(hash);

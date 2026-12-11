@@ -23,7 +23,6 @@ _SAFE_UPDATE_PREFIXES = (
     "git pull failed",
     "Refusing to download update from untrusted host",
     "An update is already being staged",
-    "A verified update is already staged",
     "A previous update attempt could not be recovered safely",
 )
 

@@ -39,6 +39,14 @@ _SOURCE_ONLY_FAMILIES = (
 )
 
 
+# Typed source reporting does not imply that this migration pair can render it.
+_REPORT_ONLY_TYPED_PATHS = frozenset({
+    "antivirus settings", "voip profile sip", "system ipam pools", "system ipam pools exclude",
+    "system ipam rules", "switch-controller security-policy 802-1X",
+    "switch-controller security-policy local-access", "firewall proxy-address",
+})
+
+
 # Native edit keys differ from descriptive labels. Keep these aligned with the
 # FortiGate typed source inventory; singleton sections have no edit key.
 _SOURCE_IDENTITY_FIELDS = {
@@ -154,7 +162,11 @@ def _unmodeled_source_records(source, inventory):
     for record in inventory:
         status = extraction_status(supports_path(record.source_path),
                                    find_typed_source_object(index, record), record)
-        if status not in {'SOURCE_ONLY', 'MODEL_GAP'}:
+        report_only = (record.source_path in _REPORT_ONLY_TYPED_PATHS
+                       or record.source_path.startswith("waf profile signature ")
+                       or record.source_path.startswith("waf profile constraint ")
+                       or record.source_path == "waf profile signature")
+        if status not in {'SOURCE_ONLY', 'MODEL_GAP'} and not (report_only and status != 'EMPTY_SECTION'):
             continue
         # Encode the complete native identity: repeated leaf names under
         # different sections/parents must remain separate review objects.

@@ -30,6 +30,7 @@ from ...source_reporting.lifecycle import (
     evaluate_fortigate_lifecycle,
 )
 from .vpn_inspector import build_fortigate_vpn_inspector
+from .relationships.references import resolve_ipam_pool, resolve_switch_8021x_refs, resolve_proxy_address_refs
 
 
 def classify_source_evidence(extracted: ExtractionResult) -> tuple[tuple[str, ...], dict[str, int]]:
@@ -296,6 +297,7 @@ def _object_counts(config: FGConfig) -> dict[str, int]:
         "local_users": len(config.local_users),
         "administrators": len(config.administrators),
         "dhcp_servers": len(config.dhcp_servers),
+        "dhcp6_servers": len(config.dhcp6_servers),
         "ssl_vpn_portals": len(config.ssl_vpn_portals),
         "static_routes": len(config.static_routes),
         "ipsec_phase1": len(config.ipsec_phase1),
@@ -303,6 +305,10 @@ def _object_counts(config: FGConfig) -> dict[str, int]:
         "ipsec_phase2": len(config.ipsec_phase2) + len(config.ipsec_policy_phase2),
         "ipsec_policy_phase2": len(config.ipsec_policy_phase2),
         "system_global": len(config.system_global),
+        "system_settings": len(config.system_settings),
+        "system_ike": len(config.system_ike),
+        "virtual_switches": len(config.virtual_switches),
+        "physical_switches": len(config.physical_switches),
         "system_dns": len(config.system_dns),
         "system_ntp": len(config.system_ntp),
         "ha_config": len(config.ha_config),
@@ -323,14 +329,24 @@ def _object_counts(config: FGConfig) -> dict[str, int]:
         "multicast_addresses": len(config.multicast_addresses),
         "multicast_policies": len(config.multicast_policies),
         "system_ipam": len(config.system_ipam),
+        "system_netflow": len(config.system_netflow),
         "fortiextenders": len(config.fortiextenders),
         "proxy_policies": len(config.proxy_policies),
+        "proxy_addresses": len(config.proxy_addresses),
         "auth_policies": len(config.auth_policies),
         "traffic_shapers": len(config.traffic_shapers),
         "ldb_monitors": len(config.ldb_monitors),
         "virtual_servers": sum(1 for item in config.vips if item.type == "server-load-balance" or item.realservers),
         "antivirus_profiles": len(config.antivirus_profiles),
+        "antivirus_settings": len(config.antivirus_settings),
         "webfilter_profiles": len(config.webfilter_profiles),
+        "webfilter_search_engines": len(config.webfilter_search_engines),
+        "icap_profiles": len(config.icap_profiles),
+        "virtual_patch_profiles": len(config.virtual_patch_profiles),
+        "fctems": len(config.fctems),
+        "ssh_settings": len(config.ssh_settings),
+        "ssh_local_cas": len(config.ssh_local_cas),
+        "ssh_local_keys": len(config.ssh_local_keys),
         "urlfilter_tables": len(config.urlfilter_tables),
         "dns_domain_filter_tables": len(config.dns_domain_filter_tables),
         "dns_domain_filter_entries": sum(len(item.entries) for item in config.dns_domain_filter_tables),
@@ -379,6 +395,8 @@ def _object_counts(config: FGConfig) -> dict[str, int]:
         "saml_servers": len(config.saml_servers),
         "guest_users": len(config.guest_users),
         "switch_port_policies": len(config.switch_port_policies),
+        "switch_8021x_policies": len(config.switch_8021x_policies),
+        "switch_local_access_policies": len(config.switch_local_access_policies),
         "switch_lldp_profiles": len(config.switch_lldp_profiles),
         "switch_qos_policies": len(config.switch_qos_policies),
         "switch_vlan_policies": len(config.switch_vlan_policies),
@@ -389,35 +407,40 @@ def _interface_topology_rows(
     interfaces: list[dict[str, Any]],
     vpns: list[dict[str, Any]],
 ) -> list[dict[str, Any]]:
-    by_key = {(row["vdom"], row["name"]): row for row in interfaces}
-    aggregate_members: dict[tuple[str, str], list[tuple[str, str]]] = defaultdict(list)
-    children: dict[tuple[str, str], list[tuple[str, str]]] = defaultdict(list)
-    vpn_children: dict[tuple[str, str], list[dict[str, Any]]] = defaultdict(list)
-    owned: set[tuple[str, str]] = set()
+    # Row IDs are positional so even malformed duplicate source identities remain visible.
+    rows = [dict(row, topology_id=f"interface:{index}") for index, row in enumerate(interfaces)]
+    names: dict[tuple[str, str], list[int]] = defaultdict(list)
+    for index, row in enumerate(rows):
+        names[(row.get("vdom") or "", row["name"])].append(index)
 
-    for row in interfaces:
-        key = (row["vdom"], row["name"])
-        if row["parent"] and (row["vdom"], row["parent"]) in by_key:
-            children[(row["vdom"], row["parent"])].append(key)
-        for member in row["members"] or ():
-            member_key = (row["vdom"], member)
-            aggregate_members[key].append(member_key)
-            owned.add(member_key)
+    parents: dict[int, int] = {}
+    children: dict[int, list[int]] = defaultdict(list)
+    for child, row in enumerate(rows):
+        parent = row.get("hierarchy_parent_index")
+        if isinstance(parent, int) and 0 <= parent < len(rows) and parent != child:
+            parents[child] = parent
+            children[parent].append(child)
 
-    for vpn in vpns:
-        if vpn["interface"]:
-            vpn_children[(vpn["vdom"], vpn["interface"])].append(vpn)
+    vpn_rows = [dict(vpn, topology_id=f"vpn:{index}", kind="vpn", role=None, status=None, members=[])
+                for index, vpn in enumerate(vpns)]
+    vpn_children: dict[int, list[int]] = defaultdict(list)
+    for vpn_index, vpn in enumerate(vpn_rows):
+        scope = vpn.get("vdom") or "root"
+        attached = vpn.get("interface")
+        matches = names.get((scope, attached), []) if attached else []
+        if len(matches) == 1:
+            vpn_children[matches[0]].append(vpn_index)
+            vpn["topology_parent_id"] = rows[matches[0]]["topology_id"]
+        else:
+            vpn["topology_parent_id"] = None
+            if attached:
+                vpn["topology_issues"] = [f"VPN attachment interface {attached!r} is {'missing' if not matches else 'ambiguous'} in VDOM {scope!r}."]
+            else:
+                vpn["topology_issues"] = []
 
     rank = {"aggregate": 0, "physical": 1, "vlan": 2, "logical": 3, "tunnel": 4}
-    sort_key = lambda key: (rank.get(by_key[key]["kind"], 5), by_key[key]["name"])
-    roots = sorted(
-        (
-            key
-            for key, row in by_key.items()
-            if key not in owned and not row["parent"]
-        ),
-        key=sort_key,
-    )
+    sort_key = lambda index: (rank.get(rows[index].get("kind"), 5), rows[index]["name"])
+    roots = sorted((index for index in range(len(rows)) if index not in parents), key=sort_key)
     symbols = {
         "aggregate": "◆",
         "physical": "●",
@@ -427,73 +450,46 @@ def _interface_topology_rows(
         "vpn": "◈",
     }
     result: list[dict[str, Any]] = []
-    visited: set[tuple[str, str]] = set()
-    emitted_vpns: set[tuple[str, str]] = set()
+    def emit_interface(index: int, depth: int = 0, prefix: str = "", child_indent: str = "") -> None:
+        row = rows[index]
+        row["topology_parent_id"] = rows[parents[index]]["topology_id"] if index in parents else None
+        row["topology_child_count"] = len(children[index]) + len(vpn_children[index])
+        row["topology_depth"] = depth
+        row["display_name"] = f"{prefix}{symbols.get(row.get('kind'), '◇')} {row['name']}"
+        result.append(row)
+        child_entries = [("interface", child) for child in sorted(children[index], key=sort_key)]
+        child_entries.extend(("vpn", child) for child in sorted(vpn_children[index], key=lambda child: vpn_rows[child]["name"]))
+        for child_index, (child_type, child) in enumerate(child_entries):
+            last = child_index == len(child_entries) - 1
+            prefix = child_indent + ("└─ " if last else "├─ ")
+            next_indent = child_indent + ("   " if last else "│  ")
+            if child_type == "interface":
+                emit_interface(child, depth + 1, prefix, next_indent)
+                continue
+            vpn = vpn_rows[child]
+            vpn["ip"] = vpn.get("remote_gateway")
+            vpn["parent"] = vpn.get("interface")
+            vpn["topology_child_count"] = 0
+            vpn["topology_depth"] = depth + 1
+            vpn["topology_issues"] = vpn.get("topology_issues", [])
+            vpn["display_name"] = f"{prefix}{symbols['vpn']} {vpn['name']}"
+            result.append(vpn)
 
-    def emit_vpn(vpn: dict[str, Any], prefix: str = "") -> None:
-        key = (vpn["vdom"], vpn["name"])
-        if key in emitted_vpns:
-            return
-        emitted_vpns.add(key)
-        result.append(
-            {
-                **vpn,
-                "display_name": f"{prefix}{symbols['vpn']} {vpn['name']}",
-                "kind": "vpn",
-                "ip": vpn["remote_gateway"],
-                "parent": vpn["interface"],
-                "role": None,
-                "status": None,
-                "members": [],
-            }
-        )
-
-    def emit_interface(
-        key: tuple[str, str],
-        prefix: str = "",
-        child_indent: str = "",
-    ) -> None:
-        if key in visited:
-            return
-        visited.add(key)
-        row = by_key[key]
-        result.append(
-            {
-                **row,
-                "display_name": f"{prefix}{symbols.get(row['kind'], '◇')} {row['name']}",
-            }
-        )
-        child_keys = sorted(
-            (
-                child
-                for child in dict.fromkeys(
-                    (*aggregate_members[key], *children[key])
-                )
-                if child in by_key
-            ),
-            key=sort_key,
-        )
-        attached_vpns = vpn_children[key]
-        child_count = len(child_keys) + len(attached_vpns)
-        for index, child in enumerate(child_keys, start=1):
-            last = index == child_count
-            emit_interface(
-                child,
-                child_indent + ("└─ " if last else "├─ "),
-                child_indent + ("   " if last else "│  "),
-            )
-        for offset, vpn in enumerate(attached_vpns, start=len(child_keys) + 1):
-            emit_vpn(
-                vpn,
-                child_indent + ("└─ " if offset == child_count else "├─ "),
-            )
-
-    for key in roots:
-        emit_interface(key)
-    for key in sorted(by_key, key=sort_key):
-        emit_interface(key)
-    for vpn in vpns:
-        emit_vpn(vpn)
+    for index in roots:
+        emit_interface(index)
+    emitted = {row["topology_id"] for row in result}
+    for index in range(len(rows)):
+        if rows[index]["topology_id"] not in emitted:
+            rows[index]["topology_issues"].append("Topology cycle prevented this row from being attached; shown at root.")
+            emit_interface(index)
+    for vpn in vpn_rows:
+        if vpn["topology_parent_id"] is None:
+            vpn["ip"] = vpn.get("remote_gateway")
+            vpn["parent"] = vpn.get("interface")
+            vpn["topology_child_count"] = 0
+            vpn["topology_depth"] = 0
+            vpn["display_name"] = f"{symbols['vpn']} {vpn['name']}"
+            result.append(vpn)
     return result
 
 
@@ -541,7 +537,6 @@ def build_web_report(
     issue_index = ValidationIssueIndex(validation)
     if detail_section == "addresses":
         return {"rows": _address_rows(config, issue_index)}
-    topology = {(item.vdom, item.name): item for item in derived.topology.interfaces}
     vpn_topology = {(item.vdom, item.name): item for item in derived.topology.vpns}
     nat_counts, nat = policy_nat_entries(config, derived)
     vpn_phase2 = {(item.vpn_type, item.vdom, item.name): item for item in derived.vpn.phase2}
@@ -572,12 +567,13 @@ def build_web_report(
         "dhcp_renew_time", "defaultgw", "lacp_mode", "lacp_speed",
         "aggregate_type", "management_ip", "dhcp_relay_ip",
     )
-    for item in config.interfaces:
-        top = topology.get((item.vdom, item.name))
+    for interface_index, item in enumerate(config.interfaces):
+        top = derived.topology.interfaces[interface_index] if interface_index < len(derived.topology.interfaces) else None
         source = _source_rows((item,), (
             "alias", "description", "mode", "dedicated_to", "mtu_override", "dhcp_relay_service",
             "allowaccess", "vlanid", "vrf", "secondary_ips", "members", "ipv6",
             "cli_scope", "cli_vdom", "unset_fields",
+            "netflow_sampler", "speed", "src_check", "secondary_ip", "ip_managed_by_fortiipam",
         ))[0]
         extra_settings = source.get("additional_settings") or {}
         extra_projected = {
@@ -596,6 +592,10 @@ def build_web_report(
                 "kind": top.kind if top else None,
                 "role": item.role,
                 "parent": top.parent if top else item.interface,
+                "hierarchy_parent_index": top.hierarchy_parent_index if top else None,
+                "security_zone": (top.security_zones[0] if len(top.security_zones) == 1 else list(top.security_zones)) if top else None,
+                "sdwan_zone": (top.sdwan_zones[0] if len(top.sdwan_zones) == 1 else list(top.sdwan_zones)) if top else None,
+                "topology_issues": list(top.issues) if top else [],
                 "status": item.status,
                 "aggregate": top.aggregate if top else None,
                 "physical_interfaces": list(top.physical_interfaces) if top else [],
@@ -783,6 +783,7 @@ def build_web_report(
     ]
     protocol_options = [
         {"name": item.name, "vdom": item.vdom, "comment": item.comment,
+         "protocols": _source_details(item.protocols),
          "review": _review(_messages(issue_index, vdom=item.vdom, names=(item.name,), domains=("protocol_options",)))}
         for item in config.protocol_options
     ]
@@ -841,6 +842,7 @@ def build_web_report(
                 "interface": item.interface,
                 "remote_gateway": item.remote_gw or item.remotegw_ddns,
                 "ike_version": item.ike_version,
+                "peertype": item.peertype, "net_device": item.net_device, "transport": item.transport,
                 "type": item.type,
                 "proposal": list(item.proposal),
                 "aggregate": top.aggregate if top else None,
@@ -1148,6 +1150,11 @@ def build_web_report(
         "firewall_regions": _source_rows(config.firewall_regions, ("id", "name", "city")),
         "vendor_macs": _source_rows(config.vendor_macs, ("id", "name", "mac_number", "obsolete")),
         "system_global": [_source_details(item) for item in config.system_global],
+        "system_settings": [_source_details(item) for item in config.system_settings],
+        "system_ike": [_source_details(item) for item in config.system_ike],
+        "dhcp6_servers": [_source_details(item) for item in config.dhcp6_servers],
+        "virtual_switches": [_source_details(item) for item in config.virtual_switches],
+        "physical_switches": [_source_details(item) for item in config.physical_switches],
         "system_dns": [_source_details(item) for item in config.system_dns],
         "system_ntp": [_source_details(item) for item in config.system_ntp],
         "ha_config": [_source_details(item) for item in config.ha_config],
@@ -1165,9 +1172,13 @@ def build_web_report(
         "aspath_lists": [_source_details(item) for item in config.aspath_lists],
         "community_lists": [_source_details(item) for item in config.community_lists],
         "router_multicast": [_source_details(item) for item in config.router_multicast],
-        "system_ipam": [_source_details(item) for item in config.system_ipam],
+        "system_ipam": [{**_source_details(item), "rules": [
+            {**_source_details(rule), "pool_resolution": resolve_ipam_pool(item, rule.pool)} for rule in item.rules
+        ]} for item in config.system_ipam],
+        "system_netflow": [_source_details(item) for item in config.system_netflow],
         "fortiextenders": [_source_details(item) for item in config.fortiextenders],
-        "proxy_policies": [_source_details(item) for item in config.proxy_policies],
+        "proxy_policies": [{**_source_details(item), "address_resolution": resolve_proxy_address_refs(derived.references, item)} for item in config.proxy_policies],
+        "proxy_addresses": [_source_details(item) for item in config.proxy_addresses],
         "auth_policies": [_source_details(item) for item in config.auth_policies],
         "traffic_shapers": [_source_details(item) for item in config.traffic_shapers],
         "ldb_monitors": [_source_details(item) for item in config.ldb_monitors],
@@ -1176,6 +1187,7 @@ def build_web_report(
             ("name", "vdom", "type", "status", "extip", "extintf", "extport", "server_type", "ldb_method", "monitor", "realservers", "comment"),
         ),
         "antivirus_profiles": [_source_details(item) for item in config.antivirus_profiles],
+        "antivirus_settings": [_source_details(item) for item in config.antivirus_settings],
         "webfilter_profiles": [
             {**_source_details(item),
              "ftgd_wf_options": (item.ftgd_wf.options if item.ftgd_wf else item.ftgd_options),
@@ -1184,6 +1196,13 @@ def build_web_report(
              "ftgd_wf_rate_image_urls": item.ftgd_wf.rate_image_urls if item.ftgd_wf else None}
             for item in config.webfilter_profiles
         ],
+        "webfilter_search_engines": [_source_details(item) for item in config.webfilter_search_engines],
+        "icap_profiles": [_source_details(item) for item in config.icap_profiles],
+        "virtual_patch_profiles": [_source_details(item) for item in config.virtual_patch_profiles],
+        "fctems": [_source_details(item) for item in config.fctems],
+        "ssh_settings": [_source_details(item) for item in config.ssh_settings],
+        "ssh_local_cas": [_source_details(item) for item in config.ssh_local_cas],
+        "ssh_local_keys": [_source_details(item) for item in config.ssh_local_keys],
         "urlfilter_tables": [_source_details(item) for item in config.urlfilter_tables],
         "dns_domain_filter_tables": [_source_details(item) for item in config.dns_domain_filter_tables],
         "webfilter_local_categories": [_source_details(item) for item in config.webfilter_local_categories],
@@ -1239,6 +1258,8 @@ def build_web_report(
         "saml_servers": [_source_details(item) for item in config.saml_servers],
         "guest_users": [_source_details(item) for item in config.guest_users],
         "switch_port_policies": [_source_details(item) for item in config.switch_port_policies],
+        "switch_8021x_policies": [{**_source_details(item), "reference_resolution": resolve_switch_8021x_refs(derived.references, item)} for item in config.switch_8021x_policies],
+        "switch_local_access_policies": [_source_details(item) for item in config.switch_local_access_policies],
         "switch_lldp_profiles": [_source_details(item) for item in config.switch_lldp_profiles],
         "switch_qos_policies": [_source_details(item) for item in config.switch_qos_policies],
         "switch_vlan_policies": [_source_details(item) for item in config.switch_vlan_policies],

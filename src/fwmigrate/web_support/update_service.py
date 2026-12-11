@@ -43,7 +43,7 @@ def get_app_version() -> str:
     try:
         return metadata.version("firewall-migration-tool")
     except Exception:
-        return "0.0.11"
+        return "0.0.12"
 
 
 APP_VERSION = get_app_version()
@@ -236,6 +236,37 @@ def _verify_sha256_digest(actual: str, filename: str, sums_text: str) -> bool:
     return False
 
 
+def _verify_staged_installer(attempt_dir: Path, version: str, filename: str, sums_text: str) -> bool:
+    record_path = attempt_dir / "handoff.json"
+    installer_path = attempt_dir / filename
+    if (
+        record_path.is_symlink() or not record_path.is_file()
+        or installer_path.is_symlink() or not installer_path.is_file()
+    ):
+        return False
+    try:
+        record = json.loads(record_path.read_text(encoding="utf-8"))
+        if not isinstance(record, dict) or (
+            type(record.get("schema_version")) is not int
+            or record["schema_version"] != 1
+            or record.get("attempt_id") != attempt_dir.name
+            or record.get("target_version") != version
+            or record.get("installer_basename") != filename
+        ):
+            return False
+        expected = record.get("sha256")
+        if not isinstance(expected, str) or not _verify_sha256_digest(expected, filename, sums_text):
+            return False
+        with installer_path.open("rb") as staged_file:
+            digest = hashlib.file_digest(staged_file, "sha256").hexdigest()
+    except (FileNotFoundError, UnicodeDecodeError, json.JSONDecodeError):
+        return False
+    if digest != expected:
+        return False
+    _verify_authenticode_if_required(installer_path)
+    return True
+
+
 def _download_asset(url: str, path: Path, timeout: float = 120.0, workers: int = 8) -> tuple[int, str, bytes]:
     _validate_update_url(url)
     if workers < 1:
@@ -383,6 +414,14 @@ def download_and_trigger_install() -> dict[str, Any]:
 
     exe_name = Path(target_asset["name"]).name
     if native_staging:
+        version = str(info["latest_version"])
+        staged_result = {
+            "ok": True,
+            "method": "installer",
+            "staged": True,
+            "latest_version": version,
+            "message": f"Update v{version} is verified and ready to install.",
+        }
         update_dir = _update_staging_root()
         update_dir.mkdir(parents=True, exist_ok=True)
         lock_dir = update_dir / ".staging-lock"
@@ -400,13 +439,19 @@ def download_and_trigger_install() -> dict[str, Any]:
         try:
             now = time.time()
             for previous in update_dir.iterdir():
-                if not previous.is_dir() or previous == lock_dir:
+                if (
+                    not re.fullmatch(r"[0-9a-f]{32}", previous.name)
+                    or previous.is_symlink()
+                    or previous.is_junction()
+                    or not previous.is_dir()
+                ):
                     continue
                 try:
                     if now - previous.stat().st_mtime > 7 * 86400:
                         shutil.rmtree(previous)
-                    elif (previous / "handoff.json").is_file():
-                        raise RuntimeError("A verified update is already staged for this installation.")
+                    elif _verify_staged_installer(previous, version, exe_name, sums_text):
+                        _release_staging_lock(lock_dir)
+                        return {**staged_result, "attempt_id": previous.name}
                 except OSError:
                     raise RuntimeError("A previous update attempt could not be recovered safely.")
         except Exception:
@@ -464,19 +509,12 @@ def download_and_trigger_install() -> dict[str, Any]:
             record = {
                 "schema_version": 1,
                 "attempt_id": attempt_id,
-                "target_version": str(info["latest_version"]),
+                "target_version": version,
                 "installer_basename": exe_name,
                 "sha256": digest,
             }
             (attempt_dir / "handoff.json").write_text(json.dumps(record, separators=(",", ":")), encoding="utf-8")
-            return {
-                "ok": True,
-                "method": "installer",
-                "staged": True,
-                "attempt_id": attempt_id,
-                "latest_version": info["latest_version"],
-                "message": f"Update v{info['latest_version']} is verified and ready to install.",
-            }
+            return {**staged_result, "attempt_id": attempt_id}
         except Exception:
             try:
                 shutil.rmtree(attempt_dir)

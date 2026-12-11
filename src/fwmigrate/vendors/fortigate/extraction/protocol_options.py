@@ -2,8 +2,8 @@ from __future__ import annotations
 
 from typing import Protocol
 
-from ..model.firewall_policy_extra import FGProtocolOptionsProfile
-from .common import evaluate_edit, iter_section_edits, source_model_kwargs
+from ..model.firewall_policy_extra import FGProtocolOptionsProfile, FGProtocolOptionsProtocol
+from .common import combine_source_edits, evaluate_config, evaluate_edit_sequence, iter_grouped_section_edits, source_model_kwargs
 from .section_index import SectionIndex
 
 
@@ -13,10 +13,23 @@ class ProtocolOptionsConfig(Protocol):
 
 def extract_protocol_options(tree: SectionIndex, config: ProtocolOptionsConfig) -> None:
     section_path = "firewall profile-protocol-options"
-    for source in iter_section_edits(tree, section_path):
-        evaluation = evaluate_edit(section_path, source.edit)
+    combined_edits = []
+    for source, edits in iter_grouped_section_edits(tree, section_path):
+        evaluation = evaluate_edit_sequence(section_path, edits)
         attributes = source_model_kwargs(
             evaluation, model_type=FGProtocolOptionsProfile,
             name=source.edit.name, vdom=source.vdom,
         )
+        protocols = []
+        combined = combine_source_edits(edits)
+        combined_edits.append(combined)
+        for child in combined.children:
+            protocol = child.name
+            if protocol not in ("cifs", "dns", "ftp", "http", "imap", "mapi", "nntp", "pop3", "smtp", "ssh"):
+                continue
+            child_eval = evaluate_config(f"{section_path} {protocol}", child)
+            child_values = source_model_kwargs(child_eval, model_type=FGProtocolOptionsProtocol)
+            child_values.update(protocol=protocol, unset_fields=set(child_eval.unset_fields))
+            protocols.append(FGProtocolOptionsProtocol(**child_values))
+        attributes["protocols"] = protocols
         config.protocol_options.append(FGProtocolOptionsProfile(**attributes))

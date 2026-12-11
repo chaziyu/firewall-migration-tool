@@ -4,6 +4,9 @@ from pydantic import BaseModel, Field
 
 
 class FGIPsecPhase1(BaseModel):
+    peertype: str | None = None
+    net_device: str | None = None
+    transport: str | None = None
     name: str
     vdom: str | None = "root"
 

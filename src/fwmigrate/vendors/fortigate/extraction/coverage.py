@@ -6,6 +6,7 @@ from typing import Any, Mapping
 from pydantic import BaseModel
 
 from ..model.source import FGConfig
+from ..section_registry import WAF_CHILD_PATHS
 from .source_inventory import SourceObjectRecord
 
 
@@ -18,6 +19,8 @@ class TypedSourceSpec:
     object_field: str | None = "name"
     filter_field: str | None = None
     filter_value: Any = None
+    child_filter_field: str | None = None
+    child_filter_value: Any = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -34,6 +37,16 @@ TypedSourceIdentityIndex = dict[TypedSourceIdentity, TypedSourceObject]
 _SPECS = (
     TypedSourceSpec("firewall central-snat-map", "central_snat", object_field="policy_id"),
     TypedSourceSpec("system interface", "interfaces"),
+    TypedSourceSpec("system settings", "system_settings", object_field=None),
+    TypedSourceSpec("system ike", "system_ike", object_field=None),
+    *(TypedSourceSpec(f"system ike dh-group-{group}", "system_ike", ("dh_groups",), (), None) for group in range(1, 33)),
+    TypedSourceSpec("system dhcp6 server", "dhcp6_servers", object_field="id"),
+    TypedSourceSpec("system dhcp6 server ip-range", "dhcp6_servers", ("ip_ranges",), ("id",), "id"),
+    TypedSourceSpec("system dhcp6 server prefix-range", "dhcp6_servers", ("prefix_ranges",), ("id",), "id"),
+    TypedSourceSpec("system dhcp6 server options", "dhcp6_servers", ("options",), ("id",), "id"),
+    TypedSourceSpec("system virtual-switch", "virtual_switches"),
+    TypedSourceSpec("system virtual-switch port", "virtual_switches", ("ports",), ("name",)),
+    TypedSourceSpec("system physical-switch", "physical_switches"),
     TypedSourceSpec("system session-helper", "session_helpers", object_field="id"),
     TypedSourceSpec("user nac-policy", "nac_policies", filter_field="source_path", filter_value="user nac-policy"),
     TypedSourceSpec("switch-controller nac-settings", "nac_policies", object_field=None, filter_field="source_path", filter_value="switch-controller nac-settings"),
@@ -82,6 +95,8 @@ _SPECS = (
     TypedSourceSpec("firewall shaping-policy", "shaping_policies", object_field="policy_id"),
     TypedSourceSpec("firewall security-policy", "security_policies", object_field="policy_id"),
     TypedSourceSpec("firewall profile-protocol-options", "protocol_options"),
+    *(TypedSourceSpec(f"firewall profile-protocol-options {proto}", "protocol_options", ("protocols",), ("name",), None, child_filter_field="protocol", child_filter_value=proto)
+      for proto in ("cifs", "dns", "ftp", "http", "imap", "mapi", "nntp", "pop3", "smtp", "ssh")),
     TypedSourceSpec("firewall shaper per-ip-shaper", "per_ip_shapers"),
     TypedSourceSpec("router static", "static_routes", object_field="seq_num", filter_field="address_family", filter_value="ipv4"),
     TypedSourceSpec("router static6", "static_routes", object_field="seq_num", filter_field="address_family", filter_value="ipv6"),
@@ -131,6 +146,12 @@ _SPECS = (
     TypedSourceSpec("firewall profile-group", "profile_groups"),
     TypedSourceSpec("system external-resource", "external_resources"),
     TypedSourceSpec("system ha", "ha_config", object_field=None),
+    TypedSourceSpec("system global", "system_global", object_field=None),
+    TypedSourceSpec("system dns", "system_dns", object_field=None),
+    TypedSourceSpec("system ntp", "system_ntp", object_field=None),
+    TypedSourceSpec("system ntp ntpserver", "system_ntp", ("ntpservers",), (), "id"),
+    TypedSourceSpec("system netflow", "system_netflow", object_field=None),
+    TypedSourceSpec("system netflow collectors", "system_netflow", ("collectors",), (), "id"),
     TypedSourceSpec("system ha ha-mgmt-interfaces", "ha_config", ("ha_mgmt_interfaces",), (), "id"),
     TypedSourceSpec("system snmp sysinfo", "snmp_sysinfo", object_field=None),
     TypedSourceSpec("system snmp community", "snmp_communities", object_field="id"),
@@ -169,12 +190,19 @@ _SPECS = (
     TypedSourceSpec("firewall multicast-policy", "multicast_policies", object_field="policy_id"),
     TypedSourceSpec("router multicast interface", "router_multicast", ("interfaces",), (), "name"),
     TypedSourceSpec("system ipam", "system_ipam", object_field=None),
+    TypedSourceSpec("system ipam pools", "system_ipam", ("pools",)),
+    TypedSourceSpec("system ipam pools exclude", "system_ipam", ("pools", "exclusions"), ("", "name"), "id"),
+    TypedSourceSpec("system ipam rules", "system_ipam", ("rules",)),
     TypedSourceSpec("extender-controller extender", "fortiextenders"),
     TypedSourceSpec("firewall proxy-policy", "proxy_policies", object_field="policy_id"),
+    TypedSourceSpec("firewall proxy-address", "proxy_addresses"),
     TypedSourceSpec("firewall auth-policy", "auth_policies", object_field="policy_id"),
     TypedSourceSpec("firewall shaper traffic-shaper", "traffic_shapers"),
     TypedSourceSpec("firewall ldb-monitor", "ldb_monitors"),
     TypedSourceSpec("antivirus profile", "antivirus_profiles"),
+    TypedSourceSpec("antivirus settings", "antivirus_settings", object_field=None),
+    *(TypedSourceSpec(f"antivirus profile {proto}", "antivirus_profiles", ("protocols",), ("name",), None, child_filter_field="protocol", child_filter_value=proto)
+      for proto in ("http", "ftp", "imap", "pop3", "smtp", "mapi", "nntp", "cifs", "ssh")),
     TypedSourceSpec("webfilter profile", "webfilter_profiles"),
     TypedSourceSpec("webfilter profile ftgd-wf", "webfilter_profiles", ("ftgd_wf",), ("name",), None),
     TypedSourceSpec("webfilter profile ftgd-wf filters", "webfilter_profiles", ("ftgd_filters",), ("name",), "id"),
@@ -207,6 +235,15 @@ _SPECS = (
     TypedSourceSpec("system automation-stitch", "automation_stitches"),
     TypedSourceSpec("system automation-stitch actions", "automation_stitches", ("actions",), ("name",), "id"),
     TypedSourceSpec("webfilter ftgd-local-cat", "webfilter_local_categories"),
+    TypedSourceSpec("webfilter profile web", "webfilter_profiles", ("web_settings",), ("name",), None),
+    TypedSourceSpec("webfilter search-engine", "webfilter_search_engines"),
+    TypedSourceSpec("icap profile", "icap_profiles"),
+    TypedSourceSpec("icap profile icap-headers", "icap_profiles", ("headers",), ("name",), "id"),
+    TypedSourceSpec("virtual-patch profile", "virtual_patch_profiles"),
+    TypedSourceSpec("endpoint-control fctems", "fctems", object_field="id"),
+    TypedSourceSpec("firewall ssh setting", "ssh_settings", object_field=None),
+    TypedSourceSpec("firewall ssh local-ca", "ssh_local_cas"),
+    TypedSourceSpec("firewall ssh local-key", "ssh_local_keys"),
     TypedSourceSpec("webfilter ftgd-local-rating", "webfilter_local_ratings", object_field="url"),
     TypedSourceSpec("webfilter override", "webfilter_overrides", object_field="id"),
     TypedSourceSpec("dnsfilter profile", "dnsfilter_profiles"),
@@ -217,7 +254,9 @@ _SPECS = (
     TypedSourceSpec("file-filter profile rules", "file_filter_profiles", ("rules",), ("name",), "name"),
     TypedSourceSpec("emailfilter profile", "emailfilter_profiles"),
     TypedSourceSpec("voip profile", "voip_profiles"),
+    TypedSourceSpec("voip profile sip", "voip_profiles", ("sip",), ("name",), None),
     TypedSourceSpec("waf profile", "waf_profiles"),
+    *(TypedSourceSpec(path, "waf_profiles", ("children",), ("name",), None, child_filter_field="source_path", child_filter_value=path) for path in WAF_CHILD_PATHS),
     TypedSourceSpec("firewall ssl-ssh-profile", "ssl_ssh_profiles"),
     TypedSourceSpec("firewall ssl-ssh-profile ssl", "ssl_ssh_profiles", ("protocols",), ("name",), None),
     TypedSourceSpec("firewall ssl-ssh-profile https", "ssl_ssh_profiles", ("protocols",), ("name",), None),
@@ -243,6 +282,8 @@ _SPECS = (
     TypedSourceSpec("wireless-controller wtp-profile platform", "wtp_profiles", ("platform_config",), ("name",), None),
     TypedSourceSpec("wireless-controller wids-profile", "wids_profiles"),
     TypedSourceSpec("switch-controller managed-switch", "managed_switches", object_field="switch_id"),
+    TypedSourceSpec("switch-controller security-policy 802-1X", "switch_8021x_policies"),
+    TypedSourceSpec("switch-controller security-policy local-access", "switch_local_access_policies"),
     TypedSourceSpec("switch-controller managed-switch ports", "managed_switches", ("ports",), ("switch_id",), "port_name"),
     TypedSourceSpec("log syslogd setting", "syslog_settings", object_field=None, filter_field="syslog_name", filter_value="syslogd"),
     TypedSourceSpec("log syslogd2 setting", "syslog_settings", object_field=None, filter_field="syslog_name", filter_value="syslogd2"),
@@ -309,6 +350,8 @@ def build_typed_source_inventory(config: FGConfig) -> TypedSourceInventory:
                     children.extend((item, parents) for item in (value if isinstance(value, list) else [value]) if item is not None)
                 models = children
             for model, parents in models:
+                if spec.child_filter_field and getattr(model, spec.child_filter_field, None) != spec.child_filter_value:
+                    continue
                 object_name = _source_id(model, spec.object_field) if spec.object_field else None
                 identity = (getattr(model, "cli_vdom", getattr(model, "vdom", root_vdom)), spec.source_path, object_name, parents)
                 found.append(TypedSourceObject(identity, model))

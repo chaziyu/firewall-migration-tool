@@ -84,6 +84,9 @@ class FGPolicy(BaseModel):
     file_filter_profile: str | None = None
     emailfilter_profile: str | None = None
     waf_profile: str | None = None
+    casb_profile: str | None = None
+    icap_profile: str | None = None
+    virtual_patch_profile: str | None = None
 
     # State / metadata
     status: str | None = None

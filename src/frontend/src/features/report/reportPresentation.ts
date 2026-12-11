@@ -6,6 +6,7 @@ import {
   rowSemanticClass,
   safeValue,
   sensitiveKey,
+  topologyRowIdentity,
   type ReportRow,
 } from './reportFormatting.ts'
 import { writeCsvRows } from './reportCsv.ts'
@@ -27,10 +28,12 @@ export {
   columnWidth,
   compactValue,
   isMonoColumn,
+  interfaceAddressDisplay,
   reportSearchText,
   rowSemanticClass,
   safeValue,
   sensitiveKey,
+  topologyRowIdentity,
   type ReportRow,
 } from './reportFormatting.ts'
 export { csvEscape } from './reportCsv.ts'
@@ -71,6 +74,64 @@ export function interfaceTopologyRows(inventory: ReportRow[], topology: ReportRo
     merged['Source section'] = row['Source section']
     return merged
   })
+}
+
+export function interfaceTopologyViewRows(
+  allowedRows: ReportRow[],
+  matchingRows: ReportRow[],
+  options: { searching: boolean; collapsedIds: Set<string>; sortKey?: string | null; ascending?: boolean },
+): ReportRow[] {
+  const rowIndexes = new Map(allowedRows.map((row, index) => [row, index]))
+  const rowId = (row: ReportRow) => topologyRowIdentity(row, rowIndexes.get(row) ?? 0)
+  const allIds = new Map(allowedRows.map((row) => [rowId(row), row]))
+  const visibleIds = new Set(matchingRows.map(rowId))
+  if (options.searching) {
+    for (const row of matchingRows) {
+      let parentId = typeof row.topology_parent_id === 'string' ? row.topology_parent_id : null
+      while (parentId && allIds.has(parentId) && !visibleIds.has(parentId)) {
+        visibleIds.add(parentId)
+        const parent = allIds.get(parentId)!
+        parentId = typeof parent.topology_parent_id === 'string' ? parent.topology_parent_id : null
+      }
+    }
+  }
+  const candidates = allowedRows.filter((row, index) => visibleIds.has(topologyRowIdentity(row, index)))
+  const candidateIds = new Set(candidates.map(rowId))
+  const children = new Map<string, ReportRow[]>()
+  for (const row of candidates) {
+    const parentId = typeof row.topology_parent_id === 'string' ? row.topology_parent_id : ''
+    const group = children.get(parentId) ?? []
+    group.push(row)
+    children.set(parentId, group)
+  }
+  const collator = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' })
+  const compare = (left: ReportRow, right: ReportRow) => {
+    const key = options.sortKey
+    if (!key) return 0
+    const text = (row: ReportRow) => {
+      const value = row[key]
+      return value == null ? '' : typeof value === 'object' ? cellSummary(value) : String(value)
+    }
+    const a = text(left)
+    const b = text(right)
+    const aNumber = a === '' ? Number.NaN : Number(a)
+    const bNumber = b === '' ? Number.NaN : Number(b)
+    const order = !Number.isNaN(aNumber) && !Number.isNaN(bNumber) ? aNumber - bNumber : collator.compare(a, b)
+    return order * (options.ascending === false ? -1 : 1)
+  }
+  const ordered: ReportRow[] = []
+  const visit = (siblings: ReportRow[]) => {
+    if (options.sortKey) siblings.sort(compare)
+    for (const row of siblings) {
+      const id = rowId(row)
+      ordered.push(row)
+      if (!options.searching && options.collapsedIds.has(id)) continue
+      visit(children.get(id) ?? [])
+    }
+  }
+  const roots = candidates.filter((row) => !candidateIds.has(String(row.topology_parent_id ?? '')))
+  visit(roots.length ? roots : candidates)
+  return ordered
 }
 
 export function reportCounts(data: { summary?: ReportRow; sections?: ReportRow }) {
@@ -291,6 +352,8 @@ export function rowColumns(rows: ReportRow[], subsection = '', vendor = '') {
         || key === 'review'
         || key === 'unset_fields'
         || (subsection === 'interface_topology' && key === 'display_name')
+        || (subsection === 'interface_topology' && ['topology_id', 'topology_parent_id', 'topology_child_count', 'topology_depth'].includes(key))
+        || key === 'hierarchy_parent_index'
         || (vendor === 'palo_alto' && key === 'policy_id')
         || (subsection !== 'source_inventory' && (key === 'cli_vdom' || key === 'cli_scope'))
         || sensitiveKey(key, row[key])
@@ -301,7 +364,7 @@ export function rowColumns(rows: ReportRow[], subsection = '', vendor = '') {
   const keys = [...seen]
   if (!keys.length && rows.length) return ['Source section']
   const identity = vendor === 'palo_alto' && PANOS_COLUMNS[subsection] || (subsection === 'interface_topology'
-    ? ['name', 'display_name', 'vdom', 'domain_id', 'device_name', 'device_id', 'scope', 'kind', 'role', 'ip', 'vlanid', 'zone', 'virtual_routers', 'vrf', 'status', 'issues', 'prefix', 'parent', 'members', 'aggregate', 'physical_interfaces', 'path', 'topology_path']
+    ? ['name', 'display_name', 'alias', 'description', 'vdom', 'domain_id', 'device_name', 'device_id', 'scope', 'kind', 'role', 'ip', 'vlanid', 'security_zone', 'sdwan_zone', 'vrf', 'status', 'issues', 'topology_issues', 'prefix', 'parent', 'members', 'aggregate', 'physical_interfaces', 'path', 'topology_path', 'topology_id', 'topology_parent_id', 'topology_child_count', 'topology_depth']
     : vendor === 'fortigate' && FORTIGATE_COLUMNS[subsection]
     || vendor === 'cisco_ftd' && CISCO_FTD_COLUMNS[subsection]
     || vendor === 'checkpoint' && CHECKPOINT_COLUMNS[subsection]
@@ -311,6 +374,10 @@ export function rowColumns(rows: ReportRow[], subsection = '', vendor = '') {
 const INTERFACE_DEFAULT_COLUMNS = new Set([
   'name', 'vdom', 'domain_id', 'device_name', 'device_id', 'scope',
   'kind', 'role', 'ip', 'vlanid', 'zone', 'virtual_routers', 'vrf', 'status', 'issues',
+])
+const FORTIGATE_INTERFACE_DEFAULT_COLUMNS = new Set([
+  'name', 'alias', 'description', 'vdom', 'domain_id', 'device_name', 'device_id', 'scope',
+  'kind', 'ip', 'vlanid', 'security_zone', 'sdwan_zone', 'status', 'issues', 'topology_issues',
 ])
 function shouldHideRootOnlyVdom(rows: ReportRow[]): boolean {
   if (!rows.length) return false
@@ -329,7 +396,10 @@ export function defaultColumns(rows: ReportRow[], subsection = '', vendor = '', 
   const hideRootVdom = shouldHideRootOnlyVdom(rows)
   const filterVdom = (list: string[]) => (hideRootVdom ? list.filter((key) => key !== 'vdom') : list)
   if (vendor === 'palo_alto' && PANOS_COLUMNS[subsection]) return filterVdom(columns.filter((key) => PANOS_COLUMNS[subsection].includes(key)))
-  if (subsection === 'interface_topology') return filterVdom(columns.filter((key) => INTERFACE_DEFAULT_COLUMNS.has(key)))
+  if (subsection === 'interface_topology') {
+    const preferredInterfaces = vendor === 'fortigate' ? FORTIGATE_INTERFACE_DEFAULT_COLUMNS : INTERFACE_DEFAULT_COLUMNS
+    return filterVdom(columns.filter((key) => preferredInterfaces.has(key)))
+  }
   const preferred = vendor === 'fortigate' ? FORTIGATE_COLUMNS[subsection]
     : vendor === 'cisco_ftd' ? CISCO_FTD_COLUMNS[subsection]
       : vendor === 'checkpoint' ? CHECKPOINT_COLUMNS[subsection]
@@ -350,7 +420,7 @@ export function detailGroups(row: ReportRow, subsection = '', vendor = '') {
   const empty: Array<[string, unknown]> = []
   const groups = definitions.map(([title, keys]) => ({
     title, fields: keys.flatMap((key): Array<[string, unknown]> => {
-      if (used.has(key) || !Object.hasOwn(row, key) || sensitiveKey(key, row[key]) || (vendor === 'palo_alto' && key === 'policy_id')) return []
+      if (used.has(key) || !Object.hasOwn(row, key) || sensitiveKey(key, row[key]) || (subsection === 'interface_topology' && ['topology_id', 'topology_parent_id', 'topology_child_count', 'topology_depth', 'hierarchy_parent_index'].includes(key)) || (vendor === 'palo_alto' && key === 'policy_id')) return []
       used.add(key)
       const value = safeValue(row[key], key)
       if (value == null || value === '' || (typeof value === 'object' && Object.keys(value).length === 0)) { empty.push([key, value]); return [] }

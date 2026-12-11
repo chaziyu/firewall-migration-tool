@@ -3,7 +3,10 @@ import unittest
 from fwmigrate.vendors.fortigate.derived import build_derived_views
 from fwmigrate.vendors.fortigate.extraction.extractor import extract_fortigate_config
 from fwmigrate.vendors.fortigate.model.interface import FGInterface
+from fwmigrate.vendors.fortigate.model.priority_sections import FGVirtualSwitch, FGVirtualSwitchPort
+from fwmigrate.vendors.fortigate.model.sdwan import FGSDWAN, FGSDWANMember
 from fwmigrate.vendors.fortigate.model.source import FGConfig
+from fwmigrate.vendors.fortigate.model.zone import FGZone
 from fwmigrate.vendors.fortigate.parser import parse_fortigate_config
 from fwmigrate.vendors.fortigate.relationships.interface_topology import build_interface_topology
 from fwmigrate.vendors.fortigate.relationships.references import build_reference_index
@@ -27,6 +30,41 @@ end
 '''
 
 class InterfaceTopologyTest(unittest.TestCase):
+    def test_hierarchy_memberships_resolve_in_scope_and_preserve_uncertain_edges(self):
+        config = FGConfig(
+            interfaces=[
+                FGInterface(name="agg1", type="aggregate", members=["port1", "conflicted"]),
+                FGInterface(name="port1"),
+                FGInterface(name="users.20", type="vlan", interface="port1"),
+                FGInterface(name="switch1"),
+                FGInterface(name="port3"),
+                FGInterface(name="conflicted", interface="switch1"),
+                FGInterface(name="agg1", vdom="branch"),
+                FGInterface(name="missing-child", interface="absent"),
+                FGInterface(name="duplicate"), FGInterface(name="duplicate"),
+                FGInterface(name="ambiguous-child", interface="duplicate"),
+                FGInterface(name="cycle-a", interface="cycle-b"),
+                FGInterface(name="cycle-b", interface="cycle-a"),
+            ],
+            virtual_switches=[FGVirtualSwitch(name="switch1", vdom="root", ports=[FGVirtualSwitchPort(name="port3")])],
+            zones=[FGZone(name="inside", vdom="root", members=["port1"])],
+            sdwans=[FGSDWAN(vdom="root", members=[FGSDWANMember(interface="port1", zone="wan-zone")])],
+        )
+        topology = build_interface_topology(config)
+        by_key = {(entry.vdom, entry.name): entry for entry in topology.interfaces if entry.name not in {"duplicate"}}
+        port1 = by_key[("root", "port1")]
+        self.assertEqual(("agg1", 0), (port1.hierarchy_parent, port1.hierarchy_parent_index))
+        self.assertEqual(("inside",), port1.security_zones)
+        self.assertEqual(("wan-zone",), port1.sdwan_zones)
+        self.assertEqual(("port1", 1), (by_key[("root", "users.20")].hierarchy_parent, by_key[("root", "users.20")].hierarchy_parent_index))
+        self.assertEqual(("switch1", 3), (by_key[("root", "port3")].hierarchy_parent, by_key[("root", "port3")].hierarchy_parent_index))
+        self.assertIsNone(by_key[("root", "conflicted")].hierarchy_parent)
+        self.assertTrue(any("multiple topology parents" in issue.lower() for issue in by_key[("root", "conflicted")].issues))
+        self.assertIsNone(by_key[("branch", "agg1")].hierarchy_parent)
+        self.assertTrue(any("not found" in issue for issue in by_key[("root", "missing-child")].issues))
+        self.assertTrue(any("ambiguous" in issue for issue in by_key[("root", "ambiguous-child")].issues))
+        self.assertTrue(any("cycle" in issue.lower() for issue in by_key[("root", "cycle-a")].issues + by_key[("root", "cycle-b")].issues))
+
     def test_repeated_interface_edits_evaluate_as_one_source_object(self):
         extracted = extract_fortigate_config(
             parse_fortigate_config('''config system interface

@@ -12,7 +12,7 @@ export const FORTIGATE_CORE_WIFI_SWITCH_TABS = [
 
 const SECTION_KEYS: Record<string, string[]> = {
   'Policies & NAT': [
-    'policies', 'security_policies', 'security_rules', 'default_security_rules',
+    'policies', 'proxy_addresses', 'security_policies', 'security_rules', 'default_security_rules',
     'nat', 'nat_rules', 'translations', 'central_snat', 'vips', 'vip_groups', 'ip_pools', 'dos_policies', 'dos_policy_anomalies', 'shaping_policies',
     'proxy_policies', 'auth_policies', 'local_in_policies', 'access_control_policies', 'access_rules',
     'sdwan_rules', 'qos_rules', 'pbf_rules', 'decryption_rules',
@@ -29,7 +29,7 @@ const SECTION_KEYS: Record<string, string[]> = {
     'session_helpers', 'external_resources', 'firewall_regions', 'vendor_macs',
   ],
   'Interfaces & Network': [
-    'interfaces', 'interface_topology', 'sdwan', 'interface_imports', 'zones', 'vlans', 'virtual_wires',
+    'interfaces', 'interface_topology', 'sdwan', 'system_netflow', 'system_ipam', 'interface_imports', 'zones', 'vlans', 'virtual_wires',
     'routes', 'static_routes', 'routing_instances', 'virtual_routers', 'logical_routers',
     'router_settings', 'router_bgp', 'router_ospf', 'router_ospf6', 'router_rip',
     'policy_routes', 'prefix_lists', 'route_maps', 'aspath_lists', 'community_lists', 'router_multicast', 'multicast_addresses', 'multicast_policies',
@@ -38,7 +38,7 @@ const SECTION_KEYS: Record<string, string[]> = {
   ],
   'Security Profiles': [
     'security_profile_groups', 'profile_groups', 'vulnerability_profiles', 'ips_sensors', 'ips_settings',
-    'antivirus_profiles', 'anti_spyware_profiles', 'webfilter_profiles', 'urlfilter_tables',
+    'antivirus_profiles', 'antivirus_settings', 'anti_spyware_profiles', 'webfilter_profiles', 'urlfilter_tables',
     'webfilter_local_categories', 'webfilter_local_ratings', 'webfilter_overrides',
     'dnsfilter_profiles', 'dns_domain_filter_tables', 'application_lists', 'file_filter_profiles', 'emailfilter_profiles',
     'voip_profiles', 'waf_profiles', 'ssl_ssh_profiles', 'dlp_profiles', 'dlp_dependencies',
@@ -66,6 +66,7 @@ const SECTION_KEYS: Record<string, string[]> = {
   ],
   'WiFi & Switch': [
     ...FORTIGATE_CORE_WIFI_SWITCH_TABS,
+    'switch_8021x_policies', 'switch_local_access_policies',
     'switch_lldp_profiles', 'switch_qos_policies', 'switch_vlan_policies',
   ],
   'System & Logs': [

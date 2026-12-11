@@ -126,7 +126,7 @@ def test_ha_monitor_router_and_uuid_only_rules_keep_separate_coverage_and_eviden
     coverage = {item.domain: item for item in analysis.accounting.coverage}
     assert (coverage["virtual_router"].source_records, coverage["virtual_router"].typed_objects) == (1, 1)
     assert (coverage["ha_path_monitor_virtual_router"].source_records,
-            coverage["ha_path_monitor_virtual_router"].typed_objects) == (1, 0)
+            coverage["ha_path_monitor_virtual_router"].typed_objects) == (1, 1)
 
     records = {row.name: row for row in analysis.config.source_inventory}
     assert analysis.accounting.inventory_status(records["uuid-pbf"]) == "EXTRACTED"
@@ -178,7 +178,7 @@ def test_nested_security_profile_rules_and_ipsec_gateway_refs_match_owner_scope_
       </ike-gateway></auto-key></entry></ipsec></tunnel></network><vsys>
         <entry name='vsys1'><profiles>
           <vulnerability><entry name='vuln'><rules>
-            <entry name='sig-repeat'><severity><member>high</member></severity><cve><member>CVE-2099-1234</member></cve></entry>
+            <entry name='sig-repeat'><severity><member>high</member></severity><cve><member>CVE-2099-1234</member></cve><future>preserve</future></entry>
             <entry name='sig-repeat'><severity><member>medium</member></severity></entry>
           </rules></entry></vulnerability>
           <spyware><entry name='spy'><rules>
@@ -218,3 +218,176 @@ def test_nested_security_profile_rules_and_ipsec_gateway_refs_match_owner_scope_
     assert accounting.inventory_status(vuln_rows[1]) == "SOURCE_ONLY"
     assert accounting.inventory_status(spyware_rows[1]) == "SOURCE_ONLY"
     assert accounting.inventory_status(gateway_rows[1]) == "SOURCE_ONLY"
+
+
+def test_routing_ipsec_and_interface_nested_accounting_preserves_unknown_and_unmatched_rows():
+    source = """<config><devices><entry name='fw'><network>
+      <virtual-router><entry name='vr'><protocol><redist-profile>
+        <entry name='dup'><priority>1</priority><future-redist>keep</future-redist></entry>
+        <entry name='dup'><priority>2</priority></entry>
+      </redist-profile></protocol><routing-table><ip><static-route>
+        <entry name='route'><destination>0.0.0.0/0</destination><path-monitor><monitor-destinations>
+          <entry name='target'><source>198.51.100.1</source><destination>198.51.100.2</destination><future-target>keep</future-target></entry>
+          <entry name='target'><destination>198.51.100.3</destination></entry>
+        </monitor-destinations></path-monitor></entry>
+      </static-route></ip></routing-table></entry></virtual-router>
+      <tunnel><ipsec><entry name='vpn-a'><auto-key><proxy-id><entry name='dup'><local>10.0.0.0/24</local><remote>10.1.0.0/24</remote><future-proxy>keep</future-proxy></entry></proxy-id></auto-key></entry>
+        <entry name='vpn-b'><auto-key><proxy-id><entry name='dup'><local>10.2.0.0/24</local><remote>10.3.0.0/24</remote></entry></proxy-id></auto-key></entry></ipsec></tunnel>
+      <interface><aggregate-ethernet><entry name='ae1'><layer3><units><entry name='ae1.10'><ip><entry name='192.0.2.1/24'/></ip></entry></units></layer3></entry></aggregate-ethernet>
+        <tunnel><units><entry name='tunnel.10.1'><ip><entry name='192.0.2.2/24'/></ip></entry></units></tunnel></interface>
+      </network></entry></devices></config>"""
+    analysis = PaloAltoSourceReporter().analyze_source(source)
+    records = analysis.config.source_inventory
+    accounting = analysis.accounting
+    child_records = [row for row in records if row.source_path.endswith((
+        "redist-profile/entry", "monitor-destinations/entry", "proxy-id/entry", "proxy-id-v6/entry", "ip/entry"))]
+    assert len(child_records) == 8
+    statuses = [accounting.inventory_status(row) for row in child_records]
+    assert statuses.count("PARTIAL") == 3
+    assert statuses.count("EXTRACTED") == 5
+
+    coverage = {item.domain: item for item in accounting.coverage}
+    assert coverage["redistribution_profile"].source_records == coverage["redistribution_profile"].typed_objects == 2
+    assert coverage["route_path_monitor_target"].source_records == coverage["route_path_monitor_target"].typed_objects == 2
+    assert coverage["ipsec_proxy_id"].source_records == coverage["ipsec_proxy_id"].typed_objects == 2
+    assert coverage["interface_ipv4_address"].source_records == coverage["interface_ipv4_address"].typed_objects == 2
+
+    unmatched = next(row for row in child_records if row.source_path.endswith("proxy-id/entry") and row.source_ancestry[-2][2] == 0)
+    analysis.config.ipsec_tunnels[0].proxy_ids.clear()
+    refreshed = build_source_accounting(analysis.config, analysis.derived)
+    assert refreshed.inventory_status(unmatched) == "SOURCE_ONLY"
+
+    preview = build_panos_preview(analysis)
+    preview_coverage = {item["domain"]: item for item in preview["extraction_coverage"]}
+    assert preview_coverage["ipsec_proxy_id"]["source_records"] == 2
+    output = BytesIO()
+    export_panos_excel(analysis, output, profile="full")
+    output.seek(0)
+    rows = list(load_workbook(output, read_only=True, data_only=True)["Extraction Coverage"].values)
+    assert any("ipsec_proxy_id" in str(row) and 2 in row for row in rows)
+
+
+def test_management_service_routes_are_typed_scoped_and_reported_without_defaults():
+    source = """<config><devices>
+      <entry name='fw-a'><deviceconfig><system><route><service>
+        <entry name='internet'><destination>198.51.100.10</destination><interface>ethernet1/1</interface></entry>
+        <entry name='updates'><source>192.0.2.10</source><future-setting>retain</future-setting></entry>
+      </service></route></system></deviceconfig></entry>
+      <entry name='fw-b'><deviceconfig><system><route><service>
+        <entry name='internet'><interface>ethernet1/2</interface></entry>
+      </service></route></system></deviceconfig></entry>
+    </devices></config>"""
+    analysis = PaloAltoSourceReporter().analyze_source(source)
+    config = analysis.config
+    assert len(config.system_settings) == 2
+    assert [route.name for item in config.system_settings for route in item.service_routes] == ["internet", "updates", "internet"]
+    assert config.system_settings[1].service_routes[0].settings == {"interface": "ethernet1/2"}
+    assert "service" in config.system_settings[0].route
+
+    route_rows = [row for row in config.source_inventory if row.source_path.endswith("deviceconfig/system/route/service/entry")]
+    assert len(route_rows) == 3
+    assert all(analysis.accounting.inventory_status(row) == "EXTRACTED" for row in route_rows)
+    coverage = next(row for row in analysis.accounting.coverage if row.domain == "management_service_route")
+    assert (coverage.source_records, coverage.typed_objects) == (3, 3)
+
+    preview = build_panos_preview(analysis)
+    settings = preview["sections"]["system_settings"]
+    assert settings[1]["service_routes"][0]["settings"] == {"interface": "ethernet1/2"}
+    output = BytesIO()
+    export_panos_excel(analysis, output, profile="full")
+    output.seek(0)
+    book = load_workbook(output, read_only=True, data_only=True)
+    sheet_rows = list(book["System Settings"].values)
+    headers = next(row for row in sheet_rows if "Name" in row)
+    assert "Service Routes" in headers
+    column = headers.index("Service Routes")
+    routes_cell = next(row[column] for row in sheet_rows if len(row) > column and "internet" in str(row[column]))
+    assert "198.51.100.10" in str(routes_cell)
+
+
+def test_pbf_ike_and_interface_fields_are_exposed_and_secret_safe():
+    source = """<config><devices><entry name='fw'><network><ike><gateway><entry name='ike-a'>
+      <peer-address><fqdn>vpn.example</fqdn></peer-address><local-id><type>ipaddr</type><id>192.0.2.1</id></local-id>
+      <peer-id><type>fqdn</type><id>peer.example</id></peer-id>
+      <authentication><pre-shared-key><key>secret-value-must-not-appear</key></pre-shared-key><future-auth>retain</future-auth></authentication>
+      <protocol><version>ikev2</version><ikev2><ike-crypto-profile>strong</ike-crypto-profile></ikev2></protocol>
+    </entry></gateway></ike><interface><aggregate-ethernet><entry name='ae1'><layer3><ip><entry name='192.0.2.2/24'/></ip><future-l3>retain</future-l3></layer3></entry></aggregate-ethernet></interface>
+    <vsys><entry name='vsys1'><rulebase><pbf><rules><entry name='pbf-a'>
+      <from><zone><member>trust</member></zone><interface><member>ethernet1/1</member></interface></from>
+      <action><forward><egress-interface>ethernet1/2</egress-interface><nexthop><ip-address>198.51.100.1</ip-address></nexthop>
+        <monitor><enable>yes</enable><profile>monitor-a</profile><ip-address>198.51.100.2</ip-address></monitor><future-forward>retain</future-forward>
+      </forward></action><enforce-symmetric-return><yes/></enforce-symmetric-return>
+    </entry></rules></pbf></rulebase></entry></vsys></network></entry></devices></config>"""
+    analysis = PaloAltoSourceReporter().analyze_source(source)
+    gateway = analysis.config.ike_gateways[0]
+    assert (gateway.peer_address_type, gateway.peer_address) == ("fqdn", "vpn.example")
+    assert (gateway.local_id_type, gateway.local_id, gateway.peer_id_type, gateway.peer_id) == (
+        "ipaddr", "192.0.2.1", "fqdn", "peer.example")
+    assert gateway.authentication_method == "pre-shared-key"
+    assert gateway.pre_shared_key_configured is True
+    assert gateway.raw_extra["authentication"]["future-auth"] == "retain"
+    assert "secret-value-must-not-appear" not in str(analysis.config.model_dump())
+    ike_record = next(row for row in analysis.config.source_inventory if row.name == "ike-a")
+    assert analysis.accounting.inventory_status(ike_record) == "PARTIAL"
+
+    pbf = analysis.config.pbf_rules[0]
+    assert (pbf.from_zones, pbf.from_interfaces, pbf.egress_interface) == (["trust"], ["ethernet1/1"], "ethernet1/2")
+    assert (pbf.nexthop_type, pbf.nexthop) == ("ip-address", "198.51.100.1")
+    assert pbf.forwarding_monitor == {"enable": "yes", "profile": "monitor-a", "ip-address": "198.51.100.2"}
+    assert pbf.raw_extra["action"]["forward"]["future-forward"] == "retain"
+    assert analysis.config.interfaces[0].raw_extra["layer3"]["future-l3"] == "retain"
+    assert analysis.accounting.inventory_status(next(row for row in analysis.config.source_inventory if row.name == "pbf-a")) == "PARTIAL"
+    assert analysis.accounting.inventory_status(next(row for row in analysis.config.source_inventory if row.name == "ae1")) == "PARTIAL"
+
+    preview = build_panos_preview(analysis)
+    preview_pbf = preview["sections"]["pbf_rules"][0]
+    assert preview_pbf["forwarding_monitor"] == pbf.forwarding_monitor
+    output = BytesIO()
+    export_panos_excel(analysis, output, profile="full")
+    output.seek(0)
+    book = load_workbook(output, read_only=True, data_only=True)
+    pbf_rows = list(book["PBF Rules"].values)
+    pbf_headers = next(row for row in pbf_rows if "Name" in row)
+    assert "Forwarding Monitor" in pbf_headers and "Nexthop Type" in pbf_headers
+
+
+def test_globalprotect_nested_entries_and_custom_application_signature_keep_scope_and_evidence():
+    source = """<config><shared><application><entry name='custom-a'>
+      <category>business-systems</category><signature><standard><entry name='sig-a'><pattern>host:x</pattern><future-signature>retain</future-signature></entry></standard></signature>
+    </entry></application></shared><devices>
+      <entry name='fw-a'><network><global-protect>
+        <gateway><entry name='same'><client-auth><entry name='auth'><os>Windows</os><authentication-profile>ldap</authentication-profile></entry></client-auth>
+          <remote-user-tunnel-configs><entry name='tunnel'><ip-pools><member>10.1.0.0/24</member></ip-pools><split-tunneling><include-domains><list><entry name='corp.example'/></list></include-domains><exclude-access-route><member>10.2.0.0/24</member></exclude-access-route></split-tunneling></entry></remote-user-tunnel-configs>
+        </entry></gateway>
+        <portal><entry name='portal'><portal-config><client-config><configs><entry name='config'><gateways><entry><gateway-type>external</gateway-type><gateway>gw.example</gateway><priority>1</priority></entry></gateways><app-configuration><future-app-setting>retain</future-app-setting></app-configuration></entry></configs></client-config></portal-config></entry></portal>
+      </global-protect></network></entry>
+      <entry name='fw-b'><network><global-protect><gateway><entry name='same'><client-auth><entry name='auth'><os>mac</os><authentication-profile>radius</authentication-profile></entry></client-auth>
+        <remote-user-tunnel-configs><entry name='tunnel'><ip-pools><member>10.3.0.0/24</member></ip-pools></entry></remote-user-tunnel-configs>
+      </entry></gateway></global-protect></network></entry>
+    </devices></config>"""
+    analysis = PaloAltoSourceReporter().analyze_source(source)
+    assert len(analysis.config.globalprotect_gateways) == 2
+    assert analysis.config.globalprotect_gateways[0].remote_user_tunnels[0].ip_pools == ["10.1.0.0/24"]
+    portal = analysis.config.globalprotect_portals[0]
+    assert portal.client_configs[0].gateways[0].gateway == "gw.example"
+    assert portal.client_configs[0].app_configuration["future-app-setting"] == "retain"
+
+    scoped = [row for row in analysis.config.source_inventory if row.source_path.endswith((
+        "client-auth/entry", "remote-user-tunnel-configs/entry", "client-config/configs/entry", "gateways/entry"))]
+    assert len(scoped) == 6
+    assert all(analysis.accounting.inventory_status(row) == "EXTRACTED" for row in scoped)
+    app = analysis.config.custom_applications[0]
+    assert app.signature["standard"]["entry"]["pattern"] == "host:x"
+    assert app.signature["standard"]["entry"]["future-signature"] == "retain"
+    assert "signature" not in app.raw_extra
+    signature_record = next(row for row in analysis.config.source_inventory if row.source_path.endswith("signature/standard/entry"))
+    assert analysis.accounting.inventory_status(signature_record) == "SOURCE_ONLY"
+    preview = build_panos_preview(analysis)
+    assert preview["sections"]["applications"][0]["signature"] == app.signature
+    assert preview["sections"]["globalprotect_portals"][0]["client_configs"][0]["gateways"][0]["gateway"] == "gw.example"
+    output = BytesIO()
+    export_panos_excel(analysis, output, profile="full")
+    output.seek(0)
+    book = load_workbook(output, read_only=True, data_only=True)
+    assert "Signature" in next(row for row in book["Custom Applications"].values if "Name" in row)
+    assert any("gw.example" in str(value) for row in book["GP Portal Gateway Entries"].values for value in row)

@@ -19,7 +19,7 @@ class FGDLPRecord(BaseModel):
     dictionary: str | None = None
     count: int | None = None
     data_type: str | None = None
-    file_type: list[int] = Field(default_factory=list)
+    file_type: list[int | str] = Field(default_factory=list)
     filter_type: str | None = None
     pattern: str | None = None
     verify: str | None = None

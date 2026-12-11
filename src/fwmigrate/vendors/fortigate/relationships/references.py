@@ -10,11 +10,23 @@ from ..fortios.predefined_services import (
 from ..model.source import FGConfig
 
 
+def resolve_ipam_pool(ipam, name):
+    if not name:
+        return None
+    matches = [pool for pool in ipam.pools if pool.name == name]
+    if len(matches) == 1:
+        return "MATCHED"
+    if len(matches) > 1:
+        return "AMBIGUOUS"
+    return "Missing from source (backup may be incomplete)"
+
+
 class ReferenceKind(str, Enum):
     INTERFACE = "interface"
     ZONE = "zone"
 
     ADDRESS = "address"
+    PROXY_ADDRESS = "proxy_address"
     ADDRESS6 = "address6"
     ADDRESS_GROUP = "address_group"
     ADDRESS_GROUP6 = "address_group6"
@@ -422,6 +434,7 @@ def build_reference_index(
     _add_named(index, ReferenceKind.IP_POOL6, config.ip_pools6)
 
     _add_named(index, ReferenceKind.LOCAL_USER, config.local_users)
+    _add_named(index, ReferenceKind.PROXY_ADDRESS, config.proxy_addresses)
     _add_named(
         index,
         ReferenceKind.USER_GROUP,
@@ -533,6 +546,37 @@ def resolve_scoped_reference(
         return "Ambiguous", None
     target = index.get(kind, vdom=vdom, name=name)
     return ("Resolved", target) if target is not None else ("Missing", None)
+
+
+def resolve_switch_8021x_refs(index: ReferenceIndex, policy) -> dict[str, Any]:
+    if policy.vdom is None:
+        return {"user_groups": {name: "Scope not established" for name in policy.user_group},
+                "vlans": {name: "Scope not established" for name in (policy.guest_vlan, policy.auth_fail_vlan, policy.authserver_timeout_vlan) if name}}
+    def resolve(kind, name):
+        status, target = resolve_scoped_reference(index, kind=kind, vdom=policy.vdom, name=name)
+        if status == "Missing":
+            return "Missing from source (backup may be incomplete)"
+        if kind == ReferenceKind.INTERFACE and status == "Resolved" and not (getattr(target, "vlanid", None) is not None or getattr(target, "type", None) == "vlan"):
+            return "Target type not verified"
+        return status
+    return {"user_groups": {name: resolve(ReferenceKind.USER_GROUP, name) for name in policy.user_group},
+            "vlans": {name: resolve(ReferenceKind.INTERFACE, name) for name in (policy.guest_vlan, policy.auth_fail_vlan, policy.authserver_timeout_vlan) if name}}
+
+
+def resolve_proxy_address_refs(index: ReferenceIndex, policy) -> dict[str, Any]:
+    def resolve(name, kinds):
+        if policy.vdom is None:
+            return "Scope not established"
+        results = [resolve_scoped_reference(index, kind=kind, vdom=policy.vdom, name=name)[0] for kind in kinds]
+        if "Ambiguous" in results or results.count("Resolved") > 1:
+            return "Ambiguous"
+        if "Resolved" in results or index.resolve_any(vdom=policy.vdom, name=name, kinds=kinds):
+            return "Resolved"
+        return "Missing from source (backup may be incomplete)"
+    src_kinds = (ReferenceKind.ADDRESS, ReferenceKind.ADDRESS_GROUP, ReferenceKind.PROXY_ADDRESS)
+    dst_kinds = (*src_kinds, ReferenceKind.VIP, ReferenceKind.VIP_GROUP)
+    return {"srcaddr": {name: resolve(name, src_kinds) for name in policy.srcaddr},
+            "dstaddr": {name: resolve(name, dst_kinds) for name in policy.dstaddr}}
 
 
 def index_dns_domain_filter_tables(config: FGConfig) -> dict[tuple[str, int | None], list[Any]]:
@@ -999,8 +1043,8 @@ def collect_broken_references(
         for field, names, kinds in (
             ("srcintf", proxy.srcintf, policy_interface_like),
             ("dstintf", proxy.dstintf, policy_interface_like),
-            ("srcaddr", proxy.srcaddr, ipv4_address_like),
-            ("dstaddr", proxy.dstaddr, destination_address_like),
+            ("srcaddr", proxy.srcaddr, (*ipv4_address_like, ReferenceKind.PROXY_ADDRESS)),
+            ("dstaddr", proxy.dstaddr, (*destination_address_like, ReferenceKind.PROXY_ADDRESS)),
             ("srcaddr6", proxy.srcaddr6, ipv6_address_like),
             ("dstaddr6", proxy.dstaddr6, ipv6_address_like),
             ("service", proxy.service, service_like),
