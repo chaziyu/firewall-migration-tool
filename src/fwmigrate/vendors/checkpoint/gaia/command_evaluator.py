@@ -254,15 +254,15 @@ def _merge(target: GaiaEvaluation, source: GaiaEvaluation) -> None:
                 if current is None:
                     target.values[key].append(subnet)
                     continue
-                for field, field_value in subnet.items():
-                    if field in {"included_pools", "excluded_pools"}:
-                        pools = current.setdefault(field, [])
+                for subnet_key, field_value in subnet.items():
+                    if subnet_key in {"included_pools", "excluded_pools"}:
+                        pools = current.setdefault(subnet_key, [])
                         for pool in field_value:
                             match = next((item for item in pools if item.get("start") == pool.get("start") and item.get("end") == pool.get("end")), None)
                             if match is None: pools.append(pool)
                             else: match.update(pool)
                     else:
-                        current[field] = field_value
+                        current[subnet_key] = field_value
             continue
         if isinstance(value, list) and isinstance(target.values.get(key), list):
             target.values[key].extend(item for item in value if item not in target.values[key])
