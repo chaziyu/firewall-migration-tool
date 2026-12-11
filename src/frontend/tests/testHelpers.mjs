@@ -115,6 +115,11 @@ export function createHookHarness() {
 export function createSourceReportMocks(hooks, overrides = {}) {
   const { getEvidenceIdentity } = loadCjs('../src/features/source/sourceApi.ts', {
     '../../api/client': {},
+    '../../utils/desktop': { getDesktopApi: () => null },
+    '../../api/transports/ipc.ts': {
+      isDesktopIpcTransportActive: () => false,
+      runDesktopIpcTask: async () => { throw new Error('Desktop IPC is unavailable in this test') },
+    },
     '../migration/pairApi': {},
   })
   const DataTable = loadCjs('../src/components/common/DataTable.tsx', {
@@ -173,6 +178,7 @@ export function createSourceReportMocks(hooks, overrides = {}) {
     '../../components/common/LoadingState': {},
     '../../components/common/Toast': { Toast: 'Toast' },
     '../../context/useWorkspace': { useWorkspaceOptional: () => null },
+    '../../api/transports/ipc.ts': { isDesktopIpcTransportActive: () => false },
     ...overrides,
     '../source/sourceApi': {
       getEvidenceIdentity,

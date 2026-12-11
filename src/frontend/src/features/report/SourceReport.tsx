@@ -1,6 +1,7 @@
 import { useDeferredValue, useEffect, useMemo, useRef, useState } from 'react'
 import type { LifecycleCardData, PmChecklistResponse, SecurityAuditResponse, SourcePreviewData, SslToIpsecResponse } from '../source/types'
 import { fetchPreviewSection, fetchSecurityAudit, getEvidenceIdentity } from '../source/sourceApi'
+import { isDesktopIpcTransportActive } from '../../api/transports/ipc.ts'
 import { activeSubsection, applianceHeroInfo, asRecord, asRows, downloadCsvRows, extendedSystemOverviewItems, FORTIGATE_CORE_WIFI_SWITCH_TABS, haOverviewInfo, interfaceTopologyRows, interfaceTopologyViewRows, isLifecycleCardData, reportCounts, reportSections, reportSectionRowCount, reportSearchText, rowColumns, rowSubtypeId, safeValue, sectionLegend, subtypeFilterTabs, defaultColumns, cellSummary, fieldLabel, topologyRowIdentity } from './reportPresentation'
 import { ConfigDiffPanel } from './ConfigDiffPanel'
 import { LifecycleCard } from './LifecycleCard'
@@ -27,6 +28,8 @@ type Finding = Record<string, unknown>
 const EMPTY_ROWS: Finding[] = []
 const EMPTY_TOPOLOGY_IDS = new Set<string>()
 const FETCHABLE_DEFERRED_SECTIONS = new Set(['addresses', 'source_inventory'])
+const canFetchDeferredSection = (key: string) => FETCHABLE_DEFERRED_SECTIONS.has(key)
+  || (key === 'policies' && isDesktopIpcTransportActive())
 type OverviewMetric = { label: string; value: number | null; section?: string; objectSection?: string; tone?: string }
 const SORT_COLLATOR = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' })
 
@@ -224,7 +227,7 @@ export function SourceReport({
   useEffect(() => {
     if (!deferred || !sourceRequest.current.evidence || (data.vendor !== 'fortigate' && data.vendor !== 'palo_alto')) return
     const start = (key: string, priority: boolean) => {
-      if (!FETCHABLE_DEFERRED_SECTIONS.has(key) || sectionRequests.current.has(key) || sectionResults[key] !== undefined) return
+      if (!canFetchDeferredSection(key) || sectionRequests.current.has(key) || sectionResults[key] !== undefined) return
       const { evidence, vendor } = sourceRequest.current
       if (!evidence || (vendor !== 'fortigate' && vendor !== 'palo_alto')) return
       const controller = new AbortController()
@@ -246,22 +249,29 @@ export function SourceReport({
         if (prioritySection.current === key) prioritySection.current = null
       })
     }
-    if (prioritySection.current && prioritySection.current !== activeObjectSection) {
+    const needsPolicies = overviewTab === 'packet_trace' || activeObjectSection === 'policy_lookup'
+      || activeObjectSection === 'route_lookup'
+    const nextPrioritySection = canFetchDeferredSection(activeObjectSection) && deferred[activeObjectSection] > 0
+      ? activeObjectSection
+      : needsPolicies && canFetchDeferredSection('policies') && deferred.policies > 0 ? 'policies' : null
+    if (prioritySection.current && prioritySection.current !== nextPrioritySection) {
       sectionRequests.current.get(prioritySection.current)?.abort()
       sectionRequests.current.delete(prioritySection.current)
       prioritySection.current = null
     }
-    if (FETCHABLE_DEFERRED_SECTIONS.has(activeObjectSection) && deferred[activeObjectSection] > 0 && sectionResults[activeObjectSection] === undefined) start(activeObjectSection, true)
-    let backgroundCount = [...sectionRequests.current.keys()].filter((key) => key !== prioritySection.current).length
-    const activeGroup = sections.find((item) => item.label === activeSection)
-    const backgroundOrder = [...(activeGroup?.subsections.map((item) => item.key) ?? []), ...Object.keys(deferred)]
-    for (const key of backgroundOrder) {
-      if (backgroundCount >= 2) break
-      if (!FETCHABLE_DEFERRED_SECTIONS.has(key) || key === activeObjectSection || deferred[key] <= 0 || sectionResults[key] !== undefined || sectionRequests.current.has(key)) continue
-      start(key, false)
-      backgroundCount++
+    if (nextPrioritySection && sectionResults[nextPrioritySection] === undefined) start(nextPrioritySection, true)
+    if (!isDesktopIpcTransportActive()) {
+      let backgroundCount = [...sectionRequests.current.keys()].filter((key) => key !== prioritySection.current).length
+      const activeGroup = sections.find((item) => item.label === activeSection)
+      const backgroundOrder = [...(activeGroup?.subsections.map((item) => item.key) ?? []), ...Object.keys(deferred)]
+      for (const key of backgroundOrder) {
+        if (backgroundCount >= 2) break
+        if (!canFetchDeferredSection(key) || key === activeObjectSection || deferred[key] <= 0 || sectionResults[key] !== undefined || sectionRequests.current.has(key)) continue
+        start(key, false)
+        backgroundCount++
+      }
     }
-  }, [activeObjectSection, activeSection, sourceIdentity, data.vendor, deferred, sectionResults, sections])
+  }, [activeObjectSection, activeSection, sourceIdentity, data.vendor, deferred, sectionResults, sections, overviewTab])
   const unifiedInterfaces = activeSection === 'Interfaces & Network' && activeObjectSection === 'interface_topology'
   const topologyStateKey = `${data.source_digest ?? ''}:${activeObjectSection}`
   const collapsedTopologyIds = collapsedTopologyState.key === topologyStateKey ? collapsedTopologyState.ids : EMPTY_TOPOLOGY_IDS
@@ -662,7 +672,7 @@ export function SourceReport({
                 : fieldLabel(activeObjectSection),
       reportSections: sidebarSections,
     })
-  }, [data.vendor, data.source_evidence, data.acquisition, activeSection, activeObjectSection, unifiedInterfaces, counts, errorCount, warningCount, sections, reportTabs, matchingPmData, auditData, validationRows.length, setWorkspaceMeta, deferred])
+  }, [data.vendor, data.source_evidence, data.acquisition, activeSection, activeObjectSection, overviewTab, unifiedInterfaces, counts, errorCount, warningCount, sections, reportTabs, matchingPmData, auditData, validationRows.length, setWorkspaceMeta, deferred])
 
   function renderOverviewMetric(item: OverviewMetric) {
     const className = `fw-summary-tile${item.tone ? ` is-${item.tone}` : ''}${item.section ? '' : ' is-static'}`

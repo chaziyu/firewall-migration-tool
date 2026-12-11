@@ -49,9 +49,18 @@ def _wait_for_frontend_index(index_path: Path, stop_event: threading.Event, time
     return False
 
 
+def _run_ipc_backend() -> int:
+    try:
+        from desktop_ipc import run
+    except ImportError:
+        from scripts.desktop_ipc import run
+    return run()
+
+
 def main(argv: list[str] | None = None) -> int:
     """Bind the loopback HTTP server immediately and initialize Flask in parallel."""
     parser = argparse.ArgumentParser(description="Run headless Firewall Migration Tool desktop backend.")
+    parser.add_argument("--ipc-mode", action="store_true", help="Run the versioned JSON-Lines IPC backend instead of HTTP.")
     parser.add_argument("--port", type=int, default=0, help="TCP port to bind on 127.0.0.1 (0 = auto).")
     parser.add_argument("--browser-mode", action="store_true", help="Allow an external browser to use the loopback server.")
     parser.add_argument(
@@ -60,6 +69,8 @@ def main(argv: list[str] | None = None) -> int:
         help="Emit 'READY <url>' on stdout as soon as the loopback server is listening.",
     )
     args = parser.parse_args(argv)
+    if args.ipc_mode:
+        return _run_ipc_backend()
     if args.port < 0 or args.port > 65535:
         parser.error("--port must be between 0 and 65535")
 

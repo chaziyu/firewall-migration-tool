@@ -10,7 +10,7 @@ import { deleteTsfSession, fetchTsfProgress, uploadTsfArchive } from '../tsf/tsf
 import type { TsfSessionInfo } from '../tsf/types'
 import { detectUploadKind } from './autoDetect'
 import type { CollectionResult } from './LiveCollection'
-import { downloadSourceWorkbook, getEvidenceIdentity, loadSourceVendors, previewSource, rememberSourceDigest } from './sourceApi'
+import { downloadSourceWorkbook, getEvidenceIdentity, loadSourceVendors, previewSource, rememberSourceDigest, saveSourceWorkbookOverDesktopIpc } from './sourceApi'
 import { SourceIntakeView } from './SourceIntakeView'
 import { WorkspaceRouter } from './WorkspaceRouter'
 import type { SourcePreviewData, SourceVendor, SourceVendorOption } from './types'
@@ -324,8 +324,6 @@ export function SourceConfiguration({
     setExportStatus('')
     setExportError(null)
     try {
-      const blob = await downloadSourceWorkbook(vendor, preview.source_evidence, excelProfile, controller.signal)
-      if (!current()) return
       const rawSource = String(preview.source_evidence.source_name || file?.name || '')
       const stem = rawSource
         .replace(/^.*[\\/]/, '')
@@ -333,6 +331,17 @@ export function SourceConfiguration({
         .replace(/[^A-Za-z0-9._-]+/g, '_')
         .replace(/^_+|_+$/g, '')
       const targetName = stem ? `${stem}-${vendor}-report.xlsx` : `${vendor}-source-report.xlsx`
+      const ipcSave = await saveSourceWorkbookOverDesktopIpc(
+        vendor, preview.source_evidence, excelProfile, targetName, controller.signal,
+      )
+      if (!current()) return
+      if (ipcSave) {
+        if (ipcSave.status === 'cancelled') setExportStatus('Workbook export cancelled.')
+        else setExportStatus(`${vendor} ${excelProfile.toUpperCase()} workbook saved: ${ipcSave.path || ipcSave.filename}.`)
+        return
+      }
+      const blob = await downloadSourceWorkbook(vendor, preview.source_evidence, excelProfile, controller.signal)
+      if (!current()) return
       const result = await saveBlobWithFallback(blob, targetName)
       if (!current()) return
       if (result.status === 'cancelled') setExportStatus('Workbook export cancelled.')

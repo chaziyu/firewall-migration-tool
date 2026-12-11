@@ -139,6 +139,11 @@ class SealedSourceStore:
             ttl_seconds=ttl_seconds,
             clock=clock,
         )
+        self._metadata = AnalysisCache(
+            max_entries=max_entries,
+            ttl_seconds=ttl_seconds,
+            clock=clock,
+        )
 
     def put_text(self, vendor_id: str, source_digest: str, text: str) -> None:
         self._cache.put(vendor_id, source_digest, SealedPayload.seal(text.encode("utf-8")))
@@ -152,11 +157,20 @@ class SealedSourceStore:
             return None
         return sealed.unseal().decode("utf-8")
 
+    def put_metadata(self, vendor_id: str, source_digest: str, metadata: dict[str, Any]) -> None:
+        self._metadata.put(vendor_id, source_digest, metadata)
+
+    def get_metadata(self, vendor_id: str, source_digest: str) -> dict[str, Any] | None:
+        value = self._metadata.get(vendor_id, source_digest)
+        return value if isinstance(value, dict) else None
+
     def evict(self, vendor_id: str, source_digest: str) -> bool:
-        return self._cache.evict(vendor_id, source_digest)
+        removed = self._cache.evict(vendor_id, source_digest)
+        return self._metadata.evict(vendor_id, source_digest) or removed
 
     def clear(self) -> None:
         self._cache.clear()
+        self._metadata.clear()
 
     def __len__(self) -> int:
         return len(self._cache)

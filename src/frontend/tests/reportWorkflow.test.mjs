@@ -47,6 +47,71 @@ test('Overview prefetches deferred sections while the active section remains ava
   assert.equal(requests.length, 2)
 })
 
+test('desktop policy rows load on section navigation without Overview prefetch', async () => {
+  const harness = createHookHarness()
+  const requests = []
+  const { SourceReport } = loadSourceReport(harness.hooks, { overrides: {
+    '../source/sourceApi': {
+      fetchSecurityAudit: async () => null,
+      fetchPreviewSection: (_vendor, _source, section, options) =>
+        new Promise((resolve) => requests.push({ section, resolve, signal: options?.signal })),
+    },
+    '../../api/transports/ipc.ts': { isDesktopIpcTransportActive: () => true },
+    '../../components/common/LoadingState': { LoadingState: 'LoadingState' },
+  } })
+  const data = {
+    vendor: 'fortigate', source_evidence: { source_name: 'policy.conf', source_text: 'sanitized source' },
+    deferred_sections: { policies: 9 }, sections: { policies: [] },
+  }
+  function render(activeSection) {
+    harness.resetCursor()
+    const tree = nodes(SourceReport({ data, activeSection, exportStatus: '' }))
+    harness.flushEffects()
+    return tree
+  }
+
+  render('Overview')
+  assert.equal(requests.length, 0)
+  render('Policies & NAT')
+  assert.deepEqual(requests.map(({ section }) => section), ['policies'])
+  requests[0].resolve({ rows: [{ policy_id: 1, name: 'allow-web' }] })
+  await Promise.resolve()
+  const policyRows = render('Policies & NAT').find((node) => node.type?.name === 'SourceRowsTable').props.rows
+  assert.equal(policyRows[0].name, 'allow-web')
+})
+
+test('desktop packet trace navigation loads its deferred policy options', async () => {
+  const harness = createHookHarness()
+  const requests = []
+  const { SourceReport } = loadSourceReport(harness.hooks, { overrides: {
+    '../source/sourceApi': {
+      fetchSecurityAudit: async () => null,
+      fetchPreviewSection: (_vendor, _source, section, options) =>
+        new Promise((resolve) => requests.push({ section, resolve, signal: options?.signal })),
+    },
+    '../../api/transports/ipc.ts': { isDesktopIpcTransportActive: () => true },
+  } })
+  const data = {
+    vendor: 'fortigate', source_evidence: { source_name: 'policy.conf', source_text: 'sanitized source' },
+    deferred_sections: { policies: 9 }, sections: { policies: [] },
+  }
+  function render() {
+    harness.resetCursor()
+    const tree = nodes(SourceReport({ data, activeSection: 'Overview', exportStatus: '' }))
+    harness.flushEffects()
+    return tree
+  }
+
+  const overview = render()
+  assert.equal(requests.length, 0)
+  const traceTab = overview.find((node) => node.props.role === 'tab' && node.props.children === 'Trace Packet')
+  assert.ok(traceTab)
+  traceTab.props.onClick()
+  assert.equal(harness.isPending(), true)
+  render()
+  assert.deepEqual(requests.map(({ section }) => section), ['policies'])
+})
+
 test('Overview loads static exposure after its first frame and shares the audit across tabs', async (t) => {
   const harness = createHookHarness()
   const requests = []

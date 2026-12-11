@@ -10,6 +10,8 @@ export interface DesktopOpenResult {
   selected: boolean
   cancelled?: boolean
   filename?: string
+  file_token?: string
+  byte_count?: number
   content_base64?: string
   download_url?: string
   error?: string
@@ -21,12 +23,51 @@ export interface DesktopUpdateResult {
   error?: string
 }
 
+export interface DesktopIpcResponse {
+  version: number
+  id: string | number
+  ok: boolean
+  result?: unknown
+  error?: { code?: string; message?: string }
+}
+
+export interface DesktopBackendHandshake {
+  protocol_version: number
+  features: string[]
+  [key: string]: unknown
+}
+
 export interface PyWebViewApi {
   download_file?: (filename: string, contentBase64: string) => Promise<DesktopSaveResult>
   save_file?: (filename: string, contentBase64: string) => Promise<DesktopSaveResult>
   open_file?: (accept?: string) => Promise<DesktopOpenResult>
   install_update?: (attemptId: string) => Promise<DesktopUpdateResult>
   app_rendered?: () => Promise<boolean>
+  backend_ready?: () => Promise<DesktopBackendHandshake>
+  ipc_call?: (method: string, params: Record<string, unknown>) => Promise<DesktopIpcResponse>
+  save_artifact?: (artifactToken: string, filename: string) => Promise<DesktopSaveResult>
+}
+
+const nativeFileReferences = new WeakMap<File, { token: string; size: number }>()
+
+export function getDesktopFileToken(file: File): string | undefined {
+  return nativeFileReferences.get(file)?.token
+}
+
+export function getDesktopFileSize(file: File): number {
+  return nativeFileReferences.get(file)?.size ?? file.size
+}
+
+export async function callDesktopIpc<T>(method: string, params: Record<string, unknown> = {}): Promise<T> {
+  const call = getDesktopApi()?.ipc_call
+  if (!call) throw new Error('Desktop IPC is not available')
+  const response = await call(method, params)
+  if (!response || response.version !== 1 || response.ok !== true) {
+    throw Object.assign(new Error(response?.error?.message || 'Desktop IPC request failed'), {
+      code: response?.error?.code,
+    })
+  }
+  return response.result as T
 }
 
 declare global {
@@ -55,11 +96,26 @@ async function blobToBase64(blob: Blob): Promise<string> {
   return btoa(chunks.join(''))
 }
 
+const desktopArtifactTokens = new WeakMap<Blob, string>()
+
+export function markDesktopArtifactBlob(blob: Blob, token: string): Blob {
+  desktopArtifactTokens.set(blob, token)
+  return blob
+}
+
 export async function saveBlobWithFallback(
   blob: Blob,
   filename: string,
 ): Promise<{ status: 'saved' | 'cancelled' | 'downloaded'; filename: string; path?: string }> {
   const api = getDesktopApi()
+  const artifactToken = desktopArtifactTokens.get(blob)
+  if (artifactToken) {
+    if (!api?.save_artifact) throw new Error('Native artifact saving is not available')
+    const result = await api.save_artifact(artifactToken, filename)
+    if (result.cancelled) return { status: 'cancelled', filename }
+    if (!result.saved) throw new Error(result.error || 'Could not save file')
+    return { status: 'saved', filename: result.filename || filename, ...(result.path ? { path: result.path } : {}) }
+  }
   if (api?.save_file || api?.download_file) {
     const contentBase64 = await blobToBase64(blob)
     const result = api.save_file
@@ -104,6 +160,14 @@ export async function openFileWithDesktopApi(accept?: string): Promise<File | nu
   }
   const result = await api.open_file(accept ?? '')
   if (result?.cancelled) return null
+  if (result?.selected && result.filename && typeof result.file_token === 'string' && result.file_token) {
+    const reference = new File([], result.filename)
+    nativeFileReferences.set(reference, {
+      token: result.file_token,
+      size: Number.isFinite(result.byte_count) && result.byte_count! >= 0 ? result.byte_count! : 0,
+    })
+    return reference
+  }
   if (result?.selected && result.filename && typeof result.download_url === 'string' && result.download_url) {
     const response = await fetch(result.download_url, { credentials: 'same-origin' })
     if (!response.ok) {

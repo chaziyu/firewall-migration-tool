@@ -5,13 +5,11 @@ from __future__ import annotations
 import re
 from time import perf_counter
 
+from fwmigrate.application.source import SourceSizeError as SourceSizeError
+
 
 class ConfigurationDecodeError(ValueError):
     """Raised when an uploaded configuration cannot be decoded losslessly."""
-
-
-class SourceSizeError(ValueError):
-    """Source evidence exceeds its bounded transport size."""
 
 
 def _decode_configuration(raw: bytes) -> str:

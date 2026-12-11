@@ -29,7 +29,10 @@
 #include <cstring>
 #include <filesystem>
 #include <fstream>
+#include <deque>
 #include <map>
+#include <mutex>
+#include <condition_variable>
 #include <sstream>
 #include <string>
 #include <string_view>
@@ -51,6 +54,7 @@ constexpr UINT WM_APP_BRIDGE_CALL = WM_APP + 3;
 constexpr UINT WM_APP_SHOW_WINDOW = WM_APP + 4;
 constexpr UINT WM_APP_TRAY_ICON = WM_APP + 5;
 constexpr UINT WM_APP_UPDATE_ACK = WM_APP + 6;
+constexpr UINT WM_APP_IPC_RESPONSE = WM_APP + 7;
 
 constexpr UINT kTrayIconId = 1;
 constexpr UINT IDM_TRAY_OPEN = 40001;
@@ -1027,6 +1031,22 @@ bool RegisterLargeDesktopOpenFile(
 // Application State
 // ---------------------------------------------------------------------------
 
+struct IpcResponsePayload {
+    int64_t call_id;
+    bool response_ok = false;
+    std::string file_token;
+    std::string rpc_error_message;
+    bool save_result_is_object = false;
+    bool has_save_result = false;
+    bool save_saved = false;
+    bool has_save_cancelled = false;
+    bool save_cancelled = false;
+    std::string save_path;
+    std::string save_filename;
+    std::string save_error;
+    std::string raw_json;
+};
+
 struct AppState {
     HWND hwnd = nullptr;
     HICON icon = nullptr;
@@ -1043,11 +1063,24 @@ struct AppState {
     HANDLE backend_stdin_write = nullptr;
     HANDLE backend_stdout_read = nullptr;
     std::thread stdout_thread;
+    std::mutex backend_stdin_mutex;
+    std::condition_variable backend_stdin_cv;
+    std::deque<std::string> backend_stdin_queue;
+    size_t backend_stdin_queued_bytes = 0;
+    bool backend_stdin_stopping = false;
+    std::thread backend_stdin_thread;
+    std::map<int64_t, std::pair<std::string, uint64_t>> pending_file_registrations;
+    std::map<int64_t, std::string> pending_artifact_saves;
+    std::vector<int64_t> backend_ready_waiters;
 
     std::string desktop_token;
     std::string backend_url;
     uint16_t backend_port = 0;
+    bool ipc_mode = false;
     bool backend_ready = false;
+    bool backend_handshake_complete = false;
+    JsonValue backend_handshake_result = JsonValue::MakeNull();
+    std::string backend_startup_error;
     bool webview_ready = false;
     bool navigated = false;
     bool update_handoff_pending = false;
@@ -1089,16 +1122,83 @@ bool ParseReadyUrl(const std::string& line, std::string& outUrl, uint16_t& outPo
     return true;
 }
 
-bool SpawnBackendProcess(AppState& app, bool browserMode) {
-    app.desktop_token = GenerateDesktopToken();
-    if (app.desktop_token.empty()) return false;
+bool WriteBackendIpcRequest(AppState& app, const JsonValue& request) {
+    std::string payload = JsonSerialize(request) + "\n";
+    if (payload.size() > 16U * 1024U * 1024U) return false;
+    std::lock_guard<std::mutex> lock(app.backend_stdin_mutex);
+    if (!app.backend_stdin_write || app.backend_stdin_stopping ||
+        app.backend_stdin_queue.size() >= 64 ||
+        payload.size() > 32U * 1024U * 1024U - app.backend_stdin_queued_bytes) return false;
+    app.backend_stdin_queued_bytes += payload.size();
+    app.backend_stdin_queue.push_back(std::move(payload));
+    app.backend_stdin_cv.notify_one();
+    return true;
+}
+
+void PostBackendFailure(AppState& app, const std::string& message) {
+    if (!app.hwnd) return;
+    auto* payload = new std::string(message);
+    if (!PostMessageW(app.hwnd, WM_APP_BACKEND_FAILED, 0, reinterpret_cast<LPARAM>(payload))) {
+        delete payload;
+    }
+}
+
+void RunBackendIpcWriter(AppState& app) {
+    for (;;) {
+        std::string payload;
+        {
+            std::unique_lock<std::mutex> lock(app.backend_stdin_mutex);
+            app.backend_stdin_cv.wait(lock, [&app]() {
+                return app.backend_stdin_stopping || !app.backend_stdin_queue.empty();
+            });
+            if (app.backend_stdin_queue.empty()) {
+                if (app.backend_stdin_stopping) return;
+                continue;
+            }
+            payload = std::move(app.backend_stdin_queue.front());
+            app.backend_stdin_queue.pop_front();
+            app.backend_stdin_queued_bytes -= payload.size();
+        }
+    size_t offset = 0;
+    while (offset < payload.size()) {
+        DWORD written = 0;
+        const DWORD remaining = static_cast<DWORD>(std::min<size_t>(payload.size() - offset, MAXDWORD));
+        if (!WriteFile(app.backend_stdin_write, payload.data() + offset, remaining, &written, nullptr) || written == 0) {
+            PostBackendFailure(app, "Desktop IPC backend stopped accepting requests.");
+            return;
+        }
+        offset += written;
+    }
+    }
+}
+
+JsonValue MakeIpcRequest(const JsonValue& requestId, const std::string& method, const JsonValue& params) {
+    JsonValue request = JsonValue::MakeObject();
+    request.obj_val["version"] = JsonValue::MakeInt(1);
+    request.obj_val["id"] = requestId;
+    request.obj_val["method"] = JsonValue::MakeString(method);
+    request.obj_val["params"] = params;
+    return request;
+}
+
+bool SpawnBackendProcess(AppState& app, bool browserMode, bool ipcMode) {
+    app.ipc_mode = ipcMode && !browserMode;
+    if (app.ipc_mode) app.backend_url = "https://fwmigrate.local/index.html";
+    app.desktop_token.clear();
+    if (!app.ipc_mode) {
+        app.desktop_token = GenerateDesktopToken();
+        if (app.desktop_token.empty()) return false;
+    }
 
     app.job_object = CreateJobObjectW(nullptr, nullptr);
-    if (app.job_object) {
-        JOBOBJECT_EXTENDED_LIMIT_INFORMATION info{};
-        // The updater leaves this job so Setup can close the launcher without terminating itself.
-        info.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE | JOB_OBJECT_LIMIT_BREAKAWAY_OK;
-        SetInformationJobObject(app.job_object, JobObjectExtendedLimitInformation, &info, sizeof(info));
+    if (!app.job_object) return false;
+    JOBOBJECT_EXTENDED_LIMIT_INFORMATION info{};
+    // The updater leaves this job so Setup can close the launcher without terminating itself.
+    info.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE | JOB_OBJECT_LIMIT_BREAKAWAY_OK;
+    if (!SetInformationJobObject(app.job_object, JobObjectExtendedLimitInformation, &info, sizeof(info))) {
+        CloseHandle(app.job_object);
+        app.job_object = nullptr;
+        return false;
     }
 
     SECURITY_ATTRIBUTES sa{};
@@ -1114,6 +1214,8 @@ bool SpawnBackendProcess(AppState& app, bool browserMode) {
         if (stdoutWrite) CloseHandle(stdoutWrite);
         if (stdinRead) CloseHandle(stdinRead);
         if (stdinWrite) CloseHandle(stdinWrite);
+        CloseHandle(app.job_object);
+        app.job_object = nullptr;
         return false;
     }
     SetHandleInformation(stdoutRead, HANDLE_FLAG_INHERIT, 0);
@@ -1125,13 +1227,14 @@ bool SpawnBackendProcess(AppState& app, bool browserMode) {
     const bool nativeUpdaterAvailable = !browserMode && fs::is_regular_file(exeDir / L"FirewallMigrationToolUpdater.exe");
 
     SetEnvironmentVariableW(L"FWMIGRATE_WEB_MODE", L"local");
-    SetEnvironmentVariableW(L"FWMIGRATE_DESKTOP_TOKEN", Utf8ToWide(app.desktop_token).c_str());
+    SetEnvironmentVariableW(L"FWMIGRATE_DESKTOP_TOKEN", app.ipc_mode ? nullptr : Utf8ToWide(app.desktop_token).c_str());
     SetEnvironmentVariableW(L"FWMIGRATE_NATIVE_UPDATE_STAGING", nativeUpdaterAvailable ? L"1" : nullptr);
     if (fs::is_directory(frontendDist)) {
         SetEnvironmentVariableW(L"FWMIGRATE_FRONTEND_DIST_DIR", frontendDist.c_str());
     }
 
-    std::wstring cmdLine = L"\"" + serverExe.wstring() + L"\" --ready-stdout";
+    std::wstring cmdLine = L"\"" + serverExe.wstring() + L"\"" +
+        (app.ipc_mode ? L" --ipc-mode" : L" --ready-stdout");
     if (!fs::is_regular_file(serverExe)) {
         // Developer fallback if launched directly from source tree.
         fs::path repoRoot = exeDir;
@@ -1141,7 +1244,8 @@ bool SpawnBackendProcess(AppState& app, bool browserMode) {
         fs::path venvPy = repoRoot / L".venv" / L"Scripts" / L"python.exe";
         fs::path serverPy = repoRoot / L"scripts" / L"desktop_server.py";
         if (fs::is_regular_file(venvPy) && fs::is_regular_file(serverPy)) {
-            cmdLine = L"\"" + venvPy.wstring() + L"\" \"" + serverPy.wstring() + L"\" --ready-stdout";
+            cmdLine = L"\"" + venvPy.wstring() + L"\" \"" + serverPy.wstring() + L"\"" +
+                (app.ipc_mode ? L" --ipc-mode" : L" --ready-stdout");
         }
     }
     if (browserMode) cmdLine += L" --browser-mode";
@@ -1164,7 +1268,7 @@ bool SpawnBackendProcess(AppState& app, bool browserMode) {
     si.hStdError = (stderrLogHandle != INVALID_HANDLE_VALUE) ? stderrLogHandle : GetStdHandle(STD_ERROR_HANDLE);
 
     PROCESS_INFORMATION pi{};
-    DWORD flags = CREATE_NO_WINDOW;
+    DWORD flags = CREATE_NO_WINDOW | CREATE_SUSPENDED;
     if (app.job_object) flags |= CREATE_BREAKAWAY_FROM_JOB;
 
     std::vector<wchar_t> cmdBuf(cmdLine.begin(), cmdLine.end());
@@ -1207,17 +1311,128 @@ bool SpawnBackendProcess(AppState& app, bool browserMode) {
     if (!created) {
         CloseHandle(stdoutRead);
         CloseHandle(stdinWrite);
+        CloseHandle(app.job_object);
+        app.job_object = nullptr;
         return false;
     }
 
-    if (app.job_object) {
-        AssignProcessToJobObject(app.job_object, pi.hProcess);
+    if (!AssignProcessToJobObject(app.job_object, pi.hProcess) || ResumeThread(pi.hThread) == static_cast<DWORD>(-1)) {
+        TerminateProcess(pi.hProcess, 1);
+        WaitForSingleObject(pi.hProcess, 2000);
+        CloseHandle(pi.hThread);
+        CloseHandle(pi.hProcess);
+        CloseHandle(stdoutRead);
+        CloseHandle(stdinWrite);
+        CloseHandle(app.job_object);
+        app.job_object = nullptr;
+        return false;
     }
     CloseHandle(pi.hThread);
 
     app.backend_process = pi.hProcess;
     app.backend_stdin_write = stdinWrite;
     app.backend_stdout_read = stdoutRead;
+
+    if (app.ipc_mode) {
+        app.backend_stdin_thread = std::thread([&app]() { RunBackendIpcWriter(app); });
+        app.stdout_thread = std::thread([&app]() {
+            static constexpr size_t kMaxIpcLineBytes = 16U * 1024U * 1024U;
+            std::string buffer;
+            char chunk[8192];
+            DWORD readBytes = 0;
+            bool signaled = false;
+            while (ReadFile(app.backend_stdout_read, chunk, sizeof(chunk), &readBytes, nullptr) && readBytes > 0) {
+                buffer.append(chunk, readBytes);
+                if (buffer.size() > kMaxIpcLineBytes && buffer.find('\n') == std::string::npos) break;
+                size_t nl = 0;
+                while ((nl = buffer.find('\n')) != std::string::npos) {
+                    std::string line = TrimAscii(buffer.substr(0, nl));
+                    buffer.erase(0, nl + 1);
+                    if (line.empty()) continue;
+                    if (line.size() > kMaxIpcLineBytes) {
+                        PostBackendFailure(app, "Desktop IPC backend returned an oversized response.");
+                        return;
+                    }
+                    JsonValue response;
+                    if (!JsonParser(line).Parse(response) || response.type != JsonValue::Type::Object) {
+                        PostBackendFailure(app, "Desktop IPC backend returned invalid JSON.");
+                        return;
+                    }
+                    const JsonValue* responseOk = response.Get("ok");
+                    if (response.GetInt("version", 0) != 1 || !responseOk || responseOk->type != JsonValue::Type::Bool) {
+                        PostBackendFailure(app, "Desktop IPC backend returned an invalid response envelope.");
+                        return;
+                    }
+                    if (!signaled) {
+                        const JsonValue* result = response.Get("result");
+                        const JsonValue* features = result ? result->Get("features") : nullptr;
+                        if (response.GetString("id") != "launcher-handshake" || !response.GetBool("ok") ||
+                            !result || result->GetInt("protocol_version") != 1 ||
+                            !features || features->type != JsonValue::Type::Array) {
+                            const JsonValue* error = response.Get("error");
+                            const std::string message = error ? error->GetString("message") : "";
+                            PostBackendFailure(app, message.empty()
+                                ? "Desktop IPC backend returned an invalid startup handshake."
+                                : message);
+                            return;
+                        }
+                        signaled = true;
+                        auto* payload = new std::pair<std::string, uint16_t>(
+                            result ? JsonSerialize(*result) : "{}", 0);
+                        if (!PostMessageW(app.hwnd, WM_APP_BACKEND_READY, 0, reinterpret_cast<LPARAM>(payload))) {
+                            delete payload;
+                            return;
+                        }
+                        continue;
+                    }
+                    const JsonValue* responseId = response.Get("id");
+                    const int64_t callId = responseId && responseId->type == JsonValue::Type::Int
+                        ? responseId->int_val : 0;
+                    if (callId <= 0) {
+                        PostBackendFailure(app, "Desktop IPC backend returned a response with an invalid request id.");
+                        return;
+                    }
+                    IpcResponsePayload compact{};
+                    compact.call_id = callId;
+                    compact.response_ok = response.GetBool("ok");
+                    compact.raw_json = std::move(line);
+                    const JsonValue* result = response.Get("result");
+                    if (result && result->type == JsonValue::Type::Object) {
+                        compact.save_result_is_object = true;
+                        compact.file_token = result->GetString("file_token");
+                        const JsonValue* saved = result->Get("saved");
+                        if (saved && saved->type == JsonValue::Type::Bool) {
+                            compact.has_save_result = true;
+                            compact.save_saved = saved->bool_val;
+                        }
+                        const JsonValue* cancelled = result->Get("cancelled");
+                        if (cancelled && cancelled->type == JsonValue::Type::Bool) {
+                            compact.has_save_cancelled = true;
+                            compact.save_cancelled = cancelled->bool_val;
+                        }
+                        compact.save_path = result->GetString("path");
+                        compact.save_filename = result->GetString("filename");
+                        compact.save_error = result->GetString("error");
+                    }
+                    const JsonValue* error = response.Get("error");
+                    compact.rpc_error_message = error
+                        ? error->GetString("message", "Could not save desktop artifact")
+                        : "Could not save desktop artifact";
+                    auto* payload = new IpcResponsePayload(std::move(compact));
+                    if (!PostMessageW(app.hwnd, WM_APP_IPC_RESPONSE, 0, reinterpret_cast<LPARAM>(payload))) {
+                        delete payload;
+                        return;
+                    }
+                }
+            }
+            PostBackendFailure(app, "Desktop IPC backend stopped before startup completed.");
+        });
+        JsonValue empty = JsonValue::MakeObject();
+        const bool sent = WriteBackendIpcRequest(app, MakeIpcRequest(
+            JsonValue::MakeString("launcher-handshake"), "system.handshake", empty));
+        if (!sent && app.hwnd) PostMessageW(app.hwnd, WM_APP_BACKEND_FAILED, 0, 0);
+        return true;
+    }
 
     if (browserMode) {
         std::string buffer;
@@ -1271,6 +1486,18 @@ bool SpawnBackendProcess(AppState& app, bool browserMode) {
 }
 
 void ShutdownBackend(AppState& app) {
+    app.hwnd = nullptr;
+    {
+        std::lock_guard<std::mutex> lock(app.backend_stdin_mutex);
+        app.backend_stdin_stopping = true;
+        app.backend_stdin_queue.clear();
+        app.backend_stdin_queued_bytes = 0;
+    }
+    app.backend_stdin_cv.notify_all();
+    if (app.backend_stdin_thread.joinable()) {
+        CancelSynchronousIo(app.backend_stdin_thread.native_handle());
+        app.backend_stdin_thread.join();
+    }
     if (app.backend_stdin_write) {
         CloseHandle(app.backend_stdin_write);
         app.backend_stdin_write = nullptr;
@@ -1294,12 +1521,18 @@ void ShutdownBackend(AppState& app) {
 }
 
 bool IsBackendUrl(const AppState& app, const wchar_t* uri) {
-    if (!uri || !app.backend_ready) return false;
+    if (!uri) return false;
+    if (app.ipc_mode) {
+        static constexpr std::wstring_view kIpcOrigin = L"https://fwmigrate.local/";
+        return std::wstring_view(uri).compare(0, kIpcOrigin.size(), kIpcOrigin) == 0;
+    }
+    if (!app.backend_ready) return false;
     const std::wstring prefix = L"http://127.0.0.1:" + std::to_wstring(app.backend_port) + L"/";
     return std::wstring_view(uri).compare(0, prefix.size(), prefix) == 0;
 }
 
 HRESULT ConfigureDesktopRequests(AppState& app) {
+    if (app.ipc_mode) return S_OK;
     const std::wstring filter = L"http://127.0.0.1:" + std::to_wstring(app.backend_port) + L"/*";
     Microsoft::WRL::ComPtr<ICoreWebView2_22> webview22;
     HRESULT hr = app.webview->QueryInterface(IID_PPV_ARGS(&webview22));
@@ -1331,7 +1564,26 @@ HRESULT ConfigureDesktopRequests(AppState& app) {
 }
 
 void TryNavigateWhenReady(AppState& app) {
-    if (app.navigated || !app.backend_ready || !app.webview_ready || !app.webview) return;
+    if (app.navigated || !app.webview_ready || !app.webview || (!app.ipc_mode && !app.backend_ready)) return;
+    if (app.ipc_mode) {
+        fs::path frontendDir = GetExeDir() / L"frontend_dist";
+        if (!fs::is_directory(frontendDir)) {
+            fs::path repoRoot = GetExeDir();
+            if (!fs::is_regular_file(repoRoot / L"scripts" / L"desktop_server.py")) {
+                repoRoot = GetExeDir().parent_path().parent_path();
+            }
+            frontendDir = repoRoot / L"src" / L"frontend" / L"dist";
+        }
+        Microsoft::WRL::ComPtr<ICoreWebView2_3> webview3;
+        if (!fs::is_directory(frontendDir) ||
+            FAILED(app.webview->QueryInterface(IID_PPV_ARGS(&webview3))) || !webview3 ||
+            FAILED(webview3->SetVirtualHostNameToFolderMapping(
+                L"fwmigrate.local", frontendDir.c_str(), COREWEBVIEW2_HOST_RESOURCE_ACCESS_KIND_DENY_CORS))) {
+            MessageBoxW(app.hwnd, L"Could not map the desktop frontend into WebView2.", kWindowTitle, MB_OK | MB_ICONERROR);
+            PostMessageW(app.hwnd, WM_CLOSE, 0, 0);
+            return;
+        }
+    }
     if (FAILED(ConfigureDesktopRequests(app))) {
         MessageBoxW(app.hwnd, L"Could not secure the WebView2 connection to the local backend.", kWindowTitle, MB_OK | MB_ICONERROR);
         PostMessageW(app.hwnd, WM_CLOSE, 0, 0);
@@ -1384,14 +1636,21 @@ void ApplyWebViewSettings(ICoreWebView2* webview) {
 
 void ResolveJsBridgeCall(AppState& app, int64_t callId, bool ok, const JsonValue& resultPayload) {
     if (!app.webview) return;
-    std::string script = "window.__fwNativeResolve && window.__fwNativeResolve(" +
-        std::to_string(callId) + "," + (ok ? "true" : "false") + "," +
-        JsonSerialize(resultPayload) + ");";
-    std::wstring wscript = Utf8ToWide(script);
-    app.webview->ExecuteScript(wscript.c_str(), nullptr);
+    std::string message = "{\"__fwNativeResolve\":{\"id\":" + std::to_string(callId) +
+        ",\"ok\":" + (ok ? "true" : "false") + ",\"payload\":" + JsonSerialize(resultPayload) + "}}";
+    std::wstring wide = Utf8ToWide(message);
+    app.webview->PostWebMessageAsJson(wide.c_str());
 }
 
-JsonValue HandleOpenFile(AppState& app, const JsonValue& params) {
+void ResolveJsBridgeCallRaw(AppState& app, int64_t callId, bool ok, std::string_view resultJson) {
+    if (!app.webview) return;
+    std::string message = "{\"__fwNativeResolve\":{\"id\":" + std::to_string(callId) +
+        ",\"ok\":" + (ok ? "true" : "false") + ",\"payload\":" + std::string(resultJson) + "}}";
+    std::wstring wide = Utf8ToWide(message);
+    app.webview->PostWebMessageAsJson(wide.c_str());
+}
+
+JsonValue HandleOpenFile(AppState& app, const JsonValue& params, int64_t callId) {
     JsonValue res = JsonValue::MakeObject();
     std::string accept = params.GetString("accept");
 
@@ -1471,6 +1730,20 @@ JsonValue HandleOpenFile(AppState& app, const JsonValue& params) {
     }
 
     std::string filename = WideToUtf8(target.filename().wstring());
+    if (app.ipc_mode) {
+        JsonValue registration = JsonValue::MakeObject();
+        registration.obj_val["path"] = JsonValue::MakeString(WideToUtf8(target.wstring()));
+        app.pending_file_registrations[callId] = {filename, fileSize};
+        if (!WriteBackendIpcRequest(app, MakeIpcRequest(JsonValue::MakeInt(callId), "file.register", registration))) {
+            app.pending_file_registrations.erase(callId);
+            res.obj_val["selected"] = JsonValue::MakeBool(false);
+            res.obj_val["cancelled"] = JsonValue::MakeBool(false);
+            res.obj_val["error"] = JsonValue::MakeString("Could not register selected file with the desktop backend");
+            return res;
+        }
+        res.obj_val["_ipc_pending"] = JsonValue::MakeBool(true);
+        return res;
+    }
     if (fileSize > kMaxDesktopInlineOpenBytes) {
         std::string token;
         std::string err;
@@ -1516,6 +1789,96 @@ JsonValue HandleOpenFile(AppState& app, const JsonValue& params) {
     res.obj_val["cancelled"] = JsonValue::MakeBool(false);
     res.obj_val["filename"] = JsonValue::MakeString(filename);
     res.obj_val["content_base64"] = JsonValue::MakeString(std::move(b64));
+    return res;
+}
+
+bool ChooseNativeSavePath(HWND owner, const std::string& requestedName, fs::path& target, bool& cancelled, std::string& error) {
+    std::wstring safeName = fs::path(Utf8ToWide(requestedName.empty() ? "export.xlsx" : requestedName)).filename().wstring();
+    if (safeName.empty()) safeName = L"export.xlsx";
+    auto [expectedExt, filters] = SaveFileTypesForName(safeName);
+
+    IFileSaveDialog* dlg = nullptr;
+    HRESULT hr = CoCreateInstance(CLSID_FileSaveDialog, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&dlg));
+    if (FAILED(hr) || !dlg) {
+        error = "Could not open native save dialog";
+        return false;
+    }
+    DWORD opts = 0;
+    dlg->GetOptions(&opts);
+    dlg->SetOptions(opts | FOS_FORCEFILESYSTEM | FOS_OVERWRITEPROMPT | FOS_PATHMUSTEXIST);
+    dlg->SetFileName(safeName.c_str());
+    ApplyShellFileTypes(dlg, filters);
+    std::wstring initDir = LoadPrefDir("last_save_dir");
+    if (initDir.empty()) initDir = GetDownloadsDir().wstring();
+    ApplyShellInitialFolder(dlg, initDir);
+
+    hr = dlg->Show(owner);
+    if (hr == HRESULT_FROM_WIN32(ERROR_CANCELLED)) {
+        cancelled = true;
+        dlg->Release();
+        return false;
+    }
+    if (FAILED(hr)) {
+        error = "Save dialog failed";
+        dlg->Release();
+        return false;
+    }
+
+    IShellItem* item = nullptr;
+    hr = dlg->GetResult(&item);
+    dlg->Release();
+    if (FAILED(hr) || !item) {
+        cancelled = true;
+        return false;
+    }
+    PWSTR rawPath = nullptr;
+    hr = item->GetDisplayName(SIGDN_FILESYSPATH, &rawPath);
+    item->Release();
+    if (FAILED(hr) || !rawPath) {
+        error = "Target path could not be resolved";
+        return false;
+    }
+
+    target = fs::path(rawPath);
+    CoTaskMemFree(rawPath);
+    if (!expectedExt.empty() && !EndsWithCaseInsensitive(target.filename().wstring(), expectedExt)) {
+        target = target.parent_path() / (target.filename().wstring() + expectedExt);
+    }
+    SavePrefDir("last_save_dir", target.parent_path().wstring());
+    return true;
+}
+
+JsonValue HandleSaveArtifact(AppState& app, const JsonValue& params, int64_t callId) {
+    JsonValue res = JsonValue::MakeObject();
+    const std::string artifactToken = params.GetString("artifact_token");
+    const std::string filename = params.GetString("filename", "export.xlsx");
+    if (!app.ipc_mode || artifactToken.empty()) {
+        res.obj_val["saved"] = JsonValue::MakeBool(false);
+        res.obj_val["cancelled"] = JsonValue::MakeBool(false);
+        res.obj_val["error"] = JsonValue::MakeString("Desktop artifact token is invalid");
+        return res;
+    }
+    fs::path target;
+    bool cancelled = false;
+    std::string error;
+    if (!ChooseNativeSavePath(app.hwnd, filename, target, cancelled, error)) {
+        res.obj_val["saved"] = JsonValue::MakeBool(false);
+        res.obj_val["cancelled"] = JsonValue::MakeBool(cancelled);
+        if (!error.empty()) res.obj_val["error"] = JsonValue::MakeString(error);
+        return res;
+    }
+    JsonValue saveParams = JsonValue::MakeObject();
+    saveParams.obj_val["artifact_token"] = JsonValue::MakeString(artifactToken);
+    saveParams.obj_val["destination"] = JsonValue::MakeString(WideToUtf8(target.wstring()));
+    app.pending_artifact_saves[callId] = filename;
+    if (!WriteBackendIpcRequest(app, MakeIpcRequest(JsonValue::MakeInt(callId), "artifact.save", saveParams))) {
+        app.pending_artifact_saves.erase(callId);
+        res.obj_val["saved"] = JsonValue::MakeBool(false);
+        res.obj_val["cancelled"] = JsonValue::MakeBool(false);
+        res.obj_val["error"] = JsonValue::MakeString("Desktop IPC backend is unavailable");
+        return res;
+    }
+    res.obj_val["_ipc_pending"] = JsonValue::MakeBool(true);
     return res;
 }
 
@@ -1675,8 +2038,31 @@ void ProcessBridgeMessage(AppState& app, const std::string& utf8Msg) {
     JsonValue emptyObj = JsonValue::MakeObject();
     const JsonValue& params = (paramsPtr && paramsPtr->type == JsonValue::Type::Object) ? *paramsPtr : emptyObj;
 
-    if (method == "open_file") {
-        ResolveJsBridgeCall(app, callId, true, HandleOpenFile(app, params));
+    if (method == "backend_ready") {
+        if (app.backend_handshake_complete) {
+            ResolveJsBridgeCall(app, callId, app.backend_ready,
+                app.backend_ready ? app.backend_handshake_result : JsonValue::MakeString(
+                    app.backend_startup_error.empty() ? "Desktop IPC backend failed to start" : app.backend_startup_error));
+        } else {
+            app.backend_ready_waiters.push_back(callId);
+        }
+    } else if (method == "ipc_call") {
+        const JsonValue* rpcMethod = params.Get("method");
+        const JsonValue* rpcParams = params.Get("params");
+        if (!app.ipc_mode || !app.backend_ready || !rpcMethod || rpcMethod->type != JsonValue::Type::String ||
+            !rpcParams || rpcParams->type != JsonValue::Type::Object) {
+            ResolveJsBridgeCall(app, callId, false, JsonValue::MakeString("Desktop IPC is unavailable or the request is invalid"));
+            return;
+        }
+        if (!WriteBackendIpcRequest(app, MakeIpcRequest(JsonValue::MakeInt(callId), rpcMethod->str_val, *rpcParams))) {
+            ResolveJsBridgeCall(app, callId, false, JsonValue::MakeString("Desktop IPC backend is unavailable"));
+        }
+    } else if (method == "open_file") {
+        JsonValue result = HandleOpenFile(app, params, callId);
+        if (!result.GetBool("_ipc_pending")) ResolveJsBridgeCall(app, callId, true, result);
+    } else if (method == "save_artifact") {
+        JsonValue result = HandleSaveArtifact(app, params, callId);
+        if (!result.GetBool("_ipc_pending")) ResolveJsBridgeCall(app, callId, true, result);
     } else if (method == "save_file") {
         ResolveJsBridgeCall(app, callId, true, HandleSaveFile(app, params));
     } else if (method == "download_file") {
@@ -1822,6 +2208,14 @@ void InitializeWebView2(AppState& app) {
     if (ok) entry.resolve(payload);
     else entry.reject(new Error(typeof payload === 'string' ? payload : 'Desktop bridge error'));
   };
+  window.chrome.webview.addEventListener('message', function(event) {
+    const message = event.data;
+    if (!message || typeof message !== 'object') return;
+    const reply = message.__fwNativeResolve;
+    if (reply && typeof reply.id === 'number') {
+      window.__fwNativeResolve(reply.id, reply.ok === true, reply.payload);
+    }
+  });
   function invoke(method, params) {
     return new Promise(function(resolve, reject) {
       const id = nextId++;
@@ -1831,8 +2225,23 @@ void InitializeWebView2(AppState& app) {
   }
   window.pywebview = {
     api: {
+      backend_ready: function() {
+        return invoke('backend_ready', {});
+      },
       open_file: function(accept) {
         return invoke('open_file', { accept: typeof accept === 'string' ? accept : '' });
+      },
+      save_artifact: function(artifact_token, filename) {
+        return invoke('save_artifact', {
+          artifact_token: typeof artifact_token === 'string' ? artifact_token : '',
+          filename: typeof filename === 'string' ? filename : 'export.xlsx'
+        });
+      },
+      ipc_call: function(method, params) {
+        return invoke('ipc_call', {
+          method: typeof method === 'string' ? method : '',
+          params: params && typeof params === 'object' && !Array.isArray(params) ? params : {}
+        });
       },
       save_file: function(filename, content_base64) {
         return invoke('save_file', {
@@ -2044,9 +2453,23 @@ LRESULT CALLBACK MainWndProc(HWND hwnd, UINT msg, WPARAM wparam, LPARAM lparam) 
             auto* payload = reinterpret_cast<std::pair<std::string, uint16_t>*>(lparam);
             if (payload) {
                 if (app) {
-                    app->backend_url = std::move(payload->first);
-                    app->backend_port = payload->second;
-                    app->backend_ready = true;
+                    if (app->ipc_mode) {
+                        JsonValue handshake;
+                        app->backend_handshake_complete = true;
+                        app->backend_ready = JsonParser(payload->first).Parse(handshake) && handshake.type == JsonValue::Type::Object &&
+                            handshake.GetInt("protocol_version") == 1;
+                        app->backend_handshake_result = app->backend_ready ? std::move(handshake) : JsonValue::MakeNull();
+                        if (!app->backend_ready) app->backend_startup_error = "The desktop backend returned an invalid startup handshake.";
+                        for (int64_t callId : app->backend_ready_waiters) {
+                            ResolveJsBridgeCall(*app, callId, app->backend_ready,
+                                app->backend_ready ? app->backend_handshake_result : JsonValue::MakeString(app->backend_startup_error));
+                        }
+                        app->backend_ready_waiters.clear();
+                    } else {
+                        app->backend_url = std::move(payload->first);
+                        app->backend_port = payload->second;
+                        app->backend_ready = true;
+                    }
                     TryNavigateWhenReady(*app);
                 }
                 delete payload;
@@ -2054,7 +2477,18 @@ LRESULT CALLBACK MainWndProc(HWND hwnd, UINT msg, WPARAM wparam, LPARAM lparam) 
             return 0;
         }
         case WM_APP_BACKEND_FAILED:
-            if (app && !app->backend_ready) {
+            if (app && (!app->backend_ready || app->ipc_mode)) {
+                auto* failure = reinterpret_cast<std::string*>(lparam);
+                app->backend_handshake_complete = app->ipc_mode;
+                app->backend_ready = false;
+                app->backend_startup_error = failure && !failure->empty()
+                    ? *failure
+                    : "The desktop backend failed to start or returned an invalid IPC response. See launcher.log for details.";
+                delete failure;
+                for (int64_t callId : app->backend_ready_waiters) {
+                    ResolveJsBridgeCall(*app, callId, false, JsonValue::MakeString(app->backend_startup_error));
+                }
+                app->backend_ready_waiters.clear();
                 std::wstring errMsg =
                     L"The local Firewall Migration Tool backend failed to start.\n\nSee log:\n" +
                     GetLauncherLogPath().wstring();
@@ -2064,6 +2498,8 @@ LRESULT CALLBACK MainWndProc(HWND hwnd, UINT msg, WPARAM wparam, LPARAM lparam) 
                     kWindowTitle,
                     MB_OK | MB_ICONERROR);
                 DestroyWindow(hwnd);
+            } else {
+                delete reinterpret_cast<std::string*>(lparam);
             }
             return 0;
         case WM_SETTINGCHANGE:
@@ -2096,6 +2532,62 @@ LRESULT CALLBACK MainWndProc(HWND hwnd, UINT msg, WPARAM wparam, LPARAM lparam) 
                 }
                 delete payload;
             }
+            return 0;
+        }
+        case WM_APP_IPC_RESPONSE: {
+            auto* payload = reinterpret_cast<IpcResponsePayload*>(lparam);
+            if (payload && app) {
+                    const int64_t callId = payload->call_id;
+                    if (callId > 0) {
+                        auto pendingOpen = app->pending_file_registrations.find(callId);
+                        if (pendingOpen != app->pending_file_registrations.end()) {
+                            JsonValue result = JsonValue::MakeObject();
+                            if (payload->response_ok && !payload->file_token.empty()) {
+                                result.obj_val["selected"] = JsonValue::MakeBool(true);
+                                result.obj_val["cancelled"] = JsonValue::MakeBool(false);
+                                result.obj_val["filename"] = JsonValue::MakeString(pendingOpen->second.first);
+                                result.obj_val["byte_count"] = JsonValue::MakeInt(static_cast<int64_t>(pendingOpen->second.second));
+                                result.obj_val["file_token"] = JsonValue::MakeString(payload->file_token);
+                                ResolveJsBridgeCall(*app, callId, true, result);
+                            } else {
+                                ResolveJsBridgeCall(*app, callId, false,
+                                    JsonValue::MakeString("Could not register selected file with the desktop backend"));
+                            }
+                            app->pending_file_registrations.erase(pendingOpen);
+                        } else if (auto pendingSave = app->pending_artifact_saves.find(callId);
+                                   pendingSave != app->pending_artifact_saves.end()) {
+                            if (payload->response_ok && payload->save_result_is_object) {
+                                JsonValue result = JsonValue::MakeObject();
+                                if (payload->has_save_result) {
+                                    result.obj_val["saved"] = JsonValue::MakeBool(payload->save_saved);
+                                }
+                                if (payload->has_save_cancelled) {
+                                    result.obj_val["cancelled"] = JsonValue::MakeBool(payload->save_cancelled);
+                                }
+                                if (!payload->save_path.empty()) {
+                                    result.obj_val["path"] = JsonValue::MakeString(payload->save_path);
+                                }
+                                if (!payload->save_filename.empty()) {
+                                    result.obj_val["filename"] = JsonValue::MakeString(payload->save_filename);
+                                }
+                                if (!payload->save_error.empty()) {
+                                    result.obj_val["error"] = JsonValue::MakeString(payload->save_error);
+                                }
+                                ResolveJsBridgeCall(*app, callId, true, result);
+                            } else {
+                                JsonValue result = JsonValue::MakeObject();
+                                result.obj_val["saved"] = JsonValue::MakeBool(false);
+                                result.obj_val["cancelled"] = JsonValue::MakeBool(false);
+                                result.obj_val["error"] = JsonValue::MakeString(payload->rpc_error_message);
+                                ResolveJsBridgeCall(*app, callId, true, result);
+                            }
+                            app->pending_artifact_saves.erase(pendingSave);
+                        } else {
+                            ResolveJsBridgeCallRaw(*app, callId, true, payload->raw_json);
+                        }
+                    }
+            }
+            delete payload;
             return 0;
         }
         case WM_APP_UPDATE_ACK: {
@@ -2198,6 +2690,13 @@ bool HasBrowserFlag(int argc, wchar_t** argv) {
     return false;
 }
 
+bool HasIpcFlag(int argc, wchar_t** argv) {
+    for (int i = 1; i < argc; ++i) {
+        if (wcscmp(argv[i], L"--ipc-mode") == 0) return true;
+    }
+    return false;
+}
+
 bool IsSystemDarkMode() {
     DWORD light_theme = 1;
     DWORD size = sizeof(light_theme);
@@ -2240,6 +2739,7 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int) {
     int argc = 0;
     wchar_t** argv = CommandLineToArgvW(GetCommandLineW(), &argc);
     bool browserMode = argv ? HasBrowserFlag(argc, argv) : false;
+    bool ipcMode = argv ? (HasIpcFlag(argc, argv) || !browserMode) : true;
     std::wstring renderEventName;
     if (argv) {
         for (int i = 1; i + 1 < argc; ++i) {
@@ -2267,7 +2767,7 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int) {
     if (!renderEventName.empty()) app.render_ready_event = OpenEventW(EVENT_MODIFY_STATE, FALSE, renderEventName.c_str());
 
     if (browserMode) {
-        if (!SpawnBackendProcess(app, true)) {
+        if (!SpawnBackendProcess(app, true, false)) {
             std::wstring errMsg =
                 L"Failed to start local backend server.\n\nSee log:\n" +
                 GetLauncherLogPath().wstring();
@@ -2375,7 +2875,7 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int) {
     ShowWindow(app.hwnd, app.window_state.maximized ? SW_SHOWMAXIMIZED : SW_SHOWNORMAL);
     UpdateWindow(app.hwnd);
 
-    if (!SpawnBackendProcess(app, false)) {
+    if (!SpawnBackendProcess(app, false, ipcMode)) {
         std::wstring errMsg =
             L"Failed to start local Firewall Migration Tool backend server.\n\nSee log:\n" +
             GetLauncherLogPath().wstring();

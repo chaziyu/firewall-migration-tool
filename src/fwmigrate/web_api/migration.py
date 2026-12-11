@@ -18,6 +18,7 @@ from fwmigrate.web_support.request_source import (
     _require_complete_collection,
     analyze_request_source,
 )
+from fwmigrate.application.migration import MigrationApplicationService
 
 from fwmigrate.web_support.public_errors import safe_validation_message
 
@@ -81,24 +82,13 @@ def _target_evidence(payload):
 
 def _build_migration_review_state(entry, payload, apply_deterministic=False):
     """Adapt request-owned evidence into the pair-specific review service."""
-    _require_complete_collection(entry)
-    analysis = _clone_preview(entry)
-    prior = payload.get('decision_document')
     target_context = _target_evidence(payload)
-    target_metadata = target_context.metadata if target_context else None
-    state = _app().build_review_state(
-        analysis.extracted.config,
-        analysis.derived,
-        entry.source_digest,
-        previous_document=prior,
-        target=target_context.analysis if target_context and payload.get('reference_role') != 'TEMPLATE' else None,
-        target_device=target_context.selected_device if target_context and payload.get('reference_role') != 'TEMPLATE' else None,
-        target_metadata=target_metadata if payload.get('reference_role') != 'TEMPLATE' else None,
-        target_device_count=len(target_context.devices) if target_context else 0,
+    return MigrationApplicationService(_app().build_review_state).build_review_state(
+        entry,
+        payload,
+        target_context=target_context,
         apply_deterministic=apply_deterministic,
-        include_configuration=payload.get('_deterministic_draft', False),
     )
-    return {'analysis': analysis, 'target_context': target_context, **state}
 
 
 def register_migration_routes(

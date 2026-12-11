@@ -10,6 +10,7 @@ import os
 from flask import current_app, has_app_context, jsonify, request
 from werkzeug.exceptions import HTTPException
 
+from fwmigrate.application.simulators import run_packet_trace, run_policy_lookup, run_route_lookup
 from fwmigrate.collection.snapshot import MAX_BYTES, sanitize_source
 from fwmigrate.source_reporting import source_reporters
 from fwmigrate.web_support.public_errors import safe_validation_message
@@ -94,35 +95,7 @@ def register_simulator_routes(app) -> None:
     def source_policy_lookup():
         try:
             vendor, entry, payload = _parse_simulator_json()
-            cfg = _extract_config(vendor, entry)
-            if vendor == "fortigate":
-                from fwmigrate.source_reporting.policy_lookup import evaluate_fortigate_policy_lookup
-
-                result = evaluate_fortigate_policy_lookup(
-                    cfg,
-                    vdom=payload.get("vdom"),
-                    src_iface=str(payload.get("src_iface") or "any"),
-                    dst_iface=str(payload.get("dst_iface") or "any"),
-                    src_addr=str(payload.get("src_addr") or ""),
-                    dst_addr=str(payload.get("dst_addr") or ""),
-                    protocol=str(payload.get("protocol") or "any"),
-                )
-            else:
-                from fwmigrate.source_reporting.policy_lookup import evaluate_paloalto_policy_lookup
-
-                result = evaluate_paloalto_policy_lookup(
-                    cfg,
-                    scope=payload.get("scope"),
-                    policy_type=str(payload.get("policy_type") or "security"),
-                    src_zone=str(payload.get("src_zone") or "any"),
-                    dst_zone=str(payload.get("dst_zone") or "any"),
-                    src_addr=str(payload.get("src_addr") or ""),
-                    dst_addr=str(payload.get("dst_addr") or ""),
-                    src_user=str(payload.get("src_user") or "any"),
-                    dst_port=str(payload.get("dst_port") or ""),
-                    protocol=str(payload.get("protocol") or "any"),
-                )
-            return jsonify({"success": True, **result})
+            return jsonify(run_policy_lookup(vendor, entry.analysis, payload))
         except ConfigurationDecodeError:
             return jsonify({"success": False, "error": "Configuration file is not valid UTF-8."}), 400
         except (SourceSizeError, SourceCacheExpiredError):
@@ -139,21 +112,7 @@ def register_simulator_routes(app) -> None:
     def source_route_lookup():
         try:
             vendor, entry, payload = _parse_simulator_json()
-            cfg = _extract_config(vendor, entry)
-            dest_ip = str(payload.get("dest_ip") or "")
-            if vendor == "fortigate":
-                from fwmigrate.source_reporting.route_lookup import lookup_fortigate_route
-
-                result = lookup_fortigate_route(cfg, dest_ip, vdom=payload.get("vdom"))
-            else:
-                from fwmigrate.source_reporting.route_lookup import lookup_paloalto_route
-
-                result = lookup_paloalto_route(
-                    cfg,
-                    dest_ip,
-                    virtual_router=str(payload.get("virtual_router") or "all"),
-                )
-            return jsonify({"success": True, **result})
+            return jsonify(run_route_lookup(vendor, entry.analysis, payload))
         except ConfigurationDecodeError:
             return jsonify({"success": False, "error": "Configuration file is not valid UTF-8."}), 400
         except (SourceSizeError, SourceCacheExpiredError):
@@ -170,35 +129,7 @@ def register_simulator_routes(app) -> None:
     def source_packet_trace():
         try:
             vendor, entry, payload = _parse_simulator_json()
-            cfg = _extract_config(vendor, entry)
-            check_return = payload.get("check_return")
-            check_return_flag = True if check_return is None else bool(check_return)
-            if vendor == "fortigate":
-                from fwmigrate.source_reporting.packet_trace import trace_fortigate_packet
-
-                result = trace_fortigate_packet(
-                    cfg,
-                    src_ip=str(payload.get("src_ip") or ""),
-                    dst_ip=str(payload.get("dst_ip") or ""),
-                    dst_port=str(payload.get("dst_port") or "443"),
-                    protocol=str(payload.get("protocol") or "tcp"),
-                    vdom=payload.get("vdom"),
-                    check_return=check_return_flag,
-                )
-            else:
-                from fwmigrate.source_reporting.packet_trace import trace_paloalto_packet
-
-                result = trace_paloalto_packet(
-                    cfg,
-                    src_ip=str(payload.get("src_ip") or ""),
-                    dst_ip=str(payload.get("dst_ip") or ""),
-                    dst_port=str(payload.get("dst_port") or "443"),
-                    protocol=str(payload.get("protocol") or "tcp"),
-                    virtual_router=str(payload.get("virtual_router") or "all"),
-                    scope=payload.get("scope"),
-                    check_return=check_return_flag,
-                )
-            return jsonify({"success": True, **result})
+            return jsonify(run_packet_trace(vendor, entry.analysis, payload))
         except ConfigurationDecodeError:
             return jsonify({"success": False, "error": "Configuration file is not valid UTF-8."}), 400
         except (SourceSizeError, SourceCacheExpiredError):

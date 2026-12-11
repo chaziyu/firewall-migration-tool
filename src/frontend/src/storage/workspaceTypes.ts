@@ -13,7 +13,7 @@ import type { FTDWorkspace } from '../features/migration/paloAltoToCiscoFtd/type
 
 export type PanosMigrationWorkspace = FortiGateWorkspace | JuniperSrxWorkspace | CiscoAsaWorkspace | CheckPointWorkspace | SRXWorkspace | ASAWorkspace | CPWorkspace | FTDWorkspace
 
-export type SourceEvidence = { vendor?: string; source_text: string; source_name?: string; [key: string]: unknown }
+export type SourceEvidence = { vendor?: string; source_text: string; source_name?: string; source_digest?: string; [key: string]: unknown }
 export type Workspace = {
   panosMigration?: PanosMigrationWorkspace | null
   migrationPairId?: string

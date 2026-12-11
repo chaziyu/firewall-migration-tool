@@ -8,6 +8,7 @@ import zipfile
 from flask import Response, jsonify, request, send_file
 
 from fwmigrate.collection.snapshot import parse_snapshot
+from fwmigrate.source_reporting import source_reporters
 from fwmigrate.web_support.artifact_signing import verify_envelope
 from fwmigrate.web_support.request_source import analyze_request_source, _require_complete_collection
 
@@ -86,9 +87,14 @@ def register_fortigate_to_checkpoint_routes(app):
                     return Response(raw, mimetype=mimetype,
                                     headers={"Content-Disposition": f'attachment; filename="{name}"'})
                 bundle = io.BytesIO()
+                inventory = io.BytesIO()
+                source_reporters.get("fortigate").export_excel(
+                    entry.analysis, inventory, source_name=entry.source_name,
+                )
                 with zipfile.ZipFile(bundle, "w", zipfile.ZIP_DEFLATED) as archive:
                     for name in artifact["files"]:
                         archive.writestr(name, artifact["files"][name]["content"].encode("utf-8"))
+                    archive.writestr("source_inventory.xlsx", inventory.getvalue())
                 bundle.seek(0)
                 return send_file(bundle, mimetype="application/zip", as_attachment=True,
                                  download_name="migration_fortigate_to_checkpoint.zip")

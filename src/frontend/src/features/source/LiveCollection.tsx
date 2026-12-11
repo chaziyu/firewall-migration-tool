@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { postJson } from '../../api/client'
 import { Button } from '../../components/common/Button'
 import { ErrorBanner } from '../../components/common/ErrorBanner'
+import { getDesktopApi } from '../../utils/desktop'
 import type { CollectionField, SourcePreviewData, SourceVendorOption } from './types'
 
 export type CollectionResult = {
@@ -9,6 +10,7 @@ export type CollectionResult = {
   preview: SourcePreviewData
   collection: { status: string; warnings?: string[]; method?: string; vendor?: string }
   snapshot: import('../../storage/workspaceTypes').SourceEvidence
+  snapshot_artifact?: { artifact_token: string; filename: string }
 }
 
 export function LiveCollection({ vendor, onCollected }: {
@@ -33,9 +35,19 @@ export function LiveCollection({ vendor, onCollected }: {
       if (path.endsWith('/collect')) {
         const collected = result as CollectionResult
         onCollected(collected)
-        setSnapshot(collected.snapshot ?? null)
-        if (collected.snapshot) downloadSnapshot(collected.snapshot)
-        setStatus(`Collected configuration (${collected.collection.status}). ${collected.collection.warnings?.length || 0} warnings.`)
+        if (collected.snapshot_artifact) {
+          const save = getDesktopApi()?.save_artifact
+          if (!save) throw new Error('Native snapshot saving is not available')
+          const saved = await save(collected.snapshot_artifact.artifact_token, collected.snapshot_artifact.filename)
+          if (!saved.saved && !saved.cancelled) throw new Error(saved.error || 'Could not save collection snapshot')
+          setSnapshot(null)
+          if (saved.saved) setStatus(`Collected configuration and saved ${saved.filename || collected.snapshot_artifact.filename}.`)
+          else setStatus('Collection completed. Snapshot save was cancelled.')
+        } else {
+          setSnapshot(collected.snapshot ?? null)
+          if (collected.snapshot) downloadSnapshot(collected.snapshot)
+        }
+        if (!collected.snapshot_artifact) setStatus(`Collected configuration (${collected.collection.status}). ${collected.collection.warnings?.length || 0} warnings.`)
       } else setStatus('Connection successful.')
     } catch (cause) { setError(cause instanceof Error ? cause.message : 'Collection failed') }
     finally {

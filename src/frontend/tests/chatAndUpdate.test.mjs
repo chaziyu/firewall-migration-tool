@@ -32,6 +32,12 @@ test('ConfigChatWidget toggles panel, saves session key, and sends chat prompt',
   const modExports = loadCjs('../src/features/chat/ConfigChatWidget.tsx', {
     react: hooks,
     'react/jsx-runtime': jsxRuntime,
+    '../../api/client': {
+      apiFetch: (url, init = {}) => globalThis.fetch(url, init),
+      postJson: (url, payload) => globalThis.fetch(url, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload),
+      }).then((response) => response.json()),
+    },
     './markdown': { renderMarkdownBlocks: (s) => [s] },
   })
   const render = () => {
@@ -85,6 +91,12 @@ test('UpdateChecker checks releases and automatically installs an available desk
   const modExports = loadCjs('../src/components/layout/UpdateChecker.tsx', {
     react: hooks,
     'react/jsx-runtime': jsxRuntime,
+    '../../api/client': {
+      apiFetch: (url, init = {}) => globalThis.fetch(url, init),
+      postJson: (url, payload) => globalThis.fetch(url, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload),
+      }).then((response) => response.json()),
+    },
   })
   const originalStorage = globalThis.sessionStorage
   const originalFetch = globalThis.fetch
@@ -120,6 +132,12 @@ test('UpdateChecker sends only the staged attempt ID through the native bridge',
   const modExports = loadCjs('../src/components/layout/UpdateChecker.tsx', {
     react: hooks,
     'react/jsx-runtime': jsxRuntime,
+    '../../api/client': {
+      apiFetch: (url, init = {}) => globalThis.fetch(url, init),
+      postJson: (url, payload) => globalThis.fetch(url, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload),
+      }).then((response) => response.json()),
+    },
   })
   const originalStorage = globalThis.sessionStorage
   const originalFetch = globalThis.fetch

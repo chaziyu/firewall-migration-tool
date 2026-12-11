@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { apiFetch, postJson } from '../../api/client'
 
 export interface UpdateCheckResponse {
   mode: 'cloud' | 'desktop' | 'source'
@@ -66,11 +67,12 @@ export function UpdateChecker({ collapsed = false }: { collapsed?: boolean }) {
         setInstallMessage(handoff.message || `Installing v${latest}…`)
         return
       }
-      const res = await fetch('/api/update/install', { method: 'POST' })
-      const payload = (await res.json()) as { ok?: boolean; message?: string; error?: string; staged?: boolean; attempt_id?: string }
+      const payload = await postJson<{ ok?: boolean; message?: string; error?: string; staged?: boolean; attempt_id?: string }>(
+        '/api/update/install', {},
+      )
       if (!mounted.current) return
-      if (!res.ok || payload.ok === false) {
-        setInstallError(payload.error || `Update failed (${res.status})`)
+      if (payload.ok === false) {
+        setInstallError(payload.error || 'Update failed')
         setInstallMessage(null)
       } else if (payload.staged && payload.attempt_id) {
         setStagedAttemptId(payload.attempt_id)
@@ -101,7 +103,7 @@ export function UpdateChecker({ collapsed = false }: { collapsed?: boolean }) {
       setInstallError(null)
     }
     try {
-      const res = await fetch('/api/update/check')
+      const res = await apiFetch('/api/update/check')
       if (!res.ok) {
         if (manual && mounted.current) setStatusLabel('Offline')
         return

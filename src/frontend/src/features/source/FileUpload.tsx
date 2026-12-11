@@ -1,7 +1,7 @@
 import { useId, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 import { Button } from '../../components/common/Button'
-import { getDesktopApi, openFileWithDesktopApi } from '../../utils/desktop'
+import { getDesktopApi, getDesktopFileSize, openFileWithDesktopApi } from '../../utils/desktop'
 
 export function FileUpload({ file, onChange, accept, title = 'Drop your configuration here', helpText, disabled = false, description, children, maxBytes, maxBytesForFile }: {
   file: File | null
@@ -21,13 +21,14 @@ export function FileUpload({ file, onChange, accept, title = 'Drop your configur
 
   function selectFile(selected: File | undefined) {
     if (!selected || disabled) return
+    const selectedSize = getDesktopFileSize(selected)
     const limit = maxBytesForFile ? maxBytesForFile(selected) : maxBytes
-    if (limit !== undefined && selected.size > limit) {
+    if (limit !== undefined && selectedSize > limit) {
       setError(`This file exceeds the ${formatFileSize(limit)} upload limit. Choose a smaller file.`)
       if (input.current) input.current.value = ''
       return
     }
-    if (selected.size === 0) {
+    if (selectedSize === 0) {
       setError('This file is empty. Choose a file that contains data.')
       if (input.current) input.current.value = ''
       onChange(null)
@@ -85,7 +86,7 @@ export function FileUpload({ file, onChange, accept, title = 'Drop your configur
         <div className="selected-file">
           <div className="selected-file-header">
             <span className="selected-file-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7"><path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9Zm0 0v6h6M8 13h8M8 17h5" /></svg></span>
-            <span className="selected-file-details"><strong>{file.name}</strong><small>{formatFileSize(file.size)}{description && ` · ${description}`}</small></span>
+            <span className="selected-file-details"><strong>{file.name}</strong><small>{formatFileSize(getDesktopFileSize(file))}{description && ` · ${description}`}</small></span>
             <div className="selected-file-actions">
               <Button type="button" className="text-button" disabled={disabled} onClick={handleBrowseClick}>Replace</Button>
               <Button type="button" className="text-button" disabled={disabled} aria-label="Remove configuration file" onClick={removeFile}>×</Button>

@@ -8,10 +8,15 @@ import logging
 from flask import jsonify, request, send_file
 from werkzeug.exceptions import HTTPException
 
+from fwmigrate.application.diagnostics import DiagnosticsApplicationService
 from fwmigrate.web_support.public_errors import safe_validation_message
 from fwmigrate.web_support.reporting import ConfigurationDecodeError, SourceSizeError, _safe_vendor_filename
 from fwmigrate.web_support.request_controls import limit_export_response, live_device_access_allowed
-from fwmigrate.web_support.request_source import SourceCacheExpiredError, analyze_request_source
+from fwmigrate.web_support.request_source import (
+    SourceCacheExpiredError,
+    analyze_request_source,
+    get_source_application_service,
+)
 
 _LOGGER = logging.getLogger(__name__)
 _SUPPORTED_VENDORS = frozenset({"fortigate", "palo_alto"})
@@ -34,22 +39,7 @@ def register_diagnostic_routes(app) -> None:
         """Run static security audit (certs, exposure, posture, hygiene, quick audit)."""
         try:
             vendor, entry = _parse_audit_request()
-            if vendor == "fortigate":
-                from fwmigrate.vendors.fortigate.security_audit import build_fortigate_security_audit
-
-                audit = build_fortigate_security_audit(
-                    entry.analysis.extracted.config,
-                    entry.analysis.derived,
-                    metadata=entry.analysis.extracted.source_metadata,
-                )
-            else:
-                from fwmigrate.vendors.palo_alto.security_audit import build_paloalto_security_audit
-
-                audit = build_paloalto_security_audit(
-                    entry.analysis.config,
-                    entry.analysis.derived,
-                )
-            audit.pop("vpn_health", None)
+            audit = DiagnosticsApplicationService(get_source_application_service()).security_audit_entry(vendor, entry)
             return jsonify({"success": True, **audit})
         except ConfigurationDecodeError:
             return jsonify({"success": False, "error": "Configuration file is not valid UTF-8."}), 400
@@ -100,21 +90,7 @@ def register_diagnostic_routes(app) -> None:
         """Run backup-config Preventive Maintenance (PM) Lookup for FortiGate or Palo Alto."""
         try:
             vendor, entry = _parse_audit_request()
-            if vendor == "fortigate":
-                from fwmigrate.source_reporting.pm_checklist import evaluate_fortigate_pm_checklist
-
-                result = evaluate_fortigate_pm_checklist(
-                    entry.analysis.extracted.config,
-                    entry.analysis.derived,
-                    metadata=entry.analysis.extracted.source_metadata,
-                )
-            else:
-                from fwmigrate.source_reporting.pm_checklist import evaluate_paloalto_pm_checklist
-
-                result = evaluate_paloalto_pm_checklist(
-                    entry.analysis.config,
-                    entry.analysis.derived,
-                )
+            result = DiagnosticsApplicationService(get_source_application_service()).pm_lookup_entry(vendor, entry)
             return jsonify({"success": True, **result})
         except ConfigurationDecodeError:
             return jsonify({"success": False, "error": "Configuration file is not valid UTF-8."}), 400
@@ -133,25 +109,8 @@ def register_diagnostic_routes(app) -> None:
     def source_pm_lookup_export():
         """Export PM Lookup checklist evaluation to a formatted single-sheet Excel workbook."""
         try:
-            from fwmigrate.source_reporting.pm_checklist import (
-                evaluate_fortigate_pm_checklist,
-                evaluate_paloalto_pm_checklist,
-                export_pm_checklist_excel,
-            )
-
             vendor, entry = _parse_audit_request()
-            if vendor == "fortigate":
-                result = evaluate_fortigate_pm_checklist(
-                    entry.analysis.extracted.config,
-                    entry.analysis.derived,
-                    metadata=entry.analysis.extracted.source_metadata,
-                )
-            else:
-                result = evaluate_paloalto_pm_checklist(
-                    entry.analysis.config,
-                    entry.analysis.derived,
-                )
-            xlsx_bytes = export_pm_checklist_excel(result)
+            xlsx_bytes = DiagnosticsApplicationService(get_source_application_service()).export_pm_lookup_entry(vendor, entry)
             return send_file(
                 io.BytesIO(xlsx_bytes),
                 mimetype="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
@@ -174,8 +133,6 @@ def register_diagnostic_routes(app) -> None:
     def source_ssl_to_ipsec():
         """Run FortiGate SSL-VPN -> Dial-up IPSec (IKEv2) readiness audit & CLI draft."""
         try:
-            from fwmigrate.vendors.fortigate.ssl_to_ipsec import analyze_fortigate_ssl_to_ipsec
-
             payload = request.get_json(silent=True, cache=False)
             if not isinstance(payload, dict):
                 raise ValueError("SSL-to-IPSec request must be a JSON object")
@@ -184,11 +141,7 @@ def register_diagnostic_routes(app) -> None:
                 raise ValueError("SSL-VPN to IPSec assistant supports fortigate only")
             vdom = str(payload.get("vdom") or "").strip() or None
             entry = analyze_request_source(payload, "fortigate", use_cache=True)
-            result = analyze_fortigate_ssl_to_ipsec(
-                entry.analysis.extracted.config,
-                metadata=entry.analysis.extracted.source_metadata,
-                vdom=vdom,
-            )
+            result = DiagnosticsApplicationService(get_source_application_service()).ssl_to_ipsec_entry(entry, vdom=vdom)
             return jsonify({"success": True, **result})
         except ConfigurationDecodeError:
             return jsonify({"success": False, "error": "Configuration file is not valid UTF-8."}), 400

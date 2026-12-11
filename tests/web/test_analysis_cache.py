@@ -4,7 +4,12 @@ import pytest
 
 from fwmigrate.web import create_app, source_reporters
 from fwmigrate.web_support.analysis_cache import AnalysisCache, SealedSourceStore
-from fwmigrate.web_support.request_source import analyze_request_source, cache_source_analysis, compute_source_digest
+from fwmigrate.web_support.request_source import (
+    analyze_request_source,
+    cache_source_analysis,
+    compute_source_digest,
+    require_complete_collection,
+)
 from fwmigrate.source_reporting.metrics import SourceReportMetrics
 from fwmigrate.collection.contracts import CollectedSource, CollectionPart, CollectionStatus
 from fwmigrate.collection.snapshot import make_snapshot
@@ -65,6 +70,40 @@ def test_collected_source_analysis_can_be_reused_by_digest_but_asa_stays_uncache
         cache_source_analysis("cisco_asa", asa_digest, analysis, text)
     assert cache.get("cisco_asa", asa_digest) is None
     assert sealed.get_text("cisco_asa", asa_digest) is None
+
+
+def test_cached_partial_collection_keeps_completeness_gate_on_digest_lookup():
+    app = create_app({"TESTING": True, "WEB_MODE": "local"})
+    text = "config system global\nend\n"
+    snapshot = make_snapshot(CollectedSource(
+        "fortigate",
+        text,
+        "partial.conf",
+        "api",
+        CollectionStatus.PARTIAL,
+        {},
+        (CollectionPart("system-global", "PARTIAL", False, 1),),
+    ))
+    digest = compute_source_digest(text, "fortigate", collection_snapshot=True)
+    analysis = {"analysis": "parsed partial source"}
+    with app.app_context():
+        cache_source_analysis(
+            "fortigate",
+            digest,
+            analysis,
+            text,
+            collection_status=CollectionStatus.PARTIAL,
+            evidence=snapshot,
+        )
+
+    with app.test_request_context("/api/test", method="POST", json={"source_digest": digest}):
+        entry = analyze_request_source({"source_digest": digest}, "fortigate")
+
+    assert entry.analysis is analysis
+    assert entry.collection_status is CollectionStatus.PARTIAL
+    assert entry.evidence["parts"][0]["complete"] is False
+    with pytest.raises(ValueError, match="complete live collection"):
+        require_complete_collection(entry)
 
 
 def test_sealed_source_store_compresses_and_obfuscates_plaintext():

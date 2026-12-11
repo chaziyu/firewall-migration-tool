@@ -1,4 +1,5 @@
 import { apiFetch, postBlob, postForm, postJson, RequestError } from '../../api/client'
+import { markDesktopArtifactBlob } from '../../utils/desktop'
 import type {
   TsfEventsSearchResponse,
   TsfFileResponse,
@@ -201,6 +202,8 @@ export async function downloadTsfFile(sessionId: string, path: string): Promise<
     }
     throw new RequestError(data, response.status)
   }
+  const artifactToken = response.headers.get('X-Fwmigrate-Artifact-Token')
+  if (artifactToken) return markDesktopArtifactBlob(new Blob(), artifactToken)
   return response.blob()
 }
 

@@ -2,8 +2,9 @@ import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import './index.css'
 import './components/layout/AppShell.css'
-import App from './App.tsx'
-import { initDesktopRuntime } from './utils/desktop'
+import { DesktopStartupGate } from './DesktopStartupGate.tsx'
+import { initDesktopRuntime, isDesktopApp } from './utils/desktop'
+import { blockDesktopHttpFallback } from './api/transports/ipc.ts'
 import './components/layout/UpdateChecker.css'
 import './features/chat/ConfigChatWidget.css'
 import './features/report/SecurityAuditPanel.css'
@@ -20,9 +21,8 @@ import './features/report/SslToIpsecPanel.css'
 import './features/tsf/TsfExplorer.css'
 
 initDesktopRuntime()
+if (isDesktopApp()) blockDesktopHttpFallback()
 
 createRoot(document.getElementById('root')!).render(
-  <StrictMode>
-    <App />
-  </StrictMode>,
+  <StrictMode><DesktopStartupGate /></StrictMode>,
 )

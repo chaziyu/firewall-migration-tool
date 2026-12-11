@@ -1,4 +1,6 @@
 import { apiFetch, postBlob, postForm, postJson, RequestError } from '../../api/client'
+import { getDesktopApi } from '../../utils/desktop'
+import { isDesktopIpcTransportActive, runDesktopIpcTask } from '../../api/transports/ipc.ts'
 import type { SourceEvidence } from '../../storage/workspaceTypes'
 import type {
   ConfigDiffResponse,
@@ -43,11 +45,13 @@ export function getEvidenceIdentity(evidence: SourceEvidence | null | undefined,
 export function rememberSourceDigest(source: SourceEvidence | null | undefined, digest: string | null | undefined): void {
   if (source && typeof source === 'object' && typeof digest === 'string' && /^[0-9a-f]{64}$/.test(digest)) {
     sourceDigestRegistry.set(source, digest)
+    source.source_digest = digest
   }
 }
 
 function getSourceDigest(source: SourceEvidence | null | undefined): string | undefined {
-  return source && typeof source === 'object' ? sourceDigestRegistry.get(source) : undefined
+  if (!source || typeof source !== 'object') return undefined
+  return sourceDigestRegistry.get(source) ?? (typeof source.source_digest === 'string' ? source.source_digest : undefined)
 }
 
 function isSourceExpiredError(error: unknown): boolean {
@@ -62,7 +66,7 @@ async function postSourceJson<T>(
   options: { signal?: AbortSignal } = {},
 ): Promise<T> {
   const digest = getSourceDigest(source)
-  if (!digest) {
+  if (!digest || vendor === 'cisco_asa') {
     return postJson<T>(path, { source_vendor: vendor, source, ...extra }, options.signal)
   }
   try {
@@ -73,7 +77,7 @@ async function postSourceJson<T>(
       ...extra,
     }, options.signal)
   } catch (error) {
-    if (!isSourceExpiredError(error)) throw error
+    if (!isSourceExpiredError(error) || isDesktopIpcTransportActive()) throw error
     sourceDigestRegistry.delete(source)
     return postJson<T>(path, { source_vendor: vendor, source, ...extra }, options.signal)
   }
@@ -87,7 +91,7 @@ async function postSourceBlob(
   options: Parameters<typeof postBlob>[2],
 ): Promise<Blob> {
   const digest = getSourceDigest(source)
-  if (!digest) {
+  if (!digest || vendor === 'cisco_asa') {
     return postBlob(path, { source_vendor: vendor, source, ...extra }, options)
   }
   try {
@@ -98,7 +102,7 @@ async function postSourceBlob(
       ...extra,
     }, options)
   } catch (error) {
-    if (!isSourceExpiredError(error)) throw error
+    if (!isSourceExpiredError(error) || isDesktopIpcTransportActive()) throw error
     sourceDigestRegistry.delete(source)
     return postBlob(path, { source_vendor: vendor, source, ...extra }, options)
   }
@@ -137,13 +141,51 @@ export function previewSource(file: File, vendor: SourceVendor) {
 }
 
 export function fetchPreviewSection(vendor: SourceVendor, source: SourceEvidence, section: string, options?: { signal?: AbortSignal }) {
-  return postSourceJson<{ rows: Record<string, unknown>[] }>('/api/preview/section', vendor, source, { section }, options)
+  const load = () => postSourceJson<{ rows: Record<string, unknown>[] }>('/api/preview/section', vendor, source, { section }, options)
+  if (!isDesktopIpcTransportActive()) return load()
+  return load().catch(async (error: unknown) => {
+    const digest = getSourceDigest(source)
+    if (!isSourceExpiredError(error) || !digest || !source.source_text) throw error
+    const restored = await runDesktopIpcTask<{ source_digest: string }>('source.restore', {
+      vendor,
+      source: {
+        vendor,
+        source_text: source.source_text,
+        ...(source.source_name ? { source_name: source.source_name } : {}),
+        source_digest: digest,
+      },
+    }, options?.signal)
+    if (restored.source_digest !== digest) throw new Error('Restored source did not match this preview.')
+    return load()
+  })
 }
 
 export function downloadSourceWorkbook(vendor: SourceVendor, source: SourceEvidence, profile: 'fast' | 'full', signal?: AbortSignal) {
   return postSourceBlob('/api/extract/excel', vendor, source, {
     excel_profile: profile,
   }, { signal, contentTypes: ['application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', 'application/octet-stream'], requireNonEmpty: true })
+}
+
+export async function saveSourceWorkbookOverDesktopIpc(
+  vendor: SourceVendor,
+  source: SourceEvidence,
+  profile: 'fast' | 'full',
+  filename: string,
+  signal?: AbortSignal,
+): Promise<{ status: 'saved' | 'cancelled'; filename: string; path?: string } | null> {
+  if (!isDesktopIpcTransportActive()) return null
+  const digest = getSourceDigest(source)
+  if (!digest) throw new Error('Source analysis expired; reopen the configuration.')
+  const artifact = await runDesktopIpcTask<{ artifact_token: string; filename?: string }>(
+    'source.export_excel', { vendor, source_digest: digest, profile }, signal,
+  )
+  signal?.throwIfAborted()
+  const save = getDesktopApi()?.save_artifact
+  if (!save) throw new Error('Native artifact saving is not available')
+  const result = await save(artifact.artifact_token, filename)
+  if (result.cancelled) return { status: 'cancelled', filename }
+  if (!result.saved) throw new Error(result.error || 'Could not save the workbook')
+  return { status: 'saved', filename: result.filename || filename, ...(result.path ? { path: result.path } : {}) }
 }
 
 export function importCollectionSnapshot(file: File) {

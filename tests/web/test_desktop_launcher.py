@@ -64,6 +64,11 @@ def test_native_readiness_waits_for_readable_index_and_cancels(tmp_path: Path) -
     assert not desktop_server._wait_for_frontend_index(tmp_path / "later.html", stop, timeout=1.0)
 
 
+def test_desktop_server_routes_ipc_mode_without_starting_http(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(desktop_server, "_run_ipc_backend", lambda: 17)
+    assert desktop_server.main(["--ipc-mode"]) == 17
+
+
 def _fake_webview() -> SimpleNamespace:
     return SimpleNamespace(FileDialog=SimpleNamespace(OPEN=10, SAVE=30), OPEN_DIALOG=10, SAVE_DIALOG=30)
 

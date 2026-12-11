@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { apiFetch, postJson } from '../../api/client'
 import type { SourcePreviewData } from '../source/types'
 import { renderMarkdownBlocks } from './markdown'
 
@@ -57,7 +58,7 @@ export function ConfigChatWidget({
 
   useEffect(() => {
     let active = true
-    fetch('/api/chat')
+    apiFetch('/api/chat')
       .then(async (res) => {
         if (!res.ok) return
         const data = (await res.json()) as {
@@ -89,13 +90,7 @@ export function ConfigChatWidget({
 
   async function saveApiKey(value: string) {
     try {
-      const res = await fetch('/api/chat/key', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ api_key: value }),
-      })
-      if (!res.ok) return
-      const data = (await res.json()) as { key_status?: KeyStatus }
+      const data = await postJson<{ key_status?: KeyStatus }>('/api/chat/key', { api_key: value })
       if (data.key_status) setKeyStatus(data.key_status)
       setKeyInput('')
       if (value) setKeyDrawerOpen(false)
@@ -106,7 +101,7 @@ export function ConfigChatWidget({
 
   async function clearConversation() {
     try {
-      await fetch('/api/chat', { method: 'DELETE' })
+      await apiFetch('/api/chat', { method: 'DELETE' })
     } catch {
       // Clear local state regardless.
     }
@@ -121,31 +116,20 @@ export function ConfigChatWidget({
     setMessages((prev) => [...prev, { role: 'user', content: trimmed }])
 
     try {
-      const res = await fetch('/api/chat', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
+      const data = await postJson<{
+        ok?: boolean; reply?: string; error?: string; history?: ChatMessage[];
+        vendor_mismatch?: string | null; key_status?: KeyStatus
+      }>('/api/chat', {
           question: trimmed,
           vendor: vendor || preview.vendor || 'firewall',
           filename: filename || preview.source_evidence?.source_name || 'config',
           source_text: preview.source_evidence?.source_text,
           preview,
-        }),
       })
-      const data = (await res.json()) as {
-        ok?: boolean
-        reply?: string
-        error?: string
-        history?: ChatMessage[]
-        vendor_mismatch?: string | null
-        key_status?: KeyStatus
-      }
       if (data.key_status) setKeyStatus(data.key_status)
       if (data.vendor_mismatch !== undefined) setVendorMismatch(data.vendor_mismatch ?? null)
 
-      if (!res.ok) {
-        setMessages((prev) => [...prev, { role: 'assistant', content: `⚠️ ${data.error || 'Chat request failed.'}`, error: true }])
-      } else if (data.ok === false) {
+      if (data.ok === false) {
         setMessages((prev) => [...prev, { role: 'assistant', content: data.reply || '⚠️ Chat request failed.', error: true }])
         if (!keyStatus.configured) setKeyDrawerOpen(true)
       } else if (Array.isArray(data.history)) {

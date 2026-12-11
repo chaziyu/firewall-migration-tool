@@ -5,7 +5,7 @@ import { DataTable, type DataTableColumn } from '../../components/common/DataTab
 import { ErrorBanner } from '../../components/common/ErrorBanner'
 import { Toast } from '../../components/common/Toast'
 import { tabKeyboard } from '../../components/common/tabKeyboard'
-import { saveBlobWithFallback } from '../../utils/desktop'
+import { getDesktopApi, openFileWithDesktopApi, saveBlobWithFallback } from '../../utils/desktop'
 import { downloadCsvRows } from '../report/reportPresentation'
 import {
   analyzeTsfLogFile,
@@ -212,6 +212,16 @@ export function TsfLogAnalyzerPanel({ sessionId }: { sessionId: string }) {
             <input
               type="file"
               accept=".txt,.log,.csv,.out,.zip,.tar,.tgz,.gz"
+              onClick={(event) => {
+                if (!getDesktopApi()?.ipc_call) return
+                event.preventDefault()
+                void openFileWithDesktopApi('.txt,.log,.csv,.out,.zip,.tar,.tgz,.gz').then((selected) => {
+                  if (selected) {
+                    setStandaloneFile(selected)
+                    setSelectedTsfPath('')
+                  }
+                }).catch((cause) => setError(cause instanceof Error ? cause.message : 'Could not select diagnostic file'))
+              }}
               onChange={(e) => {
                 const f = e.target.files?.[0] ?? null
                 setStandaloneFile(f)

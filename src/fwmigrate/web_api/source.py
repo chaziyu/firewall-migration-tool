@@ -6,14 +6,15 @@ import io
 import logging
 import os
 import re
-from dataclasses import asdict
 from time import perf_counter
 
 from flask import jsonify, request, send_file
 from werkzeug.exceptions import HTTPException, RequestEntityTooLarge
 
-from fwmigrate.collection import CollectionError, CollectionStatus, source_collectors
-from fwmigrate.collection.snapshot import MAX_BYTES, make_snapshot, parse_snapshot
+from fwmigrate.application.collection import CollectionApplicationError, CollectionApplicationService
+from fwmigrate.application.source_preview import build_source_preview_section
+from fwmigrate.collection import source_collectors
+from fwmigrate.collection.snapshot import MAX_BYTES
 from fwmigrate.source_reporting import (
     ExcelExportMetrics,
     ExcelExportProfile,
@@ -24,7 +25,11 @@ from fwmigrate.source_reporting import (
 )
 from fwmigrate.source_reporting.web_report import normalize_web_report
 from fwmigrate.source_reporting.options import ExcelReportLimitError
-from fwmigrate.web_support.request_source import SourceCacheExpiredError, analyze_request_source, cache_source_analysis, compute_source_digest
+from fwmigrate.web_support.request_source import (
+    SourceCacheExpiredError,
+    analyze_request_source,
+    get_source_application_service,
+)
 from fwmigrate.web_support.request_controls import limit_export_response, live_device_access_allowed
 from fwmigrate.web_support.public_errors import safe_validation_message
 from fwmigrate.web_support.reporting import (
@@ -187,6 +192,9 @@ def register_source_routes(app, collector_registry=None) -> None:
     def live_collection_allowed() -> bool:
         return live_device_access_allowed(app)
 
+    def collection_service() -> CollectionApplicationService:
+        return CollectionApplicationService(get_source_application_service(), collector_registry=collectors())
+
     @app.route('/api/capabilities', methods=['GET'])
     def capabilities():
         return jsonify({
@@ -285,12 +293,12 @@ def register_source_routes(app, collector_registry=None) -> None:
         if not isinstance(payload, dict):
             return jsonify({'error': 'Preview section request must be an object'}), 400
         vendor, section = payload.get('source_vendor'), payload.get('section')
-        if vendor not in ('fortigate', 'palo_alto') or section not in ('addresses', 'source_inventory'):
+        if vendor not in ('fortigate', 'palo_alto') or section not in ('addresses', 'source_inventory', 'policies'):
             return jsonify({'error': 'Unsupported preview section'}), 400
         try:
             entry = analyze_request_source(payload, vendor, use_cache=True)
-            return jsonify(source_reporters.get(vendor).build_preview(
-                entry.analysis, detail_section=section, include_source_commands=False,
+            return jsonify(build_source_preview_section(
+                source_reporters.get(vendor), entry.analysis, vendor, section,
             ))
         except (SourceSizeError, SourceCacheExpiredError):
             raise
@@ -328,76 +336,32 @@ def register_source_routes(app, collector_registry=None) -> None:
             return jsonify({'success': True, 'lifecycle': build_paloalto_lifecycle_card(result)})
         return jsonify({'success': False, 'error': 'Unsupported lifecycle vendor'}), 400
 
-    def collection_options():
-        if not live_collection_allowed():
-            raise PermissionError('Remote live collection is disabled on this server.')
-        payload = request.get_json(silent=True) or {}
-        if not isinstance(payload, dict):
-            raise ValueError('Collection request must be a JSON object.')
-        collector = collectors().get(payload.get('vendor'))
-        return collector, collector.validate_options(payload.get('connection'))
-
     @app.route('/api/collection/test', methods=['POST'])
     def test_collection_connection():
-        try:
-            collector, options = collection_options()
-        except PermissionError:
+        if not live_collection_allowed():
             _LOGGER.warning('Collection test denied by policy.')
             return jsonify({'success': False, 'error': 'Remote live collection is disabled on this server.'}), 403
-        except SourceSizeError:
-            raise
-        except ValueError:
+        payload = request.get_json(silent=True) or {}
+        if not isinstance(payload, dict):
             _LOGGER.info('Invalid collection test request.')
             return jsonify({'success': False, 'error': 'Invalid collection request.'}), 400
         try:
-            collector.test_connection(options)
-            return jsonify({'success': True, 'status': 'CONNECTED'})
-        except HTTPException:
-            raise
-        except CollectionError:
-            if collector.vendor_id == 'cisco_asa':
-                return jsonify({'success': False, 'error': 'ASA connection or configuration-read authorization failed.'}), 502
-            return jsonify({'success': False, 'error': 'Connection failed. Check the device and credentials.'}), 502
-        except Exception:
-            return jsonify({'success': False, 'error': 'Connection failed. Check the device and credentials.'}), 502
+            return jsonify(collection_service().test_connection(payload.get('vendor'), payload.get('connection')))
+        except CollectionApplicationError as exc:
+            return jsonify({'success': False, 'error': str(exc)}), exc.status
 
     @app.route('/api/collection/collect', methods=['POST'])
     def collect_configuration():
-        try:
-            collector, options = collection_options()
-        except PermissionError:
+        if not live_collection_allowed():
             _LOGGER.warning('Collection request denied by policy')
             return jsonify({'success': False, 'error': 'Remote live collection is disabled on this server.'}), 403
-        except SourceSizeError:
-            raise
-        except ValueError:
+        payload = request.get_json(silent=True) or {}
+        if not isinstance(payload, dict):
             return jsonify({'success': False, 'error': 'Invalid collection request.'}), 400
         try:
-            source = collector.collect(options)
-            if source.status == CollectionStatus.FAILED or not source.source_text.strip():
-                return jsonify({'success': False, 'error': 'Collection returned no usable source.'}), 502
-            snapshot = make_snapshot(source)
-            digest = compute_source_digest(snapshot['source_text'], source.vendor_id, collection_snapshot=True)
-            reporter = source_reporters.get(source.vendor_id)
-            analysis = reporter.analyze_source(snapshot['source_text'])
-            cache_source_analysis(source.vendor_id, digest, analysis, snapshot['source_text'])
-            preview = normalize_web_report(reporter.build_preview(analysis), source.vendor_id, copy=False)
-            preview['source_digest'] = digest
-            return jsonify({
-                'success': True,
-                'collection': {'vendor': source.vendor_id, 'method': source.method, 'status': snapshot['status'],
-                               'parts': snapshot['parts'], 'warnings': snapshot['warnings']},
-                'preview': preview,
-                'snapshot': snapshot, 'source_digest': digest,
-            })
-        except HTTPException:
-            raise
-        except CollectionError:
-            if collector.vendor_id == 'cisco_asa':
-                return jsonify({'success': False, 'error': 'ASA rejected or could not verify a configuration read.'}), 502
-            return jsonify({'success': False, 'error': 'Collection or extraction failed. Check the device configuration and connection.'}), 502
-        except Exception:
-            return jsonify({'success': False, 'error': 'Collection or extraction failed. Check the device configuration and connection.'}), 502
+            return jsonify(collection_service().collect(payload.get('vendor'), payload.get('connection')))
+        except CollectionApplicationError as exc:
+            return jsonify({'success': False, 'error': str(exc)}), exc.status
 
     @app.route('/api/collection/snapshot/import', methods=['POST'])
     def import_collection_snapshot():
@@ -406,17 +370,9 @@ def register_source_routes(app, collector_registry=None) -> None:
             raw = uploaded.read(MAX_BYTES + 1) if uploaded else request.stream.read(MAX_BYTES + 1)
             if len(raw) > MAX_BYTES:
                 raise SourceSizeError("Snapshot exceeds the size limit")
-            source = parse_snapshot(raw)
-            digest = compute_source_digest(source.source_text, source.vendor_id, collection_snapshot=True)
-            reporter = source_reporters.get(source.vendor_id)
-            snapshot = make_snapshot(source)
-            analysis = reporter.analyze_source(snapshot['source_text'])
-            cache_source_analysis(source.vendor_id, digest, analysis, snapshot['source_text'])
-            preview = normalize_web_report(reporter.build_preview(analysis), source.vendor_id, copy=False)
-            preview['source_digest'] = digest
-            return jsonify({'success': True, 'vendor_id': source.vendor_id, 'snapshot': snapshot, 'source_digest': digest,
-                            'collection': {'status': source.status.value, 'parts': [asdict(part) for part in source.parts],
-                                           'warnings': source.warnings}, 'preview': preview})
+            return jsonify(collection_service().import_snapshot(raw, max_bytes=MAX_BYTES))
+        except CollectionApplicationError as exc:
+            return jsonify({'success': False, 'error': str(exc)}), exc.status
         except SourceSizeError:
             raise
         except ValueError:
