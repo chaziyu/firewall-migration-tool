@@ -84,6 +84,51 @@ def validate_juniper_config(config: Any, derived: JuniperDerivedViews) -> Junipe
             code=status, context_type=context_type, context_name=context_name,
             source_path=" ".join(item.get("target_path") or ()), object_type="configuration-group",
         ))
+    for context in config.iter_contexts():
+        context_label = None if context.context_type == "root" else f"{context.context_type} {context.name}"
+        context_type, context_name = _context_parts(context_label)
+        for book in context.address_books.values():
+            collisions = set(book.addresses).intersection(book.address_sets)
+            for name in sorted(collisions):
+                issues.append(JuniperValidationIssue(
+                    "error", "address-book",
+                    f"Address and address-set names collide in address book {book.name}: {name}",
+                    context_label, name, "ADDRESS_BOOK_NAME_COLLISION", context_type, context_name,
+                    f"security address-book {book.name}", "address-book", "name", name,
+                ))
+            for name in sorted((set(book.addresses) | set(book.address_sets)) & {"any", "any-ipv4", "any-ipv6"}):
+                issues.append(JuniperValidationIssue(
+                    "error", "address-book",
+                    f"Reserved predefined address name cannot be defined: {name}",
+                    context_label, name, "RESERVED_ADDRESS_NAME", context_type, context_name,
+                    f"security address-book {book.name}", "address-book", "name", name,
+                ))
+            for start_name in book.address_sets:
+                active: set[str] = set()
+                visited: set[str] = set()
+
+                def visit(set_name: str) -> bool:
+                    if set_name in active:
+                        return True
+                    if set_name in visited:
+                        return False
+                    active.add(set_name)
+                    cycle_found = any(
+                        member.member_type == "address-set" and member.name in book.address_sets
+                        and visit(member.name)
+                        for member in book.address_sets[set_name].members
+                    )
+                    active.remove(set_name)
+                    visited.add(set_name)
+                    return cycle_found
+
+                if visit(start_name):
+                    issues.append(JuniperValidationIssue(
+                        "warning", "address-book",
+                        f"Nested address-set cycle detected in address book {book.name}",
+                        context_label, start_name, "ADDRESS_SET_CYCLE", context_type, context_name,
+                        f"security address-book {book.name} address-set", "address-set", "members",
+                    ))
     for command in config.unsupported_commands:
         status = command.extraction_status or ExtractionStatus.UNSUPPORTED
         if status not in (ExtractionStatus.UNSUPPORTED, ExtractionStatus.PARTIAL, ExtractionStatus.SOURCE_ONLY,

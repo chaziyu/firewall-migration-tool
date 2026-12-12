@@ -51,6 +51,8 @@ class JuniperReferenceResolver:
         # Precompute zone -> address book attachment map
         self.zone_to_book: Dict[str, str] = {}
         for book_name, book in self.context.address_books.items():
+            if book.source_attributes.get("legacy_zone_local"):
+                continue
             for z in book.attached_zones:
                 self.zone_to_book[z] = book_name
 
@@ -279,7 +281,7 @@ class JuniperReferenceResolver:
         if reference.lower() in PREDEFINED_APPLICATION_SETS:
             return False, True, reference
 
-        if reference.lower().startswith("junos-"):
+        if reference.lower().startswith(("junos-", "junos:")):
             self.unverified_applications.add(reference)
             return False, False, None
 

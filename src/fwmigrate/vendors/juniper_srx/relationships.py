@@ -154,9 +154,27 @@ def build_interface_dependencies(context, effective_lookup=None) -> list[Depende
 
 def build_address_book_dependencies(context, effective_lookup=None) -> list[DependencyRecord]:
     resolver = JuniperReferenceResolver(context, effective_lookup)
-    return [_dependency(context, "security address-book", book.name, "attach zone", zone,
-                        "security-zone", resolver.resolve_zone(zone) is not None)
-            for book in context.address_books.values() for zone in book.attached_zones]
+    dependencies = [
+        _dependency(context, "security address-book", book.name, "attach zone", zone,
+                    "security-zone", resolver.resolve_zone(zone) is not None)
+        for book in context.address_books.values() for zone in book.attached_zones
+    ]
+    for book in context.address_books.values():
+        for address_set in book.address_sets.values():
+            for member in address_set.members:
+                resolved = resolver._resolve_in_book(book.name, member.name)
+                type_matches = ((member.member_type == "address" and not resolved.is_group)
+                                or (member.member_type == "address-set" and resolved.is_group))
+                dependencies.append(_dependency(
+                    context,
+                    f"security address-book {book.name} address-set",
+                    address_set.name,
+                    "address member" if member.member_type == "address" else "address-set member",
+                    member.name,
+                    "address" if member.member_type == "address" else "address-set",
+                    not resolved.is_unresolved and type_matches,
+                ))
+    return dependencies
 
 
 def build_policy_dependencies(context, effective_lookup=None) -> list[DependencyRecord]:

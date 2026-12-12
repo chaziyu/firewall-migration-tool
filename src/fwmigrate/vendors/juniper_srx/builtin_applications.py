@@ -13,3 +13,26 @@ PREDEFINED_APPLICATIONS = frozenset({
 PREDEFINED_APPLICATION_SETS = frozenset({
     "junos-h323-suite",
 })
+
+# This allowlist is a partial reporting aid, not a device-independent catalog.
+# Junos exposes defaults through `show groups junos-defaults`, and catalog
+# membership can vary by software release and platform.
+APPLICATION_CATALOG_METADATA = {
+    "version_scope": "unversioned selected Juniper documentation",
+    "provenance": (
+        "https://www.juniper.net/documentation/us/en/software/junos/security-policies/"
+        "topics/topic-map/policy-predefined-applications.html"
+    ),
+    "complete": False,
+}
+
+UNVERIFIED_APPLICATION_EXAMPLES = (
+    "junos-ms-sql",
+    "junos-rdp",
+    "junos-netbios-session",
+    "junos-sqlnet-v2",
+    "junos-dhcp-client",
+    "junos-mail",
+    "junos-smb-session",
+    "junos-tcp-any",
+)
