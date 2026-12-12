@@ -167,6 +167,7 @@ register_section(
             "management-ip",
             "dhcp-relay-ip",
             "netflow-sampler", "speed", "src-check", "secondary-IP", "ip-managed-by-fortiipam",
+            "remote-ip", "ike-saml-server",
         ),
     )
 )
@@ -234,6 +235,7 @@ register_section(
 # ----------------------------------------------------------------------
 
 ADDRESS_SCALAR_FIELDS = _fields(
+    "interface", "country", "sub-type", "obj-tag", "obj-type", "tag-type",
     "type",
     "subnet",
     "start-ip",
@@ -249,6 +251,7 @@ ADDRESS_SCALAR_FIELDS = _fields(
 register_section(
     SectionSpec(
         source_path="firewall address",
+        list_fields=_fields("macaddr"),
         integer_fields=_fields(
             "cache-ttl",
             "route-tag",
@@ -410,6 +413,21 @@ register_section(
 )
 
 register_section(SectionSpec(
+    source_path="authentication scheme",
+    scalar_fields=_fields("method"),
+    list_fields=_fields("user-database"),
+))
+register_section(SectionSpec(
+    source_path="authentication rule",
+    scalar_fields=_fields("status", "active-auth-method", "sso-auth-method", "protocol"),
+    list_fields=_fields("srcintf", "srcaddr", "dstaddr"),
+))
+register_section(SectionSpec(
+    source_path="system session-ttl port",
+    integer_fields=_fields("protocol", "start-port", "end-port", "timeout"),
+))
+
+register_section(SectionSpec(
     source_path="vpn ssl web realm",
     integer_fields=_fields("max-concurrent-user", "radius-port"),
     scalar_fields=_fields("login-page", "nas-ip", "radius-server", "url-path", "virtual-host", "virtual-host-only", "virtual-host-server-cert"),
@@ -506,6 +524,7 @@ register_section(
         source_path="firewall policy",
 
         list_fields=_fields(
+            "ztna-ems-tag",
             "srcintf",
             "dstintf",
             "srcaddr",
@@ -571,6 +590,8 @@ register_section(
             "profile-group",
             "profile-protocol-options",
             "per-ip-shaper",
+            "dlp-profile",
+            "match-vip", "match-vip-only", "traffic-shaper", "traffic-shaper-reverse", "ztna-status", "timeout-send-rst", "auto-asic-offload", "np-acceleration",
 
             "av-profile",
             "ips-sensor",
@@ -644,6 +665,7 @@ register_section(
             "extintf",
             "mapped-addr",
             "portforward",
+            "portmapping-type",
             "protocol",
             "extport",
             "mappedport",
@@ -739,7 +761,7 @@ register_section(SectionSpec(source_path="antivirus settings", scalar_fields=_fi
 register_section(SectionSpec(source_path="firewall proxy-address", scalar_fields=_fields("type", "host-regex")))
 WAF_CHILD_PATHS = (
     "waf profile signature",
-    *(f"waf profile signature main-class {value}" for value in ("100000000", "110000000", "30000000", "50000000", "70000000", "80000000", "90000000")),
+    *(f"waf profile signature main-class {number * 10_000_000}" for number in range(1, 12)),
     *(f"waf profile constraint {name}" for name in ("content-length", "header-length", "hostname", "line-length", "malformed", "max-cookie", "max-header-line", "max-range-segment", "max-url-param", "method", "param-length", "url-param-length", "version")),
 )
 for _waf_child_path in WAF_CHILD_PATHS:
@@ -849,6 +871,7 @@ register_section(
             "localid-type",
             "peerid",
             "peertype", "net-device", "transport",
+            "mode-cfg", "eap", "eap-identity", "xauthtype", "authusrgrp", "ipv4-start-ip", "ipv4-end-ip", "ipv4-split-include", "ipv4-split-exclude", "dns-mode", "npu-offload",
             "comments",
         ),
     )
@@ -908,6 +931,7 @@ register_section(
             "dst-name6",
             "replay",
             "auto-negotiate",
+            "keepalive",
             "comments",
         ),
     )
@@ -938,6 +962,7 @@ register_section(
 register_section(
     SectionSpec(
         source_path="system dhcp server",
+        list_fields=_fields("vci-string"),
         integer_fields=_fields(
             "lease-time",
         ),
@@ -949,6 +974,7 @@ register_section(
             "default-gateway",
             "netmask",
             "dns-service",
+            "ntp-service", "ntp-server1", "ntp-server2", "ntp-server3", "vci-match",
             "dns-server1",
             "dns-server2",
             "dns-server3",
@@ -1065,6 +1091,7 @@ register_section(
             "protocol",
             "server",
             "system-dns",
+            "update-static-route", "probe-packets",
         ),
     )
 )
@@ -1087,10 +1114,12 @@ register_section(
             "src",
             "dst",
             "priority-zone",
+            "internet-service-name",
             "health-check",
         ),
         integer_list_fields=_fields(
             "priority-members",
+            "internet-service-app-ctrl",
         ),
         integer_fields=_fields(
             "protocol",
@@ -1101,6 +1130,7 @@ register_section(
             "name",
             "mode",
             "link-cost-factor",
+            "internet-service", "load-balance", "use-shortcut-sla",
             "status",
         ),
     )
@@ -1147,6 +1177,7 @@ register_section(
     SectionSpec(
         source_path="vpn ssl settings",
         list_fields=_fields(
+            "banned-cipher",
             "source-interface",
             "source-address",
             "source-address6",
@@ -1156,11 +1187,13 @@ register_section(
         integer_fields=_fields(
             "auth-timeout",
             "idle-timeout",
+            "login-block-time", "login-attempt-limit", "login-timeout",
             "port",
         ),
         scalar_fields=_fields(
             "status",
             "ssl-min-proto-ver",
+            "reqclientcert",
             "ssl-max-proto-ver",
             "dns-server1",
             "dns-server2",
@@ -1183,6 +1216,7 @@ register_section(
         scalar_fields=_fields(
             "tunnel-mode",
             "ipv6-tunnel-mode",
+            "dns-server1", "dns-server2",
             "split-tunneling",
             "ipv6-split-tunneling",
             "limit-user-logins",
@@ -1612,11 +1646,13 @@ register_section(
         source_path="system global",
         integer_fields=_fields(
             "admin-port", "admin-sport", "admin-ssh-port", "admin-telnet-port",
+            "auth-ike-saml-port",
             "admintimeout", "admin-lockout-threshold", "admin-lockout-duration",
             "dh-params", "ldapconntimeout", "remoteauthtimeout",
         ),
         scalar_fields=_fields(
             "hostname", "alias", "timezone", "gui-theme", "admin-https-redirect",
+            "snat-route-change", "sslvpn-web-mode", "ip-src-port-range", "management-port-use-admin-sport",
             "admin-ssh-v1", "admin-scp", "admin-server-cert", "admin-login-max",
             "forticloud-account-enforcement", "admin-password-policy",
             "password-policy-scope", "management-mode", "switch-controller",
@@ -1630,6 +1666,7 @@ register_section(
 register_section(SectionSpec(
     source_path="system settings",
     scalar_fields=_fields(
+        "default-voip-alg-mode", "sip-nat-trace", "h323-direct-model",
         "opmode", "ngfw-mode", "inspection-mode", "central-nat", "manageip", "manageip6",
         "ip", "ip6", "device", "gateway", "gateway6",
     ),
@@ -2167,6 +2204,7 @@ register_section(
             "comment", "feature-set", "inspection-mode", "ftgd-analytics",
             "analytics-db", "mobile-malware-db", "av-virus-log", "av-block-log",
             "extended-log", "scan-mode", "replacemsg-group", "ems-threat-feed",
+            "external-blocklist-enable-all",
             "outbreak-prevention", "outbreak-prevention-archive-scan",
         ),
     )
@@ -2298,6 +2336,11 @@ register_section(
     )
 )
 
+register_section(SectionSpec(
+    source_path="webfilter profile override",
+    scalar_fields=_fields("ovrd-scope"),
+))
+
 register_section(
     SectionSpec(
         source_path="dnsfilter profile ftgd-dns",
@@ -2428,10 +2471,10 @@ register_section(SectionSpec(
     scalar_fields=_fields("type", "address", "address6", "wildcard-fqdn", "regex", "status"),
 ))
 
-for _dlp_path in ("dlp profile", "dlp sensor", "dlp dictionary", "dlp data-type", "dlp filepattern"):
+for _dlp_path in ("dlp profile", "dlp sensor", "dlp dictionary", "dlp data-type", "dlp filepattern", "dlp sensitivity"):
     register_section(SectionSpec(
         source_path=_dlp_path,
-        list_fields=_fields("proto", "sensor"),
+        list_fields=_fields("proto", "sensor", "summary-proto"),
         integer_fields=_fields("look-back"),
         scalar_fields=_fields("comment", "status", "action", "feature-set", "match-type", "severity", "dictionary", "data-type", "filepattern", "file-pattern", "protocol", "direction", "replacemsg-group", "pattern", "verify", "transform", "eval"),
     ))
@@ -2440,8 +2483,8 @@ for _dlp_child_path in ("dlp profile rule", "dlp sensor entries", "dlp dictionar
         source_path=_dlp_child_path,
         list_fields=_fields("proto", "sensor", *(["file-type"] if _dlp_child_path == "dlp filepattern entries" else [])),
         integer_list_fields=_fields(*([] if _dlp_child_path == "dlp filepattern entries" else ["file-type"])),
-        integer_fields=_fields("count", "look-back"),
-        scalar_fields=_fields("name", "status", "action", "severity", "match-type", "dictionary", "data-type", "filepattern", "file-pattern", "protocol", "direction", "pattern", "comment", "type", "repeat", "filter-type"),
+        integer_fields=_fields("count", "look-back", "file-size"),
+        scalar_fields=_fields("filter-by", "name", "status", "action", "severity", "match-type", "dictionary", "data-type", "filepattern", "file-pattern", "protocol", "direction", "pattern", "comment", "type", "repeat", "filter-type"),
     ))
 
 register_section(SectionSpec(

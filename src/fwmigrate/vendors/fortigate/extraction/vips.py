@@ -81,6 +81,7 @@ def _extract_vip_objects(
         attributes = source_model_kwargs(
             evaluation,
             model_type=FGVIP,
+            review_keys=("portmapping-type",),
             name=source.edit.name,
             vdom=source.vdom,
         )

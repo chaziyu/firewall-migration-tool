@@ -6,6 +6,9 @@ from pydantic import BaseModel, Field
 
 
 class FGSystemSettings(BaseModel):
+    default_voip_alg_mode: str | None = None
+    sip_nat_trace: str | None = None
+    h323_direct_model: str | None = None
     vdom: str | None = "root"
     opmode: str | None = None
     ngfw_mode: str | None = None

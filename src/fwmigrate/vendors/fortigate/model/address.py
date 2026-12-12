@@ -15,6 +15,13 @@ class FGAddressTaggingEntry(BaseModel):
 
 
 class FGAddress(BaseModel):
+    interface: str | None = None
+    country: str | None = None
+    macaddr: list[str] | None = None
+    sub_type: str | None = None
+    obj_tag: str | None = None
+    obj_type: str | None = None
+    tag_type: str | None = None
     name: str
     vdom: str | None = "root"
 

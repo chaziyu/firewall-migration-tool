@@ -88,6 +88,7 @@ def _extract_address_family(
         attributes = source_model_kwargs(
             evaluation,
             model_type=FGAddress,
+            review_keys=("interface", "country", "sub-type", "obj-tag", "obj-type", "tag-type", "macaddr"),
             name=source.edit.name,
             vdom=source.vdom,
         )

@@ -4,6 +4,17 @@ from pydantic import BaseModel, Field
 
 
 class FGPolicy(BaseModel):
+    dlp_profile: str | None = None
+    match_vip: str | None = None
+    match_vip_only: str | None = None
+    traffic_shaper: str | None = None
+    traffic_shaper_reverse: str | None = None
+    ztna_status: str | None = None
+    timeout_send_rst: str | None = None
+    auto_asic_offload: str | None = None
+    np_acceleration: str | None = None
+    session_ttl: str | None = None
+    ztna_ems_tag: list[str] | None = None
     # Identity / context
     policy_id: int | None = None
     vdom: str | None = "root"

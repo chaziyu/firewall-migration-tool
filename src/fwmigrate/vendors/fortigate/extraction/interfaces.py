@@ -50,6 +50,10 @@ def extract_interfaces(
         attributes = source_model_kwargs(
             evaluation,
             model_type=FGInterface,
+            review_keys=(
+                "remote-ip", "ike-saml-server", "netflow-sampler", "speed", "src-check",
+                "secondary-IP", "ip-managed-by-fortiipam",
+            ),
             name=name,
             vdom=vdom,
             field_map={
@@ -57,10 +61,6 @@ def extract_interfaces(
                 "secondary-IP": "secondary_ip",
             },
         )
-        # Conversion planners still use raw source keys to detect unsupported semantics.
-        for key in ("netflow-sampler", "speed", "src-check", "secondary-IP", "ip-managed-by-fortiipam"):
-            if key in evaluation.values:
-                attributes["raw_extra"][key] = evaluation.values[key]
 
         attributes["cli_vdom"] = vdom
         attributes["cli_scope"] = cli_scope

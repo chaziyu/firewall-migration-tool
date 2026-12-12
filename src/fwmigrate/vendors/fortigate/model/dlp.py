@@ -6,6 +6,12 @@ from pydantic import BaseModel, Field
 
 
 class FGDLPRecord(BaseModel):
+    summary_proto: list[str] | None = None
+    file_size: int | None = None
+    filter_by: str | None = None
+    severity: str | None = None
+    type: str | None = None
+    filepattern: str | None = None
     name: str | None = None
     id: int | None = None
     vdom: str | None = "root"

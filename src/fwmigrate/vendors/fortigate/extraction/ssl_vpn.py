@@ -146,6 +146,7 @@ def _extract_settings(
         attributes = source_model_kwargs(
             evaluation,
             model_type=FGSSLVPNSettings,
+            review_keys=("reqclientcert",),
             vdom=source.vdom,
         )
 

@@ -76,6 +76,7 @@ class ReferenceKind(str, Enum):
     DLP_FILEPATTERN = "dlp_filepattern"
     AUTOMATION_TRIGGER = "automation_trigger"
     AUTOMATION_ACTION = "automation_action"
+    AUTH_SCHEME = "auth_scheme"
     TRAFFIC_SHAPER = "traffic_shaper"
     INTERNET_SERVICE_NAME = "internet_service_name"
     LDB_MONITOR = "ldb_monitor"
@@ -93,6 +94,8 @@ class ReferenceKind(str, Enum):
     SWITCH_QOS_POLICY = "switch_qos_policy"
     SWITCH_VLAN_POLICY = "switch_vlan_policy"
 
+    SDWAN_MEMBER = "sdwan_member"
+    SDWAN_HEALTH_CHECK = "sdwan_health_check"
     SDWAN_ZONE = "sdwan_zone"
     SDWAN_HEALTH_CHECK_SLA = "sdwan_health_check_sla"
 
@@ -493,6 +496,7 @@ def build_reference_index(
         }.get(item.source_path)
         if kind is not None:
             index.add(kind, vdom=item.vdom or "root", name=item.name or "", target=item)
+    _add_named(index, ReferenceKind.AUTH_SCHEME, config.auth_schemes)
     _add_named(index, ReferenceKind.TRAFFIC_SHAPER, config.traffic_shapers)
     _add_named(index, ReferenceKind.LDB_MONITOR, config.ldb_monitors)
     _add_named(index, ReferenceKind.LDAP_SERVER, config.ldap_servers)
@@ -514,6 +518,11 @@ def build_reference_index(
     _add_named(index, ReferenceKind.IPSEC_POLICY_PHASE1, config.ipsec_policy_phase1)
 
     for sdwan in config.sdwans:
+        for member in sdwan.members:
+            if member.seq_num is not None:
+                index.add(ReferenceKind.SDWAN_MEMBER, vdom=sdwan.vdom, name=str(member.seq_num), target=member)
+        for health in sdwan.health_checks:
+            index.add(ReferenceKind.SDWAN_HEALTH_CHECK, vdom=sdwan.vdom, name=health.name, target=health)
         for zone in sdwan.zones:
             index.add(
                 ReferenceKind.SDWAN_ZONE,
@@ -546,6 +555,15 @@ def resolve_scoped_reference(
         return "Ambiguous", None
     target = index.get(kind, vdom=vdom, name=name)
     return ("Resolved", target) if target is not None else ("Missing", None)
+
+
+def resolve_auth_schemes(index: ReferenceIndex, rule) -> dict[str, str]:
+    return {
+        field: resolve_scoped_reference(
+            index, kind=ReferenceKind.AUTH_SCHEME, vdom=rule.vdom, name=getattr(rule, field),
+        )[0]
+        for field in ("active_auth_method", "sso_auth_method") if getattr(rule, field)
+    }
 
 
 def resolve_switch_8021x_refs(index: ReferenceIndex, policy) -> dict[str, Any]:
@@ -732,6 +750,11 @@ def collect_broken_references(
     # --------------------------------------------------------------
     # Object groups
     # --------------------------------------------------------------
+
+    for address in config.addresses:
+        if address.type == "interface-subnet" and address.interface:
+            check(source_kind="address", vdom=address.vdom, source_name=address.name,
+                  source_field="interface", names=(address.interface,), kinds=(ReferenceKind.INTERFACE,))
 
     for group in config.address_groups:
         check(
@@ -952,6 +975,11 @@ def collect_broken_references(
                 source_field="profile_protocol_options", names=(policy.profile_protocol_options,),
                 kinds=(ReferenceKind.PROTOCOL_OPTIONS,),
             )
+        for field in ("traffic_shaper", "traffic_shaper_reverse"):
+            shaper = getattr(policy, field)
+            if shaper:
+                check(source_kind="policy", vdom=policy.vdom, source_name=source_name,
+                      source_field=field, names=(shaper,), kinds=(ReferenceKind.TRAFFIC_SHAPER,))
         if policy.per_ip_shaper:
             check(
                 source_kind="policy", vdom=policy.vdom, source_name=source_name,
@@ -967,14 +995,13 @@ def collect_broken_references(
             ("file_filter_profile", ReferenceKind.FILE_FILTER_PROFILE),
             ("emailfilter_profile", ReferenceKind.EMAILFILTER_PROFILE),
             ("waf_profile", ReferenceKind.WAF_PROFILE),
-            ("dlp_profile", ReferenceKind.DLP_PROFILE),
         ):
             val = getattr(policy, field, None)
             if val and index.objects.get(kind):
                 check(source_kind="policy", vdom=policy.vdom, source_name=source_name,
                       source_field=field, names=(val,), kinds=(kind,))
 
-        dlp_profile = policy.raw_extra.get("dlp-profile", policy.raw_extra.get("dlp_profile"))
+        dlp_profile = policy.dlp_profile or policy.raw_extra.get("dlp-profile", policy.raw_extra.get("dlp_profile"))
         if dlp_profile:
             check(source_kind="policy", vdom=policy.vdom, source_name=source_name,
                   source_field="dlp_profile", names=(dlp_profile,) if isinstance(dlp_profile, str) else dlp_profile,
@@ -1094,7 +1121,7 @@ def collect_broken_references(
         for rule in profile.children:
             for field, kind in (("sensor", ReferenceKind.DLP_SENSOR), ("dictionary", ReferenceKind.DLP_DICTIONARY),
                                 ("data_type", ReferenceKind.DLP_DATA_TYPE), ("filepattern", ReferenceKind.DLP_FILEPATTERN)):
-                value = rule.values.get(field)
+                value = getattr(rule, field, None) or rule.values.get(field)
                 if value:
                     check(source_kind="dlp_rule", vdom=profile.vdom or "root", source_name=f"{profile.name}:{rule.name}",
                           source_field=field, names=value if isinstance(value, (list, tuple)) else (value,), kinds=(kind,))
@@ -1105,7 +1132,7 @@ def collect_broken_references(
             "dlp dictionary": (("data_type", ReferenceKind.DLP_DATA_TYPE),),
         }.get(dependency.source_path, ())
         for field, kind in references:
-            value = dependency.values.get(field)
+            value = getattr(dependency, field, None) or dependency.values.get(field)
             if value:
                 check(source_kind="dlp_dependency", vdom=dependency.vdom or "root", source_name=dependency.name or "<unnamed>",
                       source_field=field, names=value if isinstance(value, (list, tuple)) else (value,), kinds=(kind,))
@@ -1236,7 +1263,23 @@ def collect_broken_references(
     # VPN
     # --------------------------------------------------------------
 
+    for rule in config.fortigate_auth_rules:
+        for field in ("active_auth_method", "sso_auth_method"):
+            scheme = getattr(rule, field)
+            if scheme:
+                check(source_kind="fortigate_auth_rules", vdom=rule.vdom, source_name=rule.name,
+                      source_field=field, names=(scheme,), kinds=(ReferenceKind.AUTH_SCHEME,))
+
     for phase1 in config.ipsec_phase1:
+        for field, kinds in (
+            ("authusrgrp", (ReferenceKind.USER_GROUP,)),
+            ("ipv4_split_include", (ReferenceKind.ADDRESS, ReferenceKind.ADDRESS_GROUP)),
+            ("ipv4_split_exclude", (ReferenceKind.ADDRESS, ReferenceKind.ADDRESS_GROUP)),
+        ):
+            target = getattr(phase1, field)
+            if target:
+                check(source_kind="ipsec_phase1", vdom=phase1.vdom, source_name=phase1.name,
+                      source_field=field, names=(target,), kinds=kinds)
         if not phase1.interface:
             continue
 
@@ -1301,7 +1344,19 @@ def collect_broken_references(
                     ),
                 )
 
+        for health in sdwan.health_checks:
+            check(source_kind="sdwan_health_check", vdom=sdwan.vdom, source_name=health.name,
+                  source_field="members", names=(str(n) for n in health.members or () if n != 0),
+                  kinds=(ReferenceKind.SDWAN_MEMBER,))
+
         for service in sdwan.services:
+            for field, names, kind in (
+                ("priority_members", (str(n) for n in service.priority_members or () if n != 0), ReferenceKind.SDWAN_MEMBER),
+                ("priority_zone", service.priority_zone, ReferenceKind.SDWAN_ZONE),
+                ("health_check", service.health_check, ReferenceKind.SDWAN_HEALTH_CHECK),
+            ):
+                check(source_kind="sdwan_rule", vdom=sdwan.vdom, source_name=str(service.id),
+                      source_field=field, names=names, kinds=(kind,))
             for sla in service.sla:
                 status, _ = resolve_sdwan_service_sla(sdwan, sla)
                 if status != "Resolved":

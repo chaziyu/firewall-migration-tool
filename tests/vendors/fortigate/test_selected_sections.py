@@ -218,8 +218,9 @@ end
 ''').extracted.config
 
     assert [item.id for item in config.dlp_profiles[0].children] == [20, 4]
-    assert config.dlp_profiles[0].raw_extra == {"summary-proto": "smtp"}
-    assert config.dlp_profiles[0].children[0].raw_extra == {"file-size": "100", "proto": ["smtp"]}
+    assert config.dlp_profiles[0].summary_proto == ["smtp"]
+    assert config.dlp_profiles[0].children[0].file_size == 100
+    assert config.dlp_profiles[0].children[0].protocol == ["smtp"]
     assert config.dlp_dependencies[0].children[0].id == 3
     assert config.dlp_dependencies[-1].children[0].id == 9
     assert config.automation_triggers[0].fields[0]["value"] == "101"

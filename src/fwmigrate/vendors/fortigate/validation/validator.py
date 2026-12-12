@@ -114,6 +114,25 @@ def validate_config(
                 ),
             ))
 
+    for policy in config.policies:
+        selectors = [key for key in ("match_vip", "match_vip_only", "ztna_status")
+                     if getattr(policy, key) == "enable"]
+        if selectors:
+            issues.append(ValidationIssue(
+                severity=ValidationSeverity.WARNING, domain="policy", vdom=policy.vdom,
+                object_name=policy.name or (str(policy.policy_id) if policy.policy_id is not None else None), field="policy_match",
+                message=f"Migration review required for {', '.join(key.replace('_', '-') for key in selectors)}. "
+                        "Verify target rule selection before deployment.",
+            ))
+
+    for tunnel in config.ipsec_phase1:
+        if tunnel.mode_cfg == "enable" or tunnel.eap == "enable" or tunnel.authusrgrp:
+            issues.append(ValidationIssue(
+                severity=ValidationSeverity.WARNING, domain="ipsec_phase1", vdom=tunnel.vdom,
+                object_name=tunnel.name, field="remote_access",
+                message="Migration review required for remote access. Verify authentication, client addressing and split routes on the target.",
+            ))
+
     for source_path, objects in build_typed_source_inventory(config).items():
         for item in objects:
             for key in getattr(item.model, "raw_extra", {}):

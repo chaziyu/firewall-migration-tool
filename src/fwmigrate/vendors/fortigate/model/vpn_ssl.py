@@ -32,6 +32,11 @@ class FGSSLVPNAuthenticationRule(BaseModel):
 
 
 class FGSSLVPNSettings(BaseModel):
+    login_attempt_limit: int | None = None
+    login_timeout: int | None = None
+    login_block_time: int | None = None
+    banned_cipher: list[str] | None = None
+    reqclientcert: str | None = None
     vdom: str | None = "root"
 
     status: str | None = None
@@ -73,6 +78,8 @@ class FGSSLVPNSettings(BaseModel):
 
 
 class FGSSLVPNPortal(BaseModel):
+    dns_server1: str | None = None
+    dns_server2: str | None = None
     name: str
     vdom: str | None = "root"
 

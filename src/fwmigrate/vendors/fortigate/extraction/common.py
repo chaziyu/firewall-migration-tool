@@ -362,6 +362,7 @@ def source_model_kwargs(
     vdom: str | None | object = _UNSPECIFIED_VDOM,
     field_map: Mapping[str, str] | None = None,
     secret_flags: Mapping[str, str] | None = None,
+    review_keys: tuple[str, ...] = (),
 ) -> dict[str, Any]:
     """
     Convert evaluated FortiGate source state into source-model kwargs.
@@ -427,6 +428,9 @@ def source_model_kwargs(
 
         if target_key in model_fields:
             values[target_key] = value
+            # Existing conversion planners use the source keys to require manual review.
+            if source_key in review_keys:
+                _record_raw_extra(raw_extra, source_key, value)
             continue
 
         # The registry understands this source field, but the small
