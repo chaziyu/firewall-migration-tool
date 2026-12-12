@@ -4,12 +4,17 @@
 #include <windows.h>
 #include <bcrypt.h>
 #include <commctrl.h>
+#include <wintrust.h>
+#include <softpub.h>
+#include <wincrypt.h>
 #include <shellapi.h>
 #include <shlobj.h>
 #include <winver.h>
 #pragma comment(lib, "version.lib")
 #include <algorithm>
 #include <atomic>
+#include <cctype>
+#include <cstring>
 #include <filesystem>
 #include <fstream>
 #include <regex>
@@ -17,6 +22,12 @@
 #include <string>
 #include <thread>
 #include <vector>
+
+#ifndef FWMIGRATE_TRUSTED_PUBLISHER_SHA1
+#define FWMIGRATE_TRUSTED_PUBLISHER_SHA1 0
+#endif
+#define FWMIGRATE_STRINGIFY_VALUE(value) #value
+#define FWMIGRATE_STRINGIFY(value) FWMIGRATE_STRINGIFY_VALUE(value)
 
 namespace fs = std::filesystem;
 namespace {
@@ -35,10 +46,18 @@ DWORD g_launcher_pid = 0;
 DWORD g_backend_pid = 0;
 std::wstring g_requested_install_dir;
 std::wstring g_update_stage = L"startup";
+bool g_recovery_mode = false;
+bool g_rollback_recovery_mode = false;
+std::wstring g_failure_state = L"failed";
 
 std::wstring ArgValue(int argc, wchar_t** argv, const wchar_t* key) {
     for (int i = 1; i + 1 < argc; ++i) if (_wcsicmp(argv[i], key) == 0) return argv[i + 1];
     return {};
+}
+
+bool HasArgument(int argc, wchar_t** argv, const wchar_t* key) {
+    for (int i = 1; i < argc; ++i) if (_wcsicmp(argv[i], key) == 0) return true;
+    return false;
 }
 
 bool ProcessImageMatches(HANDLE process, const std::wstring& expected) {
@@ -55,13 +74,22 @@ bool ProcessImageMatches(HANDLE process, const std::wstring& expected) {
 
 HANDLE OpenVerifiedProcess(DWORD pid, const std::wstring& expected) {
     if (!pid) return nullptr;
-    HANDLE process = OpenProcess(SYNCHRONIZE | PROCESS_QUERY_LIMITED_INFORMATION, FALSE, pid);
+    HANDLE process = OpenProcess(SYNCHRONIZE | PROCESS_QUERY_LIMITED_INFORMATION | PROCESS_TERMINATE, FALSE, pid);
     if (!process) return nullptr;  // The process may already have exited.
     if (!ProcessImageMatches(process, expected)) {
         CloseHandle(process);
         return nullptr;
     }
     return process;
+}
+
+bool ProcessHasExitedOrDoesNotExist(DWORD pid) {
+    if (!pid) return true;
+    HANDLE process = OpenProcess(SYNCHRONIZE | PROCESS_QUERY_LIMITED_INFORMATION, FALSE, pid);
+    if (!process) return GetLastError() == ERROR_INVALID_PARAMETER;
+    const bool exited = WaitForSingleObject(process, 0) == WAIT_OBJECT_0;
+    CloseHandle(process);
+    return exited;
 }
 
 std::string ReadText(const fs::path& path) {
@@ -214,6 +242,123 @@ std::wstring GetInstallDir(bool& allUsers, const std::wstring& requested = {}) {
     return {};
 }
 
+bool CopyInstallTree(const fs::path& source, const fs::path& destination) {
+    std::error_code ec;
+    if (!fs::is_directory(source, ec) || fs::is_symlink(source, ec)) return false;
+    fs::remove_all(destination, ec);
+    if (ec) return false;
+    fs::create_directories(destination, ec);
+    if (ec) return false;
+    for (fs::recursive_directory_iterator it(source, ec), end; it != end; it.increment(ec)) {
+        if (ec) return false;
+        const fs::file_status status = it->symlink_status(ec);
+        if (ec || fs::is_symlink(status)) return false;
+        const fs::path target = destination / it->path().lexically_relative(source);
+        if (fs::is_directory(status)) {
+            fs::create_directories(target, ec);
+            if (ec) return false;
+        } else if (fs::is_regular_file(status)) {
+            fs::create_directories(target.parent_path(), ec);
+            if (ec || !fs::copy_file(it->path(), target, fs::copy_options::overwrite_existing, ec) || ec) return false;
+        } else {
+            return false;
+        }
+    }
+    return !ec;
+}
+
+bool IsProcessElevated() {
+    HANDLE token = nullptr;
+    if (!OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &token)) return false;
+    TOKEN_ELEVATION elevation{};
+    DWORD bytes = 0;
+    const bool elevated = GetTokenInformation(token, TokenElevation, &elevation, sizeof(elevation), &bytes) && elevation.TokenIsElevated != 0;
+    CloseHandle(token);
+    return elevated;
+}
+
+int RunMaintenanceMode(int argc, wchar_t** argv, const std::wstring& attemptId,
+    const std::wstring& requestedInstallDir, const std::wstring& requestedAttemptDir) {
+    if (attemptId.size() != 32 || !std::all_of(attemptId.begin(), attemptId.end(), [](wchar_t c) {
+        return (c >= L'0' && c <= L'9') || (c >= L'a' && c <= L'f');
+    })) return 10;
+    bool allUsers = false;
+    const std::wstring installDir = GetInstallDir(allUsers, requestedInstallDir);
+    if (installDir.empty() || !SamePath(installDir, requestedInstallDir)) return 11;
+    const fs::path attemptDir(requestedAttemptDir);
+    if (attemptDir.empty() || attemptDir.filename() != attemptId || attemptDir.parent_path().filename() != L"updates" ||
+        attemptDir.parent_path().parent_path().filename() != L"FirewallMigrationTool" || fs::is_symlink(attemptDir)) return 12;
+    const fs::path backup = attemptDir / L"previous_install";
+    const fs::path marker = attemptDir / L"backup_complete";
+    const bool restore = HasArgument(argc, argv, L"--maintenance-restore");
+    if (restore) {
+        if (!fs::is_regular_file(marker) || !fs::is_directory(backup)) return 13;
+        std::error_code ec;
+        fs::remove_all(installDir, ec);
+        if (ec || !CopyInstallTree(backup, installDir)) return 14;
+        return 0;
+    }
+    if (!HasArgument(argc, argv, L"--maintenance-backup")) return 15;
+    if (fs::is_regular_file(marker) && fs::is_directory(backup)) return 0;
+    if (!CopyInstallTree(installDir, backup)) return 16;
+    HANDLE markerFile = CreateFileW(marker.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS,
+        FILE_ATTRIBUTE_NORMAL | FILE_FLAG_WRITE_THROUGH, nullptr);
+    if (markerFile == INVALID_HANDLE_VALUE) return 17;
+    const char complete[] = "complete\n";
+    DWORD written = 0;
+    const bool ok = WriteFile(markerFile, complete, sizeof(complete) - 1, &written, nullptr) && written == sizeof(complete) - 1 && FlushFileBuffers(markerFile);
+    CloseHandle(markerFile);
+    return ok ? 0 : 18;
+}
+
+bool RunElevatedMaintenance(bool restore, const std::wstring& installDir) {
+    std::vector<wchar_t> exe(32768);
+    DWORD length = GetModuleFileNameW(nullptr, exe.data(), static_cast<DWORD>(exe.size()));
+    if (!length || length >= exe.size()) return false;
+    const std::wstring mode = restore ? L"--maintenance-restore" : L"--maintenance-backup";
+    const std::wstring args = L"--attempt-id " + g_attempt_id + L" --install-dir \"" + installDir +
+        L"\" --attempt-dir \"" + g_attempt_dir + L"\" " + mode;
+    SHELLEXECUTEINFOW launch{};
+    launch.cbSize = sizeof(launch);
+    launch.fMask = SEE_MASK_NOCLOSEPROCESS;
+    launch.lpVerb = L"runas";
+    launch.lpFile = exe.data();
+    launch.lpParameters = args.c_str();
+    launch.nShow = SW_HIDE;
+    if (!ShellExecuteExW(&launch) || !launch.hProcess) return false;
+    WaitForSingleObject(launch.hProcess, INFINITE);
+    DWORD code = 1;
+    GetExitCodeProcess(launch.hProcess, &code);
+    CloseHandle(launch.hProcess);
+    return code == 0;
+}
+
+bool BackupInstalledVersion(const std::wstring& installDir, bool allUsers) {
+    const fs::path backup = fs::path(g_attempt_dir) / L"previous_install";
+    const fs::path marker = fs::path(g_attempt_dir) / L"backup_complete";
+    if (fs::is_regular_file(marker) && fs::is_directory(backup)) return true;
+    if (allUsers && !IsProcessElevated()) return RunElevatedMaintenance(false, installDir);
+    if (!CopyInstallTree(installDir, backup)) return false;
+    HANDLE markerFile = CreateFileW(marker.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS,
+        FILE_ATTRIBUTE_NORMAL | FILE_FLAG_WRITE_THROUGH, nullptr);
+    if (markerFile == INVALID_HANDLE_VALUE) return false;
+    const char complete[] = "complete\n";
+    DWORD written = 0;
+    const bool ok = WriteFile(markerFile, complete, sizeof(complete) - 1, &written, nullptr) && written == sizeof(complete) - 1 && FlushFileBuffers(markerFile);
+    CloseHandle(markerFile);
+    return ok;
+}
+
+bool RestoreInstalledVersion(const std::wstring& installDir, bool allUsers) {
+    if (allUsers && !IsProcessElevated()) return RunElevatedMaintenance(true, installDir);
+    const fs::path marker = fs::path(g_attempt_dir) / L"backup_complete";
+    const fs::path backup = fs::path(g_attempt_dir) / L"previous_install";
+    if (!fs::is_regular_file(marker) || !fs::is_directory(backup)) return false;
+    std::error_code ec;
+    fs::remove_all(installDir, ec);
+    return !ec && CopyInstallTree(backup, installDir);
+}
+
 bool VerifyDigest(const fs::path& file, const std::wstring& expected) {
     HANDLE h = CreateFileW(file.c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING, FILE_FLAG_SEQUENTIAL_SCAN, nullptr);
     if (h == INVALID_HANDLE_VALUE) return false;
@@ -242,8 +387,71 @@ bool VerifyDigest(const fs::path& file, const std::wstring& expected) {
     return ok && _wcsicmp(actual.c_str(), expected.c_str()) == 0;
 }
 
+std::string ManifestDigest(const std::string& manifest, const std::string& filename) {
+    std::istringstream input(manifest);
+    std::string line;
+    while (std::getline(input, line)) {
+        if (line.size() >= 3 && static_cast<unsigned char>(line[0]) == 0xEF &&
+            static_cast<unsigned char>(line[1]) == 0xBB && static_cast<unsigned char>(line[2]) == 0xBF) line.erase(0, 3);
+        std::istringstream fields(line);
+        std::string digest, name;
+        if (!(fields >> digest >> name)) continue;
+        if (!name.empty() && name[0] == '*') name.erase(0, 1);
+        if (name != filename || digest.size() != 64 ||
+            !std::all_of(digest.begin(), digest.end(), [](unsigned char c) { return std::isxdigit(c) != 0; })) continue;
+        return digest;
+    }
+    return {};
+}
+
+bool VerifyTrustedAuthenticode(const fs::path& file) {
+    WINTRUST_FILE_INFO fileInfo{};
+    fileInfo.cbStruct = sizeof(fileInfo);
+    fileInfo.pcwszFilePath = file.c_str();
+    WINTRUST_DATA trust{};
+    trust.cbStruct = sizeof(trust);
+    trust.dwUIChoice = WTD_UI_NONE;
+    trust.fdwRevocationChecks = WTD_REVOKE_NONE;
+    trust.dwUnionChoice = WTD_CHOICE_FILE;
+    trust.pFile = &fileInfo;
+    trust.dwStateAction = WTD_STATEACTION_VERIFY;
+    trust.dwProvFlags = WTD_CACHE_ONLY_URL_RETRIEVAL | WTD_REVOCATION_CHECK_NONE;
+    GUID policy = WINTRUST_ACTION_GENERIC_VERIFY_V2;
+    LONG status = WinVerifyTrust(nullptr, &policy, &trust);
+    if (status != ERROR_SUCCESS) {
+        trust.dwStateAction = WTD_STATEACTION_CLOSE;
+        WinVerifyTrust(nullptr, &policy, &trust);
+        return false;
+    }
+    CRYPT_PROVIDER_DATA* provider = WTHelperProvDataFromStateData(trust.hWVTStateData);
+    CRYPT_PROVIDER_SGNR* signer = provider ? WTHelperGetProvSignerFromChain(provider, 0, FALSE, 0) : nullptr;
+    CRYPT_PROVIDER_CERT* certificate = signer ? WTHelperGetProvCertFromChain(signer, 0) : nullptr;
+    BYTE thumbprint[20] = {};
+    DWORD thumbprintSize = sizeof(thumbprint);
+    bool ok = certificate && CertGetCertificateContextProperty(certificate->pCert, CERT_SHA1_HASH_PROP_ID,
+        thumbprint, &thumbprintSize) && thumbprintSize == sizeof(thumbprint);
+    trust.dwStateAction = WTD_STATEACTION_CLOSE;
+    WinVerifyTrust(nullptr, &policy, &trust);
+
+    std::wstring expected(FWMIGRATE_STRINGIFY(FWMIGRATE_TRUSTED_PUBLISHER_SHA1),
+        FWMIGRATE_STRINGIFY(FWMIGRATE_TRUSTED_PUBLISHER_SHA1) + strlen(FWMIGRATE_STRINGIFY(FWMIGRATE_TRUSTED_PUBLISHER_SHA1)));
+    wchar_t configured[128] = {};
+    DWORD length = GetEnvironmentVariableW(L"FWMIGRATE_TRUSTED_PUBLISHER_SHA1", configured, _countof(configured));
+    if (length) {
+        if (length >= _countof(configured)) return false;
+        expected.assign(configured, length);
+    }
+    if (expected.size() != 40 || !std::all_of(expected.begin(), expected.end(), [](wchar_t c) {
+        return (c >= L'0' && c <= L'9') || (c >= L'a' && c <= L'f') || (c >= L'A' && c <= L'F');
+    })) return false;
+    static constexpr wchar_t hex[] = L"0123456789ABCDEF";
+    std::wstring actual;
+    if (ok) for (BYTE byte : thumbprint) { actual += hex[byte >> 4]; actual += hex[byte & 15]; }
+    return ok && _wcsicmp(actual.c_str(), expected.c_str()) == 0;
+}
+
 void ShowFailure(const wchar_t* message, DWORD setupExitCode = 0) {
-    WriteTransactionState(L"failed", setupExitCode);
+    WriteTransactionState(g_failure_state, setupExitCode);
     g_can_close = true;
     SetWindowTextW(g_status, message);
     ShowWindow(g_log, SW_SHOW);
@@ -253,7 +461,13 @@ void RunUpdate() {
     const fs::path installer = fs::path(g_attempt_dir) / fs::path(g_setup_path);
     g_log_path = fs::path(g_attempt_dir).append(L"setup.log").wstring();
     g_update_stage = L"verify_installer_digest";
-    if (!VerifyDigest(installer, JsonString(ReadText(fs::path(g_attempt_dir) / L"handoff.json"), "sha256"))) {
+    const std::string handoff = ReadText(fs::path(g_attempt_dir) / L"handoff.json");
+    const std::wstring recordedDigest = JsonString(handoff, "sha256");
+    const std::string manifest = ReadText(fs::path(g_attempt_dir) / L"SHA256SUMS.txt");
+    const std::string manifestDigest = ManifestDigest(manifest, AsciiFromWide(fs::path(g_setup_path).filename().wstring()));
+    if (manifest.empty() || manifest.size() > 1024 * 1024 || manifestDigest.empty() ||
+        _stricmp(AsciiFromWide(recordedDigest).c_str(), manifestDigest.c_str()) != 0 ||
+        !VerifyDigest(installer, recordedDigest) || !VerifyTrustedAuthenticode(installer)) {
         ShowFailure(L"Update verification failed."); return;
     }
     g_update_stage = L"resolve_install_directory";
@@ -269,7 +483,8 @@ void RunUpdate() {
     g_update_stage = L"verify_application_processes";
     HANDLE launcherWaitHandle = OpenVerifiedProcess(g_launcher_pid, launcherPath);
     HANDLE backend = OpenVerifiedProcess(g_backend_pid, backendPath);
-    if ((g_launcher_pid && !launcherWaitHandle) || (g_backend_pid && !backend)) {
+    if ((g_launcher_pid && !launcherWaitHandle && !ProcessHasExitedOrDoesNotExist(g_launcher_pid)) ||
+        (g_backend_pid && !backend && !ProcessHasExitedOrDoesNotExist(g_backend_pid))) {
         if (launcherWaitHandle) CloseHandle(launcherWaitHandle);
         if (backend) CloseHandle(backend);
         ShowFailure(L"Could not verify the running application processes. Update setup was not started."); return;
@@ -302,6 +517,20 @@ void RunUpdate() {
     }
     if (launcherWaitHandle) CloseHandle(launcherWaitHandle);
     if (backend) CloseHandle(backend);
+    g_update_stage = L"backup_previous_installation";
+    if (!BackupInstalledVersion(installDir, allUsers)) {
+        ShowFailure(L"Could not preserve the current installation. Update setup was not started."); return;
+    }
+    if (!WriteTransactionState(L"backed_up")) {
+        ShowFailure(L"Could not record the installation backup. Update setup was not started."); return;
+    }
+    auto rollback = [&](const wchar_t* successMessage, const wchar_t* failureMessage, DWORD exitCode = 0) {
+        g_update_stage = L"rollback_previous_installation";
+        WriteTransactionState(L"rollback_started", exitCode);
+        const bool restored = RestoreInstalledVersion(installDir, allUsers);
+        g_failure_state = restored ? L"rolled_back" : L"rollback_failed";
+        ShowFailure(restored ? successMessage : failureMessage, exitCode);
+    };
     g_update_stage = L"record_installing_state";
     fs::path launcherExe = fs::path(installDir) / L"FirewallMigrationTool.exe";
     SetWindowTextW(g_status, L"Installing update…");
@@ -316,11 +545,11 @@ void RunUpdate() {
     WaitForSingleObject(sei.hProcess, INFINITE);
     DWORD code = 1; GetExitCodeProcess(sei.hProcess, &code); CloseHandle(sei.hProcess);
     if (code != 0) {
-        ShowFailure(L"Update setup did not complete successfully. View the setup log.", code); return;
+        rollback(L"Update setup failed. The previous version was restored.", L"Update setup failed and the previous version could not be restored.", code); return;
     }
     g_update_stage = L"verify_installed_version";
     if (!WriteTransactionState(L"installed") || _wcsicmp(GetInstalledVersion(allUsers, installDir).c_str(), g_target_version.c_str()) != 0) {
-        ShowFailure(L"Setup returned success, but the installed version does not match the update."); return;
+        rollback(L"Installed version verification failed. The previous version was restored.", L"Installed version verification failed and rollback could not restore the previous version."); return;
     }
     SetWindowTextW(g_status, L"Opening Firewall Migration Tool…");
     g_update_stage = L"record_health_check_state";
@@ -331,24 +560,58 @@ void RunUpdate() {
     STARTUPINFOW si{}; si.cb = sizeof(si); PROCESS_INFORMATION pi{};
     g_ready_event = L"Local\\FirewallMigrationToolRender_" + g_attempt_id;
     HANDLE renderReady = CreateEventW(nullptr, TRUE, FALSE, g_ready_event.c_str());
-    if (!renderReady) { ShowFailure(L"Setup succeeded, but app readiness could not be monitored."); return; }
+    if (!renderReady) {
+        rollback(L"App readiness monitoring failed. The previous version was restored.", L"App readiness monitoring failed and rollback could not restore the previous version."); return;
+    }
     std::wstring cmd = L"\"" + app + L"\" --render-ready-event \"" + g_ready_event + L"\"";
     std::vector<wchar_t> buf(cmd.begin(), cmd.end()); buf.push_back(0);
     g_update_stage = L"launch_updated_app";
-    if (!CreateProcessW(launcherExe.c_str(), buf.data(), nullptr, nullptr, FALSE, 0, nullptr, installDir.c_str(), &si, &pi)) { ShowFailure(L"Setup succeeded, but the app could not reopen."); return; }
+    if (!CreateProcessW(launcherExe.c_str(), buf.data(), nullptr, nullptr, FALSE, 0, nullptr, installDir.c_str(), &si, &pi)) {
+        CloseHandle(renderReady);
+        rollback(L"The updated app could not reopen. The previous version was restored.", L"The updated app could not reopen and rollback could not restore the previous version."); return;
+    }
     CloseHandle(pi.hThread);
     HANDLE waits[] = {renderReady, pi.hProcess};
     DWORD ready = WaitForMultipleObjects(2, waits, FALSE, 60000);
-    CloseHandle(renderReady); CloseHandle(pi.hProcess);
-    if (ready != WAIT_OBJECT_0) { g_update_stage = L"wait_for_render_readiness"; ShowFailure(L"The app opened but did not finish rendering. View the setup log."); return; }
+    CloseHandle(renderReady);
+    if (ready != WAIT_OBJECT_0) {
+        g_update_stage = L"wait_for_render_readiness";
+        bool processStopped = WaitForSingleObject(pi.hProcess, 0) == WAIT_OBJECT_0;
+        HANDLE verifiedLauncher = processStopped ? nullptr : OpenVerifiedProcess(pi.dwProcessId, launcherExe.wstring());
+        if (verifiedLauncher) {
+            processStopped = TerminateProcess(verifiedLauncher, ERROR_PROCESS_ABORTED) &&
+                WaitForSingleObject(verifiedLauncher, 5000) == WAIT_OBJECT_0;
+            CloseHandle(verifiedLauncher);
+        }
+        CloseHandle(pi.hProcess);
+        if (!processStopped) {
+            g_failure_state = L"rollback_failed";
+            ShowFailure(L"The updated app did not become ready and could not be stopped safely. The previous version remains backed up."); return;
+        }
+        rollback(L"The updated app failed its readiness check. The previous version was restored.", L"The updated app failed its readiness check and rollback could not restore the previous version."); return;
+    }
+    CloseHandle(pi.hProcess);
     g_update_stage = L"healthy";
     if (!WriteTransactionState(L"healthy")) {
         ShowFailure(L"The app opened, but update completion could not be recorded."); return;
     }
+    std::error_code cleanupError;
+    fs::remove_all(fs::path(g_attempt_dir) / L"previous_install", cleanupError);
+    DeleteFileW((fs::path(g_attempt_dir) / L"backup_complete").c_str());
     DeleteFileW(installer.c_str());
     DeleteFileW((fs::path(g_attempt_dir) / L"handoff.json").c_str());
     g_can_close = true;
     PostMessageW(g_window, WM_CLOSE, 0, 0);
+}
+
+void RunRollbackRecovery() {
+    g_update_stage = L"recover_rollback";
+    bool allUsers = false;
+    const std::wstring installDir = GetInstallDir(allUsers, g_requested_install_dir);
+    const bool restored = !installDir.empty() && RestoreInstalledVersion(installDir, allUsers);
+    g_failure_state = restored ? L"rolled_back" : L"rollback_failed";
+    ShowFailure(restored ? L"The previous version was restored after an interrupted rollback." :
+        L"Interrupted rollback could not restore the previous version. Keep this window open and review the update files.");
 }
 
 LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
@@ -372,6 +635,13 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
     g_launcher_pid = wcstoul(ArgValue(argc, argv, L"--launcher-pid").c_str(), nullptr, 10);
     g_backend_pid = wcstoul(ArgValue(argc, argv, L"--backend-pid").c_str(), nullptr, 10);
     g_requested_install_dir = ArgValue(argc, argv, L"--install-dir");
+    g_recovery_mode = HasArgument(argc, argv, L"--recovery");
+    if (HasArgument(argc, argv, L"--maintenance-backup") || HasArgument(argc, argv, L"--maintenance-restore")) {
+        const int code = RunMaintenanceMode(argc, argv, g_attempt_id, g_requested_install_dir,
+            ArgValue(argc, argv, L"--attempt-dir"));
+        if (argv) LocalFree(argv);
+        return code;
+    }
     if (argv) LocalFree(argv);
     if (!ValidAttempt(g_attempt_id)) return 2;
     g_update_mutex = CreateMutexW(nullptr, TRUE, L"Local\\FirewallMigrationTool_UpdateInProgress");
@@ -380,6 +650,8 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
     if (!n || n >= MAX_PATH) return 2;
     g_attempt_dir = (fs::path(local) / L"FirewallMigrationTool" / L"updates" / g_attempt_id).wstring();
     const std::string record = ReadText(fs::path(g_attempt_dir) / L"handoff.json");
+    const std::string transaction = ReadText(fs::path(g_attempt_dir) / L"transaction.json");
+    g_rollback_recovery_mode = g_recovery_mode && JsonString(transaction, "state") == L"rollback_started";
     const std::wstring recordedId = JsonString(record, "attempt_id");
     g_setup_path = JsonString(record, "installer_basename");
     g_target_version = JsonString(record, "target_version");
@@ -393,12 +665,25 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
     g_window = CreateWindowExW(WS_EX_TOPMOST, wc.lpszClassName, L"Firewall Migration Tool Update", WS_CAPTION | WS_SYSMENU, CW_USEDEFAULT, CW_USEDEFAULT, 510, 190, nullptr, nullptr, instance, nullptr);
     if (!g_window) return 2;
     ShowWindow(g_window, SW_SHOWNORMAL); UpdateWindow(g_window);
-    HANDLE ready = OpenEventW(EVENT_MODIFY_STATE, FALSE, g_ready_event.c_str());
-    if (!ready) ShowFailure(L"Native updater could not acknowledge startup.");
-    else {
+    if (g_recovery_mode) {
+        HANDLE ready = OpenEventW(EVENT_MODIFY_STATE, FALSE, g_ready_event.c_str());
+        if (!ready) ShowFailure(L"Native updater recovery could not acknowledge startup.");
+        else {
+            if (!g_rollback_recovery_mode && !WriteTransactionState(L"recovery_started")) ShowFailure(L"Could not record update recovery status.");
+            else {
+                SetEvent(ready);
+                std::thread(g_rollback_recovery_mode ? RunRollbackRecovery : RunUpdate).detach();
+            }
+            CloseHandle(ready);
+        }
+    } else {
+        HANDLE ready = OpenEventW(EVENT_MODIFY_STATE, FALSE, g_ready_event.c_str());
+        if (!ready) ShowFailure(L"Native updater could not acknowledge startup.");
+        else {
         if (!WriteTransactionState(L"started")) { ShowFailure(L"Could not record update status."); }
         else { SetEvent(ready); std::thread(RunUpdate).detach(); }
         CloseHandle(ready);
+        }
     }
     MSG msg{}; while (GetMessageW(&msg, nullptr, 0, 0) > 0) { TranslateMessage(&msg); DispatchMessageW(&msg); }
     if (g_update_mutex) { ReleaseMutex(g_update_mutex); CloseHandle(g_update_mutex); }

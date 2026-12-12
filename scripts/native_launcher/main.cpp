@@ -7,6 +7,8 @@
 
 #include <windows.h>
 #include <bcrypt.h>
+#include <wintrust.h>
+#include <softpub.h>
 #include <commdlg.h>
 #include <knownfolders.h>
 #include <objbase.h>
@@ -20,6 +22,15 @@
 
 #include "WebView2.h"
 
+#ifndef FWMIGRATE_APP_VERSION
+#define FWMIGRATE_APP_VERSION 0.0.12
+#endif
+#ifndef FWMIGRATE_TRUSTED_PUBLISHER_SHA1
+#define FWMIGRATE_TRUSTED_PUBLISHER_SHA1 0
+#endif
+#define FWMIGRATE_STRINGIFY_VALUE(value) #value
+#define FWMIGRATE_STRINGIFY(value) FWMIGRATE_STRINGIFY_VALUE(value)
+
 #include <algorithm>
 #include <atomic>
 #include <cctype>
@@ -30,6 +41,7 @@
 #include <filesystem>
 #include <fstream>
 #include <map>
+#include <mutex>
 #include <sstream>
 #include <string>
 #include <string_view>
@@ -51,6 +63,8 @@ constexpr UINT WM_APP_BRIDGE_CALL = WM_APP + 3;
 constexpr UINT WM_APP_SHOW_WINDOW = WM_APP + 4;
 constexpr UINT WM_APP_TRAY_ICON = WM_APP + 5;
 constexpr UINT WM_APP_UPDATE_ACK = WM_APP + 6;
+constexpr UINT WM_APP_UPDATE_WORK_DONE = WM_APP + 7;
+constexpr UINT WM_APP_UPDATE_PROGRESS = WM_APP + 8;
 
 constexpr UINT kTrayIconId = 1;
 constexpr UINT IDM_TRAY_OPEN = 40001;
@@ -1052,13 +1066,552 @@ struct AppState {
     bool navigated = false;
     bool update_handoff_pending = false;
 
+    std::mutex update_mutex;
+    std::thread update_worker;
+    std::atomic<bool> update_cancelled{false};
+    std::atomic<bool> update_busy{false};
+    std::string update_attempt_id;
+    std::string update_asset_path;
+    std::string update_sums_path;
+    std::string update_installer_name;
+    std::string update_latest_version;
+    uint64_t update_installer_size = 0;
+    bool update_is_available = false;
+
     fs::path webview_user_data_dir;
     ICoreWebView2Environment* webview_env = nullptr;
     ICoreWebView2Controller* webview_ctrl = nullptr;
     ICoreWebView2* webview = nullptr;
 };
 
+struct UpdateWorkResult {
+    int64_t call_id = 0;
+    bool ok = false;
+    JsonValue payload;
+};
+
 AppState* g_app = nullptr;
+
+constexpr wchar_t kUpdateHost[] = L"firewall-migration-tool-cloudflare.23120943.workers.dev";
+constexpr size_t kMaxReleaseMetadataBytes = 2 * 1024 * 1024;
+constexpr size_t kMaxChecksumManifestBytes = 1024 * 1024;
+constexpr uint64_t kMaxInstallerBytes = 2ULL * 1024ULL * 1024ULL * 1024ULL;
+
+std::string GetExecutableVersion() {
+    return FWMIGRATE_STRINGIFY(FWMIGRATE_APP_VERSION);
+}
+
+std::vector<unsigned long long> ParseVersionParts(const std::string& value) {
+    std::vector<unsigned long long> parts;
+    size_t begin = !value.empty() && (value[0] == 'v' || value[0] == 'V') ? 1 : 0;
+    const size_t versionEnd = value.find('-', begin) == std::string::npos ? value.size() : value.find('-', begin);
+    while (begin < versionEnd) {
+        size_t end = value.find('.', begin);
+        if (end == std::string::npos || end > versionEnd) end = versionEnd;
+        unsigned long long number = 0;
+        if (end == begin) return {};
+        for (size_t i = begin; i < end; ++i) {
+            if (!std::isdigit(static_cast<unsigned char>(value[i]))) return {};
+            number = number * 10 + static_cast<unsigned long long>(value[i] - '0');
+        }
+        parts.push_back(number);
+        begin = end + 1;
+    }
+    return parts;
+}
+
+bool IsNewerVersionNative(const std::string& latest, const std::string& current) {
+    auto left = ParseVersionParts(latest);
+    auto right = ParseVersionParts(current);
+    if (left.empty() || right.empty()) return false;
+    const size_t count = (std::max)(left.size(), right.size());
+    left.resize(count, 0);
+    right.resize(count, 0);
+    return left > right;
+}
+
+bool IsSafeReleaseSegment(const std::string& value) {
+    if (value.empty() || value.size() > 160) return false;
+    return std::all_of(value.begin(), value.end(), [](unsigned char ch) {
+        return std::isalnum(ch) || ch == '.' || ch == '_' || ch == '+' || ch == '-';
+    });
+}
+
+bool HttpReadBounded(HINTERNET request, size_t maximum, std::string& body) {
+    body.clear();
+    for (;;) {
+        DWORD available = 0;
+        if (!WinHttpQueryDataAvailable(request, &available)) return false;
+        if (!available) return true;
+        if (available > maximum - body.size()) return false;
+        const size_t oldSize = body.size();
+        body.resize(oldSize + available);
+        DWORD read = 0;
+        if (!WinHttpReadData(request, body.data() + oldSize, available, &read) || !read) return false;
+        body.resize(oldSize + read);
+    }
+}
+
+bool NativeUpdateGet(const std::string& path, size_t maximum, std::string& body, DWORD* statusOut = nullptr) {
+    if (path.empty() || path[0] != '/' || path.find("..") != std::string::npos) return false;
+    HINTERNET session = WinHttpOpen(L"FirewallMigrationToolUpdater/1.0", WINHTTP_ACCESS_TYPE_DEFAULT_PROXY,
+        WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0);
+    if (!session) return false;
+    WinHttpSetTimeouts(session, 5000, 5000, 10000, 30000);
+    HINTERNET connection = WinHttpConnect(session, kUpdateHost, INTERNET_DEFAULT_HTTPS_PORT, 0);
+    HINTERNET request = connection ? WinHttpOpenRequest(connection, L"GET", Utf8ToWide(path).c_str(), nullptr,
+        WINHTTP_NO_REFERER, WINHTTP_DEFAULT_ACCEPT_TYPES, WINHTTP_FLAG_SECURE) : nullptr;
+    if (request) {
+        DWORD redirectPolicy = WINHTTP_OPTION_REDIRECT_POLICY_NEVER;
+        WinHttpSetOption(request, WINHTTP_OPTION_REDIRECT_POLICY, &redirectPolicy, sizeof(redirectPolicy));
+    }
+    bool ok = false;
+    if (request && WinHttpSendRequest(request, L"Accept: application/json\r\n", -1,
+        WINHTTP_NO_REQUEST_DATA, 0, 0, 0) && WinHttpReceiveResponse(request, nullptr)) {
+        DWORD status = 0, bytes = sizeof(status);
+        WinHttpQueryHeaders(request, WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER,
+            WINHTTP_HEADER_NAME_BY_INDEX, &status, &bytes, WINHTTP_NO_HEADER_INDEX);
+        if (statusOut) *statusOut = status;
+        ok = status == HTTP_STATUS_OK && HttpReadBounded(request, maximum, body);
+    }
+    if (request) WinHttpCloseHandle(request);
+    if (connection) WinHttpCloseHandle(connection);
+    WinHttpCloseHandle(session);
+    return ok;
+}
+
+bool VerifyFileSha256(const fs::path& path, const std::string& expected) {
+    if (expected.size() != 64 || !std::all_of(expected.begin(), expected.end(), [](unsigned char c) { return std::isxdigit(c) != 0; })) return false;
+    HANDLE file = CreateFileW(path.c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING, FILE_FLAG_SEQUENTIAL_SCAN, nullptr);
+    if (file == INVALID_HANDLE_VALUE) return false;
+    BCRYPT_ALG_HANDLE algorithm = nullptr;
+    BCRYPT_HASH_HANDLE hash = nullptr;
+    DWORD objectLength = 0, hashLength = 0, copied = 0;
+    bool ok = BCryptOpenAlgorithmProvider(&algorithm, BCRYPT_SHA256_ALGORITHM, nullptr, 0) == 0 &&
+        BCryptGetProperty(algorithm, BCRYPT_OBJECT_LENGTH, reinterpret_cast<PUCHAR>(&objectLength), sizeof(objectLength), &copied, 0) == 0 &&
+        BCryptGetProperty(algorithm, BCRYPT_HASH_LENGTH, reinterpret_cast<PUCHAR>(&hashLength), sizeof(hashLength), &copied, 0) == 0;
+    std::vector<BYTE> object(objectLength), digest(hashLength), buffer(1024 * 1024);
+    if (ok) ok = BCryptCreateHash(algorithm, &hash, object.data(), objectLength, nullptr, 0, 0) == 0;
+    DWORD count = 0;
+    while (ok) {
+        if (!ReadFile(file, buffer.data(), static_cast<DWORD>(buffer.size()), &count, nullptr)) { ok = false; break; }
+        if (!count) break;
+        ok = BCryptHashData(hash, buffer.data(), count, 0) == 0;
+    }
+    if (ok) ok = BCryptFinishHash(hash, digest.data(), hashLength, 0) == 0;
+    if (hash) BCryptDestroyHash(hash);
+    if (algorithm) BCryptCloseAlgorithmProvider(algorithm, 0);
+    CloseHandle(file);
+    static constexpr char hex[] = "0123456789abcdef";
+    std::string actual;
+    for (BYTE byte : digest) { actual.push_back(hex[byte >> 4]); actual.push_back(hex[byte & 15]); }
+    return ok && _stricmp(actual.c_str(), expected.c_str()) == 0;
+}
+
+void PostUpdateProgress(AppState& app, const std::string& state, uint64_t received, uint64_t total, const std::string& message = {}) {
+    JsonValue event = JsonValue::MakeObject();
+    event.obj_val["state"] = JsonValue::MakeString(state);
+    event.obj_val["received"] = JsonValue::MakeInt(static_cast<int64_t>(received));
+    event.obj_val["total"] = JsonValue::MakeInt(static_cast<int64_t>(total));
+    if (!message.empty()) event.obj_val["message"] = JsonValue::MakeString(message);
+    auto* payload = new std::string(JsonSerialize(event));
+    if (!PostMessageW(app.hwnd, WM_APP_UPDATE_PROGRESS, 0, reinterpret_cast<LPARAM>(payload))) delete payload;
+}
+
+bool CheckNativeRelease(AppState& app, JsonValue& result) {
+    std::string body;
+    bool fetched = false;
+    for (int attempt = 0; attempt < 3; ++attempt) {
+        if (NativeUpdateGet("/latest", kMaxReleaseMetadataBytes, body)) { fetched = true; break; }
+        if (attempt < 2) Sleep(250 * (attempt + 1));
+    }
+    if (!fetched) return false;
+    JsonValue release;
+    if (!JsonParser(body).Parse(release) || release.type != JsonValue::Type::Object) return false;
+    const std::string tag = release.GetString("tag_name");
+    const std::string latest = !tag.empty() && (tag[0] == 'v' || tag[0] == 'V') ? tag.substr(1) : tag;
+    if (!IsSafeReleaseSegment(tag) || !IsSafeReleaseSegment(latest)) return false;
+    const JsonValue* assets = release.Get("assets");
+    if (!assets || assets->type != JsonValue::Type::Array) return false;
+    std::string installerName;
+    int64_t installerSize = 0;
+    bool sumsFound = false;
+    for (const auto& asset : assets->arr_val) {
+        if (asset.type != JsonValue::Type::Object) continue;
+        const std::string name = asset.GetString("name");
+        if (name == "SHA256SUMS.txt") sumsFound = true;
+        if (name.rfind("FirewallMigrationTool-Setup-", 0) == 0 && name.size() > 4 &&
+            name.substr(name.size() - 4) == ".exe" && IsSafeReleaseSegment(name)) {
+            installerName = name;
+            installerSize = asset.GetInt("size", 0);
+        }
+    }
+    const std::string current = GetExecutableVersion();
+    const bool newer = IsNewerVersionNative(latest, current);
+    const bool installable = newer && !installerName.empty() && sumsFound && installerSize > 0 &&
+        static_cast<uint64_t>(installerSize) <= kMaxInstallerBytes;
+    {
+        std::lock_guard<std::mutex> guard(app.update_mutex);
+        if (app.update_latest_version != latest || app.update_installer_name != installerName) app.update_attempt_id.clear();
+        app.update_latest_version = latest;
+        app.update_installer_name = installerName;
+        app.update_asset_path = "/" + tag + "/" + installerName;
+        app.update_sums_path = "/" + tag + "/SHA256SUMS.txt";
+        app.update_is_available = installable;
+        app.update_installer_size = static_cast<uint64_t>((std::max)(installerSize, int64_t{0}));
+    }
+    result = JsonValue::MakeObject();
+    result.obj_val["mode"] = JsonValue::MakeString("desktop");
+    result.obj_val["checked"] = JsonValue::MakeBool(true);
+    result.obj_val["current_version"] = JsonValue::MakeString(current);
+    result.obj_val["latest_version"] = JsonValue::MakeString(latest);
+    result.obj_val["update_available"] = JsonValue::MakeBool(newer);
+    result.obj_val["can_auto_install"] = JsonValue::MakeBool(installable);
+    result.obj_val["native_update_staging"] = JsonValue::MakeBool(installable);
+    result.obj_val["install_method"] = installable ? JsonValue::MakeString("installer") : JsonValue::MakeNull();
+    const std::string releaseUrl = release.GetString("html_url");
+    if (releaseUrl.rfind("https://github.com/chaziyu/firewall-migration-tool/releases/", 0) == 0) {
+        result.obj_val["release_url"] = JsonValue::MakeString(releaseUrl);
+    }
+    const std::string notes = release.GetString("body");
+    result.obj_val["release_notes"] = JsonValue::MakeString(notes.substr(0, 1000));
+    if (newer && !installable) result.obj_val["error"] = JsonValue::MakeString("This release does not include a valid installer and SHA-256 manifest.");
+    return true;
+}
+
+std::string FindManifestDigest(const std::string& manifest, const std::string& filename) {
+    std::istringstream input(manifest);
+    std::string line;
+    while (std::getline(input, line)) {
+        if (!line.empty() && static_cast<unsigned char>(line[0]) == 0xEF && line.size() >= 3 &&
+            static_cast<unsigned char>(line[1]) == 0xBB && static_cast<unsigned char>(line[2]) == 0xBF) line.erase(0, 3);
+        std::istringstream fields(line);
+        std::string digest, name;
+        if (!(fields >> digest >> name)) continue;
+        if (!name.empty() && name[0] == '*') name.erase(0, 1);
+        if (name != filename || digest.size() != 64 || !std::all_of(digest.begin(), digest.end(), [](unsigned char c) { return std::isxdigit(c) != 0; })) continue;
+        return digest;
+    }
+    return {};
+}
+
+bool DownloadNativeAsset(AppState& app, const std::string& path, const fs::path& target,
+    uint64_t expectedSize, uint64_t& finalSize) {
+    const fs::path partial = target.wstring() + L".part";
+    for (int attempt = 0; attempt < 3 && !app.update_cancelled.load(); ++attempt) {
+        uint64_t offset = 0;
+        std::error_code ec;
+        if (fs::is_regular_file(partial, ec)) offset = fs::file_size(partial, ec);
+        if (ec || offset > kMaxInstallerBytes || (expectedSize && offset > expectedSize)) {
+            fs::remove(partial, ec);
+            offset = 0;
+        }
+        HINTERNET session = WinHttpOpen(L"FirewallMigrationToolUpdater/1.0", WINHTTP_ACCESS_TYPE_DEFAULT_PROXY,
+            WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0);
+        if (!session) continue;
+        WinHttpSetTimeouts(session, 5000, 5000, 10000, 30000);
+        HINTERNET connection = WinHttpConnect(session, kUpdateHost, INTERNET_DEFAULT_HTTPS_PORT, 0);
+        HINTERNET request = connection ? WinHttpOpenRequest(connection, L"GET", Utf8ToWide(path).c_str(), nullptr,
+            WINHTTP_NO_REFERER, WINHTTP_DEFAULT_ACCEPT_TYPES, WINHTTP_FLAG_SECURE) : nullptr;
+        if (request) {
+            DWORD redirectPolicy = WINHTTP_OPTION_REDIRECT_POLICY_NEVER;
+            WinHttpSetOption(request, WINHTTP_OPTION_REDIRECT_POLICY, &redirectPolicy, sizeof(redirectPolicy));
+        }
+        std::wstring headers = L"Accept: application/octet-stream\r\n";
+        if (offset) headers += L"Range: bytes=" + std::to_wstring(offset) + L"-\r\n";
+        bool ok = false;
+        if (request && WinHttpSendRequest(request, headers.c_str(), static_cast<DWORD>(headers.size()),
+            WINHTTP_NO_REQUEST_DATA, 0, 0, 0) && WinHttpReceiveResponse(request, nullptr)) {
+            DWORD status = 0, bytes = sizeof(status);
+            WinHttpQueryHeaders(request, WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER,
+                WINHTTP_HEADER_NAME_BY_INDEX, &status, &bytes, WINHTTP_NO_HEADER_INDEX);
+            bool append = offset && status == HTTP_STATUS_PARTIAL_CONTENT;
+            if (append) {
+                wchar_t contentRange[128] = {};
+                DWORD rangeBytes = sizeof(contentRange);
+                const std::wstring expectedPrefix = L"bytes " + std::to_wstring(offset) + L"-";
+                if (!WinHttpQueryHeaders(request, WINHTTP_QUERY_CONTENT_RANGE, WINHTTP_HEADER_NAME_BY_INDEX,
+                    contentRange, &rangeBytes, WINHTTP_NO_HEADER_INDEX) ||
+                    std::wstring_view(contentRange).compare(0, expectedPrefix.size(), expectedPrefix) != 0) status = 0;
+            }
+            if (offset && status == HTTP_STATUS_OK) offset = 0;
+            if (!offset && status == HTTP_STATUS_PARTIAL_CONTENT) status = 0;
+            if (status == HTTP_STATUS_OK || status == HTTP_STATUS_PARTIAL_CONTENT) {
+                DWORD length = 0, lengthBytes = sizeof(length);
+                uint64_t total = expectedSize;
+                if (WinHttpQueryHeaders(request, WINHTTP_QUERY_CONTENT_LENGTH | WINHTTP_QUERY_FLAG_NUMBER,
+                    WINHTTP_HEADER_NAME_BY_INDEX, &length, &lengthBytes, WINHTTP_NO_HEADER_INDEX)) {
+                    total = (append ? offset : 0) + length;
+                }
+                if (total && total > kMaxInstallerBytes) status = 0;
+                HANDLE file = status ? CreateFileW(partial.c_str(), append ? FILE_APPEND_DATA : GENERIC_WRITE,
+                    FILE_SHARE_READ, nullptr, append ? OPEN_ALWAYS : CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr) : INVALID_HANDLE_VALUE;
+                if (file != INVALID_HANDLE_VALUE) {
+                    uint64_t received = append ? offset : 0;
+                    ok = true;
+                    for (;;) {
+                        if (app.update_cancelled.load()) { ok = false; break; }
+                        DWORD available = 0;
+                        if (!WinHttpQueryDataAvailable(request, &available)) { ok = false; break; }
+                        if (!available) break;
+                        std::vector<BYTE> chunk((std::min)(available, static_cast<DWORD>(1024 * 1024)));
+                        DWORD read = 0, written = 0;
+                        if (!WinHttpReadData(request, chunk.data(), static_cast<DWORD>(chunk.size()), &read) || !read ||
+                            !WriteFile(file, chunk.data(), read, &written, nullptr) || written != read) { ok = false; break; }
+                        received += read;
+                        if (received > kMaxInstallerBytes || (expectedSize && received > expectedSize)) { ok = false; break; }
+                        PostUpdateProgress(app, "downloading", received, total ? total : expectedSize);
+                    }
+                    FlushFileBuffers(file);
+                    CloseHandle(file);
+                    finalSize = received;
+                    if (ok && expectedSize && received != expectedSize) ok = false;
+                }
+            }
+        }
+        if (request) WinHttpCloseHandle(request);
+        if (connection) WinHttpCloseHandle(connection);
+        WinHttpCloseHandle(session);
+        if (ok) {
+            if (MoveFileExW(partial.c_str(), target.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)) return true;
+            return false;
+        }
+        if (app.update_cancelled.load()) break;
+    }
+    return false;
+}
+
+bool VerifyAuthenticode(const fs::path& file) {
+    WINTRUST_FILE_INFO fileInfo{};
+    fileInfo.cbStruct = sizeof(fileInfo);
+    fileInfo.pcwszFilePath = file.c_str();
+    WINTRUST_DATA trust{};
+    trust.cbStruct = sizeof(trust);
+    trust.dwUIChoice = WTD_UI_NONE;
+    trust.fdwRevocationChecks = WTD_REVOKE_NONE;
+    trust.dwUnionChoice = WTD_CHOICE_FILE;
+    trust.pFile = &fileInfo;
+    trust.dwStateAction = WTD_STATEACTION_VERIFY;
+    trust.dwProvFlags = WTD_CACHE_ONLY_URL_RETRIEVAL | WTD_REVOCATION_CHECK_NONE;
+    GUID policy = WINTRUST_ACTION_GENERIC_VERIFY_V2;
+    LONG status = WinVerifyTrust(nullptr, &policy, &trust);
+    trust.dwStateAction = WTD_STATEACTION_CLOSE;
+    WinVerifyTrust(nullptr, &policy, &trust);
+    if (status != ERROR_SUCCESS) return false;
+
+    std::wstring expectedThumbprint = Utf8ToWide(FWMIGRATE_STRINGIFY(FWMIGRATE_TRUSTED_PUBLISHER_SHA1));
+    wchar_t configuredThumbprint[128] = {};
+    constexpr DWORD configuredThumbprintCapacity = static_cast<DWORD>(sizeof(configuredThumbprint) / sizeof(configuredThumbprint[0]));
+    DWORD length = GetEnvironmentVariableW(L"FWMIGRATE_TRUSTED_PUBLISHER_SHA1", configuredThumbprint, configuredThumbprintCapacity);
+    if (length && length < configuredThumbprintCapacity) expectedThumbprint = configuredThumbprint;
+    if (length >= configuredThumbprintCapacity || expectedThumbprint.size() != 40 ||
+        !std::all_of(expectedThumbprint.begin(), expectedThumbprint.end(), [](wchar_t c) {
+            return (c >= L'0' && c <= L'9') || (c >= L'a' && c <= L'f') || (c >= L'A' && c <= L'F');
+        })) return false;
+    // Publisher pinning is enabled only when a release pipeline supplies the configured SHA-1 thumbprint.
+    WINTRUST_DATA verify{};
+    verify.cbStruct = sizeof(verify);
+    verify.dwUIChoice = WTD_UI_NONE;
+    verify.fdwRevocationChecks = WTD_REVOKE_NONE;
+    verify.dwUnionChoice = WTD_CHOICE_FILE;
+    verify.pFile = &fileInfo;
+    verify.dwStateAction = WTD_STATEACTION_VERIFY;
+    const LONG pinnedStatus = WinVerifyTrust(nullptr, &policy, &verify);
+    if (pinnedStatus != ERROR_SUCCESS) {
+        verify.dwStateAction = WTD_STATEACTION_CLOSE;
+        WinVerifyTrust(nullptr, &policy, &verify);
+        return false;
+    }
+    CRYPT_PROVIDER_DATA* provider = WTHelperProvDataFromStateData(verify.hWVTStateData);
+    CRYPT_PROVIDER_SGNR* signer = provider ? WTHelperGetProvSignerFromChain(provider, 0, FALSE, 0) : nullptr;
+    CRYPT_PROVIDER_CERT* certificate = signer ? WTHelperGetProvCertFromChain(signer, 0) : nullptr;
+    BYTE thumbprint[20] = {};
+    DWORD thumbprintSize = sizeof(thumbprint);
+    bool matches = certificate && CertGetCertificateContextProperty(certificate->pCert, CERT_SHA1_HASH_PROP_ID,
+        thumbprint, &thumbprintSize) && thumbprintSize == sizeof(thumbprint);
+    std::wstring actual;
+    static constexpr wchar_t hex[] = L"0123456789ABCDEF";
+    if (matches) for (BYTE byte : thumbprint) { actual += hex[byte >> 4]; actual += hex[byte & 15]; }
+    matches = matches && _wcsicmp(actual.c_str(), expectedThumbprint.c_str()) == 0;
+    verify.dwStateAction = WTD_STATEACTION_CLOSE;
+    WinVerifyTrust(nullptr, &policy, &verify);
+    return matches;
+}
+
+std::string NewUpdateAttemptId() {
+    BYTE bytes[16] = {};
+    if (BCryptGenRandom(nullptr, bytes, sizeof(bytes), BCRYPT_USE_SYSTEM_PREFERRED_RNG) != 0) return {};
+    static constexpr char hex[] = "0123456789abcdef";
+    std::string result;
+    result.reserve(32);
+    for (BYTE byte : bytes) { result.push_back(hex[byte >> 4]); result.push_back(hex[byte & 15]); }
+    return result;
+}
+
+bool DownloadNativeUpdate(AppState& app, JsonValue& result, std::string& error) {
+    std::string installerPath, sumsPath, installerName, version, attemptId;
+    uint64_t expectedSize = 0;
+    {
+        std::lock_guard<std::mutex> guard(app.update_mutex);
+        if (!app.update_is_available) { error = "Check for an available update before downloading."; return false; }
+        installerPath = app.update_asset_path;
+        sumsPath = app.update_sums_path;
+        installerName = app.update_installer_name;
+        version = app.update_latest_version;
+        expectedSize = app.update_installer_size;
+        attemptId = app.update_attempt_id;
+        if (attemptId.empty()) {
+            attemptId = NewUpdateAttemptId();
+            app.update_attempt_id = attemptId;
+        }
+    }
+    if (attemptId.size() != 32) { error = "Could not create a secure update attempt ID."; return false; }
+    wchar_t local[MAX_PATH] = {};
+    DWORD localLength = GetEnvironmentVariableW(L"LOCALAPPDATA", local, MAX_PATH);
+    if (!localLength || localLength >= MAX_PATH) { error = "The per-user update staging directory is unavailable."; return false; }
+    fs::path attemptDir = fs::path(local) / L"FirewallMigrationTool" / L"updates" / Utf8ToWide(attemptId);
+    std::error_code ec;
+    fs::create_directories(attemptDir, ec);
+    if (ec) { error = "Could not create the update staging directory."; return false; }
+
+    PostUpdateProgress(app, "verifying", 0, 0, "Checking release checksum manifest…");
+    std::string manifest;
+    if (!NativeUpdateGet(sumsPath, kMaxChecksumManifestBytes, manifest)) { error = "Could not download the release checksum manifest."; return false; }
+    std::string expected = FindManifestDigest(manifest, installerName);
+    if (expected.empty()) { error = "The release checksum manifest does not contain the installer."; return false; }
+    if (!WriteTextFileUtf8(attemptDir / L"SHA256SUMS.txt", manifest)) {
+        error = "Could not persist the release checksum manifest.";
+        return false;
+    }
+    if (app.update_cancelled.load()) { error = "Update download cancelled."; return false; }
+
+    const fs::path installer = attemptDir / Utf8ToWide(installerName);
+    uint64_t received = 0;
+    if (!DownloadNativeAsset(app, installerPath, installer, expectedSize, received)) {
+        error = app.update_cancelled.load() ? "Update download cancelled. You can resume it later." : "Could not finish downloading the installer.";
+        return false;
+    }
+    PostUpdateProgress(app, "verifying", received, received, "Verifying installer checksum and signature…");
+    if (!VerifyFileSha256(installer, expected)) { error = "Installer SHA-256 verification failed."; return false; }
+    if (!VerifyAuthenticode(installer)) { error = "Installer signature is missing, invalid, or from an untrusted publisher."; return false; }
+
+    JsonValue record = JsonValue::MakeObject();
+    record.obj_val["schema_version"] = JsonValue::MakeInt(1);
+    record.obj_val["attempt_id"] = JsonValue::MakeString(attemptId);
+    record.obj_val["target_version"] = JsonValue::MakeString(version);
+    record.obj_val["installer_basename"] = JsonValue::MakeString(installerName);
+    record.obj_val["sha256"] = JsonValue::MakeString(expected);
+    if (!WriteTextFileUtf8(attemptDir / L"handoff.json", JsonSerialize(record))) {
+        error = "Could not persist the verified update handoff.";
+        return false;
+    }
+    result = JsonValue::MakeObject();
+    result.obj_val["ok"] = JsonValue::MakeBool(true);
+    result.obj_val["staged"] = JsonValue::MakeBool(true);
+    result.obj_val["attempt_id"] = JsonValue::MakeString(attemptId);
+    result.obj_val["message"] = JsonValue::MakeString("The update is verified and ready to install.");
+    PostUpdateProgress(app, "ready", received, received, "Update verified and ready to install.");
+    return true;
+}
+
+bool StartNativeUpdateWork(AppState& app, int64_t callId, bool download) {
+    if (app.update_busy.exchange(true)) return false;
+    if (app.update_worker.joinable()) app.update_worker.join();
+    app.update_cancelled.store(false);
+    app.update_worker = std::thread([&app, callId, download]() {
+        auto* result = new UpdateWorkResult();
+        result->call_id = callId;
+        if (download) {
+            std::string error;
+            result->ok = DownloadNativeUpdate(app, result->payload, error);
+            if (!result->ok) {
+                result->payload = JsonValue::MakeString(error);
+            }
+        } else {
+            result->payload = JsonValue::MakeObject();
+            if (!CheckNativeRelease(app, result->payload)) {
+                result->payload.obj_val["mode"] = JsonValue::MakeString("desktop");
+                result->payload.obj_val["checked"] = JsonValue::MakeBool(false);
+                result->payload.obj_val["update_available"] = JsonValue::MakeBool(false);
+                result->payload.obj_val["can_auto_install"] = JsonValue::MakeBool(false);
+                result->payload.obj_val["error"] = JsonValue::MakeString("Could not read trusted release metadata.");
+            }
+            result->ok = true;
+        }
+        if (!app.hwnd || !PostMessageW(app.hwnd, WM_APP_UPDATE_WORK_DONE, 0, reinterpret_cast<LPARAM>(result))) {
+            app.update_busy.store(false);
+            delete result;
+        }
+    });
+    return true;
+}
+
+bool LaunchPendingUpdateRecovery() {
+    wchar_t local[MAX_PATH] = {};
+    DWORD localLength = GetEnvironmentVariableW(L"LOCALAPPDATA", local, MAX_PATH);
+    if (!localLength || localLength >= MAX_PATH) return false;
+    const fs::path updates = fs::path(local) / L"FirewallMigrationTool" / L"updates";
+    std::error_code ec;
+    if (!fs::is_directory(updates, ec)) return false;
+    for (const auto& entry : fs::directory_iterator(updates, ec)) {
+        if (ec || entry.is_symlink(ec) || !entry.is_directory(ec)) continue;
+        const std::wstring attemptId = entry.path().filename().wstring();
+        if (attemptId.size() != 32 || !std::all_of(attemptId.begin(), attemptId.end(), [](wchar_t c) {
+            return (c >= L'0' && c <= L'9') || (c >= L'a' && c <= L'f');
+        })) continue;
+        const fs::path statePath = entry.path() / L"transaction.json";
+        const fs::path handoffPath = entry.path() / L"handoff.json";
+        if (fs::is_symlink(statePath, ec) || fs::is_symlink(handoffPath, ec)) { ec.clear(); continue; }
+        uintmax_t stateSize = fs::file_size(statePath, ec);
+        if (ec || stateSize > 64 * 1024) { ec.clear(); continue; }
+        uintmax_t handoffSize = fs::file_size(handoffPath, ec);
+        if (ec || handoffSize > 64 * 1024) { ec.clear(); continue; }
+        std::string stateText, handoffText;
+        if (!ReadTextFileUtf8(statePath, stateText) || !ReadTextFileUtf8(handoffPath, handoffText)) continue;
+        JsonValue state, handoff;
+        if (!JsonParser(stateText).Parse(state) || !JsonParser(handoffText).Parse(handoff) ||
+            state.GetInt("schema_version", 0) != 1 || handoff.GetInt("schema_version", 0) != 1 ||
+            state.GetString("attempt_id") != WideToUtf8(attemptId) || handoff.GetString("attempt_id") != WideToUtf8(attemptId)) continue;
+        const std::string status = state.GetString("state");
+        if (status != "started" && status != "waiting_for_shutdown" && status != "installing" &&
+            status != "backed_up" && status != "installed" && status != "health_check" &&
+            status != "recovery_started" && status != "rollback_started") continue;
+        const std::string installerName = handoff.GetString("installer_basename");
+        if (installerName.empty() || fs::path(Utf8ToWide(installerName)).filename() != Utf8ToWide(installerName)) continue;
+
+        const fs::path helper = entry.path() / L"FirewallMigrationToolUpdater.exe";
+        if (!CopyFileW((GetExeDir() / L"FirewallMigrationToolUpdater.exe").c_str(), helper.c_str(), FALSE) &&
+            GetLastError() != ERROR_FILE_EXISTS) continue;
+        const std::wstring eventName = L"Local\\FirewallMigrationToolUpdaterRecovery_" + attemptId;
+        HANDLE event = CreateEventW(nullptr, TRUE, FALSE, eventName.c_str());
+        if (!event) continue;
+        std::wstring cmd = L"\"" + helper.wstring() + L"\" --attempt-id " + attemptId +
+            L" --ready-event \"" + eventName + L"\" --launcher-pid 0 --backend-pid 0 --install-dir \"" +
+            GetExeDir().wstring() + L"\" --recovery";
+        std::vector<wchar_t> cmdBuffer(cmd.begin(), cmd.end());
+        cmdBuffer.push_back(L'\0');
+        STARTUPINFOW startup{};
+        startup.cb = sizeof(startup);
+        PROCESS_INFORMATION process{};
+        const BOOL created = CreateProcessW(helper.c_str(), cmdBuffer.data(), nullptr, nullptr, FALSE,
+            CREATE_NEW_PROCESS_GROUP, nullptr, entry.path().c_str(), &startup, &process);
+        if (!created) { CloseHandle(event); continue; }
+        CloseHandle(process.hThread);
+        const DWORD ready = WaitForSingleObject(event, 10000);
+        CloseHandle(event);
+        if (ready == WAIT_OBJECT_0) {
+            CloseHandle(process.hProcess);
+            return true;
+        }
+        if (WaitForSingleObject(process.hProcess, 0) != WAIT_OBJECT_0) {
+            TerminateProcess(process.hProcess, ERROR_PROCESS_ABORTED);
+            WaitForSingleObject(process.hProcess, 5000);
+        }
+        CloseHandle(process.hProcess);
+        return false;
+    }
+    return false;
+}
 
 std::string MakeTempUserDataDirPath() {
     wchar_t tempPath[MAX_PATH] = {};
@@ -1094,11 +1647,14 @@ bool SpawnBackendProcess(AppState& app, bool browserMode) {
     if (app.desktop_token.empty()) return false;
 
     app.job_object = CreateJobObjectW(nullptr, nullptr);
-    if (app.job_object) {
-        JOBOBJECT_EXTENDED_LIMIT_INFORMATION info{};
-        // The updater leaves this job so Setup can close the launcher without terminating itself.
-        info.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE | JOB_OBJECT_LIMIT_BREAKAWAY_OK;
-        SetInformationJobObject(app.job_object, JobObjectExtendedLimitInformation, &info, sizeof(info));
+    if (!app.job_object) return false;
+    JOBOBJECT_EXTENDED_LIMIT_INFORMATION jobInfo{};
+    // The updater closes this job when it shuts down the launcher; the backend tree is reaped with it.
+    jobInfo.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE | JOB_OBJECT_LIMIT_BREAKAWAY_OK;
+    if (!SetInformationJobObject(app.job_object, JobObjectExtendedLimitInformation, &jobInfo, sizeof(jobInfo))) {
+        CloseHandle(app.job_object);
+        app.job_object = nullptr;
+        return false;
     }
 
     SECURITY_ATTRIBUTES sa{};
@@ -1210,8 +1766,13 @@ bool SpawnBackendProcess(AppState& app, bool browserMode) {
         return false;
     }
 
-    if (app.job_object) {
-        AssignProcessToJobObject(app.job_object, pi.hProcess);
+    if (!app.job_object || !AssignProcessToJobObject(app.job_object, pi.hProcess)) {
+        TerminateProcess(pi.hProcess, ERROR_PROCESS_ABORTED);
+        WaitForSingleObject(pi.hProcess, 5000);
+        CloseHandle(pi.hProcess);
+        CloseHandle(stdoutRead);
+        CloseHandle(stdinWrite);
+        return false;
     }
     CloseHandle(pi.hThread);
 
@@ -1675,7 +2236,14 @@ void ProcessBridgeMessage(AppState& app, const std::string& utf8Msg) {
     JsonValue emptyObj = JsonValue::MakeObject();
     const JsonValue& params = (paramsPtr && paramsPtr->type == JsonValue::Type::Object) ? *paramsPtr : emptyObj;
 
-    if (method == "open_file") {
+    if (method == "update_check") {
+        if (!StartNativeUpdateWork(app, callId, false)) ResolveJsBridgeCall(app, callId, false, JsonValue::MakeString("An update operation is already running."));
+    } else if (method == "update_download") {
+        if (!StartNativeUpdateWork(app, callId, true)) ResolveJsBridgeCall(app, callId, false, JsonValue::MakeString("An update operation is already running."));
+    } else if (method == "update_cancel") {
+        app.update_cancelled.store(true);
+        ResolveJsBridgeCall(app, callId, true, JsonValue::MakeBool(true));
+    } else if (method == "open_file") {
         ResolveJsBridgeCall(app, callId, true, HandleOpenFile(app, params));
     } else if (method == "save_file") {
         ResolveJsBridgeCall(app, callId, true, HandleSaveFile(app, params));
@@ -1849,6 +2417,9 @@ void InitializeWebView2(AppState& app) {
       install_update: function(attempt_id) {
         return invoke('install_update', { attempt_id: typeof attempt_id === 'string' ? attempt_id : '' });
       },
+      update_check: function() { return invoke('update_check', {}); },
+      update_download: function() { return invoke('update_download', {}); },
+      update_cancel: function() { return invoke('update_cancel', {}); },
       notify_complete: function() {
         return invoke('notify_complete', {});
       },
@@ -1856,6 +2427,9 @@ void InitializeWebView2(AppState& app) {
         return invoke('app_rendered', {});
       }
     }
+  };
+  window.__fwNativeEvent = function(name, payload) {
+    window.dispatchEvent(new CustomEvent('fw-native-event', { detail: { name: name, payload: payload } }));
   };
   if (document.readyState === 'loading') {
     document.addEventListener('DOMContentLoaded', function() {
@@ -2098,6 +2672,23 @@ LRESULT CALLBACK MainWndProc(HWND hwnd, UINT msg, WPARAM wparam, LPARAM lparam) 
             }
             return 0;
         }
+        case WM_APP_UPDATE_PROGRESS: {
+            auto* payload = reinterpret_cast<std::string*>(lparam);
+            if (payload && app && app->webview) {
+                const std::string script = "window.__fwNativeEvent && window.__fwNativeEvent('update_progress',JSON.parse(" + JsonEscape(*payload) + "));";
+                app->webview->ExecuteScript(Utf8ToWide(script).c_str(), nullptr);
+            }
+            delete payload;
+            return 0;
+        }
+        case WM_APP_UPDATE_WORK_DONE: {
+            auto* result = reinterpret_cast<UpdateWorkResult*>(lparam);
+            if (app && app->update_worker.joinable()) app->update_worker.join();
+            if (app) app->update_busy.store(false);
+            if (result && app) ResolveJsBridgeCall(*app, result->call_id, result->ok, result->payload);
+            delete result;
+            return 0;
+        }
         case WM_APP_UPDATE_ACK: {
             auto* result = reinterpret_cast<std::pair<int64_t, bool>*>(lparam);
             if (result && app) {
@@ -2167,6 +2758,17 @@ LRESULT CALLBACK MainWndProc(HWND hwnd, UINT msg, WPARAM wparam, LPARAM lparam) 
             return 0;
         case WM_DESTROY:
             if (app) {
+                app->update_cancelled.store(true);
+                if (app->update_worker.joinable()) app->update_worker.join();
+                MSG updateMessage{};
+                while (PeekMessageW(&updateMessage, hwnd, WM_APP_UPDATE_WORK_DONE, WM_APP_UPDATE_PROGRESS, PM_REMOVE)) {
+                    if (updateMessage.message == WM_APP_UPDATE_PROGRESS) delete reinterpret_cast<std::string*>(updateMessage.lParam);
+                    else delete reinterpret_cast<UpdateWorkResult*>(updateMessage.lParam);
+                }
+                if (app->job_object) {
+                    CloseHandle(app->job_object);
+                    app->job_object = nullptr;
+                }
                 SaveWindowState(app->window_state);
                 RemoveTrayIcon(*app);
                 if (app->webview) {
@@ -2260,6 +2862,11 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int) {
         }
     } else if (updateMutex) {
         CloseHandle(updateMutex);
+    }
+
+    if (renderEventName.empty() && LaunchPendingUpdateRecovery()) {
+        CoUninitialize();
+        return 0;
     }
 
     AppState app;

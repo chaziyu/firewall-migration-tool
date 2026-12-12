@@ -222,13 +222,26 @@ if defined VCVARS64 (
 )
 rc.exe /nologo /fo "%NATIVE_OBJ_DIR%\resource.res" "%~dp0scripts\native_launcher\resource.rc"
 if errorlevel 1 goto :failed
-cl.exe /nologo /O2 /MT /EHsc /std:c++17 /DUNICODE /D_UNICODE /DNDEBUG /I "%WEBVIEW2_INC%" /Fo"%NATIVE_OBJ_DIR%\\" /Fe"%STAGE_DIR%\FirewallMigrationTool.exe" "%~dp0scripts\native_launcher\main.cpp" "%NATIVE_OBJ_DIR%\resource.res" /link /SUBSYSTEM:WINDOWS "%WEBVIEW2_LIB%" user32.lib gdi32.lib shell32.lib ole32.lib oleaut32.lib shlwapi.lib advapi32.lib crypt32.lib bcrypt.lib winhttp.lib
+set "SIGNER_DEFINE="
+if defined FWMIGRATE_TRUSTED_PUBLISHER_SHA1 set "SIGNER_DEFINE=/DFWMIGRATE_TRUSTED_PUBLISHER_SHA1=%FWMIGRATE_TRUSTED_PUBLISHER_SHA1%"
+cl.exe /nologo /O2 /MT /EHsc /std:c++17 /DUNICODE /D_UNICODE /DNDEBUG /DFWMIGRATE_APP_VERSION=%APP_VERSION% %SIGNER_DEFINE% /I "%WEBVIEW2_INC%" /Fo"%NATIVE_OBJ_DIR%\\" /Fe"%STAGE_DIR%\FirewallMigrationTool.exe" "%~dp0scripts\native_launcher\main.cpp" "%NATIVE_OBJ_DIR%\resource.res" /link /SUBSYSTEM:WINDOWS "%WEBVIEW2_LIB%" user32.lib gdi32.lib shell32.lib ole32.lib oleaut32.lib shlwapi.lib advapi32.lib crypt32.lib bcrypt.lib winhttp.lib wintrust.lib version.lib
 if errorlevel 1 goto :failed
-cl.exe /nologo /O2 /MT /EHsc /std:c++17 /DUNICODE /D_UNICODE /DNDEBUG /Fo"%NATIVE_OBJ_DIR%\\" /Fe"%STAGE_DIR%\FirewallMigrationToolUpdater.exe" "%~dp0scripts\native_launcher\update_helper.cpp" /link /SUBSYSTEM:WINDOWS user32.lib shell32.lib advapi32.lib bcrypt.lib comctl32.lib
+cl.exe /nologo /O2 /MT /EHsc /std:c++17 /DUNICODE /D_UNICODE /DNDEBUG %SIGNER_DEFINE% /Fo"%NATIVE_OBJ_DIR%\\" /Fe"%STAGE_DIR%\FirewallMigrationToolUpdater.exe" "%~dp0scripts\native_launcher\update_helper.cpp" /link /SUBSYSTEM:WINDOWS user32.lib shell32.lib advapi32.lib bcrypt.lib comctl32.lib crypt32.lib wintrust.lib version.lib
 if errorlevel 1 goto :failed
 cd /d "%~dp0"
 
 echo.
+if defined FWMIGRATE_SIGNING_CERT_PATH (
+    where signtool.exe >nul 2>&1
+    if errorlevel 1 (
+        echo signtool.exe was not found, but a signing certificate was configured.
+        goto :failed
+    )
+    signtool.exe sign /f "%FWMIGRATE_SIGNING_CERT_PATH%" /p "%FWMIGRATE_SIGNING_CERT_PASSWORD%" /fd SHA256 /tr http://timestamp.digicert.com /td SHA256 "%STAGE_DIR%\FirewallMigrationTool.exe"
+    if errorlevel 1 goto :failed
+    signtool.exe sign /f "%FWMIGRATE_SIGNING_CERT_PATH%" /p "%FWMIGRATE_SIGNING_CERT_PASSWORD%" /fd SHA256 /tr http://timestamp.digicert.com /td SHA256 "%STAGE_DIR%\FirewallMigrationToolUpdater.exe"
+    if errorlevel 1 goto :failed
+)
 echo Building Windows installer ^(FastCompression=%FAST_COMPRESSION%^)...
 "%ISCC%" /DAppVersion=%APP_VERSION% /DFastCompression=%FAST_COMPRESSION% /DStageDir="%STAGE_DIR%" /DOutputDirPath="%INSTALLER_ROOT%" "%~dp0scripts\installer\FirewallMigrationTool.iss"
 if errorlevel 1 goto :failed

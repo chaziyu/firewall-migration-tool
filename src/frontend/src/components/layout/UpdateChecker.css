@@ -54,6 +54,11 @@
   font-size: 11px;
 }
 
+.fw-update-message {
+  color: var(--text-muted);
+  font-size: 11px;
+}
+
 .fw-update-actions {
   display: flex;
   gap: 6px;
@@ -71,4 +76,9 @@
   font-weight: 600;
   text-decoration: none;
   cursor: pointer;
+}
+
+.fw-update-action-btn:disabled {
+  opacity: 0.65;
+  cursor: default;
 }
