@@ -1,0 +1,163 @@
+"""Where-used search over Juniper's context-scoped source model and dependencies."""
+
+from __future__ import annotations
+
+import ipaddress
+from typing import Any
+
+from fwmigrate.source_reporting.ip_match import (
+    parse_where_used_query,
+    query_matches_ip_text,
+    query_matches_name,
+)
+
+
+def _scope(context: Any) -> str:
+    return "root" if context.context_type == "root" else f"{context.context_type} {context.name}"
+
+
+def _query_match(query: Any, value: str | None) -> str | None:
+    if not value:
+        return None
+    if ":" in query.raw:
+        try:
+            target = ipaddress.ip_network(query.raw, strict=False)
+            candidate = ipaddress.ip_network(value, strict=False)
+        except ValueError:
+            return None
+        if candidate.version != 6 or not candidate.overlaps(target):
+            return None
+        return "exact IP/subnet match" if candidate == target else "overlapping IP range"
+    if query.mode == "name":
+        return query_matches_name(query, value)
+    match = query_matches_ip_text(query, value)
+    if match:
+        return match
+    # The shared where-used parser is IPv4 based. Preserve the shared path for
+    # IPv4 and add exact/overlap IPv6 handling locally for Junos address books.
+    try:
+        candidate = ipaddress.ip_network(value, strict=False)
+    except ValueError:
+        return None
+    try:
+        target = ipaddress.ip_network(query.raw, strict=False)
+    except ValueError:
+        return None
+    if candidate.version != target.version or not candidate.overlaps(target):
+        return None
+    return "exact IP/subnet match" if candidate == target else "overlapping IP range"
+
+
+def search_juniper_where_used(analysis: Any, query_text: str) -> dict[str, Any]:
+    """Find direct objects and configured reference sites without merging scopes."""
+    query = parse_where_used_query(query_text)
+    config = analysis.config
+    address_rows: list[dict[str, Any]] = []
+    object_names: dict[tuple[str, str], set[str]] = {}
+    memberships: list[tuple[str, str, str, str]] = []
+
+    for context in config.iter_contexts():
+        scope = _scope(context)
+        for book in context.address_books.values():
+            book_scope = f"{scope} / address-book {book.name}"
+            for address in book.addresses.values():
+                range_value = (f"{address.range_start}-{address.range_end}"
+                               if address.range_start and address.range_end else None)
+                values = (address.prefix, address.fqdn, range_value, address.wildcard)
+                reasons = [f"name: {match}" for match in [_query_match(query, address.name)] if match]
+                reasons.extend(f"{field}: {match}" for field, value in zip(
+                    ("prefix", "fqdn", "range", "wildcard"), values
+                ) if (match := _query_match(query, value)))
+                if reasons:
+                    identity = (book_scope, address.name)
+                    object_names.setdefault((scope, "address"), set()).add(address.name)
+                    address_rows.append({"kind": "Address", "name": address.name, "scope": book_scope,
+                                         "value": address.prefix or address.fqdn or range_value or address.wildcard,
+                                         "match_reason": "; ".join(dict.fromkeys(reasons)),
+                                         "identity": identity[0] + ":" + identity[1]})
+            for address_set in book.address_sets.values():
+                reasons = [match for match in [_query_match(query, address_set.name)] if match]
+                if reasons:
+                    object_names.setdefault((scope, "address-set"), set()).add(address_set.name)
+                    address_rows.append({"kind": "Address Set", "name": address_set.name, "scope": book_scope,
+                                         "value": f"{len(address_set.members)} members",
+                                         "match_reason": "; ".join(reasons), "identity": book_scope + ":" + address_set.name})
+                for member in address_set.members:
+                    memberships.append((scope, address_set.name, member.name, member.member_type))
+        for app in context.applications.values():
+            if match := _query_match(query, app.name):
+                object_names.setdefault((scope, "application"), set()).add(app.name)
+                address_rows.append({"kind": "Application", "name": app.name, "scope": scope,
+                                     "value": None, "match_reason": match, "identity": scope + ":" + app.name})
+        for app_set in context.application_sets.values():
+            if match := _query_match(query, app_set.name):
+                object_names.setdefault((scope, "application-set"), set()).add(app_set.name)
+                address_rows.append({"kind": "Application Set", "name": app_set.name, "scope": scope,
+                                     "value": f"{len(app_set.applications)} members", "match_reason": match,
+                                     "identity": scope + ":" + app_set.name})
+            for member in app_set.applications:
+                memberships.append((scope, app_set.name, member,
+                                    "application-set" if member in app_set.source_attributes.get("nested_application_sets", ())
+                                    else "application"))
+
+    # Expand address/application set usage upward by membership. The visited
+    # identity includes context and type, so cycles terminate without leakage.
+    changed = True
+    while changed:
+        changed = False
+        for scope, parent, member, member_type in memberships:
+            kind = "address-set" if member_type == "address-set" else "application-set" if member_type == "application-set" else None
+            child_kind = kind or ("address" if member_type == "address" else "application")
+            if member in object_names.get((scope, child_kind), set()):
+                parent_kind = "address-set" if child_kind.startswith("address") else "application-set"
+                bucket = object_names.setdefault((scope, parent_kind), set())
+                if parent not in bucket:
+                    bucket.add(parent)
+                    changed = True
+                    address_rows.append({"kind": "Address Set" if parent_kind == "address-set" else "Application Set",
+                                         "name": parent, "scope": scope, "value": None,
+                                         "match_reason": f"contains referenced member {member}",
+                                         "identity": scope + ":" + parent})
+
+    reference_rows = []
+    target_kinds = {
+        "address": {"address", "address-set"},
+        "address-set": {"address-set"},
+        "application": {"application", "application-set"},
+        "application-set": {"application-set"},
+    }
+    for dependency in analysis.derived.dependencies:
+        dep_scope = dependency.source_context or "root"
+        reference = str(dependency.reference)
+        expected = dependency.expected_type.lower()
+        matched_kind = next((kind for kind, values in target_kinds.items()
+                             if any(value in expected for value in values)
+                             and reference in object_names.get((dep_scope, kind), set())), None)
+        reason = f"references matched {matched_kind} '{reference}'" if matched_kind else _query_match(query, reference)
+        if not reason:
+            continue
+        reference_rows.append({
+            "source_path": dependency.source_path,
+            "source_object": dependency.source_object,
+            "source_field": dependency.source_field,
+            "reference": reference,
+            "scope": dep_scope,
+            "resolution": dependency.result,
+            "reason": reason,
+        })
+
+    categories = [
+        {"key": "objects_and_sets", "label": "Objects and Sets", "count": len(address_rows),
+         "columns": ["kind", "name", "scope", "value", "match_reason", "identity"], "rows": address_rows},
+        {"key": "configured_references", "label": "Configured References", "count": len(reference_rows),
+         "columns": ["source_path", "source_object", "source_field", "reference", "scope", "resolution", "reason"],
+         "rows": reference_rows},
+    ]
+    resolved = sorted({row["identity"] for row in address_rows})
+    query_type = ("cidr" if "/" in query.raw else "ip") if ":" in query.raw else query.mode
+    return {"vendor": "juniper_srx", "query": query.raw, "query_type": query_type,
+            "resolved_objects": resolved, "total_matches": sum(item["count"] for item in categories),
+            "categories": categories}
+
+
+__all__ = ["search_juniper_where_used"]
