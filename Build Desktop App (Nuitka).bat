@@ -224,9 +224,9 @@ rc.exe /nologo /fo "%NATIVE_OBJ_DIR%\resource.res" "%~dp0scripts\native_launcher
 if errorlevel 1 goto :failed
 set "SIGNER_DEFINE="
 if defined FWMIGRATE_TRUSTED_PUBLISHER_SHA1 set "SIGNER_DEFINE=/DFWMIGRATE_TRUSTED_PUBLISHER_SHA1=%FWMIGRATE_TRUSTED_PUBLISHER_SHA1%"
-cl.exe /nologo /O2 /MT /EHsc /std:c++17 /DUNICODE /D_UNICODE /DNDEBUG /DFWMIGRATE_APP_VERSION=%APP_VERSION% %SIGNER_DEFINE% /I "%WEBVIEW2_INC%" /Fo"%NATIVE_OBJ_DIR%\\" /Fe"%STAGE_DIR%\FirewallMigrationTool.exe" "%~dp0scripts\native_launcher\main.cpp" "%NATIVE_OBJ_DIR%\resource.res" /link /SUBSYSTEM:WINDOWS "%WEBVIEW2_LIB%" user32.lib gdi32.lib shell32.lib ole32.lib oleaut32.lib shlwapi.lib advapi32.lib crypt32.lib bcrypt.lib winhttp.lib wintrust.lib version.lib
+cl.exe /nologo /O2 /MT /EHsc /utf-8 /std:c++17 /DUNICODE /D_UNICODE /DNDEBUG /DFWMIGRATE_APP_VERSION=%APP_VERSION% %SIGNER_DEFINE% /I "%WEBVIEW2_INC%" /Fo"%NATIVE_OBJ_DIR%\\" /Fe"%STAGE_DIR%\FirewallMigrationTool.exe" "%~dp0scripts\native_launcher\main.cpp" "%NATIVE_OBJ_DIR%\resource.res" /link /SUBSYSTEM:WINDOWS "%WEBVIEW2_LIB%" user32.lib gdi32.lib shell32.lib ole32.lib oleaut32.lib shlwapi.lib advapi32.lib crypt32.lib bcrypt.lib winhttp.lib wintrust.lib version.lib
 if errorlevel 1 goto :failed
-cl.exe /nologo /O2 /MT /EHsc /std:c++17 /DUNICODE /D_UNICODE /DNDEBUG %SIGNER_DEFINE% /Fo"%NATIVE_OBJ_DIR%\\" /Fe"%STAGE_DIR%\FirewallMigrationToolUpdater.exe" "%~dp0scripts\native_launcher\update_helper.cpp" /link /SUBSYSTEM:WINDOWS user32.lib shell32.lib advapi32.lib bcrypt.lib comctl32.lib crypt32.lib wintrust.lib version.lib
+cl.exe /nologo /O2 /MT /EHsc /utf-8 /std:c++17 /DUNICODE /D_UNICODE /DNDEBUG %SIGNER_DEFINE% /Fo"%NATIVE_OBJ_DIR%\\" /Fe"%STAGE_DIR%\FirewallMigrationToolUpdater.exe" "%~dp0scripts\native_launcher\update_helper.cpp" /link /SUBSYSTEM:WINDOWS user32.lib shell32.lib advapi32.lib bcrypt.lib comctl32.lib crypt32.lib wintrust.lib version.lib
 if errorlevel 1 goto :failed
 cd /d "%~dp0"
 
