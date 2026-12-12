@@ -8,8 +8,8 @@ from ...source_reporting.options import ExcelExportProfile
 
 from .source_analysis import JuniperSourceResult, extract_juniper_source as _analyze_juniper_source
 
-def extract_juniper_source(content: str) -> JuniperSourceResult:
-    return _analyze_juniper_source(content)
+def extract_juniper_source(content: str, *, metrics=None) -> JuniperSourceResult:
+    return _analyze_juniper_source(content, metrics=metrics)
 
 
 class JuniperSRXSourceReporter:
@@ -18,11 +18,15 @@ class JuniperSRXSourceReporter:
     supported_extensions = (".set", ".txt", ".conf")
 
     def analyze_source(self, source: str, **options: Any) -> JuniperSourceResult:
-        return extract_juniper_source(source)
+        return extract_juniper_source(source, metrics=options.get("metrics"))
 
     def build_preview(self, analysis: JuniperSourceResult, **options: Any) -> dict[str, Any]:
         from .web_report import build_juniper_preview
-        return build_juniper_preview(analysis)
+        return build_juniper_preview(
+            analysis,
+            defer_details=bool(options.get("defer_details")),
+            detail_section=options.get("detail_section"),
+        )
 
     def export_excel(self, analysis: JuniperSourceResult, output: Any, profile: ExcelExportProfile | str = ExcelExportProfile.FULL, **options: Any) -> Any:
         from .export.excel import export_juniper_excel

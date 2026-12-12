@@ -1,11 +1,8 @@
 """Read-only configuration-group effective statements."""
 
-from copy import deepcopy
-
 from ..extraction import is_sensitive_key, sanitize_tokens
-from ..group_resolver import resolve_group_commands
-from ..activation import JunosActivationState
 from ..group_syntax import is_group_command
+from .resolution import JunosResolutionResult, resolve_junos_configuration
 from ..path_semantics import scalar_identity
 
 
@@ -32,16 +29,13 @@ def _safe_candidate(candidate):
     return result
 
 
-def build_inheritance_view(source_commands=()) -> dict:
+def build_inheritance_view(source_commands=(), *, resolution: JunosResolutionResult | None = None) -> dict:
     """Resolve groups on private copies and retain local/inherited candidate status."""
     source_commands = tuple(source_commands)
-    commands = deepcopy(list(source_commands))
-    if not commands:
+    if not source_commands and resolution is None:
         return {"effective_statements": (), "candidates": (), "issues": ()}
-
-    resolved = resolve_group_commands(commands)
-    activation = JunosActivationState()
-    activation.apply(deepcopy(tuple(source_commands)))
+    resolution = resolution or resolve_junos_configuration(source_commands)
+    resolved = resolution.commands
     inherited_winners = {}
     statements = []
     issues = []
@@ -65,7 +59,7 @@ def build_inheritance_view(source_commands=()) -> dict:
         path = tuple(sanitize_tokens(list(command.target_path or command.tokens[1:])))
         scope = scope_for(command, path)
         if command.synthetic:
-            active = not activation.is_inactive(path)
+            active = not resolution.is_inactive(path)
             identity = scalar_identity(path)
             overridden = identity is not None and (scope, *identity) in local_paths
             winner_key = (scope, *(identity or (path,)))
@@ -98,7 +92,7 @@ def build_inheritance_view(source_commands=()) -> dict:
         if command.operation.value != "set" or is_group_command(command.tokens[1:]):
             continue
         path = tuple(sanitize_tokens(command.tokens[1:]))
-        active = not activation.is_inactive(path)
+        active = not resolution.is_inactive(path)
         statements.append({"context": scope_for(command, path), "target_path": path,
                            "source_path": path, "value": path[-1] if path else None,
                            "origin": "local", "source_group": None, "group_chain": (),
@@ -106,7 +100,7 @@ def build_inheritance_view(source_commands=()) -> dict:
                            "status": "EFFECTIVE" if active else "INACTIVE", "active": active})
     candidates = tuple(_safe_candidate(candidate) for command in resolved for candidate in command.candidate_records)
     inactive_hierarchies = []
-    for inactive_path in activation.inactive_paths:
+    for inactive_path in resolution.inactive_paths:
         path = tuple(sanitize_tokens(inactive_path))
         scope = "root"
         if len(path) > 1 and path[0].lower() in {"logical-systems", "tenants"}:

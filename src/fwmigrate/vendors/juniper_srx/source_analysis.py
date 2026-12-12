@@ -2,8 +2,8 @@
 
 from __future__ import annotations
 
-from copy import deepcopy
 from dataclasses import dataclass
+from time import perf_counter
 from typing import Any
 
 from fwmigrate.extraction.models import SourceInventoryItem, SourceSectionResult, UnsupportedItem
@@ -44,18 +44,41 @@ class JuniperSourceResult:
     review_required: tuple[JuniperReviewItem, ...] = ()
 
 
-def extract_juniper_source(content: str) -> JuniperSourceResult:
-    parser = JuniperSRXParser(content)
-    config = _sanitize(deepcopy(parser.extract_source()))
-    sections, inventory, unsupported = _account(parser.commands)
-    derived = build_juniper_derived_views(config, source_commands=parser.commands)
+def extract_juniper_source(content: str, *, metrics=None) -> JuniperSourceResult:
+    started_total = perf_counter() if metrics is not None else None
+
+    def timed(stage, operation):
+        if metrics is None:
+            return operation()
+        started = perf_counter()
+        result = operation()
+        metrics.add(stage, (perf_counter() - started) * 1000)
+        return result
+
+    if metrics is not None:
+        metrics.set_metadata("input_bytes", len(content.encode("utf-8")))
+        metrics.set_metadata("physical_line_count", content.count("\n") + (1 if content else 0))
+    parser = timed("juniper_parse_setup", lambda: JuniperSRXParser(content, metrics=metrics))
+    # The parser owns this newly built config. Sanitize it in place instead of
+    # recursively cloning a model that has no other consumer.
+    config = timed("juniper_extraction", lambda: _sanitize(parser.extract_source()))
+    if metrics is not None:
+        metrics.set_metadata("parsed_command_count", len(parser.commands))
+    sections, inventory, unsupported = timed("juniper_source_accounting", lambda: _account(parser.commands))
+    derived = timed("juniper_derived_views", lambda: build_juniper_derived_views(config, source_commands=parser.commands))
     for section in sections:
         section.unresolved_dependencies = sum(
             _dependency_belongs_to_section(dependency, section)
             for dependency in derived.dependencies
         )
-    validation = validate_juniper_config(config, derived)
-    review = build_review_items(validation, sections, unsupported)
+    validation = timed("juniper_validation", lambda: validate_juniper_config(config, derived))
+    review = timed("juniper_review_projection", lambda: build_review_items(validation, sections, unsupported))
+    if metrics is not None:
+        metrics.set_metadata("source_inventory_count", len(inventory))
+        metrics.set_metadata("source_section_count", len(sections))
+        metrics.set_metadata("unsupported_item_count", len(unsupported))
+        metrics.set_metadata("validation_issue_count", len(validation.issues))
+        metrics.total_duration_ms = (perf_counter() - started_total) * 1000
     return JuniperSourceResult(config, parser.source_format, tuple(sections), tuple(inventory), tuple(unsupported),
                                derived, validation, review)
 

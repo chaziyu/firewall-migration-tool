@@ -5,7 +5,7 @@ from typing import Any, Dict, List, Optional
 from pydantic import BaseModel, Field
 from fwmigrate.vendors.juniper_srx.tokenizer import JunosCommand
 from .administration import JuniperAdminUser, JuniperDNSNameServer, JuniperLoginClass, JuniperNETCONFSettings, JuniperNTPSettings, JuniperPKISettings, JuniperSNMPSettings, JuniperSSHSettings, JuniperSyslogSettings, JuniperWebManagementSettings
-from .common import JuniperConfigContext, JuniperConfigurationGroup, JuniperContextType, JuniperEffectiveCandidate, JuniperEffectiveProvenance, JuniperSourceHierarchyItem
+from .common import CandidateHistory, JuniperConfigContext, JuniperConfigurationGroup, JuniperContextType, JuniperEffectiveCandidate, JuniperEffectiveProvenance, JuniperSourceHierarchyItem
 from .context import JuniperContextConfig
 
 
@@ -45,7 +45,7 @@ class JuniperSRXConfig(BaseModel):
     applied_groups: Dict[str, List[str]] = Field(default_factory=dict)
     applied_group_exceptions: Dict[str, List[str]] = Field(default_factory=dict)
     field_provenance: Dict[str, JuniperEffectiveProvenance] = Field(default_factory=dict)
-    field_candidate_history: Dict[str, List[JuniperEffectiveCandidate]] = Field(default_factory=dict)
+    field_candidate_history: Dict[str, List[JuniperEffectiveCandidate]] = Field(default_factory=CandidateHistory)
 
     @staticmethod
     def context_storage_key(name: str = "root", context_type: str = "root") -> str:

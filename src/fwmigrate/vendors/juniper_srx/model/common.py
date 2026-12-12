@@ -7,6 +7,68 @@ from typing import Any, Dict, List, Optional
 from pydantic import BaseModel, Field
 
 
+def _freeze_candidate_value(value):
+    if isinstance(value, dict):
+        return frozenset((_freeze_candidate_value(key), _freeze_candidate_value(item)) for key, item in value.items())
+    if isinstance(value, (list, tuple)):
+        return tuple(_freeze_candidate_value(item) for item in value)
+    if isinstance(value, set):
+        return frozenset(_freeze_candidate_value(item) for item in value)
+    try:
+        hash(value)
+    except TypeError:
+        return repr(value)
+    return value
+
+
+class CandidateHistory(dict[str, list]):
+    """Ordered candidate history with an index for duplicate source candidates."""
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self._candidates_by_identity = {}
+        self._candidates_by_value = {}
+        self._indexed_fields = set()
+
+    @staticmethod
+    def _identity(candidate):
+        group_chain = candidate.provenance.source_group_chain if candidate.provenance else ()
+        return (candidate.field_key, _freeze_candidate_value(candidate.value),
+                tuple(candidate.target_path), tuple(group_chain))
+
+    def append_candidate(self, field, candidate):
+        entries = self.setdefault(field, [])
+        self._ensure_index(field)
+        identity = self._identity(candidate)
+        matches = self._candidates_by_identity.get((field, identity), ())
+        if any(item.status == candidate.status for item in matches):
+            return
+        entries.append(candidate)
+        self._candidates_by_identity.setdefault((field, identity), []).append(candidate)
+        value_key = self._semantic_key(candidate.value)
+        self._candidates_by_value.setdefault((field, value_key), []).append(candidate)
+
+    def _ensure_index(self, field):
+        if field in self._indexed_fields:
+            return
+        for item in self.get(field, ()):
+            identity = self._identity(item)
+            self._candidates_by_identity.setdefault((field, identity), []).append(item)
+            value_key = self._semantic_key(item.value)
+            self._candidates_by_value.setdefault((field, value_key), []).append(item)
+        self._indexed_fields.add(field)
+
+    @staticmethod
+    def _semantic_key(value):
+        if isinstance(value, dict):
+            return repr(sorted(value.items()))
+        return str(value).casefold()
+
+    def candidates_for_value(self, field, value_key):
+        self._ensure_index(field)
+        return self._candidates_by_value.get((field, value_key), ())
+
+
 class JuniperContextType(str, Enum):
     ROOT = "root"
     LOGICAL_SYSTEM = "logical-system"
@@ -105,7 +167,7 @@ class JuniperEffectiveCandidate(BaseModel):
 class JuniperEffectiveModel(BaseModel):
     """Common history contract for structured, group-inheritable models."""
     field_provenance: Dict[str, JuniperEffectiveProvenance] = Field(default_factory=dict)
-    field_candidate_history: Dict[str, List[JuniperEffectiveCandidate]] = Field(default_factory=dict)
+    field_candidate_history: Dict[str, List[JuniperEffectiveCandidate]] = Field(default_factory=CandidateHistory)
     member_candidate_history: Dict[str, List[JuniperEffectiveCandidate]] = Field(default_factory=dict)
 
 

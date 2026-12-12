@@ -147,6 +147,60 @@ def test_policy_section_preserves_rows_and_can_restore_source(vendor, fixture):
     assert restored.get_json()["rows"] == full["sections"]["policies"]
 
 
+def test_juniper_deferred_preview_loads_large_sections_from_cached_analysis():
+    source = "\n".join((
+        "set security zones security-zone trust",
+        "set security address-book global address web 203.0.113.10/32",
+        "set security address-book global address-set web-group address web",
+        "set security policies from-zone trust to-zone trust policy web match source-address web",
+        "set security policies from-zone trust to-zone trust policy web match destination-address any",
+        "set security policies from-zone trust to-zone trust policy web match application any",
+        "set security policies from-zone trust to-zone trust policy web then permit",
+    )).encode()
+    client = create_app({"TESTING": True}).test_client()
+
+    def preview(**options):
+        response = client.post("/api/preview", data={
+            "source_vendor": "juniper_srx", "file": (io.BytesIO(source), "srx.set"), **options,
+        })
+        assert response.status_code == 200
+        return response.get_json()
+
+    full, initial = preview(), preview(defer_details="true")
+    deferred = initial["deferred_sections"]
+    assert set(deferred) == {"addresses", "address_groups", "policies", "source_inventory",
+                             "effective_objects", "inheritance", "group_inheritance", "detailed_provenance"}
+    assert "effective_objects" not in initial["relationships"]
+    assert "inheritance_view" not in initial["relationships"]
+    assert "inheritance" not in initial["relationships"]
+    assert len(json.dumps(initial)) < len(json.dumps(full))
+    for section in ("addresses", "address_groups", "policies"):
+        assert initial["sections"][section] == []
+        request = {"source_vendor": "juniper_srx", "source_digest": initial["source_digest"], "section": section}
+        response = client.post("/api/preview/section", json=request)
+        assert response.status_code == 200
+        assert response.get_json()["rows"] == full["sections"][section]
+    inventory_request = {"source_vendor": "juniper_srx", "source_digest": initial["source_digest"],
+                         "section": "source_inventory"}
+    inventory = client.post("/api/preview/section", json=inventory_request)
+    assert inventory.status_code == 200
+    assert inventory.get_json()["rows"] == full["inventory"]
+    assert deferred["source_inventory"] == len(full["inventory"])
+    for section in ("effective_objects", "inheritance", "group_inheritance", "detailed_provenance"):
+        assert initial["sections"][section] == []
+        request = {"source_vendor": "juniper_srx", "source_digest": initial["source_digest"], "section": section}
+        response = client.post("/api/preview/section", json=request)
+        assert response.status_code == 200
+        rows = response.get_json()["rows"]
+        assert len(rows) == deferred[section]
+        if section == "effective_objects":
+            assert rows == full["relationships"]["effective_objects"]
+        elif section == "inheritance":
+            assert rows == full["relationships"]["inheritance"]
+        elif section == "group_inheritance":
+            assert rows == full["relationships"]["inheritance_view"]
+
+
 @pytest.mark.parametrize('profile', ['fast', 'full'])
 @pytest.mark.parametrize('vendor,source', EXCEL_SOURCE_CASES, ids=[case[0] for case in EXCEL_SOURCE_CASES])
 def test_all_vendor_exports_preserve_oversized_sanitized_evidence(profile, vendor, source):

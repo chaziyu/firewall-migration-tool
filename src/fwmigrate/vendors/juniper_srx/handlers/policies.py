@@ -36,7 +36,8 @@ def handle_policies_command(cmd: JunosCommand, context: JuniperContextConfig) ->
     # 1. Global policies: set security policies global policy <name> ...
     if len(toks) >= 6 and toks[3].lower() == "global" and toks[4].lower() == "policy":
         pol_name = toks[5]
-        pol = _get_or_create_policy(context.global_policies, pol_name, "global", None, None)
+        index = _policy_index(context, "global", context.global_policies)
+        pol = _get_or_create_policy(context.global_policies, pol_name, "global", None, None, index)
         pol.provenance = JuniperSourceProvenance(
             kind=JuniperProvenanceKind.INHERITED_GROUP if cmd.source_group else JuniperProvenanceKind.LOCAL,
             context=context.context, group_name=cmd.source_group,
@@ -61,7 +62,8 @@ def handle_policies_command(cmd: JunosCommand, context: JuniperContextConfig) ->
             cmd.extraction_status = ExtractionStatus.PARSE_ERROR
             cmd.requires_manual_review = True
             return True
-        pol = _get_or_create_policy(context.policies, pol_name, "zone", from_z, to_z)
+        index = _policy_index(context, "zone", context.policies)
+        pol = _get_or_create_policy(context.policies, pol_name, "zone", from_z, to_z, index)
         pol.provenance = JuniperSourceProvenance(
             kind=JuniperProvenanceKind.INHERITED_GROUP if cmd.source_group else JuniperProvenanceKind.LOCAL,
             context=context.context, group_name=cmd.source_group,
@@ -81,21 +83,35 @@ def handle_policies_command(cmd: JunosCommand, context: JuniperContextConfig) ->
     return True
 
 
-def _get_or_create_policy(pol_list, name, scope="zone", from_zone=None, to_zone=None):
-    for policy in pol_list:
-        if (
-            policy.name == name
-            and policy.policy_scope == scope
-            and policy.from_zone == from_zone
-            and policy.to_zone == to_zone
-        ):
+def _policy_index(context, kind, pol_list):
+    index = context._policy_indexes.get(kind)
+    if index is None:
+        index = {
+            (policy.name, policy.policy_scope, policy.from_zone, policy.to_zone): policy
+            for policy in pol_list
+        }
+        context._policy_indexes[kind] = index
+    return index
+
+
+def _get_or_create_policy(pol_list, name, scope="zone", from_zone=None, to_zone=None, index=None):
+    key = (name, scope, from_zone, to_zone)
+    if index is not None:
+        policy = index.get(key)
+        if policy is not None:
             return policy
+    else:
+        for policy in pol_list:
+            if (policy.name, policy.policy_scope, policy.from_zone, policy.to_zone) == key:
+                return policy
     new_p = JuniperPolicy(name=name, policy_scope=scope, from_zone=from_zone, to_zone=to_zone)
     if from_zone:
         new_p.from_zones.append(from_zone)
     if to_zone:
         new_p.to_zones.append(to_zone)
     pol_list.append(new_p)
+    if index is not None:
+        index[key] = new_p
     return new_p
 
 

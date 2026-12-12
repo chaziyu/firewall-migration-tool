@@ -6,12 +6,14 @@ from dataclasses import asdict, is_dataclass
 from enum import Enum
 from typing import Any
 
-from fwmigrate.extraction.sanitize import sanitize_source_attributes
+from .extraction import is_sensitive_key, sanitize_tokens
 from .validation import JuniperValidationIssueIndex
 from .transforms.effective_state import EffectivePathStateIndex
 
 
-def _project(value: Any) -> Any:
+def _project(value: Any, *, key: str | None = None) -> Any:
+    if key is not None and is_sensitive_key(key):
+        return "[REDACTED]"
     if isinstance(value, Enum):
         return value.value
     if hasattr(value, "model_dump"):
@@ -19,7 +21,16 @@ def _project(value: Any) -> Any:
     elif is_dataclass(value):
         value = asdict(value)
     if isinstance(value, dict):
-        return sanitize_source_attributes({str(key): _project(item) for key, item in value.items()})
+        projected = {}
+        for raw_key, item in value.items():
+            normalized_key = str(raw_key).lower().replace("-", "_")
+            if is_sensitive_key(normalized_key):
+                projected[normalized_key] = "[REDACTED]"
+            elif normalized_key == "tokens" and isinstance(item, list) and all(isinstance(token, str) for token in item):
+                projected[normalized_key] = sanitize_tokens(item)
+            else:
+                projected[normalized_key] = _project(item, key=normalized_key)
+        return projected
     if isinstance(value, (list, tuple)):
         return [_project(item) for item in value]
     return value
@@ -31,7 +42,63 @@ def _translated_addresses(action: dict[str, Any]) -> list[str]:
     return []
 
 
-def build_juniper_preview(result: Any) -> dict[str, Any]:
+def _deferred_rows(result: Any, section: str) -> list[dict[str, Any]]:
+    config = result.config
+    if section == "source_inventory":
+        return _project(result.inventory_items)
+    if section == "effective_objects":
+        return _project(result.derived.effective_objects)
+    if section == "inheritance":
+        return _project(result.derived.inheritance)
+    if section == "group_inheritance":
+        return _project(result.derived.inheritance_view)
+    if section == "detailed_provenance":
+        return _detailed_provenance_rows(config)
+    state_index = EffectivePathStateIndex(result.derived.inheritance_view)
+    rows = []
+    for context in config.iter_contexts():
+        scope = context.name if context.context_type == "root" else f"{context.context_type} {context.name}"
+        if section in {"addresses", "address_groups"}:
+            for book in context.address_books.values():
+                if section == "addresses":
+                    for item in book.addresses.values():
+                        rows.append({"name": item.name,
+                                     "value": item.prefix or item.fqdn or item.range_start or item.wildcard,
+                                     "type": item.type, "prefix": item.prefix, "fqdn": item.fqdn,
+                                     "range_start": item.range_start, "range_end": item.range_end,
+                                     "wildcard": item.wildcard,
+                                     "address_family": "IPv6" if ":" in (item.prefix or "") else "IPv4" if item.prefix else None,
+                                     "associated_interface": item.zone, "scope": scope, "address_book": book.name,
+                                     "effective_state": state_index.state(scope, ("security", "address-book", book.name, "address", item.name)),
+                                     "provenance": _project(getattr(item, "provenance", None))})
+                else:
+                    for item in book.address_sets.values():
+                        rows.append({"name": item.name, "members": [member.name for member in item.members],
+                                     "address_family": None, "exclude_members": [], "scope": scope,
+                                     "address_book": book.name, "zone": item.zone,
+                                     "effective_state": state_index.state(scope, ("security", "address-book", book.name, "address-set", item.name)),
+                                     "provenance": _project(getattr(item, "provenance", None))})
+        elif section == "policies":
+            for index, item in enumerate((*context.policies, *context.global_policies), 1):
+                policy_path = (("security", "policies", "global", "policy", item.name)
+                               if item.policy_scope == "global" else
+                               ("security", "policies", "from-zone", item.from_zone, "to-zone", item.to_zone, "policy", item.name))
+                rows.append({"policy_id": index, "name": item.name,
+                             "source_zones": item.from_zones, "destination_zones": item.to_zones,
+                             "source_addresses": item.source_addresses, "destination_addresses": item.destination_addresses,
+                             "services": [*item.applications, *item.dynamic_applications], "schedule": item.scheduler_name,
+                             "action": item.action, "policy_scope": item.policy_scope, "scope": scope,
+                             "effective_state": state_index.state(scope, policy_path),
+                             "provenance": _project(getattr(item, "provenance", None))})
+        else:
+            raise ValueError(f"Unsupported Juniper preview section: {section}")
+    return rows
+
+
+def build_juniper_preview(result: Any, *, defer_details: bool = False,
+                          detail_section: str | None = None) -> dict[str, Any]:
+    if detail_section is not None:
+        return {"rows": _deferred_rows(result, detail_section)}
     config = result.config
     issue_index = JuniperValidationIssueIndex(result.validation.issues)
     scopes = [context.name if context.context_type == "root" else f"{context.context_type} {context.name}"
@@ -66,7 +133,7 @@ def build_juniper_preview(result: Any) -> dict[str, Any]:
                                    "effective_state": state_index.state(scope, interface_path),
                                    "provenance": _project(getattr(unit, "field_provenance", None) or interface.field_provenance)})
         for book in context.address_books.values():
-            for item in book.addresses.values():
+            for item in (() if defer_details else book.addresses.values()):
                 addresses.append({"name": item.name,
                                   "value": item.prefix or item.fqdn or item.range_start or item.wildcard,
                                   "type": item.type,
@@ -79,7 +146,7 @@ def build_juniper_preview(result: Any) -> dict[str, Any]:
                                       scope,
                                       ("security", "address-book", book.name, "address", item.name)),
                                   "provenance": _project(getattr(item, "provenance", None))})
-            for item in book.address_sets.values():
+            for item in (() if defer_details else book.address_sets.values()):
                 address_groups.append({"name": item.name, "members": [member.name for member in item.members],
                                        "address_family": None, "exclude_members": [], "scope": scope,
                                        "address_book": book.name, "zone": item.zone,
@@ -109,7 +176,7 @@ def build_juniper_preview(result: Any) -> dict[str, Any]:
                               scope, ("schedulers", "scheduler", item.name)),
                           "provenance": _project(getattr(item, "provenance", None))}
                          for item in context.schedulers.values())
-        for index, item in enumerate((*context.policies, *context.global_policies), 1):
+        for index, item in enumerate(() if defer_details else (*context.policies, *context.global_policies), 1):
             policy_path = (
                 ("security", "policies", "global", "policy", item.name)
                 if item.policy_scope == "global"
@@ -202,7 +269,10 @@ def build_juniper_preview(result: Any) -> dict[str, Any]:
                 "utm_policies": utm_policies, "utm_profiles": utm_profiles,
                 "validation": validation_rows,
                 "unresolved_references": [row for row in validation_rows if row.get("reference")]}
-    return {
+    address_count = sum(len(book.addresses) for context in config.iter_contexts() for book in context.address_books.values())
+    address_group_count = sum(len(book.address_sets) for context in config.iter_contexts() for book in context.address_books.values())
+    policy_count = sum(len(context.policies) + len(context.global_policies) for context in config.iter_contexts())
+    report = {
         "vendor": "juniper_srx",
         "hostname": config.hostname,
         "source_format": result.source_format,
@@ -220,9 +290,9 @@ def build_juniper_preview(result: Any) -> dict[str, Any]:
                      "policies": len(result.derived.policies), "nat_rule_sets": len(result.derived.nat_rule_sets),
                      "dhcp_objects": len(result.derived.dhcp), "apbr_objects": len(result.derived.apbr),
                      "remote_access_objects": len(result.derived.remote_access),
-                     "objects": {"interfaces": len(interfaces), "addresses": len(addresses),
-                                 "address_groups": len(address_groups), "services": len(services),
-                                 "service_groups": len(service_groups), "policies": len(policies),
+                     "objects": {"interfaces": len(interfaces), "addresses": address_count if defer_details else len(addresses),
+                                 "address_groups": address_group_count if defer_details else len(address_groups), "services": len(services),
+                                 "service_groups": len(service_groups), "policies": policy_count if defer_details else len(policies),
                                  "nat": len(nat), "routes": len(routes)},
                      "validation": {"issue_count": len(validation_rows),
                                     "severity_counts": {"error": sum(row["severity"] == "error" for row in validation_rows),
@@ -253,10 +323,13 @@ def build_juniper_preview(result: Any) -> dict[str, Any]:
                            "vpn_graph": result.derived.vpn_graph,
                            "secure_connect_graph": result.derived.secure_connect_graph,
                            "apbr_graph": result.derived.apbr_graph,
-                           "inheritance": result.derived.inheritance,
-                           "inheritance_view": result.derived.inheritance_view,
+                           **({} if defer_details else {
+                               "inheritance": result.derived.inheritance,
+                               "inheritance_view": result.derived.inheritance_view,
+                               "effective_objects": result.derived.effective_objects,
+                           }),
                            "activation_directives": result.derived.activation_directives,
-                           "effective_objects": result.derived.effective_objects}),
+                           }),
         "validation": _project(result.validation.issues),
         "semantic_validation": _project(tuple(issue for issue in result.validation.issues
                                                if issue.category != "extraction-coverage")),
@@ -267,6 +340,62 @@ def build_juniper_preview(result: Any) -> dict[str, Any]:
                                   for context, issues in sorted(issue_index.by_context.items())},
         "sections": sections,
     }
+    if defer_details:
+        sections.update({"effective_objects": [], "inheritance": [], "group_inheritance": [], "detailed_provenance": []})
+        report["deferred_sections"] = {
+            "addresses": address_count,
+            "address_groups": address_group_count,
+            "policies": policy_count,
+            "source_inventory": len(result.inventory_items),
+            "effective_objects": len(result.derived.effective_objects),
+            "inheritance": len(result.derived.inheritance),
+            "group_inheritance": len(result.derived.inheritance_view),
+            "detailed_provenance": _candidate_count(config),
+        }
+        report.pop("inventory", None)
+    return report
+
+
+def _candidate_models(value: Any, seen: set[int] | None = None):
+    if seen is None:
+        seen = set()
+    if isinstance(value, dict):
+        for item in value.values():
+            yield from _candidate_models(item, seen)
+    elif isinstance(value, (list, tuple)):
+        for item in value:
+            yield from _candidate_models(item, seen)
+    elif hasattr(value, "__dict__"):
+        identity = id(value)
+        if identity in seen:
+            return
+        seen.add(identity)
+        history = getattr(value, "field_candidate_history", None)
+        if history:
+            yield history
+        for item in vars(value).values():
+            yield from _candidate_models(item, seen)
+
+
+def _candidate_count(config: Any) -> int:
+    return sum(len(candidates) for history in _candidate_models(config) for candidates in history.values())
+
+
+def _detailed_provenance_rows(config: Any) -> list[dict[str, Any]]:
+    rows = []
+    for history in _candidate_models(config):
+        for field, candidates in history.items():
+            for candidate in candidates:
+                rows.append({
+                    "field": field,
+                    "field_key": candidate.field_key,
+                    "value": "[REDACTED]" if is_sensitive_key(candidate.field_key) else _project(candidate.value),
+                    "target_path": candidate.target_path,
+                    "status": candidate.status.value if isinstance(candidate.status, Enum) else candidate.status,
+                    "effective": candidate.effective,
+                    "provenance": _project(candidate.provenance),
+                })
+    return rows
 
 
 __all__ = ["build_juniper_preview"]
