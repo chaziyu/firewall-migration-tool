@@ -14,6 +14,7 @@ from typing import Any
 try:
     from desktop_launcher import (
         _DesktopOpenFileStore,
+        _DesktopTransferStore,
         _LazyFlaskWSGI,
         _QuietWSGIRequestHandler,
         _ThreadedWSGIServer,
@@ -23,6 +24,7 @@ try:
 except ImportError:
     from scripts.desktop_launcher import (
         _DesktopOpenFileStore,
+        _DesktopTransferStore,
         _LazyFlaskWSGI,
         _QuietWSGIRequestHandler,
         _ThreadedWSGIServer,
@@ -74,11 +76,13 @@ def main(argv: list[str] | None = None) -> int:
     flask_ready = threading.Event()
     flask_state: dict[str, Any] = {}
     open_file_store = _DesktopOpenFileStore()
+    transfer_store = _DesktopTransferStore()
     wsgi_app = _LazyFlaskWSGI(
         dist_dir,
         flask_ready,
         flask_state,
         open_file_store=open_file_store,
+        transfer_store=transfer_store,
         desktop_token=desktop_token,
         require_desktop_token=not args.browser_mode,
     )

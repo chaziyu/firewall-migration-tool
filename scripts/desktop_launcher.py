@@ -8,9 +8,11 @@ import ctypes
 import json
 import mimetypes
 import os
+import re
 import secrets
 import socketserver
 import sys
+import tempfile
 import threading
 import time
 import webbrowser
@@ -77,6 +79,90 @@ class _DesktopOpenFileStore:
         except OSError:
             return None
         return path
+
+
+class _DesktopTransferStore:
+    """Store bounded, one-time desktop export uploads as private temporary files."""
+
+    def __init__(self, *, ttl_seconds: float = 120.0, max_entries: int = 8) -> None:
+        self._ttl_seconds = ttl_seconds
+        self._max_entries = max_entries
+        self._lock = threading.Lock()
+        self._temp_dir = tempfile.TemporaryDirectory(prefix="fwmigrate-transfer-")
+        self._entries: dict[str, tuple[Path, float]] = {}
+        self._pending = 0
+
+    @staticmethod
+    def _remove(path: Path) -> None:
+        try:
+            path.unlink(missing_ok=True)
+        except OSError:
+            pass
+
+    def _prune_locked(self, now: float) -> None:
+        expired = [token for token, (_, expires_at) in self._entries.items() if expires_at <= now]
+        for token in expired:
+            path, _ = self._entries.pop(token)
+            self._remove(path)
+
+    def register_stream(self, stream: Any, size: int) -> str:
+        if not 0 <= size <= MAX_DESKTOP_SAVE_BYTES:
+            raise ValueError("Export exceeds desktop save size limit")
+        now = time.monotonic()
+        with self._lock:
+            self._prune_locked(now)
+            if len(self._entries) + self._pending >= self._max_entries:
+                raise ValueError("Too many pending desktop transfers")
+            self._pending += 1
+        path = Path(self._temp_dir.name) / (secrets.token_hex(24) + ".bin")
+        written = 0
+        reserved = True
+        try:
+            with path.open("xb") as output:
+                while written < size:
+                    chunk = stream.read(min(1024 * 1024, size - written))
+                    if not chunk:
+                        raise ValueError("Export upload ended before its declared size")
+                    output.write(chunk)
+                    written += len(chunk)
+                output.flush()
+                os.fsync(output.fileno())
+            with self._lock:
+                self._pending -= 1
+                reserved = False
+                token = secrets.token_urlsafe(32)
+                self._entries[token] = (path, now + self._ttl_seconds)
+            return token
+        except BaseException:
+            if reserved:
+                with self._lock:
+                    self._pending -= 1
+            self._remove(path)
+            raise
+
+    def consume(self, token: str) -> Path | None:
+        now = time.monotonic()
+        with self._lock:
+            self._prune_locked(now)
+            entry = self._entries.pop(token, None)
+        if entry is None:
+            return None
+        path, expires_at = entry
+        if expires_at <= now or not path.is_file():
+            self._remove(path)
+            return None
+        return path
+
+    def discard(self, path: Path) -> None:
+        self._remove(path)
+
+    def discard_token(self, token: str) -> bool:
+        with self._lock:
+            entry = self._entries.pop(token, None)
+        if entry is None:
+            return False
+        self._remove(entry[0])
+        return True
 
 
 def _desktop_prefs_path() -> Path:
@@ -225,11 +311,13 @@ class DesktopApi:
         webview_module: Any = None,
         prefs_path: Path | None = None,
         open_file_store: _DesktopOpenFileStore | None = None,
+        transfer_store: _DesktopTransferStore | None = None,
     ) -> None:
         self._webview = webview_module
         self._window: Any = None
         self._prefs_path = prefs_path
         self._open_file_store = open_file_store
+        self._transfer_store = transfer_store
 
     def attach_window(self, window: Any) -> None:
         """Bind the created pywebview Window instance after window creation."""
@@ -277,6 +365,50 @@ class DesktopApi:
         _save_last_save_dir(str(target.parent), self._prefs_path)
         target.write_bytes(raw)
         return {"saved": True, "cancelled": False, "path": str(target), "filename": target.name}
+
+    def save_transfer(self, token: str, filename: str) -> dict[str, object]:
+        """Save a registered binary stream through the native file dialog."""
+        if self._window is None or self._transfer_store is None:
+            return {"saved": False, "cancelled": False, "error": "Desktop transfer is not available"}
+        source = self._transfer_store.consume(token)
+        if source is None:
+            return {"saved": False, "cancelled": False, "error": "Desktop transfer expired or was already used"}
+        safe_name = Path(filename or "export.xlsx").name or "export.xlsx"
+        expected_ext, file_types = _save_file_types_for_name(safe_name)
+        file_dialog = getattr(self._webview, "FileDialog", None)
+        save_dialog_type = getattr(file_dialog, "SAVE", getattr(self._webview, "SAVE_DIALOG", 30))
+        try:
+            selection = self._window.create_file_dialog(
+                save_dialog_type,
+                directory=_load_last_save_dir(self._prefs_path),
+                save_filename=safe_name,
+                file_types=file_types,
+            )
+            if not selection:
+                return {"saved": False, "cancelled": True}
+            chosen = selection[0] if isinstance(selection, (list, tuple)) else str(selection)
+            target = Path(chosen)
+            if expected_ext and not target.name.lower().endswith(expected_ext.lower()):
+                target = target.with_name(target.name + expected_ext)
+            _save_last_save_dir(str(target.parent), self._prefs_path)
+            temp_path: Path | None = None
+            try:
+                with tempfile.NamedTemporaryFile(prefix=".fwmigrate-", suffix=".tmp", dir=target.parent, delete=False) as output:
+                    temp_path = Path(output.name)
+                    with source.open("rb") as input_file:
+                        while chunk := input_file.read(1024 * 1024):
+                            output.write(chunk)
+                    output.flush()
+                    os.fsync(output.fileno())
+                os.replace(temp_path, target)
+            finally:
+                if temp_path is not None:
+                    self._transfer_store.discard(temp_path)
+            return {"saved": True, "cancelled": False, "path": str(target), "filename": target.name}
+        except OSError as exc:
+            return {"saved": False, "cancelled": False, "error": str(exc)}
+        finally:
+            self._transfer_store.discard(source)
 
     def download_file(self, filename: str, content_base64: str) -> dict[str, object]:
         """Save file directly into native Windows Downloads with a unique filename (no manual prompt)."""
@@ -977,6 +1109,40 @@ class _QuietWSGIRequestHandler(WSGIRequestHandler):
         return
 
 
+class _OwnedFileStream:
+    """Close and remove a one-time temporary file even if the response is never read."""
+
+    def __init__(self, stream: Any, path: Path, store: _DesktopTransferStore, on_close: Any = None) -> None:
+        self._stream = stream
+        self._path = path
+        self._store = store
+        self._on_close = on_close
+        self._closed = False
+
+    def __iter__(self):
+        try:
+            while True:
+                chunk = self._stream.read(1024 * 1024)
+                if not chunk:
+                    break
+                yield chunk
+        finally:
+            self.close()
+
+    def close(self) -> None:
+        if self._closed:
+            return
+        self._closed = True
+        try:
+            self._stream.close()
+        finally:
+            try:
+                self._store.discard(self._path)
+            finally:
+                if self._on_close is not None:
+                    self._on_close()
+
+
 class _LazyFlaskWSGI:
     """Serve frontend_dist immediately while Flask finishes booting in parallel."""
 
@@ -986,6 +1152,7 @@ class _LazyFlaskWSGI:
         flask_ready: threading.Event,
         flask_state: dict[str, Any],
         open_file_store: _DesktopOpenFileStore | None = None,
+        transfer_store: _DesktopTransferStore | None = None,
         desktop_token: str | None = None,
         require_desktop_token: bool = False,
     ) -> None:
@@ -993,6 +1160,7 @@ class _LazyFlaskWSGI:
         self._flask_ready = flask_ready
         self._flask_state = flask_state
         self._open_file_store = open_file_store
+        self._transfer_store = transfer_store
         self._desktop_token = desktop_token
         self._require_desktop_token = require_desktop_token
 
@@ -1134,6 +1302,117 @@ class _LazyFlaskWSGI:
         )
         return [body]
 
+    def _same_origin(self, environ: dict[str, Any]) -> bool:
+        origin = str(environ.get("HTTP_ORIGIN") or "")
+        host = str(environ.get("HTTP_HOST") or "")
+        return bool(origin and host and origin == f"http://{host}")
+
+    def _enter_transfer_request(self) -> Any:
+        """Enter Flask's updater drain gate once the app has initialized."""
+        self._flask_ready.wait()
+        app = self._flask_state.get("app")
+        if app is None:
+            return None
+        controls = app.extensions.get("request_controls", {})
+        gate = controls.get("shutdown_gate")
+        if gate is None:
+            return None
+        return gate if gate.enter() else False
+
+    def _register_desktop_transfer(
+        self,
+        environ: dict[str, Any],
+        method: str,
+        start_response: Any,
+    ) -> Any:
+        def _respond(status: str, payload: dict[str, Any]) -> list[bytes]:
+            body = json.dumps(payload).encode("utf-8")
+            start_response(status, [
+                ("Content-Type", "application/json; charset=utf-8"),
+                ("Content-Length", str(len(body))),
+                ("Cache-Control", "no-store"),
+                ("X-Content-Type-Options", "nosniff"),
+            ])
+            return [body]
+
+        if method != "POST":
+            return _respond("405 Method Not Allowed", {"error": "Method Not Allowed"})
+        if self._transfer_store is None or not self._same_origin(environ):
+            return _respond("403 Forbidden", {"error": "Forbidden"})
+        raw_size = str(environ.get("CONTENT_LENGTH") or "").strip()
+        if not raw_size.isascii() or not raw_size.isdecimal():
+            return _respond("411 Length Required", {"error": "Content-Length is required"})
+        size = int(raw_size)
+        if size > MAX_DESKTOP_SAVE_BYTES:
+            return _respond("413 Content Too Large", {"error": "Export exceeds desktop save size limit"})
+        stream = environ.get("wsgi.input")
+        if stream is None:
+            return _respond("400 Bad Request", {"error": "Missing request body"})
+        gate = self._enter_transfer_request()
+        if gate is False:
+            return _respond("503 Service Unavailable", {"error": "Application is shutting down"})
+        try:
+            token = self._transfer_store.register_stream(stream, size)
+        except ValueError as exc:
+            status = "413 Content Too Large" if "limit" in str(exc).lower() else "400 Bad Request"
+            return _respond(status, {"error": str(exc)})
+        except OSError:
+            return _respond("500 Internal Server Error", {"error": "Could not stage desktop export"})
+        finally:
+            if gate is not None:
+                gate.leave()
+        return _respond("201 Created", {"token": token, "size": size})
+
+    def _serve_desktop_transfer(
+        self,
+        method: str,
+        path_info: str,
+        start_response: Any,
+    ) -> Any:
+        token = path_info[len("/_desktop_transfer/"):]
+        if method == "DELETE":
+            if self._transfer_store is None or not re.fullmatch(r"[A-Za-z0-9_-]{43}", token):
+                start_response("404 Not Found", [("Content-Length", "0"), ("Cache-Control", "no-store")])
+                return [b""]
+            if not self._transfer_store.discard_token(token):
+                start_response("404 Not Found", [("Content-Length", "0"), ("Cache-Control", "no-store")])
+                return [b""]
+            start_response("204 No Content", [("Content-Length", "0"), ("Cache-Control", "no-store")])
+            return [b""]
+        if method != "GET":
+            start_response("405 Method Not Allowed", [("Content-Length", "0"), ("Cache-Control", "no-store")])
+            return [b""]
+        if self._transfer_store is None or not re.fullmatch(r"[A-Za-z0-9_-]{43}", token):
+            start_response("404 Not Found", [("Content-Length", "0"), ("Cache-Control", "no-store")])
+            return [b""]
+        gate = self._enter_transfer_request()
+        if gate is False:
+            start_response("503 Service Unavailable", [("Content-Length", "0"), ("Cache-Control", "no-store")])
+            return [b""]
+        path = self._transfer_store.consume(token)
+        if path is None:
+            start_response("404 Not Found", [("Content-Length", "0"), ("Cache-Control", "no-store")])
+            if gate is not None:
+                gate.leave()
+            return [b""]
+        try:
+            size = path.stat().st_size
+            stream = path.open("rb")
+        except OSError:
+            self._transfer_store.discard(path)
+            start_response("404 Not Found", [("Content-Length", "0"), ("Cache-Control", "no-store")])
+            if gate is not None:
+                gate.leave()
+            return [b""]
+        start_response("200 OK", [
+            ("Content-Type", "application/octet-stream"),
+            ("Content-Length", str(size)),
+            ("Cache-Control", "no-store"),
+            ("X-Content-Type-Options", "nosniff"),
+        ])
+
+        return _OwnedFileStream(stream, path, self._transfer_store, gate.leave if gate is not None else None)
+
     def __call__(self, environ: dict[str, Any], start_response: Any) -> Any:
         if self._require_desktop_token and not self._has_desktop_token(environ):
             start_response(
@@ -1147,6 +1426,10 @@ class _LazyFlaskWSGI:
             return self._register_desktop_open(environ, method, start_response)
         if self._open_file_store is not None and path_info.startswith("/_desktop_open/"):
             return self._serve_desktop_open(method, path_info, start_response)
+        if path_info == "/_desktop_transfer/register":
+            return self._register_desktop_transfer(environ, method, start_response)
+        if path_info.startswith("/_desktop_transfer/"):
+            return self._serve_desktop_transfer(method, path_info, start_response)
         if self._flask_ready.is_set():
             return self._delegate_to_flask(environ, start_response)
         if method in ("GET", "HEAD") and not path_info.startswith("/api/"):
@@ -1200,11 +1483,13 @@ def _start_backend_async() -> tuple[threading.Event, dict[str, object]]:
         try:
             dist_dir = _resolve_frontend_dist()
             open_file_store = _DesktopOpenFileStore()
+            transfer_store = _DesktopTransferStore()
             wsgi_app = _LazyFlaskWSGI(
                 dist_dir,
                 flask_ready,
                 flask_state,
                 open_file_store=open_file_store,
+                transfer_store=transfer_store,
             )
             server = None
             for candidate_port in (5000, 5001, 5002, 5003, 5004, 5005, 0):
@@ -1223,6 +1508,7 @@ def _start_backend_async() -> tuple[threading.Event, dict[str, object]]:
             state["server"] = server
             state["server_thread"] = server_thread
             state["open_file_store"] = open_file_store
+            state["transfer_store"] = transfer_store
             state["url"] = f"http://127.0.0.1:{server.server_port}/"
             threading.Thread(target=_boot_flask, daemon=True).start()
         except BaseException as exc:  # pragma: no cover - surfaced on main thread
@@ -1377,9 +1663,11 @@ def main(argv: list[str] | None = None) -> int:
 
         webview.settings["ALLOW_DOWNLOADS"] = True
         open_file_store = backend_state.get("open_file_store")
+        transfer_store = backend_state.get("transfer_store")
         api = DesktopApi(
             webview,
             open_file_store=open_file_store if isinstance(open_file_store, _DesktopOpenFileStore) else None,
+            transfer_store=transfer_store if isinstance(transfer_store, _DesktopTransferStore) else None,
         )
         saved_state = _load_window_state()
         geometry = _compute_window_geometry(webview, saved_state=saved_state)

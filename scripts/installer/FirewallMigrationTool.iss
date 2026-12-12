@@ -13,14 +13,20 @@
 #ifndef OutputDirPath
   #define OutputDirPath "..\..\installer"
 #endif
+#ifndef AppId
+  #define AppId "{{8F6A2E54-9C1D-4E7A-B3C2-5A4D7E9F1B02}"
+#endif
+#ifndef AppDisplayName
+  #define AppDisplayName "Firewall Migration Tool"
+#endif
 
-#define AppName "Firewall Migration Tool"
+#define AppName AppDisplayName
 #define AppPublisher "Firewall Migration Tool"
 #define AppExeName "FirewallMigrationTool.exe"
 
 [Setup]
 ; Stable GUID so newer installers upgrade the existing installation in-place.
-AppId={{8F6A2E54-9C1D-4E7A-B3C2-5A4D7E9F1B02}
+AppId={#AppId}
 AppName={#AppName}
 AppVersion={#AppVersion}
 AppVerName={#AppName} {#AppVersion}

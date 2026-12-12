@@ -38,6 +38,46 @@ test('saveBlobWithFallback uses pywebview.api.save_file when available', async (
   }
 })
 
+test('saveBlobWithFallback stages a binary desktop transfer without Base64', async () => {
+  const { saveBlobWithFallback } = loadDesktopUtils()
+  const originalWindow = globalThis.window
+  const OriginalXhr = globalThis.XMLHttpRequest
+  const calls = []
+  class FakeXhr {
+    open(method, url) { this.method = method; this.url = url }
+    setRequestHeader(name, value) { this.header = [name, value] }
+    send(body) {
+      this.body = body
+      queueMicrotask(() => {
+        this.status = 201
+        this.response = { token: 'one-time-transfer-token', size: body.size }
+        this.onload()
+      })
+    }
+  }
+  globalThis.XMLHttpRequest = FakeXhr
+  globalThis.window = {
+    pywebview: {
+      api: {
+        async save_file() { throw new Error('Base64 save must not be called') },
+        async save_transfer(token, filename) {
+          calls.push({ token, filename })
+          return { saved: true, cancelled: false, filename, path: 'C:\\Exports\\large.xlsx' }
+        },
+      },
+    },
+  }
+  try {
+    const blob = new Blob([new Uint8Array(1024 * 1024)], { type: 'application/octet-stream' })
+    const result = await saveBlobWithFallback(blob, 'large.xlsx')
+    assert.deepEqual(result, { status: 'saved', filename: 'large.xlsx', path: 'C:\\Exports\\large.xlsx' })
+    assert.deepEqual(calls, [{ token: 'one-time-transfer-token', filename: 'large.xlsx' }])
+  } finally {
+    globalThis.window = originalWindow
+    globalThis.XMLHttpRequest = OriginalXhr
+  }
+})
+
 test('saveBlobWithFallback returns cancelled when desktop save dialog is cancelled', async () => {
   const { saveBlobWithFallback } = loadDesktopUtils()
   const originalWindow = globalThis.window
