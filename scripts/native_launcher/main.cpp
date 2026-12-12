@@ -73,6 +73,8 @@ constexpr UINT IDM_TRAY_OPEN = 40001;
 constexpr UINT IDM_TRAY_QUIT = 40002;
 
 constexpr uint64_t kMaxDesktopSaveBytes = 100ULL * 1024ULL * 1024ULL;
+constexpr size_t kMaxNativeBridgeMessageChars =
+    static_cast<size_t>(kMaxDesktopSaveBytes * 4ULL / 3ULL + 16ULL * 1024ULL);
 constexpr uint64_t kMaxDesktopInlineOpenBytes = 8ULL * 1024ULL * 1024ULL;
 
 // ---------------------------------------------------------------------------
@@ -2398,6 +2400,7 @@ void InitializeWebView2(AppState& app) {
                             LR"JS((function() {
   if (window.pywebview && window.pywebview.api) return;
   const pending = new Map();
+  const maxMessageChars = Math.floor((100 * 1024 * 1024 * 4) / 3) + 16 * 1024;
   let nextId = 1;
   window.__fwNativeResolve = function(id, ok, payload) {
     const entry = pending.get(id);
@@ -2410,7 +2413,13 @@ void InitializeWebView2(AppState& app) {
     return new Promise(function(resolve, reject) {
       const id = nextId++;
       pending.set(id, { resolve: resolve, reject: reject });
-      window.chrome.webview.postMessage(JSON.stringify({ id: id, method: method, params: params }));
+      const message = JSON.stringify({ id: id, method: method, params: params });
+      if (message.length > maxMessageChars) {
+        pending.delete(id);
+        reject(new Error('Desktop bridge message exceeds the size limit'));
+        return;
+      }
+      window.chrome.webview.postMessage(message);
     });
   }
   window.pywebview = {
@@ -2466,6 +2475,14 @@ void InitializeWebView2(AppState& app) {
                                 if (!trusted) return;
                                 PWSTR rawMsg = nullptr;
                                 if (SUCCEEDED(args->TryGetWebMessageAsString(&rawMsg)) && rawMsg) {
+                                    size_t messageChars = 0;
+                                    while (messageChars <= kMaxNativeBridgeMessageChars && rawMsg[messageChars] != L'\0') {
+                                        ++messageChars;
+                                    }
+                                    if (messageChars > kMaxNativeBridgeMessageChars) {
+                                        CoTaskMemFree(rawMsg);
+                                        return;
+                                    }
                                     auto* payload = new std::string(WideToUtf8(rawMsg));
                                     CoTaskMemFree(rawMsg);
                                     if (!PostMessageW(app.hwnd, WM_APP_BRIDGE_CALL, 0, reinterpret_cast<LPARAM>(payload))) {

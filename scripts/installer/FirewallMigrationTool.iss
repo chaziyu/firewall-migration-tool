@@ -33,7 +33,7 @@ DisableProgramGroupPage=yes
 ; while still offering an "All users" choice when elevated.
 PrivilegesRequired=lowest
 PrivilegesRequiredOverridesAllowed=dialog
-CloseApplications=force
+CloseApplications=yes
 CloseApplicationsFilter={#AppExeName},fwmigrate-server.exe
 RestartApplications=no
 OutputDir={#OutputDirPath}
