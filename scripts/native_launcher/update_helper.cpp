@@ -274,8 +274,26 @@ void RunUpdate() {
         if (backend) CloseHandle(backend);
         ShowFailure(L"Could not verify the running application processes. Update setup was not started."); return;
     }
-    if (launcherWaitHandle) WaitForSingleObject(launcherWaitHandle, 30000);
-    if (backend) WaitForSingleObject(backend, 5000);
+    if (launcherWaitHandle && WaitForSingleObject(launcherWaitHandle, 30000) == WAIT_TIMEOUT) {
+        g_update_stage = L"terminate_verified_launcher";
+        if (!TerminateProcess(launcherWaitHandle, ERROR_PROCESS_ABORTED) ||
+            WaitForSingleObject(launcherWaitHandle, 5000) != WAIT_OBJECT_0) {
+            CloseHandle(launcherWaitHandle);
+            if (backend) CloseHandle(backend);
+            ShowFailure(L"The verified app process could not be stopped. Update setup was not started."); return;
+        }
+    }
+    if (backend && WaitForSingleObject(backend, 5000) == WAIT_TIMEOUT) {
+        // The launcher Job Object normally closes and reaps its backend. This is a
+        // final bounded fallback against the already path-verified backend handle.
+        g_update_stage = L"terminate_verified_backend";
+        if (!TerminateProcess(backend, ERROR_PROCESS_ABORTED) ||
+            WaitForSingleObject(backend, 5000) != WAIT_OBJECT_0) {
+            if (launcherWaitHandle) CloseHandle(launcherWaitHandle);
+            CloseHandle(backend);
+            ShowFailure(L"The verified backend process could not be stopped. Update setup was not started."); return;
+        }
+    }
     if ((launcherWaitHandle && WaitForSingleObject(launcherWaitHandle, 0) != WAIT_OBJECT_0) ||
         (backend && WaitForSingleObject(backend, 0) != WAIT_OBJECT_0)) {
         if (launcherWaitHandle) CloseHandle(launcherWaitHandle);
