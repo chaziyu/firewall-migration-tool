@@ -5,6 +5,15 @@ on:
     branches:
       - main
   workflow_dispatch:
+    inputs:
+      desktop_build:
+        description: Desktop build pipeline
+        required: true
+        type: choice
+        options:
+          - pyinstaller
+          - nuitka
+        default: pyinstaller
 
 permissions:
   contents: write
@@ -51,6 +60,9 @@ jobs:
     if: needs.check-release.outputs.should_build == 'true'
     runs-on: windows-latest
     timeout-minutes: 30
+    env:
+      FWMIGRATE_SIGNING_CERT_BASE64: ${{ secrets.WINDOWS_CERTIFICATE_PFX_BASE64 }}
+      FWMIGRATE_SIGNING_CERT_PASSWORD: ${{ secrets.WINDOWS_CERTIFICATE_PASSWORD }}
     steps:
       - name: Checkout
         uses: actions/checkout@v6
@@ -80,9 +92,49 @@ jobs:
             choco install innosetup -y --no-progress
           )
 
-      - name: Build Windows installer (PyInstaller)
+      - name: Prepare optional signing identity
+        if: env.FWMIGRATE_SIGNING_CERT_BASE64 != ''
+        shell: pwsh
+        run: |
+          $pfxPath = Join-Path $env:RUNNER_TEMP "fwmigrate-release-signing.pfx"
+          $bytes = [Convert]::FromBase64String($env:FWMIGRATE_SIGNING_CERT_BASE64)
+          [System.IO.File]::WriteAllBytes($pfxPath, $bytes)
+          $certificate = [System.Security.Cryptography.X509Certificates.X509Certificate2]::new(
+            $pfxPath,
+            $env:FWMIGRATE_SIGNING_CERT_PASSWORD,
+            [System.Security.Cryptography.X509Certificates.X509KeyStorageFlags]::EphemeralKeySet
+          )
+          if (-not $certificate.HasPrivateKey) { throw "Signing certificate has no private key." }
+          "FWMIGRATE_TRUSTED_PUBLISHER_SHA1=$($certificate.Thumbprint.ToUpperInvariant())" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+          "FWMIGRATE_SIGNING_CERT_PATH=$pfxPath" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+          $signtool = Get-ChildItem "${env:ProgramFiles(x86)}\Windows Kits\10\bin\*\x64\signtool.exe" | Sort-Object FullName -Descending | Select-Object -First 1
+          if (-not $signtool) { throw "Windows SDK signtool.exe was not found." }
+          $signtool.DirectoryName | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+
+      - name: Build Windows installer
         shell: cmd
-        run: call "Build Desktop App.bat" installer
+        env:
+          DESKTOP_BUILD: ${{ inputs.desktop_build || 'pyinstaller' }}
+        run: |
+          if /I "%DESKTOP_BUILD%"=="nuitka" (
+            call "Build Desktop App (Nuitka).bat" release
+          ) else (
+            call "Build Desktop App.bat" installer
+          )
+
+      - name: Sign Windows installer
+        if: env.FWMIGRATE_SIGNING_CERT_BASE64 != ''
+        shell: pwsh
+        run: |
+          $signtool = (Get-Command signtool.exe).Source
+          $installers = @(Get-ChildItem "installer\FirewallMigrationTool-Setup-*.exe")
+          if ($installers.Count -eq 0) { throw "No installer was built to sign." }
+          foreach ($installer in $installers) {
+            & $signtool sign /f $env:FWMIGRATE_SIGNING_CERT_PATH /p $env:FWMIGRATE_SIGNING_CERT_PASSWORD /fd SHA256 /tr http://timestamp.digicert.com /td SHA256 $installer.FullName
+            if ($LASTEXITCODE -ne 0) { throw "Installer signing failed: $($installer.Name)" }
+            & $signtool verify /pa /all $installer.FullName
+            if ($LASTEXITCODE -ne 0) { throw "Installer signature verification failed: $($installer.Name)" }
+          }
 
       - name: Generate SHA256SUMS.txt
         shell: pwsh
@@ -119,3 +171,8 @@ jobs:
             "installer\SHA256SUMS.txt"
           )
           gh release create $tag @files --target "${{ github.sha }}" --title $tag --generate-notes
+
+      - name: Remove temporary signing certificate
+        if: always()
+        shell: pwsh
+        run: Remove-Item -LiteralPath (Join-Path $env:RUNNER_TEMP "fwmigrate-release-signing.pfx") -Force -ErrorAction SilentlyContinue
