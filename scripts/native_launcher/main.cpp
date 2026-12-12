@@ -1712,7 +1712,7 @@ void ProcessBridgeMessage(AppState& app, const std::string& utf8Msg) {
             ResolveJsBridgeCall(app, callId, false, JsonValue::MakeString("Could not prepare native update handoff"));
             return;
         }
-        std::wstring cmd = L"\"" + stagedHelper.wstring() + L"\" --attempt-id " + Utf8ToWide(attemptId) + L" --ready-event \"" + eventName + L"\" --launcher-pid " + std::to_wstring(GetCurrentProcessId()) + L" --backend-pid " + std::to_wstring(app.backend_process ? GetProcessId(app.backend_process) : 0);
+        std::wstring cmd = L"\"" + stagedHelper.wstring() + L"\" --attempt-id " + Utf8ToWide(attemptId) + L" --ready-event \"" + eventName + L"\" --launcher-pid " + std::to_wstring(GetCurrentProcessId()) + L" --backend-pid " + std::to_wstring(app.backend_process ? GetProcessId(app.backend_process) : 0) + L" --install-dir \"" + GetExeDir().wstring() + L"\"";
         std::vector<wchar_t> cmdBuf(cmd.begin(), cmd.end());
         cmdBuf.push_back(L'\0');
         STARTUPINFOW si{};

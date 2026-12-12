@@ -2,7 +2,7 @@
 ; Builds a per-user (or optional all-users) Windows installer from the PyInstaller --onedir output.
 
 #ifndef AppVersion
-  #define AppVersion "0.0.10"
+  #define AppVersion "0.0.12"
 #endif
 #ifndef FastCompression
   #define FastCompression "0"
@@ -33,7 +33,7 @@ DisableProgramGroupPage=yes
 ; while still offering an "All users" choice when elevated.
 PrivilegesRequired=lowest
 PrivilegesRequiredOverridesAllowed=dialog
-CloseApplications=yes
+CloseApplications=force
 CloseApplicationsFilter={#AppExeName},fwmigrate-server.exe
 RestartApplications=no
 OutputDir={#OutputDirPath}

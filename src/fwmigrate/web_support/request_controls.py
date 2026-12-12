@@ -58,13 +58,65 @@ class IPRateLimiter:
             return 0
 
 
+class ApiShutdownGate:
+    """Stop new API work and wait for active requests before an in-app update."""
+
+    def __init__(self):
+        self._condition = threading.Condition()
+        self._closing = False
+        self._active = 0
+
+    def enter(self) -> bool:
+        with self._condition:
+            if self._closing:
+                return False
+            self._active += 1
+            return True
+
+    def leave(self) -> None:
+        with self._condition:
+            if self._active > 0:
+                self._active -= 1
+            self._condition.notify_all()
+
+    def retain_active_request(self) -> None:
+        """Keep a streaming response in the drain count after Flask teardown."""
+        with self._condition:
+            self._active += 1
+
+    def begin_shutdown(self, timeout: float) -> bool:
+        deadline = time.monotonic() + max(0.0, timeout)
+        with self._condition:
+            if self._closing:
+                return False
+            self._closing = True
+            while self._active:
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    self._closing = False
+                    self._condition.notify_all()
+                    return False
+                self._condition.wait(remaining)
+            return True
+
+    def resume(self) -> None:
+        with self._condition:
+            self._closing = False
+            self._condition.notify_all()
+
+
 def register_request_controls(app):
     limiter = IPRateLimiter(limit=app.config['API_RATE_LIMIT_PER_MINUTE'])
     maximum = app.config['MAX_CONCURRENT_REQUESTS']
     if maximum < 1:
         raise ValueError('Request control limits must be positive')
     semaphore = threading.BoundedSemaphore(maximum)
-    app.extensions['request_controls'] = {'rate_limiter': limiter, 'semaphore': semaphore}
+    shutdown_gate = ApiShutdownGate()
+    app.extensions['request_controls'] = {
+        'rate_limiter': limiter,
+        'semaphore': semaphore,
+        'shutdown_gate': shutdown_gate,
+    }
     export_maximum = app.config['MAX_CONCURRENT_EXPORTS']
     if export_maximum < 1:
         raise ValueError('Export concurrency must be positive')
@@ -93,6 +145,29 @@ def register_request_controls(app):
         response.status_code = 429
         response.headers['Retry-After'] = str(retry_after)
         return response
+
+    @app.before_request
+    def admit_api_request():
+        if not request.path.startswith('/api/') or request.method == 'OPTIONS':
+            return None
+        if request.path in {'/api/update/prepare-shutdown', '/api/update/cancel-shutdown'}:
+            return None
+        if not shutdown_gate.enter():
+            response = jsonify({
+                'success': False,
+                'error': 'The application is preparing to update; retry after it restarts.',
+                'error_code': 'server_shutting_down',
+            })
+            response.status_code = 503
+            response.headers['Retry-After'] = '30'
+            return response
+        g.api_shutdown_permit = True
+        return None
+
+    @app.teardown_request
+    def release_api_shutdown_permit(_error):
+        if g.pop('api_shutdown_permit', False):
+            shutdown_gate.leave()
 
     @app.before_request
     def control_api_processing():
@@ -124,6 +199,8 @@ def limit_export_response(view):
             response.headers['Retry-After'] = '1'
             return response
         released = False
+        gate_retained = False
+        shutdown_gate = current_app.extensions['request_controls']['shutdown_gate']
         lock = threading.Lock()
 
         def release():
@@ -132,12 +209,16 @@ def limit_export_response(view):
                 if not released:
                     released = True
                     semaphore.release()
+                    if gate_retained:
+                        shutdown_gate.leave()
 
         try:
             response = make_response(view(*args, **kwargs))
             if response.status_code >= 400:
                 release()
             else:
+                shutdown_gate.retain_active_request()
+                gate_retained = True
                 # send_file uses direct_passthrough, bypassing Response.call_on_close.
                 original = response.response
 

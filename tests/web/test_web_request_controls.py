@@ -1,10 +1,12 @@
 from concurrent.futures import ThreadPoolExecutor
 from threading import Event
+import time
 
 import pytest
+from flask import Response
 
 from fwmigrate.web import create_app
-from fwmigrate.web_support.request_controls import IPRateLimiter
+from fwmigrate.web_support.request_controls import ApiShutdownGate, IPRateLimiter, limit_export_response
 
 
 def test_shared_bucket_uses_remote_addr_and_ignores_forwarded_headers():
@@ -80,6 +82,51 @@ def test_rate_limiter_is_thread_safe():
         results = list(pool.map(lambda _: limiter.retry_after('one'), range(100)))
     assert results.count(0) == 30
     assert len(limiter.entries) == 1
+
+
+def test_shutdown_gate_drains_active_requests_and_blocks_new_requests():
+    gate = ApiShutdownGate()
+    assert gate.enter()
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        pending = pool.submit(gate.begin_shutdown, 2.0)
+        deadline = time.monotonic() + 1.0
+        while time.monotonic() < deadline:
+            if not gate.enter():
+                break
+            gate.leave()
+        else:
+            pytest.fail('shutdown gate did not close admission')
+        assert not pending.done()
+        gate.leave()
+        assert pending.result(timeout=1) is True
+    assert not gate.enter()
+    gate.resume()
+    assert gate.enter()
+    gate.leave()
+
+
+def test_shutdown_gate_reopens_after_drain_timeout():
+    gate = ApiShutdownGate()
+    assert gate.enter()
+    assert gate.begin_shutdown(timeout=0.01) is False
+    assert gate.enter()
+    gate.leave()
+    gate.leave()
+
+
+def test_shutdown_gate_waits_for_streamed_export_close():
+    app = create_app({'TESTING': True})
+
+    @app.post('/api/test-stream')
+    @limit_export_response
+    def stream_export():
+        return Response(iter([b'workbook']), mimetype='application/octet-stream')
+
+    response = app.test_client().post('/api/test-stream', buffered=False)
+    gate = app.extensions['request_controls']['shutdown_gate']
+    assert gate.begin_shutdown(timeout=0.01) is False
+    response.close()
+    assert gate.begin_shutdown(timeout=1.0) is True
 
 
 @pytest.mark.parametrize('failure', [None, ValueError, RuntimeError])

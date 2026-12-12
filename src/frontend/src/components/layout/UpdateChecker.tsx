@@ -15,7 +15,6 @@ export interface UpdateCheckResponse {
 }
 
 const SESSION_STATUS_KEY = 'fwmigrate_update_status'
-const AUTO_INSTALL_GUARD_PREFIX = 'fwmigrate_auto_install_'
 
 export function UpdateChecker({ collapsed = false }: { collapsed?: boolean }) {
   const [info, setInfo] = useState<UpdateCheckResponse | null>(() => {
@@ -44,26 +43,33 @@ export function UpdateChecker({ collapsed = false }: { collapsed?: boolean }) {
   const triggerInstall = useCallback(async (data: UpdateCheckResponse) => {
     if (!mounted.current) return
     const latest = data.latest_version || ''
-    try {
-      if (typeof sessionStorage !== 'undefined' && latest) {
-        sessionStorage.setItem(`${AUTO_INSTALL_GUARD_PREFIX}${latest}`, '1')
-      }
-    } catch {
-      // Ignore storage failures in restricted contexts.
-    }
     setInstalling(true)
     setInstallError(null)
     const isGitPull = data.install_method === 'git_pull'
-    setInstallMessage(isGitPull ? `Updating to v${latest} via git pull…` : `Auto-downloading & installing v${latest}…`)
+    setInstallMessage(isGitPull ? `Updating to v${latest} via git pull…` : `Downloading update v${latest}…`)
     try {
       if (stagedAttemptId) {
-        const bridge = typeof window !== 'undefined' ? window.pywebview?.api : undefined
-        if (!bridge?.install_update) throw new Error('Native update handoff is unavailable. The verified update remains staged; retry from the desktop app.')
-        const handoff = await bridge.install_update(stagedAttemptId)
-        if (!mounted.current) return
-        if (!handoff?.ok) throw new Error(handoff?.error || 'Native update handoff failed. The app is still running.')
-        setStagedAttemptId(null)
-        setInstallMessage(handoff.message || `Installing v${latest}…`)
+        let admissionClosed = false
+        try {
+          const drain = await fetch('/api/update/prepare-shutdown', { method: 'POST' })
+          const drainResult = (await drain.json()) as { success?: boolean; error?: string }
+          if (!drain.ok || !drainResult.success) {
+            throw new Error(drainResult.error || `Could not prepare update (${drain.status})`)
+          }
+          admissionClosed = true
+          const bridge = typeof window !== 'undefined' ? window.pywebview?.api : undefined
+          if (!bridge?.install_update) throw new Error('Native update handoff is unavailable. The verified update remains staged; retry from the desktop app.')
+          const handoff = await bridge.install_update(stagedAttemptId)
+          if (!mounted.current) return
+          if (!handoff?.ok) throw new Error(handoff?.error || 'Native update handoff failed. The app is still running.')
+          setStagedAttemptId(null)
+          setInstallMessage(handoff.message || `Installing v${latest}…`)
+        } catch (error) {
+          if (admissionClosed) {
+            await fetch('/api/update/cancel-shutdown', { method: 'POST' }).catch(() => undefined)
+          }
+          throw error
+        }
         return
       }
       const res = await fetch('/api/update/install', { method: 'POST' })
@@ -74,13 +80,7 @@ export function UpdateChecker({ collapsed = false }: { collapsed?: boolean }) {
         setInstallMessage(null)
       } else if (payload.staged && payload.attempt_id) {
         setStagedAttemptId(payload.attempt_id)
-        const bridge = typeof window !== 'undefined' ? window.pywebview?.api : undefined
-        if (!bridge?.install_update) throw new Error('Native update handoff is unavailable. The verified update remains staged; retry from the desktop app.')
-        const handoff = await bridge.install_update(payload.attempt_id)
-        if (!mounted.current) return
-        if (!handoff?.ok) throw new Error(handoff?.error || 'Native update handoff failed. The app is still running.')
-        setStagedAttemptId(null)
-        setInstallMessage(handoff.message || payload.message || `Installing v${latest}…`)
+        setInstallMessage(payload.message || `Update v${latest} is ready. Install when you are ready.`)
       } else {
         setInstallMessage(payload.message || `Updated to v${latest}.`)
       }
@@ -122,21 +122,6 @@ export function UpdateChecker({ collapsed = false }: { collapsed?: boolean }) {
       if (data.update_available) {
         const latest = data.latest_version || ''
         setStatusLabel(`v${latest} new!`)
-        if (data.can_auto_install) {
-          let alreadyAttempted = false
-          try {
-            alreadyAttempted = Boolean(
-              typeof sessionStorage !== 'undefined' &&
-              latest &&
-              sessionStorage.getItem(`${AUTO_INSTALL_GUARD_PREFIX}${latest}`),
-            )
-          } catch {
-            alreadyAttempted = false
-          }
-          if (manual || !alreadyAttempted) {
-            void triggerInstall(data)
-          }
-        }
       } else if (manual) {
         setStatusLabel(data.checked ? 'Up to date ✓' : 'Offline')
         window.setTimeout(() => {
@@ -153,7 +138,7 @@ export function UpdateChecker({ collapsed = false }: { collapsed?: boolean }) {
     } finally {
       if (mounted.current) setChecking(false)
     }
-  }, [triggerInstall])
+  }, [])
 
   const didInit = useRef(false)
 
@@ -161,31 +146,12 @@ export function UpdateChecker({ collapsed = false }: { collapsed?: boolean }) {
     if (didInit.current) return
     didInit.current = true
     if (info?.mode === 'cloud') return
-    if (info?.update_available) {
-      if (info.can_auto_install && info.latest_version) {
-        let alreadyAttempted: boolean
-        try {
-          alreadyAttempted = Boolean(
-            typeof sessionStorage !== 'undefined' &&
-            sessionStorage.getItem(`${AUTO_INSTALL_GUARD_PREFIX}${info.latest_version}`),
-          )
-        } catch {
-          alreadyAttempted = false
-        }
-        if (!alreadyAttempted) {
-          const installTimer = window.setTimeout(() => {
-            void triggerInstall(info)
-          }, 0)
-          return () => window.clearTimeout(installTimer)
-        }
-      }
-      return
-    }
+    if (info?.update_available) return
     const timer = window.setTimeout(() => {
       void runCheck(false)
     }, 1200)
     return () => window.clearTimeout(timer)
-  }, [info, runCheck, triggerInstall])
+  }, [info, runCheck])
 
   if (collapsed || info?.mode === 'cloud') return null
 
@@ -213,16 +179,14 @@ export function UpdateChecker({ collapsed = false }: { collapsed?: boolean }) {
           {installError && <div className="fw-update-error">{installError}</div>}
           <div className="fw-update-actions">
             {info.can_auto_install ? (
-              installError && (
-                <button
-                  type="button"
-                  className="fw-update-action-btn"
-                  disabled={installing}
-                  onClick={() => void triggerInstall(info)}
-                >
-                  Retry Update
-                </button>
-              )
+              <button
+                type="button"
+                className="fw-update-action-btn"
+                disabled={installing}
+                onClick={() => void triggerInstall(info)}
+              >
+                {stagedAttemptId ? 'Install Update' : installError ? 'Retry Update' : 'Download Update'}
+              </button>
             ) : info.release_url ? (
               <a
                 href={info.release_url}

@@ -193,6 +193,23 @@ def test_update_endpoints_enforce_cloud_guard_and_parse_release(tmp_path: Path, 
     assert res.get_json()["method"] == "git_pull"
 
 
+def test_update_shutdown_gate_blocks_and_resumes_loopback_api_work():
+    client = create_app({"TESTING": True, "WEB_MODE": "local"}).test_client()
+    base_url = "http://127.0.0.1:5000"
+
+    prepared = client.post("/api/update/prepare-shutdown", base_url=base_url)
+    assert prepared.status_code == 200
+    assert prepared.get_json() == {"success": True, "drained": True}
+
+    blocked = client.get("/api/chat", base_url=base_url)
+    assert blocked.status_code == 503
+    assert blocked.get_json()["error_code"] == "server_shutting_down"
+
+    resumed = client.post("/api/update/cancel-shutdown", base_url=base_url)
+    assert resumed.status_code == 200
+    assert client.get("/api/chat", base_url=base_url).status_code == 200
+
+
 def test_chat_endpoints_key_isolation_summary_and_history(monkeypatch):
     monkeypatch.setenv("GEMINI_API_KEY", "AIzaENV_KEY_LOCAL_ONLY_123456")
 
