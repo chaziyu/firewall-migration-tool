@@ -1,0 +1,79 @@
+{
+  "application_catalog": {
+    "complete": false,
+    "provenance": "https://www.juniper.net/documentation/us/en/software/junos/security-policies/topics/topic-map/policy-predefined-applications.html",
+    "unverified_examples": [
+      "junos-ms-sql",
+      "junos-rdp",
+      "junos-netbios-session",
+      "junos-sqlnet-v2",
+      "junos-dhcp-client",
+      "junos-mail",
+      "junos-smb-session",
+      "junos-tcp-any"
+    ],
+    "version_scope": "unversioned selected Juniper documentation"
+  },
+  "classification_counts": {
+    "MIXED": 0,
+    "MODEL_GAP": 0,
+    "PARSE_ERROR": 0,
+    "SOURCE_ONLY": 1,
+    "TYPED": 12,
+    "TYPED_WITH_RAW_EXTRA": 0,
+    "UNSUPPORTED": 0
+  },
+  "collection_completeness": "complete",
+  "context": "root",
+  "coverage_classification_note": "TYPED_WITH_RAW_EXTRA requires reliable field-to-command evidence and is not inferred from section status; such rows remain MIXED until that evidence is available.",
+  "extraction_status_by_context": {
+    "root": {
+      "EXTRACTED": 12,
+      "SOURCE_ONLY": 1
+    }
+  },
+  "extraction_status_by_section": {
+    "applications": {
+      "EXTRACTED": 2
+    },
+    "apply-groups": {
+      "EXTRACTED": 1
+    },
+    "groups": {
+      "EXTRACTED": 1
+    },
+    "interfaces": {
+      "EXTRACTED": 1
+    },
+    "security address-book": {
+      "EXTRACTED": 2
+    },
+    "security flow": {
+      "SOURCE_ONLY": 1
+    },
+    "security policies": {
+      "EXTRACTED": 3
+    },
+    "security zones": {
+      "EXTRACTED": 2
+    }
+  },
+  "extraction_status_counts": {
+    "EXTRACTED": 12,
+    "SOURCE_ONLY": 1
+  },
+  "inactive_statement_count": 0,
+  "inherited_effective_statement_count": 1,
+  "model_gap_count": 0,
+  "original_command_count": 13,
+  "parse_error_count": 0,
+  "platform": "synthetic fixture",
+  "source_attribute_field_count": 0,
+  "source_attribute_record_count": 0,
+  "source_format": "junos_display_set",
+  "source_version": null,
+  "unresolved_reference_count": 0,
+  "unresolved_reference_counts_by_type": {},
+  "unsupported_or_parse_error_count": 0,
+  "vendor": "juniper_srx"
+}
