@@ -58,8 +58,9 @@ Run full architecture/native/security/updater/hosted regression requirements thr
 
 ## Commits and next action
 
-- `d75452f fix(frontend): patch audited dev dependencies` — dependency remediation.
-- Startup implementation changes passed source/build regression and are ready for local commit after the final diff review.
+- `d75452f2ff5411125b579c64ac7bc5d3c85410f2 fix(frontend): patch audited dev dependencies` — dependency remediation.
+- `495b672c58a55cebd858d3d12e148d1cbd84916f feat(desktop): refine startup readiness and measurement` — startup implementation, tests, trace profiles, audit evidence and this execution record.
+- Final diff check: `git diff --cached --check` passed. Latest `origin/main` still equals the branch base; branch is two local commits ahead and clean after commit.
 - Next required external action: provide an authorized isolated Windows VM/test account and approved signed updater test artifacts; then run at least 30 serial warm full-quit samples per identical installed candidate plus the A–J installed acceptance and privacy/security matrices. Until then, keep this branch out of release/merge readiness.
 
 ## Official references verified
