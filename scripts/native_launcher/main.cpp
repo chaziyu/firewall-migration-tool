@@ -22,6 +22,10 @@
 
 #include "WebView2.h"
 
+#ifndef FWMIGRATE_SINGLE_INSTANCE_MUTEX
+#define FWMIGRATE_SINGLE_INSTANCE_MUTEX L"Local\\FirewallMigrationTool_SingleInstance"
+#endif
+
 #ifndef FWMIGRATE_APP_VERSION
 #define FWMIGRATE_APP_VERSION 0.0.15
 #endif
@@ -35,12 +39,16 @@
 #include <atomic>
 #include <cctype>
 #include <cstdint>
+#include <condition_variable>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <deque>
 #include <filesystem>
 #include <fstream>
+#include <functional>
 #include <map>
+#include <memory>
 #include <mutex>
 #include <sstream>
 #include <string>
@@ -73,11 +81,16 @@ constexpr UINT_PTR kBackendRecoveryTimerId = 41001;
 constexpr UINT_PTR kBackendReadinessTimerId = 41002;
 constexpr UINT_PTR kBackendHealthPollTimerId = 41003;
 
+constexpr UINT WM_APP_NATIVE_TASK = WM_APP + 11;
+constexpr UINT_PTR kTaskbarResetTimer = 1;
+
 constexpr UINT kTrayIconId = 1;
 constexpr UINT IDM_TRAY_OPEN = 40001;
 constexpr UINT IDM_TRAY_QUIT = 40002;
 
 constexpr uint64_t kMaxDesktopSaveBytes = 100ULL * 1024ULL * 1024ULL;
+constexpr size_t kMaxNativeBridgeMessageChars =
+    static_cast<size_t>(kMaxDesktopSaveBytes * 4ULL / 3ULL + 16ULL * 1024ULL);
 constexpr uint64_t kMaxDesktopInlineOpenBytes = 8ULL * 1024ULL * 1024ULL;
 
 // ---------------------------------------------------------------------------
@@ -234,6 +247,256 @@ void InitializeStartupTrace() {
     g_startup_trace_file = dir / (L"launcher-" + std::to_wstring(GetCurrentProcessId()) + L".jsonl");
     RecordStartupEvent("process_start");
 }
+
+struct NativeTaskSnapshot {
+    std::string id;
+    std::string kind;
+    std::string state;
+    std::string phase;
+    std::string message;
+    uint64_t completed = 0;
+    uint64_t total = 0;
+    bool cancellable = false;
+};
+
+struct NativeTaskEvent {
+    NativeTaskSnapshot task;
+    int64_t call_id = 0;
+    bool has_result = false;
+    bool ok = false;
+    JsonValue result;
+};
+
+struct NativeTaskContext {
+    std::string id;
+    std::shared_ptr<std::atomic<bool>> cancelled;
+    std::function<void(uint64_t, uint64_t, const std::string&)> report_progress;
+    std::function<void()> mark_irreversible;
+
+    bool IsCancelled() const { return cancelled && cancelled->load(); }
+    void Report(uint64_t completed, uint64_t total, const std::string& message = {}) const {
+        if (report_progress) report_progress(completed, total, message);
+    }
+    void MarkIrreversible() const { if (mark_irreversible) mark_irreversible(); }
+};
+
+class NativeTaskManager {
+public:
+    struct WorkResult {
+        bool ok = false;
+        JsonValue payload;
+    };
+    using Work = std::function<WorkResult(const NativeTaskContext&)>;
+    using EventSink = std::function<void(NativeTaskEvent)>;
+
+    explicit NativeTaskManager(EventSink sink, size_t worker_count = 2, size_t max_queued = 8)
+        : sink_(std::move(sink)), max_queued_(max_queued) {
+        worker_count = (std::max)(static_cast<size_t>(1), worker_count);
+        workers_.reserve(worker_count);
+        for (size_t i = 0; i < worker_count; ++i) {
+            workers_.emplace_back([this]() { WorkerLoop(); });
+        }
+    }
+
+    ~NativeTaskManager() { Shutdown(true); }
+    NativeTaskManager(const NativeTaskManager&) = delete;
+    NativeTaskManager& operator=(const NativeTaskManager&) = delete;
+
+    bool Submit(const std::string& kind, const std::string& conflict_key, int64_t call_id,
+        bool cancellable, Work work, std::string& task_id) {
+        NativeTaskEvent queued;
+        {
+            std::lock_guard<std::mutex> guard(mutex_);
+            if (stopping_ || queue_.size() >= max_queued_ ||
+                (!conflict_key.empty() && conflicts_.find(conflict_key) != conflicts_.end())) return false;
+            auto task = std::make_shared<Task>();
+            task->number = ++next_id_;
+            task->snapshot.id = std::to_string(GetCurrentProcessId()) + "-" + std::to_string(task->number);
+            task->snapshot.kind = kind;
+            task->snapshot.state = "queued";
+            task->snapshot.cancellable = cancellable;
+            task->conflict_key = conflict_key;
+            task->call_id = call_id;
+            task->work = std::move(work);
+            task_id = task->snapshot.id;
+            tasks_[task->number] = task;
+            if (!conflict_key.empty()) conflicts_[conflict_key] = task;
+            queue_.push_back(task);
+            queued.task = task->snapshot;
+            queued.call_id = call_id;
+        }
+        Emit(std::move(queued));
+        ready_.notify_one();
+        return true;
+    }
+
+    bool Cancel(const std::string& id) {
+        std::lock_guard<std::mutex> guard(mutex_);
+        for (const auto& [_, task] : tasks_) {
+            if (task->snapshot.id == id && task->snapshot.cancellable && !task->irreversible.load() && !IsTerminal(task->snapshot.state)) {
+                task->cancelled->store(true);
+                return true;
+            }
+        }
+        return false;
+    }
+
+    void ReportConflict(const std::string& conflict_key, uint64_t completed, uint64_t total,
+        const std::string& message, const std::string& phase = {}) {
+        NativeTaskEvent event;
+        {
+            std::lock_guard<std::mutex> guard(mutex_);
+            auto it = conflicts_.find(conflict_key);
+            if (it == conflicts_.end()) return;
+            auto task = it->second.lock();
+            if (!task || task->snapshot.state != "running") return;
+            task->snapshot.completed = completed;
+            task->snapshot.total = total;
+            task->snapshot.message = message;
+            task->snapshot.phase = phase;
+            event.task = task->snapshot;
+        }
+        Emit(std::move(event));
+    }
+
+    std::vector<NativeTaskSnapshot> ActiveTasks() const {
+        std::vector<NativeTaskSnapshot> active;
+        std::lock_guard<std::mutex> guard(mutex_);
+        for (const auto& [_, task] : tasks_) {
+            if (!IsTerminal(task->snapshot.state)) active.push_back(task->snapshot);
+        }
+        return active;
+    }
+
+    void Shutdown(bool cancel_cancellable) {
+        {
+            std::lock_guard<std::mutex> guard(mutex_);
+            if (stopping_) return;
+            stopping_ = true;
+            if (cancel_cancellable) {
+                for (auto& [_, task] : tasks_) {
+                    if (task->snapshot.cancellable && !IsTerminal(task->snapshot.state)) task->cancelled->store(true);
+                }
+            }
+        }
+        ready_.notify_all();
+        for (auto& worker : workers_) if (worker.joinable()) worker.join();
+        workers_.clear();
+    }
+
+private:
+    struct Task {
+        uint64_t number = 0;
+        NativeTaskSnapshot snapshot;
+        std::string conflict_key;
+        int64_t call_id = 0;
+        std::shared_ptr<std::atomic<bool>> cancelled = std::make_shared<std::atomic<bool>>(false);
+        std::atomic<bool> irreversible{false};
+        Work work;
+    };
+
+    static bool IsTerminal(const std::string& state) {
+        return state == "completed" || state == "failed" || state == "cancelled";
+    }
+
+    void Emit(NativeTaskEvent event) {
+        if (sink_) sink_(std::move(event));
+    }
+
+    void UpdateProgress(const std::shared_ptr<Task>& task, uint64_t completed, uint64_t total, const std::string& message) {
+        NativeTaskEvent event;
+        {
+            std::lock_guard<std::mutex> guard(mutex_);
+            if (task->snapshot.state != "running") return;
+            task->snapshot.completed = completed;
+            task->snapshot.total = total;
+            task->snapshot.message = message;
+            event.task = task->snapshot;
+        }
+        Emit(std::move(event));
+    }
+
+    void WorkerLoop() {
+        for (;;) {
+            std::shared_ptr<Task> task;
+            NativeTaskEvent started;
+            {
+                std::unique_lock<std::mutex> lock(mutex_);
+                ready_.wait(lock, [this]() { return stopping_ || !queue_.empty(); });
+                if (queue_.empty() && stopping_) return;
+                task = queue_.front();
+                queue_.pop_front();
+                task->snapshot.state = task->cancelled->load() ? "cancelled" : "running";
+                task->snapshot.message = task->snapshot.state == "cancelled" ? "Cancelled before start" : "";
+                started.task = task->snapshot;
+                started.call_id = task->call_id;
+            }
+            Emit(std::move(started));
+
+            WorkResult result;
+            if (!task->cancelled->load()) {
+                NativeTaskContext context;
+                context.id = task->snapshot.id;
+                context.cancelled = task->cancelled;
+                context.report_progress = [this, task](uint64_t completed, uint64_t total, const std::string& message) {
+                    UpdateProgress(task, completed, total, message);
+                };
+                context.mark_irreversible = [this, task]() {
+                    NativeTaskEvent event;
+                    {
+                        std::lock_guard<std::mutex> guard(mutex_);
+                        if (task->snapshot.state != "running") return;
+                        task->irreversible.store(true);
+                        task->snapshot.cancellable = false;
+                        task->snapshot.message = "Finishing file save";
+                        event.task = task->snapshot;
+                    }
+                    Emit(std::move(event));
+                };
+                try {
+                    result = task->work(context);
+                } catch (...) {
+                    result.ok = false;
+                    result.payload = JsonValue::MakeString("Desktop task failed unexpectedly");
+                }
+            } else {
+                result.payload = JsonValue::MakeString("Task cancelled");
+            }
+
+            NativeTaskEvent finished;
+            {
+                std::lock_guard<std::mutex> guard(mutex_);
+                const bool cancelled = task->cancelled->load();
+                task->snapshot.state = cancelled ? "cancelled" : (result.ok ? "completed" : "failed");
+                if (cancelled && result.payload.type == JsonValue::Type::Null) result.payload = JsonValue::MakeString("Task cancelled");
+                task->snapshot.message = task->snapshot.state == "cancelled" ? "Cancelled" : "";
+                finished.task = task->snapshot;
+                finished.call_id = task->call_id;
+                finished.has_result = task->call_id > 0;
+                finished.ok = result.ok && !cancelled;
+                finished.result = std::move(result.payload);
+                if (!task->conflict_key.empty()) conflicts_.erase(task->conflict_key);
+                while (tasks_.size() > 64) {
+                    auto first = tasks_.begin();
+                    if (!IsTerminal(first->second->snapshot.state)) break;
+                    tasks_.erase(first);
+                }
+            }
+            Emit(std::move(finished));
+        }
+    }
+
+    EventSink sink_;
+    const size_t max_queued_;
+    mutable std::mutex mutex_;
+    std::condition_variable ready_;
+    std::deque<std::shared_ptr<Task>> queue_;
+    std::map<uint64_t, std::shared_ptr<Task>> tasks_;
+    std::map<std::string, std::weak_ptr<Task>> conflicts_;
+    std::vector<std::thread> workers_;
+    uint64_t next_id_ = 0;
+    bool stopping_ = false;
+};
 
 class JsonParser {
 public:
@@ -1128,9 +1391,10 @@ struct AppState {
     bool update_handoff_pending = false;
 
     std::mutex update_mutex;
-    std::thread update_worker;
+    std::unique_ptr<NativeTaskManager> task_manager;
     std::atomic<bool> update_cancelled{false};
     std::atomic<bool> update_busy{false};
+    std::string update_task_id;
     std::string update_attempt_id;
     std::string update_asset_path;
     std::string update_sums_path;
@@ -1143,12 +1407,7 @@ struct AppState {
     ICoreWebView2Environment* webview_env = nullptr;
     ICoreWebView2Controller* webview_ctrl = nullptr;
     ICoreWebView2* webview = nullptr;
-};
-
-struct UpdateWorkResult {
-    int64_t call_id = 0;
-    bool ok = false;
-    JsonValue payload;
+    Microsoft::WRL::ComPtr<ITaskbarList3> taskbar_list;
 };
 
 struct BackendReadyPayload {
@@ -1285,13 +1544,7 @@ bool VerifyFileSha256(const fs::path& path, const std::string& expected) {
 }
 
 void PostUpdateProgress(AppState& app, const std::string& state, uint64_t received, uint64_t total, const std::string& message = {}) {
-    JsonValue event = JsonValue::MakeObject();
-    event.obj_val["state"] = JsonValue::MakeString(state);
-    event.obj_val["received"] = JsonValue::MakeInt(static_cast<int64_t>(received));
-    event.obj_val["total"] = JsonValue::MakeInt(static_cast<int64_t>(total));
-    if (!message.empty()) event.obj_val["message"] = JsonValue::MakeString(message);
-    auto* payload = new std::string(JsonSerialize(event));
-    if (!PostMessageW(app.hwnd, WM_APP_UPDATE_PROGRESS, 0, reinterpret_cast<LPARAM>(payload))) delete payload;
+    if (app.task_manager) app.task_manager->ReportConflict("native-update", received, total, message, state);
 }
 
 bool CheckNativeRelease(AppState& app, JsonValue& result) {
@@ -1601,16 +1854,20 @@ bool DownloadNativeUpdate(AppState& app, JsonValue& result, std::string& error) 
 
 bool StartNativeUpdateWork(AppState& app, int64_t callId, bool download) {
     if (app.update_busy.exchange(true)) return false;
-    if (app.update_worker.joinable()) app.update_worker.join();
     app.update_cancelled.store(false);
-    app.update_worker = std::thread([&app, callId, download]() {
-        auto* result = new UpdateWorkResult();
-        result->call_id = callId;
+    std::string taskId;
+    const bool queued = app.task_manager && app.task_manager->Submit(
+        "update",
+        "native-update",
+        callId,
+        true,
+        [&app, download](const NativeTaskContext&) {
+        NativeTaskManager::WorkResult result;
         if (download) {
             std::string error;
-            result->ok = DownloadNativeUpdate(app, result->payload, error);
-            if (!result->ok) {
-                result->payload = JsonValue::MakeString(error);
+            result.ok = DownloadNativeUpdate(app, result.payload, error);
+            if (!result.ok) {
+                result.payload = JsonValue::MakeString(error);
                 {
                     std::lock_guard<std::mutex> guard(app.update_mutex);
                     app.update_attempt_id.clear();
@@ -1618,21 +1875,23 @@ bool StartNativeUpdateWork(AppState& app, int64_t callId, bool download) {
                 PostUpdateProgress(app, "failed", 0, 0, error);
             }
         } else {
-            result->payload = JsonValue::MakeObject();
-            if (!CheckNativeRelease(app, result->payload)) {
-                result->payload.obj_val["mode"] = JsonValue::MakeString("desktop");
-                result->payload.obj_val["checked"] = JsonValue::MakeBool(false);
-                result->payload.obj_val["update_available"] = JsonValue::MakeBool(false);
-                result->payload.obj_val["can_auto_install"] = JsonValue::MakeBool(false);
-                result->payload.obj_val["error"] = JsonValue::MakeString("Could not read trusted release metadata.");
+            result.payload = JsonValue::MakeObject();
+            if (!CheckNativeRelease(app, result.payload)) {
+                result.payload.obj_val["mode"] = JsonValue::MakeString("desktop");
+                result.payload.obj_val["checked"] = JsonValue::MakeBool(false);
+                result.payload.obj_val["update_available"] = JsonValue::MakeBool(false);
+                result.payload.obj_val["can_auto_install"] = JsonValue::MakeBool(false);
+                result.payload.obj_val["error"] = JsonValue::MakeString("Could not read trusted release metadata.");
             }
-            result->ok = true;
+            result.ok = true;
         }
-        if (!app.hwnd || !PostMessageW(app.hwnd, WM_APP_UPDATE_WORK_DONE, 0, reinterpret_cast<LPARAM>(result))) {
-            app.update_busy.store(false);
-            delete result;
-        }
-    });
+        return result;
+    }, taskId);
+    if (!queued) {
+        app.update_busy.store(false);
+        return false;
+    }
+    app.update_task_id = taskId;
     return true;
 }
 
@@ -2484,6 +2743,247 @@ JsonValue HandleSaveFile(AppState& app, const JsonValue& params) {
     return res;
 }
 
+bool SelectNativeSaveTarget(AppState& app, const std::string& filename, fs::path& target,
+    bool& cancelled, std::string& error) {
+    std::wstring safeName = fs::path(Utf8ToWide(filename.empty() ? "export.xlsx" : filename)).filename().wstring();
+    if (safeName.empty()) safeName = L"export.xlsx";
+    auto [expectedExt, filters] = SaveFileTypesForName(safeName);
+    Microsoft::WRL::ComPtr<IFileSaveDialog> dialog;
+    HRESULT hr = CoCreateInstance(CLSID_FileSaveDialog, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&dialog));
+    if (FAILED(hr) || !dialog) {
+        error = "Could not open native save dialog";
+        return false;
+    }
+    DWORD options = 0;
+    dialog->GetOptions(&options);
+    dialog->SetOptions(options | FOS_FORCEFILESYSTEM | FOS_OVERWRITEPROMPT | FOS_PATHMUSTEXIST);
+    dialog->SetFileName(safeName.c_str());
+    ApplyShellFileTypes(dialog.Get(), filters);
+    std::wstring initial = LoadPrefDir("last_save_dir");
+    if (initial.empty()) initial = GetDownloadsDir().wstring();
+    ApplyShellInitialFolder(dialog.Get(), initial);
+
+    hr = dialog->Show(app.hwnd);
+    if (hr == HRESULT_FROM_WIN32(ERROR_CANCELLED)) {
+        cancelled = true;
+        return true;
+    }
+    if (FAILED(hr)) {
+        error = "Save dialog failed";
+        return false;
+    }
+    Microsoft::WRL::ComPtr<IShellItem> item;
+    hr = dialog->GetResult(&item);
+    if (FAILED(hr) || !item) {
+        cancelled = true;
+        return true;
+    }
+    PWSTR rawPath = nullptr;
+    hr = item->GetDisplayName(SIGDN_FILESYSPATH, &rawPath);
+    if (FAILED(hr) || !rawPath) {
+        error = "Target path could not be resolved";
+        return false;
+    }
+    target = fs::path(rawPath);
+    CoTaskMemFree(rawPath);
+    if (!expectedExt.empty() && !EndsWithCaseInsensitive(target.filename().wstring(), expectedExt)) {
+        target = target.parent_path() / (target.filename().wstring() + expectedExt);
+    }
+    const DWORD attributes = GetFileAttributesW(target.parent_path().c_str());
+    if (attributes == INVALID_FILE_ATTRIBUTES || !(attributes & FILE_ATTRIBUTE_DIRECTORY)) {
+        error = "Selected export folder is unavailable";
+        return false;
+    }
+    SavePrefDir("last_save_dir", target.parent_path().wstring());
+    return true;
+}
+
+class ScopedWinHttpHandle {
+public:
+    explicit ScopedWinHttpHandle(HINTERNET value = nullptr) : value_(value) {}
+    ~ScopedWinHttpHandle() { if (value_) WinHttpCloseHandle(value_); }
+    ScopedWinHttpHandle(const ScopedWinHttpHandle&) = delete;
+    ScopedWinHttpHandle& operator=(const ScopedWinHttpHandle&) = delete;
+    HINTERNET get() const { return value_; }
+    explicit operator bool() const { return value_ != nullptr; }
+private:
+    HINTERNET value_ = nullptr;
+};
+
+class ScopedFileHandle {
+public:
+    explicit ScopedFileHandle(HANDLE value = INVALID_HANDLE_VALUE) : value_(value) {}
+    ~ScopedFileHandle() { if (value_ != INVALID_HANDLE_VALUE) CloseHandle(value_); }
+    ScopedFileHandle(const ScopedFileHandle&) = delete;
+    ScopedFileHandle& operator=(const ScopedFileHandle&) = delete;
+    HANDLE get() const { return value_; }
+    bool valid() const { return value_ != INVALID_HANDLE_VALUE; }
+    void Reset() {
+        if (value_ != INVALID_HANDLE_VALUE) CloseHandle(value_);
+        value_ = INVALID_HANDLE_VALUE;
+    }
+private:
+    HANDLE value_ = INVALID_HANDLE_VALUE;
+};
+
+struct DeletePartialFile {
+    fs::path path;
+    bool keep = false;
+    ~DeletePartialFile() { if (!keep && !path.empty()) DeleteFileW(path.c_str()); }
+};
+
+fs::path MakeTransferPartialPath(const fs::path& target) {
+    BYTE bytes[16] = {};
+    if (BCryptGenRandom(nullptr, bytes, sizeof(bytes), BCRYPT_USE_SYSTEM_PREFERRED_RNG) != 0) return {};
+    static constexpr wchar_t hex[] = L"0123456789abcdef";
+    std::wstring id;
+    id.reserve(32);
+    for (BYTE byte : bytes) { id.push_back(hex[byte >> 4]); id.push_back(hex[byte & 15]); }
+    return target.parent_path() / (target.filename().wstring() + L".fwmigrate-" + id + L".tmp");
+}
+
+bool DownloadDesktopTransfer(AppState& app, const std::string& token, const fs::path& target,
+    const NativeTaskContext& task, std::string& error) {
+    if (token.size() != 43 || !std::all_of(token.begin(), token.end(), [](unsigned char ch) {
+        return (ch >= 'A' && ch <= 'Z') || (ch >= 'a' && ch <= 'z') ||
+            (ch >= '0' && ch <= '9') || ch == '-' || ch == '_';
+    })) {
+        error = "Invalid desktop transfer token";
+        return false;
+    }
+    ScopedWinHttpHandle session(WinHttpOpen(L"FirewallMigrationTool/1.0", WINHTTP_ACCESS_TYPE_NO_PROXY,
+        WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0));
+    if (!session) { error = "Could not initialize local transfer"; return false; }
+    WinHttpSetTimeouts(session.get(), 5000, 5000, 5000, 30000);
+    ScopedWinHttpHandle connection(WinHttpConnect(session.get(), L"127.0.0.1", app.backend_port, 0));
+    if (!connection) { error = "Could not connect to local backend"; return false; }
+    const std::wstring route = L"/_desktop_transfer/" + Utf8ToWide(token);
+    ScopedWinHttpHandle request(WinHttpOpenRequest(connection.get(), L"GET", route.c_str(), nullptr,
+        WINHTTP_NO_REFERER, WINHTTP_DEFAULT_ACCEPT_TYPES, 0));
+    if (!request) { error = "Could not open local export stream"; return false; }
+    DWORD redirectPolicy = WINHTTP_OPTION_REDIRECT_POLICY_NEVER;
+    WinHttpSetOption(request.get(), WINHTTP_OPTION_REDIRECT_POLICY, &redirectPolicy, sizeof(redirectPolicy));
+    const std::wstring headers = L"Accept: application/octet-stream\r\nConnection: close\r\nX-Desktop-Token: " +
+        Utf8ToWide(app.desktop_token) + L"\r\n";
+    if (!WinHttpSendRequest(request.get(), headers.c_str(), static_cast<DWORD>(headers.size()),
+        WINHTTP_NO_REQUEST_DATA, 0, 0, 0) || !WinHttpReceiveResponse(request.get(), nullptr)) {
+        error = "Could not receive local export stream";
+        return false;
+    }
+    DWORD status = 0, statusSize = sizeof(status);
+    if (!WinHttpQueryHeaders(request.get(), WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER,
+        WINHTTP_HEADER_NAME_BY_INDEX, &status, &statusSize, WINHTTP_NO_HEADER_INDEX) || status != HTTP_STATUS_OK) {
+        error = "Local export stream was rejected";
+        return false;
+    }
+    wchar_t contentType[128] = {};
+    DWORD typeSize = sizeof(contentType);
+    if (!WinHttpQueryHeaders(request.get(), WINHTTP_QUERY_CONTENT_TYPE, WINHTTP_HEADER_NAME_BY_INDEX,
+        contentType, &typeSize, WINHTTP_NO_HEADER_INDEX) ||
+        _wcsnicmp(contentType, L"application/octet-stream", 24) != 0) {
+        error = "Local export stream has an invalid content type";
+        return false;
+    }
+    DWORD declaredSize = 0, declaredSizeBytes = sizeof(declaredSize);
+    if (!WinHttpQueryHeaders(request.get(), WINHTTP_QUERY_CONTENT_LENGTH | WINHTTP_QUERY_FLAG_NUMBER,
+        WINHTTP_HEADER_NAME_BY_INDEX, &declaredSize, &declaredSizeBytes, WINHTTP_NO_HEADER_INDEX) ||
+        declaredSize > kMaxDesktopSaveBytes) {
+        error = "Local export stream has an invalid size";
+        return false;
+    }
+
+    DeletePartialFile partial{MakeTransferPartialPath(target)};
+    if (partial.path.empty()) { error = "Could not create a secure export file name"; return false; }
+    ScopedFileHandle file(CreateFileW(partial.path.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_NEW,
+        FILE_ATTRIBUTE_TEMPORARY | FILE_FLAG_WRITE_THROUGH, nullptr));
+    if (!file.valid()) { error = "Could not create a temporary export file"; return false; }
+    uint64_t received = 0;
+    bool ok = true;
+    while (ok) {
+        if (task.IsCancelled()) { error = "Export cancelled"; ok = false; break; }
+        DWORD available = 0;
+        if (!WinHttpQueryDataAvailable(request.get(), &available)) { error = "Local export stream was interrupted"; ok = false; break; }
+        if (!available) break;
+        std::vector<BYTE> chunk((std::min)(available, static_cast<DWORD>(1024 * 1024)));
+        DWORD read = 0;
+        if (!WinHttpReadData(request.get(), chunk.data(), static_cast<DWORD>(chunk.size()), &read) || !read) {
+            error = "Local export stream was interrupted";
+            ok = false;
+            break;
+        }
+        DWORD written = 0;
+        if (!WriteFile(file.get(), chunk.data(), read, &written, nullptr) || written != read) {
+            error = "Could not write export data";
+            ok = false;
+            break;
+        }
+        received += read;
+        if (received > declaredSize || received > kMaxDesktopSaveBytes) {
+            error = "Local export stream exceeded its declared size";
+            ok = false;
+            break;
+        }
+        task.Report(received, declaredSize, "Saving export");
+    }
+    if (ok && received != declaredSize) { error = "Local export stream ended before its declared size"; ok = false; }
+    if (ok && !FlushFileBuffers(file.get())) { error = "Could not flush export data"; ok = false; }
+    if (!ok) return false;
+    file.Reset();
+    // After this point the operation is committed by one atomic same-volume rename.
+    task.MarkIrreversible();
+    if (!MoveFileExW(partial.path.c_str(), target.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)) {
+        error = "Could not finalize export file";
+        return false;
+    }
+    partial.keep = true;
+    task.Report(received, declaredSize, "Export saved");
+    return true;
+}
+
+void StartNativeTransferSave(AppState& app, int64_t callId, const JsonValue& params) {
+    fs::path target;
+    bool cancelled = false;
+    std::string error;
+    if (!SelectNativeSaveTarget(app, params.GetString("filename", "export.xlsx"), target, cancelled, error)) {
+        ResolveJsBridgeCall(app, callId, false, JsonValue::MakeString(error));
+        return;
+    }
+    if (cancelled) {
+        JsonValue result = JsonValue::MakeObject();
+        result.obj_val["saved"] = JsonValue::MakeBool(false);
+        result.obj_val["cancelled"] = JsonValue::MakeBool(true);
+        ResolveJsBridgeCall(app, callId, true, result);
+        return;
+    }
+    std::error_code pathError;
+    fs::path canonicalParent = fs::weakly_canonical(target.parent_path(), pathError);
+    if (pathError) canonicalParent = target.parent_path().lexically_normal();
+    const std::wstring normalizedTarget = ToLowerWide((canonicalParent / target.filename()).wstring());
+    const std::string conflictKey = WideToUtf8(normalizedTarget);
+    const std::string token = params.GetString("token");
+    std::string taskId;
+    const bool queued = app.task_manager && app.task_manager->Submit(
+        "export", conflictKey, callId, true,
+        [&app, token, target](const NativeTaskContext& task) {
+            NativeTaskManager::WorkResult result;
+            std::string taskError;
+            if (!DownloadDesktopTransfer(app, token, target, task, taskError)) {
+                result.payload = JsonValue::MakeString(taskError.empty() ? "Could not save export" : taskError);
+                return result;
+            }
+            result.ok = true;
+            result.payload = JsonValue::MakeObject();
+            result.payload.obj_val["saved"] = JsonValue::MakeBool(true);
+            result.payload.obj_val["cancelled"] = JsonValue::MakeBool(false);
+            result.payload.obj_val["path"] = JsonValue::MakeString(WideToUtf8(target.wstring()));
+            result.payload.obj_val["filename"] = JsonValue::MakeString(WideToUtf8(target.filename().wstring()));
+            return result;
+        }, taskId);
+    if (!queued) {
+        ResolveJsBridgeCall(app, callId, false, JsonValue::MakeString("Native task queue is full or this file is already being saved"));
+    }
+}
+
 JsonValue HandleDownloadFile(const JsonValue& params) {
     JsonValue res = JsonValue::MakeObject();
     std::vector<uint8_t> raw;
@@ -2547,15 +3047,30 @@ void ProcessBridgeMessage(AppState& app, const std::string& utf8Msg) {
         if (!StartNativeUpdateWork(app, callId, true)) ResolveJsBridgeCall(app, callId, false, JsonValue::MakeString("An update operation is already running."));
     } else if (method == "update_cancel") {
         app.update_cancelled.store(true);
-        ResolveJsBridgeCall(app, callId, true, JsonValue::MakeBool(true));
+        const bool cancelled = app.task_manager && !app.update_task_id.empty() && app.task_manager->Cancel(app.update_task_id);
+        ResolveJsBridgeCall(app, callId, true, JsonValue::MakeBool(cancelled));
+    } else if (method == "cancel_task") {
+        const std::string taskId = params.GetString("task_id");
+        const bool cancelled = app.task_manager && app.task_manager->Cancel(taskId);
+        ResolveJsBridgeCall(app, callId, true, JsonValue::MakeBool(cancelled));
     } else if (method == "open_file") {
         ResolveJsBridgeCall(app, callId, true, HandleOpenFile(app, params));
     } else if (method == "save_file") {
         ResolveJsBridgeCall(app, callId, true, HandleSaveFile(app, params));
+    } else if (method == "save_transfer") {
+        StartNativeTransferSave(app, callId, params);
     } else if (method == "download_file") {
         ResolveJsBridgeCall(app, callId, true, HandleDownloadFile(params));
     } else if (method == "install_update") {
         const std::string attemptId = params.GetString("attempt_id");
+        const auto activeTasks = app.task_manager ? app.task_manager->ActiveTasks() : std::vector<NativeTaskSnapshot>{};
+        const bool conflictingTask = std::any_of(activeTasks.begin(), activeTasks.end(), [](const NativeTaskSnapshot& task) {
+            return task.kind != "update";
+        });
+        if (conflictingTask) {
+            ResolveJsBridgeCall(app, callId, false, JsonValue::MakeString("Finish or cancel active desktop tasks before installing the update."));
+            return;
+        }
         if (app.update_handoff_pending || attemptId.size() != 32 || !std::all_of(attemptId.begin(), attemptId.end(), [](unsigned char c) { return std::isxdigit(c) != 0; })) {
             ResolveJsBridgeCall(app, callId, false, JsonValue::MakeString("Invalid or overlapping update handoff"));
             return;
@@ -2753,6 +3268,7 @@ void InitializeWebView2(AppState& app) {
                             LR"JS((function() {
   if (window.pywebview && window.pywebview.api) return;
   const pending = new Map();
+  const maxMessageChars = Math.floor((100 * 1024 * 1024 * 4) / 3) + 16 * 1024;
   let nextId = 1;
   window.__fwNativeResolve = function(id, ok, payload) {
     const entry = pending.get(id);
@@ -2765,7 +3281,13 @@ void InitializeWebView2(AppState& app) {
     return new Promise(function(resolve, reject) {
       const id = nextId++;
       pending.set(id, { resolve: resolve, reject: reject });
-      window.chrome.webview.postMessage(JSON.stringify({ id: id, method: method, params: params }));
+      const message = JSON.stringify({ id: id, method: method, params: params });
+      if (message.length > maxMessageChars) {
+        pending.delete(id);
+        reject(new Error('Desktop bridge message exceeds the size limit'));
+        return;
+      }
+      window.chrome.webview.postMessage(message);
     });
   }
   window.pywebview = {
@@ -2781,6 +3303,12 @@ void InitializeWebView2(AppState& app) {
           content_base64: typeof content_base64 === 'string' ? content_base64 : ''
         });
       },
+      save_transfer: function(token, filename) {
+        return invoke('save_transfer', {
+          token: typeof token === 'string' ? token : '',
+          filename: typeof filename === 'string' ? filename : 'export.xlsx'
+        });
+      },
       download_file: function(filename, content_base64) {
         return invoke('download_file', {
           filename: typeof filename === 'string' ? filename : 'export.xlsx',
@@ -2793,6 +3321,9 @@ void InitializeWebView2(AppState& app) {
       update_check: function() { return invoke('update_check', {}); },
       update_download: function() { return invoke('update_download', {}); },
       update_cancel: function() { return invoke('update_cancel', {}); },
+      cancel_task: function(task_id) {
+        return invoke('cancel_task', { task_id: typeof task_id === 'string' ? task_id : '' });
+      },
       notify_complete: function() {
         return invoke('notify_complete', {});
       },
@@ -2829,6 +3360,14 @@ void InitializeWebView2(AppState& app) {
                                 if (!trusted) return;
                                 PWSTR rawMsg = nullptr;
                                 if (SUCCEEDED(args->TryGetWebMessageAsString(&rawMsg)) && rawMsg) {
+                                    size_t messageChars = 0;
+                                    while (messageChars <= kMaxNativeBridgeMessageChars && rawMsg[messageChars] != L'\0') {
+                                        ++messageChars;
+                                    }
+                                    if (messageChars > kMaxNativeBridgeMessageChars) {
+                                        CoTaskMemFree(rawMsg);
+                                        return;
+                                    }
                                     auto* payload = new std::string(WideToUtf8(rawMsg));
                                     CoTaskMemFree(rawMsg);
                                     if (!PostMessageW(app.hwnd, WM_APP_BRIDGE_CALL, 0, reinterpret_cast<LPARAM>(payload))) {
@@ -2933,6 +3472,53 @@ void RemoveTrayIcon(AppState& app) {
     nid.uID = kTrayIconId;
     Shell_NotifyIconW(NIM_DELETE, &nid);
     app.tray_icon_added = false;
+}
+
+void UpdateTaskbarProgress(AppState& app) {
+    if (!app.taskbar_list || !app.hwnd) return;
+    KillTimer(app.hwnd, kTaskbarResetTimer);
+    const auto active = app.task_manager ? app.task_manager->ActiveTasks() : std::vector<NativeTaskSnapshot>{};
+    if (active.empty()) {
+        app.taskbar_list->SetProgressState(app.hwnd, TBPF_NOPROGRESS);
+        return;
+    }
+    bool determinate = true;
+    ULONGLONG completed = 0;
+    ULONGLONG total = 0;
+    for (const auto& task : active) {
+        if (!task.total) { determinate = false; break; }
+        completed += task.completed;
+        total += task.total;
+    }
+    if (!determinate || !total) {
+        app.taskbar_list->SetProgressState(app.hwnd, TBPF_INDETERMINATE);
+        return;
+    }
+    app.taskbar_list->SetProgressState(app.hwnd, TBPF_NORMAL);
+    app.taskbar_list->SetProgressValue(app.hwnd, (std::min)(completed, total), total);
+}
+
+void NotifyNativeTask(AppState& app, const NativeTaskEvent& event) {
+    if (!app.tray_icon_added || !app.hwnd) return;
+    const bool finished = event.task.state == "completed" || event.task.state == "failed";
+    const bool updateReady = event.task.kind == "update" && event.task.phase == "ready";
+    const bool taskNotice = event.task.kind == "export" && finished;
+    const bool updateFailure = event.task.kind == "update" && event.task.state == "failed";
+    if (!taskNotice && !updateReady && !updateFailure) return;
+    const bool failed = event.task.state == "failed";
+    NOTIFYICONDATAW notification{};
+    notification.cbSize = sizeof(notification);
+    notification.hWnd = app.hwnd;
+    notification.uID = kTrayIconId;
+    notification.uFlags = NIF_INFO;
+    notification.dwInfoFlags = failed ? NIIF_WARNING : NIIF_INFO;
+    const wchar_t* title = event.task.kind == "update" ? L"Firewall Migration Tool update" : L"Firewall Migration Tool export";
+    const wchar_t* body = failed
+        ? L"The task could not finish. Check the app for details."
+        : (updateReady ? L"A verified update is ready to install." : L"Your file is ready.");
+    wcsncpy_s(notification.szInfoTitle, title, _TRUNCATE);
+    wcsncpy_s(notification.szInfo, body, _TRUNCATE);
+    Shell_NotifyIconW(NIM_MODIFY, &notification);
 }
 
 void ShowAndFocusMainWindow(AppState& app) {
@@ -3066,6 +3652,11 @@ LRESULT CALLBACK MainWndProc(HWND hwnd, UINT msg, WPARAM wparam, LPARAM lparam) 
             }
             return 0;
         case WM_TIMER:
+            if (wparam == kTaskbarResetTimer && app && app->taskbar_list) {
+                KillTimer(hwnd, kTaskbarResetTimer);
+                app->taskbar_list->SetProgressState(hwnd, TBPF_NOPROGRESS);
+                return 0;
+            }
             if (app && wparam == kBackendRecoveryTimerId) {
                 AttemptBackendRecovery(*app);
                 return 0;
@@ -3135,21 +3726,50 @@ LRESULT CALLBACK MainWndProc(HWND hwnd, UINT msg, WPARAM wparam, LPARAM lparam) 
             }
             return 0;
         }
-        case WM_APP_UPDATE_PROGRESS: {
-            auto* payload = reinterpret_cast<std::string*>(lparam);
-            if (payload && app && app->webview) {
-                const std::string script = "window.__fwNativeEvent && window.__fwNativeEvent('update_progress',JSON.parse(" + JsonEscape(*payload) + "));";
-                app->webview->ExecuteScript(Utf8ToWide(script).c_str(), nullptr);
+        case WM_APP_NATIVE_TASK: {
+            auto* event = reinterpret_cast<NativeTaskEvent*>(lparam);
+            if (event && app) {
+                if (app->taskbar_list && app->hwnd && event->task.state == "failed") {
+                    KillTimer(app->hwnd, kTaskbarResetTimer);
+                    app->taskbar_list->SetProgressState(app->hwnd, TBPF_ERROR);
+                    SetTimer(app->hwnd, kTaskbarResetTimer, 2500, nullptr);
+                } else {
+                    UpdateTaskbarProgress(*app);
+                }
+                NotifyNativeTask(*app, *event);
             }
-            delete payload;
-            return 0;
-        }
-        case WM_APP_UPDATE_WORK_DONE: {
-            auto* result = reinterpret_cast<UpdateWorkResult*>(lparam);
-            if (app && app->update_worker.joinable()) app->update_worker.join();
-            if (app) app->update_busy.store(false);
-            if (result && app) ResolveJsBridgeCall(*app, result->call_id, result->ok, result->payload);
-            delete result;
+            if (event && app && app->webview) {
+                JsonValue task = JsonValue::MakeObject();
+                task.obj_val["task_id"] = JsonValue::MakeString(event->task.id);
+                task.obj_val["kind"] = JsonValue::MakeString(event->task.kind);
+                task.obj_val["state"] = JsonValue::MakeString(event->task.state);
+                task.obj_val["phase"] = JsonValue::MakeString(event->task.phase);
+                task.obj_val["completed"] = JsonValue::MakeInt(static_cast<int64_t>(event->task.completed));
+                task.obj_val["total"] = JsonValue::MakeInt(static_cast<int64_t>(event->task.total));
+                task.obj_val["message"] = JsonValue::MakeString(event->task.message);
+                task.obj_val["cancellable"] = JsonValue::MakeBool(event->task.cancellable);
+                const std::string serialized = JsonSerialize(task);
+                const std::string script = "window.__fwNativeEvent && window.__fwNativeEvent('native_task',JSON.parse(" + JsonEscape(serialized) + "));";
+                app->webview->ExecuteScript(Utf8ToWide(script).c_str(), nullptr);
+                if (event->task.kind == "update" && !event->task.phase.empty()) {
+                    JsonValue progress = JsonValue::MakeObject();
+                    progress.obj_val["state"] = JsonValue::MakeString(event->task.phase);
+                    progress.obj_val["received"] = JsonValue::MakeInt(static_cast<int64_t>(event->task.completed));
+                    progress.obj_val["total"] = JsonValue::MakeInt(static_cast<int64_t>(event->task.total));
+                    progress.obj_val["message"] = JsonValue::MakeString(event->task.message);
+                    const std::string updateScript = "window.__fwNativeEvent && window.__fwNativeEvent('update_progress',JSON.parse(" + JsonEscape(JsonSerialize(progress)) + "));";
+                    app->webview->ExecuteScript(Utf8ToWide(updateScript).c_str(), nullptr);
+                }
+                if (event->has_result && event->call_id > 0) {
+                    ResolveJsBridgeCall(*app, event->call_id, event->ok, event->result);
+                }
+                if (event->task.kind == "update" &&
+                    (event->task.state == "completed" || event->task.state == "failed" || event->task.state == "cancelled")) {
+                    app->update_busy.store(false);
+                    app->update_task_id.clear();
+                }
+            }
+            delete event;
             return 0;
         }
         case WM_APP_UPDATE_ACK: {
@@ -3227,11 +3847,10 @@ LRESULT CALLBACK MainWndProc(HWND hwnd, UINT msg, WPARAM wparam, LPARAM lparam) 
                 KillTimer(hwnd, kBackendReadinessTimerId);
                 KillTimer(hwnd, kBackendHealthPollTimerId);
                 app->update_cancelled.store(true);
-                if (app->update_worker.joinable()) app->update_worker.join();
-                MSG updateMessage{};
-                while (PeekMessageW(&updateMessage, hwnd, WM_APP_UPDATE_WORK_DONE, WM_APP_UPDATE_PROGRESS, PM_REMOVE)) {
-                    if (updateMessage.message == WM_APP_UPDATE_PROGRESS) delete reinterpret_cast<std::string*>(updateMessage.lParam);
-                    else delete reinterpret_cast<UpdateWorkResult*>(updateMessage.lParam);
+                if (app->task_manager) app->task_manager->Shutdown(true);
+                MSG taskMessage{};
+                while (PeekMessageW(&taskMessage, hwnd, WM_APP_NATIVE_TASK, WM_APP_NATIVE_TASK, PM_REMOVE)) {
+                    delete reinterpret_cast<NativeTaskEvent*>(taskMessage.lParam);
                 }
                 if (app->job_object) {
                     CloseHandle(app->job_object);
@@ -3387,7 +4006,7 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int) {
         return 0;
     }
 
-    HANDLE singleInstanceMutex = CreateMutexW(nullptr, FALSE, L"Local\\FirewallMigrationTool_SingleInstance");
+    HANDLE singleInstanceMutex = CreateMutexW(nullptr, FALSE, FWMIGRATE_SINGLE_INSTANCE_MUTEX);
     if (singleInstanceMutex && GetLastError() == ERROR_ALREADY_EXISTS) {
         HWND existing = FindWindowW(kWindowClassName, nullptr);
         if (existing) {
@@ -3470,6 +4089,16 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int) {
         if (singleInstanceMutex) CloseHandle(singleInstanceMutex);
         CoUninitialize();
         return 1;
+    }
+
+    app.task_manager = std::make_unique<NativeTaskManager>([&app](NativeTaskEvent event) {
+        if (!app.hwnd) return;
+        auto* payload = new NativeTaskEvent(std::move(event));
+        if (!PostMessageW(app.hwnd, WM_APP_NATIVE_TASK, 0, reinterpret_cast<LPARAM>(payload))) delete payload;
+    });
+    if (SUCCEEDED(CoCreateInstance(CLSID_TaskbarList, nullptr, CLSCTX_INPROC_SERVER,
+        IID_PPV_ARGS(app.taskbar_list.GetAddressOf()))) && FAILED(app.taskbar_list->HrInit())) {
+        app.taskbar_list.Reset();
     }
 
     ApplyDwmDarkMode(app.hwnd);

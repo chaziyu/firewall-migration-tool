@@ -20,13 +20,13 @@ _LOGGER = logging.getLogger(__name__)
 _SUPPORTED_VENDORS = frozenset({"fortigate", "palo_alto"})
 
 
-def _parse_simulator_json():
+def _parse_simulator_json(*, supported_vendors: frozenset[str] = _SUPPORTED_VENDORS):
     payload = request.get_json(silent=True, cache=False)
     if not isinstance(payload, dict):
         raise ValueError("Simulator request must be a JSON object")
     vendor = str(payload.get("source_vendor") or "").strip().lower()
-    if vendor not in _SUPPORTED_VENDORS:
-        raise ValueError("Simulators support fortigate and palo_alto only")
+    if vendor not in supported_vendors:
+        raise ValueError(f"This diagnostic supports {', '.join(sorted(supported_vendors))} only")
     entry = analyze_request_source(payload, vendor, use_cache=True)
     return vendor, entry, payload
 
@@ -34,6 +34,8 @@ def _parse_simulator_json():
 def _extract_config(vendor: str, entry):
     if vendor == "fortigate":
         return entry.analysis.extracted.config
+    if vendor == "juniper_srx":
+        return entry.analysis.config
     return entry.analysis.config
 
 
@@ -138,20 +140,33 @@ def register_simulator_routes(app) -> None:
     @app.route("/api/source/route-lookup", methods=["POST"])
     def source_route_lookup():
         try:
-            vendor, entry, payload = _parse_simulator_json()
+            vendor, entry, payload = _parse_simulator_json(
+                supported_vendors=frozenset({"fortigate", "palo_alto", "juniper_srx"})
+            )
             cfg = _extract_config(vendor, entry)
             dest_ip = str(payload.get("dest_ip") or "")
             if vendor == "fortigate":
                 from fwmigrate.source_reporting.route_lookup import lookup_fortigate_route
 
                 result = lookup_fortigate_route(cfg, dest_ip, vdom=payload.get("vdom"))
-            else:
+            elif vendor == "palo_alto":
                 from fwmigrate.source_reporting.route_lookup import lookup_paloalto_route
 
                 result = lookup_paloalto_route(
                     cfg,
                     dest_ip,
                     virtual_router=str(payload.get("virtual_router") or "all"),
+                )
+            else:
+                from fwmigrate.source_reporting.juniper_route_lookup import lookup_juniper_configured_routes
+
+                result = lookup_juniper_configured_routes(
+                    cfg,
+                    dest_ip,
+                    routing_instance=payload.get("routing_instance"),
+                    inactive_hierarchies=tuple(
+                        entry.analysis.derived.inheritance_view.get("inactive_hierarchies", ())
+                    ),
                 )
             return jsonify({"success": True, **result})
         except ConfigurationDecodeError:
@@ -227,8 +242,8 @@ def register_simulator_routes(app) -> None:
                     raise ValueError("Config diff request must be multipart form data or JSON")
 
             vendor = str(payload.get("source_vendor") or "").strip().lower()
-            if vendor not in _SUPPORTED_VENDORS:
-                raise ValueError("Config diff supports fortigate and palo_alto only")
+            if vendor not in _SUPPORTED_VENDORS | {"juniper_srx"}:
+                raise ValueError("Config diff supports fortigate, palo_alto, and juniper_srx only")
 
             before_entry = analyze_request_source(payload, vendor, use_cache=True)
             after_analysis, after_name = _analyze_comparison_source(vendor)
@@ -243,12 +258,21 @@ def register_simulator_routes(app) -> None:
                     before_name=before_name,
                     after_name=after_name,
                 )
-            else:
+            elif vendor == "palo_alto":
                 from fwmigrate.source_reporting.config_diff import diff_paloalto_configs
 
                 result = diff_paloalto_configs(
                     before_entry.analysis.config,
                     after_analysis.config,
+                    before_name=before_name,
+                    after_name=after_name,
+                )
+            else:
+                from fwmigrate.source_reporting.juniper_config_diff import diff_juniper_configs
+
+                result = diff_juniper_configs(
+                    before_entry.analysis,
+                    after_analysis,
                     before_name=before_name,
                     after_name=after_name,
                 )

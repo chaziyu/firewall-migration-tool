@@ -31,6 +31,9 @@ class ResolvedAddressReference(BaseModel):
     resolved_members: List[str] = Field(default_factory=list)
     has_cycle: bool = False
     is_unresolved: bool = False
+    resolution_status: str = "RESOLVED"
+    reason: Optional[str] = None
+    candidate_target_paths: List[str] = Field(default_factory=list)
 
 
 BUILTIN_ADDRESS_KEYWORDS = {
@@ -50,9 +53,16 @@ class JuniperReferenceResolver:
         self.unverified_applications: Set[str] = set()
         # Precompute zone -> address book attachment map
         self.zone_to_book: Dict[str, str] = {}
+        self.zone_to_books: Dict[str, List[str]] = {}
+        self.legacy_books_by_zone: Dict[str, str] = {}
         for book_name, book in self.context.address_books.items():
+            if book.source_attributes.get("legacy_zone_local"):
+                zone = str(book.source_attributes.get("legacy_zone") or book.name.removeprefix("zone-local:"))
+                self.legacy_books_by_zone[zone] = book_name
+                continue
             for z in book.attached_zones:
-                self.zone_to_book[z] = book_name
+                self.zone_to_books.setdefault(z, []).append(book_name)
+                self.zone_to_book.setdefault(z, book_name)
 
     def resolve_policy_source(
         self, from_zone: Optional[str], reference: str
@@ -87,17 +97,68 @@ class JuniperReferenceResolver:
                 builtin_type=ref_lower,
             )
 
-        # 1. Search attached/zone book if zone is known
+        # 1. Search a modern attached address book before the global book.
         if zone:
-            # Check attached book
-            attached_book_name = self.zone_to_book.get(zone)
-            if zone in self.context.zones and attached_book_name and attached_book_name in self.context.address_books:
-                res = self._resolve_in_book(attached_book_name, reference)
+            attached_books = self.zone_to_books.get(zone, ())
+            if zone in self.context.zones and len(attached_books) > 1:
+                candidates = [self._resolve_in_book(book_name, reference) for book_name in attached_books]
+                candidates = [candidate for candidate in candidates if not candidate.is_unresolved]
+                paths = [path for candidate in candidates
+                         if (path := self._address_candidate_path(candidate))]
+                return ResolvedAddressReference(
+                    name=reference, original_name=reference, address_book="unknown",
+                    is_unresolved=True, resolution_status="AMBIGUOUS",
+                    reason=f"Zone {zone} has multiple attached address books; the source does not identify a unique lookup scope.",
+                    candidate_target_paths=paths,
+                )
+            if zone in self.context.zones and attached_books:
+                res = self._resolve_in_book(attached_books[0], reference)
                 if not res.is_unresolved:
+                    legacy_name = self.legacy_books_by_zone.get(zone)
+                    legacy_candidate = self._resolve_in_book(legacy_name, reference) if legacy_name else None
+                    legacy_path = (self._address_candidate_path(legacy_candidate)
+                                   if legacy_candidate and not legacy_candidate.is_unresolved else None)
+                    attached_path = self._address_candidate_path(res)
+                    if legacy_path and attached_path:
+                        return ResolvedAddressReference(
+                            name=reference, original_name=reference, address_book="unknown",
+                            is_unresolved=True, resolution_status="AMBIGUOUS",
+                            reason="The reference exists in both legacy zone-local and modern attached books; source release is unknown.",
+                            candidate_target_paths=[legacy_path, attached_path],
+                        )
                     return res
 
-        # 2. Fallback to global address book
+        # Legacy zone-local books were removed in Junos 12.1. The source
+        # configuration often does not include the installed release, so a
+        # unique legacy-only match is retained as a candidate and explicitly
+        # marked unverified. It must not be used as a decisive match.
+        legacy = None
+        if zone and zone in self.context.zones:
+            legacy_book_name = self.legacy_books_by_zone.get(zone)
+            if legacy_book_name:
+                legacy = self._resolve_in_book(legacy_book_name, reference)
+                if legacy.is_unresolved:
+                    legacy = None
+
+        # 2. Global is the valid fallback in modern address-book syntax.
         res = self._resolve_in_book("global", reference)
+        if legacy is not None and not res.is_unresolved:
+            legacy_path = self._address_candidate_path(legacy)
+            global_path = self._address_candidate_path(res)
+            if legacy_path and global_path and legacy_path != global_path:
+                return ResolvedAddressReference(
+                    name=reference, original_name=reference, address_book="unknown",
+                    is_unresolved=True, resolution_status="AMBIGUOUS",
+                    reason="The same reference exists in both a legacy zone-local and global address book; source release is unknown.",
+                    candidate_target_paths=[legacy_path, global_path],
+                )
+        if legacy is not None:
+            legacy.is_unresolved = True
+            legacy.resolution_status = "UNVERIFIED"
+            legacy.reason = "Legacy zone-local address-book syntax is release-dependent; the source release is unknown."
+            legacy_path = self._address_candidate_path(legacy)
+            legacy.candidate_target_paths = [legacy_path] if legacy_path else []
+            return legacy
         if not res.is_unresolved:
             return res
 
@@ -107,7 +168,22 @@ class JuniperReferenceResolver:
             original_name=reference,
             address_book="unknown",
             is_unresolved=True,
+            resolution_status="UNRESOLVED",
         )
+
+    def _address_candidate_path(self, result: ResolvedAddressReference) -> Optional[str]:
+        source_book = self.context.address_books.get(result.address_book)
+        legacy_zone = (source_book.source_attributes.get("legacy_zone")
+                       if source_book and source_book.source_attributes.get("legacy_zone_local") else None)
+        if legacy_zone:
+            kind = "address-set" if result.is_group else "address"
+            return (f"security zones security-zone {legacy_zone} address-book "
+                    f"{kind} {result.original_name}")
+        if result.address is not None:
+            return f"security address-book {result.address_book} address {result.original_name}"
+        if result.address_set is not None or result.is_group:
+            return f"security address-book {result.address_book} address-set {result.original_name}"
+        return None
 
     def _resolve_in_book(
         self, book_name: str, reference: str
@@ -134,6 +210,7 @@ class JuniperReferenceResolver:
                 original_name=reference,
                 address_book=book_name,
                 is_unresolved=True,
+                resolution_status="UNRESOLVED",
             )
 
         # Canonical name handling: prefix context if non-root, and book name if non-global book
@@ -149,26 +226,42 @@ class JuniperReferenceResolver:
             )
 
         # Check address object
-        address_path = ("security", "address-book", book_name, "address", reference)
+        legacy_zone = (str(book.source_attributes.get("legacy_zone") or book.name.removeprefix("zone-local:"))
+                       if book.source_attributes.get("legacy_zone_local") else None)
+        address_path = (("security", "zones", "security-zone", legacy_zone, "address-book", "address", reference)
+                        if legacy_zone else ("security", "address-book", book_name, "address", reference))
         if (reference in book.addresses and self._object_is_effective(book.addresses[reference])
                 and self._explicit_effective(address_path)):
+            candidate_path = self._address_candidate_path(ResolvedAddressReference(
+                name=canonical_name, original_name=reference, address_book=book_name,
+                address=book.addresses[reference],
+            ))
             return ResolvedAddressReference(
                 name=canonical_name,
                 original_name=reference,
                 address_book=book_name,
                 is_group=False,
                 address=book.addresses[reference],
+                candidate_target_paths=[candidate_path] if candidate_path else [],
             )
 
         if self._effective(("security", "address-book", book_name, "address", reference)):
-            return ResolvedAddressReference(name=reference, original_name=reference, address_book=book_name)
+            return ResolvedAddressReference(
+                name=reference, original_name=reference, address_book=book_name,
+                candidate_target_paths=[f"security address-book {book_name} address {reference}"],
+            )
 
         # Check address-set
-        set_path = ("security", "address-book", book_name, "address-set", reference)
+        set_path = (("security", "zones", "security-zone", legacy_zone, "address-book", "address-set", reference)
+                    if legacy_zone else ("security", "address-book", book_name, "address-set", reference))
         if (reference in book.address_sets and self._object_is_effective(book.address_sets[reference])
                 and self._explicit_effective(set_path)):
             aset = book.address_sets[reference]
             members, has_cycle = self.expand_address_set(book, reference)
+            candidate_path = self._address_candidate_path(ResolvedAddressReference(
+                name=canonical_name, original_name=reference, address_book=book_name,
+                is_group=True, address_set=aset,
+            ))
             return ResolvedAddressReference(
                 name=canonical_name,
                 original_name=reference,
@@ -177,16 +270,21 @@ class JuniperReferenceResolver:
                 address_set=aset,
                 resolved_members=members,
                 has_cycle=has_cycle,
+                candidate_target_paths=[candidate_path] if candidate_path else [],
             )
 
         if self._effective(("security", "address-book", book_name, "address-set", reference)):
-            return ResolvedAddressReference(name=reference, original_name=reference, address_book=book_name, is_group=True)
+            return ResolvedAddressReference(
+                name=reference, original_name=reference, address_book=book_name, is_group=True,
+                candidate_target_paths=[f"security address-book {book_name} address-set {reference}"],
+            )
 
         return ResolvedAddressReference(
             name=reference,
             original_name=reference,
             address_book=book_name,
             is_unresolved=True,
+            resolution_status="UNRESOLVED",
         )
 
     def expand_address_set(
@@ -270,16 +368,16 @@ class JuniperReferenceResolver:
         Check if application/application-set reference exists.
         Returns (is_app, is_app_set, canonical_name).
         """
-        if reference.lower() in ("any", "junos-any"):
+        if reference in ("any", "junos-any"):
             return False, False, "any"
 
-        if reference.lower() in PREDEFINED_APPLICATIONS:
+        if reference in PREDEFINED_APPLICATIONS:
             return True, False, reference
 
-        if reference.lower() in PREDEFINED_APPLICATION_SETS:
+        if reference in PREDEFINED_APPLICATION_SETS:
             return False, True, reference
 
-        if reference.lower().startswith("junos-"):
+        if reference.lower().startswith(("junos-", "junos:")):
             self.unverified_applications.add(reference)
             return False, False, None
 

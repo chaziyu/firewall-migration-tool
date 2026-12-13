@@ -23,7 +23,7 @@ def _section_leaf_path(path: str) -> str:
 
 
 def _dependency_belongs_to_section(dependency: Any, section: SourceSectionResult) -> bool:
-    if dependency.result != "UNRESOLVED":
+    if dependency.result not in {"UNRESOLVED", "AMBIGUOUS", "UNVERIFIED", "VERSION_UNSUPPORTED"}:
         return False
     if (dependency.source_context or None) != (section.source_context or None):
         return False

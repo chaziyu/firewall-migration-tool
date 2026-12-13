@@ -36,23 +36,32 @@ def handle_address_book_command(cmd: JunosCommand, context: JuniperContextConfig
     if toks[1].lower() != "security":
         return False
 
-    # Legacy zone-local address-book syntax is outside the selected Junos
-    # address-book reference. Preserve it without inventing a named book.
+    # Keep historical zone-local syntax typed under a stable internal identity.
+    # It is not used for reference resolution until the source release is known,
+    # because Juniper documents that the form was removed in later releases.
     if len(toks) >= 6 and toks[2].lower() == "zones" and toks[3].lower() == "security-zone":
         zone_name = toks[4]
         if toks[5].lower() == "address-book":
-            context.source_attributes.setdefault("legacy_zone_address_book", []).append(
-                sanitize_source_attributes(
-                    {
-                        "zone": zone_name,
-                        "tokens": sanitize_tokens(toks[5:]),
-                        "raw": cmd.raw_sanitized,
-                    }
-                )
+            book_name = f"zone-local:{zone_name}"
+            book = context.address_books.setdefault(
+                book_name,
+                JuniperAddressBook(name=book_name, attached_zones=[zone_name]),
             )
+            book.source_attributes.update({
+                "legacy_zone_local": True,
+                "source_hierarchy": f"security zones security-zone {zone_name} address-book",
+                "release_compatibility": "unverified; preserved for review",
+            })
+            book.provenance = JuniperSourceProvenance(
+                kind=JuniperProvenanceKind.INHERITED_GROUP if cmd.source_group else JuniperProvenanceKind.LOCAL,
+                context=context.context,
+                group_name=cmd.source_group,
+            )
+            _parse_address_book_body(cmd, toks[6:], book, zone_name=zone_name)
             cmd.consumed = True
             cmd.handler = "address_book"
-            cmd.extraction_status = ExtractionStatus.SOURCE_ONLY
+            if cmd.extraction_status == ExtractionStatus.EXTRACTED:
+                cmd.extraction_status = ExtractionStatus.SOURCE_ONLY
             cmd.requires_manual_review = True
             return True
         return False

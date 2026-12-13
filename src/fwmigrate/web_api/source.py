@@ -541,8 +541,8 @@ def register_source_routes(app, collector_registry=None) -> None:
             if not isinstance(payload, dict):
                 return jsonify({'success': False, 'error': 'Where-used request must be a JSON object'}), 400
             vendor = (forced_vendor or payload.get('source_vendor') or '').strip().lower()
-            if vendor not in {'fortigate', 'palo_alto'}:
-                return jsonify({'success': False, 'error': 'Where-used search supports fortigate and palo_alto only'}), 400
+            if vendor not in {'fortigate', 'palo_alto', 'juniper_srx'}:
+                return jsonify({'success': False, 'error': 'Where-used search supports fortigate, palo_alto, and juniper_srx only'}), 400
             query = payload.get('query')
             if not isinstance(query, str) or not query.strip():
                 return jsonify({'success': False, 'error': 'Search query is required'}), 400
@@ -551,10 +551,14 @@ def register_source_routes(app, collector_registry=None) -> None:
                 from fwmigrate.vendors.fortigate.where_used import search_fortigate_where_used
 
                 result = search_fortigate_where_used(entry.analysis.extracted.config, query)
-            else:
+            elif vendor == 'palo_alto':
                 from fwmigrate.vendors.palo_alto.where_used import search_paloalto_where_used
 
                 result = search_paloalto_where_used(entry.analysis.config, query)
+            else:
+                from fwmigrate.vendors.juniper_srx.where_used import search_juniper_where_used
+
+                result = search_juniper_where_used(entry.analysis, query)
             return jsonify({'success': True, **result})
         except SourceCacheExpiredError:
             raise
@@ -571,7 +575,7 @@ def register_source_routes(app, collector_registry=None) -> None:
 
     @app.route('/api/source/where-used', methods=['POST'])
     def source_where_used():
-        """Search IPv4/CIDR/object references across FortiGate or PAN-OS source state."""
+        """Search source objects and references across supported vendor source state."""
         return _run_where_used()
 
     @app.route('/api/fg/where-used', methods=['POST'])

@@ -91,7 +91,8 @@ def _unresolved_reference_row(item: Any) -> dict[str, Any]:
             "source_path": item.source_path, "source_object": item.source_object,
             "source_field": item.source_field, "reference": item.reference,
             "expected_type": item.expected_type, "resolution": item.result,
-            "reason": item.notes or item.reason}
+            "reason": item.notes or item.reason,
+            "candidate_target_paths": item.candidate_target_paths}
 
 
 def _context_scope(context: Any) -> str:
@@ -811,7 +812,7 @@ def export_juniper_excel(
                 "Effective Objects": views.effective_objects,
                 "Review Required": result.review_required,
                 "Unresolved References": tuple(_unresolved_reference_row(item) for item in views.dependencies
-                                               if item.result == "UNRESOLVED")}
+                                               if item.result in {"UNRESOLVED", "AMBIGUOUS", "UNVERIFIED", "VERSION_UNSUPPORTED"})}
         inventory_by_path = {item.source_path: item for item in result.inventory_items}
         def additional_rows():
             for context in result.config.iter_contexts():
@@ -853,7 +854,8 @@ def export_juniper_excel(
                 for issue in result.validation.issues:
                     append_report_row(sheet, (issue.code, issue.severity, issue.category, issue.message, issue.context_type,
                                   issue.context, issue.source_path, issue.object_type, issue.object_name,
-                                  issue.field, issue.reference, issue.expected_type))
+                                  issue.field, issue.reference, issue.expected_type, issue.resolution_status,
+                                  issue.candidate_target_paths))
                 continue
             if name == "Extraction Coverage":
                 append_report_row(sheet, SHEET_HEADERS[name])
@@ -895,7 +897,8 @@ def export_juniper_excel(
                                            for context in result.config.iter_contexts()) or None),
                       ("Source File", source_name), ("Source Format", result.source_format)),
             validation=(("Errors", len(result.validation.errors)), ("Warnings", len(result.validation.warnings)),
-                        ("Unresolved References", sum(item.result == "UNRESOLVED" for item in views.dependencies))),
+                        ("Unresolved References", sum(item.result in {"UNRESOLVED", "AMBIGUOUS", "UNVERIFIED", "VERSION_UNSUPPORTED"}
+                                                       for item in views.dependencies))),
             inventory=((name, workbook[name]._report_row_count - 1, name) for name in SHEET_ORDER
                        if name in workbook.sheetnames and name not in {
                            "Summary", "Review Required", "Validation", "Source Inventory",

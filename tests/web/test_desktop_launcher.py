@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import base64
+import io
+import json
 import sys
 import threading
 from pathlib import Path
@@ -96,6 +98,22 @@ def test_desktop_api_save_file_cancelled(tmp_path: Path) -> None:
     result = api.save_file("fortigate-source-report.xlsx", base64.b64encode(b"abc").decode("ascii"))
     assert result == {"saved": False, "cancelled": True}
     assert list(tmp_path.iterdir()) == []
+
+
+def test_desktop_api_saves_one_time_binary_transfer_atomically(tmp_path: Path) -> None:
+    store = desktop_launcher._DesktopTransferStore()
+    payload = b"PK\x03\x04streamed-xlsx"
+    token = store.register_stream(io.BytesIO(payload), len(payload))
+    target = tmp_path / "streamed.xlsx"
+    api = DesktopApi(_fake_webview(), prefs_path=tmp_path / "prefs.json", transfer_store=store)
+    api.attach_window(_FakeWindow(dialog_result=[str(target)]))
+
+    result = api.save_transfer(token, "report.xlsx")
+
+    assert result["saved"] is True
+    assert target.read_bytes() == payload
+    assert list(tmp_path.glob(".fwmigrate-*.tmp")) == []
+    assert api.save_transfer(token, "report.xlsx")["saved"] is False
 
 
 def test_desktop_api_open_file_remembers_last_folder(tmp_path: Path) -> None:
@@ -699,9 +717,6 @@ def test_resolve_frontend_dist_prefers_env_override(
 
 
 def test_lazy_wsgi_register_desktop_open_requires_token_and_streams(tmp_path: Path) -> None:
-    import io
-    import json
-
     dist_dir = tmp_path / "dist"
     dist_dir.mkdir()
     sample = tmp_path / "large-tsf.zip"
@@ -766,6 +781,82 @@ def test_lazy_wsgi_register_desktop_open_requires_token_and_streams(tmp_path: Pa
     assert get_body == payload
 
     replay_status, _, _ = call("GET", f"/_desktop_open/{tok}")
+    assert replay_status == "404 Not Found"
+
+
+def test_lazy_wsgi_registers_authenticated_bounded_one_time_export_stream(tmp_path: Path) -> None:
+    dist_dir = tmp_path / "dist"
+    dist_dir.mkdir()
+    store = desktop_launcher._DesktopTransferStore()
+    flask_ready = threading.Event()
+    flask_ready.set()
+    wsgi = desktop_launcher._LazyFlaskWSGI(
+        dist_dir,
+        flask_ready,
+        {},
+        transfer_store=store,
+        desktop_token="secret-desktop-token",
+        require_desktop_token=True,
+    )
+
+    def call(
+        method: str,
+        path: str,
+        *,
+        body: bytes = b"",
+        token: str | None = None,
+        size: str | None = None,
+        origin: str | None = "http://127.0.0.1:5050",
+    ):
+        captured: dict[str, object] = {}
+
+        def start_response(status: str, headers: list[tuple[str, str]]) -> None:
+            captured["status"] = status
+            captured["headers"] = {key.lower(): value for key, value in headers}
+
+        environ: dict[str, object] = {
+            "REQUEST_METHOD": method,
+            "PATH_INFO": path,
+            "CONTENT_LENGTH": size if size is not None else str(len(body)),
+            "HTTP_HOST": "127.0.0.1:5050",
+            "wsgi.input": io.BytesIO(body),
+        }
+        if origin is not None:
+            environ["HTTP_ORIGIN"] = origin
+        if token is not None:
+            environ["HTTP_X_DESKTOP_TOKEN"] = token
+        response = b"".join(wsgi(environ, start_response))
+        return str(captured["status"]), captured.get("headers", {}), response
+
+    payload = b"PK\x03\x04" + (b"export" * 150_000)
+    status_missing, _, _ = call("POST", "/_desktop_transfer/register", body=payload)
+    assert status_missing == "403 Forbidden"
+    status_origin, _, _ = call(
+        "POST", "/_desktop_transfer/register", body=payload,
+        token="secret-desktop-token", origin="https://untrusted.example",
+    )
+    assert status_origin == "403 Forbidden"
+    status_large, _, _ = call(
+        "POST", "/_desktop_transfer/register", body=b"",
+        token="secret-desktop-token", size=str(desktop_launcher.MAX_DESKTOP_SAVE_BYTES + 1),
+    )
+    assert status_large == "413 Content Too Large"
+
+    status, headers, response_body = call(
+        "POST", "/_desktop_transfer/register", body=payload,
+        token="secret-desktop-token",
+    )
+    assert status == "201 Created"
+    assert headers["cache-control"] == "no-store"
+    token = json.loads(response_body)["token"]
+    stream_status, stream_headers, streamed = call(
+        "GET", f"/_desktop_transfer/{token}", token="secret-desktop-token",
+    )
+    assert stream_status == "200 OK"
+    assert stream_headers["content-type"] == "application/octet-stream"
+    assert int(stream_headers["content-length"]) == len(payload)
+    assert streamed == payload
+    replay_status, _, _ = call("GET", f"/_desktop_transfer/{token}", token="secret-desktop-token")
     assert replay_status == "404 Not Found"
 
 

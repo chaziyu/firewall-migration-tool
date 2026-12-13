@@ -1,0 +1,240 @@
+{
+  "benchmarks": [
+    {
+      "name": "realistic-1000",
+      "input_bytes": 77310,
+      "input_sha256": "8886c7f40a907af72bab879bf917a534b84da276391f7f199099beb8f529c1e9",
+      "source_lines": 1000,
+      "set_commands": 1000,
+      "legacy": {
+        "analysis_ms_median": 1957.04,
+        "evaluation_ms_median": 426.3,
+        "preview_ms_median": 483.21,
+        "payload_bytes_median": 826071.0,
+        "analysis_ms_min": 1878.98,
+        "analysis_ms_max": 2035.11,
+        "analysis_ms_samples": [
+          2035.11,
+          1878.98
+        ],
+        "evaluation_ms_min": 395.21,
+        "evaluation_ms_max": 457.38,
+        "evaluation_ms_samples": [
+          457.38,
+          395.21
+        ],
+        "preview_ms_min": 481.98,
+        "preview_ms_max": 484.44,
+        "preview_ms_samples": [
+          481.98,
+          484.44
+        ],
+        "peak_memory_bytes_separate_run": 18724654
+      },
+      "optimized": {
+        "analysis_ms_median": 2075.9,
+        "evaluation_ms_median": 422.95,
+        "preview_ms_median": 477.05,
+        "payload_bytes_median": 826071.0,
+        "analysis_ms_min": 2021.4,
+        "analysis_ms_max": 2130.39,
+        "analysis_ms_samples": [
+          2130.39,
+          2021.4
+        ],
+        "evaluation_ms_min": 399.89,
+        "evaluation_ms_max": 446.0,
+        "evaluation_ms_samples": [
+          399.89,
+          446.0
+        ],
+        "preview_ms_min": 441.85,
+        "preview_ms_max": 512.26,
+        "preview_ms_samples": [
+          441.85,
+          512.26
+        ],
+        "peak_memory_bytes_separate_run": 19075617
+      },
+      "payloads_match": true,
+      "payload_sha256_match": true
+    },
+    {
+      "name": "realistic-5000",
+      "input_bytes": 393372,
+      "input_sha256": "2e63c892d337b5d26a580c500f49c0d9dab30512f38dd354a92b0072a437358f",
+      "source_lines": 5000,
+      "set_commands": 5000,
+      "legacy": {
+        "analysis_ms_median": 7675.95,
+        "evaluation_ms_median": 2311.4,
+        "preview_ms_median": 1453.54,
+        "payload_bytes_median": 3859125.0,
+        "analysis_ms_min": 5596.35,
+        "analysis_ms_max": 9755.55,
+        "analysis_ms_samples": [
+          9755.55,
+          5596.35
+        ],
+        "evaluation_ms_min": 1349.5,
+        "evaluation_ms_max": 3273.31,
+        "evaluation_ms_samples": [
+          3273.31,
+          1349.5
+        ],
+        "preview_ms_min": 1233.06,
+        "preview_ms_max": 1674.02,
+        "preview_ms_samples": [
+          1674.02,
+          1233.06
+        ],
+        "peak_memory_bytes_separate_run": 98810987
+      },
+      "optimized": {
+        "analysis_ms_median": 6405.76,
+        "evaluation_ms_median": 1274.19,
+        "preview_ms_median": 1383.99,
+        "payload_bytes_median": 3859125.0,
+        "analysis_ms_min": 4715.62,
+        "analysis_ms_max": 8095.9,
+        "analysis_ms_samples": [
+          8095.9,
+          4715.62
+        ],
+        "evaluation_ms_min": 1115.81,
+        "evaluation_ms_max": 1432.57,
+        "evaluation_ms_samples": [
+          1432.57,
+          1115.81
+        ],
+        "preview_ms_min": 1297.97,
+        "preview_ms_max": 1470.01,
+        "preview_ms_samples": [
+          1470.01,
+          1297.97
+        ],
+        "peak_memory_bytes_separate_run": 100444381
+      },
+      "payloads_match": true,
+      "payload_sha256_match": true
+    },
+    {
+      "name": "realistic-10000",
+      "input_bytes": 789411,
+      "input_sha256": "deb4474631e3db38949f1ab02359d64309ede4da7b6110642a841b86e95851e7",
+      "source_lines": 10000,
+      "set_commands": 10000,
+      "legacy": {
+        "analysis_ms_median": 16300.4,
+        "evaluation_ms_median": 5537.61,
+        "preview_ms_median": 2637.85,
+        "payload_bytes_median": 7652727.0,
+        "analysis_ms_min": 12572.91,
+        "analysis_ms_max": 20027.88,
+        "analysis_ms_samples": [
+          20027.88,
+          12572.91
+        ],
+        "evaluation_ms_min": 3792.21,
+        "evaluation_ms_max": 7283.01,
+        "evaluation_ms_samples": [
+          7283.01,
+          3792.21
+        ],
+        "preview_ms_min": 2405.52,
+        "preview_ms_max": 2870.18,
+        "preview_ms_samples": [
+          2870.18,
+          2405.52
+        ],
+        "peak_memory_bytes_separate_run": 196042511
+      },
+      "optimized": {
+        "analysis_ms_median": 12103.08,
+        "evaluation_ms_median": 3244.53,
+        "preview_ms_median": 2235.05,
+        "payload_bytes_median": 7652727.0,
+        "analysis_ms_min": 11320.36,
+        "analysis_ms_max": 12885.8,
+        "analysis_ms_samples": [
+          12885.8,
+          11320.36
+        ],
+        "evaluation_ms_min": 2783.87,
+        "evaluation_ms_max": 3705.19,
+        "evaluation_ms_samples": [
+          3705.19,
+          2783.87
+        ],
+        "preview_ms_min": 2191.25,
+        "preview_ms_max": 2278.86,
+        "preview_ms_samples": [
+          2278.86,
+          2191.25
+        ],
+        "peak_memory_bytes_separate_run": 199364900
+      },
+      "payloads_match": true,
+      "payload_sha256_match": true
+    },
+    {
+      "name": "realistic-20000",
+      "input_bytes": 1588626,
+      "input_sha256": "ac214fc64e20f1a7bc98b3b337e93788311aecc3a052495d16a9a6cfb1213da5",
+      "source_lines": 20000,
+      "set_commands": 20000,
+      "legacy": {
+        "analysis_ms_median": 36242.53,
+        "evaluation_ms_median": 11605.02,
+        "preview_ms_median": 3749.64,
+        "payload_bytes_median": 14148565.0,
+        "analysis_ms_min": 36181.67,
+        "analysis_ms_max": 36303.39,
+        "analysis_ms_samples": [
+          36303.39,
+          36181.67
+        ],
+        "evaluation_ms_min": 10909.64,
+        "evaluation_ms_max": 12300.4,
+        "evaluation_ms_samples": [
+          12300.4,
+          10909.64
+        ],
+        "preview_ms_min": 3526.23,
+        "preview_ms_max": 3973.06,
+        "preview_ms_samples": [
+          3526.23,
+          3973.06
+        ],
+        "peak_memory_bytes_separate_run": 383658178
+      },
+      "optimized": {
+        "analysis_ms_median": 21316.06,
+        "evaluation_ms_median": 4908.2,
+        "preview_ms_median": 3425.32,
+        "payload_bytes_median": 14148565.0,
+        "analysis_ms_min": 19618.18,
+        "analysis_ms_max": 23013.95,
+        "analysis_ms_samples": [
+          19618.18,
+          23013.95
+        ],
+        "evaluation_ms_min": 4844.8,
+        "evaluation_ms_max": 4971.6,
+        "evaluation_ms_samples": [
+          4844.8,
+          4971.6
+        ],
+        "preview_ms_min": 3298.45,
+        "preview_ms_max": 3552.18,
+        "preview_ms_samples": [
+          3552.18,
+          3298.45
+        ],
+        "peak_memory_bytes_separate_run": 390300350
+      },
+      "payloads_match": true,
+      "payload_sha256_match": true
+    }
+  ]
+}

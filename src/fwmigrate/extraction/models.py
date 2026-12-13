@@ -106,6 +106,7 @@ class DependencyRecord(BaseModel):
     semantic_kind: Optional[str] = None
     resolution_status: Optional[str] = None
     reason: Optional[str] = None
+    candidate_target_paths: list[str] = Field(default_factory=list)
 
 
 class UnsupportedItem(BaseModel):

@@ -10,6 +10,8 @@ Authoritative capability, scope, destination-comparison, and execution reference
 
 All pairs emit `migration_report.json` alongside their target artifacts.
 
+Juniper source extraction and reporting are tracked separately from conversion support. Typed Junos fields, a Web report row, a Where Used relationship, or an Excel row do not establish that a source setting can be converted or simulated. See the [Juniper SRX source support matrix](juniper-source-support-matrix.md) for per-hierarchy evidence and diagnostic limits.
+
 | Source | Target | Pair ID | Target Baseline | Format | Primary Artifacts | Destination Comparison |
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
 | **FortiGate** | **Palo Alto PAN-OS** | `fortigate_to_palo_alto` | PAN-OS 11.1 | `.set` | `palo_alto_config.set` | Optional PAN-OS XML (`REUSE`, `CONFIGURE`, `CREATE`, `BLOCK`) |

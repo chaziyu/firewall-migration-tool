@@ -305,6 +305,8 @@ export type RouteLookupRequest = {
 export type RouteCandidate = {
   vdom?: string
   virtual_router?: string
+  routing_instance?: string
+  context?: string | null
   type: string
   route_name?: string
   destination: string
@@ -316,6 +318,10 @@ export type RouteCandidate = {
   priority?: number
   ad?: number
   metric?: number
+  preference?: number | null
+  next_hop_state?: string
+  effective_state?: string
+  source_path?: string | null
   comment?: string
 }
 
@@ -328,6 +334,9 @@ export type RouteLookupResponse = {
   candidates?: RouteCandidate[]
   active_policy_routes?: number
   virtual_routers?: string[]
+  selection_status?: string
+  routing_instance_filter?: string | null
+  warning?: string
   vdoms?: string[]
   error?: string
 }
@@ -394,6 +403,9 @@ export type ConfigDiffResponse = {
     total: number
   }
   domains: ConfigDiffDomain[]
+  mode?: string
+  warning?: string
+  truncated?: boolean
 }
 
 export type SslToIpsecPolicyRow = {

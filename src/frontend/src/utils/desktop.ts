@@ -6,6 +6,23 @@ export interface DesktopSaveResult {
   error?: string
 }
 
+export interface DesktopTransferResult {
+  token: string
+  size: number
+  error?: string
+}
+
+export interface NativeTaskEvent {
+  task_id: string
+  kind: string
+  state: 'queued' | 'running' | 'completed' | 'failed' | 'cancelled'
+  phase?: string
+  completed?: number
+  total?: number
+  message?: string
+  cancellable?: boolean
+}
+
 export interface DesktopOpenResult {
   selected: boolean
   cancelled?: boolean
@@ -39,6 +56,9 @@ export interface DesktopUpdateCheckResult {
 
 export interface PyWebViewApi {
   startup_trace_enabled?: boolean
+
+  save_transfer?: (token: string, filename: string) => Promise<DesktopSaveResult>
+  cancel_task?: (taskId: string) => Promise<boolean>
   download_file?: (filename: string, contentBase64: string) => Promise<DesktopSaveResult>
   save_file?: (filename: string, contentBase64: string) => Promise<DesktopSaveResult>
   open_file?: (accept?: string) => Promise<DesktopOpenResult>
@@ -73,6 +93,21 @@ export function notifyDesktopBackendReady(): void {
   void api.backend_api_ready().catch(() => undefined)
 }
 
+export function subscribeToNativeTasks(listener: (task: NativeTaskEvent) => void): () => void {
+  const onEvent = (event: Event) => {
+    const detail = (event as CustomEvent<{ name?: string; payload?: NativeTaskEvent }>).detail
+    if (detail?.name === 'native_task' && detail.payload) listener(detail.payload)
+  }
+  window.addEventListener('fw-native-event', onEvent)
+  return () => window.removeEventListener('fw-native-event', onEvent)
+}
+
+export async function cancelNativeTask(taskId: string): Promise<boolean> {
+  const api = getDesktopApi()
+  if (!api?.cancel_task || !taskId) return false
+  return Boolean(await api.cancel_task(taskId))
+}
+
 async function blobToBase64(blob: Blob): Promise<string> {
   const bytes = new Uint8Array(await blob.arrayBuffer())
   const chunks: string[] = []
@@ -83,11 +118,42 @@ async function blobToBase64(blob: Blob): Promise<string> {
   return btoa(chunks.join(''))
 }
 
+function stageDesktopTransfer(blob: Blob): Promise<DesktopTransferResult> {
+  return new Promise((resolve, reject) => {
+    const request = new XMLHttpRequest()
+    request.open('POST', '/_desktop_transfer/register')
+    request.responseType = 'json'
+    request.setRequestHeader('Content-Type', 'application/octet-stream')
+    request.onload = () => {
+      const result = request.response as Partial<DesktopTransferResult> | null
+      if (request.status < 200 || request.status >= 300 || !result || typeof result.token !== 'string') {
+        reject(new Error(result?.error || 'Could not stage desktop export'))
+        return
+      }
+      resolve({ token: result.token, size: Number(result.size) })
+    }
+    request.onerror = () => reject(new Error('Could not stage desktop export'))
+    request.onabort = () => reject(new DOMException('Desktop export cancelled', 'AbortError'))
+    request.send(blob)
+  })
+}
+
 export async function saveBlobWithFallback(
   blob: Blob,
   filename: string,
 ): Promise<{ status: 'saved' | 'cancelled' | 'downloaded'; filename: string; path?: string }> {
   const api = getDesktopApi()
+  if (api?.save_transfer) {
+    const transfer = await stageDesktopTransfer(blob)
+    const result = await api.save_transfer(transfer.token, filename)
+    if (result?.cancelled) return { status: 'cancelled', filename }
+    if (!result?.saved) throw new Error(result?.error || 'Could not save file')
+    return {
+      status: 'saved',
+      filename: result.filename || filename,
+      ...(result.path ? { path: result.path } : {}),
+    }
+  }
   if (api?.save_file || api?.download_file) {
     const contentBase64 = await blobToBase64(blob)
     const result = api.save_file
