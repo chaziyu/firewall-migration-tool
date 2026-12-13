@@ -59,17 +59,53 @@ if errorlevel 1 goto :failed
 
 if exist "src\frontend\dist\index.html" goto :frontend_ready
 
+set "NODE_VERSION=24.22.1"
+if exist ".node-version" (
+    for /f "usebackq tokens=1 delims= " %%V in (".node-version") do set "NODE_VERSION=%%V"
+)
+if /i "%NODE_VERSION:~0,1%"=="v" set "NODE_VERSION=%NODE_VERSION:~1%"
+
+set "NODE_ARCH=win-x64"
+if /i "%PROCESSOR_ARCHITECTURE%"=="ARM64" set "NODE_ARCH=win-arm64"
+if /i "%PROCESSOR_ARCHITEW6432%"=="ARM64" set "NODE_ARCH=win-arm64"
+set "NODE_DIR=%TOOLS_DIR%\node-v%NODE_VERSION%-%NODE_ARCH%"
+
+if exist "%NODE_DIR%\node.exe" if exist "%NODE_DIR%\npm.cmd" (
+    set "PATH=%NODE_DIR%;%PATH%"
+    goto :node_ready
+)
+
 where node >nul 2>&1
-if errorlevel 1 (
-    echo Frontend build ^(src\frontend\dist\index.html^) is missing and Node.js was not found.
-    echo Install Node.js or provide a prebuilt src\frontend\dist folder, then run this file again.
-    goto :failed
-)
+if errorlevel 1 goto :install_node
 where npm >nul 2>&1
+if errorlevel 1 goto :install_node
+node -e "const v=process.versions.node.split('.').map(Number),r='%NODE_VERSION%'.split('.').map(Number);for(let i=0;i<3;i++){if((v[i]||0)>(r[i]||0))process.exit(0);if((v[i]||0)<(r[i]||0))process.exit(1)}process.exit(0)" >nul 2>&1
+if not errorlevel 1 goto :node_ready
+
+:install_node
+
+echo Ensuring isolated Node.js v%NODE_VERSION% (%NODE_ARCH%) in .tools\ ...
+if not exist "%TOOLS_DIR%" mkdir "%TOOLS_DIR%"
+set "NODE_ZIP=%TOOLS_DIR%\node-v%NODE_VERSION%-%NODE_ARCH%.zip"
+set "NODE_URL=https://nodejs.org/dist/v%NODE_VERSION%/node-v%NODE_VERSION%-%NODE_ARCH%.zip"
+powershell -NoProfile -ExecutionPolicy Bypass -Command "$ProgressPreference='SilentlyContinue'; [Net.ServicePointManager]::SecurityProtocol=[Net.SecurityProtocolType]::Tls12; Invoke-WebRequest -Uri '%NODE_URL%' -OutFile '%NODE_ZIP%' -UseBasicParsing; Expand-Archive -Path '%NODE_ZIP%' -DestinationPath '%TOOLS_DIR%' -Force; Remove-Item -Path '%NODE_ZIP%' -Force -ErrorAction SilentlyContinue"
 if errorlevel 1 (
-    echo Frontend build ^(src\frontend\dist\index.html^) is missing and npm was not found.
+    if exist "%NODE_ZIP%" del /f /q "%NODE_ZIP%" >nul 2>&1
+    echo Failed to download or extract isolated Node.js v%NODE_VERSION%.
+    echo Install Node.js ^>= %NODE_VERSION% or provide a prebuilt src\frontend\dist folder, then retry.
     goto :failed
 )
+if not exist "%NODE_DIR%\node.exe" (
+    echo Isolated Node.js executable was not found at "%NODE_DIR%\node.exe".
+    goto :failed
+)
+if not exist "%NODE_DIR%\npm.cmd" (
+    echo Isolated npm was not found at "%NODE_DIR%\npm.cmd".
+    goto :failed
+)
+set "PATH=%NODE_DIR%;%PATH%"
+
+:node_ready
 
 if not exist "src\frontend\node_modules\.bin\vite.cmd" (
     echo Synchronizing frontend dependencies from the lockfile...
