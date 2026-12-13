@@ -3,7 +3,7 @@
 Branch: `codex/desktop-startup-refinement`
 Base / latest `origin/main` checked: `f1f3d38142ad7c97b5309e3c4ae7c8d94dc49bd7` (`v0.0.15`)
 Worktree: `C:\Users\ziyu.cha-c\.codex\worktrees\desktop-startup-refinement\firewall-migration-tool`
-Status: implementation and source/build regressions complete; installed acceptance is blocked by lack of an authorized isolated Windows environment.
+Status: A–K source/build work and L–S offline work are documented; installed acceptance and measured performance are blocked by lack of an authorized isolated Windows environment.
 
 ## Preserved constraints and safety
 
@@ -54,13 +54,13 @@ Status: implementation and source/build regressions complete; installed acceptan
 | `Build Desktop App.bat installer` | PASS — PyInstaller onedir, native launcher/updater and Inno compile |
 | `Build Desktop App (Nuitka).bat fast` | PASS — hybrid Nuitka onedir, native launcher/updater and Inno compile |
 
-Run full architecture/native/security/updater/hosted regression requirements through the repository test suite and build checks; they do not replace the outstanding installed/runtime gates. Final full Python outcome and implementation commit SHA must be added before delivery.
+The A–K source/build run passed the repository regressions; the newer full regression outcome is recorded under Phase S below. Neither replaces the outstanding installed/runtime gates.
 
 ## Commits and next action
 
 - `d75452f2ff5411125b579c64ac7bc5d3c85410f2 fix(frontend): patch audited dev dependencies` — dependency remediation.
 - `495b672c58a55cebd858d3d12e148d1cbd84916f feat(desktop): refine startup readiness and measurement` — startup implementation, tests, trace profiles, audit evidence and this execution record.
-- Final diff check: `git diff --cached --check` passed. Latest `origin/main` still equals the branch base; branch is two local commits ahead and clean after commit.
+- At the A–K checkpoint, the final diff check passed and the branch was two local commits ahead. The L–S follow-up commit and final status are recorded below.
 - Next required external action: provide an authorized isolated Windows VM/test account and approved signed updater test artifacts; then run at least 30 serial warm full-quit samples per identical installed candidate plus the A–J installed acceptance and privacy/security matrices. Until then, keep this branch out of release/merge readiness.
 
 ## Official references verified
@@ -69,3 +69,37 @@ Run full architecture/native/security/updater/hosted regression requirements thr
 - [BrowserProcessExited](https://learn.microsoft.com/en-us/dotnet/api/microsoft.web.webview2.core.corewebview2environment.browserprocessexited?view=webview2-dotnet-1.0.3856.49): process exit indicates WebView2 processes/resources have exited. Cleanup remains bounded and leaves the profile on timeout.
 - [Python 3.14 performance counter](https://docs.python.org/3.14/library/time.html#time.perf_counter) and [Windows QPC](https://learn.microsoft.com/en-us/windows/win32/sysinfo/acquiring-high-resolution-time-stamps): clocks support cross-process correlation on this Windows target.
 - [npm audit](https://docs.npmjs.com/cli/commands/npm-audit/) documents compatible patch remediation and audit output.
+
+## Phase L–S Follow-up
+
+Follow-up status: source-only recovery work and packaging comparisons are complete; installed acceptance and measured performance remain blocked. The explicit Windows checks found no registered Hyper-V VM, Windows Sandbox, VMware `vmrun`, VirtualBox, QEMU, or listed WSL distribution. The host is an HP EliteBook 830 G6. No installation, uninstallation, active-session interruption, or production-path overwrite was performed.
+
+| Phase | Status | Evidence / decision | Blocked evidence |
+|---|---|---|---|
+| L — Installed runtime | BLOCKED | Current PyInstaller and hybrid Nuitka candidate installers built from the same current source/runtime. No installation was attempted on the host because there is no isolated Windows installation. | No baseline installer. No fresh install, launch, offline, upload/extraction/report/Excel, dialogs, full Quit or uninstall acceptance. |
+| M — Startup benchmarks | BLOCKED | Reused `scripts/benchmark_desktop_startup.py`; harness remains ready for serial full-Quit installed runs. | No instrumented baseline candidate pair or authorized install. Zero warm/cold samples, so no p50/p95, absolute/percentage timing, shutdown, process-tree memory/CPU/I/O or failure comparison is available. |
+| N — Profile privacy | PARTIAL | Temporary per-run UDF remains default. Normal shutdown waits for WebView2 `BrowserProcessExited` up to 10s and leaves the profile intact on timeout. | No abandoned-profile sweeper added: without crash/runtime inspection, safe ownership, liveness and reparse-point rules cannot be verified. No synthetic canary or forced-kill/renderer/backend/corruption/disk/update recovery run. Persistent profiles remain rejected. |
+| O — Backend watchdog | PARTIAL; code implemented | Native launcher now tags backend callbacks and trusted requests with generations; stale callbacks/auth handlers are rejected. It reports authenticated capabilities readiness independently of opt-in tracing. A 30s readiness deadline and authenticated WinHTTP `/api/capabilities` probe run away from the WebView2 STA every 15s; three failed probes trigger at most two restarts in 60s with 1s/3s backoff. Each restart gets a new dynamic port and token, aborts old WebView requests, re-registers generation-bound bridge state, reloads the UI, and warns that unfinished operations were interrupted. No operation is replayed. Recovery is disabled during shutdown/update. The probe is loopback-only, no-proxy, time-bounded, and fails closed unless redirects/cookies/authentication are disabled. | C++ compiles in both packaging pipelines; frontend handshake test passes. No live process crash, hung API, repeated-recovery, in-flight task, updater handoff or process-tree test; runtime acceptance is required before enabling this watchdog for release. |
+| P — Measured optimization | BLOCKED | Secure HTTP and temporary profile fallbacks retained. No import, VHM, schedule or native critical-path changes were added from source-only evidence. | Needs installed timing/request-waterfall and first-use measurements. No Virtual Host Mapping prototype because exact-origin/auth/LNA/runtime gates are unavailable. |
+| Q — Signed updater | PARTIAL / BLOCKED | Existing release-manifest test coverage was rerun: `pytest tests/scripts/test_release_manifest.py tests/web/test_web_update_and_chat.py -q` — 21 passed, including generated-key signature/hash negative paths. No production verifier/trust configuration changed. | No approved isolated signing identity/artifacts; no installed signed success/reject/interruption/rollback/relaunch test. |
+| R — Packaging comparison | PARTIAL | Both current installers compiled. PyInstaller installer 35,129,070 B; hybrid Nuitka installer 44,672,805 B (+9,543,735 B, +27.2%). Staged payloads: 84,620,183 B and 93,214,847 B (+8,594,664 B, +10.2%). PyInstaller SHA-256 `FD394956C83B95008361815114E9346E5C5C12968ECA54720DF1FE11DC755D81`; hybrid Nuitka SHA-256 `D4A2EA635F78D2DF2B232EA2F5A3EA694CC4867D3A5746B88625DA5193230BAB`. | These are installer/staging sizes, not installed-size, startup, memory, extraction, or Excel timing results. No packaging default recommendation based on runtime is justified. |
+| S — Final integration | PARTIAL | Latest `origin/main` fetch still equals base `f1f3d381`. Full suite: Python 1,642 passed, 1 skipped, 21 subtests; frontend 175 passed; compileall/Ruff passed; standard and hybrid package builds passed; diff check passed. Existing validated commits preserved. | No merge/push. Merge readiness remains blocked by L–N and Q acceptance gates. |
+
+### Follow-up validation commands
+
+- `.\.venv\Scripts\python.exe -m pytest -q` — 1,642 passed, 1 skipped, 21 subtests passed (249.18s).
+- `.\.venv\Scripts\python.exe -m compileall -q src tests scripts` — passed.
+- `.\.venv\Scripts\ruff.exe check src tests scripts` — passed.
+- `cd src/frontend; npm test` — 175 passed, 0 failures.
+- `cd src/frontend; npm run lint` and `npm run build` — passed in the final frontend check; both packaging scripts also ran the production build.
+- `Build Desktop App.bat installer` and `Build Desktop App (Nuitka).bat fast` — both successful after the final C++ source revision; standard includes six native extensions and hybrid includes 20.
+- Official references checked for [WinHTTP timeouts](https://learn.microsoft.com/en-us/windows/win32/api/winhttp/nf-winhttp-winhttpsettimeouts), [WinHTTP redirect/cookie/auth option flags](https://learn.microsoft.com/en-us/windows/win32/winhttp/option-flags), [WebView2 STA threading](https://learn.microsoft.com/en-us/microsoft-edge/webview2/concepts/threading-model), and [WebView2 document-script removal](https://learn.microsoft.com/en-us/microsoft-edge/webview2/reference/win32/icorewebview2?view=webview2-1.0.1901.177).
+
+### Follow-up commits and gates
+
+- `2f79f6aa4e832c9ec66f8258fc214ca1bfbc58e1 feat(desktop): add bounded backend recovery` — generation-aware authenticated health handshake, timeout/probe recovery, stale callback rejection, recovery warning and frontend handshake test. Python/frontend tests and both latest installer builds passed before this commit.
+- The first native compile exposed a forward-declaration ordering error in the recovery helper; the declaration was corrected and both final C++/installer builds then passed. A final WinHTTP hardening pass also makes the probe fail closed if redirect/cookie/auth suppression cannot be set.
+- The three user-preserved commits remain unchanged: `d75452f`, `495b672`, `d739c86`.
+- This progress update is the remaining documentation-only change. Latest `origin/main` still equals the base; the code commit is local only.
+- Exact current candidate artifacts: `installer/FirewallMigrationTool-Setup-0.0.15-PyInstaller.exe` and `installer/FirewallMigrationTool-Setup-0.0.15-HybridNuitka.exe` (ignored local outputs).
+- Required next authorization/environment: isolated Windows VM or disposable Windows test account and approved test signing identities/artifacts. Then build an instrumentation-equivalent main baseline, install both packaging variants, run the L/N/Q matrices, and collect at least 30 serial warm full-Quit samples per candidate plus separate cold runs. Until then, no installed acceptance or performance improvement is claimed.
