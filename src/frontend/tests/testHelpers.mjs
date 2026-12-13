@@ -148,6 +148,26 @@ export function createSourceReportMocks(hooks, overrides = {}) {
     '../../components/common/DataTable': { DataTable },
     './reportPresentation': presentation,
   }).SourceRowsTable
+  const objectTypes = loadCjs('../src/features/report/objects/objectTypes.ts', {})
+  const objectStyles = new Proxy({}, { get: (_target, property) => String(property) })
+  const ObjectNavigation = loadCjs('../src/features/report/objects/ObjectNavigation.tsx', {
+    react: hooks,
+    'react/jsx-runtime': jsxRuntime,
+    './objectTypes': objectTypes,
+    './ObjectExplorer.module.css': objectStyles,
+  }).ObjectNavigation
+  const ObjectExplorer = loadCjs('../src/features/report/objects/ObjectExplorer.tsx', {
+    react: hooks,
+    'react/jsx-runtime': jsxRuntime,
+    './ObjectNavigation': { ObjectNavigation },
+    './ObjectExplorer.module.css': objectStyles,
+  }).ObjectExplorer
+  const ObjectFilterBar = loadCjs('../src/features/report/objects/ObjectFilterBar.tsx', {
+    react: hooks,
+    'react/jsx-runtime': jsxRuntime,
+    './objectTypes': objectTypes,
+    './ObjectExplorer.module.css': objectStyles,
+  }).ObjectFilterBar
   return {
     react: hooks,
     'react/jsx-runtime': jsxRuntime,
@@ -163,6 +183,10 @@ export function createSourceReportMocks(hooks, overrides = {}) {
     './WhereUsedPanel': { WhereUsedPanel: 'WhereUsedPanel' },
     './SdwanView': { SdwanView: 'SdwanView' },
     './SourceRowsTable': { SourceRowsTable },
+    './objects/objectTypes': objectTypes,
+    './objects/ObjectExplorer': { ObjectExplorer },
+    './objects/ObjectFilterBar': { ObjectFilterBar },
+    './objects/ObjectAnalysisPanel': { ObjectAnalysisPanel: 'ObjectAnalysisPanel' },
     './ValidationFindingsView': validationModule,
     './VpnInspectorView': { VpnInspectorView: 'VpnInspectorView' },
     './SecurityAuditPanel': { PublicExposureCard: 'PublicExposureCard', SecurityAuditPanel: 'SecurityAuditPanel' },
@@ -179,6 +203,7 @@ export function createSourceReportMocks(hooks, overrides = {}) {
     ...overrides,
     '../source/sourceApi': {
       getEvidenceIdentity,
+      fetchObjectAnalysis: async () => ({ results: [] }),
       fetchSecurityAudit: async () => null,
       ...overrides['../source/sourceApi'],
     },

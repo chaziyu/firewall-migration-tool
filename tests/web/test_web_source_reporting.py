@@ -122,6 +122,34 @@ def test_progressive_preview_matches_full_and_restores_expired_source(vendor, fi
     assert initial == full
 
 
+def test_on_demand_address_analysis_is_paged_and_keeps_unknown_coverage_conservative():
+    source = '<config><shared><address>' + ''.join((
+        '<entry name="host"><ip-netmask>192.0.2.10</ip-netmask></entry>',
+        '<entry name="same-host"><ip-range>192.0.2.10-192.0.2.10</ip-range></entry>',
+        '<entry name="network"><ip-netmask>192.0.2.0/24</ip-netmask></entry>',
+    )) + '</address></shared></config>'
+    client = create_app({'TESTING': True}).test_client()
+    base = {'source_vendor': 'palo_alto', 'source': {'vendor': 'palo_alto', 'source_text': source}}
+
+    duplicates = client.post('/api/source-objects/analysis', json={**base, 'analysis_type': 'duplicates'})
+    assert duplicates.status_code == 200
+    findings = duplicates.get_json()['results']
+    assert any(row['duplicate_kind'] == 'equivalent_address_set' for row in findings)
+
+    overlaps = client.post('/api/source-objects/analysis', json={**base, 'analysis_type': 'overlaps', 'limit': 1})
+    assert overlaps.status_code == 200
+    page = overlaps.get_json()
+    assert len(page['results']) == 1 and page['has_more'] is True
+
+    usage = client.post('/api/source-objects/analysis', json={**base, 'analysis_type': 'usage'})
+    assert usage.status_code == 200
+    assert {row['usage_status'] for row in usage.get_json()['results']} == {'unverified'}
+
+    readiness = client.post('/api/source-objects/analysis', json={**base, 'analysis_type': 'migration_readiness'})
+    assert readiness.status_code == 200
+    assert {row['migration_readiness'] for row in readiness.get_json()['results']} == {'unverified'}
+
+
 @pytest.mark.parametrize(("vendor", "fixture"), [
     ("fortigate", "example_fortigate.conf"),
     ("palo_alto", "example_palo_alto.xml"),

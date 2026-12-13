@@ -140,6 +140,19 @@ export function fetchPreviewSection(vendor: SourceVendor, source: SourceEvidence
   return postSourceJson<{ rows: Record<string, unknown>[] }>('/api/preview/section', vendor, source, { section }, options)
 }
 
+export function fetchObjectAnalysis(
+  vendor: SourceVendor,
+  source: SourceEvidence,
+  analysisType: 'duplicates' | 'overlaps' | 'usage' | 'migration_readiness',
+  options: { offset?: number; limit?: number; signal?: AbortSignal } = {},
+) {
+  const { signal, ...pagination } = options
+  return postSourceJson<Record<string, unknown>>(
+    '/api/source-objects/analysis', vendor, source,
+    { analysis_type: analysisType, ...pagination }, { signal },
+  )
+}
+
 export function downloadSourceWorkbook(vendor: SourceVendor, source: SourceEvidence, profile: 'fast' | 'full', signal?: AbortSignal) {
   return postSourceBlob('/api/extract/excel', vendor, source, {
     excel_profile: profile,

@@ -7,6 +7,9 @@ from typing import Any, Iterable
 from pydantic import BaseModel
 
 from .report_values import address_value, policy_nat_entries, policy_nat_review
+from .address_semantics import classify_address
+from ...source_reporting.address_presentation import address_object_id, project_address
+from ...source_reporting.object_relationships import fortigate_address_references, fortigate_group_references
 from .derived import DerivedViews
 from .relationships.references import ReferenceKind, resolve_auth_schemes, resolve_internet_service_name, resolve_scoped_reference, resolve_sdwan_service_sla, resolve_dns_domain_filter_table, index_dns_domain_filter_tables, ReferenceIndex
 from .relationships.managed_switch_topology import port_identity
@@ -543,14 +546,38 @@ def _interface_topology_rows(
     return result
 
 
-def _address_rows(config: FGConfig, issue_index: ValidationIssueIndex) -> list[dict[str, Any]]:
-    return [
-        {
+def _address_rows(config: FGConfig, issue_index: ValidationIssueIndex, fortios_version: str | None = None,
+                  references: dict[str, list[dict[str, Any]]] | None = None) -> list[dict[str, Any]]:
+    rows = []
+    occurrences: dict[tuple[str | None, str, str], int] = defaultdict(int)
+    for item in config.addresses:
+        section = "firewall address6" if item.address_family == "ipv6" else "firewall address"
+        occurrence_key = (item.vdom, section, item.name)
+        occurrence = occurrences.get(occurrence_key, 0)
+        occurrences[occurrence_key] = occurrence + 1
+        semantics = classify_address(item, fortios_version=fortios_version)
+        rows.append({
             "name": item.name,
             "vdom": item.vdom,
             "address_family": item.address_family,
             "type": item.type,
             "value": address_value(item),
+            **project_address(
+                vendor="fortigate",
+                identity=("fortigate", item.vdom, section, item.address_family, item.name, occurrence),
+                name=item.name,
+                scope_id=item.vdom,
+                source_section=section,
+                source_path=None,
+                source_type=item.type,
+                configured_family=item.address_family,
+                semantics=semantics,
+                selector_interface=item.interface,
+                associated_interface=item.associated_interface,
+            ),
+            "incoming_references": (references or {}).get(address_object_id(
+                ("fortigate", item.vdom, section, item.address_family, item.name, occurrence)
+            ), []),
             "selector_interface": item.interface, "country": item.country, "macaddr": item.macaddr,
             "sub_type": item.sub_type, "obj_tag": item.obj_tag, "obj_type": item.obj_type, "tag_type": item.tag_type,
             "associated_interface": item.associated_interface,
@@ -563,9 +590,8 @@ def _address_rows(config: FGConfig, issue_index: ValidationIssueIndex) -> list[d
                     domains=("address", "address6"),
                 )
             ),
-        }
-        for item in config.addresses
-    ]
+        })
+    return rows
 
 
 def build_web_report(
@@ -588,7 +614,8 @@ def build_web_report(
         )[1]["source_inventory"] if extracted else []}
     issue_index = ValidationIssueIndex(validation)
     if detail_section == "addresses":
-        return {"rows": _address_rows(config, issue_index)}
+        version = extracted.source_metadata.fortios_version if extracted else None
+        return {"rows": _address_rows(config, issue_index, version, fortigate_address_references(config, derived.references))}
     vpn_topology = {(item.vdom, item.name): item for item in derived.topology.vpns}
     nat_counts, nat = policy_nat_entries(config, derived)
     vpn_phase2 = {(item.vpn_type, item.vdom, item.name): item for item in derived.vpn.phase2}
@@ -678,15 +705,24 @@ def build_web_report(
             }
         )
 
-    addresses = [] if defer_details else _address_rows(config, issue_index)
+    version = extracted.source_metadata.fortios_version if extracted else None
+    address_references = fortigate_address_references(config, derived.references)
+    addresses = [] if defer_details else _address_rows(config, issue_index, version, address_references)
 
+    address_group_references = fortigate_group_references(config, derived.references)
     address_groups = [
         {
             "name": item.name,
+            "object_id": address_object_id(("fortigate", item.vdom, "firewall addrgrp6" if item.address_family == "ipv6" else "firewall addrgrp", item.address_family, item.name, 0)),
             "vdom": item.vdom,
             "address_family": item.address_family,
             "members": list(item.members) if item.members is not None else None,
             "exclude_members": list(item.exclude_members) if item.exclude_members is not None else None,
+            "exclusion_enabled": str(item.exclude or "").lower() == "enable",
+            "relationship_members": address_group_references.get((item.vdom, item.name, item.address_family), []),
+            "configured_member_count": len(item.members or ()),
+            "resolved_member_count": sum(edge["resolution_status"] == "resolved" for edge in address_group_references.get((item.vdom, item.name, item.address_family), []) if edge["reference_type"] == "group_membership"),
+            "unresolved_member_count": sum(edge["resolution_status"] != "resolved" for edge in address_group_references.get((item.vdom, item.name, item.address_family), []) if edge["reference_type"] == "group_membership"),
             "comment": item.comment,
             "review": _review(
                 _messages(
@@ -810,6 +846,7 @@ def build_web_report(
             {
                 **detail,
                 "policy_id": item.policy_id,
+                "object_id": address_object_id(("fortigate", item.vdom, "firewall policy", item.policy_id, 0)),
                 "name": item.name,
                 "source_name": item.name,
                 "vdom": item.vdom,
@@ -1427,6 +1464,11 @@ def build_web_report(
         else ({}, {})
     )
     meta = extracted.source_metadata if extracted is not None else None
+    address_kind_counts = Counter(
+        classify_address(item, fortios_version=meta.fortios_version if meta else None).address_kind.value
+        for item in config.addresses
+    )
+    address_scope_counts = Counter(str(item.vdom or "<unscoped>") for item in config.addresses)
     source_meta_dict = (
         {
             "fortios_version": meta.fortios_version,
@@ -1451,6 +1493,13 @@ def build_web_report(
             "lifecycle": build_fortigate_lifecycle_card(lifecycle_result),
             "top_level_sections": top_level_sections,
             "objects": _object_counts(config),
+            "address_inventory": {
+                "total": len(config.addresses),
+                "loaded": len(config.addresses),
+                "by_kind": dict(address_kind_counts),
+                "by_scope": dict(address_scope_counts),
+                "completeness": "unknown",
+            },
             "validation": {
                 "issue_count": len(validation_rows),
                 "severity_counts": dict(severity_counts),

@@ -11,6 +11,9 @@ from ..source_model import PANScope, pan_scope_identity
 from ..source_report import PaloAltoSourceResult
 from ..source_accounting import _TYPED_COUNT_FIELDS
 from ..identity import source_identity, source_identity_text
+from ..address_semantics import classify_address
+from ....source_reporting.address_presentation import project_address
+from ....source_reporting.address_presentation import address_object_id
 
 def _scope_id(scope: PANScope | None) -> str:
     return pan_scope_identity(scope) if scope else "<unscoped>"
@@ -284,14 +287,32 @@ def _address_rows(context: _PANExcelContext) -> Iterator[dict[str, Any]]:
     interfaces = address_interface_associations(context.config)
     for item in context.config.addresses:
         variants = [(name, getattr(item, name)) for name in ("ip_netmask", "ip_range", "ip_wildcard", "fqdn") if getattr(item, name) is not None]
+        semantics = classify_address(item)
+        metadata = project_address(
+            vendor="palo_alto",
+            identity=("palo_alto", *source_identity(item)),
+            name=item.name or "",
+            scope_id=_scope_id(item.scope),
+            source_section="address",
+            source_path=item.source_path,
+            source_type=semantics.effective_vendor_type,
+            configured_family=None,
+            semantics=semantics,
+        )
         row = _base(context, item, "address")
-        row.update({"Type": _text(name.replace("_", "-") for name, _ in variants), "Value": _text(value for _, value in variants), "Interface": _text(interfaces.get(source_identity(item)[:4], ())), "Tags": _text(item.tags), "Description": item.description})
+        row.update({"Type": _text(name.replace("_", "-") for name, _ in variants), "Value": _text(value for _, value in variants),
+                    "Address Kind": metadata["address_kind"], "Normalized Value": metadata["normalized_value"],
+                    "Effective Type": metadata["effective_vendor_type"], "Type Origin": metadata["type_origin"],
+                    "Definition Status": metadata["definition_status"], "Resolution Status": metadata["resolution_status"],
+                    "Object ID": metadata["object_id"], "Evidence IDs": _text(metadata["evidence_ids"]),
+                    "Interface": _text(interfaces.get(source_identity(item)[:4], ())), "Tags": _text(item.tags), "Description": item.description})
         yield row
 
 
 def _address_group_rows(context: _PANExcelContext) -> Iterator[dict[str, Any]]:
     for item in context.config.address_groups:
         row = _base(context, item, "address-group")
+        row["Object ID"] = address_object_id(("palo_alto", *source_identity(item)))
         row.update({"Group Type": "static" if item.static_members is not None else "dynamic" if item.dynamic_filter is not None else None,
                     "Static Members": _text(item.static_members), "Dynamic Filter": item.dynamic_filter, "Tags": _text(item.tags), "Description": item.description})
         yield row

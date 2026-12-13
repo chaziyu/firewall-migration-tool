@@ -199,6 +199,14 @@ SHEET_HEADERS: dict[str, tuple[str, ...]] = {
         "Review Reasons",
         "Source Explicit Fields",
         "Additional Settings",
+        "Address Kind",
+        "Normalized Value",
+        "Effective Type",
+        "Type Origin",
+        "Definition Status",
+        "Resolution Status",
+        "Object ID",
+        "Evidence IDs",
     ),
 
     "Address Groups": (
@@ -214,6 +222,7 @@ SHEET_HEADERS: dict[str, tuple[str, ...]] = {
         "Review Reasons",
         "Source Explicit Fields",
         "Additional Settings",
+        "Object ID",
     ),
 
     "Services": (

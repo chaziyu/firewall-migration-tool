@@ -1,4 +1,5 @@
 import { asRecord, safeValue, type ReportRow } from '../reportFormatting.ts'
+import { addressKind } from '../objects/objectTypes.ts'
 
 export const FORTIGATE_CORE_WIFI_SWITCH_TABS = [
   'wireless_wtps',
@@ -119,6 +120,7 @@ export type SubtypeFilter = {
 }
 
 function addressSubtype(row: ReportRow): string {
+  if (typeof row.address_kind === 'string') return addressKind(row)
   const raw = String(row.type ?? row.address_type ?? '').trim().toLowerCase()
   if (!raw) return 'other'
   if (/^(ipmask|subnet|ip-netmask|netmask|cidr|host|ip|ip4|ip6|ip-prefix)$/.test(raw)) return 'subnet'
@@ -149,18 +151,42 @@ export function subtypeFilterTabs(subsectionKey: string, rows: ReportRow[]): Sub
     addresses: {
       subnet: 'Subnet / IP Mask',
       range: 'IP Range',
-      fqdn: 'FQDN',
-      interface_subnet: 'Interface Subnet',
-      wildcard: 'Wildcard / Regex',
+      wildcard: 'Wildcard',
       other: 'Other',
+      ip_host: 'IP Host',
+      ip_subnet: 'IP Subnet',
+      ip_wildcard: 'IP Wildcard',
+      ip_range: 'IP Range',
+      fqdn: 'FQDN',
+      wildcard_fqdn: 'Wildcard FQDN',
+      interface_subnet: 'Interface Subnet',
+      dynamic: 'Dynamic',
+      geography: 'Geography',
+      mac: 'MAC',
+      route_tag: 'Route Tag',
+      special: 'Special',
+      vendor_specific: 'Vendor Specific',
+      unknown: 'Unknown',
     },
     addresses_ipv6: {
       subnet: 'Subnet / Prefix',
       range: 'IP Range',
-      fqdn: 'FQDN',
-      interface_subnet: 'Interface Subnet',
-      wildcard: 'Wildcard / Regex',
+      wildcard: 'Wildcard',
       other: 'Other',
+      ip_host: 'IP Host',
+      ip_subnet: 'IP Subnet',
+      ip_range: 'IP Range',
+      ip_wildcard: 'IP Wildcard',
+      fqdn: 'FQDN',
+      wildcard_fqdn: 'Wildcard FQDN',
+      interface_subnet: 'Interface Subnet',
+      dynamic: 'Dynamic',
+      geography: 'Geography',
+      mac: 'MAC',
+      route_tag: 'Route Tag',
+      special: 'Special',
+      vendor_specific: 'Vendor Specific',
+      unknown: 'Unknown',
     },
     services: {
       tcp_udp: 'TCP / UDP',

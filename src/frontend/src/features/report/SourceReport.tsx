@@ -12,6 +12,10 @@ import { RouteLookupPanel } from './RouteLookupPanel'
 import { PublicExposureCard, SecurityAuditPanel } from './SecurityAuditPanel'
 import { SingletonPropertyGrid } from './SingletonPropertyGrid'
 import { SourceRowsTable } from './SourceRowsTable'
+import { ObjectExplorer } from './objects/ObjectExplorer'
+import { ObjectFilterBar } from './objects/ObjectFilterBar'
+import { ObjectAnalysisPanel } from './objects/ObjectAnalysisPanel'
+import { numericAddressKey } from './objects/objectTypes'
 import { SslToIpsecPanel } from './SslToIpsecPanel'
 import { SdwanView } from './SdwanView'
 import { ValidationReport } from './ValidationFindingsView'
@@ -52,6 +56,7 @@ const VENDOR_DISPLAY_NAMES: Record<string, string> = {
   juniper_srx: 'Juniper SRX Junos',
   checkpoint: 'Check Point',
 }
+const EMPTY_ADDRESS_KINDS: string[] = []
 
 export function SourceReport({
   data,
@@ -142,10 +147,12 @@ export function SourceReport({
   const [scope, setScope] = useState('')
   const [subsectionChoices, setSubsectionChoices] = useState<Record<string, string>>({})
   const [subtypeChoices, setSubtypeChoices] = useState<Record<string, string>>({})
+  const [addressFilters, setAddressFilters] = useState<Record<string, string[]>>({})
   const [showEmptyTabs, setShowEmptyTabs] = useState<Record<string, boolean>>({})
   const [wrapRows, setWrapRows] = useState(false)
   const [selectedRow, setSelectedRow] = useState<Finding | null>(null)
   const [pendingUserGroupTarget, setPendingUserGroupTarget] = useState<{ name: string; vdom: string } | null>(null)
+  const [pendingObjectTarget, setPendingObjectTarget] = useState<{ objectId: string; section: string; sourceIdentity: string } | null>(null)
   const validationRows = useMemo(() => asRows(sectionsData.validation), [sectionsData.validation])
   const counts = useMemo(() => reportCounts(data), [data])
   const errorCount = counts.errors
@@ -283,6 +290,9 @@ export function SourceReport({
   const subsectionRows = unifiedInterfaces ? unifiedRows : subsection?.rows ?? EMPTY_ROWS
   const subtypeTabs = useMemo(() => subtypeFilterTabs(activeObjectSection, subsectionRows), [activeObjectSection, subsectionRows])
   const activeSubtype = subtypeTabs.some((item) => item.id === subtypeChoices[activeObjectSection]) ? subtypeChoices[activeObjectSection] : 'all'
+  const isAddressSection = activeObjectSection === 'addresses' || activeObjectSection === 'addresses_ipv6'
+  const addressFilterKey = `${sourceIdentity}:${activeObjectSection}`
+  const activeAddressKinds = addressFilters[addressFilterKey] ?? EMPTY_ADDRESS_KINDS
   const scopes = useMemo(() => {
     const rowsForScope = activeSection === 'Diagnostics & Coverage'
       ? [subsectionRows]
@@ -353,7 +363,8 @@ export function SourceReport({
         && row.name === pendingUserGroupTarget.name && row.vdom === pendingUserGroupTarget.vdom) return true
       if (effectiveScope && String(row.scope ?? row.vdom ?? '') !== effectiveScope) return false
       if (!unifiedInterfaces && activeObjectSection && row['Source section'] !== activeObjectSection) return false
-      if (!unifiedInterfaces && activeSubtype !== 'all' && rowSubtypeId(activeObjectSection, row) !== activeSubtype) return false
+      if (isAddressSection && activeAddressKinds.length && !activeAddressKinds.includes(rowSubtypeId(activeObjectSection, row))) return false
+      if (!isAddressSection && !unifiedInterfaces && activeSubtype !== 'all' && rowSubtypeId(activeObjectSection, row) !== activeSubtype) return false
       return unifiedInterfaces || matchesSearch(row)
     })
     const compareRows = (left: Finding, right: Finding) => {
@@ -366,6 +377,11 @@ export function SourceReport({
       }
       const aValue = valueFor(left)
       const bValue = valueFor(right)
+      if (isAddressSection && (sortCol === 'normalized_value' || sortCol === 'value')) {
+        const aIp = numericAddressKey(aValue)
+        const bIp = numericAddressKey(bValue)
+        if (aIp && bIp) return (aIp.version - bIp.version || (aIp.value < bIp.value ? -1 : aIp.value > bIp.value ? 1 : 0)) * direction
+      }
       const aNumber = aValue === '' ? Number.NaN : Number(aValue)
       const bNumber = bValue === '' ? Number.NaN : Number(bValue)
       return !Number.isNaN(aNumber) && !Number.isNaN(bNumber)
@@ -384,7 +400,7 @@ export function SourceReport({
       rows.sort(compareRows)
     }
     return rows
-  }, [subsectionRows, effectiveScope, activeObjectSection, activeSection, activeSubtype, deferredSearch, searchCol, sortCol, sortAsc, columns, unifiedInterfaces, pendingUserGroupTarget, collapsedTopologyIds])
+  }, [subsectionRows, effectiveScope, activeObjectSection, activeSection, activeSubtype, activeAddressKinds, isAddressSection, deferredSearch, searchCol, sortCol, sortAsc, columns, unifiedInterfaces, pendingUserGroupTarget, collapsedTopologyIds])
   const topologyParents = subsectionRows.filter((row) => Number(row.topology_child_count ?? 0) > 0)
   const allTopologyCollapsed = topologyParents.length > 0 && topologyParents.every((row) => collapsedTopologyIds.has(topologyRowIdentity(row, subsectionRows.indexOf(row))))
   function toggleTopology(id: string) {
@@ -567,6 +583,32 @@ export function SourceReport({
     : -1
   const selectedIndex = pendingTargetIndex >= 0 ? pendingTargetIndex : selectedRow ? filteredRows.indexOf(selectedRow) : -1
   const currentSelected = selectedIndex >= 0 ? selectedRow : unifiedInterfaces && selectedRow && subsectionRows.includes(selectedRow) ? selectedRow : null
+  useEffect(() => {
+    if (!pendingObjectTarget || pendingObjectTarget.sourceIdentity !== sourceIdentity) return
+    const target = sections.find((section) => section.label === 'Objects')?.subsections
+      .find((item) => item.key === pendingObjectTarget.section)?.rows
+      .find((row) => row.object_id === pendingObjectTarget.objectId)
+    if (target) {
+      // Apply the queued navigation after the deferred section data arrives.
+      // eslint-disable-next-line react-hooks/set-state-in-effect
+      setSelectedRow(target)
+      setScope(String(target.scope ?? target.vdom ?? ''))
+      setPendingObjectTarget(null)
+    }
+  }, [pendingObjectTarget, sections, sourceIdentity])
+  function navigateToObject(objectId: string, section: string) {
+    const target = sections.find((item) => item.label === 'Objects')?.subsections
+      .find((item) => item.key === section)?.rows
+      .find((row) => row.object_id === objectId)
+    setSourceSection(section, 'Objects')
+    if (target) {
+      setSelectedRow(target)
+      setScope(String(target.scope ?? target.vdom ?? ''))
+      setPendingObjectTarget(null)
+    } else {
+      setPendingObjectTarget({ objectId, section, sourceIdentity })
+    }
+  }
   const selectedGroupTarget = currentSelected
     && data.vendor === 'fortigate'
     && activeObjectSection === 'administrators'
@@ -941,10 +983,16 @@ export function SourceReport({
           sourceEvidence={data.source_evidence}
           sourceKey={data.source_digest || String(data.source_evidence.source_name || data.vendor)}
         />
-      ) : <>
+      ) : ObjectExplorer({
+        enabled: activeSection === 'Objects',
+        items: visibleObjectTabs.map((item) => ({ key: item, label: tabLabel(item), count: tabRawCount(item) ?? 0, empty: tabRawCount(item) === 0 })),
+        activeKey: activeObjectSection,
+        onSelect: (item) => setSourceSection(item),
+        onKeyDown: tabKeyboard,
+        children: <>
         {(visibleObjectTabs.length > 0 || emptyTabCount > 0) && (
           <div className="fw-tablist-row">
-            {!!visibleObjectTabs.length && (
+            {activeSection !== 'Objects' && !!visibleObjectTabs.length && (
               <nav className="report-object-tabs fw-tablist" role="tablist" aria-label="Source subsections" onKeyDown={tabKeyboard}>
                 {visibleObjectTabs.map((item) => {
                   const isEmpty = tabRawCount(item) === 0
@@ -1075,7 +1123,21 @@ export function SourceReport({
               </button>
             </div>
           )}
-          {subtypeTabs.length > 0 && (
+          {isAddressSection && <ObjectFilterBar
+            rows={subsectionRows}
+            selectedKinds={activeAddressKinds}
+            onSelectedKindsChange={(kinds) => {
+              setAddressFilters((current) => ({ ...current, [addressFilterKey]: kinds }))
+              setSelectedRow(null)
+            }}
+            totalCount={Number(asRecord(summary.address_inventory).total ?? (subsectionRows.length + (deferred?.[activeObjectSection] ?? 0)))}
+          />}
+          {isAddressSection && data.source_evidence && (data.vendor === 'fortigate' || data.vendor === 'palo_alto') && <ObjectAnalysisPanel
+            vendor={data.vendor}
+            sourceEvidence={data.source_evidence}
+            onNavigateObject={navigateToObject}
+          />}
+          {!isAddressSection && subtypeTabs.length > 0 && (
             <nav className="fw-subtablist" role="tablist" aria-label="Object type filters" onKeyDown={tabKeyboard}>
               {subtypeTabs.map((sub) => (
                 <button
@@ -1103,7 +1165,7 @@ export function SourceReport({
                   {columns.map((col) => <option key={col} value={col}>{fieldLabel(col)}</option>)}
                 </select>
                 {scopes.length > 0 && <select aria-label="Filter report scope" value={effectiveScope} onChange={(event) => changeScope(event.target.value)}><option value="">All scopes</option>{scopes.map((item) => <option key={item} value={item}>{item}</option>)}</select>}
-                <button type="button" className="filter-clear" disabled={!search && !effectiveScope && !sortCol && searchCol === '__all__'} onClick={() => { updateView({ search: '', searchCol: '__all__', sortCol: null }); changeScope('') }}>Clear filters</button>
+                <button type="button" className="filter-clear" disabled={!search && !effectiveScope && !sortCol && searchCol === '__all__' && !activeAddressKinds.length} onClick={() => { updateView({ search: '', searchCol: '__all__', sortCol: null }); changeScope(''); setAddressFilters((current) => ({ ...current, [addressFilterKey]: [] })) }}>Clear filters</button>
               </div>
               <div className="fw-table-toolbar-right">
                 {unifiedInterfaces && topologyParents.length > 0 && <button type="button" className="secondary-button button-compact" onClick={() => setCollapsedTopologyState({ key: topologyStateKey, ids: allTopologyCollapsed ? new Set() : new Set(topologyParents.map((row) => topologyRowIdentity(row, subsectionRows.indexOf(row)))) })}>{allTopologyCollapsed ? 'Expand All' : 'Collapse All'}</button>}
@@ -1155,12 +1217,13 @@ export function SourceReport({
                 onToggleTopology={toggleTopology}
                 onSelect={(row) => { setPendingUserGroupTarget(null); setSelectedRow(row) }}
               />
-              {currentSelected && <ReportDetails row={currentSelected} subsection={activeObjectSection} vendor={data.vendor} target={selectedGroupTarget ? { label: 'User group', rows: selectedGroupTarget.rows } : undefined} onNavigate={selectedGroupTarget ? () => navigateToUserGroup(selectedGroupTarget.name, selectedGroupTarget.vdom) : undefined} onClose={() => { setPendingUserGroupTarget(null); setSelectedRow(null) }} previous={selectedIndex > 0 ? () => { setPendingUserGroupTarget(null); setSelectedRow(filteredRows[selectedIndex - 1]) } : undefined} next={selectedIndex >= 0 && selectedIndex < filteredRows.length - 1 ? () => { setPendingUserGroupTarget(null); setSelectedRow(filteredRows[selectedIndex + 1]) } : undefined} />}
+              {currentSelected && <ReportDetails row={currentSelected} subsection={activeObjectSection} vendor={data.vendor} target={selectedGroupTarget ? { label: 'User group', rows: selectedGroupTarget.rows } : undefined} onNavigate={selectedGroupTarget ? () => navigateToUserGroup(selectedGroupTarget.name, selectedGroupTarget.vdom) : undefined} onNavigateObject={navigateToObject} onClose={() => { setPendingUserGroupTarget(null); setPendingObjectTarget(null); setSelectedRow(null) }} previous={selectedIndex > 0 ? () => { setPendingUserGroupTarget(null); setPendingObjectTarget(null); setSelectedRow(filteredRows[selectedIndex - 1]) } : undefined} next={selectedIndex >= 0 && selectedIndex < filteredRows.length - 1 ? () => { setPendingUserGroupTarget(null); setPendingObjectTarget(null); setSelectedRow(filteredRows[selectedIndex + 1]) } : undefined} />}
             </div>
           )}
           </>}
         </div>
-      </>}
+        </>,
+      })}
     </div>
   </section>
 }

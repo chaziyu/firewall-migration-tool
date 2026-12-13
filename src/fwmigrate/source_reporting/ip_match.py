@@ -25,10 +25,11 @@ _WEAK_DH_TOKENS = frozenset({"1", "2", "5", "dh1", "dh2", "dh5", "group1", "grou
 class ParsedQuery:
     raw: str
     mode: QueryMode
-    network: ipaddress.IPv4Network | None
+    network: ipaddress.IPv4Network | ipaddress.IPv6Network | None
     start_int: int | None
     end_int: int | None
     needle_lower: str
+    ip_version: int | None = None
 
 
 def _py_parse_ipv4_range(text: str | None) -> tuple[int, int] | None:
@@ -65,7 +66,7 @@ def _py_parse_ipv4_range(text: str | None) -> tuple[int, int] | None:
 
     try:
         addr = ipaddress.IPv4Address(stripped)
-    except ipaddress.AddressValueError:
+    except ValueError:
         return None
     val = int(addr)
     return val, val
@@ -79,27 +80,31 @@ def parse_ipv4_range(text: str | None) -> tuple[int, int] | None:
 
 
 def parse_where_used_query(raw: str) -> ParsedQuery:
-    """Parse a user where-used query as IPv4 host, CIDR, range, or object name."""
+    """Parse a user where-used query as IPv4/IPv6 host, CIDR, range, or name."""
     if not isinstance(raw, str) or not raw.strip():
         raise ValueError("Search query is required")
     cleaned = raw.strip()
 
-    range_match = _RANGE_RE.match(cleaned)
-    if range_match:
-        bounds = parse_ipv4_range(cleaned)
-        if bounds is not None:
+    range_parts = cleaned.replace("–", "-").split("-", 1)
+    if len(range_parts) == 2:
+        try:
+            start, end = (ipaddress.ip_address(part.strip()) for part in range_parts)
+        except ValueError:
+            start = end = None
+        if start is not None and end is not None and start.version == end.version and int(start) <= int(end):
             return ParsedQuery(
                 raw=cleaned,
                 mode="range",
                 network=None,
-                start_int=bounds[0],
-                end_int=bounds[1],
+                start_int=int(start),
+                end_int=int(end),
                 needle_lower=cleaned.lower(),
+                ip_version=start.version,
             )
 
     if "/" in cleaned:
         try:
-            net = ipaddress.IPv4Network(cleaned, strict=False)
+            net = ipaddress.ip_network(cleaned, strict=False)
             return ParsedQuery(
                 raw=cleaned,
                 mode="cidr",
@@ -107,6 +112,7 @@ def parse_where_used_query(raw: str) -> ParsedQuery:
                 start_int=int(net.network_address),
                 end_int=int(net.broadcast_address),
                 needle_lower=cleaned.lower(),
+                ip_version=net.version,
             )
         except (ipaddress.AddressValueError, ipaddress.NetmaskValueError, ValueError):
             pass
@@ -126,8 +132,8 @@ def parse_where_used_query(raw: str) -> ParsedQuery:
             )
 
     try:
-        addr = ipaddress.IPv4Address(cleaned)
-        net = ipaddress.IPv4Network(f"{addr}/32")
+        addr = ipaddress.ip_address(cleaned)
+        net = ipaddress.ip_network(f"{addr}/{addr.max_prefixlen}")
         val = int(addr)
         return ParsedQuery(
             raw=cleaned,
@@ -136,8 +142,9 @@ def parse_where_used_query(raw: str) -> ParsedQuery:
             start_int=val,
             end_int=val,
             needle_lower=cleaned.lower(),
+            ip_version=addr.version,
         )
-    except ipaddress.AddressValueError:
+    except ValueError:
         pass
 
     return ParsedQuery(
@@ -168,13 +175,48 @@ def query_matches_ip_text(query: ParsedQuery, text: str | None) -> str | None:
         return "text match" if query.needle_lower in text.lower() else None
     if query.start_int is None or query.end_int is None:
         return None
-    bounds = parse_ipv4_range(text)
+    bounds = _parse_ip_bounds(text, query.ip_version)
     if bounds is None:
         return None
     c_start, c_end = bounds
     if query.start_int <= c_end and c_start <= query.end_int:
         return _describe_overlap(query.start_int, query.end_int, c_start, c_end)
     return None
+
+
+def _parse_ip_bounds(text: str, version: int | None) -> tuple[int, int] | None:
+    """Parse a static host, prefix or range without crossing address families."""
+    stripped = text.strip().replace("–", "-")
+    if not stripped:
+        return None
+    if version == 4 and (match := _SPACE_MASK_RE.match(stripped)):
+        try:
+            network = ipaddress.IPv4Network(f"{match.group(1)}/{match.group(2)}", strict=False)
+        except ValueError:
+            return None
+        return int(network.network_address), int(network.broadcast_address)
+    if "-" in stripped:
+        parts = stripped.split("-", 1)
+        try:
+            start, end = (ipaddress.ip_address(part.strip()) for part in parts)
+        except ValueError:
+            return None
+        if start.version != end.version or (version is not None and start.version != version) or int(start) > int(end):
+            return None
+        return int(start), int(end)
+    try:
+        network = ipaddress.ip_network(stripped, strict=False) if "/" in stripped else None
+        if network is not None:
+            if version is not None and network.version != version:
+                return None
+            return int(network.network_address), int(network.broadcast_address)
+        address = ipaddress.ip_address(stripped)
+    except ValueError:
+        return None
+    if version is not None and address.version != version:
+        return None
+    value = int(address)
+    return value, value
 
 
 def query_matches_ip_bounds(query: ParsedQuery, start_ip: str | None, end_ip: str | None) -> str | None:

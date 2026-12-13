@@ -95,6 +95,7 @@ def _write_table(
     sheet.freeze_panes = (
         "B4" if name == "Interfaces"
         else "D4" if name in {"Security Policies", "NAT Rules"}
+        else "A4" if name == "Addresses"
         else "C4" if detail_columns > 12
         else "A4"
     )

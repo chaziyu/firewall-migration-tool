@@ -14,6 +14,9 @@ from ...source_reporting.lifecycle import (
 )
 from .vpn_inspector import build_paloalto_vpn_inspector
 from .relationships.address_interfaces import address_interface_associations
+from .address_semantics import classify_address
+from ...source_reporting.address_presentation import address_object_id, project_address
+from ...source_reporting.object_relationships import palo_alto_address_references, palo_alto_group_references
 from .relationships.topology import pan_topology_object_id
 
 
@@ -108,9 +111,23 @@ def build_panos_preview(
                    "rule_uuid": item.raw_extra.get("@attributes", {}).get("uuid")}
 
     address_interfaces = {} if defer_details else address_interface_associations(config)
+    address_references = palo_alto_address_references(config, analysis.derived.reference_resolutions)
     addresses = [] if defer_details else [
         {
             **source_row(item),
+            "object_id": address_object_id(("palo_alto", *source_identity(item))),
+            "incoming_references": address_references.get(address_object_id(("palo_alto", *source_identity(item))), []),
+            **project_address(
+                vendor="palo_alto",
+                identity=("palo_alto", *source_identity(item)),
+                name=item.name or "",
+                scope_id=_scope_id(item.scope),
+                source_section="address",
+                source_path=item.source_path,
+                source_type=classify_address(item).effective_vendor_type,
+                configured_family=None,
+                semantics=classify_address(item),
+            ),
             "name": item.name,
             "value": item.ip_netmask or item.ip_range or item.ip_wildcard or item.fqdn,
             "type": next((field for field in ("ip_netmask", "ip_range", "ip_wildcard", "fqdn") if getattr(item, field)), None),
@@ -121,7 +138,24 @@ def build_panos_preview(
     ]
     if detail_section == "addresses":
         return {"rows": addresses}
-    address_groups = [{**source_row(item), "members": item.static_members, "address_family": None, "exclude_members": []} for item in config.address_groups]
+    group_references = palo_alto_group_references(config, analysis.derived.reference_resolutions)
+    address_groups = []
+    for item in config.address_groups:
+        edges = group_references.get((_scope_id(item.scope), item.name or ""), [])
+        dynamic = item.dynamic_filter is not None
+        address_groups.append({
+            **source_row(item),
+            "object_id": address_object_id(("palo_alto", *source_identity(item))),
+            "members": item.static_members,
+            "address_family": None,
+            "exclude_members": [],
+            "group_type": "dynamic" if dynamic else "static" if item.static_members is not None else "unknown",
+            "relationship_members": edges,
+            "configured_member_count": len(item.static_members or ()),
+            "resolved_member_count": sum(edge["resolution_status"] == "resolved" for edge in edges),
+            "unresolved_member_count": sum(edge["resolution_status"] != "resolved" for edge in edges),
+            "membership_completeness": "runtime_dependent" if dynamic else "source_configured",
+        })
     services = []
     for item in config.services:
         protocol = item.tcp or item.udp
@@ -129,9 +163,10 @@ def build_panos_preview(
                          "port": protocol.port if protocol else None, "source_port": protocol.source_port if protocol else None,
                          "generated": False})
     service_groups = [{**source_row(item), "generated": False} for item in config.service_groups]
-    policies = [{**row, "source_interfaces": row["from_zones"], "destination_interfaces": row["to_zones"],
+    policies = [{**row, "object_id": address_object_id(("palo_alto", "policy", *source_identity(item))),
+                 "source_interfaces": row["from_zones"], "destination_interfaces": row["to_zones"],
                  "source_addresses": row["source"], "destination_addresses": row["destination"],
-                 "services": row["service"]} for row in rule_rows(config.security_rules)]
+                 "services": row["service"]} for item, row in zip(config.security_rules, rule_rows(config.security_rules))]
     nat_rows = []
     for item, row in zip(config.nat_rules, rule_rows(config.nat_rules)):
         source_translation = item.source_translation
@@ -152,6 +187,7 @@ def build_panos_preview(
             or item.nat_type
         )
         nat_rows.append({
+            "object_id": address_object_id(("palo_alto", "nat", *source_identity(item))),
             **row,
             "policy_name": item.name,
             "source_addresses": item.source,
@@ -403,6 +439,11 @@ def build_panos_preview(
     coverage = [_jsonable(item) for item in analysis.accounting.coverage]
     source_only_count = sum(status == "SOURCE_ONLY" for status in analysis.accounting.record_statuses.values())
     unsupported_count = sum(status == "UNSUPPORTED" for status in analysis.accounting.record_statuses.values())
+    address_kind_counts = defaultdict(int)
+    address_scope_counts = defaultdict(int)
+    for item in config.addresses:
+        address_kind_counts[classify_address(item).address_kind.value] += 1
+        address_scope_counts[_scope_id(item.scope)] += 1
     lifecycle_result = evaluate_paloalto_lifecycle(
         config.detail_version or config.source_version,
         is_exact_version=bool(config.detail_version),
@@ -415,6 +456,13 @@ def build_panos_preview(
         "detail_version": config.detail_version,
         "summary": {
             "objects": object_counts,
+            "address_inventory": {
+                "total": len(config.addresses),
+                "loaded": len(config.addresses),
+                "by_kind": dict(address_kind_counts),
+                "by_scope": dict(address_scope_counts),
+                "completeness": "unknown",
+            },
             "lifecycle": build_paloalto_lifecycle_card(lifecycle_result),
             "vdoms": vdoms,
             "scopes": vdoms,

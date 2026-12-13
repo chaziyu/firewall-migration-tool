@@ -316,6 +316,55 @@ def register_source_routes(app, collector_registry=None) -> None:
         except (ConfigurationDecodeError, ValueError):
             return jsonify({'error': 'Invalid source configuration'}), 400
 
+    @app.route('/api/source-objects/analysis', methods=['POST'])
+    def analyze_source_objects():
+        """Run bounded address analysis only when requested by the Objects view."""
+        payload = request.get_json(silent=True)
+        if not isinstance(payload, dict):
+            return jsonify({'error': 'Object analysis request must be an object'}), 400
+        vendor = payload.get('source_vendor')
+        analysis_type = payload.get('analysis_type')
+        if vendor not in ('fortigate', 'palo_alto'):
+            return jsonify({'error': 'Object analysis supports FortiGate and Palo Alto sources'}), 400
+        if analysis_type not in ('duplicates', 'overlaps', 'usage', 'migration_readiness'):
+            return jsonify({'error': 'Unsupported object analysis'}), 400
+        try:
+            entry = analyze_request_source(payload, vendor, use_cache=True)
+            reporter = source_reporters.get(vendor)
+            address_report = reporter.build_preview(entry.analysis, detail_section='addresses')
+            addresses = address_report.get('rows', ())
+            if analysis_type == 'duplicates':
+                from fwmigrate.source_reporting.object_analysis.duplicates import find_potential_duplicates
+
+                result = {'results': find_potential_duplicates(addresses)}
+            elif analysis_type == 'overlaps':
+                from fwmigrate.source_reporting.object_analysis.overlaps import find_address_overlaps
+
+                result = find_address_overlaps(
+                    addresses, offset=payload.get('offset', 0), limit=payload.get('limit', 100),
+                )
+            elif analysis_type == 'usage':
+                from fwmigrate.source_reporting.object_analysis.usage import object_usage
+
+                result = {'results': [object_usage(
+                    row['object_id'], (), coverage_complete=False,
+                    object_name=row.get('name'), scope_id=row.get('scope_id'),
+                ) for row in addresses if row.get('object_id')]}
+            else:
+                from fwmigrate.source_reporting.object_analysis.migration_readiness import migration_readiness
+
+                result = {'results': [migration_readiness(row['object_id'], None)
+                                      for row in addresses if row.get('object_id')]}
+            return jsonify({'success': True, 'analysis_type': analysis_type, **result})
+        except (SourceSizeError, SourceCacheExpiredError):
+            raise
+        except (ConfigurationDecodeError, ValueError):
+            return jsonify({'error': 'Invalid source configuration'}), 400
+        except HTTPException:
+            raise
+        except Exception:
+            return jsonify({'error': 'Object analysis failed'}), 500
+
     @app.route('/api/lifecycle', methods=['GET'])
     def evaluate_lifecycle():
         """Evaluate live hardware/firmware lifecycle status for FortiGate or PAN-OS."""

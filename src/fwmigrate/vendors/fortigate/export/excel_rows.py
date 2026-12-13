@@ -15,6 +15,9 @@ from ..extraction.coverage import extraction_status, find_typed_source_object, s
 from ..security.extraction import sanitize_source_attributes
 from ..transform.policies import effective_policy_action
 from ..report_values import address_value, credential_presence, policy_nat_entries, policy_nat_review
+from ..address_semantics import classify_address
+from ....source_reporting.address_presentation import project_address
+from ....source_reporting.address_presentation import address_object_id
 from ..relationships.references import ReferenceKind, resolve_auth_schemes, resolve_internet_service_name, resolve_scoped_reference, resolve_sdwan_service_sla, resolve_dns_domain_filter_table, index_dns_domain_filter_tables, build_reference_index
 from ..relationships.references import resolve_ipam_pool, resolve_switch_8021x_refs, resolve_proxy_address_refs
 from ..relationships.managed_switch_topology import port_identity
@@ -443,12 +446,39 @@ def _zone_rows(context: _ExcelContext, headers: Sequence[str]) -> Iterator[dict[
 
 
 def _address_rows(context: _ExcelContext, headers: Sequence[str]) -> Iterator[dict[str, Any]]:
+    occurrences: dict[tuple[str | None, str, str], int] = defaultdict(int)
+    version = context.extracted.source_metadata.fortios_version
     for item in context.config.addresses:
         value = address_value(item)
+        section = "firewall address6" if item.address_family == "ipv6" else "firewall address"
+        occurrence_key = (item.vdom, section, item.name)
+        occurrence = occurrences[occurrence_key]
+        occurrences[occurrence_key] += 1
+        metadata = project_address(
+            vendor="fortigate",
+            identity=("fortigate", item.vdom, section, item.address_family, item.name, occurrence),
+            name=item.name,
+            scope_id=item.vdom,
+            source_section=section,
+            source_path=None,
+            source_type=item.type,
+            configured_family=item.address_family,
+            semantics=classify_address(item, fortios_version=version),
+            selector_interface=item.interface,
+            associated_interface=item.associated_interface,
+        )
         row = {
             "Name": item.name,
             "Type": item.type,
             "Value": value,
+            "Address Kind": metadata["address_kind"],
+            "Normalized Value": metadata["normalized_value"],
+            "Effective Type": metadata["effective_vendor_type"],
+            "Type Origin": metadata["type_origin"],
+            "Definition Status": metadata["definition_status"],
+            "Resolution Status": metadata["resolution_status"],
+            "Object ID": metadata["object_id"],
+            "Evidence IDs": ", ".join(metadata["evidence_ids"]),
             "Source Explicit Fields": sorted(item.explicit_fields),
             "Address Family": item.address_family,
             "Selector Interface": item.interface,
@@ -498,6 +528,7 @@ def _address_group_rows(context: _ExcelContext, headers: Sequence[str]) -> Itera
     for item in context.config.address_groups:
         row = {
             "Name": item.name,
+            "Object ID": address_object_id(("fortigate", item.vdom, "firewall addrgrp6" if item.address_family == "ipv6" else "firewall addrgrp", item.address_family, item.name, 0)),
             "Members": item.members,
             "Address Family": item.address_family,
             "Exclusion Enabled": item.exclude,

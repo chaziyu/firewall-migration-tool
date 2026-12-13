@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
 import { cellBadgeVariant, compactValue, detailGroups, fieldLabel, isMonoColumn, safeValue, type ReportRow } from './reportPresentation'
 import './ReportDetails.css'
+import { AddressGroupExplorer } from './objects/AddressGroupExplorer'
+import { ObjectReferences } from './objects/ObjectReferences'
 
 function ReportValue({ value, fieldKey = '' }: { value: unknown; fieldKey?: string }) {
   if (Array.isArray(value) && value.length && value.every((item) => item === null || typeof item !== 'object')) {
@@ -16,10 +18,11 @@ function ReportValue({ value, fieldKey = '' }: { value: unknown; fieldKey?: stri
   return <span className={`report-detail-value${isMonoColumn(fieldKey) ? ' fw-cell-mono' : ''}`}>{compactValue(value)}</span>
 }
 
-export function ReportDetails({ row, subsection = '', vendor = '', finding = false, target, onNavigate, onClose, previous, next }: {
+export function ReportDetails({ row, subsection = '', vendor = '', finding = false, target, onNavigate, onNavigateObject, onClose, previous, next }: {
   row: ReportRow; subsection?: string; vendor?: string; finding?: boolean
   target?: { label: string; rows: unknown[] } | null
   onNavigate?: () => void; onClose: () => void; previous?: () => void; next?: () => void
+  onNavigateObject?: (objectId: string, section: string) => void
 }) {
   const ref = useRef<HTMLDialogElement>(null)
   const [mobile, setMobile] = useState(() => window.matchMedia('(max-width: 760px)').matches)
@@ -87,6 +90,8 @@ export function ReportDetails({ row, subsection = '', vendor = '', finding = fal
     </div>
     <div className="finding-inspector-content" tabIndex={0}>
       {target && <button type="button" className="finding-object-link" onClick={onNavigate}>View {target.label.toLowerCase()} object →</button>}
+      {!finding && subsection === 'address_groups' && <AddressGroupExplorer row={row} onNavigateObject={onNavigateObject} />}
+      {!finding && subsection === 'addresses' && <ObjectReferences row={row} onNavigateObject={onNavigateObject} />}
       {groups.map((group) => {
         const fields = <dl className="finding-details">{group.fields.map(([key, value]) => <div key={key} className="fw-kv-row"><dt className="fw-kv-row-label">{fieldLabel(key)}</dt><dd className="fw-kv-row-val"><ReportValue value={value} fieldKey={key} /></dd></div>)}</dl>
         return group.title === 'Empty / not reported fields' ? <details className="report-detail-group fw-expander" key={group.title}><summary>{group.title} ({group.fields.length})</summary><div className="fw-expander-body">{fields}</div></details> : <section className="report-detail-group fw-card" key={group.title}><h4>{group.title}</h4>{fields}</section>
