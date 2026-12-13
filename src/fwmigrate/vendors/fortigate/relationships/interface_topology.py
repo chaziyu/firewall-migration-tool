@@ -9,6 +9,7 @@ from .references import (
     ReferenceIndex,
     ReferenceKind,
     build_reference_index,
+    resolve_scoped_reference,
 )
 
 
@@ -91,6 +92,11 @@ def build_interface_topology(
         references
         or build_reference_index(config)
     )
+    ambiguous_interface_keys = {
+        (item.vdom, item.name)
+        for item in getattr(references, "duplicates", ())
+        if item.kind == ReferenceKind.INTERFACE
+    }
 
     scoped_interfaces: dict[tuple[str, str], list[int]] = {}
     for index, item in enumerate(config.interfaces):
@@ -225,6 +231,7 @@ def build_interface_topology(
                 (),
             ),
             physical_cache=physical_cache,
+            ambiguous_interface_keys=ambiguous_interface_keys,
             members=members_by_owner.get((interface.vdom, interface.name), ()),
             relationship_type=relationship_by_owner.get((interface.vdom, interface.name)),
             members_by_owner=members_by_owner,
@@ -328,6 +335,7 @@ def _resolve_interface(
         tuple[str, str],
         tuple[tuple[str, ...], tuple[str, ...]],
     ],
+    ambiguous_interface_keys: set[tuple[str, str]],
     members: tuple[str, ...],
     relationship_type: str | None,
     members_by_owner: dict[tuple[str, str], tuple[str, ...]],
@@ -364,16 +372,14 @@ def _resolve_interface(
         seen.add(parent_name)
         path.append(parent_name)
 
-        parent = references.get(
-            ReferenceKind.INTERFACE,
-            vdom=interface.vdom,
-            name=parent_name,
+        parent_status, parent = resolve_scoped_reference(
+            references, kind=ReferenceKind.INTERFACE, vdom=interface.vdom, name=parent_name,
         )
 
-        if parent is None:
+        if parent_status != "Resolved":
             issues.append(
                 "Parent interface "
-                f"{parent_name!r} was not found."
+                f"{parent_name!r} was {'ambiguous' if parent_status == 'Ambiguous' else 'not found'}."
             )
             break
 
@@ -410,10 +416,12 @@ def _resolve_interface(
             references,
             seen=set(),
             cache=physical_cache,
+            ambiguous_interface_keys=ambiguous_interface_keys,
             members_by_owner=members_by_owner,
         )
     )
-    if not any("cycle detected" in message.lower() for message in physical_issues):
+    if ((interface.vdom, interface.name) not in ambiguous_interface_keys
+            and not any("cycle detected" in message.lower() for message in physical_issues)):
         physical_cache[(interface.vdom, interface.name)] = (
             tuple(physical_interfaces),
             tuple(physical_issues),
@@ -457,6 +465,7 @@ def _resolve_physical_interfaces(
         tuple[str, str],
         tuple[tuple[str, ...], tuple[str, ...]],
     ],
+    ambiguous_interface_keys: set[tuple[str, str]],
     members_by_owner: dict[tuple[str, str], tuple[str, ...]],
 ) -> tuple[list[str], list[str]]:
     if interface.name in seen:
@@ -468,7 +477,9 @@ def _resolve_physical_interfaces(
             ],
         )
 
-    cached = cache.get((interface.vdom, interface.name))
+    cache_key = (interface.vdom, interface.name)
+    cache_allowed = cache_key not in ambiguous_interface_keys
+    cached = cache.get(cache_key) if cache_allowed else None
     if cached is not None:
         return (
             list(cached[0]),
@@ -487,16 +498,14 @@ def _resolve_physical_interfaces(
         physical: list[str] = []
         issues: list[str] = []
         for member_name in configured_members:
-            member = references.get(
-                ReferenceKind.INTERFACE,
-                vdom=interface.vdom,
-                name=member_name,
+            member_status, member = resolve_scoped_reference(
+                references, kind=ReferenceKind.INTERFACE, vdom=interface.vdom, name=member_name,
             )
 
-            if member is None:
+            if member_status != "Resolved":
                 issues.append(
                     "Aggregate member "
-                    f"{member_name!r} was not found."
+                    f"{member_name!r} was {'ambiguous' if member_status == 'Ambiguous' else 'not found'}."
                 )
                 continue
 
@@ -506,6 +515,7 @@ def _resolve_physical_interfaces(
                     references,
                     seen=seen,
                     cache=cache,
+                    ambiguous_interface_keys=ambiguous_interface_keys,
                     members_by_owner=members_by_owner,
                 )
             )
@@ -531,19 +541,17 @@ def _resolve_physical_interfaces(
 
     # VLAN / logical child.
     if interface.interface:
-        parent = references.get(
-            ReferenceKind.INTERFACE,
-            vdom=interface.vdom,
-            name=interface.interface,
+        parent_status, parent = resolve_scoped_reference(
+            references, kind=ReferenceKind.INTERFACE, vdom=interface.vdom, name=interface.interface,
         )
 
-        if parent is None:
+        if parent_status != "Resolved":
             return (
                 [],
                 [
                     "Parent interface "
                     f"{interface.interface!r} "
-                    "was not found."
+                    f"was {'ambiguous' if parent_status == 'Ambiguous' else 'not found'}."
                 ],
             )
 
@@ -552,6 +560,7 @@ def _resolve_physical_interfaces(
             references,
             seen=seen,
             cache=cache,
+            ambiguous_interface_keys=ambiguous_interface_keys,
             members_by_owner=members_by_owner,
         )
 
@@ -573,12 +582,10 @@ def _resolve_physical_interfaces(
             [],
         )
 
-    return (
-        [
-            interface.name
-        ],
-        [],
-    )
+    physical = [interface.name]
+    if cache_allowed:
+        cache[cache_key] = (tuple(physical), ())
+    return physical, []
 
 
 def _is_aggregate(

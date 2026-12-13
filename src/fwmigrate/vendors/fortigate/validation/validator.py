@@ -6,6 +6,7 @@ from ..derived import (
     DerivedViews,
     build_derived_views,
 )
+from ..model.interface import FGInterface
 from ..model.source import FGConfig
 from ..extraction.coverage import build_typed_source_inventory
 from ..relationships.references import (
@@ -214,16 +215,30 @@ def validate_config(
             message=f"[{finding.code}] {finding.message}",
         ))
 
-    interface_by_identity = {
-        (item.vdom, item.name): item for item in config.interfaces
-    }
+    interfaces_by_identity: dict[tuple[str | None, str], list[FGInterface]] = {}
+    for item in config.interfaces:
+        interfaces_by_identity.setdefault((item.vdom, item.name), []).append(item)
     version_parts = tuple(
         int(part) for part in (derived.topology.fortios_version or "").split(".")[:2]
         if part.isdigit()
     )
     split_rule_version_known = version_parts in {(7, 2), (7, 4), (7, 6)}
     for entry in derived.topology.interfaces:
-        interface = interface_by_identity.get((entry.vdom, entry.name))
+        matching_interfaces = interfaces_by_identity.get((entry.vdom, entry.name), [])
+        if len(matching_interfaces) != 1:
+            if len(matching_interfaces) > 1 and any(
+                (item.fortilink or "").casefold() == "enable"
+                and (item.fortilink_split_interface or "").casefold() == "enable"
+                for item in matching_interfaces
+            ):
+                issues.append(ValidationIssue(
+                    severity=ValidationSeverity.WARNING, domain="interface_topology",
+                    vdom=entry.vdom, object_name=entry.name, field="fortilink-split-interface",
+                    message=("[FG-FORTILINK-INTERFACE-IDENTITY-AMBIGUOUS] config system interface: "
+                             "duplicate source identities prevent version-aware split validation; no interface definition was selected."),
+                ))
+            continue
+        interface = matching_interfaces[0]
         if interface is None:
             continue
         if interface.min_links is not None and interface.members and interface.min_links > len(interface.members):

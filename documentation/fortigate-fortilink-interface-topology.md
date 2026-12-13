@@ -19,6 +19,7 @@ The source configuration model remains the explicit configuration authority. Top
 - Switch-side trunks are distinct from FortiGate aggregate interfaces. Explicit nested trunk members and reverse port-to-trunk references resolve within the same VDOM and managed-switch ID. Missing, ambiguous, duplicate or multiply-owned membership is surfaced without creating a port.
 - Configured MCLAG peers are paired only when same-named trunk objects explicitly enable MCLAG on distinct managed switches in one VDOM. Duplicate local trunk identities are ambiguous. ISL peer metadata is preserved as source-reported evidence; an ICL indication without peer identity yields an unresolved edge. Operational status remains unknown.
 - FortiLink controller settings retain explicit interface binding and NAC-port fields. Binding resolution is VDOM scoped; unresolved or unscoped references remain explicit.
+- Scaling was measured at 0, 1, 10, 25, 50, 100, and 250 synthetic managed switches against the feature base. Full stage timings, output sizes and peak RSS are recorded in [the benchmark result](fortigate-topology-benchmark-results.json); the 250-switch case has higher report/export time and memory use than baseline, so no general performance gain is claimed.
 - Outbound FortiGate to PAN-OS planning treats FortiLink-enabled interface semantics as manual review. Ordinary aggregate planning still reads typed LACP mode and follows the existing approval/dependency pipeline.
 
 ## Output behavior
@@ -50,6 +51,7 @@ The source configuration model remains the explicit configuration authority. Top
 - Source inventory comparison on the supplied backup: baseline and implementation both report 8,718 source records across 197 paths, 8,198 typed records, 6,752 typed with additional settings, 467 source-only records, 53 empty sections, and 0 model gaps. Field typing changed: the baseline retained one FortiLink value in `raw_extra`; implementation extracts one typed FortiLink value and preserves its explicit value.
 - Focused implementation tests cover FortiLink/LACP extraction, aggregate and VLAN ancestry, software and hardware switch membership, VDOM scope, switch-controller ports, FortiLink/NAC settings, split-count and missing-member findings, both Excel profiles, Web rows, and migration review.
 - Performance baseline and after numbers are recorded in `fortigate-fortilink-topology-progress.md`. The workload is synthetic and the supplied configuration is not benchmarked in Excel performance runs.
+- The additional 0–250 switch workload and its measured report/export cost are recorded in `fortigate-fortilink-topology-progress.md` and `fortigate-topology-benchmark-results.json`.
 
 ## Unverified behavior
 

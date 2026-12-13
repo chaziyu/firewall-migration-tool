@@ -4,6 +4,7 @@ import json
 from collections import defaultdict
 from dataclasses import dataclass
 
+from ..model.interface import FGInterface
 from ..model.selected_sections import FGManagedSwitch, FGManagedSwitchPort
 from ..model.source import FGConfig
 from .references import ReferenceIndex, ReferenceKind, resolve_scoped_reference
@@ -88,17 +89,19 @@ def _finding(
 
 
 def _resolve_vlan(
-    config: FGConfig,
     references: ReferenceIndex,
+    interfaces_by_scope_name: dict[tuple[str | None, str], list[FGInterface]],
+    fortilink_settings: set[tuple[str | None, str]],
+    interface_identities: dict[tuple[str | None, str], str],
     *,
     switch: FGManagedSwitch,
     port: FGManagedSwitchPort,
+    source_id: str,
     field: str,
     name: str,
     findings: list[ManagedSwitchTopologyFinding],
 ) -> ManagedSwitchTopologyEdge:
     scope = _vdom(switch)
-    source_id = port_identity(switch, port)
     evidence = f"explicit managed-switch port {field} reference"
     if scope is None:
         resolution, target = "Scope not established", None
@@ -113,17 +116,14 @@ def _resolve_vlan(
             if not parent_name:
                 resolution, target = "VLAN parent not configured", None
             else:
-                parents = [item for item in config.interfaces if item.vdom == scope and item.name == parent_name]
+                parents = interfaces_by_scope_name.get((scope, parent_name), [])
                 if len(parents) > 1:
                     resolution, target = "Ambiguous FortiLink parent", None
                 elif not parents:
                     resolution, target = "FortiLink parent missing", None
                 else:
                     parent = parents[0]
-                    explicitly_bound = any(
-                        item.vdom == scope and item.fortilink == parent_name
-                        for item in config.fortilink_settings
-                    )
+                    explicitly_bound = (scope, parent_name) in fortilink_settings
                     if (parent.fortilink or "").casefold() == "disable" and explicitly_bound:
                         resolution, target = "Conflicting FortiLink binding", None
                     elif (parent.fortilink or "").casefold() != "enable" and not explicitly_bound:
@@ -140,7 +140,7 @@ def _resolve_vlan(
         )
         target_id = None
     else:
-        target_id = f"interface:{_identity(scope, target.name)}"
+        target_id = interface_identities[(scope, target.name)]
         fortilink_interface = target.interface
         vlan_id = target.vlanid
     return ManagedSwitchTopologyEdge(
@@ -155,24 +155,47 @@ def build_managed_switch_topology(
     references: ReferenceIndex,
 ) -> ManagedSwitchTopology:
     """Resolve configured managed-switch relationships without inferring live links."""
+    if not config.managed_switches:
+        return ManagedSwitchTopology(ports=(), edges=(), findings=())
+
     findings: list[ManagedSwitchTopologyFinding] = []
     edges: list[ManagedSwitchTopologyEdge] = []
     switch_ports: list[tuple[FGManagedSwitch, FGManagedSwitchPort]] = [
         (switch, port) for switch in config.managed_switches for port in switch.ports
     ]
+    switch_identities = {id(switch): switch_identity(switch) for switch in config.managed_switches}
+    port_identities = {id(port): port_identity(switch, port) for switch, port in switch_ports}
+    interface_identities = {
+        (interface.vdom, interface.name): f"interface:{_identity(interface.vdom, interface.name)}"
+        for interface in config.interfaces
+    }
+    interfaces_by_scope_name: dict[tuple[str | None, str], list[FGInterface]] = defaultdict(list)
+    for interface in config.interfaces:
+        interfaces_by_scope_name[(interface.vdom, interface.name)].append(interface)
+    fortilink_settings = {(item.vdom, item.fortilink) for item in config.fortilink_settings}
     port_candidates: dict[tuple[str | None, str, str], list[tuple[FGManagedSwitch, FGManagedSwitchPort]]] = defaultdict(list)
-    switches_by_scope: dict[str | None, list[FGManagedSwitch]] = defaultdict(list)
+    switches_by_scope_name: dict[tuple[str | None, str], list[FGManagedSwitch]] = defaultdict(list)
+    switches_by_scope_serial: dict[tuple[str | None, str], list[FGManagedSwitch]] = defaultdict(list)
+    ports_by_switch_name: dict[tuple[int, str], list[tuple[FGManagedSwitch, FGManagedSwitchPort]]] = defaultdict(list)
+    ports_by_identity: dict[str, list[tuple[FGManagedSwitch, FGManagedSwitchPort]]] = defaultdict(list)
     for switch in config.managed_switches:
-        switches_by_scope[_vdom(switch)].append(switch)
+        scope = _vdom(switch)
+        for name in (switch.name, switch.switch_id):
+            if name:
+                switches_by_scope_name[(scope, name)].append(switch)
+        if switch.sn:
+            switches_by_scope_serial[(scope, switch.sn)].append(switch)
         for port in switch.ports:
-            port_candidates[(_vdom(switch), switch.switch_id, port.port_name)].append((switch, port))
+            port_candidates[(scope, switch.switch_id, port.port_name)].append((switch, port))
+            ports_by_switch_name[(id(switch), port.port_name)].append((switch, port))
+            ports_by_identity[port_identities[id(port)]].append((switch, port))
 
     trunk_members: dict[str, list[str]] = defaultdict(list)
     member_trunks: dict[str, list[str]] = defaultdict(list)
     port_edges: list[ManagedSwitchTopologyEdge] = []
     for switch, port in switch_ports:
         scope = _vdom(switch)
-        source_id = port_identity(switch, port)
+        source_id = port_identities[id(port)]
         is_trunk = (port.type or "").casefold() == "trunk"
         if is_trunk:
             if not port.members:
@@ -183,7 +206,7 @@ def build_managed_switch_topology(
                 candidates = port_candidates.get((scope, switch.switch_id, member_name), [])
                 if len(candidates) == 1:
                     target_switch, target_port = candidates[0]
-                    target_id = port_identity(target_switch, target_port)
+                    target_id = port_identities[id(target_port)]
                     if (target_port.type or "").casefold() == "trunk":
                         resolution = "Member is not a physical port"
                         _finding(findings, code="FG-SWITCH-TRUNK-MEMBER-NONPHYSICAL",
@@ -211,7 +234,7 @@ def build_managed_switch_topology(
                           if (target_port.type or "").casefold() == "trunk"]
             if len(candidates) == 1:
                 target_switch, target_port = candidates[0]
-                target_id = port_identity(target_switch, target_port)
+                target_id = port_identities[id(target_port)]
                 resolution = "Resolved"
                 if target_id not in member_trunks[source_id]:
                     member_trunks[source_id].append(target_id)
@@ -235,8 +258,7 @@ def build_managed_switch_topology(
     for member_id, parents in member_trunks.items():
         unique = tuple(dict.fromkeys(parents))
         if len(unique) > 1:
-            source = next((item for item in switch_ports if port_identity(*item) == member_id), None)
-            if source:
+            for source in ports_by_identity.get(member_id, ()):
                 switch, port = source
                 _finding(findings, code="FG-SWITCH-TRUNK-MEMBER-CONFLICT",
                          message=f"Managed-switch port {switch.switch_id}/{port.port_name} is assigned to multiple configured trunks.",
@@ -255,9 +277,11 @@ def build_managed_switch_topology(
                          message=f"Managed-switch port {switch.switch_id}/{port.port_name} repeats a {field} VLAN reference.",
                          switch=switch, port=port, field=field)
             for name in names:
-                edge = _resolve_vlan(config, references, switch=switch, port=port,
+                edge = _resolve_vlan(references, interfaces_by_scope_name, fortilink_settings,
+                                     interface_identities, switch=switch, port=port,
+                                     source_id=port_identities[id(port)],
                                      field=field, name=name, findings=findings)
-                vlan_edges[port_identity(switch, port)].append(edge)
+                vlan_edges[port_identities[id(port)]].append(edge)
                 edges.append(edge)
 
     # A trunk name alone is not MCLAG evidence. Require explicit MCLAG enablement
@@ -276,38 +300,50 @@ def build_managed_switch_topology(
         trunks_by_switch: dict[tuple[str | None, str], list[tuple[FGManagedSwitch, FGManagedSwitchPort]]] = defaultdict(list)
         for entry in entries:
             trunks_by_switch[(_vdom(entry[0]), entry[0].switch_id)].append(entry)
-        duplicate_switch = next((items for items in trunks_by_switch.values() if len(items) > 1), None)
-        if duplicate_switch:
-            for switch, port in duplicate_switch:
+        duplicate_switches = [items for items in trunks_by_switch.values() if len(items) > 1]
+        if duplicate_switches:
+            for switch, port in entries:
                 _finding(findings, code="FG-MCLAG-TRUNK-AMBIGUOUS",
-                         message=f"More than one explicitly MCLAG-enabled trunk named {trunk_name!r} exists on switch {switch.switch_id} in VDOM {scope!r}.",
+                         message=f"The MCLAG trunk group {trunk_name!r} has duplicate local trunk identities on at least one switch in VDOM {scope!r}; peer pairing is unresolved.",
                          switch=switch, port=port, field="mclag")
                 edges.append(ManagedSwitchTopologyEdge(
-                    source_id=port_identity(switch, port), relationship_type="mclag_peer",
-                    configured_name=trunk_name, target_id=None, resolution="Ambiguous local MCLAG trunk",
-                    evidence="explicit mclag enable; duplicate same-name trunks on one managed switch",
+                    source_id=port_identities[id(port)], relationship_type="mclag_peer",
+                    configured_name=trunk_name, target_id=None, resolution="Ambiguous MCLAG trunk group",
+                    evidence="explicit mclag enable; duplicate same-name local trunks prevent peer pairing",
                     vdom=scope,
                 ))
             continue
         unique_switches = set(trunks_by_switch)
+        if len(unique_switches) > 2:
+            for switch, port in entries:
+                _finding(findings, code="FG-MCLAG-PEER-AMBIGUOUS",
+                         message=f"MCLAG trunk {trunk_name!r} is explicitly configured on more than two switches in VDOM {scope!r}; no peer pairing was selected.",
+                         switch=switch, port=port, field="mclag")
+                edges.append(ManagedSwitchTopologyEdge(
+                    source_id=port_identities[id(port)], relationship_type="mclag_peer",
+                    configured_name=trunk_name, target_id=None, resolution="Peer group exceeds supported size",
+                    evidence="Fortinet MCLAG topology supports a pair of peer switches; larger configured group left unresolved",
+                    vdom=scope,
+                ))
+            continue
         if len(unique_switches) < 2:
             switch, port = entries[0]
             _finding(findings, code="FG-MCLAG-PEER-UNVERIFIED",
                      message=f"MCLAG trunk {trunk_name!r} on switch {switch.switch_id} has no second explicitly configured peer trunk in VDOM {scope!r}.",
                      switch=switch, port=port, field="mclag")
             edges.append(ManagedSwitchTopologyEdge(
-                source_id=port_identity(switch, port), relationship_type="mclag_peer",
+                source_id=port_identities[id(port)], relationship_type="mclag_peer",
                 configured_name=trunk_name, target_id=None, resolution="Peer evidence insufficient",
                 evidence="explicit mclag enable on one managed-switch trunk; peer not configured in source",
                 vdom=scope,
             ))
             continue
         for switch, port in entries:
-            source_id = port_identity(switch, port)
+            source_id = port_identities[id(port)]
             for peer_switch, peer_port in entries:
                 if peer_switch is switch:
                     continue
-                target_id = port_identity(peer_switch, peer_port)
+                target_id = port_identities[id(peer_port)]
                 mclag_peers[source_id].append(target_id)
                 edges.append(ManagedSwitchTopologyEdge(
                     source_id=source_id, relationship_type="mclag_peer", configured_name=trunk_name,
@@ -325,7 +361,7 @@ def build_managed_switch_topology(
                          message=f"Port {switch.switch_id}/{port.port_name} has MCLAG-ICL indication but no explicit peer device and port identity.",
                          switch=switch, port=port, field="mclag-icl-port")
                 edges.append(ManagedSwitchTopologyEdge(
-                    source_id=port_identity(switch, port), relationship_type="mclag_icl_peer",
+                    source_id=port_identities[id(port)], relationship_type="mclag_icl_peer",
                     configured_name=None, target_id=None, resolution="Peer evidence insufficient",
                     evidence="explicit MCLAG-ICL port indication without peer identity",
                     vdom=_vdom(switch),
@@ -336,37 +372,53 @@ def build_managed_switch_topology(
             resolution = "Scope not established"
             peer_switch = None
         else:
-            candidates = [candidate for candidate in switches_by_scope.get(scope, ()) if candidate is not switch]
-            if port.isl_peer_device_name:
-                candidates = [candidate for candidate in candidates if port.isl_peer_device_name in
-                              {candidate.name, candidate.switch_id}]
-            if port.isl_peer_device_sn:
-                candidates = [candidate for candidate in candidates if candidate.sn == port.isl_peer_device_sn]
-            if not port.isl_peer_device_name and not port.isl_peer_device_sn:
-                candidates = []
+            name_candidates = [
+                candidate for candidate in switches_by_scope_name.get((scope, port.isl_peer_device_name), ())
+                if candidate is not switch
+            ] if port.isl_peer_device_name else []
+            serial_candidates = [
+                candidate for candidate in switches_by_scope_serial.get((scope, port.isl_peer_device_sn), ())
+                if candidate is not switch
+            ] if port.isl_peer_device_sn else []
+            resolution = "Missing peer switch"
+            if port.isl_peer_device_name and port.isl_peer_device_sn:
+                if name_candidates and serial_candidates:
+                    serial_ids = {id(candidate) for candidate in serial_candidates}
+                    candidates = [candidate for candidate in name_candidates if id(candidate) in serial_ids]
+                    if not candidates:
+                        resolution = "Conflicting peer identity"
+                elif name_candidates or serial_candidates:
+                    candidates = []
+                    resolution = "Conflicting peer identity"
+                else:
+                    candidates = []
+            else:
+                candidates = name_candidates or serial_candidates
             if len(candidates) == 1:
                 peer_switch, resolution = candidates[0], "Switch resolved"
+            elif len(candidates) > 1:
+                peer_switch = None
+                resolution = "Ambiguous peer switch"
             else:
                 peer_switch = None
-                resolution = "Missing peer switch" if not candidates else "Ambiguous peer switch"
         target_id = None
         peer_port_name = port.isl_peer_port_name
         if peer_switch is not None and peer_port_name:
-            peer_ports = [candidate for candidate in peer_switch.ports if candidate.port_name == peer_port_name]
+            peer_ports = ports_by_switch_name.get((id(peer_switch), peer_port_name), [])
             if len(peer_ports) == 1:
-                target_id = port_identity(peer_switch, peer_ports[0])
+                target_id = port_identities[id(peer_ports[0][1])]
                 resolution = "Resolved source-reported peer"
             else:
                 resolution = "Missing peer port" if not peer_ports else "Ambiguous peer port"
         elif peer_switch is not None:
-            target_id = switch_identity(peer_switch)
+            target_id = switch_identities[id(peer_switch)]
             resolution = "Switch resolved; peer port not configured"
         if resolution != "Resolved source-reported peer":
             _finding(findings, code="FG-ISL-PEER-" + resolution.upper().replace(" ", "-").replace(";", ""),
                      message=f"ISL peer evidence for {switch.switch_id}/{port.port_name} is incomplete or unresolved: {resolution}.",
                      switch=switch, port=port, field="isl-peer")
         edges.append(ManagedSwitchTopologyEdge(
-            source_id=port_identity(switch, port), relationship_type="isl_peer",
+            source_id=port_identities[id(port)], relationship_type="isl_peer",
             configured_name=peer_port_name or port.isl_peer_device_name or port.isl_peer_device_sn,
             target_id=target_id, resolution=resolution,
             evidence="FortiOS source-reported ISL peer metadata; not proof of an active cable or link",
@@ -389,10 +441,10 @@ def build_managed_switch_topology(
                      message=f"FortiGate peer port {port.fgt_peer_port_name!r} for {switch.switch_id}/{port.port_name} is unresolved: {status}.",
                      switch=switch, port=port, field="fgt-peer-port-name")
         edges.append(ManagedSwitchTopologyEdge(
-            source_id=port_identity(switch, port), relationship_type="fortigate_peer",
+            source_id=port_identities[id(port)], relationship_type="fortigate_peer",
             configured_name=(f"{port.fgt_peer_device_name}:{port.fgt_peer_port_name}"
                              if port.fgt_peer_device_name else port.fgt_peer_port_name),
-            target_id=f"interface:{_identity(scope, target.name)}" if target is not None else None,
+            target_id=interface_identities[(scope, target.name)] if target is not None else None,
             resolution=status, evidence="FortiOS source-reported FortiGate peer metadata",
             vdom=scope,
         ))
@@ -403,13 +455,13 @@ def build_managed_switch_topology(
 
     port_rows = tuple(
         ManagedSwitchPortTopology(
-            identity=port_identity(switch, port), switch_identity=switch_identity(switch),
+            identity=port_identities[id(port)], switch_identity=switch_identities[id(switch)],
             vdom=_vdom(switch), switch_id=switch.switch_id, switch_name=switch.name,
             port_name=port.port_name, port_type=port.type,
-            trunk_members=tuple(dict.fromkeys(trunk_members.get(port_identity(switch, port), ()))),
-            trunk_member_of=tuple(dict.fromkeys(member_trunks.get(port_identity(switch, port), ()))),
-            vlan_relationships=tuple(vlan_edges.get(port_identity(switch, port), ())),
-            mclag_peer_ids=tuple(dict.fromkeys(mclag_peers.get(port_identity(switch, port), ()))),
+            trunk_members=tuple(dict.fromkeys(trunk_members.get(port_identities[id(port)], ()))),
+            trunk_member_of=tuple(dict.fromkeys(member_trunks.get(port_identities[id(port)], ()))),
+            vlan_relationships=tuple(vlan_edges.get(port_identities[id(port)], ())),
+            mclag_peer_ids=tuple(dict.fromkeys(mclag_peers.get(port_identities[id(port)], ()))),
             issues=tuple(dict.fromkeys(findings_by_port.get(
                 (_vdom(switch), switch.switch_id, port.port_name), (),
             ))),

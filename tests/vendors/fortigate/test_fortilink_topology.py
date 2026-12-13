@@ -276,6 +276,50 @@ def test_fortilink_and_lacp_fields_are_typed_and_membership_is_scoped():
     assert nac_ports.member_change == 4
 
 
+def test_single_physical_and_non_split_multi_member_fortilinks_keep_explicit_membership():
+    source = '''#config-version=FG6H0E-7.2.9-FW-build1688-240813
+config system interface
+    edit "port1"
+        set type physical
+    next
+    edit "port2"
+        set type physical
+    next
+    edit "port3"
+        set type physical
+    next
+    edit "single-fortilink"
+        set type physical
+        set fortilink enable
+    next
+    edit "multi-fortilink"
+        set type aggregate
+        set member "port1" "port2" "port3"
+        set fortilink enable
+        set fortilink-split-interface disable
+    next
+    edit "fortilink"
+        set type aggregate
+        set fortilink enable
+        set fortilink-split-interface disable
+    next
+    edit "ordinary-lag"
+        set type aggregate
+        set member "port1" "port2" "port3"
+    next
+end
+'''
+    analysis = _analysis(source)
+    topology = {(item.vdom, item.name): item for item in analysis.derived.topology.interfaces}
+    assert topology[("root", "single-fortilink")].fortilink == "enabled"
+    assert topology[("root", "single-fortilink")].physical_interfaces == ("single-fortilink",)
+    assert topology[("root", "multi-fortilink")].physical_interfaces == ("port1", "port2", "port3")
+    assert topology[("root", "ordinary-lag")].fortilink == "unknown"
+    assert topology[("root", "fortilink")].physical_interfaces == ()
+    assert any("has no configured members" in reason for reason in topology[("root", "fortilink")].issues)
+    assert not any("FG-FORTILINK-SPLIT-MEMBER-COUNT" in issue.message for issue in analysis.validation.issues)
+
+
 def test_version_aware_split_rule_and_min_links_review_only_explicit_configuration():
     analysis = _analysis()
     findings = [item.message for item in analysis.validation.issues]
@@ -393,6 +437,10 @@ def test_conversion_keeps_generic_lag_and_blocks_fortilink_management_semantics(
 
 def test_managed_switch_relationships_match_native_and_python_execution(monkeypatch):
     native = pytest.importorskip("fwmigrate.vendors.fortigate._fortigate_native")
+    from fwmigrate.extraction import sanitize as extraction_sanitizer
+    from fwmigrate.source_reporting import excel_style, fast_xlsx, ip_match
+    from fwmigrate.vendors.fortigate.export import excel as fortigate_excel
+
     if parser_module._fortigate_native is None:
         pytest.skip("FortiGate native parser is not built in this environment")
     monkeypatch.setattr(parser_module, "_fortigate_native", native)
@@ -402,8 +450,48 @@ def test_managed_switch_relationships_match_native_and_python_execution(monkeypa
     monkeypatch.setattr(parser_module, "_fortigate_native", None)
     monkeypatch.setattr(command_evaluator, "_NATIVE_EVALUATE_COMMANDS", None)
     python_result = _analysis()
-    assert native_result.extracted.config.managed_switches == python_result.extracted.config.managed_switches
+    assert native_result.extracted.config == python_result.extracted.config
+    assert native_result.extracted.source_metadata == python_result.extracted.source_metadata
+    assert native_result.derived.topology == python_result.derived.topology
     assert native_result.derived.managed_switch_topology == python_result.derived.managed_switch_topology
+    assert native_result.validation == python_result.validation
+
+    reporter = FortiGateSourceReporter()
+    assert reporter.build_preview(native_result) == reporter.build_preview(python_result)
+
+    def workbook_semantics(analysis, profile):
+        output = BytesIO()
+        reporter.export_excel(analysis, output, profile=profile)
+        workbook = load_workbook(output, read_only=True, data_only=True)
+        normalized_sheets = []
+        for sheet in workbook.worksheets:
+            rows = []
+            for row in sheet.iter_rows(values_only=True):
+                values = tuple(row)
+                if len(values) > 2 and values[1] == "Generated UTC":
+                    values = (*values[:2], "<generated timestamp>", *values[3:])
+                rows.append(values)
+            normalized_sheets.append((sheet.title, tuple(rows)))
+        workbook.close()
+        return tuple(normalized_sheets)
+
+    for profile in ("fast", "full"):
+        native_excel = workbook_semantics(native_result, profile)
+        python_excel = workbook_semantics(python_result, profile)
+        assert native_excel == python_excel, f"{profile} Excel semantic content differs by parser path"
+
+    # Exercise the report serializer's real native and Python fallbacks as
+    # separate paths; parser/evaluator parity above uses identical source data.
+    monkeypatch.setattr(fast_xlsx, "_fast_xlsx_native", None)
+    monkeypatch.setattr(excel_style, "_fast_xlsx_native", None)
+    monkeypatch.setattr(fortigate_excel, "_fast_xlsx_native", None)
+    monkeypatch.setattr(extraction_sanitizer, "_sanitize_native", None)
+    monkeypatch.setattr(ip_match, "_ip_native", None)
+    for profile in ("fast", "full"):
+        python_excel = workbook_semantics(python_result, profile)
+        assert python_excel == workbook_semantics(native_result, profile), (
+            f"{profile} Excel semantics changed when native reporting helpers were disabled"
+        )
 
 
 def test_vlan_resolution_reports_missing_ambiguous_and_vdom_isolated_references():
@@ -488,10 +576,44 @@ def test_trunk_membership_conflicts_and_incomplete_mclag_are_review_findings():
     assert not any(edge.resolution == "Resolved" for edge in duplicate_topology.edges
                    if edge.relationship_type == "mclag_peer")
 
+    oversized_mclag = _analysis().extracted.config.model_copy(deep=True)
+    third_switch = oversized_mclag.managed_switches[1].model_copy(deep=True)
+    third_switch.switch_id = "SYNTHETIC-SWITCH-C-ID"
+    oversized_mclag.managed_switches.append(third_switch)
+    oversized_topology = build_managed_switch_topology(
+        oversized_mclag, build_reference_index(oversized_mclag),
+    )
+    assert any(item.code == "FG-MCLAG-PEER-AMBIGUOUS" for item in oversized_topology.findings)
+    assert not any(edge.target_id for edge in oversized_topology.edges
+                   if edge.relationship_type == "mclag_peer")
+
     derived = build_derived_views(incomplete)
     validation = FortiGateSourceReporter().analyze_source(SOURCE.replace('set members "port1"\n                set mclag enable', 'set members "missing-port"\n                set mclag enable'))
     assert any(issue.domain == "managed_switch_topology" for issue in validation.validation.issues)
     assert any(issue.code == "FG-MCLAG-PEER-UNVERIFIED" for issue in FortiGateToPaloAltoPlanner().plan(
         incomplete, derived, PANMigrationOptions(),
     ).issues)
+
+
+def test_managed_switch_topology_is_empty_when_switch_inventory_is_absent():
+    config = _analysis().extracted.config.model_copy(deep=True)
+    config.managed_switches = []
+    topology = build_managed_switch_topology(config, build_reference_index(config))
+    assert topology.ports == ()
+    assert topology.edges == ()
+    assert topology.findings == ()
+
+
+def test_conflicting_explicit_isl_peer_name_and_serial_remain_unresolved():
+    source = SOURCE.replace(
+        'set isl-peer-device-sn "SYNTHETIC-SERIAL-B"',
+        'set isl-peer-device-sn "WRONG-SYNTHETIC-SERIAL"',
+        1,
+    )
+    topology = _analysis(source).derived.managed_switch_topology
+    edge = next(item for item in topology.edges
+                if item.relationship_type == "isl_peer" and item.configured_name == "icl-b")
+    assert edge.resolution == "Conflicting peer identity"
+    assert edge.target_id is None
+    assert any(item.code == "FG-ISL-PEER-CONFLICTING-PEER-IDENTITY" for item in topology.findings)
 
