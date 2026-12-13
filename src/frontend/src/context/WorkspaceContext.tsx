@@ -7,6 +7,7 @@ import {
 } from 'react'
 import { apiFetch } from '../api/client'
 import { markStartupMilestone } from '../utils/startupTelemetry.js'
+import { notifyDesktopBackendReady } from '../utils/desktop'
 import {
   getCapabilityRetryDelay,
   MAX_CAPABILITY_RETRIES,
@@ -96,6 +97,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
         if (!active || controller.signal.aborted) return
         setBackendStartupState('ready')
         markStartupMilestone('capabilities_success')
+        notifyDesktopBackendReady()
         setLiveDeviceAccess(capabilities.live_device_access === true)
         if (typeof capabilities.tsf_max_zip_mb === 'number' && capabilities.tsf_max_zip_mb > 0) {
           setTsfMaxZipMb(capabilities.tsf_max_zip_mb)

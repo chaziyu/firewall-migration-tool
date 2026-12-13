@@ -47,6 +47,7 @@ export interface PyWebViewApi {
   update_download?: () => Promise<DesktopUpdateResult>
   update_cancel?: () => Promise<boolean>
   app_rendered?: () => Promise<boolean>
+  backend_api_ready?: () => Promise<boolean>
   startup_mark?: (name: string) => Promise<boolean>
 }
 
@@ -64,6 +65,12 @@ export function isDesktopApp(): boolean {
 
 export function getDesktopApi(): PyWebViewApi | undefined {
   return typeof window !== 'undefined' ? window.pywebview?.api : undefined
+}
+
+export function notifyDesktopBackendReady(): void {
+  const api = getDesktopApi()
+  if (!api?.backend_api_ready) return
+  void api.backend_api_ready().catch(() => undefined)
 }
 
 async function blobToBase64(blob: Blob): Promise<string> {
