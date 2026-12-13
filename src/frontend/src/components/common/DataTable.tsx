@@ -211,6 +211,7 @@ export function DataTable<T>({
   })
 
   function startResize(event: React.PointerEvent<HTMLButtonElement>, col: DataTableColumn<T>, currentWidth?: number) {
+    if (event.button !== 0) return
     event.preventDefault()
     event.stopPropagation()
     dragCleanupRef.current?.()
@@ -219,7 +220,9 @@ export function DataTable<T>({
     const startX = event.clientX
     const handle = event.currentTarget
     const pointerId = event.pointerId
-    try { handle.setPointerCapture(pointerId) } catch { /* Capture may be unavailable in synthetic events. */ }
+    try { handle.setPointerCapture(pointerId) } catch { return }
+    const root = handle.ownerDocument.documentElement
+    root.classList.add(styles.resizing)
 
     const onPointerMove = (moveEvent: PointerEvent) => {
       if (moveEvent.pointerId !== pointerId) return
@@ -228,6 +231,7 @@ export function DataTable<T>({
     }
 
     const cleanup = () => {
+      root.classList.remove(styles.resizing)
       handle.removeEventListener('pointermove', onPointerMove)
       handle.removeEventListener('pointerup', cleanup)
       handle.removeEventListener('pointercancel', cleanup)

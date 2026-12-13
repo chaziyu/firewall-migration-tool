@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import * as jsxRuntime from 'react/jsx-runtime'
 import { loadCjs, nodes } from './testHelpers.mjs'
-import { addressKind, hasLegacyAddressSemantics, numericAddressKey, objectCategory } from '../src/features/report/objects/objectTypes.ts'
+import { addressKind, groupObjectTabs, hasLegacyAddressSemantics, numericAddressKey, objectCategory } from '../src/features/report/objects/objectTypes.ts'
 
 test('address filters prefer normalized semantic kinds and retain a legacy fallback', () => {
   assert.equal(addressKind({ address_kind: 'wildcard_fqdn', type: 'fqdn' }), 'wildcard_fqdn')
@@ -19,6 +19,8 @@ test('object navigation groups only known vendor capabilities and keeps unknowns
   assert.equal(objectCategory('service_groups'), 'Service Objects')
   assert.equal(objectCategory('applications'), 'Application Objects')
   assert.equal(objectCategory('new_vendor_object'), 'Advanced Objects')
+  assert.deepEqual(groupObjectTabs(['addresses', 'services', 'address_groups', 'new_vendor_object']),
+    ['addresses', 'address_groups', 'services', 'new_vendor_object'])
 })
 
 test('address sort keys compare IPv4 and IPv6 numerically', () => {

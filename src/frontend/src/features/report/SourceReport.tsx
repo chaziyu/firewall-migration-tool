@@ -12,10 +12,9 @@ import { RouteLookupPanel } from './RouteLookupPanel'
 import { PublicExposureCard, SecurityAuditPanel } from './SecurityAuditPanel'
 import { SingletonPropertyGrid } from './SingletonPropertyGrid'
 import { SourceRowsTable } from './SourceRowsTable'
-import { ObjectExplorer } from './objects/ObjectExplorer'
 import { ObjectFilterBar } from './objects/ObjectFilterBar'
 import { ObjectAnalysisPanel } from './objects/ObjectAnalysisPanel'
-import { numericAddressKey } from './objects/objectTypes'
+import { groupObjectTabs, numericAddressKey } from './objects/objectTypes'
 import { SslToIpsecPanel } from './SslToIpsecPanel'
 import { SdwanView } from './SdwanView'
 import { ValidationReport } from './ValidationFindingsView'
@@ -557,7 +556,8 @@ export function SourceReport({
   const explicitChoice = subsectionChoices[activeSection]
   const emptyTabCount = objectTabs.filter((item) => tabRawCount(item) === 0 && item !== explicitChoice).length
   const emptyTabsVisible = Boolean(showEmptyTabs[activeSection])
-  const visibleObjectTabs = objectTabs.filter((item) => emptyTabsVisible || tabRawCount(item) !== 0 || item === explicitChoice)
+  const visibleTabs = objectTabs.filter((item) => emptyTabsVisible || tabRawCount(item) !== 0 || item === explicitChoice)
+  const visibleObjectTabs = activeSection === 'Objects' ? groupObjectTabs(visibleTabs) : visibleTabs
   const isSingletonGrid =
     activeSection === 'System & Logs'
     && activeObjectSection !== 'config_warnings'
@@ -983,16 +983,11 @@ export function SourceReport({
           sourceEvidence={data.source_evidence}
           sourceKey={data.source_digest || String(data.source_evidence.source_name || data.vendor)}
         />
-      ) : ObjectExplorer({
-        enabled: activeSection === 'Objects',
-        items: visibleObjectTabs.map((item) => ({ key: item, label: tabLabel(item), count: tabRawCount(item) ?? 0, empty: tabRawCount(item) === 0 })),
-        activeKey: activeObjectSection,
-        onSelect: (item) => setSourceSection(item),
-        onKeyDown: tabKeyboard,
-        children: <>
+      ) : (
+        <>
         {(visibleObjectTabs.length > 0 || emptyTabCount > 0) && (
           <div className="fw-tablist-row">
-            {activeSection !== 'Objects' && !!visibleObjectTabs.length && (
+            {!!visibleObjectTabs.length && (
               <nav className="report-object-tabs fw-tablist" role="tablist" aria-label="Source subsections" onKeyDown={tabKeyboard}>
                 {visibleObjectTabs.map((item) => {
                   const isEmpty = tabRawCount(item) === 0
@@ -1222,8 +1217,8 @@ export function SourceReport({
           )}
           </>}
         </div>
-        </>,
-      })}
+        </>
+      )}
     </div>
   </section>
 }

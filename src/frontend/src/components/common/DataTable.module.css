@@ -51,12 +51,18 @@
   color: transparent;
   cursor: col-resize;
   touch-action: none;
+  transition: none;
 }
 
 .resizeHandle:hover,
 .resizeHandle:active {
-  background: var(--color-primary);
-  opacity: 0.45;
+  box-shadow: inset -2px 0 var(--color-primary);
+}
+
+/* Keep the cursor over cells and controls while the pointer is captured. */
+.resizing,
+.resizing * {
+  cursor: col-resize !important;
 }
 
 .table th:not(:last-child),

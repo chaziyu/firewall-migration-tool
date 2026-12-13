@@ -65,3 +65,14 @@ const CATEGORY_KEYS: Record<string, string[]> = {
 export function objectCategory(key: string): string {
   return Object.entries(CATEGORY_KEYS).find(([, keys]) => keys.includes(key))?.[0] ?? 'Advanced Objects'
 }
+
+export function groupObjectTabs(keys: string[]): string[] {
+  const groups = new Map<string, string[]>()
+  for (const key of keys) {
+    const category = objectCategory(key)
+    const group = groups.get(category)
+    if (group) group.push(key)
+    else groups.set(category, [key])
+  }
+  return Array.from(groups.values()).flat()
+}

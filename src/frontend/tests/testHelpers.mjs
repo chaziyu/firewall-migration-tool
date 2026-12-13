@@ -33,7 +33,7 @@ export function loadCjs(relPath, resolve, { append = '' } = {}) {
   const req = typeof resolve === 'function'
     ? resolve
     : (name) => {
-        if (name.endsWith('.css')) {
+        if (name.endsWith('.css') && !(name in resolve)) {
           return new Proxy({}, { get: (_target, property) => String(property) })
         }
         assert.ok(name in resolve, `Unexpected import in ${relPath}: ${name}`)
@@ -150,18 +150,6 @@ export function createSourceReportMocks(hooks, overrides = {}) {
   }).SourceRowsTable
   const objectTypes = loadCjs('../src/features/report/objects/objectTypes.ts', {})
   const objectStyles = new Proxy({}, { get: (_target, property) => String(property) })
-  const ObjectNavigation = loadCjs('../src/features/report/objects/ObjectNavigation.tsx', {
-    react: hooks,
-    'react/jsx-runtime': jsxRuntime,
-    './objectTypes': objectTypes,
-    './ObjectExplorer.module.css': objectStyles,
-  }).ObjectNavigation
-  const ObjectExplorer = loadCjs('../src/features/report/objects/ObjectExplorer.tsx', {
-    react: hooks,
-    'react/jsx-runtime': jsxRuntime,
-    './ObjectNavigation': { ObjectNavigation },
-    './ObjectExplorer.module.css': objectStyles,
-  }).ObjectExplorer
   const ObjectFilterBar = loadCjs('../src/features/report/objects/ObjectFilterBar.tsx', {
     react: hooks,
     'react/jsx-runtime': jsxRuntime,
@@ -184,7 +172,6 @@ export function createSourceReportMocks(hooks, overrides = {}) {
     './SdwanView': { SdwanView: 'SdwanView' },
     './SourceRowsTable': { SourceRowsTable },
     './objects/objectTypes': objectTypes,
-    './objects/ObjectExplorer': { ObjectExplorer },
     './objects/ObjectFilterBar': { ObjectFilterBar },
     './objects/ObjectAnalysisPanel': { ObjectAnalysisPanel: 'ObjectAnalysisPanel' },
     './ValidationFindingsView': validationModule,

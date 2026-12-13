@@ -10,6 +10,35 @@ const vite = createSharedVite()
 before(() => vite.beforeHook())
 after(() => vite.afterHook())
 
+test('Objects uses shared report tabs and compact multi-select address filters', () => {
+  const harness = createHookHarness()
+  const { SourceReport } = loadSourceReport(harness.hooks)
+  const data = { vendor: 'fortigate', source_evidence: { source_name: 'demo.conf' }, sections: {
+    addresses: [{ name: 'host', address_kind: 'ip_host' }, { name: 'dns', address_kind: 'fqdn' }],
+    services: [{ name: 'web' }],
+  } }
+  function render() {
+    harness.resetCursor()
+    return nodes(SourceReport({ data, activeSection: 'Objects', exportStatus: '' }))
+  }
+  const tree = render()
+  const tabs = tree.find((node) => node.props['aria-label'] === 'Source subsections')
+  assert.equal(tabs.props.className, 'report-object-tabs fw-tablist')
+  assert.ok(tree.some((node) => node.type === 'ObjectAnalysisPanel'))
+  const filters = () => {
+    const bar = render().find((node) => node.type?.name === 'ObjectFilterBar')
+    return nodes(bar.type(bar.props)).filter((node) => node.props.className?.includes('fw-subtab-btn'))
+  }
+  assert.equal(filters()[0].props['aria-pressed'], true)
+  filters()[1].props.onClick()
+  filters()[2].props.onClick()
+  assert.deepEqual(filters().map((node) => node.props['aria-pressed']), [false, true, true])
+  filters()[0].props.onClick()
+  assert.equal(filters()[0].props['aria-pressed'], true)
+  tree.find((node) => node.props.id === 'subsection-tab-services').props.onClick()
+  assert.equal(render().find((node) => node.props.id === 'subsection-tab-services').props['aria-selected'], true)
+})
+
 test('Overview prefetches deferred sections while the active section remains available', async () => {
   const harness = createHookHarness()
   const requests = []

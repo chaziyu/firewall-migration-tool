@@ -87,7 +87,7 @@ html[data-desktop='true'] [role='alert'] {
   cursor: text;
 }
 
-html[data-desktop='true'] button:not(:disabled),
+html[data-desktop='true'] button:not(:disabled, [role='separator']),
 html[data-desktop='true'] a,
 html[data-desktop='true'] summary,
 html[data-desktop='true'] select:not(:disabled),

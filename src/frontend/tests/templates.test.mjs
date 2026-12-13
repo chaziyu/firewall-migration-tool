@@ -120,7 +120,7 @@ test('DataTable header sorting and resize controls work by keyboard and pointer'
   const mod = loadCjs('../src/components/common/DataTable.tsx', {
     react: hooks,
     'react/jsx-runtime': jsxRuntime,
-    './DataTable.module.css': new Proxy({}, { get: (_target, key) => String(key) }),
+    './DataTable.module.css': { resizing: 'resizing' },
   })
   let sortCount = 0
   const render = () => {
@@ -138,19 +138,31 @@ test('DataTable header sorting and resize controls work by keyboard and pointer'
   resize = tree.find((node) => node.props?.role === 'separator')
   assert.equal(resize.props['aria-valuenow'], 128)
   const listeners = new Map()
+  const dragClasses = new Set()
   const handle = {
+    ownerDocument: { documentElement: { classList: {
+      add: (name) => dragClasses.add(name), remove: (name) => dragClasses.delete(name),
+    } } },
     setPointerCapture() {}, hasPointerCapture: () => false, releasePointerCapture() {},
     addEventListener: (name, callback) => listeners.set(name, callback),
     removeEventListener: (name) => listeners.delete(name),
     closest: () => ({ getBoundingClientRect: () => ({ width: 128 }) }),
   }
-  resize.props.onPointerDown({ currentTarget: handle, pointerId: 5, clientX: 100, preventDefault() {}, stopPropagation() {} })
+  const drag = { currentTarget: handle, button: 0, pointerId: 5, clientX: 100, preventDefault() {}, stopPropagation() {} }
+  resize.props.onPointerDown(drag)
+  assert.ok(dragClasses.has('resizing'))
   listeners.get('pointermove')({ pointerId: 5, clientX: 140 })
   tree = render()
   resize = tree.find((node) => node.props?.role === 'separator')
   assert.equal(resize.props['aria-valuenow'], 168)
   listeners.get('pointercancel')()
   assert.equal(listeners.size, 0)
+  assert.equal(dragClasses.size, 0)
+  for (const end of ['pointerup', 'lostpointercapture']) {
+    resize.props.onPointerDown(drag)
+    listeners.get(end)()
+    assert.equal(dragClasses.size, 0)
+  }
 })
 
 test('ToolRunnerTemplate handles loading, error, and result states', async () => {

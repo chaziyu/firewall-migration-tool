@@ -20,14 +20,14 @@ export function ObjectFilterBar({ rows, selectedKinds, onSelectedKindsChange, to
   )
 
   return <section className={styles.filters} aria-label="Address filters">
-    <div className={styles.filterList}>
-      <button type="button" className={styles.filterChip} aria-pressed={!selectedKinds.length} onClick={() => onSelectedKindsChange([])}>
+    <div className="fw-subtablist">
+      <button type="button" className={`fw-subtab-btn${!selectedKinds.length ? ' active' : ''}`} aria-pressed={!selectedKinds.length} onClick={() => onSelectedKindsChange([])}>
         All <span>({totalCount.toLocaleString()})</span>
       </button>
       {kinds.map((kind) => <button
         key={kind}
         type="button"
-        className={`${styles.filterChip}${selectedKinds.includes(kind) ? ` ${styles.selected}` : ''}`}
+        className={`fw-subtab-btn${selectedKinds.includes(kind) ? ' active' : ''}`}
         aria-pressed={selectedKinds.includes(kind)}
         onClick={() => toggle(kind)}
       >
