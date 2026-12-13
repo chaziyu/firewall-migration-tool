@@ -6,6 +6,7 @@ import { useWorkspace } from './context/useWorkspace'
 import { SourceConfiguration } from './features/source/SourceConfiguration'
 import { useEffect } from 'react'
 import { getDesktopApi } from './utils/desktop'
+import { markStartupMilestone } from './utils/startupTelemetry.js'
 
 const landingPage = {
   title: 'Firewall Migration Tool',
@@ -40,6 +41,7 @@ function AppShell() {
       const api = getDesktopApi()
       if (!api?.app_rendered) return
       sent = true
+      markStartupMilestone('frontend_shell_interactive')
       void api.app_rendered()
     }
     notify()

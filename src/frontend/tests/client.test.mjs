@@ -2,6 +2,33 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { apiFetch, postBlob, postForm, postJson, RequestError } from '../src/api/client.ts'
 
+test('capabilities readiness is distinct from the first successful feature API operation', async (context) => {
+  const originalWindow = globalThis.window
+  const startupMarks = []
+  globalThis.window = { pywebview: { api: {
+    startup_trace_enabled: true,
+    startup_mark: async (name) => startupMarks.push(name),
+  } } }
+  performance.clearMarks('fwmigrate:first_backend_operation_success')
+  const fetch = context.mock.method(globalThis, 'fetch', async () => new Response('{}', { status: 200 }))
+  try {
+    await apiFetch('/api/capabilities')
+    assert.equal(performance.getEntriesByName('fwmigrate:first_backend_operation_success').length, 0)
+    fetch.mock.mockImplementation(async () => new Response('{}', { status: 503 }))
+    await apiFetch('/api/vendors')
+    assert.equal(performance.getEntriesByName('fwmigrate:first_backend_operation_success').length, 0)
+    fetch.mock.mockImplementation(async () => new Response('{}', { status: 200 }))
+    await apiFetch('/api/vendors')
+    await Promise.resolve()
+    assert.equal(performance.getEntriesByName('fwmigrate:first_backend_operation_success').length, 1)
+    assert.deepEqual(startupMarks, ['first_backend_operation_success'])
+  } finally {
+    performance.clearMarks('fwmigrate:first_backend_operation_success')
+    if (originalWindow === undefined) delete globalThis.window
+    else globalThis.window = originalWindow
+  }
+})
+
 test('ordinary API errors and success keep their contract', async (context) => {
   context.mock.method(globalThis, 'fetch', async () => ({ ok: false, status: 400,
     json: async () => ({ success: false, error: 'Missing artifact' }) }))

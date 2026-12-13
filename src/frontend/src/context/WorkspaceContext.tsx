@@ -6,6 +6,14 @@ import {
   type ReactNode,
 } from 'react'
 import { apiFetch } from '../api/client'
+import { markStartupMilestone } from '../utils/startupTelemetry.js'
+import { notifyDesktopBackendReady } from '../utils/desktop'
+import {
+  getCapabilityRetryDelay,
+  MAX_CAPABILITY_RETRIES,
+  STARTUP_DEADLINE_MS,
+  STARTUP_REQUEST_TIMEOUT_MS,
+} from '../utils/startupRetry.js'
 import type { WorkspaceTopbarActions } from '../components/layout/PageHeader'
 import type { SidebarWorkspaceMeta, WorkspaceMode } from '../components/layout/Sidebar'
 import { clearWorkspace, workspaceExpired } from '../storage/workspaceStore'
@@ -25,6 +33,8 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
   const [workspaceKey, setWorkspaceKey] = useState(0)
   const [resetting, setResetting] = useState(false)
   const [workspaceError, setWorkspaceError] = useState<string | null>(null)
+  const [backendStartupState, setBackendStartupState] = useState<'starting' | 'ready' | 'failed'>('starting')
+  const [capabilitiesAttempt, setCapabilitiesAttempt] = useState(0)
   const [liveDeviceAccess, setLiveDeviceAccess] = useState(false)
   const [tsfMaxZipMb, setTsfMaxZipMb] = useState(500)
   const [maxUploadMb, setMaxUploadMb] = useState(500)
@@ -43,24 +53,84 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     const controller = new AbortController()
-    apiFetch('/api/capabilities', { signal: controller.signal })
-      .then(async (response) => {
+    const deadline = performance.now() + STARTUP_DEADLINE_MS
+    let retryTimer: ReturnType<typeof window.setTimeout> | undefined
+    let retryCount = 0
+    let active = true
+
+    const loadCapabilities = async () => {
+      let requestTimedOut = false
+      try {
+        const remainingMs = deadline - performance.now()
+        if (remainingMs <= 0) throw new Error('Server startup timed out')
+        const requestController = new AbortController()
+        const abortRequest = () => requestController.abort()
+        controller.signal.addEventListener('abort', abortRequest, { once: true })
+        const requestTimer = window.setTimeout(() => {
+          requestTimedOut = true
+          requestController.abort()
+        }, Math.min(STARTUP_REQUEST_TIMEOUT_MS, remainingMs))
+        let response: Response
+        try {
+          response = await apiFetch('/api/capabilities', { signal: requestController.signal })
+        } finally {
+          window.clearTimeout(requestTimer)
+          controller.signal.removeEventListener('abort', abortRequest)
+        }
+        if (response.status === 503) {
+          await response.body?.cancel().catch(() => undefined)
+          const delay = getCapabilityRetryDelay(
+            performance.now(),
+            deadline,
+            retryCount,
+            Number(response.headers.get('Retry-After')),
+          )
+          if (delay !== null) {
+            retryCount += 1
+            retryTimer = window.setTimeout(() => void loadCapabilities(), delay)
+            return
+          }
+          throw new Error('Server startup timed out')
+        }
         if (!response.ok) throw new Error('Could not load server capabilities')
         const capabilities = await response.json()
-        if (!controller.signal.aborted) {
-          setLiveDeviceAccess(capabilities.live_device_access === true)
-          if (typeof capabilities.tsf_max_zip_mb === 'number' && capabilities.tsf_max_zip_mb > 0) {
-            setTsfMaxZipMb(capabilities.tsf_max_zip_mb)
-          }
-          if (typeof capabilities.max_upload_mb === 'number' && capabilities.max_upload_mb > 0) {
-            setMaxUploadMb(capabilities.max_upload_mb)
+        if (!active || controller.signal.aborted) return
+        setBackendStartupState('ready')
+        markStartupMilestone('capabilities_success')
+        notifyDesktopBackendReady()
+        setLiveDeviceAccess(capabilities.live_device_access === true)
+        if (typeof capabilities.tsf_max_zip_mb === 'number' && capabilities.tsf_max_zip_mb > 0) {
+          setTsfMaxZipMb(capabilities.tsf_max_zip_mb)
+        }
+        if (typeof capabilities.max_upload_mb === 'number' && capabilities.max_upload_mb > 0) {
+          setMaxUploadMb(capabilities.max_upload_mb)
+        }
+      } catch {
+        if (!active || controller.signal.aborted) return
+        if (requestTimedOut && performance.now() < deadline && retryCount < MAX_CAPABILITY_RETRIES) {
+          const delay = getCapabilityRetryDelay(performance.now(), deadline, retryCount, 0)
+          if (delay !== null) {
+            retryCount += 1
+            retryTimer = window.setTimeout(() => void loadCapabilities(), delay)
+            return
           }
         }
-      })
-      .catch(() => {
-        /* Live device access stays disabled if capabilities are unavailable. */
-      })
-    return () => controller.abort()
+        setBackendStartupState('failed')
+        setLiveDeviceAccess(false)
+      }
+    }
+
+    void loadCapabilities()
+    return () => {
+      active = false
+      controller.abort()
+      if (retryTimer !== undefined) window.clearTimeout(retryTimer)
+    }
+  }, [capabilitiesAttempt])
+
+  const retryCapabilities = useCallback(() => {
+    setBackendStartupState('starting')
+    setCapabilitiesAttempt((attempt) => attempt + 1)
   }, [])
 
   useEffect(() => {
@@ -148,6 +218,8 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
       toggleTheme,
       activeMode,
       setActiveMode,
+      backendStartupState,
+      retryCapabilities,
       liveDeviceAccess,
       tsfMaxZipMb,
       maxUploadMb,
@@ -168,6 +240,8 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
       theme,
       toggleTheme,
       activeMode,
+      backendStartupState,
+      retryCapabilities,
       liveDeviceAccess,
       tsfMaxZipMb,
       maxUploadMb,

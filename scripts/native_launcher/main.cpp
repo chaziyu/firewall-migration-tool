@@ -67,6 +67,11 @@ constexpr UINT WM_APP_TRAY_ICON = WM_APP + 5;
 constexpr UINT WM_APP_UPDATE_ACK = WM_APP + 6;
 constexpr UINT WM_APP_UPDATE_WORK_DONE = WM_APP + 7;
 constexpr UINT WM_APP_UPDATE_PROGRESS = WM_APP + 8;
+constexpr UINT WM_APP_BACKEND_EXITED = WM_APP + 9;
+constexpr UINT WM_APP_BACKEND_HEALTH_RESULT = WM_APP + 10;
+constexpr UINT_PTR kBackendRecoveryTimerId = 41001;
+constexpr UINT_PTR kBackendReadinessTimerId = 41002;
+constexpr UINT_PTR kBackendHealthPollTimerId = 41003;
 
 constexpr UINT kTrayIconId = 1;
 constexpr UINT IDM_TRAY_OPEN = 40001;
@@ -191,6 +196,44 @@ struct JsonValue {
         return fallback;
     }
 };
+
+std::mutex g_startup_trace_mutex;
+LARGE_INTEGER g_startup_trace_frequency{};
+LARGE_INTEGER g_startup_trace_started{};
+fs::path g_startup_trace_file;
+
+void RecordStartupEvent(std::string_view event) {
+    if (g_startup_trace_file.empty() || event.empty() || event.size() > 64) return;
+    for (char ch : event) {
+        if (!((ch >= 'a' && ch <= 'z') || ch == '_')) return;
+    }
+    LARGE_INTEGER now{};
+    if (!QueryPerformanceCounter(&now) || g_startup_trace_frequency.QuadPart <= 0) return;
+    const long long elapsedMs = ((now.QuadPart - g_startup_trace_started.QuadPart) * 1000LL) /
+        g_startup_trace_frequency.QuadPart;
+    std::lock_guard<std::mutex> guard(g_startup_trace_mutex);
+    std::ofstream trace(g_startup_trace_file, std::ios::binary | std::ios::app);
+    if (!trace) return;
+    trace << "{\"process\":\"launcher\",\"pid\":" << GetCurrentProcessId()
+          << ",\"event\":\"" << event << "\",\"elapsed_ms\":" << elapsedMs
+          << ",\"qpc_ticks\":" << now.QuadPart
+          << ",\"qpc_frequency\":" << g_startup_trace_frequency.QuadPart << "}\n";
+}
+
+void InitializeStartupTrace() {
+    DWORD length = GetEnvironmentVariableW(L"FWMIGRATE_STARTUP_TRACE_DIR", nullptr, 0);
+    if (length == 0 || length > 32767) return;
+    std::vector<wchar_t> value(length);
+    if (GetEnvironmentVariableW(L"FWMIGRATE_STARTUP_TRACE_DIR", value.data(), length) == 0) return;
+    QueryPerformanceFrequency(&g_startup_trace_frequency);
+    QueryPerformanceCounter(&g_startup_trace_started);
+    std::error_code ec;
+    const fs::path dir(value.data());
+    fs::create_directories(dir, ec);
+    if (ec) return;
+    g_startup_trace_file = dir / (L"launcher-" + std::to_wstring(GetCurrentProcessId()) + L".jsonl");
+    RecordStartupEvent("process_start");
+}
 
 class JsonParser {
 public:
@@ -1052,20 +1095,36 @@ struct AppState {
     bool is_minimized = false;
     bool tray_icon_added = false;
     bool force_quit = false;
+    bool shutdown_started = false;
+    bool backend_recovery_pending = false;
+    bool backend_recovery_notice = false;
 
     HANDLE job_object = nullptr;
     HANDLE backend_process = nullptr;
     HANDLE render_ready_event = nullptr;
     HANDLE backend_stdin_write = nullptr;
     HANDLE backend_stdout_read = nullptr;
+    HANDLE browser_process_exited_event = nullptr;
     std::thread stdout_thread;
+    std::thread backend_health_probe_thread;
+    std::atomic<bool> backend_health_probe_running{false};
+    std::atomic<bool> backend_health_result_pending{false};
+    std::thread browser_profile_cleanup_thread;
+    bool browser_process_exit_registered = false;
+    bool profile_cleanup_deferred = false;
+    std::wstring backend_generation_script_id;
 
     std::string desktop_token;
     std::string backend_url;
     uint16_t backend_port = 0;
+    uint64_t backend_generation = 0;
+    std::vector<ULONGLONG> backend_restart_times_ms;
+    unsigned int backend_health_failures = 0;
     bool backend_ready = false;
     bool webview_ready = false;
     bool navigated = false;
+    bool shell_interactive = false;
+    bool capabilities_ready = false;
     bool update_handoff_pending = false;
 
     std::mutex update_mutex;
@@ -1092,7 +1151,22 @@ struct UpdateWorkResult {
     JsonValue payload;
 };
 
+struct BackendReadyPayload {
+    uint64_t generation = 0;
+    std::string url;
+    uint16_t port = 0;
+};
+
+struct BackendHealthPayload {
+    uint64_t generation = 0;
+    bool healthy = false;
+};
+
 AppState* g_app = nullptr;
+bool g_native_first_paint_recorded = false;
+
+void ShowAndFocusMainWindow(AppState& app);
+void ScheduleBackendRecovery(AppState& app, uint64_t generation);
 
 constexpr wchar_t kUpdateHost[] = L"firewall-migration-tool-cloudflare.23120943.workers.dev";
 constexpr size_t kMaxReleaseMetadataBytes = 2 * 1024 * 1024;
@@ -1659,6 +1733,11 @@ bool ParseReadyUrl(const std::string& line, std::string& outUrl, uint16_t& outPo
 }
 
 bool SpawnBackendProcess(AppState& app, bool browserMode) {
+    const uint64_t generation = ++app.backend_generation;
+    app.backend_ready = false;
+    app.backend_health_failures = 0;
+    app.backend_url.clear();
+    app.backend_port = 0;
     app.desktop_token = GenerateDesktopToken();
     if (app.desktop_token.empty()) return false;
 
@@ -1815,7 +1894,7 @@ bool SpawnBackendProcess(AppState& app, bool browserMode) {
         return app.backend_ready;
     }
 
-    app.stdout_thread = std::thread([&app]() {
+    app.stdout_thread = std::thread([&app, generation]() {
         std::string buffer;
         char chunk[512];
         DWORD readBytes = 0;
@@ -1831,7 +1910,7 @@ bool SpawnBackendProcess(AppState& app, bool browserMode) {
                     uint16_t port = 0;
                     if (ParseReadyUrl(line, url, port)) {
                         signaled = true;
-                        auto* payload = new std::pair<std::string, uint16_t>(std::move(url), port);
+                        auto* payload = new BackendReadyPayload{generation, std::move(url), port};
                         if (!PostMessageW(app.hwnd, WM_APP_BACKEND_READY, 0, reinterpret_cast<LPARAM>(payload))) {
                             delete payload;
                         }
@@ -1841,9 +1920,14 @@ bool SpawnBackendProcess(AppState& app, bool browserMode) {
             }
         }
         if (!signaled && app.hwnd) {
-            PostMessageW(app.hwnd, WM_APP_BACKEND_FAILED, 0, 0);
+            PostMessageW(app.hwnd, WM_APP_BACKEND_FAILED, static_cast<WPARAM>(generation), 0);
+        } else if (signaled && app.hwnd) {
+            PostMessageW(app.hwnd, WM_APP_BACKEND_EXITED, static_cast<WPARAM>(generation), 0);
         }
     });
+    if (app.hwnd && SetTimer(app.hwnd, kBackendReadinessTimerId, 30'000, nullptr) == 0) {
+        return false;
+    }
     return true;
 }
 
@@ -1868,6 +1952,95 @@ void ShutdownBackend(AppState& app) {
     if (app.stdout_thread.joinable()) {
         app.stdout_thread.join();
     }
+    if (app.backend_health_probe_thread.joinable()) app.backend_health_probe_thread.join();
+}
+
+bool ProbeAuthenticatedBackend(uint16_t port, const std::string& desktopToken) {
+    HINTERNET session = WinHttpOpen(
+        L"FirewallMigrationToolBackendWatchdog/1.0",
+        WINHTTP_ACCESS_TYPE_NO_PROXY,
+        WINHTTP_NO_PROXY_NAME,
+        WINHTTP_NO_PROXY_BYPASS,
+        0);
+    if (!session) return false;
+    if (!WinHttpSetTimeouts(session, 750, 750, 750, 750)) {
+        WinHttpCloseHandle(session);
+        return false;
+    }
+    HINTERNET connection = WinHttpConnect(session, L"127.0.0.1", port, 0);
+    HINTERNET request = connection
+        ? WinHttpOpenRequest(
+            connection,
+            L"GET",
+            L"/api/capabilities",
+            nullptr,
+            WINHTTP_NO_REFERER,
+            WINHTTP_DEFAULT_ACCEPT_TYPES,
+            0)
+        : nullptr;
+    bool healthy = false;
+    if (request) {
+        DWORD features = WINHTTP_DISABLE_REDIRECTS | WINHTTP_DISABLE_COOKIES | WINHTTP_DISABLE_AUTHENTICATION;
+        if (!WinHttpSetOption(request, WINHTTP_OPTION_DISABLE_FEATURE, &features, sizeof(features))) {
+            WinHttpCloseHandle(request);
+            WinHttpCloseHandle(connection);
+            WinHttpCloseHandle(session);
+            return false;
+        }
+        const std::wstring headers = L"X-Desktop-Token: " + Utf8ToWide(desktopToken) + L"\r\n";
+        if (WinHttpSendRequest(
+                request,
+                headers.c_str(),
+                static_cast<DWORD>(headers.size()),
+                WINHTTP_NO_REQUEST_DATA,
+                0,
+                0,
+                0) &&
+            WinHttpReceiveResponse(request, nullptr)) {
+            DWORD status = 0;
+            DWORD statusSize = sizeof(status);
+            healthy = WinHttpQueryHeaders(
+                request,
+                WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER,
+                WINHTTP_HEADER_NAME_BY_INDEX,
+                &status,
+                &statusSize,
+                WINHTTP_NO_HEADER_INDEX) && status == 200;
+        }
+    }
+    if (request) WinHttpCloseHandle(request);
+    if (connection) WinHttpCloseHandle(connection);
+    WinHttpCloseHandle(session);
+    return healthy;
+}
+
+void StartBackendHealthProbe(AppState& app) {
+    if (app.backend_health_result_pending.load()) return;
+    bool expected = false;
+    if (!app.backend_health_probe_running.compare_exchange_strong(expected, true)) return;
+    if (app.backend_health_probe_thread.joinable()) app.backend_health_probe_thread.join();
+    const HWND hwnd = app.hwnd;
+    const uint64_t generation = app.backend_generation;
+    const uint16_t port = app.backend_port;
+    const std::string desktopToken = app.desktop_token;
+    try {
+        app.backend_health_probe_thread = std::thread([&app, hwnd, generation, port, desktopToken]() {
+            const bool healthy = ProbeAuthenticatedBackend(port, desktopToken);
+            app.backend_health_probe_running.store(false);
+            app.backend_health_result_pending.store(true);
+            auto* payload = new BackendHealthPayload{generation, healthy};
+            if (!PostMessageW(hwnd, WM_APP_BACKEND_HEALTH_RESULT, static_cast<WPARAM>(generation), reinterpret_cast<LPARAM>(payload))) {
+                app.backend_health_result_pending.store(false);
+                delete payload;
+            }
+        });
+    } catch (...) {
+        app.backend_health_probe_running.store(false);
+        RecordStartupEvent("backend_health_probe_start_failed");
+        if (++app.backend_health_failures >= 3) {
+            ScheduleBackendRecovery(app, app.backend_generation);
+        }
+    }
 }
 
 bool IsBackendUrl(const AppState& app, const wchar_t* uri) {
@@ -1888,12 +2061,15 @@ HRESULT ConfigureDesktopRequests(AppState& app) {
     }
     if (FAILED(hr)) return hr;
 
+    const uint64_t requestGeneration = app.backend_generation;
+    const std::wstring allowedPrefix = L"http://127.0.0.1:" + std::to_wstring(app.backend_port) + L"/";
     auto* handler = ComCallback<ICoreWebView2WebResourceRequestedEventHandler, ICoreWebView2*, ICoreWebView2WebResourceRequestedEventArgs*>::Create(
-        [&app, token = Utf8ToWide(app.desktop_token)](ICoreWebView2*, ICoreWebView2WebResourceRequestedEventArgs* args) {
+        [&app, token = Utf8ToWide(app.desktop_token), requestGeneration, allowedPrefix](ICoreWebView2*, ICoreWebView2WebResourceRequestedEventArgs* args) {
             Microsoft::WRL::ComPtr<ICoreWebView2WebResourceRequest> request;
             PWSTR uri = nullptr;
             if (FAILED(args->get_Request(&request)) || !request || FAILED(request->get_Uri(&uri))) return;
-            const bool isBackend = IsBackendUrl(app, uri);
+            const bool isBackend = app.backend_ready && requestGeneration == app.backend_generation && uri &&
+                std::wstring_view(uri).compare(0, allowedPrefix.size(), allowedPrefix) == 0;
             CoTaskMemFree(uri);
             if (!isBackend) return;
             Microsoft::WRL::ComPtr<ICoreWebView2HttpRequestHeaders> headers;
@@ -1915,8 +2091,121 @@ void TryNavigateWhenReady(AppState& app) {
         return;
     }
     app.navigated = true;
+    RecordStartupEvent("navigation_started");
+    SetTimer(app.hwnd, kBackendReadinessTimerId, 30'000, nullptr);
     std::wstring wurl = Utf8ToWide(app.backend_url);
     app.webview->Navigate(wurl.c_str());
+}
+
+void RefreshBridgeBackendGeneration(AppState& app) {
+    if (!app.webview || app.shutdown_started) return;
+    const uint64_t generation = app.backend_generation;
+    const std::wstring script = L"window.pywebview.api.backend_generation = " + std::to_wstring(generation) + L";";
+    app.webview_ready = false;
+    auto* handler = ComCallback<ICoreWebView2AddScriptToExecuteOnDocumentCreatedCompletedHandler, HRESULT, LPCWSTR>::Create(
+        [&app, generation](HRESULT hr, LPCWSTR scriptId) {
+            if (generation != app.backend_generation || app.shutdown_started) return;
+            if (FAILED(hr)) {
+                app.force_quit = true;
+                PostMessageW(app.hwnd, WM_CLOSE, 0, 0);
+                return;
+            }
+            if (!app.backend_generation_script_id.empty()) {
+                app.webview->RemoveScriptToExecuteOnDocumentCreated(app.backend_generation_script_id.c_str());
+            }
+            app.backend_generation_script_id = scriptId ? scriptId : L"";
+            app.webview_ready = true;
+            TryNavigateWhenReady(app);
+        });
+    const HRESULT hr = app.webview->AddScriptToExecuteOnDocumentCreated(script.c_str(), handler);
+    handler->Release();
+    if (FAILED(hr)) {
+        app.force_quit = true;
+        PostMessageW(app.hwnd, WM_CLOSE, 0, 0);
+    }
+}
+
+void FailBackendRecovery(AppState& app) {
+    if (app.shutdown_started || app.force_quit) return;
+    app.backend_recovery_pending = false;
+    KillTimer(app.hwnd, kBackendRecoveryTimerId);
+    app.force_quit = true;
+    ShowAndFocusMainWindow(app);
+    MessageBoxW(
+        app.hwnd,
+        L"The local backend could not be recovered after two automatic restart attempts. Restart the application to continue. Any unfinished operation was interrupted.",
+        kWindowTitle,
+        MB_OK | MB_ICONERROR);
+    PostMessageW(app.hwnd, WM_CLOSE, 0, 0);
+}
+
+void ScheduleBackendRecovery(AppState& app, uint64_t generation) {
+    if (app.shutdown_started || app.force_quit || app.update_handoff_pending ||
+        generation != app.backend_generation || app.hwnd == nullptr) {
+        return;
+    }
+    if (!app.backend_recovery_pending) {
+        app.backend_recovery_pending = true;
+        KillTimer(app.hwnd, kBackendReadinessTimerId);
+        KillTimer(app.hwnd, kBackendHealthPollTimerId);
+        app.backend_ready = false;
+        app.shell_interactive = false;
+        app.capabilities_ready = false;
+        app.navigated = false;
+        if (app.webview) app.webview->Stop();
+        ShowAndFocusMainWindow(app);
+        SetWindowTextW(app.hwnd, L"Restarting local backend — Firewall Migration Tool");
+        app.backend_recovery_notice = true;
+    }
+
+    const ULONGLONG now = GetTickCount64();
+    app.backend_restart_times_ms.erase(
+        std::remove_if(
+            app.backend_restart_times_ms.begin(),
+            app.backend_restart_times_ms.end(),
+            [now](ULONGLONG started) { return now - started >= 60'000; }),
+        app.backend_restart_times_ms.end());
+    if (app.backend_restart_times_ms.size() >= 2) {
+        FailBackendRecovery(app);
+        return;
+    }
+
+    const UINT delayMs = app.backend_restart_times_ms.empty() ? 1000 : 3000;
+    KillTimer(app.hwnd, kBackendRecoveryTimerId);
+    if (SetTimer(app.hwnd, kBackendRecoveryTimerId, delayMs, nullptr) == 0) {
+        FailBackendRecovery(app);
+    }
+}
+
+void AttemptBackendRecovery(AppState& app) {
+    KillTimer(app.hwnd, kBackendRecoveryTimerId);
+    if (!app.backend_recovery_pending || app.shutdown_started || app.force_quit || app.update_handoff_pending) {
+        return;
+    }
+    if (app.backend_health_probe_running.load()) {
+        SetTimer(app.hwnd, kBackendRecoveryTimerId, 250, nullptr);
+        return;
+    }
+    if (app.backend_health_probe_thread.joinable()) app.backend_health_probe_thread.join();
+    const ULONGLONG now = GetTickCount64();
+    app.backend_restart_times_ms.erase(
+        std::remove_if(
+            app.backend_restart_times_ms.begin(),
+            app.backend_restart_times_ms.end(),
+            [now](ULONGLONG started) { return now - started >= 60'000; }),
+        app.backend_restart_times_ms.end());
+    if (app.backend_restart_times_ms.size() >= 2) {
+        FailBackendRecovery(app);
+        return;
+    }
+    app.backend_restart_times_ms.push_back(now);
+    RecordStartupEvent("backend_recovery_attempt");
+    ShutdownBackend(app);
+    if (!SpawnBackendProcess(app, false)) {
+        ScheduleBackendRecovery(app, app.backend_generation);
+        return;
+    }
+    RecordStartupEvent("backend_recovery_spawned");
 }
 
 void ResizeWebViewToClient(AppState& app) {
@@ -2327,8 +2616,55 @@ void ProcessBridgeMessage(AppState& app, const std::string& utf8Msg) {
             FlashWindowEx(&fwi);
         }
         ResolveJsBridgeCall(app, callId, true, JsonValue::MakeBool(true));
+    } else if (method == "startup_mark") {
+        if (params.GetInt("generation", -1) != static_cast<int64_t>(app.backend_generation)) {
+            ResolveJsBridgeCall(app, callId, false, JsonValue::MakeString("Stale backend generation"));
+            return;
+        }
+        const std::string name = params.GetString("name");
+        if (name == "frontend_runtime_initialized" || name == "first_paint" ||
+            name == "frontend_shell_interactive" || name == "capabilities_success" ||
+            name == "first_backend_operation_success") {
+            RecordStartupEvent(name);
+            if (name == "frontend_shell_interactive") app.shell_interactive = true;
+            if (name == "capabilities_success") {
+                app.capabilities_ready = true;
+                KillTimer(app.hwnd, kBackendReadinessTimerId);
+            }
+            if (app.render_ready_event && app.shell_interactive && app.capabilities_ready) {
+                RecordStartupEvent("updater_health_ready");
+                SetEvent(app.render_ready_event);
+            }
+            ResolveJsBridgeCall(app, callId, true, JsonValue::MakeBool(true));
+        } else {
+            ResolveJsBridgeCall(app, callId, false, JsonValue::MakeString("Unknown startup milestone"));
+        }
     } else if (method == "app_rendered") {
-        if (app.render_ready_event) SetEvent(app.render_ready_event);
+        if (params.GetInt("generation", -1) != static_cast<int64_t>(app.backend_generation)) {
+            ResolveJsBridgeCall(app, callId, false, JsonValue::MakeString("Stale backend generation"));
+            return;
+        }
+        app.shell_interactive = true;
+        RecordStartupEvent("frontend_shell_interactive");
+        if (app.render_ready_event && app.capabilities_ready) {
+            RecordStartupEvent("updater_health_ready");
+            SetEvent(app.render_ready_event);
+        }
+        ResolveJsBridgeCall(app, callId, true, JsonValue::MakeBool(true));
+    } else if (method == "backend_api_ready") {
+        if (params.GetInt("generation", -1) != static_cast<int64_t>(app.backend_generation)) {
+            ResolveJsBridgeCall(app, callId, false, JsonValue::MakeString("Stale backend generation"));
+            return;
+        }
+        app.capabilities_ready = true;
+        KillTimer(app.hwnd, kBackendReadinessTimerId);
+        app.backend_health_failures = 0;
+        SetTimer(app.hwnd, kBackendHealthPollTimerId, 15'000, nullptr);
+        RecordStartupEvent("authenticated_api_ready");
+        if (app.render_ready_event && app.shell_interactive) {
+            RecordStartupEvent("updater_health_ready");
+            SetEvent(app.render_ready_event);
+        }
         ResolveJsBridgeCall(app, callId, true, JsonValue::MakeBool(true));
     } else {
         ResolveJsBridgeCall(app, callId, false, JsonValue::MakeString("Unknown desktop API method"));
@@ -2337,6 +2673,7 @@ void ProcessBridgeMessage(AppState& app, const std::string& utf8Msg) {
 
 void InitializeWebView2(AppState& app) {
     app.webview_user_data_dir = fs::path(Utf8ToWide(MakeTempUserDataDirPath()));
+    app.browser_process_exited_event = CreateEventW(nullptr, TRUE, FALSE, nullptr);
 
     auto* envHandler = ComCallback<ICoreWebView2CreateCoreWebView2EnvironmentCompletedHandler, HRESULT, ICoreWebView2Environment*>::Create(
         [&app](HRESULT hr, ICoreWebView2Environment* env) {
@@ -2351,6 +2688,23 @@ void InitializeWebView2(AppState& app) {
             }
             app.webview_env = env;
             app.webview_env->AddRef();
+            RecordStartupEvent("webview_environment_ready");
+
+            if (app.browser_process_exited_event) {
+                Microsoft::WRL::ComPtr<ICoreWebView2Environment5> environment5;
+                if (SUCCEEDED(app.webview_env->QueryInterface(IID_PPV_ARGS(&environment5)))) {
+                    auto* browserExitHandler = ComCallback<ICoreWebView2BrowserProcessExitedEventHandler,
+                        ICoreWebView2Environment*, ICoreWebView2BrowserProcessExitedEventArgs*>::Create(
+                        [&app](ICoreWebView2Environment*, ICoreWebView2BrowserProcessExitedEventArgs*) {
+                            if (app.browser_process_exited_event) SetEvent(app.browser_process_exited_event);
+                        });
+                    EventRegistrationToken browserExitToken{};
+                    if (SUCCEEDED(environment5->add_BrowserProcessExited(browserExitHandler, &browserExitToken))) {
+                        app.browser_process_exit_registered = true;
+                    }
+                    browserExitHandler->Release();
+                }
+            }
 
             auto* ctrlHandler = ComCallback<ICoreWebView2CreateCoreWebView2ControllerCompletedHandler, HRESULT, ICoreWebView2Controller*>::Create(
                 [&app](HRESULT ctrlHr, ICoreWebView2Controller* ctrl) {
@@ -2358,6 +2712,7 @@ void InitializeWebView2(AppState& app) {
                     app.webview_ctrl = ctrl;
                     app.webview_ctrl->AddRef();
                     ctrl->get_CoreWebView2(&app.webview);
+                    RecordStartupEvent("webview_controller_ready");
                     ResizeWebViewToClient(app);
 
                     if (app.webview) {
@@ -2415,6 +2770,8 @@ void InitializeWebView2(AppState& app) {
   }
   window.pywebview = {
     api: {
+      startup_trace_enabled: __FWMIGRATE_STARTUP_TRACE_ENABLED__,
+      backend_generation: __FWMIGRATE_BACKEND_GENERATION__,
       open_file: function(accept) {
         return invoke('open_file', { accept: typeof accept === 'string' ? accept : '' });
       },
@@ -2440,7 +2797,13 @@ void InitializeWebView2(AppState& app) {
         return invoke('notify_complete', {});
       },
       app_rendered: function() {
-        return invoke('app_rendered', {});
+        return invoke('app_rendered', { generation: window.pywebview.api.backend_generation });
+      },
+      backend_api_ready: function() {
+        return invoke('backend_api_ready', { generation: window.pywebview.api.backend_generation });
+      },
+      startup_mark: function(name) {
+        return invoke('startup_mark', { name: typeof name === 'string' ? name : '', generation: window.pywebview.api.backend_generation });
       }
     }
   };
@@ -2494,11 +2857,35 @@ void InitializeWebView2(AppState& app) {
                         processFailedHandler->Release();
 
                         auto* scriptDoneHandler = ComCallback<ICoreWebView2AddScriptToExecuteOnDocumentCreatedCompletedHandler, HRESULT, LPCWSTR>::Create(
-                            [&app](HRESULT, LPCWSTR) {
+                            [&app](HRESULT scriptHr, LPCWSTR) {
+                                if (FAILED(scriptHr)) {
+                                    RecordStartupEvent("webview_bridge_failed");
+                                    if (app.hwnd) PostMessageW(app.hwnd, WM_CLOSE, 0, 0);
+                                    return;
+                                }
                                 app.webview_ready = true;
+                                RecordStartupEvent("webview_bridge_ready");
                                 TryNavigateWhenReady(app);
                             });
-                        app.webview->AddScriptToExecuteOnDocumentCreated(kBridgeScript, scriptDoneHandler);
+                        std::wstring bridgeScript(kBridgeScript);
+                        const std::wstring traceFlagToken = L"__FWMIGRATE_STARTUP_TRACE_ENABLED__";
+                        const std::wstring traceEnabled = g_startup_trace_file.empty() ? L"false" : L"true";
+                        const std::wstring generationToken = L"__FWMIGRATE_BACKEND_GENERATION__";
+                        const size_t traceFlagPosition = bridgeScript.find(traceFlagToken);
+                        if (traceFlagPosition == std::wstring::npos) {
+                            scriptDoneHandler->Release();
+                            PostMessageW(app.hwnd, WM_CLOSE, 0, 0);
+                            return;
+                        }
+                        bridgeScript.replace(traceFlagPosition, traceFlagToken.size(), traceEnabled);
+                        const size_t generationPosition = bridgeScript.find(generationToken);
+                        if (generationPosition == std::wstring::npos) {
+                            scriptDoneHandler->Release();
+                            PostMessageW(app.hwnd, WM_CLOSE, 0, 0);
+                            return;
+                        }
+                        bridgeScript.replace(generationPosition, generationToken.size(), std::to_wstring(app.backend_generation));
+                        app.webview->AddScriptToExecuteOnDocumentCreated(bridgeScript.c_str(), scriptDoneHandler);
                         scriptDoneHandler->Release();
                     }
                 });
@@ -2592,6 +2979,14 @@ void ShowTrayContextMenu(AppState& app) {
 LRESULT CALLBACK MainWndProc(HWND hwnd, UINT msg, WPARAM wparam, LPARAM lparam) {
     AppState* app = g_app;
     switch (msg) {
+        case WM_PAINT: {
+            const LRESULT result = DefWindowProcW(hwnd, msg, wparam, lparam);
+            if (app && !g_native_first_paint_recorded && IsWindowVisible(hwnd)) {
+                g_native_first_paint_recorded = true;
+                RecordStartupEvent("native_first_paint");
+            }
+            return result;
+        }
         case WM_GETMINMAXINFO: {
             auto* mmi = reinterpret_cast<MINMAXINFO*>(lparam);
             UINT dpi = GetDpiForWindow(hwnd);
@@ -2631,31 +3026,83 @@ LRESULT CALLBACK MainWndProc(HWND hwnd, UINT msg, WPARAM wparam, LPARAM lparam) 
             }
             return 0;
         case WM_APP_BACKEND_READY: {
-            auto* payload = reinterpret_cast<std::pair<std::string, uint16_t>*>(lparam);
+            auto* payload = reinterpret_cast<BackendReadyPayload*>(lparam);
             if (payload) {
-                if (app) {
-                    app->backend_url = std::move(payload->first);
-                    app->backend_port = payload->second;
+                if (app && payload->generation == app->backend_generation && !app->shutdown_started) {
+                    app->backend_url = std::move(payload->url);
+                    app->backend_port = payload->port;
                     app->backend_ready = true;
-                    TryNavigateWhenReady(*app);
+                    RecordStartupEvent("backend_http_bound");
+                    if (app->backend_recovery_pending) {
+                        app->backend_recovery_pending = false;
+                        SetWindowTextW(hwnd, kWindowTitle);
+                        if (app->backend_recovery_notice) {
+                            app->backend_recovery_notice = false;
+                            MessageBoxW(
+                                hwnd,
+                                L"The local backend restarted. Any unfinished operation was interrupted and was not replayed. Review the workspace before continuing.",
+                                kWindowTitle,
+                                MB_OK | MB_ICONWARNING);
+                        }
+                    }
+                    if (app->backend_generation == 1) TryNavigateWhenReady(*app);
+                    else RefreshBridgeBackendGeneration(*app);
                 }
                 delete payload;
             }
             return 0;
         }
         case WM_APP_BACKEND_FAILED:
-            if (app && !app->backend_ready) {
-                std::wstring errMsg =
-                    L"The local Firewall Migration Tool backend failed to start.\n\nSee log:\n" +
-                    GetLauncherLogPath().wstring();
-                MessageBoxW(
-                    hwnd,
-                    errMsg.c_str(),
-                    kWindowTitle,
-                    MB_OK | MB_ICONERROR);
-                DestroyWindow(hwnd);
+            if (app && static_cast<uint64_t>(wparam) == app->backend_generation && !app->backend_ready) {
+                RecordStartupEvent("backend_ready_pipe_closed");
+                ScheduleBackendRecovery(*app, app->backend_generation);
             }
             return 0;
+        case WM_APP_BACKEND_EXITED:
+            if (app && static_cast<uint64_t>(wparam) == app->backend_generation && !app->force_quit && app->backend_process &&
+                WaitForSingleObject(app->backend_process, 0) == WAIT_OBJECT_0) {
+                RecordStartupEvent("backend_process_exited");
+                ScheduleBackendRecovery(*app, app->backend_generation);
+            }
+            return 0;
+        case WM_TIMER:
+            if (app && wparam == kBackendRecoveryTimerId) {
+                AttemptBackendRecovery(*app);
+                return 0;
+            }
+            if (app && wparam == kBackendHealthPollTimerId && app->backend_ready && app->capabilities_ready) {
+                StartBackendHealthProbe(*app);
+                return 0;
+            }
+            if (app && wparam == kBackendReadinessTimerId && !app->capabilities_ready) {
+                KillTimer(hwnd, kBackendReadinessTimerId);
+                RecordStartupEvent("authenticated_api_readiness_timed_out");
+                ScheduleBackendRecovery(*app, app->backend_generation);
+                return 0;
+            }
+            break;
+        case WM_APP_BACKEND_HEALTH_RESULT: {
+            auto* payload = reinterpret_cast<BackendHealthPayload*>(lparam);
+            if (!payload) return 0;
+            if (app) app->backend_health_result_pending.store(false);
+            if (app && payload->generation == app->backend_generation && !app->shutdown_started) {
+                if (app->backend_health_probe_thread.joinable() && !app->backend_health_probe_running.load()) {
+                    app->backend_health_probe_thread.join();
+                }
+                if (payload->healthy) {
+                    app->backend_health_failures = 0;
+                    RecordStartupEvent("backend_health_probe_success");
+                } else {
+                    ++app->backend_health_failures;
+                    RecordStartupEvent("backend_health_probe_failed");
+                    if (app->backend_health_failures >= 3) {
+                        ScheduleBackendRecovery(*app, app->backend_generation);
+                    }
+                }
+            }
+            delete payload;
+            return 0;
+        }
         case WM_SETTINGCHANGE:
             if (lparam != 0 && _wcsicmp(reinterpret_cast<LPCWSTR>(lparam), L"ImmersiveColorSet") == 0) {
                 ApplyDwmDarkMode(hwnd);
@@ -2774,6 +3221,11 @@ LRESULT CALLBACK MainWndProc(HWND hwnd, UINT msg, WPARAM wparam, LPARAM lparam) 
             return 0;
         case WM_DESTROY:
             if (app) {
+                app->shutdown_started = true;
+                app->backend_recovery_pending = false;
+                KillTimer(hwnd, kBackendRecoveryTimerId);
+                KillTimer(hwnd, kBackendReadinessTimerId);
+                KillTimer(hwnd, kBackendHealthPollTimerId);
                 app->update_cancelled.store(true);
                 if (app->update_worker.joinable()) app->update_worker.join();
                 MSG updateMessage{};
@@ -2800,9 +3252,33 @@ LRESULT CALLBACK MainWndProc(HWND hwnd, UINT msg, WPARAM wparam, LPARAM lparam) 
                     app->webview_env->Release();
                     app->webview_env = nullptr;
                 }
+                if (app->browser_process_exit_registered && app->browser_process_exited_event) {
+                    app->profile_cleanup_deferred = true;
+                    const fs::path profilePath = app->webview_user_data_dir;
+                    const HANDLE browserExited = app->browser_process_exited_event;
+                    const DWORD mainThreadId = GetCurrentThreadId();
+                    try {
+                        app->browser_profile_cleanup_thread = std::thread(
+                            [profilePath, browserExited, mainThreadId]() {
+                                const DWORD result = WaitForSingleObject(browserExited, 10'000);
+                                if (result == WAIT_OBJECT_0) {
+                                    std::error_code ec;
+                                    fs::remove_all(profilePath, ec);
+                                    RecordStartupEvent(ec ? "webview_profile_cleanup_failed" : "webview_profile_cleanup_complete");
+                                } else {
+                                    RecordStartupEvent("webview_profile_cleanup_timed_out");
+                                }
+                                PostThreadMessageW(mainThreadId, WM_QUIT, 0, 0);
+                            });
+                    } catch (...) {
+                        RecordStartupEvent("webview_profile_cleanup_worker_failed");
+                        PostQuitMessage(0);
+                    }
+                } else {
+                    PostQuitMessage(0);
+                }
+                return 0;
             }
-            PostQuitMessage(0);
-            return 0;
         default:
             break;
     }
@@ -2851,6 +3327,7 @@ void ApplyDwmDarkMode(HWND hwnd) {
 }  // namespace
 
 int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int) {
+    InitializeStartupTrace();
     CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
     SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
     SetCurrentProcessExplicitAppUserModelID(kAppUserModelId);
@@ -2880,7 +3357,9 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int) {
         CloseHandle(updateMutex);
     }
 
-    if (renderEventName.empty() && LaunchPendingUpdateRecovery()) {
+    const bool recoveredUpdate = renderEventName.empty() && LaunchPendingUpdateRecovery();
+    RecordStartupEvent("update_recovery_checked");
+    if (recoveredUpdate) {
         CoUninitialize();
         return 0;
     }
@@ -2997,8 +3476,10 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int) {
     AddTrayIcon(app);
     ShowWindow(app.hwnd, app.window_state.maximized ? SW_SHOWMAXIMIZED : SW_SHOWNORMAL);
     UpdateWindow(app.hwnd);
+    RecordStartupEvent("native_window_shown");
 
     if (!SpawnBackendProcess(app, false)) {
+        RecordStartupEvent("backend_spawn_failed");
         std::wstring errMsg =
             L"Failed to start local Firewall Migration Tool backend server.\n\nSee log:\n" +
             GetLauncherLogPath().wstring();
@@ -3013,6 +3494,7 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int) {
         CoUninitialize();
         return 1;
     }
+    RecordStartupEvent("backend_spawned");
 
     InitializeWebView2(app);
 
@@ -3023,9 +3505,16 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int) {
     }
 
     ShutdownBackend(app);
-    if (!app.webview_user_data_dir.empty()) {
+    if (app.browser_profile_cleanup_thread.joinable()) {
+        app.browser_profile_cleanup_thread.join();
+    }
+    if (!app.profile_cleanup_deferred && !app.webview_user_data_dir.empty()) {
         std::error_code ec;
         fs::remove_all(app.webview_user_data_dir, ec);
+    }
+    if (app.browser_process_exited_event) {
+        CloseHandle(app.browser_process_exited_event);
+        app.browser_process_exited_event = nullptr;
     }
     if (app.bg_brush) DeleteObject(app.bg_brush);
     if (app.render_ready_event) CloseHandle(app.render_ready_event);

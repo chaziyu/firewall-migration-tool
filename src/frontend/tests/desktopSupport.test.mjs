@@ -222,3 +222,28 @@ test('native render acknowledgement is optional and sent after AppShell mounts',
   assert.match(appSource, /api\.app_rendered\(\)/)
   assert.match(appSource, /pywebviewready/)
 })
+
+test('authenticated backend readiness is reported even when startup tracing is disabled', async () => {
+  const { notifyDesktopBackendReady } = loadDesktopUtils()
+  const originalWindow = globalThis.window
+  const calls = []
+  globalThis.window = {
+    pywebview: {
+      api: {
+        startup_trace_enabled: false,
+        backend_api_ready: async () => {
+          calls.push('ready')
+          return true
+        },
+      },
+    },
+  }
+  try {
+    notifyDesktopBackendReady()
+    await Promise.resolve()
+    assert.deepEqual(calls, ['ready'])
+  } finally {
+    if (originalWindow === undefined) delete globalThis.window
+    else globalThis.window = originalWindow
+  }
+})

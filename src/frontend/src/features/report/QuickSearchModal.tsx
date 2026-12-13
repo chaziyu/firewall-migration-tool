@@ -82,3 +82,4 @@ export function QuickSearchModal({
     </div>
   )
 }
+import './QuickSearchModal.css'

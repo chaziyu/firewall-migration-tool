@@ -10,12 +10,14 @@ import os
 
 from flask import jsonify, send_from_directory
 
-_IMMUTABLE_MAX_AGE = 31536000
+from fwmigrate.web_support.static_cache import static_cache_control
 
 
-def _send_immutable(directory: str, filename: str):
-    response = send_from_directory(directory, filename, max_age=_IMMUTABLE_MAX_AGE)
-    response.headers["Cache-Control"] = f"public, max-age={_IMMUTABLE_MAX_AGE}, immutable"
+def _send_frontend_file(directory: str, filename: str):
+    cache_control = static_cache_control(filename)
+    max_age = 31536000 if "immutable" in cache_control else 0
+    response = send_from_directory(directory, filename, max_age=max_age)
+    response.headers["Cache-Control"] = cache_control
     return response
 
 
@@ -29,11 +31,11 @@ def register_frontend_routes(app) -> None:
 
     @app.route("/assets/<path:filename>")
     def frontend_asset(filename):
-        return _send_immutable(os.path.join(app.config["FRONTEND_DIST_DIR"], "assets"), filename)
+        return _send_frontend_file(os.path.join(app.config["FRONTEND_DIST_DIR"], "assets"), filename)
 
     @app.route("/fonts/<path:filename>")
     def frontend_font(filename):
-        return _send_immutable(os.path.join(app.config["FRONTEND_DIST_DIR"], "fonts"), filename)
+        return _send_frontend_file(os.path.join(app.config["FRONTEND_DIST_DIR"], "fonts"), filename)
 
     @app.route("/favicon.svg")
     def frontend_favicon():

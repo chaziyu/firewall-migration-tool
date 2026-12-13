@@ -46,6 +46,8 @@ export function SourceConfiguration({
   const workspace = useWorkspaceOptional()
   const view = viewProp ?? workspace?.activeMode ?? 'report'
   const liveDeviceAccess = liveDeviceAccessProp ?? workspace?.liveDeviceAccess ?? false
+  const backendStartupState = workspace?.backendStartupState ?? 'ready'
+  const retryCapabilities = workspace?.retryCapabilities ?? (() => undefined)
   const tsfMaxZipMb = tsfMaxZipMbProp ?? workspace?.tsfMaxZipMb ?? 500
   const maxUploadMb = maxUploadMbProp ?? workspace?.maxUploadMb ?? 500
   const handleViewChange = onViewChange ?? workspace?.setActiveMode
@@ -397,6 +399,8 @@ export function SourceConfiguration({
           maxUploadMb={maxUploadMb}
           tsfMaxZipMb={tsfMaxZipMb}
           maxConfigUploadBytes={maxConfigUploadBytes}
+          backendStartupState={backendStartupState}
+          onRetryBackend={retryCapabilities}
           liveDeviceAccess={liveDeviceAccess}
           collectVendors={collectVendors}
           collectVendorsError={collectVendorsError}

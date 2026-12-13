@@ -12,6 +12,8 @@ export type WorkspaceContextValue = {
   toggleTheme: () => void
   activeMode: WorkspaceMode
   setActiveMode: (mode: WorkspaceMode) => void
+  backendStartupState: 'starting' | 'ready' | 'failed'
+  retryCapabilities: () => void
   liveDeviceAccess: boolean
   tsfMaxZipMb: number
   maxUploadMb: number

@@ -361,3 +361,4 @@ export function ConfigChatWidget({
     </>
   )
 }
+import './ConfigChatWidget.css'

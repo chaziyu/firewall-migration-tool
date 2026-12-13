@@ -12,6 +12,11 @@ from pathlib import Path
 from typing import Any
 
 try:
+    from startup_trace import record_startup_event
+except ImportError:
+    from scripts.startup_trace import record_startup_event
+
+try:
     from desktop_launcher import (
         _DesktopOpenFileStore,
         _LazyFlaskWSGI,
@@ -51,6 +56,7 @@ def _wait_for_frontend_index(index_path: Path, stop_event: threading.Event, time
 
 def main(argv: list[str] | None = None) -> int:
     """Bind the loopback HTTP server immediately and initialize Flask in parallel."""
+    record_startup_event("python_entry")
     parser = argparse.ArgumentParser(description="Run headless Firewall Migration Tool desktop backend.")
     parser.add_argument("--port", type=int, default=0, help="TCP port to bind on 127.0.0.1 (0 = auto).")
     parser.add_argument("--browser-mode", action="store_true", help="Allow an external browser to use the loopback server.")
@@ -84,16 +90,20 @@ def main(argv: list[str] | None = None) -> int:
     )
 
     def _boot_flask() -> None:
+        record_startup_event("flask_factory_started")
         try:
             from fwmigrate.web import create_app
 
             flask_state["app"] = create_app()
+            record_startup_event("flask_factory_complete")
         except BaseException as exc:  # pragma: no cover - surfaced on request
             flask_state["error"] = exc
+            record_startup_event("flask_factory_failed")
         finally:
             flask_ready.set()
 
     server = _bind_local_server(wsgi_app, args.port)
+    record_startup_event("http_bound")
     stop_event = threading.Event()
 
     def _request_stop(*_args: Any) -> None:
@@ -117,6 +127,8 @@ def main(argv: list[str] | None = None) -> int:
         if not _wait_for_frontend_index(index_path, stop_event):
             print(f"Desktop frontend was not ready: {index_path}", file=sys.stderr, flush=True)
             stop_event.set()
+        else:
+            record_startup_event("frontend_index_available")
     if args.ready_stdout and (args.browser_mode or not stop_event.is_set()):
         print(f"READY {url}", flush=True)
 
