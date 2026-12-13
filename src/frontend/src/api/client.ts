@@ -1,3 +1,5 @@
+import { markStartupMilestone } from '../utils/startupTelemetry.js'
+
 export class RequestError extends Error {
   readonly details: Record<string, unknown>
   readonly status: number
@@ -41,6 +43,10 @@ export async function apiFetch(path: string, init: RequestInit = {}): Promise<Re
   for (let attempt = 0; ; attempt++) {
     const response = await fetch(path, init)
     if (response.status !== 429 || attempt >= MAX_429_RETRIES) {
+      const pathname = path.split('?', 1)[0].replace(/\/$/, '')
+      if (response.ok && pathname !== '/api/capabilities') {
+        markStartupMilestone('first_backend_operation_success')
+      }
       return response
     }
     const retryAfterSec = Number(response.headers?.get?.('Retry-After'))

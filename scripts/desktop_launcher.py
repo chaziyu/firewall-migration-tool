@@ -16,6 +16,8 @@ import time
 import webbrowser
 from pathlib import Path
 from typing import Any
+
+from fwmigrate.web_support.static_cache import static_cache_control
 from urllib.parse import unquote
 from wsgiref.simple_server import WSGIRequestHandler, WSGIServer
 
@@ -988,6 +990,7 @@ class _LazyFlaskWSGI:
         open_file_store: _DesktopOpenFileStore | None = None,
         desktop_token: str | None = None,
         require_desktop_token: bool = False,
+        startup_wait_timeout: float = 5.0,
     ) -> None:
         self._dist_dir = dist_dir
         self._flask_ready = flask_ready
@@ -995,13 +998,25 @@ class _LazyFlaskWSGI:
         self._open_file_store = open_file_store
         self._desktop_token = desktop_token
         self._require_desktop_token = require_desktop_token
+        self._startup_wait_timeout = max(0.0, startup_wait_timeout)
 
     def _has_desktop_token(self, environ: dict[str, Any]) -> bool:
         provided = str(environ.get("HTTP_X_DESKTOP_TOKEN") or "")
         return bool(self._desktop_token and provided.isascii() and secrets.compare_digest(provided, self._desktop_token))
 
     def _delegate_to_flask(self, environ: dict[str, Any], start_response: Any) -> Any:
-        self._flask_ready.wait()
+        if not self._flask_ready.wait(self._startup_wait_timeout):
+            body = b"Backend initialization is still in progress."
+            start_response(
+                "503 Service Unavailable",
+                [
+                    ("Content-Type", "text/plain; charset=utf-8"),
+                    ("Content-Length", str(len(body))),
+                    ("Cache-Control", "no-store, private"),
+                    ("Retry-After", "1"),
+                ],
+            )
+            return [body]
         if "error" in self._flask_state:
             body = b"Backend initialization failed."
             start_response(
@@ -1171,7 +1186,7 @@ class _LazyFlaskWSGI:
                     [
                         ("Content-Type", mime),
                         ("Content-Length", str(len(data))),
-                        ("Cache-Control", "no-cache"),
+                        ("Cache-Control", static_cache_control(str(candidate))),
                     ],
                 )
                 return [] if method == "HEAD" else [data]

@@ -67,6 +67,7 @@ constexpr UINT WM_APP_TRAY_ICON = WM_APP + 5;
 constexpr UINT WM_APP_UPDATE_ACK = WM_APP + 6;
 constexpr UINT WM_APP_UPDATE_WORK_DONE = WM_APP + 7;
 constexpr UINT WM_APP_UPDATE_PROGRESS = WM_APP + 8;
+constexpr UINT WM_APP_BACKEND_EXITED = WM_APP + 9;
 
 constexpr UINT kTrayIconId = 1;
 constexpr UINT IDM_TRAY_OPEN = 40001;
@@ -191,6 +192,44 @@ struct JsonValue {
         return fallback;
     }
 };
+
+std::mutex g_startup_trace_mutex;
+LARGE_INTEGER g_startup_trace_frequency{};
+LARGE_INTEGER g_startup_trace_started{};
+fs::path g_startup_trace_file;
+
+void RecordStartupEvent(std::string_view event) {
+    if (g_startup_trace_file.empty() || event.empty() || event.size() > 64) return;
+    for (char ch : event) {
+        if (!((ch >= 'a' && ch <= 'z') || ch == '_')) return;
+    }
+    LARGE_INTEGER now{};
+    if (!QueryPerformanceCounter(&now) || g_startup_trace_frequency.QuadPart <= 0) return;
+    const long long elapsedMs = ((now.QuadPart - g_startup_trace_started.QuadPart) * 1000LL) /
+        g_startup_trace_frequency.QuadPart;
+    std::lock_guard<std::mutex> guard(g_startup_trace_mutex);
+    std::ofstream trace(g_startup_trace_file, std::ios::binary | std::ios::app);
+    if (!trace) return;
+    trace << "{\"process\":\"launcher\",\"pid\":" << GetCurrentProcessId()
+          << ",\"event\":\"" << event << "\",\"elapsed_ms\":" << elapsedMs
+          << ",\"qpc_ticks\":" << now.QuadPart
+          << ",\"qpc_frequency\":" << g_startup_trace_frequency.QuadPart << "}\n";
+}
+
+void InitializeStartupTrace() {
+    DWORD length = GetEnvironmentVariableW(L"FWMIGRATE_STARTUP_TRACE_DIR", nullptr, 0);
+    if (length == 0 || length > 32767) return;
+    std::vector<wchar_t> value(length);
+    if (GetEnvironmentVariableW(L"FWMIGRATE_STARTUP_TRACE_DIR", value.data(), length) == 0) return;
+    QueryPerformanceFrequency(&g_startup_trace_frequency);
+    QueryPerformanceCounter(&g_startup_trace_started);
+    std::error_code ec;
+    const fs::path dir(value.data());
+    fs::create_directories(dir, ec);
+    if (ec) return;
+    g_startup_trace_file = dir / (L"launcher-" + std::to_wstring(GetCurrentProcessId()) + L".jsonl");
+    RecordStartupEvent("process_start");
+}
 
 class JsonParser {
 public:
@@ -1058,7 +1097,11 @@ struct AppState {
     HANDLE render_ready_event = nullptr;
     HANDLE backend_stdin_write = nullptr;
     HANDLE backend_stdout_read = nullptr;
+    HANDLE browser_process_exited_event = nullptr;
     std::thread stdout_thread;
+    std::thread browser_profile_cleanup_thread;
+    bool browser_process_exit_registered = false;
+    bool profile_cleanup_deferred = false;
 
     std::string desktop_token;
     std::string backend_url;
@@ -1066,6 +1109,8 @@ struct AppState {
     bool backend_ready = false;
     bool webview_ready = false;
     bool navigated = false;
+    bool shell_interactive = false;
+    bool capabilities_ready = false;
     bool update_handoff_pending = false;
 
     std::mutex update_mutex;
@@ -1093,6 +1138,7 @@ struct UpdateWorkResult {
 };
 
 AppState* g_app = nullptr;
+bool g_native_first_paint_recorded = false;
 
 constexpr wchar_t kUpdateHost[] = L"firewall-migration-tool-cloudflare.23120943.workers.dev";
 constexpr size_t kMaxReleaseMetadataBytes = 2 * 1024 * 1024;
@@ -1842,6 +1888,8 @@ bool SpawnBackendProcess(AppState& app, bool browserMode) {
         }
         if (!signaled && app.hwnd) {
             PostMessageW(app.hwnd, WM_APP_BACKEND_FAILED, 0, 0);
+        } else if (signaled && app.hwnd) {
+            PostMessageW(app.hwnd, WM_APP_BACKEND_EXITED, 0, 0);
         }
     });
     return true;
@@ -1915,6 +1963,7 @@ void TryNavigateWhenReady(AppState& app) {
         return;
     }
     app.navigated = true;
+    RecordStartupEvent("navigation_started");
     std::wstring wurl = Utf8ToWide(app.backend_url);
     app.webview->Navigate(wurl.c_str());
 }
@@ -2327,8 +2376,29 @@ void ProcessBridgeMessage(AppState& app, const std::string& utf8Msg) {
             FlashWindowEx(&fwi);
         }
         ResolveJsBridgeCall(app, callId, true, JsonValue::MakeBool(true));
+    } else if (method == "startup_mark") {
+        const std::string name = params.GetString("name");
+        if (name == "frontend_runtime_initialized" || name == "first_paint" ||
+            name == "frontend_shell_interactive" || name == "capabilities_success" ||
+            name == "first_backend_operation_success") {
+            RecordStartupEvent(name);
+            if (name == "frontend_shell_interactive") app.shell_interactive = true;
+            if (name == "capabilities_success") app.capabilities_ready = true;
+            if (app.render_ready_event && app.shell_interactive && app.capabilities_ready) {
+                RecordStartupEvent("updater_health_ready");
+                SetEvent(app.render_ready_event);
+            }
+            ResolveJsBridgeCall(app, callId, true, JsonValue::MakeBool(true));
+        } else {
+            ResolveJsBridgeCall(app, callId, false, JsonValue::MakeString("Unknown startup milestone"));
+        }
     } else if (method == "app_rendered") {
-        if (app.render_ready_event) SetEvent(app.render_ready_event);
+        app.shell_interactive = true;
+        RecordStartupEvent("frontend_shell_interactive");
+        if (app.render_ready_event && app.capabilities_ready) {
+            RecordStartupEvent("updater_health_ready");
+            SetEvent(app.render_ready_event);
+        }
         ResolveJsBridgeCall(app, callId, true, JsonValue::MakeBool(true));
     } else {
         ResolveJsBridgeCall(app, callId, false, JsonValue::MakeString("Unknown desktop API method"));
@@ -2337,6 +2407,7 @@ void ProcessBridgeMessage(AppState& app, const std::string& utf8Msg) {
 
 void InitializeWebView2(AppState& app) {
     app.webview_user_data_dir = fs::path(Utf8ToWide(MakeTempUserDataDirPath()));
+    app.browser_process_exited_event = CreateEventW(nullptr, TRUE, FALSE, nullptr);
 
     auto* envHandler = ComCallback<ICoreWebView2CreateCoreWebView2EnvironmentCompletedHandler, HRESULT, ICoreWebView2Environment*>::Create(
         [&app](HRESULT hr, ICoreWebView2Environment* env) {
@@ -2351,6 +2422,23 @@ void InitializeWebView2(AppState& app) {
             }
             app.webview_env = env;
             app.webview_env->AddRef();
+            RecordStartupEvent("webview_environment_ready");
+
+            if (app.browser_process_exited_event) {
+                Microsoft::WRL::ComPtr<ICoreWebView2Environment5> environment5;
+                if (SUCCEEDED(app.webview_env->QueryInterface(IID_PPV_ARGS(&environment5)))) {
+                    auto* browserExitHandler = ComCallback<ICoreWebView2BrowserProcessExitedEventHandler,
+                        ICoreWebView2Environment*, ICoreWebView2BrowserProcessExitedEventArgs*>::Create(
+                        [&app](ICoreWebView2Environment*, ICoreWebView2BrowserProcessExitedEventArgs*) {
+                            if (app.browser_process_exited_event) SetEvent(app.browser_process_exited_event);
+                        });
+                    EventRegistrationToken browserExitToken{};
+                    if (SUCCEEDED(environment5->add_BrowserProcessExited(browserExitHandler, &browserExitToken))) {
+                        app.browser_process_exit_registered = true;
+                    }
+                    browserExitHandler->Release();
+                }
+            }
 
             auto* ctrlHandler = ComCallback<ICoreWebView2CreateCoreWebView2ControllerCompletedHandler, HRESULT, ICoreWebView2Controller*>::Create(
                 [&app](HRESULT ctrlHr, ICoreWebView2Controller* ctrl) {
@@ -2358,6 +2446,7 @@ void InitializeWebView2(AppState& app) {
                     app.webview_ctrl = ctrl;
                     app.webview_ctrl->AddRef();
                     ctrl->get_CoreWebView2(&app.webview);
+                    RecordStartupEvent("webview_controller_ready");
                     ResizeWebViewToClient(app);
 
                     if (app.webview) {
@@ -2415,6 +2504,7 @@ void InitializeWebView2(AppState& app) {
   }
   window.pywebview = {
     api: {
+      startup_trace_enabled: __FWMIGRATE_STARTUP_TRACE_ENABLED__,
       open_file: function(accept) {
         return invoke('open_file', { accept: typeof accept === 'string' ? accept : '' });
       },
@@ -2441,6 +2531,9 @@ void InitializeWebView2(AppState& app) {
       },
       app_rendered: function() {
         return invoke('app_rendered', {});
+      },
+      startup_mark: function(name) {
+        return invoke('startup_mark', { name: typeof name === 'string' ? name : '' });
       }
     }
   };
@@ -2494,11 +2587,27 @@ void InitializeWebView2(AppState& app) {
                         processFailedHandler->Release();
 
                         auto* scriptDoneHandler = ComCallback<ICoreWebView2AddScriptToExecuteOnDocumentCreatedCompletedHandler, HRESULT, LPCWSTR>::Create(
-                            [&app](HRESULT, LPCWSTR) {
+                            [&app](HRESULT scriptHr, LPCWSTR) {
+                                if (FAILED(scriptHr)) {
+                                    RecordStartupEvent("webview_bridge_failed");
+                                    if (app.hwnd) PostMessageW(app.hwnd, WM_CLOSE, 0, 0);
+                                    return;
+                                }
                                 app.webview_ready = true;
+                                RecordStartupEvent("webview_bridge_ready");
                                 TryNavigateWhenReady(app);
                             });
-                        app.webview->AddScriptToExecuteOnDocumentCreated(kBridgeScript, scriptDoneHandler);
+                        std::wstring bridgeScript(kBridgeScript);
+                        const std::wstring traceFlagToken = L"__FWMIGRATE_STARTUP_TRACE_ENABLED__";
+                        const std::wstring traceEnabled = g_startup_trace_file.empty() ? L"false" : L"true";
+                        const size_t traceFlagPosition = bridgeScript.find(traceFlagToken);
+                        if (traceFlagPosition == std::wstring::npos) {
+                            scriptDoneHandler->Release();
+                            PostMessageW(app.hwnd, WM_CLOSE, 0, 0);
+                            return;
+                        }
+                        bridgeScript.replace(traceFlagPosition, traceFlagToken.size(), traceEnabled);
+                        app.webview->AddScriptToExecuteOnDocumentCreated(bridgeScript.c_str(), scriptDoneHandler);
                         scriptDoneHandler->Release();
                     }
                 });
@@ -2592,6 +2701,14 @@ void ShowTrayContextMenu(AppState& app) {
 LRESULT CALLBACK MainWndProc(HWND hwnd, UINT msg, WPARAM wparam, LPARAM lparam) {
     AppState* app = g_app;
     switch (msg) {
+        case WM_PAINT: {
+            const LRESULT result = DefWindowProcW(hwnd, msg, wparam, lparam);
+            if (app && !g_native_first_paint_recorded && IsWindowVisible(hwnd)) {
+                g_native_first_paint_recorded = true;
+                RecordStartupEvent("native_first_paint");
+            }
+            return result;
+        }
         case WM_GETMINMAXINFO: {
             auto* mmi = reinterpret_cast<MINMAXINFO*>(lparam);
             UINT dpi = GetDpiForWindow(hwnd);
@@ -2637,6 +2754,7 @@ LRESULT CALLBACK MainWndProc(HWND hwnd, UINT msg, WPARAM wparam, LPARAM lparam) 
                     app->backend_url = std::move(payload->first);
                     app->backend_port = payload->second;
                     app->backend_ready = true;
+                    RecordStartupEvent("backend_http_bound");
                     TryNavigateWhenReady(*app);
                 }
                 delete payload;
@@ -2654,6 +2772,20 @@ LRESULT CALLBACK MainWndProc(HWND hwnd, UINT msg, WPARAM wparam, LPARAM lparam) 
                     kWindowTitle,
                     MB_OK | MB_ICONERROR);
                 DestroyWindow(hwnd);
+            }
+            return 0;
+        case WM_APP_BACKEND_EXITED:
+            if (app && !app->force_quit && app->backend_process &&
+                WaitForSingleObject(app->backend_process, 0) == WAIT_OBJECT_0) {
+                RecordStartupEvent("backend_process_exited");
+                app->force_quit = true;
+                ShowAndFocusMainWindow(*app);
+                MessageBoxW(
+                    hwnd,
+                    L"The local backend stopped unexpectedly. The application will close so you can restart it.\n\nAny unfinished operation was interrupted.",
+                    kWindowTitle,
+                    MB_OK | MB_ICONERROR);
+                PostMessageW(hwnd, WM_CLOSE, 0, 0);
             }
             return 0;
         case WM_SETTINGCHANGE:
@@ -2800,9 +2932,33 @@ LRESULT CALLBACK MainWndProc(HWND hwnd, UINT msg, WPARAM wparam, LPARAM lparam) 
                     app->webview_env->Release();
                     app->webview_env = nullptr;
                 }
+                if (app->browser_process_exit_registered && app->browser_process_exited_event) {
+                    app->profile_cleanup_deferred = true;
+                    const fs::path profilePath = app->webview_user_data_dir;
+                    const HANDLE browserExited = app->browser_process_exited_event;
+                    const DWORD mainThreadId = GetCurrentThreadId();
+                    try {
+                        app->browser_profile_cleanup_thread = std::thread(
+                            [profilePath, browserExited, mainThreadId]() {
+                                const DWORD result = WaitForSingleObject(browserExited, 10'000);
+                                if (result == WAIT_OBJECT_0) {
+                                    std::error_code ec;
+                                    fs::remove_all(profilePath, ec);
+                                    RecordStartupEvent(ec ? "webview_profile_cleanup_failed" : "webview_profile_cleanup_complete");
+                                } else {
+                                    RecordStartupEvent("webview_profile_cleanup_timed_out");
+                                }
+                                PostThreadMessageW(mainThreadId, WM_QUIT, 0, 0);
+                            });
+                    } catch (...) {
+                        RecordStartupEvent("webview_profile_cleanup_worker_failed");
+                        PostQuitMessage(0);
+                    }
+                } else {
+                    PostQuitMessage(0);
+                }
+                return 0;
             }
-            PostQuitMessage(0);
-            return 0;
         default:
             break;
     }
@@ -2851,6 +3007,7 @@ void ApplyDwmDarkMode(HWND hwnd) {
 }  // namespace
 
 int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int) {
+    InitializeStartupTrace();
     CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
     SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
     SetCurrentProcessExplicitAppUserModelID(kAppUserModelId);
@@ -2880,7 +3037,9 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int) {
         CloseHandle(updateMutex);
     }
 
-    if (renderEventName.empty() && LaunchPendingUpdateRecovery()) {
+    const bool recoveredUpdate = renderEventName.empty() && LaunchPendingUpdateRecovery();
+    RecordStartupEvent("update_recovery_checked");
+    if (recoveredUpdate) {
         CoUninitialize();
         return 0;
     }
@@ -2997,8 +3156,10 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int) {
     AddTrayIcon(app);
     ShowWindow(app.hwnd, app.window_state.maximized ? SW_SHOWMAXIMIZED : SW_SHOWNORMAL);
     UpdateWindow(app.hwnd);
+    RecordStartupEvent("native_window_shown");
 
     if (!SpawnBackendProcess(app, false)) {
+        RecordStartupEvent("backend_spawn_failed");
         std::wstring errMsg =
             L"Failed to start local Firewall Migration Tool backend server.\n\nSee log:\n" +
             GetLauncherLogPath().wstring();
@@ -3013,6 +3174,7 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int) {
         CoUninitialize();
         return 1;
     }
+    RecordStartupEvent("backend_spawned");
 
     InitializeWebView2(app);
 
@@ -3023,9 +3185,16 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int) {
     }
 
     ShutdownBackend(app);
-    if (!app.webview_user_data_dir.empty()) {
+    if (app.browser_profile_cleanup_thread.joinable()) {
+        app.browser_profile_cleanup_thread.join();
+    }
+    if (!app.profile_cleanup_deferred && !app.webview_user_data_dir.empty()) {
         std::error_code ec;
         fs::remove_all(app.webview_user_data_dir, ec);
+    }
+    if (app.browser_process_exited_event) {
+        CloseHandle(app.browser_process_exited_event);
+        app.browser_process_exited_event = nullptr;
     }
     if (app.bg_brush) DeleteObject(app.bg_brush);
     if (app.render_ready_event) CloseHandle(app.render_ready_event);

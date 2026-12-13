@@ -38,6 +38,7 @@ export interface DesktopUpdateCheckResult {
 }
 
 export interface PyWebViewApi {
+  startup_trace_enabled?: boolean
   download_file?: (filename: string, contentBase64: string) => Promise<DesktopSaveResult>
   save_file?: (filename: string, contentBase64: string) => Promise<DesktopSaveResult>
   open_file?: (accept?: string) => Promise<DesktopOpenResult>
@@ -46,6 +47,7 @@ export interface PyWebViewApi {
   update_download?: () => Promise<DesktopUpdateResult>
   update_cancel?: () => Promise<boolean>
   app_rendered?: () => Promise<boolean>
+  startup_mark?: (name: string) => Promise<boolean>
 }
 
 declare global {

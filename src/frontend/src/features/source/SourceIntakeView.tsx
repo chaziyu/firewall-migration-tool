@@ -17,6 +17,8 @@ import juniperLogo from '../../assets/vendors/juniper.png'
 
 export type SourceIntakeViewProps = {
   view: 'report' | 'collect' | 'migration'
+  backendStartupState: 'starting' | 'ready' | 'failed'
+  onRetryBackend: () => void
   file: File | null
   loading: boolean
   error: string | null
@@ -37,6 +39,8 @@ export type SourceIntakeViewProps = {
 
 export function SourceIntakeView({
   view,
+  backendStartupState,
+  onRetryBackend,
   file,
   loading,
   error,
@@ -70,7 +74,19 @@ export function SourceIntakeView({
           </p>
         </div>
 
+        {backendStartupState !== 'ready' && (
+          <AlertBox tone={backendStartupState === 'failed' ? 'warn' : 'info'} title={backendStartupState === 'failed' ? 'Backend unavailable' : 'Starting local backend'}>
+            <p>{backendStartupState === 'failed'
+              ? 'Configuration analysis is unavailable. Retry the authenticated backend connection to continue.'
+              : 'The workspace is ready. Upload and collection actions will be available when backend startup completes.'}</p>
+            {backendStartupState === 'failed' && (
+              <Button type="button" variant="secondary" onClick={onRetryBackend}>Retry backend connection</Button>
+            )}
+          </AlertBox>
+        )}
+
         <FileUpload
+          disabled={backendStartupState !== 'ready'}
           maxBytes={maxConfigUploadBytes}
           maxBytesForFile={(selected) =>
             detectUploadKind(selected.name) === 'tsf'
@@ -133,7 +149,16 @@ export function SourceIntakeView({
           </p>
         </div>
 
-        {!liveDeviceAccess ? (
+        {backendStartupState === 'starting' ? (
+          <AlertBox tone="info" title="Starting local backend">
+            <p>Live collection will be available when backend startup completes.</p>
+          </AlertBox>
+        ) : backendStartupState === 'failed' ? (
+          <AlertBox tone="warn" title="Backend unavailable">
+            <p>Live collection cannot start until the authenticated backend connection is restored.</p>
+            <Button type="button" variant="secondary" onClick={onRetryBackend}>Retry backend connection</Button>
+          </AlertBox>
+        ) : !liveDeviceAccess ? (
           <div className="fw-mode-notice">
             <AlertBox tone="info" title="Available in Local / Desktop mode only">
               <p>
@@ -243,7 +268,19 @@ export function SourceIntakeView({
         </div>
       </div>
 
+      {backendStartupState !== 'ready' && (
+        <AlertBox tone={backendStartupState === 'failed' ? 'warn' : 'info'} title={backendStartupState === 'failed' ? 'Backend unavailable' : 'Starting local backend'}>
+          <p>{backendStartupState === 'failed'
+            ? 'Migration preparation needs a ready backend connection. Retry before selecting a source configuration.'
+            : 'The migration workspace is ready. Source upload will be available when backend startup completes.'}</p>
+          {backendStartupState === 'failed' && (
+            <Button type="button" variant="secondary" onClick={onRetryBackend}>Retry backend connection</Button>
+          )}
+        </AlertBox>
+      )}
+
       <FileUpload
+        disabled={backendStartupState !== 'ready'}
         maxBytes={maxConfigUploadBytes}
         file={file}
         onChange={(nextFile) => onSelectFile(nextFile, true)}

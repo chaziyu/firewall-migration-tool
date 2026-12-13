@@ -33,6 +33,9 @@ export function loadCjs(relPath, resolve, { append = '' } = {}) {
   const req = typeof resolve === 'function'
     ? resolve
     : (name) => {
+        if (name.endsWith('.css')) {
+          return new Proxy({}, { get: (_target, property) => String(property) })
+        }
         assert.ok(name in resolve, `Unexpected import in ${relPath}: ${name}`)
         return resolve[name]
       }
