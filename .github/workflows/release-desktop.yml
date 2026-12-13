@@ -157,6 +157,15 @@ jobs:
           UPDATE_MANIFEST_PRIVATE_KEY_PEM: ${{ secrets.UPDATE_MANIFEST_PRIVATE_KEY_PEM }}
         run: uv run --python 3.14 python scripts/sign_release_manifest.py
 
+      - name: Verify signed manifest with the Windows updater
+        shell: cmd
+        run: |
+          for /f "usebackq delims=" %%I in (`"%ProgramFiles(x86)%\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath`) do call "%%I\VC\Auxiliary\Build\vcvars64.bat"
+          cd /d "%RUNNER_TEMP%" || exit /b 1
+          cl /nologo /EHsc /std:c++17 "%GITHUB_WORKSPACE%\tests\scripts\verify_release_manifest.cpp" bcrypt.lib crypt32.lib || exit /b 1
+          cd /d "%GITHUB_WORKSPACE%\installer" || exit /b 1
+          "%RUNNER_TEMP%\verify_release_manifest.exe"
+
       - name: Upload build artifacts
         uses: actions/upload-artifact@v4
         with:

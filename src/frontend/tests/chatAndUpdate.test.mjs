@@ -165,6 +165,39 @@ test('UpdateChecker stages first and sends only the staged attempt ID after inst
   }
 })
 
+test('UpdateChecker displays a native verification failure once and offers retry', async () => {
+  const { hooks, resetCursor, flushEffects } = createHookHarness()
+  const error = 'The release manifest signature is invalid or untrusted.'
+  const api = { update_download: async () => ({ ok: false, error }) }
+  const modExports = loadCjs('../src/components/layout/UpdateChecker.tsx', {
+    react: hooks,
+    'react/jsx-runtime': jsxRuntime,
+    '../../utils/desktop': { getDesktopApi: () => api },
+  })
+  const originalStorage = globalThis.sessionStorage
+  const originalWindow = globalThis.window
+  globalThis.sessionStorage = { getItem: () => JSON.stringify({
+    mode: 'desktop', latest_version: '1.0.1', update_available: true, can_auto_install: true,
+  }) }
+  globalThis.window = new EventTarget()
+  try {
+    const tree = nodes(modExports.UpdateChecker({}))
+    flushEffects()
+    tree.find((node) => node.props?.children === 'Download Update').props.onClick()
+    await new Promise((resolve) => setImmediate(resolve))
+    window.dispatchEvent(new CustomEvent('fw-native-event', {
+      detail: { name: 'update_progress', payload: { state: 'failed', message: error } },
+    }))
+    resetCursor()
+    const failed = nodes(modExports.UpdateChecker({}))
+    assert.deepEqual(failed.filter((node) => node.props?.children === error).map((node) => node.props.className), ['fw-update-error'])
+    assert.ok(failed.some((node) => node.props?.children === 'Retry Update'))
+  } finally {
+    globalThis.sessionStorage = originalStorage
+    globalThis.window = originalWindow
+  }
+})
+
 test('UpdateChecker uses native release checking and download staging in the desktop app', async () => {
   const { hooks, resetCursor } = createHookHarness()
   const modExports = loadCjs('../src/components/layout/UpdateChecker.tsx', {

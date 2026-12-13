@@ -222,7 +222,9 @@ export function UpdateChecker({ collapsed = false }: { collapsed?: boolean }) {
             ⬆ {installMessage || `Update v${info.latest_version} available`}
           </div>
           {installError && <div className="fw-update-error">{installError}</div>}
-          {downloadProgress?.message && <div className="fw-update-message">{downloadProgress.message}</div>}
+          {downloadProgress?.message && downloadProgress.message !== installError && (
+            <div className="fw-update-message">{downloadProgress.message}</div>
+          )}
           {installing && !stagedAttemptId && downloadProgress?.total ? (
             <div className="fw-update-message">
               {Math.min(100, Math.floor((downloadProgress.received / downloadProgress.total) * 100))}% downloaded
