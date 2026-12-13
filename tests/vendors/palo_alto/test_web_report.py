@@ -119,7 +119,16 @@ def test_preview_serializes_interface_topology_rows():
     </interface></network></entry></devices></config>"""
     preview = PaloAltoSourceReporter().build_preview(PaloAltoSourceReporter().analyze_source(source))
     rows = preview["sections"]["interface_topology"]
-    assert any(row["name"] == "ethernet1/1" and row["aggregate"] == "ae1" for row in rows)
+    member = next(row for row in rows if row["name"] == "ethernet1/1")
+    aggregate = next(row for row in rows if row["name"] == "ae1")
+    assert member["aggregate"] == "ae1"
+    assert member["topology_parent_id"] == aggregate["topology_id"]
+    assert member["topology_depth"] == 1
+    assert aggregate["topology_child_count"] == 1
+    assert any(edge["relation_type"] == "aggregate-membership" and edge["target_id"] == aggregate["topology_id"]
+               for edge in member["topology_relationships"])
+    assert preview["summary"]["objects"]["interfaces"] == 2
+    assert preview["summary"]["objects"]["topology_nodes"] == 2
 
 
 def test_preview_preserves_interface_address_snat_semantics():

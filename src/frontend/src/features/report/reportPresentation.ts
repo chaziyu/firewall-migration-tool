@@ -53,23 +53,33 @@ export function interfaceTopologyRows(inventory: ReportRow[], topology: ReportRo
     list.push(item)
   }
   return topology.map((row) => {
-    if (row.name == null) return row
+    if (row.name == null || (row.object_family != null && row.object_family !== 'interface')) return row
     const candidates = inventoryByName.get(row.name)
     if (!candidates?.length) return row
     const rowScope = row.vdom ?? row.scope
+    const rowIdentity = Array.isArray(row.source_identity) ? JSON.stringify(row.source_identity) : null
     const uniqueByName = topologyByName.get(row.name) === 1 && candidates.length === 1
     let match: ReportRow | null = null
     for (const item of candidates) {
       const itemScope = item.vdom ?? item.scope
-      const matched = rowScope != null && itemScope != null ? rowScope === itemScope : uniqueByName
-      if (!matched) continue
+      const itemIdentity = Array.isArray(item.source_identity) ? JSON.stringify(item.source_identity) : null
+      if (rowIdentity && itemIdentity) {
+        if (rowIdentity !== itemIdentity) continue
+      } else {
+        const matched = rowScope != null && itemScope != null ? rowScope === itemScope : uniqueByName
+        if (!matched) continue
+      }
       if (match !== null) return row
       match = item
     }
     if (!match) return row
     const merged: ReportRow = { ...row }
+    const topologyFields = new Set([
+      'topology_id', 'topology_parent_id', 'topology_child_count', 'topology_depth',
+      'topology_relation_type', 'topology_issues', 'topology_relationships',
+    ])
     for (const key in match) {
-      if (Object.hasOwn(match, key) && key !== 'Source section') merged[key] = match[key]
+      if (Object.hasOwn(match, key) && key !== 'Source section' && !topologyFields.has(key)) merged[key] = match[key]
     }
     merged['Source section'] = row['Source section']
     return merged
@@ -88,7 +98,9 @@ export function interfaceTopologyViewRows(
   if (options.searching) {
     for (const row of matchingRows) {
       let parentId = typeof row.topology_parent_id === 'string' ? row.topology_parent_id : null
-      while (parentId && allIds.has(parentId) && !visibleIds.has(parentId)) {
+      const ancestors = new Set<string>()
+      while (parentId && allIds.has(parentId) && !visibleIds.has(parentId) && !ancestors.has(parentId)) {
+        ancestors.add(parentId)
         visibleIds.add(parentId)
         const parent = allIds.get(parentId)!
         parentId = typeof parent.topology_parent_id === 'string' ? parent.topology_parent_id : null
@@ -120,10 +132,13 @@ export function interfaceTopologyViewRows(
     return order * (options.ascending === false ? -1 : 1)
   }
   const ordered: ReportRow[] = []
+  const visited = new Set<string>()
   const visit = (siblings: ReportRow[]) => {
     if (options.sortKey) siblings.sort(compare)
     for (const row of siblings) {
       const id = rowId(row)
+      if (visited.has(id)) continue
+      visited.add(id)
       ordered.push(row)
       if (!options.searching && options.collapsedIds.has(id)) continue
       visit(children.get(id) ?? [])

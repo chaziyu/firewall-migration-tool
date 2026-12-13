@@ -202,6 +202,38 @@ test('FortiGate topology keeps hierarchy while searching, sorting siblings, and 
   assert.deepEqual(interfaceTopologyViewRows(rows, rows, { searching: false, collapsedIds: new Set(), sortKey: 'name', ascending: true }), [branchRoot, root, port1, vlan, vpn])
 })
 
+test('PAN-OS topology identities survive inventory merging and cycles cannot trap tree traversal', () => {
+  const inventory = [{ name: 'ethernet1/3', scope: 'device:fw', source_identity: ['device:fw', '/network/interface/ethernet/entry', 'ethernet1/3', 1], description: 'WAN' }]
+  const port = { name: 'ethernet1/3', scope: 'device:fw', source_identity: inventory[0].source_identity,
+    object_family: 'interface', topology_id: 'if-port', topology_parent_id: 'if-ae', topology_child_count: 1,
+    topology_depth: 1, topology_relation_type: 'aggregate-membership', topology_relationships: [{ relation_type: 'aggregate-membership' }] }
+  const vpn = { name: 'ethernet1/3', scope: 'device:fw', object_family: 'ipsec-tunnel', topology_id: 'vpn-same-name',
+    topology_parent_id: 'if-port', topology_depth: 2, topology_relationships: [{ relation_type: 'ipsec-tunnel-interface' }] }
+  const merged = interfaceTopologyRows(inventory, [port, vpn])
+  assert.equal(merged[0].description, 'WAN')
+  assert.equal(merged[0].topology_id, 'if-port')
+  assert.equal(merged[0].topology_parent_id, 'if-ae')
+  assert.deepEqual(merged[0].topology_relationships, port.topology_relationships)
+  assert.equal(merged[1].topology_id, 'vpn-same-name')
+  assert.equal(merged[1].topology_parent_id, 'if-port')
+
+  const ae = { name: 'ae1', topology_id: 'if-ae', topology_parent_id: 'if-port', topology_depth: 0 }
+  const cycleRows = [ae, port, vpn]
+  const ordered = interfaceTopologyViewRows(cycleRows, [vpn], { searching: true, collapsedIds: new Set() })
+  assert.deepEqual(ordered.map((row) => row.topology_id), ['if-ae', 'if-port', 'vpn-same-name'])
+})
+
+test('PAN-OS topology relationship columns remain available to CSV and details', async () => {
+  const row = { name: 'ethernet1/3.10', scope: 'device:fw', parent: 'ethernet1/3', aggregate: 'ae1',
+    topology_id: 'if-unit', topology_parent_id: 'if-port', topology_child_count: 0, topology_depth: 2,
+    topology_relation_type: 'structural-parent', topology_issues: ['Missing referenced item'],
+    topology_relationships: [{ relation_type: 'structural-parent', status: 'RESOLVED', target_id: 'if-port' }] }
+  const fields = detailGroups(row, 'interface_topology', 'palo_alto').flatMap((group) => group.fields)
+  for (const key of ['topology_relation_type', 'topology_issues', 'topology_relationships']) assert.ok(fields.some(([field]) => field === key), key)
+  assert.ok(defaultColumns([row], 'interface_topology', 'palo_alto').includes('topology_relationships'))
+  assert.equal(fieldLabel('topology_parent_id'), 'Topology Parent Id')
+})
+
 test('FortiGate topology columns and address display keep source semantics', async () => {
   const rows = [
     { name: 'port1', alias: null, description: 'WAN uplink', vdom: 'branch', kind: 'physical', role: 'wan', vrf: 3,

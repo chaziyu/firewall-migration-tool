@@ -56,6 +56,7 @@ SHEET_ORDER: tuple[str, ...] = (
 
     # Network / topology
     "Interfaces",
+    "Topology Relationships",
     "Management Profiles",
     "Interface Imports",
     "Zones",
@@ -453,6 +454,11 @@ SHEET_HEADERS: dict[str, tuple[str, ...]] = {
         "Zone",
         "Virtual Router",
         "Topology Issues",
+        "Topology ID",
+        "Topology Parent ID",
+        "Topology Child Count",
+        "Topology Depth",
+        "Topology Relationships",
         "Description",
         "SD-WAN Enabled",
         "IPv6 SD-WAN Enabled",
@@ -468,6 +474,12 @@ SHEET_HEADERS: dict[str, tuple[str, ...]] = {
         "Review Reasons",
         "Source Explicit Fields",
         "Additional Settings",
+    ),
+
+    "Topology Relationships": (
+        "Relationship Type", "Status", "Source Kind", "Source Name", "Source ID", "Source Scope",
+        "Source Path", "Source Field", "Target Kind", "Target Name", "Target ID", "Target Scope",
+        "Target Path", "Reason",
     ),
 
     "Zones": (
@@ -938,6 +950,9 @@ SHEET_HEADERS: dict[str, tuple[str, ...]] = {
         "Tunnel Interface",
         "Key Type",
         "IKE Gateways",
+        "Manual Key Interface",
+        "Manual Key Local IP",
+        "Manual Key Floating IP",
         "IPsec Crypto Profile",
         "Tunnel Monitor",
         "GlobalProtect Satellite",

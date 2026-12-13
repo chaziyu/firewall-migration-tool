@@ -6,7 +6,7 @@ from ..source_model import PANExtractionIssue, PANScope, PANSourceRecord
 from .administration import PANAdministrator, PANAdminRole
 from .address import PANAddress, PANAddressGroup
 from .dhcp import PANDHCPServer
-from .globalprotect import PANGlobalProtectGateway, PANGlobalProtectPortal
+from .globalprotect import PANGlobalProtectGateway, PANGlobalProtectPortal, PANGlobalProtectTunnelBinding
 from .identity import PANGroupMapping, PANLocalUser, PANLocalUserGroup
 from .interface import PANInterface, PANInterfaceImport, PANInterfaceUnit
 from .management_profile import PANInterfaceManagementProfile
@@ -98,6 +98,7 @@ class PANOSConfig(BaseModel):
     ipsec_tunnels: list[PANIPsecTunnel] = Field(default_factory=list)
     globalprotect_portals: list[PANGlobalProtectPortal] = Field(default_factory=list)
     globalprotect_gateways: list[PANGlobalProtectGateway] = Field(default_factory=list)
+    globalprotect_tunnel_bindings: list[PANGlobalProtectTunnelBinding] = Field(default_factory=list)
 
     # System / Setup / HA
     system_settings: list[PANSystemSettings] = Field(default_factory=list)

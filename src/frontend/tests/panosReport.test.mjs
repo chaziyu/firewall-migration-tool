@@ -101,6 +101,32 @@ test('PAN-OS portal, URL inline and coverage fields remain available to CSV expo
   }
 })
 
+test('PAN-OS topology CSV includes stable edges, parent IDs, and unresolved warnings', async () => {
+  const originalDocument = globalThis.document
+  const originalCreateObjectURL = URL.createObjectURL
+  let exported
+  try {
+    globalThis.document = { body: { appendChild() {}, removeChild() {} }, createElement: () => ({ click() {} }) }
+    URL.createObjectURL = (blob) => { exported = blob; return 'blob:topology' }
+    const row = { name: 'tunnel.10', kind: 'tunnel', scope: 'device:fw', topology_id: 'if-tunnel',
+      topology_parent_id: null, topology_child_count: 1, topology_depth: 0, topology_relation_type: null,
+      topology_issues: ['Configured IKE gateway is missing'],
+      topology_relationships: [{ source_id: 'vpn-a', target_id: null, relation_type: 'ipsec-ike-gateway', status: 'UNRESOLVED', target_name: 'ike-a' }] }
+    const columns = [...new Set([...defaultColumns([row], 'interface_topology', 'palo_alto'),
+      'topology_id', 'topology_parent_id', 'topology_child_count', 'topology_depth',
+      'topology_relation_type', 'topology_issues', 'topology_relationships'])]
+    presentation.downloadCsvRows(columns, [row], 'panos_topology.csv')
+    const csv = await exported.text()
+    assert.ok(csv.includes('Topology Id'))
+    assert.ok(csv.includes('if-tunnel'))
+    assert.ok(csv.includes('UNRESOLVED'))
+    assert.ok(csv.includes('ike-a'))
+  } finally {
+    globalThis.document = originalDocument
+    URL.createObjectURL = originalCreateObjectURL
+  }
+})
+
 test('report preserves safe authentication metadata while hiding credential values at every nesting level', () => {
   const row = { name: 'gateway', password: 'PASSWORD_SENTINEL', private_key: 'PRIVATE_SENTINEL',
     password_label: 'Password prompt', save_user_credentials: '1', user_credential_or_client_cert_required: 'no',

@@ -6,7 +6,7 @@ from typing import Any
 from fwmigrate.extraction.sanitize import sanitize_source_attributes
 
 from ..model import (
-    PANAdministrator, PANAdminRole, PANIKECryptoProfile, PANIKEGateway,
+    PANAdministrator, PANAdminRole, PANIKECryptoProfile, PANIKEGateway, PANGlobalProtectTunnelBinding,
     PANIPsecCryptoProfile, PANLocalUser, PANLocalUserGroup, PANGroupMapping,
     PANSDWANErrorCorrectionProfile, PANSDWANInterfaceProfile,
     PANSDWANPathQualityProfile, PANSDWANRule, PANSDWANSaaSQualityProfile,
@@ -944,6 +944,7 @@ EXTRACTORS = {
     "globalprotect_gateway": ("globalprotect_gateways", extract_gateway),
     "globalprotect_portal_selected": ("globalprotect_portals", extract_portal),
     "globalprotect_gateway_selected": ("globalprotect_gateways", extract_gateway),
+    "globalprotect_gateway_tunnel_binding": ("globalprotect_tunnel_bindings", extract_structured(PANGlobalProtectTunnelBinding)),
     "system_settings": ("system_settings", extract_system_settings),
     "ha_config": ("ha_configs", extract_structured(PANHAConfig, default_name="high-availability", dict_fields={"mode": "mode", "group": "group", "interface": "interface", "election-option": "election_option", "state-synchronization": "state_synchronization", "monitoring": "monitoring"})),
     "device_setup_setting": ("device_setup_settings", extract_structured(PANDeviceSetupSetting, default_name="setting", dict_fields={"config": "config", "management": "management", "wildfire": "wildfire", "tcp": "tcp", "session": "session", "logging": "logging", "ctd": "ctd", "application": "application", "alarm": "alarm", "user-id-collector": "user_id_collector", "advanced-routing": "advanced_routing"})),

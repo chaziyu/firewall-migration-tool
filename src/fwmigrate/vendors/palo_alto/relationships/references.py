@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from functools import partial
+from types import SimpleNamespace
 from ..identity import source_identity
 
 from dataclasses import dataclass, field as dataclass_field
@@ -51,6 +52,7 @@ class ReferenceIndex:
     objects: tuple[PANIndexedObject, ...]
     hierarchy: PANDeviceGroupHierarchy
     source_objects: tuple[PANIndexedObject, ...] = ()
+    interface_imports: tuple[object, ...] = ()
     _objects_by_key: dict[tuple[str, str], tuple[PANIndexedObject, ...]] = dataclass_field(init=False, repr=False, compare=False)
     _source_objects_by_key: dict[tuple[str, str], tuple[PANIndexedObject, ...]] = dataclass_field(init=False, repr=False, compare=False)
     _visible_scope_cache: dict[str | None, frozenset[str]] = dataclass_field(init=False, repr=False, compare=False)
@@ -76,6 +78,26 @@ class ReferenceIndex:
     def source_candidates(self, family: str, name: str, scope: PANScope | None) -> tuple[PANIndexedObject, ...]:
         bucket = self._source_objects_by_key.get((family, name))
         return self._filter_visible(bucket, scope) if bucket else ()
+
+    def interface_candidates(self, name: str, scope: PANScope | None) -> tuple[PANIndexedObject, ...]:
+        """Resolve interface references by scope or explicit VSYS import."""
+        direct = self.candidates("interface", name, scope)
+        if direct or scope is None or scope.kind != "vsys":
+            return direct
+        device = _scope_device(scope)
+        if device is None or not any(
+            imported.scope is not None
+            and pan_scope_identity(imported.scope) == pan_scope_identity(scope)
+            and name in (imported.interfaces or ())
+            for imported in self.interface_imports
+        ):
+            return ()
+        return tuple(
+            item for item in self.objects
+            if item.family == "interface" and item.name == name and item.scope is not None
+            and item.scope.kind in {"device", "template", "template-stack"}
+            and _scope_device(item.scope) == device
+        )
 
     def _filter_visible(
         self,
@@ -147,7 +169,8 @@ def build_reference_index(config: PANOSConfig) -> ReferenceIndex:
                        "ike-crypto-profiles": "ike-crypto-profile", "ipsec-crypto-profiles": "ipsec-crypto-profile"}
     source_objects = tuple(PANIndexedObject(source_families.get(record.kind, record.kind), record.name, record.scope, record.source_path)
                            for record in config.source_inventory if record.name)
-    return ReferenceIndex(tuple(_objects(config)), build_scope_hierarchy(config.scopes), source_objects)
+    return ReferenceIndex(tuple(_objects(config)), build_scope_hierarchy(config.scopes), source_objects,
+                          tuple(config.interface_imports))
 
 
 def _resolve(
@@ -216,7 +239,7 @@ def _resolve_interface(index: ReferenceIndex, owner, field: str, name: str, *, o
     resolution = partial(PANReferenceResolution, owner_identity=source_identity(owner))
     if name == "any":
         return resolution("SOURCE_ONLY", owner.name, field, name, "interface", owner.scope, resolution_reason="PAN-OS special value", owner_family=owner_family, owner_source_path=owner_path)
-    direct = index.candidates("interface", name, owner.scope)
+    direct = index.interface_candidates(name, owner.scope)
     if len(direct) == 1:
         target = direct[0]
         return resolution("RESOLVED", owner.name, field, name, "interface", owner.scope, target.scope, target.source_path, "one visible candidate", owner_family, owner_path)
@@ -225,16 +248,9 @@ def _resolve_interface(index: ReferenceIndex, owner, field: str, name: str, *, o
     device = _scope_device(owner.scope)
     if device is None:
         return resolution("SOURCE_ONLY", owner.name, field, name, "interface", owner.scope, resolution_reason="interface ownership requires explicit device context", owner_family=owner_family, owner_source_path=owner_path)
-    candidates = tuple(
-        item for item in index.objects
-        if item.family == "interface" and item.name == name and _scope_device(item.scope) == device
-    )
-    if len(candidates) == 1:
-        target = candidates[0]
-        return resolution("RESOLVED", owner.name, field, name, "interface", owner.scope, target.scope, target.source_path, "one interface candidate on the same explicit device", owner_family, owner_path)
-    if len(candidates) > 1:
-        return resolution("AMBIGUOUS", owner.name, field, name, "interface", owner.scope, resolution_reason="multiple same-device interface candidates; effective template precedence is not extracted", owner_family=owner_family, owner_source_path=owner_path)
-    return resolution("UNRESOLVED", owner.name, field, name, "interface", owner.scope, resolution_reason="no interface with this name exists on the explicit source device", owner_family=owner_family, owner_source_path=owner_path)
+    return resolution("UNRESOLVED", owner.name, field, name, "interface", owner.scope,
+                      resolution_reason="no interface is visible in this scope or explicitly imported into its VSYS",
+                      owner_family=owner_family, owner_source_path=owner_path)
 
 
 def _resolve_zone_protection(index: ReferenceIndex, zone, name: str) -> PANReferenceResolution:
@@ -437,6 +453,8 @@ def resolve_references(config: PANOSConfig, index: ReferenceIndex | None = None)
     for tunnel in config.ipsec_tunnels:
         if tunnel.tunnel_interface:
             result.append(_resolve_interface(index, tunnel, "tunnel_interface", tunnel.tunnel_interface, owner_family="ipsec-tunnel"))
+        if tunnel.key_type == "manual" and tunnel.manual_key_interface:
+            result.append(_resolve_interface(index, tunnel, "manual_key_interface", tunnel.manual_key_interface, owner_family="ipsec-tunnel"))
         for name in tunnel.ike_gateways or ():
             result.append(_resolve(index, tunnel, "ike_gateways", name, ("ike-gateway",), owner_family="ipsec-tunnel"))
         if tunnel.ipsec_crypto_profile:
@@ -448,6 +466,10 @@ def resolve_references(config: PANOSConfig, index: ReferenceIndex | None = None)
             name = getattr(gateway, field)
             if name:
                 result.append(_resolve(index, gateway, field, name, ("ike-crypto-profile",), owner_family="ike-gateway"))
+    for binding in config.globalprotect_tunnel_bindings:
+        if binding.tunnel_interface:
+            result.append(_resolve_interface(index, binding, "tunnel_interface", binding.tunnel_interface,
+                                             owner_family="globalprotect-gateway-tunnel-binding"))
     for rule in config.sdwan_rules:
         for field, names, families, source_only in (
             ("from_zones", rule.from_zones, ("zone",), False),
@@ -469,6 +491,18 @@ def resolve_references(config: PANOSConfig, index: ReferenceIndex | None = None)
     for group in config.local_user_groups:
         for name in group.members or ():
             result.append(_resolve(index, group, "members", name, ("local-user",), owner_family="local-user-group"))
+    for router in config.virtual_routers:
+        for name in router.interfaces or ():
+            result.append(_resolve_interface(index, router, "interfaces", name, owner_family="virtual-router"))
+    for router in config.logical_routers:
+        for vrf_index, vrf in enumerate(router.vrfs or ()):
+            owner = SimpleNamespace(
+                name=f"{router.name or ''}/{vrf.name or ''}", scope=router.scope,
+                source_path=f"{router.source_path}/vrf/entry[{vrf.name or ''}][{vrf_index}]",
+                source_order=vrf_index,
+            )
+            for name in vrf.interfaces or ():
+                result.append(_resolve_interface(index, owner, "interfaces", name, owner_family="logical-router-vrf"))
     for route in _static_routes(config):
         for field in ("destination", "nexthop_ip_address"):
             _append_network_address_reference(result, index, route, field, getattr(route, field), "route")
@@ -555,6 +589,9 @@ def resolve_references(config: PANOSConfig, index: ReferenceIndex | None = None)
     for gre in config.gre_tunnels:
         if gre.tunnel_interface:
             result.append(_resolve_interface(index, gre, "tunnel_interface", gre.tunnel_interface, owner_family="gre-tunnel"))
+        local_interface = (gre.local_address or {}).get("interface")
+        if isinstance(local_interface, str) and local_interface:
+            result.append(_resolve_interface(index, gre, "local_address.interface", local_interface, owner_family="gre-tunnel"))
     for proxy in config.dns_proxies:
         for iface in proxy.interfaces or ():
             result.append(_resolve_interface(index, proxy, "interfaces", iface, owner_family="dns-proxy"))

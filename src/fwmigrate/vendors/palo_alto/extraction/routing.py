@@ -281,10 +281,13 @@ def _extract_logical_router_vrfs(element: ET.Element, path: tuple[str, ...], con
             source_order_base=source_order,
             vrf_name=vrf.get("name"),
         )
+        interfaces = values(vrf, "interface")
         explicit = {"routing_protocol"} if protocol is not None else set()
+        if vrf.find("interface") is not None:
+            explicit.add("interfaces")
         if routes is not None:
             explicit.add("static_routes")
-        vrfs.append(PANVRF(name=vrf.get("name"), static_routes=routes, routing_protocol=structured_xml_capture(protocol) if protocol is not None else None, raw_extra=raw_extra(vrf, {"routing-protocol", "routing-table"}), explicit_fields=explicit))
+        vrfs.append(PANVRF(name=vrf.get("name"), interfaces=interfaces, static_routes=routes, routing_protocol=structured_xml_capture(protocol) if protocol is not None else None, raw_extra=raw_extra(vrf, {"interface", "routing-protocol", "routing-table"}), explicit_fields=explicit))
     return vrfs or None
 
 

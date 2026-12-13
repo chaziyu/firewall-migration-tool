@@ -245,6 +245,41 @@ test('topology rows render without load-more truncation, reset on filters, and k
   assert.deepEqual(data, beforeData)
 })
 
+test('PAN-OS topology uses shared connector and expand-all controls', () => {
+  const harness = createHookHarness()
+  const app = loadSourceReport(harness.hooks, { overrides: { './ReportDetails': { ReportDetails: 'ReportDetails' } } })
+  const data = { vendor: 'palo_alto', sections: { interface_topology: [
+    { name: 'ae1', scope: 'device:fw', object_family: 'interface', kind: 'aggregate', topology_id: 'ae1', topology_parent_id: null, topology_child_count: 1, topology_depth: 0 },
+    { name: 'ethernet1/1', scope: 'device:fw', object_family: 'interface', kind: 'physical', topology_id: 'port1', topology_parent_id: 'ae1', topology_child_count: 0, topology_depth: 1 },
+  ] } }
+  let activeSection = 'Overview'
+  function render() {
+    let tree
+    for (let attempt = 0; attempt < 8; attempt++) {
+      harness.resetCursor()
+      tree = nodes(app.SourceReport({ data, activeSection, onSectionChange(next) { activeSection = next }, exportStatus: '' }))
+      harness.flushEffects()
+    }
+    return tree
+  }
+  activeSection = 'Interfaces & Network'
+  let tree = render()
+  const table = () => tree.find((node) => node.type?.name === 'SourceRowsTable')
+  assert.equal(table().props.topology, true)
+  assert.deepEqual(table().props.rows.map((row) => row.topology_id), ['ae1', 'port1'])
+  assert.ok(table().props.rows.every((row) => Number.isInteger(row.topology_depth)))
+  const collapseAll = tree.find((node) => node.props.children === 'Collapse All')
+  assert.ok(collapseAll)
+  collapseAll.props.onClick()
+  tree = render()
+  assert.deepEqual(table().props.rows.map((row) => row.topology_id), ['ae1'])
+  const expandAll = tree.find((node) => node.props.children === 'Expand All')
+  assert.ok(expandAll)
+  expandAll.props.onClick()
+  tree = render()
+  assert.deepEqual(table().props.rows.map((row) => row.topology_id), ['ae1', 'port1'])
+})
+
 test('administrator remote groups navigate to the exact VDOM row and reset destination filters', () => {
   const harness = createHookHarness()
   const exports = loadSourceReport(harness.hooks, { overrides: { './ReportDetails': { ReportDetails: 'ReportDetails' } } })

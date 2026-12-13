@@ -4,6 +4,7 @@ from collections import Counter, defaultdict
 from dataclasses import dataclass, field
 from typing import Any, Callable, Iterable, Iterator
 import xml.etree.ElementTree as ET
+import json
 
 from ..sanitization import sanitize_panos_attributes
 from ..source_model import PANScope, pan_scope_identity
@@ -402,13 +403,24 @@ def _nat_rows(context: _PANExcelContext) -> Iterator[dict[str, Any]]:
 
 
 def _interface_rows(context: _PANExcelContext) -> Iterator[dict[str, Any]]:
-    topology = {(item.scope, item.interface): item for item in context.derived.interface_topology}
+    from ..relationships.topology import pan_topology_object_id
+
+    topology = {item.topology_id: item for item in context.derived.interface_topology if item.object_family == "interface"}
+    relationships_by_id: dict[str, list[dict[str, Any]]] = defaultdict(list)
+    for edge in context.derived.topology_relationships:
+        payload = {"relation_type": edge.relation_type, "status": edge.status, "source_id": edge.source_id,
+                   "source_name": edge.source_name, "source_scope": edge.source_scope,
+                   "target_id": edge.target_id, "target_name": edge.target_name, "target_scope": edge.target_scope,
+                   "source_field": edge.field, "reason": edge.reason}
+        relationships_by_id[edge.source_id].append(payload)
+        if edge.target_id:
+            relationships_by_id[edge.target_id].append(payload)
     units_by_parent = defaultdict(list)
     parents = {(_scope_key(item.scope), item.name) for item in context.config.interfaces}
     for unit in context.config.interface_units:
         units_by_parent[(_scope_key(unit.scope), unit.parent)].append(unit)
     for item in context.config.interfaces:
-        view = topology.get((_scope_id(item.scope), item.name or ""))
+        view = topology.get(pan_topology_object_id("interface", item))
         row = _base(context, item, "interface")
         row.update({"Device": item.scope.device_name if item.scope else None,
                     "Device Serial": item.scope.device_serial if item.scope else None,
@@ -421,13 +433,18 @@ def _interface_rows(context: _PANExcelContext) -> Iterator[dict[str, Any]]:
                     "IPv6 Addresses": _text(address.address for address in item.ipv6_addresses or ()), "Imported VSYS": _text(view.imported_vsys if view else ()),
                     "Zone": _text(view.zones if view else ()), "Virtual Router": _text(view.virtual_routers if view else ()),
                     "Topology Issues": _text(view.issues if view else ()), "Description": item.comment,
+                    "Topology ID": view.topology_id if view else None,
+                    "Topology Parent ID": view.topology_parent_id if view else None,
+                    "Topology Child Count": view.topology_child_count if view else None,
+                    "Topology Depth": view.topology_depth if view else None,
+                    "Topology Relationships": json.dumps(relationships_by_id.get(view.topology_id, ()), sort_keys=True, separators=(",", ":")) if view else None,
                     "SD-WAN Enabled": item.sdwan_enabled, "IPv6 SD-WAN Enabled": item.ipv6_sdwan_enabled,
                     "SD-WAN Interface Profile": item.sdwan_interface_profile, "Upstream NAT": item.upstream_nat, "NetFlow Profile": item.netflow_profile,
                     "NDP Proxy Enabled": item.ndp_proxy_enabled, "LLDP Enabled": item.lldp_enable, "Upstream NAT Static IP": item.upstream_nat_static_ip})
         yield row
         for unit in units_by_parent.get((_scope_key(item.scope), item.name), ()):
             if unit.parent == item.name:
-                unit_view = topology.get((_scope_id(unit.scope), unit.name or ""))
+                unit_view = topology.get(pan_topology_object_id("interface", unit))
                 unit_row = _base(context, unit, "interface")
                 unit_row.update({"Device": unit.scope.device_name if unit.scope else None,
                                  "Device Serial": unit.scope.device_serial if unit.scope else None,
@@ -439,6 +456,11 @@ def _interface_rows(context: _PANExcelContext) -> Iterator[dict[str, Any]]:
                                  "IPv4 Addresses": _text(unit.ipv4_addresses), "IPv6 Addresses": _text(address.address for address in unit.ipv6_addresses or ()),
                                  "Imported VSYS": _text(unit_view.imported_vsys if unit_view else ()), "Zone": _text(unit_view.zones if unit_view else ()),
                                  "Virtual Router": _text(unit_view.virtual_routers if unit_view else ()), "Topology Issues": _text(unit_view.issues if unit_view else ())})
+                unit_row.update({"Topology ID": unit_view.topology_id if unit_view else None,
+                                 "Topology Parent ID": unit_view.topology_parent_id if unit_view else None,
+                                 "Topology Child Count": unit_view.topology_child_count if unit_view else None,
+                                 "Topology Depth": unit_view.topology_depth if unit_view else None,
+                                 "Topology Relationships": json.dumps(relationships_by_id.get(unit_view.topology_id, ()), sort_keys=True, separators=(",", ":")) if unit_view else None})
                 unit_row.update({"SD-WAN Enabled": unit.sdwan_enabled, "IPv6 SD-WAN Enabled": unit.ipv6_sdwan_enabled,
                                  "SD-WAN Interface Profile": unit.sdwan_interface_profile, "Upstream NAT": unit.upstream_nat, "NetFlow Profile": unit.netflow_profile,
                                  "NDP Proxy Enabled": unit.ndp_proxy_enabled, "LLDP Enabled": unit.lldp_enable, "Upstream NAT Static IP": unit.upstream_nat_static_ip})
@@ -446,7 +468,7 @@ def _interface_rows(context: _PANExcelContext) -> Iterator[dict[str, Any]]:
     for unit in context.config.interface_units:
         if unit.parent and (_scope_key(unit.scope), unit.parent) in parents:
             continue
-        unit_view = topology.get((_scope_id(unit.scope), unit.name or ""))
+        unit_view = topology.get(pan_topology_object_id("interface", unit))
         row = _base(context, unit, "interface")
         row.update({"Device": unit.scope.device_name if unit.scope else None,
                     "Device Serial": unit.scope.device_serial if unit.scope else None,
@@ -458,11 +480,27 @@ def _interface_rows(context: _PANExcelContext) -> Iterator[dict[str, Any]]:
                     "IPv6 Addresses": _text(address.address for address in unit.ipv6_addresses or ()),
                     "Imported VSYS": _text(unit_view.imported_vsys if unit_view else ()), "Zone": _text(unit_view.zones if unit_view else ()),
                     "Virtual Router": _text(unit_view.virtual_routers if unit_view else ()), "Topology Issues": _text(unit_view.issues if unit_view else ())})
+        row.update({"Topology ID": unit_view.topology_id if unit_view else None,
+                    "Topology Parent ID": unit_view.topology_parent_id if unit_view else None,
+                    "Topology Child Count": unit_view.topology_child_count if unit_view else None,
+                    "Topology Depth": unit_view.topology_depth if unit_view else None,
+                    "Topology Relationships": json.dumps(relationships_by_id.get(unit_view.topology_id, ()), sort_keys=True, separators=(",", ":")) if unit_view else None})
         row.update({"SD-WAN Enabled": unit.sdwan_enabled, "IPv6 SD-WAN Enabled": unit.ipv6_sdwan_enabled,
                     "SD-WAN Interface Profile": unit.sdwan_interface_profile, "Upstream NAT": unit.upstream_nat, "NetFlow Profile": unit.netflow_profile,
                     "NDP Proxy Enabled": unit.ndp_proxy_enabled, "LLDP Enabled": unit.lldp_enable, "Upstream NAT Static IP": unit.upstream_nat_static_ip})
         yield row
     return
+
+
+def _topology_relationship_rows(context: _PANExcelContext) -> Iterator[dict[str, Any]]:
+    for edge in context.derived.topology_relationships:
+        yield {"Relationship Type": edge.relation_type, "Status": edge.status,
+               "Source Kind": edge.source_kind, "Source Name": edge.source_name,
+               "Source ID": edge.source_id, "Source Scope": edge.source_scope,
+               "Source Path": edge.source_path, "Source Field": edge.field,
+               "Target Kind": edge.target_kind, "Target Name": edge.target_name,
+               "Target ID": edge.target_id, "Target Scope": edge.target_scope,
+               "Target Path": edge.target_path, "Reason": edge.reason}
 
 
 def _route_rows(context: _PANExcelContext, logical: bool) -> Iterator[dict[str, Any]]:
@@ -607,6 +645,7 @@ ROW_BUILDERS: dict[str, Callable[[_PANExcelContext], Iterable[dict[str, Any]]]] 
     "Addresses": _address_rows, "Address Groups": _address_group_rows, "Services": _service_rows,
     "Service Groups": lambda c: _simple_rows(c, c.config.service_groups, "service-group", {"Members": "members", "Tags": "tags", "Description": "description", "Disable Override": "disable_override"}),
     "Schedules": _schedule_rows, "Security Policies": _security_policy_rows, "NAT Rules": _nat_rows, "Interfaces": _interface_rows,
+    "Topology Relationships": _topology_relationship_rows,
     "Security Profile Groups": lambda c: _simple_rows(c, c.config.security_profile_groups, "security-profile-group", {
         "Antivirus": "antivirus", "Anti-Spyware": "anti_spyware", "Vulnerability": "vulnerability",
         "URL Filtering": "url_filtering", "File Blocking": "file_blocking", "WildFire Analysis": "wildfire_analysis",
@@ -636,7 +675,7 @@ ROW_BUILDERS: dict[str, Callable[[_PANExcelContext], Iterable[dict[str, Any]]]] 
     "IKE Gateways": lambda c: _object_rows(c, c.config.ike_gateways, "ike-gateway", {"Local Interface": "local_interface", "Local IP": "local_ip", "Peer Address Type": "peer_address_type", "Peer Address": "peer_address", "IKE Version": "ike_version", "IKEv1 Exchange Mode": "ikev1_exchange_mode", "IKEv1 Crypto Profile": "ikev1_crypto_profile", "IKEv2 Crypto Profile": "ikev2_crypto_profile", "Authentication Method": "authentication_method", "Pre-Shared Key Configured": "pre_shared_key_configured", "Local ID": "local_id", "Local ID Type": "local_id_type", "Peer ID": "peer_id", "Peer ID Type": "peer_id_type", "IKEv1 DPD Enabled": "ikev1_dpd_enabled", "IKEv1 DPD Interval": "ikev1_dpd_interval", "IKEv1 DPD Retry": "ikev1_dpd_retry", "IKEv2 DPD Enabled": "ikev2_dpd_enabled", "IKEv2 DPD Interval": "ikev2_dpd_interval", "NAT Traversal": "nat_traversal", "NAT Traversal Keepalive": "nat_traversal_keepalive", "NAT Traversal UDP Checksum": "nat_traversal_udp_checksum", "Passive Mode": "passive_mode", "Fragmentation": "fragmentation"}),
     "IKE Crypto Profiles": lambda c: _object_rows(c, c.config.ike_crypto_profiles, "ike-crypto-profile", {"Encryption Algorithms": "encryption_algorithms", "Authentication Algorithms": "authentication_algorithms", "DH / AKE Groups": "dh_groups", "Lifetime Value": "lifetime_value", "Lifetime Unit": "lifetime_unit", "Authentication Multiple": "authentication_multiple"}),
     "IPsec Crypto Profiles": lambda c: _object_rows(c, c.config.ipsec_crypto_profiles, "ipsec-crypto-profile", {"Protocol": "protocol", "ESP Encryption": "esp_encryption", "ESP Authentication": "esp_authentication", "AH Authentication": "ah_authentication", "DH Group": "dh_group", "Lifetime Value": "lifetime_value", "Lifetime Unit": "lifetime_unit"}),
-    "IPsec Tunnels": lambda c: _object_rows(c, c.config.ipsec_tunnels, "ipsec-tunnel", {"Disabled": "disabled", "Tunnel Interface": "tunnel_interface", "Key Type": "key_type", "IKE Gateways": "ike_gateways", "IPsec Crypto Profile": "ipsec_crypto_profile", "Tunnel Monitor": "tunnel_monitor", "Tunnel Monitor Destination IP": "tunnel_monitor_destination_ip", "Tunnel Monitor Profile": "tunnel_monitor_profile", "Tunnel Monitor Proxy ID": "tunnel_monitor_proxy_id", "GlobalProtect Satellite": "globalprotect_satellite", "Manual Key Configured": "manual_key_configured"}),
+    "IPsec Tunnels": lambda c: _object_rows(c, c.config.ipsec_tunnels, "ipsec-tunnel", {"Disabled": "disabled", "Tunnel Interface": "tunnel_interface", "Key Type": "key_type", "IKE Gateways": "ike_gateways", "Manual Key Interface": "manual_key_interface", "Manual Key Local IP": "manual_key_local_ip", "Manual Key Floating IP": "manual_key_local_floating_ip", "IPsec Crypto Profile": "ipsec_crypto_profile", "Tunnel Monitor": "tunnel_monitor", "Tunnel Monitor Destination IP": "tunnel_monitor_destination_ip", "Tunnel Monitor Profile": "tunnel_monitor_profile", "Tunnel Monitor Proxy ID": "tunnel_monitor_proxy_id", "GlobalProtect Satellite": "globalprotect_satellite", "Manual Key Configured": "manual_key_configured"}),
     "IPsec Proxy IDs": lambda c: _child_rows(c, c.config.ipsec_tunnels, "proxy_ids", "ipsec-proxy-id", {"Name": "name", "Address Family": "address_family", "Local": "local", "Remote": "remote", "Protocol": "protocol", "Protocol Number": "protocol_number", "Local Port": "local_port", "Remote Port": "remote_port"}, "Tunnel"),
     "GlobalProtect Portals": lambda c: _object_rows(c, c.config.globalprotect_portals, "globalprotect-portal", {"Local Interface": "local_interface", "Local Address": "local_ip", "SSL/TLS Service Profile": "ssl_tls_service_profile", "Certificate Profile": "certificate_profile", "Clientless VPN Enabled": "clientless_vpn_enabled", "Client Authentication": "client_authentication"}),
     "GlobalProtect Gateways": lambda c: _object_rows(c, c.config.globalprotect_gateways, "globalprotect-gateway", {"Tunnel Mode": "tunnel_mode", "Local Interface": "local_interface", "Local Address": "local_address", "IP Address Family": "ip_address_family", "SSL/TLS Service Profile": "ssl_tls_service_profile", "Certificate Profile": "certificate_profile"}),

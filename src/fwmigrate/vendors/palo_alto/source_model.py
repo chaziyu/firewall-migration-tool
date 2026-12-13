@@ -92,6 +92,7 @@ class PANOSDerivedViews:
     reference_resolutions: tuple[Any, ...] = ()
     shadowing: tuple[Any, ...] = ()
     interface_topology: tuple[Any, ...] = ()
+    topology_relationships: tuple[Any, ...] = ()
     static_routes: tuple[Any, ...] = ()
     policy_order: tuple[Any, ...] = ()
     nat: tuple[Any, ...] = ()
