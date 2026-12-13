@@ -2,7 +2,7 @@
 ; Builds a per-user (or optional all-users) Windows installer from the PyInstaller --onedir output.
 
 #ifndef AppVersion
-  #define AppVersion "0.0.16"
+  #define AppVersion "0.0.17"
 #endif
 #ifndef FastCompression
   #define FastCompression "0"

@@ -17,7 +17,6 @@ import subprocess
 import sys
 import time
 import uuid
-import winreg
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
@@ -164,6 +163,10 @@ def _elapsed_ms(start_ns: int, event: dict[str, Any]) -> float | None:
 
 
 def _machine_model() -> str:
+    if os.name != "nt":
+        return "unavailable"
+    import winreg
+
     try:
         key_path = r"HARDWARE\DESCRIPTION\System\BIOS"
         with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, key_path) as key:
@@ -215,6 +218,10 @@ def _defender_state() -> str:
 
 
 def _webview2_runtime_version() -> str:
+    if os.name != "nt":
+        return "unavailable"
+    import winreg
+
     key_path = r"SOFTWARE\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}"
     for root in (winreg.HKEY_CURRENT_USER, winreg.HKEY_LOCAL_MACHINE):
         for view in (winreg.KEY_WOW64_64KEY, winreg.KEY_WOW64_32KEY):

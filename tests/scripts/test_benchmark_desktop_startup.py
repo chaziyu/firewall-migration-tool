@@ -36,3 +36,10 @@ def test_qpc_events_align_to_perf_counter_and_process_creation_bounds() -> None:
 def test_benchmark_quits_through_the_native_quit_command() -> None:
     assert benchmark._WM_COMMAND == 0x0111
     assert benchmark._IDM_TRAY_QUIT == 40002
+
+
+def test_windows_registry_metadata_is_unavailable_on_non_windows(monkeypatch) -> None:
+    monkeypatch.setattr(benchmark.os, "name", "posix")
+
+    assert benchmark._machine_model() == "unavailable"
+    assert benchmark._webview2_runtime_version() == "unavailable"
