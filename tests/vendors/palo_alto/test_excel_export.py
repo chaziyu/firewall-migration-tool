@@ -143,6 +143,39 @@ def test_interface_sheet_contains_topology_relationships():
     assert sheet.cell(rows["ethernet1/1"], headers["Aggregate Interface"]).value == "ae1"
     assert sheet.cell(rows["ethernet1/1.10"], headers["Parent Interface"]).value == "ethernet1/1"
     assert sheet.cell(rows["ethernet1/1.10"], headers["Topology Path"]).value.endswith("ethernet1/1, ae1")
+    assert sheet.cell(rows["ethernet1/1.10"], headers["Topology Parent ID"]).value
+    assert sheet.cell(rows["ethernet1/1.10"], headers["Topology Depth"]).value == 2
+    assert '"structural-parent"' in sheet.cell(rows["ethernet1/1.10"], headers["Topology Relationships"]).value
+    relationships = load_workbook(BytesIO(output.getvalue()), data_only=True)["Topology Relationships"]
+    relationship_headers = {cell.value: cell.column for cell in relationships[3]}
+    assert any(relationships.cell(row, relationship_headers["Relationship Type"]).value == "structural-parent"
+               and relationships.cell(row, relationship_headers["Status"]).value == "RESOLVED"
+               and relationships.cell(row, relationship_headers["Target Name"]).value == "ethernet1/1"
+               for row in range(4, relationships.max_row + 1))
+
+
+def test_fast_and_full_excel_export_the_same_topology_edges():
+    from fwmigrate.source_reporting.options import ExcelExportProfile
+
+    source = """<config><devices><entry name='fw'><network><interface>
+      <ethernet><entry name='ethernet1/1'><layer3><units><entry name='ethernet1/1.10'/></units></layer3></entry></ethernet>
+    </interface></network></entry></devices></config>"""
+    reporter = PaloAltoSourceReporter()
+    analysis = reporter.analyze_source(source)
+    edges = []
+    for profile in (ExcelExportProfile.FAST, ExcelExportProfile.FULL):
+        output = BytesIO()
+        reporter.export_excel(analysis, output, profile=profile)
+        workbook = load_workbook(BytesIO(output.getvalue()), data_only=True)
+        sheet = workbook["Topology Relationships"]
+        headers = {cell.value: cell.column for cell in sheet[3]}
+        edges.append([
+            (sheet.cell(row, headers["Relationship Type"]).value, sheet.cell(row, headers["Status"]).value,
+             sheet.cell(row, headers["Source Name"]).value, sheet.cell(row, headers["Target Name"]).value)
+            for row in range(4, sheet.max_row + 1)
+        ])
+    assert edges[0] == edges[1]
+    assert edges[0] == [("structural-parent", "RESOLVED", "ethernet1/1.10", "ethernet1/1")]
 
 
 def test_nat_rows_join_derived_values_by_full_source_identity():

@@ -62,6 +62,7 @@ _TYPED_COUNT_FIELDS = {
     "globalprotect_gateway": "globalprotect_gateways",
     "globalprotect_portal_selected": "globalprotect_portals",
     "globalprotect_gateway_selected": "globalprotect_gateways",
+    "globalprotect_gateway_tunnel_binding": "globalprotect_tunnel_bindings",
     "system_settings": "system_settings",
     "ha_config": "ha_configs",
     "device_setup_setting": "device_setup_settings",

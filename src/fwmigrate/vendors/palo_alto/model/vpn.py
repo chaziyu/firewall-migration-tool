@@ -66,6 +66,9 @@ class PANIPsecTunnel(PANNamedSourceModel):
     tunnel_interface: str | None = None
     disabled: str | None = None
     key_type: str | None = None
+    manual_key_interface: str | None = None
+    manual_key_local_ip: str | None = None
+    manual_key_local_floating_ip: str | None = None
     ike_gateways: list[str] | None = None
     ipsec_crypto_profile: str | None = None
     tunnel_monitor: str | None = None

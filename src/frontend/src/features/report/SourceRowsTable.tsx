@@ -89,8 +89,11 @@ export function SourceRowsTable({
         if (hasFollowingSibling.get(id)) segments.push(`M${(depth - 1) * 16 + 8} 50 V100`)
         segments.push(`M${(depth - 1) * 16 + 8} 50 H${depth * 16 + 8}`)
         let ancestor = byId.get(parentId)
+        const visitedAncestors = new Set<string>([id])
         while (ancestor) {
           const ancestorId = idByRow.get(ancestor) ?? ''
+          if (visitedAncestors.has(ancestorId)) break
+          visitedAncestors.add(ancestorId)
           const ancestorDepth = Math.max(0, Number(ancestor.topology_depth ?? 0))
           if (ancestorDepth > 0 && hasFollowingSibling.get(ancestorId)) {
             segments.push(`M${(ancestorDepth - 1) * 16 + 8} 0 V100`)

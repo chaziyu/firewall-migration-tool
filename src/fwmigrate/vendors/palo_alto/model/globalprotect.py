@@ -71,3 +71,9 @@ class PANGlobalProtectGateway(PANNamedSourceModel):
     certificate_profile: str | None = None
     client_authentication: list[PANGlobalProtectGatewayClientAuth] | None = None
     remote_user_tunnels: list[PANGlobalProtectRemoteUserTunnel] | None = None
+
+
+class PANGlobalProtectTunnelBinding(PANNamedSourceModel):
+    """Network-tunnel subtree binding for a configured GlobalProtect gateway."""
+
+    tunnel_interface: str | None = None

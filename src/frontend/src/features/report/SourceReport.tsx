@@ -1117,7 +1117,13 @@ export function SourceReport({
                 <button
                   type="button"
                   className="secondary-button button-compact fw-csv-btn"
-                  onClick={() => downloadCsvRows(columns, filteredRows, `${data.vendor || 'firewall'}_${activeObjectSection || 'report'}.csv`)}
+                  onClick={() => downloadCsvRows(
+                    data.vendor === 'palo_alto' && activeObjectSection === 'interface_topology'
+                      ? [...new Set([...columns, 'topology_id', 'topology_parent_id', 'topology_child_count', 'topology_depth', 'topology_relation_type', 'topology_issues', 'topology_relationships'])].filter((key) => filteredRows.some((row) => Object.hasOwn(row, key)))
+                      : columns,
+                    filteredRows,
+                    `${data.vendor || 'firewall'}_${activeObjectSection || 'report'}.csv`,
+                  )}
                   title="Export filtered rows to CSV"
                 >
                   ⬇ CSV

@@ -14,6 +14,7 @@ from ...source_reporting.lifecycle import (
 )
 from .vpn_inspector import build_paloalto_vpn_inspector
 from .relationships.address_interfaces import address_interface_associations
+from .relationships.topology import pan_topology_object_id
 
 
 _PREVIEW_RECORD_LIMIT = 200
@@ -162,72 +163,107 @@ def build_panos_preview(
             "source_translation_ip": getattr(source_translation, "ip", None),
             "egress_interfaces": [item.to_interface] if item.to_interface else item.to_zones,
         })
-    interface_by_key = {
-        (_scope_id(item.scope), item.name): item
+    interface_by_identity = {
+        source_identity(item): item
         for item in [*config.interfaces, *config.interface_units]
         if item.name
     }
-    interface_rows = []
+    topology_relationships = analysis.derived.topology_relationships
+    relationships_by_id: dict[str, list[dict[str, Any]]] = defaultdict(list)
+    for edge in topology_relationships:
+        edge_row = asdict(edge)
+        relationships_by_id[edge.source_id].append(edge_row)
+        if edge.target_id:
+            relationships_by_id[edge.target_id].append(edge_row)
+    interface_rows: list[dict[str, Any]] = []
+    interface_depths: dict[str, int] = {}
     for item in analysis.derived.interface_topology:
-        source = interface_by_key.get((item.scope, item.interface))
-        interface_rows.append({**(source_row(source) if source else {"scope": item.scope}),
-                               "name": item.interface, "display_name": item.interface, "kind": item.kind,
-                               "ip": getattr(source, "ipv4_addresses", None), "zone": item.zones, "parent": item.parent,
-                               "virtual_routers": item.virtual_routers, "imported_vsys": item.imported_vsys,
-                               "aggregate": item.aggregate, "physical_interfaces": item.physical_interfaces,
-                               "status": "EXTRACTED", "review": item.issues,
-                               "_scope": item.scope,
-                               "_attached_tunnels": item.attached_tunnels})
-    topology_rows = {(row["_scope"], row["name"]): row for row in interface_rows}
-    children = defaultdict(list)
-    for key, row in topology_rows.items():
-        parent = row["parent"]
-        if parent and (key[0], parent) in topology_rows:
-            children[(key[0], parent)].append(key)
-    ranks = {"aggregate": 0, "physical": 1, "vlan": 2, "logical": 3, "tunnel": 4}
-    rendered: list[dict[str, Any]] = []
-    visited: set[tuple[str, str]] = set()
-
-    def emit(key: tuple[str, str], prefix: str = "") -> None:
-        if key in visited:
-            return
-        visited.add(key)
-        row = topology_rows[key]
-        symbol = {"aggregate": "◆", "physical": "●", "vlan": "▣", "tunnel": "◇", "logical": "◇"}.get(row["kind"], "◇")
-        row = {**row, "display_name": f"{prefix}{symbol} {row['name']}"}
-        row.pop("_scope", None)
-        tunnels = row.pop("_attached_tunnels", ())
-        rendered.append(row)
-        child_keys = sorted(children.get(key, ()), key=lambda child: (ranks.get(topology_rows[child]["kind"], 9), child[1]))
-        total = len(child_keys) + len(tunnels)
-        for index, child in enumerate(child_keys, 1):
-            last = index == total
-            emit(child, prefix + ("└─ " if last else "├─ "))
-        for index, tunnel in enumerate(tunnels, len(child_keys) + 1):
-            rendered.append({"display_name": f"{prefix}{'└─ ' if index == total else '├─ '}◈ {tunnel}", "name": tunnel,
-                             "kind": "vpn", "parent": key[1], "zone": None, "status": "EXTRACTED", "review": [], "scope": row.get("scope")})
-
-    for key in sorted(topology_rows, key=lambda value: (ranks.get(topology_rows[value]["kind"], 9), value[1])):
-        if not topology_rows[key]["parent"] or (key[0], topology_rows[key]["parent"]) not in topology_rows:
-            emit(key)
-    for key in topology_rows:
-        emit(key)
-    interface_rows = rendered
+        source = interface_by_identity.get(item.source_identity)
+        row = {**(source_row(source) if source else {"scope": item.scope}),
+               "name": item.interface, "display_name": item.interface, "kind": item.kind,
+               "object_family": item.object_family,
+               "ip": item.ipv4_addresses, "zone": item.zones, "parent": item.parent,
+               "virtual_routers": item.virtual_routers, "imported_vsys": item.imported_vsys,
+               "aggregate": item.aggregate, "declared_aggregate": item.declared_aggregate,
+               "aggregate_members": item.aggregate_members,
+               "physical_interfaces": item.physical_interfaces,
+               "status": "SOURCE_ONLY" if item.object_family == "interface-placeholder" else "EXTRACTED",
+               "topology_id": item.topology_id, "topology_parent_id": item.topology_parent_id,
+               "topology_child_count": item.topology_child_count, "topology_depth": item.topology_depth,
+               "topology_relation_type": item.parent_relation,
+               "topology_issues": item.issues, "review": item.issues,
+               "topology_relationships": relationships_by_id.get(item.topology_id, [])}
+        interface_rows.append(row)
+        interface_depths[item.topology_id] = item.topology_depth
     topology_by_key = {
         (item.scope, item.interface): item
         for item in analysis.derived.interface_topology
     }
     vpn_tunnels = []
+    topology_rows_by_id = {row["topology_id"]: row for row in interface_rows}
     for item in config.ipsec_tunnels:
         topology = topology_by_key.get((_scope_id(item.scope), item.tunnel_interface))
+        tunnel_id = pan_topology_object_id("ipsec-tunnel", item)
+        binding = next((edge for edge in topology_relationships
+                        if edge.source_id == tunnel_id and edge.relation_type == "ipsec-tunnel-interface"), None)
+        parent_id = binding.target_id if binding and binding.status == "RESOLVED" else None
+        issues = tuple(edge.reason or edge.status.lower() for edge in topology_relationships
+                       if edge.source_id == tunnel_id and edge.status != "RESOLVED")
+        vpn_row = {
+            **source_row(item), "name": item.name, "display_name": item.name,
+            "kind": "vpn", "object_family": "ipsec-tunnel", "interface": item.tunnel_interface,
+            "ike_gateways": item.ike_gateways, "ipsec_crypto_profile": item.ipsec_crypto_profile,
+            "key_type": item.key_type, "manual_key_interface": item.manual_key_interface,
+            "manual_key_local_ip": item.manual_key_local_ip,
+            "manual_key_local_floating_ip": item.manual_key_local_floating_ip,
+            "topology_id": tunnel_id, "topology_parent_id": parent_id,
+            "topology_child_count": 0,
+            "topology_depth": interface_depths.get(parent_id, -1) + 1 if parent_id else 0,
+            "topology_relation_type": binding.relation_type if binding and parent_id else None,
+            "topology_issues": issues,
+            "topology_relationships": relationships_by_id.get(tunnel_id, []),
+            "parent": topology.interface if topology and parent_id else None,
+            "physical_interfaces": (), "topology_path": topology.path if topology else (),
+        }
+        interface_rows.append(vpn_row)
+        if parent_id in topology_rows_by_id:
+            topology_rows_by_id[parent_id]["topology_child_count"] += 1
         vpn_tunnels.append({
             **source_row(item),
             "name": item.name,
             "interface": item.tunnel_interface,
             "ike_gateways": item.ike_gateways,
             "ipsec_crypto_profile": item.ipsec_crypto_profile,
+            "key_type": item.key_type, "manual_key_interface": item.manual_key_interface,
+            "manual_key_local_ip": item.manual_key_local_ip,
+            "manual_key_local_floating_ip": item.manual_key_local_floating_ip,
             "topology_path": topology.path if topology else (),
+            "topology_id": tunnel_id,
+            "topology_relationships": relationships_by_id.get(tunnel_id, []),
         })
+    for gateway in config.globalprotect_gateways:
+        gateway_id = pan_topology_object_id("globalprotect-gateway", gateway)
+        gateway_edges = [edge for edge in topology_relationships if edge.source_id == gateway_id]
+        tunnel_edge = next((edge for edge in gateway_edges if edge.relation_type == "globalprotect-tunnel-interface"), None)
+        if not gateway_edges and str(gateway.tunnel_mode or "").strip().lower() not in {"yes", "true", "1"}:
+            continue
+        parent_id = tunnel_edge.target_id if tunnel_edge and tunnel_edge.status == "RESOLVED" else None
+        parent = topology_rows_by_id.get(parent_id)
+        issues = tuple(edge.reason or edge.status.lower() for edge in gateway_edges if edge.status != "RESOLVED")
+        gp_row = {
+            **source_row(gateway), "name": gateway.name, "display_name": gateway.name,
+            "kind": "vpn", "object_family": "globalprotect-gateway", "interface": tunnel_edge.target_name if tunnel_edge else None,
+            "topology_id": gateway_id, "topology_parent_id": parent_id,
+            "topology_child_count": 0,
+            "topology_depth": interface_depths.get(parent_id, -1) + 1 if parent_id else 0,
+            "topology_relation_type": tunnel_edge.relation_type if tunnel_edge and parent_id else None,
+            "topology_issues": issues, "topology_relationships": relationships_by_id.get(gateway_id, []),
+            "parent": parent.get("name") if parent else None,
+            "physical_interfaces": (), "topology_path": parent.get("topology_path", ()) if parent else (),
+        }
+        interface_rows.append(gp_row)
+        if parent_id in topology_rows_by_id:
+            topology_rows_by_id[parent_id]["topology_child_count"] += 1
     routes = []
     for router in config.virtual_routers:
         for item in router.static_routes or ():
@@ -247,7 +283,36 @@ def build_panos_preview(
                         "source_identity": list(item.source_identity),
                         "field": item.field, "message": item.message, **scope_fields(item.source_scope)}
                        for item in analysis.validation.issues]
-    object_counts = {"interfaces": sum(row.get("kind") != "vpn" for row in interface_rows), "addresses": len(config.addresses), "address_groups": len(address_groups),
+    relationship_section_families = {
+        "zones": "zone", "virtual_routers": "virtual-router", "logical_routers": "logical-router",
+        "interface_imports": "interface-import", "ike_gateways": "ike-gateway",
+        "ipsec_tunnels": "ipsec-tunnel", "globalprotect_portals": "globalprotect-portal",
+        "globalprotect_gateways": "globalprotect-gateway",
+        "globalprotect_tunnel_bindings": "globalprotect-gateway-tunnel-binding",
+        "sdwan_interface_profiles": "sdwan-interface-profile", "vlans": "vlan",
+        "virtual_wires": "virtual-wire", "gre_tunnels": "gre-tunnel", "ha_configs": "ha-config",
+    }
+
+    def source_rows_with_relationships(section_name: str) -> list[dict[str, Any]]:
+        family = relationship_section_families.get(section_name)
+        result = []
+        for item in getattr(config, section_name):
+            row = source_row(item)
+            if family:
+                object_id = pan_topology_object_id(family, item)
+                edges = relationships_by_id.get(object_id, ())
+                if edges:
+                    row.update({"topology_id": object_id, "topology_relationships": edges,
+                                "topology_issues": tuple(edge.get("reason") or str(edge.get("status", "")).lower() for edge in edges
+                                                          if edge.get("status") not in {"RESOLVED", "SOURCE_ONLY"})})
+            result.append(row)
+        return result
+    object_counts = {"interfaces": len(config.interfaces) + len(config.interface_units),
+                     "topology_nodes": len(interface_rows),
+                     "interface_placeholders": sum(row.get("object_family") == "interface-placeholder" for row in interface_rows),
+                     "vpn_topology_nodes": sum(row.get("object_family") in {"ipsec-tunnel", "globalprotect-gateway"} for row in interface_rows),
+                     "topology_relationships": len(topology_relationships),
+                     "addresses": len(config.addresses), "address_groups": len(address_groups),
                      "services": len(services), "service_groups": len(service_groups), "policies": len(policies),
                      "nat": len(nat_rows), "routes": len(routes), "vulnerability_profiles": len(config.vulnerability_profiles),
                      "dhcp_servers": len(config.dhcp_servers), "sdwan_rules": len(config.sdwan_rules),
@@ -256,6 +321,7 @@ def build_panos_preview(
                      "ipsec_crypto_profiles": len(config.ipsec_crypto_profiles),
                      "ipsec_tunnels": len(config.ipsec_tunnels), "globalprotect_portals": len(config.globalprotect_portals),
                      "globalprotect_gateways": len(config.globalprotect_gateways),
+                     "globalprotect_tunnel_bindings": len(config.globalprotect_tunnel_bindings),
                      "local_users": len(config.local_users), "local_user_groups": len(config.local_user_groups),
                      "group_mappings": len(config.group_mappings),
                      "sdwan_interface_profiles": len(config.sdwan_interface_profiles),
@@ -424,11 +490,11 @@ def build_panos_preview(
         "validation": [_jsonable(issue) for issue in analysis.validation.issues],
         "sections": {
             "applications": [source_row(item) for item in config.custom_applications],
-            **{name: [source_row(item) for item in getattr(config, name)] for name in (
+            **{name: source_rows_with_relationships(name) for name in (
                 "tags", "schedules", "zones", "security_profile_groups", "admin_roles",
                 "dhcp_servers", "sdwan_rules", "administrators", "local_users", "local_user_groups",
                 "group_mappings", "ike_gateways", "ike_crypto_profiles", "ipsec_crypto_profiles",
-                "ipsec_tunnels", "globalprotect_portals", "globalprotect_gateways",
+                "ipsec_tunnels", "globalprotect_portals", "globalprotect_gateways", "globalprotect_tunnel_bindings",
                 "sdwan_interface_profiles", "sdwan_path_quality_profiles", "sdwan_traffic_distribution_profiles",
                 "sdwan_saas_quality_profiles", "sdwan_error_correction_profiles",
                 "management_profiles", "interface_imports", "virtual_routers", "logical_routers",

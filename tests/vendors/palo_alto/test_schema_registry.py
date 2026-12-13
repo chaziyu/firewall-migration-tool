@@ -49,7 +49,7 @@ EXPECTED_PATHS = {
     "sdwan_error_correction_profile_cli",
     "local_user_group", "local_user_group_compat", "group_mapping",
     "globalprotect_portal", "globalprotect_gateway", "globalprotect_portal_selected",
-    "globalprotect_gateway_selected", "administrator_mgt_config",
+    "globalprotect_gateway_selected", "globalprotect_gateway_tunnel_binding", "administrator_mgt_config",
     "system_settings", "ha_config", "device_setup_setting",
     "qos_rule", "pbf_rule", "decryption_rule", "tunnel_inspect_rule",
     "app_override_rule", "authentication_rule", "dos_rule",

@@ -194,6 +194,7 @@ class PANVirtualRouter(BaseModel):
 
 class PANVRF(BaseModel):
     name: str | None = None
+    interfaces: list[str] | None = None
     static_routes: list[PANStaticRoute] | None = None
     routing_protocol: dict[str, Any] | None = None
     raw_extra: dict[str, Any] = Field(default_factory=dict)
