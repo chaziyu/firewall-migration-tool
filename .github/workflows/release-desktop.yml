@@ -124,6 +124,10 @@ jobs:
             call "Build Desktop App.bat" installer
           )
 
+      - name: Verify production launcher version
+        shell: pwsh
+        run: .\.venv\Scripts\python.exe scripts/desktop_version.py --verify installer/dist/FirewallMigrationTool/FirewallMigrationTool.exe
+
       - name: Sign Windows installer
         shell: pwsh
         env:

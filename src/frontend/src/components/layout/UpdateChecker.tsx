@@ -30,7 +30,9 @@ export function UpdateChecker({ collapsed = false }: { collapsed?: boolean }) {
         || typeof data.current_version !== 'string' || !data.current_version.trim()
         || typeof data.update_available !== 'boolean' || typeof data.can_auto_install !== 'boolean'
         || (data.update_available && (typeof data.latest_version !== 'string' || !data.latest_version.trim()))) return null
-      const nativeUpdaterAvailable = typeof window !== 'undefined' && Boolean(getDesktopApi()?.update_check)
+      const desktop = getDesktopApi()
+      if (desktop?.app_version && desktop.app_version !== data.current_version) return null
+      const nativeUpdaterAvailable = Boolean(desktop?.update_check)
       if ((data.mode === 'desktop') !== nativeUpdaterAvailable) return null
       return data
     } catch {
@@ -226,12 +228,12 @@ export function UpdateChecker({ collapsed = false }: { collapsed?: boolean }) {
 
   if (collapsed || info?.mode === 'cloud') return null
 
-  const versionText = `v${info?.current_version || '0.0.20'}`
+  const version = getDesktopApi()?.app_version || info?.current_version
 
   return (
     <div className="fw-sidebar-footer">
       <div className="fw-sidebar-version">
-        <span>{versionText}</span>
+        <span>{version ? `v${version}` : ''}</span>
         <button
           type="button"
           className="fw-update-check-link"

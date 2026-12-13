@@ -30,9 +30,7 @@
 #endif
 #endif
 
-#ifndef FWMIGRATE_APP_VERSION
-#define FWMIGRATE_APP_VERSION 0.0.20
-#endif
+#include "desktop_version.h"
 #ifndef FWMIGRATE_TRUSTED_PUBLISHER_SHA1
 #define FWMIGRATE_TRUSTED_PUBLISHER_SHA1 0
 #endif
@@ -1562,7 +1560,7 @@ constexpr size_t kMaxChecksumManifestBytes = 1024 * 1024;
 constexpr uint64_t kMaxInstallerBytes = 2ULL * 1024ULL * 1024ULL * 1024ULL;
 
 std::string GetExecutableVersion() {
-    return FWMIGRATE_STRINGIFY(FWMIGRATE_APP_VERSION);
+    return FWMIGRATE_VERSION_STRING;
 }
 
 std::vector<unsigned long long> ParseVersionParts(const std::string& value) {
@@ -3560,6 +3558,7 @@ void InitializeWebView2(AppState& app) {
   }
   window.pywebview = {
     api: {
+      app_version: ')JS" FWMIGRATE_VERSION_STRING LR"JS(',
       startup_trace_enabled: __FWMIGRATE_STARTUP_TRACE_ENABLED__,
       backend_generation: __FWMIGRATE_BACKEND_GENERATION__,
       open_file: function(accept) {

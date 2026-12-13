@@ -84,8 +84,12 @@ echo Installing/updating backend and desktop packaging dependencies via uv...
 "%UV_BIN%" pip install --python "%PYTHON%" --reinstall-package firewall-migration-tool -e ".[collection]" pyinstaller
 if errorlevel 1 goto :failed
 
-for /f "tokens=3 delims= " %%V in ('findstr /b /c:"version = " pyproject.toml') do set "APP_VERSION=%%~V"
-if "%APP_VERSION%"=="" set "APP_VERSION=0.0.20"
+set "NATIVE_OBJ_DIR=%INSTALLER_BUILD%\native_launcher"
+"%PYTHON%" scripts\desktop_version.py --generate "%NATIVE_OBJ_DIR%"
+if errorlevel 1 goto :failed
+set "APP_VERSION="
+set /p "APP_VERSION="<"%NATIVE_OBJ_DIR%\version.txt"
+if not defined APP_VERSION goto :failed
 "%PYTHON%" -c "from importlib.metadata import version; v = version('firewall-migration-tool'); raise SystemExit(0 if v == '%APP_VERSION%' else f'Package metadata version {v} does not match installer version %APP_VERSION%.')"
 if errorlevel 1 goto :failed
 
@@ -194,18 +198,16 @@ if errorlevel 1 goto :failed
 
 echo.
 echo Compiling native Win32 WebView2 launcher...
-set "NATIVE_OBJ_DIR=%INSTALLER_BUILD%\native_launcher"
-if not exist "%NATIVE_OBJ_DIR%" mkdir "%NATIVE_OBJ_DIR%"
 if defined VCVARS64 (
     call "%VCVARS64%" >nul
     if errorlevel 1 goto :failed
     cd /d "%~dp0"
 )
-rc.exe /nologo /fo "%NATIVE_OBJ_DIR%\resource.res" "%~dp0scripts\native_launcher\resource.rc"
+rc.exe /nologo /i "%NATIVE_OBJ_DIR%" /fo "%NATIVE_OBJ_DIR%\resource.res" "%~dp0scripts\native_launcher\resource.rc"
 if errorlevel 1 goto :failed
 set "SIGNER_DEFINE="
 if defined FWMIGRATE_TRUSTED_PUBLISHER_SHA1 set "SIGNER_DEFINE=/DFWMIGRATE_TRUSTED_PUBLISHER_SHA1=%FWMIGRATE_TRUSTED_PUBLISHER_SHA1%"
-cl.exe /nologo /O2 /MT /EHsc /utf-8 /std:c++17 /DUNICODE /D_UNICODE /DNDEBUG /DFWMIGRATE_APP_VERSION=%APP_VERSION% %ACCEPTANCE_BUILD_DEFINE% %SIGNER_DEFINE% /I "%WEBVIEW2_INC%" /Fo"%NATIVE_OBJ_DIR%\\" /Fe"%STAGE_DIR%\FirewallMigrationTool.exe" "%~dp0scripts\native_launcher\main.cpp" "%NATIVE_OBJ_DIR%\resource.res" /link /SUBSYSTEM:WINDOWS "%WEBVIEW2_LIB%" user32.lib gdi32.lib shell32.lib ole32.lib oleaut32.lib shlwapi.lib advapi32.lib crypt32.lib bcrypt.lib winhttp.lib wintrust.lib version.lib
+cl.exe /nologo /O2 /MT /EHsc /utf-8 /std:c++17 /DUNICODE /D_UNICODE /DNDEBUG /I "%NATIVE_OBJ_DIR%" %ACCEPTANCE_BUILD_DEFINE% %SIGNER_DEFINE% /I "%WEBVIEW2_INC%" /Fo"%NATIVE_OBJ_DIR%\\" /Fe"%STAGE_DIR%\FirewallMigrationTool.exe" "%~dp0scripts\native_launcher\main.cpp" "%NATIVE_OBJ_DIR%\resource.res" /link /SUBSYSTEM:WINDOWS "%WEBVIEW2_LIB%" user32.lib gdi32.lib shell32.lib ole32.lib oleaut32.lib shlwapi.lib advapi32.lib crypt32.lib bcrypt.lib winhttp.lib wintrust.lib version.lib
 if errorlevel 1 goto :failed
 cl.exe /nologo /O2 /MT /EHsc /utf-8 /std:c++17 /DUNICODE /D_UNICODE /DNDEBUG %ACCEPTANCE_BUILD_DEFINE% %SIGNER_DEFINE% /Fo"%NATIVE_OBJ_DIR%\\" /Fe"%STAGE_DIR%\FirewallMigrationToolUpdater.exe" "%~dp0scripts\native_launcher\update_helper.cpp" /link /SUBSYSTEM:WINDOWS user32.lib shell32.lib advapi32.lib bcrypt.lib comctl32.lib crypt32.lib wintrust.lib version.lib
 if errorlevel 1 goto :failed
@@ -225,6 +227,9 @@ if defined FWMIGRATE_SIGNING_CERT_PATH (
 )
 
 echo Building Windows installer...
+"%PYTHON%" scripts\desktop_version.py --verify "%STAGE_DIR%\FirewallMigrationTool.exe"
+if errorlevel 1 goto :failed
+
 "%ISCC%" /DAppVersion=%APP_VERSION% /DFastCompression=0 %ACCEPTANCE_INNO_DEFINE% /DStageDir="%STAGE_DIR%" /DOutputDirPath="%INSTALLER_ROOT%" "%~dp0scripts\installer\FirewallMigrationTool.iss"
 if errorlevel 1 goto :failed
 

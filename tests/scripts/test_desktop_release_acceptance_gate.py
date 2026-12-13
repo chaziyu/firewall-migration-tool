@@ -18,7 +18,10 @@ def test_release_workflow_requires_packaged_acceptance_before_manifest_sign_or_p
     names = [step.get("name") for step in steps]
     acceptance_index = names.index("Run isolated packaged A/B acceptance")
     acceptance = steps[acceptance_index]
-    assert names.index("Build Windows installer") < acceptance_index
+    version_index = names.index("Verify production launcher version")
+    assert names.index("Build Windows installer") < version_index < names.index("Sign Windows installer") < acceptance_index
+    assert "desktop_version.py --verify installer/dist/FirewallMigrationTool/FirewallMigrationTool.exe" in steps[version_index]["run"]
+    assert not steps[version_index].get("continue-on-error")
     assert acceptance_index < names.index("Sign release manifest")
     assert acceptance_index < names.index("Verify signed manifest with the Windows updater")
     assert acceptance_index < names.index("Tag and publish GitHub Release")

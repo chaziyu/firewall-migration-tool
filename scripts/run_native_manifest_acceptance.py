@@ -27,6 +27,12 @@ from cryptography.hazmat.primitives import hashes
 from cryptography.hazmat.primitives.asymmetric import padding, rsa
 
 
+if __package__:
+    from .desktop_version import write_header
+else:
+    from desktop_version import write_header
+
+
 ROOT = Path(__file__).resolve().parents[1]
 VERIFY_SOURCE = ROOT / "tests/scripts/verify_release_manifest.cpp"
 SIGNATURE_HEADER = ROOT / "scripts/native_launcher/update_manifest_signature.h"
@@ -161,24 +167,12 @@ def compile_acceptance_binaries(root: Path, compiler: str, key: rsa.RSAPrivateKe
             if marker not in source:
                 raise RuntimeError("Could not find update install boundary for test interruption hook.")
             source = source.replace(marker, marker + interrupt)
-        if source_name == "resource.rc":
-            parts = [int(part) for part in version.split(".")]
-            while len(parts) < 4:
-                parts.append(0)
-            source = re.sub(r"(?m)^FILEVERSION\s+.*$", "FILEVERSION     " + ",".join(map(str, parts[:4])), source)
-            source = re.sub(r"(?m)^PRODUCTVERSION\s+.*$", "PRODUCTVERSION  " + ",".join(map(str, parts[:4])), source)
-            source, updated = re.subn(
-                r'(VALUE\s+"(?:FileVersion|ProductVersion)",\s*)"[0-9.]+"',
-                rf'\g<1>"{version}"',
-                source,
-            )
-            if updated != 2:
-                raise RuntimeError("Could not set both Windows version strings for the test package.")
         (native / source_name).write_text(source, encoding="utf-8")
     for source_name in ("app.ico", "FirewallMigrationTool.manifest"):
         shutil.copy2(ROOT / "scripts/assets" / source_name, assets / source_name)
     (native / "update_manifest_public_key.h").write_text(public_header(key), encoding="ascii")
 
+    write_header(native, version)
     resource = root / "resource.res"
     result = subprocess.run(
         ["rc.exe", "/nologo", "/fo", str(resource), str(native / "resource.rc")],
@@ -188,7 +182,7 @@ def compile_acceptance_binaries(root: Path, compiler: str, key: rsa.RSAPrivateKe
         raise RuntimeError(f"Test launcher resource build failed ({result.returncode}):\n{result.stdout}\n{result.stderr}")
     launcher_args = [
         compiler, "/nologo", "/O2", "/MT", "/EHsc", "/utf-8", "/std:c++17",
-        "/DUNICODE", "/D_UNICODE", "/DNDEBUG", f"/DFWMIGRATE_APP_VERSION={version}",
+        "/DUNICODE", "/D_UNICODE", "/DNDEBUG",
         "/DFWMIGRATE_ACCEPTANCE_BUILD", "/DFWMIGRATE_TEST_UPDATE_FIXTURE", "/DFWMIGRATE_TEST_UPDATE_AUTORUN",
         "/I", str(WEBVIEW2_INCLUDE), "/Fe" + str(root / "FirewallMigrationTool.exe"),
         str(native / "main.cpp"), str(resource), "/link", "/SUBSYSTEM:WINDOWS",

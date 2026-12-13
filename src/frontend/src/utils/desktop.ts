@@ -55,6 +55,7 @@ export interface DesktopUpdateCheckResult {
 }
 
 export interface PyWebViewApi {
+  app_version?: string
   startup_trace_enabled?: boolean
 
   save_transfer?: (token: string, filename: string) => Promise<DesktopSaveResult>

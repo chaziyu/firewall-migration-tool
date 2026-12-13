@@ -250,6 +250,26 @@ test('UpdateChecker shows a stage-specific check failure instead of reporting Of
   }
 })
 
+test('UpdateChecker immediately shows the launcher version and ignores a previous installation cache', () => {
+  const { hooks } = createHookHarness()
+  const { UpdateChecker } = loadCjs('../src/components/layout/UpdateChecker.tsx', {
+    react: hooks,
+    'react/jsx-runtime': jsxRuntime,
+    '../../utils/desktop': { getDesktopApi: () => ({ app_version: '1.2.3', update_check: async () => {} }) },
+  })
+  const originalStorage = globalThis.sessionStorage
+  globalThis.sessionStorage = { getItem: () => JSON.stringify({ savedAt: Date.now(), data: {
+    mode: 'desktop', checked: true, current_version: '1.2.2', latest_version: '1.2.3', update_available: true, can_auto_install: true,
+  } }) }
+  try {
+    const tree = nodes(UpdateChecker({}))
+    assert.ok(tree.some((node) => node.type === 'span' && node.props.children === 'v1.2.3'))
+    assert.equal(tree.some((node) => node.props?.className === 'fw-update-box'), false)
+  } finally {
+    globalThis.sessionStorage = originalStorage
+  }
+})
+
 test('UpdateChecker drops expired cache entries and coalesces simultaneous checks', async () => {
   const { hooks, resetCursor } = createHookHarness()
   let calls = 0
