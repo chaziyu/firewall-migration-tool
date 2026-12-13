@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import json
 from io import BytesIO
 from pathlib import Path
 from statistics import median
@@ -58,6 +59,8 @@ def measure(label, operation, repeats: int) -> tuple[list[float], int, int]:
         max_peak = max(max_peak, peak)
         if isinstance(result, BytesIO):
             output_bytes = max(output_bytes, result.tell())
+        elif isinstance(result, (bytes, bytearray)):
+            output_bytes = max(output_bytes, len(result))
     ordered = sorted(samples)
     print(
         f"{label}: median_ms={median(samples):.3f} "
@@ -87,6 +90,7 @@ def benchmark(path: Path, repeats: int, extra_interfaces: int) -> None:
     measure("parse", lambda: build_panos_config(source), repeats)
     measure("topology", lambda: build_interface_topology_for_benchmark(config), repeats)
     measure("web_preview", lambda: reporter.build_preview(analysis), repeats)
+    measure("preview_json_serialization", lambda: json.dumps(preview, separators=(",", ":")).encode("utf-8"), repeats)
     for profile in ("fast", "full"):
         def export(profile=profile):
             output = BytesIO()
