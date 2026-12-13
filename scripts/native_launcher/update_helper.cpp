@@ -14,6 +14,7 @@
 #include <algorithm>
 #include <atomic>
 #include <cctype>
+#include <cstdint>
 #include <cstring>
 #include <filesystem>
 #include <fstream>
@@ -33,6 +34,19 @@
 
 namespace fs = std::filesystem;
 namespace {
+#ifdef FWMIGRATE_ACCEPTANCE_BUILD
+constexpr wchar_t kAppDataFolder[] = L"FirewallMigrationToolAcceptance";
+constexpr wchar_t kUninstallSubkey[] = L"Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\{2D73103D-8AB9-4D7A-95E4-2FE3C069A8F1}_is1";
+constexpr wchar_t kUpdateMutexName[] = L"Local\\FirewallMigrationTool_Acceptance_UpdateInProgress";
+constexpr wchar_t kUpdaterWindowClass[] = L"FirewallMigrationToolAcceptanceUpdater";
+constexpr wchar_t kRenderEventPrefix[] = L"Local\\FirewallMigrationToolAcceptanceRender_";
+#else
+constexpr wchar_t kAppDataFolder[] = L"FirewallMigrationTool";
+constexpr wchar_t kUninstallSubkey[] = L"Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\{8F6A2E54-9C1D-4E7A-B3C2-5A4D7E9F1B02}_is1";
+constexpr wchar_t kUpdateMutexName[] = L"Local\\FirewallMigrationTool_UpdateInProgress";
+constexpr wchar_t kUpdaterWindowClass[] = L"FirewallMigrationToolUpdater";
+constexpr wchar_t kRenderEventPrefix[] = L"Local\\FirewallMigrationToolRender_";
+#endif
 HWND g_window = nullptr;
 HWND g_status = nullptr;
 HWND g_log = nullptr;
@@ -111,6 +125,37 @@ std::wstring JsonString(const std::string& json, const char* name) {
     return std::regex_search(json, match, field) ? std::wstring(match[1].first, match[1].second) : std::wstring{};
 }
 
+void RecordUpdaterDiagnosticEvent(const std::string& state, const std::string& stage) {
+    auto safeToken = [](const std::string& value) {
+        return !value.empty() && value.size() <= 64 && std::all_of(value.begin(), value.end(), [](unsigned char c) {
+            return (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '_';
+        });
+    };
+    if (!safeToken(state) || !safeToken(stage)) return;
+    wchar_t local[MAX_PATH] = {};
+    const DWORD length = GetEnvironmentVariableW(L"LOCALAPPDATA", local, MAX_PATH);
+    if (!length || length >= MAX_PATH) return;
+    const fs::path dir = fs::path(local) / kAppDataFolder / L"logs";
+    const fs::path logPath = dir / L"desktop-events.jsonl";
+    std::error_code ec;
+    fs::create_directories(dir, ec);
+    if (ec) return;
+    constexpr uintmax_t kMaxBytes = 256 * 1024;
+    const uintmax_t currentSize = fs::file_size(logPath, ec);
+    if (!ec && currentSize >= kMaxBytes) {
+        fs::remove(dir / L"desktop-events.2.jsonl", ec);
+        ec.clear();
+        fs::rename(dir / L"desktop-events.1.jsonl", dir / L"desktop-events.2.jsonl", ec);
+        ec.clear();
+        fs::rename(logPath, dir / L"desktop-events.1.jsonl", ec);
+        if (ec) return;
+    }
+    static const ULONGLONG started = GetTickCount64();
+    std::ofstream log(logPath, std::ios::binary | std::ios::app);
+    if (log) log << "{\"elapsed_ms\":" << (GetTickCount64() - started) << ",\"process\":\"updater\",\"state\":\""
+        << state << "\",\"stage\":\"" << stage << "\"}\n";
+}
+
 std::string AsciiFromWide(const std::wstring& value) {
     std::string result;
     result.reserve(value.size());
@@ -145,6 +190,7 @@ bool WriteTransactionState(const std::wstring& state, DWORD setupExitCode = 0) {
         DeleteFileW(tempPath.c_str());
         return false;
     }
+    RecordUpdaterDiagnosticEvent(stateAscii, stageAscii);
     return true;
 }
 
@@ -169,7 +215,7 @@ std::wstring GetInstalledExecutableVersion(const fs::path& executable) {
 std::wstring GetInstalledVersion(bool allUsers, const fs::path& installDir) {
     const std::wstring executableVersion = GetInstalledExecutableVersion(installDir / L"FirewallMigrationTool.exe");
     if (!executableVersion.empty()) return executableVersion;
-    const wchar_t subkey[] = L"Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\{8F6A2E54-9C1D-4E7A-B3C2-5A4D7E9F1B02}_is1";
+    const wchar_t* subkey = kUninstallSubkey;
     HKEY key = nullptr;
     HKEY root = allUsers ? HKEY_LOCAL_MACHINE : HKEY_CURRENT_USER;
     if (RegOpenKeyExW(root, subkey, 0, KEY_QUERY_VALUE, &key) == ERROR_SUCCESS) {
@@ -203,20 +249,27 @@ std::wstring GetInstallDir(bool& allUsers, const std::wstring& requested = {}) {
     wchar_t path[MAX_PATH] = {};
     DWORD n = GetEnvironmentVariableW(L"LOCALAPPDATA", path, MAX_PATH);
     if (!n || n >= MAX_PATH) return {};
+    bool registryKeyFound = false;
+    bool registryPathMismatch = false;
     HKEY key = nullptr;
-    const wchar_t subkey[] = L"Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\{8F6A2E54-9C1D-4E7A-B3C2-5A4D7E9F1B02}_is1";
+    const wchar_t* subkey = kUninstallSubkey;
     REGSAM views[] = {KEY_WOW64_64KEY, 0};
     for (HKEY root : {HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE}) {
         for (REGSAM view : views) {
             if (RegOpenKeyExW(root, subkey, 0, KEY_QUERY_VALUE | view, &key) == ERROR_SUCCESS) {
+                registryKeyFound = true;
                 wchar_t value[MAX_PATH] = {};
                 DWORD bytes = sizeof(value);
                 DWORD type = 0;
                 const bool ok = RegQueryValueExW(key, L"InstallLocation", nullptr, &type, reinterpret_cast<BYTE*>(value), &bytes) == ERROR_SUCCESS && type == REG_SZ;
                 RegCloseKey(key);
-                if (ok && value[0] && (requested.empty() || SamePath(value, requested))) {
-                    allUsers = root == HKEY_LOCAL_MACHINE;
-                    return value;
+                if (ok && value[0]) {
+                    if (requested.empty() || SamePath(value, requested)) {
+                        RecordUpdaterDiagnosticEvent("install_dir_registry_match", "resolve_install_directory");
+                        allUsers = root == HKEY_LOCAL_MACHINE;
+                        return value;
+                    }
+                    registryPathMismatch = true;
                 }
             }
         }
@@ -235,12 +288,17 @@ std::wstring GetInstallDir(bool& allUsers, const std::wstring& requested = {}) {
                 if (normalizedRequested.size() > normalizedLocal.size() &&
                     CompareStringOrdinal(normalizedRequested.c_str(), static_cast<int>(normalizedLocal.size()),
                         normalizedLocal.c_str(), static_cast<int>(normalizedLocal.size()), TRUE) == CSTR_EQUAL) {
+                    RecordUpdaterDiagnosticEvent("install_dir_localappdata_match", "resolve_install_directory");
                     allUsers = false;
                     return normalizedRequested;
                 }
             }
         }
     }
+    RecordUpdaterDiagnosticEvent(registryPathMismatch ? "install_dir_registry_path_mismatch" :
+        (registryKeyFound ? "install_dir_registry_value_missing" : "install_dir_registry_key_missing"),
+        "resolve_install_directory");
+    RecordUpdaterDiagnosticEvent("install_dir_localappdata_mismatch", "resolve_install_directory");
     return {};
 }
 
@@ -289,7 +347,7 @@ int RunMaintenanceMode(int argc, wchar_t** argv, const std::wstring& attemptId,
     if (installDir.empty() || !SamePath(installDir, requestedInstallDir)) return 11;
     const fs::path attemptDir(requestedAttemptDir);
     if (attemptDir.empty() || attemptDir.filename() != attemptId || attemptDir.parent_path().filename() != L"updates" ||
-        attemptDir.parent_path().parent_path().filename() != L"FirewallMigrationTool" || fs::is_symlink(attemptDir)) return 12;
+        attemptDir.parent_path().parent_path().filename() != kAppDataFolder || fs::is_symlink(attemptDir)) return 12;
     const fs::path backup = attemptDir / L"previous_install";
     const fs::path marker = attemptDir / L"backup_complete";
     const bool restore = HasArgument(argc, argv, L"--maintenance-restore");
@@ -355,10 +413,47 @@ bool RestoreInstalledVersion(const std::wstring& installDir, bool allUsers) {
     if (allUsers && !IsProcessElevated()) return RunElevatedMaintenance(true, installDir);
     const fs::path marker = fs::path(g_attempt_dir) / L"backup_complete";
     const fs::path backup = fs::path(g_attempt_dir) / L"previous_install";
-    if (!fs::is_regular_file(marker) || !fs::is_directory(backup)) return false;
+    if (!fs::is_regular_file(marker) || !fs::is_directory(backup)) {
+        g_update_stage = L"rollback_backup_missing";
+        RecordUpdaterDiagnosticEvent("rollback_failed", "rollback_backup_missing");
+        return false;
+    }
     std::error_code ec;
     fs::remove_all(installDir, ec);
-    return !ec && CopyInstallTree(backup, installDir);
+    if (ec) {
+        g_update_stage = L"rollback_remove_install_failed";
+        RecordUpdaterDiagnosticEvent("rollback_failed", "rollback_remove_install_failed");
+        return false;
+    }
+    if (!CopyInstallTree(backup, installDir)) {
+        g_update_stage = L"rollback_copy_install_failed";
+        RecordUpdaterDiagnosticEvent("rollback_failed", "rollback_copy_install_failed");
+        return false;
+    }
+    const std::wstring restoredVersion = GetInstalledExecutableVersion(fs::path(installDir) / L"FirewallMigrationTool.exe");
+    if (restoredVersion.empty()) {
+        g_update_stage = L"rollback_restored_version_missing";
+        RecordUpdaterDiagnosticEvent("rollback_failed", "rollback_restored_version_missing");
+        return false;
+    }
+    HKEY root = allUsers ? HKEY_LOCAL_MACHINE : HKEY_CURRENT_USER;
+    HKEY key = nullptr;
+    if (RegOpenKeyExW(root, kUninstallSubkey, 0, KEY_SET_VALUE, &key) != ERROR_SUCCESS) {
+        g_update_stage = L"rollback_registry_open_failed";
+        RecordUpdaterDiagnosticEvent("rollback_failed", "rollback_registry_open_failed");
+        return false;
+    }
+    const DWORD bytes = static_cast<DWORD>((restoredVersion.size() + 1) * sizeof(wchar_t));
+    const LONG status = RegSetValueExW(key, L"DisplayVersion", 0, REG_SZ,
+        reinterpret_cast<const BYTE*>(restoredVersion.c_str()), bytes);
+    RegCloseKey(key);
+    if (status != ERROR_SUCCESS) {
+        g_update_stage = L"rollback_registry_write_failed";
+        RecordUpdaterDiagnosticEvent("rollback_failed", "rollback_registry_write_failed");
+        return false;
+    }
+    g_update_stage = L"rollback_complete";
+    return true;
 }
 
 bool VerifyDigest(const fs::path& file, const std::wstring& expected) {
@@ -565,7 +660,7 @@ void RunUpdate() {
     }
     const std::wstring app = launcherExe.wstring();
     STARTUPINFOW si{}; si.cb = sizeof(si); PROCESS_INFORMATION pi{};
-    g_ready_event = L"Local\\FirewallMigrationToolRender_" + g_attempt_id;
+    g_ready_event = std::wstring(kRenderEventPrefix) + g_attempt_id;
     HANDLE renderReady = CreateEventW(nullptr, TRUE, FALSE, g_ready_event.c_str());
     if (!renderReady) {
         rollback(L"App readiness monitoring failed. The previous version was restored.", L"App readiness monitoring failed and rollback could not restore the previous version."); return;
@@ -651,11 +746,11 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
     }
     if (argv) LocalFree(argv);
     if (!ValidAttempt(g_attempt_id)) return 2;
-    g_update_mutex = CreateMutexW(nullptr, TRUE, L"Local\\FirewallMigrationTool_UpdateInProgress");
+    g_update_mutex = CreateMutexW(nullptr, TRUE, kUpdateMutexName);
     if (!g_update_mutex || GetLastError() == ERROR_ALREADY_EXISTS) { if (g_update_mutex) CloseHandle(g_update_mutex); return 3; }
     wchar_t local[MAX_PATH] = {}; DWORD n = GetEnvironmentVariableW(L"LOCALAPPDATA", local, MAX_PATH);
     if (!n || n >= MAX_PATH) return 2;
-    g_attempt_dir = (fs::path(local) / L"FirewallMigrationTool" / L"updates" / g_attempt_id).wstring();
+    g_attempt_dir = (fs::path(local) / kAppDataFolder / L"updates" / g_attempt_id).wstring();
     const std::string record = ReadText(fs::path(g_attempt_dir) / L"handoff.json");
     const std::string transaction = ReadText(fs::path(g_attempt_dir) / L"transaction.json");
     g_rollback_recovery_mode = g_recovery_mode && JsonString(transaction, "state") == L"rollback_started";
@@ -668,7 +763,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
                 (ch >= L'A' && ch <= L'Z') || ch == L'.' || ch == L'+' || ch == L'-';
         }) || fs::path(g_setup_path).filename() != g_setup_path) return 2;
     INITCOMMONCONTROLSEX controls{sizeof(INITCOMMONCONTROLSEX), ICC_PROGRESS_CLASS}; InitCommonControlsEx(&controls);
-    WNDCLASSW wc{}; wc.lpfnWndProc = WndProc; wc.hInstance = instance; wc.lpszClassName = L"FirewallMigrationToolUpdater"; RegisterClassW(&wc);
+    WNDCLASSW wc{}; wc.lpfnWndProc = WndProc; wc.hInstance = instance; wc.lpszClassName = kUpdaterWindowClass; RegisterClassW(&wc);
     g_window = CreateWindowExW(WS_EX_TOPMOST, wc.lpszClassName, L"Firewall Migration Tool Update", WS_CAPTION | WS_SYSMENU, CW_USEDEFAULT, CW_USEDEFAULT, 510, 190, nullptr, nullptr, instance, nullptr);
     if (!g_window) return 2;
     ShowWindow(g_window, SW_SHOWNORMAL); UpdateWindow(g_window);

@@ -2,8 +2,9 @@ import test, { before, after } from 'node:test'
 import assert from 'node:assert/strict'
 import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
+import * as jsxRuntime from 'react/jsx-runtime'
 import { detectUploadKind } from '../src/features/source/autoDetect.ts'
-import { createSharedVite } from './testHelpers.mjs'
+import { createHookHarness, createSharedVite, loadCjs, nodes } from './testHelpers.mjs'
 
 const vite = createSharedVite()
 before(() => vite.beforeHook())
@@ -25,7 +26,7 @@ test('detectUploadKind classifies FortiGate, Palo Alto XML, Check Point, Juniper
   assert.equal(detectUploadKind('archive.7z'), 'unknown')
 })
 
-test('QuickSearchModal renders top-right dialog when open and nothing when closed', async () => {
+test('QuickSearchModal renders a native dialog with a closed state when not open', async () => {
   const { QuickSearchModal } = await vite.load('/src/features/report/QuickSearchModal.tsx')
   const closedHtml = renderToStaticMarkup(createElement(QuickSearchModal, {
     open: false,
@@ -33,7 +34,8 @@ test('QuickSearchModal renders top-right dialog when open and nothing when close
     vendor: 'fortigate',
     sourceEvidence: { vendor: 'fortigate', source_text: '' },
   }))
-  assert.equal(closedHtml, '')
+  assert.match(closedHtml, /<dialog class="fw-qs-dialog"/)
+  assert.doesNotMatch(closedHtml, /<dialog[^>]* open/)
 
   const openHtml = renderToStaticMarkup(createElement(QuickSearchModal, {
     open: true,
@@ -41,10 +43,62 @@ test('QuickSearchModal renders top-right dialog when open and nothing when close
     vendor: 'fortigate',
     sourceEvidence: { vendor: 'fortigate', source_text: '' },
   }))
-  assert.match(openHtml, /role="dialog"/)
-  assert.match(openHtml, /aria-modal="true"/)
+  assert.match(openHtml, /<dialog/)
+  assert.doesNotMatch(openHtml, /aria-modal/)
   assert.match(openHtml, /class="fw-qs-dialog"/)
   assert.match(openHtml, /Global Quick Search/)
+})
+
+test('QuickSearchModal opens once, handles native dismiss and backdrop, and restores a connected trigger', () => {
+  const harness = createHookHarness()
+  const dialog = { open: false, shows: 0, closes: 0, showModal() { this.open = true; this.shows += 1 }, close() { this.open = false; this.closes += 1 } }
+  const document = { activeElement: null }
+  class FakeHTMLElement { constructor() { this.isConnected = true; this.focuses = 0 } focus() { this.focuses += 1; document.activeElement = this } }
+  const trigger = new FakeHTMLElement()
+  const input = { focusCount: 0, focus() { this.focusCount += 1; document.activeElement = this } }
+  const originalDocument = globalThis.document
+  const originalHTMLElement = globalThis.HTMLElement
+  globalThis.document = document
+  globalThis.HTMLElement = FakeHTMLElement
+  let refIndex = 0
+  const hooks = { ...harness.hooks, useRef(value) {
+    const stored = harness.hooks.useRef(value)
+    const index = refIndex++
+    return index === 0 ? { current: input } : index === 1 ? { current: dialog } : stored
+  } }
+  const closes = []
+  const component = loadCjs('../src/features/report/QuickSearchModal.tsx', {
+    react: hooks,
+    'react/jsx-runtime': jsxRuntime,
+    '../../storage/workspaceTypes': {},
+    './WhereUsedPanel': { WhereUsedSearchContent: 'WhereUsedSearchContent' },
+    './QuickSearchModal.css': {},
+  }).QuickSearchModal
+  const props = (open, onClose = () => closes.push('first')) => ({ open, onClose, vendor: 'fortigate', sourceEvidence: { vendor: 'fortigate', source_text: '' } })
+  const render = (open, callback) => { refIndex = 0; harness.resetCursor(); const tree = nodes(component(props(open, callback))); harness.flushEffects(); return tree }
+  try {
+    document.activeElement = trigger
+    let tree = render(true)
+    assert.equal(dialog.shows, 1)
+    assert.equal(input.focusCount, 1)
+    tree = render(true, () => closes.push('latest'))
+    assert.equal(input.focusCount, 1, 'parent rerenders do not steal focus')
+    const dialogNode = tree.find((node) => node.type === 'dialog')
+    let prevented = false
+    dialogNode.props.onCancel({ preventDefault() { prevented = true } })
+    dialogNode.props.onClick({ target: dialog, currentTarget: dialog })
+    assert.equal(prevented, true)
+    assert.deepEqual(closes, ['latest', 'latest'])
+    render(false)
+    assert.equal(dialog.closes, 1)
+    assert.equal(document.activeElement, trigger)
+    render(true)
+    assert.equal(dialog.shows, 2)
+    assert.equal(input.focusCount, 2)
+  } finally {
+    globalThis.document = originalDocument
+    globalThis.HTMLElement = originalHTMLElement
+  }
 })
 
 test('PageHeader renders slim topbar actions and omits ZoomControl and ThemeColorPicker', async () => {

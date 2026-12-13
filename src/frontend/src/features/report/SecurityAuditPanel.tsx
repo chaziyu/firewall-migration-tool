@@ -29,7 +29,7 @@ const CERT_STATUS_PRIORITY: Record<string, number> = {
 }
 
 function sortCertificates(rows: CertificateRow[]): CertificateRow[] {
-  return rows.slice().sort((a, b) => {
+  return rows.toSorted((a, b) => {
     const pa = CERT_STATUS_PRIORITY[a.status] ?? 3
     const pb = CERT_STATUS_PRIORITY[b.status] ?? 3
     if (pa !== pb) return pa - pb

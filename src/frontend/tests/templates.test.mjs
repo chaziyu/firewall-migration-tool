@@ -2,7 +2,8 @@ import test, { after, before } from 'node:test'
 import assert from 'node:assert/strict'
 import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
-import { createSharedVite } from './testHelpers.mjs'
+import * as jsxRuntime from 'react/jsx-runtime'
+import { createHookHarness, createSharedVite, loadCjs, nodes } from './testHelpers.mjs'
 
 const vite = createSharedVite()
 before(() => vite.beforeHook())
@@ -91,6 +92,65 @@ test('ExplorerTemplate renders metrics, filter toolbar, DataTable, and detail pa
   assert.match(html, /Allow-HTTPS/)
   assert.match(html, /Selected: Allow-HTTPS/)
   assert.match(html, /aria-label="Selected row details"/)
+})
+
+test('DataTable exposes semantic sorting, virtual row positions, and keyboard resize controls', async () => {
+  const { DataTable } = await vite.load('/src/components/common/DataTable.tsx')
+  const html = renderToStaticMarkup(createElement(DataTable, {
+    rows: [{ name: 'port1', status: 'up' }],
+    columns: [{ key: 'name', label: 'Name', widthPx: 120 }, { key: 'status', label: 'Status', sortable: false }],
+    rowKey: (row) => row.name,
+    resizable: true,
+    sortCol: 'name',
+    sortAsc: false,
+    onSort() {},
+  }))
+  assert.match(html, /aria-rowcount="2"/)
+  assert.match(html, /aria-rowindex="1"/)
+  assert.match(html, /aria-rowindex="2"/)
+  assert.match(html, /aria-sort="descending"/)
+  assert.match(html, /aria-label="Sort by Name"/)
+  assert.match(html, /role="separator"[^>]*aria-valuemin="48"[^>]*aria-valuemax="600"/)
+  assert.doesNotMatch(html, /aria-sort="none"/)
+  assert.match(html, /<th[^>]*>Status/)
+})
+
+test('DataTable header sorting and resize controls work by keyboard and pointer', () => {
+  const { hooks, resetCursor } = createHookHarness()
+  const mod = loadCjs('../src/components/common/DataTable.tsx', {
+    react: hooks,
+    'react/jsx-runtime': jsxRuntime,
+    './DataTable.module.css': new Proxy({}, { get: (_target, key) => String(key) }),
+  })
+  let sortCount = 0
+  const render = () => {
+    resetCursor()
+    return nodes(mod.DataTable({ rows: [{ id: 1, name: 'row' }], columns: [{ key: 'name', label: 'Name', widthPx: 120 }], rowKey: (row) => row.id, resizable: true, onSort: () => { sortCount += 1 } }))
+  }
+  let tree = render()
+  const sortButton = tree.find((node) => node.type === 'button' && node.props?.['aria-description'] === 'Sortable')
+  assert.ok(sortButton, JSON.stringify(tree.filter((node) => node.type === 'button').map((node) => node.props)))
+  sortButton.props.onClick()
+  assert.equal(sortCount, 1)
+  let resize = tree.find((node) => node.props?.role === 'separator')
+  resize.props.onKeyDown({ key: 'ArrowRight', shiftKey: false, preventDefault() {} })
+  tree = render()
+  resize = tree.find((node) => node.props?.role === 'separator')
+  assert.equal(resize.props['aria-valuenow'], 128)
+  const listeners = new Map()
+  const handle = {
+    setPointerCapture() {}, hasPointerCapture: () => false, releasePointerCapture() {},
+    addEventListener: (name, callback) => listeners.set(name, callback),
+    removeEventListener: (name) => listeners.delete(name),
+    closest: () => ({ getBoundingClientRect: () => ({ width: 128 }) }),
+  }
+  resize.props.onPointerDown({ currentTarget: handle, pointerId: 5, clientX: 100, preventDefault() {}, stopPropagation() {} })
+  listeners.get('pointermove')({ pointerId: 5, clientX: 140 })
+  tree = render()
+  resize = tree.find((node) => node.props?.role === 'separator')
+  assert.equal(resize.props['aria-valuenow'], 168)
+  listeners.get('pointercancel')()
+  assert.equal(listeners.size, 0)
 })
 
 test('ToolRunnerTemplate handles loading, error, and result states', async () => {

@@ -122,6 +122,7 @@ export function SourceRowsTable({
       headerTitle: fullLabel,
       widthPx: estimatedWidths[key],
       widthKind: columnWidth(key),
+      customIdentityCell: topology && key === 'name',
       mono: isMonoColumn(key),
       sortable: hasSort,
       cellText: (row) => cellSummary(topology && key === 'ip'
@@ -147,7 +148,9 @@ export function SourceRowsTable({
           return <div className={`topology-name-cell${wrapRows ? ' wrapped' : ''}`} style={{ marginInlineStart: `${depth * 16}px` }}>
             {guide && <svg className="topology-connector" aria-hidden="true" focusable="false" viewBox={`0 0 ${guide.width} 100`} preserveAspectRatio="none" style={{ left: `${-depth * 16}px`, width: `${guide.width}px` }}><path d={guide.path} /></svg>}
             {childCount > 0 ? <button type="button" className="topology-expand-toggle" aria-label={`${collapsedTopologyIds?.has(identity) ? 'Expand' : 'Collapse'} ${summaryText}; ${childCount} resolved direct children`} aria-expanded={!collapsedTopologyIds?.has(identity)} onClick={(event) => { event.stopPropagation(); onToggleTopology?.(identity) }}>{collapsedTopologyIds?.has(identity) ? '▸' : '▾'}</button> : <span className="topology-expand-spacer" aria-hidden="true" />}
-            <span className="topology-secondary-cell">{row.name == null ? summaryText : String(row.name)}</span>
+            <button type="button" className="topology-secondary-cell" aria-label={`Select ${summaryText}`} onClick={(event) => { event.stopPropagation(); onSelect(row) }}>
+              {row.name == null ? summaryText : String(row.name)}
+            </button>
             {childCount > 0 && <span className="topology-child-count">{childCount}</span>}
           </div>
         }
@@ -159,7 +162,7 @@ export function SourceRowsTable({
         return badgeVariant ? <span className={`fw-badge fw-badge-${badgeVariant}`}>{shownText}</span> : shownText
       },
     }
-  }), [columns, estimatedWidths, topology, hasSort, wrapRows, collapsedTopologyIds, onToggleTopology, topologyConnectors])
+  }), [columns, estimatedWidths, topology, hasSort, wrapRows, collapsedTopologyIds, onToggleTopology, onSelect, topologyConnectors])
 
   return (
     <DataTable

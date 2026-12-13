@@ -107,7 +107,7 @@ export function PmLookupPanel({
         .some((val) => String(val ?? '').toLowerCase().includes(q))
     })
 
-    return filtered.slice().sort((a, b) => {
+    return filtered.toSorted((a, b) => {
       const ra = TRIAGE_RANK[a.status.trim().toLowerCase()] ?? 9
       const rb = TRIAGE_RANK[b.status.trim().toLowerCase()] ?? 9
       if (ra !== rb) return ra - rb

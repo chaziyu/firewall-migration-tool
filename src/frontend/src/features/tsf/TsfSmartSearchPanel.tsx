@@ -87,7 +87,7 @@ export function TsfSmartSearchPanel({
     const base = result.matches.filter((m) => fileFilter === '__all__' || m.File === fileFilter)
     const counts = new Map<string, number>()
     for (const item of base) counts.set(item.File, (counts.get(item.File) ?? 0) + 1)
-    return base.slice().sort((a, b) => {
+    return base.toSorted((a, b) => {
       if (order === 'most') {
         const diff = (counts.get(b.File) ?? 0) - (counts.get(a.File) ?? 0)
         if (diff !== 0) return diff

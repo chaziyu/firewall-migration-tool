@@ -478,6 +478,31 @@ test('report table observes its viewport and keeps row details', () => {
   }
 })
 
+test('topology disclosure and identity selection are sibling controls', () => {
+  const harness = createHookHarness()
+  const exports = loadSourceReport(harness.hooks, { extraExports: ['SourceRowsTable'] })
+  const rows = [
+    { name: 'ae1', topology_id: 'ae1', topology_parent_id: null, topology_child_count: 1, topology_depth: 0 },
+    { name: 'port1', topology_id: 'port1', topology_parent_id: 'ae1', topology_child_count: 0, topology_depth: 1 },
+  ]
+  const selected = []
+  const toggled = []
+  const wrapper = exports.SourceRowsTable({
+    rows, columns: ['name'], selected: null, hasSource: true, topology: true,
+    onSelect: (row) => selected.push(row), onToggleTopology: (id) => toggled.push(id),
+  })
+  const tree = nodes(typeof wrapper.type === 'function' ? wrapper.type(wrapper.props) : wrapper)
+  const buttons = tree.filter((node) => node.type === 'button')
+  assert.equal(buttons.filter((node) => node.props.className === 'topology-expand-toggle').length, 1)
+  assert.equal(buttons.filter((node) => node.props.className === 'topology-secondary-cell').length, 2)
+  for (const button of buttons) assert.equal(nodes(button.props.children).some((node) => node.type === 'button'), false)
+  buttons.find((node) => node.props.className === 'topology-expand-toggle').props.onClick({ stopPropagation() {} })
+  buttons.find((node) => node.props.className === 'topology-secondary-cell').props.onClick({ stopPropagation() {} })
+  assert.deepEqual(toggled, ['ae1'])
+  assert.equal(selected.length, 1)
+  assert.equal(selected[0].name, 'ae1')
+})
+
 test('large report tables virtualize on initial mount before viewport measurement', () => {
   const hooks = {
     useRef: (initial) => ({ current: initial }),

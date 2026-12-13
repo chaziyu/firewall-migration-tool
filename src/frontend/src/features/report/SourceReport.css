@@ -995,6 +995,22 @@ body:has(.finding-inspector[open]) {
   color: inherit;
 }
 
+button.topology-secondary-cell {
+  border: 0;
+  padding: 0;
+  background: transparent;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  user-select: text;
+}
+
+button.topology-secondary-cell:hover {
+  color: var(--color-primary);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
 .source-report .topology-child-count {
   position: relative;
   z-index: 1;

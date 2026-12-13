@@ -68,6 +68,19 @@ test('ConfigChatWidget toggles panel, saves session key, and sends chat prompt',
     keyToggle.props.onClick()
     tree = render()
     assert.ok(tree.some((n) => n.props?.id === 'fw-chat-key-drawer'))
+    const apiKey = tree.find((n) => n.type === 'input' && n.props.placeholder?.startsWith('Paste GEMINI_API_KEY'))
+    apiKey.props.onChange({ target: { value: 'AIza.synthetic' } })
+    tree = render()
+    const apiKeyInput = tree.find((n) => n.type === 'input' && n.props.placeholder?.startsWith('Paste GEMINI_API_KEY'))
+    let prevented = false
+    apiKeyInput.props.onKeyDown({ key: 'Enter', nativeEvent: { isComposing: true, keyCode: 13 }, preventDefault() { prevented = true } })
+    apiKeyInput.props.onKeyDown({ key: 'Enter', nativeEvent: { isComposing: false, keyCode: 229 }, preventDefault() { prevented = true } })
+    assert.equal(prevented, false)
+    assert.equal(calls.some((c) => c.url === '/api/chat/key'), false)
+    apiKeyInput.props.onKeyDown({ key: 'Enter', nativeEvent: { isComposing: false, keyCode: 13 }, preventDefault() {} })
+    await new Promise((resolve) => setImmediate(resolve))
+    assert.equal(calls.some((c) => c.url === '/api/chat/key' && c.method === 'POST'), true)
+    tree = render()
     const chip = tree.find((n) => n.props?.className === 'fw-chat-suggestion-chip')
     await chip.props.onClick()
     tree = render()
@@ -168,7 +181,7 @@ test('UpdateChecker stages first and sends only the staged attempt ID after inst
 test('UpdateChecker displays a native verification failure once and offers retry', async () => {
   const { hooks, resetCursor, flushEffects } = createHookHarness()
   const error = 'The release manifest signature is invalid or untrusted.'
-  const api = { update_download: async () => ({ ok: false, error }) }
+  const api = { update_check: async () => ({}), update_download: async () => ({ ok: false, error }) }
   const modExports = loadCjs('../src/components/layout/UpdateChecker.tsx', {
     react: hooks,
     'react/jsx-runtime': jsxRuntime,
@@ -176,10 +189,13 @@ test('UpdateChecker displays a native verification failure once and offers retry
   })
   const originalStorage = globalThis.sessionStorage
   const originalWindow = globalThis.window
-  globalThis.sessionStorage = { getItem: () => JSON.stringify({
-    mode: 'desktop', latest_version: '1.0.1', update_available: true, can_auto_install: true,
-  }) }
-  globalThis.window = new EventTarget()
+  globalThis.sessionStorage = { getItem: () => JSON.stringify({ savedAt: Date.now(), data: {
+    mode: 'desktop', checked: true, current_version: '1.0.0', latest_version: '1.0.1', update_available: true, can_auto_install: true,
+  } }) }
+  const testWindow = new EventTarget()
+  testWindow.setTimeout = () => 0
+  testWindow.clearTimeout = () => undefined
+  globalThis.window = testWindow
   try {
     const tree = nodes(modExports.UpdateChecker({}))
     flushEffects()
@@ -192,6 +208,80 @@ test('UpdateChecker displays a native verification failure once and offers retry
     const failed = nodes(modExports.UpdateChecker({}))
     assert.deepEqual(failed.filter((node) => node.props?.children === error).map((node) => node.props.className), ['fw-update-error'])
     assert.ok(failed.some((node) => node.props?.children === 'Retry Update'))
+  } finally {
+    globalThis.sessionStorage = originalStorage
+    globalThis.window = originalWindow
+  }
+})
+
+test('UpdateChecker shows a stage-specific check failure instead of reporting Offline', async () => {
+  const { hooks, resetCursor, flushEffects } = createHookHarness()
+  let checkCalls = 0
+  const modExports = loadCjs('../src/components/layout/UpdateChecker.tsx', {
+    react: hooks,
+    'react/jsx-runtime': jsxRuntime,
+    '../../utils/desktop': { getDesktopApi: () => ({
+      update_check: async () => { checkCalls += 1; throw new Error('Release metadata request timed out.') },
+    }) },
+  })
+  const originalStorage = globalThis.sessionStorage
+  const originalWindow = globalThis.window
+  globalThis.sessionStorage = { getItem: () => null, setItem: () => undefined }
+  const testWindow = new EventTarget()
+  testWindow.setTimeout = () => 0
+  globalThis.window = testWindow
+  try {
+    resetCursor()
+    let tree = nodes(modExports.UpdateChecker({ collapsed: false }))
+    flushEffects()
+    resetCursor()
+    tree = nodes(modExports.UpdateChecker({ collapsed: false }))
+    await tree.find((node) => node.props?.className === 'fw-update-check-link').props.onClick()
+    await new Promise((resolve) => setTimeout(resolve, 10))
+    assert.equal(checkCalls, 1)
+    resetCursor()
+    tree = nodes(modExports.UpdateChecker({ collapsed: false }))
+    assert.equal(tree.find((node) => node.props?.className === 'fw-update-check-link').props.children, 'Check failed')
+    assert.ok(tree.some((node) => node.props?.className === 'fw-update-error' && node.props.children === 'Release metadata request timed out.'))
+    assert.ok(!tree.some((node) => node.props?.children === 'Offline'))
+  } finally {
+    globalThis.sessionStorage = originalStorage
+    globalThis.window = originalWindow
+  }
+})
+
+test('UpdateChecker drops expired cache entries and coalesces simultaneous checks', async () => {
+  const { hooks, resetCursor } = createHookHarness()
+  let calls = 0
+  let resolveCheck
+  const api = { update_check: () => { calls += 1; return new Promise((resolve) => { resolveCheck = resolve }) } }
+  const modExports = loadCjs('../src/components/layout/UpdateChecker.tsx', {
+    react: hooks,
+    'react/jsx-runtime': jsxRuntime,
+    '../../utils/desktop': { getDesktopApi: () => api },
+  })
+  const originalStorage = globalThis.sessionStorage
+  const originalWindow = globalThis.window
+  globalThis.sessionStorage = { getItem: () => JSON.stringify({ savedAt: Date.now() - 7 * 60 * 60 * 1000, data: {
+    mode: 'desktop', checked: true, current_version: '0.9.0', latest_version: '9.9.9', update_available: true, can_auto_install: true,
+  } }), setItem() {} }
+  const testWindow = new EventTarget()
+  testWindow.setTimeout = () => 0
+  testWindow.clearTimeout = () => undefined
+  globalThis.window = testWindow
+  try {
+    resetCursor()
+    let tree = nodes(modExports.UpdateChecker({}))
+    assert.equal(tree.some((node) => node.props?.className === 'fw-update-box'), false, 'expired update notice is not shown')
+    const check = tree.find((node) => node.props?.className === 'fw-update-check-link').props.onClick
+    check()
+    check()
+    assert.equal(calls, 1, 'manual requests share the active check')
+    resolveCheck({ mode: 'desktop', checked: true, current_version: '1.0.0', latest_version: '1.0.1', update_available: true, can_auto_install: true })
+    await new Promise((resolve) => setImmediate(resolve))
+    resetCursor()
+    tree = nodes(modExports.UpdateChecker({}))
+    assert.ok(tree.some((node) => node.props?.className === 'fw-update-box'))
   } finally {
     globalThis.sessionStorage = originalStorage
     globalThis.window = originalWindow

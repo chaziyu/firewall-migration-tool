@@ -44,6 +44,7 @@ test('TsfExplorer renders split-pane archive tree, indexing badge, and search co
 test('TsfExplorer opens files, runs search, jumps to matching line, paginates, and downloads', async () => {
   const { hooks, resetCursor } = createHookHarness()
   const savedCalls = []
+  let searchCalls = 0
   const modExports = loadCjs('../src/features/tsf/TsfExplorer.tsx', {
     react: hooks,
     'react/jsx-runtime': jsxRuntime,
@@ -64,11 +65,11 @@ test('TsfExplorer opens files, runs search, jumps to matching line, paginates, a
     './tsfApi': {
       fetchTsfTree: async () => ({ success: true, path: '', dirs: [], files: [] }),
       fetchTsfStatus: async () => ({ success: true, total_files: 2, content_ready: true, content_progress: 1, content_error: '' }),
-      searchTsf: async (_sid, mode, q) => ({
+      searchTsf: async (_sid, mode, q) => { searchCalls += 1; return ({
         success: true,
         mode,
         results: [{ rel_path: 'var/log/mp-log.log', line_number: 510, line_text: `hit ${q}` }],
-      }),
+      }) },
       fetchTsfFile: async (_sid, relPath, page, jumpLine) => ({
         success: true,
         rel_path: relPath,
@@ -107,8 +108,12 @@ test('TsfExplorer opens files, runs search, jumps to matching line, paginates, a
   const searchInput = tree.find((n) => n.type === 'input')
   searchInput.props.onChange({ target: { value: 'failover' } })
   tree = renderTree()
-  const searchBtn = tree.find((n) => n.type === 'Button' && n.props.children === 'Search')
-  await searchBtn.props.onClick()
+  const activeSearchInput = tree.find((n) => n.type === 'input' && n.props['aria-label'] === 'Search TSF archive')
+  activeSearchInput.props.onKeyDown({ key: 'Enter', nativeEvent: { isComposing: true, keyCode: 13 }, preventDefault() {} })
+  assert.equal(searchCalls, 0, 'IME confirmation does not submit')
+  activeSearchInput.props.onKeyDown({ key: 'Enter', nativeEvent: { isComposing: false, keyCode: 13 }, preventDefault() {} })
+  await new Promise((resolve) => setImmediate(resolve))
+  assert.equal(searchCalls, 1)
   tree = renderTree()
 
   const hitItem = tree.find((n) => n.type === 'button' && n.props.className === 'tsf-result-item')
@@ -123,6 +128,133 @@ test('TsfExplorer opens files, runs search, jumps to matching line, paginates, a
   const downloadBtn = tree.find((n) => n.type === 'Button' && n.props.children === 'Download')
   await downloadBtn.props.onClick()
   assert.deepEqual(savedCalls, [{ size: 8, filename: 'mp-log.log' }])
+})
+
+test('in-file TSF search pages all returned hits and keeps failures distinct from empty results', async () => {
+  const { hooks, resetCursor } = createHookHarness()
+  const apiCalls = []
+  const matches = Array.from({ length: 200 }, (_, index) => ({ line_number: index + 1, line_text: `match ${index + 1}` }))
+  const modExports = loadCjs('../src/features/tsf/TsfExplorer.tsx', {
+    react: hooks,
+    'react/jsx-runtime': jsxRuntime,
+    '../../components/common/Button': { Button: 'Button' },
+    '../../components/common/ErrorBanner': { ErrorBanner: 'ErrorBanner' },
+    '../../components/common/Toast': { Toast: 'Toast' },
+    '../../components/common/tabKeyboard': { tabKeyboard: () => {} },
+    './TsfEvidencePanel': { TsfEvidencePanel: 'TsfEvidencePanel' },
+    './TsfHealthPanel': { TsfHealthPanel: 'TsfHealthPanel' },
+    './TsfLogAnalyzerPanel': { TsfLogAnalyzerPanel: 'TsfLogAnalyzerPanel' },
+    './TsfSmartSearchPanel': { TsfSmartSearchPanel: 'TsfSmartSearchPanel' },
+    '../../utils/desktop': { saveBlobWithFallback: async () => ({ status: 'downloaded', filename: 'log.txt' }) },
+    './tsfApi': {
+      fetchTsfTree: async () => ({ success: true, path: '', dirs: [], files: [] }),
+      fetchTsfStatus: async () => ({ success: true, total_files: 1, content_ready: true, content_progress: 1, content_error: '' }),
+      searchTsf: async () => ({ success: true, mode: 'filename', results: [] }),
+      fetchTsfFile: async (_sid, relPath, page, jumpLine) => {
+        apiCalls.push({ relPath, page, jumpLine })
+        return { success: true, rel_path: relPath, size_human: '1 KB', truncated: false, total_lines: 200, total_pages: 1, page, lines: [[1, 'line']] }
+      },
+      searchInsideTsfFile: async (_sid, _path, query) => {
+        if (query === 'bad') throw new Error('search unavailable')
+        return { success: true, rel_path: 'logs/app.log', matches }
+      },
+      downloadTsfFile: async () => new Blob(),
+    },
+    './tsfLayout': { computeTsfSidebarWidth: () => 260 },
+  })
+  const props = {
+    session: { sessionId: 'a'.repeat(32), filename: 'tsf.zip', totalFiles: 1, skippedCount: 0 },
+    initialRootTree: { success: true, path: '', dirs: [], files: [{ rel_path: 'logs/app.log', name: 'app.log', size_bytes: 1024, size_human: '1 KB', is_text: true }] },
+    initialStatus: { success: true, total_files: 1, content_ready: true, content_progress: 1, content_error: '' },
+  }
+  const render = () => { resetCursor(); return nodes(modExports.TsfExplorer(props)) }
+  let tree = render()
+  await tree.find((node) => String(node.props?.className || '').includes('tsf-tree-file')).props.onClick()
+  tree = render()
+  const findInput = () => tree.find((node) => node.type === 'input' && node.props['aria-label'] === 'Search inside open file')
+  findInput().props.onChange({ target: { value: 'match' } })
+  tree = render()
+  await tree.find((node) => node.type === 'Button' && node.props.children === 'Find in file').props.onClick()
+  tree = render()
+  assert.equal(tree.filter((node) => node.props?.className === 'tsf-infile-hit').length, 50)
+  assert.ok(JSON.stringify(tree).includes('Showing '))
+  assert.ok(JSON.stringify(tree).includes('returned matches.'))
+  assert.ok(JSON.stringify(tree).includes('limited to the first 200 matches'))
+  await tree.find((node) => node.type === 'Button' && node.props.children === 'Show 50 more matches').props.onClick()
+  tree = render()
+  assert.equal(tree.filter((node) => node.props?.className === 'tsf-infile-hit').length, 100)
+  await tree.find((node) => node.props?.className === 'tsf-infile-hit').props.onClick()
+  assert.deepEqual(apiCalls.at(-1), { relPath: 'logs/app.log', page: 0, jumpLine: 1 })
+
+  tree = render()
+  findInput().props.onChange({ target: { value: 'bad' } })
+  tree = render()
+  await tree.find((node) => node.type === 'Button' && node.props.children === 'Find in file').props.onClick()
+  tree = render()
+  assert.ok(tree.some((node) => node.type === 'ErrorBanner' && node.props.message === 'search unavailable'))
+  assert.ok(!tree.some((node) => node.props?.className === 'tsf-empty-state' && node.props.children === 'No matches found in this file.'))
+})
+
+test('TSF search ignores older responses and Clear invalidates a pending request', async () => {
+  const { hooks, resetCursor } = createHookHarness()
+  const requests = []
+  const modExports = loadCjs('../src/features/tsf/TsfExplorer.tsx', {
+    react: hooks,
+    'react/jsx-runtime': jsxRuntime,
+    '../../components/common/Button': { Button: 'Button' },
+    '../../components/common/ErrorBanner': { ErrorBanner: 'ErrorBanner' },
+    '../../components/common/Toast': { Toast: 'Toast' },
+    '../../components/common/tabKeyboard': { tabKeyboard: () => {} },
+    './TsfEvidencePanel': { TsfEvidencePanel: 'TsfEvidencePanel' },
+    './TsfHealthPanel': { TsfHealthPanel: 'TsfHealthPanel' },
+    './TsfLogAnalyzerPanel': { TsfLogAnalyzerPanel: 'TsfLogAnalyzerPanel' },
+    './TsfSmartSearchPanel': { TsfSmartSearchPanel: 'TsfSmartSearchPanel' },
+    '../../utils/desktop': { saveBlobWithFallback: async () => ({ status: 'downloaded', filename: 'file' }) },
+    './tsfApi': {
+      fetchTsfTree: async () => ({ success: true, path: '', dirs: [], files: [] }),
+      fetchTsfStatus: async () => ({ success: true, total_files: 1, content_ready: true, content_progress: 1, content_error: '' }),
+      searchTsf: (_sid, mode, query, signal) => new Promise((resolve) => requests.push({ mode, query, signal, resolve })),
+      fetchTsfFile: async (_sid, relPath) => ({ success: true, rel_path: relPath, size_human: '1 KB', total_lines: 1, total_pages: 1, page: 0, lines: [[1, 'file line']] }),
+      searchInsideTsfFile: async () => ({ success: true, rel_path: 'log.txt', matches: [] }),
+      downloadTsfFile: async () => new Blob(),
+    },
+    './tsfLayout': { computeTsfSidebarWidth: () => 260 },
+  })
+  const props = {
+    session: { sessionId: 'b'.repeat(32), filename: 'tsf.zip', totalFiles: 1, skippedCount: 0 },
+    initialRootTree: { success: true, path: '', dirs: [], files: [{ rel_path: 'log.txt', name: 'log.txt', size_bytes: 10, size_human: '10 B', is_text: true }] },
+    initialStatus: { success: true, total_files: 1, content_ready: true, content_progress: 1, content_error: '' },
+  }
+  const render = () => { resetCursor(); return nodes(modExports.TsfExplorer(props)) }
+  const searchInput = (tree) => tree.find((node) => node.type === 'input' && node.props['aria-label'] === 'Search TSF archive')
+  let tree = render()
+  searchInput(tree).props.onChange({ target: { value: 'alpha' } })
+  tree = render()
+  searchInput(tree).props.onKeyDown({ key: 'Enter', nativeEvent: { isComposing: false, keyCode: 13 }, preventDefault() {} })
+  tree = render()
+  searchInput(tree).props.onChange({ target: { value: 'beta' } })
+  tree = render()
+  searchInput(tree).props.onKeyDown({ key: 'Enter', nativeEvent: { isComposing: false, keyCode: 13 }, preventDefault() {} })
+  assert.equal(requests.length, 2)
+  assert.equal(requests[0].signal.aborted, true)
+  requests[1].resolve({ success: true, mode: 'filename', results: [{ rel_path: 'beta.txt' }] })
+  await new Promise((resolve) => setImmediate(resolve))
+  requests[0].resolve({ success: true, mode: 'filename', results: [{ rel_path: 'alpha.txt' }] })
+  await new Promise((resolve) => setImmediate(resolve))
+  tree = render()
+  assert.ok(JSON.stringify(tree).includes('beta.txt'))
+  assert.ok(!JSON.stringify(tree).includes('alpha.txt'))
+
+  searchInput(tree).props.onChange({ target: { value: 'gamma' } })
+  tree = render()
+  searchInput(tree).props.onKeyDown({ key: 'Enter', nativeEvent: { isComposing: false, keyCode: 13 }, preventDefault() {} })
+  tree = render()
+  await tree.find((node) => node.type === 'Button' && node.props.children === 'Clear').props.onClick()
+  requests[2].resolve({ success: true, mode: 'filename', results: [{ rel_path: 'gamma.txt' }] })
+  await new Promise((resolve) => setImmediate(resolve))
+  tree = render()
+  assert.ok(!JSON.stringify(tree).includes('gamma.txt'))
+  assert.ok(tree.some((node) => node.type === 'div' && node.props?.className === 'tsf-empty-state'))
 })
 
 test('computeTsfSidebarWidth expands with visible opened depth and caps at max width', async () => {

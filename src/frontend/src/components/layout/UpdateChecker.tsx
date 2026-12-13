@@ -16,17 +16,29 @@ export interface UpdateCheckResponse {
 }
 
 const SESSION_STATUS_KEY = 'fwmigrate_update_status'
+const SESSION_STATUS_MAX_AGE_MS = 6 * 60 * 60 * 1000
 
 export function UpdateChecker({ collapsed = false }: { collapsed?: boolean }) {
   const [info, setInfo] = useState<UpdateCheckResponse | null>(() => {
     try {
       const raw = typeof sessionStorage !== 'undefined' ? sessionStorage.getItem(SESSION_STATUS_KEY) : null
-      return raw ? (JSON.parse(raw) as UpdateCheckResponse) : null
+      if (!raw) return null
+      const cached = JSON.parse(raw) as { savedAt?: unknown; data?: unknown }
+      if (typeof cached.savedAt !== 'number' || Date.now() - cached.savedAt > SESSION_STATUS_MAX_AGE_MS || cached.savedAt > Date.now()) return null
+      const data = cached.data as UpdateCheckResponse | undefined
+      if (!data || !['cloud', 'desktop', 'source'].includes(data.mode) || typeof data.checked !== 'boolean'
+        || typeof data.current_version !== 'string' || !data.current_version.trim()
+        || typeof data.update_available !== 'boolean' || typeof data.can_auto_install !== 'boolean'
+        || (data.update_available && (typeof data.latest_version !== 'string' || !data.latest_version.trim()))) return null
+      const nativeUpdaterAvailable = typeof window !== 'undefined' && Boolean(getDesktopApi()?.update_check)
+      if ((data.mode === 'desktop') !== nativeUpdaterAvailable) return null
+      return data
     } catch {
       return null
     }
   })
   const [checking, setChecking] = useState(false)
+  const [checkError, setCheckError] = useState<string | null>(null)
   const [installing, setInstalling] = useState(false)
   const [statusLabel, setStatusLabel] = useState<string | null>(null)
   const [installMessage, setInstallMessage] = useState<string | null>(null)
@@ -34,11 +46,15 @@ export function UpdateChecker({ collapsed = false }: { collapsed?: boolean }) {
   const [stagedAttemptId, setStagedAttemptId] = useState<string | null>(null)
   const [downloadProgress, setDownloadProgress] = useState<{ state: string; received: number; total: number; message?: string } | null>(null)
   const mounted = useRef(true)
+  const checkingRef = useRef(false)
+  const autoCheckStartedRef = useRef(false)
+  const statusTimerRef = useRef<number | null>(null)
 
   useEffect(() => {
     mounted.current = true
     return () => {
       mounted.current = false
+      if (statusTimerRef.current !== null) window.clearTimeout(statusTimerRef.current)
     }
   }, [])
 
@@ -124,11 +140,13 @@ export function UpdateChecker({ collapsed = false }: { collapsed?: boolean }) {
   }, [stagedAttemptId])
 
   const runCheck = useCallback(async (manual: boolean) => {
-    if (!mounted.current) return
+    if (!mounted.current || installing || checkingRef.current) return
+    checkingRef.current = true
     if (manual) {
       setChecking(true)
       setStatusLabel('Checking...')
       setInstallError(null)
+      setCheckError(null)
     }
     try {
       const nativeApi = getDesktopApi()
@@ -138,16 +156,20 @@ export function UpdateChecker({ collapsed = false }: { collapsed?: boolean }) {
       } else {
         const res = await fetch('/api/update/check')
         if (!res.ok) {
-          if (manual && mounted.current) setStatusLabel('Offline')
+          if (mounted.current) {
+            if (manual) setStatusLabel('Check failed')
+            setCheckError(`Update check failed (HTTP ${res.status}).`)
+          }
           return
         }
         data = (await res.json()) as UpdateCheckResponse
       }
       if (!mounted.current) return
       setInfo(data)
+      setCheckError(data.error || (data.checked ? null : 'Update status could not be checked.'))
       try {
         if (typeof sessionStorage !== 'undefined') {
-          sessionStorage.setItem(SESSION_STATUS_KEY, JSON.stringify(data))
+          sessionStorage.setItem(SESSION_STATUS_KEY, JSON.stringify({ savedAt: Date.now(), data }))
         }
       } catch {
         // Ignore sessionStorage errors.
@@ -159,22 +181,28 @@ export function UpdateChecker({ collapsed = false }: { collapsed?: boolean }) {
         const latest = data.latest_version || ''
         setStatusLabel(`v${latest} new!`)
       } else if (manual) {
-        setStatusLabel(data.checked ? 'Up to date ✓' : 'Offline')
-        window.setTimeout(() => {
+        setStatusLabel(data.checked ? 'Up to date ✓' : 'Check failed')
+        if (statusTimerRef.current !== null) window.clearTimeout(statusTimerRef.current)
+        statusTimerRef.current = window.setTimeout(() => {
+          statusTimerRef.current = null
           if (mounted.current) setStatusLabel(null)
         }, 3000)
       }
-    } catch {
-      if (manual && mounted.current) {
-        setStatusLabel('Offline')
-        window.setTimeout(() => {
+    } catch (error) {
+      if (mounted.current) {
+        if (manual) setStatusLabel('Check failed')
+        setCheckError(error instanceof Error ? error.message : 'Update check failed.')
+        if (statusTimerRef.current !== null) window.clearTimeout(statusTimerRef.current)
+        statusTimerRef.current = window.setTimeout(() => {
+          statusTimerRef.current = null
           if (mounted.current) setStatusLabel(null)
         }, 3000)
       }
     } finally {
+      checkingRef.current = false
       if (mounted.current) setChecking(false)
     }
-  }, [])
+  }, [installing])
 
   const cancelDownload = useCallback(async () => {
     const api = getDesktopApi()
@@ -185,14 +213,12 @@ export function UpdateChecker({ collapsed = false }: { collapsed?: boolean }) {
     }
   }, [])
 
-  const didInit = useRef(false)
-
   useEffect(() => {
-    if (didInit.current) return
-    didInit.current = true
+    if (autoCheckStartedRef.current) return
     if (info?.mode === 'cloud') return
     if (info?.update_available) return
     const timer = window.setTimeout(() => {
+      autoCheckStartedRef.current = true
       void runCheck(false)
     }, 1200)
     return () => window.clearTimeout(timer)
@@ -216,12 +242,15 @@ export function UpdateChecker({ collapsed = false }: { collapsed?: boolean }) {
           {statusLabel || 'Check update'}
         </button>
       </div>
+      {checkError && !info?.update_available && (
+        <div className="fw-update-error" role="status">{checkError}</div>
+      )}
       {info?.update_available && (
         <div className="fw-update-box" role="status">
           <div className="fw-update-title">
             ⬆ {installMessage || `Update v${info.latest_version} available`}
           </div>
-          {installError && <div className="fw-update-error">{installError}</div>}
+          {(installError || checkError) && <div className="fw-update-error">{installError || checkError}</div>}
           {downloadProgress?.message && downloadProgress.message !== installError && (
             <div className="fw-update-message">{downloadProgress.message}</div>
           )}

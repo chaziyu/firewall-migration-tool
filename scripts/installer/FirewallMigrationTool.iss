@@ -13,11 +13,28 @@
 #ifndef OutputDirPath
   #define OutputDirPath "..\..\installer"
 #endif
+#ifndef AcceptanceBuild
+  #define AcceptanceBuild "0"
+#endif
 #ifndef AppId
+#if Str(AcceptanceBuild) == "1"
+  #define AppId "{{2D73103D-8AB9-4D7A-95E4-2FE3C069A8F1}"
+#else
   #define AppId "{{8F6A2E54-9C1D-4E7A-B3C2-5A4D7E9F1B02}"
 #endif
+#endif
 #ifndef AppDisplayName
+#if Str(AcceptanceBuild) == "1"
+  #define AppDisplayName "Firewall Migration Tool Acceptance"
+#else
   #define AppDisplayName "Firewall Migration Tool"
+#endif
+#endif
+
+#if Str(AcceptanceBuild) == "1"
+  #define AppInstallDir "{localappdata}\Programs\Firewall Migration Tool Acceptance"
+#else
+  #define AppInstallDir "{autopf}\{#AppName}"
 #endif
 
 #define AppName AppDisplayName
@@ -31,7 +48,7 @@ AppName={#AppName}
 AppVersion={#AppVersion}
 AppVerName={#AppName} {#AppVersion}
 AppPublisher={#AppPublisher}
-DefaultDirName={autopf}\{#AppName}
+DefaultDirName={#AppInstallDir}
 DefaultGroupName={#AppName}
 AllowNoIcons=yes
 DisableProgramGroupPage=yes
@@ -43,7 +60,11 @@ CloseApplications=yes
 CloseApplicationsFilter={#AppExeName},fwmigrate-server.exe
 RestartApplications=no
 OutputDir={#OutputDirPath}
+#if Str(AcceptanceBuild) == "1"
+OutputBaseFilename=FirewallMigrationTool-Acceptance-Setup-{#AppVersion}
+#else
 OutputBaseFilename=FirewallMigrationTool-Setup-{#AppVersion}
+#endif
 SetupIconFile=..\..\scripts\assets\app.ico
 UninstallDisplayIcon={app}\{#AppExeName}
 #if Str(FastCompression) == "1"
@@ -61,7 +82,9 @@ ArchitecturesInstallIn64BitMode=x64compatible
 Name: "english"; MessagesFile: "compiler:Default.isl"
 
 [Tasks]
+#if Str(AcceptanceBuild) != "1"
 Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"; Flags: unchecked
+#endif
 
 [InstallDelete]
 ; Remove stale bundle directories before installing an updated version.
@@ -73,12 +96,16 @@ Type: filesandordirs; Name: "{app}\frontend_dist"
 Source: "{#StageDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
 
 [Icons]
+#if Str(AcceptanceBuild) != "1"
 Name: "{group}\{#AppName}"; Filename: "{app}\{#AppExeName}"
 Name: "{group}\Uninstall {#AppName}"; Filename: "{uninstallexe}"
 Name: "{autodesktop}\{#AppName}"; Filename: "{app}\{#AppExeName}"; Tasks: desktopicon
+#endif
 
 [Run]
+#if Str(AcceptanceBuild) != "1"
 Filename: "{app}\{#AppExeName}"; Description: "{cm:LaunchProgram,{#StringChange(AppName, '&', '&&')}}"; Flags: nowait postinstall skipifsilent
+#endif
 
 [Code]
 const

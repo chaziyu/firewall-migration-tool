@@ -23,7 +23,11 @@
 #include "WebView2.h"
 
 #ifndef FWMIGRATE_SINGLE_INSTANCE_MUTEX
+#ifdef FWMIGRATE_ACCEPTANCE_BUILD
+#define FWMIGRATE_SINGLE_INSTANCE_MUTEX L"Local\\FirewallMigrationTool_Acceptance_SingleInstance"
+#else
 #define FWMIGRATE_SINGLE_INSTANCE_MUTEX L"Local\\FirewallMigrationTool_SingleInstance"
+#endif
 #endif
 
 #ifndef FWMIGRATE_APP_VERSION
@@ -59,13 +63,31 @@
 
 #include "update_manifest_signature.h"
 
+#if defined(FWMIGRATE_TEST_UPDATE_FIXTURE) && !defined(FWMIGRATE_ACCEPTANCE_BUILD)
+#error FWMIGRATE_TEST_UPDATE_FIXTURE is restricted to isolated acceptance builds.
+#endif
+
 namespace fs = std::filesystem;
 
 namespace {
 
+#ifdef FWMIGRATE_ACCEPTANCE_BUILD
+constexpr wchar_t kWindowClassName[] = L"FirewallMigrationToolAcceptanceMainWindow";
+constexpr wchar_t kWindowTitle[] = L"Firewall Migration Tool Acceptance";
+constexpr wchar_t kAppUserModelId[] = L"FirewallMigrationTool.Acceptance";
+constexpr wchar_t kAppDataFolder[] = L"FirewallMigrationToolAcceptance";
+constexpr wchar_t kUpdateMutexName[] = L"Local\\FirewallMigrationTool_Acceptance_UpdateInProgress";
+constexpr wchar_t kUpdaterRecoveryEventPrefix[] = L"Local\\FirewallMigrationToolAcceptanceUpdaterRecovery_";
+constexpr wchar_t kUpdaterReadyEventPrefix[] = L"Local\\FirewallMigrationToolAcceptanceUpdaterReady_";
+#else
 constexpr wchar_t kWindowClassName[] = L"FirewallMigrationToolMainWindow";
 constexpr wchar_t kWindowTitle[] = L"Firewall Migration Tool";
 constexpr wchar_t kAppUserModelId[] = L"FirewallMigrationTool.Desktop";
+constexpr wchar_t kAppDataFolder[] = L"FirewallMigrationTool";
+constexpr wchar_t kUpdateMutexName[] = L"Local\\FirewallMigrationTool_UpdateInProgress";
+constexpr wchar_t kUpdaterRecoveryEventPrefix[] = L"Local\\FirewallMigrationToolUpdaterRecovery_";
+constexpr wchar_t kUpdaterReadyEventPrefix[] = L"Local\\FirewallMigrationToolUpdaterReady_";
+#endif
 
 constexpr UINT WM_APP_BACKEND_READY = WM_APP + 1;
 constexpr UINT WM_APP_BACKEND_FAILED = WM_APP + 2;
@@ -77,6 +99,8 @@ constexpr UINT WM_APP_UPDATE_WORK_DONE = WM_APP + 7;
 constexpr UINT WM_APP_UPDATE_PROGRESS = WM_APP + 8;
 constexpr UINT WM_APP_BACKEND_EXITED = WM_APP + 9;
 constexpr UINT WM_APP_BACKEND_HEALTH_RESULT = WM_APP + 10;
+constexpr UINT WM_APP_WEBVIEW_PROFILE_EXIT = WM_APP + 12;
+constexpr DWORD kWebViewShutdownWaitMs = 10'000;
 constexpr UINT_PTR kBackendRecoveryTimerId = 41001;
 constexpr UINT_PTR kBackendReadinessTimerId = 41002;
 constexpr UINT_PTR kBackendHealthPollTimerId = 41003;
@@ -214,12 +238,15 @@ std::mutex g_startup_trace_mutex;
 LARGE_INTEGER g_startup_trace_frequency{};
 LARGE_INTEGER g_startup_trace_started{};
 fs::path g_startup_trace_file;
+void RecordDiagnosticEvent(std::string_view event, DWORD code = 0);
 
 void RecordStartupEvent(std::string_view event) {
-    if (g_startup_trace_file.empty() || event.empty() || event.size() > 64) return;
+    if (event.empty() || event.size() > 64) return;
     for (char ch : event) {
         if (!((ch >= 'a' && ch <= 'z') || ch == '_')) return;
     }
+    RecordDiagnosticEvent(event);
+    if (g_startup_trace_file.empty()) return;
     LARGE_INTEGER now{};
     if (!QueryPerformanceCounter(&now) || g_startup_trace_frequency.QuadPart <= 0) return;
     const long long elapsedMs = ((now.QuadPart - g_startup_trace_started.QuadPart) * 1000LL) /
@@ -234,12 +261,18 @@ void RecordStartupEvent(std::string_view event) {
 }
 
 void InitializeStartupTrace() {
-    DWORD length = GetEnvironmentVariableW(L"FWMIGRATE_STARTUP_TRACE_DIR", nullptr, 0);
-    if (length == 0 || length > 32767) return;
-    std::vector<wchar_t> value(length);
-    if (GetEnvironmentVariableW(L"FWMIGRATE_STARTUP_TRACE_DIR", value.data(), length) == 0) return;
     QueryPerformanceFrequency(&g_startup_trace_frequency);
     QueryPerformanceCounter(&g_startup_trace_started);
+    DWORD length = GetEnvironmentVariableW(L"FWMIGRATE_STARTUP_TRACE_DIR", nullptr, 0);
+    if (length == 0 || length > 32767) {
+        RecordStartupEvent("process_start");
+        return;
+    }
+    std::vector<wchar_t> value(length);
+    if (GetEnvironmentVariableW(L"FWMIGRATE_STARTUP_TRACE_DIR", value.data(), length) == 0) {
+        RecordStartupEvent("process_start");
+        return;
+    }
     std::error_code ec;
     const fs::path dir(value.data());
     fs::create_directories(dir, ec);
@@ -890,13 +923,100 @@ fs::path GetAppDataDir() {
     if (SUCCEEDED(SHGetKnownFolderPath(FOLDERID_LocalAppData, 0, nullptr, &localAppData)) && localAppData) {
         fs::path p(localAppData);
         CoTaskMemFree(localAppData);
-        return p / L"FirewallMigrationTool";
+        return p / kAppDataFolder;
     }
     wchar_t buf[MAX_PATH];
     if (GetEnvironmentVariableW(L"LOCALAPPDATA", buf, MAX_PATH) > 0) {
-        return fs::path(buf) / L"FirewallMigrationTool";
+        return fs::path(buf) / kAppDataFolder;
     }
     return GetExeDir();
+}
+
+struct DiagnosticRecord {
+    std::string event;
+    DWORD code = 0;
+    long long elapsed_ms = 0;
+};
+
+void WriteDiagnosticRecord(const DiagnosticRecord& record) {
+    const fs::path logDir = GetAppDataDir() / L"logs";
+    const fs::path logPath = logDir / L"desktop-events.jsonl";
+    std::error_code ec;
+    fs::create_directories(logDir, ec);
+    if (ec) return;
+    constexpr uintmax_t kMaxDiagnosticBytes = 256 * 1024;
+    const uintmax_t currentSize = fs::file_size(logPath, ec);
+    if (!ec && currentSize >= kMaxDiagnosticBytes) {
+        fs::remove(logDir / L"desktop-events.2.jsonl", ec);
+        ec.clear();
+        fs::rename(logDir / L"desktop-events.1.jsonl", logDir / L"desktop-events.2.jsonl", ec);
+        ec.clear();
+        fs::rename(logPath, logDir / L"desktop-events.1.jsonl", ec);
+        if (ec) return;
+    }
+    std::ofstream log(logPath, std::ios::binary | std::ios::app);
+    if (log) {
+        log << "{\"elapsed_ms\":" << record.elapsed_ms << ",\"event\":\"" << record.event << "\"";
+        if (record.code) log << ",\"code\":" << record.code;
+        log << "}\n";
+    }
+}
+
+class DiagnosticEventWriter {
+public:
+    DiagnosticEventWriter() : worker_([this]() { Run(); }) {}
+    ~DiagnosticEventWriter() {
+        {
+            std::lock_guard<std::mutex> guard(mutex_);
+            stopping_ = true;
+        }
+        ready_.notify_one();
+        if (worker_.joinable()) worker_.join();
+    }
+
+    void Enqueue(DiagnosticRecord record) {
+        {
+            std::lock_guard<std::mutex> guard(mutex_);
+            if (stopping_ || queue_.size() >= 128) return;
+            queue_.push_back(std::move(record));
+        }
+        ready_.notify_one();
+    }
+
+private:
+    void Run() {
+        for (;;) {
+            DiagnosticRecord record;
+            {
+                std::unique_lock<std::mutex> lock(mutex_);
+                ready_.wait(lock, [this]() { return stopping_ || !queue_.empty(); });
+                if (queue_.empty() && stopping_) return;
+                record = std::move(queue_.front());
+                queue_.pop_front();
+            }
+            WriteDiagnosticRecord(record);
+        }
+    }
+
+    std::mutex mutex_;
+    std::condition_variable ready_;
+    std::deque<DiagnosticRecord> queue_;
+    bool stopping_ = false;
+    std::thread worker_;
+};
+
+void RecordDiagnosticEvent(std::string_view event, DWORD code) {
+    if (event.empty() || event.size() > 64) return;
+    for (char ch : event) {
+        if (!((ch >= 'a' && ch <= 'z') || ch == '_')) return;
+    }
+    LARGE_INTEGER now{};
+    const bool hasElapsed = g_startup_trace_frequency.QuadPart > 0 && QueryPerformanceCounter(&now);
+    const long long elapsedMs = hasElapsed
+        ? ((now.QuadPart - g_startup_trace_started.QuadPart) * 1000LL) / g_startup_trace_frequency.QuadPart
+        : 0;
+    static DiagnosticEventWriter writer;
+    writer.Enqueue(DiagnosticRecord{std::string(event), code, elapsedMs});
 }
 
 fs::path GetLauncherLogPath() {
@@ -1349,6 +1469,12 @@ bool RegisterLargeDesktopOpenFile(
 // Application State
 // ---------------------------------------------------------------------------
 
+struct BrowserExitEventHandle {
+    explicit BrowserExitEventHandle(HANDLE value) : handle(value) {}
+    ~BrowserExitEventHandle() { if (handle) CloseHandle(handle); }
+    HANDLE handle = nullptr;
+};
+
 struct AppState {
     HWND hwnd = nullptr;
     HICON icon = nullptr;
@@ -1368,13 +1494,16 @@ struct AppState {
     HANDLE backend_stdin_write = nullptr;
     HANDLE backend_stdout_read = nullptr;
     HANDLE browser_process_exited_event = nullptr;
+    Microsoft::WRL::ComPtr<ICoreWebView2Environment5> webview_env5;
+    EventRegistrationToken browser_process_exit_token{};
+    std::atomic<DWORD> browser_profile_exit_wait_result{WAIT_FAILED};
     std::thread stdout_thread;
     std::thread backend_health_probe_thread;
     std::atomic<bool> backend_health_probe_running{false};
     std::atomic<bool> backend_health_result_pending{false};
     std::thread browser_profile_cleanup_thread;
     bool browser_process_exit_registered = false;
-    bool profile_cleanup_deferred = false;
+    bool webview_cleanup_completed = false;
     std::wstring backend_generation_script_id;
 
     std::string desktop_token;
@@ -1424,7 +1553,7 @@ struct BackendHealthPayload {
 AppState* g_app = nullptr;
 bool g_native_first_paint_recorded = false;
 
-void ShowAndFocusMainWindow(AppState& app);
+bool ShowAndFocusMainWindow(AppState& app);
 void ScheduleBackendRecovery(AppState& app, uint64_t generation);
 
 constexpr wchar_t kUpdateHost[] = L"firewall-migration-tool-cloudflare.23120943.workers.dev";
@@ -1487,11 +1616,50 @@ bool HttpReadBounded(HINTERNET request, size_t maximum, std::string& body) {
     }
 }
 
-bool NativeUpdateGet(const std::string& path, size_t maximum, std::string& body, DWORD* statusOut = nullptr) {
-    if (path.empty() || path[0] != '/' || path.find("..") != std::string::npos) return false;
+#ifdef FWMIGRATE_TEST_UPDATE_FIXTURE
+bool ReadUpdateFixtureFile(const std::string& path, size_t maximum, std::string& body) {
+    const wchar_t* valueName = L"FWMIGRATE_TEST_UPDATE_FIXTURE_DIR";
+    DWORD length = GetEnvironmentVariableW(valueName, nullptr, 0);
+    if (!length || length > 32768) return false;
+    std::wstring root(length, L'\0');
+    length = GetEnvironmentVariableW(valueName, root.data(), length);
+    if (!length || length >= root.size()) return false;
+    root.resize(length);
+    if (path.empty() || path[0] != '/' || path.find("..") != std::string::npos ||
+        !std::all_of(path.begin() + 1, path.end(), [](unsigned char ch) {
+            return std::isalnum(ch) || ch == '/' || ch == '.' || ch == '_' || ch == '+' || ch == '-';
+        })) return false;
+    const std::string relative = path == "/latest" ? "latest.json" : path.substr(1);
+    const fs::path file = fs::path(root) / Utf8ToWide(relative);
+    std::error_code ec;
+    const auto size = fs::file_size(file, ec);
+    if (ec || size > maximum || !fs::is_regular_file(file, ec) || ec) return false;
+    std::ifstream input(file, std::ios::binary);
+    if (!input) return false;
+    body.assign(std::istreambuf_iterator<char>(input), {});
+    return !input.bad() && body.size() == size;
+}
+#endif
+
+bool NativeUpdateGet(const std::string& path, size_t maximum, std::string& body,
+    DWORD* statusOut = nullptr, DWORD* errorOut = nullptr) {
+    if (statusOut) *statusOut = 0;
+    if (errorOut) *errorOut = 0;
+#ifdef FWMIGRATE_TEST_UPDATE_FIXTURE
+    if (ReadUpdateFixtureFile(path, maximum, body)) {
+        if (statusOut) *statusOut = HTTP_STATUS_OK;
+        return true;
+    }
+    if (errorOut) *errorOut = ERROR_FILE_NOT_FOUND;
+    return false;
+#else
+    if (path.empty() || path[0] != '/' || path.find("..") != std::string::npos) {
+        if (errorOut) *errorOut = ERROR_INVALID_PARAMETER;
+        return false;
+    }
     HINTERNET session = WinHttpOpen(L"FirewallMigrationToolUpdater/1.0", WINHTTP_ACCESS_TYPE_DEFAULT_PROXY,
         WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0);
-    if (!session) return false;
+    if (!session) { if (errorOut) *errorOut = GetLastError(); return false; }
     WinHttpSetTimeouts(session, 5000, 5000, 10000, 30000);
     HINTERNET connection = WinHttpConnect(session, kUpdateHost, INTERNET_DEFAULT_HTTPS_PORT, 0);
     HINTERNET request = connection ? WinHttpOpenRequest(connection, L"GET", Utf8ToWide(path).c_str(), nullptr,
@@ -1501,18 +1669,40 @@ bool NativeUpdateGet(const std::string& path, size_t maximum, std::string& body,
         WinHttpSetOption(request, WINHTTP_OPTION_REDIRECT_POLICY, &redirectPolicy, sizeof(redirectPolicy));
     }
     bool ok = false;
-    if (request && WinHttpSendRequest(request, L"Accept: application/json\r\n", -1,
-        WINHTTP_NO_REQUEST_DATA, 0, 0, 0) && WinHttpReceiveResponse(request, nullptr)) {
+    if (!connection || !request) {
+        if (errorOut) *errorOut = GetLastError();
+    } else if (!WinHttpSendRequest(request, L"Accept: application/json\r\n", -1,
+        WINHTTP_NO_REQUEST_DATA, 0, 0, 0)) {
+        if (errorOut) *errorOut = GetLastError();
+    } else if (!WinHttpReceiveResponse(request, nullptr)) {
+        if (errorOut) *errorOut = GetLastError();
+    } else {
         DWORD status = 0, bytes = sizeof(status);
-        WinHttpQueryHeaders(request, WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER,
-            WINHTTP_HEADER_NAME_BY_INDEX, &status, &bytes, WINHTTP_NO_HEADER_INDEX);
-        if (statusOut) *statusOut = status;
-        ok = status == HTTP_STATUS_OK && HttpReadBounded(request, maximum, body);
+        if (!WinHttpQueryHeaders(request, WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER,
+            WINHTTP_HEADER_NAME_BY_INDEX, &status, &bytes, WINHTTP_NO_HEADER_INDEX)) {
+            if (errorOut) *errorOut = GetLastError();
+        } else {
+            if (statusOut) *statusOut = status;
+            ok = status == HTTP_STATUS_OK && HttpReadBounded(request, maximum, body);
+            if (!ok && status == HTTP_STATUS_OK && errorOut) {
+                const DWORD readError = GetLastError();
+                *errorOut = readError ? readError : ERROR_WINHTTP_INVALID_SERVER_RESPONSE;
+            }
+        }
     }
     if (request) WinHttpCloseHandle(request);
     if (connection) WinHttpCloseHandle(connection);
     WinHttpCloseHandle(session);
     return ok;
+#endif
+}
+
+std::string NativeRequestFailure(const char* stage, DWORD status, DWORD error) {
+    std::string message(stage);
+    if (status) return message + " failed with HTTP status " + std::to_string(status) + ".";
+    if (error == ERROR_WINHTTP_TIMEOUT) return message + " timed out.";
+    if (error) return message + " failed (Windows error " + std::to_string(error) + ").";
+    return message + " could not connect to the release service.";
 }
 
 bool VerifyFileSha256(const fs::path& path, const std::string& expected) {
@@ -1547,21 +1737,39 @@ void PostUpdateProgress(AppState& app, const std::string& state, uint64_t receiv
     if (app.task_manager) app.task_manager->ReportConflict("native-update", received, total, message, state);
 }
 
-bool CheckNativeRelease(AppState& app, JsonValue& result) {
+bool CheckNativeRelease(AppState& app, JsonValue& result, std::string& error) {
+    RecordDiagnosticEvent("update_metadata_start");
     std::string body;
     bool fetched = false;
+    DWORD status = 0, requestError = 0;
     for (int attempt = 0; attempt < 3; ++attempt) {
-        if (NativeUpdateGet("/latest", kMaxReleaseMetadataBytes, body)) { fetched = true; break; }
+        if (NativeUpdateGet("/latest", kMaxReleaseMetadataBytes, body, &status, &requestError)) { fetched = true; break; }
         if (attempt < 2) Sleep(250 * (attempt + 1));
     }
-    if (!fetched) return false;
+    if (!fetched) {
+        error = NativeRequestFailure("Release metadata request", status, requestError);
+        RecordDiagnosticEvent("update_metadata_failed", status ? status : requestError);
+        return false;
+    }
     JsonValue release;
-    if (!JsonParser(body).Parse(release) || release.type != JsonValue::Type::Object) return false;
+    if (!JsonParser(body).Parse(release) || release.type != JsonValue::Type::Object) {
+        error = "Release metadata is invalid.";
+        RecordDiagnosticEvent("update_metadata_invalid");
+        return false;
+    }
     const std::string tag = release.GetString("tag_name");
     const std::string latest = !tag.empty() && (tag[0] == 'v' || tag[0] == 'V') ? tag.substr(1) : tag;
-    if (!IsSafeReleaseSegment(tag) || !IsSafeReleaseSegment(latest)) return false;
+    if (!IsSafeReleaseSegment(tag) || !IsSafeReleaseSegment(latest)) {
+        error = "Release metadata contains an invalid version tag.";
+        RecordDiagnosticEvent("update_metadata_invalid");
+        return false;
+    }
     const JsonValue* assets = release.Get("assets");
-    if (!assets || assets->type != JsonValue::Type::Array) return false;
+    if (!assets || assets->type != JsonValue::Type::Array) {
+        error = "Release metadata is missing its asset list.";
+        RecordDiagnosticEvent("update_metadata_invalid");
+        return false;
+    }
     std::string installerName;
     int64_t installerSize = 0;
     bool sumsFound = false;
@@ -1571,7 +1779,12 @@ bool CheckNativeRelease(AppState& app, JsonValue& result) {
         const std::string name = asset.GetString("name");
         if (name == "SHA256SUMS.txt") sumsFound = true;
         if (name == "SHA256SUMS.txt.sig") signatureFound = true;
-        if (name.rfind("FirewallMigrationTool-Setup-", 0) == 0 && name.size() > 4 &&
+        const bool acceptedInstaller = name.rfind("FirewallMigrationTool-Setup-", 0) == 0
+#ifdef FWMIGRATE_TEST_UPDATE_FIXTURE
+            || name.rfind("FirewallMigrationTool-Acceptance-Setup-", 0) == 0
+#endif
+            ;
+        if (acceptedInstaller && name.size() > 4 &&
             name.substr(name.size() - 4) == ".exe" && IsSafeReleaseSegment(name)) {
             installerName = name;
             installerSize = asset.GetInt("size", 0);
@@ -1581,6 +1794,8 @@ bool CheckNativeRelease(AppState& app, JsonValue& result) {
     const bool newer = IsNewerVersionNative(latest, current);
     const bool installable = newer && !installerName.empty() && sumsFound && signatureFound && installerSize > 0 &&
         static_cast<uint64_t>(installerSize) <= kMaxInstallerBytes;
+    if (newer && !installable) error = "The latest release is missing a valid installer, checksum manifest, or signature asset.";
+    RecordDiagnosticEvent(installable ? "update_metadata_installable" : "update_metadata_checked");
     {
         std::lock_guard<std::mutex> guard(app.update_mutex);
         if (app.update_latest_version != latest || app.update_installer_name != installerName) app.update_attempt_id.clear();
@@ -1628,6 +1843,27 @@ std::string FindManifestDigest(const std::string& manifest, const std::string& f
 
 bool DownloadNativeAsset(AppState& app, const std::string& path, const fs::path& target,
     uint64_t expectedSize, uint64_t& finalSize) {
+#ifdef FWMIGRATE_TEST_UPDATE_FIXTURE
+    std::string bytes;
+    if (app.update_cancelled.load() || !ReadUpdateFixtureFile(path, static_cast<size_t>(kMaxInstallerBytes), bytes) ||
+        (expectedSize && bytes.size() != expectedSize)) return false;
+    const fs::path partial = target.wstring() + L".part";
+    std::ofstream output(partial, std::ios::binary | std::ios::trunc);
+    if (!output) return false;
+    constexpr size_t kChunkBytes = 1024 * 1024;
+    for (size_t offset = 0; offset < bytes.size(); offset += kChunkBytes) {
+        if (app.update_cancelled.load()) { output.close(); DeleteFileW(partial.c_str()); return false; }
+        const size_t count = (std::min)(kChunkBytes, bytes.size() - offset);
+        output.write(bytes.data() + offset, static_cast<std::streamsize>(count));
+        if (!output) { output.close(); DeleteFileW(partial.c_str()); return false; }
+        PostUpdateProgress(app, "downloading", offset + count, bytes.size());
+    }
+    output.flush();
+    if (!output) { output.close(); DeleteFileW(partial.c_str()); return false; }
+    output.close();
+    finalSize = bytes.size();
+    return MoveFileExW(partial.c_str(), target.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH) != FALSE;
+#else
     const fs::path partial = target.wstring() + L".part";
     for (int attempt = 0; attempt < 3 && !app.update_cancelled.load(); ++attempt) {
         uint64_t offset = 0;
@@ -1710,6 +1946,7 @@ bool DownloadNativeAsset(AppState& app, const std::string& path, const fs::path&
         if (app.update_cancelled.load()) break;
     }
     return false;
+#endif
 }
 
 bool VerifyAuthenticode(const fs::path& file) {
@@ -1780,6 +2017,7 @@ std::string NewUpdateAttemptId() {
 }
 
 bool DownloadNativeUpdate(AppState& app, JsonValue& result, std::string& error) {
+    RecordDiagnosticEvent("update_stage_start");
     std::string installerPath, sumsPath, installerName, version, attemptId;
     uint64_t expectedSize = 0;
     {
@@ -1797,22 +2035,37 @@ bool DownloadNativeUpdate(AppState& app, JsonValue& result, std::string& error) 
         }
     }
     if (attemptId.size() != 32) { error = "Could not create a secure update attempt ID."; return false; }
-    wchar_t local[MAX_PATH] = {};
-    DWORD localLength = GetEnvironmentVariableW(L"LOCALAPPDATA", local, MAX_PATH);
-    if (!localLength || localLength >= MAX_PATH) { error = "The per-user update staging directory is unavailable."; return false; }
-    fs::path attemptDir = fs::path(local) / L"FirewallMigrationTool" / L"updates" / Utf8ToWide(attemptId);
+    fs::path attemptDir = GetAppDataDir() / L"updates" / Utf8ToWide(attemptId);
     std::error_code ec;
     fs::create_directories(attemptDir, ec);
     if (ec) { error = "Could not create the update staging directory."; return false; }
 
     PostUpdateProgress(app, "verifying", 0, 0, "Checking release manifest signature…");
     std::string manifest;
-    if (!NativeUpdateGet(sumsPath, kMaxChecksumManifestBytes, manifest)) { error = "Could not download the release checksum manifest."; return false; }
+    DWORD status = 0, requestError = 0;
+    if (!NativeUpdateGet(sumsPath, kMaxChecksumManifestBytes, manifest, &status, &requestError)) {
+        error = NativeRequestFailure("Checksum manifest download", status, requestError);
+        RecordDiagnosticEvent("update_manifest_download_failed", status ? status : requestError);
+        return false;
+    }
     std::string manifestSignature;
-    if (!NativeUpdateGet(sumsPath + ".sig", 8192, manifestSignature)) { error = "Could not download the release manifest signature."; return false; }
-    if (!VerifySignedUpdateManifest(manifest, manifestSignature)) { error = "The release manifest signature is invalid or untrusted."; return false; }
+    status = requestError = 0;
+    if (!NativeUpdateGet(sumsPath + ".sig", 8192, manifestSignature, &status, &requestError)) {
+        error = NativeRequestFailure("Manifest signature download", status, requestError);
+        RecordDiagnosticEvent("update_signature_download_failed", status ? status : requestError);
+        return false;
+    }
+    if (!VerifySignedUpdateManifest(manifest, manifestSignature)) {
+        error = "The release manifest signature is invalid or untrusted.";
+        RecordDiagnosticEvent("update_signature_rejected");
+        return false;
+    }
     std::string expected = FindManifestDigest(manifest, installerName);
-    if (expected.empty()) { error = "The release checksum manifest does not contain the installer."; return false; }
+    if (expected.empty()) {
+        error = "The release checksum manifest does not contain the installer.";
+        RecordDiagnosticEvent("update_manifest_missing_asset");
+        return false;
+    }
     if (!WriteTextFileUtf8(attemptDir / L"SHA256SUMS.txt", manifest)) {
         error = "Could not persist the release checksum manifest.";
         return false;
@@ -1830,8 +2083,16 @@ bool DownloadNativeUpdate(AppState& app, JsonValue& result, std::string& error) 
         return false;
     }
     PostUpdateProgress(app, "verifying", received, received, "Verifying installer checksum and signature…");
-    if (!VerifyFileSha256(installer, expected)) { error = "Installer SHA-256 verification failed."; return false; }
-    if (!VerifyAuthenticode(installer)) { error = "Installer Authenticode signature is invalid or from an untrusted publisher."; return false; }
+    if (!VerifyFileSha256(installer, expected)) {
+        error = "Installer SHA-256 verification failed.";
+        RecordDiagnosticEvent("update_checksum_rejected");
+        return false;
+    }
+    if (!VerifyAuthenticode(installer)) {
+        error = "Installer Authenticode signature is invalid or from an untrusted publisher.";
+        RecordDiagnosticEvent("update_authenticode_rejected");
+        return false;
+    }
 
     JsonValue record = JsonValue::MakeObject();
     record.obj_val["schema_version"] = JsonValue::MakeInt(1);
@@ -1849,6 +2110,7 @@ bool DownloadNativeUpdate(AppState& app, JsonValue& result, std::string& error) 
     result.obj_val["attempt_id"] = JsonValue::MakeString(attemptId);
     result.obj_val["message"] = JsonValue::MakeString("The update is verified and ready to install.");
     PostUpdateProgress(app, "ready", received, received, "Update verified and ready to install.");
+    RecordDiagnosticEvent("update_staged");
     return true;
 }
 
@@ -1876,12 +2138,13 @@ bool StartNativeUpdateWork(AppState& app, int64_t callId, bool download) {
             }
         } else {
             result.payload = JsonValue::MakeObject();
-            if (!CheckNativeRelease(app, result.payload)) {
+            std::string error;
+            if (!CheckNativeRelease(app, result.payload, error)) {
                 result.payload.obj_val["mode"] = JsonValue::MakeString("desktop");
                 result.payload.obj_val["checked"] = JsonValue::MakeBool(false);
                 result.payload.obj_val["update_available"] = JsonValue::MakeBool(false);
                 result.payload.obj_val["can_auto_install"] = JsonValue::MakeBool(false);
-                result.payload.obj_val["error"] = JsonValue::MakeString("Could not read trusted release metadata.");
+                result.payload.obj_val["error"] = JsonValue::MakeString(error);
             }
             result.ok = true;
         }
@@ -1896,10 +2159,7 @@ bool StartNativeUpdateWork(AppState& app, int64_t callId, bool download) {
 }
 
 bool LaunchPendingUpdateRecovery() {
-    wchar_t local[MAX_PATH] = {};
-    DWORD localLength = GetEnvironmentVariableW(L"LOCALAPPDATA", local, MAX_PATH);
-    if (!localLength || localLength >= MAX_PATH) return false;
-    const fs::path updates = fs::path(local) / L"FirewallMigrationTool" / L"updates";
+    const fs::path updates = GetAppDataDir() / L"updates";
     std::error_code ec;
     if (!fs::is_directory(updates, ec)) return false;
     for (const auto& entry : fs::directory_iterator(updates, ec)) {
@@ -1931,7 +2191,7 @@ bool LaunchPendingUpdateRecovery() {
         const fs::path helper = entry.path() / L"FirewallMigrationToolUpdater.exe";
         if (!CopyFileW((GetExeDir() / L"FirewallMigrationToolUpdater.exe").c_str(), helper.c_str(), FALSE) &&
             GetLastError() != ERROR_FILE_EXISTS) continue;
-        const std::wstring eventName = L"Local\\FirewallMigrationToolUpdaterRecovery_" + attemptId;
+        const std::wstring eventName = std::wstring(kUpdaterRecoveryEventPrefix) + attemptId;
         HANDLE event = CreateEventW(nullptr, TRUE, FALSE, eventName.c_str());
         if (!event) continue;
         std::wstring cmd = L"\"" + helper.wstring() + L"\" --attempt-id " + attemptId +
@@ -3075,11 +3335,7 @@ void ProcessBridgeMessage(AppState& app, const std::string& utf8Msg) {
             ResolveJsBridgeCall(app, callId, false, JsonValue::MakeString("Invalid or overlapping update handoff"));
             return;
         }
-        wchar_t localAppData[MAX_PATH] = {};
-        DWORD n = GetEnvironmentVariableW(L"LOCALAPPDATA", localAppData, MAX_PATH);
-        fs::path updates = n > 0 && n < MAX_PATH
-            ? fs::path(localAppData) / L"FirewallMigrationTool" / L"updates"
-            : fs::path();
+        fs::path updates = GetAppDataDir() / L"updates";
         fs::path attemptDir = updates / Utf8ToWide(attemptId);
         std::string recordText;
         JsonValue record;
@@ -3094,7 +3350,7 @@ void ProcessBridgeMessage(AppState& app, const std::string& utf8Msg) {
             ResolveJsBridgeCall(app, callId, false, JsonValue::MakeString("Could not stage the native update helper"));
             return;
         }
-        std::wstring eventName = L"Local\\FirewallMigrationToolUpdaterReady_" + Utf8ToWide(attemptId);
+        std::wstring eventName = std::wstring(kUpdaterReadyEventPrefix) + Utf8ToWide(attemptId);
         HANDLE readyEvent = CreateEventW(nullptr, TRUE, FALSE, eventName.c_str());
         if (!readyEvent) {
             ResolveJsBridgeCall(app, callId, false, JsonValue::MakeString("Could not prepare native update handoff"));
@@ -3107,12 +3363,14 @@ void ProcessBridgeMessage(AppState& app, const std::string& utf8Msg) {
         si.cb = sizeof(si);
         PROCESS_INFORMATION pi{};
         if (!CreateProcessW(stagedHelper.c_str(), cmdBuf.data(), nullptr, nullptr, FALSE, CREATE_NEW_PROCESS_GROUP, nullptr, attemptDir.c_str(), &si, &pi)) {
+            RecordDiagnosticEvent("update_handoff_start_failed");
             CloseHandle(readyEvent);
             ResolveJsBridgeCall(app, callId, false, JsonValue::MakeString("Could not start the native updater"));
             return;
         }
         CloseHandle(pi.hThread);
         CloseHandle(pi.hProcess);
+        RecordDiagnosticEvent("update_handoff_started");
         app.update_handoff_pending = true;
         std::thread([&app, readyEvent, callId]() {
             DWORD wait = WaitForSingleObject(readyEvent, 15000);
@@ -3206,18 +3464,28 @@ void InitializeWebView2(AppState& app) {
             RecordStartupEvent("webview_environment_ready");
 
             if (app.browser_process_exited_event) {
-                Microsoft::WRL::ComPtr<ICoreWebView2Environment5> environment5;
-                if (SUCCEEDED(app.webview_env->QueryInterface(IID_PPV_ARGS(&environment5)))) {
-                    auto* browserExitHandler = ComCallback<ICoreWebView2BrowserProcessExitedEventHandler,
-                        ICoreWebView2Environment*, ICoreWebView2BrowserProcessExitedEventArgs*>::Create(
-                        [&app](ICoreWebView2Environment*, ICoreWebView2BrowserProcessExitedEventArgs*) {
-                            if (app.browser_process_exited_event) SetEvent(app.browser_process_exited_event);
-                        });
-                    EventRegistrationToken browserExitToken{};
-                    if (SUCCEEDED(environment5->add_BrowserProcessExited(browserExitHandler, &browserExitToken))) {
-                        app.browser_process_exit_registered = true;
+                if (SUCCEEDED(app.webview_env->QueryInterface(IID_PPV_ARGS(&app.webview_env5)))) {
+                    HANDLE callbackEvent = nullptr;
+                    if (DuplicateHandle(GetCurrentProcess(), app.browser_process_exited_event,
+                        GetCurrentProcess(), &callbackEvent, 0, FALSE, DUPLICATE_SAME_ACCESS)) {
+                        std::shared_ptr<BrowserExitEventHandle> eventRef;
+                        try {
+                            eventRef = std::make_shared<BrowserExitEventHandle>(callbackEvent);
+                        } catch (...) {
+                            CloseHandle(callbackEvent);
+                        }
+                        if (eventRef) {
+                            auto* browserExitHandler = ComCallback<ICoreWebView2BrowserProcessExitedEventHandler,
+                                ICoreWebView2Environment*, ICoreWebView2BrowserProcessExitedEventArgs*>::Create(
+                                [eventRef](ICoreWebView2Environment*, ICoreWebView2BrowserProcessExitedEventArgs*) {
+                                    if (eventRef->handle) SetEvent(eventRef->handle);
+                                });
+                            if (SUCCEEDED(app.webview_env5->add_BrowserProcessExited(browserExitHandler, &app.browser_process_exit_token))) {
+                                app.browser_process_exit_registered = true;
+                            }
+                            browserExitHandler->Release();
+                        }
                     }
-                    browserExitHandler->Release();
                 }
             }
 
@@ -3521,8 +3789,8 @@ void NotifyNativeTask(AppState& app, const NativeTaskEvent& event) {
     Shell_NotifyIconW(NIM_MODIFY, &notification);
 }
 
-void ShowAndFocusMainWindow(AppState& app) {
-    if (!app.hwnd) return;
+bool ShowAndFocusMainWindow(AppState& app) {
+    if (!app.hwnd || app.shutdown_started || !IsWindow(app.hwnd)) return false;
     if (app.webview_ctrl) {
         app.webview_ctrl->put_IsVisible(TRUE);
     }
@@ -3532,6 +3800,36 @@ void ShowAndFocusMainWindow(AppState& app) {
     }
     ResizeWebViewToClient(app);
     SetForegroundWindow(app.hwnd);
+    return IsWindowVisible(app.hwnd) != FALSE;
+}
+
+bool IsCurrentLauncherWindow(HWND hwnd) {
+    if (!hwnd || !IsWindow(hwnd)) return false;
+    DWORD processId = 0;
+    GetWindowThreadProcessId(hwnd, &processId);
+    if (!processId || processId == GetCurrentProcessId()) return false;
+    HANDLE process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, processId);
+    if (!process) return false;
+    std::wstring imagePath(32768, L'\0');
+    DWORD length = static_cast<DWORD>(imagePath.size());
+    const bool queried = QueryFullProcessImageNameW(process, 0, imagePath.data(), &length) != FALSE;
+    CloseHandle(process);
+    if (!queried || length == 0) return false;
+    imagePath.resize(length);
+    std::wstring currentPath(32768, L'\0');
+    const DWORD currentLength = GetModuleFileNameW(nullptr, currentPath.data(), static_cast<DWORD>(currentPath.size()));
+    if (!currentLength || currentLength >= currentPath.size()) return false;
+    currentPath.resize(currentLength);
+    return _wcsicmp(imagePath.c_str(), currentPath.c_str()) == 0;
+}
+
+bool TryActivatePrimaryWindow() {
+    HWND existing = FindWindowW(kWindowClassName, nullptr);
+    if (!IsCurrentLauncherWindow(existing)) return false;
+    DWORD_PTR acknowledgement = 0;
+    const LRESULT sent = SendMessageTimeoutW(existing, WM_APP_SHOW_WINDOW, 0, 0,
+        SMTO_ABORTIFHUNG | SMTO_BLOCK, 100, &acknowledgement);
+    return sent != 0 && acknowledgement == 1;
 }
 
 void HideToTrayAndReset(AppState& app) {
@@ -3560,6 +3858,31 @@ void ShowTrayContextMenu(AppState& app) {
     TrackPopupMenu(menu, TPM_RIGHTBUTTON | TPM_BOTTOMALIGN, pt.x, pt.y, 0, app.hwnd, nullptr);
     PostMessageW(app.hwnd, WM_NULL, 0, 0);
     DestroyMenu(menu);
+}
+
+void CompleteWebViewProfileCleanup(AppState& app, DWORD browserExitResult) {
+    if (browserExitResult == WAIT_TIMEOUT) RecordStartupEvent("webview_profile_cleanup_timed_out");
+    else if (browserExitResult != WAIT_OBJECT_0) RecordStartupEvent("webview_browser_exit_wait_failed");
+
+    if (app.webview_env5 && app.browser_process_exit_registered) {
+        const HRESULT hr = app.webview_env5->remove_BrowserProcessExited(app.browser_process_exit_token);
+        RecordStartupEvent(SUCCEEDED(hr) ? "webview_exit_handler_removed" : "webview_exit_handler_remove_failed");
+        app.browser_process_exit_registered = false;
+    }
+    app.webview_env5.Reset();
+    if (app.webview_env) {
+        app.webview_env->Release();
+        app.webview_env = nullptr;
+    }
+
+    if (!app.webview_user_data_dir.empty()) {
+        std::error_code ec;
+        fs::remove_all(app.webview_user_data_dir, ec);
+        const bool remains = fs::exists(app.webview_user_data_dir, ec);
+        if (!ec && !remains) RecordStartupEvent("webview_profile_cleanup_complete");
+        else RecordStartupEvent("webview_profile_cleanup_failed");
+    }
+    app.webview_cleanup_completed = true;
 }
 
 LRESULT CALLBACK MainWndProc(HWND hwnd, UINT msg, WPARAM wparam, LPARAM lparam) {
@@ -3777,6 +4100,7 @@ LRESULT CALLBACK MainWndProc(HWND hwnd, UINT msg, WPARAM wparam, LPARAM lparam) 
             if (result && app) {
                 app->update_handoff_pending = false;
                 if (result->second) {
+                    RecordDiagnosticEvent("update_handoff_acknowledged");
                     JsonValue payload = JsonValue::MakeObject();
                     payload.obj_val["ok"] = JsonValue::MakeBool(true);
                     payload.obj_val["message"] = JsonValue::MakeString("Closing Firewall Migration Tool…");
@@ -3784,6 +4108,7 @@ LRESULT CALLBACK MainWndProc(HWND hwnd, UINT msg, WPARAM wparam, LPARAM lparam) 
                     app->force_quit = true;
                     PostMessageW(hwnd, WM_CLOSE, 0, 0);
                 } else {
+                    RecordDiagnosticEvent("update_handoff_failed");
                     ResolveJsBridgeCall(*app, result->first, false, JsonValue::MakeString("Native updater did not acknowledge startup. The app is still running."));
                 }
             }
@@ -3791,9 +4116,11 @@ LRESULT CALLBACK MainWndProc(HWND hwnd, UINT msg, WPARAM wparam, LPARAM lparam) 
             return 0;
         }
         case WM_APP_SHOW_WINDOW:
-            if (app) {
-                ShowAndFocusMainWindow(*app);
+            if (app && ShowAndFocusMainWindow(*app)) {
+                RecordDiagnosticEvent("activation_acknowledged");
+                return 1;
             }
+            RecordDiagnosticEvent("activation_rejected");
             return 0;
         case WM_APP_TRAY_ICON: {
             if (!app) return 0;
@@ -3867,33 +4194,26 @@ LRESULT CALLBACK MainWndProc(HWND hwnd, UINT msg, WPARAM wparam, LPARAM lparam) 
                     app->webview_ctrl->Release();
                     app->webview_ctrl = nullptr;
                 }
-                if (app->webview_env) {
-                    app->webview_env->Release();
-                    app->webview_env = nullptr;
-                }
                 if (app->browser_process_exit_registered && app->browser_process_exited_event) {
-                    app->profile_cleanup_deferred = true;
-                    const fs::path profilePath = app->webview_user_data_dir;
                     const HANDLE browserExited = app->browser_process_exited_event;
                     const DWORD mainThreadId = GetCurrentThreadId();
                     try {
                         app->browser_profile_cleanup_thread = std::thread(
-                            [profilePath, browserExited, mainThreadId]() {
-                                const DWORD result = WaitForSingleObject(browserExited, 10'000);
-                                if (result == WAIT_OBJECT_0) {
-                                    std::error_code ec;
-                                    fs::remove_all(profilePath, ec);
-                                    RecordStartupEvent(ec ? "webview_profile_cleanup_failed" : "webview_profile_cleanup_complete");
-                                } else {
-                                    RecordStartupEvent("webview_profile_cleanup_timed_out");
+                            [app, browserExited, mainThreadId]() {
+                                // Keep the environment and its event registration alive
+                                // while the UI thread pumps the STA for BrowserProcessExited.
+                                const DWORD result = WaitForSingleObject(browserExited, kWebViewShutdownWaitMs);
+                                app->browser_profile_exit_wait_result.store(result);
+                                if (!PostThreadMessageW(mainThreadId, WM_APP_WEBVIEW_PROFILE_EXIT, result, 0)) {
+                                    PostThreadMessageW(mainThreadId, WM_QUIT, 0, 0);
                                 }
-                                PostThreadMessageW(mainThreadId, WM_QUIT, 0, 0);
                             });
                     } catch (...) {
                         RecordStartupEvent("webview_profile_cleanup_worker_failed");
                         PostQuitMessage(0);
                     }
                 } else {
+                    app->browser_profile_exit_wait_result.store(WAIT_FAILED);
                     PostQuitMessage(0);
                 }
                 return 0;
@@ -3962,7 +4282,7 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int) {
     }
     if (argv) LocalFree(argv);
 
-    HANDLE updateMutex = OpenMutexW(SYNCHRONIZE | MUTEX_MODIFY_STATE, FALSE, L"Local\\FirewallMigrationTool_UpdateInProgress");
+    HANDLE updateMutex = OpenMutexW(SYNCHRONIZE | MUTEX_MODIFY_STATE, FALSE, kUpdateMutexName);
     if (updateMutex && renderEventName.empty()) {
         const DWORD updateWait = WaitForSingleObject(updateMutex, 5 * 60 * 1000);
         if (updateWait == WAIT_OBJECT_0 || updateWait == WAIT_ABANDONED) ReleaseMutex(updateMutex);
@@ -4006,16 +4326,39 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int) {
         return 0;
     }
 
-    HANDLE singleInstanceMutex = CreateMutexW(nullptr, FALSE, FWMIGRATE_SINGLE_INSTANCE_MUTEX);
-    if (singleInstanceMutex && GetLastError() == ERROR_ALREADY_EXISTS) {
-        HWND existing = FindWindowW(kWindowClassName, nullptr);
-        if (existing) {
-            PostMessageW(existing, WM_APP_SHOW_WINDOW, 0, 0);
+    HANDLE singleInstanceMutex = nullptr;
+    bool primaryInstance = false;
+    for (int attempt = 0; attempt < 50; ++attempt) {
+        singleInstanceMutex = CreateMutexW(nullptr, TRUE, FWMIGRATE_SINGLE_INSTANCE_MUTEX);
+        if (!singleInstanceMutex) {
+            RecordDiagnosticEvent("single_instance_mutex_failed");
+            MessageBoxW(nullptr, L"Firewall Migration Tool could not establish its single-instance lock.",
+                kWindowTitle, MB_OK | MB_ICONERROR);
+            CoUninitialize();
+            return 1;
+        }
+        if (GetLastError() != ERROR_ALREADY_EXISTS) {
+            primaryInstance = true;
+            break;
         }
         CloseHandle(singleInstanceMutex);
+        singleInstanceMutex = nullptr;
+        if (TryActivatePrimaryWindow()) {
+            RecordDiagnosticEvent("activation_acknowledged");
+            CoUninitialize();
+            return 0;
+        }
+        Sleep(100);
+    }
+    if (!primaryInstance) {
+        RecordDiagnosticEvent("activation_timeout");
+        MessageBoxW(nullptr,
+            L"Firewall Migration Tool is still starting or closing. Wait a moment, then try again.",
+            kWindowTitle, MB_OK | MB_ICONINFORMATION);
         CoUninitialize();
         return 0;
     }
+    RecordDiagnosticEvent("single_instance_primary_acquired");
 
     app.window_state = LoadWindowState();
 
@@ -4128,7 +4471,13 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int) {
     InitializeWebView2(app);
 
     MSG msg{};
-    while (GetMessageW(&msg, nullptr, 0, 0) > 0) {
+    BOOL messageResult = 0;
+    while ((messageResult = GetMessageW(&msg, nullptr, 0, 0)) > 0) {
+        if (!msg.hwnd && msg.message == WM_APP_WEBVIEW_PROFILE_EXIT) {
+            CompleteWebViewProfileCleanup(app, static_cast<DWORD>(msg.wParam));
+            PostQuitMessage(0);
+            continue;
+        }
         TranslateMessage(&msg);
         DispatchMessageW(&msg);
     }
@@ -4137,10 +4486,8 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int) {
     if (app.browser_profile_cleanup_thread.joinable()) {
         app.browser_profile_cleanup_thread.join();
     }
-    if (!app.profile_cleanup_deferred && !app.webview_user_data_dir.empty()) {
-        std::error_code ec;
-        fs::remove_all(app.webview_user_data_dir, ec);
-    }
+    if (!app.webview_cleanup_completed)
+        CompleteWebViewProfileCleanup(app, app.browser_profile_exit_wait_result.load());
     if (app.browser_process_exited_event) {
         CloseHandle(app.browser_process_exited_event);
         app.browser_process_exited_event = nullptr;

@@ -1,5 +1,8 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
+import { runInNewContext } from 'node:vm'
+import { fileURLToPath } from 'node:url'
 import { buildColorTheme, contrastRatio, DEFAULT_COLOR, hexToHsv, hsvToHex, normalizeHex } from '../src/styles/themeColor.ts'
 
 test('default workspace color matches the default blue primary theme', () => {
@@ -45,4 +48,23 @@ test('custom themes keep readable text and buttons for bright, dark, and saturat
       for (const semantic of ['--danger', '--warning', '--success', '--terminal-error', '--terminal-success']) assert.equal(theme[semantic], undefined)
     }
   }
+})
+
+test('early theme bootstrap applies valid saved preference and falls back safely', () => {
+  const script = readFileSync(fileURLToPath(new URL('../public/theme-init.js', import.meta.url)), 'utf8')
+  const makeDocument = () => {
+    const meta = { content: 'light' }
+    const document = { documentElement: { dataset: {} }, querySelector: () => meta }
+    return { document, meta }
+  }
+  for (const [stored, expected] of [['dark', 'dark'], ['light', 'light'], ['invalid', 'light'], [null, 'light']]) {
+    const { document, meta } = makeDocument()
+    runInNewContext(script, { document, localStorage: { getItem: () => stored } })
+    assert.equal(document.documentElement.dataset.theme, expected)
+    assert.equal(meta.content, expected)
+  }
+  const blocked = makeDocument()
+  runInNewContext(script, { document: blocked.document, localStorage: { getItem() { throw new Error('blocked') } } })
+  assert.equal(blocked.document.documentElement.dataset.theme, 'light')
+  assert.equal(blocked.meta.content, 'light')
 })

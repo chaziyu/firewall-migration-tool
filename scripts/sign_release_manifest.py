@@ -76,7 +76,7 @@ def verify_update_package(
 def main() -> None:
     key = os.environ.get("UPDATE_MANIFEST_PRIVATE_KEY_PEM", "").encode("utf-8")
     if not key:
-        raise SystemExit("Missing required UPDATE_MANIFEST_PRIVATE_KEY_PEM GitHub Actions secret.")
+        raise SystemExit("Missing UPDATE_MANIFEST_PRIVATE_KEY_PEM input. Check the UPDATE_MANIFEST_PRIVATE_KEY_PEM_V2 Actions secret.")
     manifest_path = ROOT / "installer/SHA256SUMS.txt"
     manifest = manifest_path.read_bytes()
     signature = sign_manifest(manifest, key)

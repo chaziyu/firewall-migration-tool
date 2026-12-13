@@ -44,7 +44,11 @@
   top: 0;
   right: 0;
   bottom: 0;
-  width: 6px;
+  width: 12px;
+  border: 0;
+  padding: 0;
+  background: transparent;
+  color: transparent;
   cursor: col-resize;
   touch-action: none;
 }
@@ -69,6 +73,30 @@
 .sortableTh:hover {
   color: var(--text-heading);
   background: var(--surface-hover);
+}
+
+.sortButton {
+  width: 100%;
+  min-height: 24px;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  max-width: calc(100% - 6px);
+  border: 0;
+  padding: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  letter-spacing: inherit;
+  text-align: left;
+  text-transform: inherit;
+  cursor: pointer;
+}
+
+.sortButton:focus-visible,
+.resizeHandle:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: -2px;
 }
 
 .singleLineRow {
@@ -147,6 +175,7 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+  user-select: text;
 }
 
 .identityBtn:hover {

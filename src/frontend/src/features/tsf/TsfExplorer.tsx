@@ -45,6 +45,7 @@ export function TsfExplorer({
   const [searching, setSearching] = useState(false)
   const [searchError, setSearchError] = useState<string | null>(null)
   const [searchResults, setSearchResults] = useState<TsfSearchResult[] | null>(null)
+  const [resultsQuery, setResultsQuery] = useState('')
   const [resultsMode, setResultsMode] = useState<SearchMode>('filename')
   const [viewMode, setViewMode] = useState<'viewer' | 'results'>('viewer')
 
@@ -68,9 +69,18 @@ export function TsfExplorer({
   const [inFileQuery, setInFileQuery] = useState('')
   const [inFileMatches, setInFileMatches] = useState<{ line_number: number; line_text: string }[] | null>(null)
   const [inFileSearching, setInFileSearching] = useState(false)
+  const [inFileError, setInFileError] = useState<string | null>(null)
+  const [inFileVisibleCount, setInFileVisibleCount] = useState(50)
 
   const jumpRowRef = useRef<HTMLDivElement | null>(null)
   const fileReqRef = useRef(0)
+  const searchReqRef = useRef(0)
+  const inFileSearchReqRef = useRef(0)
+  const searchAbortRef = useRef<AbortController | null>(null)
+  const searchingRef = useRef(false)
+  const activeSearchKeyRef = useRef<string | null>(null)
+  const inFileAbortRef = useRef<AbortController | null>(null)
+  const activeInFileSearchKeyRef = useRef<string | null>(null)
 
   const loadDirectory = useCallback(async (dirPath: string) => {
     setDirLoading((prev) => ({ ...prev, [dirPath]: true }))
@@ -133,6 +143,23 @@ export function TsfExplorer({
 
   const openFile = useCallback(async (relPath: string, page = 0, jumpLine = 0) => {
     const reqId = ++fileReqRef.current
+    searchAbortRef.current?.abort()
+    searchAbortRef.current = null
+    searchReqRef.current += 1
+    searchingRef.current = false
+    activeSearchKeyRef.current = null
+    setSearching(false)
+    inFileAbortRef.current?.abort()
+    inFileAbortRef.current = null
+    inFileSearchReqRef.current += 1
+    activeInFileSearchKeyRef.current = null
+    setInFileSearching(false)
+    setInFileError(null)
+    if (relPath !== selectedPath || jumpLine === 0) {
+      setInFileQuery('')
+      setInFileMatches(null)
+      setInFileVisibleCount(50)
+    }
     setSelectedPath(relPath)
     setViewMode('viewer')
     setFileLoading(true)
@@ -154,7 +181,7 @@ export function TsfExplorer({
     } finally {
       if (reqId === fileReqRef.current) setFileLoading(false)
     }
-  }, [session.sessionId])
+  }, [selectedPath, session.sessionId])
 
   const toggleDir = useCallback((dirPath: string) => {
     setExpandedDirs((prev) => {
@@ -168,19 +195,34 @@ export function TsfExplorer({
 
   const runSearch = useCallback(async () => {
     const trimmed = query.trim()
-    if (!trimmed) return
+    const searchKey = `${session.sessionId}:${searchMode}:${trimmed}`
+    if (!trimmed || (searchingRef.current && activeSearchKeyRef.current === searchKey)) return
+    searchingRef.current = true
+    searchAbortRef.current?.abort()
+    const controller = new AbortController()
+    searchAbortRef.current = controller
+    const reqId = ++searchReqRef.current
+    activeSearchKeyRef.current = searchKey
     setSearching(true)
     setSearchError(null)
+    setSearchResults(null)
+    setResultsQuery(trimmed)
     setViewMode('results')
     try {
-      const res = await searchTsf(session.sessionId, searchMode, trimmed)
+      const res = await searchTsf(session.sessionId, searchMode, trimmed, controller.signal)
+      if (reqId !== searchReqRef.current || controller.signal.aborted) return
       setResultsMode(res.mode)
       setSearchResults(res.results)
     } catch (cause) {
+      if (reqId !== searchReqRef.current || controller.signal.aborted) return
       setSearchError(cause instanceof Error ? cause.message : 'TSF search failed.')
-      setSearchResults([])
     } finally {
-      setSearching(false)
+      if (reqId === searchReqRef.current) {
+        searchAbortRef.current = null
+        searchingRef.current = false
+        activeSearchKeyRef.current = null
+        setSearching(false)
+      }
     }
   }, [query, searchMode, session.sessionId])
 
@@ -205,23 +247,87 @@ export function TsfExplorer({
 
   const runInFileSearch = useCallback(async () => {
     if (!fileData?.rel_path || !inFileQuery.trim()) return
+    const searchKey = `${session.sessionId}:${fileData.rel_path}:${inFileQuery.trim()}`
+    if (activeInFileSearchKeyRef.current === searchKey) return
+    inFileAbortRef.current?.abort()
+    const controller = new AbortController()
+    inFileAbortRef.current = controller
+    const reqId = ++inFileSearchReqRef.current
+    activeInFileSearchKeyRef.current = searchKey
+    const path = fileData.rel_path
+    const trimmed = inFileQuery.trim()
     setInFileSearching(true)
+    setInFileError(null)
+    setInFileMatches(null)
+    setInFileVisibleCount(50)
     try {
-      const res = await searchInsideTsfFile(session.sessionId, fileData.rel_path, inFileQuery.trim())
+      const res = await searchInsideTsfFile(session.sessionId, path, trimmed, 200, controller.signal)
+      if (reqId !== inFileSearchReqRef.current || controller.signal.aborted || path !== selectedPath) return
       setInFileMatches(res.matches)
-    } catch {
-      setInFileMatches([])
+    } catch (cause) {
+      if (reqId !== inFileSearchReqRef.current || controller.signal.aborted || path !== selectedPath) return
+      setInFileError(cause instanceof Error ? cause.message : 'Search inside file failed.')
     } finally {
-      setInFileSearching(false)
+      if (reqId === inFileSearchReqRef.current) {
+        inFileAbortRef.current = null
+        activeInFileSearchKeyRef.current = null
+        setInFileSearching(false)
+      }
     }
-  }, [fileData?.rel_path, inFileQuery, session.sessionId])
+  }, [fileData?.rel_path, inFileQuery, selectedPath, session.sessionId])
 
   const clearSearch = useCallback(() => {
+    searchAbortRef.current?.abort()
+    searchAbortRef.current = null
+    searchReqRef.current += 1
+    searchingRef.current = false
+    activeSearchKeyRef.current = null
+    setSearching(false)
     setQuery('')
     setSearchResults(null)
     setSearchError(null)
+    setResultsQuery('')
     setViewMode('viewer')
   }, [])
+
+  const clearInFileSearch = useCallback(() => {
+    inFileAbortRef.current?.abort()
+    inFileAbortRef.current = null
+    inFileSearchReqRef.current += 1
+    activeInFileSearchKeyRef.current = null
+    setInFileSearching(false)
+    setInFileError(null)
+    setInFileQuery('')
+    setInFileMatches(null)
+    setInFileVisibleCount(50)
+  }, [])
+
+  useEffect(() => {
+    return () => {
+      searchAbortRef.current?.abort()
+      inFileAbortRef.current?.abort()
+      fileReqRef.current += 1
+      searchReqRef.current += 1
+      searchingRef.current = false
+      activeSearchKeyRef.current = null
+      activeInFileSearchKeyRef.current = null
+      inFileSearchReqRef.current += 1
+    }
+  }, [session.sessionId])
+
+  useEffect(() => {
+    searchAbortRef.current?.abort()
+    searchAbortRef.current = null
+    searchingRef.current = false
+    activeSearchKeyRef.current = null
+    setSearching(false)
+    return () => {
+      searchAbortRef.current?.abort()
+      searchAbortRef.current = null
+      searchReqRef.current += 1
+      activeSearchKeyRef.current = null
+    }
+  }, [searchMode, session.sessionId])
 
   const handleDownload = useCallback(async (relPath: string) => {
     setDownloading(true)
@@ -393,7 +499,7 @@ export function TsfExplorer({
             }
             onChange={(event) => setQuery(event.target.value)}
             onKeyDown={(event) => {
-              if (event.key === 'Enter') {
+              if (event.key === 'Enter' && !event.nativeEvent.isComposing && event.nativeEvent.keyCode !== 229) {
                 event.preventDefault()
                 void runSearch()
               }
@@ -402,7 +508,7 @@ export function TsfExplorer({
           <Button type="button" onClick={() => void runSearch()} disabled={searching || !query.trim()}>
             {searching ? 'Searching…' : 'Search'}
           </Button>
-          {searchResults !== null && (
+          {(searchResults !== null || searching || searchError !== null) && (
             <Button type="button" className="text-button" onClick={clearSearch}>
               Clear
             </Button>
@@ -437,14 +543,14 @@ export function TsfExplorer({
         )}
 
         <div className="tsf-viewer-pane" aria-label="TSF file viewer">
-          {viewMode === 'results' && searchResults !== null ? (
+          {viewMode === 'results' ? (
             <>
               <div className="tsf-viewer-header">
                 <div>
                   <div className="tsf-viewer-path">
-                    Search Results ({resultsMode}) — {searchResults.length.toLocaleString()} match(es)
+                  Search Results ({resultsMode}) — {searching ? 'Searching…' : `${(searchResults?.length ?? 0).toLocaleString()} match(es)`}
                   </div>
-                  <div className="tsf-viewer-meta">Query: &ldquo;{query.trim()}&rdquo;</div>
+                  <div className="tsf-viewer-meta">Query: &ldquo;{resultsQuery}&rdquo;</div>
                 </div>
                 {fileData && (
                   <Button type="button" className="text-button" onClick={() => setViewMode('viewer')}>
@@ -452,12 +558,11 @@ export function TsfExplorer({
                   </Button>
                 )}
               </div>
-              {searchError && <ErrorBanner message={searchError} />}
-              {searchResults.length === 0 ? (
+              {searching ? <div className="tsf-empty-state" role="status">Searching archive…</div> : searchError ? <ErrorBanner message={searchError} /> : (searchResults ?? []).length === 0 ? (
                 <div className="tsf-empty-state">No matches found.</div>
               ) : (
                 <div className="tsf-result-list">
-                  {searchResults.map((hit, idx) => (
+                  {(searchResults ?? []).map((hit, idx) => (
                     <button
                       key={`${hit.rel_path}:${hit.line_number ?? idx}`}
                       type="button"
@@ -522,7 +627,7 @@ export function TsfExplorer({
                     value={inFileQuery}
                     onChange={(e) => setInFileQuery(e.target.value)}
                     onKeyDown={(e) => {
-                      if (e.key === 'Enter') {
+                      if (e.key === 'Enter' && !e.nativeEvent.isComposing && e.nativeEvent.keyCode !== 229) {
                         e.preventDefault()
                         void runInFileSearch()
                       }
@@ -541,10 +646,7 @@ export function TsfExplorer({
                     <Button
                       type="button"
                       className="text-button"
-                      onClick={() => {
-                        setInFileQuery('')
-                        setInFileMatches(null)
-                      }}
+                      onClick={clearInFileSearch}
                     >
                       Clear ({inFileMatches.length})
                     </Button>
@@ -552,9 +654,17 @@ export function TsfExplorer({
                 </div>
               )}
 
+              {inFileError && <ErrorBanner message={inFileError} />}
+              {fileData.success && inFileMatches !== null && inFileMatches.length === 0 && !inFileError && (
+                <div className="tsf-empty-state">No matches found in this file.</div>
+              )}
               {fileData.success && inFileMatches !== null && inFileMatches.length > 0 && (
-                <div className="tsf-infile-hits">
-                  {inFileMatches.slice(0, 50).map((hit) => (
+                <div className="tsf-infile-hits" aria-label="Matches in current file">
+                  <p role="status" className="tsf-viewer-meta">
+                    Showing {Math.min(inFileVisibleCount, inFileMatches.length).toLocaleString()} of {inFileMatches.length.toLocaleString()} returned matches.
+                    {inFileMatches.length >= 200 ? ' The search is limited to the first 200 matches.' : ''}
+                  </p>
+                  {inFileMatches.slice(0, inFileVisibleCount).map((hit) => (
                     <button
                       key={hit.line_number}
                       type="button"
@@ -564,6 +674,11 @@ export function TsfExplorer({
                       <span className="fw-mono">Line {hit.line_number}:</span> {hit.line_text.slice(0, 120)}
                     </button>
                   ))}
+                  {inFileVisibleCount < inFileMatches.length && (
+                    <Button type="button" className="text-button" onClick={() => setInFileVisibleCount((count) => count + 50)}>
+                      Show 50 more matches
+                    </Button>
+                  )}
                 </div>
               )}
 

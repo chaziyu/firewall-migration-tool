@@ -285,7 +285,7 @@ function SdwanDataTable({
       })
     }
     if (sortCol) {
-      next = next.slice().sort((a, b) => {
+      next = next.toSorted((a, b) => {
         const av = a[sortCol] == null ? '' : String(a[sortCol])
         const bv = b[sortCol] == null ? '' : String(b[sortCol])
         const an = Number(av)

@@ -15,7 +15,17 @@ set "PYTHON=%~dp0.venv\Scripts\python.exe"
 set "UV_PYTHON_INSTALL_DIR=%~dp0.python"
 set "TOOLS_DIR=%~dp0.tools"
 set "WEBVIEW2_DIR=%TOOLS_DIR%\webview2"
+set "ACCEPTANCE_BUILD_DEFINE="
+set "ACCEPTANCE_INNO_DEFINE="
+set "INSTALLER_BASE=FirewallMigrationTool-Setup"
 set "INSTALLER_ROOT=%~dp0installer"
+if /i "%FWMIGRATE_ACCEPTANCE_BUILD%"=="1" (
+    set "ACCEPTANCE_BUILD_DEFINE=/DFWMIGRATE_ACCEPTANCE_BUILD"
+    set "ACCEPTANCE_INNO_DEFINE=/DAcceptanceBuild=1"
+    set "INSTALLER_ROOT=%~dp0installer\acceptance-build"
+    set "INSTALLER_BASE=FirewallMigrationTool-Acceptance-Setup"
+    echo Building isolated desktop acceptance package.
+)
 set "INSTALLER_BUILD=%INSTALLER_ROOT%\build"
 set "UV_BIN="
 
@@ -195,9 +205,9 @@ rc.exe /nologo /fo "%NATIVE_OBJ_DIR%\resource.res" "%~dp0scripts\native_launcher
 if errorlevel 1 goto :failed
 set "SIGNER_DEFINE="
 if defined FWMIGRATE_TRUSTED_PUBLISHER_SHA1 set "SIGNER_DEFINE=/DFWMIGRATE_TRUSTED_PUBLISHER_SHA1=%FWMIGRATE_TRUSTED_PUBLISHER_SHA1%"
-cl.exe /nologo /O2 /MT /EHsc /utf-8 /std:c++17 /DUNICODE /D_UNICODE /DNDEBUG /DFWMIGRATE_APP_VERSION=%APP_VERSION% %SIGNER_DEFINE% /I "%WEBVIEW2_INC%" /Fo"%NATIVE_OBJ_DIR%\\" /Fe"%STAGE_DIR%\FirewallMigrationTool.exe" "%~dp0scripts\native_launcher\main.cpp" "%NATIVE_OBJ_DIR%\resource.res" /link /SUBSYSTEM:WINDOWS "%WEBVIEW2_LIB%" user32.lib gdi32.lib shell32.lib ole32.lib oleaut32.lib shlwapi.lib advapi32.lib crypt32.lib bcrypt.lib winhttp.lib wintrust.lib version.lib
+cl.exe /nologo /O2 /MT /EHsc /utf-8 /std:c++17 /DUNICODE /D_UNICODE /DNDEBUG /DFWMIGRATE_APP_VERSION=%APP_VERSION% %ACCEPTANCE_BUILD_DEFINE% %SIGNER_DEFINE% /I "%WEBVIEW2_INC%" /Fo"%NATIVE_OBJ_DIR%\\" /Fe"%STAGE_DIR%\FirewallMigrationTool.exe" "%~dp0scripts\native_launcher\main.cpp" "%NATIVE_OBJ_DIR%\resource.res" /link /SUBSYSTEM:WINDOWS "%WEBVIEW2_LIB%" user32.lib gdi32.lib shell32.lib ole32.lib oleaut32.lib shlwapi.lib advapi32.lib crypt32.lib bcrypt.lib winhttp.lib wintrust.lib version.lib
 if errorlevel 1 goto :failed
-cl.exe /nologo /O2 /MT /EHsc /utf-8 /std:c++17 /DUNICODE /D_UNICODE /DNDEBUG %SIGNER_DEFINE% /Fo"%NATIVE_OBJ_DIR%\\" /Fe"%STAGE_DIR%\FirewallMigrationToolUpdater.exe" "%~dp0scripts\native_launcher\update_helper.cpp" /link /SUBSYSTEM:WINDOWS user32.lib shell32.lib advapi32.lib bcrypt.lib comctl32.lib crypt32.lib wintrust.lib version.lib
+cl.exe /nologo /O2 /MT /EHsc /utf-8 /std:c++17 /DUNICODE /D_UNICODE /DNDEBUG %ACCEPTANCE_BUILD_DEFINE% %SIGNER_DEFINE% /Fo"%NATIVE_OBJ_DIR%\\" /Fe"%STAGE_DIR%\FirewallMigrationToolUpdater.exe" "%~dp0scripts\native_launcher\update_helper.cpp" /link /SUBSYSTEM:WINDOWS user32.lib shell32.lib advapi32.lib bcrypt.lib comctl32.lib crypt32.lib wintrust.lib version.lib
 if errorlevel 1 goto :failed
 cd /d "%~dp0"
 
@@ -215,16 +225,16 @@ if defined FWMIGRATE_SIGNING_CERT_PATH (
 )
 
 echo Building Windows installer...
-"%ISCC%" /DAppVersion=%APP_VERSION% /DFastCompression=0 /DStageDir="%STAGE_DIR%" /DOutputDirPath="%INSTALLER_ROOT%" "%~dp0scripts\installer\FirewallMigrationTool.iss"
+"%ISCC%" /DAppVersion=%APP_VERSION% /DFastCompression=0 %ACCEPTANCE_INNO_DEFINE% /DStageDir="%STAGE_DIR%" /DOutputDirPath="%INSTALLER_ROOT%" "%~dp0scripts\installer\FirewallMigrationTool.iss"
 if errorlevel 1 goto :failed
 
 echo.
-echo Installer build complete: "%INSTALLER_ROOT%\FirewallMigrationTool-Setup-%APP_VERSION%.exe"
+echo Installer build complete: "%INSTALLER_ROOT%\%INSTALLER_BASE%-%APP_VERSION%.exe"
 call :write_checksums
 exit /b 0
 
 :write_checksums
-"%PYTHON%" -c "import hashlib, pathlib; inst = pathlib.Path('installer'); target = inst / 'FirewallMigrationTool-Setup-%APP_VERSION%.exe'; lines = [f'{hashlib.sha256(target.read_bytes()).hexdigest().lower()}  {target.name}'] if target.is_file() else []; (inst / 'SHA256SUMS.txt').write_text('\n'.join(lines) + '\n', encoding='utf-8') if lines else None"
+"%PYTHON%" -c "import hashlib, pathlib; inst = pathlib.Path(r'%INSTALLER_ROOT%'); target = inst / '%INSTALLER_BASE%-%APP_VERSION%.exe'; lines = [f'{hashlib.sha256(target.read_bytes()).hexdigest().lower()}  {target.name}'] if target.is_file() else []; (inst / 'SHA256SUMS.txt').write_text('\n'.join(lines) + '\n', encoding='utf-8') if lines else None"
 if errorlevel 1 (
     echo Warning: Failed to write installer\SHA256SUMS.txt
 ) else (

@@ -136,6 +136,8 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     const root = document.documentElement
     root.dataset.theme = theme
+    const colorScheme = document.querySelector<HTMLMetaElement>('meta[name="color-scheme"]')
+    if (colorScheme) colorScheme.content = theme
     try {
       localStorage.setItem('fwmigrate-theme', theme)
     } catch {

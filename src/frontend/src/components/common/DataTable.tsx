@@ -19,6 +19,7 @@ export type DataTableColumn<T> = {
   cellTitle?: (row: T, text: string) => string | undefined
   isMuted?: (row: T) => boolean
   renderCell?: (row: T, index: number, text: string) => ReactNode
+  customIdentityCell?: boolean
 }
 
 function useVirtualRows<T>(rows: T[], rowHeight: number, threshold: number, overscan: number, resetKey: unknown, wrapRows: boolean) {
@@ -209,37 +210,42 @@ export function DataTable<T>({
     return `${width}px`
   })
 
-  function startResize(event: React.MouseEvent<HTMLSpanElement>, col: DataTableColumn<T>, currentWidth?: number) {
+  function startResize(event: React.PointerEvent<HTMLButtonElement>, col: DataTableColumn<T>, currentWidth?: number) {
     event.preventDefault()
     event.stopPropagation()
     dragCleanupRef.current?.()
     const th = event.currentTarget.closest('th')
     const startWidth = currentWidth ?? th?.getBoundingClientRect().width ?? 120
     const startX = event.clientX
+    const handle = event.currentTarget
+    const pointerId = event.pointerId
+    try { handle.setPointerCapture(pointerId) } catch { /* Capture may be unavailable in synthetic events. */ }
 
-    const onMouseMove = (moveEvent: MouseEvent) => {
+    const onPointerMove = (moveEvent: PointerEvent) => {
+      if (moveEvent.pointerId !== pointerId) return
       const nextWidth = Math.round(Math.min(600, Math.max(48, startWidth + (moveEvent.clientX - startX))))
       setWidthOverrides((prev) => ({ ...(prev ?? {}), [col.key]: nextWidth }))
     }
 
     const cleanup = () => {
-      if (typeof window !== 'undefined') {
-        window.removeEventListener('mousemove', onMouseMove)
-        window.removeEventListener('mouseup', cleanup)
-      }
+      handle.removeEventListener('pointermove', onPointerMove)
+      handle.removeEventListener('pointerup', cleanup)
+      handle.removeEventListener('pointercancel', cleanup)
+      handle.removeEventListener('lostpointercapture', cleanup)
+      try { if (handle.hasPointerCapture(pointerId)) handle.releasePointerCapture(pointerId) } catch { /* Already released. */ }
       if (dragCleanupRef.current === cleanup) {
         dragCleanupRef.current = null
       }
     }
 
     dragCleanupRef.current = cleanup
-    if (typeof window !== 'undefined') {
-      window.addEventListener('mousemove', onMouseMove)
-      window.addEventListener('mouseup', cleanup)
-    }
+    handle.addEventListener('pointermove', onPointerMove)
+    handle.addEventListener('pointerup', cleanup)
+    handle.addEventListener('pointercancel', cleanup)
+    handle.addEventListener('lostpointercapture', cleanup)
   }
 
-  function resetColumnWidth(event: React.MouseEvent<HTMLSpanElement>, key: string) {
+  function resetColumnWidth(event: React.MouseEvent<HTMLButtonElement>, key: string) {
     event.preventDefault()
     event.stopPropagation()
     setWidthOverrides((prev) => {
@@ -263,6 +269,7 @@ export function DataTable<T>({
       <table
         className={[styles.table, tableClassName].filter(Boolean).join(' ')}
         style={tableStyle}
+        aria-rowcount={rows.length + 1}
       >
         <colgroup>
           {columns.map((col, index) => {
@@ -271,7 +278,7 @@ export function DataTable<T>({
           })}
         </colgroup>
         <thead>
-          <tr>
+          <tr aria-rowindex={1}>
             {columns.map((col, index) => {
               const sortable = Boolean(onSort && col.sortable !== false)
               const isSorted = sortCol === col.key
@@ -286,21 +293,36 @@ export function DataTable<T>({
                   key={col.key}
                   scope="col"
                   className={thClasses || undefined}
-                  onClick={sortable ? () => onSort?.(col.key) : undefined}
-                  title={sortable ? `Sort by ${baseTitle}` : baseTitle}
+                  aria-sort={isSorted ? (sortAsc ? 'ascending' : 'descending') : undefined}
+                  title={baseTitle}
                 >
-                  {col.label}
-                  {isSorted ? (sortAsc ? ' ▲' : ' ▼') : ''}
+                  {sortable ? (
+                    <button type="button" className={styles.sortButton} onClick={() => onSort?.(col.key)} aria-label={`Sort by ${baseTitle}`} aria-description="Sortable">
+                      {col.label}{isSorted && <span aria-hidden="true"> {sortAsc ? '▲' : '▼'}</span>}
+                    </button>
+                  ) : col.label}
                   {resizable && (
-                    <span
+                    <button
+                      type="button"
                       className={styles.resizeHandle}
                       role="separator"
                       aria-orientation="vertical"
                       aria-label={`Resize ${baseTitle} column`}
-                      title="Drag to resize column (double-click to auto-fit)"
+                      aria-valuemin={48}
+                      aria-valuemax={600}
+                      aria-valuenow={Math.round(effectiveWidths[index] ?? 120)}
+                      aria-valuetext={`${Math.round(effectiveWidths[index] ?? 120)} pixels`}
+                      tabIndex={0}
+                      title="Drag or use arrow keys to resize. Double-click to reset."
                       onClick={(event) => event.stopPropagation()}
                       onDoubleClick={(event) => resetColumnWidth(event, col.key)}
-                      onMouseDown={(event) => startResize(event, col, effectiveWidths[index])}
+                      onPointerDown={(event) => startResize(event, col, effectiveWidths[index])}
+                      onKeyDown={(event) => {
+                        if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return
+                        event.preventDefault()
+                        const delta = event.key === 'ArrowRight' ? (event.shiftKey ? 32 : 8) : (event.shiftKey ? -32 : -8)
+                        setWidthOverrides((prev) => ({ ...(prev ?? {}), [col.key]: Math.min(600, Math.max(48, Math.round((effectiveWidths[index] ?? 120) + delta))) }))
+                      }}
                     />
                   )}
                 </th>
@@ -328,6 +350,7 @@ export function DataTable<T>({
               <tr
                 key={rowKey(row, rowIndex)}
                 ref={(element) => measureRow(rowIndex, element)}
+                aria-rowindex={rowIndex + 2}
                 className={trClasses || undefined}
                 onClick={onRowClick ? () => onRowClick(row, rowIndex) : undefined}
               >
@@ -353,6 +376,9 @@ export function DataTable<T>({
                     colIndex === 0 ? 'report-identity' : '',
                   ].filter(Boolean).join(' ')
 
+                  if (colIndex === 0 && onRowClick && col.customIdentityCell) {
+                    return <td key={col.key} className={tdClasses || undefined}><span className={cellClasses} title={title}>{content}</span></td>
+                  }
                   if (colIndex === 0 && onRowClick) {
                     return (
                       <td key={col.key} className={tdClasses || undefined}>
