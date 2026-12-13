@@ -16,7 +16,9 @@ def _dependency(context, path, obj, field, reference, expected, resolved, source
         source_context=None if context.context_type == "root" else f"{context.context_type} {context.name}",
         source_path=path, source_object=obj, source_field=field, reference=str(reference),
         expected_type=expected, result=("INACTIVE_SOURCE" if not source_effective else status),
-        target_path=target_path or (path if resolved else None),
+        # A source object path is not the identity of its resolved target.
+        # Leave the edge unbound unless the collector supplies a target path.
+        target_path=target_path,
         resolution_status=status, reason=reason,
         candidate_target_paths=list(candidate_target_paths))
 
@@ -128,6 +130,26 @@ def _scalar_is_literal(value) -> bool:
         return False
 
 
+def _interface_target_path(reference: str) -> str:
+    if "." in reference:
+        parent, unit = reference.rsplit(".", 1)
+        return f"interfaces {parent} unit {unit}"
+    return f"interfaces {reference}"
+
+
+def _application_target_path(context, resolver, reference: str) -> str | None:
+    is_application, is_application_set, canonical_name = resolver.resolve_application(reference)
+    if canonical_name is None or reference in {"any", "junos-any"}:
+        return None
+    if is_application and reference in context.applications:
+        return f"applications application {reference}"
+    if is_application_set and reference in context.application_sets:
+        return f"applications application-set {reference}"
+    # Built-in names are identities only unless a version/platform-matched
+    # defaults export supplies an actual definition.
+    return None
+
+
 def build_interface_dependencies(context, effective_lookup=None) -> list[DependencyRecord]:
     dependencies = []
     resolver = JuniperReferenceResolver(context, effective_lookup)
@@ -135,23 +157,35 @@ def build_interface_dependencies(context, effective_lookup=None) -> list[Depende
         if interface.aggregate_parent:
             dependencies.append(_dependency(context, "interfaces", interface.name, "aggregate-parent",
                                             interface.aggregate_parent, "aggregate-interface",
-                                            resolver.resolve_interface(interface.aggregate_parent) is not None))
+                                            resolver.resolve_interface(interface.aggregate_parent) is not None,
+                                            target_path=(_interface_target_path(interface.aggregate_parent)
+                                                         if resolver.resolve_interface(interface.aggregate_parent) is not None
+                                                         else None)))
         if interface.redundant_parent:
             dependencies.append(_dependency(context, "interfaces", interface.name, "redundant-parent",
                                             interface.redundant_parent, "redundant-interface",
-                                            resolver.resolve_interface(interface.redundant_parent) is not None))
+                                            resolver.resolve_interface(interface.redundant_parent) is not None,
+                                            target_path=(_interface_target_path(interface.redundant_parent)
+                                                         if resolver.resolve_interface(interface.redundant_parent) is not None
+                                                         else None)))
         for unit in interface.units.values():
             dependencies.append(_dependency(context, "interfaces", f"{interface.name}.{unit.unit}",
                                             "parent", interface.name, "physical-interface",
-                                            resolver.resolve_interface(interface.name) is not None))
+                                            resolver.resolve_interface(interface.name) is not None,
+                                            target_path=(f"interfaces {interface.name}"
+                                                         if resolver.resolve_interface(interface.name) is not None else None)))
     for zone in context.zones.values():
         for reference in zone.interfaces:
             dependencies.append(_dependency(context, "security zones", zone.name, "interfaces", reference,
-                                            "interface", resolver.resolve_interface(reference) is not None))
+                                            "interface", resolver.resolve_interface(reference) is not None,
+                                            target_path=(_interface_target_path(reference)
+                                                         if resolver.resolve_interface(reference) is not None else None)))
     for instance in context.routing_instances.values():
         for reference in instance.interfaces:
             dependencies.append(_dependency(context, "routing-instances", instance.name, "interfaces", reference,
-                                            "interface", resolver.resolve_interface(reference) is not None))
+                                            "interface", resolver.resolve_interface(reference) is not None,
+                                            target_path=(_interface_target_path(reference)
+                                                         if resolver.resolve_interface(reference) is not None else None)))
     return dependencies
 
 
@@ -176,6 +210,12 @@ def build_address_book_dependencies(context, effective_lookup=None) -> list[Depe
                     member.name,
                     "address" if member.member_type == "address" else "address-set",
                     not resolved.is_unresolved and type_matches,
+                    resolution_status=resolved.resolution_status,
+                    reason=resolved.reason,
+                    target_path=(resolved.candidate_target_paths[0]
+                                 if resolved.resolution_status == "RESOLVED" and resolved.candidate_target_paths
+                                 else None),
+                    candidate_target_paths=resolved.candidate_target_paths,
                 ))
     return dependencies
 
@@ -190,7 +230,9 @@ def build_policy_dependencies(context, effective_lookup=None) -> list[Dependency
                                     if policy.policy_scope == "global" else resolver.policy_is_effective(policy))
                 dependencies.append(_dependency(context, "security policies", policy.name, field, zone,
                                                 "security-zone", resolver.resolve_zone(zone) is not None,
-                                                source_effective))
+                                                source_effective,
+                                                target_path=(f"security zones security-zone {zone}"
+                                                             if resolver.resolve_zone(zone) is not None else None)))
         for field, references in (("source-address", policy.source_addresses),
                                   ("destination-address", policy.destination_addresses)):
             for reference in references:
@@ -212,7 +254,8 @@ def build_policy_dependencies(context, effective_lookup=None) -> list[Dependency
             dependencies.append(_dependency(context, "security policies", policy.name, "application", reference,
                                             "application/application-set",
                                             resolver.resolve_application(reference)[2] is not None,
-                                            resolver.policy_reference_is_effective(policy, "application", reference)))
+                                            resolver.policy_reference_is_effective(policy, "application", reference),
+                                            target_path=_application_target_path(context, resolver, reference)))
         for profile_type, references in policy.security_profile_references.items():
             for reference in references:
                 dependencies.append(_dependency(context, "security policies", policy.name, profile_type,
@@ -288,7 +331,10 @@ def build_route_dependencies(context, effective_lookup=None) -> list[DependencyR
         if route.routing_instance:
             dependencies.append(_dependency(context, "routing-instances", route.destination,
                                             "routing-instance", route.routing_instance, "routing-instance",
-                                            resolver.resolve_routing_instance(route.routing_instance) is not None))
+                                            resolver.resolve_routing_instance(route.routing_instance) is not None,
+                                            target_path=(f"routing-instances {route.routing_instance}"
+                                                         if resolver.resolve_routing_instance(route.routing_instance) is not None
+                                                         else None)))
         for next_hop in route.next_hops:
             reference = next_hop.value
             if _scalar_is_literal(reference):
@@ -299,7 +345,9 @@ def build_route_dependencies(context, effective_lookup=None) -> list[DependencyR
                 dependencies.append(_dependency(context,
                                                 "routing-instances" if route.routing_instance else "routing-options",
                                                 route.destination, "next-hop", reference, "interface",
-                                                resolver.resolve_interface(reference) is not None))
+                                                resolver.resolve_interface(reference) is not None,
+                                                target_path=(_interface_target_path(reference)
+                                                             if resolver.resolve_interface(reference) is not None else None)))
     return dependencies
 
 
@@ -355,7 +403,7 @@ def build_vpn_dependencies(config, effective_lookup=None) -> list[DependencyReco
             source_path=path, source_object=source, source_field=field, reference=str(reference),
             expected_type=expected, result=("INACTIVE_SOURCE" if not source_effective else
                                             "RESOLVED" if resolved else "UNRESOLVED"),
-            target_path=path if resolved else None))
+            target_path=None))
 
     for context in config.iter_contexts():
         resolver = JuniperReferenceResolver(context, effective_lookup)

@@ -171,8 +171,14 @@ class JuniperReferenceResolver:
             resolution_status="UNRESOLVED",
         )
 
-    @staticmethod
-    def _address_candidate_path(result: ResolvedAddressReference) -> Optional[str]:
+    def _address_candidate_path(self, result: ResolvedAddressReference) -> Optional[str]:
+        source_book = self.context.address_books.get(result.address_book)
+        legacy_zone = (source_book.source_attributes.get("legacy_zone")
+                       if source_book and source_book.source_attributes.get("legacy_zone_local") else None)
+        if legacy_zone:
+            kind = "address-set" if result.is_group else "address"
+            return (f"security zones security-zone {legacy_zone} address-book "
+                    f"{kind} {result.original_name}")
         if result.address is not None:
             return f"security address-book {result.address_book} address {result.original_name}"
         if result.address_set is not None or result.is_group:
@@ -226,16 +232,24 @@ class JuniperReferenceResolver:
                         if legacy_zone else ("security", "address-book", book_name, "address", reference))
         if (reference in book.addresses and self._object_is_effective(book.addresses[reference])
                 and self._explicit_effective(address_path)):
+            candidate_path = self._address_candidate_path(ResolvedAddressReference(
+                name=canonical_name, original_name=reference, address_book=book_name,
+                address=book.addresses[reference],
+            ))
             return ResolvedAddressReference(
                 name=canonical_name,
                 original_name=reference,
                 address_book=book_name,
                 is_group=False,
                 address=book.addresses[reference],
+                candidate_target_paths=[candidate_path] if candidate_path else [],
             )
 
         if self._effective(("security", "address-book", book_name, "address", reference)):
-            return ResolvedAddressReference(name=reference, original_name=reference, address_book=book_name)
+            return ResolvedAddressReference(
+                name=reference, original_name=reference, address_book=book_name,
+                candidate_target_paths=[f"security address-book {book_name} address {reference}"],
+            )
 
         # Check address-set
         set_path = (("security", "zones", "security-zone", legacy_zone, "address-book", "address-set", reference)
@@ -244,6 +258,10 @@ class JuniperReferenceResolver:
                 and self._explicit_effective(set_path)):
             aset = book.address_sets[reference]
             members, has_cycle = self.expand_address_set(book, reference)
+            candidate_path = self._address_candidate_path(ResolvedAddressReference(
+                name=canonical_name, original_name=reference, address_book=book_name,
+                is_group=True, address_set=aset,
+            ))
             return ResolvedAddressReference(
                 name=canonical_name,
                 original_name=reference,
@@ -252,10 +270,14 @@ class JuniperReferenceResolver:
                 address_set=aset,
                 resolved_members=members,
                 has_cycle=has_cycle,
+                candidate_target_paths=[candidate_path] if candidate_path else [],
             )
 
         if self._effective(("security", "address-book", book_name, "address-set", reference)):
-            return ResolvedAddressReference(name=reference, original_name=reference, address_book=book_name, is_group=True)
+            return ResolvedAddressReference(
+                name=reference, original_name=reference, address_book=book_name, is_group=True,
+                candidate_target_paths=[f"security address-book {book_name} address-set {reference}"],
+            )
 
         return ResolvedAddressReference(
             name=reference,

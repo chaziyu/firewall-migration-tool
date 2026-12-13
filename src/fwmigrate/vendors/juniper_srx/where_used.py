@@ -10,6 +10,7 @@ from fwmigrate.source_reporting.ip_match import (
     query_matches_ip_text,
     query_matches_name,
 )
+from .dependency_graph import build_juniper_dependency_graph
 
 
 def _scope(context: Any) -> str:
@@ -119,6 +120,7 @@ def search_juniper_where_used(analysis: Any, query_text: str) -> dict[str, Any]:
                                          "match_reason": f"contains referenced member {member}",
                                          "identity": scope + ":" + parent})
 
+    dependency_graph = build_juniper_dependency_graph(analysis.derived.dependencies)
     reference_rows = []
     target_kinds = {
         "address": {"address", "address-set"},
@@ -126,10 +128,10 @@ def search_juniper_where_used(analysis: Any, query_text: str) -> dict[str, Any]:
         "application": {"application", "application-set"},
         "application-set": {"application-set"},
     }
-    for dependency in analysis.derived.dependencies:
-        dep_scope = dependency.source_context or "root"
-        reference = str(dependency.reference)
-        expected = dependency.expected_type.lower()
+    for edge in dependency_graph.edges:
+        dep_scope = edge.source[0]
+        reference = str(edge.reference)
+        expected = edge.expected_type.lower()
         matched_kind = next((kind for kind, values in target_kinds.items()
                              if any(value in expected for value in values)
                              and reference in object_names.get((dep_scope, kind), set())), None)
@@ -137,12 +139,16 @@ def search_juniper_where_used(analysis: Any, query_text: str) -> dict[str, Any]:
         if not reason:
             continue
         reference_rows.append({
-            "source_path": dependency.source_path,
-            "source_object": dependency.source_object,
-            "source_field": dependency.source_field,
+            "source_path": edge.source_path,
+            "source_object": edge.source_object,
+            "source_field": edge.source_field,
             "reference": reference,
             "scope": dep_scope,
-            "resolution": dependency.result,
+            "resolution": edge.result,
+            "source_identity": "|".join(value or "" for value in edge.source),
+            "target_identity": "|".join(value or "" for value in edge.target) if edge.target else None,
+            "candidate_target_identities": ["|".join(value or "" for value in item)
+                                             for item in edge.candidate_targets],
             "reason": reason,
         })
 

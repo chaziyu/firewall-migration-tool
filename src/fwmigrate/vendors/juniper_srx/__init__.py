@@ -3,6 +3,10 @@
 from importlib import import_module
 
 _EXPORTS = {
+    'JunosDefaultsCatalog': ('.application_catalog', 'JunosDefaultsCatalog'),
+    'ingest_junos_defaults_catalog': ('.application_catalog', 'ingest_junos_defaults_catalog'),
+    'JuniperDependencyGraph': ('.dependency_graph', 'JuniperDependencyGraph'),
+    'build_juniper_dependency_graph': ('.dependency_graph', 'build_juniper_dependency_graph'),
     'JuniperSRXConfig': ('.model', 'JuniperSRXConfig'),
     'JuniperSRXParser': ('.parser', 'JuniperSRXParser'),
     'JuniperSRXSourceReporter': ('.source_report', 'JuniperSRXSourceReporter'),

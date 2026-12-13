@@ -78,7 +78,7 @@
   "source_attribute_field_count": 2,
   "source_attribute_record_count": 1,
   "source_format": "junos_display_set",
-  "source_version": null,
+  "source_version": "25.2R1",
   "unresolved_reference_count": 0,
   "unresolved_reference_counts_by_type": {},
   "unsupported_or_parse_error_count": 0,

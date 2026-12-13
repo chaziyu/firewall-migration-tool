@@ -1,0 +1,61 @@
+{
+  "benchmarks": [
+    {
+      "name": "realistic-1000",
+      "input_bytes": 77310,
+      "input_sha256": "8886c7f40a907af72bab879bf917a534b84da276391f7f199099beb8f529c1e9",
+      "source_lines": 1000,
+      "set_commands": 1000,
+      "legacy": {
+        "analysis_ms_median": 556.2,
+        "evaluation_ms_median": 105.87,
+        "preview_ms_median": 160.94,
+        "payload_bytes_median": 826071,
+        "analysis_ms_min": 556.2,
+        "analysis_ms_max": 556.2,
+        "analysis_ms_samples": [
+          556.2
+        ],
+        "evaluation_ms_min": 105.87,
+        "evaluation_ms_max": 105.87,
+        "evaluation_ms_samples": [
+          105.87
+        ],
+        "preview_ms_min": 160.94,
+        "preview_ms_max": 160.94,
+        "preview_ms_samples": [
+          160.94
+        ],
+        "peak_memory_bytes_separate_run": 18857967
+      },
+      "optimized": {
+        "analysis_ms_median": 852.19,
+        "evaluation_ms_median": 165.42,
+        "preview_ms_median": 181.26,
+        "payload_bytes_median": 826071,
+        "analysis_ms_min": 852.19,
+        "analysis_ms_max": 852.19,
+        "analysis_ms_samples": [
+          852.19
+        ],
+        "evaluation_ms_min": 165.42,
+        "evaluation_ms_max": 165.42,
+        "evaluation_ms_samples": [
+          165.42
+        ],
+        "preview_ms_min": 181.26,
+        "preview_ms_max": 181.26,
+        "preview_ms_samples": [
+          181.26
+        ],
+        "peak_memory_bytes_separate_run": 18824026
+      },
+      "payloads_match": true,
+      "payload_sha256_match": true,
+      "profile_files": {
+        "legacy": "documentation\\juniper-performance-profiles\\realistic-1000-legacy.txt",
+        "optimized": "documentation\\juniper-performance-profiles\\realistic-1000-optimized.txt"
+      }
+    }
+  ]
+}

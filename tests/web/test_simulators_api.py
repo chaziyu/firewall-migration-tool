@@ -230,8 +230,8 @@ def test_juniper_config_diff_compares_typed_source_model():
     assert data["vendor"] == "juniper_srx"
     assert data["has_diff"] is True
     assert data["summary"]["modified"] > 0
-    assert data["mode"] == "typed_source_configuration"
-    assert "Unmodeled source commands" in data["warning"]
+    assert data["mode"] == "typed_effective_and_source_statements"
+    assert "Unmodeled source statements" in data["warning"]
 
 
 def test_juniper_config_diff_does_not_return_secret_values():
