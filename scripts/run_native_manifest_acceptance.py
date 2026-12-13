@@ -167,7 +167,13 @@ def compile_acceptance_binaries(root: Path, compiler: str, key: rsa.RSAPrivateKe
                 parts.append(0)
             source = re.sub(r"(?m)^FILEVERSION\s+.*$", "FILEVERSION     " + ",".join(map(str, parts[:4])), source)
             source = re.sub(r"(?m)^PRODUCTVERSION\s+.*$", "PRODUCTVERSION  " + ",".join(map(str, parts[:4])), source)
-            source = source.replace('"0.0.18"', f'"{version}"')
+            source, updated = re.subn(
+                r'(VALUE\s+"(?:FileVersion|ProductVersion)",\s*)"[0-9.]+"',
+                rf'\g<1>"{version}"',
+                source,
+            )
+            if updated != 2:
+                raise RuntimeError("Could not set both Windows version strings for the test package.")
         (native / source_name).write_text(source, encoding="utf-8")
     for source_name in ("app.ico", "FirewallMigrationTool.manifest"):
         shutil.copy2(ROOT / "scripts/assets" / source_name, assets / source_name)

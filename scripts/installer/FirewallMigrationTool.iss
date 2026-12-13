@@ -2,7 +2,7 @@
 ; Builds a per-user (or optional all-users) Windows installer from the PyInstaller --onedir output.
 
 #ifndef AppVersion
-  #define AppVersion "0.0.17"
+  #define AppVersion "0.0.18"
 #endif
 #ifndef FastCompression
   #define FastCompression "0"
@@ -34,7 +34,7 @@
 #if Str(AcceptanceBuild) == "1"
   #define AppInstallDir "{localappdata}\Programs\Firewall Migration Tool Acceptance"
 #else
-  #define AppInstallDir "{autopf}\{#AppName}"
+  #define AppInstallDir "{autopf}\" + AppDisplayName
 #endif
 
 #define AppName AppDisplayName

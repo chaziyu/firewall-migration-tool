@@ -18,6 +18,8 @@ def test_installer_keeps_stable_app_id_default_and_allows_isolated_acceptance_id
     assert re.search(r'(?m)^\s*#define AppId "\{\{8F6A2E54-9C1D-4E7A-B3C2-5A4D7E9F1B02\}"\s*$', source)
     assert re.search(r'(?m)^\s*#define AppId "\{\{2D73103D-8AB9-4D7A-95E4-2FE3C069A8F1\}"\s*$', source)
     assert re.search(r"(?m)^AppId=\{#AppId\}\s*$", source)
+    assert r'#define AppInstallDir "{autopf}\" + AppDisplayName' in source
+    assert "DefaultDirName={#AppInstallDir}" in source
     assert re.search(r'(?m)^  #define AppInstallDir "\{localappdata\}\\Programs\\Firewall Migration Tool Acceptance"$', source)
     assert re.search(r'(?m)^  #define AppDisplayName "Firewall Migration Tool Acceptance"$', source)
     assert re.search(r'(?m)^#if Str\(AcceptanceBuild\) != "1"$', source)
