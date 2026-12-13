@@ -34,7 +34,7 @@ from ..model.selected_sections import (
     FGLDAPServer, FGRADIUSServer, FGTACACSServer, FGFSSOServer, FGFSSOPolling,
     FGFortiToken, FGUserSetting, FGPasswordPolicy, FGSystemPasswordPolicy,
     FGWirelessVAP, FGWirelessWTP, FGWirelessWTPProfile, FGWirelessWTPProfilePlatform, FGWirelessWIDSProfile,
-    FGManagedSwitch, FGManagedSwitchPort,
+    FGManagedSwitch, FGManagedSwitchPort, FGFortiLinkSettings, FGFortiLinkNACPorts,
     FGSyslogSetting, FGLogMemorySetting, FGLogDiskSetting, FGLogSetting,
     FGLogThreatWeight, FGThreatWeightLevel, FGThreatWeightIPS,
     FGThreatWeightMalware, FGThreatWeightCategoryEntry,
@@ -166,6 +166,7 @@ def extract_selected_sections(tree: SectionIndex, config: FGConfig) -> None:
     _extract_wtp_profiles(tree, config)
     _simple_edits(tree, config, "wireless-controller wids-profile", "wids_profiles", FGWirelessWIDSProfile)
     _extract_managed_switches(tree, config)
+    _extract_fortilink_settings(tree, config)
     for syslog_name, path in (
         ("syslogd", "log syslogd setting"),
         ("syslogd2", "log syslogd2 setting"),
@@ -1171,6 +1172,24 @@ def _extract_managed_switches(tree, config):
                 child_values["switch_id"] = source.edit.name
                 values["ports"].append(FGManagedSwitchPort(**child_values))
         config.managed_switches.append(FGManagedSwitch(**values))
+
+
+def _extract_fortilink_settings(tree, config):
+    path = "switch-controller fortilink-settings"
+    for source in iter_section_edits(tree, path):
+        values = source_model_kwargs(
+            evaluate_edit(path, source.edit),
+            model_type=FGFortiLinkSettings,
+            name=source.edit.name,
+            vdom=source.vdom,
+        )
+        nac_ports_cfg = get_child_config(source.edit, "nac-ports")
+        if nac_ports_cfg is not None:
+            nac_evaluation = evaluate_config(f"{path} nac-ports", nac_ports_cfg)
+            values["nac_ports"] = FGFortiLinkNACPorts(**source_model_kwargs(
+                nac_evaluation, model_type=FGFortiLinkNACPorts,
+            ))
+        config.fortilink_settings.append(FGFortiLinkSettings(**values))
 
 
 def _extract_syslog_setting(tree, config, path: str, syslog_name: str):

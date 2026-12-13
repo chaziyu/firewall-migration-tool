@@ -11,6 +11,7 @@ from ..extraction.coverage import build_typed_source_inventory
 from ..relationships.references import (
     BrokenReference,
     DuplicateObject,
+    ReferenceKind,
 )
 
 from .models import (
@@ -202,6 +203,87 @@ def validate_config(
                     message=message,
                 )
             )
+
+    for finding in derived.managed_switch_topology.findings:
+        issues.append(ValidationIssue(
+            severity=ValidationSeverity.WARNING,
+            domain="managed_switch_topology",
+            vdom=finding.vdom,
+            object_name=f"{finding.switch_id}/{finding.port_name}",
+            field=finding.field,
+            message=f"[{finding.code}] {finding.message}",
+        ))
+
+    interface_by_identity = {
+        (item.vdom, item.name): item for item in config.interfaces
+    }
+    version_parts = tuple(
+        int(part) for part in (derived.topology.fortios_version or "").split(".")[:2]
+        if part.isdigit()
+    )
+    split_rule_version_known = version_parts in {(7, 2), (7, 4), (7, 6)}
+    for entry in derived.topology.interfaces:
+        interface = interface_by_identity.get((entry.vdom, entry.name))
+        if interface is None:
+            continue
+        if interface.min_links is not None and interface.members and interface.min_links > len(interface.members):
+            issues.append(ValidationIssue(
+                severity=ValidationSeverity.WARNING, domain="interface_topology",
+                vdom=entry.vdom, object_name=entry.name, field="min-links",
+                message=(f"[FG-LAG-MIN-LINKS-EXCEEDS-MEMBERS] config system interface: min-links {interface.min_links} "
+                         f"exceeds {len(interface.members)} explicitly configured members."),
+            ))
+        if (interface.fortilink or "").casefold() != "enable":
+            continue
+        split = (interface.fortilink_split_interface or "").casefold()
+        if split == "disable":
+            continue
+        if split != "enable":
+            issues.append(ValidationIssue(
+                severity=ValidationSeverity.WARNING, domain="interface_topology",
+                vdom=entry.vdom, object_name=entry.name, field="fortilink-split-interface",
+                message=("[FG-FORTILINK-SPLIT-UNKNOWN] config system interface: FortiLink is explicitly enabled, "
+                         "but split-interface is unset or unknown; split topology and port-count rule were not inferred."),
+            ))
+            continue
+        if not split_rule_version_known:
+            issues.append(ValidationIssue(
+                severity=ValidationSeverity.WARNING, domain="interface_topology",
+                vdom=entry.vdom, object_name=entry.name, field="fortilink-split-interface",
+                message=("[FG-FORTILINK-SPLIT-VERSION-UNKNOWN] config system interface: explicit split-interface "
+                         "is enabled, but the source FortiOS version is unavailable or outside the verified 7.2/7.4/7.6 releases."),
+            ))
+            continue
+        if (interface.type or "").casefold() != "aggregate":
+            issues.append(ValidationIssue(
+                severity=ValidationSeverity.WARNING, domain="interface_topology",
+                vdom=entry.vdom, object_name=entry.name, field="fortilink-split-interface",
+                message=("[FG-FORTILINK-SPLIT-NONAGGREGATE] config system interface: split-interface is explicitly "
+                         "enabled on a non-aggregate FortiLink; review the platform-specific configuration."),
+            ))
+            continue
+        member_names = tuple(interface.members)
+        if len(set(member_names)) != len(member_names) or len(member_names) != 2:
+            issues.append(ValidationIssue(
+                severity=ValidationSeverity.WARNING, domain="interface_topology",
+                vdom=entry.vdom, object_name=entry.name, field="fortilink-split-interface",
+                message=(f"[FG-FORTILINK-SPLIT-MEMBER-COUNT] config system interface: enabled classic split "
+                         f"FortiLink has {len(member_names)} configured aggregate members; the verified topology requires exactly two distinct physical members. "
+                         "This is a configuration review finding, not an operational link-state claim."),
+            ))
+        nonphysical = []
+        for member_name in member_names:
+            member = derived.references.get(ReferenceKind.INTERFACE, vdom=entry.vdom, name=member_name)
+            if member is None or (member.type or "").casefold() not in {"physical", "ethernet"} or member.interface or member.members:
+                nonphysical.append(member_name)
+        if nonphysical:
+            issues.append(ValidationIssue(
+                severity=ValidationSeverity.WARNING, domain="interface_topology",
+                vdom=entry.vdom, object_name=entry.name, field="member",
+                message=(f"[FG-FORTILINK-SPLIT-MEMBER-UNRESOLVED] config system interface: split members "
+                         f"{', '.join(repr(name) for name in nonphysical)} are missing, ambiguous, or not explicitly physical in VDOM {entry.vdom!r}; "
+                         "no physical ports were inferred."),
+            ))
 
     # --------------------------------------------------------------
     # VPN topology

@@ -93,6 +93,8 @@ class ReferenceKind(str, Enum):
     SWITCH_LLDP_PROFILE = "switch_lldp_profile"
     SWITCH_QOS_POLICY = "switch_qos_policy"
     SWITCH_VLAN_POLICY = "switch_vlan_policy"
+    MANAGED_SWITCH = "managed_switch"
+    MANAGED_SWITCH_PORT = "managed_switch_port"
 
     SDWAN_MEMBER = "sdwan_member"
     SDWAN_HEALTH_CHECK = "sdwan_health_check"
@@ -529,6 +531,22 @@ def build_reference_index(
                 vdom=sdwan.vdom,
                 name=zone.name,
                 target=zone,
+            )
+
+    for switch in config.managed_switches:
+        vdom = switch.owner_vdom or switch.vdom
+        if vdom is None:
+            continue
+        index.add(ReferenceKind.MANAGED_SWITCH, vdom=vdom, name=switch.switch_id, target=switch)
+        for alias in (switch.name, switch.sn):
+            if alias and alias != switch.switch_id:
+                index.add(ReferenceKind.MANAGED_SWITCH, vdom=vdom, name=alias, target=switch)
+        for port in switch.ports:
+            index.add(
+                ReferenceKind.MANAGED_SWITCH_PORT,
+                vdom=vdom,
+                name=f"{switch.switch_id}\x1f{port.port_name}",
+                target=port,
             )
 
     return index

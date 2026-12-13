@@ -6,6 +6,9 @@ export const FORTIGATE_CORE_WIFI_SWITCH_TABS = [
   'wtp_profiles',
   'wids_profiles',
   'managed_switches',
+  'managed_switch_ports',
+  'managed_switch_relationships',
+  'fortilink_settings',
   'switch_port_policies',
   'nac_policies',
 ] as const

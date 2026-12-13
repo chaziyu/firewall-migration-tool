@@ -1928,6 +1928,9 @@ class FGWirelessWIDSProfile(BaseModel):
 class FGManagedSwitchPort(BaseModel):
     port_name: str
     switch_id: str | None = None
+    port_owner: str | None = None
+    port_number: int | None = None
+    port_prefix_type: int | None = None
     speed: str | None = None
     status: str | None = None
     poe_status: str | None = None
@@ -1951,9 +1954,26 @@ class FGManagedSwitchPort(BaseModel):
     lldp_status: str | None = None
     type: str | None = None
     trunk: str | None = None
+    members: list[str] = Field(default_factory=list)
+    mclag: str | None = None
+    min_bundle: int | None = None
+    max_bundle: int | None = None
+    isl_local_trunk_name: str | None = None
+    isl_peer_device_name: str | None = None
+    isl_peer_device_sn: str | None = None
+    isl_peer_port_name: str | None = None
+    fgt_peer_device_name: str | None = None
+    fgt_peer_port_name: str | None = None
     description: str | None = None
     access_mode: str | None = None
-    fortilink_port: str | None = None
+    fortilink_port: int | None = None
+    mclag_icl_port: int | None = None
+    p2p_port: int | None = None
+    stacking_port: int | None = None
+    poe_capable: int | None = None
+    fiber_port: int | None = None
+    media_type: str | None = None
+    aggregator_mode: str | None = None
     export_tags: list[str] = Field(default_factory=list)
     raw_extra: dict[str, Any] = Field(default_factory=dict)
     explicit_fields: set[str] = Field(default_factory=set)
@@ -1987,6 +2007,28 @@ class FGManagedSwitch(BaseModel):
     owner_vdom: str | None = None
     mclag_igmp_snooping_aware: str | None = None
     ports: list[FGManagedSwitchPort] = Field(default_factory=list)
+    raw_extra: dict[str, Any] = Field(default_factory=dict)
+    explicit_fields: set[str] = Field(default_factory=set)
+
+
+class FGFortiLinkNACPorts(BaseModel):
+    onboarding_vlan: str | None = None
+    lan_segment: str | None = None
+    nac_lan_interface: str | None = None
+    nac_segment_vlans: list[str] = Field(default_factory=list)
+    parent_key: str | None = None
+    member_change: int | None = None
+    raw_extra: dict[str, Any] = Field(default_factory=dict)
+    explicit_fields: set[str] = Field(default_factory=set)
+
+
+class FGFortiLinkSettings(BaseModel):
+    name: str
+    vdom: str | None = None
+    fortilink: str | None = None
+    inactive_timer: int | None = None
+    link_down_flush: str | None = None
+    nac_ports: FGFortiLinkNACPorts | None = None
     raw_extra: dict[str, Any] = Field(default_factory=dict)
     explicit_fields: set[str] = Field(default_factory=set)
 

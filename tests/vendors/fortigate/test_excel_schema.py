@@ -250,8 +250,10 @@ end
         self.assertEqual("B4", interfaces.freeze_panes)
         self.assertEqual("17324D", interfaces["A1"].fill.fgColor.rgb[-6:])
         self.assertEqual("0F766E", interfaces["A3"].fill.fgColor.rgb[-6:])
-        self.assertTrue(interfaces.column_dimensions["V"].hidden)
-        self.assertTrue(interfaces.column_dimensions["W"].hidden)
+        interface_headers = SHEET_HEADERS["Interfaces"]
+        for hidden_header in ("Source Explicit Fields", "Additional Settings"):
+            hidden_column = get_column_letter(interface_headers.index(hidden_header) + 1)
+            self.assertTrue(interfaces.column_dimensions[hidden_column].hidden)
         self.assertTrue(interfaces.auto_filter.ref.startswith("A3:"))
         self.assertEqual("#'Summary'!A1", interfaces["A2"].hyperlink.target)
 

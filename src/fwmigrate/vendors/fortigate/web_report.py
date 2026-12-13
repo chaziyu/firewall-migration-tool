@@ -9,6 +9,7 @@ from pydantic import BaseModel
 from .report_values import address_value, policy_nat_entries, policy_nat_review
 from .derived import DerivedViews
 from .relationships.references import ReferenceKind, resolve_auth_schemes, resolve_internet_service_name, resolve_scoped_reference, resolve_sdwan_service_sla, resolve_dns_domain_filter_table, index_dns_domain_filter_tables, ReferenceIndex
+from .relationships.managed_switch_topology import port_identity
 from .model.source import FGConfig
 from .validation.index import ValidationIssueIndex
 from .validation.models import ValidationResult
@@ -385,6 +386,7 @@ def _object_counts(config: FGConfig) -> dict[str, int]:
         "wtp_profiles": len(config.wtp_profiles),
         "wids_profiles": len(config.wids_profiles),
         "managed_switches": len(config.managed_switches),
+        "managed_switch_ports": sum(len(item.ports) for item in config.managed_switches),
         "syslog_settings": len(config.syslog_settings),
         "fortianalyzer_settings": len(config.fortianalyzer_settings),
         "log_fortiguard_settings": len(config.log_fortiguard_settings),
@@ -404,6 +406,48 @@ def _object_counts(config: FGConfig) -> dict[str, int]:
         "switch_qos_policies": len(config.switch_qos_policies),
         "switch_vlan_policies": len(config.switch_vlan_policies),
     }
+
+
+def _managed_switch_port_rows(config: FGConfig, derived: DerivedViews) -> list[dict[str, Any]]:
+    topology = {item.identity: item for item in derived.managed_switch_topology.ports}
+    rows = []
+    for switch in config.managed_switches:
+        for port in switch.ports:
+            identity = port_identity(switch, port)
+            relation = topology.get(identity)
+            rows.append({
+                **_source_details(port),
+                "switch_id": switch.switch_id,
+                "switch_name": switch.name,
+                "vdom": switch.owner_vdom or switch.vdom,
+                "port_name": port.port_name,
+                "topology_identity": identity,
+                "configured_vlan": port.vlan,
+                "allowed_vlans": list(port.allowed_vlans),
+                "untagged_vlans": list(port.untagged_vlans),
+                "configured_trunk": port.trunk,
+                "trunk_members": list(relation.trunk_members) if relation else [],
+                "trunk_member_of": list(relation.trunk_member_of) if relation else [],
+                "vlan_relationships": [
+                    {
+                        "relationship_type": edge.relationship_type,
+                        "configured_name": edge.configured_name,
+                        "target_id": edge.target_id,
+                        "resolution": edge.resolution,
+                        "fortilink_interface": edge.fortilink_interface,
+                        "vlan_id": edge.target_vlan_id,
+                    }
+                    for edge in (relation.vlan_relationships if relation else ())
+                ],
+                "mclag_peer_ids": list(relation.mclag_peer_ids) if relation else [],
+                "relationship_issues": list(relation.issues) if relation else [],
+                "fortilink_port": port.fortilink_port,
+                "mclag_icl_port": port.mclag_icl_port,
+                "p2p_port": port.p2p_port,
+                "stacking_port": port.stacking_port,
+                "physical_link_evidence": "configuration only",
+            })
+    return rows
 
 
 def _interface_topology_rows(
@@ -441,11 +485,14 @@ def _interface_topology_rows(
             else:
                 vpn["topology_issues"] = []
 
-    rank = {"aggregate": 0, "physical": 1, "vlan": 2, "logical": 3, "tunnel": 4}
+    rank = {"aggregate": 0, "hardware_switch": 0, "software_switch": 0, "switch": 0, "physical": 1, "vlan": 2, "logical": 3, "tunnel": 4}
     sort_key = lambda index: (rank.get(rows[index].get("kind"), 5), rows[index]["name"])
     roots = sorted((index for index in range(len(rows)) if index not in parents), key=sort_key)
     symbols = {
         "aggregate": "◆",
+        "hardware_switch": "▰",
+        "software_switch": "▱",
+        "switch": "▱",
         "physical": "●",
         "vlan": "▣",
         "logical": "◇",
@@ -579,6 +626,8 @@ def build_web_report(
             "allowaccess", "vlanid", "vrf", "secondary_ips", "members", "ipv6",
             "cli_scope", "cli_vdom", "unset_fields",
             "remote_ip", "ike_saml_server", "netflow_sampler", "speed", "src_check", "secondary_ip", "ip_managed_by_fortiipam",
+            "fortilink", "fortilink_split_interface", "fortilink_neighbor_detect", "fortilink_backup_link",
+            "auto_auth_extension_device", "lacp_mode", "lacp_speed", "min_links",
         ))[0]
         extra_settings = source.get("additional_settings") or {}
         extra_projected = {
@@ -597,6 +646,17 @@ def build_web_report(
                 "kind": top.kind if top else None,
                 "role": item.role,
                 "parent": top.parent if top else item.interface,
+                "hierarchy_parent": top.hierarchy_parent if top else None,
+                "relationship_type": top.relationship_type if top else None,
+                "fortilink_role": top.fortilink if top else "unknown",
+                "fortilink": item.fortilink,
+                "fortilink_split_interface": item.fortilink_split_interface,
+                "fortilink_neighbor_detect": item.fortilink_neighbor_detect,
+                "fortilink_backup_link": item.fortilink_backup_link,
+                "auto_auth_extension_device": item.auto_auth_extension_device,
+                "lacp_mode": item.lacp_mode,
+                "lacp_speed": item.lacp_speed,
+                "min_links": item.min_links,
                 "hierarchy_parent_index": top.hierarchy_parent_index if top else None,
                 "security_zone": (top.security_zones[0] if len(top.security_zones) == 1 else list(top.security_zones)) if top else None,
                 "sdwan_zone": (top.sdwan_zones[0] if len(top.sdwan_zones) == 1 else list(top.sdwan_zones)) if top else None,
@@ -605,7 +665,7 @@ def build_web_report(
                 "aggregate": top.aggregate if top else None,
                 "physical_interfaces": list(top.physical_interfaces) if top else [],
                 "topology_path": list(top.path) if top else [],
-                "members": source["members"],
+                "members": list(top.members) if top else source["members"],
                 "review": _review(
                     top.issues if top else (),
                     _messages(
@@ -1278,6 +1338,33 @@ def build_web_report(
         "wtp_profiles": [_source_details(item) for item in config.wtp_profiles],
         "wids_profiles": [_source_details(item) for item in config.wids_profiles],
         "managed_switches": [_source_details(item) for item in config.managed_switches],
+        "managed_switch_ports": _managed_switch_port_rows(config, derived),
+        "managed_switch_relationships": [
+            {
+                "source_id": edge.source_id,
+                "relationship_type": edge.relationship_type,
+                "configured_name": edge.configured_name,
+                "target_id": edge.target_id,
+                "resolution": edge.resolution,
+                "evidence": edge.evidence,
+                "fortilink_interface": edge.fortilink_interface,
+                "target_vlan_id": edge.target_vlan_id,
+                "operational_status": edge.operational_status,
+                "vdom": edge.vdom,
+            }
+            for edge in derived.managed_switch_topology.edges
+        ],
+        "fortilink_settings": [
+            {
+                **_source_details(item),
+                "fortilink_interface_resolution": (
+                    "Scope not established" if item.vdom is None else
+                    resolve_scoped_reference(derived.references, kind=ReferenceKind.INTERFACE, vdom=item.vdom, name=item.fortilink)[0]
+                ),
+                "relationship_evidence": "explicit switch-controller fortilink-settings binding",
+            }
+            for item in config.fortilink_settings
+        ],
         "syslog_settings": [_source_details(item) for item in config.syslog_settings],
         "fortianalyzer_settings": [_source_details(item) for item in config.fortianalyzer_settings],
         "log_fortiguard_settings": [_source_details(item) for item in config.log_fortiguard_settings],

@@ -15,7 +15,7 @@ from .planning.services import plan_services
 from .planning.topology import plan_topology
 from .planning.vpn import plan_vpn_crypto
 from .requirements import build_mapping_requirements
-from .models import PANMigrationPlan
+from .models import MigrationIssue, MigrationSourceRef, PANMigrationPlan
 from .options import PANMigrationOptions
 
 
@@ -39,6 +39,20 @@ class FortiGateToPaloAltoPlanner:
         from .planning.vpn import validate_vpn_parameters
         validate_vpn_parameters(source, options.conversion_settings, derived)
         addresses, groups, issues = plan_addresses(source, options, derived)
+        managed_switch_topology = getattr(derived, "managed_switch_topology", None)
+        switch_issues = tuple(
+            MigrationIssue(
+                code=finding.code,
+                message=finding.message,
+                source=MigrationSourceRef(
+                    source_vdom=finding.vdom,
+                    source_kind="managed_switch_port",
+                    source_name=f"{finding.switch_id}/{finding.port_name}",
+                ),
+            )
+            for finding in getattr(managed_switch_topology, "findings", ())
+        )
+        issues = (*issues, *switch_issues)
         services, service_groups = plan_services(derived, options, source)
         schedules = plan_schedules(source, options)
         interfaces = plan_interfaces(source, options)

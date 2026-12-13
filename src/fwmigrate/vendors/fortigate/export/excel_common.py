@@ -460,6 +460,7 @@ def _sheet_for_domain(domain: str) -> str:
     return {
         "interface": "Interfaces",
         "interface_topology": "Interfaces",
+        "managed_switch_topology": "Managed Switch Relationships",
         "zone": "Zones",
         "address": "Addresses",
         "address6": "Addresses",

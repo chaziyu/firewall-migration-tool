@@ -207,7 +207,8 @@ end
         )
 
         interfaces, interface_rows = self._rows(workbook["Interfaces"])
-        interface = next(row for row in interface_rows if row[interfaces.index("Name")] == "● BCA_INF")
+        interface = next(row for row in interface_rows if row[interfaces.index("Name")] == "BCA_INF")
+        self.assertEqual("● BCA_INF", interface[interfaces.index("Display Name")])
         self.assertEqual("EXTRACTED", interface[interfaces.index("Analysis Status")])
         self.assertFalse(interface[interfaces.index("Review Reasons")])
 

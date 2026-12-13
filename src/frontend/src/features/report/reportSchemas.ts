@@ -13,6 +13,9 @@ export const CISCO_FTD_COLUMNS: Record<string, string[]> = {
 }
 
 export const FORTIGATE_COLUMNS: Record<string, string[]> = {
+  managed_switch_ports: ['switch_id', 'switch_name', 'port_name', 'port_owner', 'topology_identity', 'vdom', 'vlan', 'allowed_vlans', 'untagged_vlans', 'configured_trunk', 'trunk_members', 'trunk_member_of', 'vlan_relationships', 'mclag_peer_ids', 'relationship_issues', 'fortilink_port', 'mclag_icl_port', 'p2p_port', 'stacking_port', 'physical_link_evidence'],
+  managed_switch_relationships: ['vdom', 'source_id', 'relationship_type', 'configured_name', 'target_id', 'resolution', 'fortilink_interface', 'target_vlan_id', 'operational_status', 'evidence'],
+  fortilink_settings: ['name', 'fortilink', 'inactive_timer', 'link_down_flush', 'vdom'],
   policies: ['policy_id', 'name', 'vdom', 'source_interfaces', 'source_addresses', 'destination_interfaces', 'destination_addresses', 'services', 'action', 'status', 'internet_service', 'internet_service_name', 'internet_service_src', 'internet_service_src_name', 'internet_service_catalog'],
   sdwan: ['vdom', 'status', 'load_balance_mode', 'zones', 'members', 'health_checks', 'services'],
   dos_policies: ['policy_id', 'vdom', 'status', 'interface', 'srcaddr', 'dstaddr', 'service', 'anomalies'],

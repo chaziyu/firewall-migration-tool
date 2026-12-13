@@ -1437,21 +1437,24 @@ end
         workbook = self._workbook()
         interfaces, rows = self._rows(workbook["Interfaces"])
         name = interfaces.index("Name")
+        display_name = interfaces.index("Display Name")
         names = [row[name] for row in rows]
+        labels = [row[display_name] for row in rows]
         self.assertEqual(
-            {"◆ agg1", "├─ ● port1", "├─ ● port2", "└─ ▣ vlan100", "   └─ ◈ VPN-HQ", "● wan-dhcp", "● wan-pppoe"},
+            {"agg1", "port1", "port2", "vlan100", "VPN-HQ", "wan-dhcp", "wan-pppoe"},
             set(names),
         )
         by_name = {row[name]: row for row in rows}
-        self.assertEqual("dhcp", by_name["● wan-dhcp"][interfaces.index("Addressing Mode")])
-        self.assertIsNone(by_name["├─ ● port2"][interfaces.index("Addressing Mode")])
-        self.assertEqual("agg1", by_name["└─ ▣ vlan100"][interfaces.index("Parent Interface")])
-        self.assertEqual("port1\nport2", by_name["└─ ▣ vlan100"][interfaces.index("Physical Interfaces")])
-        self.assertLess(names.index("◆ agg1"), names.index("├─ ● port1"))
-        self.assertLess(names.index("├─ ● port1"), names.index("├─ ● port2"))
-        self.assertLess(names.index("├─ ● port2"), names.index("└─ ▣ vlan100"))
-        self.assertLess(names.index("└─ ▣ vlan100"), names.index("   └─ ◈ VPN-HQ"))
-        vpn = by_name["   └─ ◈ VPN-HQ"]
+        self.assertEqual(["◆ agg1", "├─ ● port1", "├─ ● port2", "└─ ▣ vlan100", "   └─ ◈ VPN-HQ", "● wan-dhcp", "● wan-pppoe"], labels)
+        self.assertEqual("dhcp", by_name["wan-dhcp"][interfaces.index("Addressing Mode")])
+        self.assertIsNone(by_name["port2"][interfaces.index("Addressing Mode")])
+        self.assertEqual("agg1", by_name["vlan100"][interfaces.index("Parent Interface")])
+        self.assertEqual("port1\nport2", by_name["vlan100"][interfaces.index("Physical Interfaces")])
+        self.assertLess(names.index("agg1"), names.index("port1"))
+        self.assertLess(names.index("port1"), names.index("port2"))
+        self.assertLess(names.index("port2"), names.index("vlan100"))
+        self.assertLess(names.index("vlan100"), names.index("VPN-HQ"))
+        vpn = by_name["VPN-HQ"]
         self.assertEqual("vlan100", vpn[interfaces.index("Parent Interface")])
         self.assertEqual("agg1", vpn[interfaces.index("Aggregate")])
         self.assertEqual("port1\nport2", vpn[interfaces.index("Physical Interfaces")])
@@ -1518,16 +1521,17 @@ end
         headers, rows = self._rows(workbook["Interfaces"])
         name = headers.index("Name")
         by_name = {row[name]: row for row in rows}
-        self.assertIn("▣ orphan", by_name)
-        self.assertIn("◆ agg-missing", by_name)
-        self.assertIn("◇ cycle-a", by_name)
-        self.assertIn("└─ ◇ cycle-b", by_name)
-        self.assertTrue(by_name["◆ agg-missing"][headers.index("Topology Issues")])
-        self.assertEqual("REVIEW_REQUIRED", by_name["◇ cycle-a"][headers.index("Analysis Status")])
-        self.assertEqual("physical", by_name["└─ ◈ VPN-physical"][headers.index("Parent Interface")])
+        self.assertIn("orphan", by_name)
+        self.assertIn("agg-missing", by_name)
+        self.assertIn("cycle-a", by_name)
+        self.assertIn("cycle-b", by_name)
+        self.assertEqual("▣ orphan", by_name["orphan"][headers.index("Display Name")])
+        self.assertTrue(by_name["agg-missing"][headers.index("Topology Issues")])
+        self.assertEqual("REVIEW_REQUIRED", by_name["cycle-a"][headers.index("Analysis Status")])
+        self.assertEqual("physical", by_name["VPN-physical"][headers.index("Parent Interface")])
         self.assertLess(
-            [row[name] for row in rows].index("● physical"),
-            [row[name] for row in rows].index("└─ ◈ VPN-physical"),
+            [row[name] for row in rows].index("physical"),
+            [row[name] for row in rows].index("VPN-physical"),
         )
 
     def test_semantics_and_source_preservation(self):

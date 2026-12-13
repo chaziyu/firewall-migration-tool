@@ -12,7 +12,7 @@ from .dhcp import extract_dhcp
 from .external_resource import extract_external_resources
 from .dlp import extract_dlp
 from .automation import extract_automation
-from .interfaces import extract_interfaces
+from .interfaces import extract_interfaces, extract_software_switches
 from .ip_pools import extract_ip_pools
 from .central_snat import extract_central_snat
 from .ips import extract_ips
@@ -69,6 +69,7 @@ def extract_fortigate_config(
         started = perf_counter() if metrics is not None else None
         # Network/source topology.
         extract_interfaces(index, source)
+        extract_software_switches(index, source)
         extract_zones(index, source)
 
         # Reusable firewall objects.

@@ -175,6 +175,13 @@ export function fieldLabel(key: string) {
     ipv4_mask_length: 'IPv4 mask length', ipv4_range_end: 'IPv4 range end', ipv6_mask_length: 'IPv6 mask length',
     rule_order: 'Rule position', source_order: 'Source inventory order', rule_uuid: 'Rule UUID',
     kind: 'Interface type', vlanid: 'VLAN ID', allowaccess: 'Management access',
+    parent: 'Parent interface', hierarchy_parent: 'Hierarchy parent', relationship_type: 'Relationship type',
+    aggregate: 'Aggregate', members: 'Members', topology_path: 'Topology path', fortilink_role: 'FortiLink role',
+    topology_identity: 'Topology identity', trunk_members: 'Trunk members', trunk_member_of: 'Trunk member of',
+    vlan_relationships: 'VLAN relationships', mclag_peer_ids: 'Configured MCLAG peers', relationship_issues: 'Relationship findings',
+    source_id: 'Source identity', target_id: 'Target identity', configured_name: 'Configured reference',
+    resolution: 'Resolution', evidence: 'Evidence', operational_status: 'Operational status',
+    target_vlan_id: 'Target VLAN ID', fortilink_interface: 'FortiLink interface',
     secondary_ips: 'Secondary IPs', vrf: 'VRF', issues: 'Topology issues',
     physical_interfaces: 'Underlying ports', mtu: 'MTU', tcp_mss: 'TCP MSS',
     ha_priority: 'HA priority', snmp_index: 'SNMP index', defaultgw: 'Default gateway',
@@ -377,7 +384,9 @@ const INTERFACE_DEFAULT_COLUMNS = new Set([
 ])
 const FORTIGATE_INTERFACE_DEFAULT_COLUMNS = new Set([
   'name', 'alias', 'description', 'vdom', 'domain_id', 'device_name', 'device_id', 'scope',
-  'kind', 'ip', 'vlanid', 'security_zone', 'sdwan_zone', 'status', 'issues', 'topology_issues',
+  'kind', 'ip', 'vlanid', 'parent', 'hierarchy_parent', 'relationship_type', 'aggregate', 'members',
+  'physical_interfaces', 'topology_path', 'fortilink_role', 'security_zone', 'sdwan_zone', 'status',
+  'issues', 'topology_issues',
 ])
 function shouldHideRootOnlyVdom(rows: ReportRow[]): boolean {
   if (!rows.length) return false
@@ -639,7 +648,25 @@ export function downloadCsvRows(
   filename: string,
   headerLookup: (col: string) => string = fieldLabel,
 ) {
-  writeCsvRows(columns, rows, filename, headerLookup)
+  writeCsvRows(csvColumnsForRows(columns, rows), rows, filename, headerLookup)
+}
+
+export function csvColumnsForRows(columns: string[], rows: ReportRow[]) {
+  const topologyIdentity = ['topology_id', 'name', 'vdom']
+  const topologyRelationships = ['parent', 'hierarchy_parent', 'relationship_type', 'aggregate', 'members', 'physical_interfaces', 'topology_path']
+  const isTopology = rows.some((row) => Object.hasOwn(row, 'topology_id') && Object.hasOwn(row, 'physical_interfaces'))
+  const switchPortIdentity = ['topology_identity', 'switch_id', 'port_name', 'vdom']
+  const switchPortRelationships = ['trunk_members', 'trunk_member_of', 'vlan_relationships', 'mclag_peer_ids', 'relationship_issues']
+  const switchEdgeIdentity = ['source_id', 'relationship_type', 'target_id', 'resolution', 'evidence', 'operational_status', 'vdom']
+  const isSwitchPort = rows.some((row) => Object.hasOwn(row, 'topology_identity') && Object.hasOwn(row, 'relationship_issues'))
+  const isSwitchEdge = rows.some((row) => Object.hasOwn(row, 'source_id') && Object.hasOwn(row, 'resolution') && Object.hasOwn(row, 'operational_status'))
+  const mandatory = isTopology
+    ? [...topologyIdentity, ...topologyRelationships]
+    : isSwitchPort ? [...switchPortIdentity, ...switchPortRelationships]
+      : isSwitchEdge ? switchEdgeIdentity : []
+  return mandatory.length
+    ? [...new Set([...mandatory.filter((key) => rows.some((row) => Object.hasOwn(row, key))), ...columns])]
+    : columns
 }
 
 export function systemOverviewItems(data: ReportRow): SystemOverviewItem[] {

@@ -47,6 +47,39 @@ test('Overview prefetches deferred sections while the active section remains ava
   assert.equal(requests.length, 2)
 })
 
+test('topology CSV keeps identity and relationship columns when the user hides them', () => {
+  const rows = [{
+    topology_id: 'interface:0', name: 'agg-a', vdom: 'root', parent: null,
+    hierarchy_parent: null, relationship_type: 'aggregate', aggregate: 'agg-a',
+    members: ['port1', 'port2'], physical_interfaces: ['port1', 'port2'], topology_path: ['agg-a'],
+  }]
+  const columns = presentation.csvColumnsForRows(['name', 'ip'], rows)
+  for (const key of ['topology_id', 'name', 'vdom', 'parent', 'hierarchy_parent', 'relationship_type', 'aggregate', 'members', 'physical_interfaces', 'topology_path']) {
+    assert.ok(columns.includes(key), `missing required CSV column ${key}`)
+  }
+  assert.deepEqual(presentation.csvColumnsForRows(['name', 'ip'], [{ name: 'x', ip: '1.2.3.4' }]), ['name', 'ip'])
+
+  const switchPort = [{
+    topology_identity: 'managed-switch-port:["root","sw-a","port1"]',
+    switch_id: 'sw-a', port_name: 'port1', vdom: 'root',
+    trunk_members: [], trunk_member_of: [], vlan_relationships: [],
+    mclag_peer_ids: [], relationship_issues: [],
+  }]
+  const switchPortColumns = presentation.csvColumnsForRows(['port_name'], switchPort)
+  for (const key of ['topology_identity', 'switch_id', 'port_name', 'vdom', 'trunk_members', 'trunk_member_of', 'vlan_relationships', 'mclag_peer_ids', 'relationship_issues']) {
+    assert.ok(switchPortColumns.includes(key), `missing required switch-port CSV column ${key}`)
+  }
+
+  const switchEdges = [{
+    source_id: 'switch-port-a', relationship_type: 'mclag_peer', target_id: 'switch-port-b',
+    resolution: 'Resolved', evidence: 'explicit configuration', operational_status: 'Unknown', vdom: 'root',
+  }]
+  const edgeColumns = presentation.csvColumnsForRows(['relationship_type'], switchEdges)
+  for (const key of ['source_id', 'relationship_type', 'target_id', 'resolution', 'evidence', 'operational_status', 'vdom']) {
+    assert.ok(edgeColumns.includes(key), `missing required relationship CSV column ${key}`)
+  }
+})
+
 test('Overview loads static exposure after its first frame and shares the audit across tabs', async (t) => {
   const harness = createHookHarness()
   const requests = []
@@ -455,7 +488,7 @@ test('FortiGate WiFi & Switch hides empty (0) tabs behind + Show empty tabs togg
   let tabs = rendered.filter((node) => node.props.role === 'tab' && String(node.props.id ?? '').startsWith('subsection-tab-'))
   assert.equal(tabs.length, 0)
   const toggleBtn = rendered.find((node) => node.type === 'button' && String(node.props.className ?? '').includes('fw-empty-tabs-toggle'))
-  assert.equal(String(toggleBtn.props.children), '+ Show empty tabs (7)')
+  assert.equal(String(toggleBtn.props.children), '+ Show empty tabs (10)')
 
   toggleBtn.props.onClick()
   rendered = render()
@@ -468,6 +501,9 @@ test('FortiGate WiFi & Switch hides empty (0) tabs behind + Show empty tabs togg
       'subsection-tab-wtp_profiles',
       'subsection-tab-wids_profiles',
       'subsection-tab-managed_switches',
+      'subsection-tab-managed_switch_ports',
+      'subsection-tab-managed_switch_relationships',
+      'subsection-tab-fortilink_settings',
       'subsection-tab-switch_port_policies',
       'subsection-tab-nac_policies',
     ],

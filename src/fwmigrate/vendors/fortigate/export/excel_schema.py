@@ -33,7 +33,7 @@ SHEET_ORDER: tuple[str, ...] = (
     "BGP Configuration", "OSPF Configuration", "Prefix Lists", "Route Maps",
     "Password Policies", "Guest Users",
     "Managed FortiAPs", "WiFi SSIDs", "FortiAP Profiles", "WIDS Profiles",
-    "Managed Switches", "Switch Port Policies", "Switch 8021X Policies", "Switch Local Access",
+    "Managed Switches", "Managed Switch Ports", "Managed Switch Relationships", "FortiLink Settings", "Switch Port Policies", "Switch 8021X Policies", "Switch Local Access",
     "Switch LLDP Profiles", "Switch QoS Policies", "Switch VLAN Policies", "Authentication Rule Bindings", "Authentication Schemes", "Session TTL Ports", "NAC Policies",
     "Syslog Settings",
     "External Resources", "Unresolved References", "Unsupported", "FortiGate Source Inventory",
@@ -71,9 +71,9 @@ SHEET_HEADERS: dict[str, tuple[str, ...]] = {
     "IPAM Pools": ("Name", "Subnet", "Description", "Exclusions", "VDOM", "Additional Settings"),
     "IPAM Rules": ("Name", "Device", "Interface", "Role", "DHCP", "Pool", "Pool Resolution", "Description", "VDOM", "Additional Settings"),
     "Interfaces": (
-        "Name", "Alias", "Type", "Role", "IP / Prefix", "Secondary IPv4 Addresses", "Addressing Mode",
-        "Management Access", "VLAN ID", "Parent Interface", "Aggregate", "Physical Interfaces", "Topology Path",
-        "Zone", "Members", "Status", "Description", "VDOM", "Topology Issues", "Analysis Status", "Review Reasons",
+        "Name", "Display Name", "Alias", "Type", "Role", "IP / Prefix", "Secondary IPv4 Addresses", "Addressing Mode",
+        "Management Access", "VLAN ID", "Parent Interface", "Hierarchy Parent", "Relationship Type", "Aggregate", "Physical Interfaces", "Topology Path",
+        "Zone", "Members", "FortiLink", "FortiLink Split Interface", "FortiLink Neighbor Detect", "FortiLink Backup Link", "Auto Auth Extension Device", "LACP Mode", "LACP Speed", "Minimum Links", "Status", "Description", "VDOM", "Topology Issues", "Analysis Status", "Review Reasons",
         "Source Explicit Fields", "Additional Settings", "NetFlow Sampler", "Speed", "Source Check", "Remote IP", "IKE SAML Server", "Secondary IP Enabled", "FortiIPAM Managed",
     ),
     "Interface Secondary IPs": ("Interface", "ID", "IP / Prefix", "Management Access", "HA Priority", "VDOM", "Analysis Status", "Review Reasons", "Additional Settings"),
@@ -181,6 +181,9 @@ SHEET_HEADERS: dict[str, tuple[str, ...]] = {
     "FortiAP Profiles": ("Name", "Platform", "AP Country", "DTLS Policy", "LED State", "Comments", "VDOM", "Analysis Status", "Review Reasons", "Source Explicit Fields", "Additional Settings"),
     "WIDS Profiles": ("Name", "Rogue AP Detection", "Sensor Mode", "Passive Scan", "Comments", "VDOM", "Analysis Status", "Review Reasons", "Source Explicit Fields", "Additional Settings"),
     "Managed Switches": ("Switch ID", "Name", "Switch Group", "Status", "Platform", "Serial", "Firmware Version", "Version", "Directly Connected", "Switch Profile", "Port Count", "Description", "VDOM", "Analysis Status", "Review Reasons", "Source Explicit Fields", "Additional Settings"),
+    "Managed Switch Ports": ("Switch ID", "Switch Name", "Port", "Port Owner", "Port Number", "Topology Identity", "Port Type", "Trunk Members", "Trunk Member Of", "VLAN Relationships", "MCLAG Enabled", "MCLAG Peer Identities", "ISL Local Trunk", "ISL Peer Device", "ISL Peer Serial", "ISL Peer Port", "FortiGate Peer Device", "FortiGate Peer Port", "Relationship Issues", "FortiLink Port", "Trunk", "Access Mode", "VLAN", "Allowed VLANs", "Untagged VLANs", "MCLAG ICL Port Evidence", "P2P Port Evidence", "Stacking Port Evidence", "Status", "Speed", "PoE Status", "LLDP Profile", "VDOM", "Source Explicit Fields", "Additional Settings"),
+    "Managed Switch Relationships": ("Source Identity", "Relationship", "Configured Reference", "Target Identity", "Resolution", "Evidence", "FortiLink Interface", "Target VLAN ID", "Operational Status", "VDOM"),
+    "FortiLink Settings": ("Name", "FortiLink Interface", "Interface Resolution", "Relationship Evidence", "Inactive Timer", "Link Down Flush", "Onboarding VLAN", "LAN Segment", "NAC LAN Interface", "NAC Segment VLANs", "NAC Parent Key", "NAC Member Change", "VDOM", "Source Explicit Fields", "Additional Settings"),
     "Switch Port Policies": ("Name", "User Groups", "Guest VLAN", "Guest Auth Delay", "MAC Auth Bypass", "EAP Pass Through", "Override RADIUS", "FortiLink", "QoS Policy", "VLAN Policy", "Bounce Port Link", "Description", "VDOM", "Analysis Status", "Review Reasons", "Source Explicit Fields", "Additional Settings"),
     "Switch 8021X Policies": ("Name", "VDOM", "User Groups", "Guest VLAN", "Auth Fail VLAN", "Timeout VLAN", "MAC Auth Bypass", "Open Auth", "EAP Pass Through", "Reference Resolution", "Additional Settings"),
     "Switch Local Access": ("Name", "VDOM", "Management Access", "Internal Access", "Additional Settings"),
@@ -201,7 +204,7 @@ SHEET_HEADERS: dict[str, tuple[str, ...]] = {
 
 
 DERIVED_COLUMNS_BY_SHEET: dict[str, tuple[str, ...]] = {
-    "Interfaces": ("Aggregate", "Physical Interfaces", "Topology Path", "Topology Issues"),
+    "Interfaces": ("Aggregate", "Hierarchy Parent", "Relationship Type", "Members", "Physical Interfaces", "Topology Path", "FortiLink", "FortiLink Split Interface", "FortiLink Neighbor Detect", "FortiLink Backup Link", "LACP Mode", "LACP Speed", "Minimum Links", "Topology Issues"),
     "Policies": ("SNAT Type", "SNAT Address", "IP Pool Name"),
     "NAT Rules": ("SNAT Type", "SNAT Address", "Egress Interfaces"),
     "Routes": ("Destination Address Object", "SD-WAN Zone", "Preferred Source"),

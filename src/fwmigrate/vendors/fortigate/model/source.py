@@ -7,7 +7,7 @@ from .address import (
     FGAddressGroup,
     FGWildcardFQDN,
 )
-from .interface import FGInterface
+from .interface import FGInterface, FGSoftwareSwitch
 from .ippool import FGIPPool
 from .ippool6 import FGIPPool6
 from .ips import FGIPSSensor
@@ -67,7 +67,7 @@ from .selected_sections import (
     FGLDAPServer, FGRADIUSServer, FGTACACSServer, FGFSSOServer, FGFSSOPolling,
     FGFortiToken, FGUserSetting, FGPasswordPolicy, FGSystemPasswordPolicy,
     FGWirelessVAP, FGWirelessWTP, FGWirelessWTPProfile, FGWirelessWIDSProfile,
-    FGManagedSwitch, FGSyslogSetting, FGLogMemorySetting, FGLogDiskSetting,
+    FGManagedSwitch, FGFortiLinkSettings, FGSyslogSetting, FGLogMemorySetting, FGLogDiskSetting,
     FGLogSetting, FGLogThreatWeight,
     FGUserGuest, FGSwitchPortPolicy, FGSwitch8021XPolicy, FGSwitchLocalAccessPolicy, FGSwitchLLDPProfile, FGSwitchQoSPolicy, FGSwitchVLANPolicy,
     FGCertificate, FGLocalInPolicy, FGFortiAnalyzerSetting, FGLogFortiGuardSetting,
@@ -84,6 +84,7 @@ class FGConfig(BaseModel):
     """Aggregate of extracted FortiGate source objects."""
 
     interfaces: list[FGInterface] = Field(default_factory=list)
+    software_switches: list[FGSoftwareSwitch] = Field(default_factory=list)
     multicast_addresses: list[FGMulticastAddress] = Field(default_factory=list)
     multicast_policies: list[FGMulticastPolicy] = Field(default_factory=list)
     dlp_profiles: list[FGDLPRecord] = Field(default_factory=list)
@@ -253,6 +254,7 @@ class FGConfig(BaseModel):
     wtp_profiles: list[FGWirelessWTPProfile] = Field(default_factory=list)
     wids_profiles: list[FGWirelessWIDSProfile] = Field(default_factory=list)
     managed_switches: list[FGManagedSwitch] = Field(default_factory=list)
+    fortilink_settings: list[FGFortiLinkSettings] = Field(default_factory=list)
     syslog_settings: list[FGSyslogSetting] = Field(default_factory=list)
     log_memory_settings: list[FGLogMemorySetting] = Field(default_factory=list)
     log_disk_settings: list[FGLogDiskSetting] = Field(default_factory=list)

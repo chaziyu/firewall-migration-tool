@@ -141,6 +141,7 @@ register_section(
             "priority",
             "ha-priority",
             "min-links",
+            "fortilink-backup-link",
             "weight",
             "snmp-index",
             "link-up-delay",
@@ -164,11 +165,23 @@ register_section(
             "lacp-mode",
             "lacp-speed",
             "aggregate-type",
+            "fortilink",
+            "fortilink-split-interface",
+            "fortilink-neighbor-detect",
+            "auto-auth-extension-device",
             "management-ip",
             "dhcp-relay-ip",
             "netflow-sampler", "speed", "src-check", "secondary-IP", "ip-managed-by-fortiipam",
             "remote-ip", "ike-saml-server",
         ),
+    )
+)
+
+register_section(
+    SectionSpec(
+        source_path="system switch-interface",
+        list_fields=_fields("member"),
+        scalar_fields=_fields("vdom", "intra-switch-policy"),
     )
 )
 
@@ -2743,16 +2756,35 @@ register_section(
 register_section(
     SectionSpec(
         source_path="switch-controller managed-switch ports",
-        list_fields=_fields("allowed-vlans", "untagged-vlans", "export-tags"),
-        integer_fields=_fields("poe-max-power", "flap-duration", "flap-rate", "flap-timeout"),
+        list_fields=_fields("members", "allowed-vlans", "untagged-vlans", "export-tags"),
+        integer_fields=_fields("poe-max-power", "flap-duration", "flap-rate", "flap-timeout", "port-number", "port-prefix-type", "fortilink-port", "mclag-icl-port", "p2p-port", "stacking-port", "poe-capable", "fiber-port", "min-bundle", "max-bundle"),
         scalar_fields=_fields(
-            "switch-id", "speed", "status", "poe-status", "poe-pre-standard-detection",
+            "switch-id", "port-owner", "speed", "status", "poe-status", "poe-pre-standard-detection",
             "vlan", "allowed-vlans-all", "stp-state", "stp-root-guard", "stp-bpdu-guard",
             "edge-port", "loop-guard", "dhcp-snooping", "dhcp-snoop-learning-limit-check",
             "igmp-snooping", "igmp-fast-leave", "qos-policy", "port-security-policy",
             "mac-addr", "lldp-profile", "lldp-status", "type", "trunk", "description",
-            "access-mode", "port-prefix-type", "fortilink-port",
+            "access-mode", "media-type", "aggregator-mode", "mclag",
+            "isl-local-trunk-name", "isl-peer-device-name", "isl-peer-device-sn",
+            "isl-peer-port-name", "fgt-peer-device-name", "fgt-peer-port-name",
         ),
+    )
+)
+
+register_section(
+    SectionSpec(
+        source_path="switch-controller fortilink-settings",
+        integer_fields=_fields("inactive-timer"),
+        scalar_fields=_fields("fortilink", "link-down-flush"),
+    )
+)
+
+register_section(
+    SectionSpec(
+        source_path="switch-controller fortilink-settings nac-ports",
+        list_fields=_fields("nac-segment-vlans"),
+        integer_fields=_fields("member-change"),
+        scalar_fields=_fields("onboarding-vlan", "lan-segment", "nac-lan-interface", "parent-key"),
     )
 )
 
