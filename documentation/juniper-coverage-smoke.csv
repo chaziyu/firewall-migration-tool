@@ -11,4 +11,9 @@ interfaces,root,9,EXTRACTED,TYPED,interfaces,False
 security policies,root,10,EXTRACTED,TYPED,policies,False
 security policies,root,11,EXTRACTED,TYPED,policies,False
 security policies,root,12,EXTRACTED,TYPED,policies,False
-security flow,root,13,SOURCE_ONLY,SOURCE_ONLY,security_flow,True
+security nat,root,13,EXTRACTED,TYPED,nat,False
+security nat,root,14,EXTRACTED,TYPED,nat,False
+security nat,root,15,EXTRACTED,TYPED,nat,False
+security nat,root,16,EXTRACTED,TYPED,nat,False
+routing-options static,root,17,EXTRACTED,TYPED,routing,False
+security flow,root,18,SOURCE_ONLY,SOURCE_ONLY,security_flow,True

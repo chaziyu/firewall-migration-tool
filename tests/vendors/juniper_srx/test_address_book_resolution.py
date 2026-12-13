@@ -46,7 +46,7 @@ set security address-book global address any 0.0.0.0/0
                for issue in analysis.validation.issues)
 
 
-def test_legacy_zone_local_book_is_typed_but_not_used_without_release_evidence():
+def test_legacy_zone_local_book_is_typed_and_retained_as_unverified_candidate():
     source = """set security zones security-zone trust
 set security zones security-zone trust address-book address legacy-web 192.0.2.44/32
 set security policies from-zone trust to-zone untrust policy legacy-policy match source-address legacy-web
@@ -63,4 +63,64 @@ set security policies from-zone trust to-zone untrust policy legacy-policy match
                           if "address-book address legacy-web" in " ".join(command.values))
     assert legacy_command.status.value == "SOURCE_ONLY"
     assert legacy_command.requires_manual_review is True
-    assert resolver.resolve_policy_source("trust", "legacy-web").is_unresolved
+    result = resolver.resolve_policy_source("trust", "legacy-web")
+    assert result.is_unresolved is True
+    assert result.resolution_status == "UNVERIFIED"
+    assert result.candidate_target_paths == [
+        "security address-book zone-local:trust address legacy-web"
+    ]
+    dependency = next(item for item in analysis.derived.dependencies
+                      if item.source_object == "legacy-policy" and item.source_field == "source-address")
+    assert dependency.result == "UNVERIFIED"
+    assert dependency.candidate_target_paths == result.candidate_target_paths
+    assert any(issue.code == "UNVERIFIED_REFERENCE" and issue.reference == "legacy-web"
+               for issue in analysis.validation.issues)
+
+
+def test_legacy_and_modern_same_name_is_ambiguous_and_never_falls_back():
+    source = """set security zones security-zone trust
+set security zones security-zone trust address-book address duplicate 198.51.100.10/32
+set security address-book modern-book attach zone trust
+set security address-book modern-book address duplicate 192.0.2.10/32
+set security policies from-zone trust to-zone untrust policy p match source-address duplicate
+"""
+    analysis = extract_juniper_source(source)
+    result = JuniperReferenceResolver(analysis.config.get_context()).resolve_policy_source("trust", "duplicate")
+
+    assert result.resolution_status == "AMBIGUOUS"
+    assert result.is_unresolved is True
+    assert result.candidate_target_paths == [
+        "security address-book zone-local:trust address duplicate",
+        "security address-book modern-book address duplicate",
+    ]
+    issue = next(item for item in analysis.validation.issues if item.code == "AMBIGUOUS_REFERENCE")
+    assert issue.reference == "duplicate"
+
+
+def test_multiple_modern_books_attached_to_one_zone_are_not_last_write_wins():
+    source = """set security zones security-zone trust
+set security address-book book-a attach zone trust
+set security address-book book-a address duplicate 192.0.2.1/32
+set security address-book book-b attach zone trust
+set security address-book book-b address duplicate 192.0.2.2/32
+set security address-book global address duplicate 198.51.100.1/32
+"""
+    analysis = extract_juniper_source(source)
+    result = JuniperReferenceResolver(analysis.config.get_context()).resolve_policy_source("trust", "duplicate")
+
+    assert result.resolution_status == "AMBIGUOUS"
+    assert result.is_unresolved is True
+    assert len(result.candidate_target_paths) == 2
+    assert any(issue.code == "MULTIPLE_ADDRESS_BOOK_ATTACHMENTS" for issue in analysis.validation.issues)
+
+
+def test_catalog_resolves_only_exact_verified_policy_application_identities():
+    from fwmigrate.vendors.juniper_srx.builtin_applications import PREDEFINED_IDP_SERVICE_IDENTITIES
+
+    resolver = JuniperReferenceResolver(extract_juniper_source("").config.get_context())
+    for name in ("junos-ms-sql", "junos-netbios-session", "junos-smb-session", "junos-sqlnet-v2"):
+        assert resolver.resolve_application(name) == (True, False, name)
+    assert resolver.resolve_application("JUNOS-MS-SQL")[2] is None
+    assert resolver.resolve_application("junos-rdp")[2] is None
+    assert resolver.resolve_application("junos-tcp-any")[2] is None
+    assert "junos-tcp-any" in PREDEFINED_IDP_SERVICE_IDENTITIES

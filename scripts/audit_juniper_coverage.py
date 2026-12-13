@@ -89,7 +89,7 @@ def audit_source(source: str, *, source_version: str | None = None,
         by_context.setdefault(row["context"], Counter())[row["status"]] += 1
         by_section.setdefault(row["section"], Counter())[row["status"]] += 1
     unresolved = Counter(item.expected_type for item in analysis.derived.dependencies
-                         if item.result == "UNRESOLVED")
+                         if item.result in {"UNRESOLVED", "AMBIGUOUS", "UNVERIFIED", "VERSION_UNSUPPORTED"})
     raw_records, raw_fields = _count_source_attributes(analysis.config)
     inherited = analysis.derived.inheritance_view.get("effective_statements", ())
     summary = {

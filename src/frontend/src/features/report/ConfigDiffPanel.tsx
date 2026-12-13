@@ -32,7 +32,8 @@ export function ConfigDiffPanel({
   currentFilename: string
 }) {
   const isFortiGate = vendor === 'fortigate'
-  const acceptExt = isFortiGate ? '.conf,.cfg,.txt' : '.xml'
+  const isJuniper = vendor === 'juniper_srx'
+  const acceptExt = isFortiGate ? '.conf,.cfg,.txt' : isJuniper ? '.set,.txt,.conf' : '.xml'
   const [compareFile, setCompareFile] = useState<File | null>(null)
   const [filter, setFilter] = useState<ChangeFilter>('all')
   const [loading, setLoading] = useState(false)
@@ -74,11 +75,14 @@ export function ConfigDiffPanel({
   )
 
   const resultPanel = result ? (
-    !result.has_diff ? (
-      <div className="fw-sim-note-success" role="status">
-        No structural differences found between <strong className="fw-mono">{result.before_name}</strong> and <strong className="fw-mono">{result.after_name}</strong> across Policies, NAT, Routes, VPNs, and Interfaces.
-      </div>
-    ) : (
+    <>
+      {result.warning && <div className="fw-sim-note-warn" role="status">{result.warning}</div>}
+      {result.truncated && <div className="fw-sim-note-warn" role="status">Only the first 2,000 change rows are displayed. Summary totals include all compared typed fields.</div>}
+      {!result.has_diff ? (
+        <div className="fw-sim-note-success" role="status">
+          {isJuniper ? 'No typed-model differences found' : 'No structural differences found'} between <strong className="fw-mono">{result.before_name}</strong> and <strong className="fw-mono">{result.after_name}</strong>{isJuniper ? '.' : ' across Policies, NAT, Routes, VPNs, and Interfaces.'}
+        </div>
+      ) : (
       <div className="fw-sim-result" aria-label="Structural config diff summary">
         <div className="fw-sim-verdict-row">
           <div>
@@ -165,15 +169,18 @@ export function ConfigDiffPanel({
           )
         })}
       </div>
-    )
+      )}
+    </>
   ) : undefined
 
   return (
     <ToolRunnerTemplate
-      title="Firewall-Aware Structural Config Diff"
+      title={isJuniper ? 'Typed Junos Configuration Diff' : 'Firewall-Aware Structural Config Diff'}
       description={
         <>
-          Compare active snapshot <strong className="fw-mono">{currentFilename}</strong> against a second {isFortiGate ? 'FortiGate (.conf/.cfg)' : 'PAN-OS (.xml)'} snapshot across Policies, NAT, Routes, VPNs, and Interfaces.
+          {isJuniper
+            ? <>Compare typed configuration state from <strong className="fw-mono">{currentFilename}</strong> with a second Junos (.set/.txt/.conf) source. Unmodeled commands are excluded.</>
+            : <>Compare active snapshot <strong className="fw-mono">{currentFilename}</strong> against a second {isFortiGate ? 'FortiGate (.conf/.cfg)' : 'PAN-OS (.xml)'} snapshot across Policies, NAT, Routes, VPNs, and Interfaces.</>}
         </>
       }
       inputPanel={inputPanel}

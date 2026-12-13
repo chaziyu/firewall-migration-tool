@@ -2,6 +2,8 @@
 
 This file tracks execution of `Juniper_SRX_Phases_1-9_Execution_Plan.md` against the repository at the start of this run.
 
+The coverage and validation figures below are the original Phases 1–9 snapshot. The current expanded 18-command fixture and final A–L validation are tracked in [remaining-gaps progress](juniper-remaining-gaps-progress.md).
+
 ## Baseline
 
 - Checkout: `codex/juniper-srx-phases-1-9`, based on local `32c056f7b4a8f476fcdd1707f6a9e6589e51b3e4`.

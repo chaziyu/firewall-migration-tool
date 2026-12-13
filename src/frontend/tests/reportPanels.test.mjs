@@ -309,6 +309,15 @@ test('Phase 3 panels render forms and results cleanly for FortiGate and Palo Alt
   assert.ok(diffHtml.includes('Firewall-Aware Structural Config Diff'))
   assert.ok(diffHtml.includes('fw-baseline.xml'))
   assert.ok(diffHtml.includes('Compare Configs'))
+
+  const juniperDiffHtml = renderToStaticMarkup(createElement(ConfigDiffPanel, {
+    vendor: 'juniper_srx',
+    sourceEvidence: { vendor: 'juniper_srx', source_text: '' },
+    currentFilename: 'fw-baseline.set',
+  }))
+  assert.ok(juniperDiffHtml.includes('Typed Junos Configuration Diff'))
+  assert.ok(juniperDiffHtml.includes('.set,.txt,.conf'))
+  assert.ok(juniperDiffHtml.includes('Unmodeled commands are excluded'))
 })
 
 test('SourceReport wires Overview sub-tabs, Policy Lookup tab, and Route Lookup tab for FG/PA', () => {
@@ -363,6 +372,42 @@ test('SourceReport wires Overview sub-tabs, Policy Lookup tab, and Route Lookup 
   routeTab.props.onClick()
   tree = render()
   assert.ok(tree.some((n) => n.type === 'RouteLookupPanel'))
+})
+
+test('SourceReport exposes Juniper Config Diff and configuration-only Route Lookup without packet trace', () => {
+  const { hooks, resetCursor } = createHookHarness()
+  const { SourceReport } = loadSourceReport(hooks)
+  const data = {
+    vendor: 'juniper_srx',
+    source_evidence: { vendor: 'juniper_srx', source_text: 'set system host-name edge', source_name: 'edge.set' },
+    sections: { interfaces: [{ name: 'ge-0/0/0' }] },
+  }
+  let activeSection = 'Overview'
+  const render = () => {
+    resetCursor()
+    return nodes(SourceReport({
+      data,
+      activeSection,
+      onSectionChange(next) { activeSection = next },
+      exportStatus: '',
+    }))
+  }
+
+  let tree = render()
+  assert.ok(tree.some((node) => node.props?.role === 'tab' && node.props?.children === 'Config Diff'))
+  assert.ok(!tree.some((node) => node.props?.role === 'tab' && node.props?.children === 'Trace Packet'))
+  const diffTab = tree.find((node) => node.props?.role === 'tab' && node.props?.children === 'Config Diff')
+  diffTab.props.onClick()
+  tree = render()
+  assert.ok(tree.some((node) => node.type === 'ConfigDiffPanel'))
+
+  activeSection = 'Interfaces & Network'
+  tree = render()
+  const routeTab = tree.find((node) => node.props?.role === 'tab' && node.props?.children === 'Route Lookup')
+  assert.ok(routeTab)
+  routeTab.props.onClick()
+  tree = render()
+  assert.ok(tree.some((node) => node.type === 'RouteLookupPanel'))
 })
 
 test('PublicExposureCard gates live exposure probe on liveDeviceAccess and SecurityAuditPanel renders unified audit sections', async () => {

@@ -96,9 +96,9 @@ SHEET_HEADERS = {
     "Inheritance": ("Record Type", "Context", "Origin", "Status", "Target Path", "Source Path", "Source Group", "Group Chain", "Source Order", "Active", "Value"),
     "Effective Objects": ("Context", "Object Type", "Name", "Owner", "Source Presence", "Attributes"),
     "Review Required": ("Severity", "Code", "Category", "Message", "Context", "Source Path", "Object", "Field"),
-    "Validation": ("Code", "Severity", "Category", "Message", "Context Type", "Context", "Source Path", "Object Type", "Object", "Field", "Reference", "Expected Type"),
+    "Validation": ("Code", "Severity", "Category", "Message", "Context Type", "Context", "Source Path", "Object Type", "Object", "Field", "Reference", "Expected Type", "Resolution Status", "Candidate Target Paths"),
     "Extraction Coverage": ("Context", "Source Path", "Source Commands", "Extracted", "Partial", "Source Only", "Unsupported", "Unknown", "Ignored", "Parse Errors", "Unresolved References", "Status", "Review Required"),
     "Unsupported Source": ("Context", "Source Path", "Source Name", "Reason", "Raw Capture"),
-    "Unresolved References": ("Context Type", "Context", "Source Path", "Source Object", "Source Field", "Reference", "Expected Type", "Resolution", "Reason"),
+    "Unresolved References": ("Context Type", "Context", "Source Path", "Source Object", "Source Field", "Reference", "Expected Type", "Resolution", "Reason", "Candidate Target Paths"),
     "Additional Settings": ("Context", "Object Type", "Object", "Setting", "Value"),
 }

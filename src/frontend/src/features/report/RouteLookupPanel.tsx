@@ -17,6 +17,7 @@ export function RouteLookupPanel({
   sections: ReportRow
 }) {
   const isFortiGate = vendor === 'fortigate'
+  const isJuniper = vendor === 'juniper_srx'
   const options = useMemo(() => extractSimulatorOptions(sections), [sections])
 
   const [destIp, setDestIp] = useState('')
@@ -33,7 +34,7 @@ export function RouteLookupPanel({
     try {
       const res = await runRouteLookup(vendor, sourceEvidence, {
         dest_ip: destIp.trim(),
-        ...(isFortiGate ? { vdom: vdom || undefined } : { virtual_router: virtualRouter }),
+        ...(isFortiGate ? { vdom: vdom || undefined } : isJuniper ? {} : { virtual_router: virtualRouter }),
       })
       if (!res.valid) {
         setError(res.error || 'Invalid destination IP address.')
@@ -75,7 +76,7 @@ export function RouteLookupPanel({
           </label>
         )}
 
-        {!isFortiGate && (
+        {!isFortiGate && !isJuniper && (
           <label className="fw-sim-field">
             <span>Virtual / Logical Router</span>
             <select value={virtualRouter} onChange={(e) => setVirtualRouter(e.target.value)}>
@@ -96,6 +97,44 @@ export function RouteLookupPanel({
 
   const resultPanel = result && result.valid ? (
     <div className="fw-sim-result" aria-label="Route lookup result">
+      {isJuniper ? (
+        <>
+          <div className="fw-sim-note-warn" role="status">{result.warning}</div>
+          <div className="fw-sim-verdict-row">
+            <div>
+              <div className="fw-sim-verdict-label">Configured static route candidates for <span className="fw-mono">{result.dest_ip}</span></div>
+              <div className="fw-sim-verdict-reason">
+                {candidates.length
+                  ? `${candidates.length} configured route candidate(s) match this destination. Junos forwarding selection is not determined from configuration alone.`
+                  : 'No matching configured static route was found in the modeled source. This does not prove that no operational route exists.'}
+              </div>
+            </div>
+            <span className="fw-badge fw-badge-warn">Configuration only</span>
+          </div>
+          {candidates.length > 0 && (
+            <DataTable
+              rows={candidates}
+              columns={[
+                { key: 'routing_instance', label: 'Routing Instance', widthPx: 130, mono: true, cellText: (cand) => String(cand.routing_instance ?? '-') },
+                { key: 'destination', label: 'Configured Destination', widthPx: 145, mono: true, cellText: (cand) => cand.destination },
+                { key: 'prefix_len', label: 'Prefix', widthPx: 60, widthKind: 'short', mono: true, cellText: (cand) => `/${cand.prefix_len}` },
+                { key: 'next_hop', label: 'Configured Next Hop / Table', widthPx: 150, mono: true, cellText: (cand) => String(cand.next_hop ?? '-') },
+                { key: 'preference', label: 'Preference', widthPx: 85, widthKind: 'short', mono: true, cellText: (cand) => String(cand.preference ?? 'unspecified') },
+                { key: 'metric', label: 'Metric', widthPx: 70, widthKind: 'short', mono: true, cellText: (cand) => String(cand.metric ?? 'unspecified') },
+                { key: 'effective_state', label: 'Source State', widthPx: 95, widthKind: 'short', cellText: (cand) => String(cand.effective_state ?? 'CONFIGURED') },
+                { key: 'context', label: 'Context', widthPx: 110, mono: true, cellText: (cand) => String(cand.context ?? 'root') },
+              ] satisfies DataTableColumn<(typeof candidates)[number]>[]}
+              rowKey={(cand, idx) => `${cand.routing_instance}-${cand.destination}-${idx}`}
+              rowHeight={30}
+              wrapRows={false}
+              ariaLabel="Configured Junos route candidates"
+              wrapClassName="report-table-wrap"
+              tableClassName="report-table fw-table"
+            />
+          )}
+        </>
+      ) : (
+        <>
       {(result.active_policy_routes ?? 0) > 0 && (
         <div className="fw-sim-note-warn" role="status">
           Note: {result.active_policy_routes} active Policy Route(s) exist and are evaluated before static/connected routes on FortiGate.
@@ -155,13 +194,17 @@ export function RouteLookupPanel({
           tableClassName="report-table fw-table"
         />
       )}
+        </>
+      )}
     </div>
   ) : undefined
 
   return (
     <ToolRunnerTemplate
       title="Longest-Prefix-Match (LPM) Route Lookup"
-      description={`Resolve the winning connected or static route for a destination IP against ${isFortiGate ? 'FortiGate interfaces & static routes' : 'PAN-OS Virtual / Logical Routers'}.`}
+      description={isJuniper
+        ? 'Review configured Junos static route candidates. Operational route installation and forwarding selection are not inferred.'
+        : `Resolve the winning connected or static route for a destination IP against ${isFortiGate ? 'FortiGate interfaces & static routes' : 'PAN-OS Virtual / Logical Routers'}.`}
       inputPanel={inputPanel}
       resultPanel={resultPanel}
       loading={loading}

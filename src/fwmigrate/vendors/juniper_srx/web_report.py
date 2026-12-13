@@ -257,7 +257,8 @@ def build_juniper_preview(result: Any, *, defer_details: bool = False,
                         "object_name": issue.object_name, "field": issue.field,
                         "message": issue.message, "scope": issue.context,
                         "reference": issue.reference, "expected_type": issue.expected_type,
-                        "status": issue.code}
+                        "status": issue.code, "resolution_status": issue.resolution_status,
+                        "candidate_target_paths": list(issue.candidate_target_paths)}
                        for issue in result.validation.issues]
     sections = {"interfaces": interfaces, "interface_topology": result.derived.interface_topology,
                 "addresses": addresses, "address_groups": address_groups,

@@ -9,13 +9,16 @@ from fwmigrate.extraction.models import DependencyRecord
 from .resolver import JuniperReferenceResolver
 
 
-def _dependency(context, path, obj, field, reference, expected, resolved, source_effective=True):
+def _dependency(context, path, obj, field, reference, expected, resolved, source_effective=True,
+                *, resolution_status=None, reason=None, target_path=None, candidate_target_paths=()):
+    status = resolution_status or ("RESOLVED" if resolved else "UNRESOLVED")
     return DependencyRecord(
         source_context=None if context.context_type == "root" else f"{context.context_type} {context.name}",
         source_path=path, source_object=obj, source_field=field, reference=str(reference),
-        expected_type=expected, result=("INACTIVE_SOURCE" if not source_effective else
-                                        "RESOLVED" if resolved else "UNRESOLVED"),
-        target_path=path if resolved else None)
+        expected_type=expected, result=("INACTIVE_SOURCE" if not source_effective else status),
+        target_path=target_path or (path if resolved else None),
+        resolution_status=status, reason=reason,
+        candidate_target_paths=list(candidate_target_paths))
 
 
 def build_dhcp_dependencies(context, effective_lookup=None) -> list[DependencyRecord]:
@@ -198,7 +201,13 @@ def build_policy_dependencies(context, effective_lookup=None) -> list[Dependency
                           resolver.resolve_policy_destination(policy.to_zone, reference))
                 dependencies.append(_dependency(context, "security policies", policy.name, field, reference,
                                                 "address/address-set", not result.is_unresolved,
-                                                resolver.policy_reference_is_effective(policy, field, reference)))
+                                                resolver.policy_reference_is_effective(policy, field, reference),
+                                                resolution_status=result.resolution_status,
+                                                reason=result.reason,
+                                                target_path=(result.candidate_target_paths[0]
+                                                             if result.resolution_status == "RESOLVED" and result.candidate_target_paths
+                                                             else None),
+                                                candidate_target_paths=result.candidate_target_paths))
         for reference in policy.applications:
             dependencies.append(_dependency(context, "security policies", policy.name, "application", reference,
                                             "application/application-set",
