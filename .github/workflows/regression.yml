@@ -87,13 +87,17 @@ jobs:
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
       - uses: actions/setup-python@v7
         with:
           python-version: "3.14"
+      - name: Prepare benchmark baseline
+        run: git worktree add --detach "$RUNNER_TEMP/fwmigrate-benchmark-baseline" HEAD^
       - name: Install benchmark dependencies
         run: python -m pip install -e .
       - name: Run representative FortiGate scaling benchmark
-        run: python scripts/benchmarks/benchmark_fortigate_topology_scaling.py --switch-counts 0 1 10 --warmup 0 --repeat 3 --output benchmark-results/fortigate-topology.json
+        run: mkdir -p benchmark-results && python scripts/benchmarks/benchmark_fortigate_topology_scaling.py --root "$GITHUB_WORKSPACE" --compare-root "$RUNNER_TEMP/fwmigrate-benchmark-baseline" --switch-counts 0 1 10 --warmup 0 --repeat 3 --output benchmark-results/fortigate-topology.json
       - name: Upload benchmark results
         uses: actions/upload-artifact@v4
         with:
