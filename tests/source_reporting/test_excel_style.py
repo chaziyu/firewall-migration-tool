@@ -1,6 +1,5 @@
 from io import BytesIO
 from importlib import import_module
-from pathlib import Path
 from dataclasses import replace
 
 import pytest
@@ -227,22 +226,28 @@ def test_summary_keeps_missing_metrics_safe_values_and_only_existing_links(write
     assert [cell.value for cell in restored[detail.title][4]] == ["object", "retained"]
 
 
+from tests.support.analysis import read_fixture
+from tests.support.workbooks import export_and_open_workbook
+
 SUMMARY_CASES = (
-    ("fortigate", "FortiGateSourceReporter", "fortigate/palo_alto_mvp.conf"),
-    ("palo_alto", "PaloAltoSourceReporter", "palo_alto/integrated_panorama.xml"),
+    ("fortigate", "fortigate/palo_alto_mvp.conf"),
+    ("palo_alto", "palo_alto/integrated_panorama.xml"),
 )
 
 
-@pytest.mark.parametrize("vendor,reporter_class,fixture", SUMMARY_CASES)
-def test_vendor_summaries_share_sections_links_and_profile_counts(vendor, reporter_class, fixture):
-    reporter = getattr(import_module(f"fwmigrate.vendors.{vendor}.source_report"), reporter_class)()
-    source = (Path(__file__).parents[1] / "fixtures" / fixture).read_text(encoding="utf-8")
-    analysis = reporter.analyze_source(source)
+@pytest.mark.parametrize("vendor,fixture", SUMMARY_CASES)
+def test_vendor_summaries_share_sections_links_and_profile_counts(vendor, fixture):
+    source = read_fixture(fixture)
     inventories = []
     for profile in ("fast", "full"):
-        output = BytesIO()
-        reporter.export_excel(analysis, output, profile=profile, source_name="review-input.conf")
-        workbook = load_workbook(BytesIO(output.getvalue()))
+        workbook = export_and_open_workbook(
+            vendor,
+            source,
+            profile=profile,
+            source_name="review-input.conf",
+            read_only=False,
+            data_only=False,
+        )
         summary = workbook["Summary"]
         assert workbook.sheetnames[0] == "Summary"
         for detail in workbook.worksheets[1:]:

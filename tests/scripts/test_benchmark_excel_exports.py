@@ -47,3 +47,7 @@ def test_cache_instrumentation_reports_hit_and_miss_counts() -> None:
     cache.value = object()
     assert cache.get("fortigate", "digest") is cache.value
     assert stats == {"hits": 1, "misses": 1}
+
+
+def test_benchmark_peak_rss_is_available() -> None:
+    assert benchmark.peak_rss_bytes() > 0

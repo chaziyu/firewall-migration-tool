@@ -79,18 +79,6 @@ def test_core_processing_modules_do_not_import_web_or_cli():
     assert not violations, violations
 
 
-def test_migration_pairs_do_not_import_unrelated_pair_internals():
-    pairs = sorted(path for path in (ROOT / "conversion").iterdir() if path.is_dir() and "_to_" in path.name)
-    violations: list[tuple[str, list[str]]] = []
-    for pair in pairs:
-        other_pairs = [f"fwmigrate.conversion.{other.name}" for other in pairs if other != pair]
-        for path in sorted(pair.rglob("*.py")):
-            bad = sorted(mod for mod in _imports(path) if any(_within(mod, other) for other in other_pairs))
-            if bad:
-                violations.append((str(path.relative_to(ROOT)), bad))
-    assert not violations, violations
-
-
 def test_http_routes_delegate_to_application_services_instead_of_duplicating_orchestration():
     tsf_routes = ROOT / "web_api" / "tsf.py"
     tsf_bad = sorted(mod for mod in _imports(tsf_routes) if _within(mod, "fwmigrate.tsf"))

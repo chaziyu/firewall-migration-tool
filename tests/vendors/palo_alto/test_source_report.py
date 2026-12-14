@@ -55,8 +55,14 @@ def test_palo_alto_source_preview_and_excel_are_registered():
     assert {"PAN-OS Source Inventory", "Extraction Coverage", "PAN-OS Source Appendix"}.isdisjoint(exported.sheetnames)
 
 
+from tests.support.analysis import analyze_source_cached, get_reporter, read_fixture
+from tests.support.workbooks import export_and_open_workbook
+
+
 def test_palo_alto_reporter_keeps_source_result_native_and_scope_aware():
-    analysis = PaloAltoSourceReporter().analyze_source(FIXTURE.read_text())
+    source = read_fixture("example_palo_alto.xml")
+    reporter = get_reporter("palo_alto")
+    analysis = analyze_source_cached("palo_alto", source)
 
     assert analysis.config.source_format == "xml"
     assert analysis.config.source_inventory
@@ -64,6 +70,10 @@ def test_palo_alto_reporter_keeps_source_result_native_and_scope_aware():
     assert analysis.config.source_inventory[0].source_path
     assert not hasattr(analysis.config, "canonical_ir")
     assert not hasattr(analysis, "legacy_extraction")
+    assert reporter.build_preview(analysis)["vendor"] == "palo_alto"
+    workbook = export_and_open_workbook("palo_alto", source)
+    assert "Summary" in workbook.sheetnames
+    workbook.close()
 
 
 def test_palo_alto_preview_exposes_interface_tree_and_vpn_attachment():
