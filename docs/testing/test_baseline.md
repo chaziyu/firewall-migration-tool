@@ -89,3 +89,34 @@ Currently, every push/PR to `main` (except `docs/**` and `*.md`) runs all 6 jobs
 3. **Repeated fixture parsing, analysis, workbook generation, and `create_app()`:** `fortigate/test_excel_report.py`, `fortigate/test_excel_schema.py`, `palo_alto/test_excel_report.py`, `palo_alto/test_excel_export.py`, `test_excel_pipeline_review_regressions.py`, `tests/web/*`, and `test_check_release_manifest_key_pair.py` (RSA-3072 keygen) repeatedly construct immutable inputs and apps per test case.
 4. **Fragmented vendor/conversion/web test files and historical phase names:** 59 Palo Alto files, 38 FortiGate files, 13 Cisco FTD files, 13 Juniper SRX files, `test_phase*` / `test_milestone*` / `test_bug_fixes*` names, and mixed analysis/transport tests inside `tests/web/`.
 5. **Frontend Vite HMR port collision:** Multiple test files call `createSharedVite()` concurrently with default HMR WebSocket port `24678`; disabling HMR (`hmr: false`) in test SSR servers eliminates `Port 24678 is already in use` errors, while grouping `src/frontend/tests/` by domain clarifies ownership.
+
+## 7. Post-Refactoring Verification & Comparison (Phase T8)
+
+**Measured after Phase T1–T7 completion on equivalent Windows host (`8 logical CPUs`, Python `3.14.10`, Node `>=24.22.1`):**
+
+### File & Case Inventory Before vs. After
+
+| Metric | Baseline (`d5e4379`) | Post-Phase T (`94e1ff9`+) | Target | Delta |
+| --- | --- | --- | --- | --- |
+| Python test modules (`test_*.py`) | `239` (`248` `.py` total) | `177` (`215` `.py` total) | `160–185` | `-62` files (`-25.9%`) |
+| Vendor breakdown (`PA / FG / ASA / FTD / SRX / CP`) | `59 / 38 / 8 / 13 / 13 / 4` (`135`) | `23 / 26 / 6 / 8 / 9 / 4` (`76`) | `~70–92` | `-59` vendor files (`-43.7%`) |
+| Architecture test modules | `10` | `6` + `tests/support/architecture.py` | `6` | `-4` modules |
+| Frontend test modules (`*.test.mjs`) | `24` (`25` `.mjs` total) | `22` (`23` `.mjs` total) | `18–24` | `-2` files |
+| Native collected / passed / skipped (`-n 2`) | `1903` (`1902` / `1`, `21` subtests) | `1896` (`1895` / `1`, `21` subtests) | Preserved | `-7` duplicate cases logged in `removal_log.md` |
+| Full fallback passed / skipped (`-n 2`) | `1893` / `5` | `1886` / `5` (`21` subtests) | Preserved | `-7` duplicates only |
+| Statement coverage (`--cov=fwmigrate --cov-branch`) | `80.13%` (`67,535 / 84,278`) | `80.14%` (`67,538 / 84,278`) | Preserved | `+0.01%` |
+| Branch coverage (`--cov=fwmigrate --cov-branch`) | `65.83%` (`21,816 / 33,138`) | `65.84%` (`21,818 / 33,138`) | Preserved | `+0.01%` |
+
+### Execution Time & CI Workload Comparison
+
+| Check / CI Job | Baseline | Post-Phase T | Improvement |
+| --- | --- | --- | --- |
+| Full native suite (`FWMIGRATE_NATIVE_MODE=required -n 2`) | `116.48s` | `116.74s` | Parity (`+0.2%`, 1,895 passed) |
+| Full native suite with `--cov-branch` (`-n 2`) | `157.22s` | `146.98s` | `-10.24s` (`-6.5%`) |
+| Native excluding parity (`ci.yml`: `-m "not parity" -n 2`) | Ran all `1903` cases | `1823 passed, 1 skipped` in `113.62s` | Deduplicated from parity job |
+| Native parity (`ci.yml`: `-m parity -n 2`) | Ran inline twice across jobs | `72 passed` in `7.59s` | Isolated single run |
+| Targeted fallback (`ci.yml`: `-m "fallback and not native" -n 2`) | `128.84s` (+ C++ build) | `102 passed` in `10.59s` (no C++ build) | `-91.8%` pytest duration + C++ build eliminated on routine PRs |
+| Full fallback regression (`full-regression.yml` / `release-desktop.yml`) | `128.84s` (`-n 2`) | `117.69s` (`1886 passed, 5 skipped`) | `-8.7%` |
+| Packaging marker subset (`-m packaging`) | `—` | `37 passed` in `3.82s` | Explicit release/desktop targeting |
+| Frontend `node --test tests` (`215/215`) | `16.51s` | `13.82s` (runner) | `-16.3%` |
+| CI path filtering & lightweight `lint` | Unconditional 6-job fan-out installing full `.[dev]` in `lint` | Path-filtered jobs via `dorny/paths-filter`, ruff-only `lint`, required `ci-summary` gate, weekly `full-regression.yml`, pre-packaging `verify-release` in `release-desktop.yml` | Eliminates redundant `fallback` build+suite, `docker-smoke`, `frontend`, and `collection-extras` runs on unrelated PRs (`>= 20–40%` routine CI runner-minute savings) |
