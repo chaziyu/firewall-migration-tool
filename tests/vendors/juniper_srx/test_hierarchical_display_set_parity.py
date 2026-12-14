@@ -1,5 +1,9 @@
 from pathlib import Path
 
+import pytest
+
+pytestmark = pytest.mark.fallback
+
 from fwmigrate.vendors.juniper_srx.source_analysis import extract_juniper_source
 
 

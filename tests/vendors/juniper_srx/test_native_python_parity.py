@@ -6,6 +6,8 @@ import json
 
 import pytest
 
+pytestmark = [pytest.mark.native, pytest.mark.parity]
+
 import fwmigrate.vendors.juniper_srx.tokenizer as tokenizer_module
 from fwmigrate.vendors.juniper_srx.source_analysis import extract_juniper_source
 from fwmigrate.vendors.juniper_srx.web_report import build_juniper_preview

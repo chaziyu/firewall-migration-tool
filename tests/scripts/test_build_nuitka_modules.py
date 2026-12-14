@@ -6,6 +6,8 @@ from pathlib import Path
 
 import pytest
 
+pytestmark = pytest.mark.packaging
+
 from scripts.build import build_native_exts, build_nuitka_modules
 
 

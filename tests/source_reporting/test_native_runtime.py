@@ -11,18 +11,21 @@ from fwmigrate.source_reporting.excel_lifecycle import new_report_workbook, repo
 from scripts.build.verify_native_runtime import verify_native_runtime
 
 
+@pytest.mark.fallback
 def test_native_mode_off_skips_extension_import(monkeypatch):
     monkeypatch.setenv("FWMIGRATE_NATIVE_MODE", "off")
     assert load_extension("not_a_real_native_module") is None
     assert native_status()["not_a_real_native_module"]["fallback_reason"] == "disabled"
 
 
+@pytest.mark.fallback
 def test_auto_falls_back_for_missing_extension(monkeypatch):
     monkeypatch.setenv("FWMIGRATE_NATIVE_MODE", "auto")
     monkeypatch.setattr("fwmigrate.native_runtime.importlib.import_module", lambda _: (_ for _ in ()).throw(ImportError()))
     assert load_extension("not_a_real_native_module") is None
 
 
+@pytest.mark.fallback
 def test_required_mode_rejects_missing_or_disabled_extension(monkeypatch):
     monkeypatch.setenv("FWMIGRATE_NATIVE_MODE", "required")
     monkeypatch.setattr("fwmigrate.native_runtime.importlib.import_module", lambda _: (_ for _ in ()).throw(ImportError()))
@@ -34,6 +37,7 @@ def test_required_mode_rejects_missing_or_disabled_extension(monkeypatch):
         load_extension("not_a_real_native_module", feature="excel_rows")
 
 
+@pytest.mark.fallback
 def test_auto_does_not_hide_non_import_processing_errors(monkeypatch):
     monkeypatch.setenv("FWMIGRATE_NATIVE_MODE", "auto")
     monkeypatch.setattr("fwmigrate.native_runtime.importlib.import_module", lambda _: (_ for _ in ()).throw(RuntimeError("broken native call")))
@@ -41,6 +45,7 @@ def test_auto_does_not_hide_non_import_processing_errors(monkeypatch):
         load_extension("not_a_real_native_module")
 
 
+@pytest.mark.fallback
 def test_native_status_exposes_only_module_metadata(monkeypatch):
     monkeypatch.setenv("FWMIGRATE_NATIVE_MODE", "auto")
     module = ModuleType("fake_native")
@@ -56,6 +61,7 @@ def test_native_status_exposes_only_module_metadata(monkeypatch):
     }
 
 
+@pytest.mark.fallback
 def test_runtime_verifier_fails_when_a_required_extension_is_missing(tmp_path, monkeypatch):
     monkeypatch.setattr(
         "fwmigrate.native_runtime.importlib.import_module",
@@ -65,6 +71,7 @@ def test_runtime_verifier_fails_when_a_required_extension_is_missing(tmp_path, m
         verify_native_runtime(tmp_path)
 
 
+@pytest.mark.fallback
 def test_required_loader_rejects_disabled_native_feature(monkeypatch):
     monkeypatch.setenv("FWMIGRATE_NATIVE_MODE", "required")
     monkeypatch.setenv("FWMIGRATE_NATIVE_EXCEL_ROWS", "false")
@@ -72,6 +79,8 @@ def test_required_loader_rejects_disabled_native_feature(monkeypatch):
         load_extension("fwmigrate.source_reporting._fast_xlsx_native", feature="excel_rows")
 
 
+@pytest.mark.native
+@pytest.mark.parity
 def test_fast_worksheet_native_and_python_paths_write_equivalent_xlsx(monkeypatch):
     if os.environ.get("FWMIGRATE_NATIVE_MODE") == "off":
         pytest.skip("Native worksheet delegation is covered by the required-native job")

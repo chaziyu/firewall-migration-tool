@@ -4,6 +4,10 @@ import time
 import zipfile
 from pathlib import Path
 
+import pytest
+
+pytestmark = pytest.mark.fallback
+
 from fwmigrate.tsf.extractor import (
     cleanup_old_sessions,
     cleanup_session,

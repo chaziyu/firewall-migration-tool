@@ -2,6 +2,8 @@ from pathlib import Path
 
 import pytest
 
+pytestmark = pytest.mark.packaging
+
 from scripts.desktop_version import ROOT, verify_versions, version_parts, write_header
 
 

@@ -55,8 +55,51 @@ jobs:
             echo "should_release=true" >> "$GITHUB_OUTPUT"
           fi
 
-  build-desktop:
+  verify-release:
     needs: check-release
+    if: needs.check-release.outputs.should_build == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+      - name: Set up Python
+        uses: actions/setup-python@v7
+        with:
+          python-version: "3.14"
+          cache: pip
+      - name: Install backend dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -e ".[dev,collection]"
+      - name: Build and verify native extensions
+        run: |
+          python scripts/build/build_native_exts.py
+          python scripts/build/verify_native_runtime.py --install-root src
+      - name: Run full native regression suite
+        env:
+          FWMIGRATE_NATIVE_MODE: required
+        run: python -m pytest -n 2 -q
+      - name: Run full fallback regression suite
+        env:
+          FWMIGRATE_NATIVE_MODE: off
+        run: python -m pytest -n 2 -q
+      - name: Set up Node
+        uses: actions/setup-node@v7
+        with:
+          node-version-file: ".node-version"
+          cache: npm
+          cache-dependency-path: src/frontend/package-lock.json
+      - name: Verify frontend suite and production build
+        working-directory: src/frontend
+        run: |
+          npm ci
+          npm test
+          npm run lint
+          npm run build
+
+  build-desktop:
+    needs: [check-release, verify-release]
     if: needs.check-release.outputs.should_build == 'true'
     runs-on: windows-latest
     timeout-minutes: 100

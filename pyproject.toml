@@ -56,3 +56,12 @@ select = ["E9", "F"]
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 pythonpath = ["."]
+addopts = "--strict-markers"
+markers = [
+    "native: requires compiled native extensions",
+    "fallback: exercises Python fallback behavior",
+    "parity: compares native and Python implementations",
+    "integration: verifies cross-component workflows",
+    "slow: measured expensive tests",
+    "packaging: verifies build and release behavior",
+]

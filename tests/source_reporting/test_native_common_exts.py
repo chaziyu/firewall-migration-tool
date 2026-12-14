@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import pytest
 
+pytestmark = [pytest.mark.native, pytest.mark.parity]
+
 from fwmigrate.analysis.objects import ip_match as ip_match_mod
 from fwmigrate.conversion.cisco_asa_to_palo_alto.semantics.address_space import AddressSpace, TriState
 from fwmigrate.extraction import _sanitize_native

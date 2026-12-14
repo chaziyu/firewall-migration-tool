@@ -3,6 +3,8 @@ from types import ModuleType
 
 import pytest
 
+pytestmark = pytest.mark.packaging
+
 from scripts.build.build_native_exts import ROOT, _EXTENSIONS, _build_fingerprint, _extension_output_path, native_extension_modules
 from scripts.build.verify_native_runtime import _validate_module
 

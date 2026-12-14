@@ -3,6 +3,8 @@ import io
 import json
 import pytest
 
+pytestmark = pytest.mark.integration
+
 from openpyxl import load_workbook
 
 from fwmigrate.collection import CollectedSource, CollectionPart, CollectionStatus, source_collectors

@@ -435,6 +435,8 @@ def test_conversion_keeps_generic_lag_and_blocks_fortilink_management_semantics(
     assert any("FortiLink switch-management semantics are unsupported" in warning for warning in by_name["core-mgmt"].warnings)
 
 
+@pytest.mark.native
+@pytest.mark.parity
 def test_managed_switch_relationships_match_native_and_python_execution(monkeypatch):
     native = pytest.importorskip("fwmigrate.vendors.fortigate._fortigate_native")
     from fwmigrate.extraction import sanitize as extraction_sanitizer

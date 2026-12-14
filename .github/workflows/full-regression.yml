@@ -1,0 +1,93 @@
+name: Full Regression
+
+on:
+  schedule:
+    - cron: "0 3 * * 0"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: full-regression-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  native-full:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      FWMIGRATE_NATIVE_MODE: required
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.14"
+          cache: pip
+      - run: |
+          python -m pip install --upgrade pip
+          python -m pip install -e ".[dev]"
+      - run: python scripts/build/build_native_exts.py
+      - run: python scripts/build/verify_native_runtime.py --install-root src
+      - run: python -m pytest -n 2 -q
+
+  fallback-full:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      FWMIGRATE_NATIVE_MODE: off
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.14"
+          cache: pip
+      - run: |
+          python -m pip install --upgrade pip
+          python -m pip install -e ".[dev]"
+      - run: python scripts/build/build_native_exts.py
+      - run: python -m pytest -n 2 -q
+
+  collection-extras:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.14"
+          cache: pip
+      - run: |
+          python -m pip install --upgrade pip
+          python -m pip install -e ".[dev,collection]"
+          python -m pip check
+      - run: python -m pytest tests/collection tests/web/test_web_live_collection.py -n 2 -q
+
+  docker-smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.14"
+      - run: python -m pip install "openpyxl>=3.1.0"
+      - run: python scripts/acceptance/docker_image_smoke.py
+
+  frontend:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: src/frontend
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: ".node-version"
+          cache: npm
+          cache-dependency-path: src/frontend/package-lock.json
+      - run: npm ci
+      - run: npm test
+      - run: npm run lint
+      - run: npm run build

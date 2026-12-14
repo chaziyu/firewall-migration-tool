@@ -860,6 +860,8 @@ def test_lazy_wsgi_registers_authenticated_bounded_one_time_export_stream(tmp_pa
     assert replay_status == "404 Not Found"
 
 
+@pytest.mark.slow
+@pytest.mark.integration
 @pytest.mark.parametrize("browser_mode", [False, True])
 @pytest.mark.parametrize("server_backend", ["wsgiref", "waitress"])
 def test_desktop_server_emits_ready_and_serves_static_index(

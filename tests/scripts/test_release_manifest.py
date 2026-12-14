@@ -1,6 +1,10 @@
 import base64
 import hashlib
 
+import pytest
+
+pytestmark = pytest.mark.packaging
+
 from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import padding, rsa
 

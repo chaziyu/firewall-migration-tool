@@ -3,6 +3,8 @@ from io import BytesIO
 from pathlib import Path
 
 import pytest
+
+pytestmark = pytest.mark.fallback
 from openpyxl import Workbook, load_workbook
 from openpyxl.worksheet._writer import ALL_TEMP_FILES
 

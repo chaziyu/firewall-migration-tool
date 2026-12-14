@@ -1,6 +1,10 @@
 from pathlib import Path
 import re
 
+import pytest
+
+pytestmark = pytest.mark.packaging
+
 
 INSTALLER_SCRIPT = Path(__file__).resolve().parents[2] / "scripts" / "installer" / "FirewallMigrationTool.iss"
 

@@ -1,4 +1,8 @@
+import pytest
+
 from fwmigrate.source_reporting.ip_match import parse_where_used_query, query_matches_ip_text
+
+pytestmark = pytest.mark.fallback
 
 
 def test_where_used_parses_ipv6_hosts_prefixes_and_ranges():

@@ -1,5 +1,7 @@
 import pytest
 
+pytestmark = pytest.mark.fallback
+
 from fwmigrate.source_reporting import source_reporters
 from fwmigrate.source_reporting.builtin import register_builtin_source_reporters
 from fwmigrate.sanitization.config_anonymizer import SanitizeOptions, sanitize_config

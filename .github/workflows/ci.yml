@@ -3,14 +3,8 @@ name: CI
 on:
   push:
     branches: [main]
-    paths-ignore:
-      - "docs/**"
-      - "*.md"
   pull_request:
     branches: [main]
-    paths-ignore:
-      - "docs/**"
-      - "*.md"
   workflow_dispatch:
 
 permissions:
@@ -21,9 +15,174 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  lint:
+  changes:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 5
+    outputs:
+      backend: ${{ steps.detect.outputs.backend }}
+      frontend: ${{ steps.detect.outputs.frontend }}
+      shared_contracts: ${{ steps.detect.outputs.shared_contracts }}
+      native: ${{ steps.detect.outputs.native }}
+      desktop: ${{ steps.detect.outputs.desktop }}
+      collection: ${{ steps.detect.outputs.collection }}
+      deployment: ${{ steps.detect.outputs.deployment }}
+      ci_or_deps: ${{ steps.detect.outputs.ci_or_deps }}
+      docs_only: ${{ steps.detect.outputs.docs_only }}
+    steps:
+      - name: Checkout history for diff
+        uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+      - name: Detect changed areas
+        id: detect
+        shell: python
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
+          PR_HEAD: ${{ github.event.pull_request.head.sha }}
+          PUSH_BEFORE: ${{ github.event.before }}
+          PUSH_SHA: ${{ github.sha }}
+        run: |
+          import fnmatch
+          import os
+          import subprocess
+          from pathlib import Path
+
+          def set_output(values: dict[str, bool]) -> None:
+              out = Path(os.environ["GITHUB_OUTPUT"])
+              with out.open("a", encoding="utf-8") as fh:
+                  for key, val in values.items():
+                      fh.write(f"{key}={'true' if val else 'false'}\n")
+
+          def changed_files() -> list[str] | None:
+              event = os.environ["EVENT_NAME"]
+              if event == "pull_request":
+                  base, head = os.environ["PR_BASE"], os.environ["PR_HEAD"]
+              elif event == "push":
+                  base, head = os.environ["PUSH_BEFORE"], os.environ["PUSH_SHA"]
+                  if not base or set(base) == {"0"}:
+                      return None
+              else:
+                  return None
+              proc = subprocess.run(
+                  ["git", "diff", "--name-only", base, head],
+                  capture_output=True, text=True, check=False,
+              )
+              if proc.returncode != 0:
+                  return None
+              return [line.strip() for line in proc.stdout.splitlines() if line.strip()]
+
+          files = changed_files()
+          if files is None:
+              set_output({
+                  "backend": True,
+                  "frontend": True,
+                  "shared_contracts": True,
+                  "native": True,
+                  "desktop": True,
+                  "collection": True,
+                  "deployment": True,
+                  "ci_or_deps": True,
+                  "docs_only": False,
+              })
+          else:
+              def any_match(patterns: tuple[str, ...]) -> bool:
+                  return any(fnmatch.fnmatch(path, pat) for path in files for pat in patterns)
+
+              ci_or_deps = any_match((
+                  ".github/workflows/**", "pyproject.toml", ".python-version", ".node-version",
+              ))
+              shared_contracts = any_match((
+                  "src/fwmigrate/web.py",
+                  "src/fwmigrate/web_api/**",
+                  "src/fwmigrate/web_support/**",
+                  "src/fwmigrate/application/contracts.py",
+                  "src/fwmigrate/conversion/*/application.py",
+                  "src/frontend/src/api/**",
+                  "src/frontend/src/features/*/pairApi*",
+                  "src/frontend/src/features/source/sourceApi*",
+              ))
+              native = any_match((
+                  "src/fwmigrate/**/*.cpp",
+                  "src/fwmigrate/**/*.h",
+                  "src/fwmigrate/native_runtime/**",
+                  "scripts/build/**",
+                  "tests/**/test_native*",
+                  "tests/**/test_build_native_exts.py",
+                  "tests/**/test_*parity*",
+              ))
+              desktop = any_match((
+                  "scripts/desktop_*",
+                  "scripts/desktop_runtime/**",
+                  "scripts/native_launcher/**",
+                  "scripts/installer/**",
+                  "scripts/acceptance/**",
+                  "scripts/release/**",
+                  "Build Desktop App*.bat",
+                  "Start Local*.bat",
+                  "tests/web/test_desktop_*",
+                  "tests/desktop/**",
+                  "tests/scripts/**",
+                  "tests/tooling/**",
+              ))
+              collection = any_match((
+                  "src/fwmigrate/collection/**",
+                  "src/fwmigrate/web_api/collection.py",
+                  "tests/collection/**",
+                  "tests/web/test_web_live_collection.py",
+              ))
+              deployment = any_match((
+                  "Dockerfile*", ".dockerignore", "gunicorn.conf.py",
+                  "render.yaml", "scripts/acceptance/docker_image_smoke.py", "requirements*.txt",
+              ))
+              backend = ci_or_deps or shared_contracts or native or desktop or collection or any_match((
+                  "src/fwmigrate/**", "tests/**", "scripts/**",
+              ))
+              frontend = ci_or_deps or shared_contracts or any_match(("src/frontend/**",))
+              docs = any_match(("docs/**", "*.md"))
+              docs_only = bool(files) and docs and not (
+                  backend or frontend or deployment or ci_or_deps
+              )
+              set_output({
+                  "backend": backend,
+                  "frontend": frontend,
+                  "shared_contracts": shared_contracts,
+                  "native": native,
+                  "desktop": desktop,
+                  "collection": collection,
+                  "deployment": deployment,
+                  "ci_or_deps": ci_or_deps,
+                  "docs_only": docs_only,
+              })
+
+  docs-validation:
+    needs: changes
+    if: needs.changes.outputs.docs_only == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+      - name: Validate documentation files
+        shell: python
+        run: |
+          from pathlib import Path
+          docs = list(Path("docs").rglob("*.md"))
+          assert docs, "Expected Markdown files under docs/"
+          empty = [str(p) for p in docs if not p.read_text(encoding="utf-8").strip()]
+          assert not empty, f"Empty documentation files: {empty}"
+
+  lint:
+    needs: changes
+    if: >-
+      needs.changes.outputs.backend == 'true' ||
+      needs.changes.outputs.native == 'true' ||
+      needs.changes.outputs.desktop == 'true' ||
+      needs.changes.outputs.collection == 'true' ||
+      needs.changes.outputs.shared_contracts == 'true' ||
+      needs.changes.outputs.ci_or_deps == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - name: Checkout
         uses: actions/checkout@v6
@@ -32,18 +191,26 @@ jobs:
         with:
           python-version: "3.14"
           cache: pip
-      - name: Install lint dependencies
+      - name: Install lightweight lint dependencies
         run: |
           python -m pip install --upgrade pip
-          python -m pip install -e ".[dev]"
+          python -m pip install "ruff>=0.16.10,<0.18"
       - name: Compile source, tests, and scripts
         run: python -m compileall -q src tests scripts
       - name: Lint Python
         run: ruff check src tests scripts
 
   test:
+    needs: changes
+    if: >-
+      needs.changes.outputs.backend == 'true' ||
+      needs.changes.outputs.native == 'true' ||
+      needs.changes.outputs.desktop == 'true' ||
+      needs.changes.outputs.collection == 'true' ||
+      needs.changes.outputs.shared_contracts == 'true' ||
+      needs.changes.outputs.ci_or_deps == 'true'
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 25
     env:
       FWMIGRATE_NATIVE_MODE: required
     steps:
@@ -64,12 +231,19 @@ jobs:
         run: python scripts/build/verify_native_runtime.py --install-root src
       - name: Import application on supported Python
         run: python -c "import fwmigrate.web; import fwmigrate.conversion.fortigate_to_palo_alto.pipeline"
-      - name: Run test suite
-        run: python -m pytest -n auto -q
+      - name: Run native backend suite (excluding parity job)
+        run: python -m pytest -m "not parity" -n 2 -q
 
   fallback:
+    needs: changes
+    if: >-
+      needs.changes.outputs.backend == 'true' ||
+      needs.changes.outputs.native == 'true' ||
+      needs.changes.outputs.collection == 'true' ||
+      needs.changes.outputs.shared_contracts == 'true' ||
+      needs.changes.outputs.ci_or_deps == 'true'
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 25
     env:
       FWMIGRATE_NATIVE_MODE: off
     steps:
@@ -84,12 +258,50 @@ jobs:
         run: |
           python -m pip install --upgrade pip
           python -m pip install -e ".[dev]"
-      - name: Build native modules used by direct-extension tests
+      - name: Build native extensions for full fallback run when native/CI changed
+        if: needs.changes.outputs.native == 'true' || needs.changes.outputs.ci_or_deps == 'true'
         run: python scripts/build/build_native_exts.py
-      - name: Run pure-Python fallback suite
-        run: python -m pytest -n auto -q
+      - name: Run complete fallback suite when native/CI changed
+        if: needs.changes.outputs.native == 'true' || needs.changes.outputs.ci_or_deps == 'true'
+        run: python -m pytest -n 2 -q
+      - name: Run targeted pure-Python fallback suite
+        if: needs.changes.outputs.native != 'true' && needs.changes.outputs.ci_or_deps != 'true'
+        run: python -m pytest -m "fallback and not native" -n 2 -q
+
+  native-parity:
+    needs: changes
+    if: >-
+      needs.changes.outputs.backend == 'true' ||
+      needs.changes.outputs.native == 'true' ||
+      needs.changes.outputs.shared_contracts == 'true' ||
+      needs.changes.outputs.ci_or_deps == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      FWMIGRATE_NATIVE_MODE: required
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+      - name: Set up Python
+        uses: actions/setup-python@v7
+        with:
+          python-version: "3.14"
+          cache: pip
+      - name: Install project
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -e ".[dev]"
+      - name: Build native extensions
+        run: python scripts/build/build_native_exts.py
+      - name: Run native vs Python parity suite
+        run: python -m pytest -m parity -n 2 -q
 
   docker-smoke:
+    needs: changes
+    if: >-
+      needs.changes.outputs.deployment == 'true' ||
+      needs.changes.outputs.native == 'true' ||
+      needs.changes.outputs.ci_or_deps == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
@@ -105,6 +317,10 @@ jobs:
         run: python scripts/acceptance/docker_image_smoke.py
 
   release-dependencies:
+    needs: changes
+    if: >-
+      needs.changes.outputs.collection == 'true' ||
+      needs.changes.outputs.ci_or_deps == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -119,9 +335,14 @@ jobs:
           python -m pip install -e ".[dev,collection]"
           python -m pip check
       - name: Run collection tests with collection extras
-        run: python -m pytest tests/web/test_web_live_collection.py -n auto -q
+        run: python -m pytest tests/collection tests/web/test_web_live_collection.py -n 2 -q
 
   frontend:
+    needs: changes
+    if: >-
+      needs.changes.outputs.frontend == 'true' ||
+      needs.changes.outputs.shared_contracts == 'true' ||
+      needs.changes.outputs.ci_or_deps == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     defaults:
@@ -144,3 +365,38 @@ jobs:
         run: npm run lint
       - name: Build frontend
         run: npm run build
+
+  ci-summary:
+    needs:
+      - changes
+      - docs-validation
+      - lint
+      - test
+      - fallback
+      - native-parity
+      - docker-smoke
+      - release-dependencies
+      - frontend
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Verify all triggered CI jobs succeeded
+        shell: python
+        env:
+          RESULTS: ${{ toJson(needs) }}
+        run: |
+          import json
+          import os
+          import sys
+
+          needs = json.loads(os.environ["RESULTS"])
+          failed = [
+              f"{name}: {info.get('result')}"
+              for name, info in needs.items()
+              if info.get("result") not in {"success", "skipped"}
+          ]
+          if failed:
+              print("CI failed:", ", ".join(failed), file=sys.stderr)
+              sys.exit(1)
+          print("CI summary passed:", {k: v.get("result") for k, v in needs.items()})

@@ -2,7 +2,10 @@ from pathlib import Path
 import subprocess
 import sys
 
+import pytest
 import yaml
+
+pytestmark = pytest.mark.packaging
 
 from scripts.acceptance.validate_desktop_acceptance_evidence import REQUIRED_OUTCOMES, validate_evidence
 

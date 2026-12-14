@@ -4,6 +4,10 @@ from pathlib import Path
 import subprocess
 import sys
 
+import pytest
+
+pytestmark = pytest.mark.packaging
+
 from scripts.release.check_release_manifest_key_pair import key_pair_matches
 
 
