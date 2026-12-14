@@ -211,7 +211,8 @@ set "LAUNCHER_CPP_SRCS="%~dp0scripts\native_launcher\main.cpp" "%~dp0scripts\nat
 set "UPDATER_CPP_SRCS="%~dp0scripts\native_launcher\update_helper.cpp" "%~dp0scripts\native_launcher\updater\transaction.cpp" "%~dp0scripts\native_launcher\updater\rollback.cpp" "%~dp0scripts\native_launcher\updater\updater_window.cpp""
 cl.exe /nologo /O2 /MT /EHsc /utf-8 /std:c++17 /DUNICODE /D_UNICODE /DNDEBUG /I "%NATIVE_OBJ_DIR%" /I "%~dp0scripts\native_launcher" %ACCEPTANCE_BUILD_DEFINE% %SIGNER_DEFINE% /I "%WEBVIEW2_INC%" /Fo"%NATIVE_OBJ_DIR%\\" /Fe"%STAGE_DIR%\FirewallMigrationTool.exe" %LAUNCHER_CPP_SRCS% "%NATIVE_OBJ_DIR%\resource.res" /link /SUBSYSTEM:WINDOWS "%WEBVIEW2_LIB%" user32.lib gdi32.lib shell32.lib ole32.lib oleaut32.lib shlwapi.lib advapi32.lib crypt32.lib bcrypt.lib winhttp.lib wintrust.lib version.lib
 if errorlevel 1 goto :failed
-cl.exe /nologo /O2 /MT /EHsc /utf-8 /std:c++17 /DUNICODE /D_UNICODE /DNDEBUG /I "%~dp0scripts\native_launcher" %ACCEPTANCE_BUILD_DEFINE% %SIGNER_DEFINE% /Fo"%NATIVE_OBJ_DIR%\updater_" /Fe"%STAGE_DIR%\FirewallMigrationToolUpdater.exe" %UPDATER_CPP_SRCS% "%NATIVE_OBJ_DIR%\resource.res" /link /SUBSYSTEM:WINDOWS user32.lib gdi32.lib shell32.lib advapi32.lib bcrypt.lib comctl32.lib crypt32.lib wintrust.lib version.lib uxtheme.lib
+if not exist "%NATIVE_OBJ_DIR%\updater" mkdir "%NATIVE_OBJ_DIR%\updater"
+cl.exe /nologo /O2 /MT /EHsc /utf-8 /std:c++17 /DUNICODE /D_UNICODE /DNDEBUG /I "%~dp0scripts\native_launcher" %ACCEPTANCE_BUILD_DEFINE% %SIGNER_DEFINE% /Fo"%NATIVE_OBJ_DIR%\updater\\" /Fe"%STAGE_DIR%\FirewallMigrationToolUpdater.exe" %UPDATER_CPP_SRCS% "%NATIVE_OBJ_DIR%\resource.res" /link /SUBSYSTEM:WINDOWS user32.lib gdi32.lib shell32.lib advapi32.lib bcrypt.lib comctl32.lib crypt32.lib wintrust.lib version.lib uxtheme.lib
 if errorlevel 1 goto :failed
 cd /d "%~dp0"
 

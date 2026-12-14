@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import http.cookiejar
 import io
 import json
 import re
@@ -30,10 +31,13 @@ def _docker(*args: str, check: bool = True) -> subprocess.CompletedProcess[str]:
     return result
 
 
+_OPENER = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(http.cookiejar.CookieJar()))
+
+
 def _request(url: str, *, method: str = "GET", data: bytes | None = None, headers=None, timeout=3):
     request = urllib.request.Request(url, data=data, headers=headers or {}, method=method)
     try:
-        return urllib.request.urlopen(request, timeout=timeout)
+        return _OPENER.open(request, timeout=timeout)
     except urllib.error.HTTPError as response:
         return response
 
@@ -129,6 +133,8 @@ def main() -> int:
             base + "/api/extract/excel", method="POST", data=body,
             headers={"Content-Type": "application/json"}, timeout=60,
         ) as response:
+            if response.status != 200:
+                raise RuntimeError(f"/api/extract/excel returned {response.status}: {response.read().decode('utf-8', errors='replace')}")
             workbook_bytes = response.read()
         workbook = load_workbook(io.BytesIO(workbook_bytes), read_only=True, data_only=True)
         try:
