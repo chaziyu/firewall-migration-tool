@@ -262,11 +262,11 @@ def create_app(test_config=None):
         sealed_source_store=app.extensions['sealed_source_store'],
         source_session_store=app.extensions['source_session_store'],
     )
-    from fwmigrate.application.dependencies import ApplicationDependencies
+    from fwmigrate.application.dependencies import build_application_dependencies
     from fwmigrate.collection import source_collectors
     from fwmigrate.conversion.workflow_registry import migration_workflows
 
-    app.extensions['application_dependencies'] = ApplicationDependencies(
+    app.extensions['application_dependencies'] = build_application_dependencies(
         source_reporters=source_reporters,
         source_collectors=app.config.get('SOURCE_COLLECTOR_REGISTRY') or source_collectors,
         migration_planners=migration_planners,

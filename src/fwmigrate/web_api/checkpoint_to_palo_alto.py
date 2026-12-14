@@ -7,7 +7,7 @@ import zipfile
 from flask import Response, jsonify, request, send_file
 
 from fwmigrate.source_reporting import source_reporters
-from fwmigrate.web_support.artifact_signing import verify_envelope
+from fwmigrate.application.migration.artifact_integrity import verify_envelope
 from fwmigrate.web_support.request_source import (
     _require_complete_collection,
     analyze_request_source,

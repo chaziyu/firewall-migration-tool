@@ -1,34 +1,37 @@
-import hashlib
+"""Command-line entry point for the Firewall Migration Tool."""
+
 from pathlib import Path
 import click
 import yaml
 
-from fwmigrate.source_reporting.builtin import register_builtin_source_reporters
-from fwmigrate.source_reporting import source_reporters
-from fwmigrate.conversion.builtin import register_builtin_migration_planners, register_builtin_migration_workflows
-from fwmigrate.conversion.workflow_registry import migration_workflows
-from fwmigrate.conversion.fortigate_to_palo_alto import (
-    PANAutomationMode,
-    PANMigrationOptions,
-    run_migration_pipeline,
-)
-from fwmigrate.conversion.fortigate_to_palo_alto.rendering.renderer import PANSetRenderer
-from fwmigrate.conversion.fortigate_to_palo_alto.target.target_suggestions import target_devices
-from fwmigrate.conversion.palo_alto_to_fortigate.application import run_migration_pipeline as run_reverse_pipeline, write_files as write_reverse_files
-from fwmigrate.application.dependencies import ApplicationDependencies
+from fwmigrate.application.dependencies import build_application_dependencies
 from fwmigrate.application.errors import ApplicationError
 from fwmigrate.application.migration.design import MigrationDesignService
 from fwmigrate.application.migration.execution import MigrationExecutionService
-from fwmigrate.collection.snapshot import sanitize_source
+from fwmigrate.conversion.builtin import register_builtin_migration_planners, register_builtin_migration_workflows
+from fwmigrate.conversion.fortigate_to_palo_alto import PANAutomationMode, run_migration_pipeline
+from fwmigrate.conversion.fortigate_to_palo_alto.target.target_suggestions import target_devices
+from fwmigrate.conversion.workflow_registry import migration_workflows
+from fwmigrate.source_reporting import source_reporters
+from fwmigrate.source_reporting.builtin import register_builtin_source_reporters
 
 register_builtin_source_reporters()
 register_builtin_migration_planners()
 register_builtin_migration_workflows()
 
+
+def _cli_dependencies():
+    return build_application_dependencies(
+        source_reporters=source_reporters,
+        migration_workflows=migration_workflows,
+    )
+
+
 @click.group()
 def cli():
     """Universal Multi-Vendor Firewall Migration Platform."""
     pass
+
 
 @cli.command()
 def vendors():
@@ -41,15 +44,12 @@ def vendors():
         )
 
     click.echo("\n--- Migration Planning Pairs (Offline Export) ---")
-    deps = ApplicationDependencies(
-        source_reporters=source_reporters,
-        migration_workflows=migration_workflows,
-    )
     grouped: dict[str, list[str]] = {}
-    for w in MigrationDesignService(deps).list_pairs():
+    for w in MigrationDesignService(_cli_dependencies()).list_pairs():
         grouped.setdefault(w["source_vendor"], []).append(w["target_vendor"])
     for src, targets in grouped.items():
         click.echo(f"  • {src:<15} -> {', '.join(targets)}")
+
 
 @cli.command()
 @click.option('--input', '-i', required=True, type=click.Path(exists=True), help='Vendor-native source configuration file')
@@ -72,18 +72,16 @@ def vendors():
 def migrate(ctx, input, output, source_vendor, target_vendor, zone_map, target_config,
             target_device, target_intent, automation_mode, format):
     """Plan and render a supported directional migration pair."""
+    deps = _cli_dependencies()
+    exec_service = MigrationExecutionService(deps)
     pair = (source_vendor.casefold(), target_vendor.casefold())
     if pair not in {("fortigate", "palo_alto"), ("palo_alto", "fortigate")}:
         explicit_pan_options = any(
             ctx.get_parameter_source(name).name != "DEFAULT"
             for name in ("target_device", "target_intent", "automation_mode")
         )
-        deps = ApplicationDependencies(
-            source_reporters=source_reporters,
-            migration_workflows=migration_workflows,
-        )
         try:
-            MigrationExecutionService(deps).run_cli_pair(
+            exec_service.run_cli_pair(
                 source_vendor=source_vendor,
                 target_vendor=target_vendor,
                 input_path=input,
@@ -110,72 +108,37 @@ def migrate(ctx, input, output, source_vendor, target_vendor, zone_map, target_c
         if target_device or target_intent:
             raise click.ClickException("Reverse-pair target choices belong in --zone-map; target-device and target-intent are PAN-OS target options")
         try:
-            with open(input, encoding="utf-8") as stream:
-                reverse_source = source_reporters.get("palo_alto").analyze_source(sanitize_source("palo_alto", stream.read()))
-            reverse_target = None
-            target_digest = None
-            if target_config:
-                with open(target_config, encoding="utf-8") as stream:
-                    text = sanitize_source("fortigate", stream.read())
-                reverse_target = source_reporters.get("fortigate").analyze_source(text)
-                target_digest = hashlib.sha256(text.encode() + b"\0fortigate").hexdigest()
-            _, rendered, _ = run_reverse_pipeline(reverse_source, mapping, target=reverse_target, target_digest=target_digest)
-            write_reverse_files(rendered, output)
+            input_text = Path(input).read_text(encoding="utf-8")
+            target_text = Path(target_config).read_text(encoding="utf-8") if target_config else None
+            rendered = exec_service.run_cli_palo_alto_to_fortigate(
+                input_text=input_text,
+                mapping=mapping,
+                target_text=target_text,
+                output_path=output,
+            )
         except (ValueError, TypeError, KeyError) as exc:
             raise click.ClickException("Invalid PAN-OS to FortiGate migration input or mappings") from exc
         click.echo(f"Generated {len(rendered.commands)} CLI lines in {output}")
         click.echo(f"Plan status: {rendered.report['plan_status']}; FortiGate live deployment is disabled")
         return
 
-    intent = None
-    if target_intent:
-        with open(target_intent, encoding="utf-8") as stream:
-            intent = stream.read()
-
-    with open(input, encoding="utf-8") as stream:
-        source_text = sanitize_source("fortigate", stream.read())
-    analysis = source_reporters.get("fortigate").analyze_source(source_text)
-
-    target = None
-    selected_device = None
-    target_evidence = None
-    if target_config:
-        with open(target_config, encoding="utf-8") as stream:
-            target_text = sanitize_source("palo_alto", stream.read())
-        target = source_reporters.get("palo_alto").analyze_source(target_text)
-        target_digest = hashlib.sha256()
-        target_digest.update(target_text.encode("utf-8"))
-        target_digest.update(b"\0")
-        target_digest.update(b"palo_alto")
-        devices = target_devices(target)
-        selected_device = target_device or (devices[0] if len(devices) == 1 else None)
-        if target_device and target_device not in devices:
-            raise click.ClickException("Selected target device is not present in the PAN-OS XML")
-        if len(devices) > 1 and not selected_device:
-            raise click.ClickException(
-                "PAN-OS XML contains multiple devices; specify --target-device explicitly"
-            )
-        target_evidence = {
-            "vendor": "palo_alto",
-            "config_digest": target_digest.hexdigest(),
-            "device": selected_device,
-        }
-    elif target_device:
-        raise click.ClickException("--target-device requires --target-config")
-
-    result = run_migration_pipeline(
-        analysis.extracted.config,
-        analysis.derived,
-        options=PANMigrationOptions(**mapping),
-        target=target,
-        target_device=selected_device,
-        target_evidence=target_evidence,
-        target_intent=intent,
-        automation_mode=PANAutomationMode(automation_mode.upper()),
-        include_interface_zones=True,
-        source_inventory=analysis.extracted.source_objects,
-    )
-    PANSetRenderer().write_files(result.rendered, output)
+    intent = Path(target_intent).read_text(encoding="utf-8") if target_intent else None
+    input_text = Path(input).read_text(encoding="utf-8")
+    target_text = Path(target_config).read_text(encoding="utf-8") if target_config else None
+    try:
+        result = exec_service.run_cli_fortigate_to_palo_alto(
+            input_text=input_text,
+            mapping=mapping,
+            target_text=target_text,
+            target_device=target_device,
+            target_intent=intent,
+            automation_mode=automation_mode,
+            output_path=output,
+            target_devices_fn=target_devices,
+            run_pipeline_fn=run_migration_pipeline,
+        )
+    except ApplicationError as exc:
+        raise click.ClickException(str(exc)) from exc
     click.echo(f"Generated {len(result.rendered.commands)} commands in {output}")
     click.echo(f"Plan status: {result.artifact_status}")
     click.echo(f"Validation findings: {len(result.validation.issues)}")
@@ -185,6 +148,7 @@ def migrate(ctx, input, output, source_vendor, target_vendor, zone_map, target_c
                f"({coverage_counts['RECOMMENDATION_ONLY']} recommendation-only, "
                f"{coverage_counts['SOURCE_ONLY']} source-only)")
     click.echo(f"Migration report: {Path(output) / 'migration_report.json'}")
+
 
 @cli.command()
 @click.argument('commands_file', type=click.Path(exists=True, dir_okay=False))
@@ -196,6 +160,7 @@ def deploy(commands_file, host, port, username, password):
     """Disabled: use the reviewed web candidate workflow."""
     raise click.ClickException('CLI deployment is disabled. Use the web workflow to approve the design, prepare and validate the candidate, then explicitly commit.')
 
+
 @cli.command()
 @click.option('--host', required=True)
 @click.option('--port', default=22, show_default=True, type=click.IntRange(1, 65535))
@@ -204,6 +169,7 @@ def deploy(commands_file, host, port, username, password):
 def commit(host, port, username, password):
     """Disabled: use the reviewed web candidate workflow."""
     raise click.ClickException('CLI commit is disabled. Use the web workflow to commit an artifact-bound validated candidate.')
+
 
 @cli.command()
 @click.option('--port', default=5000, help='Port to run the web server on')
@@ -216,6 +182,7 @@ def serve(port, host):
     app = create_app({'WEB_MODE': 'local' if host in {'127.0.0.1', '::1', 'localhost'} else 'public'})
     click.echo(f"Starting web server on http://{host}:{port}")
     app.run(host=host, port=port, debug=False)
+
 
 if __name__ == '__main__':
     cli()

@@ -8,7 +8,7 @@ from typing import Any
 from flask import current_app, has_app_context, has_request_context, request, session
 
 from fwmigrate.application.contracts import AnalysisResult, SourceInput
-from fwmigrate.application.dependencies import ApplicationDependencies
+from fwmigrate.application.dependencies import ApplicationDependencies, build_application_dependencies
 from fwmigrate.application.errors import SourceCacheExpired, SourceDecodeError, SourceLimitError
 from fwmigrate.application.migration.design import clone_analysis, require_complete_collection
 from fwmigrate.application.source.intake import (
@@ -50,24 +50,46 @@ def _max_source_bytes() -> int:
 
 
 def build_app_dependencies(*, collector_registry: Any = None, use_cache: bool = True) -> ApplicationDependencies:
-    """Build ApplicationDependencies from current Flask app context (or defaults)."""
+    """Reuse composition-root ApplicationDependencies with explicit request/app overrides."""
+    in_app = has_app_context()
+    base = current_app.extensions.get("application_dependencies") if in_app else None
     active_collectors = collector_registry
-    if active_collectors is None and has_app_context():
+    if active_collectors is None and in_app:
         active_collectors = current_app.config.get("SOURCE_COLLECTOR_REGISTRY")
     if active_collectors is None:
-        active_collectors = source_collectors
-    in_app = use_cache and has_app_context()
-    analysis_cache = current_app.extensions.get("analysis_cache") if in_app else None
-    sealed_source_store = current_app.extensions.get("sealed_source_store") if in_app else None
-    source_session_store = current_app.extensions.get("source_session_store") if in_app else None
-    coordinator = current_app.extensions.get("source_session_coordinator") if in_app else None
-    if coordinator is not None and (
-        coordinator.analysis_cache is not analysis_cache
-        or coordinator.sealed_source_store is not sealed_source_store
-        or coordinator.source_session_store is not source_session_store
-    ):
+        active_collectors = base.source_collectors if base is not None else source_collectors
+
+    if use_cache and in_app:
+        analysis_cache = current_app.extensions.get("analysis_cache")
+        sealed_source_store = current_app.extensions.get("sealed_source_store")
+        source_session_store = current_app.extensions.get("source_session_store")
+        coordinator = current_app.extensions.get("source_session_coordinator")
+        if coordinator is not None and (
+            coordinator.analysis_cache is not analysis_cache
+            or coordinator.sealed_source_store is not sealed_source_store
+            or coordinator.source_session_store is not source_session_store
+        ):
+            coordinator = None
+    else:
+        analysis_cache = None
+        sealed_source_store = None
+        source_session_store = None
         coordinator = None
-    return ApplicationDependencies(
+
+    if base is not None and use_cache and coordinator is base.session_coordinator:
+        return build_application_dependencies(
+            base=base,
+            source_collectors=active_collectors,
+            analysis_cache=analysis_cache,
+            sealed_source_store=sealed_source_store,
+            source_session_store=source_session_store,
+            session_coordinator=coordinator,
+            max_source_bytes=_max_source_bytes(),
+            use_cache=True,
+        )
+
+    return build_application_dependencies(
+        base=base,
         source_reporters=source_reporters,
         source_collectors=active_collectors,
         migration_planners=migration_planners,
@@ -77,6 +99,7 @@ def build_app_dependencies(*, collector_registry: Any = None, use_cache: bool = 
         source_session_store=source_session_store,
         session_coordinator=coordinator,
         max_source_bytes=_max_source_bytes(),
+        use_cache=use_cache,
     )
 
 
