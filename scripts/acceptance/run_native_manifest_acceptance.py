@@ -578,8 +578,9 @@ def run_webview_shutdown_acceptance(root: Path, compiler: str,
         encoding="utf-8",
     )
     report_dir = build / "benchmark"
+    benchmark_script = ROOT / "scripts/benchmarks/benchmark_desktop_startup.py"
     benchmark = subprocess.run([
-        str(ROOT / ".venv/Scripts/python.exe"), str(ROOT / "scripts/benchmark_desktop_startup.py"),
+        sys.executable, str(benchmark_script),
         "--exe", str(stage / "FirewallMigrationTool.exe"), "--output", str(report_dir),
         "--runs", "2", "--warmup", "0",
         "--first-observation-count", "2", "--startup-timeout", "45", "--close-timeout", "15",

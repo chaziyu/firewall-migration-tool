@@ -239,6 +239,10 @@ def create_app(test_config=None):
     default_tsf_max_mb = '500' if app.config['WEB_MODE'] == 'local' else '100'
     app.config.setdefault('TSF_MAX_ZIP_MB', int(os.environ.get('FWMIGRATE_TSF_MAX_ZIP_MB', default_tsf_max_mb)))
     app.config.setdefault('TSF_SESSION_TTL_HOURS', int(os.environ.get('FWMIGRATE_TSF_SESSION_TTL_HOURS', '6')))
+    app.config.setdefault(
+        'MAX_CONCURRENT_TSF_JOBS',
+        int(os.environ.get('FWMIGRATE_MAX_CONCURRENT_TSF_JOBS', '2' if is_local_mode else '1')),
+    )
     if os.environ.get('TSF_SESSIONS_DIR'):
         app.config.setdefault('TSF_SESSIONS_DIR', os.environ.get('TSF_SESSIONS_DIR'))
     register_request_controls(app)
