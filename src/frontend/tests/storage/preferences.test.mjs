@@ -1,0 +1,160 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
+import { runInNewContext } from 'node:vm'
+import { fileURLToPath } from 'node:url'
+import { buildColorTheme, contrastRatio, DEFAULT_COLOR, hexToHsv, hsvToHex, normalizeHex } from '../../src/styles/themeColor.ts'
+import {
+  applyBrowserPatch,
+  loadBrowserPreferences,
+  resetBrowserPreference,
+  saveBrowserPreferences,
+  validatePreferences,
+} from '../../src/platform/browser/preferences.ts'
+import { initializePreferences, preferences, resetPreference, updatePreferences } from '../../src/storage/preferencesStore.ts'
+
+function memoryStorage(seed = {}) {
+  const values = new Map(Object.entries(seed))
+  return {
+    getItem(key) { return values.get(key) ?? null },
+    setItem(key, value) { values.set(key, String(value)) },
+    removeItem(key) { values.delete(key) },
+  }
+}
+
+test('browser preference loading migrates theme and color and validates stored values', () => {
+  const previous = globalThis.localStorage
+  globalThis.localStorage = memoryStorage({ 'fwmigrate-theme': 'dark', 'fwmigrate-color': '#367FA0' })
+  try {
+    const migrated = loadBrowserPreferences()
+    assert.equal(migrated.theme, 'dark')
+    assert.equal(migrated.theme_color, '#367fa0')
+    globalThis.localStorage.setItem('fwmigrate-user-preferences', '{broken')
+    assert.equal(loadBrowserPreferences().theme, 'dark')
+    const validated = validatePreferences({
+      theme: 'sepia', theme_color: 'red',
+      excel_profiles: { fortigate: 'full', unknown: 'fast' },
+      report_columns: { 'fortigate:interface_topology': ['name', 'allowaccess'], 'bad:key': ['name'] },
+    })
+    assert.equal(validated.theme, undefined)
+    assert.deepEqual(validated.excel_profiles, { fortigate: 'full' })
+    assert.deepEqual(validated.report_columns, { 'fortigate:interface_topology': ['name', 'allowaccess'] })
+  } finally {
+    if (previous === undefined) delete globalThis.localStorage
+    else globalThis.localStorage = previous
+  }
+})
+
+test('preference patches merge per vendor and table, and table reset leaves other preferences intact', () => {
+  const initial = validatePreferences({
+    theme: 'dark', excel_profiles: { fortigate: 'full' },
+    report_columns: { 'fortigate:interface_topology': ['name', 'allowaccess'] },
+  })
+  const updated = applyBrowserPatch(initial, {
+    excel_profiles: { palo_alto: 'fast' },
+    report_columns: { 'fortigate:policies': ['policy_id', 'action'] },
+  })
+  const previous = globalThis.localStorage
+  globalThis.localStorage = memoryStorage()
+  try {
+    saveBrowserPreferences(updated)
+    assert.deepEqual(loadBrowserPreferences().report_columns, updated.report_columns)
+  } finally {
+    if (previous === undefined) delete globalThis.localStorage
+    else globalThis.localStorage = previous
+  }
+  const reset = resetBrowserPreference(updated, 'report_columns:fortigate:interface_topology')
+  assert.deepEqual(reset.report_columns, { 'fortigate:policies': ['policy_id', 'action'] })
+  assert.deepEqual(reset.excel_profiles, { fortigate: 'full', palo_alto: 'fast' })
+  assert.equal(reset.theme, 'dark')
+})
+
+test('desktop preferences use only the restricted native bridge and survive workspace-independent updates', async () => {
+  const previousWindow = globalThis.window
+  const calls = []
+  globalThis.window = { pywebview: { api: {
+    async get_preferences() { calls.push('get'); return { theme: 'dark', report_columns: { 'fortigate:policies': ['name', 'action'] } } },
+    async update_preferences(patch) { calls.push(['update', patch]); return true },
+    async reset_preference(key) { calls.push(['reset', key]); return true },
+  } } }
+  try {
+    await initializePreferences()
+    assert.equal(preferences().theme, 'dark')
+    assert.deepEqual(preferences().report_columns['fortigate:policies'], ['name', 'action'])
+    await updatePreferences({ excel_profiles: { fortigate: 'full' } })
+    await resetPreference('report_columns:fortigate:policies')
+    assert.deepEqual(calls, [
+      'get',
+      ['update', { excel_profiles: { fortigate: 'full' } }],
+      ['reset', 'report_columns:fortigate:policies'],
+    ])
+  } finally {
+    if (previousWindow === undefined) delete globalThis.window
+    else globalThis.window = previousWindow
+  }
+})
+
+
+test('default workspace color matches the default blue primary theme', () => {
+  assert.equal(DEFAULT_COLOR, '#2563eb')
+})
+
+test('stored and typed colors accept only six-digit hex values', () => {
+  assert.equal(normalizeHex('  #A0B1C2  '), '#a0b1c2')
+  assert.equal(normalizeHex('798777'), '#798777')
+  for (const value of [null, undefined, {}, 123456, '', '#fff', '#12345678', '#xxxxxx', 'red', 'var(--canvas)', '#123456;']) {
+    assert.equal(normalizeHex(value), null)
+  }
+  assert.throws(() => buildColorTheme('invalid', 'light'), /six-digit hex/)
+})
+
+test('wheel coordinates preserve primary colors, neutrals, and arbitrary hex selections', () => {
+  for (const hex of ['#000000', '#ffffff', '#888888', '#ff0000', '#00ff00', '#0000ff', '#ffff00', '#00ffff', '#ff00ff', '#798777', '#367fa0', '#123456']) {
+    assert.equal(hsvToHex(hexToHsv(hex)), hex)
+  }
+  assert.equal(hsvToHex({ hue: 360, saturation: 1, value: 1 }), '#ff0000')
+  assert.equal(hsvToHex({ hue: 120, saturation: 0, value: 1 }), '#ffffff')
+  assert.equal(hsvToHex({ hue: 240, saturation: 1, value: 0 }), '#000000')
+})
+
+test('custom themes keep readable text and buttons for bright, dark, and saturated selections', () => {
+  for (const r of [0, 64, 128, 192, 255]) for (const g of [0, 64, 128, 192, 255]) for (const b of [0, 64, 128, 192, 255]) {
+    const seed = `#${[r, g, b].map(value => value.toString(16).padStart(2, '0')).join('')}`
+    for (const mode of ['light', 'dark']) {
+      const theme = buildColorTheme(seed, mode)
+      for (const fg of ['--text-heading', '--text-main', '--text-muted', '--color-primary']) {
+        for (const bg of ['--canvas', '--surface', '--surface-muted', '--surface-hover', '--bg-input', '--color-primary-subtle']) {
+          assert.ok(contrastRatio(theme[fg], theme[bg]) >= 4.5, `${seed}/${mode}: ${fg} on ${bg}`)
+        }
+      }
+      for (const bg of ['--color-primary', '--color-primary-hover']) {
+        assert.ok(contrastRatio(theme['--color-on-primary'], theme[bg]) >= 4.5, `${seed}/${mode}: button on ${bg}`)
+      }
+      if (mode === 'dark') for (const fg of ['--line', '--line-divider', '--line-strong']) {
+        for (const bg of ['--canvas', '--surface', '--surface-muted', '--surface-hover', '--bg-input', '--color-primary-subtle']) {
+          assert.ok(contrastRatio(theme[fg], theme[bg]) >= 3, `${seed}/${mode}: ${fg} on ${bg}`)
+        }
+      }
+      for (const semantic of ['--danger', '--warning', '--success', '--terminal-error', '--terminal-success']) assert.equal(theme[semantic], undefined)
+    }
+  }
+})
+
+test('early theme bootstrap applies valid saved preference and falls back safely', () => {
+  const script = readFileSync(fileURLToPath(new URL('../../public/theme-init.js', import.meta.url)), 'utf8')
+  const makeDocument = () => {
+    const meta = { content: 'light' }
+    const document = { documentElement: { dataset: {} }, querySelector: () => meta }
+    return { document, meta }
+  }
+  for (const [stored, expected] of [['dark', 'dark'], ['light', 'light'], ['invalid', 'light'], [null, 'light']]) {
+    const { document, meta } = makeDocument()
+    runInNewContext(script, { document, localStorage: { getItem: () => stored } })
+    assert.equal(document.documentElement.dataset.theme, expected)
+    assert.equal(meta.content, expected)
+  }
+  const blocked = makeDocument()
+  runInNewContext(script, { document: blocked.document, localStorage: { getItem() { throw new Error('blocked') } } })
+  assert.equal(blocked.document.documentElement.dataset.theme, 'light')
+  assert.equal(blocked.meta.content, 'light')
+})
