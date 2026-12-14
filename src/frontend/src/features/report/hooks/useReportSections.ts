@@ -16,7 +16,12 @@ type SectionState = {
   sourceIdentity?: string
   vendor?: string
   results: Record<string, Finding[] | string>
+  accessedAt?: Record<string, number>
 }
+
+const MAX_CACHED_DEFERRED_SECTIONS = 5
+const SMALL_REPORT_ROW_LIMIT = 5_000
+const MEDIUM_REPORT_ROW_LIMIT = 25_000
 
 export function useReportSections(
   data: SourcePreviewData,
@@ -200,7 +205,9 @@ export function useDeferredSectionLoader(params: {
   const deferred = data.deferred_sections
   const sourceRequest = useRef({ evidence: data.source_evidence, vendor: data.vendor })
   const sectionRequests = useRef(new Map<string, AbortController>())
+  const prefetchedSections = useRef(new Set<string>())
   const prioritySection = useRef<string | null>(null)
+  const activeSectionResult = sectionResults[activeObjectSection]
 
   useEffect(() => {
     sourceRequest.current = { evidence: data.source_evidence, vendor: data.vendor }
@@ -210,12 +217,22 @@ export function useDeferredSectionLoader(params: {
     const requests = sectionRequests.current
     for (const controller of requests.values()) controller.abort()
     requests.clear()
+    prefetchedSections.current.clear()
     prioritySection.current = null
     return () => {
       for (const controller of requests.values()) controller.abort()
       requests.clear()
     }
   }, [sourceIdentity, data.vendor])
+
+  useEffect(() => {
+    if (!Array.isArray(activeSectionResult)) return
+    setSectionState((current) => {
+      if (current.sourceIdentity !== sourceIdentity || current.vendor !== data.vendor) return current
+      const accessedAt = { ...current.accessedAt, [activeObjectSection]: Date.now() }
+      return { ...current, accessedAt }
+    })
+  }, [activeObjectSection, data.vendor, activeSectionResult, setSectionState, sourceIdentity])
 
   useEffect(() => {
     if (!deferred || !sourceRequest.current.evidence || !isDeferredVendor(data.vendor)) return
@@ -226,12 +243,29 @@ export function useDeferredSectionLoader(params: {
       const controller = new AbortController()
       sectionRequests.current.set(key, controller)
       if (priority) prioritySection.current = key
+      if (!priority) prefetchedSections.current.add(key)
       void fetchPreviewSection(vendor, evidence, key, { signal: controller.signal }).then(
         ({ rows }) => {
           if (!controller.signal.aborted) {
-            setSectionState((current) => (current.sourceIdentity === sourceIdentity && current.vendor === vendor
-              ? { ...current, results: { ...current.results, [key]: rows } }
-              : { sourceIdentity, vendor, results: { [key]: rows } }))
+            setSectionState((current) => {
+              const results = current.sourceIdentity === sourceIdentity && current.vendor === vendor
+                ? { ...current.results, [key]: rows }
+                : { [key]: rows }
+              const accessedAt = current.sourceIdentity === sourceIdentity && current.vendor === vendor
+                ? { ...current.accessedAt, [key]: Date.now() }
+                : { [key]: Date.now() }
+              const cachedKeys = Object.keys(results).filter((item) => Array.isArray(results[item]))
+              while (cachedKeys.length > MAX_CACHED_DEFERRED_SECTIONS) {
+                const evictable = cachedKeys
+                  .filter((item) => item !== key && item !== activeObjectSection)
+                  .sort((left, right) => (accessedAt[left] ?? 0) - (accessedAt[right] ?? 0))[0]
+                if (!evictable) break
+                delete results[evictable]
+                delete accessedAt[evictable]
+                cachedKeys.splice(cachedKeys.indexOf(evictable), 1)
+              }
+              return { sourceIdentity, vendor, results, accessedAt }
+            })
           }
         },
         (error: unknown) => {
@@ -257,9 +291,14 @@ export function useDeferredSectionLoader(params: {
     let backgroundCount = [...sectionRequests.current.keys()].filter((key) => key !== prioritySection.current).length
     const activeGroup = sections.find((item) => item.label === activeSection)
     const backgroundOrder = [...(activeGroup?.subsections.map((item) => item.key) ?? []), ...Object.keys(deferred)]
+    const rowCount = sections.reduce((total, section) => total + section.totalRows, 0)
+      + Object.values(deferred).reduce((total, count) => total + count, 0)
+    const backgroundLimit = rowCount < SMALL_REPORT_ROW_LIMIT ? 2
+      : rowCount < MEDIUM_REPORT_ROW_LIMIT ? 1
+        : 0
     for (const key of backgroundOrder) {
-      if (backgroundCount >= 2) break
-      if (!canFetchDeferredSection(data.vendor, key) || key === activeObjectSection || deferred[key] <= 0 || sectionResults[key] !== undefined || sectionRequests.current.has(key)) continue
+      if (backgroundCount >= backgroundLimit) break
+      if (!canFetchDeferredSection(data.vendor, key) || key === activeObjectSection || deferred[key] <= 0 || sectionResults[key] !== undefined || sectionRequests.current.has(key) || prefetchedSections.current.has(key)) continue
       start(key, false)
       backgroundCount++
     }

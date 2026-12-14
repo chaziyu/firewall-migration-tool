@@ -581,7 +581,7 @@ def run_webview_shutdown_acceptance(root: Path, compiler: str,
     benchmark = subprocess.run([
         str(ROOT / ".venv/Scripts/python.exe"), str(ROOT / "scripts/benchmark_desktop_startup.py"),
         "--exe", str(stage / "FirewallMigrationTool.exe"), "--output", str(report_dir),
-        "--build-mode", "pyinstaller", "--runs", "2", "--warmup", "0",
+        "--runs", "2", "--warmup", "0",
         "--first-observation-count", "2", "--startup-timeout", "45", "--close-timeout", "15",
         "--sample-interval", "0.05",
     ], cwd=ROOT, env={**os.environ, "FWMIGRATE_TEST_UPDATE_FIXTURE_DIR": str(fixture)},

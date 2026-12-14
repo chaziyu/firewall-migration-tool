@@ -1,14 +1,21 @@
+import { lazy, Suspense } from 'react'
 import type { LifecycleCardData, SecurityAuditResponse, SourcePreviewData } from '../../source/types'
-import { ConfigDiffPanel } from '../ConfigDiffPanel'
 import { LifecycleCard } from '../LifecycleCard'
-import { PacketTracePanel } from '../PacketTracePanel'
-import { PublicExposureCard } from '../SecurityAuditPanel'
+import { PublicExposureCard } from './PublicExposureCard'
 import { reportCounts } from '../presentation/columns'
 import { reportSectionRowCount } from '../presentation/sectionGrouping'
 import { applianceHeroInfo, extendedSystemOverviewItems, haOverviewInfo } from '../presentation/systemOverview'
 import { asRecord, safeValue, type ReportRow } from '../reportFormatting'
 import { tabKeyboard } from '../../../components/common/tabKeyboard'
+import { LoadingState } from '../../../components/common/LoadingState'
 import { VENDOR_DISPLAY_NAMES, type Finding, type OverviewMetric } from '../types'
+
+const PacketTracePanel = lazy(() =>
+  import('../PacketTracePanel').then((module) => ({ default: module.PacketTracePanel })),
+)
+const ConfigDiffPanel = lazy(() =>
+  import('../ConfigDiffPanel').then((module) => ({ default: module.ConfigDiffPanel })),
+)
 
 interface OverviewSectionProps {
   data: SourcePreviewData
@@ -146,17 +153,21 @@ export function OverviewSection({
         </nav>
       )}
       {supportsDiagnosticTools && data.source_evidence && overviewTab === 'packet_trace' ? (
-        <PacketTracePanel
-          vendor={data.vendor ?? ''}
-          sourceEvidence={data.source_evidence}
-          sections={sectionsData}
-        />
+        <Suspense fallback={<LoadingState label="Loading packet trace…" />}>
+          <PacketTracePanel
+            vendor={data.vendor ?? ''}
+            sourceEvidence={data.source_evidence}
+            sections={sectionsData}
+          />
+        </Suspense>
       ) : (supportsDiagnosticTools || supportsJuniperConfigDiff) && data.source_evidence && overviewTab === 'config_diff' ? (
-        <ConfigDiffPanel
-          vendor={data.vendor ?? ''}
-          sourceEvidence={data.source_evidence}
-          currentFilename={String(data.source_evidence.source_name || data.acquisition || 'Loaded source')}
-        />
+        <Suspense fallback={<LoadingState label="Loading configuration diff…" />}>
+          <ConfigDiffPanel
+            vendor={data.vendor ?? ''}
+            sourceEvidence={data.source_evidence}
+            currentFilename={String(data.source_evidence.source_name || data.acquisition || 'Loaded source')}
+          />
+        </Suspense>
       ) : <>
         {data.collection != null && (
           <div className="fw-overview-top-bar">

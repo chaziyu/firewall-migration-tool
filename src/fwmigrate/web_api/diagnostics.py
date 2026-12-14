@@ -4,11 +4,12 @@ from __future__ import annotations
 
 import io
 import logging
+from threading import Lock
 
 from flask import jsonify, request, send_file
 from werkzeug.exceptions import HTTPException
 
-from fwmigrate.application.diagnostics import DiagnosticsService, SUPPORTED_DIAGNOSTIC_VENDORS
+from fwmigrate.application.diagnostics_contracts import SUPPORTED_DIAGNOSTIC_VENDORS
 from fwmigrate.web_support.public_errors import safe_validation_message
 from fwmigrate.web_support.reporting import ConfigurationDecodeError, SourceSizeError
 from fwmigrate.web_support.request_controls import limit_export_response, live_device_access_allowed
@@ -29,14 +30,25 @@ def _parse_audit_request():
 
 
 def register_diagnostic_routes(app) -> None:
-    service = DiagnosticsService()
+    service = None
+    service_lock = Lock()
+
+    def get_service():
+        nonlocal service
+        if service is None:
+            with service_lock:
+                if service is None:
+                    from fwmigrate.application.diagnostics import DiagnosticsService
+
+                    service = DiagnosticsService()
+        return service
 
     @app.route("/api/source/audit", methods=["POST"])
     def source_security_audit():
         """Run static security audit (certs, exposure, posture, hygiene, quick audit)."""
         try:
             _vendor, entry = _parse_audit_request()
-            return jsonify(service.run_security_audit(entry))
+            return jsonify(get_service().run_security_audit(entry))
         except ConfigurationDecodeError:
             return jsonify({"success": False, "error": "Configuration file is not valid UTF-8."}), 400
         except (SourceSizeError, SourceCacheExpiredError):
@@ -57,7 +69,7 @@ def register_diagnostic_routes(app) -> None:
         try:
             _vendor, entry = _parse_audit_request()
             connect_fn = app.config.get("EXPOSURE_PROBE_CONNECT_FN")
-            return jsonify(service.run_exposure_probe(entry, connect_fn=connect_fn))
+            return jsonify(get_service().run_exposure_probe(entry, connect_fn=connect_fn))
         except ConfigurationDecodeError:
             return jsonify({"success": False, "error": "Configuration file is not valid UTF-8."}), 400
         except (SourceSizeError, SourceCacheExpiredError):
@@ -75,7 +87,7 @@ def register_diagnostic_routes(app) -> None:
         """Run backup-config Preventive Maintenance (PM) Lookup."""
         try:
             _vendor, entry = _parse_audit_request()
-            return jsonify({"success": True, **service.evaluate_pm_lookup(entry)})
+            return jsonify({"success": True, **get_service().evaluate_pm_lookup(entry)})
         except ConfigurationDecodeError:
             return jsonify({"success": False, "error": "Configuration file is not valid UTF-8."}), 400
         except (SourceSizeError, SourceCacheExpiredError):
@@ -94,7 +106,7 @@ def register_diagnostic_routes(app) -> None:
         """Export PM Lookup checklist evaluation to a formatted single-sheet Excel workbook."""
         try:
             _vendor, entry = _parse_audit_request()
-            artifact = service.export_pm_lookup_excel(entry)
+            artifact = get_service().export_pm_lookup_excel(entry)
             return send_file(
                 io.BytesIO(artifact.content),
                 mimetype=artifact.mimetype,
@@ -125,7 +137,7 @@ def register_diagnostic_routes(app) -> None:
                 raise ValueError("SSL-VPN to IPSec assistant supports fortigate only")
             vdom = str(payload.get("vdom") or "").strip() or None
             entry = analyze_request_source(payload, "fortigate", use_cache=True)
-            return jsonify(service.run_ssl_to_ipsec(entry, vdom=vdom))
+            return jsonify(get_service().run_ssl_to_ipsec(entry, vdom=vdom))
         except ConfigurationDecodeError:
             return jsonify({"success": False, "error": "Configuration file is not valid UTF-8."}), 400
         except (SourceSizeError, SourceCacheExpiredError):

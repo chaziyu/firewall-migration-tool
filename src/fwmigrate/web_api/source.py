@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import io
 import logging
 from time import perf_counter
 
@@ -20,6 +19,11 @@ from fwmigrate.application.source.intake import VendorAutoDetectError, detect_so
 from fwmigrate.application.source.preview import SourcePreviewService
 from fwmigrate.collection import source_collectors
 from fwmigrate.collection.snapshot import MAX_BYTES
+from fwmigrate.infrastructure.artifact_storage import (
+    ArtifactSizeLimitError,
+    ArtifactStorageBusyError,
+    artifact_file_for_app,
+)
 from fwmigrate.source_reporting import (
     ExcelExportProfile,
     ExcelExportUnavailableError,
@@ -344,9 +348,19 @@ def register_source_routes(app, collector_registry=None) -> None:
             reporter = source_reporters.get(source_vendor)
             source_vendor = reporter.vendor_id
             entry = analyze_request_source(payload, source_vendor, metrics=metrics, use_cache=True)
-            artifact = SourceExportService(_deps()).export_excel(entry, profile=profile, metrics=metrics)
+            output = artifact_file_for_app(app)
+            try:
+                artifact = SourceExportService(_deps()).export_excel(
+                    entry,
+                    profile=profile,
+                    metrics=metrics,
+                    output=output,
+                )
+            except BaseException:
+                output.close()
+                raise
             response = send_file(
-                io.BytesIO(artifact.content),
+                artifact.content,
                 mimetype=artifact.mimetype,
                 as_attachment=True,
                 download_name=artifact.filename,
@@ -360,6 +374,10 @@ def register_source_routes(app, collector_registry=None) -> None:
                     metrics.as_dict(),
                 )
             return response
+        except ArtifactStorageBusyError as exc:
+            return jsonify({"error": str(exc), "error_code": "export_storage_busy"}), 429
+        except ArtifactSizeLimitError as exc:
+            return jsonify({"error": str(exc)}), 413
         except ExcelReportLimitError:
             return jsonify({"error": "Report exceeds Excel worksheet limits. Reduce the source scope and retry."}), 422
         except ExcelExportUnavailableError:

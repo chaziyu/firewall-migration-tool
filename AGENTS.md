@@ -4,7 +4,7 @@
 
 - **Stack**: React/Vite (`src/frontend/` → `dist/`) + Flask (`src/fwmigrate/web.py`) + CLI (`src/fwmigrate/main.py`). Python 3.14 (`.python-version`), Node 24 (`.node-version`).
 - **Hosting & access**: Single-worker Gunicorn (`WEB_MODE=public` default); live collection requires `WEB_MODE=local` + loopback (`403` in `public`).
-- **Local & Desktop**: `Start Local.bat` bootstraps `uv` + Python 3.14 (`.python/`, `.venv/`), builds `src/frontend/dist/` if missing, and runs Flask on `127.0.0.1:5000`. CI desktop releases use `Build Desktop App.bat installer` (+ Inno Setup 6).
+- **Local & Desktop**: `Start Local.bat` bootstraps `uv` + Python 3.14 (`.python/`, `.venv/`), builds `src/frontend/dist/` if missing, and runs Flask on `127.0.0.1:5000`. Desktop builds use `Build Desktop App.bat [fast|release]` for the hybrid Nuitka hotspot + PyInstaller backend and Inno Setup 6 installer.
 
 ## Architecture & Semantic Rules
 

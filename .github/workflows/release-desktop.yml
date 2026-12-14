@@ -6,17 +6,21 @@ on:
       - main
   workflow_dispatch:
     inputs:
-      desktop_build:
-        description: Desktop build pipeline
+      action:
+        description: Build artifacts or publish the new version
         required: true
         type: choice
         options:
-          - pyinstaller
-          - nuitka
-        default: pyinstaller
+          - build
+          - publish
+        default: build
 
 permissions:
-  contents: write
+  contents: read
+
+concurrency:
+  group: desktop-release-${{ github.ref }}
+  cancel-in-progress: false
 
 jobs:
   check-release:
@@ -26,6 +30,7 @@ jobs:
       tag: ${{ steps.meta.outputs.tag }}
       should_build: ${{ steps.meta.outputs.should_build }}
       should_release: ${{ steps.meta.outputs.should_release }}
+      commit: ${{ steps.meta.outputs.commit }}
     steps:
       - name: Checkout
         uses: actions/checkout@v6
@@ -40,9 +45,14 @@ jobs:
           TAG="v${VERSION}"
           echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
           echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
+          echo "commit=${GITHUB_SHA}" >> "$GITHUB_OUTPUT"
 
           if git rev-parse -q --verify "refs/tags/${TAG}" >/dev/null || [ -n "$(git ls-remote --tags origin "refs/tags/${TAG}")" ]; then
             echo "Tag ${TAG} already exists."
+            if [ "${{ github.event_name }}" = "workflow_dispatch" ] && [ "${{ inputs.action }}" = "publish" ]; then
+              echo "Refusing duplicate release publication for ${TAG}." >&2
+              exit 1
+            fi
             echo "should_release=false" >> "$GITHUB_OUTPUT"
             if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
               echo "should_build=true" >> "$GITHUB_OUTPUT"
@@ -52,54 +62,25 @@ jobs:
           else
             echo "New version ${TAG} detected."
             echo "should_build=true" >> "$GITHUB_OUTPUT"
-            echo "should_release=true" >> "$GITHUB_OUTPUT"
+            if [ "${{ github.event_name }}" = "push" ] || [ "${{ inputs.action }}" = "publish" ]; then
+              echo "should_release=true" >> "$GITHUB_OUTPUT"
+            else
+              echo "should_release=false" >> "$GITHUB_OUTPUT"
+            fi
           fi
+
+  verify-ci:
+    needs: check-release
+    if: needs.check-release.outputs.should_build == 'true'
+    uses: ./.github/workflows/ci.yml
 
   verify-release:
     needs: check-release
     if: needs.check-release.outputs.should_build == 'true'
-    runs-on: ubuntu-latest
-    timeout-minutes: 35
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v6
-      - name: Set up Python
-        uses: actions/setup-python@v7
-        with:
-          python-version: "3.14"
-          cache: pip
-      - name: Install backend dependencies
-        run: |
-          python -m pip install --upgrade pip
-          python -m pip install -e ".[dev,collection]"
-      - name: Build and verify native extensions
-        run: |
-          python scripts/build/build_native_exts.py
-          python scripts/build/verify_native_runtime.py --install-root src
-      - name: Run full native regression suite
-        env:
-          FWMIGRATE_NATIVE_MODE: required
-        run: python -m pytest -n 2 -q
-      - name: Run full fallback regression suite
-        env:
-          FWMIGRATE_NATIVE_MODE: off
-        run: python -m pytest -n 2 -q
-      - name: Set up Node
-        uses: actions/setup-node@v7
-        with:
-          node-version-file: ".node-version"
-          cache: npm
-          cache-dependency-path: src/frontend/package-lock.json
-      - name: Verify frontend suite and production build
-        working-directory: src/frontend
-        run: |
-          npm ci
-          npm test
-          npm run lint
-          npm run build
+    uses: ./.github/workflows/regression.yml
 
   build-desktop:
-    needs: [check-release, verify-release]
+    needs: [check-release, verify-ci, verify-release]
     if: needs.check-release.outputs.should_build == 'true'
     runs-on: windows-latest
     timeout-minutes: 100
@@ -111,6 +92,9 @@ jobs:
         uses: astral-sh/setup-uv@v5
         with:
           enable-cache: true
+          cache-dependency-glob: |
+            pyproject.toml
+            scripts/build/desktop-requirements.txt
 
       - name: Install Python 3.14 via uv
         shell: pwsh
@@ -132,52 +116,42 @@ jobs:
             choco install innosetup -y --no-progress
           )
 
+      - name: Cache pinned WebView2 SDK
+        uses: actions/cache@v4
+        with:
+          path: .tools/webview2
+          key: webview2-${{ runner.os }}-1.0.2903.40
+
       - name: Prepare optional signing identity
         shell: pwsh
         env:
           FWMIGRATE_SIGNING_CERT_BASE64: ${{ secrets.WINDOWS_CERTIFICATE_PFX_BASE64 }}
           FWMIGRATE_SIGNING_CERT_PASSWORD: ${{ secrets.WINDOWS_CERTIFICATE_PASSWORD }}
-        run: |
-          if (-not $env:FWMIGRATE_SIGNING_CERT_BASE64) { Write-Host "No Authenticode signing identity configured."; exit 0 }
-          $pfxPath = Join-Path $env:RUNNER_TEMP "fwmigrate-release-signing.pfx"
-          $bytes = [Convert]::FromBase64String($env:FWMIGRATE_SIGNING_CERT_BASE64)
-          [System.IO.File]::WriteAllBytes($pfxPath, $bytes)
-          $certificate = [System.Security.Cryptography.X509Certificates.X509Certificate2]::new(
-            $pfxPath,
-            $env:FWMIGRATE_SIGNING_CERT_PASSWORD,
-            [System.Security.Cryptography.X509Certificates.X509KeyStorageFlags]::EphemeralKeySet
-          )
-          if (-not $certificate.HasPrivateKey) { throw "Signing certificate has no private key." }
-          "FWMIGRATE_TRUSTED_PUBLISHER_SHA1=$($certificate.Thumbprint.ToUpperInvariant())" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
-          "FWMIGRATE_SIGNING_CERT_PATH=$pfxPath" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
-          $signtool = Get-ChildItem "${env:ProgramFiles(x86)}\Windows Kits\10\bin\*\x64\signtool.exe" | Sort-Object FullName -Descending | Select-Object -First 1
-          if (-not $signtool) { throw "Windows SDK signtool.exe was not found." }
-          $signtool.DirectoryName | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+        run: ./scripts/release/signing_identity.ps1
 
       - name: Build Windows installer
         shell: cmd
         env:
-          FWMIGRATE_SIGNING_CERT_BASE64: ${{ secrets.WINDOWS_CERTIFICATE_PFX_BASE64 }}
           FWMIGRATE_SIGNING_CERT_PASSWORD: ${{ secrets.WINDOWS_CERTIFICATE_PASSWORD }}
-          DESKTOP_BUILD: ${{ inputs.desktop_build || 'pyinstaller' }}
-        run: |
-          if /I "%DESKTOP_BUILD%"=="nuitka" (
-            call "Build Desktop App (Nuitka).bat" release
-          ) else (
-            call "Build Desktop App.bat" installer
-          )
+        run: call "Build Desktop App.bat" release
 
       - name: Verify production launcher version
         shell: pwsh
-        run: .\.venv\Scripts\python.exe scripts/desktop_version.py --verify installer/dist/FirewallMigrationTool/FirewallMigrationTool.exe
+        env:
+          RELEASE_TAG: ${{ needs.check-release.outputs.tag }}
+          RELEASE_VERSION: ${{ needs.check-release.outputs.version }}
+        run: |
+          .\.venv\Scripts\python.exe scripts/desktop_version.py --verify installer/dist/FirewallMigrationTool/FirewallMigrationTool.exe
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          .\.venv\Scripts\python.exe scripts/release/check_version.py --tag $env:RELEASE_TAG --installer "installer/FirewallMigrationTool-Setup-$env:RELEASE_VERSION.exe"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Sign Windows installer
         shell: pwsh
         env:
-          FWMIGRATE_SIGNING_CERT_BASE64: ${{ secrets.WINDOWS_CERTIFICATE_PFX_BASE64 }}
           FWMIGRATE_SIGNING_CERT_PASSWORD: ${{ secrets.WINDOWS_CERTIFICATE_PASSWORD }}
         run: |
-          if (-not $env:FWMIGRATE_SIGNING_CERT_BASE64) { Write-Host "Skipping optional Authenticode signing."; exit 0 }
+          if (-not $env:FWMIGRATE_SIGNING_CERT_PATH) { Write-Host "Skipping optional Authenticode signing."; exit 0 }
           $signtool = (Get-Command signtool.exe).Source
           $installers = @(Get-ChildItem "installer\FirewallMigrationTool-Setup-*.exe")
           if ($installers.Count -eq 0) { throw "No installer was built to sign." }
@@ -199,20 +173,7 @@ jobs:
 
       - name: Check WebView2 runtime for packaged acceptance
         shell: pwsh
-        run: |
-          $client = "{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}"
-          $locations = @(
-            "HKLM:\SOFTWARE\WOW6432Node\Microsoft\EdgeUpdate\Clients\$client",
-            "HKLM:\SOFTWARE\Microsoft\EdgeUpdate\Clients\$client",
-            "HKCU:\SOFTWARE\Microsoft\EdgeUpdate\Clients\$client"
-          )
-          $runtime = $null
-          foreach ($location in $locations) {
-            $runtime = (Get-ItemProperty -LiteralPath $location -Name pv -ErrorAction SilentlyContinue).pv
-            if ($runtime -and $runtime -ne "0.0.0.0") { break }
-          }
-          if (-not $runtime -or $runtime -eq "0.0.0.0") { throw "WebView2 Evergreen Runtime is required for packaged desktop acceptance." }
-          Write-Host "WebView2 Evergreen Runtime $runtime is available."
+        run: ./scripts/acceptance/check_webview2.ps1
 
       - name: Install desktop acceptance process monitor
         shell: pwsh
@@ -251,20 +212,9 @@ jobs:
             --step-outcome "$env:ACCEPTANCE_STEP_OUTCOME"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
-      - name: Generate SHA256SUMS.txt
+      - name: Generate SHA256SUMS.txt after installer signing
         shell: pwsh
-        run: |
-          $targets = @(Get-ChildItem "installer\FirewallMigrationTool-Setup-*.exe" -ErrorAction SilentlyContinue)
-          if ($targets.Count -eq 0) {
-            throw "No built Windows installer found in installer\."
-          }
-          $lines = foreach ($file in $targets) {
-            $hash = (Get-FileHash -LiteralPath $file.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
-            "$hash  $($file.Name)"
-          }
-          $utf8NoBom = [System.Text.UTF8Encoding]::new($false)
-          [System.IO.File]::WriteAllText((Join-Path (Get-Location) "installer\SHA256SUMS.txt"), ($lines -join "`n") + "`n", $utf8NoBom)
-          Get-Content "installer\SHA256SUMS.txt"
+        run: uv run --python 3.14 python scripts/release/generate_checksums.py --installer-dir installer
 
       - name: Sign release manifest
         shell: pwsh
@@ -291,20 +241,40 @@ jobs:
             installer/SHA256SUMS.txt.sig
           if-no-files-found: error
 
-      - name: Tag and publish GitHub Release
-        if: needs.check-release.outputs.should_release == 'true'
-        shell: pwsh
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          $tag = "${{ needs.check-release.outputs.tag }}"
-          $files = @(Get-ChildItem "installer\FirewallMigrationTool-Setup-*.exe" | ForEach-Object { $_.FullName }) + @(
-            "installer\SHA256SUMS.txt",
-            "installer\SHA256SUMS.txt.sig"
-          )
-          gh release create $tag @files --target "${{ github.sha }}" --title $tag --generate-notes
-
       - name: Remove temporary signing certificate
         if: always()
         shell: pwsh
         run: Remove-Item -LiteralPath (Join-Path $env:RUNNER_TEMP "fwmigrate-release-signing.pfx") -Force -ErrorAction SilentlyContinue
+
+  publish-release:
+    needs: [check-release, verify-ci, verify-release, build-desktop]
+    if: needs.check-release.outputs.should_release == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - name: Checkout exact release commit
+        uses: actions/checkout@v6
+        with:
+          ref: ${{ needs.check-release.outputs.commit }}
+      - name: Download verified build artifacts
+        uses: actions/download-artifact@v4
+        with:
+          name: windows-desktop-${{ needs.check-release.outputs.tag }}
+          path: release-assets
+      - name: Verify final installer checksums
+        shell: pwsh
+        run: |
+          $manifest = Get-Content -LiteralPath "release-assets/SHA256SUMS.txt"
+          if (-not $manifest) { throw "Checksum manifest is empty." }
+          foreach ($line in $manifest) {
+            if ($line -notmatch '^([0-9a-f]{64})  (FirewallMigrationTool-Setup-[^/\\]+\.exe)$') { throw "Invalid checksum entry." }
+            $actual = (Get-FileHash -LiteralPath (Join-Path "release-assets" $Matches[2]) -Algorithm SHA256).Hash.ToLowerInvariant()
+            if ($actual -ne $Matches[1]) { throw "Installer checksum mismatch: $($Matches[2])" }
+          }
+          if (-not (Test-Path -LiteralPath "release-assets/SHA256SUMS.txt.sig" -PathType Leaf)) { throw "Signed manifest signature is missing." }
+      - name: Recheck tag and publish GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: ./scripts/release/publish.ps1 -Tag "${{ needs.check-release.outputs.tag }}" -Commit "${{ needs.check-release.outputs.commit }}" -Repository "${{ github.repository }}"

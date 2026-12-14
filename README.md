@@ -76,6 +76,12 @@ All pairs produce offline, reviewed exports only (`deployment_available=False`).
 
 ## Documentation & Development
 
+### Windows Desktop Build
+
+- Run `Build Desktop App.bat fast` for an incremental local build or `Build Desktop App.bat release` for a clean release build.
+- Both modes compile selected Python hotspots with Nuitka, package the backend with PyInstaller, compile the native WebView2 launcher, and create the Inno Setup installer.
+- Release signing uses configured credentials. Local builds do not require the GitHub manifest signing key.
+
 - **Architecture & reference docs**: [`docs/architecture/backend.md`](docs/architecture/backend.md), [`docs/architecture/frontend.md`](docs/architecture/frontend.md), [`docs/architecture/desktop.md`](docs/architecture/desktop.md), and [`docs/references/vendor/`](docs/references/vendor/)
 - **Development, deployment & testing**: [`docs/development/README.md`](docs/development/README.md), [`docs/deployment/README.md`](docs/deployment/README.md), and [`docs/testing/README.md`](docs/testing/README.md)
 - **Environment & runtime configuration**: [`.env.example`](.env.example)

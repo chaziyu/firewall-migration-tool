@@ -455,7 +455,7 @@ def run_benchmark(args: argparse.Namespace) -> dict[str, Any]:
         "created_at_utc": datetime.now(timezone.utc).isoformat(),
         "exe_name": exe.name,
         "exe_sha256": exe_sha256,
-        "build_mode": args.build_mode,
+        "build_mode": "hybrid-nuitka",
         "environment": {
             "machine_model": _machine_model(),
             "architecture": platform.machine(),
@@ -488,7 +488,6 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--exe", type=Path, required=True, help="Installed or staged FirewallMigrationTool.exe")
     parser.add_argument("--output", type=Path, required=True, help="New or existing report directory")
-    parser.add_argument("--build-mode", choices=("pyinstaller", "hybrid-nuitka"), required=True)
     parser.add_argument("--runs", type=int, default=31, help="Measured runs; defaults to one first observation plus 30 warm relaunches")
     parser.add_argument("--warmup", type=int, default=1)
     parser.add_argument("--first-observation-count", type=int, default=1, help="Keep initial measured observations separate from later warm relaunches")

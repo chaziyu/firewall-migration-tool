@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Any
+from typing import Any, BinaryIO
 
 
 @dataclass(frozen=True)
@@ -61,4 +61,10 @@ class ArtifactResult:
 
     filename: str
     mimetype: str
-    content: bytes
+    content: bytes | BinaryIO
+
+    def close(self) -> None:
+        """Close file-backed content; byte-backed artifacts need no cleanup."""
+        close = getattr(self.content, "close", None)
+        if close is not None:
+            close()

@@ -6,6 +6,8 @@
 #include "../utilities/encoding.h"
 #include "../utilities/paths.h"
 #include "../utilities/preferences.h"
+#include "../webview/webview_host.h"
+#include "../window/window_manager.h"
 
 #include <algorithm>
 #include <cctype>
@@ -40,10 +42,18 @@ void ProcessBridgeMessage(AppState& app, const std::string& utf8Msg) {
         const JsonValue* patch = params.Get("patch");
         std::string error;
         const bool saved = patch && UpdateDesktopPreferences(*patch, error);
+        if (saved && patch) {
+            const JsonValue* theme = patch->Get("theme");
+            if (theme && theme->type == JsonValue::Type::String) {
+                ApplyMainWindowTheme(app, theme->str_val == "dark", true);
+            }
+        }
         ResolveJsBridgeCall(app, callId, saved, saved ? JsonValue::MakeBool(true) : JsonValue::MakeString(error.empty() ? "Preference update is invalid." : error));
     } else if (method == "reset_preference") {
         std::string error;
-        const bool reset = ResetDesktopPreference(params.GetString("key"), error);
+        const std::string key = params.GetString("key");
+        const bool reset = ResetDesktopPreference(key, error);
+        if (reset && key == "theme") ApplyMainWindowTheme(app, IsSystemDarkMode(), false);
         ResolveJsBridgeCall(app, callId, reset, reset ? JsonValue::MakeBool(true) : JsonValue::MakeString(error));
     } else if (method == "update_check") {
         if (!StartNativeUpdateWork(app, callId, false)) ResolveJsBridgeCall(app, callId, false, JsonValue::MakeString("An update operation is already running."));
@@ -162,6 +172,7 @@ void ProcessBridgeMessage(AppState& app, const std::string& utf8Msg) {
             return;
         }
         app.shell_interactive = true;
+        RecordStartupEvent("frontend_first_paint_acknowledged");
         RecordStartupEvent("frontend_shell_interactive");
         if (app.render_ready_event && app.capabilities_ready) {
             RecordStartupEvent("updater_health_ready");

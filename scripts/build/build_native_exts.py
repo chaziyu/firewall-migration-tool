@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+from functools import lru_cache
 import hashlib
 import os
 import re
@@ -67,6 +68,28 @@ _EXTENSIONS: tuple[tuple[str, tuple[Path, ...]], ...] = (
 )
 
 
+@lru_cache(maxsize=1)
+def _compiler_identity() -> str:
+    compiler = shutil.which("cl.exe") if os.name == "nt" else (
+        shutil.which("c++") or shutil.which("g++") or shutil.which("clang++")
+    )
+    if compiler:
+        args = [compiler, "/Bv"] if os.name == "nt" else [compiler, "--version"]
+        result = subprocess.run(args, capture_output=True, text=True, check=False)
+        output = (result.stdout + result.stderr).strip().splitlines()
+        return f"{Path(compiler).resolve()}\n{output[0] if output else 'version-unavailable'}"
+    if os.name == "nt":
+        vcvars = _find_vcvars64()
+        if vcvars:
+            tools = vcvars.parents[3] / "VC/Tools/MSVC"
+            candidates = sorted(tools.glob("*/bin/Hostx64/x64/cl.exe")) if tools.is_dir() else []
+            if candidates:
+                cl = candidates[-1]
+                stat = cl.stat()
+                return f"{cl.resolve()}\n{stat.st_size}:{stat.st_mtime_ns}"
+    return "compiler-unavailable"
+
+
 def native_extension_modules() -> tuple[str, ...]:
     """Return the import names represented by the native build manifest."""
     return tuple(
@@ -102,6 +125,8 @@ def _local_dependencies(sources: tuple[Path, ...]) -> tuple[Path, ...]:
 
 def _build_fingerprint(sources: tuple[Path, ...]) -> str:
     digest = hashlib.sha256()
+    digest.update(_compiler_identity().encode("utf-8"))
+    digest.update(b"\0")
     digest.update(sys.version.encode("utf-8"))
     digest.update(str(sysconfig.get_config_var("EXT_SUFFIX")).encode("utf-8"))
     digest.update(sys.platform.encode("utf-8"))
@@ -123,6 +148,7 @@ def build_extension(
     src: Path | tuple[Path, ...],
     obj_root: Path = DEFAULT_OBJ_ROOT,
     output_root: Path | None = None,
+    force: bool = False,
 ) -> Path:
     sources = (src,) if isinstance(src, Path) else tuple(src)
     if not sources:
@@ -135,7 +161,7 @@ def build_extension(
     obj_dir.mkdir(parents=True, exist_ok=True)
     fingerprint_path = obj_dir / "build.fingerprint"
     fingerprint = _build_fingerprint(sources)
-    if out.is_file() and fingerprint_path.is_file() and fingerprint_path.read_text(encoding="ascii") == fingerprint:
+    if not force and out.is_file() and fingerprint_path.is_file() and fingerprint_path.read_text(encoding="ascii") == fingerprint:
         return out
     include_dir = Path(sysconfig.get_path("include"))
 
@@ -199,11 +225,12 @@ def main(argv: list[str] | None = None) -> int:
         type=Path,
         help="Optional fwmigrate package root for extension outputs (for isolated installs).",
     )
+    parser.add_argument("--force", action="store_true", help="Recompile extensions even when fingerprints match.")
     args = parser.parse_args(argv)
     obj_root = args.obj_dir if args.obj_dir.is_absolute() else (ROOT / args.obj_dir)
     output_root = args.output_root.resolve() if args.output_root else None
     for name, sources in _EXTENSIONS:
-        out = build_extension(name, sources, obj_root=obj_root, output_root=output_root)
+        out = build_extension(name, sources, obj_root=obj_root, output_root=output_root, force=args.force)
         try:
             display_path = out.relative_to(ROOT)
         except ValueError:

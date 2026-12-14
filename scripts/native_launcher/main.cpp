@@ -4,6 +4,7 @@
 #include "tasks/task_manager.h"
 #include "updater/coordinator.h"
 #include "utilities/encoding.h"
+#include "utilities/preferences.h"
 #include "utilities/paths.h"
 #include "webview/webview_host.h"
 #include "window/window_manager.h"
@@ -154,6 +155,9 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int) {
 
     app.window_state.width = logicalW;
     app.window_state.height = logicalH;
+    const std::string savedTheme = LoadDesktopPreferences().GetString("theme");
+    app.theme_preference_explicit = savedTheme == "light" || savedTheme == "dark";
+    app.dark_theme = savedTheme == "dark" || (savedTheme != "light" && IsSystemDarkMode());
 
     int physW = std::min(workW, MulDiv(logicalW, static_cast<int>(sysDpi), 96));
     int physH = std::min(workH, MulDiv(logicalH, static_cast<int>(sysDpi), 96));
@@ -161,7 +165,7 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int) {
     int posY = workArea.top + std::max(0, (workH - physH) / 2);
 
     app.icon = LoadIconW(hInstance, MAKEINTRESOURCEW(1));
-    app.bg_brush = CreateSolidBrush(IsSystemDarkMode() ? RGB(15, 23, 42) : RGB(248, 250, 252));
+    app.bg_brush = CreateSolidBrush(app.dark_theme ? RGB(15, 23, 42) : RGB(248, 250, 252));
 
     WNDCLASSEXW wc{};
     wc.cbSize = sizeof(wc);
@@ -210,7 +214,7 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int) {
         app.taskbar_list.Reset();
     }
 
-    ApplyDwmDarkMode(app.hwnd);
+    ApplyDwmDarkMode(app.hwnd, app.dark_theme);
     AddTrayIcon(app);
     ShowWindow(app.hwnd, app.window_state.maximized ? SW_SHOWMAXIMIZED : SW_SHOWNORMAL);
     UpdateWindow(app.hwnd);

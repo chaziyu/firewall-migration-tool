@@ -5,7 +5,7 @@ from __future__ import annotations
 from functools import lru_cache
 import io
 import zipfile
-from typing import Any, Callable, Mapping
+from typing import Any, BinaryIO, Callable, Mapping
 
 from fwmigrate.application.contracts import AnalysisResult, ArtifactResult
 from fwmigrate.application.dependencies import ApplicationDependencies
@@ -35,16 +35,26 @@ class MigrationArtifactsService:
         *,
         files: Mapping[str, bytes | str],
         bundle_filename: str = "migration_bundle.zip",
+        output: BinaryIO | None = None,
     ) -> ArtifactResult:
-        buf = io.BytesIO()
+        buf = output if output is not None else io.BytesIO()
         try:
             with zipfile.ZipFile(buf, "w", compression=zipfile.ZIP_DEFLATED) as zf:
                 for arcname, content in files.items():
                     data = content.encode("utf-8") if isinstance(content, str) else content
                     zf.writestr(arcname, data)
-            payload = buf.getvalue()
+            if output is None:
+                payload = buf.getvalue()
+            else:
+                buf.seek(0)
+                payload = buf
+        except BaseException:
+            if output is not None:
+                output.close()
+            raise
         finally:
-            buf.close()
+            if output is None:
+                buf.close()
         return ArtifactResult(filename=bundle_filename, mimetype="application/zip", content=payload)
 
     def build_source_inventory_bytes(
@@ -53,14 +63,34 @@ class MigrationArtifactsService:
         analysis: Any,
         *,
         source_name: str | None = None,
-    ) -> bytes:
-        buf = io.BytesIO()
+        output: BinaryIO | None = None,
+    ) -> bytes | BinaryIO:
+        buf = output if output is not None else io.BytesIO()
         try:
-            kwargs = {"source_name": source_name} if source_name is not None else {}
-            self.deps.source_reporters.get(vendor).export_excel(analysis, buf, **kwargs)
-            return buf.getvalue()
+            self.write_source_inventory(vendor, analysis, buf, source_name=source_name)
+            if output is None:
+                return buf.getvalue()
+            buf.seek(0)
+            return buf
+        except BaseException:
+            if output is not None:
+                output.close()
+            raise
         finally:
-            buf.close()
+            if output is None:
+                buf.close()
+
+    def write_source_inventory(
+        self,
+        vendor: str,
+        analysis: Any,
+        output: BinaryIO,
+        *,
+        source_name: str | None = None,
+    ) -> None:
+        """Write a vendor workbook to a caller-owned binary stream."""
+        kwargs = {"source_name": source_name} if source_name is not None else {}
+        self.deps.source_reporters.get(vendor).export_excel(analysis, output, **kwargs)
 
     def verify_approved_fortigate_to_palo_alto_artifact(
         self,
@@ -87,6 +117,7 @@ class MigrationArtifactsService:
         entry_loader: Callable[[dict[str, Any]], AnalysisResult],
         *,
         envelope_verifier: Callable[[Any], dict[str, Any]] = verify_envelope,
+        output: BinaryIO | None = None,
     ) -> ArtifactResult:
         rendered = self.verify_approved_fortigate_to_palo_alto_artifact(
             payload,
@@ -96,14 +127,32 @@ class MigrationArtifactsService:
         require_complete_collection(entry)
         if entry.source_digest != rendered.report["source"]["digest"]:
             raise ValueError("Bundle source does not match the signed artifact")
-        workbook = self.build_source_inventory_bytes(
-            "fortigate",
-            entry.analysis,
-            source_name=entry.source_name,
-        )
+        commands = "\n".join(rendered.commands)
+        if output is not None:
+            try:
+                with zipfile.ZipFile(output, "w", compression=zipfile.ZIP_DEFLATED) as archive:
+                    archive.writestr("palo_alto_config.set", commands.encode("utf-8"))
+                    with archive.open("source_inventory.xlsx", "w") as workbook:
+                        self.write_source_inventory(
+                            "fortigate",
+                            entry.analysis,
+                            workbook,
+                            source_name=entry.source_name,
+                        )
+                output.seek(0)
+            except BaseException:
+                output.close()
+                raise
+            return ArtifactResult(
+                filename="migration_fortigate_to_palo_alto.zip",
+                mimetype="application/zip",
+                content=output,
+            )
+
+        workbook = self.build_source_inventory_bytes("fortigate", entry.analysis, source_name=entry.source_name)
         return self.build_zip_bundle(
             files={
-                "palo_alto_config.set": "\n".join(rendered.commands),
+                "palo_alto_config.set": commands,
                 "source_inventory.xlsx": workbook,
             },
             bundle_filename="migration_fortigate_to_palo_alto.zip",

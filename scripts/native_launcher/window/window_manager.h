@@ -7,7 +7,8 @@
 
 namespace fwmigrate::launcher {
 
-void ApplyDwmDarkMode(HWND hwnd);
+void ApplyDwmDarkMode(HWND hwnd, bool darkMode);
+void ApplyMainWindowTheme(AppState& app, bool darkMode, bool preferenceExplicit);
 bool IsSystemDarkMode();
 void AddTrayIcon(AppState& app);
 void RemoveTrayIcon(AppState& app);

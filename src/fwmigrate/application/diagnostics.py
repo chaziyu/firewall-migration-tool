@@ -4,20 +4,11 @@ from __future__ import annotations
 
 from typing import Any
 
-from fwmigrate.analysis.maintenance.checklist import (
-    evaluate_cisco_asa_pm_checklist,
-    evaluate_fortigate_pm_checklist,
-    evaluate_juniper_pm_checklist,
-    evaluate_paloalto_pm_checklist,
-)
-from fwmigrate.analysis.security.exposure import probe_exposure_targets
 from fwmigrate.application.contracts import AnalysisResult, ArtifactResult
+from fwmigrate.application.diagnostics_contracts import SUPPORTED_DIAGNOSTIC_VENDORS
 from fwmigrate.application.errors import ValidationError
 from fwmigrate.application.source.export import safe_vendor_filename
 from fwmigrate.source_reporting import XLSX_MIMETYPE
-from fwmigrate.source_reporting.pm_excel import export_pm_checklist_excel
-
-SUPPORTED_DIAGNOSTIC_VENDORS = frozenset({"fortigate", "palo_alto", "cisco_asa", "juniper_srx"})
 
 
 class DiagnosticsService:
@@ -60,6 +51,8 @@ class DiagnosticsService:
         return {"success": True, **audit}
 
     def run_exposure_probe(self, entry: AnalysisResult, *, connect_fn: Any = None) -> dict[str, Any]:
+        from fwmigrate.analysis.security.exposure import probe_exposure_targets
+
         vendor = entry.source_vendor
         if vendor not in SUPPORTED_DIAGNOSTIC_VENDORS:
             raise ValidationError("Security diagnostics support fortigate, palo_alto, cisco_asa, and juniper_srx only")
@@ -84,6 +77,13 @@ class DiagnosticsService:
         return {"success": True, "vendor": vendor, **probe_result}
 
     def evaluate_pm_lookup(self, entry: AnalysisResult) -> dict[str, Any]:
+        from fwmigrate.analysis.maintenance.checklist import (
+            evaluate_cisco_asa_pm_checklist,
+            evaluate_fortigate_pm_checklist,
+            evaluate_juniper_pm_checklist,
+            evaluate_paloalto_pm_checklist,
+        )
+
         vendor = entry.source_vendor
         if vendor not in SUPPORTED_DIAGNOSTIC_VENDORS:
             raise ValidationError("Security diagnostics support fortigate, palo_alto, cisco_asa, and juniper_srx only")
@@ -109,6 +109,8 @@ class DiagnosticsService:
         )
 
     def export_pm_lookup_excel(self, entry: AnalysisResult) -> ArtifactResult:
+        from fwmigrate.source_reporting.pm_excel import export_pm_checklist_excel
+
         result = self.evaluate_pm_lookup(entry)
         xlsx_bytes = export_pm_checklist_excel(result)
         return ArtifactResult(

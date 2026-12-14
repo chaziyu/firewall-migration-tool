@@ -27,7 +27,9 @@ def test_release_workflow_requires_packaged_acceptance_before_manifest_sign_or_p
     assert not steps[version_index].get("continue-on-error")
     assert acceptance_index < names.index("Sign release manifest")
     assert acceptance_index < names.index("Verify signed manifest with the Windows updater")
-    assert acceptance_index < names.index("Tag and publish GitHub Release")
+    assert workflow["jobs"]["publish-release"]["needs"] == ["check-release", "verify-ci", "verify-release", "build-desktop"]
+    assert workflow["jobs"]["build-desktop"]["needs"] == ["check-release", "verify-ci", "verify-release"]
+    assert "Recheck tag and publish GitHub Release" in str(workflow["jobs"]["publish-release"])
     assert acceptance["timeout-minutes"] >= 30
     assert "WINDOWS_CERTIFICATE_PFX_BASE64" not in str(job.get("env", {}))
     assert "UPDATE_MANIFEST_PRIVATE_KEY_PEM" not in str(job.get("env", {}))
@@ -62,6 +64,8 @@ def test_release_workflow_uploads_evidence_and_validates_even_after_failure() ->
     assert "steps.package-acceptance.outcome" in str(validate)
     assert "validate_desktop_acceptance_evidence.py" in validate["run"]
     assert job_timeout(workflow) >= 90
+    assert workflow["permissions"]["contents"] == "read"
+    assert workflow["jobs"]["publish-release"]["permissions"]["contents"] == "write"
 
 
 def job_timeout(workflow: dict) -> int:

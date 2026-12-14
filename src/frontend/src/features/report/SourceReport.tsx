@@ -1,10 +1,8 @@
-import { useMemo } from 'react'
+import { lazy, Suspense, useMemo } from 'react'
 import { fieldLabel, reportCounts, sectionLegend } from './presentation/columns'
 import { applianceHeroInfo } from './presentation/systemOverview'
 import { groupObjectTabs } from './objects/objectTypes'
-import { PmLookupPanel } from './PmLookupPanel'
-import { SecurityAuditPanel } from './SecurityAuditPanel'
-import { UnifiedMigrationWorkflow } from '../migration/UnifiedMigrationWorkflow'
+import { LoadingState } from '../../components/common/LoadingState'
 import { ErrorBanner } from '../../components/common/ErrorBanner'
 import { Toast } from '../../components/common/Toast'
 import { OverviewSection } from './components/OverviewSection'
@@ -14,6 +12,16 @@ import { useReportFilters } from './hooks/useReportFilters'
 import { useDeferredSectionLoader, useReportSections } from './hooks/useReportSections'
 import { useActiveSubsectionState, useReportSelection, useWorkspaceReportSync } from './hooks/useReportSelection'
 import { EMPTY_ROWS, VENDOR_DISPLAY_NAMES, type SourceReportProps } from './types'
+
+const PmLookupPanel = lazy(() =>
+  import('./PmLookupPanel').then((module) => ({ default: module.PmLookupPanel })),
+)
+const SecurityAuditPanel = lazy(() =>
+  import('./SecurityAuditPanel').then((module) => ({ default: module.SecurityAuditPanel })),
+)
+const UnifiedMigrationWorkflow = lazy(() =>
+  import('../migration/UnifiedMigrationWorkflow').then((module) => ({ default: module.UnifiedMigrationWorkflow })),
+)
 
 const COMPACT_TAB_LABELS: Record<string, string> = {
   interface_topology: 'Topology',
@@ -342,36 +350,42 @@ export function SourceReport({
           </section>
 
           {supportsSecurityAudit && data.source_evidence ? (
-            <SecurityAuditPanel
-              vendor={data.vendor ?? ''}
-              sourceEvidence={data.source_evidence}
-              liveDeviceAccess={liveDeviceAccess}
-              initialAudit={auditData}
-              managedExternally
-              externalLoading={auditLoading}
-              externalError={auditError}
-            />
+            <Suspense fallback={<LoadingState label="Loading security audit…" />}>
+              <SecurityAuditPanel
+                vendor={data.vendor ?? ''}
+                sourceEvidence={data.source_evidence}
+                liveDeviceAccess={liveDeviceAccess}
+                initialAudit={auditData}
+                managedExternally
+                externalLoading={auditLoading}
+                externalError={auditError}
+              />
+            </Suspense>
           ) : null}
         </div>
       ) : activeSection === 'PM Lookup' && supportsPmLookup && data.source_evidence ? (
         <div key="PM Lookup" className="fw-panel-enter">
-          <PmLookupPanel
-            vendor={data.vendor ?? ''}
-            sourceEvidence={data.source_evidence}
-            initialData={matchingPmData}
-            onLoaded={(res) => {
-              if (data.vendor && data.source_evidence) {
-                setPmState({ vendor: data.vendor, sourceEvidence: data.source_evidence, data: res })
-              }
-            }}
-          />
+          <Suspense fallback={<LoadingState label="Loading lookup…" />}>
+            <PmLookupPanel
+              vendor={data.vendor ?? ''}
+              sourceEvidence={data.source_evidence}
+              initialData={matchingPmData}
+              onLoaded={(res) => {
+                if (data.vendor && data.source_evidence) {
+                  setPmState({ vendor: data.vendor, sourceEvidence: data.source_evidence, data: res })
+                }
+              }}
+            />
+          </Suspense>
         </div>
       ) : activeSection === 'Convert / Migrate' && showConvertSection && data.source_evidence ? (
-        <UnifiedMigrationWorkflow
-          preview={data}
-          sourceEvidence={data.source_evidence}
-          sourceKey={data.source_digest || String(data.source_evidence.source_name || data.vendor)}
-        />
+        <Suspense fallback={<LoadingState label="Loading migration workspace…" />}>
+          <UnifiedMigrationWorkflow
+            preview={data}
+            sourceEvidence={data.source_evidence}
+            sourceKey={data.source_digest || String(data.source_evidence.source_name || data.vendor)}
+          />
+        </Suspense>
       ) : (
         <>
           <SectionNavigation
@@ -461,10 +475,8 @@ export function SourceReport({
   </section>
 }
 
-import './SecurityAuditPanel.css'
 import './SourceReport.css'
 import './Overview.css'
-import './PmLookupPanel.css'
 import './VpnInspectorView.css'
 import './SingletonPropertyGrid.css'
 import './ReportTabs.css'

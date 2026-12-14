@@ -272,12 +272,14 @@ test('openFileWithDesktopApi fetches streamed download_url for large desktop fil
   }
 })
 
-test('native render acknowledgement is optional and sent after AppShell mounts', () => {
+test('native render acknowledgement waits for a painted frame and remains optional', () => {
   const appSource = readFileSync(new URL('../../src/App.tsx', import.meta.url), 'utf8')
   const desktopSource = readFileSync(new URL('../../src/platform/desktop/contracts.ts', import.meta.url), 'utf8')
   assert.match(desktopSource, /app_rendered\?: \(\) => Promise<boolean>/)
   assert.match(appSource, /useEffect\(\(\) => \{/)
-  assert.match(appSource, /api\.app_rendered\(\)/)
+  assert.match(appSource, /requestAnimationFrame\(\(\) => \{/)
+  assert.match(appSource, /readyApi\.app_rendered\(\)/)
+  assert.match(appSource, /markStartupMilestone\('first_paint'\)/)
   assert.match(appSource, /pywebviewready/)
 })
 

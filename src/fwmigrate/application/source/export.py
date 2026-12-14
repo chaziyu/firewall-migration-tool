@@ -5,7 +5,7 @@ from __future__ import annotations
 import io
 import re
 from time import perf_counter
-from typing import Any
+from typing import Any, BinaryIO
 
 from fwmigrate.application.contracts import AnalysisResult, ArtifactResult
 from fwmigrate.application.dependencies import ApplicationDependencies
@@ -29,10 +29,11 @@ class SourceExportService:
         *,
         profile: ExcelExportProfile = ExcelExportProfile.FAST,
         metrics: Any = None,
+        output: BinaryIO | None = None,
     ) -> ArtifactResult:
         vendor = entry.source_vendor
         reporter = self.deps.source_reporters.get(vendor)
-        workbook = io.BytesIO()
+        workbook = output if output is not None else io.BytesIO()
         export_started = perf_counter()
         export_metrics = (
             ExcelExportMetrics()
@@ -49,9 +50,18 @@ class SourceExportService:
             export_options["metrics"] = export_metrics
         try:
             reporter.export_excel(entry.analysis, workbook, **export_options)
-            content = workbook.getvalue()
+            if output is None:
+                content = workbook.getvalue()
+            else:
+                workbook.seek(0)
+                content = workbook
+        except BaseException:
+            if output is not None:
+                output.close()
+            raise
         finally:
-            workbook.close()
+            if output is None:
+                workbook.close()
 
         if metrics is not None:
             metrics.add("excel export call", (perf_counter() - export_started) * 1000)

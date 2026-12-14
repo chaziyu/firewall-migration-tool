@@ -23,6 +23,51 @@ def test_malformed_secret_bearing_source_returns_safe_client_errors():
         assert b"input_value" not in response.data
 
 
+def test_streamed_excel_download_holds_and_releases_artifact_budget():
+    artifact_limit = 8 * 1024 * 1024
+    app = create_app({
+        "TESTING": True,
+        "MAX_EXPORT_ARTIFACT_BYTES": artifact_limit,
+        "MAX_EXPORT_ARTIFACT_STORAGE_BYTES": artifact_limit,
+        "EXPORT_ARTIFACT_SPOOL_THRESHOLD_BYTES": 1024,
+    })
+    response = app.test_client().post(
+        "/api/extract/excel",
+        data={
+            "source_vendor": "fortigate",
+            "file": (io.BytesIO(FORTIGATE_SOURCE.encode()), "sample.conf"),
+        },
+        content_type="multipart/form-data",
+        buffered=False,
+    )
+
+    assert response.status_code == 200
+    budget = app.extensions["artifact_storage_budget"]
+    assert budget.reserved_bytes == artifact_limit
+    response.close()
+    assert budget.reserved_bytes == 0
+
+
+def test_excel_artifact_limit_returns_413_and_releases_budget():
+    app = create_app({
+        "TESTING": True,
+        "MAX_EXPORT_ARTIFACT_BYTES": 1024,
+        "MAX_EXPORT_ARTIFACT_STORAGE_BYTES": 1024,
+        "EXPORT_ARTIFACT_SPOOL_THRESHOLD_BYTES": 512,
+    })
+    response = app.test_client().post(
+        "/api/extract/excel",
+        data={
+            "source_vendor": "fortigate",
+            "file": (io.BytesIO(FORTIGATE_SOURCE.encode()), "sample.conf"),
+        },
+        content_type="multipart/form-data",
+    )
+
+    assert response.status_code == 413
+    assert app.extensions["artifact_storage_budget"].reserved_bytes == 0
+
+
 PALO_SOURCE = '<config><shared><address><entry name="web"><ip-netmask>203.0.113.10</ip-netmask><future-password>palo-web-secret</future-password></entry></address></shared></config>'
 FORTIGATE_SOURCE = """config system interface
     edit "port1"

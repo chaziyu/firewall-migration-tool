@@ -111,6 +111,38 @@ void ResizeWebViewToClient(AppState& app) {
     app.webview_ctrl->put_Bounds(bounds);
 }
 
+void SetWebViewDefaultBackgroundColor(AppState& app) {
+    if (!app.webview_ctrl) return;
+    Microsoft::WRL::ComPtr<ICoreWebView2Controller2> controller2;
+    if (FAILED(app.webview_ctrl->QueryInterface(IID_PPV_ARGS(&controller2))) || !controller2) return;
+    COREWEBVIEW2_COLOR color{};
+    color.A = 255;
+    color.R = app.dark_theme ? 15 : 248;
+    color.G = app.dark_theme ? 23 : 250;
+    color.B = app.dark_theme ? 42 : 252;
+    controller2->put_DefaultBackgroundColor(color);
+}
+
+void SetWebViewMemoryTargetLevel(AppState& app, COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL level) {
+    if (!app.hwnd || !app.webview || app.shutdown_started) return;
+    Microsoft::WRL::ComPtr<ICoreWebView2_19> webview19;
+    if (FAILED(app.webview->QueryInterface(IID_PPV_ARGS(&webview19))) || !webview19) return;
+    COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL current{};
+    if (SUCCEEDED(webview19->get_MemoryUsageTargetLevel(&current)) && current == level) return;
+    webview19->put_MemoryUsageTargetLevel(level);
+}
+
+void ScheduleWebViewBackgroundMemoryTarget(AppState& app) {
+    if (!app.hwnd || app.shutdown_started) return;
+    KillTimer(app.hwnd, kWebViewMemoryPolicyTimerId);
+    SetTimer(app.hwnd, kWebViewMemoryPolicyTimerId, 5'000, nullptr);
+}
+
+void CancelWebViewBackgroundMemoryTarget(AppState& app) {
+    if (app.hwnd) KillTimer(app.hwnd, kWebViewMemoryPolicyTimerId);
+    SetWebViewMemoryTargetLevel(app, COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_NORMAL);
+}
+
 void ApplyWebViewSettings(ICoreWebView2* webview) {
     if (!webview) return;
     ICoreWebView2Settings* settings = nullptr;
@@ -197,6 +229,7 @@ void InitializeWebView2(AppState& app) {
                     ctrl->get_CoreWebView2(&app.webview);
                     RecordStartupEvent("webview_controller_ready");
                     ResizeWebViewToClient(app);
+                    SetWebViewDefaultBackgroundColor(app);
 
                     if (app.webview) {
                         ApplyWebViewSettings(app.webview);

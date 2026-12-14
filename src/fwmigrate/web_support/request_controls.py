@@ -13,6 +13,13 @@ from flask import current_app, g, jsonify, make_response, request
 from werkzeug.wsgi import ClosingIterator
 from werkzeug.wsgi import get_host
 
+from fwmigrate.infrastructure.artifact_storage import (
+    ArtifactStorageBudget,
+    DEFAULT_ARTIFACT_SPOOL_THRESHOLD_BYTES,
+    DEFAULT_MAX_EXPORT_ARTIFACT_BYTES,
+    DEFAULT_MAX_EXPORT_ARTIFACT_STORAGE_BYTES,
+)
+
 
 def live_device_access_allowed(app):
     return (
@@ -117,6 +124,16 @@ def register_request_controls(app):
         'semaphore': semaphore,
         'shutdown_gate': shutdown_gate,
     }
+    app.config.setdefault('MAX_EXPORT_ARTIFACT_BYTES', DEFAULT_MAX_EXPORT_ARTIFACT_BYTES)
+    app.config.setdefault('MAX_EXPORT_ARTIFACT_STORAGE_BYTES', DEFAULT_MAX_EXPORT_ARTIFACT_STORAGE_BYTES)
+    app.config.setdefault('EXPORT_ARTIFACT_SPOOL_THRESHOLD_BYTES', DEFAULT_ARTIFACT_SPOOL_THRESHOLD_BYTES)
+    app.extensions['artifact_storage_budget'] = ArtifactStorageBudget(
+        max_artifact_bytes=int(app.config['MAX_EXPORT_ARTIFACT_BYTES']),
+        max_total_bytes=int(app.config['MAX_EXPORT_ARTIFACT_STORAGE_BYTES']),
+    )
+    spool_threshold = int(app.config['EXPORT_ARTIFACT_SPOOL_THRESHOLD_BYTES'])
+    if not 1 <= spool_threshold <= int(app.config['MAX_EXPORT_ARTIFACT_BYTES']):
+        raise ValueError('EXPORT_ARTIFACT_SPOOL_THRESHOLD_BYTES must fit the configured artifact size limit')
     export_maximum = app.config['MAX_CONCURRENT_EXPORTS']
     if export_maximum < 1:
         raise ValueError('Export concurrency must be positive')

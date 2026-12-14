@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import ast
+import hashlib
 import importlib.util
 import os
 import shutil
@@ -131,10 +132,43 @@ def extract_hidden_imports(module_name: str, source_path: Path) -> set[str]:
     return imports
 
 
-def needs_rebuild(source_path: Path, cached_pyd: Path, *, force: bool = False) -> bool:
-    if force or not cached_pyd.is_file():
+def module_fingerprint(module_name: str, source_path: Path) -> str:
+    """Fingerprint every input that can change a compiled module's ABI or code."""
+    digest = hashlib.sha256()
+    for label, value in (
+        ("module", module_name),
+        ("python", sys.version),
+        ("implementation", sys.implementation.cache_tag or ""),
+        ("extension_suffix", _ext_suffix()),
+        ("nuitka_options", "--module --msvc=latest --lto=no"),
+    ):
+        digest.update(label.encode("utf-8"))
+        digest.update(b"\0")
+        digest.update(value.encode("utf-8"))
+        digest.update(b"\0")
+    try:
+        import nuitka.Version  # type: ignore[import-not-found]
+        version = str(nuitka.Version.getNuitkaVersion())
+    except ImportError:
+        version = "missing"
+    digest.update(version.encode("utf-8"))
+    digest.update(b"\0")
+    for path in (source_path, ROOT / "pyproject.toml", ROOT / "scripts/build/build_nuitka_modules.py"):
+        digest.update(path.relative_to(ROOT).as_posix().encode("utf-8"))
+        digest.update(b"\0")
+        digest.update(path.read_bytes())
+        digest.update(b"\0")
+    return digest.hexdigest()
+
+
+def needs_rebuild(source_path: Path, cached_pyd: Path, *, fingerprint: str, force: bool = False) -> bool:
+    marker = cached_pyd.with_suffix(cached_pyd.suffix + ".fingerprint")
+    if force or not cached_pyd.is_file() or not marker.is_file():
         return True
-    return cached_pyd.stat().st_mtime < source_path.stat().st_mtime
+    try:
+        return marker.read_text(encoding="ascii").strip() != fingerprint
+    except OSError:
+        return True
 
 
 def _check_nuitka_version() -> None:
@@ -169,7 +203,8 @@ def compile_nuitka_module(
     stem = module_name.rsplit(".", 1)[-1]
     mod_cache = cache_dir / module_name
     expected_pyd = mod_cache / f"{stem}{_ext_suffix()}"
-    if not needs_rebuild(source_path, expected_pyd, force=force):
+    fingerprint = module_fingerprint(module_name, source_path)
+    if not needs_rebuild(source_path, expected_pyd, fingerprint=fingerprint, force=force):
         print(f"[cache] {module_name} -> {expected_pyd.name}")
         return expected_pyd
 
@@ -195,10 +230,12 @@ def compile_nuitka_module(
     subprocess.run(cmd, cwd=ROOT, check=True)
 
     if expected_pyd.is_file():
+        expected_pyd.with_suffix(expected_pyd.suffix + ".fingerprint").write_text(fingerprint, encoding="ascii")
         return expected_pyd
     matches = sorted(mod_cache.glob(f"{stem}*.pyd"))
     if not matches:
         raise FileNotFoundError(f"Nuitka did not produce a .pyd for {module_name} in {mod_cache}")
+    matches[0].with_suffix(matches[0].suffix + ".fingerprint").write_text(fingerprint, encoding="ascii")
     return matches[0]
 
 

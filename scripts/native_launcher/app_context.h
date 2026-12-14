@@ -93,6 +93,8 @@ struct AppState {
 
     WindowState window_state{};
     bool is_minimized = false;
+    bool dark_theme = false;
+    bool theme_preference_explicit = false;
     bool tray_icon_added = false;
     bool force_quit = false;
     bool shutdown_started = false;

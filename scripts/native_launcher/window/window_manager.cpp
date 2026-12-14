@@ -89,6 +89,7 @@ void NotifyNativeTask(AppState& app, const NativeTaskEvent& event) {
 
 bool ShowAndFocusMainWindow(AppState& app) {
     if (!app.hwnd || app.shutdown_started || !IsWindow(app.hwnd)) return false;
+    CancelWebViewBackgroundMemoryTarget(app);
     if (app.webview_ctrl) {
         app.webview_ctrl->put_IsVisible(TRUE);
     }
@@ -139,6 +140,7 @@ void HideToTrayAndReset(AppState& app) {
     if (app.webview_ctrl) {
         app.webview_ctrl->put_IsVisible(FALSE);
     }
+    ScheduleWebViewBackgroundMemoryTarget(app);
     ShowWindow(app.hwnd, SW_HIDE);
 }
 
@@ -172,7 +174,7 @@ bool IsSystemDarkMode() {
     return status == ERROR_SUCCESS && light_theme == 0;
 }
 
-void ApplyDwmDarkMode(HWND hwnd) {
+void ApplyDwmDarkMode(HWND hwnd, bool darkMode) {
     HMODULE dwmapi = LoadLibraryW(L"dwmapi.dll");
     if (!dwmapi) return;
 
@@ -180,7 +182,7 @@ void ApplyDwmDarkMode(HWND hwnd) {
     auto set_attr = reinterpret_cast<DwmSetWindowAttributeFn>(
         GetProcAddress(dwmapi, "DwmSetWindowAttribute"));
     if (set_attr) {
-        BOOL use_dark = IsSystemDarkMode() ? TRUE : FALSE;
+        BOOL use_dark = darkMode ? TRUE : FALSE;
         constexpr DWORD kDwmwaUseImmersiveDarkMode = 20;
         constexpr DWORD kDwmwaUseImmersiveDarkModeBefore20H1 = 19;
         if (FAILED(set_attr(hwnd, kDwmwaUseImmersiveDarkMode, &use_dark, sizeof(use_dark)))) {
@@ -188,6 +190,20 @@ void ApplyDwmDarkMode(HWND hwnd) {
         }
     }
     FreeLibrary(dwmapi);
+}
+
+void ApplyMainWindowTheme(AppState& app, bool darkMode, bool preferenceExplicit) {
+    app.dark_theme = darkMode;
+    app.theme_preference_explicit = preferenceExplicit;
+    HBRUSH replacement = CreateSolidBrush(darkMode ? RGB(15, 23, 42) : RGB(248, 250, 252));
+    if (replacement) {
+        SetClassLongPtrW(app.hwnd, GCLP_HBRBACKGROUND, reinterpret_cast<LONG_PTR>(replacement));
+        if (app.bg_brush) DeleteObject(app.bg_brush);
+        app.bg_brush = replacement;
+    }
+    SetWebViewDefaultBackgroundColor(app);
+    ApplyDwmDarkMode(app.hwnd, darkMode);
+    InvalidateRect(app.hwnd, nullptr, TRUE);
 }
 
 LRESULT CALLBACK MainWndProc(HWND hwnd, UINT msg, WPARAM wparam, LPARAM lparam) {
@@ -213,11 +229,14 @@ LRESULT CALLBACK MainWndProc(HWND hwnd, UINT msg, WPARAM wparam, LPARAM lparam) 
             if (!app) break;
             if (wparam == SIZE_MINIMIZED) {
                 app->is_minimized = true;
+                ScheduleWebViewBackgroundMemoryTarget(*app);
             } else if (wparam == SIZE_MAXIMIZED) {
                 app->is_minimized = false;
+                CancelWebViewBackgroundMemoryTarget(*app);
                 app->window_state.maximized = true;
             } else if (wparam == SIZE_RESTORED) {
                 app->is_minimized = false;
+                CancelWebViewBackgroundMemoryTarget(*app);
                 app->window_state.maximized = false;
                 RECT rc{};
                 if (GetWindowRect(hwnd, &rc)) {
@@ -234,6 +253,48 @@ LRESULT CALLBACK MainWndProc(HWND hwnd, UINT msg, WPARAM wparam, LPARAM lparam) 
             ResizeWebViewToClient(*app);
             return 0;
         }
+        case WM_ACTIVATE:
+            if (app) {
+                if (LOWORD(wparam) == WA_INACTIVE) ScheduleWebViewBackgroundMemoryTarget(*app);
+                else CancelWebViewBackgroundMemoryTarget(*app);
+            }
+            break;
+        case WM_SHOWWINDOW:
+            if (app) {
+                if (wparam) CancelWebViewBackgroundMemoryTarget(*app);
+                else ScheduleWebViewBackgroundMemoryTarget(*app);
+            }
+            break;
+        case WM_TIMER:
+            if (app && wparam == kWebViewMemoryPolicyTimerId) {
+                KillTimer(hwnd, kWebViewMemoryPolicyTimerId);
+                if (!IsWindowVisible(hwnd) || IsIconic(hwnd) || GetForegroundWindow() != hwnd) {
+                    SetWebViewMemoryTargetLevel(*app, COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_LOW);
+                } else {
+                    SetWebViewMemoryTargetLevel(*app, COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_NORMAL);
+                }
+                return 0;
+            }
+            if (wparam == kTaskbarResetTimer && app && app->taskbar_list) {
+                KillTimer(hwnd, kTaskbarResetTimer);
+                app->taskbar_list->SetProgressState(hwnd, TBPF_NOPROGRESS);
+                return 0;
+            }
+            if (app && wparam == kBackendRecoveryTimerId) {
+                AttemptBackendRecovery(*app);
+                return 0;
+            }
+            if (app && wparam == kBackendHealthPollTimerId && app->backend_ready && app->capabilities_ready) {
+                StartBackendHealthProbe(*app);
+                return 0;
+            }
+            if (app && wparam == kBackendReadinessTimerId && !app->capabilities_ready) {
+                KillTimer(hwnd, kBackendReadinessTimerId);
+                RecordStartupEvent("authenticated_api_readiness_timed_out");
+                ScheduleBackendRecovery(*app, app->backend_generation);
+                return 0;
+            }
+            break;
         case WM_MOVE:
             if (app && app->webview_ctrl) {
                 app->webview_ctrl->NotifyParentWindowPositionChanged();
@@ -279,27 +340,6 @@ LRESULT CALLBACK MainWndProc(HWND hwnd, UINT msg, WPARAM wparam, LPARAM lparam) 
                 ScheduleBackendRecovery(*app, app->backend_generation);
             }
             return 0;
-        case WM_TIMER:
-            if (wparam == kTaskbarResetTimer && app && app->taskbar_list) {
-                KillTimer(hwnd, kTaskbarResetTimer);
-                app->taskbar_list->SetProgressState(hwnd, TBPF_NOPROGRESS);
-                return 0;
-            }
-            if (app && wparam == kBackendRecoveryTimerId) {
-                AttemptBackendRecovery(*app);
-                return 0;
-            }
-            if (app && wparam == kBackendHealthPollTimerId && app->backend_ready && app->capabilities_ready) {
-                StartBackendHealthProbe(*app);
-                return 0;
-            }
-            if (app && wparam == kBackendReadinessTimerId && !app->capabilities_ready) {
-                KillTimer(hwnd, kBackendReadinessTimerId);
-                RecordStartupEvent("authenticated_api_readiness_timed_out");
-                ScheduleBackendRecovery(*app, app->backend_generation);
-                return 0;
-            }
-            break;
         case WM_APP_BACKEND_HEALTH_RESULT: {
             auto* payload = reinterpret_cast<BackendHealthPayload*>(lparam);
             if (!payload) return 0;
@@ -324,7 +364,11 @@ LRESULT CALLBACK MainWndProc(HWND hwnd, UINT msg, WPARAM wparam, LPARAM lparam) 
         }
         case WM_SETTINGCHANGE:
             if (lparam != 0 && _wcsicmp(reinterpret_cast<LPCWSTR>(lparam), L"ImmersiveColorSet") == 0) {
-                ApplyDwmDarkMode(hwnd);
+                if (app && !app->theme_preference_explicit) {
+                    ApplyMainWindowTheme(*app, IsSystemDarkMode(), false);
+                } else {
+                    ApplyDwmDarkMode(hwnd, app ? app->dark_theme : IsSystemDarkMode());
+                }
             }
             return 0;
         case WM_DPICHANGED: {
@@ -478,6 +522,7 @@ LRESULT CALLBACK MainWndProc(HWND hwnd, UINT msg, WPARAM wparam, LPARAM lparam) 
                 KillTimer(hwnd, kBackendRecoveryTimerId);
                 KillTimer(hwnd, kBackendReadinessTimerId);
                 KillTimer(hwnd, kBackendHealthPollTimerId);
+                KillTimer(hwnd, kWebViewMemoryPolicyTimerId);
                 app->update_cancelled.store(true);
                 if (app->task_manager) app->task_manager->Shutdown(true);
                 MSG taskMessage{};

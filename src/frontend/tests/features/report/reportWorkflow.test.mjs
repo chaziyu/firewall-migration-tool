@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs'
 import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import * as presentation from '../../../src/features/report/reportPresentation.ts'
-import { createHookHarness, createSharedVite, loadSourceReport, nodes } from '../../support/testHelpers.mjs'
+import { createHookHarness, createSharedVite, loadCjs, loadSourceReport, nodes } from '../../support/testHelpers.mjs'
 
 const vite = createSharedVite()
 before(() => vite.beforeHook())
@@ -74,6 +74,95 @@ test('Overview prefetches deferred sections while the active section remains ava
   const objects = render('Objects')
   assert.equal(objects.find((node) => node.type?.name === 'SourceRowsTable').props.rows[0].name, 'address-1')
   assert.equal(requests.length, 2)
+})
+
+test('large report loading keeps only five deferred sections and reloads an evicted section', async () => {
+  const harness = createHookHarness()
+  const requests = []
+  const sourceApi = {
+    getEvidenceIdentity: () => 'fixture-source',
+    fetchPreviewSection: (_vendor, _source, section) =>
+      new Promise((resolve) => requests.push({ section, resolve })),
+  }
+  const reportTypes = {
+    canFetchDeferredSection: (_vendor, section) => section !== 'not-fetchable',
+    isDeferredVendor: (vendor) => vendor === 'juniper_srx',
+  }
+  const hook = loadCjs('../src/features/report/hooks/useReportSections.ts', {
+    react: harness.hooks,
+    '../../source/types': {},
+    '../../source/sourceApi': sourceApi,
+    '../presentation/sectionGrouping': presentation,
+    '../presentation/systemOverview': { isLifecycleCardData: () => false },
+    '../reportFormatting': presentation,
+    '../types': reportTypes,
+  })
+  const keys = ['addresses', 'source_inventory', 'address_groups', 'policies', 'effective_objects', 'inheritance']
+  const data = {
+    vendor: 'juniper_srx',
+    source_evidence: { source_name: 'fixture.conf' },
+    deferred_sections: Object.fromEntries(keys.map((key) => [key, 5_000])),
+    sections: {},
+  }
+  function render(activeObjectSection) {
+    harness.resetCursor()
+    const report = hook.useReportSections(data, 'Objects', 'summary')
+    hook.useDeferredSectionLoader({
+      data,
+      sourceIdentity: report.sourceIdentity,
+      activeSection: 'Objects',
+      activeObjectSection,
+      sections: report.sections,
+      sectionResults: report.sectionResults,
+      setSectionState: report.setSectionState,
+    })
+    harness.flushEffects()
+    return report
+  }
+
+  for (const key of keys) {
+    render(key)
+    const request = requests.findLast((item) => item.section === key && !item.done)
+    assert.ok(request, `expected ${key} to load when selected`)
+    request.done = true
+    request.resolve({ rows: [{ name: key }] })
+    await Promise.resolve()
+    await Promise.resolve()
+  }
+
+  assert.equal(render('inheritance').sectionResults.addresses, undefined)
+  assert.equal(requests.length, keys.length)
+  render('addresses')
+  assert.equal(requests.length, keys.length + 1)
+})
+
+test('report prefetch falls from one background section to none as row count grows', () => {
+  function requestCount(rowCount) {
+    const harness = createHookHarness()
+    const requests = []
+    const { SourceReport } = loadSourceReport(harness.hooks, { overrides: {
+      '../source/sourceApi': {
+        fetchSecurityAudit: async () => null,
+        fetchPreviewSection: (_vendor, _source, section) => {
+          requests.push(section)
+          return new Promise(() => {})
+        },
+      },
+    } })
+    const data = {
+      vendor: 'palo_alto',
+      source_evidence: { source_name: 'sized-report.xml' },
+      deferred_sections: { addresses: 1, source_inventory: 1 },
+      sections: { policies: Array.from({ length: rowCount }, (_, index) => ({ name: `rule-${index}` })) },
+    }
+    harness.resetCursor()
+    nodes(SourceReport({ data, activeSection: 'Overview', exportStatus: '' }))
+    harness.flushEffects()
+    return requests.length
+  }
+
+  assert.equal(requestCount(6_000), 1)
+  assert.equal(requestCount(30_000), 0)
 })
 
 test('topology CSV keeps identity and relationship columns when the user hides them', () => {

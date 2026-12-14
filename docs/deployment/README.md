@@ -10,4 +10,4 @@
 ## Windows Desktop Installer
 
 - Automated CI build & release in `.github/workflows/release-desktop.yml`.
-- Local scripts: `Build Desktop App.bat` (PyInstaller) and `Build Desktop App (Nuitka).bat` (hybrid Nuitka + PyInstaller) + Inno Setup 6 (`scripts/installer/FirewallMigrationTool.iss`).
+- Local desktop build: `Build Desktop App.bat [fast|release]` for the hybrid Nuitka + PyInstaller backend and Inno Setup 6 installer (`scripts/installer/FirewallMigrationTool.iss`).

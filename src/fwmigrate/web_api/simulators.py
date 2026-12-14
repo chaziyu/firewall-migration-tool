@@ -8,10 +8,9 @@ from flask import jsonify, request
 from werkzeug.exceptions import HTTPException
 
 from fwmigrate.application.errors import SourceLimitError
-from fwmigrate.application.simulators import (
+from fwmigrate.application.simulator_contracts import (
     SUPPORTED_POLICY_VENDORS,
     SUPPORTED_ROUTE_VENDORS,
-    SimulatorsService,
 )
 from fwmigrate.web_support.public_errors import safe_validation_message
 from fwmigrate.web_support.reporting import ConfigurationDecodeError, SourceSizeError
@@ -39,7 +38,9 @@ def _parse_simulator_json(*, supported_vendors: frozenset[str] = SUPPORTED_POLIC
 def register_simulator_routes(app) -> None:
     """Register Phase 3 simulator and config-diff endpoints."""
 
-    def _service() -> SimulatorsService:
+    def _service():
+        from fwmigrate.application.simulators import SimulatorsService
+
         return SimulatorsService(build_app_dependencies(use_cache=True))
 
     @app.route("/api/source/policy-lookup", methods=["POST"])

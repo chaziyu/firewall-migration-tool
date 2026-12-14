@@ -16,7 +16,13 @@ from fwmigrate.application.migration.artifacts import MigrationArtifactsService
 from fwmigrate.application.migration.design import MigrationDesignService
 from fwmigrate.application.migration.execution import MigrationExecutionService
 from fwmigrate.application.migration.review import MigrationReviewService, TargetEvidenceContext
+from fwmigrate.infrastructure.artifact_storage import (
+    ArtifactSizeLimitError,
+    ArtifactStorageBusyError,
+    artifact_file_for_app,
+)
 from fwmigrate.web_support.public_errors import safe_validation_message
+from fwmigrate.web_support.request_controls import limit_export_response
 from fwmigrate.web_support.request_source import (
     _clone_preview,
     _require_complete_collection,
@@ -347,25 +353,43 @@ def register_migration_routes(
             return jsonify({'success': False, 'error': message}), 400
 
     @app.route('/api/migration/bundle', methods=['POST'])
+    @limit_export_response
     def migration_bundle():
         payload = request.get_json(silent=True) or {}
+        output = None
         try:
+            output = artifact_file_for_app(app)
             artifact = MigrationArtifactsService(_deps()).build_fortigate_to_palo_alto_bundle(
                 payload,
                 _migration_source,
                 envelope_verifier=verify_envelope,
+                output=output,
             )
             return send_file(
-                io.BytesIO(artifact.content),
+                artifact.content,
                 mimetype=artifact.mimetype,
                 as_attachment=True,
                 download_name=artifact.filename,
             )
+        except ArtifactStorageBusyError as exc:
+            if output is not None:
+                output.close()
+            return jsonify({'success': False, 'error': str(exc), 'error_code': 'export_storage_busy'}), 429
+        except ArtifactSizeLimitError as exc:
+            if output is not None:
+                output.close()
+            return jsonify({'success': False, 'error': str(exc)}), 413
         except ConflictError as exc:
+            if output is not None:
+                output.close()
             return jsonify({'success': False, 'error': str(exc)}), 422
         except ValueError:
+            if output is not None:
+                output.close()
             raise
         except Exception:
+            if output is not None:
+                output.close()
             _LOGGER.error('Migration bundle export failed')
             return jsonify({'success': False, 'error': 'Migration bundle export failed'}), 500
 

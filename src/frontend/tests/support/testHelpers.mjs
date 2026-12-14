@@ -176,8 +176,14 @@ export function createSourceReportMocks(hooks, overrides = {}) {
     './ObjectExplorer.module.css': objectStyles,
   }).ObjectFilterBar
   const reportTypes = loadCjs('../src/features/report/types.ts', {})
+  let resolveLazyImport = () => { throw new Error('React.lazy mock has not been initialized') }
+  const testReact = {
+    ...hooks,
+    lazy: (loader) => resolveLazyImport(loader),
+    Suspense: 'Suspense',
+  }
   const baseMocks = {
-    react: hooks,
+    react: testReact,
     'react/jsx-runtime': jsxRuntime,
     './presentation/columns': presentation,
     '../presentation/columns': presentation,
@@ -224,6 +230,7 @@ export function createSourceReportMocks(hooks, overrides = {}) {
     '../VpnInspectorView': { VpnInspectorView: 'VpnInspectorView' },
     './SecurityAuditPanel': { PublicExposureCard: 'PublicExposureCard', SecurityAuditPanel: 'SecurityAuditPanel' },
     '../SecurityAuditPanel': { PublicExposureCard: 'PublicExposureCard', SecurityAuditPanel: 'SecurityAuditPanel' },
+    './PublicExposureCard': { PublicExposureCard: 'PublicExposureCard' },
     './SingletonPropertyGrid': { SingletonPropertyGrid },
     '../SingletonPropertyGrid': { SingletonPropertyGrid },
     './SslToIpsecPanel': { SslToIpsecPanel: 'SslToIpsecPanel' },
@@ -256,6 +263,13 @@ export function createSourceReportMocks(hooks, overrides = {}) {
       fetchSecurityAudit: async () => null,
       ...overrides['../source/sourceApi'],
     },
+  }
+  resolveLazyImport = (loader) => {
+    const source = loader.toString()
+    const path = source.match(/(?:import|require)\(['"]([^'"]+)['"]\)/)?.[1]
+    const name = source.match(/default:\s*module\.(\w+)/)?.[1]
+    assert.ok(path && name && baseMocks[path]?.[name], `Unexpected lazy import: ${source}`)
+    return baseMocks[path][name]
   }
   const useReportFiltersMod = loadCjs('../src/features/report/hooks/useReportFilters.ts', baseMocks)
   const useReportSectionsMod = loadCjs('../src/features/report/hooks/useReportSections.ts', baseMocks)

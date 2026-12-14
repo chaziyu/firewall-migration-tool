@@ -5,6 +5,8 @@ import pytest
 
 pytestmark = pytest.mark.packaging
 
+from scripts.release.generate_checksums import generate_checksums
+
 
 INSTALLER_SCRIPT = Path(__file__).resolve().parents[2] / "scripts" / "installer" / "FirewallMigrationTool.iss"
 
@@ -40,10 +42,8 @@ def test_acceptance_build_isolates_shortcuts_native_state_and_build_outputs() ->
     installer = INSTALLER_SCRIPT.read_text(encoding="utf-8")
     launcher = _read_native_launcher_sources("utilities/paths.h")
     helper = _read_native_launcher_sources("updater/updater_context.h")
-    build_scripts = [
-        (INSTALLER_SCRIPT.parents[2] / "Build Desktop App.bat").read_text(encoding="utf-8"),
-        (INSTALLER_SCRIPT.parents[2] / "Build Desktop App (Nuitka).bat").read_text(encoding="utf-8"),
-    ]
+    entrypoint = (INSTALLER_SCRIPT.parents[2] / "Build Desktop App.bat").read_text(encoding="utf-8")
+    pipeline = (INSTALLER_SCRIPT.parents[2] / "scripts/build/desktop-pipeline.cmd").read_text(encoding="utf-8")
 
     assert 'AppInstallDir "{localappdata}\\Programs\\Firewall Migration Tool Acceptance"' in installer
     assert "OutputBaseFilename=FirewallMigrationTool-Acceptance-Setup-{#AppVersion}" in installer
@@ -51,7 +51,34 @@ def test_acceptance_build_isolates_shortcuts_native_state_and_build_outputs() ->
     assert 'kWindowClassName[] = L"FirewallMigrationToolAcceptanceMainWindow"' in launcher
     assert 'kAppDataFolder[] = L"FirewallMigrationToolAcceptance"' in launcher
     assert 'FWMIGRATE_ACCEPTANCE_BUILD' in helper
-    assert all('FWMIGRATE_ACCEPTANCE_BUILD' in script and 'installer\\acceptance-build' in script for script in build_scripts)
+    assert "desktop.ps1" in entrypoint
+    assert 'FWMIGRATE_ACCEPTANCE_BUILD' in pipeline and 'installer\\acceptance-build' in pipeline
+
+
+def test_canonical_desktop_entrypoint_uses_two_hybrid_build_modes() -> None:
+    entrypoint = (INSTALLER_SCRIPT.parents[2] / "Build Desktop App.bat").read_text(encoding="utf-8")
+    root = INSTALLER_SCRIPT.parents[2]
+    pipeline = (root / "scripts/build/desktop-pipeline.cmd").read_text(encoding="utf-8")
+    assert "desktop.ps1" in entrypoint
+    assert "fast" in pipeline and "release" in pipeline
+    assert "--run-pyinstaller" in pipeline
+    assert "native_launcher_sources.rsp" in pipeline
+    assert "native_updater_sources.rsp" in pipeline
+    assert not (root / "Build Desktop App (Nuitka).bat").exists()
+    for manifest in ("native_launcher_sources.rsp", "native_updater_sources.rsp"):
+        for line in (root / "scripts/build" / manifest).read_text(encoding="utf-8").splitlines():
+            source = line.strip('"').replace("/", "\\")
+            assert (root / source).is_file(), f"Missing native source listed by {manifest}: {source}"
+
+
+def test_checksum_generation_fails_closed_and_hashes_final_installer(tmp_path: Path) -> None:
+    (tmp_path / "FirewallMigrationTool-Setup-1.2.3.exe").write_bytes(b"installer")
+    manifest = generate_checksums(tmp_path, "FirewallMigrationTool-Setup-*.exe", "SHA256SUMS.txt")
+    line = manifest.read_text(encoding="utf-8").strip()
+    assert line.endswith("  FirewallMigrationTool-Setup-1.2.3.exe")
+    assert len(line.split("  ", 1)[0]) == 64
+    with pytest.raises(FileNotFoundError):
+        generate_checksums(tmp_path, "missing-*.exe", "empty.txt")
 
 
 def test_native_fixture_transport_is_compile_time_only_and_shutdown_is_bounded() -> None:

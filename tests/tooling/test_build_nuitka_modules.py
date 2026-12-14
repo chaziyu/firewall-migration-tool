@@ -102,6 +102,20 @@ def test_verify_frozen_backend_checks_pyd_presence(tmp_path: Path):
         )
 
 
+def test_nuitka_cache_uses_fingerprint_instead_of_source_timestamps(tmp_path: Path):
+    source = tmp_path / "hot.py"
+    source.write_text("value = 1\n", encoding="utf-8")
+    compiled = tmp_path / "hot.pyd"
+    compiled.write_bytes(b"compiled")
+    fingerprint = "a" * 64
+    assert build_nuitka_modules.needs_rebuild(source, compiled, fingerprint=fingerprint)
+    marker = compiled.with_suffix(compiled.suffix + ".fingerprint")
+    marker.write_text(fingerprint, encoding="ascii")
+    assert not build_nuitka_modules.needs_rebuild(source, compiled, fingerprint=fingerprint)
+    assert build_nuitka_modules.needs_rebuild(source, compiled, fingerprint="b" * 64)
+    assert build_nuitka_modules.needs_rebuild(source, compiled, fingerprint=fingerprint, force=True)
+
+
 def test_installer_paths_are_unified_across_packaging_configs():
     root = build_nuitka_modules.ROOT
     assert build_native_exts.DEFAULT_OBJ_ROOT == root / "installer/build/native_exts"

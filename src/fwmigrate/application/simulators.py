@@ -32,12 +32,9 @@ from fwmigrate.analysis.traffic.route_lookup import (
 from fwmigrate.application.contracts import AnalysisResult
 from fwmigrate.application.dependencies import ApplicationDependencies
 from fwmigrate.application.errors import SourceLimitError, ValidationError
+from fwmigrate.application.simulator_contracts import SUPPORTED_POLICY_VENDORS, SUPPORTED_ROUTE_VENDORS
 from fwmigrate.application.source.intake import decode_configuration
 from fwmigrate.collection.snapshot import MAX_BYTES, sanitize_source
-
-SUPPORTED_POLICY_VENDORS = frozenset({"fortigate", "palo_alto", "cisco_asa"})
-SUPPORTED_ROUTE_VENDORS = frozenset({"fortigate", "palo_alto", "cisco_asa", "juniper_srx"})
-
 
 def _extract_config(vendor: str, entry: AnalysisResult) -> Any:
     if vendor == "fortigate":

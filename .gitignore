@@ -27,6 +27,14 @@ build/
 dist/
 installer/
 pip-wheel-metadata/
+!scripts/build/
+scripts/build/*
+!scripts/build/desktop_build_state.py
+!scripts/build/desktop.ps1
+!scripts/build/desktop-pipeline.cmd
+!scripts/build/desktop-requirements.txt
+!scripts/build/native_launcher_sources.rsp
+!scripts/build/native_updater_sources.rsp
 
 # Local secrets and customer data: never commit actual configurations
 .env
