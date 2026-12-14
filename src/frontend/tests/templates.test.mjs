@@ -117,10 +117,14 @@ test('DataTable exposes semantic sorting, virtual row positions, and keyboard re
 
 test('DataTable header sorting and resize controls work by keyboard and pointer', () => {
   const { hooks, resetCursor } = createHookHarness()
+  const useVirtualRows = loadCjs('../src/components/common/useVirtualRows.ts', {
+    react: hooks,
+  }).useVirtualRows
   const mod = loadCjs('../src/components/common/DataTable.tsx', {
     react: hooks,
     'react/jsx-runtime': jsxRuntime,
     './DataTable.module.css': { resizing: 'resizing' },
+    './useVirtualRows': { useVirtualRows },
   })
   let sortCount = 0
   const render = () => {

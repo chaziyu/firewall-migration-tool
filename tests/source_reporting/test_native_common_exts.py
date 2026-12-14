@@ -4,9 +4,11 @@ from __future__ import annotations
 
 import pytest
 
+from fwmigrate.analysis.objects import ip_match as ip_match_mod
 from fwmigrate.conversion.cisco_asa_to_palo_alto.semantics.address_space import AddressSpace, TriState
-from fwmigrate.extraction import _sanitize_native, sanitize as sanitize_mod
-from fwmigrate.source_reporting import _ip_native, ip_match as ip_match_mod, sanitizer as sanitizer_mod
+from fwmigrate.extraction import _sanitize_native
+from fwmigrate.sanitization import config_anonymizer as sanitizer_mod, secret_redaction as sanitize_mod
+from fwmigrate.source_reporting import _ip_native
 
 
 def test_native_extensions_loaded():

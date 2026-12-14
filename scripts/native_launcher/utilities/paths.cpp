@@ -88,34 +88,6 @@ bool WriteTextFileUtf8(const fs::path& path, const std::string& data) {
     return ofs.good();
 }
 
-std::wstring LoadPrefDir(const std::string& key) {
-    std::string text;
-    if (!ReadTextFileUtf8(GetAppDataDir() / L"desktop_prefs.json", text)) return {};
-    JsonValue root;
-    if (!JsonParser(text).Parse(root) || root.type != JsonValue::Type::Object) return {};
-    std::string dir = TrimAscii(root.GetString(key));
-    if (dir.empty()) return {};
-    std::wstring wdir = Utf8ToWide(dir);
-    std::error_code ec;
-    if (fs::is_directory(fs::path(wdir), ec)) return wdir;
-    return {};
-}
-
-void SavePrefDir(const std::string& key, const std::wstring& dir) {
-    if (dir.empty()) return;
-    fs::path prefsPath = GetAppDataDir() / L"desktop_prefs.json";
-    JsonValue root = JsonValue::MakeObject();
-    std::string text;
-    if (ReadTextFileUtf8(prefsPath, text)) {
-        JsonValue parsed;
-        if (JsonParser(text).Parse(parsed) && parsed.type == JsonValue::Type::Object) {
-            root = std::move(parsed);
-        }
-    }
-    root.obj_val[key] = JsonValue::MakeString(WideToUtf8(dir));
-    WriteTextFileUtf8(prefsPath, JsonSerialize(root, 2) + "\n");
-}
-
 uint64_t GetMaxDesktopOpenBytes() {
     wchar_t buf[32] = {};
     DWORD len = GetEnvironmentVariableW(L"FWMIGRATE_TSF_MAX_ZIP_MB", buf, 32);

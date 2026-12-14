@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass, replace
+from dataclasses import replace
 from functools import lru_cache
 import io
 import logging
@@ -11,12 +11,15 @@ import zipfile
 
 from flask import jsonify, request, send_file
 
+from fwmigrate.application.migration.review import MigrationReviewService, TargetEvidenceContext
 from fwmigrate.source_reporting import source_reporters
 from fwmigrate.web_support.artifact_signing import verify_artifact, verify_envelope
 from fwmigrate.web_support.request_source import (
     _clone_preview,
     _require_complete_collection,
     analyze_request_source,
+    build_app_dependencies,
+    resolve_entry_source_text,
 )
 
 from fwmigrate.web_support.public_errors import safe_validation_message
@@ -46,59 +49,41 @@ def confirm_interface_mappings(*args, **kwargs):
     return _app().confirm_interface_mappings(*args, **kwargs)
 
 
-@dataclass(frozen=True)
-class _TargetEvidenceContext:
-    analysis: object
-    source_digest: str
-    devices: tuple[str, ...]
-    selected_device: str | None
-    baseline_sha256: str
-
-    @property
-    def metadata(self):
-        app_mod = _app()
-        fp_mod = _fingerprint()
-        return {"vendor": "palo_alto", "config_digest": self.source_digest, "device": self.selected_device,
-                "serial": app_mod.target_serial(self.analysis, self.selected_device),
-                "baseline_sha256": self.baseline_sha256, "baseline_format": fp_mod.BASELINE_FORMAT}
+_TargetEvidenceContext = TargetEvidenceContext
 
 
 def _target_evidence(payload):
+    review_service = MigrationReviewService(build_app_dependencies(use_cache=True))
     app_mod = _app()
     if app_mod.draft_context('', workflow_mode=payload.get('workflow_mode'))['workflow_mode'] == 'OFFLINE_EXPORT':
         return None
-    if not payload.get('target_source') and not request.files.get('target_file'):
+    if (
+        not payload.get('target_source')
+        and not payload.get('target_source_digest')
+        and not request.files.get('target_file')
+    ):
         return None
-    entry = analyze_request_source(payload, 'palo_alto', target=True)
-    analysis = _clone_preview(entry)
-    devices = app_mod.target_devices(analysis)
-    selected = payload.get('target_device') or (devices[0] if len(devices) == 1 else None)
-    if selected and selected not in devices:
-        raise ValueError('Selected target device is not in the uploaded PAN-OS configuration')
-    return _TargetEvidenceContext(analysis, entry.source_digest, tuple(devices), selected,
-                                  _fingerprint().destination_fingerprint(entry.evidence['source_text']))
+    entry = analyze_request_source(payload, 'palo_alto', target=True, use_cache=True)
+    return review_service.build_target_context(
+        entry,
+        workflow_mode=payload.get('workflow_mode'),
+        target_device=payload.get('target_device'),
+        source_text=resolve_entry_source_text(entry),
+    )
 
 
 def _build_migration_review_state(entry, payload, apply_deterministic=False):
     """Adapt request-owned evidence into the pair-specific review service."""
-    _require_complete_collection(entry)
-    analysis = _clone_preview(entry)
-    prior = payload.get('decision_document')
+    review_service = MigrationReviewService(build_app_dependencies(use_cache=True))
     target_context = _target_evidence(payload)
-    target_metadata = target_context.metadata if target_context else None
-    state = _app().build_review_state(
-        analysis.extracted.config,
-        analysis.derived,
-        entry.source_digest,
-        previous_document=prior,
-        target=target_context.analysis if target_context and payload.get('reference_role') != 'TEMPLATE' else None,
-        target_device=target_context.selected_device if target_context and payload.get('reference_role') != 'TEMPLATE' else None,
-        target_metadata=target_metadata if payload.get('reference_role') != 'TEMPLATE' else None,
-        target_device_count=len(target_context.devices) if target_context else 0,
+    return review_service.build_fortigate_to_palo_alto_review(
+        entry,
+        previous_document=payload.get('decision_document'),
+        target_context=target_context,
+        reference_role=payload.get('reference_role'),
         apply_deterministic=apply_deterministic,
         include_configuration=payload.get('_deterministic_draft', False),
     )
-    return {'analysis': analysis, 'target_context': target_context, **state}
 
 
 def register_migration_routes(
@@ -109,7 +94,7 @@ def register_migration_routes(
     uuid_factory,
 ) -> None:
     def _migration_source(payload):
-        entry = analyze_request_source(payload, 'fortigate')
+        entry = analyze_request_source(payload, 'fortigate', use_cache=True)
         _require_complete_collection(entry)
         return entry
 

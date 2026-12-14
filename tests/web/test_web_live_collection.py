@@ -83,6 +83,18 @@ def test_fdm_native_collection_decouples_preview_and_returns_snapshot(monkeypatc
     assert body["collection"]["metadata"]["management_mode"] == "fdm"
 
     from fwmigrate.web_api.source import source_reporters
+    uncached_payload = json.dumps({
+        "format": "cisco-fdm-native-export-v1",
+        "source": "fdm-native-full-export",
+        "metadata": {"management_mode": "fdm", "software_version": "7.6.0"},
+        "collection": {"status": "SUCCESS"},
+        "records": [{"type": "networkobject", "id": "n2", "name": "H2", "value": "192.0.2.2"}],
+    })
+    monkeypatch.setattr(source_collectors.get("cisco_ftd"), "collect", lambda options: CollectedSource(
+        "cisco_ftd", uncached_payload, "live-cisco-fdm.json", "https", CollectionStatus.SUCCESS,
+        {"management_mode": "fdm", "fmc_version": "7.6.0", "collection_status": "SUCCESS"},
+        (CollectionPart("native_records", "SUCCESS", True, 1),),
+    ))
     monkeypatch.setattr(source_reporters.get("cisco_ftd"), "analyze_source", lambda _text: (_ for _ in ()).throw(ValueError("unsupported native")))
     resp_no_preview = client.post("/api/collection/collect", json={
         "vendor": "cisco_ftd",

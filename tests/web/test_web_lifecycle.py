@@ -6,6 +6,7 @@ import io
 import pytest
 from openpyxl import load_workbook
 
+from fwmigrate.analysis.maintenance import lifecycle as lifecycle_eval
 from fwmigrate.source_reporting import lifecycle
 from fwmigrate.web import create_app
 
@@ -58,9 +59,9 @@ def test_preview_includes_nonblocking_lifecycle_without_network(monkeypatch):
     def _fail_network(*_args, **_kwargs):
         raise AssertionError("Preview must not perform outbound HTTP calls")
 
-    monkeypatch.setattr(lifecycle, "_fetch_endoflife_branches", _fail_network)
-    monkeypatch.setattr(lifecycle, "_fetch_fortinet_rss_latest", _fail_network)
-    monkeypatch.setattr(lifecycle, "_fetch_panos_endoflife_branches", _fail_network)
+    monkeypatch.setattr(lifecycle_eval, "_fetch_endoflife_branches", _fail_network)
+    monkeypatch.setattr(lifecycle_eval, "_fetch_fortinet_rss_latest", _fail_network)
+    monkeypatch.setattr(lifecycle_eval, "_fetch_panos_endoflife_branches", _fail_network)
 
     client = create_app({"TESTING": True}).test_client()
 
@@ -112,13 +113,13 @@ def test_preview_includes_nonblocking_lifecycle_without_network(monkeypatch):
 
 def test_get_lifecycle_endpoint_fetches_live_and_rejects_unknown_vendor(monkeypatch):
     monkeypatch.setattr(
-        lifecycle,
+        lifecycle_eval,
         "_fetch_endoflife_branches",
         lambda: {"7.4": {"release_date": "2023-05-11", "eoes": "2027-05-11", "eos": "2028-11-11", "latest": "7.4.99"}},
     )
-    monkeypatch.setattr(lifecycle, "_fetch_fortinet_rss_latest", lambda: {"7.4": "7.4.99"})
+    monkeypatch.setattr(lifecycle_eval, "_fetch_fortinet_rss_latest", lambda: {"7.4": "7.4.99"})
     monkeypatch.setattr(
-        lifecycle,
+        lifecycle_eval,
         "_fetch_panos_endoflife_branches",
         lambda: {"11.1": {"release_date": "2023-11-03", "eos": "2027-05-03", "latest": "11.1.99", "latest_date": "2026-11-24"}},
     )
@@ -145,9 +146,9 @@ def test_excel_export_writes_offline_lifecycle_rows_without_network(monkeypatch)
     def _fail_network(*_args, **_kwargs):
         raise AssertionError("Excel export must not perform outbound HTTP calls")
 
-    monkeypatch.setattr(lifecycle, "_fetch_endoflife_branches", _fail_network)
-    monkeypatch.setattr(lifecycle, "_fetch_fortinet_rss_latest", _fail_network)
-    monkeypatch.setattr(lifecycle, "_fetch_panos_endoflife_branches", _fail_network)
+    monkeypatch.setattr(lifecycle_eval, "_fetch_endoflife_branches", _fail_network)
+    monkeypatch.setattr(lifecycle_eval, "_fetch_fortinet_rss_latest", _fail_network)
+    monkeypatch.setattr(lifecycle_eval, "_fetch_panos_endoflife_branches", _fail_network)
 
     client = create_app({"TESTING": True}).test_client()
 

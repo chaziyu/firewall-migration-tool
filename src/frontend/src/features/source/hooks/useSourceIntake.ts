@@ -1,0 +1,192 @@
+import { useEffect, useRef, useState } from 'react'
+import type { WorkspaceMode } from '../../../components/layout/Sidebar'
+import { deleteTsfSession, fetchTsfProgress, uploadTsfArchive } from '../../tsf/tsfApi'
+import type { TsfSessionInfo } from '../../tsf/types'
+import { detectUploadKindFromContent } from '../autoDetect'
+import type { CollectionResult } from '../LiveCollection'
+import { loadSourceVendors, previewSource, rememberSourceDigest } from '../sourceApi'
+import type { SourcePreviewData, SourceVendor, SourceVendorOption } from '../types'
+
+export function useSourceIntake(params: {
+  liveDeviceAccess: boolean
+  view: WorkspaceMode
+  onViewChange?: (view: WorkspaceMode) => void
+  onClearExternal: () => void
+}) {
+  const { liveDeviceAccess, view, onViewChange, onClearExternal } = params
+  const [vendor, setVendor] = useState<SourceVendor>('')
+  const [file, setFile] = useState<File | null>(null)
+  const [preview, setPreview] = useState<SourcePreviewData | null>(null)
+  const [tsfSession, setTsfSession] = useState<TsfSessionInfo | null>(null)
+  const [tsfProgress, setTsfProgress] = useState<{ progress: number; message: string } | null>(null)
+  const [loading, setLoading] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const [collectVendors, setCollectVendors] = useState<SourceVendorOption[] | null>(null)
+  const [collectVendorsError, setCollectVendorsError] = useState<string | null>(null)
+  const [collectVendorId, setCollectVendorId] = useState<SourceVendor>('')
+
+  const analysisRequest = useRef(0)
+  const tsfSessionIdRef = useRef<string | null>(null)
+
+  useEffect(() => {
+    tsfSessionIdRef.current = tsfSession?.sessionId ?? null
+  }, [tsfSession])
+
+  useEffect(() => () => {
+    analysisRequest.current++
+    if (tsfSessionIdRef.current) {
+      void deleteTsfSession(tsfSessionIdRef.current).catch(() => { })
+    }
+  }, [])
+
+  useEffect(() => {
+    if (!liveDeviceAccess || view !== 'collect' || collectVendors !== null) return
+    let active = true
+    loadSourceVendors()
+      .then((sources) => {
+        if (!active) return
+        setCollectVendorsError(null)
+        const supported = sources.filter((item) => item.live_collection && item.collection?.connection_fields?.length)
+        setCollectVendors(supported)
+        setCollectVendorId((current) => (
+          supported.some((item) => item.vendor_id === current) ? current : (supported[0]?.vendor_id ?? '')
+        ))
+      })
+      .catch((cause) => {
+        if (active) setCollectVendorsError(cause instanceof Error ? cause.message : 'Could not load live collection vendors')
+      })
+    return () => { active = false }
+  }, [liveDeviceAccess, view, collectVendors])
+
+  async function analyse(sourceFile = file) {
+    if (!sourceFile) return
+    const sample = await sourceFile.slice(0, 16384).text()
+    const detected = detectUploadKindFromContent(sourceFile.name, sample)
+    if (detected === 'unknown') {
+      setError(
+        'Unsupported file type. Upload a FortiGate (.conf, .cfg, .txt), Palo Alto PAN-OS (.xml), Check Point (initial, .json, .txt, .cfg), Cisco ASA (.cfg, .txt, .conf), Cisco FMC (.json), Juniper SRX (.set, .txt, .conf), or Palo Alto TSF (.zip, .tgz, .tar.gz) archive.',
+      )
+      return
+    }
+
+    const request = ++analysisRequest.current
+    setLoading(true)
+    setError(null)
+    if (detected === 'tsf') {
+      setTsfProgress({ progress: 0.02, message: 'Uploading TSF archive…' })
+      try {
+        const uploadRes = await uploadTsfArchive(sourceFile)
+        if (request !== analysisRequest.current) return
+        while (request === analysisRequest.current) {
+          const prog = await fetchTsfProgress(uploadRes.job_id)
+          if (request !== analysisRequest.current) return
+          if (prog.status === 'done') {
+            setTsfProgress(null)
+            setTsfSession({
+              sessionId: prog.session_id,
+              filename: prog.filename || sourceFile.name,
+              totalFiles: prog.total_files,
+              skippedCount: prog.skipped_count,
+            })
+            break
+          }
+          if (prog.status === 'error') {
+            throw new Error(prog.error || 'TSF extraction failed.')
+          }
+          setTsfProgress({
+            progress: prog.progress,
+            message: prog.message || 'Extracting TSF archive…',
+          })
+          await new Promise((resolve) => setTimeout(resolve, 400))
+        }
+      } catch (cause) {
+        if (request !== analysisRequest.current) return
+        setTsfProgress(null)
+        setError(cause instanceof Error ? cause.message : 'TSF upload failed')
+      } finally {
+        if (request === analysisRequest.current) setLoading(false)
+      }
+      return
+    }
+
+    setTsfProgress(null)
+    try {
+      const result = await previewSource(sourceFile, 'auto')
+      if (request !== analysisRequest.current) return
+      const resolvedVendor = result.vendor || (
+        detected === 'palo_alto' ? 'palo_alto'
+          : detected === 'checkpoint' ? 'checkpoint'
+            : detected === 'juniper_srx' ? 'juniper_srx'
+              : detected === 'cisco_asa' ? 'cisco_asa'
+                : detected === 'cisco_ftd' ? 'cisco_ftd'
+                  : 'fortigate'
+      )
+      setVendor(resolvedVendor)
+      setPreview({ ...result, vendor: resolvedVendor, acquisition: 'Uploaded configuration' })
+    } catch (cause) {
+      if (request !== analysisRequest.current) return
+      setError(cause instanceof Error ? cause.message : 'Analysis failed')
+    } finally {
+      if (request === analysisRequest.current) setLoading(false)
+    }
+  }
+
+  function clearAnalysis() {
+    onClearExternal()
+    analysisRequest.current++
+    if (tsfSessionIdRef.current) {
+      const sid = tsfSessionIdRef.current
+      tsfSessionIdRef.current = null
+      void deleteTsfSession(sid).catch(() => { })
+    }
+    setTsfSession(null)
+    setTsfProgress(null)
+    setLoading(false)
+    setPreview(null)
+  }
+
+  function updateFile(nextFile: File | null, openMigration = view === 'migration') {
+    setFile(nextFile)
+    clearAnalysis()
+    if (nextFile && openMigration) {
+      onViewChange?.('migration')
+    }
+    setError(null)
+    if (nextFile) void analyse(nextFile)
+  }
+
+  function handleCollected(result: CollectionResult) {
+    const preview = result.preview
+    if (!preview) return
+    const resolvedVendor = result.vendor_id || preview.vendor || collectVendorId || 'fortigate'
+    const evidence = result.snapshot
+    if (typeof rememberSourceDigest === 'function') {
+      rememberSourceDigest(evidence, preview.source_digest)
+    }
+    setError(null)
+    setVendor(resolvedVendor)
+    onViewChange?.('report')
+    setPreview({ ...preview, source_evidence: evidence, vendor: resolvedVendor, acquisition: 'Live collection' })
+  }
+
+  return {
+    vendor,
+    setVendor,
+    file,
+    preview,
+    setPreview,
+    tsfSession,
+    tsfProgress,
+    loading,
+    error,
+    setError,
+    collectVendors,
+    collectVendorsError,
+    collectVendorId,
+    setCollectVendorId,
+    analysisRequest,
+    analyse,
+    updateFile,
+    handleCollected,
+  }
+}

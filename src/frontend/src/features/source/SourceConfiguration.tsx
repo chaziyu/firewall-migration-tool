@@ -4,27 +4,15 @@ import { LoadingState } from '../../components/common/LoadingState'
 import type { WorkspaceTopbarActions } from '../../components/layout/PageHeader'
 import type { WorkspaceMode } from '../../components/layout/Sidebar'
 import { useWorkspaceOptional } from '../../context/useWorkspace'
-import { restoreWorkspace, saveWorkspace } from '../../storage/workspaceStore'
-import { saveBlobWithFallback } from '../../utils/desktop'
-import { deleteTsfSession, fetchTsfProgress, uploadTsfArchive } from '../tsf/tsfApi'
-import type { TsfSessionInfo } from '../tsf/types'
-import { detectUploadKindFromContent } from './autoDetect'
-import type { CollectionResult } from './LiveCollection'
-import { downloadSourceWorkbook, getEvidenceIdentity, loadSourceVendors, previewSource, rememberSourceDigest } from './sourceApi'
+import { getEvidenceIdentity } from './sourceApi'
 import { SourceIntakeView } from './SourceIntakeView'
 import { WorkspaceRouter } from './WorkspaceRouter'
-import type { SourcePreviewData, SourceVendor, SourceVendorOption } from './types'
+import { useSourceIntake } from './hooks/useSourceIntake'
+import { useWorkbookExport } from './hooks/useWorkbookExport'
+import { useWorkspaceLifecycle } from './hooks/useWorkspaceLifecycle'
 import './SourceConfiguration.css'
 
 export type WorkflowView = WorkspaceMode
-
-const VENDOR_LABELS: Record<string, string> = {
-  palo_alto: 'Palo Alto PAN-OS',
-  fortigate: 'FortiGate FortiOS',
-  checkpoint: 'Check Point',
-  cisco_asa: 'Cisco ASA',
-  juniper_srx: 'Juniper SRX',
-}
 
 export function SourceConfiguration({
   view: viewProp,
@@ -55,135 +43,72 @@ export function SourceConfiguration({
   const handleSidebarSlotChange = onSidebarSlotChange ?? workspace?.setSidebarSlot
 
   const maxConfigUploadBytes = maxUploadMb * 1024 * 1024
-  const [vendor, setVendor] = useState<SourceVendor>('')
-  const [file, setFile] = useState<File | null>(null)
-  const [preview, setPreview] = useState<SourcePreviewData | null>(null)
-  const [tsfSession, setTsfSession] = useState<TsfSessionInfo | null>(null)
-  const [tsfProgress, setTsfProgress] = useState<{ progress: number; message: string } | null>(null)
-  const previewId = useMemo(
-    () => getEvidenceIdentity(preview?.source_evidence, preview?.source_digest),
-    [preview?.source_digest, preview?.source_evidence],
-  )
-  const [workspaceReady, setWorkspaceReady] = useState(false)
-  const [loading, setLoading] = useState(false)
-  const [exporting, setExporting] = useState(false)
-  const [exportStatus, setExportStatus] = useState('')
-  const [exportError, setExportError] = useState<string | null>(null)
-  const [excelProfiles, setExcelProfiles] = useState<Record<string, 'fast' | 'full'>>({})
-  const excelProfile = excelProfiles[vendor] ?? 'fast'
-  const setExcelProfile = useCallback(
-    (profile: 'fast' | 'full') => setExcelProfiles((current) => ({ ...current, [vendor]: profile })),
-    [vendor],
-  )
-  const [error, setError] = useState<string | null>(null)
-  const [collectVendors, setCollectVendors] = useState<SourceVendorOption[] | null>(null)
-  const [collectVendorsError, setCollectVendorsError] = useState<string | null>(null)
-  const [collectVendorId, setCollectVendorId] = useState<SourceVendor>('')
   const [searchOpen, setSearchOpen] = useState(false)
   const [chatOpen, setChatOpen] = useState(false)
-  const analysisRequest = useRef(0)
-  const exportRequest = useRef(0)
-  const exportController = useRef<AbortController | null>(null)
-  const tsfSessionIdRef = useRef<string | null>(null)
+  const clearExternalRef = useRef<() => void>(() => undefined)
+
+  const intake = useSourceIntake({
+    liveDeviceAccess,
+    view,
+    onViewChange: handleViewChange,
+    onClearExternal: () => clearExternalRef.current(),
+  })
+
+  const previewId = useMemo(
+    () => getEvidenceIdentity(intake.preview?.source_evidence, intake.preview?.source_digest),
+    [intake.preview?.source_digest, intake.preview?.source_evidence],
+  )
+
+  const exporter = useWorkbookExport({
+    preview: intake.preview,
+    previewId,
+    vendor: intake.vendor,
+    file: intake.file,
+    analysisRequestRef: intake.analysisRequest,
+  })
+  const {
+    cancelExport,
+    excelProfile,
+    exporting,
+    exportStatus,
+    setExportStatus,
+    exportError,
+    setExcelProfile,
+    exportWorkbook,
+  } = exporter
+
+  const handleLifecycleError = useCallback((message: string) => {
+    intake.setError(message)
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [intake.setError])
+
+  const lifecycle = useWorkspaceLifecycle({
+    preview: intake.preview,
+    setPreview: intake.setPreview,
+    vendor: intake.vendor,
+    setVendor: intake.setVendor,
+    file: intake.file,
+    tsfSession: intake.tsfSession,
+    view,
+    onError: handleLifecycleError,
+  })
 
   useEffect(() => {
-    tsfSessionIdRef.current = tsfSession?.sessionId ?? null
-  }, [tsfSession])
+    clearExternalRef.current = () => {
+      cancelExport()
+      setSearchOpen(false)
+      setChatOpen(false)
+      handleSidebarSlotChange?.(null)
+      lifecycle.clearPersistedDrafts()
+    }
+  })
 
   useEffect(() => () => {
-    analysisRequest.current++
-    exportRequest.current++
-    exportController.current?.abort()
-    if (tsfSessionIdRef.current) {
-      void deleteTsfSession(tsfSessionIdRef.current).catch(() => { })
-    }
-  }, [])
-
-  useEffect(() => {
-    let active = true
-    restoreWorkspace()
-      .then((saved) => {
-        if (!active) return
-        if (
-          saved.preview
-          && (
-            saved.preview.vendor === 'fortigate'
-            || saved.preview.vendor === 'palo_alto'
-            || saved.preview.vendor === 'checkpoint'
-            || saved.preview.vendor === 'cisco_asa'
-            || saved.preview.vendor === 'juniper_srx'
-          )
-        ) {
-          if (typeof rememberSourceDigest === 'function') {
-            rememberSourceDigest(saved.preview.source_evidence, saved.preview.source_digest)
-          }
-          setPreview(saved.preview)
-          setVendor(saved.preview.vendor)
-        }
-      })
-      .catch((cause) => {
-        if (active) setError(`Workspace restore failed: ${String(cause)}`)
-      })
-      .finally(() => {
-        if (active) setWorkspaceReady(true)
-      })
-    return () => { active = false }
-  }, [])
-
-  useEffect(() => {
-    if (workspaceReady) {
-      void saveWorkspace({ preview }).catch((cause) => setError(`Workspace save failed: ${String(cause)}`))
-    }
-  }, [workspaceReady, preview])
-
-  const setWorkspaceMeta = workspace?.setWorkspaceMeta
-
-  useEffect(() => {
-    if (!setWorkspaceMeta) return
-    if (tsfSession) {
-      setWorkspaceMeta({
-        vendorLabel: 'Palo Alto TSF',
-        filename: tsfSession.filename,
-        activeSection: 'TSF Explorer',
-        reportSections: [{ label: 'TSF Explorer', count: tsfSession.totalFiles }],
-      })
-      return
-    }
-    if (!preview) {
-      setWorkspaceMeta(null)
-      return
-    }
-    if (view === 'migration' || view === 'portable_cli') {
-      setWorkspaceMeta({
-        vendorLabel: VENDOR_LABELS[vendor] ?? 'Firewall',
-        filename: String(preview.source_evidence?.source_name || file?.name || 'config'),
-        activeSection: view === 'portable_cli' ? 'Portable CLI' : 'Convert Config',
-        reportSections: [],
-      })
-    }
-  }, [preview, tsfSession, view, vendor, file, setWorkspaceMeta])
-
-  useEffect(() => {
-    if (!liveDeviceAccess || view !== 'collect' || collectVendors !== null) return
-    let active = true
-    loadSourceVendors()
-      .then((sources) => {
-        if (!active) return
-        setCollectVendorsError(null)
-        const supported = sources.filter((item) => item.live_collection && item.collection?.connection_fields?.length)
-        setCollectVendors(supported)
-        setCollectVendorId((current) => (
-          supported.some((item) => item.vendor_id === current) ? current : (supported[0]?.vendor_id ?? '')
-        ))
-      })
-      .catch((cause) => {
-        if (active) setCollectVendorsError(cause instanceof Error ? cause.message : 'Could not load live collection vendors')
-      })
-    return () => { active = false }
-  }, [liveDeviceAccess, view, collectVendors])
+    cancelExport()
+  }, [cancelExport])
 
   const canSearch = Boolean(
-    preview?.source_evidence && (vendor === 'fortigate' || vendor === 'palo_alto'),
+    intake.preview?.source_evidence && (intake.vendor === 'fortigate' || intake.vendor === 'palo_alto'),
   )
 
   useEffect(() => {
@@ -198,165 +123,9 @@ export function SourceConfiguration({
     return () => document.removeEventListener('keydown', onKeyDown)
   }, [canSearch])
 
-  async function analyse(sourceFile = file) {
-    if (!sourceFile) return
-    const sample = await sourceFile.slice(0, 16384).text()
-    const detected = detectUploadKindFromContent(sourceFile.name, sample)
-    if (detected === 'unknown') {
-      setError(
-        'Unsupported file type. Upload a FortiGate (.conf, .cfg, .txt), Palo Alto PAN-OS (.xml), Check Point (initial, .json, .txt, .cfg), Cisco ASA (.cfg, .txt, .conf), Cisco FMC (.json), Juniper SRX (.set, .txt, .conf), or Palo Alto TSF (.zip, .tgz, .tar.gz) archive.',
-      )
-      return
-    }
-
-    const request = ++analysisRequest.current
-    setLoading(true)
-    setError(null)
-    if (detected === 'tsf') {
-      setTsfProgress({ progress: 0.02, message: 'Uploading TSF archive…' })
-      try {
-        const uploadRes = await uploadTsfArchive(sourceFile)
-        if (request !== analysisRequest.current) return
-        while (request === analysisRequest.current) {
-          const prog = await fetchTsfProgress(uploadRes.job_id)
-          if (request !== analysisRequest.current) return
-          if (prog.status === 'done') {
-            setTsfProgress(null)
-            setTsfSession({
-              sessionId: prog.session_id,
-              filename: prog.filename || sourceFile.name,
-              totalFiles: prog.total_files,
-              skippedCount: prog.skipped_count,
-            })
-            break
-          }
-          if (prog.status === 'error') {
-            throw new Error(prog.error || 'TSF extraction failed.')
-          }
-          setTsfProgress({
-            progress: prog.progress,
-            message: prog.message || 'Extracting TSF archive…',
-          })
-          await new Promise((resolve) => setTimeout(resolve, 400))
-        }
-      } catch (cause) {
-        if (request !== analysisRequest.current) return
-        setTsfProgress(null)
-        setError(cause instanceof Error ? cause.message : 'TSF upload failed')
-      } finally {
-        if (request === analysisRequest.current) setLoading(false)
-      }
-      return
-    }
-
-    setTsfProgress(null)
-    try {
-      const result = await previewSource(sourceFile, 'auto')
-      if (request !== analysisRequest.current) return
-      const resolvedVendor = result.vendor || (
-        detected === 'palo_alto' ? 'palo_alto'
-          : detected === 'checkpoint' ? 'checkpoint'
-            : detected === 'juniper_srx' ? 'juniper_srx'
-              : detected === 'cisco_asa' ? 'cisco_asa'
-                : detected === 'cisco_ftd' ? 'cisco_ftd'
-                  : 'fortigate'
-      )
-      setVendor(resolvedVendor)
-      setPreview({ ...result, vendor: resolvedVendor, acquisition: 'Uploaded configuration' })
-    } catch (cause) {
-      if (request !== analysisRequest.current) return
-      setError(cause instanceof Error ? cause.message : 'Analysis failed')
-    } finally {
-      if (request === analysisRequest.current) setLoading(false)
-    }
-  }
-
-  function clearAnalysis() {
-    exportController.current?.abort()
-    exportController.current = null
-    setExportStatus('')
-    setExportError(null)
-    setExporting(false)
-    setSearchOpen(false)
-    setChatOpen(false)
-    exportRequest.current++
-    analysisRequest.current++
-    if (tsfSessionIdRef.current) {
-      const sid = tsfSessionIdRef.current
-      tsfSessionIdRef.current = null
-      void deleteTsfSession(sid).catch(() => { })
-    }
-    setTsfSession(null)
-    setTsfProgress(null)
-    handleSidebarSlotChange?.(null)
-    void saveWorkspace({ deterministicDraft: null, artifact: null }).catch((cause) => setError(String(cause)))
-    setLoading(false)
-    setPreview(null)
-  }
-
-  function updateFile(nextFile: File | null, openMigration = view === 'migration') {
-    setFile(nextFile)
-    clearAnalysis()
-    if (nextFile && openMigration) {
-      handleViewChange?.('migration')
-    }
-    setError(null)
-    if (nextFile) void analyse(nextFile)
-  }
-
-  function handleCollected(result: CollectionResult) {
-    const preview = result.preview
-    if (!preview) return
-    const resolvedVendor = result.vendor_id || preview.vendor || collectVendorId || 'fortigate'
-    const evidence = result.snapshot
-    if (typeof rememberSourceDigest === 'function') {
-      rememberSourceDigest(evidence, preview.source_digest)
-    }
-    setError(null)
-    setVendor(resolvedVendor)
-    handleViewChange?.('report')
-    setPreview({ ...preview, source_evidence: evidence, vendor: resolvedVendor, acquisition: 'Live collection' })
-  }
-
-  const exportWorkbook = useCallback(async () => {
-    if (!previewId || !preview?.source_evidence) return
-    const request = analysisRequest.current
-    const exportId = ++exportRequest.current
-    exportController.current?.abort()
-    const controller = new AbortController()
-    exportController.current = controller
-    const current = () => request === analysisRequest.current && exportId === exportRequest.current
-    setExporting(true)
-    setExportStatus('')
-    setExportError(null)
-    try {
-      const blob = await downloadSourceWorkbook(vendor, preview.source_evidence, excelProfile, controller.signal)
-      if (!current()) return
-      const rawSource = String(preview.source_evidence.source_name || file?.name || '')
-      const stem = rawSource
-        .replace(/^.*[\\/]/, '')
-        .replace(/\.[^.]+$/, '')
-        .replace(/[^A-Za-z0-9._-]+/g, '_')
-        .replace(/^_+|_+$/g, '')
-      const targetName = stem ? `${stem}-${vendor}-report.xlsx` : `${vendor}-source-report.xlsx`
-      const result = await saveBlobWithFallback(blob, targetName)
-      if (!current()) return
-      if (result.status === 'cancelled') setExportStatus('Workbook export cancelled.')
-      else if (result.status === 'saved') setExportStatus(`${vendor} ${excelProfile.toUpperCase()} workbook saved: ${result.path || result.filename}.`)
-      else setExportStatus(`${vendor} ${excelProfile.toUpperCase()} workbook ready. Download started: ${result.filename}.`)
-    } catch (cause) {
-      if (current() && !controller.signal.aborted) setExportError(cause instanceof Error ? cause.message : 'Workbook export failed')
-    } finally {
-      if (current()) {
-        setExporting(false)
-        exportController.current = null
-      }
-    }
-  }, [previewId, preview, vendor, excelProfile, file])
-
   useEffect(() => {
     if (!handleActionsChange) return
-    if (!preview) {
+    if (!intake.preview) {
       handleActionsChange(null)
       return
     }
@@ -372,7 +141,7 @@ export function SourceConfiguration({
     })
   }, [
     handleActionsChange,
-    preview,
+    intake.preview,
     canSearch,
     excelProfile,
     exporting,
@@ -385,46 +154,45 @@ export function SourceConfiguration({
     handleActionsChange?.(null)
   }, [handleActionsChange])
 
-  if (!workspaceReady) return <LoadingState label="Restoring browser workspace…" />
+  if (!lifecycle.workspaceReady) return <LoadingState label="Restoring browser workspace…" />
 
-  const vendorDisplay = VENDOR_LABELS[vendor] ?? 'Firewall'
-  const activeCollectVendor = collectVendors?.find((item) => item.vendor_id === collectVendorId) ?? collectVendors?.[0]
-  const showIntake = !preview && !tsfSession && (view === 'report' || view === 'collect' || view === 'migration')
+  const activeCollectVendor = intake.collectVendors?.find((item) => item.vendor_id === intake.collectVendorId) ?? intake.collectVendors?.[0]
+  const showIntake = !intake.preview && !intake.tsfSession && (view === 'report' || view === 'collect' || view === 'migration')
 
   return (
     <main className="feature-content">
       {showIntake && (
         <SourceIntakeView
           view={view}
-          file={file}
-          loading={loading}
-          error={error}
-          tsfProgress={tsfProgress}
+          file={intake.file}
+          loading={intake.loading}
+          error={intake.error}
+          tsfProgress={intake.tsfProgress}
           maxUploadMb={maxUploadMb}
           tsfMaxZipMb={tsfMaxZipMb}
           maxConfigUploadBytes={maxConfigUploadBytes}
           backendStartupState={backendStartupState}
           onRetryBackend={retryCapabilities}
           liveDeviceAccess={liveDeviceAccess}
-          collectVendors={collectVendors}
-          collectVendorsError={collectVendorsError}
+          collectVendors={intake.collectVendors}
+          collectVendorsError={intake.collectVendorsError}
           activeCollectVendor={activeCollectVendor}
-          onSelectCollectVendor={setCollectVendorId}
-          onCollected={handleCollected}
-          onSelectFile={updateFile}
-          onRetry={() => void analyse()}
+          onSelectCollectVendor={intake.setCollectVendorId}
+          onCollected={intake.handleCollected}
+          onSelectFile={intake.updateFile}
+          onRetry={() => void intake.analyse()}
           onSwitchView={(nextView) => handleViewChange?.(nextView)}
         />
       )}
 
       <WorkspaceRouter
         view={view}
-        preview={preview}
+        preview={intake.preview}
         previewId={previewId}
-        vendor={vendor}
-        vendorDisplay={vendorDisplay}
-        filename={String(preview?.source_evidence?.source_name || file?.name || 'config')}
-        tsfSession={tsfSession}
+        vendor={intake.vendor}
+        vendorDisplay={lifecycle.vendorDisplay}
+        filename={String(intake.preview?.source_evidence?.source_name || intake.file?.name || 'config')}
+        tsfSession={intake.tsfSession}
         liveDeviceAccess={liveDeviceAccess}
         canSearch={canSearch}
         searchOpen={searchOpen}
@@ -441,12 +209,12 @@ export function SourceConfiguration({
         onViewChange={(nextView) => handleViewChange?.(nextView)}
         onOpenSanitized={(nextFile) => {
           handleViewChange?.('report')
-          updateFile(nextFile, false)
+          intake.updateFile(nextFile, false)
         }}
         onSidebarSlotChange={handleSidebarSlotChange}
       />
 
-      {error && preview && <ErrorBanner message={error} />}
+      {intake.error && intake.preview && <ErrorBanner message={intake.error} />}
     </main>
   )
 }

@@ -5,6 +5,7 @@ from __future__ import annotations
 from datetime import date
 import pytest
 
+from fwmigrate.analysis.maintenance import lifecycle as lifecycle_eval
 from fwmigrate.source_reporting import lifecycle
 
 
@@ -102,8 +103,8 @@ def test_fortigate_serial_fallback_never_leaks_serial_in_card():
 
 
 def test_panos_version_tuple_and_badge_priority():
-    assert lifecycle._parse_panos_version_tuple("10.2.7") < lifecycle._parse_panos_version_tuple("10.2.7-h3")
-    assert lifecycle._parse_panos_version_tuple("10.2.7-h3") < lifecycle._parse_panos_version_tuple("10.2.18-h15")
+    assert lifecycle_eval._parse_panos_version_tuple("10.2.7") < lifecycle_eval._parse_panos_version_tuple("10.2.7-h3")
+    assert lifecycle_eval._parse_panos_version_tuple("10.2.7-h3") < lifecycle_eval._parse_panos_version_tuple("10.2.18-h15")
 
     today = date(2026, 11, 24)
     eol = lifecycle.evaluate_paloalto_lifecycle("10.2.7", allow_online=False, today=today)
@@ -135,9 +136,9 @@ def test_panos_version_tuple_and_badge_priority():
 
 def test_cache_only_and_disable_online_checks(monkeypatch):
     called = []
-    monkeypatch.setattr(lifecycle, "_fetch_endoflife_branches", lambda: called.append("eol") or {})
-    monkeypatch.setattr(lifecycle, "_fetch_fortinet_rss_latest", lambda: called.append("rss") or {})
-    monkeypatch.setattr(lifecycle, "_fetch_panos_endoflife_branches", lambda: called.append("pa") or {})
+    monkeypatch.setattr(lifecycle_eval, "_fetch_endoflife_branches", lambda: called.append("eol") or {})
+    monkeypatch.setattr(lifecycle_eval, "_fetch_fortinet_rss_latest", lambda: called.append("rss") or {})
+    monkeypatch.setattr(lifecycle_eval, "_fetch_panos_endoflife_branches", lambda: called.append("pa") or {})
 
     # cache_only=True must not make HTTP calls when cache is cold, and sets needs_live_refresh=True
     fg_cold = lifecycle.evaluate_fortigate_lifecycle("FGT60F", "7.4.13", cache_only=True)
@@ -170,9 +171,9 @@ def test_live_refresh_warm_cache_and_failure_fallback(monkeypatch):
         calls["pa"] += 1
         return {"11.1": {"release_date": "2023-11-03", "eos": "2027-05-03", "latest": "11.1.99", "latest_date": "2026-11-24"}}
 
-    monkeypatch.setattr(lifecycle, "_fetch_endoflife_branches", fake_fg)
-    monkeypatch.setattr(lifecycle, "_fetch_fortinet_rss_latest", fake_rss)
-    monkeypatch.setattr(lifecycle, "_fetch_panos_endoflife_branches", fake_pa)
+    monkeypatch.setattr(lifecycle_eval, "_fetch_endoflife_branches", fake_fg)
+    monkeypatch.setattr(lifecycle_eval, "_fetch_fortinet_rss_latest", fake_rss)
+    monkeypatch.setattr(lifecycle_eval, "_fetch_panos_endoflife_branches", fake_pa)
 
     fg_live = lifecycle.evaluate_fortigate_lifecycle("FGT60F", "7.4.13", cache_only=False)
     assert fg_live["latest_in_branch"] == "7.4.99"
@@ -186,7 +187,7 @@ def test_live_refresh_warm_cache_and_failure_fallback(monkeypatch):
 
     # Network failure falls back gracefully to offline snapshot
     lifecycle.clear_lifecycle_cache()
-    monkeypatch.setattr(lifecycle, "_fetch_panos_endoflife_branches", lambda: (_ for _ in ()).throw(OSError("offline")))
+    monkeypatch.setattr(lifecycle_eval, "_fetch_panos_endoflife_branches", lambda: (_ for _ in ()).throw(OSError("offline")))
     pa_fallback = lifecycle.evaluate_paloalto_lifecycle("11.1.16-h6", cache_only=False)
     assert "Offline snapshot" in pa_fallback["source_label"]
     assert pa_fallback["latest_in_branch"] == "11.1.16-h6"

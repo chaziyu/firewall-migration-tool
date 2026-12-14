@@ -119,6 +119,60 @@
   transform: scale(0.98);
 }
 
+/* Reusable enter/exit motion for native dialogs that use the top layer. */
+.fw-dialog-transition {
+  --fw-dialog-enter-transform: none;
+  opacity: 0;
+  transform: var(--fw-dialog-enter-transform);
+  transition-property: opacity, transform, display, overlay;
+  transition-duration: var(--duration-base);
+  transition-timing-function: var(--ease-out);
+  transition-behavior: allow-discrete;
+}
+
+.fw-dialog-transition:where([open]:not([data-closing])) {
+  opacity: 1;
+  transform: none;
+}
+
+@starting-style {
+  .fw-dialog-transition:where([open]:not([data-closing])) {
+    opacity: 0;
+    transform: var(--fw-dialog-enter-transform);
+  }
+}
+
+.fw-dialog-transition::backdrop {
+  opacity: 0;
+  transition-property: opacity, display, overlay;
+  transition-duration: var(--duration-base);
+  transition-timing-function: var(--ease-out);
+  transition-behavior: allow-discrete;
+}
+
+.fw-dialog-transition:where([open]:not([data-closing]))::backdrop {
+  opacity: 1;
+}
+
+@starting-style {
+  .fw-dialog-transition:where([open]:not([data-closing]))::backdrop {
+    opacity: 0;
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .fw-dialog-transition {
+    --fw-dialog-enter-transform: translateY(0.5rem) scale(0.98);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .fw-dialog-transition,
+  .fw-dialog-transition::backdrop {
+    transition-duration: 100ms;
+  }
+}
+
 @media (prefers-reduced-motion: no-preference) {
   .report-column-selector[open] > div {
     animation: fwPopoverDropIn var(--duration-fast) var(--ease-out);

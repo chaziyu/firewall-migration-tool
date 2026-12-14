@@ -9,6 +9,37 @@ const vite = createSharedVite()
 before(() => vite.beforeHook())
 after(() => vite.afterHook())
 
+function loadTsfExplorer(hooks, desktopMock, tsfApiMock) {
+  const baseMocks = {
+    react: hooks,
+    'react/jsx-runtime': jsxRuntime,
+    '../../components/common/Button': { Button: 'Button' },
+    '../../../components/common/Button': { Button: 'Button' },
+    '../../components/common/ErrorBanner': { ErrorBanner: 'ErrorBanner' },
+    '../../../components/common/ErrorBanner': { ErrorBanner: 'ErrorBanner' },
+    '../../components/common/Toast': { Toast: 'Toast' },
+    '../../../components/common/Toast': { Toast: 'Toast' },
+    '../../components/common/tabKeyboard': { tabKeyboard: () => {} },
+    './TsfEvidencePanel': { TsfEvidencePanel: 'TsfEvidencePanel' },
+    './TsfHealthPanel': { TsfHealthPanel: 'TsfHealthPanel' },
+    './TsfLogAnalyzerPanel': { TsfLogAnalyzerPanel: 'TsfLogAnalyzerPanel' },
+    './TsfSmartSearchPanel': { TsfSmartSearchPanel: 'TsfSmartSearchPanel' },
+    '../../utils/desktop': desktopMock,
+    '../../../utils/desktop': desktopMock,
+    './tsfApi': tsfApiMock,
+    '../tsfApi': tsfApiMock,
+    './tsfLayout': { computeTsfSidebarWidth: () => 260 },
+    './TsfExplorer.css': {},
+  }
+  const useTsfExplorerMod = loadCjs('../src/features/tsf/hooks/useTsfExplorer.ts', baseMocks)
+  const TsfFileViewerMod = loadCjs('../src/features/tsf/components/TsfFileViewer.tsx', baseMocks)
+  return loadCjs('../src/features/tsf/TsfExplorer.tsx', {
+    ...baseMocks,
+    './hooks/useTsfExplorer': useTsfExplorerMod,
+    './components/TsfFileViewer': TsfFileViewerMod,
+  })
+}
+
 test('TsfExplorer renders split-pane archive tree, indexing badge, and search controls', async () => {
   const { TsfExplorer } = await vite.load('/src/features/tsf/TsfExplorer.tsx')
   const html = renderToStaticMarkup(createElement(TsfExplorer, {
@@ -45,24 +76,15 @@ test('TsfExplorer opens files, runs search, jumps to matching line, paginates, a
   const { hooks, resetCursor } = createHookHarness()
   const savedCalls = []
   let searchCalls = 0
-  const modExports = loadCjs('../src/features/tsf/TsfExplorer.tsx', {
-    react: hooks,
-    'react/jsx-runtime': jsxRuntime,
-    '../../components/common/Button': { Button: 'Button' },
-    '../../components/common/ErrorBanner': { ErrorBanner: 'ErrorBanner' },
-    '../../components/common/Toast': { Toast: 'Toast' },
-    '../../components/common/tabKeyboard': { tabKeyboard: () => {} },
-    './TsfEvidencePanel': { TsfEvidencePanel: 'TsfEvidencePanel' },
-    './TsfHealthPanel': { TsfHealthPanel: 'TsfHealthPanel' },
-    './TsfLogAnalyzerPanel': { TsfLogAnalyzerPanel: 'TsfLogAnalyzerPanel' },
-    './TsfSmartSearchPanel': { TsfSmartSearchPanel: 'TsfSmartSearchPanel' },
-    '../../utils/desktop': {
+  const modExports = loadTsfExplorer(
+    hooks,
+    {
       saveBlobWithFallback: async (blob, filename) => {
         savedCalls.push({ size: blob.size, filename })
         return { status: 'downloaded', filename }
       },
     },
-    './tsfApi': {
+    {
       fetchTsfTree: async () => ({ success: true, path: '', dirs: [], files: [] }),
       fetchTsfStatus: async () => ({ success: true, total_files: 2, content_ready: true, content_progress: 1, content_error: '' }),
       searchTsf: async (_sid, mode, q) => { searchCalls += 1; return ({
@@ -83,10 +105,7 @@ test('TsfExplorer opens files, runs search, jumps to matching line, paginates, a
       searchInsideTsfFile: async () => ({ success: true, rel_path: 'var/log/mp-log.log', matches: [] }),
       downloadTsfFile: async () => new Blob(['log data']),
     },
-    './tsfLayout': {
-      computeTsfSidebarWidth: () => 260,
-    },
-  })
+  )
 
   const props = {
     session: { sessionId: '0123456789abcdef0123456789abcdef', filename: 'tsf.zip', totalFiles: 2, skippedCount: 0 },
@@ -134,19 +153,10 @@ test('in-file TSF search pages all returned hits and keeps failures distinct fro
   const { hooks, resetCursor } = createHookHarness()
   const apiCalls = []
   const matches = Array.from({ length: 200 }, (_, index) => ({ line_number: index + 1, line_text: `match ${index + 1}` }))
-  const modExports = loadCjs('../src/features/tsf/TsfExplorer.tsx', {
-    react: hooks,
-    'react/jsx-runtime': jsxRuntime,
-    '../../components/common/Button': { Button: 'Button' },
-    '../../components/common/ErrorBanner': { ErrorBanner: 'ErrorBanner' },
-    '../../components/common/Toast': { Toast: 'Toast' },
-    '../../components/common/tabKeyboard': { tabKeyboard: () => {} },
-    './TsfEvidencePanel': { TsfEvidencePanel: 'TsfEvidencePanel' },
-    './TsfHealthPanel': { TsfHealthPanel: 'TsfHealthPanel' },
-    './TsfLogAnalyzerPanel': { TsfLogAnalyzerPanel: 'TsfLogAnalyzerPanel' },
-    './TsfSmartSearchPanel': { TsfSmartSearchPanel: 'TsfSmartSearchPanel' },
-    '../../utils/desktop': { saveBlobWithFallback: async () => ({ status: 'downloaded', filename: 'log.txt' }) },
-    './tsfApi': {
+  const modExports = loadTsfExplorer(
+    hooks,
+    { saveBlobWithFallback: async () => ({ status: 'downloaded', filename: 'log.txt' }) },
+    {
       fetchTsfTree: async () => ({ success: true, path: '', dirs: [], files: [] }),
       fetchTsfStatus: async () => ({ success: true, total_files: 1, content_ready: true, content_progress: 1, content_error: '' }),
       searchTsf: async () => ({ success: true, mode: 'filename', results: [] }),
@@ -160,8 +170,7 @@ test('in-file TSF search pages all returned hits and keeps failures distinct fro
       },
       downloadTsfFile: async () => new Blob(),
     },
-    './tsfLayout': { computeTsfSidebarWidth: () => 260 },
-  })
+  )
   const props = {
     session: { sessionId: 'a'.repeat(32), filename: 'tsf.zip', totalFiles: 1, skippedCount: 0 },
     initialRootTree: { success: true, path: '', dirs: [], files: [{ rel_path: 'logs/app.log', name: 'app.log', size_bytes: 1024, size_human: '1 KB', is_text: true }] },
@@ -198,19 +207,10 @@ test('in-file TSF search pages all returned hits and keeps failures distinct fro
 test('TSF search ignores older responses and Clear invalidates a pending request', async () => {
   const { hooks, resetCursor } = createHookHarness()
   const requests = []
-  const modExports = loadCjs('../src/features/tsf/TsfExplorer.tsx', {
-    react: hooks,
-    'react/jsx-runtime': jsxRuntime,
-    '../../components/common/Button': { Button: 'Button' },
-    '../../components/common/ErrorBanner': { ErrorBanner: 'ErrorBanner' },
-    '../../components/common/Toast': { Toast: 'Toast' },
-    '../../components/common/tabKeyboard': { tabKeyboard: () => {} },
-    './TsfEvidencePanel': { TsfEvidencePanel: 'TsfEvidencePanel' },
-    './TsfHealthPanel': { TsfHealthPanel: 'TsfHealthPanel' },
-    './TsfLogAnalyzerPanel': { TsfLogAnalyzerPanel: 'TsfLogAnalyzerPanel' },
-    './TsfSmartSearchPanel': { TsfSmartSearchPanel: 'TsfSmartSearchPanel' },
-    '../../utils/desktop': { saveBlobWithFallback: async () => ({ status: 'downloaded', filename: 'file' }) },
-    './tsfApi': {
+  const modExports = loadTsfExplorer(
+    hooks,
+    { saveBlobWithFallback: async () => ({ status: 'downloaded', filename: 'file' }) },
+    {
       fetchTsfTree: async () => ({ success: true, path: '', dirs: [], files: [] }),
       fetchTsfStatus: async () => ({ success: true, total_files: 1, content_ready: true, content_progress: 1, content_error: '' }),
       searchTsf: (_sid, mode, query, signal) => new Promise((resolve) => requests.push({ mode, query, signal, resolve })),
@@ -218,8 +218,7 @@ test('TSF search ignores older responses and Clear invalidates a pending request
       searchInsideTsfFile: async () => ({ success: true, rel_path: 'log.txt', matches: [] }),
       downloadTsfFile: async () => new Blob(),
     },
-    './tsfLayout': { computeTsfSidebarWidth: () => 260 },
-  })
+  )
   const props = {
     session: { sessionId: 'b'.repeat(32), filename: 'tsf.zip', totalFiles: 1, skippedCount: 0 },
     initialRootTree: { success: true, path: '', dirs: [], files: [{ rel_path: 'log.txt', name: 'log.txt', size_bytes: 10, size_human: '10 B', is_text: true }] },

@@ -1,11 +1,10 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import styles from './DataTable.module.css'
+import { useVirtualRows } from './useVirtualRows'
 
 const DEFAULT_ROW_HEIGHT = 30
 const DEFAULT_VIRTUAL_OVERSCAN = 8
 const DEFAULT_VIRTUAL_THRESHOLD = 50
-// Bounds initial mount before clientHeight is measured so large tables never render thousands of DOM rows.
-const DEFAULT_VIRTUAL_VIEWPORT_HEIGHT = 600
 
 export type DataTableColumn<T> = {
   key: string
@@ -20,111 +19,6 @@ export type DataTableColumn<T> = {
   isMuted?: (row: T) => boolean
   renderCell?: (row: T, index: number, text: string) => ReactNode
   customIdentityCell?: boolean
-}
-
-function useVirtualRows<T>(rows: T[], rowHeight: number, threshold: number, overscan: number, resetKey: unknown, wrapRows: boolean) {
-  const wrapRef = useRef<HTMLDivElement>(null)
-  const rafRef = useRef<number | null>(null)
-  const [measuredRows, setMeasuredRows] = useState<{ rows: T[]; resetKey: unknown; heights: Map<number, number> }>({ rows, resetKey, heights: new Map() })
-  const [scrollState, setScrollState] = useState({ scrollTop: 0, viewportHeight: 0 })
-
-  useEffect(() => {
-    const element = wrapRef.current
-    if (!element) return
-    if (element.scrollTop) element.scrollTop = 0
-    const nextHeight = element.clientHeight ?? 0
-    setScrollState((current) =>
-      current.scrollTop === 0 && current.viewportHeight === nextHeight
-        ? current
-        : { scrollTop: 0, viewportHeight: nextHeight },
-    )
-  }, [rows, resetKey])
-
-  useEffect(() => {
-    const element = wrapRef.current
-    if (!element || typeof ResizeObserver === 'undefined') return
-    const observer = new ResizeObserver((entries) => {
-      const nextHeight = Math.round(entries[0]?.contentRect.height ?? element.clientHeight)
-      setScrollState((current) => current.viewportHeight === nextHeight
-        ? current
-        : { ...current, viewportHeight: nextHeight })
-    })
-    observer.observe(element)
-    return () => observer.disconnect()
-  }, [])
-
-  useEffect(() => () => {
-    if (rafRef.current !== null && typeof cancelAnimationFrame === 'function') {
-      cancelAnimationFrame(rafRef.current)
-    }
-  }, [])
-
-  function onScroll(event: React.UIEvent<HTMLDivElement>) {
-    const target = event.currentTarget
-    const nextTop = target.scrollTop
-    const nextHeight = target.clientHeight
-    const apply = () => {
-      rafRef.current = null
-      setScrollState((current) =>
-        current.scrollTop === nextTop && current.viewportHeight === nextHeight
-          ? current
-          : { scrollTop: nextTop, viewportHeight: nextHeight },
-      )
-    }
-    if (typeof requestAnimationFrame === 'function') {
-      if (rafRef.current !== null) cancelAnimationFrame(rafRef.current)
-      rafRef.current = requestAnimationFrame(apply)
-    } else {
-      apply()
-    }
-  }
-
-  const rowHeights = measuredRows.rows === rows && Object.is(measuredRows.resetKey, resetKey) ? measuredRows.heights : null
-  const offsets = useMemo(() => {
-    const result = new Array<number>(rows.length + 1)
-    result[0] = 0
-    for (let i = 0; i < rows.length; i++) result[i + 1] = result[i] + (wrapRows ? rowHeights?.get(i) ?? rowHeight : rowHeight)
-    return result
-  }, [rows, rowHeight, wrapRows, rowHeights])
-  const virtualize = rows.length > threshold
-  const effectiveHeight =
-    (scrollState?.viewportHeight ?? 0) > 0 ? scrollState.viewportHeight : DEFAULT_VIRTUAL_VIEWPORT_HEIGHT
-  const scrollTop = scrollState?.scrollTop ?? 0
-  const findIndexAtOffset = (offset: number) => {
-    let low = 0
-    let high = rows.length
-    while (low < high) {
-      const mid = (low + high) >>> 1
-      if (offsets[mid + 1] <= offset) low = mid + 1
-      else high = mid
-    }
-    return low
-  }
-  const startIndex = virtualize ? Math.max(0, findIndexAtOffset(scrollTop) - overscan) : 0
-  const endIndex = virtualize ? Math.min(rows.length, findIndexAtOffset(scrollTop + effectiveHeight) + overscan + 1) : rows.length
-  function measureRow(index: number, element: HTMLTableRowElement | null) {
-    if (!wrapRows || !element) return
-    const height = Math.ceil(element.getBoundingClientRect().height)
-    if (!height) return
-    setMeasuredRows((current) => {
-      const currentHeights = current.rows === rows && Object.is(current.resetKey, resetKey) ? current.heights : new Map<number, number>()
-      if (currentHeights.get(index) === height) return current
-      const heights = new Map(currentHeights)
-      heights.set(index, height)
-      return { rows, resetKey, heights }
-    })
-  }
-
-  return {
-    wrapRef,
-    onScroll,
-    virtualize,
-    startIndex,
-    visibleRows: virtualize ? rows.slice(startIndex, endIndex) : rows,
-    measureRow,
-    topSpacerHeight: offsets[startIndex],
-    bottomSpacerHeight: offsets[rows.length] - offsets[endIndex],
-  }
 }
 
 export function DataTable<T>({
@@ -177,7 +71,6 @@ export function DataTable<T>({
     wrapRows,
   )
   const [rawOverrides, setWidthOverrides] = useState<Record<string, number>>({})
-  const widthOverrides = rawOverrides ?? {}
   const dragCleanupRef = useRef<(() => void) | null>(null)
 
   useEffect(() => () => {
@@ -185,30 +78,35 @@ export function DataTable<T>({
     dragCleanupRef.current = null
   }, [])
 
+  const { effectiveWidths, tableStyle, colWidths } = useMemo(() => {
+    const widthOverrides = rawOverrides ?? {}
+    const widths = columns.map((col) => widthOverrides[col.key] ?? col.widthPx)
+    const allHaveWidths = widths.every((width) => typeof width === 'number')
+    const baseTotalWidth = allHaveWidths
+      ? widths.reduce<number>((sum, width) => sum + (width ?? 0), 0)
+      : null
+    const hasManualResize = Object.keys(widthOverrides).length > 0
+
+    const style: React.CSSProperties = allHaveWidths && baseTotalWidth !== null
+      ? hasManualResize
+        ? { width: `${baseTotalWidth}px`, minWidth: '100%' }
+        : { width: '100%', minWidth: `${baseTotalWidth}px` }
+      : { width: '100%' }
+
+    const resolvedColWidths = widths.map((width) => {
+      if (typeof width !== 'number') return undefined
+      if (allHaveWidths && baseTotalWidth && !hasManualResize) {
+        return `${((width / baseTotalWidth) * 100).toFixed(4)}%`
+      }
+      return `${width}px`
+    })
+
+    return { effectiveWidths: widths, tableStyle: style, colWidths: resolvedColWidths }
+  }, [columns, rawOverrides])
+
   if (!rows.length) {
     return <p className={`report-empty ${styles.empty}`}>{emptyMessage}</p>
   }
-
-  const effectiveWidths = columns.map((col) => widthOverrides[col.key] ?? col.widthPx)
-  const allHaveWidths = effectiveWidths.every((width) => typeof width === 'number')
-  const baseTotalWidth = allHaveWidths
-    ? effectiveWidths.reduce<number>((sum, width) => sum + (width ?? 0), 0)
-    : null
-  const hasManualResize = Object.keys(widthOverrides).length > 0
-
-  const tableStyle: React.CSSProperties = allHaveWidths && baseTotalWidth !== null
-    ? hasManualResize
-      ? { width: `${baseTotalWidth}px`, minWidth: '100%' }
-      : { width: '100%', minWidth: `${baseTotalWidth}px` }
-    : { width: '100%' }
-
-  const colWidths = effectiveWidths.map((width) => {
-    if (typeof width !== 'number') return undefined
-    if (allHaveWidths && baseTotalWidth && !hasManualResize) {
-      return `${((width / baseTotalWidth) * 100).toFixed(4)}%`
-    }
-    return `${width}px`
-  })
 
   function startResize(event: React.PointerEvent<HTMLButtonElement>, col: DataTableColumn<T>, currentWidth?: number) {
     if (event.button !== 0) return

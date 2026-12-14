@@ -1,0 +1,84 @@
+"""Runtime memory and TTL configuration for analysis and source caches."""
+
+from __future__ import annotations
+
+import os
+import sys
+from typing import Any
+
+DEFAULT_CACHE_TTL_SECONDS = 30 * 60
+DEFAULT_PUBLIC_CACHE_MAX_ENTRIES = 16
+DEFAULT_LOCAL_CACHE_MAX_ENTRIES = 4
+DEFAULT_PUBLIC_CACHE_MAX_BYTES = 512 * 1024 * 1024
+DEFAULT_LOCAL_CACHE_MAX_BYTES = 256 * 1024 * 1024
+DEFAULT_PUBLIC_SOURCE_MAX_BYTES = 128 * 1024 * 1024
+DEFAULT_LOCAL_SOURCE_MAX_BYTES = 64 * 1024 * 1024
+DEFAULT_SOURCE_SESSION_MAX_ENTRIES = 1024
+DEFAULT_PUBLIC_MAX_CONCURRENT_LOADS = 2
+DEFAULT_LOCAL_MAX_CONCURRENT_LOADS = 4
+
+
+def default_cache_max_entries(web_mode: str = "public") -> int:
+    """Return a bounded entry cap tailored to hosted vs. local/desktop memory budgets."""
+    is_desktop = bool(getattr(sys, "frozen", False) or web_mode == "local")
+    return DEFAULT_LOCAL_CACHE_MAX_ENTRIES if is_desktop else DEFAULT_PUBLIC_CACHE_MAX_ENTRIES
+
+
+def default_cache_max_bytes(web_mode: str = "public") -> int:
+    """Return the approximate-analysis memory budget for this runtime."""
+    is_desktop = bool(getattr(sys, "frozen", False) or web_mode == "local")
+    return DEFAULT_LOCAL_CACHE_MAX_BYTES if is_desktop else DEFAULT_PUBLIC_CACHE_MAX_BYTES
+
+
+def default_source_max_bytes(web_mode: str = "public") -> int:
+    """Return the retained sealed-source memory budget for this runtime."""
+    is_desktop = bool(getattr(sys, "frozen", False) or web_mode == "local")
+    return DEFAULT_LOCAL_SOURCE_MAX_BYTES if is_desktop else DEFAULT_PUBLIC_SOURCE_MAX_BYTES
+
+
+def default_max_concurrent_loads(web_mode: str = "public") -> int:
+    """Return the concurrency cap for simultaneous uncached source analyses."""
+    is_desktop = bool(getattr(sys, "frozen", False) or web_mode == "local")
+    return DEFAULT_LOCAL_MAX_CONCURRENT_LOADS if is_desktop else DEFAULT_PUBLIC_MAX_CONCURRENT_LOADS
+
+
+def cache_settings_from_app(app: Any) -> tuple[int, float]:
+    """Resolve bounded cache limits from Flask config or environment."""
+    web_mode = str(app.config.get("WEB_MODE", "public"))
+    default_max = default_cache_max_entries(web_mode)
+    raw_max = app.config.get(
+        "ANALYSIS_CACHE_MAX_ENTRIES",
+        os.environ.get("FWMIGRATE_ANALYSIS_CACHE_MAX_ENTRIES", default_max),
+    )
+    raw_ttl = app.config.get(
+        "ANALYSIS_CACHE_TTL_SECONDS",
+        os.environ.get("FWMIGRATE_ANALYSIS_CACHE_TTL_SECONDS", DEFAULT_CACHE_TTL_SECONDS),
+    )
+    return int(raw_max), float(raw_ttl)
+
+
+def cache_byte_limits_from_app(app: Any) -> tuple[int, int]:
+    """Resolve separate approximate memory budgets for analyses and sealed source bytes."""
+    web_mode = str(app.config.get("WEB_MODE", "public"))
+    analysis_default = default_cache_max_bytes(web_mode)
+    source_default = default_source_max_bytes(web_mode)
+    raw_analysis = app.config.get(
+        "ANALYSIS_CACHE_MAX_BYTES",
+        os.environ.get("FWMIGRATE_ANALYSIS_CACHE_MAX_BYTES", analysis_default),
+    )
+    raw_source = app.config.get(
+        "SEALED_SOURCE_MAX_BYTES",
+        os.environ.get("FWMIGRATE_SEALED_SOURCE_MAX_BYTES", source_default),
+    )
+    return int(raw_analysis), int(raw_source)
+
+
+def cache_concurrency_limit_from_app(app: Any) -> int:
+    """Resolve the maximum number of concurrent uncached source analyses."""
+    web_mode = str(app.config.get("WEB_MODE", "public"))
+    default_limit = default_max_concurrent_loads(web_mode)
+    raw_limit = app.config.get(
+        "ANALYSIS_CACHE_MAX_CONCURRENT_LOADS",
+        os.environ.get("FWMIGRATE_ANALYSIS_CACHE_MAX_CONCURRENT_LOADS", default_limit),
+    )
+    return max(1, int(raw_limit))

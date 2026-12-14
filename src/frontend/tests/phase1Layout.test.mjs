@@ -34,7 +34,7 @@ test('QuickSearchModal renders a native dialog with a closed state when not open
     vendor: 'fortigate',
     sourceEvidence: { vendor: 'fortigate', source_text: '' },
   }))
-  assert.match(closedHtml, /<dialog class="fw-qs-dialog"/)
+  assert.match(closedHtml, /<dialog class="fw-qs-dialog\b/)
   assert.doesNotMatch(closedHtml, /<dialog[^>]* open/)
 
   const openHtml = renderToStaticMarkup(createElement(QuickSearchModal, {
@@ -45,13 +45,13 @@ test('QuickSearchModal renders a native dialog with a closed state when not open
   }))
   assert.match(openHtml, /<dialog/)
   assert.doesNotMatch(openHtml, /aria-modal/)
-  assert.match(openHtml, /class="fw-qs-dialog"/)
+  assert.match(openHtml, /class="fw-qs-dialog\b/)
   assert.match(openHtml, /Global Quick Search/)
 })
 
-test('QuickSearchModal opens once, handles native dismiss and backdrop, and restores a connected trigger', () => {
+test('QuickSearchModal opens once, handles native dismiss and backdrop, and restores a connected trigger', async () => {
   const harness = createHookHarness()
-  const dialog = { open: false, shows: 0, closes: 0, showModal() { this.open = true; this.shows += 1 }, close() { this.open = false; this.closes += 1 } }
+  const dialog = { open: false, shows: 0, closes: 0, removeAttribute() {}, showModal() { this.open = true; this.shows += 1 }, close() { this.open = false; this.closes += 1 } }
   const document = { activeElement: null }
   class FakeHTMLElement { constructor() { this.isConnected = true; this.focuses = 0 } focus() { this.focuses += 1; document.activeElement = this } }
   const trigger = new FakeHTMLElement()
@@ -72,6 +72,7 @@ test('QuickSearchModal opens once, handles native dismiss and backdrop, and rest
     'react/jsx-runtime': jsxRuntime,
     '../../storage/workspaceTypes': {},
     './WhereUsedPanel': { WhereUsedSearchContent: 'WhereUsedSearchContent' },
+    '../../utils/dialogTransitions': { closeDialogWithTransition(target) { target.close(); return Promise.resolve() } },
     './QuickSearchModal.css': {},
   }).QuickSearchModal
   const props = (open, onClose = () => closes.push('first')) => ({ open, onClose, vendor: 'fortigate', sourceEvidence: { vendor: 'fortigate', source_text: '' } })
@@ -90,6 +91,7 @@ test('QuickSearchModal opens once, handles native dismiss and backdrop, and rest
     assert.equal(prevented, true)
     assert.deepEqual(closes, ['latest', 'latest'])
     render(false)
+    await Promise.resolve()
     assert.equal(dialog.closes, 1)
     assert.equal(document.activeElement, trigger)
     render(true)

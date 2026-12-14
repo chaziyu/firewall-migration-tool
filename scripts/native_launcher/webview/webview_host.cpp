@@ -263,6 +263,9 @@ void InitializeWebView2(AppState& app) {
       app_version: ')JS" FWMIGRATE_VERSION_STRING LR"JS(',
       startup_trace_enabled: __FWMIGRATE_STARTUP_TRACE_ENABLED__,
       backend_generation: __FWMIGRATE_BACKEND_GENERATION__,
+      get_preferences: function() { return invoke('get_preferences', {}); },
+      update_preferences: function(patch) { return invoke('update_preferences', { patch: patch || {} }); },
+      reset_preference: function(key) { return invoke('reset_preference', { key: typeof key === 'string' ? key : '' }); },
       open_file: function(accept) {
         return invoke('open_file', { accept: typeof accept === 'string' ? accept : '' });
       },

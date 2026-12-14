@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import * as presentation from '../src/features/report/reportPresentation.ts'
-import { activeSubsection, applianceHeroInfo, estimateColumnWidthPx, interfaceTopologyRows, interfaceTopologyViewRows, matchingSourceRows, reportSections, reportSectionRowCount, reportCounts, reportSearchText, compactValue, rowColumns, safeValue, defaultColumns, cellSummary, detailGroups, extendedSystemOverviewItems, findingGroups, findingGroupKey, fieldLabel, haOverviewInfo, systemOverviewItems, tableColumnLabel } from '../src/features/report/reportPresentation.ts'
+import { activeSubsection, applianceHeroInfo, estimateColumnWidthPx, interfaceTopologyRows, interfaceTopologyViewRows, matchingSourceRows, reportSections, reportSectionRowCount, reportCounts, reportSearchText, compactValue, rowColumns, safeValue, defaultColumns, restoreColumnSelection, cellSummary, detailGroups, extendedSystemOverviewItems, findingGroups, findingGroupKey, fieldLabel, haOverviewInfo, systemOverviewItems, tableColumnLabel } from '../src/features/report/reportPresentation.ts'
 import { createHookHarness, createSharedVite, loadSourceReport, nodes } from './testHelpers.mjs'
 
 const vite = createSharedVite()
@@ -497,6 +497,24 @@ test('FortiGate cli_vdom and cli_scope are omitted from interface table columns 
   }
   const inventoryColumns = rowColumns([{ source_path: 'system interface', name: 'port1', vdom: 'corp', cli_scope: 'global' }], 'source_inventory', 'fortigate')
   assert.equal(inventoryColumns.includes('cli_scope'), true)
+})
+
+test('FortiGate topology defaults show management access and omit relationship detail columns', () => {
+  const row = {
+    name: 'port1', kind: 'physical', ip: '192.0.2.1/24', allowaccess: ['ping', 'https'],
+    parent: null, hierarchy_parent: null, relationship_type: null, aggregate: null,
+    members: [], physical_interfaces: [], topology_path: ['port1'], topology_id: 'interface:0',
+  }
+  const columns = defaultColumns([row], 'interface_topology', 'fortigate')
+  assert.ok(columns.includes('allowaccess'))
+  for (const key of ['parent', 'members', 'aggregate']) assert.equal(columns.includes(key), false)
+})
+
+test('restored table columns discard removed fields, keep the identity column, and fall back when none remain', () => {
+  const available = ['name', 'ip', 'allowaccess']
+  const preferred = ['name', 'ip']
+  assert.deepEqual(restoreColumnSelection(['name', 'allowaccess', 'removed_field'], available, preferred), ['name', 'allowaccess'])
+  assert.deepEqual(restoreColumnSelection(['removed_field'], available, preferred), preferred)
 })
 
 test('semantic badges, row classes, legends, and monospace column helpers classify firewall objects accurately', () => {

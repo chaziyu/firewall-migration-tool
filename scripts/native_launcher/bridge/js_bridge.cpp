@@ -5,6 +5,7 @@
 #include "../updater/coordinator.h"
 #include "../utilities/encoding.h"
 #include "../utilities/paths.h"
+#include "../utilities/preferences.h"
 
 #include <algorithm>
 #include <cctype>
@@ -33,7 +34,18 @@ void ProcessBridgeMessage(AppState& app, const std::string& utf8Msg) {
     JsonValue emptyObj = JsonValue::MakeObject();
     const JsonValue& params = (paramsPtr && paramsPtr->type == JsonValue::Type::Object) ? *paramsPtr : emptyObj;
 
-    if (method == "update_check") {
+    if (method == "get_preferences") {
+        ResolveJsBridgeCall(app, callId, true, LoadDesktopPreferences());
+    } else if (method == "update_preferences") {
+        const JsonValue* patch = params.Get("patch");
+        std::string error;
+        const bool saved = patch && UpdateDesktopPreferences(*patch, error);
+        ResolveJsBridgeCall(app, callId, saved, saved ? JsonValue::MakeBool(true) : JsonValue::MakeString(error.empty() ? "Preference update is invalid." : error));
+    } else if (method == "reset_preference") {
+        std::string error;
+        const bool reset = ResetDesktopPreference(params.GetString("key"), error);
+        ResolveJsBridgeCall(app, callId, reset, reset ? JsonValue::MakeBool(true) : JsonValue::MakeString(error));
+    } else if (method == "update_check") {
         if (!StartNativeUpdateWork(app, callId, false)) ResolveJsBridgeCall(app, callId, false, JsonValue::MakeString("An update operation is already running."));
     } else if (method == "update_download") {
         if (!StartNativeUpdateWork(app, callId, true)) ResolveJsBridgeCall(app, callId, false, JsonValue::MakeString("An update operation is already running."));

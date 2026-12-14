@@ -16,11 +16,13 @@ try:
 except ImportError:  # pragma: no cover - stdlib fallback when optional wheel is absent
     _orjson = None
 
-from fwmigrate.web_support.analysis_cache import (
+from fwmigrate.application.source.session import SourceSessionCoordinator
+from fwmigrate.infrastructure.cache import (
     AnalysisCache,
     SealedSourceStore,
     SourceSessionStore,
     cache_byte_limits_from_app,
+    cache_concurrency_limit_from_app,
     cache_settings_from_app,
 )
 from fwmigrate.web_support.request_controls import live_device_access_allowed, register_request_controls
@@ -242,10 +244,12 @@ def create_app(test_config=None):
     register_request_controls(app)
     cache_max, cache_ttl = cache_settings_from_app(app)
     analysis_max_bytes, source_max_bytes = cache_byte_limits_from_app(app)
+    max_concurrent_loads = cache_concurrency_limit_from_app(app)
     app.extensions['analysis_cache'] = AnalysisCache(
         max_entries=cache_max,
         max_bytes=analysis_max_bytes,
         ttl_seconds=cache_ttl,
+        max_concurrent_loads=max_concurrent_loads,
     )
     app.extensions['sealed_source_store'] = SealedSourceStore(
         max_entries=cache_max,
@@ -253,6 +257,27 @@ def create_app(test_config=None):
         ttl_seconds=cache_ttl,
     )
     app.extensions['source_session_store'] = SourceSessionStore(ttl_seconds=cache_ttl)
+    app.extensions['source_session_coordinator'] = SourceSessionCoordinator(
+        analysis_cache=app.extensions['analysis_cache'],
+        sealed_source_store=app.extensions['sealed_source_store'],
+        source_session_store=app.extensions['source_session_store'],
+    )
+    from fwmigrate.application.dependencies import ApplicationDependencies
+    from fwmigrate.collection import source_collectors
+    from fwmigrate.conversion.workflow_registry import migration_workflows
+
+    app.extensions['application_dependencies'] = ApplicationDependencies(
+        source_reporters=source_reporters,
+        source_collectors=app.config.get('SOURCE_COLLECTOR_REGISTRY') or source_collectors,
+        migration_planners=migration_planners,
+        migration_workflows=migration_workflows,
+        analysis_cache=app.extensions['analysis_cache'],
+        sealed_source_store=app.extensions['sealed_source_store'],
+        source_session_store=app.extensions['source_session_store'],
+        session_coordinator=app.extensions['source_session_coordinator'],
+        max_source_bytes=app.config['MAX_SOURCE_BYTES'],
+        object_reuse_classifier=classify_target_object_reuse,
+    )
 
     require_web_auth = app.config.get('REQUIRE_WEB_AUTH')
     if require_web_auth is None:
@@ -360,15 +385,19 @@ def create_app(test_config=None):
     def reset_local_session():
         if not live_device_access_allowed(app):
             return jsonify({'success': False, 'error': 'Session reset is only allowed in local/desktop mode.'}), 403
-        analysis_cache = app.extensions.get('analysis_cache')
-        if analysis_cache is not None:
-            analysis_cache.clear()
-        sealed_store = app.extensions.get('sealed_source_store')
-        if sealed_store is not None:
-            sealed_store.clear()
-        source_sessions = app.extensions.get('source_session_store')
-        if source_sessions is not None:
-            source_sessions.clear()
+        coordinator = app.extensions.get('source_session_coordinator')
+        if coordinator is not None:
+            coordinator.clear_all()
+        else:
+            analysis_cache = app.extensions.get('analysis_cache')
+            if analysis_cache is not None:
+                analysis_cache.clear()
+            sealed_store = app.extensions.get('sealed_source_store')
+            if sealed_store is not None:
+                sealed_store.clear()
+            source_sessions = app.extensions.get('source_session_store')
+            if source_sessions is not None:
+                source_sessions.clear()
         tsf_cleanup = app.extensions.get('tsf_cleanup_all')
         if callable(tsf_cleanup):
             tsf_cleanup()

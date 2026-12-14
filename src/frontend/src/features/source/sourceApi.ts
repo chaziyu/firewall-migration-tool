@@ -1,4 +1,24 @@
-import { apiFetch, postBlob, postForm, postJson, postJsonDeduplicated, RequestError } from '../../api/client'
+import {
+  apiFetch,
+  assertCurrentSession,
+  deleteSourceDigest,
+  getSessionEpoch,
+  getSourceDigest,
+  isSourceExpiredError,
+  postBlob,
+  postForm,
+  postJson,
+  postJsonDeduplicated,
+  rememberSourceDigest,
+} from '../../api/client'
+export {
+  getSessionEpoch,
+  getSourceDigest,
+  postMigrationBlob,
+  postMigrationJson,
+  rememberSourceDigest,
+  resetSourceSessionState,
+} from '../../api/client'
 import type { SourceEvidence } from '../../storage/workspaceTypes'
 import type {
   ConfigDiffResponse,
@@ -25,7 +45,6 @@ import type {
 } from './types'
 export { loadMigrationPairs } from '../migration/pairApi'
 
-const sourceDigestRegistry = new WeakMap<object, string>()
 const sourceEvidenceIds = new WeakMap<object, number>()
 let nextSourceEvidenceId = 1
 
@@ -40,18 +59,10 @@ export function getEvidenceIdentity(evidence: SourceEvidence | null | undefined,
   return `source-${id}`
 }
 
-export function rememberSourceDigest(source: SourceEvidence | null | undefined, digest: string | null | undefined): void {
-  if (source && typeof source === 'object' && typeof digest === 'string' && /^[0-9a-f]{64}$/.test(digest)) {
-    sourceDigestRegistry.set(source, digest)
+function rememberReturnedDigest(source: SourceEvidence | null | undefined, result: unknown): void {
+  if (result && typeof result === 'object' && 'source_digest' in result && typeof result.source_digest === 'string') {
+    rememberSourceDigest(source, result.source_digest)
   }
-}
-
-function getSourceDigest(source: SourceEvidence | null | undefined): string | undefined {
-  return source && typeof source === 'object' ? sourceDigestRegistry.get(source) : undefined
-}
-
-function isSourceExpiredError(error: unknown): boolean {
-  return error instanceof RequestError && (error.status === 410 || error.details.error_code === 'source_expired')
 }
 
 async function postSourceJson<T>(
@@ -61,27 +72,37 @@ async function postSourceJson<T>(
   extra: Record<string, unknown> = {},
   options: { signal?: AbortSignal } = {},
 ): Promise<T> {
+  const expectedEpoch = getSessionEpoch()
   const digest = getSourceDigest(source)
   if (!digest) {
-    return postJson<T>(path, { source_vendor: vendor, source, ...extra }, options.signal)
+    const result = await postJson<T>(path, { source_vendor: vendor, source, ...extra }, options.signal)
+    assertCurrentSession(expectedEpoch)
+    rememberReturnedDigest(source, result)
+    return result
   }
-  const dedupeKey = JSON.stringify([vendor, digest, source.source_name ?? null, extra])
+  const dedupeKey = JSON.stringify([expectedEpoch, vendor, digest, source.source_name ?? null, extra])
   try {
-    return await postJsonDeduplicated<T>(path, {
+    const result = await postJsonDeduplicated<T>(path, {
       source_vendor: vendor,
       source_digest: digest,
       ...(source.source_name ? { source_name: source.source_name } : {}),
       ...extra,
     }, dedupeKey, options.signal)
+    assertCurrentSession(expectedEpoch)
+    return result
   } catch (error) {
+    assertCurrentSession(expectedEpoch)
     if (!isSourceExpiredError(error)) throw error
-    sourceDigestRegistry.delete(source)
-    return postJsonDeduplicated<T>(
+    deleteSourceDigest(source)
+    const rehydrated = await postJsonDeduplicated<T>(
       path,
       { source_vendor: vendor, source, ...extra },
       `${dedupeKey}:rehydrate`,
       options.signal,
     )
+    assertCurrentSession(expectedEpoch)
+    rememberReturnedDigest(source, rehydrated)
+    return rehydrated
   }
 }
 
@@ -92,21 +113,29 @@ async function postSourceBlob(
   extra: Record<string, unknown>,
   options: Parameters<typeof postBlob>[2],
 ): Promise<Blob> {
+  const expectedEpoch = getSessionEpoch()
   const digest = getSourceDigest(source)
   if (!digest) {
-    return postBlob(path, { source_vendor: vendor, source, ...extra }, options)
+    const blob = await postBlob(path, { source_vendor: vendor, source, ...extra }, options)
+    assertCurrentSession(expectedEpoch)
+    return blob
   }
   try {
-    return await postBlob(path, {
+    const blob = await postBlob(path, {
       source_vendor: vendor,
       source_digest: digest,
       ...(source.source_name ? { source_name: source.source_name } : {}),
       ...extra,
     }, options)
+    assertCurrentSession(expectedEpoch)
+    return blob
   } catch (error) {
+    assertCurrentSession(expectedEpoch)
     if (!isSourceExpiredError(error)) throw error
-    sourceDigestRegistry.delete(source)
-    return postBlob(path, { source_vendor: vendor, source, ...extra }, options)
+    deleteSourceDigest(source)
+    const blob = await postBlob(path, { source_vendor: vendor, source, ...extra }, options)
+    assertCurrentSession(expectedEpoch)
+    return blob
   }
 }
 
@@ -283,7 +312,7 @@ export async function runConfigDiff(
       return await postForm<ConfigDiffResponse>('/api/source/config-diff', formData)
     } catch (error) {
       if (!isSourceExpiredError(error)) throw error
-      sourceDigestRegistry.delete(source)
+      deleteSourceDigest(source)
     }
   }
   const formData = new FormData()

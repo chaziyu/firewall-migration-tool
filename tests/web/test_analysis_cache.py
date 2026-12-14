@@ -332,3 +332,53 @@ def test_asa_collection_snapshot_does_not_enter_text_only_digest_cache():
     with app.test_request_context("/api/test", method="POST", json={"source_digest": entry.source_digest}):
         with pytest.raises(ValueError, match="Cached source expired"):
             analyze_request_source({"source_digest": entry.source_digest}, "cisco_asa", use_cache=True)
+
+
+def test_analysis_cache_bounds_concurrent_loads():
+    cache = AnalysisCache(max_entries=4, max_concurrent_loads=2)
+    active = 0
+    max_active = 0
+    lock = threading.Lock()
+    barrier = threading.Barrier(2)
+
+    def load(idx: int):
+        nonlocal active, max_active
+        with lock:
+            active += 1
+            max_active = max(max_active, active)
+        if idx < 2:
+            barrier.wait(timeout=2.0)
+        with lock:
+            active -= 1
+        return {"idx": idx}
+
+    threads = [threading.Thread(target=lambda i=i: cache.get_or_load("fortigate", f"d-{i}", lambda: load(i))) for i in range(4)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join(timeout=3.0)
+
+    assert max_active <= 2
+    assert len(cache) == 4
+
+
+def test_sealed_source_store_uses_authenticated_encryption_and_deduplicates_admission():
+    from cryptography.exceptions import InvalidTag
+
+    store = SealedSourceStore(max_entries=2, ttl_seconds=60.0)
+    text = "config system global\n    set hostname SEALED-GCM\nend\n"
+    store.put_text("fortigate", "d-1", text)
+    first_entry = store._cache._entries[("fortigate", "d-1")].value
+
+    # Identical valid admission reuses existing sealed payload without re-sealing
+    store.put_text("fortigate", "d-1", text)
+    assert store._cache._entries[("fortigate", "d-1")].value is first_entry
+
+    # Tampering with ciphertext must fail authenticated decryption
+    tampered = type(first_entry)(
+        ciphertext=bytes([first_entry.ciphertext[0] ^ 0xFF]) + first_entry.ciphertext[1:],
+        key=first_entry.key,
+        nonce=first_entry.nonce,
+    )
+    with pytest.raises(InvalidTag):
+        tampered.unseal()

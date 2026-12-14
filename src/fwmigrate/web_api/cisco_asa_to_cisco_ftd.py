@@ -2,17 +2,16 @@
 
 from functools import lru_cache
 import io
-import json
 import zipfile
 
 from flask import Response, jsonify, request, send_file
 
-from fwmigrate.collection.snapshot import parse_snapshot
 from fwmigrate.source_reporting import source_reporters
 from fwmigrate.web_support.artifact_signing import verify_envelope
 from fwmigrate.web_support.request_source import (
     _require_complete_collection,
     analyze_request_source,
+    resolve_entry_source_text,
 )
 
 
@@ -39,20 +38,22 @@ def register_cisco_asa_to_cisco_ftd_routes(app):
     }
 
     def source_entry(payload):
-        entry = analyze_request_source(payload, "cisco_asa")
+        entry = analyze_request_source(payload, "cisco_asa", use_cache=True)
         _require_complete_collection(entry)
         return entry
 
     def target_evidence(payload):
-        if payload.get("target_source") is None and not request.files.get("target_file"):
+        if (
+            payload.get("target_source") is None
+            and payload.get("target_source_digest") is None
+            and not request.files.get("target_file")
+        ):
             if payload.get("target_metadata") is not None:
                 raise ValueError("Target metadata requires a destination snapshot")
             return {}
-        entry = analyze_request_source(payload, "cisco_ftd", target=True)
+        entry = analyze_request_source(payload, "cisco_ftd", target=True, use_cache=True)
         _require_complete_collection(entry)
-        text = entry.evidence.get("source_text") if isinstance(entry.evidence, dict) else None
-        if not isinstance(text, str):
-            text = parse_snapshot(json.dumps(entry.evidence).encode("utf-8")).source_text
+        text = resolve_entry_source_text(entry)
         return {
             "target": entry.analysis,
             "target_source_text": text,

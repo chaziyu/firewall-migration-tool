@@ -1,0 +1,78 @@
+"""Architecture boundary tests for Phase 4 transport-independent application layer."""
+
+from __future__ import annotations
+
+import ast
+from importlib.util import resolve_name
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2] / "src" / "fwmigrate"
+
+
+def _imports(path: Path) -> set[str]:
+    package = ".".join(("fwmigrate", *path.parent.relative_to(ROOT).parts))
+    tree = ast.parse(path.read_text(encoding="utf-8-sig"), filename=str(path))
+    found: set[str] = set()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            for alias in node.names:
+                found.add(alias.name)
+        elif isinstance(node, ast.ImportFrom):
+            if node.level:
+                module = resolve_name("." * node.level + (node.module or ""), package)
+            else:
+                module = node.module or ""
+            if module:
+                found.add(module)
+                for alias in node.names:
+                    found.add(f"{module}.{alias.name}")
+    return found
+
+
+def _within(module: str, prefix: str) -> bool:
+    return module == prefix or module.startswith(f"{prefix}.")
+
+
+def test_application_layer_does_not_import_flask_werkzeug_click_or_web_routes():
+    forbidden = (
+        "flask",
+        "werkzeug",
+        "click",
+        "webview",
+        "fwmigrate.web",
+        "fwmigrate.web_api",
+        "fwmigrate.main",
+    )
+    violations: list[tuple[str, list[str]]] = []
+    for path in sorted((ROOT / "application").rglob("*.py")):
+        bad = sorted(mod for mod in _imports(path) if any(_within(mod, p) for p in forbidden))
+        if bad:
+            violations.append((str(path.relative_to(ROOT)), bad))
+    assert not violations, violations
+
+
+def test_application_layer_does_not_access_flask_request_or_current_app():
+    forbidden_names = {"current_app", "has_app_context", "has_request_context"}
+    violations: list[str] = []
+    for path in sorted((ROOT / "application").rglob("*.py")):
+        tree = ast.parse(path.read_text(encoding="utf-8-sig"), filename=str(path))
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Name) and node.id in forbidden_names:
+                violations.append(f"{path.relative_to(ROOT)} references {node.id}")
+    assert not violations, violations
+
+
+def test_core_processing_modules_do_not_import_web_or_cli():
+    core_layers = ("vendors", "analysis", "sanitization", "source_reporting", "extraction", "collection", "conversion")
+    forbidden = ("flask", "werkzeug", "click", "fwmigrate.web", "fwmigrate.web_api", "fwmigrate.web_support", "fwmigrate.main")
+    violations: list[tuple[str, list[str]]] = []
+    for layer in core_layers:
+        for path in sorted((ROOT / layer).rglob("*.py")):
+            rel = str(path.relative_to(ROOT))
+            layer_forbidden = forbidden
+            if layer == "conversion" and path.name == "cli.py" and path.parent.name == "application":
+                layer_forbidden = tuple(item for item in forbidden if item != "click")
+            bad = sorted(mod for mod in _imports(path) if any(_within(mod, p) for p in layer_forbidden))
+            if bad:
+                violations.append((rel, bad))
+    assert not violations, violations

@@ -189,3 +189,45 @@ test('compact plan client derives aliases from one signed artifact and preserves
   assert.equal(result.support_guidance, artifact.report.review.support_guidance)
   assert.equal(await (await downloadCommands(result)).text(), artifact.commands.join('\n'))
 })
+
+
+test('postMigrationJson sends source and target digests, rehydrates on 410, and rejects stale reset responses', async (context) => {
+  const { postMigrationJson, rememberSourceDigest, resetSourceSessionState } = await import('../src/api/client.ts')
+  resetSourceSessionState()
+  const source = { vendor: 'fortigate', source_text: 'fg', source_name: 'fg.conf' }
+  const target = { vendor: 'palo_alto', source_text: 'pa', source_name: 'pa.xml' }
+  const sourceDigest = 'a'.repeat(64)
+  const targetDigest = 'b'.repeat(64)
+  rememberSourceDigest(source, sourceDigest)
+  rememberSourceDigest(target, targetDigest)
+
+  const bodies = []
+  let call = 0
+  context.mock.method(globalThis, 'fetch', async (_url, init) => {
+    call += 1
+    bodies.push(JSON.parse(init.body))
+    if (call === 1) {
+      return new Response(JSON.stringify({ success: false, error: 'expired', error_code: 'source_expired' }), { status: 410 })
+    }
+    return new Response(JSON.stringify({ success: true, source_digest: 'c'.repeat(64) }), { status: 200 })
+  })
+
+  const res = await postMigrationJson('/api/migration/design/prepare', source, { options: {} }, { targetSource: target })
+  assert.equal(res.success, true)
+  assert.equal(bodies.length, 2)
+  assert.equal(bodies[0].source_digest, sourceDigest)
+  assert.equal(bodies[0].target_source_digest, targetDigest)
+  assert.equal(bodies[0].source, undefined)
+  assert.equal(bodies[1].source.source_text, 'fg')
+  assert.equal(bodies[1].target_source.source_text, 'pa')
+
+  // Stale response after session reset must be rejected with AbortError
+  context.mock.method(globalThis, 'fetch', async () => {
+    resetSourceSessionState()
+    return new Response(JSON.stringify({ success: true }), { status: 200 })
+  })
+  await assert.rejects(
+    postMigrationJson('/api/migration/design/prepare', source, {}),
+    { name: 'AbortError' },
+  )
+})

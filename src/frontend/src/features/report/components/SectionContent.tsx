@@ -1,0 +1,251 @@
+import type { SourcePreviewData, SslToIpsecResponse } from '../../source/types'
+import { PolicyLookupPanel } from '../PolicyLookupPanel'
+import { ReportDetails } from '../ReportDetails'
+import { RouteLookupPanel } from '../RouteLookupPanel'
+import { SdwanView } from '../SdwanView'
+import { SingletonPropertyGrid } from '../SingletonPropertyGrid'
+import { SourceRowsTable } from '../SourceRowsTable'
+import { SslToIpsecPanel } from '../SslToIpsecPanel'
+import { ValidationReport } from '../ValidationFindingsView'
+import { VpnInspectorView } from '../VpnInspectorView'
+import { ErrorBanner } from '../../../components/common/ErrorBanner'
+import { LoadingState } from '../../../components/common/LoadingState'
+import type { ReportRow } from '../reportPresentation'
+import type { Finding } from '../types'
+import { ReportFilters } from './ReportFilters'
+
+interface SectionContentProps {
+  data: SourcePreviewData
+  activeSection: string
+  activeObjectSection: string
+  sectionsData: ReportRow
+  supportsDiagnosticTools: boolean
+  supportsJuniperRouteLookup: boolean
+  supportsSecurityAudit: boolean
+  matchingSslToIpsecData: SslToIpsecResponse | null
+  onSslToIpsecLoaded: (vdomKey: string, res: SslToIpsecResponse) => void
+  awaitingSection: boolean
+  activeSectionError: Finding[] | string | undefined
+  onRetrySection: () => void
+  setSourceSection: (value: string, section?: string) => void
+  scopes: string[]
+  effectiveScope: string
+  scope: string
+  onScopeChange: (value: string) => void
+  subsectionRows: Finding[]
+  filteredRows: Finding[]
+  isAddressSection: boolean
+  activeAddressKinds: string[]
+  onSelectedKindsChange: (kinds: string[]) => void
+  onNavigateObject: (objectId: string, section: string) => void
+  subtypeTabs: Array<{ id: string; label: string; count: number }>
+  activeSubtype: string
+  onSelectSubtype: (id: string) => void
+  isSingletonGrid: boolean
+  unifiedInterfaces: boolean
+  search: string
+  onSearchChange: (value: string) => void
+  searchCol: string
+  columns: string[]
+  allColumns: string[]
+  sortCol: string | null
+  sortAsc: boolean
+  onSort: (col: string) => void
+  onUpdateView: (change: Partial<import('../types').SectionViewState>) => void
+  onClearFilters: () => void
+  topologyParentsCount: number
+  allTopologyCollapsed: boolean
+  onToggleAllTopology: () => void
+  collapsedTopologyIds: Set<string>
+  onToggleTopology: (id: string) => void
+  wrapRows: boolean
+  onToggleWrapRows: () => void
+  currentSelected: Finding | null
+  selectedIndex: number
+  selectedGroupTarget: { name: string; vdom: string; rows: Array<{ name: string; vdom: string }> } | null
+  onNavigateUserGroup: (name: string, vdom: string) => void
+  onSelectRow: (row: Finding | null) => void
+  onClearSelection: () => void
+}
+
+export function SectionContent({
+  data,
+  activeSection,
+  activeObjectSection,
+  sectionsData,
+  supportsDiagnosticTools,
+  supportsJuniperRouteLookup,
+  supportsSecurityAudit,
+  matchingSslToIpsecData,
+  onSslToIpsecLoaded,
+  awaitingSection,
+  activeSectionError,
+  onRetrySection,
+  setSourceSection,
+  scopes,
+  effectiveScope,
+  scope,
+  onScopeChange,
+  subsectionRows,
+  filteredRows,
+  isAddressSection,
+  activeAddressKinds,
+  onSelectedKindsChange,
+  onNavigateObject,
+  subtypeTabs,
+  activeSubtype,
+  onSelectSubtype,
+  isSingletonGrid,
+  unifiedInterfaces,
+  search,
+  onSearchChange,
+  searchCol,
+  columns,
+  allColumns,
+  sortCol,
+  sortAsc,
+  onSort,
+  onUpdateView,
+  onClearFilters,
+  topologyParentsCount,
+  allTopologyCollapsed,
+  onToggleAllTopology,
+  collapsedTopologyIds,
+  onToggleTopology,
+  wrapRows,
+  onToggleWrapRows,
+  currentSelected,
+  selectedIndex,
+  selectedGroupTarget,
+  onNavigateUserGroup,
+  onSelectRow,
+  onClearSelection,
+}: SectionContentProps) {
+  return (
+    <div key={`${activeSection}:${activeObjectSection}`} className="fw-panel-enter" role="tabpanel" id={`subsection-panel-${encodeURIComponent(activeObjectSection)}`} aria-labelledby={`subsection-tab-${encodeURIComponent(activeObjectSection)}`}>
+      {activeObjectSection === 'config_warnings' ? (
+        <ValidationReport data={data} reportScope={scope} onReportScope={onScopeChange} active />
+      ) : activeObjectSection === 'policy_lookup' && supportsDiagnosticTools && data.source_evidence ? (
+        <PolicyLookupPanel
+          vendor={data.vendor ?? ''}
+          sourceEvidence={data.source_evidence}
+          sections={sectionsData}
+        />
+      ) : activeObjectSection === 'route_lookup' && (supportsDiagnosticTools || supportsJuniperRouteLookup) && data.source_evidence ? (
+        <RouteLookupPanel
+          vendor={data.vendor ?? ''}
+          sourceEvidence={data.source_evidence}
+          sections={sectionsData}
+        />
+      ) : activeObjectSection === 'ssl_to_ipsec' && supportsSecurityAudit && data.vendor === 'fortigate' && data.source_evidence ? (
+        <SslToIpsecPanel
+          vendor={data.vendor ?? ''}
+          sourceEvidence={data.source_evidence}
+          initialData={matchingSslToIpsecData}
+          onLoaded={onSslToIpsecLoaded}
+        />
+      ) : activeObjectSection === 'sdwan' && data.vendor === 'fortigate' ? (
+        <>
+          {scopes.length > 0 && (
+            <div className="report-toolbar fw-table-toolbar sdwan-scope-bar">
+              <div className="report-filter-controls">
+                <select aria-label="Filter report scope" value={effectiveScope} onChange={(event) => onScopeChange(event.target.value)}>
+                  <option value="">All scopes</option>
+                  {scopes.map((item) => <option key={item} value={item}>{item}</option>)}
+                </select>
+              </div>
+            </div>
+          )}
+          <SdwanView rows={subsectionRows} scope={effectiveScope} />
+        </>
+      ) : awaitingSection ? (
+        typeof activeSectionError === 'string' ? (
+          <>
+            <ErrorBanner message={activeSectionError} />
+            <button type="button" className="secondary-button" onClick={onRetrySection}>Retry</button>
+          </>
+        ) : <LoadingState label="Loading report rows…" />
+      ) : <>
+        {activeObjectSection === 'ssl_vpn_settings' && supportsSecurityAudit && data.vendor === 'fortigate' && (
+          <div className="fw-ssl-ipsec-callout" role="note">
+            <span>Planning a migration from SSL-VPN to Dial-up IPSec (IKEv2)?</span>
+            <button
+              type="button"
+              className="secondary-button button-compact"
+              onClick={() => setSourceSection('ssl_to_ipsec')}
+            >
+              Open SSL-to-IPSec Assistant →
+            </button>
+          </div>
+        )}
+        <ReportFilters
+          data={data}
+          activeObjectSection={activeObjectSection}
+          subsectionRows={subsectionRows}
+          filteredRows={filteredRows}
+          isAddressSection={isAddressSection}
+          activeAddressKinds={activeAddressKinds}
+          onSelectedKindsChange={onSelectedKindsChange}
+          onNavigateObject={onNavigateObject}
+          subtypeTabs={subtypeTabs}
+          activeSubtype={activeSubtype}
+          onSelectSubtype={onSelectSubtype}
+          isSingletonGrid={isSingletonGrid}
+          unifiedInterfaces={unifiedInterfaces}
+          search={search}
+          onSearchChange={onSearchChange}
+          searchCol={searchCol}
+          columns={columns}
+          allColumns={allColumns}
+          scopes={scopes}
+          effectiveScope={effectiveScope}
+          onScopeChange={onScopeChange}
+          sortCol={sortCol}
+          onUpdateView={onUpdateView}
+          onClearFilters={onClearFilters}
+          topologyParentsCount={topologyParentsCount}
+          allTopologyCollapsed={allTopologyCollapsed}
+          onToggleAllTopology={onToggleAllTopology}
+          wrapRows={wrapRows}
+          onToggleWrapRows={onToggleWrapRows}
+        />
+        {activeObjectSection === 'vpn_inspector' ? (
+          <VpnInspectorView rows={filteredRows} vendor={data.vendor} />
+        ) : isSingletonGrid ? (
+          <SingletonPropertyGrid row={filteredRows[0]} subsection={activeObjectSection} vendor={data.vendor} />
+        ) : (
+          <div className={`validation-workspace${currentSelected ? ' has-details' : ''}${unifiedInterfaces ? ' report-topology-view' : ''}`}>
+            <SourceRowsTable
+              rows={filteredRows}
+              columns={columns}
+              selected={currentSelected}
+              hasSource={subsectionRows.length > 0}
+              topology={activeObjectSection === 'interface_topology'}
+              subsection={activeObjectSection}
+              wrapRows={wrapRows}
+              sortCol={sortCol}
+              sortAsc={sortAsc}
+              onSort={onSort}
+              collapsedTopologyIds={collapsedTopologyIds}
+              onToggleTopology={onToggleTopology}
+              onSelect={onSelectRow}
+            />
+            {currentSelected && <ReportDetails
+              row={currentSelected}
+              subsection={activeObjectSection}
+              vendor={data.vendor}
+              target={selectedGroupTarget ? { label: 'User group', rows: selectedGroupTarget.rows } : undefined}
+              onNavigate={selectedGroupTarget ? () => onNavigateUserGroup(selectedGroupTarget.name, selectedGroupTarget.vdom) : undefined}
+              onNavigateObject={onNavigateObject}
+              onClose={onClearSelection}
+              previous={selectedIndex > 0 ? () => onSelectRow(filteredRows[selectedIndex - 1]) : undefined}
+              next={selectedIndex >= 0 && selectedIndex < filteredRows.length - 1 ? () => onSelectRow(filteredRows[selectedIndex + 1]) : undefined}
+            />}
+          </div>
+        )}
+      </>}
+    </div>
+  )
+}
+
+;(SectionContent as { __reportExpandable?: boolean }).__reportExpandable = true

@@ -1,0 +1,378 @@
+import {
+  FAMILY_LABELS,
+  type GenericRequirementInput,
+  type PlanItemLike,
+  type UnifiedConversionResult,
+  type UnifiedFieldRole,
+  type UnifiedMappingColumn,
+  type UnifiedMappingRow,
+  type UnifiedMatchField,
+  type UnifiedResultItem,
+  type UnifiedScopeFamily,
+} from './contracts'
+
+export function friendlyFamilyLabel(family: string): string {
+  const normalized = family.toLowerCase()
+  for (const [label, keys] of FAMILY_LABELS) {
+    if (keys.some((key) => normalized === key || normalized.includes(key))) return label
+  }
+  return family.replaceAll('_', ' ')
+}
+
+export function normalizeItemSettings(raw: unknown): Record<string, unknown> {
+  if (!raw) return {}
+  if (Array.isArray(raw)) {
+    const out: Record<string, unknown> = {}
+    for (const entry of raw) {
+      if (!Array.isArray(entry) || entry.length < 2) continue
+      const [key, vals] = entry
+      if (typeof key !== 'string') continue
+      if (Array.isArray(vals)) {
+        out[key] = vals.length === 1 ? vals[0] : vals
+      } else {
+        out[key] = vals
+      }
+    }
+    return out
+  }
+  if (typeof raw === 'object') {
+    return raw as Record<string, unknown>
+  }
+  return {}
+}
+
+export function itemFamilyKey(item: PlanItemLike): string {
+  return item.family || item.source_object_type || item.source_kind || 'other'
+}
+
+export function summarizePreparedScope(items: PlanItemLike[]): UnifiedScopeFamily[] {
+  const byLabel = new Map<string, UnifiedScopeFamily>()
+  for (const item of items) {
+    const label = friendlyFamilyLabel(itemFamilyKey(item))
+    let entry = byLabel.get(label)
+    if (!entry) {
+      entry = { family: label, label, ready: 0, needsMapping: 0, manual: 0, total: 0 }
+      byLabel.set(label, entry)
+    }
+    entry.total += 1
+    const disp = item.render_disposition ?? ''
+    const status = item.status ?? ''
+    const hasBlockers = (item.blockers?.length ?? 0) > 0 || (item.blocking_reasons?.length ?? 0) > 0
+    if (disp) {
+      if (['CREATE', 'CONFIGURE', 'REUSE'].includes(disp) && !hasBlockers) {
+        entry.ready += 1
+      } else if (['MANUAL', 'UNSUPPORTED', 'SKIP'].includes(disp)) {
+        entry.manual += 1
+      } else {
+        entry.needsMapping += 1
+      }
+    } else if (status === 'READY') {
+      entry.ready += 1
+    } else if (status === 'UNSUPPORTED') {
+      entry.manual += 1
+    } else {
+      entry.needsMapping += 1
+    }
+  }
+  return [...byLabel.values()].sort((a, b) => b.total - a.total || a.label.localeCompare(b.label))
+}
+
+export function summarizePlanItems(items: PlanItemLike[], configByItemKey?: Map<string, Record<string, unknown>>) {
+  const convertedMap = new Map<string, number>()
+  const excludedMap = new Map<string, { count: number; reason: string }>()
+  const convertedItems: UnifiedResultItem[] = []
+  const excludedItems: UnifiedResultItem[] = []
+  let convertedTotal = 0
+  let excludedCount = 0
+
+  for (const item of items) {
+    const disp = item.render_disposition ?? ''
+    const status = item.status ?? ''
+    const isIncluded = disp ? ['CREATE', 'CONFIGURE', 'REUSE'].includes(disp) : status === 'READY'
+    const familyKey = itemFamilyKey(item)
+    const label = friendlyFamilyLabel(familyKey)
+    const scope = item.source_vdom || item.source_scope || undefined
+    const targetScope = item.target_scope || item.target_vdom || item.target_vsys || undefined
+    if (isIncluded) {
+      convertedTotal += 1
+      convertedMap.set(label, (convertedMap.get(label) ?? 0) + 1)
+      const mergedAttributes: Record<string, unknown> = {
+        ...normalizeItemSettings(item.item_key ? configByItemKey?.get(item.item_key) : undefined),
+        ...normalizeItemSettings(item.configuration),
+        ...normalizeItemSettings(item.settings),
+      }
+      if (targetScope && mergedAttributes.target_scope === undefined && mergedAttributes.target_vsys === undefined && mergedAttributes.target_vdom === undefined) {
+        mergedAttributes.target_scope = targetScope
+      }
+      convertedItems.push({
+        category: label,
+        family: familyKey,
+        sourceName: item.source_name || '—',
+        targetName: item.target_name || item.source_name || '—',
+        scope,
+        disposition: disp || item.operation || 'CREATE',
+        detail: targetScope ? `Scope: ${targetScope}` : '',
+        attributes: Object.keys(mergedAttributes).length > 0 ? mergedAttributes : undefined,
+        commands: Array.isArray(item.commands) ? item.commands : undefined,
+      })
+    } else {
+      excludedCount += 1
+      const reasonText =
+        item.blockers?.[0]
+        || item.blocking_reasons?.[0]
+        || item.reasons?.[0]
+        || item.warnings?.[0]
+        || item.reason
+        || (item.export_category ? item.export_category.toLowerCase().replaceAll('_', ' ') : '')
+        || (disp === 'BLOCK' ? 'Unsupported or blocked dependency' : 'Requires manual configuration')
+      const existing = excludedMap.get(label)
+      if (existing) existing.count += 1
+      else excludedMap.set(label, { count: 1, reason: reasonText })
+      excludedItems.push({
+        category: label,
+        family: familyKey,
+        sourceName: item.source_name || '—',
+        targetName: item.target_name || '—',
+        scope,
+        disposition: disp || status || 'MANUAL',
+        detail: reasonText,
+      })
+    }
+  }
+
+  return {
+    convertedFamilies: [...convertedMap.entries()].map(([label, count]) => ({ family: label, label, count })),
+    convertedItems,
+    convertedTotal,
+    excludedCount,
+    excludedReasons: [...excludedMap.entries()].map(([label, info]) => ({ label, count: info.count, reason: info.reason })),
+    excludedItems,
+  }
+}
+
+export function resolveSimpleStatus(planStatus: string | undefined, convertedTotal: number, excludedCount: number): UnifiedConversionResult['status'] {
+  if (planStatus === 'READY_NO_CHANGES' || (convertedTotal === 0 && excludedCount === 0)) return 'NO_CHANGES'
+  if (excludedCount > 0 || (planStatus && !['READY', 'READY_NO_CHANGES'].includes(planStatus))) return 'PARTIAL'
+  return 'READY'
+}
+
+export function statusLabelFor(status: UnifiedConversionResult['status']): string {
+  if (status === 'NO_CHANGES') return 'No changes needed'
+  if (status === 'PARTIAL') return 'Converted (partial — manual items excluded)'
+  return 'Converted successfully'
+}
+
+function applyNestedOption(target: Record<string, unknown>, path: string, value: string) {
+  const parts = path.split('.')
+  let cursor: Record<string, unknown> = target
+  for (let i = 0; i < parts.length - 1; i++) {
+    const key = parts[i]
+    const next = cursor[key]
+    if (typeof next !== 'object' || next === null || Array.isArray(next)) {
+      cursor[key] = {}
+    }
+    cursor = cursor[key] as Record<string, unknown>
+  }
+  const leaf = parts[parts.length - 1]
+  if (leaf === 'security_level' || leaf === 'unit') {
+    const num = Number(value)
+    cursor[leaf] = Number.isFinite(num) ? num : value
+  } else {
+    cursor[leaf] = value
+  }
+}
+
+export function buildOptionsFromValues(base: Record<string, unknown>, values: Record<string, string>): Record<string, unknown> {
+  const clone = JSON.parse(JSON.stringify(base)) as Record<string, unknown>
+  for (const [key, value] of Object.entries(values)) {
+    const trimmed = value.trim()
+    if (!trimmed) continue
+    applyNestedOption(clone, key, trimmed)
+  }
+  return clone
+}
+
+const ROLE_COLUMN_ORDER: Array<{ role: UnifiedFieldRole; label: string }> = [
+  { role: 'target_interface', label: 'Target Interface' },
+  { role: 'unit', label: 'Unit' },
+  { role: 'target_zone', label: 'Target Zone' },
+  { role: 'nameif', label: 'Nameif' },
+  { role: 'security_level', label: 'Security Level' },
+  { role: 'value', label: 'Target Value' },
+]
+
+export function groupUnifiedFields(fields: UnifiedMatchField[]): {
+  globalFields: UnifiedMatchField[]
+  mappingColumns: UnifiedMappingColumn[]
+  mappingRows: UnifiedMappingRow[]
+} {
+  const globalFields: UnifiedMatchField[] = []
+  const rowMap = new Map<string, UnifiedMappingRow>()
+  const presentRoles = new Set<UnifiedFieldRole>()
+
+  for (const field of fields) {
+    if (field.groupKind !== 'mapping') {
+      globalFields.push(field)
+      continue
+    }
+    const sourceName = field.sourceName || field.label.split('(')[0].trim() || field.key
+    const rowId = `${field.scope ?? ''}::${sourceName}`
+    let row = rowMap.get(rowId)
+    if (!row) {
+      row = { id: rowId, sourceName, scope: field.scope, fields: {} }
+      rowMap.set(rowId, row)
+    }
+    const role: UnifiedFieldRole = field.fieldRole ?? 'value'
+    if (row.fields[role]) {
+      // Avoid overwriting an already-occupied slot in the same row by falling back to a separate row.
+      const fallbackId = `${rowId}::${field.key}`
+      rowMap.set(fallbackId, {
+        id: fallbackId,
+        sourceName,
+        scope: field.scope,
+        fields: { [role]: field },
+      })
+    } else {
+      row.fields[role] = field
+    }
+    presentRoles.add(role)
+  }
+
+  const mappingColumns = ROLE_COLUMN_ORDER.filter((col) => presentRoles.has(col.role))
+  return {
+    globalFields,
+    mappingColumns,
+    mappingRows: [...rowMap.values()],
+  }
+}
+
+export function detectFieldRole(key: string, targetField?: string, label?: string): UnifiedFieldRole {
+  const tf = (targetField ?? '').toLowerCase()
+  const keyLower = key.toLowerCase()
+  const labelLower = (label ?? '').toLowerCase()
+
+  if (tf === 'unit' || keyLower.endsWith('.unit') || keyLower === 'unit') return 'unit'
+  if (tf === 'security_level' || keyLower.endsWith('.security_level') || keyLower === 'security_level') {
+    return 'security_level'
+  }
+  if (tf === 'nameif' || keyLower.endsWith('.nameif') || keyLower === 'nameif') return 'nameif'
+  if (
+    tf === 'target_zone'
+    || tf === 'zone'
+    || keyLower.endsWith(':target_zone')
+    || keyLower.endsWith('.target_zone')
+    || keyLower.endsWith('.zone')
+    || keyLower.startsWith('zones.')
+    || keyLower.startsWith('zone_mapping.')
+    || keyLower.startsWith('interface_zones.')
+    || keyLower.includes('target_zone')
+    || labelLower.includes('zone')
+  ) {
+    return 'target_zone'
+  }
+  if (
+    tf === 'target_interface'
+    || tf === 'interface'
+    || keyLower.endsWith(':target_interface')
+    || keyLower.endsWith('.target_interface')
+    || keyLower.endsWith('.interface')
+    || keyLower.startsWith('interfaces.')
+    || keyLower.startsWith('interface_mapping.')
+    || keyLower.includes('target_interface')
+    || labelLower.includes('interface')
+  ) {
+    return 'target_interface'
+  }
+  return 'value'
+}
+
+export function isMappingField(key: string, sourceKind?: string | null): boolean {
+  const kindLower = (sourceKind ?? '').toLowerCase()
+  const keyLower = key.toLowerCase()
+  if (kindLower === 'interface' || kindLower === 'zone' || kindLower === 'interfaces' || kindLower === 'zones') {
+    return true
+  }
+  if (
+    keyLower.startsWith('interfaces.')
+    || keyLower.startsWith('interface_mapping.')
+    || keyLower.startsWith('zones.')
+    || keyLower.startsWith('zone_mapping.')
+    || keyLower.startsWith('interface_zones.')
+  ) {
+    return true
+  }
+  return false
+}
+
+export function sourceNameFromKey(key: string, role: UnifiedFieldRole): string | undefined {
+  if (key.startsWith('interface_mapping.')) return key.slice('interface_mapping.'.length)
+  if (key.startsWith('zone_mapping.')) return key.slice('zone_mapping.'.length)
+  const parts = key.split('.')
+  if (parts.length < 2) return undefined
+  if (role === 'nameif' || role === 'security_level' || role === 'unit') {
+    return parts.length >= 3 ? parts[parts.length - 2] : parts[1]
+  }
+  if (parts[0] === 'interfaces' || parts[0] === 'zones' || parts[0] === 'interface_zones') {
+    return parts[parts.length - 1] === 'interface' || parts[parts.length - 1] === 'target_interface' || parts[parts.length - 1] === 'zone'
+      ? parts[parts.length - 2]
+      : parts.slice(1).join('.')
+  }
+  return undefined
+}
+
+export function extractGenericRequirements(
+  reqs: GenericRequirementInput[] | undefined,
+  existingValues: Record<string, string>,
+): UnifiedMatchField[] {
+  if (!Array.isArray(reqs)) return []
+  return reqs
+    .filter((req) => {
+      const val = existingValues[req.key] ?? req.value
+      return val === null || val === undefined || String(val).trim() === ''
+    })
+    .map((req) => {
+      const label = req.label || req.source_name || req.key
+      const role = detectFieldRole(req.key, req.target_field, label)
+      const groupKind: 'global' | 'mapping' = isMappingField(req.key, req.source_kind) ? 'mapping' : 'global'
+      const sourceName = req.source_name || (groupKind === 'mapping' ? sourceNameFromKey(req.key, role) : undefined)
+      return {
+        key: req.key,
+        label,
+        scope: req.source_vdom || undefined,
+        value: existingValues[req.key] ?? '',
+        choices: req.choices?.length ? req.choices : undefined,
+        groupKind,
+        sourceName,
+        fieldRole: role,
+      }
+    })
+}
+
+export function expandGenericDispositionSelection(
+  items: Array<{ key: string; dependencies: string[]; render_disposition: string; blockers?: string[]; approval_group?: string | null }>,
+): string[] {
+  const byKey = new Map(items.map((item) => [item.key, item]))
+  const groups = new Map<string, string[]>()
+  for (const item of items) {
+    if (item.approval_group) groups.set(item.approval_group, [...(groups.get(item.approval_group) ?? []), item.key])
+  }
+  const eligible = new Set<string>()
+  const visiting = new Set<string>()
+  const add = (key: string): boolean => {
+    if (eligible.has(key)) return true
+    if (visiting.has(key)) return false
+    const item = byKey.get(key)
+    if (!item || !['CREATE', 'CONFIGURE', 'REUSE'].includes(item.render_disposition) || (item.blockers?.length ?? 0) > 0) return false
+    visiting.add(key)
+    const depsOk = item.dependencies.every(add)
+    visiting.delete(key)
+    if (!depsOk) return false
+    eligible.add(key)
+    if (item.approval_group) {
+      for (const sibling of groups.get(item.approval_group) ?? []) add(sibling)
+    }
+    return true
+  }
+  for (const item of items) add(item.key)
+  return items.filter((item) => eligible.has(item.key)).map((item) => item.key)
+}

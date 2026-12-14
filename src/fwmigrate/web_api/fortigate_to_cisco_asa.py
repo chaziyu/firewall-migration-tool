@@ -2,15 +2,17 @@
 
 from functools import lru_cache
 import io
-import json
 import zipfile
 
 from flask import Response, jsonify, request, send_file
 
-from fwmigrate.collection.snapshot import parse_snapshot
 from fwmigrate.source_reporting import source_reporters
 from fwmigrate.web_support.artifact_signing import verify_envelope
-from fwmigrate.web_support.request_source import analyze_request_source, _require_complete_collection
+from fwmigrate.web_support.request_source import (
+    _require_complete_collection,
+    analyze_request_source,
+    resolve_entry_source_text,
+)
 
 
 @lru_cache(maxsize=1)
@@ -24,13 +26,15 @@ def register_fortigate_to_cisco_asa_routes(app):
     prefix = "/api/migration/fortigate_to_cisco_asa"
 
     def target_source(payload):
-        if payload.get("target_source") is None and not request.files.get("target_file"):
+        if (
+            payload.get("target_source") is None
+            and payload.get("target_source_digest") is None
+            and not request.files.get("target_file")
+        ):
             return None, None, None
-        entry = analyze_request_source(payload, "cisco_asa", target=True)
+        entry = analyze_request_source(payload, "cisco_asa", target=True, use_cache=True)
         _require_complete_collection(entry)
-        text = entry.evidence.get("source_text") if isinstance(entry.evidence, dict) else None
-        if not isinstance(text, str):
-            text = parse_snapshot(json.dumps(entry.evidence).encode("utf-8")).source_text
+        text = resolve_entry_source_text(entry)
         return entry.analysis, text, payload.get("target_metadata")
 
     def handle(action):
@@ -48,7 +52,7 @@ def register_fortigate_to_cisco_asa_routes(app):
                 if action == "commands":
                     return Response(command_bytes, mimetype="text/plain",
                                     headers={"Content-Disposition": 'attachment; filename="asa_config.cfg"'})
-                entry = analyze_request_source(payload, "fortigate")
+                entry = analyze_request_source(payload, "fortigate", use_cache=True)
                 _require_complete_collection(entry)
                 if entry.source_digest != artifact["source_digest"]:
                     raise ValueError("Bundle source differs from the approved artifact")
@@ -63,7 +67,7 @@ def register_fortigate_to_cisco_asa_routes(app):
                 return send_file(bundle, mimetype="application/zip", as_attachment=True,
                                  download_name="migration_fortigate_to_cisco_asa.zip")
 
-            entry = analyze_request_source(payload, "fortigate")
+            entry = analyze_request_source(payload, "fortigate", use_cache=True)
             _require_complete_collection(entry)
             if action == "decisions/import":
                 return jsonify({"success": True, "options": app_mod.import_decisions(payload.get("document"), entry.source_digest)})

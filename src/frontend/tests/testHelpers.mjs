@@ -45,7 +45,13 @@ export function loadCjs(relPath, resolve, { append = '' } = {}) {
 
 export function nodes(node) {
   if (Array.isArray(node)) return node.flatMap(nodes)
-  return node && typeof node === 'object' ? [node, ...nodes(node.props?.children)] : []
+  if (node && typeof node === 'object') {
+    if (typeof node.type === 'function' && (node.type.__reportExpandable || node.type.__tsfExpandable)) {
+      return [node, ...nodes(node.type(node.props))]
+    }
+    return [node, ...nodes(node.props?.children)]
+  }
+  return []
 }
 
 export function createHookHarness() {
@@ -120,10 +126,14 @@ export function createSourceReportMocks(hooks, overrides = {}) {
     '../../api/client': {},
     '../migration/pairApi': {},
   })
+  const useVirtualRows = loadCjs('../src/components/common/useVirtualRows.ts', {
+    react: hooks,
+  }).useVirtualRows
   const DataTable = loadCjs('../src/components/common/DataTable.tsx', {
     react: hooks,
     'react/jsx-runtime': jsxRuntime,
     './DataTable.module.css': new Proxy({}, { get: (_t, prop) => String(prop) }),
+    './useVirtualRows': { useVirtualRows },
   }).DataTable
   const KeyValueGrid = loadCjs('../src/components/common/KeyValueGrid.tsx', {
     react: hooks,
@@ -156,37 +166,64 @@ export function createSourceReportMocks(hooks, overrides = {}) {
     './objectTypes': objectTypes,
     './ObjectExplorer.module.css': objectStyles,
   }).ObjectFilterBar
-  return {
+  const reportTypes = loadCjs('../src/features/report/types.ts', {})
+  const baseMocks = {
     react: hooks,
     'react/jsx-runtime': jsxRuntime,
     './reportPresentation': presentation,
+    '../reportPresentation': presentation,
+    './types': reportTypes,
+    '../types': reportTypes,
     './ConfigDiffPanel': { ConfigDiffPanel: 'ConfigDiffPanel' },
+    '../ConfigDiffPanel': { ConfigDiffPanel: 'ConfigDiffPanel' },
     './PacketTracePanel': { PacketTracePanel: 'PacketTracePanel' },
+    '../PacketTracePanel': { PacketTracePanel: 'PacketTracePanel' },
     './PmLookupPanel': { PmLookupPanel: 'PmLookupPanel' },
     './PolicyLookupPanel': { PolicyLookupPanel: 'PolicyLookupPanel' },
-    './ReportDetails': {},
+    '../PolicyLookupPanel': { PolicyLookupPanel: 'PolicyLookupPanel' },
+    './ReportDetails': overrides['./ReportDetails'] ?? {},
+    '../ReportDetails': overrides['./ReportDetails'] ?? {},
     './RouteLookupPanel': { RouteLookupPanel: 'RouteLookupPanel' },
+    '../RouteLookupPanel': { RouteLookupPanel: 'RouteLookupPanel' },
     './ExcelExportControls': {},
     './LifecycleCard': { isLifecycleCardData: () => false, LifecycleCard: 'LifecycleCard' },
+    '../LifecycleCard': { isLifecycleCardData: () => false, LifecycleCard: 'LifecycleCard' },
     './WhereUsedPanel': { WhereUsedPanel: 'WhereUsedPanel' },
     './SdwanView': { SdwanView: 'SdwanView' },
+    '../SdwanView': { SdwanView: 'SdwanView' },
     './SourceRowsTable': { SourceRowsTable },
+    '../SourceRowsTable': { SourceRowsTable },
     './objects/objectTypes': objectTypes,
+    '../objects/objectTypes': objectTypes,
     './objects/ObjectFilterBar': { ObjectFilterBar },
+    '../objects/ObjectFilterBar': { ObjectFilterBar },
     './objects/ObjectAnalysisPanel': { ObjectAnalysisPanel: 'ObjectAnalysisPanel' },
+    '../objects/ObjectAnalysisPanel': { ObjectAnalysisPanel: 'ObjectAnalysisPanel' },
     './ValidationFindingsView': validationModule,
+    '../ValidationFindingsView': validationModule,
     './VpnInspectorView': { VpnInspectorView: 'VpnInspectorView' },
+    '../VpnInspectorView': { VpnInspectorView: 'VpnInspectorView' },
     './SecurityAuditPanel': { PublicExposureCard: 'PublicExposureCard', SecurityAuditPanel: 'SecurityAuditPanel' },
+    '../SecurityAuditPanel': { PublicExposureCard: 'PublicExposureCard', SecurityAuditPanel: 'SecurityAuditPanel' },
     './SingletonPropertyGrid': { SingletonPropertyGrid },
+    '../SingletonPropertyGrid': { SingletonPropertyGrid },
     './SslToIpsecPanel': { SslToIpsecPanel: 'SslToIpsecPanel' },
+    '../SslToIpsecPanel': { SslToIpsecPanel: 'SslToIpsecPanel' },
     '../migration/UnifiedMigrationWorkflow': { UnifiedMigrationWorkflow: 'UnifiedMigrationWorkflow' },
+    '../../migration/UnifiedMigrationWorkflow': { UnifiedMigrationWorkflow: 'UnifiedMigrationWorkflow' },
     '../sanitizer/ConfigurationSanitizerPanel': { ConfigurationSanitizerPanel: 'ConfigurationSanitizerPanel' },
     '../../components/common/DataTable': { DataTable },
     '../../components/common/tabKeyboard': {},
+    '../../../components/common/tabKeyboard': overrides['../../components/common/tabKeyboard'] ?? {},
     '../../components/common/ErrorBanner': {},
+    '../../../components/common/ErrorBanner': overrides['../../components/common/ErrorBanner'] ?? {},
     '../../components/common/LoadingState': {},
+    '../../../components/common/LoadingState': overrides['../../components/common/LoadingState'] ?? {},
     '../../components/common/Toast': { Toast: 'Toast' },
     '../../context/useWorkspace': { useWorkspaceOptional: () => null },
+    '../../../context/useWorkspace': overrides['../../context/useWorkspace'] ?? { useWorkspaceOptional: () => null },
+    '../../../storage/preferencesStore': { resetPreference: async () => true, updatePreferences: async () => true },
+    '../../../storage/useUserPreferences': { useUserPreferences: () => ({ report_columns: {} }) },
     ...overrides,
     '../source/sourceApi': {
       getEvidenceIdentity,
@@ -194,16 +231,44 @@ export function createSourceReportMocks(hooks, overrides = {}) {
       fetchSecurityAudit: async () => null,
       ...overrides['../source/sourceApi'],
     },
+    '../../source/sourceApi': {
+      getEvidenceIdentity,
+      fetchObjectAnalysis: async () => ({ results: [] }),
+      fetchSecurityAudit: async () => null,
+      ...overrides['../source/sourceApi'],
+    },
+  }
+  const useReportFiltersMod = loadCjs('../src/features/report/hooks/useReportFilters.ts', baseMocks)
+  const useReportSectionsMod = loadCjs('../src/features/report/hooks/useReportSections.ts', baseMocks)
+  const useReportSelectionMod = loadCjs('../src/features/report/hooks/useReportSelection.ts', baseMocks)
+  const ReportFiltersMod = loadCjs('../src/features/report/components/ReportFilters.tsx', baseMocks)
+  const OverviewSectionMod = loadCjs('../src/features/report/components/OverviewSection.tsx', baseMocks)
+  const SectionNavigationMod = loadCjs('../src/features/report/components/SectionNavigation.tsx', baseMocks)
+  const SectionContentMod = loadCjs('../src/features/report/components/SectionContent.tsx', {
+    ...baseMocks,
+    './ReportFilters': ReportFiltersMod,
+  })
+  return {
+    ...baseMocks,
+    './hooks/useReportFilters': useReportFiltersMod,
+    './hooks/useReportSections': useReportSectionsMod,
+    './hooks/useReportSelection': useReportSelectionMod,
+    './components/OverviewSection': OverviewSectionMod,
+    './components/SectionNavigation': SectionNavigationMod,
+    './components/ReportFilters': ReportFiltersMod,
+    './components/SectionContent': SectionContentMod,
   }
 }
 
 export function loadSourceReport(hooks, { overrides = {}, extraExports = [] } = {}) {
   const mocks = createSourceReportMocks(hooks, overrides)
   const validationMod = mocks['./ValidationFindingsView'] ?? {}
+  const sourceRowsMod = mocks['./SourceRowsTable'] ?? {}
   const fromValidation = {}
   const remaining = []
   for (const name of extraExports) {
     if (name in validationMod) fromValidation[name] = validationMod[name]
+    else if (name in sourceRowsMod) fromValidation[name] = sourceRowsMod[name]
     else remaining.push(name)
   }
   const append = remaining.length ? `export { ${remaining.join(', ')} }` : ''

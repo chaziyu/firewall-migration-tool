@@ -15,6 +15,10 @@ from fwmigrate.conversion.fortigate_to_palo_alto import (
 from fwmigrate.conversion.fortigate_to_palo_alto.rendering.renderer import PANSetRenderer
 from fwmigrate.conversion.fortigate_to_palo_alto.target.target_suggestions import target_devices
 from fwmigrate.conversion.palo_alto_to_fortigate.application import run_migration_pipeline as run_reverse_pipeline, write_files as write_reverse_files
+from fwmigrate.application.dependencies import ApplicationDependencies
+from fwmigrate.application.errors import ApplicationError
+from fwmigrate.application.migration.design import MigrationDesignService
+from fwmigrate.application.migration.execution import MigrationExecutionService
 from fwmigrate.collection.snapshot import sanitize_source
 
 register_builtin_source_reporters()
@@ -37,9 +41,13 @@ def vendors():
         )
 
     click.echo("\n--- Migration Planning Pairs (Offline Export) ---")
+    deps = ApplicationDependencies(
+        source_reporters=source_reporters,
+        migration_workflows=migration_workflows,
+    )
     grouped: dict[str, list[str]] = {}
-    for w in migration_workflows.list():
-        grouped.setdefault(w.source_vendor, []).append(w.target_vendor)
+    for w in MigrationDesignService(deps).list_pairs():
+        grouped.setdefault(w["source_vendor"], []).append(w["target_vendor"])
     for src, targets in grouped.items():
         click.echo(f"  • {src:<15} -> {', '.join(targets)}")
 
@@ -66,29 +74,27 @@ def migrate(ctx, input, output, source_vendor, target_vendor, zone_map, target_c
     """Plan and render a supported directional migration pair."""
     pair = (source_vendor.casefold(), target_vendor.casefold())
     if pair not in {("fortigate", "palo_alto"), ("palo_alto", "fortigate")}:
-        try:
-            workflow = migration_workflows.get(source_vendor, target_vendor)
-        except KeyError as exc:
-            raise click.ClickException("Migration pair is not implemented") from exc
         explicit_pan_options = any(
             ctx.get_parameter_source(name).name != "DEFAULT"
             for name in ("target_device", "target_intent", "automation_mode")
         )
-        if explicit_pan_options:
-            raise click.ClickException("--target-device, --target-intent and --automation-mode are PAN-OS-specific options")
-        if not workflow.export_available or workflow.cli_application is None:
-            raise click.ClickException("Migration pair is registered but its CLI export is not available")
-        if format not in workflow.supported_formats:
-            raise click.ClickException(
-                f"Use --format {' or '.join(workflow.supported_formats)} for {workflow.source_vendor} -> {workflow.target_vendor}"
-            )
-        workflow.cli_application(
-            input_path=input,
-            output_path=output,
-            format=format,
-            mapping_path=zone_map,
-            target_config_path=target_config,
+        deps = ApplicationDependencies(
+            source_reporters=source_reporters,
+            migration_workflows=migration_workflows,
         )
+        try:
+            MigrationExecutionService(deps).run_cli_pair(
+                source_vendor=source_vendor,
+                target_vendor=target_vendor,
+                input_path=input,
+                output_path=output,
+                zone_map_path=zone_map,
+                target_config_path=target_config,
+                output_format=format,
+                explicit_pan_options=explicit_pan_options,
+            )
+        except ApplicationError as exc:
+            raise click.ClickException(str(exc)) from exc
         return
     if format != ("cli" if pair[0] == "palo_alto" else "set"):
         raise click.ClickException("Use --format cli for FortiGate output or --format set for PAN-OS output")

@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState, type PointerEvent } from 'react'
-import { buildColorTheme, COLOR_STORAGE_KEY, CUSTOM_COLOR_PROPERTIES, DEFAULT_COLOR, hexToHsv, hsvToHex, normalizeHex, type HsvColor, type ThemeMode } from '../../styles/themeColor'
+import { buildColorTheme, CUSTOM_COLOR_PROPERTIES, DEFAULT_COLOR, hexToHsv, hsvToHex, normalizeHex, type HsvColor, type ThemeMode } from '../../styles/themeColor'
+import { resetPreference, updatePreferences } from '../../storage/preferencesStore'
+import { useUserPreferences } from '../../storage/useUserPreferences'
 
 const presets = [
   { name: 'Blue', color: null },
@@ -12,11 +14,10 @@ const presets = [
 
 export function ThemeColorPicker({ theme }: { theme: ThemeMode }) {
   const details = useRef<HTMLDetailsElement>(null)
+  const userPreferences = useUserPreferences()
   const [color, setColor] = useState<HsvColor | null>(() => {
-    try {
-      const saved = normalizeHex(localStorage.getItem(COLOR_STORAGE_KEY))
-      return saved ? hexToHsv(saved) : null
-    } catch { return null }
+    const saved = normalizeHex(userPreferences.theme_color)
+    return saved ? hexToHsv(saved) : null
   })
   const [hexDraft, setHexDraft] = useState<string | null>(null)
   const selected = color ?? hexToHsv(DEFAULT_COLOR)
@@ -32,11 +33,9 @@ export function ThemeColorPicker({ theme }: { theme: ThemeMode }) {
       if (properties) root.style.setProperty(property, properties[property])
       else root.style.removeProperty(property)
     }
-    try {
-      if (customHex) localStorage.setItem(COLOR_STORAGE_KEY, customHex)
-      else localStorage.removeItem(COLOR_STORAGE_KEY)
-    } catch { /* The chosen color still works when storage is unavailable. */ }
-  }, [customHex, theme])
+    if (customHex && customHex !== userPreferences.theme_color) void updatePreferences({ theme_color: customHex })
+    else if (!customHex && userPreferences.theme_color) void resetPreference('theme_color')
+  }, [customHex, theme, userPreferences.theme_color])
 
   useEffect(() => {
     const closeOutside = (event: globalThis.PointerEvent) => {

@@ -2,12 +2,13 @@ import {
   useCallback,
   useEffect,
   useMemo,
+  useRef,
   useState,
   type ReactNode,
 } from 'react'
 import { apiFetch } from '../api/client'
 import { markStartupMilestone } from '../utils/startupTelemetry.js'
-import { notifyDesktopBackendReady } from '../utils/desktop'
+import { notifyDesktopBackendReady, subscribeToDesktopReset } from '../platform/desktop/lifecycle'
 import {
   getCapabilityRetryDelay,
   MAX_CAPABILITY_RETRIES,
@@ -17,9 +18,10 @@ import {
 import type { WorkspaceTopbarActions } from '../components/layout/PageHeader'
 import type { SidebarWorkspaceMeta, WorkspaceMode } from '../components/layout/Sidebar'
 import { clearWorkspace, workspaceExpired } from '../storage/workspaceStore'
+import { preferences, updatePreferences } from '../storage/preferencesStore'
+import { useUserPreferences } from '../storage/useUserPreferences'
 import {
   buildColorTheme,
-  COLOR_STORAGE_KEY,
   CUSTOM_COLOR_PROPERTIES,
   normalizeHex,
 } from '../styles/themeColor'
@@ -42,14 +44,9 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
   const [workspaceActions, setWorkspaceActions] = useState<WorkspaceTopbarActions | null>(null)
   const [sidebarSlot, setSidebarSlot] = useState<SidebarSlot | null>(null)
   const [activeMode, setActiveMode] = useState<WorkspaceMode>('report')
+  const userPreferences = useUserPreferences()
   const [selectedReportSection, setSelectedReportSection] = useState<{ section: string; seq: number } | null>(null)
-  const [theme, setTheme] = useState<'light' | 'dark'>(() => {
-    try {
-      return localStorage.getItem('fwmigrate-theme') === 'dark' ? 'dark' : 'light'
-    } catch {
-      return 'light'
-    }
-  })
+  const [theme, setTheme] = useState<'light' | 'dark'>(() => preferences().theme ?? 'light')
 
   useEffect(() => {
     const controller = new AbortController()
@@ -138,26 +135,18 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
     root.dataset.theme = theme
     const colorScheme = document.querySelector<HTMLMetaElement>('meta[name="color-scheme"]')
     if (colorScheme) colorScheme.content = theme
-    try {
-      localStorage.setItem('fwmigrate-theme', theme)
-    } catch {
-      /* Theme remains active for this page. */
-    }
-    let savedHex: string | null
-    try {
-      savedHex = normalizeHex(localStorage.getItem(COLOR_STORAGE_KEY))
-    } catch {
-      savedHex = null
-    }
+    const savedHex = normalizeHex(userPreferences.theme_color)
     const properties = savedHex ? buildColorTheme(savedHex, theme) : null
     for (const property of CUSTOM_COLOR_PROPERTIES) {
       if (properties) root.style.setProperty(property, properties[property])
       else root.style.removeProperty(property)
     }
-  }, [theme])
+  }, [theme, userPreferences.theme_color])
 
+  const resettingRef = useRef(false)
   const newWorkspace = useCallback(async () => {
-    if (resetting) return
+    if (resettingRef.current) return
+    resettingRef.current = true
     setResetting(true)
     setWorkspaceError(null)
     setWorkspaceMeta(null)
@@ -174,30 +163,14 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
     } catch (cause) {
       setWorkspaceError(`Could not clear browser workspace: ${String(cause)}`)
     } finally {
+      resettingRef.current = false
       setResetting(false)
     }
-  }, [resetting])
+  }, [])
 
-  useEffect(() => {
-    const webview = (
-      window as unknown as {
-        chrome?: {
-          webview?: {
-            addEventListener?: (type: string, listener: (event: { data?: unknown }) => void) => void
-            removeEventListener?: (type: string, listener: (event: { data?: unknown }) => void) => void
-          }
-        }
-      }
-    ).chrome?.webview
-    if (!webview?.addEventListener || !webview?.removeEventListener) return
-    const onMessage = (event: { data?: unknown }) => {
-      if (event?.data === 'reset-workspace') {
-        void newWorkspace()
-      }
-    }
-    webview.addEventListener('message', onMessage)
-    return () => webview.removeEventListener?.('message', onMessage)
-  }, [newWorkspace])
+  useEffect(() => subscribeToDesktopReset(() => {
+    void newWorkspace()
+  }), [newWorkspace])
 
   useEffect(() => {
     const timer = window.setInterval(() => {
@@ -211,7 +184,11 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
   }, [])
 
   const toggleTheme = useCallback(() => {
-    setTheme((current) => (current === 'light' ? 'dark' : 'light'))
+    setTheme((current) => {
+      const next = current === 'light' ? 'dark' : 'light'
+      void updatePreferences({ theme: next })
+      return next
+    })
   }, [])
 
   const value = useMemo<WorkspaceContextValue>(

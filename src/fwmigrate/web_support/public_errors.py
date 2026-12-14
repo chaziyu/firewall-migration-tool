@@ -1,5 +1,7 @@
 """Explicit public validation messages; arbitrary exception text stays private."""
 
+from fwmigrate.application.errors import ValidationError
+
 # Only fixed literals with no customer values belong in this set.
 _SAFE_VALIDATION_MESSAGES = frozenset({
     'A JSON object is required',
@@ -52,4 +54,4 @@ _SAFE_VALIDATION_MESSAGES = frozenset({
 def safe_validation_message(error, fallback):
     args = error.args
     message = args[0] if len(args) == 1 and type(args[0]) is str else None
-    return message if type(error) is ValueError and message in _SAFE_VALIDATION_MESSAGES else fallback
+    return message if type(error) in {ValueError, ValidationError} and message in _SAFE_VALIDATION_MESSAGES else fallback

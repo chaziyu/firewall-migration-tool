@@ -3,13 +3,31 @@ import { readFileSync } from 'node:fs'
 import test from 'node:test'
 import ts from 'typescript'
 
+import path from 'node:path'
+
 function loadDesktopUtils() {
-  const compiled = ts.transpileModule(readFileSync(new URL('../src/utils/desktop.ts', import.meta.url), 'utf8'), {
-    compilerOptions: { module: ts.ModuleKind.CommonJS },
-  }).outputText
-  const exports = {}
-  new Function('exports', compiled)(exports)
-  return exports
+  const rootDir = path.resolve(new URL('../src', import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1'))
+  const cache = new Map()
+  const load = (absPath) => {
+    const norm = path.normalize(absPath)
+    if (cache.has(norm)) return cache.get(norm).exports
+    const compiled = ts.transpileModule(readFileSync(norm, 'utf8'), {
+      compilerOptions: { module: ts.ModuleKind.CommonJS },
+    }).outputText
+    const mod = { exports: {} }
+    cache.set(norm, mod)
+    const req = (spec) => {
+      const base = path.resolve(path.dirname(norm), spec)
+      const target = [base, `${base}.ts`, `${base}.tsx`].find((p) => {
+        try { readFileSync(p, 'utf8'); return true } catch { return false }
+      })
+      if (!target) throw new Error(`Cannot resolve ${spec} from ${norm}`)
+      return load(target)
+    }
+    new Function('require', 'exports', 'module', compiled)(req, mod.exports, mod)
+    return mod.exports
+  }
+  return load(path.join(rootDir, 'utils/desktop.ts'))
 }
 
 test('saveBlobWithFallback uses pywebview.api.save_file when available', async () => {
@@ -256,7 +274,7 @@ test('openFileWithDesktopApi fetches streamed download_url for large desktop fil
 
 test('native render acknowledgement is optional and sent after AppShell mounts', () => {
   const appSource = readFileSync(new URL('../src/App.tsx', import.meta.url), 'utf8')
-  const desktopSource = readFileSync(new URL('../src/utils/desktop.ts', import.meta.url), 'utf8')
+  const desktopSource = readFileSync(new URL('../src/platform/desktop/contracts.ts', import.meta.url), 'utf8')
   assert.match(desktopSource, /app_rendered\?: \(\) => Promise<boolean>/)
   assert.match(appSource, /useEffect\(\(\) => \{/)
   assert.match(appSource, /api\.app_rendered\(\)/)

@@ -6,7 +6,7 @@ from typing import Any
 
 from pydantic import BaseModel, Field
 
-from .object_semantics import AddressKind, AddressSemantics, DefinitionStatus, ResolutionStatus, ValueOrigin
+from fwmigrate.analysis.objects.semantics import AddressKind, AddressSemantics, DefinitionStatus, ResolutionStatus, ValueOrigin
 
 
 class AddressPresentation(BaseModel):

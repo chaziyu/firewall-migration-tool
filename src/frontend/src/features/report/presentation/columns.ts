@@ -1,0 +1,404 @@
+import {
+  asRecord,
+  asRows,
+  cellSummary,
+  isMonoColumn,
+  rowSemanticClass,
+  safeValue,
+  sensitiveKey,
+  type ReportRow,
+} from '../reportFormatting.ts'
+import { writeCsvRows } from '../reportCsv.ts'
+import {
+  CHECKPOINT_COLUMNS,
+  CISCO_FTD_COLUMNS,
+  FORTIGATE_COLUMNS,
+  PANOS_COLUMNS,
+  TABLE_COLUMN_LABELS,
+} from '../schemas/columns.ts'
+import {
+  FORTIGATE_DETAILS,
+  PANOS_DETAILS,
+} from '../schemas/details.ts'
+
+export function reportCounts(data: { summary?: ReportRow; sections?: ReportRow }) {
+  const summary = asRecord(data.summary)
+  const objects = asRecord(summary.objects)
+  const sections = asRecord(data.sections)
+  const count = (keys: string[]) => {
+    for (const key of keys) {
+      const value = objects[key] ?? summary[key]
+      if (typeof value === 'number') return value
+    }
+    return null
+  }
+  const objectKeys = ['addresses', 'address_groups', 'services', 'service_groups']
+  const configured = objectKeys.map((key) => count([key]))
+  const severity = asRecord(asRecord(summary.validation).severity_counts)
+  const findings = asRows(sections.validation)
+  return {
+    policies: count(['policies', 'security_rules', 'access_control_policies']),
+    objects: configured.every((value) => value !== null) ? configured.reduce<number>((sum, value) => sum + value!, 0) : null,
+    interfaces: count(['interfaces']),
+    errors: typeof severity.error === 'number' ? severity.error : findings.filter((row) => String(row.severity).toLowerCase() === 'error').length,
+    warnings: typeof severity.warning === 'number' ? severity.warning : findings.filter((row) => String(row.severity).toLowerCase() === 'warning').length,
+  }
+}
+
+export function fieldLabel(key: string) {
+  const labels: Record<string, string> = {
+    policy_id: 'Policy ID', rule_id: 'Rule ID', route_id: 'Route ID', sdwan: 'SD-WAN',
+    domain_id: 'Domain ID', device_id: 'Device ID', device_name: 'Device', virtual_router_name: 'Virtual Router',
+    parent_policy_name: 'Parent Policy', vdom: 'VDOM', ip: 'IP / prefix', nat: 'NAT',
+    ike_version: 'IKE version', vpn_inspector: 'Site-to-Site Inspector', vpn_tunnels: 'VPN tunnels', vpn_phase2: 'VPN phase 2', ssl_to_ipsec: 'SSL-to-IPSec Assistant',
+    tunnel_interface: 'Tunnel interface', virtual_router: 'Virtual router', phase2_count: 'Phase 2', route_count: 'Routes', policy_count: 'Policies', finding_count: 'Checks',
+    ssl_vpn_bookmarks: 'SSL VPN bookmarks', status: 'Reported status', review: 'Review',
+    vips: 'Virtual IPs', vip_groups: 'VIP groups', ip_pools: 'IP pools', wildcard_fqdns: 'Wildcard FQDNs',
+    dhcp_servers: 'DHCP servers', ssl_vpn_portals: 'SSL VPN portals',
+    extip: 'External IP', extintf: 'External interface', mappedip: 'Mapped IPs',
+    extport: 'External port', mappedport: 'Mapped port', startip: 'Start IP', endip: 'End IP',
+    arp_reply: 'ARP reply', accprofile: 'Admin profile', trusthosts: 'Trusted hosts', vdoms: 'Allowed VDOMs',
+    ipv4_value: 'IPv4 definition', ipv6_value: 'IPv6 definition', address_family: 'Address family',
+    ipv4_mask_length: 'IPv4 mask length', ipv4_range_end: 'IPv4 range end', ipv6_mask_length: 'IPv6 mask length',
+    rule_order: 'Rule position', source_order: 'Source inventory order', rule_uuid: 'Rule UUID',
+    kind: 'Interface type', vlanid: 'VLAN ID', allowaccess: 'Management access',
+    parent: 'Parent interface', hierarchy_parent: 'Hierarchy parent', relationship_type: 'Relationship type',
+    aggregate: 'Aggregate', members: 'Members', topology_path: 'Topology path', fortilink_role: 'FortiLink role',
+    topology_identity: 'Topology identity', trunk_members: 'Trunk members', trunk_member_of: 'Trunk member of',
+    vlan_relationships: 'VLAN relationships', mclag_peer_ids: 'Configured MCLAG peers', relationship_issues: 'Relationship findings',
+    source_id: 'Source identity', target_id: 'Target identity', configured_name: 'Configured reference',
+    resolution: 'Resolution', evidence: 'Evidence', operational_status: 'Operational status',
+    target_vlan_id: 'Target VLAN ID', fortilink_interface: 'FortiLink interface',
+    secondary_ips: 'Secondary IPs', vrf: 'VRF', issues: 'Topology issues',
+    physical_interfaces: 'Underlying ports', mtu: 'MTU', tcp_mss: 'TCP MSS',
+    ha_priority: 'HA priority', snmp_index: 'SNMP index', defaultgw: 'Default gateway',
+    lacp_mode: 'LACP mode', lacp_speed: 'LACP speed', management_ip: 'Management IP', dhcp_relay_ip: 'DHCP relay IP',
+    system_global: 'System global', system_dns: 'System DNS', system_ntp: 'System NTP',
+    ha_config: 'HA configuration', snmp_sysinfo: 'SNMP sysinfo', snmp_communities: 'SNMP communities', snmp_users: 'SNMP users',
+    fortiguard: 'FortiGuard', router_bgp: 'BGP router', router_ospf: 'OSPF router', router_ospf6: 'OSPFv3 router', router_rip: 'RIP router',
+    policy_routes: 'Policy routes', prefix_lists: 'Prefix lists', route_maps: 'Route maps', aspath_lists: 'AS-path lists',
+    community_lists: 'Community lists', router_multicast: 'Multicast router', multicast_addresses: 'Multicast addresses', multicast_policies: 'Multicast policies', system_ipam: 'System IPAM', fortiextenders: 'FortiExtenders',
+    proxy_policies: 'Proxy policies', auth_policies: 'Authentication policies', traffic_shapers: 'Traffic shapers', ldb_monitors: 'Load balance monitors',
+    virtual_servers: 'Virtual servers', antivirus_profiles: 'Antivirus profiles', webfilter_profiles: 'Web filter profiles',
+    urlfilter_tables: 'URL filter tables', dnsfilter_profiles: 'DNS filter profiles', dns_domain_filter_tables: 'DNS domain filter tables', application_lists: 'Application lists',
+    file_filter_profiles: 'File filter profiles', emailfilter_profiles: 'Email filter profiles', voip_profiles: 'VoIP profiles',
+    waf_profiles: 'WAF profiles', ssl_ssh_profiles: 'SSL/SSH inspection', dlp_profiles: 'DLP profiles', dlp_dependencies: 'DLP dependencies',
+    automation_stitches: 'Automation stitches', automation_triggers: 'Automation triggers', automation_actions: 'Automation actions', ldap_servers: 'LDAP servers', radius_servers: 'RADIUS servers',
+    tacacs_servers: 'TACACS+ servers', fsso_servers: 'FSSO servers', fsso_groups: 'FSSO Groups', fsso_pollings: 'FSSO polling', fortitokens: 'FortiTokens',
+    wireless_vaps: 'SSIDs', wireless_wtps: 'Managed FortiAPs', wtp_profiles: 'FortiAP Profiles', wids_profiles: 'WIDS Profiles',
+    managed_switches: 'Managed FortiSwitches', switch_port_policies: 'Port Policies', nac_policies: 'NAC Policies',
+    wtp_id: 'Access Point', wtp_profile: 'Profile', ap_scan: 'Rogue AP Detection',
+    local_bridging: 'Local Bridging', firmware_provision_version: 'Firmware Version',
+    guest_vlan: 'Guest VLAN', guest_auth_delay: 'Guest Auth Delay',
+    mac_auth_bypass: 'MAC Auth Bypass', eap_passthru: 'EAP Pass Through',
+    radius_timeout_overwrite: 'Override RADIUS', assign_vlan: 'Assign VLAN',
+    matched_devices: 'Matched Devices', hw_vendor: 'HW Vendor',
+    syslog_settings: 'Syslog settings', log_settings: 'Log settings',
+    fortianalyzer_settings: 'FortiAnalyzer settings', log_fortiguard_settings: 'FortiCloud log settings',
+    log_threat_weights: 'Threat weight settings', system_password_policies: 'System password policy',
+    system_storages: 'System storage', local_in_policies: 'Local-in policies',
+    saml_servers: 'SAML servers', dedicated_to: 'Dedicated to', ipv6_address: 'IPv6 address',
+    device_setup_settings: 'Device setup', ha_configs: 'HA configuration',
+    qos_rules: 'QoS policies', pbf_rules: 'PBF rules', decryption_rules: 'Decryption policies',
+    tunnel_inspect_rules: 'Tunnel inspection', app_override_rules: 'Application override', authentication_rules: 'Authentication policies', dos_rules: 'DoS policies',
+    dynamic_user_groups: 'Dynamic user groups', external_lists: 'External dynamic lists', custom_url_categories: 'Custom URL categories',
+    anti_spyware_profiles: 'Anti-Spyware profiles', url_filtering_profiles: 'URL Filtering profiles', file_blocking_profiles: 'File Blocking profiles',
+    wildfire_profiles: 'WildFire profiles', data_filtering_profiles: 'Data Filtering profiles', dos_protection_profiles: 'DoS Protection profiles',
+    decryption_profiles: 'Decryption profiles', log_forwarding_profiles: 'Log Forwarding profiles',
+    virtual_wires: 'Virtual wires', gre_tunnels: 'GRE tunnels', dns_proxies: 'DNS proxies',
+    zone_protection_profiles: 'Zone Protection profiles', lldp_profiles: 'LLDP profiles', bfd_profiles: 'BFD profiles',
+    ssl_tls_service_profiles: 'SSL/TLS service profiles', radius_server_profiles: 'RADIUS server profiles', ldap_server_profiles: 'LDAP server profiles',
+    tacplus_server_profiles: 'TACACS+ server profiles', syslog_server_profiles: 'Syslog server profiles',
+    email_server_profiles: 'Email server profiles', snmptrap_server_profiles: 'SNMP trap profiles', http_server_profiles: 'HTTP server profiles',
+    extraction_coverage: 'Extraction coverage', source_inventory: 'Source inventory'
+  }
+  return labels[key] ?? key.replace(/_/g, ' ').replace(/\b\w/g, (letter) => letter.toUpperCase())
+}
+
+export function tableColumnLabel(key: string): string {
+  return TABLE_COLUMN_LABELS[key] ?? fieldLabel(key)
+}
+
+const ID_WIDTH_KEYS = new Set([
+  'policy_id', 'rule_id', 'route_id', 'id', 'seq_num', 'position', 'sequence',
+  'rule_order', 'source_order', 'distance', 'priority', 'mtu', 'vlanid', 'tag',
+  'port', 'extport', 'mappedport', 'source_port', 'start_line_number', 'end_line_number',
+  'phase2_count', 'route_count', 'policy_count', 'finding_count', 'source_records', 'typed_objects',
+])
+
+const BADGE_FLAG_WIDTH_KEYS = new Set([
+  'action', 'status', 'disabled', 'vdom', 'scope', 'pfs', 'nat', 'role', 'kind', 'type',
+  'protocol', 'logtraffic', 'schedule', 'admin', 'arp_reply', 'mode', 'address_family',
+  'ike_version', 'extraction_status', 'health',
+])
+
+const INTERFACE_ZONE_WIDTH_KEYS = new Set([
+  'source_interfaces', 'destination_interfaces', 'srcintf', 'dstintf', 'from_zones', 'to_zones',
+  'interface', 'extintf', 'device', 'input_device', 'output_device', 'associated_interface',
+  'parent', 'zone', 'zones',
+])
+
+const IDENTITY_WIDTH_KEYS = new Set([
+  'name', 'policy_name', 'display_name', 'hostname', 'ssid', 'wtp_id', 'switch_id',
+])
+
+const LONG_TEXT_WIDTH_KEYS = new Set([
+  'comment', 'comments', 'description', 'values', 'source_path',
+])
+
+const BADGE_POTENTIAL_KEYS = new Set([
+  'action', 'status', 'disabled', 'kind', 'type', 'role', 'extraction_status',
+  'admin', 'ap_scan', 'mac_auth_bypass', 'eap_passthru', 'radius_timeout_overwrite',
+])
+
+function columnWidthBounds(key: string): [number, number] {
+  const normalized = key.toLowerCase()
+  if (ID_WIDTH_KEYS.has(normalized)) return [40, 88]
+  if (BADGE_FLAG_WIDTH_KEYS.has(normalized) || normalized.endsWith('_configured')) return [54, 108]
+  if (INTERFACE_ZONE_WIDTH_KEYS.has(normalized)) return [64, 140]
+  if (IDENTITY_WIDTH_KEYS.has(normalized)) return [60, 175]
+  if (LONG_TEXT_WIDTH_KEYS.has(normalized)) return [84, 210]
+  return [60, 185]
+}
+
+/**
+ * Estimates a column's pixel width from sampled cell values and its 2-line header label,
+ * clamped to semantic per-column bounds so sparse/short columns don't force horizontal scroll.
+ */
+export function estimateColumnWidthPx(
+  key: string,
+  rows: ReportRow[],
+  options?: { label?: string; getValue?: (row: ReportRow) => unknown },
+): number {
+  const [minPx, maxPx] = columnWidthBounds(key)
+  const sampleLimit = Math.min(rows.length, 200)
+  const lengths: number[] = []
+  const getValue = options?.getValue
+  for (let i = 0; i < sampleLimit; i += 1) {
+    const row = rows[i]
+    const rawText = cellSummary(getValue ? getValue(row) : row[key])
+    lengths.push(rawText === '—' ? 0 : rawText.length)
+  }
+
+  let charLen = 0
+  if (lengths.length > 0) {
+    lengths.sort((a, b) => a - b)
+    const p90Index = Math.min(lengths.length - 1, Math.floor((lengths.length - 1) * 0.9))
+    charLen = lengths[p90Index]
+  }
+
+  const charWidth = isMonoColumn(key) ? 6.6 : 6.2
+  const badgePad = BADGE_POTENTIAL_KEYS.has(key.toLowerCase()) ? 12 : 0
+  const contentPx = charLen * charWidth + 14 + badgePad
+
+  const label = options?.label ?? tableColumnLabel(key)
+  const words = label.trim().split(/\s+/).filter(Boolean)
+  const maxWordLen = words.length ? Math.max(...words.map((w) => w.length)) : 0
+  const halfLen = Math.ceil(label.length / 2)
+  const headerPx = Math.max(maxWordLen, halfLen) * 6.4 + 14
+
+  return Math.round(Math.min(maxPx, Math.max(minPx, contentPx, headerPx)))
+}
+
+export function sectionLegend(subsection: string, rows: ReportRow[]): Array<{ label: string; variant: string }> {
+  if (!rows.length) return []
+  const sub = subsection.toLowerCase()
+  if (sub === 'interfaces' || sub === 'interface_topology') {
+    return [
+      { label: 'Zone', variant: 'muted' },
+      { label: 'Switch / Aggregate', variant: 'info' },
+      { label: 'VLAN / Tunnel / Sub-interface', variant: 'purple' },
+      { label: 'Topology Issue', variant: 'warn' },
+      { label: 'Disabled', variant: 'danger' },
+    ]
+  }
+  if (sub.includes('polic') || sub.includes('rule')) {
+    return [
+      { label: 'Allow / Accept', variant: 'success' },
+      { label: 'Deny / Drop / Disabled', variant: 'danger' },
+    ]
+  }
+  if (sub === 'source_inventory' || sub === 'extraction_coverage') {
+    return [
+      { label: 'Typed / Complete', variant: 'success' },
+      { label: 'Source-Only / Partial', variant: 'warn' },
+    ]
+  }
+  if (sub === 'wireless_vaps') {
+    return [
+      { label: 'Enabled SSID', variant: 'default' },
+      { label: 'Disabled SSID', variant: 'danger' },
+    ]
+  }
+  const hasDanger = rows.some((r) => rowSemanticClass(r, subsection) === 'row-danger')
+  const hasWarn = rows.some((r) => rowSemanticClass(r, subsection) === 'row-warn')
+  const items: Array<{ label: string; variant: string }> = []
+  if (hasWarn) items.push({ label: 'Attention / Partial', variant: 'warn' })
+  if (hasDanger) items.push({ label: 'Disabled / Blocked', variant: 'danger' })
+  return items
+}
+
+export function rowColumns(rows: ReportRow[], subsection = '', vendor = '') {
+  const seen = new Set<string>()
+  for (const row of rows) {
+    for (const key of Object.keys(row)) {
+      if (
+        seen.has(key)
+        || key === 'Source section'
+        || key === 'review'
+        || key === 'unset_fields'
+        || (subsection === 'interface_topology' && key === 'display_name')
+        || (subsection === 'interface_topology' && ['topology_id', 'topology_parent_id', 'topology_child_count', 'topology_depth'].includes(key))
+        || key === 'hierarchy_parent_index'
+        || (vendor === 'palo_alto' && key === 'policy_id')
+        || (subsection !== 'source_inventory' && (key === 'cli_vdom' || key === 'cli_scope'))
+        || sensitiveKey(key, row[key])
+      ) continue
+      seen.add(key)
+    }
+  }
+  const keys = [...seen]
+  if (!keys.length && rows.length) return ['Source section']
+  const identity = vendor === 'palo_alto' && PANOS_COLUMNS[subsection] || (subsection === 'interface_topology'
+    ? ['name', 'display_name', 'alias', 'description', 'vdom', 'domain_id', 'device_name', 'device_id', 'scope', 'kind', 'role', 'ip', 'vlanid', 'security_zone', 'sdwan_zone', 'vrf', 'status', 'issues', 'topology_issues', 'prefix', 'parent', 'members', 'aggregate', 'physical_interfaces', 'path', 'topology_path', 'topology_id', 'topology_parent_id', 'topology_child_count', 'topology_depth']
+    : vendor === 'fortigate' && FORTIGATE_COLUMNS[subsection]
+    || vendor === 'cisco_ftd' && CISCO_FTD_COLUMNS[subsection]
+    || vendor === 'checkpoint' && CHECKPOINT_COLUMNS[subsection]
+    || ['name', 'policy_id', 'rule_id', 'route_id', 'display_name', 'policy_name', 'domain_id', 'device_name', 'device_id', 'vdom', 'scope'])
+  return [...identity.filter((key) => keys.includes(key)), ...keys.filter((key) => !identity.includes(key))]
+}
+
+const INTERFACE_DEFAULT_COLUMNS = new Set([
+  'name', 'vdom', 'domain_id', 'device_name', 'device_id', 'scope',
+  'kind', 'role', 'ip', 'vlanid', 'zone', 'virtual_routers', 'vrf', 'status', 'issues',
+])
+
+const FORTIGATE_INTERFACE_DEFAULT_COLUMNS = new Set([
+  'name', 'alias', 'description', 'vdom', 'domain_id', 'device_name', 'device_id', 'scope',
+  'kind', 'ip', 'vlanid', 'allowaccess', 'hierarchy_parent', 'relationship_type',
+  'physical_interfaces', 'topology_path', 'fortilink_role', 'security_zone', 'sdwan_zone', 'status',
+  'issues', 'topology_issues',
+])
+
+function shouldHideRootOnlyVdom(rows: ReportRow[]): boolean {
+  if (!rows.length) return false
+  let sawRoot = false
+  for (const row of rows) {
+    const raw = row.vdom
+    if (raw == null || raw === '') continue
+    if (String(raw).trim().toLowerCase() !== 'root') return false
+    sawRoot = true
+  }
+  return sawRoot
+}
+
+export function defaultColumns(rows: ReportRow[], subsection = '', vendor = '', precomputedColumns?: string[]) {
+  const columns = precomputedColumns ?? rowColumns(rows, subsection, vendor)
+  const hideRootVdom = shouldHideRootOnlyVdom(rows)
+  const filterVdom = (list: string[]) => (hideRootVdom ? list.filter((key) => key !== 'vdom') : list)
+  if (vendor === 'palo_alto' && PANOS_COLUMNS[subsection]) return filterVdom(columns.filter((key) => PANOS_COLUMNS[subsection].includes(key)))
+  if (subsection === 'interface_topology') {
+    const preferredInterfaces = vendor === 'fortigate' ? FORTIGATE_INTERFACE_DEFAULT_COLUMNS : INTERFACE_DEFAULT_COLUMNS
+    return filterVdom(columns.filter((key) => preferredInterfaces.has(key)))
+  }
+  const preferred = vendor === 'fortigate' ? FORTIGATE_COLUMNS[subsection]
+    : vendor === 'cisco_ftd' ? CISCO_FTD_COLUMNS[subsection]
+      : vendor === 'checkpoint' ? CHECKPOINT_COLUMNS[subsection]
+        : undefined
+  const selected = preferred ? columns.filter((key) => preferred.includes(key)) : []
+  return filterVdom(selected.length ? selected : columns.slice(0, 8))
+}
+
+export function restoreColumnSelection(saved: string[] | undefined, available: string[], preferred: string[]): string[] {
+  if (!saved) return preferred
+  const selected = saved.filter((key) => available.includes(key))
+  if (!selected.length) return preferred
+  return [...new Set([available[0], ...selected].filter((key): key is string => Boolean(key)))]
+}
+
+export function detailGroups(row: ReportRow, subsection = '', vendor = '') {
+  const definitions: Array<[string, string[]]> = [
+    ['Identity', ['name', 'policy_id', 'rule_id', 'rule_uuid', 'rule_order', 'source_order', 'source_id', 'route_id', 'policy_name', 'display_name', 'object_name', 'source_name', 'vdom', 'scope', 'Source section']],
+    ...(vendor === 'cisco_ftd' ? [['Source scope', ['source_context', 'domain_id', 'device_id', 'device_name',
+      'virtual_router_id', 'virtual_router_name', 'parent_policy_id', 'parent_policy_name']]] as Array<[string, string[]]> : []),
+    ...((vendor === 'fortigate' ? FORTIGATE_DETAILS[subsection] : vendor === 'palo_alto' ? PANOS_DETAILS[subsection] : undefined)
+      ?? [['Reported fields', defaultColumns([row], subsection, vendor)]]),
+    ['Additional fields', Object.keys(row)],
+  ]
+  const used = new Set<string>()
+  const empty: Array<[string, unknown]> = []
+  const groups = definitions.map(([title, keys]) => ({
+    title, fields: keys.flatMap((key): Array<[string, unknown]> => {
+      if (used.has(key) || !Object.hasOwn(row, key) || sensitiveKey(key, row[key]) || (subsection === 'interface_topology' && ['topology_id', 'topology_parent_id', 'topology_child_count', 'topology_depth', 'hierarchy_parent_index'].includes(key)) || (vendor === 'palo_alto' && key === 'policy_id')) return []
+      used.add(key)
+      const value = safeValue(row[key], key)
+      if (value == null || value === '' || (typeof value === 'object' && Object.keys(value).length === 0)) { empty.push([key, value]); return [] }
+      return [[key, value]]
+    })
+  })).filter((group) => group.fields.length)
+  if (empty.length) groups.push({ title: 'Empty / not reported fields', fields: empty })
+  return groups
+}
+
+export function findingGroupKey(row: ReportRow) {
+  return JSON.stringify([row.severity, row.domain, row.field, row.message])
+}
+
+export function findingGroups(rows: ReportRow[]) {
+  const groups = new Map<string, { key: string; row: ReportRow; count: number }>()
+  for (const row of rows) {
+    const key = findingGroupKey(row)
+    const group = groups.get(key) ?? { key, row, count: 0 }
+    group.count++
+    groups.set(key, group)
+  }
+  const rank = (row: ReportRow) => String(row.severity).toLowerCase() === 'error' ? 0 : String(row.severity).toLowerCase() === 'warning' ? 1 : 2
+  return [...groups.values()].sort((a, b) => rank(a.row) - rank(b.row) || b.count - a.count)
+}
+
+export function matchingSourceRows(rows: ReportRow[], finding: ReportRow) {
+  if (Array.isArray(finding.source_identity) && finding.source_identity.length) {
+    const identity = JSON.stringify(finding.source_identity)
+    return rows.filter((row) => JSON.stringify(row.source_identity) === identity)
+  }
+  const scope = finding.scope ?? finding.vdom
+  const stableIds = [finding.source_id, finding.rule_id].filter((value) => value != null).map(String)
+  const findingNames = [finding.object_name, finding.policy_id,
+  String(finding.object_name ?? '').replace(/^policy\s+/i, '')].filter((value) => value != null).map(String)
+  return rows.filter((row) => {
+    const rowIds = [row.source_id, row.rule_id].filter((value) => value != null).map(String)
+    const names = [row.name, row.display_name, row.object_name, row.policy_name, row.policy_id,
+    row.source_policy_id, row.route_id].filter((value) => value != null).map(String)
+    const identityMatches = stableIds.length
+      ? stableIds.some((id) => rowIds.includes(id))
+      : findingNames.some((name) => names.includes(name))
+    return identityMatches && (scope == null || (row.scope ?? row.vdom) === scope)
+  })
+}
+
+export function downloadCsvRows(
+  columns: string[],
+  rows: ReportRow[],
+  filename: string,
+  headerLookup: (col: string) => string = fieldLabel,
+) {
+  writeCsvRows(csvColumnsForRows(columns, rows), rows, filename, headerLookup)
+}
+
+export function csvColumnsForRows(columns: string[], rows: ReportRow[]) {
+  const topologyIdentity = ['topology_id', 'name', 'vdom']
+  const topologyRelationships = ['parent', 'hierarchy_parent', 'relationship_type', 'aggregate', 'members', 'physical_interfaces', 'topology_path']
+  const isTopology = rows.some((row) => Object.hasOwn(row, 'topology_id') && Object.hasOwn(row, 'physical_interfaces'))
+  const switchPortIdentity = ['topology_identity', 'switch_id', 'port_name', 'vdom']
+  const switchPortRelationships = ['trunk_members', 'trunk_member_of', 'vlan_relationships', 'mclag_peer_ids', 'relationship_issues']
+  const switchEdgeIdentity = ['source_id', 'relationship_type', 'target_id', 'resolution', 'evidence', 'operational_status', 'vdom']
+  const isSwitchPort = rows.some((row) => Object.hasOwn(row, 'topology_identity') && Object.hasOwn(row, 'relationship_issues'))
+  const isSwitchEdge = rows.some((row) => Object.hasOwn(row, 'source_id') && Object.hasOwn(row, 'resolution') && Object.hasOwn(row, 'operational_status'))
+  const mandatory = isTopology
+    ? [...topologyIdentity, ...topologyRelationships]
+    : isSwitchPort ? [...switchPortIdentity, ...switchPortRelationships]
+      : isSwitchEdge ? switchEdgeIdentity : []
+  return mandatory.length
+    ? [...new Set([...mandatory.filter((key) => rows.some((row) => Object.hasOwn(row, key))), ...columns])]
+    : columns
+}

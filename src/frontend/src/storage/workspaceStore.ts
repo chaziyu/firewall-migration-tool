@@ -101,5 +101,8 @@ export function saveWorkspace(update: Partial<Workspace>): Promise<void> {
 
 export async function clearWorkspace(): Promise<void> {
   current = empty()
+  if (typeof globalThis.dispatchEvent === 'function' && typeof CustomEvent === 'function') {
+    globalThis.dispatchEvent(new CustomEvent('fwmigrate:session-reset'))
+  }
   if (typeof indexedDB !== 'undefined') await transact(true, null)
 }

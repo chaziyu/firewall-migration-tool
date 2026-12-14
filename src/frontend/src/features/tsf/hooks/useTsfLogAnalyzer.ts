@@ -1,0 +1,190 @@
+import { useEffect, useMemo, useState } from 'react'
+import { saveBlobWithFallback } from '../../../utils/desktop'
+import {
+  analyzeTsfLogFile,
+  analyzeUploadedDiagnosticFile,
+  exportTsfLogReport,
+  fetchTsfFileList,
+  fetchTsfLogRows,
+} from '../tsfApi'
+import type { TsfLogAnalyzeResponse, TsfLogRowsResponse } from '../types'
+
+export type LogTab = 'overview' | 'timeline' | 'vpn' | 'findings' | 'connections' | 'raw'
+
+export function useTsfLogAnalyzer(sessionId: string) {
+  const [tsfFiles, setTsfFiles] = useState<string[]>([])
+  const [selectedTsfPath, setSelectedTsfPath] = useState('')
+  const [standaloneFile, setStandaloneFile] = useState<File | null>(null)
+  const [loading, setLoading] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const [analysis, setAnalysis] = useState<TsfLogAnalyzeResponse | null>(null)
+
+  const [selectedCategories, setSelectedCategories] = useState<string[]>([])
+  const [selectedLevels, setSelectedLevels] = useState<string[]>([])
+  const [filterQuery, setFilterQuery] = useState('')
+  const [activeTab, setActiveTab] = useState<LogTab>('overview')
+
+  const [timelinePage, setTimelinePage] = useState(1)
+  const [rawPage, setRawPage] = useState(1)
+  const [pagedData, setPagedData] = useState<TsfLogRowsResponse | null>(null)
+  const [selectedConversationIdx, setSelectedConversationIdx] = useState(0)
+  const [selectedTraceIdx, setSelectedTraceIdx] = useState(0)
+
+  const [reportCustomer, setReportCustomer] = useState('')
+  const [reportFmt, setReportFmt] = useState<'excel' | 'word' | 'pdf'>('excel')
+  const [exporting, setExporting] = useState(false)
+  const [dlStatus, setDlStatus] = useState('')
+
+  useEffect(() => {
+    let active = true
+    void fetchTsfFileList(sessionId)
+      .then((res) => {
+        if (active) setTsfFiles(res.files)
+      })
+      .catch(() => { /* optional file list */ })
+    return () => { active = false }
+  }, [sessionId])
+
+  async function handleAnalyze() {
+    setError(null)
+    if (!standaloneFile && !selectedTsfPath) {
+      setError('Select a TSF file or upload a standalone diagnostic log/archive.')
+      return
+    }
+    setLoading(true)
+    try {
+      const res = standaloneFile
+        ? await analyzeUploadedDiagnosticFile(standaloneFile, sessionId)
+        : await analyzeTsfLogFile(sessionId, selectedTsfPath)
+      setAnalysis(res)
+      setSelectedCategories(res.categories)
+      setSelectedLevels(res.levels)
+      setFilterQuery('')
+      setTimelinePage(1)
+      setRawPage(1)
+      setPagedData(null)
+      setSelectedConversationIdx(0)
+      setSelectedTraceIdx(0)
+      setActiveTab('overview')
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : 'Unable to analyze diagnostic log.')
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  useEffect(() => {
+    if (!analysis) return
+    let active = true
+    const view = activeTab === 'raw' ? 'raw' : 'timeline'
+    const page = activeTab === 'raw' ? rawPage : timelinePage
+    void fetchTsfLogRows(analysis.scan_id, {
+      view,
+      page,
+      categories: selectedCategories,
+      levels: selectedLevels,
+      query: filterQuery,
+    })
+      .then((res) => {
+        if (active) setPagedData(res)
+      })
+      .catch((err: unknown) => {
+        if (active) setError(err instanceof Error ? err.message : 'Failed to load filtered log rows.')
+      })
+    return () => { active = false }
+  }, [analysis, activeTab, timelinePage, rawPage, selectedCategories, selectedLevels, filterQuery])
+
+  async function handleExportReport() {
+    if (!analysis) return
+    setExporting(true)
+    setDlStatus('')
+    setError(null)
+    try {
+      const blob = await exportTsfLogReport(analysis.scan_id, reportFmt, reportCustomer, {
+        categories: selectedCategories,
+        levels: selectedLevels,
+        query: filterQuery,
+      })
+      const ext = reportFmt === 'excel' ? 'xlsx' : reportFmt === 'word' ? 'docx' : 'pdf'
+      const saved = await saveBlobWithFallback(blob, `diagnostic_report.${ext}`)
+      if (saved.status === 'saved') setDlStatus(`Saved: ${saved.path || saved.filename}`)
+      else if (saved.status === 'downloaded') setDlStatus(`Download started: ${saved.filename}`)
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : 'Diagnostic report export failed.')
+    } finally {
+      setExporting(false)
+    }
+  }
+
+  const effectiveFindings = pagedData?.findings ?? analysis?.findings ?? []
+  const effectiveGrouped = pagedData?.grouped_observations ?? analysis?.grouped_observations ?? []
+  const effectiveTraces = pagedData?.trace_groups ?? analysis?.trace_groups ?? []
+  const effectiveStages = pagedData?.vpn_stages ?? analysis?.vpn_stages ?? []
+  const effectiveCaptures = pagedData?.capture_summary ?? analysis?.capture_summary ?? []
+  const effectiveTunnels = pagedData?.tunnel_summary ?? analysis?.tunnel_summary ?? []
+  const effectiveChecks = pagedData?.review_checks ?? analysis?.review_checks ?? []
+  const effectiveConversations = pagedData?.conversations ?? analysis?.conversations ?? []
+  const effectiveCategories = useMemo(
+    () => pagedData?.category_counts ?? analysis?.category_counts ?? [],
+    [pagedData?.category_counts, analysis?.category_counts],
+  )
+  const maxCatCount = useMemo(
+    () => Math.max(1, ...effectiveCategories.map((c) => c.count)),
+    [effectiveCategories],
+  )
+
+  const activeConv = effectiveConversations[selectedConversationIdx] ?? effectiveConversations[0] ?? null
+  const activeTrace = effectiveTraces[selectedTraceIdx] ?? effectiveTraces[0] ?? null
+  const traceEvents = useMemo(() => {
+    if (!activeTrace || !analysis) return []
+    const srcRows = (pagedData?.rows ?? analysis.timeline_preview) as Record<string, unknown>[]
+    return srcRows.filter((r) => r.File === activeTrace.File && r.Trace === activeTrace.Trace).slice(0, 100)
+  }, [activeTrace, analysis, pagedData])
+
+  return {
+    tsfFiles,
+    selectedTsfPath,
+    setSelectedTsfPath,
+    setStandaloneFile,
+    loading,
+    error,
+    analysis,
+    selectedCategories,
+    setSelectedCategories,
+    selectedLevels,
+    setSelectedLevels,
+    filterQuery,
+    setFilterQuery,
+    activeTab,
+    setActiveTab,
+    timelinePage,
+    setTimelinePage,
+    rawPage,
+    setRawPage,
+    pagedData,
+    setSelectedConversationIdx,
+    selectedTraceIdx,
+    setSelectedTraceIdx,
+    reportCustomer,
+    setReportCustomer,
+    reportFmt,
+    setReportFmt,
+    exporting,
+    dlStatus,
+    setDlStatus,
+    handleAnalyze,
+    handleExportReport,
+    effectiveFindings,
+    effectiveGrouped,
+    effectiveTraces,
+    effectiveStages,
+    effectiveCaptures,
+    effectiveTunnels,
+    effectiveChecks,
+    effectiveConversations,
+    effectiveCategories,
+    maxCatCount,
+    activeConv,
+    traceEvents,
+  }
+}

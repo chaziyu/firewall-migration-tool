@@ -195,6 +195,7 @@ def compile_acceptance_binaries(root: Path, compiler: str, key: rsa.RSAPrivateKe
             "utilities/encoding.cpp",
             "utilities/json.cpp",
             "utilities/paths.cpp",
+            "utilities/preferences.cpp",
             "diagnostics/trace.cpp",
             "tasks/task_manager.cpp",
             "http/winhttp_client.cpp",
