@@ -107,8 +107,29 @@ bool WriteTransactionState(const std::wstring& state, DWORD setupExitCode) {
     const bool ok = WriteFile(file, body.data(), static_cast<DWORD>(body.size()), &written, nullptr) &&
         written == body.size() && FlushFileBuffers(file);
     CloseHandle(file);
-    if (!ok || !MoveFileExW(tempPath.c_str(), statePath.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)) {
+    if (!ok) {
         DeleteFileW(tempPath.c_str());
+        RecordUpdaterDiagnosticEvent("transaction_write_failed", stageAscii);
+        return false;
+    }
+    // The launcher/acceptance monitor may briefly hold transaction.json open
+    // without FILE_SHARE_DELETE. Keep the flushed temporary file and retry the
+    // atomic rename rather than treating a transient reader as an update failure.
+    bool replaced = false;
+    for (unsigned attempt = 0; attempt < 40; ++attempt) {
+        if (MoveFileExW(tempPath.c_str(), statePath.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)) {
+            replaced = true;
+            break;
+        }
+        const DWORD error = GetLastError();
+        if (error != ERROR_SHARING_VIOLATION && error != ERROR_LOCK_VIOLATION &&
+            error != ERROR_ACCESS_DENIED) break;
+        if (attempt == 0) RecordUpdaterDiagnosticEvent("transaction_replace_retry", stageAscii);
+        if (attempt + 1 < 40) Sleep(50);
+    }
+    if (!replaced) {
+        DeleteFileW(tempPath.c_str());
+        RecordUpdaterDiagnosticEvent("transaction_replace_failed", stageAscii);
         return false;
     }
     RecordUpdaterDiagnosticEvent(stateAscii, stageAscii);

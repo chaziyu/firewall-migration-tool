@@ -20,6 +20,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     outputs:
+      full_release: ${{ steps.detect.outputs.full_release }}
       backend: ${{ steps.detect.outputs.backend }}
       frontend: ${{ steps.detect.outputs.frontend }}
       shared_contracts: ${{ steps.detect.outputs.shared_contracts }}
@@ -47,6 +48,7 @@ jobs:
           import fnmatch
           import os
           import subprocess
+          import tomllib
           from pathlib import Path
 
           def set_output(values: dict[str, bool]) -> None:
@@ -66,7 +68,7 @@ jobs:
               else:
                   return None
               proc = subprocess.run(
-                  ["git", "diff", "--name-only", base, head],
+                  ["git", "diff", "--name-only", *([f"{base}...{head}"] if event == "pull_request" else [base, head])],
                   capture_output=True, text=True, check=False,
               )
               if proc.returncode != 0:
@@ -74,7 +76,29 @@ jobs:
               return [line.strip() for line in proc.stdout.splitlines() if line.strip()]
 
           files = changed_files()
-          if files is None:
+          # Release candidates must run the entire CI suite exactly once, even
+          # if ordinary change detection would skip frontend or Docker checks.
+          release_paths = (
+              "scripts/native_launcher/**", "scripts/acceptance/**",
+              "scripts/installer/**", "scripts/build/**", "scripts/release/**",
+              "scripts/desktop_version.py", "tests/tooling/test_desktop*",
+              "Build Desktop App.bat", ".github/workflows/release-desktop.yml",
+          )
+          event = os.environ["EVENT_NAME"]
+          release_candidate = files is None
+          if event == "push":
+              version = tomllib.loads(Path("pyproject.toml").read_text(encoding="utf-8"))["project"]["version"]
+              tag = subprocess.run(
+                  ["git", "rev-parse", "--verify", f"refs/tags/v{version}"],
+                  capture_output=True, check=False,
+              )
+              release_candidate = release_candidate or tag.returncode != 0
+          elif event == "pull_request" and files is not None:
+              release_candidate = any(
+                  fnmatch.fnmatch(path, pattern) for path in files for pattern in release_paths
+              )
+          set_output({"full_release": release_candidate})
+          if release_candidate:
               set_output({
                   "backend": True,
                   "frontend": True,
@@ -154,6 +178,22 @@ jobs:
                   "docs_only": docs_only,
               })
 
+      - name: Record exact full-CI checkout
+        if: steps.detect.outputs.full_release == 'true'
+        shell: bash
+        run: |
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          printf '%s\n' "$GITHUB_SHA" > "$RUNNER_TEMP/ci-full-scope.txt"
+      - name: Upload exact full-CI scope
+        if: steps.detect.outputs.full_release == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: ci-full-scope-${{ github.sha }}
+          path: ${{ runner.temp }}/ci-full-scope.txt
+          if-no-files-found: error
+          retention-days: 10
+          overwrite: true
+
   docs-validation:
     needs: changes
     if: needs.changes.outputs.docs_only == 'true'
@@ -229,13 +269,15 @@ jobs:
           python-version: "3.14"
           cache: pip
       - name: Install core dependencies
-        run: python -m pip install -e ".[dev]"
-      - name: Build native extensions for full fallback run
+        run: python -m pip install -e ".[dev,collection]"
+      - name: Run complete pure-Python fallback suite
         if: needs.changes.outputs.native == 'true' || needs.changes.outputs.ci_or_deps == 'true'
-        run: python scripts/build/build_native_exts.py
-      - name: Run complete fallback suite
+        run: python -m pytest --ignore=tests/infrastructure/test_native_common_exts.py -n 2 -q
+      - name: Verify disabled-native mode with extensions installed
         if: needs.changes.outputs.native == 'true' || needs.changes.outputs.ci_or_deps == 'true'
-        run: python -m pytest -n 2 -q
+        run: |
+          python scripts/build/build_native_exts.py
+          python -m pytest tests/infrastructure/test_native_runtime.py tests/infrastructure/test_native_common_exts.py -n 2 -q
       - name: Run targeted pure-Python fallback suite
         if: needs.changes.outputs.native != 'true' && needs.changes.outputs.ci_or_deps != 'true'
         run: python -m pytest -m "fallback and not native" --ignore=tests/infrastructure/test_native_common_exts.py -n 2 -q
@@ -289,6 +331,7 @@ jobs:
         shell: python
         env:
           RESULTS: ${{ toJson(needs) }}
+          FULL_RELEASE: ${{ needs.changes.outputs.full_release }}
         run: |
           import json
           import os
@@ -296,6 +339,10 @@ jobs:
           needs = json.loads(os.environ["RESULTS"])
           failed = [f"{name}: {info.get('result')}" for name, info in needs.items()
                     if info.get("result") not in {"success", "skipped"}]
+          if os.environ["FULL_RELEASE"] == "true":
+              for name in ("changes", "backend", "fallback", "frontend", "docker-smoke"):
+                  if needs[name]["result"] != "success":
+                      failed.append(f"required release check {name}: {needs[name]['result']}")
           if failed:
               print("CI failed:", ", ".join(failed), file=sys.stderr)
               sys.exit(1)

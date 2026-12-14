@@ -7,6 +7,7 @@
 #include <winver.h>
 
 #include <algorithm>
+#include <utility>
 #include <vector>
 
 namespace fwmigrate::updater {
@@ -79,68 +80,131 @@ std::wstring GetInstalledVersion(bool allUsers, const fs::path& installDir) {
     return {};
 }
 
+namespace {
+
+std::wstring NormalizeInstallPath(std::wstring value) {
+    // The launcher may have been opened through an extended-length or short
+    // DOS path, while Inno Setup stores the ordinary long path in the registry.
+    if (value.rfind(L"\\\\?\\UNC\\", 0) == 0) {
+        value = L"\\\\" + value.substr(8);
+    } else if (value.rfind(L"\\\\?\\", 0) == 0) {
+        value.erase(0, 4);
+    }
+    std::replace(value.begin(), value.end(), L'/', L'\\');
+    if (value.empty() || value.rfind(L"\\\\.\\", 0) == 0 ||
+        !fs::path(value).is_absolute()) return {};
+    std::wstring full(32768, L'\0');
+    const DWORD length = GetFullPathNameW(value.c_str(), static_cast<DWORD>(full.size()), full.data(), nullptr);
+    if (!length || length >= full.size()) return {};
+    full.resize(length);
+    std::wstring longPath(32768, L'\0');
+    const DWORD longLength = GetLongPathNameW(full.c_str(), longPath.data(), static_cast<DWORD>(longPath.size()));
+    if (longLength && longLength < longPath.size()) {
+        longPath.resize(longLength);
+        full = std::move(longPath);
+    }
+    while (full.size() > 3 && full.back() == L'\\') full.pop_back();
+    return full;
+}
+
+bool EqualInstallPath(const std::wstring& left, const std::wstring& right) {
+    return !left.empty() && !right.empty() &&
+        CompareStringOrdinal(left.c_str(), -1, right.c_str(), -1, TRUE) == CSTR_EQUAL;
+}
+
+std::wstring ExistingDirectoryPath(const std::wstring& normalized) {
+    if (normalized.empty()) return {};
+    HANDLE directory = CreateFileW(normalized.c_str(), FILE_READ_ATTRIBUTES,
+        FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr, OPEN_EXISTING,
+        FILE_FLAG_BACKUP_SEMANTICS, nullptr);
+    if (directory == INVALID_HANDLE_VALUE) return {};
+    BY_HANDLE_FILE_INFORMATION info{};
+    std::wstring finalPath(32768, L'\0');
+    const DWORD length = GetFileInformationByHandle(directory, &info) &&
+        (info.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY)
+        ? GetFinalPathNameByHandleW(directory, finalPath.data(), static_cast<DWORD>(finalPath.size()),
+            FILE_NAME_NORMALIZED | VOLUME_NAME_DOS)
+        : 0;
+    CloseHandle(directory);
+    if (!length || length >= finalPath.size()) return {};
+    finalPath.resize(length);
+    return NormalizeInstallPath(finalPath);
+}
+
+std::wstring ReadRegistryInstallLocation(HKEY key) {
+    DWORD bytes = 0;
+    DWORD type = 0;
+    if (RegQueryValueExW(key, L"InstallLocation", nullptr, &type, nullptr, &bytes) != ERROR_SUCCESS ||
+        type != REG_SZ || bytes < sizeof(wchar_t) || bytes > 32768 * sizeof(wchar_t) ||
+        bytes % sizeof(wchar_t)) return {};
+    std::vector<wchar_t> value(bytes / sizeof(wchar_t) + 1, L'\0');
+    if (RegQueryValueExW(key, L"InstallLocation", nullptr, &type,
+            reinterpret_cast<BYTE*>(value.data()), &bytes) != ERROR_SUCCESS || type != REG_SZ) return {};
+    return NormalizeInstallPath(value.data());
+}
+
+std::wstring LocalAppDataPath() {
+    const DWORD size = GetEnvironmentVariableW(L"LOCALAPPDATA", nullptr, 0);
+    if (!size || size > 32768) return {};
+    std::wstring value(size, L'\0');
+    const DWORD length = GetEnvironmentVariableW(L"LOCALAPPDATA", value.data(), size);
+    if (!length || length >= size) return {};
+    value.resize(length);
+    return NormalizeInstallPath(value);
+}
+
+}  // namespace
+
 bool SamePath(const std::wstring& left, const std::wstring& right) {
-    auto fullPath = [](const std::wstring& value) {
-        std::wstring full(32768, L'\0');
-        DWORD length = GetFullPathNameW(value.c_str(), static_cast<DWORD>(full.size()), full.data(), nullptr);
-        if (!length || length >= full.size()) return std::wstring{};
-        full.resize(length);
-        while (full.size() > 3 && (full.back() == L'\\' || full.back() == L'/')) full.pop_back();
-        return full;
-    };
-    const std::wstring normalizedLeft = fullPath(left);
-    const std::wstring normalizedRight = fullPath(right);
-    return !normalizedLeft.empty() && !normalizedRight.empty() &&
-        CompareStringOrdinal(normalizedLeft.c_str(), -1, normalizedRight.c_str(), -1, TRUE) == CSTR_EQUAL;
+    const std::wstring normalizedLeft = NormalizeInstallPath(left);
+    const std::wstring normalizedRight = NormalizeInstallPath(right);
+    if (EqualInstallPath(normalizedLeft, normalizedRight)) return true;
+    // Resolve aliases only when both directories exist. Lexical equality above
+    // still supports recovery when a partially removed installation is missing.
+    return EqualInstallPath(ExistingDirectoryPath(normalizedLeft), ExistingDirectoryPath(normalizedRight));
 }
 
 std::wstring GetInstallDir(bool& allUsers, const std::wstring& requested) {
-    wchar_t path[MAX_PATH] = {};
-    DWORD n = GetEnvironmentVariableW(L"LOCALAPPDATA", path, MAX_PATH);
-    if (!n || n >= MAX_PATH) return {};
+    allUsers = false;
+    const std::wstring normalizedRequested = NormalizeInstallPath(requested);
+    if (!requested.empty() && normalizedRequested.empty()) {
+        RecordUpdaterDiagnosticEvent("install_dir_requested_invalid", "resolve_install_directory");
+        return {};
+    }
     bool registryKeyFound = false;
     bool registryPathMismatch = false;
     HKEY key = nullptr;
     const wchar_t* subkey = kUninstallSubkey;
-    REGSAM views[] = {KEY_WOW64_64KEY, 0};
+    // Explicitly check both registry views; the native updater is a 64-bit
+    // executable and its default view is not the 32-bit installer view.
+    const REGSAM views[] = {KEY_WOW64_64KEY, KEY_WOW64_32KEY};
     for (HKEY root : {HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE}) {
         for (REGSAM view : views) {
-            if (RegOpenKeyExW(root, subkey, 0, KEY_QUERY_VALUE | view, &key) == ERROR_SUCCESS) {
-                registryKeyFound = true;
-                wchar_t value[MAX_PATH] = {};
-                DWORD bytes = sizeof(value);
-                DWORD type = 0;
-                const bool ok = RegQueryValueExW(key, L"InstallLocation", nullptr, &type, reinterpret_cast<BYTE*>(value), &bytes) == ERROR_SUCCESS && type == REG_SZ;
-                RegCloseKey(key);
-                if (ok && value[0]) {
-                    if (requested.empty() || SamePath(value, requested)) {
-                        RecordUpdaterDiagnosticEvent("install_dir_registry_match", "resolve_install_directory");
-                        allUsers = root == HKEY_LOCAL_MACHINE;
-                        return value;
-                    }
-                    registryPathMismatch = true;
-                }
+            if (RegOpenKeyExW(root, subkey, 0, KEY_QUERY_VALUE | view, &key) != ERROR_SUCCESS) continue;
+            registryKeyFound = true;
+            const std::wstring value = ReadRegistryInstallLocation(key);
+            RegCloseKey(key);
+            if (value.empty()) continue;
+            if (requested.empty() || SamePath(value, normalizedRequested)) {
+                RecordUpdaterDiagnosticEvent("install_dir_registry_match", "resolve_install_directory");
+                allUsers = root == HKEY_LOCAL_MACHINE;
+                return value;  // No trailing separator to escape a closing command-line quote.
             }
+            registryPathMismatch = true;
         }
     }
-    if (!requested.empty()) {
-        const std::wstring localRoot = std::wstring(path) + L"\\";
-        std::wstring normalizedRequested(32768, L'\0');
-        DWORD requestedLength = GetFullPathNameW(requested.c_str(), static_cast<DWORD>(normalizedRequested.size()), normalizedRequested.data(), nullptr);
-        if (requestedLength && requestedLength < normalizedRequested.size()) {
-            normalizedRequested.resize(requestedLength);
-            std::wstring normalizedLocal(32768, L'\0');
-            DWORD localLength = GetFullPathNameW(localRoot.c_str(), static_cast<DWORD>(normalizedLocal.size()), normalizedLocal.data(), nullptr);
-            if (localLength && localLength < normalizedLocal.size()) {
-                normalizedLocal.resize(localLength);
-                if (normalizedLocal.back() != L'\\') normalizedLocal.push_back(L'\\');
-                if (normalizedRequested.size() > normalizedLocal.size() &&
-                    CompareStringOrdinal(normalizedRequested.c_str(), static_cast<int>(normalizedLocal.size()),
-                        normalizedLocal.c_str(), static_cast<int>(normalizedLocal.size()), TRUE) == CSTR_EQUAL) {
-                    RecordUpdaterDiagnosticEvent("install_dir_localappdata_match", "resolve_install_directory");
-                    allUsers = false;
-                    return normalizedRequested;
-                }
+    // Preserve the per-user fallback, but do not let a conflicting registered
+    // path or an alias outside LocalAppData silently redirect an update.
+    if (!registryPathMismatch && !normalizedRequested.empty()) {
+        const std::wstring local = ExistingDirectoryPath(LocalAppDataPath());
+        const std::wstring candidate = ExistingDirectoryPath(normalizedRequested);
+        if (!local.empty() && !candidate.empty()) {
+            const std::wstring prefix = local + L"\\";
+            if (candidate.size() > prefix.size() &&
+                CompareStringOrdinal(candidate.c_str(), static_cast<int>(prefix.size()),
+                    prefix.c_str(), static_cast<int>(prefix.size()), TRUE) == CSTR_EQUAL) {
+                RecordUpdaterDiagnosticEvent("install_dir_localappdata_match", "resolve_install_directory");
+                return candidate;
             }
         }
     }

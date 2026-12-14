@@ -389,31 +389,7 @@ def registered_uninstaller(run_id: str, install_dir: Path) -> Path:
     return executable
 
 
-def wait_for_update(app_data_name: str, expected_state: str,
-                    timeout: float = 150) -> Path | None:
-    updates = Path(os.environ["LOCALAPPDATA"]) / app_data_name / "updates"
-    log = Path(os.environ["LOCALAPPDATA"]) / app_data_name / "logs/desktop-events.jsonl"
-    deadline = time.monotonic() + timeout
-    while time.monotonic() < deadline:
-        if updates.is_dir():
-            for attempt in updates.iterdir():
-                state_path = attempt / "transaction.json"
-                if not state_path.is_file():
-                    continue
-                try:
-                    state = json.loads(state_path.read_text(encoding="utf-8")).get("state")
-                except (OSError, json.JSONDecodeError):
-                    continue
-                if state == expected_state or (expected_state == "rollback-terminal" and state in {"rolled_back", "rollback_failed"}):
-                    return attempt
-        if expected_state == "rejected" and log.is_file():
-            try:
-                events = log.read_text(encoding="utf-8", errors="replace")
-                if any(code in events for code in ("update_signature_rejected", "update_checksum_rejected")):
-                    return None
-            except OSError:
-                pass
-        time.sleep(0.2)
+def capture_update_evidence(updates: Path, log: Path) -> None:
     if _ACTIVE_EVIDENCE is not None and updates.is_dir():
         observed: list[dict[str, object]] = []
         for attempt in updates.iterdir():
@@ -451,6 +427,43 @@ def wait_for_update(app_data_name: str, expected_state: str,
                     safe_events.append(safe)
             _ACTIVE_EVIDENCE["observed_events"] = safe_events
         save_acceptance_evidence()
+
+def wait_for_update(app_data_name: str, expected_state: str,
+                    timeout: float = 150, *, expected_attempt: Path | None = None) -> Path | None:
+    updates = Path(os.environ["LOCALAPPDATA"]) / app_data_name / "updates"
+    log = Path(os.environ["LOCALAPPDATA"]) / app_data_name / "logs/desktop-events.jsonl"
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        if updates.is_dir():
+            attempts = (expected_attempt,) if expected_attempt is not None else updates.iterdir()
+            for attempt in attempts:
+                state_path = attempt / "transaction.json"
+                if not state_path.is_file():
+                    continue
+                try:
+                    transaction = json.loads(state_path.read_text(encoding="utf-8"))
+                    state = transaction.get("state")
+                except (OSError, json.JSONDecodeError):
+                    continue
+                if state == expected_state or (expected_state == "rollback-terminal" and state in {"rolled_back", "rollback_failed"}):
+                    return attempt
+                if state in {"failed", "rolled_back", "rollback_failed", "healthy"}:
+                    capture_update_evidence(updates, log)
+                    raise RuntimeError(
+                        f"Disposable update reached unexpected terminal state {state!r} "
+                        f"at {transaction.get('failure_stage')!r} "
+                        f"(setup exit code {transaction.get('setup_exit_code')!r}); "
+                        f"expected {expected_state!r}."
+                    )
+        if expected_state == "rejected" and log.is_file():
+            try:
+                events = log.read_text(encoding="utf-8", errors="replace")
+                if any(code in events for code in ("update_signature_rejected", "update_checksum_rejected")):
+                    return None
+            except OSError:
+                pass
+        time.sleep(0.2)
+    capture_update_evidence(updates, log)
     raise TimeoutError(f"Disposable update did not reach {expected_state!r} in {timeout}s.")
 
 
@@ -949,8 +962,36 @@ def _run_main() -> int:
         os.environ.pop("FWMIGRATE_TEST_AUTO_UPDATE", None)
         if log.exists():
             log.unlink()
-        subprocess.Popen([str(launcher)], cwd=install_dir, env=os.environ.copy())
-        recovered_attempt = wait_for_update(state_suffix, "healthy", timeout=180)
+        # Hold a real Windows reader open without delete sharing to force the
+        # same transient atomic-replacement conflict as a polling monitor.
+        import ctypes
+        from ctypes import wintypes
+
+        kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+        create_file = kernel32.CreateFileW
+        create_file.argtypes = [
+            wintypes.LPCWSTR, wintypes.DWORD, wintypes.DWORD, wintypes.LPVOID,
+            wintypes.DWORD, wintypes.DWORD, wintypes.HANDLE,
+        ]
+        create_file.restype = wintypes.HANDLE
+        kernel32.CloseHandle.argtypes = [wintypes.HANDLE]
+        kernel32.CloseHandle.restype = wintypes.BOOL
+        reader = create_file(
+            str(interrupted_attempt / "transaction.json"),
+            0x80000000,  # GENERIC_READ
+            0x00000003,  # FILE_SHARE_READ | FILE_SHARE_WRITE (not DELETE)
+            None, 3, 0x80, None,  # OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL
+        )
+        if reader == ctypes.c_void_p(-1).value:
+            raise ctypes.WinError(ctypes.get_last_error())
+        try:
+            subprocess.Popen([str(launcher)], cwd=install_dir, env=os.environ.copy())
+            wait_for_log_event(log, "transaction_replace_retry", timeout=30)
+        finally:
+            kernel32.CloseHandle(reader)
+        recovered_attempt = wait_for_update(
+            state_suffix, "healthy", timeout=180, expected_attempt=interrupted_attempt,
+        )
         if not recovered_attempt or registered_version(run_id) != "0.0.19":
             raise RuntimeError("Startup recovery did not complete the interrupted signed update.")
         if disposable_process_counts(install_dir) != (1, 1):

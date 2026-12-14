@@ -36,10 +36,11 @@ void RunUpdate() {
         !VerifyDigest(installer, recordedDigest) || !VerifyTrustedAuthenticode(installer)) {
         ShowFailure(L"Update verification failed."); return;
     }
-    g_state.update_stage = L"resolve_install_directory";
+    g_state.update_stage = L"record_waiting_for_shutdown";
     if (!WriteTransactionState(L"waiting_for_shutdown")) {
         ShowFailure(L"Could not record update status. Update setup was not started."); return;
     }
+    g_state.update_stage = L"resolve_install_directory";
     SetStatusText(L"Closing Firewall Migration Tool…");
     bool allUsers = false;
     const std::wstring installDir = GetInstallDir(allUsers, g_state.requested_install_dir);
