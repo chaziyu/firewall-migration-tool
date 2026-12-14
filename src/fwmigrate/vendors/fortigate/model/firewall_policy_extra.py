@@ -68,3 +68,32 @@ class FGShapingPolicy(BaseModel):
     per_ip_shaper: str | None = None
     raw_extra: dict[str, Any] = Field(default_factory=dict)
     explicit_fields: set[str] = Field(default_factory=set)
+
+
+class FGShapingProfileEntry(BaseModel):
+    id: int | None = None
+    class_id: int | None = None
+    priority: str | None = None
+    guaranteed_bandwidth_percentage: int | None = None
+    maximum_bandwidth_percentage: int | None = None
+    raw_extra: dict[str, Any] = Field(default_factory=dict)
+    explicit_fields: set[str] = Field(default_factory=set)
+
+
+class FGShapingProfile(BaseModel):
+    name: str
+    vdom: str | None = "root"
+    comment: str | None = None
+    type: str | None = None
+    default_class_id: int | None = None
+    shaping_entries: list[FGShapingProfileEntry] = Field(default_factory=list)
+    raw_extra: dict[str, Any] = Field(default_factory=dict)
+    explicit_fields: set[str] = Field(default_factory=set)
+
+
+class FGTrafficClass(BaseModel):
+    class_id: int | None = None
+    class_name: str | None = None
+    vdom: str | None = "root"
+    raw_extra: dict[str, Any] = Field(default_factory=dict)
+    explicit_fields: set[str] = Field(default_factory=set)

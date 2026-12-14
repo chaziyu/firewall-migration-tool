@@ -84,6 +84,7 @@ class ReferenceKind(str, Enum):
     LDAP_SERVER = "ldap_server"
     RADIUS_SERVER = "radius_server"
     TACACS_SERVER = "tacacs_server"
+    SAML_SERVER = "saml_server"
 
     IPSEC_PHASE1 = "ipsec_phase1"
     IPSEC_POLICY_PHASE1 = "ipsec_policy_phase1"
@@ -467,6 +468,7 @@ def build_reference_index(
     _add_named(index, ReferenceKind.PROTOCOL_OPTIONS, config.protocol_options)
     _add_named(index, ReferenceKind.PER_IP_SHAPER, config.per_ip_shapers)
     _add_named(index, ReferenceKind.INTERNET_SERVICE_NAME, config.internet_service_names)
+    _add_named(index, ReferenceKind.INTERNET_SERVICE_NAME, config.internet_service_custom)
 
     _add_named(
         index,
@@ -504,6 +506,7 @@ def build_reference_index(
     _add_named(index, ReferenceKind.LDAP_SERVER, config.ldap_servers)
     _add_named(index, ReferenceKind.RADIUS_SERVER, config.radius_servers)
     _add_named(index, ReferenceKind.TACACS_SERVER, config.tacacs_servers)
+    _add_named(index, ReferenceKind.SAML_SERVER, config.saml_servers)
     _add_named(index, ReferenceKind.WTP_PROFILE, config.wtp_profiles)
     _add_named(index, ReferenceKind.SWITCH_PORT_POLICY, config.switch_port_policies)
     _add_named(index, ReferenceKind.SWITCH_LLDP_PROFILE, config.switch_lldp_profiles)
@@ -519,7 +522,7 @@ def build_reference_index(
     )
     _add_named(index, ReferenceKind.IPSEC_POLICY_PHASE1, config.ipsec_policy_phase1)
 
-    for sdwan in config.sdwans:
+    for sdwan in (*config.sdwans, *config.virtual_wan_links):
         for member in sdwan.members:
             if member.seq_num is not None:
                 index.add(ReferenceKind.SDWAN_MEMBER, vdom=sdwan.vdom, name=str(member.seq_num), target=member)
@@ -531,6 +534,14 @@ def build_reference_index(
                 vdom=sdwan.vdom,
                 name=zone.name,
                 target=zone,
+            )
+    for vwl in config.virtual_wan_links:
+        if vwl.status == "enable":
+            index.add(
+                ReferenceKind.SDWAN_ZONE,
+                vdom=vwl.vdom,
+                name="virtual-wan-link",
+                target=vwl,
             )
 
     for switch in config.managed_switches:
@@ -557,6 +568,10 @@ def resolve_internet_service_name(index: ReferenceIndex, *, vdom: str, name: str
            for item in index.duplicates):
         return "Ambiguous", None
     target = index.get(ReferenceKind.INTERNET_SERVICE_NAME, vdom=vdom, name=name)
+    if target is None and vdom is not None:
+        target = index.get(ReferenceKind.INTERNET_SERVICE_NAME, vdom=None, name=name)
+    if target is None and vdom != "root":
+        target = index.get(ReferenceKind.INTERNET_SERVICE_NAME, vdom="root", name=name)
     if target is None:
         return "Unavailable", None
     if target.internet_service_id is None:
@@ -1025,12 +1040,21 @@ def collect_broken_references(
                   source_field="dlp_profile", names=(dlp_profile,) if isinstance(dlp_profile, str) else dlp_profile,
                   kinds=(ReferenceKind.DLP_PROFILE,))
 
-        check(source_kind="policy", vdom=policy.vdom, source_name=source_name,
-              source_field="internet_service_name", names=policy.internet_service_name or (),
-              kinds=(ReferenceKind.INTERNET_SERVICE_NAME,))
-        check(source_kind="policy", vdom=policy.vdom, source_name=source_name,
-              source_field="internet_service_src_name", names=policy.internet_service_src_name or (),
-              kinds=(ReferenceKind.INTERNET_SERVICE_NAME,))
+        for isdb_field, isdb_names in (
+            ("internet_service_name", policy.internet_service_name or ()),
+            ("internet_service_src_name", policy.internet_service_src_name or ()),
+        ):
+            unresolved_isdb = tuple(
+                name
+                for name in isdb_names
+                if name
+                and index.get(ReferenceKind.INTERNET_SERVICE_NAME, vdom=policy.vdom, name=name) is None
+                and index.get(ReferenceKind.INTERNET_SERVICE_NAME, vdom=None, name=name) is None
+                and index.get(ReferenceKind.INTERNET_SERVICE_NAME, vdom="root", name=name) is None
+            )
+            check(source_kind="policy", vdom=policy.vdom, source_name=source_name,
+                  source_field=isdb_field, names=unresolved_isdb,
+                  kinds=(ReferenceKind.INTERNET_SERVICE_NAME,))
 
     for policy in config.shaping_policies:
         source_name = str(policy.policy_id) if policy.policy_id is not None else "<unnamed>"
@@ -1197,7 +1221,12 @@ def collect_broken_references(
                       source_field=field, names=(val,), kinds=(kind,))
 
     auth_server_kinds = tuple(
-        k for k in (ReferenceKind.LDAP_SERVER, ReferenceKind.RADIUS_SERVER, ReferenceKind.TACACS_SERVER)
+        k for k in (
+            ReferenceKind.LDAP_SERVER,
+            ReferenceKind.RADIUS_SERVER,
+            ReferenceKind.TACACS_SERVER,
+            ReferenceKind.SAML_SERVER,
+        )
         if index.objects.get(k)
     )
     if auth_server_kinds:
@@ -1331,7 +1360,7 @@ def collect_broken_references(
     # SD-WAN
     # --------------------------------------------------------------
 
-    for sdwan in config.sdwans:
+    for sdwan in (*config.sdwans, *config.virtual_wan_links):
         for member in sdwan.members:
             source_name = (
                 str(member.seq_num)
@@ -1537,6 +1566,7 @@ def _add_named(
 
 _BUILTIN_PROFILE_KINDS = frozenset({
     ReferenceKind.AV_PROFILE,
+    ReferenceKind.IPS_SENSOR,
     ReferenceKind.WEBFILTER_PROFILE,
     ReferenceKind.DNSFILTER_PROFILE,
     ReferenceKind.APPLICATION_LIST,
@@ -1561,7 +1591,7 @@ def _implicit_reference(
     name: str,
     kinds: tuple[ReferenceKind, ...],
 ) -> ReferenceKind | None:
-    if ReferenceKind.ADMIN_PROFILE in kinds and name == "super_admin":
+    if ReferenceKind.ADMIN_PROFILE in kinds and name in {"super_admin", "super_admin_readonly"}:
         return ReferenceKind.ADMIN_PROFILE
 
     if ReferenceKind.LDB_MONITOR in kinds and name.lower() in _BUILTIN_MONITORS:

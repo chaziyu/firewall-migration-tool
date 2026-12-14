@@ -74,6 +74,11 @@ class FGInterface(BaseModel):
     src_check: str | None = None
     secondary_ip: str | None = None
     ip_managed_by_fortiipam: str | None = None
+    device_identification: str | None = None
+    vlanforward: str | None = None
+    monitor_bandwidth: str | None = None
+    lldp_transmission: str | None = None
+    lldp_reception: str | None = None
 
     # Addressing
     ip: str | None = None

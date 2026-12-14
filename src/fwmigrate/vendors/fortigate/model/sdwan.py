@@ -80,6 +80,7 @@ class FGSDWANHealthCheck(BaseModel):
     sla: list[FGSDWANHealthCheckSLA] = Field(
         default_factory=list
     )
+    password_configured: bool = False
 
     raw_extra: dict[str, Any] = Field(
         default_factory=dict

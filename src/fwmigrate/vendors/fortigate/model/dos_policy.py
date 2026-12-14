@@ -25,3 +25,12 @@ class FGDoSPolicy(BaseModel):
     anomalies: list[FGDoSAnomaly] = Field(default_factory=list)
     raw_extra: dict[str, Any] = Field(default_factory=dict)
     explicit_fields: set[str] = Field(default_factory=set)
+
+
+class FGIPSDoSProfile(BaseModel):
+    name: str
+    vdom: str | None = "root"
+    comments: str | None = None
+    anomalies: list[FGDoSAnomaly] = Field(default_factory=list)
+    raw_extra: dict[str, Any] = Field(default_factory=dict)
+    explicit_fields: set[str] = Field(default_factory=set)

@@ -173,6 +173,8 @@ register_section(
             "dhcp-relay-ip",
             "netflow-sampler", "speed", "src-check", "secondary-IP", "ip-managed-by-fortiipam",
             "remote-ip", "ike-saml-server",
+            "device-identification", "vlanforward", "monitor-bandwidth",
+            "lldp-transmission", "lldp-reception",
         ),
     )
 )
@@ -547,6 +549,7 @@ register_section(
             "service",
             "groups",
             "users",
+            "fsso-groups",
             "poolname",
             "poolname6",
 
@@ -618,9 +621,15 @@ register_section(
             "casb-profile",
             "icap-profile",
             "virtual-patch-profile",
+            "spamfilter-profile",
+            "scan-botnet-connections",
+            "fsso",
+            "fsso-agent-for-ntlm",
 
             "logtraffic",
             "comments",
+            "label",
+            "global-label",
 
             "vpntunnel",
         ),
@@ -785,7 +794,10 @@ register_section(SectionSpec(source_path="switch-controller security-policy 802-
 register_section(SectionSpec(source_path="switch-controller security-policy local-access",
     list_fields=_fields("mgmt-allowaccess", "internal-allowaccess")))
 
-for _protocol in ("cifs", "dns", "ftp", "http", "imap", "mapi", "nntp", "pop3", "smtp", "ssh"):
+for _protocol in (
+    "cifs", "dns", "ftp", "ftps", "http", "https", "imap", "imaps",
+    "mapi", "nntp", "pop3", "pop3s", "smtp", "smtps", "ssh",
+):
     register_section(SectionSpec(
         source_path=f"firewall profile-protocol-options {_protocol}",
         integer_list_fields=_fields("ports"),
@@ -799,6 +811,29 @@ register_section(
         source_path="firewall shaper per-ip-shaper",
         integer_fields=_fields("max-bandwidth", "max-concurrent-session", "max-concurrent-tcp-session", "max-concurrent-udp-session"),
         scalar_fields=_fields("bandwidth-unit", "diffserv-forward", "diffserv-reverse", "diffservcode-forward", "diffservcode-rev"),
+    )
+)
+
+register_section(
+    SectionSpec(
+        source_path="firewall shaping-profile",
+        integer_fields=_fields("default-class-id"),
+        scalar_fields=_fields("comment", "type"),
+    )
+)
+
+register_section(
+    SectionSpec(
+        source_path="firewall shaping-profile shaping-entries",
+        integer_fields=_fields("class-id", "guaranteed-bandwidth-percentage", "maximum-bandwidth-percentage"),
+        scalar_fields=_fields("priority"),
+    )
+)
+
+register_section(
+    SectionSpec(
+        source_path="firewall traffic-class",
+        scalar_fields=_fields("class-name"),
     )
 )
 
@@ -1043,15 +1078,16 @@ register_section(
 # SD-WAN
 # ----------------------------------------------------------------------
 
-register_section(
-    SectionSpec(
-        source_path="system sdwan",
-        scalar_fields=_fields(
-            "status",
-            "load-balance-mode",
-        ),
+for _sdwan_root in ("system sdwan", "system virtual-wan-link"):
+    register_section(
+        SectionSpec(
+            source_path=_sdwan_root,
+            scalar_fields=_fields(
+                "status",
+                "load-balance-mode",
+            ),
+        )
     )
-)
 
 register_section(
     SectionSpec(
@@ -1067,96 +1103,115 @@ register_section(
     )
 )
 
-register_section(
-    SectionSpec(
-        source_path="system sdwan members",
-        integer_fields=_fields(
-            "priority",
-            "cost",
-            "weight",
-        ),
-        scalar_fields=_fields(
-            "interface",
-            "zone",
-            "gateway",
-            "source",
-            "status",
-        ),
+for _sdwan_root in ("system sdwan", "system virtual-wan-link"):
+    register_section(
+        SectionSpec(
+            source_path=f"{_sdwan_root} members",
+            integer_fields=_fields(
+                "priority",
+                "cost",
+                "weight",
+            ),
+            scalar_fields=_fields(
+                "interface",
+                "zone",
+                "gateway",
+                "source",
+                "status",
+            ),
+        )
     )
-)
 
-register_section(
-    SectionSpec(
-        source_path="system sdwan health-check",
-        integer_list_fields=_fields(
-            "members",
-        ),
-        integer_fields=_fields(
-            "interval",
-            "probe-timeout",
-            "failtime",
-            "recoverytime",
-            "latency-threshold",
-            "jitter-threshold",
-            "packetloss-threshold",
-        ),
-        scalar_fields=_fields(
-            "protocol",
-            "server",
-            "system-dns",
-            "update-static-route", "probe-packets",
-        ),
+    register_section(
+        SectionSpec(
+            source_path=f"{_sdwan_root} health-check",
+            integer_list_fields=_fields(
+                "members",
+            ),
+            integer_fields=_fields(
+                "interval",
+                "probe-timeout",
+                "failtime",
+                "recoverytime",
+                "latency-threshold",
+                "jitter-threshold",
+                "packetloss-threshold",
+            ),
+            scalar_fields=_fields(
+                "protocol",
+                "server",
+                "system-dns",
+                "update-static-route", "probe-packets",
+            ),
+        )
     )
-)
 
-register_section(
-    SectionSpec(
-        source_path="system sdwan health-check sla",
-        integer_fields=_fields(
-            "latency-threshold",
-            "jitter-threshold",
-            "packetloss-threshold",
-        ),
+    register_section(
+        SectionSpec(
+            source_path=f"{_sdwan_root} health-check sla",
+            integer_fields=_fields(
+                "latency-threshold",
+                "jitter-threshold",
+                "packetloss-threshold",
+            ),
+        )
     )
-)
 
-register_section(
-    SectionSpec(
-        source_path="system sdwan service",
-        list_fields=_fields(
-            "src",
-            "dst",
-            "priority-zone",
-            "internet-service-name",
-            "health-check",
-        ),
-        integer_list_fields=_fields(
-            "priority-members",
-            "internet-service-app-ctrl",
-        ),
-        integer_fields=_fields(
-            "protocol",
-            "start-port",
-            "end-port",
-        ),
-        scalar_fields=_fields(
-            "name",
-            "mode",
-            "link-cost-factor",
-            "internet-service", "load-balance", "use-shortcut-sla",
-            "status",
-        ),
+    register_section(
+        SectionSpec(
+            source_path=f"{_sdwan_root} service",
+            list_fields=_fields(
+                "src",
+                "dst",
+                "priority-zone",
+                "internet-service-name",
+                "health-check",
+            ),
+            integer_list_fields=_fields(
+                "priority-members",
+                "internet-service-app-ctrl",
+            ),
+            integer_fields=_fields(
+                "protocol",
+                "start-port",
+                "end-port",
+            ),
+            scalar_fields=_fields(
+                "name",
+                "mode",
+                "link-cost-factor",
+                "internet-service", "load-balance", "use-shortcut-sla",
+                "status",
+            ),
+        )
     )
-)
 
-register_section(SectionSpec(
-    source_path="system sdwan service sla",
-    integer_fields=_fields("id"),
-))
+    register_section(SectionSpec(
+        source_path=f"{_sdwan_root} service sla",
+        integer_fields=_fields("id"),
+    ))
 
 register_section(SectionSpec(
     source_path="firewall internet-service-name",
     integer_fields=_fields("internet-service-id"),
+))
+
+register_section(SectionSpec(
+    source_path="firewall internet-service-custom",
+    integer_fields=_fields("id", "reputation"),
+    scalar_fields=_fields("comment"),
+))
+
+register_section(SectionSpec(
+    source_path="firewall internet-service-custom entry",
+    integer_fields=_fields("protocol"),
+    list_fields=_fields("dst", "dst6"),
+    scalar_fields=_fields("addr-mode"),
+))
+
+register_section(SectionSpec(
+    source_path="firewall internet-service-custom entry port-range",
+    integer_fields=_fields("start-port", "end-port"),
 ))
 
 register_section(SectionSpec(
@@ -1170,6 +1225,39 @@ register_section(SectionSpec(
     source_path="firewall DoS-policy anomaly",
     integer_fields=_fields("threshold"),
     scalar_fields=_fields("status", "action", "log", "log-packet"),
+))
+
+register_section(SectionSpec(
+    source_path="ips DoS",
+    scalar_fields=_fields("comments"),
+))
+
+register_section(SectionSpec(
+    source_path="ips DoS anomaly",
+    integer_fields=_fields("threshold"),
+    scalar_fields=_fields("status", "action", "log", "log-packet"),
+))
+
+register_section(SectionSpec(
+    source_path="router access-list",
+    scalar_fields=_fields("comments"),
+))
+
+register_section(SectionSpec(
+    source_path="router access-list rule",
+    scalar_fields=_fields("action", "prefix", "wildcard", "exact-match"),
+))
+
+register_section(SectionSpec(
+    source_path="system dns-database",
+    list_fields=_fields("forwarder"),
+    scalar_fields=_fields("status", "domain", "type", "view", "authoritative"),
+))
+
+register_section(SectionSpec(
+    source_path="system dns-database dns-entry",
+    integer_fields=_fields("ttl", "preference"),
+    scalar_fields=_fields("status", "type", "ip", "ipv6", "hostname", "canonical-name"),
 ))
 
 register_section(SectionSpec(
@@ -1424,6 +1512,8 @@ register_section(
             "two-factor",
             "two-factor-authentication",
             "two-factor-notification",
+            "wildcard",
+            "password-expire",
         ),
     )
 )
@@ -1611,10 +1701,12 @@ register_section(
             "cifs-profile",
             "diameter-filter-profile",
             "dlp-profile",
+            "dlp-sensor",
             "dnsfilter-profile",
             "emailfilter-profile",
             "file-filter-profile",
             "icap-profile",
+            "spamfilter-profile",
             "ips-sensor",
             "ips-voip-filter",
             "profile-protocol-options",
@@ -2219,6 +2311,7 @@ register_section(
             "extended-log", "scan-mode", "replacemsg-group", "ems-threat-feed",
             "external-blocklist-enable-all",
             "outbreak-prevention", "outbreak-prevention-archive-scan",
+            "scan-botnet-connections",
         ),
     )
 )
@@ -2491,7 +2584,7 @@ for _dlp_path in ("dlp profile", "dlp sensor", "dlp dictionary", "dlp data-type"
         integer_fields=_fields("look-back"),
         scalar_fields=_fields("comment", "status", "action", "feature-set", "match-type", "severity", "dictionary", "data-type", "filepattern", "file-pattern", "protocol", "direction", "replacemsg-group", "pattern", "verify", "transform", "eval"),
     ))
-for _dlp_child_path in ("dlp profile rule", "dlp sensor entries", "dlp dictionary entries", "dlp filepattern entries"):
+for _dlp_child_path in ("dlp profile rule", "dlp sensor entries", "dlp sensor filter", "dlp dictionary entries", "dlp filepattern entries"):
     register_section(SectionSpec(
         source_path=_dlp_child_path,
         list_fields=_fields("proto", "sensor", *(["file-type"] if _dlp_child_path == "dlp filepattern entries" else [])),
@@ -2932,16 +3025,18 @@ register_section(
     )
 )
 
-for _cert_store in ("local", "ca", "remote"):
-    register_section(
-        SectionSpec(
-            source_path=f"vpn certificate {_cert_store}",
-            scalar_fields=_fields(
-                "certificate", "ca-identifier", "comments",
-                "source", "source-ip", "range", "scep-url",
-            ),
+for _cert_prefix in ("vpn certificate", "certificate"):
+    for _cert_store in ("local", "ca", "remote"):
+        register_section(
+            SectionSpec(
+                source_path=f"{_cert_prefix} {_cert_store}",
+                scalar_fields=_fields(
+                    "certificate", "ca-identifier", "comments",
+                    "source", "source-ip", "range", "scep-url",
+                    "enroll-protocol", "acme-ca-url", "acme-domain", "acme-email",
+                ),
+            )
         )
-    )
 
 for _local_in_path in ("firewall local-in-policy", "firewall local-in-policy6"):
     register_section(

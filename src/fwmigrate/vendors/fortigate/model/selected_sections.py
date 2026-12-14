@@ -1148,6 +1148,7 @@ class FGAntivirusProfile(BaseModel):
     ems_threat_feed: str | None = None
     outbreak_prevention: str | None = None
     outbreak_prevention_archive_scan: str | None = None
+    scan_botnet_connections: str | None = None
     protocols: list[FGAVProtocolConfig] = Field(default_factory=list)
     raw_extra: dict[str, Any] = Field(default_factory=dict)
     explicit_fields: set[str] = Field(default_factory=set)

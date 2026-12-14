@@ -2,11 +2,12 @@ from __future__ import annotations
 
 from typing import Protocol
 
-from ..model.route_static import FGStaticRoute
+from ..model.route_static import FGRouterAccessList, FGRouterAccessListRule, FGStaticRoute
 
 from .common import (
-    iter_grouped_section_edits,
+    evaluate_edit,
     evaluate_edit_sequence,
+    iter_grouped_section_edits,
     source_model_kwargs,
 )
 from .section_index import SectionIndex
@@ -16,6 +17,7 @@ class RouteConfig(Protocol):
     """Minimal destination required by route extraction."""
 
     static_routes: list[FGStaticRoute]
+    router_access_lists: list[FGRouterAccessList]
 
 
 def extract_routes(
@@ -36,6 +38,7 @@ def extract_routes(
         section_path="router static6",
         address_family="ipv6",
     )
+    _extract_router_access_lists(tree, config)
 
 
 def _extract_static_routes(
@@ -80,3 +83,31 @@ def _extract_static_routes(
         config.static_routes.append(
             FGStaticRoute(**attributes)
         )
+
+
+def _extract_router_access_lists(
+    tree: SectionIndex,
+    config: RouteConfig,
+) -> None:
+    section_path = "router access-list"
+    for source, edits in iter_grouped_section_edits(tree, section_path):
+        evaluation = evaluate_edit_sequence(section_path, edits)
+        attributes = source_model_kwargs(
+            evaluation, model_type=FGRouterAccessList, name=source.edit.name, vdom=source.vdom
+        )
+        rules: list[FGRouterAccessListRule] = []
+        for edit in edits:
+            for child in edit.children:
+                if child.name != "rule":
+                    continue
+                for rule_edit in child.edits:
+                    rule_eval = evaluate_edit(f"{section_path} rule", rule_edit)
+                    rule_attrs = source_model_kwargs(rule_eval, model_type=FGRouterAccessListRule)
+                    try:
+                        rule_attrs["id"] = int(rule_edit.name)
+                    except ValueError:
+                        rule_attrs["id"] = None
+                        rule_attrs["raw_extra"]["unparsed_id"] = rule_edit.name
+                    rules.append(FGRouterAccessListRule(**rule_attrs))
+        attributes["rules"] = rules
+        config.router_access_lists.append(FGRouterAccessList(**attributes))

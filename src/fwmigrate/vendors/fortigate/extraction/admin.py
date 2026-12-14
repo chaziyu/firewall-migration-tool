@@ -77,6 +77,10 @@ def _extract_administrators(
             prefix="ip6-trusthost",
             count=10,
         )
+        for index in range(1, 11):
+            attributes["raw_extra"].pop(f"trusthost{index}", None)
+            attributes["raw_extra"].pop(f"ip6_trusthost{index}", None)
+            attributes["raw_extra"].pop(f"ip6-trusthost{index}", None)
 
         secret_state = _secret_presence(
             edit.commands,

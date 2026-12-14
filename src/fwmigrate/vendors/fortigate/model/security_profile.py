@@ -20,9 +20,11 @@ class FGProfileGroup(BaseModel):
     cifs_profile: str | None = None
     diameter_filter_profile: str | None = None
     dlp_profile: str | None = None
+    dlp_sensor: str | None = None
     emailfilter_profile: str | None = None
     file_filter_profile: str | None = None
     icap_profile: str | None = None
+    spamfilter_profile: str | None = None
 
     # Protocol / traffic inspection helpers
     profile_protocol_options: str | None = None

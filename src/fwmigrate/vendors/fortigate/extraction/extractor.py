@@ -24,7 +24,12 @@ from .protocol_options import extract_protocol_options
 from .security_policy import extract_security_policies
 from .session_helper import extract_session_helpers
 from .selected_sections import extract_selected_sections
-from .shapers import extract_per_ip_shapers, extract_shaping_policies
+from .shapers import (
+    extract_per_ip_shapers,
+    extract_shaping_policies,
+    extract_shaping_profiles,
+    extract_traffic_classes,
+)
 from .profiles_group import extract_profile_groups
 from .result import ExtractionResult
 from .schedules import extract_schedules
@@ -91,6 +96,8 @@ def extract_fortigate_config(
         extract_protocol_options(index, source)
         extract_per_ip_shapers(index, source)
         extract_shaping_policies(index, source)
+        extract_shaping_profiles(index, source)
+        extract_traffic_classes(index, source)
         extract_session_helpers(index, source)
         extract_selected_sections(index, source)
         extract_dlp(index, source)

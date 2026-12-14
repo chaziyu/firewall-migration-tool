@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
+from ..model.route_static import FGDNSDatabase, FGDNSDatabaseEntry
 from ..model.selected_sections import (
     FGAuthenticationRule, FGAuthenticationScheme, FGSessionTTLPort,
     FGNACPolicy, FGAddress6Template, FGAddress6TemplateSegment, FGAddress6TemplateValue,
@@ -91,6 +92,7 @@ def extract_selected_sections(tree: SectionIndex, config: FGConfig) -> None:
     # System / HA / SNMP / DNS / NTP / FortiGuard
     _extract_tuple_config_settings(tree, config, "system global", "system_global", FGSystemGlobal)
     _extract_tuple_config_settings(tree, config, "system dns", "system_dns", FGSystemDNS)
+    _extract_dns_databases(tree, config)
     _extract_system_ntp(tree, config)
     _extract_system_netflow(tree, config)
     _extract_config_settings(tree, config, "system settings", "system_settings", FGSystemSettings)
@@ -783,7 +785,7 @@ def _extract_ssh_proxy(tree, config):
         values = source_model_kwargs(
             evaluate_config("firewall ssh setting", source.config), model_type=FGSSHSetting,
         )
-        config.ssh_settings.append(FGSSHSetting(**values))
+        config.ssh_settings.append(FGSSHSetting(vdom=source.vdom, **values))
     for path, destination in (
         ("firewall ssh local-ca", config.ssh_local_cas),
         ("firewall ssh local-key", config.ssh_local_keys),
@@ -1222,16 +1224,17 @@ def _extract_guest_users(tree, config):
 
 
 def _extract_certificates(tree, config, store: str):
-    path = f"vpn certificate {store}"
-    for source in iter_section_edits(tree, path):
-        evaluation = evaluate_edit(path, source.edit)
-        values = source_model_kwargs(evaluation, model_type=FGCertificate, name=source.edit.name, vdom=source.vdom)
-        values["store"] = store
-        values["private_key_configured"] = _secret_present(source.edit, "private-key")
-        values["password_configured"] = _secret_present(source.edit, "password") or _secret_present(source.edit, "passphrase")
-        for secret_key in ("private-key", "password", "passphrase"):
-            values["raw_extra"].pop(secret_key, None)
-        config.certificates.append(FGCertificate(**values))
+    for prefix in ("vpn certificate", "certificate"):
+        path = f"{prefix} {store}"
+        for source in iter_section_edits(tree, path):
+            evaluation = evaluate_edit(path, source.edit)
+            values = source_model_kwargs(evaluation, model_type=FGCertificate, name=source.edit.name, vdom=source.vdom)
+            values["store"] = store
+            values["private_key_configured"] = _secret_present(source.edit, "private-key")
+            values["password_configured"] = _secret_present(source.edit, "password") or _secret_present(source.edit, "passphrase")
+            for secret_key in ("private-key", "password", "passphrase"):
+                values["raw_extra"].pop(secret_key, None)
+            config.certificates.append(FGCertificate(**values))
 
 
 def _extract_fortianalyzer_setting(tree, config, path: str, target_name: str):
@@ -1276,3 +1279,22 @@ def _extract_local_in_policies(tree, config, path: str, address_family: str):
         values["address_family"] = address_family
         _assign_numeric_id(values, source.edit.name, "policy_id")
         config.local_in_policies.append(FGLocalInPolicy(**values))
+
+
+def _extract_dns_databases(tree, config):
+    path = "system dns-database"
+    for source, edits in iter_grouped_section_edits(tree, path):
+        evaluation = evaluate_edit_sequence(path, edits)
+        values = source_model_kwargs(evaluation, model_type=FGDNSDatabase, name=source.edit.name, vdom=source.vdom)
+        entries: list[FGDNSDatabaseEntry] = []
+        for edit in edits:
+            for child in edit.children:
+                if child.name != "dns-entry":
+                    continue
+                for entry_edit in child.edits:
+                    entry_eval = evaluate_edit(f"{path} dns-entry", entry_edit)
+                    entry_vals = source_model_kwargs(entry_eval, model_type=FGDNSDatabaseEntry)
+                    _assign_numeric_id(entry_vals, entry_edit.name)
+                    entries.append(FGDNSDatabaseEntry(**entry_vals))
+        values["dns_entries"] = entries
+        config.dns_databases.append(FGDNSDatabase(**values))
