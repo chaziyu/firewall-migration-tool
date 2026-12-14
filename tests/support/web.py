@@ -102,6 +102,78 @@ def approved_migrate(client, *, json):
     return client.post("/api/migrate", json=approved_payload(client, json))
 
 
+DESIGN_TARGET = '''<config><devices><entry name="fw"><network><interface><ethernet>
+<entry name="ethernet1/1"><layer3/></entry></ethernet></interface></network>
+<vsys><entry name="vsys1"/></vsys></entry></devices></config>'''
+
+DESIGN_SOURCE = '''config system interface
+    edit "port1"
+        set type physical
+        set ip 192.0.2.1 255.255.255.0
+    next
+    edit "vlan10"
+        set interface "port1"
+        set vlanid 10
+        set ip 198.51.100.1 255.255.255.0
+    next
+end
+config firewall address
+    edit "net"
+        set subnet 192.0.2.0 255.255.255.0
+    next
+end
+config router static
+    edit 1
+        set dst 0.0.0.0 0.0.0.0
+        set gateway 192.0.2.254
+        set device "port1"
+    next
+end
+'''
+
+
+def setup(target=DESIGN_TARGET, role="DESTINATION", source=DESIGN_SOURCE):
+    """Create preview-initialized payload and local test client for migration design tests."""
+    client = make_client(WEB_MODE="local", WORKSPACE_SIGNING_KEY="d" * 32)
+
+    def upload(text, vendor, name):
+        result = client.post(
+            "/api/preview",
+            data={"source_vendor": vendor, "file": (io.BytesIO(text.encode()), name)},
+            content_type="multipart/form-data",
+        )
+        assert result.status_code == 200, result.get_json()
+        return result.get_json()["source_evidence"]
+
+    payload = {"source": upload(source, "fortigate", "source.conf")}
+    if target is not None:
+        payload.update(target_source=upload(target, "palo_alto", "target.xml"), reference_role=role)
+    return client, payload
+
+
+def prepare(client, payload):
+    """Call /api/migration/design/prepare and return parsed JSON plus updated payload."""
+    response = client.post("/api/migration/design/prepare", json=payload)
+    assert response.status_code == 200, response.get_json()
+    data = response.get_json()
+    return data, {**payload, "decision_document": data["decision_document"]}
+
+
+def approve(client, payload, data, groups=None):
+    """Approve READY design decisions/configuration groups via /api/migration/design/approve."""
+    draft = data["draft"]
+    keys = (
+        groups
+        if groups is not None
+        else [row["decision_key"] for row in draft["decisions"] if row["status"] == "READY"]
+        + [row["group_key"] for row in draft["configuration"] if row["status"] == "READY"]
+    )
+    return client.post(
+        "/api/migration/design/approve",
+        json={**payload, "draft": draft, "draft_digest": draft["digest"], "selected_groups": keys},
+    )
+
+
 def cp_sample_bundle_text() -> str:
     """Return synthetic Check Point R81 export JSON used across Check Point web tests."""
     return json.dumps(

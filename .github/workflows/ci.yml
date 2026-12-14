@@ -120,9 +120,7 @@ jobs:
                   "scripts/release/**",
                   "Build Desktop App*.bat",
                   "Start Local*.bat",
-                  "tests/web/test_desktop_*",
                   "tests/desktop/**",
-                  "tests/scripts/**",
                   "tests/tooling/**",
               ))
               collection = any_match((

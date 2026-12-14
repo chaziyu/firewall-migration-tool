@@ -31,7 +31,7 @@ ROOT = Path(__file__).resolve().parents[2]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 from scripts.desktop_version import write_header
-VERIFY_SOURCE = ROOT / "tests/scripts/verify_release_manifest.cpp"
+VERIFY_SOURCE = ROOT / "tests/tooling/verify_release_manifest.cpp"
 SIGNATURE_HEADER = ROOT / "scripts/native_launcher/update_manifest_signature.h"
 WEBVIEW2_INCLUDE = ROOT / ".tools/webview2/build/native/include"
 WEBVIEW2_LOADER = ROOT / ".tools/webview2/build/native/x64/WebView2LoaderStatic.lib"
@@ -104,7 +104,7 @@ def require_interactive_windows_session() -> None:
 
 def compile_verifier(root: Path, compiler: str, output: Path) -> None:
     result = subprocess.run(
-        [compiler, "/nologo", "/EHsc", "/std:c++17", str(root / "tests/scripts/verify_release_manifest.cpp"), "/link", "bcrypt.lib", "crypt32.lib", f"/OUT:{output}"],
+        [compiler, "/nologo", "/EHsc", "/std:c++17", str(root / "tests/tooling/verify_release_manifest.cpp"), "/link", "bcrypt.lib", "crypt32.lib", f"/OUT:{output}"],
         cwd=root,
         capture_output=True,
         text=True,
@@ -838,7 +838,7 @@ def _run_main() -> int:
     with tempfile.TemporaryDirectory(prefix="fwmigrate-native-acceptance-") as temporary:
         temp = Path(temporary)
         verifier_root = temp / "trusted"
-        source_dir = verifier_root / "tests/scripts"
+        source_dir = verifier_root / "tests/tooling"
         native_dir = verifier_root / "scripts/native_launcher"
         source_dir.mkdir(parents=True)
         native_dir.mkdir(parents=True)

@@ -19,7 +19,6 @@ from fwmigrate.vendors.fortigate.security_audit import build_fortigate_security_
 from fwmigrate.vendors.palo_alto.native import build_derived_views as build_pa_derived
 from fwmigrate.vendors.palo_alto.security_audit import build_paloalto_security_audit
 from fwmigrate.vendors.palo_alto.source_builder import build_panos_config
-from fwmigrate.web import create_app
 
 _NOW = datetime(2026, 6, 1, 12, 0, 0, tzinfo=timezone.utc)
 _TEST_KEY = ec.generate_private_key(ec.SECP256R1())
@@ -250,31 +249,6 @@ def test_fortigate_and_paloalto_security_audit_analyzers():
     assert "ethernet1/2.10" not in exp_ifaces  # parent link-state is down
     assert "1 Syslog profile(s)" in pa_audit["posture"]["disk_sub"]
     assert [obj["name"] for obj in pa_audit["hygiene"]["unused_objects"]] == ["unused-addr"]
-
-
-def test_diagnostics_endpoints_enforce_security_boundaries_and_csp():
-    public_client = create_app({"TESTING": True, "WEB_MODE": "public"}).test_client()
-    payload = {"source_vendor": "fortigate", "source": {"vendor": "fortigate", "source_text": _FG_AUDIT_SAMPLE, "source_name": "edge.conf"}}
-
-    audit_resp = public_client.post("/api/source/audit", json=payload)
-    assert audit_resp.status_code == 200
-    assert audit_resp.get_json()["success"] is True
-    assert public_client.post("/api/source/audit", json={"source_vendor": "checkpoint", "source": {"vendor": "checkpoint", "source_text": ""}}).status_code == 400
-
-    # Live exposure probe fails closed in public mode, non-loopback local mode, and passes with local loopback.
-    assert public_client.post("/api/source/exposure-probe", json=payload).status_code == 403
-
-    local_client = create_app({
-        "TESTING": True,
-        "WEB_MODE": "local",
-        "EXPOSURE_PROBE_CONNECT_FN": lambda _addr, _timeout: (_ for _ in ()).throw(ConnectionRefusedError()),
-    }).test_client()
-    assert local_client.post("/api/source/exposure-probe", json=payload, environ_overrides={"REMOTE_ADDR": "192.0.2.50"}).status_code == 403
-    probe_resp = local_client.post("/api/source/exposure-probe", json=payload)
-    assert probe_resp.status_code == 200
-    probe_data = probe_resp.get_json()
-    assert probe_data["total"] >= 2
-    assert probe_data["open_count"] == 0
 
 
 def test_admin_hardening_quick_audit_checks():

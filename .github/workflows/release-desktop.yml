@@ -277,7 +277,7 @@ jobs:
         run: |
           for /f "usebackq delims=" %%I in (`"%ProgramFiles(x86)%\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath`) do call "%%I\VC\Auxiliary\Build\vcvars64.bat"
           cd /d "%RUNNER_TEMP%" || exit /b 1
-          cl /nologo /EHsc /std:c++17 "%GITHUB_WORKSPACE%\tests\scripts\verify_release_manifest.cpp" bcrypt.lib crypt32.lib || exit /b 1
+          cl /nologo /EHsc /std:c++17 "%GITHUB_WORKSPACE%\tests\tooling\verify_release_manifest.cpp" bcrypt.lib crypt32.lib || exit /b 1
           cd /d "%GITHUB_WORKSPACE%\installer" || exit /b 1
           "%RUNNER_TEMP%\verify_release_manifest.exe"
 

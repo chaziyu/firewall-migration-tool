@@ -282,6 +282,414 @@ MIIEvQIBADANBgkqhkiG9w0BAQEFAASCBKcw
 </config>
 """
 
+
+
+FG_PM_PASS_CONF = """#config-version=FGT60F-7.4.9-FW-build2829-250101:opmode=0:vdom=0:user=admin
+#serial_number=FGT60FTK20000001
+config system global
+    set hostname "FG-PM-EDGE"
+    set timezone 57
+    set admin-sport 8443
+    set admin-ssh-port 2222
+end
+config system ntp
+    set ntpsync enable
+    config ntpserver
+        edit 1
+            set server "time.cloudflare.com"
+        next
+    end
+end
+config system ha
+    set mode a-p
+    set group-name "PROD-HA"
+    set priority 200
+    set hbdev "port7" 50
+end
+config system interface
+    edit "internal"
+        set vdom "root"
+        set ip 10.10.0.1 255.255.255.0
+        set allowaccess https ssh ping
+    next
+    edit "vlan10"
+        set vdom "root"
+        set type vlan
+        set interface "internal"
+        set vlanid 10
+        set ip 10.10.10.1 255.255.255.0
+    next
+    edit "wan1"
+        set vdom "root"
+        set role wan
+        set ip 1.1.1.2 255.255.255.0
+    next
+end
+config router static
+    edit 1
+        set dst 0.0.0.0 0.0.0.0
+        set gateway 1.1.1.1
+        set device "wan1"
+    next
+end
+config log setting
+    set fwpolicy-implicit-log enable
+end
+config log disk setting
+    set status enable
+end
+config log fortianalyzer2 setting
+    set status enable
+    set server "10.10.0.50"
+end
+config log syslogd setting
+    set status enable
+    set server "10.10.0.51"
+end
+config vpn ipsec phase1-interface
+    edit "hq-vpn"
+        set interface "wan1"
+        set ike-version 2
+        set proposal aes256-sha256
+        set dhgrp 14
+        set remote-gw 9.9.9.9
+        set psksecret ENC TEST_SECRET
+    next
+end
+config vpn ipsec phase2-interface
+    edit "hq-vpn-p2"
+        set phase1name "hq-vpn"
+        set proposal aes256-sha256
+        set dhgrp 14
+    next
+end
+config firewall policy
+    edit 1
+        set name "VPN_IN"
+        set srcintf "hq-vpn"
+        set dstintf "internal"
+        set srcaddr "all"
+        set dstaddr "all"
+        set service "ALL"
+        set schedule "always"
+        set action accept
+    next
+end
+"""
+
+
+PA_PM_PASS_XML = """<config version="11.1.0" detail-version="11.1.4">
+  <shared>
+    <log-settings />
+    <server-profile>
+      <syslog><entry name="sys1"><server><entry name="s1"><server>10.0.0.5</server></entry></server></entry></syslog>
+    </server-profile>
+  </shared>
+  <devices><entry name="fw">
+    <deviceconfig>
+      <system>
+        <hostname>PA-PM-PASS</hostname>
+        <ip-address>10.0.0.10</ip-address>
+        <netmask>255.255.255.0</netmask>
+        <timezone>Asia/Singapore</timezone>
+        <service><disable-http>yes</disable-http><disable-https>no</disable-https><disable-ssh>no</disable-ssh></service>
+        <permitted-ip><entry name="10.0.0.0/24"/></permitted-ip>
+        <ntp-servers>
+          <primary-ntp-server><ntp-server-address>10.0.0.2</ntp-server-address></primary-ntp-server>
+          <secondary-ntp-server><ntp-server-address>10.0.0.3</ntp-server-address></secondary-ntp-server>
+        </ntp-servers>
+      </system>
+      <high-availability>
+        <enabled>yes</enabled>
+        <group>
+          <group-id>10</group-id>
+          <peer-ip>169.254.1.2</peer-ip>
+          <mode><active-active/></mode>
+        </group>
+        <interface><ha1><port>ha1-a</port><ip-address>169.254.1.1</ip-address></ha1></interface>
+      </high-availability>
+    </deviceconfig>
+    <network>
+      <interface><ethernet>
+        <entry name="ethernet1/1"><link-state>up</link-state><layer3><ip><entry name="1.1.1.2/24"/></ip></layer3></entry>
+        <entry name="ethernet1/2"><link-state>down</link-state><layer3><ip><entry name="10.1.1.1/24"/></ip></layer3></entry>
+      </ethernet></interface>
+      <virtual-router><entry name="default"><interface><member>ethernet1/1</member></interface><routing-table><ip><static-route><entry name="def"><destination>0.0.0.0/0</destination><interface>ethernet1/1</interface><nexthop><ip-address>1.1.1.1</ip-address></nexthop></entry></static-route></ip></routing-table></entry></virtual-router>
+    </network>
+    <vsys><entry name="vsys1">
+      <zone><entry name="untrust"><network><layer3><member>ethernet1/1</member></layer3></network></entry></zone>
+      <log-settings><profiles><entry name="fwd-prof"/></profiles></log-settings>
+    </entry></vsys>
+  </entry></devices>
+</config>"""
+
+
+FG_WHERE_USED_SAMPLE = """config system interface
+    edit "wan1"
+        set vdom "root"
+        set ip 203.0.113.10 255.255.255.0
+        set role wan
+        set status up
+    next
+    edit "port2"
+        set vdom "root"
+        set ip 10.10.1.1 255.255.255.0
+        set role lan
+        set status up
+    next
+    edit "vpn-hq"
+        set vdom "root"
+        set type tunnel
+        set interface "wan1"
+        set status up
+    next
+    edit "vpn-legacy"
+        set vdom "root"
+        set type tunnel
+        set interface "wan1"
+        set status disable
+    next
+end
+config system zone
+    edit "VPN-ZONE"
+        set interface "vpn-hq"
+    next
+end
+config firewall address
+    edit "LAN_HOST_5"
+        set subnet 10.10.1.5 255.255.255.255
+    next
+    edit "LAN_RANGE"
+        set type iprange
+        set start-ip 10.10.1.10
+        set end-ip 10.10.1.20
+    next
+    edit "REMOTE_NET"
+        set subnet 172.16.50.0 255.255.255.0
+    next
+end
+config firewall addrgrp
+    edit "GRP_LVL1"
+        set member "LAN_HOST_5"
+    next
+    edit "GRP_LVL2"
+        set member "GRP_LVL1"
+    next
+    edit "GRP_CYCLE_A"
+        set member "GRP_CYCLE_B" "LAN_RANGE"
+    next
+    edit "GRP_CYCLE_B"
+        set member "GRP_CYCLE_A"
+    next
+end
+config firewall vip
+    edit "VIP_WEB"
+        set extip 203.0.113.50
+        set mappedip "10.10.1.5"
+        set extintf "wan1"
+    next
+end
+config firewall ippool
+    edit "SNAT_POOL"
+        set startip 10.10.1.100
+        set endip 10.10.1.110
+    next
+end
+config vpn ipsec phase1-interface
+    edit "vpn-hq"
+        set interface "wan1"
+        set ike-version 2
+        set peertype any
+        set proposal aes256-sha256
+        set dhgrp 14
+        set remote-gw 198.51.100.1
+        set psksecret ENC SUPER_SECRET_FG_PSK
+    next
+    edit "vpn-legacy"
+        set interface "wan1"
+        set ike-version 1
+        set proposal 3des-md5
+        set dhgrp 2
+        set remote-gw 198.51.100.2
+        set psksecret ENC LEGACY_SECRET_FG_PSK
+    next
+end
+config vpn ipsec phase2-interface
+    edit "vpn-hq-p2"
+        set phase1name "vpn-hq"
+        set proposal aes256-sha256
+        set dhgrp 14
+        set src-subnet 10.10.1.0 255.255.255.0
+        set dst-subnet 172.16.50.0 255.255.255.0
+    next
+end
+config router static
+    edit 1
+        set dst 172.16.50.0 255.255.255.0
+        set device "vpn-hq"
+    next
+    edit 2
+        set dst 10.20.0.0 255.255.0.0
+        set gateway 10.10.1.254
+        set device "port2"
+    next
+end
+config firewall policy
+    edit 10
+        set name "Allow-LAN-to-HQ"
+        set srcintf "port2"
+        set dstintf "VPN-ZONE"
+        set srcaddr "GRP_LVL2"
+        set dstaddr "REMOTE_NET"
+        set action accept
+        set schedule "always"
+        set service "ALL"
+        set nat enable
+    next
+end
+"""
+
+
+PA_WHERE_USED_SAMPLE = """<config version="10.2.0">
+  <devices>
+    <entry name="localhost.localdomain">
+      <network>
+        <interface>
+          <ethernet>
+            <entry name="ethernet1/1">
+              <layer3><ip><entry name="203.0.113.10/24"/></ip></layer3>
+            </entry>
+          </ethernet>
+          <tunnel>
+            <units>
+              <entry name="tunnel.1">
+                <ip><entry name="169.254.1.1/30"/></ip>
+              </entry>
+              <entry name="tunnel.2"/>
+            </units>
+          </tunnel>
+        </interface>
+        <ike>
+          <crypto-profiles>
+            <ike-crypto-profiles>
+              <entry name="STRONG-IKE">
+                <encryption><member>aes-256-cbc</member></encryption>
+                <hash><member>sha256</member></hash>
+                <dh-group><member>group14</member></dh-group>
+              </entry>
+              <entry name="WEAK-IKE">
+                <encryption><member>3des</member></encryption>
+                <hash><member>sha1</member></hash>
+                <dh-group><member>group2</member></dh-group>
+              </entry>
+            </ike-crypto-profiles>
+            <ipsec-crypto-profiles>
+              <entry name="STRONG-IPSEC">
+                <esp><encryption><member>aes-256-gcm</member></encryption><authentication><member>sha256</member></authentication></esp>
+                <dh-group>group14</dh-group>
+              </entry>
+              <entry name="WEAK-IPSEC">
+                <esp><encryption><member>des</member></encryption><authentication><member>md5</member></authentication></esp>
+                <dh-group>group5</dh-group>
+              </entry>
+            </ipsec-crypto-profiles>
+          </crypto-profiles>
+          <gateway>
+            <entry name="gw-hq">
+              <protocol><ikev2><ike-crypto-profile>STRONG-IKE</ike-crypto-profile></ikev2><version>ikev2</version></protocol>
+              <authentication><pre-shared-key><key>PA_SECRET_ONE</key></pre-shared-key></authentication>
+              <local-address><interface>ethernet1/1</interface></local-address>
+              <peer-address><ip>198.51.100.10</ip></peer-address>
+            </entry>
+            <entry name="gw-legacy">
+              <protocol><ikev1><ike-crypto-profile>WEAK-IKE</ike-crypto-profile></ikev1><version>ikev1</version></protocol>
+              <authentication><pre-shared-key><key>PA_SECRET_TWO</key></pre-shared-key></authentication>
+              <local-address><interface>ethernet1/1</interface></local-address>
+              <peer-address><ip>198.51.100.20</ip></peer-address>
+            </entry>
+          </gateway>
+        </ike>
+        <tunnel>
+          <ipsec>
+            <entry name="vpn-pa-hq">
+              <auto-key>
+                <ike-gateway><entry name="gw-hq"/></ike-gateway>
+                <ipsec-crypto-profile>STRONG-IPSEC</ipsec-crypto-profile>
+                <proxy-id>
+                  <entry name="proxy-1">
+                    <local>10.10.1.0/24</local>
+                    <remote>172.16.60.0/24</remote>
+                  </entry>
+                </proxy-id>
+              </auto-key>
+              <tunnel-interface>tunnel.1</tunnel-interface>
+            </entry>
+            <entry name="vpn-pa-legacy">
+              <disabled>yes</disabled>
+              <auto-key>
+                <ike-gateway><entry name="gw-legacy"/></ike-gateway>
+                <ipsec-crypto-profile>WEAK-IPSEC</ipsec-crypto-profile>
+              </auto-key>
+              <tunnel-interface>tunnel.2</tunnel-interface>
+            </entry>
+          </ipsec>
+        </tunnel>
+        <virtual-router>
+          <entry name="default">
+            <interface><member>ethernet1/1</member><member>tunnel.1</member></interface>
+            <routing-table><ip><static-route>
+              <entry name="to-hq">
+                <destination>172.16.60.0/24</destination>
+                <interface>tunnel.1</interface>
+              </entry>
+            </static-route></ip></routing-table>
+          </entry>
+        </virtual-router>
+      </network>
+      <vsys>
+        <entry name="vsys1">
+          <import><network><interface><member>ethernet1/1</member><member>tunnel.1</member><member>tunnel.2</member></interface></network></import>
+          <zone>
+            <entry name="trust"><network><layer3><member>ethernet1/1</member></layer3></network></entry>
+            <entry name="vpn-z"><network><layer3><member>tunnel.1</member></layer3></network></entry>
+          </zone>
+          <address>
+            <entry name="PA_LAN_NET"><ip-netmask>10.10.1.0/24</ip-netmask></entry>
+            <entry name="PA_RANGE"><ip-range>10.10.1.50-10.10.1.60</ip-range></entry>
+          </address>
+          <address-group>
+            <entry name="PA_GRP_1"><static><member>PA_LAN_NET</member></static></entry>
+            <entry name="PA_GRP_2"><static><member>PA_GRP_1</member></static></entry>
+          </address-group>
+          <rulebase>
+            <security><rules>
+              <entry name="allow-vpn-hq">
+                <from><member>trust</member></from>
+                <to><member>vpn-z</member></to>
+                <source><member>PA_GRP_2</member></source>
+                <destination><member>any</member></destination>
+                <application><member>any</member></application>
+                <service><member>application-default</member></service>
+                <action>allow</action>
+              </entry>
+            </rules></security>
+            <nat><rules>
+              <entry name="accidental-vpn-snat">
+                <from><member>trust</member></from>
+                <to><member>vpn-z</member></to>
+                <source><member>PA_GRP_2</member></source>
+                <destination><member>any</member></destination>
+                <source-translation><dynamic-ip-and-port><interface-address><interface>tunnel.1</interface></interface-address></dynamic-ip-and-port></source-translation>
+              </entry>
+            </rules></nat>
+          </rulebase>
+        </entry>
+      </vsys>
+    </entry>
+  </devices>
+</config>"""
+
+
 __all__ = [
     "FIXTURES_DIR",
     "FORTIGATE_FIXTURE",
@@ -292,6 +700,10 @@ __all__ = [
     "SAMPLE_FG_RAW",
     "SAMPLE_PA_RAW",
     "SAMPLE_TSF_LOG",
+    "FG_PM_PASS_CONF",
+    "FG_WHERE_USED_SAMPLE",
+    "PA_PM_PASS_XML",
+    "PA_WHERE_USED_SAMPLE",
     "SAMPLE_TSF_TECHSUPPORT",
     "VENDOR_FIXTURES",
     "analyze_fixture_cached",
