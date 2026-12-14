@@ -1,0 +1,179 @@
+#include "js_bridge.h"
+
+#include "../diagnostics/trace.h"
+#include "../file_transfer/file_transfer.h"
+#include "../updater/coordinator.h"
+#include "../utilities/encoding.h"
+#include "../utilities/paths.h"
+
+#include <algorithm>
+#include <cctype>
+#include <thread>
+#include <utility>
+#include <vector>
+
+namespace fwmigrate::launcher {
+
+void ResolveJsBridgeCall(AppState& app, int64_t callId, bool ok, const JsonValue& resultPayload) {
+    if (!app.webview) return;
+    std::string script = "window.__fwNativeResolve && window.__fwNativeResolve(" +
+        std::to_string(callId) + "," + (ok ? "true" : "false") + "," +
+        JsonSerialize(resultPayload) + ");";
+    std::wstring wscript = Utf8ToWide(script);
+    app.webview->ExecuteScript(wscript.c_str(), nullptr);
+}
+
+void ProcessBridgeMessage(AppState& app, const std::string& utf8Msg) {
+    JsonValue msg;
+    if (!JsonParser(utf8Msg).Parse(msg) || msg.type != JsonValue::Type::Object) return;
+    int64_t callId = msg.GetInt("id", 0);
+    if (callId <= 0) return;
+    std::string method = msg.GetString("method");
+    const JsonValue* paramsPtr = msg.Get("params");
+    JsonValue emptyObj = JsonValue::MakeObject();
+    const JsonValue& params = (paramsPtr && paramsPtr->type == JsonValue::Type::Object) ? *paramsPtr : emptyObj;
+
+    if (method == "update_check") {
+        if (!StartNativeUpdateWork(app, callId, false)) ResolveJsBridgeCall(app, callId, false, JsonValue::MakeString("An update operation is already running."));
+    } else if (method == "update_download") {
+        if (!StartNativeUpdateWork(app, callId, true)) ResolveJsBridgeCall(app, callId, false, JsonValue::MakeString("An update operation is already running."));
+    } else if (method == "update_cancel") {
+        app.update_cancelled.store(true);
+        const bool cancelled = app.task_manager && !app.update_task_id.empty() && app.task_manager->Cancel(app.update_task_id);
+        ResolveJsBridgeCall(app, callId, true, JsonValue::MakeBool(cancelled));
+    } else if (method == "cancel_task") {
+        const std::string taskId = params.GetString("task_id");
+        const bool cancelled = app.task_manager && app.task_manager->Cancel(taskId);
+        ResolveJsBridgeCall(app, callId, true, JsonValue::MakeBool(cancelled));
+    } else if (method == "open_file") {
+        ResolveJsBridgeCall(app, callId, true, HandleOpenFile(app, params));
+    } else if (method == "save_file") {
+        ResolveJsBridgeCall(app, callId, true, HandleSaveFile(app, params));
+    } else if (method == "save_transfer") {
+        StartNativeTransferSave(app, callId, params);
+    } else if (method == "download_file") {
+        ResolveJsBridgeCall(app, callId, true, HandleDownloadFile(params));
+    } else if (method == "install_update") {
+        const std::string attemptId = params.GetString("attempt_id");
+        const auto activeTasks = app.task_manager ? app.task_manager->ActiveTasks() : std::vector<NativeTaskSnapshot>{};
+        const bool conflictingTask = std::any_of(activeTasks.begin(), activeTasks.end(), [](const NativeTaskSnapshot& task) {
+            return task.kind != "update";
+        });
+        if (conflictingTask) {
+            ResolveJsBridgeCall(app, callId, false, JsonValue::MakeString("Finish or cancel active desktop tasks before installing the update."));
+            return;
+        }
+        if (app.update_handoff_pending || attemptId.size() != 32 || !std::all_of(attemptId.begin(), attemptId.end(), [](unsigned char c) { return std::isxdigit(c) != 0; })) {
+            ResolveJsBridgeCall(app, callId, false, JsonValue::MakeString("Invalid or overlapping update handoff"));
+            return;
+        }
+        fs::path updates = GetAppDataDir() / L"updates";
+        fs::path attemptDir = updates / Utf8ToWide(attemptId);
+        std::string recordText;
+        JsonValue record;
+        if (updates.empty() || !ReadTextFileUtf8(attemptDir / L"handoff.json", recordText) ||
+            !JsonParser(recordText).Parse(record) || record.GetInt("schema_version", 0) != 1 ||
+            record.GetString("attempt_id") != attemptId) {
+            ResolveJsBridgeCall(app, callId, false, JsonValue::MakeString("Staged update record is invalid"));
+            return;
+        }
+        fs::path stagedHelper = attemptDir / L"FirewallMigrationToolUpdater.exe";
+        if (!CopyFileW((GetExeDir() / L"FirewallMigrationToolUpdater.exe").c_str(), stagedHelper.c_str(), FALSE)) {
+            ResolveJsBridgeCall(app, callId, false, JsonValue::MakeString("Could not stage the native update helper"));
+            return;
+        }
+        std::wstring eventName = std::wstring(kUpdaterReadyEventPrefix) + Utf8ToWide(attemptId);
+        HANDLE readyEvent = CreateEventW(nullptr, TRUE, FALSE, eventName.c_str());
+        if (!readyEvent) {
+            ResolveJsBridgeCall(app, callId, false, JsonValue::MakeString("Could not prepare native update handoff"));
+            return;
+        }
+        std::wstring cmd = L"\"" + stagedHelper.wstring() + L"\" --attempt-id " + Utf8ToWide(attemptId) + L" --ready-event \"" + eventName + L"\" --launcher-pid " + std::to_wstring(GetCurrentProcessId()) + L" --backend-pid " + std::to_wstring(app.backend_process ? GetProcessId(app.backend_process) : 0) + L" --install-dir \"" + GetExeDir().wstring() + L"\"";
+        std::vector<wchar_t> cmdBuf(cmd.begin(), cmd.end());
+        cmdBuf.push_back(L'\0');
+        STARTUPINFOW si{};
+        si.cb = sizeof(si);
+        PROCESS_INFORMATION pi{};
+        if (!CreateProcessW(stagedHelper.c_str(), cmdBuf.data(), nullptr, nullptr, FALSE, CREATE_NEW_PROCESS_GROUP, nullptr, attemptDir.c_str(), &si, &pi)) {
+            RecordDiagnosticEvent("update_handoff_start_failed");
+            CloseHandle(readyEvent);
+            ResolveJsBridgeCall(app, callId, false, JsonValue::MakeString("Could not start the native updater"));
+            return;
+        }
+        CloseHandle(pi.hThread);
+        CloseHandle(pi.hProcess);
+        RecordDiagnosticEvent("update_handoff_started");
+        app.update_handoff_pending = true;
+        std::thread([&app, readyEvent, callId]() {
+            DWORD wait = WaitForSingleObject(readyEvent, 15000);
+            CloseHandle(readyEvent);
+            auto* result = new std::pair<int64_t, bool>(callId, wait == WAIT_OBJECT_0);
+            if (!app.hwnd || !PostMessageW(app.hwnd, WM_APP_UPDATE_ACK, 0, reinterpret_cast<LPARAM>(result))) delete result;
+        }).detach();
+    } else if (method == "notify_complete") {
+        if (app.hwnd && (GetForegroundWindow() != app.hwnd || app.is_minimized)) {
+            FLASHWINFO fwi{};
+            fwi.cbSize = sizeof(fwi);
+            fwi.hwnd = app.hwnd;
+            fwi.dwFlags = FLASHW_TRAY | FLASHW_TIMERNOFG;
+            fwi.uCount = 3;
+            fwi.dwTimeout = 0;
+            FlashWindowEx(&fwi);
+        }
+        ResolveJsBridgeCall(app, callId, true, JsonValue::MakeBool(true));
+    } else if (method == "startup_mark") {
+        if (params.GetInt("generation", -1) != static_cast<int64_t>(app.backend_generation)) {
+            ResolveJsBridgeCall(app, callId, false, JsonValue::MakeString("Stale backend generation"));
+            return;
+        }
+        const std::string name = params.GetString("name");
+        if (name == "frontend_runtime_initialized" || name == "first_paint" ||
+            name == "frontend_shell_interactive" || name == "capabilities_success" ||
+            name == "first_backend_operation_success") {
+            RecordStartupEvent(name);
+            if (name == "frontend_shell_interactive") app.shell_interactive = true;
+            if (name == "capabilities_success") {
+                app.capabilities_ready = true;
+                KillTimer(app.hwnd, kBackendReadinessTimerId);
+            }
+            if (app.render_ready_event && app.shell_interactive && app.capabilities_ready) {
+                RecordStartupEvent("updater_health_ready");
+                SetEvent(app.render_ready_event);
+            }
+            ResolveJsBridgeCall(app, callId, true, JsonValue::MakeBool(true));
+        } else {
+            ResolveJsBridgeCall(app, callId, false, JsonValue::MakeString("Unknown startup milestone"));
+        }
+    } else if (method == "app_rendered") {
+        if (params.GetInt("generation", -1) != static_cast<int64_t>(app.backend_generation)) {
+            ResolveJsBridgeCall(app, callId, false, JsonValue::MakeString("Stale backend generation"));
+            return;
+        }
+        app.shell_interactive = true;
+        RecordStartupEvent("frontend_shell_interactive");
+        if (app.render_ready_event && app.capabilities_ready) {
+            RecordStartupEvent("updater_health_ready");
+            SetEvent(app.render_ready_event);
+        }
+        ResolveJsBridgeCall(app, callId, true, JsonValue::MakeBool(true));
+    } else if (method == "backend_api_ready") {
+        if (params.GetInt("generation", -1) != static_cast<int64_t>(app.backend_generation)) {
+            ResolveJsBridgeCall(app, callId, false, JsonValue::MakeString("Stale backend generation"));
+            return;
+        }
+        app.capabilities_ready = true;
+        KillTimer(app.hwnd, kBackendReadinessTimerId);
+        app.backend_health_failures = 0;
+        SetTimer(app.hwnd, kBackendHealthPollTimerId, 15'000, nullptr);
+        RecordStartupEvent("authenticated_api_ready");
+        if (app.render_ready_event && app.shell_interactive) {
+            RecordStartupEvent("updater_health_ready");
+            SetEvent(app.render_ready_event);
+        }
+        ResolveJsBridgeCall(app, callId, true, JsonValue::MakeBool(true));
+    } else {
+        ResolveJsBridgeCall(app, callId, false, JsonValue::MakeString("Unknown desktop API method"));
+    }
+}
+
+}  // namespace fwmigrate::launcher

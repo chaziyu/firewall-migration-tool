@@ -49,6 +49,11 @@ def build_vpn_relationships(config: Any, references: ASAReferenceIndex) -> ASAVP
                     targets.append((field, result.target)); continue
                 if kind is ASAReferenceKind.TUNNEL_GROUP and peer:
                     candidates = [g for g in config.tunnel_groups if getattr(g, "source_context", None) == ctx and (g.name == name or getattr(g, "peer_address", None) == name)]
+                    if not candidates:
+                        alias = references.resolve(ctx, ASAReferenceKind.NAME_ALIAS, str(name))
+                        alias_ip = getattr(alias.target, "ip_address", None) if alias.status is ASAReferenceStatus.RESOLVED else None
+                        if alias_ip:
+                            candidates = [g for g in config.tunnel_groups if getattr(g, "source_context", None) == ctx and (g.name == alias_ip or getattr(g, "peer_address", None) == alias_ip)]
                     if len(candidates) == 1:
                         targets.append((field, candidates[0])); continue
                     status = ASAReferenceStatus.AMBIGUOUS if len(candidates) > 1 else ASAReferenceStatus.UNRESOLVED

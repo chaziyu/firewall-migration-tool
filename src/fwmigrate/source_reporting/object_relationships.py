@@ -221,3 +221,197 @@ def pan_scope_key(scope) -> str:
     from ..vendors.palo_alto.source_model import pan_scope_identity
 
     return pan_scope_identity(scope) if scope else "<unscoped>"
+
+
+def _asa_identity(section: str, scope: str | None, name: str | None, occurrence: int = 0) -> str:
+    return address_object_id(("cisco_asa", scope, section, name or "", occurrence))
+
+
+def _asa_target_registry(config) -> dict[int, tuple[str, str]]:
+    """Map object Python id() -> (target_section, target_object_id) for ASA objects."""
+    registry: dict[int, tuple[str, str]] = {}
+    collections = (
+        ("addresses", "network_objects", getattr(config, "network_objects", ()) or ()),
+        ("address_groups", "network_groups", getattr(config, "network_groups", ()) or ()),
+        ("services", "service_objects", getattr(config, "service_objects", ()) or ()),
+        ("service_groups", "service_groups", getattr(config, "service_groups", ()) or ()),
+        ("name_aliases", "name_aliases", getattr(config, "name_aliases", ()) or ()),
+    )
+    for section, id_section, items in collections:
+        occurrences: dict[tuple[str | None, str], int] = {}
+        for item in items:
+            ctx = getattr(item, "source_context", None)
+            name = getattr(item, "name", None) or ""
+            occ = occurrences.get((ctx, name), 0)
+            occurrences[(ctx, name)] = occ + 1
+            registry[id(item)] = (section, _asa_identity(id_section, ctx, name, occ))
+    return registry
+
+
+def cisco_asa_group_references(config, index) -> dict[tuple[str | None, str], list[dict]]:
+    """Project context-aware Cisco ASA network-group membership edges."""
+    from ..vendors.cisco_asa.relationships.references import ASAReferenceKind, ASAReferenceStatus
+
+    targets = _asa_target_registry(config)
+    output: dict[tuple[str | None, str], list[dict]] = {}
+    kind_map = {
+        "network_object": ASAReferenceKind.NETWORK_OBJECT,
+        "network_group": ASAReferenceKind.NETWORK_GROUP,
+        "nested_group": ASAReferenceKind.NETWORK_GROUP,
+        "name_alias": ASAReferenceKind.NAME_ALIAS,
+    }
+    for group in getattr(config, "network_groups", ()) or ():
+        ctx = getattr(group, "source_context", None)
+        owner_id = targets.get(id(group), ("address_groups", _asa_identity("network_groups", ctx, group.name)))[1]
+        edges: list[dict] = []
+        for entry in getattr(group, "member_entries", ()) or ():
+            entry_type = entry.get("type") if isinstance(entry, dict) else getattr(entry, "type", None)
+            value = entry.get("value") if isinstance(entry, dict) else getattr(entry, "value", None)
+            kind = kind_map.get(entry_type or "")
+            if kind is None or not value:
+                continue
+            resolved = index.resolve(ctx, kind, str(value))
+            target_info = targets.get(id(resolved.target)) if resolved.target is not None else None
+            target_section, target_id = target_info if target_info else (None, None)
+            edges.append(ObjectReference(
+                source_object_id=owner_id,
+                target_object_id=target_id if resolved.status is ASAReferenceStatus.RESOLVED else None,
+                source_section="address_groups",
+                target_section=target_section if resolved.status is ASAReferenceStatus.RESOLVED else None,
+                reference_type="group_membership",
+                reference_field="members",
+                configured_name=str(value),
+                resolution_status=resolved.status.value.lower(),
+                resolution_reason=(
+                    "duplicate definitions in the same context"
+                    if resolved.status is ASAReferenceStatus.AMBIGUOUS
+                    else None
+                ),
+            ).model_dump(mode="json"))
+        output[(ctx, group.name)] = edges
+    return output
+
+
+def cisco_asa_address_references(config, index) -> dict[str, list[dict]]:
+    """Index incoming references onto ASA network/service objects, groups, and name aliases."""
+    from ..vendors.cisco_asa.relationships.references import ASAReferenceKind, ASAReferenceStatus
+
+    targets = _asa_target_registry(config)
+    output: dict[str, list[dict]] = {}
+
+    def record(
+        *,
+        ctx: str | None,
+        owner_id: str,
+        source_section: str,
+        reference_type: str,
+        reference_field: str,
+        name: str | None,
+        kinds: tuple[ASAReferenceKind, ...],
+    ) -> None:
+        if not name:
+            return
+        resolved = (
+            index.resolve(ctx, kinds[0], name)
+            if len(kinds) == 1
+            else index.resolve_one_of(ctx, name, kinds)
+        )
+        if resolved.target is None or resolved.status is not ASAReferenceStatus.RESOLVED:
+            return
+        target_info = targets.get(id(resolved.target))
+        if target_info is None:
+            return
+        target_section, target_id = target_info
+        output.setdefault(target_id, []).append(ObjectReference(
+            source_object_id=owner_id,
+            target_object_id=target_id,
+            source_section=source_section,
+            target_section=target_section,
+            reference_type=reference_type,
+            reference_field=reference_field,
+            configured_name=name,
+            resolution_status="resolved",
+        ).model_dump(mode="json"))
+
+    net_kinds = (ASAReferenceKind.NETWORK_OBJECT, ASAReferenceKind.NETWORK_GROUP, ASAReferenceKind.NAME_ALIAS)
+    svc_kinds = (ASAReferenceKind.SERVICE_OBJECT, ASAReferenceKind.SERVICE_GROUP)
+
+    for rule in getattr(config, "access_rules", ()) or ():
+        ctx = getattr(rule, "source_context", None)
+        owner_id = _asa_identity("acl_rules", ctx, str(getattr(rule, "source_order", 0)))
+        for field, endpoint, ref_type in (
+            ("source", getattr(rule, "source_endpoint", None), "policy_source"),
+            ("destination", getattr(rule, "destination_endpoint", None), "policy_destination"),
+        ):
+            if endpoint and getattr(endpoint, "type", None) in {"object", "object-group", "network_object", "network_group", "name_alias"}:
+                record(ctx=ctx, owner_id=owner_id, source_section="policies",
+                       reference_type=ref_type, reference_field=field,
+                       name=getattr(endpoint, "value", None), kinds=net_kinds)
+        for field, svc_name in (("service", getattr(rule, "service", None)),
+                                ("protocol_object", getattr(rule, "protocol_object", None))):
+            if svc_name:
+                record(ctx=ctx, owner_id=owner_id, source_section="policies",
+                       reference_type="policy_service", reference_field=field,
+                       name=svc_name, kinds=svc_kinds)
+        for field, port_spec in (("source_port", getattr(rule, "source_port", None)),
+                                 ("destination_port", getattr(rule, "destination_port", None))):
+            if port_spec and getattr(port_spec, "type", None) in {"object", "object_group"}:
+                for val in getattr(port_spec, "values", ()) or ():
+                    record(ctx=ctx, owner_id=owner_id, source_section="policies",
+                           reference_type="policy_service", reference_field=field,
+                           name=val, kinds=svc_kinds)
+
+    for nat in getattr(config, "nat_rules", ()) or ():
+        ctx = getattr(nat, "source_context", None)
+        owner_id = _asa_identity("nat_rules", ctx, str(getattr(nat, "source_order", 0)))
+        for field in ("real_source", "mapped_source", "real_destination", "mapped_destination", "pat_pool"):
+            record(ctx=ctx, owner_id=owner_id, source_section="nat",
+                   reference_type="nat_reference", reference_field=field,
+                   name=getattr(nat, field, None), kinds=net_kinds)
+        for field in ("real_service", "mapped_service"):
+            record(ctx=ctx, owner_id=owner_id, source_section="nat",
+                   reference_type="nat_service", reference_field=field,
+                   name=getattr(nat, field, None), kinds=svc_kinds)
+
+    for edges in cisco_asa_group_references(config, index).values():
+        for edge in edges:
+            target_id = edge.get("target_object_id")
+            if target_id:
+                output.setdefault(target_id, []).append(edge)
+
+    for sgrp in getattr(config, "service_groups", ()) or ():
+        ctx = getattr(sgrp, "source_context", None)
+        owner_id = targets.get(id(sgrp), ("service_groups", _asa_identity("service_groups", ctx, sgrp.name)))[1]
+        for entry in getattr(sgrp, "member_entries", ()) or ():
+            entry_type = entry.get("type") if isinstance(entry, dict) else getattr(entry, "type", None)
+            value = entry.get("value") if isinstance(entry, dict) else getattr(entry, "value", None)
+            if entry_type in {"service_object", "service_group"} and value:
+                kind = ASAReferenceKind.SERVICE_OBJECT if entry_type == "service_object" else ASAReferenceKind.SERVICE_GROUP
+                record(ctx=ctx, owner_id=owner_id, source_section="service_groups",
+                       reference_type="group_membership", reference_field="members",
+                       name=str(value), kinds=(kind,))
+
+    for cmap in getattr(config, "crypto_maps", ()) or ():
+        ctx = getattr(cmap, "source_context", None)
+        owner_id = _asa_identity("crypto_maps", ctx, cmap.name or cmap.map_name)
+        for peer in (getattr(cmap, "peers", None) or ([cmap.peer] if cmap.peer else ())):
+            record(ctx=ctx, owner_id=owner_id, source_section="vpn_tunnels",
+                   reference_type="vpn_peer", reference_field="peer",
+                   name=peer, kinds=(ASAReferenceKind.NAME_ALIAS,))
+
+    for tg in getattr(config, "tunnel_groups", ()) or ():
+        ctx = getattr(tg, "source_context", None)
+        owner_id = _asa_identity("tunnel_groups", ctx, tg.name)
+        record(ctx=ctx, owner_id=owner_id, source_section="vpn_tunnels",
+               reference_type="vpn_peer", reference_field="peer_address",
+               name=getattr(tg, "peer_address", None), kinds=(ASAReferenceKind.NAME_ALIAS,))
+
+    for route in getattr(config, "static_routes", ()) or ():
+        ctx = getattr(route, "source_context", None)
+        owner_id = _asa_identity("static_routes", ctx, getattr(route, "name", None) or getattr(route, "destination", ""))
+        for field in ("destination", "gateway"):
+            record(ctx=ctx, owner_id=owner_id, source_section="routes",
+                   reference_type="route_reference", reference_field=field,
+                   name=getattr(route, field, None), kinds=(ASAReferenceKind.NAME_ALIAS,))
+
+    return output

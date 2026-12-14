@@ -27,10 +27,15 @@ def test_installer_keeps_stable_app_id_default_and_allows_isolated_acceptance_id
     assert "Flags: nowait postinstall skipifsilent" in source
 
 
+def _read_native_launcher_sources(*rel_paths: str) -> str:
+    native_dir = INSTALLER_SCRIPT.parents[1] / "native_launcher"
+    return "\n".join((native_dir / rel).read_text(encoding="utf-8") for rel in rel_paths)
+
+
 def test_acceptance_build_isolates_shortcuts_native_state_and_build_outputs() -> None:
     installer = INSTALLER_SCRIPT.read_text(encoding="utf-8")
-    launcher = (INSTALLER_SCRIPT.parents[1] / "native_launcher" / "main.cpp").read_text(encoding="utf-8")
-    helper = (INSTALLER_SCRIPT.parents[1] / "native_launcher" / "update_helper.cpp").read_text(encoding="utf-8")
+    launcher = _read_native_launcher_sources("utilities/paths.h")
+    helper = _read_native_launcher_sources("updater/updater_context.h")
     build_scripts = [
         (INSTALLER_SCRIPT.parents[2] / "Build Desktop App.bat").read_text(encoding="utf-8"),
         (INSTALLER_SCRIPT.parents[2] / "Build Desktop App (Nuitka).bat").read_text(encoding="utf-8"),
@@ -46,13 +51,16 @@ def test_acceptance_build_isolates_shortcuts_native_state_and_build_outputs() ->
 
 
 def test_native_fixture_transport_is_compile_time_only_and_shutdown_is_bounded() -> None:
-    launcher = (INSTALLER_SCRIPT.parents[1] / "native_launcher" / "main.cpp").read_text(encoding="utf-8")
+    release_client = _read_native_launcher_sources("updater/release_client.cpp")
+    app_context = _read_native_launcher_sources("app_context.h")
+    window_manager = _read_native_launcher_sources("window/window_manager.cpp")
+    webview_host = _read_native_launcher_sources("webview/webview_host.cpp")
 
-    assert "#ifdef FWMIGRATE_TEST_UPDATE_FIXTURE" in launcher
-    assert 'FWMIGRATE_TEST_UPDATE_FIXTURE_DIR' in launcher
-    assert "#else\n    if (path.empty() || path[0] != '/'" in launcher
-    assert "constexpr DWORD kWebViewShutdownWaitMs = 10'000;" in launcher
-    assert "WaitForSingleObject(browserExited, kWebViewShutdownWaitMs)" in launcher
-    assert "remove_BrowserProcessExited(app.browser_process_exit_token)" in launcher
-    assert launcher.index("remove_BrowserProcessExited(app.browser_process_exit_token)") < launcher.index("app.webview_env->Release();")
-    assert "const bool remains = fs::exists(app.webview_user_data_dir, ec);" in launcher
+    assert "#ifdef FWMIGRATE_TEST_UPDATE_FIXTURE" in release_client
+    assert 'FWMIGRATE_TEST_UPDATE_FIXTURE_DIR' in release_client
+    assert "#else\n    if (path.empty() || path[0] != '/'" in release_client
+    assert "constexpr DWORD kWebViewShutdownWaitMs = 10'000;" in app_context
+    assert "WaitForSingleObject(browserExited, kWebViewShutdownWaitMs)" in window_manager
+    assert "remove_BrowserProcessExited(app.browser_process_exit_token)" in webview_host
+    assert webview_host.index("remove_BrowserProcessExited(app.browser_process_exit_token)") < webview_host.index("app.webview_env->Release();")
+    assert "const bool remains = fs::exists(app.webview_user_data_dir, ec);" in webview_host

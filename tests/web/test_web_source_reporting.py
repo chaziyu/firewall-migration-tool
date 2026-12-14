@@ -8,6 +8,8 @@ from openpyxl import load_workbook
 
 from fwmigrate.web import create_app, source_reporters
 from fwmigrate.vendors.fortigate.source_report import FortiGateSourceReporter
+from fwmigrate.source_reporting.web_report import normalize_web_report
+from fwmigrate.web_support.request_source import analyze_request_source
 
 
 def test_malformed_secret_bearing_source_returns_safe_client_errors():
@@ -403,6 +405,31 @@ def test_source_preview_and_excel_use_opaque_cached_fortigate_analysis():
     assert workbook.mimetype == "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
     sheets = load_workbook(io.BytesIO(workbook.data), read_only=True).sheetnames
     assert "Interfaces" in sheets
+
+
+def test_cached_and_uncached_fortigate_source_reports_are_equivalent():
+    app = create_app({"TESTING": True})
+
+    def analyze(use_cache):
+        with app.test_request_context(
+            "/api/preview",
+            method="POST",
+            data={"file": (io.BytesIO(FORTIGATE_SOURCE.encode()), "source.conf")},
+        ):
+            return analyze_request_source({}, "fortigate", use_cache=use_cache).analysis
+
+    cached = analyze(use_cache=True)
+    uncached = analyze(use_cache=False)
+    reporter = source_reporters.get("fortigate")
+    cached_report = normalize_web_report(
+        reporter.build_preview(cached, include_source_commands=False), "fortigate",
+    )
+    uncached_report = normalize_web_report(
+        reporter.build_preview(uncached, include_source_commands=False), "fortigate",
+    )
+
+    assert cached_report == uncached_report
+    assert app.extensions["analysis_cache"].stats()["loads"] == 1
 
 
 def test_source_is_reanalyzed_for_each_request_and_survives_restart(monkeypatch):

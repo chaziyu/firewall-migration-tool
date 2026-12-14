@@ -205,8 +205,7 @@ def _parse_policy_body(
                 record_member_candidate(pol.member_candidate_history, "source_identities", v, cmd)
                 if v not in pol.source_identities:
                     pol.source_identities.append(v)
-            cmd.extraction_status = ExtractionStatus.PARTIAL
-            cmd.requires_manual_review = True
+            cmd.extraction_status = ExtractionStatus.EXTRACTED
             return True
 
         # Unknown match condition
@@ -253,7 +252,7 @@ def _parse_policy_body(
                     suboption_complete = bool(body_toks[3:])
             cmd.extraction_status = (
                 ExtractionStatus.EXTRACTED
-                if then_act in ("permit", "deny") and suboption_complete
+                if then_act in ("permit", "deny", "reject") and suboption_complete
                 else ExtractionStatus.PARTIAL
             )
             if cmd.extraction_status == ExtractionStatus.PARTIAL:

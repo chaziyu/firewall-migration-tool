@@ -25,6 +25,7 @@ export function PolicyLookupPanel({
   sections: ReportRow
 }) {
   const isFortiGate = vendor === 'fortigate'
+  const useInterfaceModel = isFortiGate || vendor === 'cisco_asa'
   const options = useMemo(() => extractSimulatorOptions(sections), [sections])
 
   const [vdom, setVdom] = useState('')
@@ -52,9 +53,9 @@ export function PolicyLookupPanel({
       const res = await runPolicyLookup(
         vendor,
         sourceEvidence,
-        isFortiGate
+        useInterfaceModel
           ? {
-              vdom: vdom || undefined,
+              ...(isFortiGate ? { vdom: vdom || undefined } : { context: scope || undefined }),
               src_iface: srcIface,
               dst_iface: dstIface,
               src_addr: srcAddr,
@@ -108,7 +109,7 @@ export function PolicyLookupPanel({
   const inputPanel = (
     <form className="fw-sim-form" aria-label="Policy lookup simulator" onSubmit={(e) => void handleSubmit(e)}>
       <div className="fw-sim-grid">
-        {isFortiGate ? (
+        {useInterfaceModel ? (
           <>
             {options.vdoms.length > 1 && (
               <label className="fw-sim-field">

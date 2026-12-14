@@ -23,9 +23,9 @@ _DIGEST_RE = re.compile(r"^[0-9a-f]{64}$")
 
 
 def _sanitized_filename(original_name: str, vendor: str) -> str:
-    default_name = "config.xml" if vendor == "palo_alto" else "config.conf"
+    default_name = "config.xml" if vendor == "palo_alto" else "config.cfg" if vendor == "cisco_asa" else "config.conf"
     p = Path(os.path.basename(original_name or "") or default_name)
-    ext = p.suffix or (".xml" if vendor == "palo_alto" else ".conf")
+    ext = p.suffix or (".xml" if vendor == "palo_alto" else ".cfg" if vendor == "cisco_asa" else ".conf")
     return f"{p.stem}_sanitized{ext}"
 
 

@@ -17,7 +17,7 @@ from fwmigrate.web_support.reporting import ConfigurationDecodeError, SourceSize
 from fwmigrate.web_support.request_source import SourceCacheExpiredError, _read_uploaded_source, analyze_request_source
 
 _LOGGER = logging.getLogger(__name__)
-_SUPPORTED_VENDORS = frozenset({"fortigate", "palo_alto"})
+_SUPPORTED_VENDORS = frozenset({"fortigate", "palo_alto", "cisco_asa"})
 
 
 def _parse_simulator_json(*, supported_vendors: frozenset[str] = _SUPPORTED_VENDORS):
@@ -46,6 +46,8 @@ def _validate_same_vendor_text(vendor: str, text: str) -> None:
         raise ValueError("Comparison file does not appear to be a Palo Alto PAN-OS XML configuration.")
     if vendor == "fortigate" and (stripped.startswith("<?xml") or stripped.startswith("<config")):
         raise ValueError("Comparison file appears to be XML, expected a FortiGate CLI configuration.")
+    if vendor == "cisco_asa" and (stripped.startswith("<?xml") or stripped.startswith("<config")):
+        raise ValueError("Comparison file appears to be XML, expected a Cisco ASA CLI configuration.")
 
 
 def _analyze_comparison_source(vendor: str):
@@ -109,6 +111,19 @@ def register_simulator_routes(app) -> None:
                     dst_addr=str(payload.get("dst_addr") or ""),
                     protocol=str(payload.get("protocol") or "any"),
                 )
+            elif vendor == "cisco_asa":
+                from fwmigrate.source_reporting.policy_lookup import evaluate_cisco_asa_policy_lookup
+
+                result = evaluate_cisco_asa_policy_lookup(
+                    cfg,
+                    context=payload.get("context") or payload.get("scope"),
+                    src_iface=str(payload.get("src_iface") or payload.get("src_zone") or "any"),
+                    dst_iface=str(payload.get("dst_iface") or payload.get("dst_zone") or "any"),
+                    src_addr=str(payload.get("src_addr") or ""),
+                    dst_addr=str(payload.get("dst_addr") or ""),
+                    dst_port=str(payload.get("dst_port") or ""),
+                    protocol=str(payload.get("protocol") or "any"),
+                )
             else:
                 from fwmigrate.source_reporting.policy_lookup import evaluate_paloalto_policy_lookup
 
@@ -141,7 +156,7 @@ def register_simulator_routes(app) -> None:
     def source_route_lookup():
         try:
             vendor, entry, payload = _parse_simulator_json(
-                supported_vendors=frozenset({"fortigate", "palo_alto", "juniper_srx"})
+                supported_vendors=frozenset({"fortigate", "palo_alto", "juniper_srx", "cisco_asa"})
             )
             cfg = _extract_config(vendor, entry)
             dest_ip = str(payload.get("dest_ip") or "")
@@ -156,6 +171,15 @@ def register_simulator_routes(app) -> None:
                     cfg,
                     dest_ip,
                     virtual_router=str(payload.get("virtual_router") or "all"),
+                )
+            elif vendor == "cisco_asa":
+                from fwmigrate.source_reporting.route_lookup import lookup_cisco_asa_route
+
+                result = lookup_cisco_asa_route(
+                    cfg,
+                    dest_ip,
+                    derived=entry.analysis.derived,
+                    context=payload.get("context") or payload.get("virtual_router"),
                 )
             else:
                 from fwmigrate.source_reporting.juniper_route_lookup import lookup_juniper_configured_routes
@@ -198,6 +222,19 @@ def register_simulator_routes(app) -> None:
                     dst_port=str(payload.get("dst_port") or "443"),
                     protocol=str(payload.get("protocol") or "tcp"),
                     vdom=payload.get("vdom"),
+                    check_return=check_return_flag,
+                )
+            elif vendor == "cisco_asa":
+                from fwmigrate.source_reporting.packet_trace import trace_cisco_asa_packet
+
+                result = trace_cisco_asa_packet(
+                    cfg,
+                    derived=entry.analysis.derived,
+                    src_ip=str(payload.get("src_ip") or ""),
+                    dst_ip=str(payload.get("dst_ip") or ""),
+                    dst_port=str(payload.get("dst_port") or "443"),
+                    protocol=str(payload.get("protocol") or "tcp"),
+                    context=payload.get("context") or payload.get("virtual_router"),
                     check_return=check_return_flag,
                 )
             else:
@@ -243,7 +280,7 @@ def register_simulator_routes(app) -> None:
 
             vendor = str(payload.get("source_vendor") or "").strip().lower()
             if vendor not in _SUPPORTED_VENDORS | {"juniper_srx"}:
-                raise ValueError("Config diff supports fortigate, palo_alto, and juniper_srx only")
+                raise ValueError("Config diff supports fortigate, palo_alto, cisco_asa, and juniper_srx only")
 
             before_entry = analyze_request_source(payload, vendor, use_cache=True)
             after_analysis, after_name = _analyze_comparison_source(vendor)
@@ -262,6 +299,15 @@ def register_simulator_routes(app) -> None:
                 from fwmigrate.source_reporting.config_diff import diff_paloalto_configs
 
                 result = diff_paloalto_configs(
+                    before_entry.analysis.config,
+                    after_analysis.config,
+                    before_name=before_name,
+                    after_name=after_name,
+                )
+            elif vendor == "cisco_asa":
+                from fwmigrate.source_reporting.config_diff import diff_cisco_asa_configs
+
+                result = diff_cisco_asa_configs(
                     before_entry.analysis.config,
                     after_analysis.config,
                     before_name=before_name,

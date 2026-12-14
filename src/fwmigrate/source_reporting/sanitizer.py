@@ -14,6 +14,8 @@ try:
     from fwmigrate.extraction import _sanitize_native
 except ImportError:  # pragma: no cover - pure-Python fallback when native extension is absent
     _sanitize_native = None
+from fwmigrate.vendors.cisco_asa.sanitizer import sanitize_cisco_asa_source
+from fwmigrate.vendors.cisco_asa.section_scanner import scan_cisco_asa_sections
 from fwmigrate.vendors.fortigate.parser import FortiGateParser
 from fwmigrate.vendors.fortigate.security.extraction import (
     _classify_source_key,
@@ -140,7 +142,7 @@ class SanitizeResult:
 
 
 def normalize_sanitizer_vendor(vendor: str | None) -> str | None:
-    """Normalize vendor names to canonical 'fortigate' or 'palo_alto'."""
+    """Normalize vendor names to canonical 'fortigate', 'palo_alto', or 'cisco_asa'."""
     if not vendor:
         return None
     low = vendor.strip().lower().replace("-", "_").replace(" ", "_")
@@ -148,16 +150,23 @@ def normalize_sanitizer_vendor(vendor: str | None) -> str | None:
         return "fortigate"
     if low in {"palo_alto", "paloalto", "panos", "pan_os"}:
         return "palo_alto"
-    raise ValueError(f"Configuration Sanitizer supports fortigate and palo_alto only, got {vendor!r}.")
+    if low in {"cisco_asa", "asa", "ciscoasa"}:
+        return "cisco_asa"
+    raise ValueError(f"Configuration Sanitizer supports fortigate, palo_alto, and cisco_asa only, got {vendor!r}.")
 
 
 def detect_config_vendor(text: str, filename: str = "") -> str:
-    """Detect whether text/filename is a Palo Alto XML or FortiGate CLI configuration."""
+    """Detect whether text/filename is Palo Alto XML, Cisco ASA CLI, or FortiGate CLI."""
     if filename.lower().endswith(".xml"):
         return "palo_alto"
     head = text.lstrip()
     if head.startswith(("<?xml", "<config", "<response")):
         return "palo_alto"
+    sample = text[:8192]
+    if re.search(r"(?im)^\s*(?:ASA|PIX)\s+Version\b", sample) or (
+        re.search(r"(?im)^\s*nameif\s+\S+", sample) and re.search(r"(?im)^\s*security-level\s+\d+", sample)
+    ):
+        return "cisco_asa"
     return "fortigate"
 
 
@@ -748,6 +757,127 @@ def _sanitize_paloalto(text: str, options: SanitizeOptions, mapper: _Determinist
     return ET.tostring(root, encoding="unicode", xml_declaration=True) + "\n"
 
 
+_ASA_BUILTIN_TUNNEL_GROUPS = frozenset({"defaultragroup", "defaultwebvpngroup", "defaultl2lgroup"})
+_ASA_HEX_LINE_RE = re.compile(r"^\s*[0-9a-fA-F]{8}(?:\s+[0-9a-fA-F]{8})*\s*$")
+
+
+def _sanitize_cisco_asa(text: str, options: SanitizeOptions, mapper: _DeterministicMapper) -> str:
+    """Two-mode syntax-preserving sanitizer for Cisco ASA CLI configurations."""
+    prior_redacted = text.count("[REDACTED]")
+    redacted = sanitize_cisco_asa_source(text)
+
+    # Also redact Cryptochecksum and inline aaa-server host keys not caught by submode key rule.
+    redacted = re.sub(r"(?im)^(\s*Cryptochecksum\s*:\s*)(\S+)", r"\1[REDACTED]", redacted)
+    redacted = re.sub(
+        r"(?im)^(\s*aaa-server\s+\S+\s+\([^)]+\)\s+host\s+\S+\s+(?:\S+\s+)*?key\s+)(\"[^\"]*\"|'[^']*'|\S+)",
+        r"\1[REDACTED]",
+        redacted,
+    )
+
+    new_redacted = max(0, redacted.count("[REDACTED]") - prior_redacted)
+    mapper.counts["secrets"] += new_redacted
+
+    # Redact PEM private keys / certificates and ASA crypto ca certificate hex chains.
+    lines_out: list[str] = []
+    in_pem = False
+    in_cert_hex = False
+    for raw_line in redacted.splitlines(keepends=True):
+        body = raw_line.rstrip("\r\n")
+        ending = raw_line[len(body):]
+        stripped = body.strip()
+
+        if in_pem:
+            if re.search(r"-----END [A-Z0-9 ]+-----", stripped):
+                in_pem = False
+                lines_out.append("[REDACTED_CERTIFICATE_BLOCK]" + ending)
+                mapper.counts["certificates"] += 1
+            continue
+        if re.search(r"-----BEGIN [A-Z0-9 ]+-----", stripped):
+            in_pem = True
+            continue
+
+        if in_cert_hex:
+            if stripped.lower() == "quit":
+                in_cert_hex = False
+                lines_out.append("  [REDACTED_CERTIFICATE_BLOCK]" + ending)
+                lines_out.append(body + ending)
+                mapper.counts["certificates"] += 1
+            elif _ASA_HEX_LINE_RE.match(body):
+                continue
+            else:
+                in_cert_hex = False
+                lines_out.append("  [REDACTED_CERTIFICATE_BLOCK]" + ending)
+                mapper.counts["certificates"] += 1
+                lines_out.append(body + ending)
+            continue
+
+        if re.match(r"^\s*certificate\s+(?:ca\s+)?[0-9a-fA-F]+\s*$", stripped, re.IGNORECASE):
+            lines_out.append(body + ending)
+            in_cert_hex = True
+            continue
+
+        lines_out.append(body + ending)
+
+    if in_pem or in_cert_hex:
+        lines_out.append("[REDACTED_CERTIFICATE_BLOCK]\n")
+        mapper.counts["certificates"] += 1
+
+    stage1 = "".join(lines_out)
+    if options.mode == "secrets_only":
+        return stage1
+
+    # Full Anonymization
+    anon_lines: list[str] = []
+    for raw_line in stage1.splitlines(keepends=True):
+        body = raw_line.rstrip("\r\n")
+        ending = raw_line[len(body):]
+
+        m_host = re.match(r"^(\s*hostname\s+)(\S+)(.*)$", body, re.IGNORECASE)
+        if m_host:
+            mapped_h = mapper.map_hostname(m_host.group(2))
+            body = f"{m_host.group(1)}{mapped_h}{m_host.group(3)}"
+            anon_lines.append(mapper.apply_keywords(body) + ending)
+            continue
+
+        m_user = re.match(r"^(\s*username\s+)(\S+)(\s+.*)$", body, re.IGNORECASE)
+        if m_user:
+            mapped_u = mapper.map_username(m_user.group(2))
+            rest = mapper.map_ipv4_text(mapper.map_domains_and_emails(mapper.apply_keywords(m_user.group(3))))
+            anon_lines.append(f"{m_user.group(1)}{mapped_u}{rest}" + ending)
+            continue
+
+        m_tg = re.match(r"^(\s*tunnel-group\s+)(\S+)(\s+.*)$", body, re.IGNORECASE)
+        if m_tg:
+            tg_name = m_tg.group(2)
+            if tg_name.lower() not in _ASA_BUILTIN_TUNNEL_GROUPS:
+                if _IPV4_RE.fullmatch(tg_name):
+                    tg_name = mapper.map_ipv4_text(tg_name)
+                else:
+                    tg_name = mapper.map_domains_and_emails(mapper.apply_keywords(tg_name))
+            rest = mapper.map_ipv4_text(mapper.map_domains_and_emails(mapper.apply_keywords(m_tg.group(3))))
+            anon_lines.append(f"{m_tg.group(1)}{tg_name}{rest}" + ending)
+            continue
+
+        if options.mask_comments:
+            m_rem = re.match(r"^(\s*(?:access-list\s+\S+\s+remark|remark|description)\s+)(.+)$", body, re.IGNORECASE)
+            if m_rem:
+                mapper.counts["comments"] += 1
+                anon_lines.append(f"{m_rem.group(1)}[COMMENT_REDACTED]" + ending)
+                continue
+            m_bang = re.match(r"^(\s*!\s+)(.+)$", body)
+            if m_bang:
+                mapper.counts["comments"] += 1
+                anon_lines.append(f"{m_bang.group(1)}[COMMENT_REDACTED]" + ending)
+                continue
+
+        body = mapper.map_ipv4_text(body)
+        body = mapper.map_domains_and_emails(body)
+        body = mapper.apply_keywords(body)
+        anon_lines.append(body + ending)
+
+    return "".join(anon_lines)
+
+
 def _post_verify(
     vendor: str, sanitized_text: str, options: SanitizeOptions, mapper: _DeterministicMapper
 ) -> tuple[bool, list[str]]:
@@ -768,6 +898,8 @@ def _post_verify(
         if vendor == "palo_alto":
             reject_unsafe_xml_declarations(sanitized_text)
             ET.fromstring(sanitized_text)
+        elif vendor == "cisco_asa":
+            scan_cisco_asa_sections(sanitized_text)
         else:
             FortiGateParser(FortiGateTokenizer(sanitized_text)).parse()
     except Exception as exc:
@@ -823,6 +955,8 @@ def sanitize_config(
 
     if detected_vendor == "palo_alto":
         sanitized_text = _sanitize_paloalto(text, options, mapper)
+    elif detected_vendor == "cisco_asa":
+        sanitized_text = _sanitize_cisco_asa(text, options, mapper)
     else:
         sanitized_text = _sanitize_fortigate(text, options, mapper)
 

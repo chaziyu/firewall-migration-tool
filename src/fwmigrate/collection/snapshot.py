@@ -68,6 +68,58 @@ def _mark_asa_partial(status, parts, issue):
     return CollectionStatus.PARTIAL, tuple(evidence)
 
 
+def _checkpoint_coverage_issue(source_text, metadata, parts):
+    """Return a fixed issue code when Check Point evidence cannot prove full coverage."""
+    try:
+        payload = json.loads(source_text)
+    except Exception:
+        return None
+    if not isinstance(payload, dict):
+        return None
+    if payload.get("format") != "checkpoint-export-v1" and "responses" not in payload:
+        return None
+    from fwmigrate.vendors.checkpoint.loader import build_rulebase_safety_map, _resolve_scope
+    from fwmigrate.vendors.checkpoint.models import CheckPointExportBundle, collection_status_is_success
+
+    try:
+        bundle = CheckPointExportBundle.model_validate(payload)
+    except Exception:
+        return "CHECKPOINT_BUNDLE_INVALID"
+
+    for part in parts:
+        if not part.complete and part.status != "UNSUPPORTED_COMMAND":
+            return "CHECKPOINT_COVERAGE_INCOMPLETE"
+
+    for record in bundle.collection_completeness.values():
+        if record.status.value == "UNSUPPORTED_COMMAND":
+            continue
+        if not record.complete or not collection_status_is_success(record.status):
+            return "CHECKPOINT_COVERAGE_INCOMPLETE"
+
+    safety = build_rulebase_safety_map(bundle)
+    if any(not state.complete for state in safety.values()):
+        return "CHECKPOINT_RULEBASE_INCOMPLETE"
+
+    scope = _resolve_scope(bundle)
+    if scope.ambiguous:
+        return "CHECKPOINT_SCOPE_AMBIGUOUS"
+    return None
+
+
+def _mark_checkpoint_partial(status, parts, issue):
+    if issue is None:
+        return status, parts
+    from .contracts import CollectionPart, CollectionStatus
+
+    evidence = list(parts)
+    if not any(part.failure_reason == issue for part in evidence):
+        if len(evidence) < MAX_PARTS:
+            evidence.append(CollectionPart("checkpoint-coverage", "PARTIAL", False, 0, issue))
+        elif evidence:
+            evidence[-1] = CollectionPart(evidence[-1].name, "PARTIAL", False, evidence[-1].count, issue)
+    return CollectionStatus.PARTIAL, tuple(evidence)
+
+
 def _unsafe_keys(value) -> bool:
     from fwmigrate.extraction.sanitize import is_sensitive_key
 
@@ -93,6 +145,8 @@ def make_snapshot(source: CollectedSource) -> dict:
     status = source.status
     if source.vendor_id == "cisco_asa":
         status, parts = _mark_asa_partial(status, parts, _asa_coverage_issue(safe_text, source.metadata, parts))
+    elif source.vendor_id == "checkpoint":
+        status, parts = _mark_checkpoint_partial(status, parts, _checkpoint_coverage_issue(safe_text, source.metadata, parts))
     if len(safe_text.encode("utf-8")) > MAX_BYTES:
         raise ValueError("Collected source exceeds the snapshot size limit.")
     if len(parts) > MAX_PARTS:
@@ -131,9 +185,34 @@ def parse_snapshot(raw: bytes) -> CollectedSource:
         if not all(isinstance(item, str) and 0 < len(item) < 256 for item in (vendor, name, method)) or not re.fullmatch(r"[A-Za-z0-9_.-]+", name) or name in {".", ".."}:
             raise ValueError("Snapshot identity is invalid.")
         metadata, parts, warnings = data.get("metadata", {}), data.get("parts", []), data.get("warnings", [])
-        allowed_metadata = {"domain", "package"} | ({"multi_context", "software_version", "platform", "firewall_mode", "failover_state"} if vendor == "cisco_asa" else set())
+        allowed_metadata = {"domain", "package"} | (
+            {"multi_context", "software_version", "platform", "firewall_mode", "failover_state"}
+            if vendor == "cisco_asa"
+            else {"management_mode", "fmc_version", "scope", "configuration_state", "pending_changes", "collection_status"}
+            if vendor == "cisco_ftd"
+            else {"layer", "gateway", "api_version", "collection_scope"}
+            if vendor == "checkpoint"
+            else set()
+        )
+        def _valid_scope_meta(value):
+            return (
+                isinstance(value, dict)
+                and set(value) <= {"type", "domain_id", "device_ids"}
+                and not _unsafe_keys(value)
+                and (value.get("type") is None or (isinstance(value["type"], str) and len(value["type"]) <= 64))
+                and (value.get("domain_id") is None or (isinstance(value["domain_id"], str) and len(value["domain_id"]) <= 256))
+                and (
+                    value.get("device_ids") is None
+                    or (
+                        isinstance(value["device_ids"], list)
+                        and len(value["device_ids"]) <= 500
+                        and all(isinstance(item, str) and len(item) <= 256 for item in value["device_ids"])
+                    )
+                )
+            )
         if not isinstance(metadata, dict) or set(metadata) - allowed_metadata or _unsafe_keys(metadata) or any(
             not isinstance(value, bool) if key == "multi_context" else
+            not _valid_scope_meta(value) if key == "scope" else
             value is not None and (not isinstance(value, str) or len(value) > 256)
             for key, value in metadata.items()
         ):
@@ -141,7 +220,7 @@ def parse_snapshot(raw: bytes) -> CollectedSource:
         if not isinstance(parts, list) or len(parts) > MAX_PARTS or not isinstance(warnings, list) or len(warnings) > 100:
             raise ValueError("Snapshot parts or warnings are invalid.")
         parsed_parts = tuple(CollectionPart(**part) for part in parts)
-        if any(not isinstance(part.name, str) or not re.fullmatch(r"[A-Za-z0-9_./-]{1,256}", part.name) or part.status not in {"SUCCESS", "EMPTY", "PARTIAL", "FAILED", "SUCCESS_WITH_DATA", "SUCCESS_EMPTY", "UNSUPPORTED_COMMAND", "PERMISSION_DENIED", "API_ERROR", "TRANSPORT_ERROR"} or not isinstance(part.complete, bool) or (part.count is not None and (not isinstance(part.count, int) or part.count < 0)) or (part.failure_reason is not None and (not isinstance(part.failure_reason, str) or not re.fullmatch(r"[A-Z_]{1,40}", part.failure_reason))) for part in parsed_parts):
+        if any(not isinstance(part.name, str) or not re.fullmatch(r"[A-Za-z0-9_./-]{1,256}", part.name) or part.status not in {"SUCCESS", "EMPTY", "PARTIAL", "FAILED", "SUCCESS_WITH_DATA", "SUCCESS_EMPTY", "UNSUPPORTED_COMMAND", "PERMISSION_DENIED", "API_ERROR", "TRANSPORT_ERROR", "NOT_ATTEMPTED"} or not isinstance(part.complete, bool) or (part.count is not None and (not isinstance(part.count, int) or part.count < 0)) or (part.failure_reason is not None and (not isinstance(part.failure_reason, str) or not re.fullmatch(r"[A-Z_]{1,40}", part.failure_reason))) for part in parsed_parts):
             raise ValueError("Snapshot parts are invalid.")
         if any(not isinstance(warning, str) or len(warning) > 200 for warning in warnings):
             raise ValueError("Snapshot warnings are invalid.")
@@ -150,6 +229,8 @@ def parse_snapshot(raw: bytes) -> CollectedSource:
         safe_source = sanitize_source(vendor, source)
         if vendor == "cisco_asa":
             status, parsed_parts = _mark_asa_partial(status, parsed_parts, _asa_coverage_issue(safe_source, metadata, parsed_parts))
+        elif vendor == "checkpoint":
+            status, parsed_parts = _mark_checkpoint_partial(status, parsed_parts, _checkpoint_coverage_issue(safe_source, metadata, parsed_parts))
         return CollectedSource(vendor, safe_source, name, method, status,
                                metadata, parsed_parts, tuple(sanitize_raw_text(warning) for warning in warnings))
     except (KeyError, TypeError, json.JSONDecodeError) as exc:

@@ -11,6 +11,8 @@ class ASAStaticRouteRelationship:
     route: Any
     interface: Any = None
     track: Any = None
+    destination_alias: Any = None
+    gateway_alias: Any = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -76,11 +78,29 @@ def build_routing_relationships(config: Any, references: ASAReferenceIndex) -> A
         if result.status is not ASAReferenceStatus.RESOLVED:
             issues.append(ASAReferenceIssue(ctx, kind, source, str(name), result.status, f"Unresolved {kind.value} reference", field))
         return result.target
+    def resolve_alias(ctx, value):
+        if not value:
+            return None
+        from ipaddress import ip_address, ip_network
+        try:
+            ip_address(str(value))
+            return None
+        except ValueError:
+            try:
+                ip_network(str(value), strict=False)
+                return None
+            except ValueError:
+                pass
+        res = references.resolve(ctx, ASAReferenceKind.NAME_ALIAS, str(value))
+        return res.target if res.status is ASAReferenceStatus.RESOLVED else None
+
     routes = tuple(ASAStaticRouteRelationship(
         route,
         None if (route.interface or "").casefold() == "null0" else
         get(route.source_context, ASAReferenceKind.INTERFACE, route.raw_line or "static route", route.interface, "static-route"),
         get(route.source_context, ASAReferenceKind.TRACK, route.raw_line or "static route", route.track_id, "static-route"),
+        resolve_alias(route.source_context, route.destination),
+        resolve_alias(route.source_context, route.gateway),
     ) for route in config.static_routes)
     tracks = tuple(ASATrackRelationship(item, get(item.source_context, ASAReferenceKind.SLA_MONITOR, item.name, item.sla_id, "track")) for item in config.tracks)
     slas = tuple(ASASLARelationship(item, get(item.source_context, ASAReferenceKind.INTERFACE, item.name, item.interface, "sla-interface")) for item in config.sla_monitors)

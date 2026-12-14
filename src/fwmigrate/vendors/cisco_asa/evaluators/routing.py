@@ -14,7 +14,7 @@ from . import _mark_explicit
 
 class RoutingEvaluator:
 
-    def _parse_route_line(self, line: str) -> Tuple[Optional[CiscoStaticRoute], Optional[str]]:
+    def _parse_route_line(self, line: str, line_number: Optional[int] = None) -> Tuple[Optional[CiscoStaticRoute], Optional[str]]:
         tokens = line.split()
         ipv6 = len(tokens) >= 2 and tokens[0].lower() == "ipv6" and tokens[1].lower() == "route"
         index = 2 if ipv6 else 1
@@ -49,7 +49,11 @@ class RoutingEvaluator:
                 try:
                     ipaddress.IPv4Address(tokens[index])
                 except ValueError:
-                    if not tokens[index].isdigit() and tokens[index].lower() not in {"track", "tunneled"}:
+                    alias = self._resolve_declared_name_alias(tokens[index], line_number)
+                    if alias is not None and alias.address_family == "ipv4":
+                        gateway = tokens[index]
+                        index += 1
+                    elif not tokens[index].isdigit() and tokens[index].lower() not in {"track", "tunneled"}:
                         return CiscoStaticRoute(
                             interface=interface, destination=destination, mask=mask, gateway=tokens[index],
                             address_family="ipv4", raw_line=line, extraction_status="PARSE_ERROR",
@@ -64,10 +68,16 @@ class RoutingEvaluator:
             address_family="ipv6" if ipv6 else "ipv4", raw_line=line,
             explicit_fields={"interface", "destination", "address_family"} | ({"gateway"} if gateway is not None else set()) | (set() if ipv6 else {"mask"}),
         )
-        if not ipv6 and normalize_ipv4_network(destination, mask or "") is None:
-            route.extraction_status = "PARSE_ERROR"
-            route.requires_manual_review = True
-            return route, "Invalid IPv4 route destination/netmask"
+        if not ipv6:
+            effective_destination = destination
+            if normalize_ipv4_network(effective_destination, mask or "") is None:
+                alias = self._resolve_declared_name_alias(destination, line_number)
+                if alias is not None and alias.address_family == "ipv4":
+                    effective_destination = alias.ip_address
+            if normalize_ipv4_network(effective_destination, mask or "") is None:
+                route.extraction_status = "PARSE_ERROR"
+                route.requires_manual_review = True
+                return route, "Invalid IPv4 route destination/netmask"
         optional_tokens = tokens[index:]
         if not ipv6 and not null_route and gateway is None:
             route.extraction_status = "PARTIAL"

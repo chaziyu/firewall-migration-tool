@@ -92,14 +92,14 @@ def _remember_process(pid: int, known_processes: dict[int, float]) -> None:
         return
 
 
-def _tree_snapshot(root: psutil.Process, known_processes: dict[int, float]) -> tuple[int, int, float, int, int]:
+def _tree_snapshot(root: psutil.Process, known_processes: dict[int, float]) -> tuple[int, int, float, int, int, int]:
     processes: dict[int, psutil.Process] = {root.pid: root}
     try:
         for child in root.children(recursive=True):
             processes[child.pid] = child
     except (psutil.NoSuchProcess, psutil.AccessDenied):
         pass
-    rss = private = cpu = read_bytes = write_bytes = 0
+    rss = private = cpu = read_bytes = write_bytes = thread_count = 0
     for proc in processes.values():
         try:
             memory = proc.memory_info()
@@ -107,6 +107,7 @@ def _tree_snapshot(root: psutil.Process, known_processes: dict[int, float]) -> t
             private += getattr(memory, "private", memory.vms)
             times = proc.cpu_times()
             cpu += times.user + times.system
+            thread_count += proc.num_threads()
             try:
                 io = proc.io_counters()
                 read_bytes += io.read_bytes
@@ -116,7 +117,7 @@ def _tree_snapshot(root: psutil.Process, known_processes: dict[int, float]) -> t
             known_processes[proc.pid] = proc.create_time()
         except (psutil.NoSuchProcess, psutil.AccessDenied):
             continue
-    return rss, private, cpu, read_bytes, write_bytes
+    return rss, private, cpu, read_bytes, write_bytes, thread_count
 
 
 def _wait_for_exit(known_processes: dict[int, float], timeout: float) -> list[int]:
@@ -285,7 +286,7 @@ def run_benchmark(args: argparse.Namespace) -> dict[str, Any]:
         events: dict[str, dict[str, Any]] = {}
         while time.monotonic() < deadline:
             try:
-                rss, private, cpu, read_bytes, write_bytes = _tree_snapshot(root, known_processes)
+                rss, private, cpu, read_bytes, write_bytes, thread_count = _tree_snapshot(root, known_processes)
                 peak_rss = max(peak_rss, float(rss))
                 peak_private = max(peak_private, float(private))
                 tree_cpu = max(tree_cpu, cpu)
@@ -299,6 +300,7 @@ def run_benchmark(args: argparse.Namespace) -> dict[str, Any]:
                         "process_tree_cpu_seconds": cpu,
                         "process_tree_read_bytes": read_bytes,
                         "process_tree_write_bytes": write_bytes,
+                        "process_tree_thread_count": thread_count,
                     }
                 )
                 events, trace_pids = _read_trace(trace_dir)
@@ -325,7 +327,7 @@ def run_benchmark(args: argparse.Namespace) -> dict[str, Any]:
             )
             while time.monotonic() < operation_deadline:
                 try:
-                    rss, private, cpu, read_bytes, write_bytes = _tree_snapshot(root, known_processes)
+                    rss, private, cpu, read_bytes, write_bytes, thread_count = _tree_snapshot(root, known_processes)
                     peak_rss = max(peak_rss, float(rss))
                     peak_private = max(peak_private, float(private))
                     tree_cpu = max(tree_cpu, cpu)
@@ -339,6 +341,7 @@ def run_benchmark(args: argparse.Namespace) -> dict[str, Any]:
                             "process_tree_cpu_seconds": cpu,
                             "process_tree_read_bytes": read_bytes,
                             "process_tree_write_bytes": write_bytes,
+                            "process_tree_thread_count": thread_count,
                         }
                     )
                     events, trace_pids = _read_trace(trace_dir)
@@ -381,6 +384,10 @@ def run_benchmark(args: argparse.Namespace) -> dict[str, Any]:
             "process_tree_cpu_seconds": tree_cpu,
             "process_tree_read_bytes": latest_read_bytes,
             "process_tree_write_bytes": latest_write_bytes,
+            "process_tree_thread_count": max(
+                (int(sample["process_tree_thread_count"]) for sample in process_samples),
+                default=0,
+            ),
             "launch_to_exit_seconds": round((time.perf_counter_ns() - launch_request_perf_ns) / 1_000_000_000, 4),
             "shutdown_seconds": round(shutdown_seconds, 4) if shutdown_seconds is not None else None,
             "process_sample_count": len(process_samples),
@@ -435,6 +442,7 @@ def run_benchmark(args: argparse.Namespace) -> dict[str, Any]:
             "process_tree_cpu_seconds": _summarize(values("process_tree_cpu_seconds")),
             "process_tree_read_bytes": _summarize(values("process_tree_read_bytes")),
             "process_tree_write_bytes": _summarize(values("process_tree_write_bytes")),
+            "process_tree_thread_count": _summarize(values("process_tree_thread_count")),
             "shutdown_seconds": _summarize(values("shutdown_seconds")),
         }
 

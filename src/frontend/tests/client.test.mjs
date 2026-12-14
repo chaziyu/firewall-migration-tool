@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { apiFetch, postBlob, postForm, postJson, RequestError } from '../src/api/client.ts'
+import { apiFetch, postBlob, postForm, postJson, postJsonDeduplicated, RequestError } from '../src/api/client.ts'
 
 test('capabilities readiness is distinct from the first successful feature API operation', async (context) => {
   const originalWindow = globalThis.window
@@ -88,6 +88,43 @@ test('JSON requests forward their abort signal to fetch', async (context) => {
     return new Response(JSON.stringify({ success: true }), { status: 200 })
   })
   await postJson('/api/preview/section', {}, controller.signal)
+})
+
+test('identical source JSON requests share only the in-flight request', async (context) => {
+  let resolveResponse
+  const responseReady = new Promise((resolve) => { resolveResponse = resolve })
+  const fetch = context.mock.method(globalThis, 'fetch', async () => {
+    await responseReady
+    return new Response(JSON.stringify({ success: true }), { status: 200 })
+  })
+
+  const first = postJsonDeduplicated('/api/preview/section', { source_digest: 'digest' }, 'fortigate:digest')
+  const second = postJsonDeduplicated('/api/preview/section', { source_digest: 'digest' }, 'fortigate:digest')
+  assert.equal(first, second)
+  assert.equal(fetch.mock.callCount(), 1)
+
+  resolveResponse()
+  assert.deepEqual(await first, { success: true })
+
+  await postJsonDeduplicated('/api/preview/section', { source_digest: 'digest' }, 'fortigate:digest')
+  assert.equal(fetch.mock.callCount(), 2)
+})
+
+test('source JSON requests with abort signals keep independent cancellation', async (context) => {
+  const calls = []
+  context.mock.method(globalThis, 'fetch', async (_path, init) => {
+    calls.push(init.signal)
+    return new Response(JSON.stringify({ success: true }), { status: 200 })
+  })
+  const first = new AbortController()
+  const second = new AbortController()
+
+  await Promise.all([
+    postJsonDeduplicated('/api/preview/section', {}, 'fortigate:digest', first.signal),
+    postJsonDeduplicated('/api/preview/section', {}, 'fortigate:digest', second.signal),
+  ])
+
+  assert.deepEqual(calls, [first.signal, second.signal])
 })
 
 test('successful binary downloads do not require JSON parsing', async (context) => {

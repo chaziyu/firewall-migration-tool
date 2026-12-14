@@ -410,6 +410,8 @@ class JuniperReferenceResolver:
         return self._lookup(pools, reference, ("security", "nat", nat_type, "pool", reference))
 
     def resolve_routing_instance(self, reference: str):
+        if reference.lower() == "default":
+            return True
         return self._lookup(self.context.routing_instances, reference, ("routing-instances", reference))
 
     def resolve_interface(self, reference: str):

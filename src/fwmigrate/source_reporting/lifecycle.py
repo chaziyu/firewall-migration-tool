@@ -24,6 +24,7 @@ from xml.etree import ElementTree as ET
 _DATA_DIR = Path(__file__).resolve().parent / "lifecycle_data"
 _CATALOG_PATH = _DATA_DIR / "fortigate_lifecycle.json"
 _PA_CATALOG_PATH = _DATA_DIR / "paloalto_lifecycle.json"
+_ASA_CATALOG_PATH = _DATA_DIR / "cisco_asa_lifecycle.json"
 _ENDOFLIFE_URL = "https://endoflife.date/api/v1/products/fortios/"
 _PA_ENDOFLIFE_URL = "https://endoflife.date/api/v1/products/pan-os/"
 _FORTINET_RSS_URL = "https://support.fortinet.com/rss/firmware.xml"
@@ -47,6 +48,10 @@ _catalog_cache: dict[str, Any] | None = None
 
 _pa_catalog_lock = Lock()
 _pa_catalog_cache: dict[str, Any] | None = None
+
+_asa_catalog_lock = Lock()
+_asa_catalog_cache: dict[str, Any] | None = None
+_ASA_VERSION_RE = _re_compile(r"(\d+\.\d+)\((\d+)\)(?:\((\d+)\)|(\d+))?")
 
 _live_lock = Lock()
 _live_cache: dict[str, Any] = {
@@ -917,5 +922,172 @@ def build_paloalto_lifecycle_excel_rows(result: dict[str, Any]) -> tuple[tuple[s
     return (
         ("Lifecycle Status", str(result.get("badge_text") or "PAN-OS Lifecycle Unknown")),
         *((row["label"], row["value"]) for row in _paloalto_display_rows(result)),
+        ("Lifecycle Data Source", str(result.get("source_label") or "Offline snapshot")),
+    )
+
+
+def _load_asa_catalog() -> dict[str, Any]:
+    global _asa_catalog_cache
+    with _asa_catalog_lock:
+        if _asa_catalog_cache is not None:
+            return _asa_catalog_cache
+        if not _ASA_CATALOG_PATH.exists():
+            _asa_catalog_cache = {"updated_at": "", "branches": {}}
+            return _asa_catalog_cache
+        data = json_loads(_ASA_CATALOG_PATH.read_text(encoding="utf-8"))
+        if not isinstance(data, dict):
+            data = {}
+        data.setdefault("updated_at", "")
+        data.setdefault("branches", {})
+        _asa_catalog_cache = data
+        return _asa_catalog_cache
+
+
+def _parse_asa_version(ver: str | None) -> tuple[str | None, tuple[int, ...] | None]:
+    if not ver:
+        return None, None
+    m = _ASA_VERSION_RE.search(str(ver).strip())
+    if not m:
+        return None, None
+    branch = m.group(1)
+    major, minor = (int(p) for p in branch.split(".", 1))
+    maint = int(m.group(2))
+    interim = int(m.group(3) or m.group(4) or 0)
+    return branch, (major, minor, maint, interim)
+
+
+def evaluate_cisco_asa_lifecycle(
+    asa_version: str | None,
+    *,
+    platform_hint: str | None = None,
+    today: date | None = None,
+) -> dict[str, Any]:
+    """Evaluate Cisco ASA OS branch lifecycle status from the offline snapshot catalog."""
+    ref_today = today or date.today()
+    catalog = _load_asa_catalog()
+    branches = catalog.get("branches") or {}
+    updated_at = str(catalog.get("updated_at") or "")
+
+    branch, parsed_ver = _parse_asa_version(asa_version)
+    branch_info = branches.get(branch) if branch else None
+
+    branch_eos_str = str(branch_info.get("eos") or "") if isinstance(branch_info, dict) else ""
+    branch_eos_date = _parse_iso_date(branch_eos_str)
+    latest_in_branch = str(branch_info.get("latest") or "") if isinstance(branch_info, dict) else ""
+    latest_date = str(branch_info.get("latest_date") or "") if isinstance(branch_info, dict) else ""
+
+    if branch_eos_date is not None:
+        days_left = (branch_eos_date - ref_today).days
+        if days_left < 0:
+            branch_status = "eos"
+        elif days_left <= _EOS_SOON_DAYS:
+            branch_status = "eos_soon"
+        else:
+            branch_status = "supported"
+    elif isinstance(branch_info, dict):
+        branch_status = "supported"
+    else:
+        branch_status = "unknown"
+
+    patch_status = "unknown"
+    if parsed_ver and latest_in_branch:
+        _, latest_parsed = _parse_asa_version(latest_in_branch)
+        if latest_parsed is not None:
+            patch_status = "up_to_date" if parsed_ver[:3] >= latest_parsed[:3] else "update_available"
+
+    if branch_status == "eos":
+        badge_text = "Branch EOL"
+        badge_variant = "deny"
+    elif patch_status == "update_available" and latest_in_branch:
+        badge_text = f"Patch Available ({latest_in_branch})"
+        badge_variant = "warn"
+    elif branch_status == "eos_soon":
+        badge_text = "Branch EOL Soon"
+        badge_variant = "warn"
+    elif branch_status == "supported":
+        badge_text = "ASA Branch Supported"
+        badge_variant = "allow"
+    else:
+        badge_text = "ASA Lifecycle Unknown"
+        badge_variant = "muted"
+
+    return {
+        "asa_version": asa_version or "Unknown",
+        "asa_branch": branch or "Unknown",
+        "platform_hint": platform_hint or "Unknown",
+        "branch_eos": branch_eos_str or None,
+        "branch_status": branch_status,
+        "latest_in_branch": latest_in_branch or None,
+        "latest_date": latest_date or None,
+        "patch_status": patch_status,
+        "badge_text": badge_text,
+        "badge_variant": badge_variant,
+        "source_label": f"Offline snapshot ({updated_at})" if updated_at else "Offline snapshot",
+        "snapshot_updated_at": updated_at,
+        "needs_live_refresh": False,
+        "today": ref_today.isoformat(),
+    }
+
+
+def _asa_display_rows(result: dict[str, Any]) -> list[dict[str, str]]:
+    ver = str(result.get("asa_version") or "Unknown")
+    branch = str(result.get("asa_branch") or "Unknown")
+    current_val = f"{ver} (Branch {branch})" if branch != "Unknown" else ver
+
+    latest = result.get("latest_in_branch")
+    patch_status = result.get("patch_status")
+    if patch_status == "up_to_date" and latest:
+        latest_val = f"{latest} (Up to Date)"
+    elif patch_status == "update_available" and latest:
+        latest_val = f"{latest} (Upgrade Available)"
+    elif latest:
+        latest_val = str(latest)
+    else:
+        latest_val = "Unknown"
+
+    branch_eos = result.get("branch_eos")
+    branch_status = result.get("branch_status")
+    if branch_status == "eos" and branch_eos:
+        branch_eos_val = f"{branch_eos} (End of Life)"
+    elif branch_status == "eos_soon" and branch_eos:
+        branch_eos_val = f"{branch_eos} (Within {_EOS_SOON_DAYS}d)"
+    elif branch_eos:
+        branch_eos_val = str(branch_eos)
+    else:
+        branch_eos_val = "Unknown"
+
+    return [
+        {"label": "Current ASA Software", "value": current_val},
+        {"label": "Hardware / Platform", "value": str(result.get("platform_hint") or "Unknown")},
+        {"label": "Latest Release in Branch", "value": latest_val},
+        {"label": "Branch End of Life (EOL)", "value": branch_eos_val},
+    ]
+
+
+def build_cisco_asa_lifecycle_card(result: dict[str, Any]) -> dict[str, Any]:
+    """Build the JSON-serializable Cisco ASA Lifecycle card for web previews."""
+    source_label = str(result.get("source_label") or "Offline snapshot")
+    return {
+        "id": "asa_lifecycle_card",
+        "vendor": "cisco_asa",
+        "title": "Cisco ASA Software",
+        "subtitle": f"ASA branch support & release status · Source: {source_label}",
+        "source_label": source_label,
+        "snapshot_updated_at": str(result.get("snapshot_updated_at") or ""),
+        "needs_live_refresh": False,
+        "badge": {
+            "id": "asa_lifecycle_badge",
+            "text": str(result.get("badge_text") or "ASA Lifecycle Unknown"),
+            "variant": str(result.get("badge_variant") or "muted"),
+        },
+        "rows": _asa_display_rows(result),
+    }
+
+
+def build_cisco_asa_lifecycle_excel_rows(result: dict[str, Any]) -> tuple[tuple[str, str], ...]:
+    """Build (label, value) pairs for the Cisco ASA Excel Summary sheet."""
+    return (
+        ("Lifecycle Status", str(result.get("badge_text") or "ASA Lifecycle Unknown")),
+        *((row["label"], row["value"]) for row in _asa_display_rows(result)),
         ("Lifecycle Data Source", str(result.get("source_label") or "Offline snapshot")),
     )

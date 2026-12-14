@@ -1,4 +1,4 @@
-import { apiFetch, postBlob, postForm, postJson, RequestError } from '../../api/client'
+import { apiFetch, postBlob, postForm, postJson, postJsonDeduplicated, RequestError } from '../../api/client'
 import type { SourceEvidence } from '../../storage/workspaceTypes'
 import type {
   ConfigDiffResponse,
@@ -65,17 +65,23 @@ async function postSourceJson<T>(
   if (!digest) {
     return postJson<T>(path, { source_vendor: vendor, source, ...extra }, options.signal)
   }
+  const dedupeKey = JSON.stringify([vendor, digest, source.source_name ?? null, extra])
   try {
-    return await postJson<T>(path, {
+    return await postJsonDeduplicated<T>(path, {
       source_vendor: vendor,
       source_digest: digest,
       ...(source.source_name ? { source_name: source.source_name } : {}),
       ...extra,
-    }, options.signal)
+    }, dedupeKey, options.signal)
   } catch (error) {
     if (!isSourceExpiredError(error)) throw error
     sourceDigestRegistry.delete(source)
-    return postJson<T>(path, { source_vendor: vendor, source, ...extra }, options.signal)
+    return postJsonDeduplicated<T>(
+      path,
+      { source_vendor: vendor, source, ...extra },
+      `${dedupeKey}:rehydrate`,
+      options.signal,
+    )
   }
 }
 

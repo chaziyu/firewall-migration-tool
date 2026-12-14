@@ -8,7 +8,7 @@ import { restoreWorkspace, saveWorkspace } from '../../storage/workspaceStore'
 import { saveBlobWithFallback } from '../../utils/desktop'
 import { deleteTsfSession, fetchTsfProgress, uploadTsfArchive } from '../tsf/tsfApi'
 import type { TsfSessionInfo } from '../tsf/types'
-import { detectUploadKind } from './autoDetect'
+import { detectUploadKindFromContent } from './autoDetect'
 import type { CollectionResult } from './LiveCollection'
 import { downloadSourceWorkbook, getEvidenceIdentity, loadSourceVendors, previewSource, rememberSourceDigest } from './sourceApi'
 import { SourceIntakeView } from './SourceIntakeView'
@@ -200,10 +200,11 @@ export function SourceConfiguration({
 
   async function analyse(sourceFile = file) {
     if (!sourceFile) return
-    const detected = detectUploadKind(sourceFile.name)
+    const sample = await sourceFile.slice(0, 16384).text()
+    const detected = detectUploadKindFromContent(sourceFile.name, sample)
     if (detected === 'unknown') {
       setError(
-        'Unsupported file type. Upload a FortiGate (.conf, .cfg, .txt), Palo Alto PAN-OS (.xml), Check Point (initial, .json, .txt, .cfg), Cisco ASA (.cfg, .txt, .conf), Juniper SRX (.set, .txt, .conf), or Palo Alto TSF (.zip, .tgz, .tar.gz) archive.',
+        'Unsupported file type. Upload a FortiGate (.conf, .cfg, .txt), Palo Alto PAN-OS (.xml), Check Point (initial, .json, .txt, .cfg), Cisco ASA (.cfg, .txt, .conf), Cisco FMC (.json), Juniper SRX (.set, .txt, .conf), or Palo Alto TSF (.zip, .tgz, .tar.gz) archive.',
       )
       return
     }
@@ -257,7 +258,8 @@ export function SourceConfiguration({
           : detected === 'checkpoint' ? 'checkpoint'
             : detected === 'juniper_srx' ? 'juniper_srx'
               : detected === 'cisco_asa' ? 'cisco_asa'
-                : 'fortigate'
+                : detected === 'cisco_ftd' ? 'cisco_ftd'
+                  : 'fortigate'
       )
       setVendor(resolvedVendor)
       setPreview({ ...result, vendor: resolvedVendor, acquisition: 'Uploaded configuration' })
@@ -303,15 +305,17 @@ export function SourceConfiguration({
   }
 
   function handleCollected(result: CollectionResult) {
-    const resolvedVendor = result.vendor_id || result.preview.vendor || collectVendorId || 'fortigate'
+    const preview = result.preview
+    if (!preview) return
+    const resolvedVendor = result.vendor_id || preview.vendor || collectVendorId || 'fortigate'
     const evidence = result.snapshot
     if (typeof rememberSourceDigest === 'function') {
-      rememberSourceDigest(evidence, result.preview.source_digest)
+      rememberSourceDigest(evidence, preview.source_digest)
     }
     setError(null)
     setVendor(resolvedVendor)
     handleViewChange?.('report')
-    setPreview({ ...result.preview, source_evidence: evidence, vendor: resolvedVendor, acquisition: 'Live collection' })
+    setPreview({ ...preview, source_evidence: evidence, vendor: resolvedVendor, acquisition: 'Live collection' })
   }
 
   const exportWorkbook = useCallback(async () => {

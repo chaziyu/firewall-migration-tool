@@ -96,6 +96,7 @@ class CiscoSystemSettings(CiscoSourceRecord):
     management_access_interface: Optional[str] = None
     same_security_inter: Optional[bool] = None
     same_security_intra: Optional[bool] = None
+    names_enabled: Optional[bool] = None
     review_reasons: List[str] = Field(default_factory=list)
 
 

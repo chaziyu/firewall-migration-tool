@@ -16,7 +16,13 @@ try:
 except ImportError:  # pragma: no cover - stdlib fallback when optional wheel is absent
     _orjson = None
 
-from fwmigrate.web_support.analysis_cache import AnalysisCache, SealedSourceStore, cache_settings_from_app
+from fwmigrate.web_support.analysis_cache import (
+    AnalysisCache,
+    SealedSourceStore,
+    SourceSessionStore,
+    cache_byte_limits_from_app,
+    cache_settings_from_app,
+)
 from fwmigrate.web_support.request_controls import live_device_access_allowed, register_request_controls
 from fwmigrate.web_support.request_source import SourceCacheExpiredError
 from fwmigrate.web_support.public_errors import safe_validation_message
@@ -166,6 +172,13 @@ def create_app(test_config=None):
 
     if test_config:
         app.config.update(test_config)
+    app.config['SECRET_KEY'] = (
+        app.config.get('SECRET_KEY')
+        or os.environ.get('FWMIGRATE_SESSION_SECRET')
+        or secrets.token_hex(32)
+    )
+    app.config['SESSION_COOKIE_HTTPONLY'] = True
+    app.config.setdefault('SESSION_COOKIE_SAMESITE', 'Lax')
     app.config.setdefault('FRONTEND_DIST_DIR', os.environ.get('FWMIGRATE_FRONTEND_DIST_DIR') or frontend_dist)
     app.config.setdefault('WEB_MODE', os.environ.get('FWMIGRATE_WEB_MODE', 'public'))
     if app.config['WEB_MODE'] not in {'public', 'local'}:
@@ -228,8 +241,18 @@ def create_app(test_config=None):
         app.config.setdefault('TSF_SESSIONS_DIR', os.environ.get('TSF_SESSIONS_DIR'))
     register_request_controls(app)
     cache_max, cache_ttl = cache_settings_from_app(app)
-    app.extensions['analysis_cache'] = AnalysisCache(max_entries=cache_max, ttl_seconds=cache_ttl)
-    app.extensions['sealed_source_store'] = SealedSourceStore(max_entries=cache_max, ttl_seconds=cache_ttl)
+    analysis_max_bytes, source_max_bytes = cache_byte_limits_from_app(app)
+    app.extensions['analysis_cache'] = AnalysisCache(
+        max_entries=cache_max,
+        max_bytes=analysis_max_bytes,
+        ttl_seconds=cache_ttl,
+    )
+    app.extensions['sealed_source_store'] = SealedSourceStore(
+        max_entries=cache_max,
+        max_bytes=source_max_bytes,
+        ttl_seconds=cache_ttl,
+    )
+    app.extensions['source_session_store'] = SourceSessionStore(ttl_seconds=cache_ttl)
 
     require_web_auth = app.config.get('REQUIRE_WEB_AUTH')
     if require_web_auth is None:
@@ -343,6 +366,9 @@ def create_app(test_config=None):
         sealed_store = app.extensions.get('sealed_source_store')
         if sealed_store is not None:
             sealed_store.clear()
+        source_sessions = app.extensions.get('source_session_store')
+        if source_sessions is not None:
+            source_sessions.clear()
         tsf_cleanup = app.extensions.get('tsf_cleanup_all')
         if callable(tsf_cleanup):
             tsf_cleanup()

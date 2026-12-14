@@ -1,0 +1,429 @@
+{
+  "schema_version": 1,
+  "created_at_utc": "2026-12-14T06:22:44.568545+00:00",
+  "exe_name": "FirewallMigrationTool.exe",
+  "exe_sha256": "e84864d5b02044d547b71e2958e44a05ddaeb549f6abcc8a0aa8ad296edde1b2",
+  "build_mode": "pyinstaller",
+  "environment": {
+    "machine_model": "HP HP EliteBook 830 G6",
+    "architecture": "AMD64",
+    "processor": "Intel64 Family 6 Model 142 Stepping 12, GenuineIntel",
+    "os": "Windows-11-10.0.26300-SP0",
+    "python": "3.14.10",
+    "webview2_runtime": "158.0.4370.61",
+    "defender_enabled": "true",
+    "active_power_scheme": "Power Scheme GUID: 381b4222-f694-41f0-9685-ff5bb260df2e  (Balanced)",
+    "sample_interval_ms": 50,
+    "peak_memory_is_sampled": true,
+    "clock_note": "Python perf_counter_ns uses QPC on supported Windows versions; native QPC ticks are converted using each event's recorded frequency."
+  },
+  "requested_runs": {
+    "measured": 1,
+    "warmup": 0,
+    "first_observation_count": 1,
+    "cold_startup_measured": false,
+    "cold_startup_note": "Cold startup requires an isolated reboot/reset procedure; this harness does not classify warm relaunches as cold."
+  },
+  "summary": {
+    "first_observation": {
+      "requested_runs": 1,
+      "startup_successes": 1,
+      "startup_failures": 0,
+      "first_operations_observed": 0,
+      "launch_request_to_shell_ms": {
+        "count": 1,
+        "p50": 709.905,
+        "p95": 709.905
+      },
+      "launch_request_to_native_first_paint_ms": {
+        "count": 1,
+        "p50": 58.144,
+        "p95": 58.144
+      },
+      "process_create_return_to_shell_ms": {
+        "count": 1,
+        "p50": 700.101,
+        "p95": 700.101
+      },
+      "launch_request_to_capabilities_ms": {
+        "count": 1,
+        "p50": 829.018,
+        "p95": 829.018
+      },
+      "launch_request_to_first_operation_ms": {
+        "count": 0,
+        "p50": null,
+        "p95": null
+      },
+      "peak_sampled_process_tree_working_set_bytes": {
+        "count": 1,
+        "p50": 451612672.0,
+        "p95": 451612672.0
+      },
+      "peak_sampled_process_tree_private_bytes": {
+        "count": 1,
+        "p50": 205148160.0,
+        "p95": 205148160.0
+      },
+      "process_tree_cpu_seconds": {
+        "count": 1,
+        "p50": 3.0,
+        "p95": 3.0
+      },
+      "process_tree_read_bytes": {
+        "count": 1,
+        "p50": 54289002.0,
+        "p95": 54289002.0
+      },
+      "process_tree_write_bytes": {
+        "count": 1,
+        "p50": 4550668.0,
+        "p95": 4550668.0
+      },
+      "process_tree_thread_count": {
+        "count": 1,
+        "p50": 155.0,
+        "p95": 155.0
+      },
+      "shutdown_seconds": {
+        "count": 1,
+        "p50": 0.43,
+        "p95": 0.43
+      }
+    },
+    "warm": {
+      "requested_runs": 0,
+      "startup_successes": 0,
+      "startup_failures": 0,
+      "first_operations_observed": 0,
+      "launch_request_to_shell_ms": {
+        "count": 0,
+        "p50": null,
+        "p95": null
+      },
+      "launch_request_to_native_first_paint_ms": {
+        "count": 0,
+        "p50": null,
+        "p95": null
+      },
+      "process_create_return_to_shell_ms": {
+        "count": 0,
+        "p50": null,
+        "p95": null
+      },
+      "launch_request_to_capabilities_ms": {
+        "count": 0,
+        "p50": null,
+        "p95": null
+      },
+      "launch_request_to_first_operation_ms": {
+        "count": 0,
+        "p50": null,
+        "p95": null
+      },
+      "peak_sampled_process_tree_working_set_bytes": {
+        "count": 0,
+        "p50": null,
+        "p95": null
+      },
+      "peak_sampled_process_tree_private_bytes": {
+        "count": 0,
+        "p50": null,
+        "p95": null
+      },
+      "process_tree_cpu_seconds": {
+        "count": 0,
+        "p50": null,
+        "p95": null
+      },
+      "process_tree_read_bytes": {
+        "count": 0,
+        "p50": null,
+        "p95": null
+      },
+      "process_tree_write_bytes": {
+        "count": 0,
+        "p50": null,
+        "p95": null
+      },
+      "process_tree_thread_count": {
+        "count": 0,
+        "p50": null,
+        "p95": null
+      },
+      "shutdown_seconds": {
+        "count": 0,
+        "p50": null,
+        "p95": null
+      }
+    }
+  },
+  "runs": [
+    {
+      "run_id": "startup-f12d444858c2405eb141f3c74e5a02cb",
+      "classification": "first_observation",
+      "success": true,
+      "error": null,
+      "first_operation_observed": false,
+      "first_operation_wait_timed_out": false,
+      "quit_requested": true,
+      "exit_code": 0,
+      "remaining_process_ids": [],
+      "trace_events": {
+        "python_entry": {
+          "process": "backend",
+          "pid": 4380,
+          "run_id": "startup-f12d444858c2405eb141f3c74e5a02cb",
+          "event": "python_entry",
+          "elapsed_ms": 57.9087,
+          "perf_counter_ns": 88840271426300
+        },
+        "http_bound": {
+          "process": "backend",
+          "pid": 4380,
+          "run_id": "startup-f12d444858c2405eb141f3c74e5a02cb",
+          "event": "http_bound",
+          "elapsed_ms": 85.0357,
+          "perf_counter_ns": 88840298553300
+        },
+        "flask_factory_started": {
+          "process": "backend",
+          "pid": 4380,
+          "run_id": "startup-f12d444858c2405eb141f3c74e5a02cb",
+          "event": "flask_factory_started",
+          "elapsed_ms": 90.4542,
+          "perf_counter_ns": 88840303971800
+        },
+        "frontend_index_available": {
+          "process": "backend",
+          "pid": 4380,
+          "run_id": "startup-f12d444858c2405eb141f3c74e5a02cb",
+          "event": "frontend_index_available",
+          "elapsed_ms": 93.2594,
+          "perf_counter_ns": 88840306777000
+        },
+        "flask_factory_complete": {
+          "process": "backend",
+          "pid": 4380,
+          "run_id": "startup-f12d444858c2405eb141f3c74e5a02cb",
+          "event": "flask_factory_complete",
+          "elapsed_ms": 533.3946,
+          "perf_counter_ns": 88840746912200
+        },
+        "process_start": {
+          "process": "launcher",
+          "pid": 17260,
+          "event": "process_start",
+          "elapsed_ms": 1,
+          "qpc_ticks": 888400227703,
+          "qpc_frequency": 10000000
+        },
+        "update_recovery_checked": {
+          "process": "launcher",
+          "pid": 17260,
+          "event": "update_recovery_checked",
+          "elapsed_ms": 8,
+          "qpc_ticks": 888400295399,
+          "qpc_frequency": 10000000
+        },
+        "native_first_paint": {
+          "process": "launcher",
+          "pid": 17260,
+          "event": "native_first_paint",
+          "elapsed_ms": 33,
+          "qpc_ticks": 888400549922,
+          "qpc_frequency": 10000000
+        },
+        "native_window_shown": {
+          "process": "launcher",
+          "pid": 17260,
+          "event": "native_window_shown",
+          "elapsed_ms": 34,
+          "qpc_ticks": 888400553578,
+          "qpc_frequency": 10000000
+        },
+        "backend_spawned": {
+          "process": "launcher",
+          "pid": 17260,
+          "event": "backend_spawned",
+          "elapsed_ms": 45,
+          "qpc_ticks": 888400667288,
+          "qpc_frequency": 10000000
+        },
+        "webview_environment_ready": {
+          "process": "launcher",
+          "pid": 17260,
+          "event": "webview_environment_ready",
+          "elapsed_ms": 52,
+          "qpc_ticks": 888400735894,
+          "qpc_frequency": 10000000
+        },
+        "backend_http_bound": {
+          "process": "launcher",
+          "pid": 17260,
+          "event": "backend_http_bound",
+          "elapsed_ms": 287,
+          "qpc_ticks": 888403085263,
+          "qpc_frequency": 10000000
+        },
+        "webview_controller_ready": {
+          "process": "launcher",
+          "pid": 17260,
+          "event": "webview_controller_ready",
+          "elapsed_ms": 389,
+          "qpc_ticks": 888404110265,
+          "qpc_frequency": 10000000
+        },
+        "webview_bridge_ready": {
+          "process": "launcher",
+          "pid": 17260,
+          "event": "webview_bridge_ready",
+          "elapsed_ms": 506,
+          "qpc_ticks": 888405280119,
+          "qpc_frequency": 10000000
+        },
+        "navigation_started": {
+          "process": "launcher",
+          "pid": 17260,
+          "event": "navigation_started",
+          "elapsed_ms": 507,
+          "qpc_ticks": 888405287733,
+          "qpc_frequency": 10000000
+        },
+        "frontend_runtime_initialized": {
+          "process": "launcher",
+          "pid": 17260,
+          "event": "frontend_runtime_initialized",
+          "elapsed_ms": 616,
+          "qpc_ticks": 888406374936,
+          "qpc_frequency": 10000000
+        },
+        "frontend_shell_interactive": {
+          "process": "launcher",
+          "pid": 17260,
+          "event": "frontend_shell_interactive",
+          "elapsed_ms": 685,
+          "qpc_ticks": 888407067538,
+          "qpc_frequency": 10000000
+        },
+        "capabilities_success": {
+          "process": "launcher",
+          "pid": 17260,
+          "event": "capabilities_success",
+          "elapsed_ms": 804,
+          "qpc_ticks": 888408258660,
+          "qpc_frequency": 10000000
+        },
+        "authenticated_api_ready": {
+          "process": "launcher",
+          "pid": 17260,
+          "event": "authenticated_api_ready",
+          "elapsed_ms": 805,
+          "qpc_ticks": 888408265125,
+          "qpc_frequency": 10000000
+        },
+        "first_paint": {
+          "process": "launcher",
+          "pid": 17260,
+          "event": "first_paint",
+          "elapsed_ms": 811,
+          "qpc_ticks": 888408323223,
+          "qpc_frequency": 10000000
+        }
+      },
+      "process_samples": [
+        {
+          "elapsed_ms": 21.101,
+          "process_tree_working_set_bytes": 4947968,
+          "process_tree_private_bytes": 1232896,
+          "process_tree_cpu_seconds": 0.0,
+          "process_tree_read_bytes": 0,
+          "process_tree_write_bytes": 0,
+          "process_tree_thread_count": 4
+        },
+        {
+          "elapsed_ms": 97.5358,
+          "process_tree_working_set_bytes": 29032448,
+          "process_tree_private_bytes": 5763072,
+          "process_tree_cpu_seconds": 0.109375,
+          "process_tree_read_bytes": 9439,
+          "process_tree_write_bytes": 1128,
+          "process_tree_thread_count": 13
+        },
+        {
+          "elapsed_ms": 179.4567,
+          "process_tree_working_set_bytes": 67710976,
+          "process_tree_private_bytes": 25108480,
+          "process_tree_cpu_seconds": 0.296875,
+          "process_tree_read_bytes": 7760092,
+          "process_tree_write_bytes": 2024,
+          "process_tree_thread_count": 30
+        },
+        {
+          "elapsed_ms": 278.7474,
+          "process_tree_working_set_bytes": 108736512,
+          "process_tree_private_bytes": 37199872,
+          "process_tree_cpu_seconds": 0.453125,
+          "process_tree_read_bytes": 18933492,
+          "process_tree_write_bytes": 4196,
+          "process_tree_thread_count": 59
+        },
+        {
+          "elapsed_ms": 502.5906,
+          "process_tree_working_set_bytes": 262246400,
+          "process_tree_private_bytes": 88739840,
+          "process_tree_cpu_seconds": 1.375,
+          "process_tree_read_bytes": 30018071,
+          "process_tree_write_bytes": 2149555,
+          "process_tree_thread_count": 117
+        },
+        {
+          "elapsed_ms": 639.6111,
+          "process_tree_working_set_bytes": 377913344,
+          "process_tree_private_bytes": 153239552,
+          "process_tree_cpu_seconds": 2.078125,
+          "process_tree_read_bytes": 49713924,
+          "process_tree_write_bytes": 4062096,
+          "process_tree_thread_count": 152
+        },
+        {
+          "elapsed_ms": 756.5263,
+          "process_tree_working_set_bytes": 419274752,
+          "process_tree_private_bytes": 179564544,
+          "process_tree_cpu_seconds": 2.390625,
+          "process_tree_read_bytes": 54133523,
+          "process_tree_write_bytes": 4221436,
+          "process_tree_thread_count": 151
+        },
+        {
+          "elapsed_ms": 898.6658,
+          "process_tree_working_set_bytes": 451612672,
+          "process_tree_private_bytes": 205148160,
+          "process_tree_cpu_seconds": 3.0,
+          "process_tree_read_bytes": 54289002,
+          "process_tree_write_bytes": 4550668,
+          "process_tree_thread_count": 155
+        }
+      ],
+      "metrics": {
+        "launch_request_to_shell_ms": 709.905,
+        "launch_request_to_native_first_paint_ms": 58.144,
+        "process_create_return_to_shell_ms": 700.101,
+        "launch_request_to_capabilities_ms": 829.018,
+        "launch_request_to_first_operation_ms": null,
+        "launcher_entry_to_shell_ms": 685,
+        "native_window_ms": 34,
+        "launch_request_to_http_bound_ms": 301.705,
+        "peak_sampled_process_tree_rss_bytes": 451612672,
+        "peak_sampled_process_tree_private_bytes": 205148160,
+        "process_tree_cpu_seconds": 3.0,
+        "process_tree_read_bytes": 54289002,
+        "process_tree_write_bytes": 4550668,
+        "process_tree_thread_count": 155,
+        "launch_to_exit_seconds": 1.3302,
+        "shutdown_seconds": 0.43,
+        "process_sample_count": 8
+      }
+    }
+  ]
+}

@@ -2,16 +2,15 @@ from __future__ import annotations
 
 import ipaddress
 import re
-from datetime import date
 from typing import Any, Dict, Iterable, List, Optional, Tuple
 
 from fwmigrate.vendors.cisco_asa.acl_parser import parse_acl_binding, parse_acl_line, reconcile_acl_object_service_operands
 from fwmigrate.vendors.cisco_asa.model.acl import CiscoACLRemark
 from fwmigrate.vendors.cisco_asa.model.address import CiscoNetworkGroup, CiscoNetworkGroupMember, CiscoNetworkObject
 from fwmigrate.vendors.cisco_asa.model.context import CiscoMultiContextSystem
-from fwmigrate.vendors.cisco_asa.model.dhcp import CiscoDHCPRelay, CiscoDHCPRelayServer, CiscoDHCPServer
+from fwmigrate.vendors.cisco_asa.model.dhcp import CiscoDHCPServer
 from fwmigrate.vendors.cisco_asa.model.diagnostics import CiscoDiagnostic
-from fwmigrate.vendors.cisco_asa.model.failover import CiscoFailoverConfig, CiscoFailoverGroup, CiscoFailoverInterfaceIP, CiscoFailoverMACAddress, CiscoFailoverSetting
+from fwmigrate.vendors.cisco_asa.model.failover import CiscoFailoverConfig
 from fwmigrate.vendors.cisco_asa.model.groups import CiscoNamedGroup, CiscoNamedGroupMember
 from fwmigrate.vendors.cisco_asa.model.management import CiscoConnectionControl, CiscoDNSServerGroup, CiscoDNSSettings, CiscoHTTPServerConfig, CiscoSystemSettings
 from fwmigrate.vendors.cisco_asa.model.mpf import CiscoClassMap, CiscoMPFConnectionAction, CiscoMPFPoliceAction, CiscoPolicyMap, CiscoPolicyMapClass, CiscoServicePolicy, CiscoTCPMap
@@ -80,6 +79,14 @@ class CiscoASAParser(InterfaceEvaluator, ManagementEvaluator, RoutingEvaluator, 
         return self.config.multi_context_system
 
 
+    def _resolve_declared_name_alias(self, token: str, line_number: int) -> str:
+        from .parser_handlers.objects import _resolve_declared_name_alias
+        return _resolve_declared_name_alias(self, token, line_number)
+
+    def _parse_name_alias_line(self, line: str, line_number: int) -> bool:
+        from .parser_handlers.objects import _parse_name_alias_line
+        return _parse_name_alias_line(self, line, line_number)
+
     def _with_source_context(self, record: Any, line_number: int) -> Any:
         context = self._line_contexts.get(line_number)
         if context is not None:
@@ -117,57 +124,9 @@ class CiscoASAParser(InterfaceEvaluator, ManagementEvaluator, RoutingEvaluator, 
 
 
 
-    def _parse_failover_command(self, line: str, line_number: int, children: Optional[List[str]] = None) -> None:
-        parts = line.split(); lower = line.lower(); cfg = self._ensure_failover_config()
-        safe = sanitize_raw_text(line); cfg.raw_lines.append(safe); cfg.source_attributes.setdefault("raw_commands", []).append(safe)
-        setting = CiscoFailoverSetting(name="failover", setting=parts[0], extraction_status="PARTIAL", requires_manual_review=False, raw_lines=[safe], source_attributes={"raw_command": safe})
-        self.config.failover_settings.append(setting)
-        if lower in {"failover", "no failover"}: cfg.enabled = lower == "failover"
-        elif len(parts) >= 4 and lower.startswith("failover lan unit "): cfg.unit_role = parts[3].lower()
-        elif len(parts) >= 5 and lower.startswith("failover lan interface "): cfg.lan_interface_name, cfg.lan_interface = parts[3], parts[4]
-        elif len(parts) >= 4 and lower.startswith("failover state link "): cfg.state_link_name, cfg.state_link_interface = (parts[3], parts[4]) if len(parts) > 4 else (None, parts[3])
-        elif len(parts) >= 3 and lower.startswith("failover link "):
-            cfg.stateful_link_name, cfg.stateful_link_interface = (parts[2], parts[3]) if len(parts) > 3 else (None, parts[2])
-            cfg.state_link_name, cfg.state_link_interface = cfg.stateful_link_name, cfg.stateful_link_interface
-        elif lower.startswith("failover key "): cfg.key_present = True
-        elif len(parts) >= 5 and lower.startswith("failover interface ip "):
-            standby_pos = next((pos for pos, value in enumerate(parts) if value.lower() == "standby"), None)
-            prefix = parts[5] if len(parts) > 5 and parts[5].lower() != "standby" else None
-            active = parts[4]
-            family = "ipv6" if ":" in active else "ipv4"
-            item = CiscoFailoverInterfaceIP(name=f"failover-ip:{line_number}", logical_name=parts[3], interface=parts[3], active_ip=active, netmask_or_prefix=prefix, address_family=family, standby_ip=parts[standby_pos + 1] if standby_pos is not None and standby_pos + 1 < len(parts) else None, raw_line=safe, raw_lines=[safe], source_order=line_number)
-            for value in (item.active_ip, item.standby_ip):
-                try: ipaddress.ip_interface(value or "") if "/" in (value or "") else ipaddress.ip_address(value or "")
-                except ValueError: item.extraction_status="PARSE_ERROR"; item.requires_manual_review=True; item.review_reasons.append("Malformed failover interface IP")
-            cfg.interface_ips.append(item)
-        elif len(parts) >= 5 and lower.startswith("failover mac address "):
-            item = CiscoFailoverMACAddress(name=f"failover-mac:{line_number}", interface=parts[3], active_mac=parts[4], standby_mac=parts[6] if len(parts)>6 and parts[5].lower()=="standby" else None, raw_line=safe, raw_lines=[safe], source_order=line_number)
-            if not all(re.fullmatch(r"[0-9a-fA-F]{4}(?:\.[0-9a-fA-F]{4}){2}", x or "") for x in (item.active_mac, item.standby_mac) if x): item.extraction_status="PARSE_ERROR"; item.requires_manual_review=True; item.review_reasons.append("Malformed failover MAC address")
-            cfg.mac_addresses.append(item)
-        elif lower.startswith("failover replication http"): cfg.replication_http = True
-        elif len(parts) >= 3 and lower.startswith("failover polltime "): cfg.polltime = " ".join(parts[2:])
-        elif len(parts) >= 3 and lower.startswith("failover holdtime "): cfg.holdtime = " ".join(parts[2:])
-        elif len(parts) >= 3 and lower.startswith("failover timeout "): cfg.timeout = " ".join(parts[2:])
-        elif len(parts) >= 3 and lower.startswith("failover group "):
-            try: group_id = int(parts[2])
-            except ValueError: group_id = None
-            group = CiscoFailoverGroup(name=f"failover-group:{parts[2] if len(parts) > 2 else line_number}", group_id=group_id, raw_lines=[safe], source_order=line_number, source_attributes={"raw_command": safe})
-            for child in children or []:
-                child_parts = child.split()
-                if child_parts and child_parts[0].lower() in {"primary", "secondary"}: group.unit_role = child_parts[0].lower()
-                elif len(child_parts) > 1 and child_parts[0].lower() == "priority":
-                    try: group.priority = int(child_parts[1])
-                    except ValueError: group.review_reasons.append("Malformed failover group priority")
-                elif child_parts and child_parts[0].lower() == "preempt": group.preempt = True
-                elif child_parts[:2] == ["no", "preempt"]: group.preempt = False
-                elif child_parts[:2] == ["replication", "http"]: group.replication_http = True
-                elif child_parts[:3] == ["no", "replication", "http"]: group.replication_http = False
-                elif len(child_parts) > 1 and child_parts[0].lower() == "interface-policy": group.interface_policy = " ".join(child_parts[1:])
-                elif len(child_parts) > 1 and child_parts[0].lower() == "polltime": group.polltime = " ".join(child_parts[1:])
-                group.raw_children.append(sanitize_raw_text(child))
-                group.raw_lines.append(sanitize_raw_text(child))
-            cfg.failover_groups.append(group)
-        else: cfg.extraction_status="PARTIAL"; cfg.requires_manual_review=True; cfg.review_reasons.append("Unsupported failover syntax")
+    def _parse_failover_command(self, line: str, line_number: int) -> None:
+        from .parser_handlers.system import _parse_failover_command
+        return _parse_failover_command(self, line, line_number)
 
     @staticmethod
     def _append_unique(values: List[str], additions: Iterable[str]) -> None:
@@ -205,79 +164,12 @@ class CiscoASAParser(InterfaceEvaluator, ManagementEvaluator, RoutingEvaluator, 
         return bool(re.fullmatch(r"\d{1,2}:\d{2}:\d{2}", value)) and int(value.split(":", 1)[0]) >= 0 and int(value.split(":")[1]) < 60 and int(value.rsplit(":", 1)[1]) < 60
 
     def _parse_global_conn(self, line: str, line_number: int) -> CiscoConnectionControl:
-        safe = sanitize_raw_text(line)
-        return CiscoConnectionControl(
-            name=f"unverified-global-connection:{line_number}",
-            setting=line.split()[0].lower() if line.split() else "connection",
-            control_type="unverified_global_connection",
-            raw_lines=[safe], source_order=line_number,
-            source_attributes={"raw_command": safe, "unmodeled_tokens": line.split()[1:]},
-            extraction_status="UNSUPPORTED", requires_manual_review=True,
-            review_reasons=["Standalone conn-prefixed syntax is not modeled as a global equivalent of MPF set connection"],
-        )
+        from .parser_handlers.system import _parse_global_conn
+        return _parse_global_conn(self, line, line_number)
 
-    def _parse_timeout_command(self, line: str, line_number: int) -> CiscoConnectionControl:
-        parts = line.split()
-        item = CiscoConnectionControl(
-            name="timeout", setting="timeout", values=parts[1:], control_type="timeout",
-            raw_lines=[line], source_order=line_number, source_attributes={"raw_command": line},
-            extraction_status="PARTIAL", requires_manual_review=False,
-        )
-        fields = {
-            "embryonic": "timeout_embryonic", "half-closed": "timeout_half_closed",
-            "conn": "timeout_tcp", "udp": "timeout_udp", "icmp": "timeout_icmp",
-            "xlate": "timeout_xlate", "pat-xlate": "timeout_pat_xlate",
-            "sunrpc": "timeout_sunrpc", "h225": "timeout_h225", "h323": "timeout_h323",
-            "sip": "timeout_sip", "sip_media": "timeout_sip_media", "sip-media": "timeout_sip_media",
-        }
-        extra_domains = {
-            "sctp", "mgcp", "mgcp-pat", "sip-invite", "sip-disconnect",
-            "sip-provisional-media", "uauth", "tcp-proxy-reassembly",
-            "floating-conn", "conn-holddown", "igp",
-        }
-        tokens = parts[1:]
-        if not tokens:
-            item.extraction_status = "PARSE_ERROR"
-            item.requires_manual_review = True
-            item.review_reasons.append("Malformed ASA timeout duration")
-            self._record_diagnostic(line_number, line, "Malformed timeout duration", "timeout")
-            return item
-
-        extra_timeouts: dict[str, str] = {}
-        idx = 0
-        while idx < len(tokens):
-            key = tokens[idx].lower()
-            if key == "igp" and idx + 1 < len(tokens) and tokens[idx + 1].lower() == "stale-route":
-                key = "igp stale-route"
-                idx += 1
-            if key not in fields and key not in extra_domains and key != "igp stale-route":
-                if idx == 0:
-                    item.requires_manual_review = True
-                    item.review_reasons.append("Unsupported timeout domain")
-                    return item
-                item.extraction_status = "PARSE_ERROR"
-                item.requires_manual_review = True
-                item.review_reasons.append("Malformed ASA timeout duration")
-                self._record_diagnostic(line_number, line, "Malformed timeout duration", "timeout")
-                return item
-            if idx + 1 >= len(tokens) or not self._valid_timeout(tokens[idx + 1]):
-                item.extraction_status = "PARSE_ERROR"
-                item.requires_manual_review = True
-                item.review_reasons.append("Malformed ASA timeout duration")
-                self._record_diagnostic(line_number, line, "Malformed timeout duration", "timeout")
-                return item
-            value = tokens[idx + 1]
-            if key in fields:
-                setattr(item, fields[key], value)
-            else:
-                extra_timeouts[key] = value
-            idx += 2
-            if key == "uauth" and idx < len(tokens) and tokens[idx].lower() in {"absolute", "inactivity"}:
-                extra_timeouts["uauth_mode"] = tokens[idx].lower()
-                idx += 1
-        if extra_timeouts:
-            item.source_attributes["extra_timeouts"] = extra_timeouts
-        return item
+    def _parse_timeout_command(self, line: str, line_number: int) -> None:
+        from .parser_handlers.system import _parse_timeout_command
+        return _parse_timeout_command(self, line, line_number)
 
 
     @staticmethod
@@ -287,182 +179,21 @@ class CiscoASAParser(InterfaceEvaluator, ManagementEvaluator, RoutingEvaluator, 
         except ValueError:
             return False
 
-    def _dhcp_server(self, interface: str, line_number: int) -> CiscoDHCPServer:
-        source_context = self._line_contexts.get(line_number)
-        scoped = [server for server in self.config.dhcp_servers if server.source_context == source_context]
-        key = interface
-        item = next((server for server in scoped if server.name == f"dhcpd:{key}"), None)
-        if item is None:
-            item = CiscoDHCPServer(
-                name=f"dhcpd:{key}", interface=interface, source_order=line_number,
-                extraction_status="PARTIAL", requires_manual_review=False,
-            )
-            self.config.dhcp_servers.append(self._with_source_context(item, line_number))
-        return item
+    def _dhcp_server(self, interface_name: str, line_number: int, *, create: bool = True) -> Optional[CiscoDHCPServer]:
+        from .parser_handlers.system import _dhcp_server
+        return _dhcp_server(self, interface_name, line_number, create=create)
 
 
     def _parse_dhcprelay_command(self, line: str, line_number: int) -> None:
-        parts = line.split()
-        command = parts[1].lower() if len(parts) > 1 else ""
-        relay = next((item for item in self.config.dhcp_relays if item.name == "dhcprelay"), None)
-        if relay is None:
-            relay = CiscoDHCPRelay(name="dhcprelay", extraction_status="PARTIAL", requires_manual_review=False)
-            self.config.dhcp_relays.append(relay)
-        relay.raw_lines.append(line)
-        relay.source_attributes.setdefault("raw_commands", []).append(line)
-        relay.source_order = relay.source_order or line_number
-        if command == "server" and len(parts) >= 3:
-            server = parts[2]
-            interface = parts[3] if len(parts) > 3 else None
-            entry = CiscoDHCPRelayServer(
-                server=server, interface=interface, raw=sanitize_raw_text(line), source_order=line_number,
-                explicit_fields={"server", "interface"} if interface else {"server"},
-            )
-            relay.server_entries.append(entry)
-            relay.servers.append(server)
-            relay.server = relay.server or server
-            relay.interface = relay.interface or interface
-            if not self._ip(server):
-                relay.extraction_status = "PARSE_ERROR"
-                relay.review_reasons.append("DHCP relay server must be an IP address")
-                self._record_diagnostic(line_number, line, "Malformed DHCP relay server", "dhcprelay")
-        elif command == "enable" and len(parts) >= 3:
-            relay.enabled = True
-            relay.enabled_interfaces.append(parts[2])
-        elif command == "timeout" and len(parts) == 3 and parts[2].isdigit():
-            relay.timeout = int(parts[2])
-        else:
-            relay.requires_manual_review = True
-            relay.review_reasons.append("Unsupported DHCP relay option")
+        from .parser_handlers.system import _parse_dhcprelay_command
+        return _parse_dhcprelay_command(self, line, line_number)
 
 
 
 
-    def _parse_network_object(self, name: str, block: List[str]) -> CiscoNetworkObject:
-        obj = CiscoNetworkObject(name=name, raw_lines=list(block))
-        defined = False
-        for sub in block:
-            parts = sub.split()
-            lower = sub.lower()
-            if lower.startswith(("host ", "subnet ", "range ", "fqdn ")):
-                obj.source_attributes.setdefault("address_definitions", []).append(sub)
-            if lower.startswith("host ") and len(parts) == 2:
-                try:
-                    address = ipaddress.ip_address(parts[1])
-                    value = str(address)
-                    if defined and (obj.type, obj.value) != ("host", value):
-                        obj.source_attributes.setdefault("conflicting_definitions", []).append(sub)
-                        obj.extraction_status = "PARSE_ERROR"
-                        obj.requires_manual_review = True
-                    elif not defined:
-                        obj.type, obj.value = "host", value
-                        obj.address_family = f"ipv{address.version}"
-                        defined = True
-                except ValueError:
-                    obj.source_attributes["invalid_host"] = parts[1]
-                    obj.extraction_status = "PARSE_ERROR"
-                    obj.requires_manual_review = True
-            elif lower.startswith("host "):
-                obj.extraction_status = "PARSE_ERROR"
-                obj.requires_manual_review = True
-                obj.source_attributes.setdefault("invalid_definitions", []).append(sub)
-            elif lower.startswith("subnet ") and len(parts) >= 2:
-                if len(parts) not in {2, 3} or (len(parts) == 3 and ":" in parts[1]):
-                    obj.extraction_status = "PARSE_ERROR"
-                    obj.requires_manual_review = True
-                    obj.source_attributes.setdefault("invalid_definitions", []).append(sub)
-                    continue
-                value = None
-                if ":" in parts[1] and "/" in parts[1]:
-                    try:
-                        value = str(ipaddress.IPv6Network(parts[1], strict=False))
-                        obj.address_family = "ipv6"
-                    except ValueError:
-                        value = None
-                elif len(parts) >= 3:
-                    value = normalize_ipv4_network(parts[1], parts[2])
-                    obj.address_family = "ipv4" if value else None
-                if value is None:
-                    obj.extraction_status = "PARSE_ERROR"
-                    obj.requires_manual_review = True
-                    obj.source_attributes["invalid_subnet"] = " ".join(parts[1:])
-                else:
-                    if defined and (obj.type, obj.value) != ("subnet", value):
-                        obj.source_attributes.setdefault("conflicting_definitions", []).append(sub)
-                        obj.extraction_status = "PARSE_ERROR"
-                        obj.requires_manual_review = True
-                    elif not defined:
-                        obj.type, obj.value = "subnet", value
-                        defined = True
-            elif lower.startswith("subnet "):
-                obj.extraction_status = "PARSE_ERROR"
-                obj.requires_manual_review = True
-                obj.source_attributes.setdefault("invalid_definitions", []).append(sub)
-            elif lower.startswith("range ") and len(parts) == 3:
-                try:
-                    start, end = ipaddress.ip_address(parts[1]), ipaddress.ip_address(parts[2])
-                    if start.version != end.version or int(start) > int(end):
-                        raise ValueError
-                    value = f"{start}-{end}"
-                    if defined and (obj.type, obj.value) != ("range", value):
-                        obj.source_attributes.setdefault("conflicting_definitions", []).append(sub)
-                        obj.extraction_status = "PARSE_ERROR"
-                        obj.requires_manual_review = True
-                    elif not defined:
-                        obj.type, obj.value = "range", value
-                        obj.address_family = f"ipv{start.version}"
-                        defined = True
-                except ValueError:
-                    obj.extraction_status = "PARSE_ERROR"
-                    obj.requires_manual_review = True
-                    obj.source_attributes["invalid_range"] = " ".join(parts[1:3])
-            elif lower.startswith("range "):
-                obj.extraction_status = "PARSE_ERROR"
-                obj.requires_manual_review = True
-                obj.source_attributes.setdefault("invalid_definitions", []).append(sub)
-            elif lower.startswith("fqdn "):
-                values = parts[1:]
-                if len(values) not in {1, 2} or len(values) == 2 and values[0].lower() not in {"v4", "v6"}:
-                    obj.extraction_status = "PARSE_ERROR"
-                    obj.requires_manual_review = True
-                    obj.source_attributes.setdefault("invalid_definitions", []).append(sub)
-                    continue
-                if values and values[0].lower() in {"v4", "v6"}:
-                    family = values.pop(0).lower()
-                    obj.address_family = "ipv4" if family == "v4" else "ipv6"
-                    obj.source_attributes["address_family"] = obj.address_family
-                if values:
-                    value = " ".join(values)
-                    if defined and (obj.type, obj.value) != ("fqdn", value):
-                        obj.source_attributes.setdefault("conflicting_definitions", []).append(sub)
-                        obj.extraction_status = "PARSE_ERROR"
-                        obj.requires_manual_review = True
-                    elif not defined:
-                        obj.type, obj.value = "fqdn", value
-                        defined = True
-            elif lower == "description" or lower.startswith("description "):
-                if len(parts) < 2:
-                    obj.extraction_status = "PARSE_ERROR"
-                    obj.requires_manual_review = True
-                    obj.source_attributes.setdefault("invalid_definitions", []).append(sub)
-                    continue
-                obj.description = sub.split(maxsplit=1)[1]
-                _mark_explicit(obj, "description")
-            elif lower.startswith("nat "):
-                obj.nat_lines.append(sub)
-            else:
-                obj.raw_extra.setdefault("unmodeled_lines", []).append(sanitize_raw_text(sub))
-        if obj.type is not None:
-            _mark_explicit(obj, "type")
-        if obj.value is not None:
-            _mark_explicit(obj, "value")
-        if obj.type is None or obj.value is None:
-            obj.extraction_status = "PARSE_ERROR"
-            obj.requires_manual_review = True
-        elif obj.raw_extra.get("unmodeled_lines"):
-            obj.extraction_status = "PARTIAL"
-            obj.requires_manual_review = True
-        return obj
+    def _parse_network_object(self, lines: List[str], index: int) -> CiscoNetworkObject:
+        from .parser_handlers.objects import _parse_network_object
+        return _parse_network_object(self, lines, index)
 
 
     def parse_raw(self) -> CiscoASAConfig:
@@ -508,6 +239,17 @@ class CiscoASAParser(InterfaceEvaluator, ManagementEvaluator, RoutingEvaluator, 
                 self._parse_hostname_line(line, line_number)
                 i += 1
                 continue
+            if line.lower() == "names":
+                system = self._ensure_system_settings(line_number)
+                system.names_enabled = True
+                _mark_explicit(system, "names_enabled")
+                system.raw_lines.append(sanitize_raw_text(line))
+                i += 1
+                continue
+            if line.lower().startswith("name "):
+                self._parse_name_alias_line(line, line_number)
+                i += 1
+                continue
 
             if self._parse_additional_source_setting(line, line_number):
                 i += 1
@@ -519,6 +261,13 @@ class CiscoASAParser(InterfaceEvaluator, ManagementEvaluator, RoutingEvaluator, 
                 if line.lower().startswith("no vpn-addr-assign "):
                     # Parsed in the source-only VPN pass below. Do not also
                     # classify a supported explicit negation as unsupported.
+                    i += 1
+                    continue
+                if line.lower() == "no names":
+                    system = self._ensure_system_settings(line_number)
+                    system.names_enabled = False
+                    _mark_explicit(system, "names_enabled")
+                    system.raw_lines.append(sanitize_raw_text(line))
                     i += 1
                     continue
                 if line.lower() == "no sysopt connection permit-vpn":
@@ -754,7 +503,14 @@ class CiscoASAParser(InterfaceEvaluator, ManagementEvaluator, RoutingEvaluator, 
                                     raw=sub,
                                 )
                             except ValueError:
-                                error = f"Invalid host IP: {parts[2]}"
+                                alias = self._resolve_declared_name_alias(parts[2], sub_line_number)
+                                if alias is not None:
+                                    member = CiscoNetworkGroupMember(
+                                        type="name_alias", value=parts[2], address_family=alias.address_family,
+                                        raw=sub,
+                                    )
+                                else:
+                                    error = f"Invalid host IP: {parts[2]}"
                         elif len(parts) == 3 and parts[1].lower() == "object":
                             member = CiscoNetworkGroupMember(type="network_object", value=parts[2], raw=sub)
                             group.members.append(parts[2])
@@ -771,7 +527,20 @@ class CiscoASAParser(InterfaceEvaluator, ManagementEvaluator, RoutingEvaluator, 
                             try:
                                 address = ipaddress.ip_address(parts[1])
                             except ValueError:
-                                error = f"Invalid IPv4 network address: {parts[1]}"
+                                alias = self._resolve_declared_name_alias(parts[1], sub_line_number)
+                                if alias is None:
+                                    error = f"Invalid IPv4 network address: {parts[1]}"
+                                elif alias.address_family != "ipv4" or ":" in parts[2]:
+                                    error = "IPv4/IPv6 mismatch"
+                                else:
+                                    value = normalize_ipv4_network(alias.ip_address, parts[2])
+                                    if value is None:
+                                        error = f"Invalid IPv4 netmask: {parts[2]}"
+                                    else:
+                                        member = CiscoNetworkGroupMember(
+                                            type="name_alias", value=parts[1], address_family="ipv4",
+                                            raw=sub,
+                                        )
                             else:
                                 if address.version != 4 or ":" in parts[2]:
                                     error = "IPv4/IPv6 mismatch"
@@ -1091,7 +860,7 @@ class CiscoASAParser(InterfaceEvaluator, ManagementEvaluator, RoutingEvaluator, 
                 i += 1
                 continue
             if line.lower().startswith(("route ", "ipv6 route ")):
-                route, error = self._parse_route_line(line)
+                route, error = self._parse_route_line(line, line_number=line_number)
                 if route:
                     self.config.static_routes.append(self._with_source_context(route, line_number))
                 if error:
@@ -1205,69 +974,22 @@ class CiscoASAParser(InterfaceEvaluator, ManagementEvaluator, RoutingEvaluator, 
 
     @staticmethod
     def _validate_time_range_clock(value: str) -> bool:
-        return bool(re.fullmatch(r"(?:\d|[01]\d|2[0-3]):[0-5]\d", value))
+        from .parser_handlers.objects import _validate_time_range_clock
+        return _validate_time_range_clock(value)
 
     @staticmethod
     def _normalize_time_range_days(values: List[str]) -> Optional[List[str]]:
-        aliases = {
-            "mon": "monday", "monday": "monday", "tue": "tuesday", "tuesday": "tuesday",
-            "wed": "wednesday", "wednesday": "wednesday", "thu": "thursday", "thursday": "thursday",
-            "fri": "friday", "friday": "friday", "sat": "saturday", "saturday": "saturday",
-            "sun": "sunday", "sunday": "sunday",
-        }
-        if len(values) == 1 and values[0].lower() in {"daily", "weekdays", "weekend"}:
-            return [values[0].lower()]
-        normalized = [aliases.get(value.lower()) for value in values]
-        return normalized if normalized and all(normalized) else None
+        from .parser_handlers.objects import _normalize_time_range_days
+        return _normalize_time_range_days(values)
 
     @classmethod
     def _parse_time_range_absolute_clause(cls, raw: str, source_order: int) -> Tuple[CiscoTimeRangeClause, Optional[str]]:
-        parts = raw.split()
-        clause = CiscoTimeRangeClause(clause_type="absolute", raw=raw, source_order=source_order)
-        if not parts or parts[0].lower() != "absolute":
-            return clause, "Malformed absolute time-range clause"
-        months = {name.lower(): number for number, name in enumerate(
-            ("January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"), 1
-        )}
-        def timestamp(tokens: List[str]) -> Optional[str]:
-            if len(tokens) != 4 or not cls._validate_time_range_clock(tokens[0]): return None
-            if not tokens[1].isdigit() or tokens[2].lower() not in months or not tokens[3].isdigit(): return None
-            year = int(tokens[3])
-            if not 1993 <= year <= 2035: return None
-            try: date(year, months[tokens[2].lower()], int(tokens[1]))
-            except ValueError: return None
-            return " ".join(tokens)
-        index, seen = 1, set()
-        while index < len(parts):
-            key = parts[index].lower()
-            if key not in {"start", "end"} or key in seen: return clause, "Malformed absolute time-range clause"
-            value = timestamp(parts[index + 1:index + 5])
-            if value is None: return clause, f"Malformed absolute {key} value"
-            setattr(clause, key, value)
-            seen.add(key); index += 5
-        return clause, None
+        from .parser_handlers.objects import _parse_time_range_absolute_clause
+        return _parse_time_range_absolute_clause(raw, source_order)
 
     @classmethod
     def _parse_time_range_periodic_clause(cls, raw: str, source_order: int) -> Tuple[CiscoTimeRangeClause, Optional[str]]:
-        parts = raw.split()
-        clause = CiscoTimeRangeClause(clause_type="periodic", raw=raw, source_order=source_order)
-        if len(parts) < 5 or parts[0].lower() != "periodic":
-            return clause, "Malformed periodic time-range clause"
-        to_positions = [index for index, value in enumerate(parts) if value.lower() == "to"]
-        to_index = to_positions[0] if len(to_positions) == 1 else -1
-        if to_index < 3 or to_index == len(parts) - 1:
-            return clause, "Malformed periodic time-range clause"
-        start_days = cls._normalize_time_range_days(parts[1:to_index - 1])
-        end_tokens = parts[to_index + 1:-1]
-        end_days = cls._normalize_time_range_days(end_tokens) if end_tokens else []
-        if start_days is None or end_days is None:
-            return clause, "Invalid periodic day selector"
-        if not cls._validate_time_range_clock(parts[to_index - 1]) or not cls._validate_time_range_clock(parts[-1]):
-            return clause, "Invalid periodic clock value"
-        if end_days and (len(start_days) != 1 or len(end_days) != 1):
-            return clause, "Invalid periodic day range"
-        clause.days, clause.end_days = start_days, end_days
-        clause.start, clause.end = parts[to_index - 1], parts[-1]
-        return clause, None
+        from .parser_handlers.objects import _parse_time_range_periodic_clause
+        return _parse_time_range_periodic_clause(raw, source_order)
 
 

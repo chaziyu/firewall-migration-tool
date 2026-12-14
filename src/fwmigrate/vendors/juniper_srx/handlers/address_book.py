@@ -152,7 +152,11 @@ def _parse_address_book_body(
             addr.type = sub
             addr.fqdn = body_toks[3]
             record_scalar_candidate(addr.field_provenance, addr.field_candidate_history, "fqdn", addr.fqdn, cmd)
-            return finish_address(4)
+            consumed = 4
+            if len(body_toks) >= 5 and body_toks[4].lower() in {"ipv4-only", "ipv6-only"}:
+                addr.source_attributes["dns_ip_family"] = body_toks[4].lower()
+                consumed = 5
+            return finish_address(consumed)
         elif sub == "range-address":
             addr.source_attributes["range_address_source"] = sanitize_source_attributes(
                 {"tokens": body_toks[3:], "raw": cmd.raw_sanitized}

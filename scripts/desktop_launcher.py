@@ -6,242 +6,60 @@ import argparse
 import base64
 import ctypes
 import json
-import mimetypes
 import os
-import re
-import secrets
-import socketserver
 import sys
 import tempfile
 import threading
-import time
 import webbrowser
 from pathlib import Path
 from typing import Any
 
-from fwmigrate.web_support.static_cache import static_cache_control
-from urllib.parse import unquote
-from wsgiref.simple_server import WSGIRequestHandler, WSGIServer
-
-
-def _default_max_desktop_open_bytes() -> int:
-    raw = os.environ.get("FWMIGRATE_TSF_MAX_ZIP_MB", "500")
-    try:
-        mb = int(raw)
-    except (TypeError, ValueError):
-        mb = 500
-    return max(500, mb) * 1024 * 1024
-
-
-MAX_DESKTOP_SAVE_BYTES = 100 * 1024 * 1024
-MAX_DESKTOP_OPEN_BYTES = _default_max_desktop_open_bytes()
-MAX_DESKTOP_INLINE_OPEN_BYTES = 8 * 1024 * 1024
-
-
-class _DesktopOpenFileStore:
-    """Thread-safe one-time token store for streaming large selected files over loopback."""
-
-    def __init__(self, *, ttl_seconds: float = 120.0, max_entries: int = 8) -> None:
-        self._ttl_seconds = ttl_seconds
-        self._max_entries = max_entries
-        self._lock = threading.Lock()
-        self._entries: dict[str, tuple[Path, float]] = {}
-
-    def _prune_locked(self, now: float) -> None:
-        expired = [tok for tok, (_, expires_at) in self._entries.items() if expires_at <= now]
-        for tok in expired:
-            del self._entries[tok]
-
-    def register(self, path: Path) -> str:
-        """Register a local file path and return a short-lived one-time token."""
-        now = time.monotonic()
-        with self._lock:
-            self._prune_locked(now)
-            while len(self._entries) >= self._max_entries:
-                oldest_tok = next(iter(self._entries))
-                del self._entries[oldest_tok]
-            token = secrets.token_urlsafe(24)
-            self._entries[token] = (path, now + self._ttl_seconds)
-            return token
-
-    def consume(self, token: str) -> Path | None:
-        """Consume a one-time token and return its path if valid and unexpired."""
-        now = time.monotonic()
-        with self._lock:
-            self._prune_locked(now)
-            entry = self._entries.pop(token, None)
-        if entry is None:
-            return None
-        path, expires_at = entry
-        if expires_at <= now:
-            return None
-        try:
-            if not path.is_file():
-                return None
-        except OSError:
-            return None
-        return path
-
-
-class _DesktopTransferStore:
-    """Store bounded, one-time desktop export uploads as private temporary files."""
-
-    def __init__(self, *, ttl_seconds: float = 120.0, max_entries: int = 8) -> None:
-        self._ttl_seconds = ttl_seconds
-        self._max_entries = max_entries
-        self._lock = threading.Lock()
-        self._temp_dir = tempfile.TemporaryDirectory(prefix="fwmigrate-transfer-")
-        self._entries: dict[str, tuple[Path, float]] = {}
-        self._pending = 0
-
-    @staticmethod
-    def _remove(path: Path) -> None:
-        try:
-            path.unlink(missing_ok=True)
-        except OSError:
-            pass
-
-    def _prune_locked(self, now: float) -> None:
-        expired = [token for token, (_, expires_at) in self._entries.items() if expires_at <= now]
-        for token in expired:
-            path, _ = self._entries.pop(token)
-            self._remove(path)
-
-    def register_stream(self, stream: Any, size: int) -> str:
-        if not 0 <= size <= MAX_DESKTOP_SAVE_BYTES:
-            raise ValueError("Export exceeds desktop save size limit")
-        now = time.monotonic()
-        with self._lock:
-            self._prune_locked(now)
-            if len(self._entries) + self._pending >= self._max_entries:
-                raise ValueError("Too many pending desktop transfers")
-            self._pending += 1
-        path = Path(self._temp_dir.name) / (secrets.token_hex(24) + ".bin")
-        written = 0
-        reserved = True
-        try:
-            with path.open("xb") as output:
-                while written < size:
-                    chunk = stream.read(min(1024 * 1024, size - written))
-                    if not chunk:
-                        raise ValueError("Export upload ended before its declared size")
-                    output.write(chunk)
-                    written += len(chunk)
-                output.flush()
-                os.fsync(output.fileno())
-            with self._lock:
-                self._pending -= 1
-                reserved = False
-                token = secrets.token_urlsafe(32)
-                self._entries[token] = (path, now + self._ttl_seconds)
-            return token
-        except BaseException:
-            if reserved:
-                with self._lock:
-                    self._pending -= 1
-            self._remove(path)
-            raise
-
-    def consume(self, token: str) -> Path | None:
-        now = time.monotonic()
-        with self._lock:
-            self._prune_locked(now)
-            entry = self._entries.pop(token, None)
-        if entry is None:
-            return None
-        path, expires_at = entry
-        if expires_at <= now or not path.is_file():
-            self._remove(path)
-            return None
-        return path
-
-    def discard(self, path: Path) -> None:
-        self._remove(path)
-
-    def discard_token(self, token: str) -> bool:
-        with self._lock:
-            entry = self._entries.pop(token, None)
-        if entry is None:
-            return False
-        self._remove(entry[0])
-        return True
-
-
-def _desktop_prefs_path() -> Path:
-    """Return the local JSON path used to persist desktop user preferences."""
-    if sys.platform == "win32":
-        base = Path(os.environ.get("LOCALAPPDATA") or (Path.home() / "AppData" / "Local"))
-    else:
-        base = Path.home() / ".config"
-    return base / "FirewallMigrationTool" / "desktop_prefs.json"
-
-
-def _load_pref_dir(key: str, path: Path | None = None) -> str:
-    """Load a persisted directory path if it still exists on disk, else return empty string."""
-    target = path or _desktop_prefs_path()
-    try:
-        raw = json.loads(target.read_text(encoding="utf-8"))
-    except (OSError, ValueError, TypeError):
-        return ""
-    if not isinstance(raw, dict):
-        return ""
-    directory = raw.get(key)
-    if not isinstance(directory, str) or not directory.strip():
-        return ""
-    try:
-        if Path(directory).is_dir():
-            return directory
-    except OSError:
-        return ""
-    return ""
-
-
-def _save_pref_dir(key: str, directory: str, path: Path | None = None) -> None:
-    """Persist a directory preference cleanly to local storage."""
-    if not directory:
-        return
-    target = path or _desktop_prefs_path()
-    existing: dict[str, Any] = {}
-    try:
-        loaded = json.loads(target.read_text(encoding="utf-8"))
-        if isinstance(loaded, dict):
-            existing = loaded
-    except (OSError, ValueError, TypeError):
-        pass
-    existing[key] = directory
-    try:
-        target.parent.mkdir(parents=True, exist_ok=True)
-        target.write_text(json.dumps(existing, indent=2), encoding="utf-8")
-    except OSError:
-        pass
-
-
-def _load_last_upload_dir(path: Path | None = None) -> str:
-    """Load the persisted upload folder if it still exists on disk, else return empty string."""
-    return _load_pref_dir("last_upload_dir", path)
-
-
-def _save_last_upload_dir(directory: str, path: Path | None = None) -> None:
-    """Persist the last opened upload folder cleanly to local storage."""
-    _save_pref_dir("last_upload_dir", directory, path)
-
-
-def _load_last_save_dir(path: Path | None = None) -> str:
-    """Load the persisted export folder, falling back to native Downloads if unset."""
-    saved = _load_pref_dir("last_save_dir", path)
-    if saved:
-        return saved
-    try:
-        from fwmigrate.web_support.desktop_downloads import get_downloads_dir
-
-        return str(get_downloads_dir())
-    except Exception:
-        return ""
-
-
-def _save_last_save_dir(directory: str, path: Path | None = None) -> None:
-    """Persist the last saved export folder cleanly to local storage."""
-    _save_pref_dir("last_save_dir", directory, path)
+try:
+    from desktop_runtime import (  # noqa: F401
+        MAX_DESKTOP_INLINE_OPEN_BYTES,
+        MAX_DESKTOP_OPEN_BYTES,
+        MAX_DESKTOP_SAVE_BYTES,
+        _DesktopOpenFileStore,
+        _DesktopTransferStore,
+        _LazyFlaskWSGI,
+        _OwnedFileStream,
+        _STATIC_MIME_TYPES,
+        _configure_environment,
+        _create_wsgiref_server,
+        _default_max_desktop_open_bytes,
+        _desktop_prefs_path,
+        _load_last_save_dir,
+        _load_last_upload_dir,
+        _load_pref_dir,
+        _resolve_frontend_dist,
+        _save_last_save_dir,
+        _save_last_upload_dir,
+        _save_pref_dir,
+        start_flask_boot_thread,
+    )
+except ImportError:
+    from scripts.desktop_runtime import (  # noqa: F401
+        MAX_DESKTOP_INLINE_OPEN_BYTES,
+        MAX_DESKTOP_OPEN_BYTES,
+        MAX_DESKTOP_SAVE_BYTES,
+        _DesktopOpenFileStore,
+        _DesktopTransferStore,
+        _LazyFlaskWSGI,
+        _OwnedFileStream,
+        _STATIC_MIME_TYPES,
+        _configure_environment,
+        _create_wsgiref_server,
+        _default_max_desktop_open_bytes,
+        _desktop_prefs_path,
+        _load_last_save_dir,
+        _load_last_upload_dir,
+        _load_pref_dir,
+        _resolve_frontend_dist,
+        _save_last_save_dir,
+        _save_last_upload_dir,
+        _save_pref_dir,
+        start_flask_boot_thread,
+    )
 
 
 _SAVE_FILE_FILTER_LABELS: dict[str, str] = {
@@ -477,26 +295,6 @@ class DesktopApi:
         }
 
 
-def _resolve_frontend_dist() -> Path:
-    """Return the built frontend directory for frozen, Nuitka, and source runs."""
-    env_dist = os.environ.get("FWMIGRATE_FRONTEND_DIST_DIR", "").strip()
-    if env_dist:
-        env_path = Path(env_dist)
-        if env_path.is_dir():
-            return env_path
-    if getattr(sys, "frozen", False) and hasattr(sys, "_MEIPASS"):
-        meipass_dist = Path(sys._MEIPASS) / "frontend_dist"
-        if meipass_dist.is_dir():
-            return meipass_dist
-    if "__compiled__" in globals() or getattr(sys, "frozen", False):
-        exe_parent = Path(sys.executable).resolve().parent
-        for candidate in (exe_parent / "frontend_dist", exe_parent.parent / "frontend_dist"):
-            if candidate.is_dir():
-                return candidate
-        return Path(__file__).resolve().parent / "frontend_dist"
-    return Path(__file__).resolve().parent.parent / "src" / "frontend" / "dist"
-
-
 def _resolve_splash_image() -> Path | None:
     """Return the bundled splash PNG path for frozen, Nuitka, and source runs."""
     candidates: list[Path] = []
@@ -539,12 +337,6 @@ def _enable_dpi_awareness() -> None:
         user32.SetProcessDPIAware()
     except Exception:
         pass
-
-
-def _configure_environment() -> None:
-    """Configure local-only mode and bundled frontend path before creating the Flask app."""
-    os.environ.setdefault("FWMIGRATE_WEB_MODE", "local")
-    os.environ["FWMIGRATE_FRONTEND_DIST_DIR"] = str(_resolve_frontend_dist())
 
 
 def _get_primary_dpi_scale(primary_screen: Any) -> float:
@@ -1081,418 +873,12 @@ def _start_native_splash() -> None:
         _active_splash = None
 
 
-_STATIC_MIME_TYPES: dict[str, str] = {
-    ".html": "text/html; charset=utf-8",
-    ".js": "application/javascript; charset=utf-8",
-    ".mjs": "application/javascript; charset=utf-8",
-    ".css": "text/css; charset=utf-8",
-    ".json": "application/json; charset=utf-8",
-    ".svg": "image/svg+xml",
-    ".png": "image/png",
-    ".jpg": "image/jpeg",
-    ".jpeg": "image/jpeg",
-    ".ico": "image/x-icon",
-    ".woff2": "font/woff2",
-    ".woff": "font/woff",
-}
-
-
-class _ThreadedWSGIServer(socketserver.ThreadingMixIn, WSGIServer):
-    """Threaded stdlib WSGI server so static-first boot needs no werkzeug import."""
-
-    daemon_threads = True
-    allow_reuse_address = True
-
-
-class _QuietWSGIRequestHandler(WSGIRequestHandler):
-    """Suppress per-request stderr logging during desktop app operation."""
-
-    def log_message(self, format: str, *args: Any) -> None:  # noqa: A002
-        return
-
-
-class _OwnedFileStream:
-    """Close and remove a one-time temporary file even if the response is never read."""
-
-    def __init__(self, stream: Any, path: Path, store: _DesktopTransferStore, on_close: Any = None) -> None:
-        self._stream = stream
-        self._path = path
-        self._store = store
-        self._on_close = on_close
-        self._closed = False
-
-    def __iter__(self):
-        try:
-            while True:
-                chunk = self._stream.read(1024 * 1024)
-                if not chunk:
-                    break
-                yield chunk
-        finally:
-            self.close()
-
-    def close(self) -> None:
-        if self._closed:
-            return
-        self._closed = True
-        try:
-            self._stream.close()
-        finally:
-            try:
-                self._store.discard(self._path)
-            finally:
-                if self._on_close is not None:
-                    self._on_close()
-
-
-class _LazyFlaskWSGI:
-    """Serve frontend_dist immediately while Flask finishes booting in parallel."""
-
-    def __init__(
-        self,
-        dist_dir: Path,
-        flask_ready: threading.Event,
-        flask_state: dict[str, Any],
-        open_file_store: _DesktopOpenFileStore | None = None,
-        transfer_store: _DesktopTransferStore | None = None,
-        desktop_token: str | None = None,
-        require_desktop_token: bool = False,
-        startup_wait_timeout: float = 5.0,
-    ) -> None:
-        self._dist_dir = dist_dir
-        self._flask_ready = flask_ready
-        self._flask_state = flask_state
-        self._open_file_store = open_file_store
-        self._transfer_store = transfer_store
-        self._desktop_token = desktop_token
-        self._require_desktop_token = require_desktop_token
-        self._startup_wait_timeout = max(0.0, startup_wait_timeout)
-
-    def _has_desktop_token(self, environ: dict[str, Any]) -> bool:
-        provided = str(environ.get("HTTP_X_DESKTOP_TOKEN") or "")
-        return bool(self._desktop_token and provided.isascii() and secrets.compare_digest(provided, self._desktop_token))
-
-    def _delegate_to_flask(self, environ: dict[str, Any], start_response: Any) -> Any:
-        if not self._flask_ready.wait(self._startup_wait_timeout):
-            body = b"Backend initialization is still in progress."
-            start_response(
-                "503 Service Unavailable",
-                [
-                    ("Content-Type", "text/plain; charset=utf-8"),
-                    ("Content-Length", str(len(body))),
-                    ("Cache-Control", "no-store, private"),
-                    ("Retry-After", "1"),
-                ],
-            )
-            return [body]
-        if "error" in self._flask_state:
-            body = b"Backend initialization failed."
-            start_response(
-                "500 Internal Server Error",
-                [("Content-Type", "text/plain; charset=utf-8"), ("Content-Length", str(len(body)))],
-            )
-            return [body]
-        return self._flask_state["app"](environ, start_response)
-
-    def _serve_desktop_open(
-        self,
-        method: str,
-        path_info: str,
-        start_response: Any,
-    ) -> Any:
-        if method != "GET":
-            body = b"Method Not Allowed"
-            start_response(
-                "405 Method Not Allowed",
-                [("Content-Type", "text/plain; charset=utf-8"), ("Content-Length", str(len(body)))],
-            )
-            return [body]
-        token = path_info[len("/_desktop_open/"):]
-        if not token or "/" in token or self._open_file_store is None:
-            body = b"Not Found"
-            start_response(
-                "404 Not Found",
-                [("Content-Type", "text/plain; charset=utf-8"), ("Content-Length", str(len(body)))],
-            )
-            return [body]
-        target = self._open_file_store.consume(token)
-        if target is None:
-            body = b"Not Found"
-            start_response(
-                "404 Not Found",
-                [("Content-Type", "text/plain; charset=utf-8"), ("Content-Length", str(len(body)))],
-            )
-            return [body]
-        try:
-            size = target.stat().st_size
-            fh = target.open("rb")
-        except OSError:
-            body = b"Not Found"
-            start_response(
-                "404 Not Found",
-                [("Content-Type", "text/plain; charset=utf-8"), ("Content-Length", str(len(body)))],
-            )
-            return [body]
-        start_response(
-            "200 OK",
-            [
-                ("Content-Type", "application/octet-stream"),
-                ("Content-Length", str(size)),
-                ("Cache-Control", "no-store"),
-            ],
-        )
-
-        def _stream() -> Any:
-            with fh:
-                while True:
-                    chunk = fh.read(1024 * 1024)
-                    if not chunk:
-                        break
-                    yield chunk
-
-        return _stream()
-
-    def _register_desktop_open(
-        self,
-        environ: dict[str, Any],
-        method: str,
-        start_response: Any,
-    ) -> Any:
-        def _json_error(status: str, message: str) -> list[bytes]:
-            body = json.dumps({"error": message}).encode("utf-8")
-            start_response(
-                status,
-                [
-                    ("Content-Type", "application/json; charset=utf-8"),
-                    ("Content-Length", str(len(body))),
-                    ("Cache-Control", "no-store"),
-                ],
-            )
-            return [body]
-
-        if method != "POST":
-            return _json_error("405 Method Not Allowed", "Method Not Allowed")
-        if self._open_file_store is None or not self._has_desktop_token(environ):
-            return _json_error("403 Forbidden", "Forbidden")
-
-        raw_len = str(environ.get("CONTENT_LENGTH") or "").strip()
-        wsgi_input = environ.get("wsgi.input")
-        if wsgi_input is None:
-            return _json_error("400 Bad Request", "Missing request body")
-        try:
-            if raw_len:
-                length = int(raw_len)
-                if length <= 0 or length > 16384:
-                    return _json_error("400 Bad Request", "Invalid request body size")
-                raw_body = wsgi_input.read(length)
-            else:
-                raw_body = wsgi_input.read(16385)
-                if len(raw_body) > 16384:
-                    return _json_error("400 Bad Request", "Request body too large")
-            payload = json.loads(raw_body.decode("utf-8"))
-        except (ValueError, UnicodeDecodeError, OSError):
-            return _json_error("400 Bad Request", "Invalid JSON payload")
-
-        if not isinstance(payload, dict) or not isinstance(payload.get("path"), str) or not payload["path"].strip():
-            return _json_error("400 Bad Request", "Missing file path")
-
-        target = Path(payload["path"])
-        try:
-            if not target.is_file():
-                return _json_error("404 Not Found", "File not found")
-            if target.stat().st_size > MAX_DESKTOP_OPEN_BYTES:
-                return _json_error("400 Bad Request", "File exceeds desktop upload size limit")
-        except OSError:
-            return _json_error("404 Not Found", "File not found")
-
-        token = self._open_file_store.register(target)
-        body = json.dumps({"token": token}).encode("utf-8")
-        start_response(
-            "200 OK",
-            [
-                ("Content-Type", "application/json; charset=utf-8"),
-                ("Content-Length", str(len(body))),
-                ("Cache-Control", "no-store"),
-            ],
-        )
-        return [body]
-
-    def _same_origin(self, environ: dict[str, Any]) -> bool:
-        origin = str(environ.get("HTTP_ORIGIN") or "")
-        host = str(environ.get("HTTP_HOST") or "")
-        return bool(origin and host and origin == f"http://{host}")
-
-    def _enter_transfer_request(self) -> Any:
-        """Enter Flask's updater drain gate once the app has initialized."""
-        self._flask_ready.wait()
-        app = self._flask_state.get("app")
-        if app is None:
-            return None
-        controls = app.extensions.get("request_controls", {})
-        gate = controls.get("shutdown_gate")
-        if gate is None:
-            return None
-        return gate if gate.enter() else False
-
-    def _register_desktop_transfer(
-        self,
-        environ: dict[str, Any],
-        method: str,
-        start_response: Any,
-    ) -> Any:
-        def _respond(status: str, payload: dict[str, Any]) -> list[bytes]:
-            body = json.dumps(payload).encode("utf-8")
-            start_response(status, [
-                ("Content-Type", "application/json; charset=utf-8"),
-                ("Content-Length", str(len(body))),
-                ("Cache-Control", "no-store"),
-                ("X-Content-Type-Options", "nosniff"),
-            ])
-            return [body]
-
-        if method != "POST":
-            return _respond("405 Method Not Allowed", {"error": "Method Not Allowed"})
-        if self._transfer_store is None or not self._same_origin(environ):
-            return _respond("403 Forbidden", {"error": "Forbidden"})
-        raw_size = str(environ.get("CONTENT_LENGTH") or "").strip()
-        if not raw_size.isascii() or not raw_size.isdecimal():
-            return _respond("411 Length Required", {"error": "Content-Length is required"})
-        size = int(raw_size)
-        if size > MAX_DESKTOP_SAVE_BYTES:
-            return _respond("413 Content Too Large", {"error": "Export exceeds desktop save size limit"})
-        stream = environ.get("wsgi.input")
-        if stream is None:
-            return _respond("400 Bad Request", {"error": "Missing request body"})
-        gate = self._enter_transfer_request()
-        if gate is False:
-            return _respond("503 Service Unavailable", {"error": "Application is shutting down"})
-        try:
-            token = self._transfer_store.register_stream(stream, size)
-        except ValueError as exc:
-            status = "413 Content Too Large" if "limit" in str(exc).lower() else "400 Bad Request"
-            return _respond(status, {"error": str(exc)})
-        except OSError:
-            return _respond("500 Internal Server Error", {"error": "Could not stage desktop export"})
-        finally:
-            if gate is not None:
-                gate.leave()
-        return _respond("201 Created", {"token": token, "size": size})
-
-    def _serve_desktop_transfer(
-        self,
-        method: str,
-        path_info: str,
-        start_response: Any,
-    ) -> Any:
-        token = path_info[len("/_desktop_transfer/"):]
-        if method == "DELETE":
-            if self._transfer_store is None or not re.fullmatch(r"[A-Za-z0-9_-]{43}", token):
-                start_response("404 Not Found", [("Content-Length", "0"), ("Cache-Control", "no-store")])
-                return [b""]
-            if not self._transfer_store.discard_token(token):
-                start_response("404 Not Found", [("Content-Length", "0"), ("Cache-Control", "no-store")])
-                return [b""]
-            start_response("204 No Content", [("Content-Length", "0"), ("Cache-Control", "no-store")])
-            return [b""]
-        if method != "GET":
-            start_response("405 Method Not Allowed", [("Content-Length", "0"), ("Cache-Control", "no-store")])
-            return [b""]
-        if self._transfer_store is None or not re.fullmatch(r"[A-Za-z0-9_-]{43}", token):
-            start_response("404 Not Found", [("Content-Length", "0"), ("Cache-Control", "no-store")])
-            return [b""]
-        gate = self._enter_transfer_request()
-        if gate is False:
-            start_response("503 Service Unavailable", [("Content-Length", "0"), ("Cache-Control", "no-store")])
-            return [b""]
-        path = self._transfer_store.consume(token)
-        if path is None:
-            start_response("404 Not Found", [("Content-Length", "0"), ("Cache-Control", "no-store")])
-            if gate is not None:
-                gate.leave()
-            return [b""]
-        try:
-            size = path.stat().st_size
-            stream = path.open("rb")
-        except OSError:
-            self._transfer_store.discard(path)
-            start_response("404 Not Found", [("Content-Length", "0"), ("Cache-Control", "no-store")])
-            if gate is not None:
-                gate.leave()
-            return [b""]
-        start_response("200 OK", [
-            ("Content-Type", "application/octet-stream"),
-            ("Content-Length", str(size)),
-            ("Cache-Control", "no-store"),
-            ("X-Content-Type-Options", "nosniff"),
-        ])
-
-        return _OwnedFileStream(stream, path, self._transfer_store, gate.leave if gate is not None else None)
-
-    def __call__(self, environ: dict[str, Any], start_response: Any) -> Any:
-        if self._require_desktop_token and not self._has_desktop_token(environ):
-            start_response(
-                "403 Forbidden",
-                [("Content-Type", "text/plain; charset=utf-8"), ("Content-Length", "9"), ("Cache-Control", "no-store")],
-            )
-            return [b"Forbidden"]
-        method = str(environ.get("REQUEST_METHOD", "GET")).upper()
-        path_info = str(environ.get("PATH_INFO", "/") or "/")
-        if self._open_file_store is not None and path_info == "/_desktop_open/register":
-            return self._register_desktop_open(environ, method, start_response)
-        if self._open_file_store is not None and path_info.startswith("/_desktop_open/"):
-            return self._serve_desktop_open(method, path_info, start_response)
-        if path_info == "/_desktop_transfer/register":
-            return self._register_desktop_transfer(environ, method, start_response)
-        if path_info.startswith("/_desktop_transfer/"):
-            return self._serve_desktop_transfer(method, path_info, start_response)
-        if self._flask_ready.is_set():
-            return self._delegate_to_flask(environ, start_response)
-        if method in ("GET", "HEAD") and not path_info.startswith("/api/"):
-            rel = unquote(path_info.lstrip("/"))
-            base = self._dist_dir.resolve()
-            if not rel:
-                candidate = base / "index.html"
-            else:
-                candidate = (base / rel).resolve()
-                if not candidate.is_relative_to(base):
-                    return self._delegate_to_flask(environ, start_response)
-                if candidate.is_dir():
-                    candidate = candidate / "index.html"
-                elif not candidate.is_file() and "." not in Path(rel).name:
-                    candidate = base / "index.html"
-            if candidate.is_file():
-                data = candidate.read_bytes()
-                suffix = candidate.suffix.lower()
-                mime = _STATIC_MIME_TYPES.get(suffix) or mimetypes.guess_type(str(candidate))[0] or "application/octet-stream"
-                start_response(
-                    "200 OK",
-                    [
-                        ("Content-Type", mime),
-                        ("Content-Length", str(len(data))),
-                        ("Cache-Control", static_cache_control(str(candidate))),
-                    ],
-                )
-                return [] if method == "HEAD" else [data]
-
-        return self._delegate_to_flask(environ, start_response)
-
-
 def _start_backend_async() -> tuple[threading.Event, dict[str, object]]:
     """Bind the loopback HTTP server immediately and initialize Flask in parallel."""
     ready = threading.Event()
     state: dict[str, object] = {}
     flask_ready = threading.Event()
     flask_state: dict[str, Any] = {}
-
-    def _boot_flask() -> None:
-        try:
-            from fwmigrate.web import create_app
-
-            flask_state["app"] = create_app()
-        except BaseException as exc:  # pragma: no cover - surfaced on request
-            flask_state["error"] = exc
-        finally:
-            flask_ready.set()
 
     def _boot() -> None:
         try:
@@ -1509,11 +895,7 @@ def _start_backend_async() -> tuple[threading.Event, dict[str, object]]:
             server = None
             for candidate_port in (5000, 5001, 5002, 5003, 5004, 5005, 0):
                 try:
-                    server = _ThreadedWSGIServer(
-                        ("127.0.0.1", candidate_port),
-                        _QuietWSGIRequestHandler,
-                    )
-                    server.set_app(wsgi_app)
+                    server = _create_wsgiref_server(wsgi_app, ("127.0.0.1", candidate_port))
                     break
                 except OSError:
                     continue
@@ -1525,7 +907,7 @@ def _start_backend_async() -> tuple[threading.Event, dict[str, object]]:
             state["open_file_store"] = open_file_store
             state["transfer_store"] = transfer_store
             state["url"] = f"http://127.0.0.1:{server.server_port}/"
-            threading.Thread(target=_boot_flask, daemon=True).start()
+            start_flask_boot_thread(flask_ready, flask_state)
         except BaseException as exc:  # pragma: no cover - surfaced on main thread
             state["error"] = exc
         finally:

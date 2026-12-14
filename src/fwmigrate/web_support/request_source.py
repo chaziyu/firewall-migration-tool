@@ -4,8 +4,9 @@ import hashlib
 import json
 import os
 import re
+import secrets
 
-from flask import current_app, has_app_context, request
+from flask import current_app, has_app_context, has_request_context, request, session
 from fwmigrate.collection import CollectionStatus
 from fwmigrate.collection.snapshot import FORMAT, MAX_BYTES, parse_snapshot, sanitize_source, make_snapshot
 from fwmigrate.source_reporting import source_reporters
@@ -13,6 +14,18 @@ from .reporting import SourceSizeError, _decode_configuration, _timed
 
 _DIGEST_RE = re.compile(r"^[0-9a-f]{64}$")
 _DEFAULT_MAX_BYTES = MAX_BYTES
+_SOURCE_SESSION_KEY = "_fwmigrate_source_session"
+
+
+def _source_session_id() -> str | None:
+    """Get or create the signed-cookie session identity used to scope cached sources."""
+    if not has_request_context():
+        return None
+    session_id = session.get(_SOURCE_SESSION_KEY)
+    if not isinstance(session_id, str) or not session_id:
+        session_id = secrets.token_urlsafe(32)
+        session[_SOURCE_SESSION_KEY] = session_id
+    return session_id
 
 
 def _max_source_bytes() -> int:
@@ -63,6 +76,9 @@ def cache_source_analysis(vendor: str, digest: str, analysis: object, text: str)
         return
     cache = current_app.extensions.get("analysis_cache")
     sealed_store = current_app.extensions.get("sealed_source_store")
+    session_store = current_app.extensions.get("source_session_store")
+    if session_store is not None and (cache is not None or sealed_store is not None):
+        session_store.register(_source_session_id(), vendor, digest)
     if cache is not None:
         cache.put(vendor, digest, analysis)
     if sealed_store is not None:
@@ -111,9 +127,30 @@ def analyze_request_source(payload, vendor, *, target=False, metrics=None, use_c
             text = _timed(metrics, 'source sanitization', lambda: sanitize_source(vendor, _ensure_source_size(evidence['source_text'])))
             evidence = {'vendor': vendor, 'source_text': text, 'source_name': name}
     elif uploaded and uploaded.filename:
-        text = _timed(metrics, 'source decode and sanitization', lambda: sanitize_source(vendor, _read_uploaded_source(uploaded)))
-        name = os.path.basename(uploaded.filename)
-        evidence = {'vendor': vendor, 'source_text': text, 'source_name': name}
+        raw_text = _read_uploaded_source(uploaded)
+        stripped_upload = raw_text.lstrip("\ufeff \t\r\n")
+        if stripped_upload.startswith("{"):
+            try:
+                parsed_upload = json.loads(stripped_upload)
+            except json.JSONDecodeError:
+                parsed_upload = None
+            if isinstance(parsed_upload, dict) and parsed_upload.get("format") == FORMAT:
+                raw_snapshot = raw_text.encode("utf-8")
+                collected = _timed(metrics, "snapshot validation and sanitization", lambda: parse_snapshot(raw_snapshot))
+                del raw_snapshot
+                if collected.vendor_id != vendor:
+                    raise ValueError("Snapshot vendor does not match the requested vendor")
+                asa_snapshot = vendor == "cisco_asa"
+                text, name, status = collected.source_text, collected.source_name or os.path.basename(uploaded.filename), collected.status
+                evidence = make_snapshot(collected)
+            else:
+                text = _timed(metrics, "source decode and sanitization", lambda: sanitize_source(vendor, raw_text))
+                name = os.path.basename(uploaded.filename)
+                evidence = {"vendor": vendor, "source_text": text, "source_name": name}
+        else:
+            text = _timed(metrics, "source decode and sanitization", lambda: sanitize_source(vendor, raw_text))
+            name = os.path.basename(uploaded.filename)
+            evidence = {"vendor": vendor, "source_text": text, "source_name": name}
     else:
         digest_arg = payload.get('target_source_digest' if target else 'source_digest')
         if digest_arg is not None:
@@ -126,19 +163,40 @@ def analyze_request_source(payload, vendor, *, target=False, metrics=None, use_c
             options = {'metrics': metrics} if metrics is not None else {}
             cache = current_app.extensions.get('analysis_cache') if has_app_context() else None
             sealed_store = current_app.extensions.get('sealed_source_store') if has_app_context() else None
+            session_store = current_app.extensions.get('source_session_store') if has_app_context() else None
+            if session_store is None or not session_store.authorize(_source_session_id(), vendor, digest):
+                raise SourceCacheExpiredError('Cached source expired; please re-send configuration.')
             analysis = cache.get(vendor, digest) if cache is not None else None
             if analysis is not None:
                 if metrics is not None:
                     metrics.set_metadata('cache_hit', True)
                 return RequestSource(vendor, digest, analysis, name, None, None)
-            if metrics is not None:
-                metrics.set_metadata('cache_hit', False)
             sealed_text = sealed_store.get_text(vendor, digest) if sealed_store is not None else None
             if sealed_text is None:
                 raise SourceCacheExpiredError('Cached source expired; please re-send configuration.')
-            analysis = _timed(metrics, 'source analysis', lambda: source_reporters.get(vendor).analyze_source(sealed_text, **options))
             if cache is not None:
-                cache.put(vendor, digest, analysis)
+                loaded = False
+
+                def load_analysis():
+                    nonlocal loaded
+                    loaded = True
+                    return _timed(
+                        metrics,
+                        'source analysis',
+                        lambda: source_reporters.get(vendor).analyze_source(sealed_text, **options),
+                    )
+
+                analysis = cache.get_or_load(vendor, digest, load_analysis)
+                if metrics is not None:
+                    metrics.set_metadata('cache_hit', not loaded)
+            else:
+                analysis = _timed(
+                    metrics,
+                    'source analysis',
+                    lambda: source_reporters.get(vendor).analyze_source(sealed_text, **options),
+                )
+                if metrics is not None:
+                    metrics.set_metadata('cache_hit', False)
             return RequestSource(vendor, digest, analysis, name, None, {'vendor': vendor, 'source_text': sealed_text, 'source_name': name})
         raise ValueError('A vendor-native source file or snapshot is required')
     text_bytes = text.encode('utf-8')
@@ -148,6 +206,9 @@ def analyze_request_source(payload, vendor, *, target=False, metrics=None, use_c
     options = {'metrics': metrics} if metrics is not None else {}
     cache = current_app.extensions.get('analysis_cache') if (use_cache and has_app_context() and not asa_snapshot) else None
     sealed_store = current_app.extensions.get('sealed_source_store') if (use_cache and has_app_context() and not asa_snapshot) else None
+    session_store = current_app.extensions.get('source_session_store') if (use_cache and has_app_context() and not asa_snapshot) else None
+    if session_store is not None and (cache is not None or sealed_store is not None):
+        session_store.register(_source_session_id(), vendor, digest)
     if sealed_store is not None:
         sealed_store.put_bytes(vendor, digest, text_bytes)
     if cache is not None:
@@ -167,7 +228,10 @@ def analyze_request_source(payload, vendor, *, target=False, metrics=None, use_c
 
 
 def _clone_preview(entry):
-    return entry.analysis
+    """Give pair-specific transforms their own mutable view of cached analysis."""
+    from copy import deepcopy
+
+    return deepcopy(entry.analysis)
 
 
 def _require_complete_collection(entry):

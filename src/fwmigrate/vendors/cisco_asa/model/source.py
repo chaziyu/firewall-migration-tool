@@ -2,7 +2,7 @@ from __future__ import annotations
 from typing import Any, Dict, List, Optional
 from pydantic import Field
 from .acl import CiscoACLBinding, CiscoAccessRule, CiscoACLRemark
-from .address import CiscoNetworkGroup, CiscoNetworkObject
+from .address import CiscoNameAlias, CiscoNetworkGroup, CiscoNetworkObject
 from .base import CiscoSourceModel, CiscoSourceRecord
 from .context import CiscoASAContext, CiscoMultiContextSystem
 from .dhcp import CiscoDHCPGlobalSettings, CiscoDHCPRelay, CiscoDHCPServer
@@ -27,6 +27,7 @@ class CiscoASAConfig(CiscoSourceModel):
     version: Optional[str] = None
     interfaces: List[CiscoInterface] = Field(default_factory=list)
     traffic_zones: List[CiscoTrafficZone] = Field(default_factory=list)
+    name_aliases: List[CiscoNameAlias] = Field(default_factory=list)
     network_objects: List[CiscoNetworkObject] = Field(default_factory=list)
     network_groups: List[CiscoNetworkGroup] = Field(default_factory=list)
     protocol_groups: List[CiscoNamedGroup] = Field(default_factory=list)

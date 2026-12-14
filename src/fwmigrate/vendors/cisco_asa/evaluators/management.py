@@ -200,8 +200,12 @@ class ManagementEvaluator:
                     valid = False
                 reason = "Invalid management source IPv6 prefix"
             else:
+                source_ip = item.source or ""
+                alias = self._resolve_declared_name_alias(source_ip, line_number)
+                if alias is not None and alias.address_family == "ipv4":
+                    source_ip = alias.ip_address
                 valid = len(parts) >= 4 and normalize_ipv4_network(
-                    item.source or "", item.mask_or_prefix or ""
+                    source_ip, item.mask_or_prefix or ""
                 ) is not None
                 reason = "Invalid management source IPv4 address/netmask"
             if not valid:

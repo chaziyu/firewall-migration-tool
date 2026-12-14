@@ -34,6 +34,67 @@ def test_collect_failure_does_not_return_credentials(monkeypatch):
     assert b"do-not-persist" not in response.data
 
 
+def test_fmc_collection_discover_endpoint(monkeypatch):
+    public_client = create_app({"TESTING": True, "WEB_MODE": "public"}).test_client()
+    assert public_client.post("/api/collection/discover", json={
+        "vendor": "cisco_ftd", "connection": {"host": "fmc.example", "port": 443, "username": "u", "password": "p"},
+    }).status_code == 403
+
+    local_client = create_app({"TESTING": True, "WEB_MODE": "local"}).test_client()
+    monkeypatch.setattr(source_collectors.get("cisco_ftd"), "discover", lambda options: {
+        "management_mode": "fmc",
+        "fmc_version": "7.6.0",
+        "domains": [{"uuid": "dom-1", "name": "Global"}],
+        "selected_domain": {"id": "dom-1", "name": "Global"},
+        "devices": [{"id": "dev-1", "name": "FTD-HQ-01", "model": "FPR-2110"}],
+    })
+    resp = local_client.post("/api/collection/discover", json={
+        "vendor": "cisco_ftd", "connection": {"host": "fmc.example", "port": 443, "username": "u", "password": "secret-pw"},
+    })
+    assert resp.status_code == 200
+    data = resp.get_json()
+    assert data["success"] is True
+    assert data["discovery"]["devices"][0]["id"] == "dev-1"
+    assert "secret-pw" not in str(data)
+
+
+def test_fdm_native_collection_decouples_preview_and_returns_snapshot(monkeypatch):
+    client = create_app({"TESTING": True, "WEB_MODE": "local"}).test_client()
+    native_payload = json.dumps({
+        "format": "cisco-fdm-native-export-v1",
+        "source": "fdm-native-full-export",
+        "metadata": {"management_mode": "fdm", "software_version": "7.6.0"},
+        "collection": {"status": "SUCCESS"},
+        "records": [{"type": "networkobject", "id": "n1", "name": "H1", "value": "192.0.2.1"}],
+    })
+    monkeypatch.setattr(source_collectors.get("cisco_ftd"), "collect", lambda options: CollectedSource(
+        "cisco_ftd", native_payload, "live-cisco-fdm.json", "https", CollectionStatus.SUCCESS,
+        {"management_mode": "fdm", "fmc_version": "7.6.0", "collection_status": "SUCCESS"},
+        (CollectionPart("native_records", "SUCCESS", True, 1),),
+    ))
+    resp = client.post("/api/collection/collect", json={
+        "vendor": "cisco_ftd",
+        "connection": {"management_mode": "fdm", "host": "ftd.example", "port": 443, "username": "u", "password": "pw"},
+    })
+    assert resp.status_code == 200
+    body = resp.get_json()
+    assert body["success"] is True
+    assert body["snapshot"]["vendor_id"] == "cisco_ftd"
+    assert body["collection"]["metadata"]["management_mode"] == "fdm"
+
+    from fwmigrate.web_api.source import source_reporters
+    monkeypatch.setattr(source_reporters.get("cisco_ftd"), "analyze_source", lambda _text: (_ for _ in ()).throw(ValueError("unsupported native")))
+    resp_no_preview = client.post("/api/collection/collect", json={
+        "vendor": "cisco_ftd",
+        "connection": {"management_mode": "fdm", "host": "ftd.example", "port": 443, "username": "u", "password": "pw"},
+    })
+    assert resp_no_preview.status_code == 200
+    body_no_preview = resp_no_preview.get_json()
+    assert body_no_preview["success"] is True
+    assert body_no_preview["preview"] is None
+    assert body_no_preview["snapshot"]["vendor_id"] == "cisco_ftd"
+
+
 def test_asa_collection_snapshot_preview_and_excel(monkeypatch):
     client = create_app({"TESTING": True, "WEB_MODE": "local"}).test_client()
     monkeypatch.setattr(source_collectors.get("cisco_asa"), "collect", lambda options: CollectedSource(

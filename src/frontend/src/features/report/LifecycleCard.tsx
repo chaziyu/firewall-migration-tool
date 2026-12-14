@@ -9,7 +9,9 @@ function isMutedLifecycleValue(value: string): boolean {
 function fallbackSubtitle(card: LifecycleCardData): string {
   const prefix = card.vendor === 'palo_alto'
     ? 'PAN-OS branch support & patch status'
-    : 'Model & FortiOS branch support status'
+    : card.vendor === 'cisco_asa'
+      ? 'ASA branch support & release status'
+      : 'Model & FortiOS branch support status'
   return `${prefix} · Source: ${card.source_label || 'Offline snapshot'}`
 }
 

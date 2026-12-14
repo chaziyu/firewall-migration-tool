@@ -3,7 +3,7 @@ from __future__ import annotations
 from fwmigrate.extraction.models import ExtractionStatus, SourceSectionResult
 
 
-EXTRACTED = {"system hostname"}
+EXTRACTED = {"system hostname", "name"}
 PARTIAL = {
     "interface", "object network", "object service", "object-group network",
     "object-group service", "access-list", "access-group", "nat object",
@@ -18,7 +18,7 @@ DHCP_DNS_PARTIAL = {"dhcpd", "dhcprelay", "dns"}
 SYSTEM_MANAGEMENT_PARTIAL = {
     "domain-name", "timezone", "management-access", "same-security-traffic",
     "ssh", "http", "telnet", "snmp", "logging", "ntp", "enable", "failover",
-    "sysopt connection permit-vpn",
+    "sysopt connection permit-vpn", "names",
 }
 CONTEXT_PARTIAL = {"context", "admin-context", "allocate-interface", "config-url", "resource-class"}
 SOURCE_ONLY = {"flow-export", "certificate/trustpoint", "sla-monitor"}

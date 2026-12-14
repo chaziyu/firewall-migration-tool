@@ -129,13 +129,12 @@ class FTDReferenceResolver:
         }:
             kinds = (FTDReferenceKind.LOCAL_REALM_USER,)
 
-        found = (
+        unscoped_found = (
             [item for kind in kinds for item in self.by_id.get((domain, kind, ref_id), ())]
             if ref_id else
             [item for kind in kinds for item in self.by_name.get((domain, kind, ref_name), ())]
         )
-        if scope:
-            found = [item for item in found if item.device_id == scope]
+        found = [item for item in unscoped_found if item.device_id == scope] if scope else unscoped_found
 
         if len(found) == 1:
             match = found[0]
@@ -167,17 +166,31 @@ class FTDReferenceResolver:
         reason, status = "unresolved", "UNRESOLVED"
         if len(found) > 1:
             reason, status = "ambiguous", "AMBIGUOUS"
+        elif scope and unscoped_found:
+            reason, status = "out-of-scope", "OUT_OF_SCOPE"
         else:
-            other = [
+            cross_domain = [
                 item
-                for kind in FTDReferenceKind if kind not in kinds
-                for item in (
-                    self.by_id.get((domain, kind, ref_id), ())
-                    if ref_id else self.by_name.get((domain, kind, ref_name), ())
+                for (cand_domain, kind), entries in (
+                    ((d, k), v)
+                    for (d, k, ident), v in (self.by_id.items() if ref_id else self.by_name.items())
+                    if d != domain and k in kinds and ident == (ref_id or ref_name)
                 )
+                for item in entries
             ]
-            if other:
-                reason, status = "wrong-kind", "WRONG_KIND"
+            if cross_domain:
+                reason, status = "out-of-scope", "OUT_OF_SCOPE"
+            else:
+                other = [
+                    item
+                    for kind in FTDReferenceKind if kind not in kinds
+                    for item in (
+                        self.by_id.get((domain, kind, ref_id), ())
+                        if ref_id else self.by_name.get((domain, kind, ref_name), ())
+                    )
+                ]
+                if other:
+                    reason, status = "wrong-kind", "WRONG_KIND"
 
         found_kinds = tuple(
             kind.value for kind in FTDReferenceKind
@@ -201,6 +214,51 @@ class FTDReferenceResolver:
             owner_id=owner.source_id,
             device_id=owner.device_id,
         ))
+
+    def detect_group_cycles(self, groups: Any, group_kind: FTDReferenceKind) -> None:
+        """Detect recursive cycles in network or service object groups."""
+        by_id = {str(g.source_id): g for g in groups if g.source_id}
+        by_name = {g.name: g for g in groups if g.name}
+        reported: set[tuple[str, str]] = set()
+
+        def _walk(group: Any, stack: list[str]) -> None:
+            gid = str(group.source_id or group.name or "")
+            for member in group.members or ():
+                mid, mname = self.identity(member)
+                target = by_id.get(mid) if mid else by_name.get(mname or "")
+                if target is None:
+                    continue
+                tid = str(target.source_id or target.name or "")
+                if tid in stack:
+                    edge = (gid, tid)
+                    if edge not in reported:
+                        reported.add(edge)
+                        self.issues.append(
+                            FTDReferenceIssue(
+                                group.name,
+                                "members",
+                                mid or mname or tid,
+                                group.source_plane,
+                                group.source_context,
+                                group.domain_id,
+                                "UNVERIFIED",
+                                mid,
+                                mname,
+                                (group_kind.value,),
+                                (group_kind.value,),
+                                group.source_context or group.source_plane,
+                                "group-cycle",
+                                owner_id=group.source_id,
+                                device_id=group.device_id,
+                            )
+                        )
+                    continue
+                _walk(target, [*stack, tid])
+
+        for group in groups:
+            gid = str(group.source_id or group.name or "")
+            if gid:
+                _walk(group, [gid])
 
 
 __all__ = ["FTDReferenceIssue", "FTDReferenceKind", "FTDReferenceResolver"]

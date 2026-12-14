@@ -56,7 +56,7 @@ class CiscoASASourceReporter:
     def build_preview(self, analysis: ASASourceResult, **options: Any) -> dict[str, Any]:
         from .web_report import build_asa_preview
 
-        return build_asa_preview(analysis)
+        return build_asa_preview(analysis, **options)
 
     def export_excel(self, analysis: ASASourceResult, output: Any, profile: ExcelExportProfile | str = ExcelExportProfile.FULL, **options: Any) -> Any:
         from .export.excel import export_asa_excel

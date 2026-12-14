@@ -168,8 +168,8 @@ def test_simulator_endpoints_fortigate_and_paloalto():
 
     # Unsupported vendor rejected with 400
     bad_vendor = client.post("/api/source/policy-lookup", json={
-        "source_vendor": "cisco_asa",
-        "source": {"vendor": "cisco_asa", "source_text": ""},
+        "source_vendor": "checkpoint",
+        "source": {"vendor": "checkpoint", "source_text": ""},
     })
     assert bad_vendor.status_code == 400
 

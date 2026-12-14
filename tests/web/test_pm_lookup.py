@@ -266,7 +266,7 @@ def test_pm_checklist_excel_export_and_routes():
 
     bad_resp = client.post(
         "/api/source/pm-lookup",
-        json={"source_vendor": "cisco_asa", "source": {"vendor": "cisco_asa", "source_text": ""}},
+        json={"source_vendor": "checkpoint", "source": {"vendor": "checkpoint", "source_text": ""}},
     )
     assert bad_resp.status_code == 400
 

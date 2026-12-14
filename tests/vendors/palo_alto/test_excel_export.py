@@ -187,8 +187,13 @@ def test_nat_rows_join_derived_values_by_full_source_identity():
 
 
 def test_row_builders_do_not_reimplement_relationships_or_transforms():
-    path = Path(__file__).parents[3] / "src" / "fwmigrate" / "vendors" / "palo_alto" / "export" / "excel_rows.py"
-    calls = {node.func.id for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))) if isinstance(node, ast.Call) and isinstance(node.func, ast.Name)}
+    root = Path(__file__).parents[3] / "src" / "fwmigrate" / "vendors" / "palo_alto" / "export" / "excel_rows"
+    calls = {
+        node.func.id
+        for path in root.rglob("*.py")
+        for node in ast.walk(ast.parse(path.read_text(encoding="utf-8")))
+        if isinstance(node, ast.Call) and isinstance(node.func, ast.Name)
+    }
     assert calls.isdisjoint({"resolve_references", "build_policy_order", "build_scope_hierarchy", "transform_nat"})
 
 

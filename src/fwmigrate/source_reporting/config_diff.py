@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from typing import Any, Callable
 
+from fwmigrate.vendors.cisco_asa.model.source import CiscoASAConfig
 from fwmigrate.vendors.fortigate.model.source import FGConfig
 from fwmigrate.vendors.palo_alto.model.source import PANOSConfig
 from fwmigrate.vendors.palo_alto.source_model import PANScope, pan_scope_identity
@@ -489,3 +490,183 @@ def diff_paloalto_configs(
         ),
     }
     return _finalize_diff("palo_alto", domain_map, before_name, after_name)
+
+
+def _asa_ctx_prefix(ctx: str | None) -> str:
+    return f"[{ctx or 'global'}] "
+
+
+def _asa_acl_rows(cfg: CiscoASAConfig) -> list[dict[str, Any]]:
+    rows: list[dict[str, Any]] = []
+    per_acl_idx: dict[tuple[str, str], int] = {}
+    for rule in getattr(cfg, "access_rules", ()) or ():
+        ctx = rule.source_context or "global"
+        acl_key = (ctx, rule.acl_name)
+        seq = per_acl_idx.get(acl_key, 0) + 1
+        per_acl_idx[acl_key] = seq
+        src_disp = getattr(rule.source_endpoint, "raw", None) or getattr(rule.source_endpoint, "value", None) or "any"
+        dst_disp = getattr(rule.destination_endpoint, "raw", None) or getattr(rule.destination_endpoint, "value", None) or "any"
+        svc_disp = _val(getattr(rule.destination_port, "raw", None) or rule.service, "any")
+        rows.append({
+            "_key": f"{_asa_ctx_prefix(ctx)}{rule.acl_name} #{rule.source_sequence or seq}",
+            "Action": _val(rule.action),
+            "Protocol": _val(rule.protocol_object or rule.protocol),
+            "Source": _val(src_disp),
+            "Dest": _val(dst_disp),
+            "Service": svc_disp,
+            "Time Range": _val(rule.time_range),
+            "Inactive": "yes" if getattr(rule, "inactive", False) else "no",
+        })
+    return rows
+
+
+def _asa_nat_rows(cfg: CiscoASAConfig) -> list[dict[str, Any]]:
+    rows: list[dict[str, Any]] = []
+    for idx, rule in enumerate(getattr(cfg, "nat_rules", ()) or (), start=1):
+        ctx = rule.source_context or "global"
+        sec = _val(getattr(rule, "section", None), "nat")
+        name = _val(getattr(rule, "name", None), f"#{idx}")
+        rows.append({
+            "_key": f"{_asa_ctx_prefix(ctx)}{sec}:{name}",
+            "Source Intf": _val(getattr(rule, "source_interface", None), "any"),
+            "Dest Intf": _val(getattr(rule, "destination_interface", None), "any"),
+            "Original Src": _val(getattr(rule, "original_source", None), "any"),
+            "Translated Src": _val(getattr(rule, "mapped_source", None), "-"),
+            "Original Dst": _val(getattr(rule, "original_destination", None), "any"),
+            "Translated Dst": _val(getattr(rule, "mapped_destination", None), "-"),
+            "Mode": _val(getattr(rule, "source_mode", None)),
+            "Inactive": "yes" if getattr(rule, "inactive", False) else "no",
+        })
+    return rows
+
+
+def _asa_route_rows(cfg: CiscoASAConfig) -> list[dict[str, Any]]:
+    rows: list[dict[str, Any]] = []
+    for sr in getattr(cfg, "static_routes", ()) or ():
+        ctx = sr.source_context or "global"
+        dst = f"{_val(sr.destination)}/{_val(sr.mask)}" if sr.mask else _val(sr.destination)
+        iface = _val(sr.interface)
+        rows.append({
+            "_key": f"{_asa_ctx_prefix(ctx)}{_val(sr.address_family, 'ipv4')}:{dst} -> {iface}",
+            "Gateway": _val(sr.gateway, "Tunneled" if sr.tunneled else "-"),
+            "AD": str(sr.administrative_distance if sr.administrative_distance is not None else 1),
+            "Track": _val(sr.track_id),
+            "Tunneled": "yes" if sr.tunneled else "no",
+        })
+    return rows
+
+
+def _asa_vpn_rows(cfg: CiscoASAConfig) -> list[dict[str, Any]]:
+    rows: list[dict[str, Any]] = []
+    for cm in getattr(cfg, "crypto_maps", ()) or ():
+        ctx = cm.source_context or "global"
+        seq = cm.sequence if cm.sequence is not None else 0
+        rows.append({
+            "_key": f"{_asa_ctx_prefix(ctx)}crypto-map:{cm.name} #{seq}",
+            "Peers / Type": _join(getattr(cm, "peers", None)),
+            "Interfaces / Policy": _val(getattr(cm, "interface", None)),
+            "Transform Sets": _join(getattr(cm, "transform_sets", None)),
+            "ACL": _val(getattr(cm, "match_address", None)),
+        })
+    for tg in getattr(cfg, "tunnel_groups", ()) or ():
+        ctx = tg.source_context or "global"
+        rows.append({
+            "_key": f"{_asa_ctx_prefix(ctx)}tunnel-group:{tg.name}",
+            "Peers / Type": _val(getattr(tg, "tunnel_type", None)),
+            "Interfaces / Policy": _val(getattr(tg, "default_group_policy", None)),
+            "Transform Sets": "-",
+            "ACL": "-",
+        })
+    return rows
+
+
+def _asa_iface_rows(cfg: CiscoASAConfig) -> list[dict[str, Any]]:
+    rows: list[dict[str, Any]] = []
+    for iface in getattr(cfg, "interfaces", ()) or ():
+        ctx = iface.source_context or "global"
+        rows.append({
+            "_key": f"{_asa_ctx_prefix(ctx)}{iface.name}",
+            "Nameif": _val(iface.nameif),
+            "Security Level": str(iface.security_level) if iface.security_level is not None else "-",
+            "IP Address": _val(iface.ip),
+            "Mask": _val(iface.mask),
+            "VLAN": str(iface.vlan_id) if iface.vlan_id is not None else "-",
+            "Shutdown": "yes" if iface.shutdown else "no",
+        })
+    return rows
+
+
+def _asa_object_rows(cfg: CiscoASAConfig) -> list[dict[str, Any]]:
+    rows: list[dict[str, Any]] = []
+    for alias in getattr(cfg, "name_aliases", ()) or ():
+        ctx = alias.source_context or "global"
+        rows.append({"_key": f"{_asa_ctx_prefix(ctx)}name:{alias.name}", "Type": "name-alias", "Value": _val(alias.ip_address)})
+    for obj in getattr(cfg, "network_objects", ()) or ():
+        ctx = obj.source_context or "global"
+        rows.append({"_key": f"{_asa_ctx_prefix(ctx)}net-obj:{obj.name}", "Type": _val(obj.type), "Value": _val(obj.value)})
+    for grp in getattr(cfg, "network_groups", ()) or ():
+        ctx = grp.source_context or "global"
+        rows.append({"_key": f"{_asa_ctx_prefix(ctx)}net-grp:{grp.name}", "Type": "network-group", "Value": _join(grp.members)})
+    for sobj in getattr(cfg, "service_objects", ()) or ():
+        ctx = sobj.source_context or "global"
+        ports = [sp.raw or sp.protocol for sp in (sobj.ports or [])]
+        rows.append({"_key": f"{_asa_ctx_prefix(ctx)}svc-obj:{sobj.name}", "Type": "service-object", "Value": _join(ports)})
+    for sgrp in getattr(cfg, "service_groups", ()) or ():
+        ctx = sgrp.source_context or "global"
+        rows.append({"_key": f"{_asa_ctx_prefix(ctx)}svc-grp:{sgrp.name}", "Type": _val(sgrp.protocol, "service-group"), "Value": _join(sgrp.members)})
+    return rows
+
+
+def diff_cisco_asa_configs(
+    before: CiscoASAConfig,
+    after: CiscoASAConfig,
+    *,
+    before_name: str = "Current",
+    after_name: str = "Comparison",
+) -> dict[str, Any]:
+    """Compare two CiscoASAConfig snapshots across 6 structural domains."""
+    domain_map = {
+        "ACL Rules": _diff_records(
+            _asa_acl_rows(before),
+            _asa_acl_rows(after),
+            key_fn=lambda r: r["_key"],
+            compare_fields=["Action", "Protocol", "Source", "Dest", "Service", "Time Range", "Inactive"],
+            summary_fields=["Action", "Protocol", "Source", "Dest", "Service"],
+        ),
+        "NAT Rules": _diff_records(
+            _asa_nat_rows(before),
+            _asa_nat_rows(after),
+            key_fn=lambda r: r["_key"],
+            compare_fields=["Source Intf", "Dest Intf", "Original Src", "Translated Src", "Original Dst", "Translated Dst", "Mode", "Inactive"],
+            summary_fields=["Source Intf", "Dest Intf", "Original Src", "Translated Src"],
+        ),
+        "Static Routes": _diff_records(
+            _asa_route_rows(before),
+            _asa_route_rows(after),
+            key_fn=lambda r: r["_key"],
+            compare_fields=["Gateway", "AD", "Track", "Tunneled"],
+            summary_fields=["Gateway", "AD"],
+        ),
+        "VPN Profiles": _diff_records(
+            _asa_vpn_rows(before),
+            _asa_vpn_rows(after),
+            key_fn=lambda r: r["_key"],
+            compare_fields=["Peers / Type", "Interfaces / Policy", "Transform Sets", "ACL"],
+            summary_fields=["Peers / Type", "Interfaces / Policy", "Transform Sets"],
+        ),
+        "Interfaces": _diff_records(
+            _asa_iface_rows(before),
+            _asa_iface_rows(after),
+            key_fn=lambda r: r["_key"],
+            compare_fields=["Nameif", "Security Level", "IP Address", "Mask", "VLAN", "Shutdown"],
+            summary_fields=["Nameif", "Security Level", "IP Address"],
+        ),
+        "Objects & Groups": _diff_records(
+            _asa_object_rows(before),
+            _asa_object_rows(after),
+            key_fn=lambda r: r["_key"],
+            compare_fields=["Type", "Value"],
+            summary_fields=["Type", "Value"],
+        ),
+    }
+    return _finalize_diff("cisco_asa", domain_map, before_name, after_name)

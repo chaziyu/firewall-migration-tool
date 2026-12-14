@@ -8,6 +8,7 @@ from typing import Any
 
 from .extraction import is_sensitive_key, sanitize_tokens
 from .validation import JuniperValidationIssueIndex
+from .vpn_inspector import build_juniper_vpn_inspector
 from .transforms.effective_state import EffectivePathStateIndex
 
 
@@ -265,6 +266,7 @@ def build_juniper_preview(result: Any, *, defer_details: bool = False,
                 "services": services, "service_groups": service_groups,
                 "schedules": schedules, "policies": policies, "nat": nat,
                 "routes": routes, "vpn_tunnels": vpn_tunnels, "vpn_phase2": [],
+                "vpn_inspector": build_juniper_vpn_inspector(config, result.derived),
                 "administrators": administrators, "login_classes": login_classes,
                 "idp_policies": idp_policies, "idp_rules": idp_rules,
                 "utm_policies": utm_policies, "utm_profiles": utm_profiles,

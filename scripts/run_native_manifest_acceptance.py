@@ -124,17 +124,24 @@ def compile_acceptance_binaries(root: Path, compiler: str, key: rsa.RSAPrivateKe
     assets = root / "scripts/assets"
     native.mkdir(parents=True, exist_ok=True)
     assets.mkdir(parents=True, exist_ok=True)
-    for source_name in ("main.cpp", "update_helper.cpp", "update_manifest_signature.h", "resource.rc"):
-        source = (ROOT / "scripts/native_launcher" / source_name).read_text(encoding="utf-8")
-        suffix = "NativeTest" + run_id
-        for old in ("FirewallMigrationToolAcceptance", "Firewall Migration Tool Acceptance"):
-            source = source.replace(old, suffix)
-        source = source.replace("FirewallMigrationTool_Acceptance", suffix + "_")
-        source = source.replace("2D73103D-8AB9-4D7A-95E4-2FE3C069A8F1", run_id)
-        if source_name == "main.cpp":
+    src_native = ROOT / "scripts/native_launcher"
+    for src_path in src_native.rglob("*"):
+        if not src_path.is_file() or src_path.name == "update_manifest_public_key.h":
+            continue
+        rel = src_path.relative_to(src_native)
+        dst_path = native / rel
+        dst_path.parent.mkdir(parents=True, exist_ok=True)
+        if src_path.suffix in {".cpp", ".h", ".rc"}:
+            source = src_path.read_text(encoding="utf-8")
+            suffix = "NativeTest" + run_id
+            for old in ("FirewallMigrationToolAcceptance", "Firewall Migration Tool Acceptance"):
+                source = source.replace(old, suffix)
+            source = source.replace("FirewallMigrationTool_Acceptance", suffix + "_")
+            source = source.replace("2D73103D-8AB9-4D7A-95E4-2FE3C069A8F1", run_id)
             source = source.replace("FirewallMigrationTool.Acceptance", suffix)
-            marker = "bridgeScript.replace(generationPosition, generationToken.size(), std::to_wstring(app.backend_generation));"
-            test_script = '''
+            if rel.as_posix() == "webview/webview_host.cpp":
+                marker = "bridgeScript.replace(generationPosition, generationToken.size(), std::to_wstring(app.backend_generation));"
+                test_script = '''
 #ifdef FWMIGRATE_TEST_UPDATE_AUTORUN
                         if (GetEnvironmentVariableW(L"FWMIGRATE_TEST_AUTO_UPDATE", nullptr, 0)) {
                         bridgeScript += LR"JS(window.addEventListener('pywebviewready', function() {
@@ -148,26 +155,28 @@ def compile_acceptance_binaries(root: Path, compiler: str, key: rsa.RSAPrivateKe
                         }
 #endif
 '''
-            if marker not in source:
-                raise RuntimeError("Could not locate bridge script insertion point in test launcher source.")
-            source = source.replace(marker, marker + test_script)
-        if source_name == "update_helper.cpp":
-            source = source.replace(
-                "WaitForMultipleObjects(2, waits, FALSE, 60000)",
-                f"WaitForMultipleObjects(2, waits, FALSE, {health_timeout_ms})",
-            )
-            marker = '''    if (!WriteTransactionState(L"installing")) {
+                if marker not in source:
+                    raise RuntimeError("Could not locate bridge script insertion point in test launcher source.")
+                source = source.replace(marker, marker + test_script)
+            if rel.as_posix() == "update_helper.cpp":
+                source = source.replace(
+                    "WaitForMultipleObjects(2, waits, FALSE, 60000)",
+                    f"WaitForMultipleObjects(2, waits, FALSE, {health_timeout_ms})",
+                )
+                marker = '''    if (!WriteTransactionState(L"installing")) {
         ShowFailure(L"Could not record update status. Update setup was not started."); return;
     }
 '''
-            interrupt = '''#ifdef FWMIGRATE_TEST_UPDATE_INTERRUPT
+                interrupt = '''#ifdef FWMIGRATE_TEST_UPDATE_INTERRUPT
     if (GetEnvironmentVariableW(L"FWMIGRATE_TEST_PAUSE_BEFORE_SETUP", nullptr, 0)) Sleep(30000);
 #endif
 '''
-            if marker not in source:
-                raise RuntimeError("Could not find update install boundary for test interruption hook.")
-            source = source.replace(marker, marker + interrupt)
-        (native / source_name).write_text(source, encoding="utf-8")
+                if marker not in source:
+                    raise RuntimeError("Could not find update install boundary for test interruption hook.")
+                source = source.replace(marker, marker + interrupt)
+            dst_path.write_text(source, encoding="utf-8")
+        else:
+            shutil.copy2(src_path, dst_path)
     for source_name in ("app.ico", "FirewallMigrationTool.manifest"):
         shutil.copy2(ROOT / "scripts/assets" / source_name, assets / source_name)
     (native / "update_manifest_public_key.h").write_text(public_header(key), encoding="ascii")
@@ -180,12 +189,33 @@ def compile_acceptance_binaries(root: Path, compiler: str, key: rsa.RSAPrivateKe
     )
     if result.returncode:
         raise RuntimeError(f"Test launcher resource build failed ({result.returncode}):\n{result.stdout}\n{result.stderr}")
+    launcher_sources = [
+        str(native / rel) for rel in (
+            "main.cpp",
+            "utilities/encoding.cpp",
+            "utilities/json.cpp",
+            "utilities/paths.cpp",
+            "diagnostics/trace.cpp",
+            "tasks/task_manager.cpp",
+            "http/winhttp_client.cpp",
+            "backend_process/backend_process.cpp",
+            "file_transfer/file_transfer.cpp",
+            "updater/verification.cpp",
+            "updater/release_client.cpp",
+            "updater/download.cpp",
+            "updater/coordinator.cpp",
+            "webview/webview_host.cpp",
+            "bridge/js_bridge.cpp",
+            "window/window_state.cpp",
+            "window/window_manager.cpp",
+        )
+    ]
     launcher_args = [
         compiler, "/nologo", "/O2", "/MT", "/EHsc", "/utf-8", "/std:c++17",
         "/DUNICODE", "/D_UNICODE", "/DNDEBUG",
         "/DFWMIGRATE_ACCEPTANCE_BUILD", "/DFWMIGRATE_TEST_UPDATE_FIXTURE", "/DFWMIGRATE_TEST_UPDATE_AUTORUN",
-        "/I", str(WEBVIEW2_INCLUDE), "/Fe" + str(root / "FirewallMigrationTool.exe"),
-        str(native / "main.cpp"), str(resource), "/link", "/SUBSYSTEM:WINDOWS",
+        "/I", str(native), "/I", str(WEBVIEW2_INCLUDE), "/Fe" + str(root / "FirewallMigrationTool.exe"),
+        *launcher_sources, str(resource), "/link", "/SUBSYSTEM:WINDOWS",
         str(WEBVIEW2_LOADER), "user32.lib", "gdi32.lib", "shell32.lib", "ole32.lib",
         "oleaut32.lib", "shlwapi.lib", "advapi32.lib", "crypt32.lib", "bcrypt.lib",
         "winhttp.lib", "wintrust.lib", "version.lib",
@@ -193,10 +223,18 @@ def compile_acceptance_binaries(root: Path, compiler: str, key: rsa.RSAPrivateKe
     result = subprocess.run(launcher_args, cwd=root, capture_output=True, text=True)
     if result.returncode:
         raise RuntimeError(f"Test launcher build failed ({result.returncode}):\n{result.stdout}\n{result.stderr}")
+    updater_sources = [
+        str(native / rel) for rel in (
+            "update_helper.cpp",
+            "updater/transaction.cpp",
+            "updater/rollback.cpp",
+            "updater/updater_window.cpp",
+        )
+    ]
     helper_args = [
         compiler, "/nologo", "/O2", "/MT", "/EHsc", "/utf-8", "/std:c++17",
         "/DUNICODE", "/D_UNICODE", "/DNDEBUG", "/DFWMIGRATE_ACCEPTANCE_BUILD", "/DFWMIGRATE_TEST_UPDATE_INTERRUPT",
-        "/Fe" + str(root / "FirewallMigrationToolUpdater.exe"), str(native / "update_helper.cpp"), str(resource),
+        "/I", str(native), "/Fe" + str(root / "FirewallMigrationToolUpdater.exe"), *updater_sources, str(resource),
         "/link", "/SUBSYSTEM:WINDOWS", "user32.lib", "gdi32.lib", "shell32.lib", "advapi32.lib",
         "bcrypt.lib", "comctl32.lib", "crypt32.lib", "wintrust.lib", "version.lib", "uxtheme.lib",
     ]

@@ -137,23 +137,40 @@ def _peek_upload_sample(uploaded, limit: int = 16384) -> str:
             stream.seek(pos)
 
 
+def _detect_json_vendor(sample: str) -> str | None:
+    if '"format"' in sample and 'fwmigrate-collection-snapshot-v1' in sample:
+        for vendor_id in ('cisco_ftd', 'checkpoint', 'cisco_asa', 'fortigate', 'palo_alto', 'juniper_srx'):
+            if f'"{vendor_id}"' in sample:
+                return vendor_id
+    if 'cisco-fmc-rest-export-v1' in sample or (
+        ('"fmc-rest-api"' in sample or '"cisco-fmc-rest-api"' in sample)
+        and any(key in sample for key in ('"access_policies"', '"nat_policies"', '"objects"', '"devices"'))
+    ):
+        return 'cisco_ftd'
+    if 'checkpoint-export-v1' in sample or '"responses"' in sample:
+        return 'checkpoint'
+    return None
+
+
 def _detect_source_vendor(uploaded) -> str:
-    """Resolve FortiGate, Palo Alto, Check Point, Cisco ASA, or Juniper SRX vendor from uploaded filename/header."""
+    """Resolve vendor from uploaded content and filename."""
     filename = (getattr(uploaded, 'filename', None) or '').strip()
     basename = os.path.basename(filename).lower()
     if basename.endswith('.xml'):
         return 'palo_alto'
     if basename.endswith('.set'):
         return 'juniper_srx'
-    if basename.endswith('.json'):
-        sample = _peek_upload_sample(uploaded)
-        if 'checkpoint-export-v1' in sample or '"responses"' in sample:
-            return 'checkpoint'
-        raise _VendorAutoDetectError(_AUTO_DETECT_ERROR_MSG)
+    sample = _peek_upload_sample(uploaded)
+    stripped_json = sample.lstrip('\ufeff \t\r\n')
+    if basename.endswith('.json') or stripped_json.startswith('{'):
+        json_vendor = _detect_json_vendor(sample)
+        if json_vendor is not None:
+            return json_vendor
+        if basename.endswith('.json'):
+            raise _VendorAutoDetectError(_AUTO_DETECT_ERROR_MSG)
     if basename.endswith(('.conf', '.cfg', '.txt')) or '.' not in basename or basename.startswith('initial'):
         from fwmigrate.vendors.checkpoint.gaia import is_gaia_confd_initial
 
-        sample = _peek_upload_sample(uploaded)
         if is_gaia_confd_initial(sample):
             return 'checkpoint'
         stripped = sample.lstrip().lower()
@@ -242,7 +259,7 @@ def register_source_routes(app, collector_registry=None) -> None:
             entry = analyze_request_source({}, source_vendor, metrics=metrics, use_cache=True)
             analysis = entry.analysis
             preview_options = {'include_source_commands': False} if source_vendor == 'fortigate' else {}
-            defer_details = source_vendor in {'fortigate', 'palo_alto', 'juniper_srx'} and _parse_bool(request.form.get('defer_details'))
+            defer_details = source_vendor in {'fortigate', 'palo_alto', 'juniper_srx', 'cisco_asa'} and _parse_bool(request.form.get('defer_details'))
             if defer_details:
                 preview_options['defer_details'] = True
             report = _timed(metrics, 'web_preview_construction', lambda: normalize_web_report(reporter.build_preview(analysis, **preview_options), source_vendor, copy=False))
@@ -292,7 +309,7 @@ def register_source_routes(app, collector_registry=None) -> None:
             if section not in ('addresses', 'address_groups', 'source_inventory', 'policies',
                                'effective_objects', 'inheritance', 'group_inheritance', 'detailed_provenance'):
                 return jsonify({'error': 'Unsupported preview section'}), 400
-        elif vendor not in ('fortigate', 'palo_alto') or section not in ('addresses', 'source_inventory', 'policies'):
+        elif vendor not in ('fortigate', 'palo_alto', 'cisco_asa') or section not in ('addresses', 'source_inventory', 'policies'):
             return jsonify({'error': 'Unsupported preview section'}), 400
         try:
             entry = analyze_request_source(payload, vendor, use_cache=True)
@@ -429,6 +446,31 @@ def register_source_routes(app, collector_registry=None) -> None:
         except Exception:
             return jsonify({'success': False, 'error': 'Connection failed. Check the device and credentials.'}), 502
 
+    @app.route('/api/collection/discover', methods=['POST'])
+    def discover_collection_targets():
+        try:
+            collector, options = collection_options()
+        except PermissionError:
+            _LOGGER.warning('Collection discovery denied by policy.')
+            return jsonify({'success': False, 'error': 'Remote live collection is disabled on this server.'}), 403
+        except SourceSizeError:
+            raise
+        except ValueError:
+            _LOGGER.info('Invalid collection discovery request.')
+            return jsonify({'success': False, 'error': 'Invalid collection request.'}), 400
+        discover_fn = getattr(collector, 'discover', None)
+        if not callable(discover_fn):
+            return jsonify({'success': False, 'error': 'Target discovery is not supported for this vendor.'}), 400
+        try:
+            discovery = discover_fn(options)
+            return jsonify({'success': True, 'discovery': discovery})
+        except HTTPException:
+            raise
+        except CollectionError:
+            return jsonify({'success': False, 'error': 'Discovery failed. Check the device and credentials.'}), 502
+        except Exception:
+            return jsonify({'success': False, 'error': 'Discovery failed. Check the device and credentials.'}), 502
+
     @app.route('/api/collection/collect', methods=['POST'])
     def collect_configuration():
         try:
@@ -447,14 +489,20 @@ def register_source_routes(app, collector_registry=None) -> None:
             snapshot = make_snapshot(source)
             digest = compute_source_digest(snapshot['source_text'], source.vendor_id, collection_snapshot=True)
             reporter = source_reporters.get(source.vendor_id)
-            analysis = reporter.analyze_source(snapshot['source_text'])
-            cache_source_analysis(source.vendor_id, digest, analysis, snapshot['source_text'])
-            preview = normalize_web_report(reporter.build_preview(analysis), source.vendor_id, copy=False)
-            preview['source_digest'] = digest
+            preview = None
+            try:
+                analysis = reporter.analyze_source(snapshot['source_text'])
+                cache_source_analysis(source.vendor_id, digest, analysis, snapshot['source_text'])
+                preview = normalize_web_report(reporter.build_preview(analysis), source.vendor_id, copy=False)
+                preview['source_digest'] = digest
+            except ValueError:
+                if source.vendor_id != 'cisco_ftd' or (source.metadata or {}).get('management_mode') != 'fdm':
+                    raise
             return jsonify({
                 'success': True,
                 'collection': {'vendor': source.vendor_id, 'method': source.method, 'status': snapshot['status'],
-                               'parts': snapshot['parts'], 'warnings': snapshot['warnings']},
+                               'parts': snapshot['parts'], 'warnings': snapshot['warnings'],
+                               'metadata': source.metadata},
                 'preview': preview,
                 'snapshot': snapshot, 'source_digest': digest,
             })
@@ -590,8 +638,8 @@ def register_source_routes(app, collector_registry=None) -> None:
             if not isinstance(payload, dict):
                 return jsonify({'success': False, 'error': 'Where-used request must be a JSON object'}), 400
             vendor = (forced_vendor or payload.get('source_vendor') or '').strip().lower()
-            if vendor not in {'fortigate', 'palo_alto', 'juniper_srx'}:
-                return jsonify({'success': False, 'error': 'Where-used search supports fortigate, palo_alto, and juniper_srx only'}), 400
+            if vendor not in {'fortigate', 'palo_alto', 'juniper_srx', 'cisco_asa'}:
+                return jsonify({'success': False, 'error': 'Where-used search supports fortigate, palo_alto, juniper_srx, and cisco_asa only'}), 400
             query = payload.get('query')
             if not isinstance(query, str) or not query.strip():
                 return jsonify({'success': False, 'error': 'Search query is required'}), 400
@@ -604,6 +652,10 @@ def register_source_routes(app, collector_registry=None) -> None:
                 from fwmigrate.vendors.palo_alto.where_used import search_paloalto_where_used
 
                 result = search_paloalto_where_used(entry.analysis.config, query)
+            elif vendor == 'cisco_asa':
+                from fwmigrate.vendors.cisco_asa.where_used import search_cisco_asa_where_used
+
+                result = search_cisco_asa_where_used(entry.analysis.config, query)
             else:
                 from fwmigrate.vendors.juniper_srx.where_used import search_juniper_where_used
 

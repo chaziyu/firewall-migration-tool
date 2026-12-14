@@ -1,7 +1,8 @@
-import { useState, type FormEvent } from 'react'
+import { useState, type FormEvent, type MouseEvent } from 'react'
 import { DataTable } from '../../components/common/DataTable'
 import { ToolRunnerTemplate } from '../../components/templates'
 import type { SourceEvidence } from '../../storage/workspaceTypes'
+import { getDesktopApi, openFileWithDesktopApi } from '../../utils/desktop'
 import { runConfigDiff } from '../source/sourceApi'
 import type { ConfigDiffResponse } from '../source/types'
 import { downloadCsvRows } from './reportPresentation'
@@ -32,8 +33,9 @@ export function ConfigDiffPanel({
   currentFilename: string
 }) {
   const isFortiGate = vendor === 'fortigate'
+  const isCiscoAsa = vendor === 'cisco_asa'
   const isJuniper = vendor === 'juniper_srx'
-  const acceptExt = isFortiGate ? '.conf,.cfg,.txt' : isJuniper ? '.set,.txt,.conf' : '.xml'
+  const acceptExt = isFortiGate || isCiscoAsa ? '.conf,.cfg,.txt' : isJuniper ? '.set,.txt,.conf' : '.xml'
   const [compareFile, setCompareFile] = useState<File | null>(null)
   const [filter, setFilter] = useState<ChangeFilter>('all')
   const [loading, setLoading] = useState(false)
@@ -56,6 +58,18 @@ export function ConfigDiffPanel({
     }
   }
 
+  function handleCompareFileClick(event: MouseEvent<HTMLInputElement>) {
+    if (!getDesktopApi()?.open_file) return
+    event.preventDefault()
+    void openFileWithDesktopApi(acceptExt)
+      .then((file) => {
+        if (file) setCompareFile(file)
+      })
+      .catch((err: unknown) => {
+        setError(err instanceof Error ? err.message : 'Could not open file')
+      })
+  }
+
   const inputPanel = (
     <form className="fw-sim-form" aria-label="Firewall-aware structural config diff" onSubmit={(e) => void handleSubmit(e)}>
       <div className="fw-diff-upload">
@@ -64,6 +78,7 @@ export function ConfigDiffPanel({
           <input
             type="file"
             accept={acceptExt}
+            onClick={handleCompareFileClick}
             onChange={(e) => setCompareFile(e.target.files?.[0] ?? null)}
           />
         </label>

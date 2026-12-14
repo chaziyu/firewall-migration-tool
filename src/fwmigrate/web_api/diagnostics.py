@@ -14,7 +14,7 @@ from fwmigrate.web_support.request_controls import limit_export_response, live_d
 from fwmigrate.web_support.request_source import SourceCacheExpiredError, analyze_request_source
 
 _LOGGER = logging.getLogger(__name__)
-_SUPPORTED_VENDORS = frozenset({"fortigate", "palo_alto"})
+_SUPPORTED_VENDORS = frozenset({"fortigate", "palo_alto", "cisco_asa", "juniper_srx"})
 
 
 def _parse_audit_request():
@@ -23,7 +23,7 @@ def _parse_audit_request():
         raise ValueError("Diagnostic request must be a JSON object")
     vendor = str(payload.get("source_vendor") or "").strip().lower()
     if vendor not in _SUPPORTED_VENDORS:
-        raise ValueError("Security diagnostics support fortigate and palo_alto only")
+        raise ValueError("Security diagnostics support fortigate, palo_alto, cisco_asa, and juniper_srx only")
     entry = analyze_request_source(payload, vendor, use_cache=True)
     return vendor, entry
 
@@ -42,10 +42,24 @@ def register_diagnostic_routes(app) -> None:
                     entry.analysis.derived,
                     metadata=entry.analysis.extracted.source_metadata,
                 )
-            else:
+            elif vendor == "palo_alto":
                 from fwmigrate.vendors.palo_alto.security_audit import build_paloalto_security_audit
 
                 audit = build_paloalto_security_audit(
+                    entry.analysis.config,
+                    entry.analysis.derived,
+                )
+            elif vendor == "juniper_srx":
+                from fwmigrate.vendors.juniper_srx.security_audit import build_juniper_security_audit
+
+                audit = build_juniper_security_audit(
+                    entry.analysis.config,
+                    entry.analysis.derived,
+                )
+            else:
+                from fwmigrate.vendors.cisco_asa.security_audit import build_cisco_asa_security_audit
+
+                audit = build_cisco_asa_security_audit(
                     entry.analysis.config,
                     entry.analysis.derived,
                 )
@@ -76,10 +90,18 @@ def register_diagnostic_routes(app) -> None:
                 from fwmigrate.vendors.fortigate.security_audit import find_fortigate_exposure
 
                 findings = find_fortigate_exposure(entry.analysis.extracted.config)
-            else:
+            elif vendor == "palo_alto":
                 from fwmigrate.vendors.palo_alto.security_audit import find_paloalto_exposure
 
                 findings = find_paloalto_exposure(entry.analysis.config, entry.analysis.derived)
+            elif vendor == "juniper_srx":
+                from fwmigrate.vendors.juniper_srx.security_audit import find_juniper_exposure
+
+                findings = find_juniper_exposure(entry.analysis.config, entry.analysis.derived)
+            else:
+                from fwmigrate.vendors.cisco_asa.security_audit import find_asa_exposure
+
+                findings = find_asa_exposure(entry.analysis.config, entry.analysis.derived)
             connect_fn = app.config.get("EXPOSURE_PROBE_CONNECT_FN")
             probe_result = probe_exposure_targets(findings, connect_fn=connect_fn)
             return jsonify({"success": True, "vendor": vendor, **probe_result})
@@ -108,10 +130,24 @@ def register_diagnostic_routes(app) -> None:
                     entry.analysis.derived,
                     metadata=entry.analysis.extracted.source_metadata,
                 )
-            else:
+            elif vendor == "palo_alto":
                 from fwmigrate.source_reporting.pm_checklist import evaluate_paloalto_pm_checklist
 
                 result = evaluate_paloalto_pm_checklist(
+                    entry.analysis.config,
+                    entry.analysis.derived,
+                )
+            elif vendor == "juniper_srx":
+                from fwmigrate.source_reporting.pm_checklist import evaluate_juniper_pm_checklist
+
+                result = evaluate_juniper_pm_checklist(
+                    entry.analysis.config,
+                    entry.analysis.derived,
+                )
+            else:
+                from fwmigrate.source_reporting.pm_checklist import evaluate_cisco_asa_pm_checklist
+
+                result = evaluate_cisco_asa_pm_checklist(
                     entry.analysis.config,
                     entry.analysis.derived,
                 )
@@ -134,7 +170,9 @@ def register_diagnostic_routes(app) -> None:
         """Export PM Lookup checklist evaluation to a formatted single-sheet Excel workbook."""
         try:
             from fwmigrate.source_reporting.pm_checklist import (
+                evaluate_cisco_asa_pm_checklist,
                 evaluate_fortigate_pm_checklist,
+                evaluate_juniper_pm_checklist,
                 evaluate_paloalto_pm_checklist,
                 export_pm_checklist_excel,
             )
@@ -146,8 +184,18 @@ def register_diagnostic_routes(app) -> None:
                     entry.analysis.derived,
                     metadata=entry.analysis.extracted.source_metadata,
                 )
-            else:
+            elif vendor == "palo_alto":
                 result = evaluate_paloalto_pm_checklist(
+                    entry.analysis.config,
+                    entry.analysis.derived,
+                )
+            elif vendor == "juniper_srx":
+                result = evaluate_juniper_pm_checklist(
+                    entry.analysis.config,
+                    entry.analysis.derived,
+                )
+            else:
+                result = evaluate_cisco_asa_pm_checklist(
                     entry.analysis.config,
                     entry.analysis.derived,
                 )

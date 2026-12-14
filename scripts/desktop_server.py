@@ -7,7 +7,6 @@ import os
 import signal
 import sys
 import threading
-import time
 from pathlib import Path
 from typing import Any
 
@@ -17,43 +16,39 @@ except ImportError:
     from scripts.startup_trace import record_startup_event
 
 try:
-    from desktop_launcher import (
+    from desktop_runtime import (
         _DesktopOpenFileStore,
         _DesktopTransferStore,
         _LazyFlaskWSGI,
-        _QuietWSGIRequestHandler,
-        _ThreadedWSGIServer,
+        _WaitressServerAdapter,
+        _bind_local_server,
         _configure_environment,
         _resolve_frontend_dist,
+        _wait_for_frontend_index,
+        _waitress_max_request_body_size,
+        start_flask_boot_thread,
     )
 except ImportError:
-    from scripts.desktop_launcher import (
+    from scripts.desktop_runtime import (
         _DesktopOpenFileStore,
         _DesktopTransferStore,
         _LazyFlaskWSGI,
-        _QuietWSGIRequestHandler,
-        _ThreadedWSGIServer,
+        _WaitressServerAdapter,
+        _bind_local_server,
         _configure_environment,
         _resolve_frontend_dist,
+        _wait_for_frontend_index,
+        _waitress_max_request_body_size,
+        start_flask_boot_thread,
     )
 
-
-def _bind_local_server(wsgi_app: Any, port: int) -> _ThreadedWSGIServer:
-    server = _ThreadedWSGIServer(("127.0.0.1", port), _QuietWSGIRequestHandler)
-    server.set_app(wsgi_app)
-    return server
-
-
-def _wait_for_frontend_index(index_path: Path, stop_event: threading.Event, timeout: float = 30.0) -> bool:
-    deadline = time.monotonic() + timeout
-    while not stop_event.is_set() and time.monotonic() < deadline:
-        try:
-            with index_path.open("rb") as index_file:
-                if index_file.read(1):
-                    return True
-        except OSError:
-            stop_event.wait(0.1)
-    return False
+__all__ = [
+    "_WaitressServerAdapter",
+    "_bind_local_server",
+    "_wait_for_frontend_index",
+    "_waitress_max_request_body_size",
+    "main",
+]
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -93,19 +88,6 @@ def main(argv: list[str] | None = None) -> int:
         require_desktop_token=not args.browser_mode,
     )
 
-    def _boot_flask() -> None:
-        record_startup_event("flask_factory_started")
-        try:
-            from fwmigrate.web import create_app
-
-            flask_state["app"] = create_app()
-            record_startup_event("flask_factory_complete")
-        except BaseException as exc:  # pragma: no cover - surfaced on request
-            flask_state["error"] = exc
-            record_startup_event("flask_factory_failed")
-        finally:
-            flask_ready.set()
-
     server = _bind_local_server(wsgi_app, args.port)
     record_startup_event("http_bound")
     stop_event = threading.Event()
@@ -123,7 +105,7 @@ def main(argv: list[str] | None = None) -> int:
 
     server_thread = threading.Thread(target=server.serve_forever, name="fwmigrate-http", daemon=True)
     server_thread.start()
-    threading.Thread(target=_boot_flask, name="fwmigrate-flask-boot", daemon=True).start()
+    start_flask_boot_thread(flask_ready, flask_state, record_event=record_startup_event)
 
     url = f"http://127.0.0.1:{server.server_port}/"
     if args.ready_stdout and not args.browser_mode:
@@ -177,6 +159,8 @@ def main(argv: list[str] | None = None) -> int:
             server.server_close()
         except Exception:
             pass
+        if server_thread.is_alive():
+            server_thread.join(timeout=6.0)
 
     return 0
 

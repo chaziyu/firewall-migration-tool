@@ -1,4 +1,5 @@
 import json
+from types import SimpleNamespace
 
 from scripts import benchmark_desktop_startup as benchmark
 
@@ -43,3 +44,36 @@ def test_windows_registry_metadata_is_unavailable_on_non_windows(monkeypatch) ->
 
     assert benchmark._machine_model() == "unavailable"
     assert benchmark._webview2_runtime_version() == "unavailable"
+
+
+def test_process_tree_snapshot_includes_thread_count() -> None:
+    class FakeProcess:
+        pid = 7
+
+        @staticmethod
+        def children(recursive=True):
+            return []
+
+        @staticmethod
+        def memory_info():
+            return SimpleNamespace(rss=100, private=80, vms=90)
+
+        @staticmethod
+        def cpu_times():
+            return SimpleNamespace(user=0.25, system=0.5)
+
+        @staticmethod
+        def num_threads():
+            return 4
+
+        @staticmethod
+        def io_counters():
+            return SimpleNamespace(read_bytes=10, write_bytes=20)
+
+        @staticmethod
+        def create_time():
+            return 1.0
+
+    snapshot = benchmark._tree_snapshot(FakeProcess(), {})
+
+    assert snapshot == (100, 80, 0.75, 10, 20, 4)

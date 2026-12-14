@@ -1,0 +1,144 @@
+{
+  "schema_version": 1,
+  "created_at_utc": "2026-12-14T06:13:18.032142+00:00",
+  "environment": {
+    "python": "3.14.10",
+    "os": "Windows-11-10.0.26300-SP0",
+    "machine": "AMD64",
+    "cpu_count": 8,
+    "waitress_version": "3.0.2",
+    "transport_scope": "loopback TCP, in-process Flask app in a child server process",
+    "request_body_source": "deterministic synthetic bytes"
+  },
+  "settings": {
+    "repeat": 3,
+    "warmup": 1,
+    "concurrency": 2,
+    "concurrent_requests_per_worker": 2,
+    "transfer_bytes": 1048576
+  },
+  "results": [
+    {
+      "server": "wsgiref",
+      "threads": null,
+      "expected_http_version": 10,
+      "payload_bytes": 1048576,
+      "ready_seconds": 0.243622800000594,
+      "first_capabilities_seconds": 0.3321919000009075,
+      "persistent_requests": {
+        "request_count": 3,
+        "tcp_connections_opened": 3,
+        "latency_seconds": {
+          "count": 3,
+          "p50": 0.03359679999994114,
+          "p95": 0.05903199999011122
+        }
+      },
+      "fresh_connection_requests": {
+        "request_count": 3,
+        "tcp_connections_opened": 3,
+        "latency_seconds": {
+          "count": 3,
+          "p50": 0.027453000002424233,
+          "p95": 0.031886900003883056
+        }
+      },
+      "concurrent_requests": {
+        "request_count": 4,
+        "concurrency": 2,
+        "tcp_connections_opened": 4,
+        "wall_seconds": 0.08899790000577923,
+        "latency_seconds": {
+          "count": 4,
+          "p50": 0.037146349997783545,
+          "p95": 0.04793980000249576
+        }
+      },
+      "large_transfer": {
+        "repeat": 3,
+        "payload_bytes": 1048576,
+        "payload_sha256": "631b84027d6b9e52b539c4e8373622d23032dfadc64d60af87339c9037e4f769",
+        "content_equal": true,
+        "tcp_connections_opened": 6,
+        "upload_seconds": {
+          "count": 3,
+          "p50": 0.03735739999683574,
+          "p95": 0.07321240000601392
+        },
+        "download_seconds": {
+          "count": 3,
+          "p50": 0.01223730000492651,
+          "p95": 0.06737380000413395
+        }
+      },
+      "shutdown_seconds": 0.5041351999971084,
+      "exit_code": 0,
+      "process_resources": {
+        "sampled_peak_process_tree_rss_bytes": 53886976,
+        "sampled_peak_process_tree_thread_count": 10,
+        "process_tree_cpu_seconds_at_end": 0.5
+      }
+    },
+    {
+      "server": "waitress",
+      "threads": 2,
+      "expected_http_version": 11,
+      "payload_bytes": 1048576,
+      "ready_seconds": 0.3414478000049712,
+      "first_capabilities_seconds": 0.30042699999467004,
+      "persistent_requests": {
+        "request_count": 3,
+        "tcp_connections_opened": 0,
+        "latency_seconds": {
+          "count": 3,
+          "p50": 0.00881489999301266,
+          "p95": 0.016795000003185123
+        }
+      },
+      "fresh_connection_requests": {
+        "request_count": 3,
+        "tcp_connections_opened": 3,
+        "latency_seconds": {
+          "count": 3,
+          "p50": 0.031128899994655512,
+          "p95": 0.05846719999681227
+        }
+      },
+      "concurrent_requests": {
+        "request_count": 4,
+        "concurrency": 2,
+        "tcp_connections_opened": 2,
+        "wall_seconds": 0.02604500000597909,
+        "latency_seconds": {
+          "count": 4,
+          "p50": 0.00241239999741083,
+          "p95": 0.01301140000578016
+        }
+      },
+      "large_transfer": {
+        "repeat": 3,
+        "payload_bytes": 1048576,
+        "payload_sha256": "631b84027d6b9e52b539c4e8373622d23032dfadc64d60af87339c9037e4f769",
+        "content_equal": true,
+        "tcp_connections_opened": 3,
+        "upload_seconds": {
+          "count": 3,
+          "p50": 0.04191779998654965,
+          "p95": 0.04855700000189245
+        },
+        "download_seconds": {
+          "count": 3,
+          "p50": 0.02950619999319315,
+          "p95": 0.031144300010055304
+        }
+      },
+      "shutdown_seconds": 0.09504749999905471,
+      "exit_code": 0,
+      "process_resources": {
+        "sampled_peak_process_tree_rss_bytes": 57475072,
+        "sampled_peak_process_tree_thread_count": 14,
+        "process_tree_cpu_seconds_at_end": 0.59375
+      }
+    }
+  ]
+}

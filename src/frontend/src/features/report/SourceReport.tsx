@@ -30,8 +30,8 @@ type Finding = Record<string, unknown>
 const EMPTY_ROWS: Finding[] = []
 const EMPTY_TOPOLOGY_IDS = new Set<string>()
 const FETCHABLE_DEFERRED_SECTIONS = new Set(['addresses', 'source_inventory'])
-const isDeferredVendor = (vendor: string | undefined): vendor is 'fortigate' | 'palo_alto' | 'juniper_srx' =>
-  vendor === 'fortigate' || vendor === 'palo_alto' || vendor === 'juniper_srx'
+const isDeferredVendor = (vendor: string | undefined): vendor is 'fortigate' | 'palo_alto' | 'juniper_srx' | 'cisco_asa' =>
+  vendor === 'fortigate' || vendor === 'palo_alto' || vendor === 'juniper_srx' || vendor === 'cisco_asa'
 const canFetchDeferredSection = (vendor: string | undefined, key: string) => FETCHABLE_DEFERRED_SECTIONS.has(key)
   || (vendor === 'juniper_srx' && (key === 'address_groups' || key === 'policies'
     || key === 'effective_objects' || key === 'inheritance' || key === 'group_inheritance'
@@ -109,7 +109,9 @@ export function SourceReport({
   }, [data.sections, sectionResults])
   const sections = useMemo(() => reportSections(sectionsData), [sectionsData])
   const summary = asRecord(data.summary)
-  const supportsSecurityAudit = (data.vendor === 'fortigate' || data.vendor === 'palo_alto') && Boolean(data.source_evidence)
+  const supportsSecurityAudit = (data.vendor === 'fortigate' || data.vendor === 'palo_alto' || data.vendor === 'cisco_asa' || data.vendor === 'juniper_srx') && Boolean(data.source_evidence)
+  const supportsDiagnosticTools = (data.vendor === 'fortigate' || data.vendor === 'palo_alto' || data.vendor === 'cisco_asa') && Boolean(data.source_evidence)
+  const supportsPmLookup = supportsDiagnosticTools || (data.vendor === 'juniper_srx' && Boolean(data.source_evidence))
   const supportsJuniperRouteLookup = data.vendor === 'juniper_srx' && Boolean(data.source_evidence)
   const supportsJuniperConfigDiff = data.vendor === 'juniper_srx' && Boolean(data.source_evidence)
   const supportsUnifiedMigration = Boolean(
@@ -210,9 +212,9 @@ export function SourceReport({
     defaultNetworkChoice || effectiveSubsections.find((item) => item.rows.length || deferred?.[item.key])?.key || '',
   ), [effectiveSubsections, defaultNetworkChoice, deferred])
   const virtualToolTab =
-    supportsSecurityAudit && activeSection === 'Policies & NAT' && subsectionChoices[activeSection] === 'policy_lookup'
+    supportsDiagnosticTools && activeSection === 'Policies & NAT' && subsectionChoices[activeSection] === 'policy_lookup'
       ? 'policy_lookup'
-      : (supportsSecurityAudit || supportsJuniperRouteLookup) && activeSection === 'Interfaces & Network' && subsectionChoices[activeSection] === 'route_lookup'
+      : (supportsDiagnosticTools || supportsJuniperRouteLookup) && activeSection === 'Interfaces & Network' && subsectionChoices[activeSection] === 'route_lookup'
         ? 'route_lookup'
         : supportsSecurityAudit && data.vendor === 'fortigate' && activeSection === 'VPN' && subsectionChoices[activeSection] === 'ssl_to_ipsec'
           ? 'ssl_to_ipsec'
@@ -423,7 +425,7 @@ export function SourceReport({
   const auditLoading = supportsSecurityAudit && Boolean(data.source_evidence) && !matchingAuditState
   const auditError = matchingAuditState?.error ?? null
   const matchingPmData =
-    supportsSecurityAudit && data.source_evidence && pmState
+    supportsPmLookup && data.source_evidence && pmState
     && pmState.vendor === data.vendor && pmState.sourceEvidence === data.source_evidence
       ? pmState.data
       : null
@@ -490,7 +492,7 @@ export function SourceReport({
       return [
         'Overview',
         ...(supportsSecurityAudit ? ['Security Audit'] : []),
-        ...(supportsSecurityAudit ? ['PM Lookup'] : []),
+        ...(supportsPmLookup ? ['PM Lookup'] : []),
         'Policies & NAT',
         'Objects',
         'Interfaces & Network',
@@ -505,7 +507,7 @@ export function SourceReport({
         ...(showConvertSection ? ['Convert / Migrate'] : []),
       ]
     },
-    [sections, supportsSecurityAudit, showConvertSection, showPortableCliSection, validationRows.length],
+    [sections, supportsSecurityAudit, supportsPmLookup, showConvertSection, showPortableCliSection, validationRows.length],
   )
   const baseObjectTabs = isFortiGateWifiSwitch
     ? sourceSections
@@ -517,8 +519,8 @@ export function SourceReport({
     ))
   const objectTabs = [
     ...baseObjectTabs,
-    ...(supportsSecurityAudit && activeSection === 'Policies & NAT' ? ['policy_lookup'] : []),
-    ...((supportsSecurityAudit || supportsJuniperRouteLookup) && activeSection === 'Interfaces & Network' ? ['route_lookup'] : []),
+    ...(supportsDiagnosticTools && activeSection === 'Policies & NAT' ? ['policy_lookup'] : []),
+    ...((supportsDiagnosticTools || supportsJuniperRouteLookup) && activeSection === 'Interfaces & Network' ? ['route_lookup'] : []),
     ...(supportsSecurityAudit && data.vendor === 'fortigate' && activeSection === 'VPN' ? ['ssl_to_ipsec'] : []),
     ...(activeSection === 'Diagnostics & Coverage' && (validationRows.length > 0 || activeObjectSection === 'config_warnings') ? ['config_warnings'] : []),
   ]
@@ -748,7 +750,7 @@ export function SourceReport({
     {exportStatus && <Toast message={exportStatus} onDismiss={onDismissExportStatus} />}
     <div role="tabpanel" id={`report-panel-${encodeURIComponent(activeSection)}`} aria-label={activeSection} tabIndex={0}>
       {activeSection === 'Overview' ? <div key="Overview" className="fw-panel-enter">
-        {(supportsSecurityAudit || supportsJuniperConfigDiff) && (
+        {(supportsDiagnosticTools || supportsJuniperConfigDiff) && (
           <nav className="report-object-tabs fw-tablist" role="tablist" aria-label="Overview subsections" onKeyDown={tabKeyboard}>
             <button
               type="button"
@@ -759,7 +761,7 @@ export function SourceReport({
             >
               Summary
             </button>
-            {supportsSecurityAudit && <button
+            {supportsDiagnosticTools && <button
               type="button"
               role="tab"
               aria-selected={overviewTab === 'packet_trace'}
@@ -779,13 +781,13 @@ export function SourceReport({
             </button>
           </nav>
         )}
-        {supportsSecurityAudit && data.source_evidence && overviewTab === 'packet_trace' ? (
+        {supportsDiagnosticTools && data.source_evidence && overviewTab === 'packet_trace' ? (
           <PacketTracePanel
             vendor={data.vendor ?? ''}
             sourceEvidence={data.source_evidence}
             sections={sectionsData}
           />
-        ) : (supportsSecurityAudit || supportsJuniperConfigDiff) && data.source_evidence && overviewTab === 'config_diff' ? (
+        ) : (supportsDiagnosticTools || supportsJuniperConfigDiff) && data.source_evidence && overviewTab === 'config_diff' ? (
           <ConfigDiffPanel
             vendor={data.vendor ?? ''}
             sourceEvidence={data.source_evidence}
@@ -964,7 +966,7 @@ export function SourceReport({
             />
           ) : null}
         </div>
-      ) : activeSection === 'PM Lookup' && supportsSecurityAudit && data.source_evidence ? (
+      ) : activeSection === 'PM Lookup' && supportsPmLookup && data.source_evidence ? (
         <div key="PM Lookup" className="fw-panel-enter">
           <PmLookupPanel
             vendor={data.vendor ?? ''}
@@ -1048,13 +1050,13 @@ export function SourceReport({
         <div key={`${activeSection}:${activeObjectSection}`} className="fw-panel-enter" role="tabpanel" id={`subsection-panel-${encodeURIComponent(activeObjectSection)}`} aria-labelledby={`subsection-tab-${encodeURIComponent(activeObjectSection)}`}>
           {activeObjectSection === 'config_warnings' ? (
             <ValidationReport data={data} reportScope={scope} onReportScope={changeScope} active />
-          ) : activeObjectSection === 'policy_lookup' && supportsSecurityAudit && data.source_evidence ? (
+          ) : activeObjectSection === 'policy_lookup' && supportsDiagnosticTools && data.source_evidence ? (
             <PolicyLookupPanel
               vendor={data.vendor ?? ''}
               sourceEvidence={data.source_evidence}
               sections={sectionsData}
             />
-          ) : activeObjectSection === 'route_lookup' && (supportsSecurityAudit || supportsJuniperRouteLookup) && data.source_evidence ? (
+          ) : activeObjectSection === 'route_lookup' && (supportsDiagnosticTools || supportsJuniperRouteLookup) && data.source_evidence ? (
             <RouteLookupPanel
               vendor={data.vendor ?? ''}
               sourceEvidence={data.source_evidence}

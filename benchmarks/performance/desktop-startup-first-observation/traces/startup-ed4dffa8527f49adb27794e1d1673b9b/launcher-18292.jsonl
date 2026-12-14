@@ -1,0 +1,17 @@
+{"process":"launcher","pid":18292,"event":"process_start","elapsed_ms":2,"qpc_ticks":867046671297,"qpc_frequency":10000000}
+{"process":"launcher","pid":18292,"event":"update_recovery_checked","elapsed_ms":10,"qpc_ticks":867046752398,"qpc_frequency":10000000}
+{"process":"launcher","pid":18292,"event":"native_first_paint","elapsed_ms":45,"qpc_ticks":867047104459,"qpc_frequency":10000000}
+{"process":"launcher","pid":18292,"event":"native_window_shown","elapsed_ms":46,"qpc_ticks":867047113591,"qpc_frequency":10000000}
+{"process":"launcher","pid":18292,"event":"backend_spawned","elapsed_ms":66,"qpc_ticks":867047311343,"qpc_frequency":10000000}
+{"process":"launcher","pid":18292,"event":"webview_environment_ready","elapsed_ms":100,"qpc_ticks":867047651631,"qpc_frequency":10000000}
+{"process":"launcher","pid":18292,"event":"backend_http_bound","elapsed_ms":459,"qpc_ticks":867051249325,"qpc_frequency":10000000}
+{"process":"launcher","pid":18292,"event":"webview_controller_ready","elapsed_ms":595,"qpc_ticks":867052603236,"qpc_frequency":10000000}
+{"process":"launcher","pid":18292,"event":"webview_bridge_ready","elapsed_ms":814,"qpc_ticks":867054793810,"qpc_frequency":10000000}
+{"process":"launcher","pid":18292,"event":"navigation_started","elapsed_ms":815,"qpc_ticks":867054802285,"qpc_frequency":10000000}
+{"process":"launcher","pid":18292,"event":"frontend_runtime_initialized","elapsed_ms":1123,"qpc_ticks":867057888543,"qpc_frequency":10000000}
+{"process":"launcher","pid":18292,"event":"frontend_shell_interactive","elapsed_ms":1218,"qpc_ticks":867058832092,"qpc_frequency":10000000}
+{"process":"launcher","pid":18292,"event":"frontend_shell_interactive","elapsed_ms":1218,"qpc_ticks":867058838509,"qpc_frequency":10000000}
+{"process":"launcher","pid":18292,"event":"capabilities_success","elapsed_ms":1231,"qpc_ticks":867058969067,"qpc_frequency":10000000}
+{"process":"launcher","pid":18292,"event":"authenticated_api_ready","elapsed_ms":1232,"qpc_ticks":867058978942,"qpc_frequency":10000000}
+{"process":"launcher","pid":18292,"event":"webview_exit_handler_removed","elapsed_ms":1704,"qpc_ticks":867063694723,"qpc_frequency":10000000}
+{"process":"launcher","pid":18292,"event":"webview_profile_cleanup_complete","elapsed_ms":1749,"qpc_ticks":867064144237,"qpc_frequency":10000000}

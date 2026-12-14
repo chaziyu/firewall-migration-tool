@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
 
+from .fmc.resolution.report_views import build_fmc_resolved_views
 from .reporting_counts import count_acp_rules, count_nat_rules
 
 if TYPE_CHECKING:
@@ -165,6 +166,7 @@ def build_ftd_preview(result: FTDSourceResult) -> dict[str, Any]:
                 "schedules": schedules, "policies": policies, "nat": nat_rows, "routes": routes,
                 "vpn_tunnels": vpn_tunnels, "vpn_phase2": [], "validation": validation,
                 "unresolved_references": unresolved}
+    resolved_views = build_fmc_resolved_views(result) if config.source_plane == "fmc-rest-bundle" else None
     return {
         "vendor": "cisco_ftd",
         "input_source_type": config.input_source_type,
@@ -234,6 +236,7 @@ def build_ftd_preview(result: FTDSourceResult) -> dict[str, Any]:
             "scopes": scopes,
         },
         "source_metadata": config.source_metadata,
+        "fmc_resolution": resolved_views,
         "capability_coverage": config.source_metadata.get("coverage", {}),
         "source_plane_completeness": result.derived.source_plane_completeness,
         "collection_completeness": {

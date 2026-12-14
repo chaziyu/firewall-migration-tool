@@ -6,10 +6,18 @@ from ipaddress import IPv4Address
 from typing import Any
 
 from fwmigrate.source_reporting.policy_lookup import (
+    _ip_matches_literal,
+    evaluate_cisco_asa_policy_lookup,
     evaluate_fortigate_policy_lookup,
     evaluate_paloalto_policy_lookup,
 )
-from fwmigrate.source_reporting.route_lookup import lookup_fortigate_route, lookup_paloalto_route
+from fwmigrate.source_reporting.route_lookup import (
+    lookup_cisco_asa_route,
+    lookup_fortigate_route,
+    lookup_paloalto_route,
+)
+from fwmigrate.vendors.cisco_asa.derived import ASADerivedViews
+from fwmigrate.vendors.cisco_asa.model.source import CiscoASAConfig
 from fwmigrate.vendors.fortigate.model.source import FGConfig
 from fwmigrate.vendors.palo_alto.model.source import PANOSConfig
 
@@ -731,6 +739,290 @@ def trace_paloalto_packet(
         "dst": f"{d_ip}:{port_clean}",
         "ingress": f"{src_iface} ({src_zone})",
         "egress": f"{dst_iface} ({dst_zone})",
+        "policy": pol_summary,
+        "nat": nat_summary,
+        "steps": steps,
+        "warnings": warnings,
+    }
+    if ret_summary is not None:
+        result["return_path"] = ret_summary
+    return result
+
+
+def _asa_iface_sec_map(config: CiscoASAConfig, context: str | None) -> dict[str, int | None]:
+    ctx_f = (context or "").strip().lower()
+    out: dict[str, int | None] = {}
+    for iface in getattr(config, "interfaces", ()) or ():
+        ck = (iface.source_context or "global").strip().lower()
+        if ctx_f and ctx_f != "all" and ck != ctx_f:
+            continue
+        if iface.nameif:
+            out[iface.nameif.lower()] = iface.security_level
+        if iface.name:
+            out[iface.name.lower()] = iface.security_level
+    return out
+
+
+def _asa_iface_name(ref: Any) -> str:
+    if ref is None:
+        return "any"
+    if isinstance(ref, str):
+        return ref
+    return getattr(ref, "nameif", None) or getattr(ref, "name", None) or "any"
+
+
+def trace_cisco_asa_packet(
+    config: CiscoASAConfig,
+    *,
+    derived: ASADerivedViews | None = None,
+    src_ip: str,
+    dst_ip: str,
+    dst_port: str = "443",
+    protocol: str = "tcp",
+    context: str | None = None,
+    check_return: bool = True,
+) -> dict[str, Any]:
+    """Simulate end-to-end Cisco ASA packet flow: ingress -> un-NAT -> route -> security-level/ACL -> SNAT -> return."""
+    s_ip, err = _validate_ipv4(src_ip, "Source")
+    if err:
+        return {"valid": False, "vendor": "cisco_asa", "error": err}
+    d_ip, err = _validate_ipv4(dst_ip, "Destination")
+    if err:
+        return {"valid": False, "vendor": "cisco_asa", "error": err}
+
+    proto_clean = (protocol or "tcp").strip().lower() or "tcp"
+    port_clean = (dst_port or "").strip()
+    if proto_clean in ("icmp", "any"):
+        port_clean = ""
+
+    sec_map = _asa_iface_sec_map(config, context)
+    steps: list[dict[str, Any]] = []
+    warnings: list[str] = []
+
+    # Step 1: Ingress interface lookup
+    ing_res = lookup_cisco_asa_route(config, s_ip, derived=derived, context=context)
+    ing_w = ing_res.get("winner")
+    src_iface = ing_w["interface"] if ing_w else "-"
+    src_sec = sec_map.get(src_iface.lower()) if src_iface != "-" else None
+    steps.append({
+        "step": "1",
+        "stage": "Ingress Interface",
+        "outcome": f"{src_iface} (sec {src_sec})" if src_sec is not None else src_iface,
+        "details": (
+            f"Reverse LPM for {s_ip} matched {ing_w['type']} {ing_w['destination']} on {src_iface}."
+            if ing_w
+            else f"No route to source {s_ip} (ingress interface unknown; RPF risk)."
+        ),
+        "tone": "info" if ing_w else "warn",
+    })
+    if not ing_w:
+        warnings.append(f"No route to source {s_ip}; ingress interface cannot be determined.")
+
+    # Step 2: Un-NAT / Destination NAT (VIP)
+    post_dst_ip = d_ip
+    post_dst_port = port_clean
+    nat_summary = "No NAT"
+    vips = list(derived.nat.vips) if derived is not None else []
+    matched_vip = None
+    for vip in vips:
+        if vip.inactive:
+            continue
+        if context and context.lower() != "all" and (vip.source_context or "global").lower() != context.lower():
+            continue
+        if vip.mapped_address and _ip_matches_literal(d_ip, vip.mapped_address):
+            dst_nat_if = _asa_iface_name(vip.destination_nat_interface)
+            if src_iface != "-" and dst_nat_if != "any" and dst_nat_if.lower() != src_iface.lower():
+                continue
+            matched_vip = vip
+            break
+
+    if matched_vip is not None:
+        real_ip = _bare_ip(matched_vip.real_address)
+        if real_ip:
+            post_dst_ip = real_ip
+        if matched_vip.real_service and str(matched_vip.real_service).isdigit():
+            post_dst_port = str(matched_vip.real_service)
+        nat_summary = f"DNAT/VIP → {post_dst_ip}" + (f":{post_dst_port}" if post_dst_port else "")
+        steps.append({
+            "step": "2",
+            "stage": "Un-NAT / Destination NAT",
+            "outcome": nat_summary,
+            "details": f"Matched ASA static NAT ({matched_vip.translation_type or 'static'}): {d_ip} → {post_dst_ip}.",
+            "tone": "info",
+        })
+    else:
+        steps.append({
+            "step": "2",
+            "stage": "Un-NAT / Destination NAT",
+            "outcome": "No DNAT / VIP Match",
+            "details": f"Destination {d_ip} is not translated by an active static VIP.",
+            "tone": "info",
+        })
+
+    # Step 3: Egress route lookup
+    eg_res = lookup_cisco_asa_route(config, post_dst_ip, derived=derived, context=context)
+    eg_w = eg_res.get("winner")
+    dst_iface = eg_w["interface"] if eg_w else "-"
+    dst_sec = sec_map.get(dst_iface.lower()) if dst_iface != "-" else None
+    if eg_w:
+        steps.append({
+            "step": "3",
+            "stage": "Egress Route Lookup",
+            "outcome": f"{dst_iface} via {eg_w['gateway']}",
+            "details": f"LPM for {post_dst_ip} matched {eg_w['type']} {eg_w['destination']} (AD {eg_w['ad']}).",
+            "tone": "info",
+        })
+    else:
+        steps.append({
+            "step": "3",
+            "stage": "Egress Route Lookup",
+            "outcome": "No Route (Drop)",
+            "details": f"No connected or static route for {post_dst_ip}.",
+            "tone": "danger",
+        })
+        return {
+            "valid": True,
+            "vendor": "cisco_asa",
+            "verdict": "DROP",
+            "src": s_ip,
+            "dst": f"{d_ip}:{port_clean}" if port_clean else d_ip,
+            "ingress": f"{src_iface} (sec {src_sec})" if src_sec is not None else src_iface,
+            "egress": "-",
+            "policy": "N/A (No Route)",
+            "nat": nat_summary,
+            "steps": steps,
+            "warnings": [*warnings, f"Packet dropped: no route to {post_dst_ip}."],
+        }
+
+    # Step 4: Ingress ACL & Security-Level Evaluation
+    same_connected = (
+        ing_w is not None
+        and eg_w is not None
+        and ing_w.get("type") == "Connected"
+        and eg_w.get("type") == "Connected"
+        and src_iface != "-"
+        and src_iface == dst_iface
+        and ing_w.get("destination") == eg_w.get("destination")
+    )
+    in_res = evaluate_cisco_asa_policy_lookup(
+        config,
+        context=context,
+        src_iface=src_iface if src_iface != "-" else "any",
+        dst_iface=dst_iface if dst_iface != "-" else "any",
+        src_addr=s_ip,
+        dst_addr=post_dst_ip,
+        dst_port=post_dst_port,
+        protocol=proto_clean,
+        direction="in",
+    )
+    in_match = in_res.get("match")
+    out_res = evaluate_cisco_asa_policy_lookup(
+        config,
+        context=context,
+        src_iface=src_iface if src_iface != "-" else "any",
+        dst_iface=dst_iface if dst_iface != "-" else "any",
+        src_addr=s_ip,
+        dst_addr=post_dst_ip,
+        dst_port=post_dst_port,
+        protocol=proto_clean,
+        direction="out",
+    )
+    out_match = out_res.get("match")
+
+    if in_match:
+        action = str(in_match.get("action") or "ALLOW").upper()
+        verdict = "ALLOW" if action == "ALLOW" else "DENY"
+        pol_summary = f"{in_match['name']} ({action})"
+        if out_match and out_match.get("action") == "DENY" and verdict == "ALLOW":
+            verdict = "DENY"
+            pol_summary = f"{out_match['name']} (Egress DENY)"
+        steps.append({
+            "step": "4",
+            "stage": "ACL & Security Level",
+            "outcome": pol_summary,
+            "details": str(in_res.get("reason", "")),
+            "tone": "success" if verdict == "ALLOW" else "danger",
+        })
+    elif same_connected:
+        verdict = "L2 DIRECT"
+        pol_summary = "N/A — L2 Switched (Same Connected Subnet)"
+        steps.append({
+            "step": "4",
+            "stage": "ACL & Security Level",
+            "outcome": "L2 Direct (Same Subnet)",
+            "details": f"Both {s_ip} and {post_dst_ip} belong to {eg_w.get('destination')} on {dst_iface}.",
+            "tone": "info",
+        })
+    else:
+        action = str(in_res.get("action") or "DENY").upper()
+        verdict = "ALLOW" if action == "ALLOW" else "DENY"
+        pol_summary = f"Security-Level ({action})" if verdict == "ALLOW" else "Implicit / Security-Level Deny"
+        steps.append({
+            "step": "4",
+            "stage": "ACL & Security Level",
+            "outcome": pol_summary,
+            "details": str(in_res.get("reason", "")),
+            "tone": "success" if verdict == "ALLOW" else "danger",
+        })
+
+    # Step 5: Source NAT check
+    snat_pools = list(derived.nat.source_nat_pools) if derived is not None else []
+    snat_hit = None
+    for pool in snat_pools:
+        if context and context.lower() != "all" and (pool.source_context or "global").lower() != context.lower():
+            continue
+        s_if = _asa_iface_name(pool.source_interface)
+        d_if = _asa_iface_name(pool.destination_interface)
+        if src_iface != "-" and s_if != "any" and s_if.lower() != src_iface.lower():
+            continue
+        if dst_iface != "-" and d_if != "any" and d_if.lower() != dst_iface.lower():
+            continue
+        snat_hit = pool
+        break
+
+    if snat_hit is not None:
+        snat_desc = f"SNAT ({snat_hit.translation_semantics or snat_hit.pool_type}): {snat_hit.mapped_source or 'interface'}"
+        nat_summary = snat_desc if nat_summary == "No NAT" else f"{nat_summary} + {snat_desc}"
+        steps.append({
+            "step": "5",
+            "stage": "Source NAT",
+            "outcome": snat_desc,
+            "details": f"Matched ASA source NAT pool ({snat_hit.pool_type}) for {src_iface} → {dst_iface}.",
+            "tone": "info",
+        })
+    else:
+        steps.append({
+            "step": "5",
+            "stage": "Source NAT",
+            "outcome": "No Source NAT",
+            "details": f"No source NAT rule matched {src_iface} → {dst_iface}.",
+            "tone": "info",
+        })
+
+    ret_summary: str | None = None
+    if check_return and verdict != "L2 DIRECT":
+        ret_summary, ret_step, ret_warn = _build_return_path_step(
+            "cisco_asa",
+            s_ip,
+            post_dst_ip,
+            src_iface,
+            dst_iface,
+            ing_w,
+            eg_w,
+            step_num="6",
+        )
+        steps.append(ret_step)
+        if ret_warn:
+            warnings.append(ret_warn)
+
+    result: dict[str, Any] = {
+        "valid": True,
+        "vendor": "cisco_asa",
+        "verdict": verdict,
+        "src": s_ip,
+        "dst": f"{d_ip}:{port_clean}" if port_clean else d_ip,
+        "ingress": f"{src_iface} (sec {src_sec})" if src_sec is not None else src_iface,
+        "egress": f"{dst_iface} (sec {dst_sec})" if dst_sec is not None else dst_iface,
         "policy": pol_summary,
         "nat": nat_summary,
         "steps": steps,

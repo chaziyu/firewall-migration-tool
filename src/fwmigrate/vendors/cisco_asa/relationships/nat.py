@@ -45,12 +45,16 @@ def build_nat_relationships(config: Any, references: ASAReferenceIndex) -> ASANA
             return result.target
         def address(name, field):
             if not name or name.lower() in {"interface", "any", "original", "translated"}: return None
+            obj = one(ASAReferenceKind.NETWORK_OBJECT, name, field)
+            if obj is not None: return obj
+            grp = one(ASAReferenceKind.NETWORK_GROUP, name, field)
+            if grp is not None: return grp
+            alias = one(ASAReferenceKind.NAME_ALIAS, name, field)
+            if alias is not None: return alias
             try:
                 from ipaddress import ip_network
                 ip_network(name, strict=False); return None
             except ValueError: pass
-            obj = one(ASAReferenceKind.NETWORK_OBJECT, name, field)
-            if obj is not None: return obj
             return one(ASAReferenceKind.NETWORK_GROUP, name, field, required=True)
         owner = one(ASAReferenceKind.NETWORK_OBJECT, rule.owning_object, "owning-object", required=True)
         source_if = one(ASAReferenceKind.INTERFACE, rule.source_interface, "source-interface", required=True) if rule.source_interface and rule.source_interface.casefold() != "any" else None
@@ -58,11 +62,13 @@ def build_nat_relationships(config: Any, references: ASAReferenceIndex) -> ASANA
         real_s = address(rule.real_source, "real-source"); mapped_s = address(rule.mapped_source, "mapped-source")
         real_d = address(rule.real_destination, "real-destination"); mapped_d = address(rule.mapped_destination, "mapped-destination")
         pat = address(rule.pat_pool, "pat-pool")
-        def service(name, field):
+        def service(name, field, *, required=True):
             if not name: return None
             value = one(ASAReferenceKind.SERVICE_OBJECT, name, field)
-            return value if value is not None else one(ASAReferenceKind.SERVICE_GROUP, name, field, required=True)
-        original = service(rule.original_service, "original-service"); translated = service(rule.translated_service, "translated-service")
+            return value if value is not None else one(ASAReferenceKind.SERVICE_GROUP, name, field, required=required)
+        object_port_literal = rule.syntax_family == "object" and rule.service_protocol in {"tcp", "udp", "sctp"}
+        original = service(rule.original_service, "original-service", required=not object_port_literal)
+        translated = service(rule.translated_service, "translated-service", required=not object_port_literal)
         operand_1 = service(getattr(rule, "service_operand_1", None), "service-operand-1")
         operand_2 = service(getattr(rule, "service_operand_2", None), "service-operand-2")
         acl = one(ASAReferenceKind.ACL, rule.access_list, "access-list", required=True)

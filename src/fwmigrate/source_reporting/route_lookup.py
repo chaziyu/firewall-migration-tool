@@ -5,6 +5,8 @@ from __future__ import annotations
 from ipaddress import IPv4Network, IPv6Network, ip_address, ip_network
 from typing import Any
 
+from fwmigrate.vendors.cisco_asa.derived import ASADerivedViews
+from fwmigrate.vendors.cisco_asa.model.source import CiscoASAConfig
 from fwmigrate.vendors.fortigate.model.source import FGConfig
 from fwmigrate.vendors.palo_alto.model.source import PANOSConfig
 
@@ -276,4 +278,112 @@ def lookup_paloalto_route(
         "winner": candidates[0] if candidates else None,
         "candidates": candidates,
         "virtual_routers": sorted(vr_names),
+    }
+
+
+def lookup_cisco_asa_route(
+    config: CiscoASAConfig,
+    dest_ip: str,
+    *,
+    derived: ASADerivedViews | None = None,
+    context: str | None = None,
+) -> dict[str, Any]:
+    """Perform LPM route lookup across Cisco ASA connected interfaces and static routes."""
+    raw_ip = (dest_ip or "").strip()
+    try:
+        target = ip_address(raw_ip)
+    except ValueError:
+        return {"valid": False, "vendor": "cisco_asa", "error": f"Invalid IP address: '{raw_ip}'."}
+
+    ctx_filter = (context or "").strip()
+    ctx_set: set[str] = set()
+    candidates: list[dict[str, Any]] = []
+
+    for iface in getattr(config, "interfaces", ()) or ():
+        ctx_label = iface.source_context or "global"
+        ctx_set.add(ctx_label)
+        if ctx_filter and ctx_filter.lower() != "all" and ctx_label.lower() != ctx_filter.lower():
+            continue
+        if getattr(iface, "shutdown", False):
+            continue
+        if (getattr(iface, "administrative_state", "") or "").strip().lower() == "down":
+            continue
+
+        iface_label = iface.nameif or iface.name
+        ip_specs: list[str] = []
+        if iface.ip and iface.mask:
+            ip_specs.append(f"{iface.ip} {iface.mask}")
+        elif iface.ip:
+            ip_specs.append(iface.ip)
+        for ip6 in getattr(iface, "ipv6_addresses", ()) or ():
+            if getattr(ip6, "address", None):
+                ip_specs.append(ip6.address)
+
+        for spec in ip_specs:
+            net = _parse_network(spec)
+            if net is None or net.version != target.version:
+                continue
+            if target in net:
+                candidates.append(
+                    {
+                        "context": ctx_label,
+                        "virtual_router": ctx_label,
+                        "type": "Connected",
+                        "destination": str(net),
+                        "prefix_len": net.prefixlen,
+                        "gateway": "Directly Connected",
+                        "interface": iface_label,
+                        "ad": 0,
+                        "metric": 0,
+                        "_sort": (-net.prefixlen, 0, 0),
+                    }
+                )
+
+    route_rows = list(derived.routes.routes) if derived is not None else []
+    if not route_rows and getattr(config, "static_routes", None):
+        from fwmigrate.vendors.cisco_asa.relationships.routing import build_routing_relationships
+        from fwmigrate.vendors.cisco_asa.relationships.references import build_asa_reference_index
+        from fwmigrate.vendors.cisco_asa.transform.routes import transform_routes
+
+        refs = build_asa_reference_index(config)
+        routing_rel = build_routing_relationships(config, refs)
+        route_rows = list(transform_routes(config, routing_rel).routes)
+
+    for route in route_rows:
+        ctx_label = route.source_context or "global"
+        ctx_set.add(ctx_label)
+        if ctx_filter and ctx_filter.lower() != "all" and ctx_label.lower() != ctx_filter.lower():
+            continue
+        net = _parse_network(route.normalized_destination)
+        if net is None or net.version != target.version:
+            continue
+        if target in net:
+            ad = int(route.effective_administrative_distance)
+            gateway = route.resolved_gateway or route.gateway or ("Tunneled" if route.tunneled else "-")
+            candidates.append(
+                {
+                    "context": ctx_label,
+                    "virtual_router": ctx_label,
+                    "type": "Tunneled" if route.tunneled else "Static",
+                    "destination": str(net),
+                    "prefix_len": net.prefixlen,
+                    "gateway": gateway,
+                    "interface": route.interface or "-",
+                    "ad": ad,
+                    "metric": 0,
+                    "_sort": (-net.prefixlen, ad, 0),
+                }
+            )
+
+    candidates.sort(key=lambda c: c["_sort"])
+    for cand in candidates:
+        cand.pop("_sort", None)
+
+    return {
+        "valid": True,
+        "vendor": "cisco_asa",
+        "dest_ip": str(target),
+        "winner": candidates[0] if candidates else None,
+        "candidates": candidates,
+        "contexts": sorted(ctx_set or {"global"}),
     }

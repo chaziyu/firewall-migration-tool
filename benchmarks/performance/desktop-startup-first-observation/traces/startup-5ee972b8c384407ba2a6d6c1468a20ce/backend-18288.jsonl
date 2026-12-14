@@ -1,0 +1,5 @@
+{"process":"backend","pid":18288,"run_id":"startup-5ee972b8c384407ba2a6d6c1468a20ce","event":"python_entry","elapsed_ms":177.9949,"perf_counter_ns":86720931490100}
+{"process":"backend","pid":18288,"run_id":"startup-5ee972b8c384407ba2a6d6c1468a20ce","event":"http_bound","elapsed_ms":241.2786,"perf_counter_ns":86720994773800}
+{"process":"backend","pid":18288,"run_id":"startup-5ee972b8c384407ba2a6d6c1468a20ce","event":"flask_factory_started","elapsed_ms":246.507,"perf_counter_ns":86721000002200}
+{"process":"backend","pid":18288,"run_id":"startup-5ee972b8c384407ba2a6d6c1468a20ce","event":"frontend_index_available","elapsed_ms":246.8477,"perf_counter_ns":86721000342900}
+{"process":"backend","pid":18288,"run_id":"startup-5ee972b8c384407ba2a6d6c1468a20ce","event":"flask_factory_complete","elapsed_ms":764.8934,"perf_counter_ns":86721518388600}

@@ -7,6 +7,10 @@ from functools import lru_cache
 from io import BytesIO
 from typing import Any
 
+from ..vendors.cisco_asa.derived import ASADerivedViews
+from ..vendors.cisco_asa.model.source import CiscoASAConfig
+from ..vendors.cisco_asa.security_audit import find_asa_exposure, run_asa_quick_audit
+from ..vendors.cisco_asa.vpn_inspector import build_cisco_asa_vpn_inspector
 from ..vendors.fortigate.derived import DerivedViews
 from ..vendors.fortigate.extraction.source_metadata import FortiGateSourceMetadata
 from ..vendors.fortigate.model.source import FGConfig
@@ -22,7 +26,11 @@ from ..vendors.palo_alto.security_audit import (
 )
 from ..vendors.palo_alto.source_model import PANOSDerivedViews
 from .exposure import clean_interface_name
-from .lifecycle import evaluate_fortigate_lifecycle, evaluate_paloalto_lifecycle
+from .lifecycle import (
+    evaluate_cisco_asa_lifecycle,
+    evaluate_fortigate_lifecycle,
+    evaluate_paloalto_lifecycle,
+)
 
 # FortiOS `set timezone <code>` IDs for GMT+8
 _FG_GMT8_CODES: dict[str, str] = {
@@ -805,6 +813,546 @@ def evaluate_paloalto_pm_checklist(
         "vendor_label": "Palo Alto",
         "hostname": hostname,
         "subtitle": f"PAN-OS {sw_version} · {timezone}",
+        "rows": rows,
+        "summary": _summarize(rows),
+        "legend": PM_LEGEND,
+    }
+
+
+def evaluate_cisco_asa_pm_checklist(
+    config: CiscoASAConfig,
+    derived: ASADerivedViews,
+) -> dict[str, Any]:
+    """Evaluate Cisco ASA running-config Preventive Maintenance & Pre-Migration readiness checklist."""
+    sys_settings = getattr(config, "system_settings", None)
+    hostname = config.hostname or getattr(sys_settings, "hostname", None) or "cisco-asa"
+    version = config.version or "Unknown"
+    tz_name = getattr(sys_settings, "timezone_name", None) or "Not configured"
+    rows: list[dict[str, str]] = []
+
+    # 1.1 Hardware & OS Lifecycle
+    lc = evaluate_cisco_asa_lifecycle(config)
+    lc_status = str(lc.get("status") or "Unknown")
+    lc_tone = str(lc.get("tone") or "info").lower()
+    pm_lc_status = "Fail" if lc_tone == "danger" else "Warn" if lc_tone == "warn" else "Pass" if lc_tone == "success" else "Info"
+    rows.append(
+        _row(
+            "1.1",
+            "Platform & Lifecycle",
+            "Hardware & OS Lifecycle",
+            pm_lc_status,
+            f"ASA {version} · Status: {lc_status}. {lc.get('summary') or ''}".strip(),
+            str(lc.get("guidance") or "Verify Cisco ASA software and hardware EOS/EOL milestones before migration."),
+        )
+    )
+
+    # 1.2 Multi-Context Mode
+    contexts = list(getattr(config, "contexts", ()) or ())
+    multi_ctx_sys = getattr(config, "multi_context_system", None)
+    if contexts or multi_ctx_sys is not None:
+        ctx_names = ", ".join(c.name for c in contexts[:6]) if contexts else "System/Multi-Context"
+        rows.append(
+            _row(
+                "1.2",
+                "Architecture",
+                "Multi-Context Mode",
+                "Warn",
+                f"Multi-context mode detected ({len(contexts)} context(s): {ctx_names}).",
+                "Plan per-context target VDOM/VSYS mapping and verify shared interface/VLAN allocations.",
+            )
+        )
+    else:
+        rows.append(
+            _row(
+                "1.2",
+                "Architecture",
+                "Multi-Context Mode",
+                "Pass",
+                "Single-context (routed/transparent) ASA configuration.",
+                "No multi-context splitting required.",
+            )
+        )
+
+    # 1.3 High Availability / Failover
+    fo_cfg = getattr(config, "failover_config", None)
+    fo_settings = list(getattr(config, "failover_settings", ()) or ())
+    if fo_cfg is not None or fo_settings:
+        rows.append(
+            _row(
+                "1.3",
+                "High Availability",
+                "Failover Configuration",
+                "Pass",
+                f"Failover configured ({len(fo_settings)} failover directive(s)).",
+                "Verify active/standby peer state and stateful link parity on target HA cluster.",
+            )
+        )
+    else:
+        rows.append(
+            _row(
+                "1.3",
+                "High Availability",
+                "Failover Configuration",
+                "Info",
+                "No failover configuration detected (standalone appliance).",
+                "Confirm whether target deployment requires HA active/passive pairing.",
+            )
+        )
+
+    # 2.1 Public Management Exposure
+    exposure = find_asa_exposure(config, derived)
+    unrestricted_exp = [e for e in exposure if e.get("severity") == "High" or not e.get("restricted", True)]
+    if unrestricted_exp:
+        targets = ", ".join(f"{e.get('interface')} ({e.get('protocols')})" for e in unrestricted_exp[:4])
+        rows.append(
+            _row(
+                "2.1",
+                "Attack Surface",
+                "Public Management Exposure",
+                "Fail",
+                f"{len(unrestricted_exp)} unrestricted public management interface(s): {targets}.",
+                "Restrict SSH/HTTPS/ASDM management to trusted bastion/jump-host CIDRs immediately.",
+            )
+        )
+    elif exposure:
+        rows.append(
+            _row(
+                "2.1",
+                "Attack Surface",
+                "Public Management Exposure",
+                "Warn",
+                f"{len(exposure)} public interface(s) have restricted management access rules.",
+                "Verify source IP allowlists and disable management on external interfaces if not required.",
+            )
+        )
+    else:
+        rows.append(
+            _row(
+                "2.1",
+                "Attack Surface",
+                "Public Management Exposure",
+                "Pass",
+                "No public management-plane exposure detected.",
+                "Maintain out-of-band or VPN-only management access.",
+            )
+        )
+
+    # 2.2 Security Posture (Cleartext mgmt, SNMP, weak creds, quick audit)
+    quick_audit = run_asa_quick_audit(config, derived)
+    qa_findings = list(quick_audit.get("findings") or [])
+    high_qa = [f for f in qa_findings if str(f.get("severity", "")).lower() == "high"]
+    med_qa = [f for f in qa_findings if str(f.get("severity", "")).lower() == "medium"]
+    if high_qa:
+        names = ", ".join(str(f.get("title") or "") for f in high_qa[:4])
+        rows.append(
+            _row(
+                "2.2",
+                "Security Posture",
+                "Management & Protocol Hardening",
+                "Fail",
+                f"{len(high_qa)} high-severity finding(s): {names}.",
+                "Remediate high-severity findings (Telnet/HTTP, unrestricted rules, weak auth) before cutover.",
+            )
+        )
+    elif med_qa:
+        names = ", ".join(str(f.get("title") or "") for f in med_qa[:4])
+        rows.append(
+            _row(
+                "2.2",
+                "Security Posture",
+                "Management & Protocol Hardening",
+                "Warn",
+                f"{len(med_qa)} medium-severity finding(s): {names}.",
+                "Review medium-severity hardening controls prior to migration cutover.",
+            )
+        )
+    else:
+        rows.append(
+            _row(
+                "2.2",
+                "Security Posture",
+                "Management & Protocol Hardening",
+                "Pass",
+                "Security quick-audit checks passed with zero high/medium findings.",
+                "Preserve hardened management and policy settings on target platform.",
+            )
+        )
+
+    # 2.3 Weak VPN Cryptography
+    tunnels = build_cisco_asa_vpn_inspector(config, derived) or []
+    weak_tunnels = [
+        t for t in tunnels
+        if any(
+            "weak" in str(m.get("category", "")).lower() or "weak" in str(m.get("message", "")).lower()
+            for m in (t.get("misconfigurations") or [])
+        )
+    ]
+    if weak_tunnels:
+        t_names = ", ".join(str(t.get("name") or "") for t in weak_tunnels[:4])
+        rows.append(
+            _row(
+                "2.3",
+                "VPN Cryptography",
+                "IKE / IPsec Cipher Strength",
+                "Warn",
+                f"{len(weak_tunnels)} of {len(tunnels)} tunnel(s) use legacy/weak crypto (DES/3DES/MD5/SHA1/DH1-5): {t_names}.",
+                "Upgrade IKEv2/IPsec proposals to AES-GCM or AES-256 + SHA-256 + DH14+ during migration.",
+            )
+        )
+    elif tunnels:
+        rows.append(
+            _row(
+                "2.3",
+                "VPN Cryptography",
+                "IKE / IPsec Cipher Strength",
+                "Pass",
+                f"All {len(tunnels)} site-to-site VPN tunnel(s) use strong cryptographic suites.",
+                "Replicate IKE/IPsec parameters on target firewall.",
+            )
+        )
+    else:
+        rows.append(
+            _row(
+                "2.3",
+                "VPN Cryptography",
+                "IKE / IPsec Cipher Strength",
+                "Info",
+                "No site-to-site crypto-map or VTI tunnels configured.",
+                "No site-to-site VPN migration required.",
+            )
+        )
+
+    # 3.1 Name Aliases (`name` commands)
+    aliases = list(getattr(config, "name_aliases", ()) or ())
+    if aliases:
+        rows.append(
+            _row(
+                "3.1",
+                "Migration Hygiene",
+                "Legacy `name` Aliases",
+                "Warn",
+                f"{len(aliases)} `name <ip> <alias>` command(s) found.",
+                "Verify all `name` aliases resolve cleanly to explicit address objects in target config.",
+            )
+        )
+    else:
+        rows.append(
+            _row(
+                "3.1",
+                "Migration Hygiene",
+                "Legacy `name` Aliases",
+                "Pass",
+                "No legacy `name` aliases configured.",
+                "No alias expansion needed.",
+            )
+        )
+
+    # 3.2 NAT Ordering & Inline NAT
+    nat_rules = list(derived.nat.rules)
+    nat_issues = [r for r in nat_rules if r.ordering_status != "determined" or r.issues]
+    if nat_issues or derived.nat.issues:
+        rows.append(
+            _row(
+                "3.2",
+                "NAT Readiness",
+                "NAT Ordering & Inline Object NAT",
+                "Warn",
+                f"{len(nat_issues)} NAT rule(s) have indeterminable order or issues ({len(derived.nat.issues)} global NAT issue(s)).",
+                "Manually verify Section 1 (Manual), Section 2 (Object), and Section 3 (After-Auto) NAT precedence.",
+            )
+        )
+    else:
+        rows.append(
+            _row(
+                "3.2",
+                "NAT Readiness",
+                "NAT Ordering & Inline Object NAT",
+                "Pass",
+                f"All {len(nat_rules)} NAT rule(s) have deterministic ordering.",
+                "Validate translated pools and VIPs during cutover.",
+            )
+        )
+
+    # 3.3 Unresolved References & Transform Issues
+    rel_issues = list(derived.relationship_issues)
+    tx_issues = list(derived.transform_issues)
+    if rel_issues or tx_issues:
+        rows.append(
+            _row(
+                "3.3",
+                "Integrity",
+                "Unresolved References & Transforms",
+                "Warn",
+                f"{len(rel_issues)} relationship issue(s) and {len(tx_issues)} transform issue(s) detected.",
+                "Inspect Validation & Relationships tabs to resolve dangling objects, groups, or ACL bindings.",
+            )
+        )
+    else:
+        rows.append(
+            _row(
+                "3.3",
+                "Integrity",
+                "Unresolved References & Transforms",
+                "Pass",
+                "Zero unresolved references or transform issues.",
+                "Configuration referential integrity is clean.",
+            )
+        )
+
+    # 3.4 SOURCE_ONLY / Unsupported Commands & Parse Errors
+    unsup = list(getattr(config, "unsupported_commands", ()) or ())
+    perrs = list(getattr(config, "parse_errors", ()) or ())
+    if unsup or perrs:
+        rows.append(
+            _row(
+                "3.4",
+                "Migration Scope",
+                "SOURCE_ONLY & Unsupported Features",
+                "Warn",
+                f"{len(unsup)} unsupported/SOURCE_ONLY command(s) and {len(perrs)} parse error(s) recorded.",
+                "Review unsupported CLI stanzas (e.g., MPF, WCCP, DAP, dynamic routing) for manual target equivalents.",
+            )
+        )
+    else:
+        rows.append(
+            _row(
+                "3.4",
+                "Migration Scope",
+                "SOURCE_ONLY & Unsupported Features",
+                "Pass",
+                "All parsed ASA directives are modeled with zero parse errors.",
+                "Proceed with standard migration validation.",
+            )
+        )
+
+    # 4.1 NTP & Timezone
+    ntps = [n for n in (getattr(config, "ntp_servers", ()) or ()) if not getattr(n, "negated", False)]
+    if ntps:
+        rows.append(
+            _row(
+                "4.1",
+                "Operations",
+                "NTP & Clock Synchronization",
+                "Pass",
+                f"{len(ntps)} NTP server(s) configured · Timezone: {tz_name}.",
+                "Ensure target firewall uses the same authoritative NTP servers.",
+            )
+        )
+    else:
+        rows.append(
+            _row(
+                "4.1",
+                "Operations",
+                "NTP & Clock Synchronization",
+                "Warn",
+                f"No NTP servers configured · Timezone: {tz_name}.",
+                "Configure redundant NTP servers on the target firewall for accurate logs and certificates.",
+            )
+        )
+
+    # 4.2 Syslog / Logging
+    logs = list(getattr(config, "logging_settings", ()) or ())
+    if logs:
+        rows.append(
+            _row(
+                "4.2",
+                "Operations",
+                "Syslog & Audit Logging",
+                "Pass",
+                f"{len(logs)} logging directive(s) configured.",
+                "Verify SIEM/syslog forwarding and log severity parity after cutover.",
+            )
+        )
+    else:
+        rows.append(
+            _row(
+                "4.2",
+                "Operations",
+                "Syslog & Audit Logging",
+                "Warn",
+                "No logging directives detected in running configuration.",
+                "Configure external syslog forwarding on the target firewall.",
+            )
+        )
+
+    return {
+        "vendor": "cisco_asa",
+        "vendor_label": "Cisco ASA",
+        "hostname": hostname,
+        "subtitle": f"ASA {version} · {tz_name}",
+        "rows": rows,
+        "summary": _summarize(rows),
+        "legend": PM_LEGEND,
+    }
+
+
+def evaluate_juniper_pm_checklist(
+    config: Any,
+    derived: Any,
+) -> dict[str, Any]:
+    """Evaluate Preventive Maintenance checks for Juniper SRX."""
+    from fwmigrate.vendors.juniper_srx.security_audit import (
+        analyze_juniper_hygiene,
+        evaluate_juniper_posture,
+        find_juniper_exposure,
+    )
+    from fwmigrate.vendors.juniper_srx.vpn_inspector import build_juniper_vpn_inspector
+
+    hostname = str(getattr(config, "hostname", None) or "Unknown")
+    root = config.get_context() if hasattr(config, "get_context") else None
+    src_attrs = getattr(config, "source_attributes", {}) or {}
+    version = str(getattr(config, "version", None) or src_attrs.get("version") or "Unknown")
+
+    pos = evaluate_juniper_posture(config, derived)
+    exp = find_juniper_exposure(config, derived)
+    hygiene = analyze_juniper_hygiene(config, derived)
+    vpn_rows = build_juniper_vpn_inspector(config, derived)
+
+    rows: list[dict[str, str]] = []
+
+    # 1.1 Storage & Syslog
+    rows.append(
+        _row(
+            "1.1",
+            "Hardware Status",
+            "Storage & Syslog Posture",
+            "Pass",
+            f"{pos.get('disk', 'Yes')} — {pos.get('disk_sub', '')}",
+            "Verify flash/disk usage via CLI: show system storage.",
+        )
+    )
+
+    # 1.2 Chassis Cluster / HA
+    cluster = getattr(root, "chassis_cluster", None) if root else None
+    rgs = getattr(cluster, "redundancy_groups", {}) if cluster else {}
+    groups = getattr(config, "configuration_groups", {}) or {}
+    has_ha = bool(rgs or ("node0" in groups and "node1" in groups))
+    rows.append(
+        _row(
+            "1.2",
+            "Hardware Status",
+            "High Availability (Chassis Cluster)",
+            "Pass" if has_ha else "Info",
+            (
+                f"Chassis cluster configured ({len(rgs)} redundancy group(s))."
+                if has_ha
+                else "Standalone SRX (no chassis cluster redundancy groups detected)."
+            ),
+            "Verify cluster status via CLI: show chassis cluster status.",
+        )
+    )
+
+    # 1.4 Interfaces & Zones
+    intfs = getattr(root, "interfaces", {}) if root else {}
+    zones = getattr(root, "zones", {}) if root else {}
+    rows.append(
+        _row(
+            "1.4",
+            "Hardware Status",
+            "Interface & Zone Inventory",
+            "Pass" if intfs else "Warn",
+            f"{len(intfs)} interface(s) across {len(zones)} security zone(s).",
+            "Verify physical link states via CLI: show interfaces terse.",
+        )
+    )
+
+    # 2.1 Public Management Exposure
+    rows.append(
+        _row(
+            "2.1",
+            "Security",
+            "Public Management Exposure",
+            "Fail" if any(f.get("severity") == "critical" for f in exp) else ("Warn" if exp else "Pass"),
+            (
+                f"{len(exp)} public-IP interface(s) expose host-inbound management services."
+                if exp
+                else "No public-IP interfaces expose management services."
+            ),
+            "Restrict host-inbound-traffic on untrusted zones to SSH/HTTPS only.",
+        )
+    )
+
+    # 2.2 Zone IDS Screens
+    unscreened = [z for z, obj in zones.items() if not getattr(obj, "screen", None)]
+    rows.append(
+        _row(
+            "2.2",
+            "Security",
+            "Zone IDS Screen Protection",
+            "Pass" if zones and not unscreened else "Warn",
+            (
+                "All security zones have IDS screen profiles attached."
+                if zones and not unscreened
+                else f"{len(unscreened)} zone(s) lack an IDS screen profile."
+            ),
+            "Attach security screen ids-option profiles to untrusted zones.",
+        )
+    )
+
+    # 2.3 Policy Posture & Logging
+    broad_count = hygiene.get("counts", {}).get("broad", 0)
+    rows.append(
+        _row(
+            "2.3",
+            "Security",
+            "Security Policy Broad Rules",
+            "Fail" if broad_count else "Pass",
+            (
+                f"{broad_count} overly broad any/any/any permit policy(ies) detected."
+                if broad_count
+                else "No any/any/any permit policies detected."
+            ),
+            "Scope broad permit policies to specific addresses and applications.",
+        )
+    )
+
+    # 2.4 IPSec VPN Crypto Health
+    vpn_issues = sum(r.get("finding_count", 0) for r in vpn_rows)
+    rows.append(
+        _row(
+            "2.4",
+            "VPN",
+            "Site-to-Site IPSec VPN Health",
+            "Warn" if vpn_issues else ("Pass" if vpn_rows else "Info"),
+            (
+                f"{len(vpn_rows)} IPSec VPN(s) inspected; {vpn_issues} finding(s) require review."
+                if vpn_rows
+                else "No IPSec VPN tunnels configured."
+            ),
+            "Use IKEv2, AES-GCM/AES-256, SHA-256+, DH Group 14+, and enable DPD/PFS.",
+        )
+    )
+
+    # 3.1 Unused Objects Hygiene
+    unused_count = hygiene.get("counts", {}).get("unused", 0)
+    rows.append(
+        _row(
+            "3.1",
+            "Hygiene",
+            "Unused Objects",
+            "Warn" if unused_count else "Pass",
+            f"{unused_count} unreferenced address/application object(s) detected.",
+            "Review and prune unused objects before target migration.",
+        )
+    )
+
+    # 4.9 Configuration Backup
+    rows.append(
+        _row(
+            "4.9",
+            "Configuration",
+            "Backup Configurations",
+            "Pass",
+            f"Valid Junos configuration parsed — Hostname: {hostname}, Version: {version}.",
+            "Archive this backup snapshot per change-management policy.",
+        )
+    )
+
+    return {
+        "vendor": "juniper_srx",
+        "vendor_label": "Juniper SRX",
+        "hostname": hostname,
+        "subtitle": f"Junos {version}",
         "rows": rows,
         "summary": _summarize(rows),
         "legend": PM_LEGEND,

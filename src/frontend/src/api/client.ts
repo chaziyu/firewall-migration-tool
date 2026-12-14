@@ -19,6 +19,7 @@ export class RequestError extends Error {
 
 const MAX_429_RETRIES = 2
 const MAX_RETRY_DELAY_MS = 3000
+const inFlightJsonRequests = new Map<string, Promise<unknown>>()
 
 function sleepWithSignal(ms: number, signal?: AbortSignal | null): Promise<void> {
   if (ms <= 0) return Promise.resolve()
@@ -93,6 +94,27 @@ export async function postJson<T>(path: string, payload: unknown, signal?: Abort
     throw new RequestError(data, response.status)
   }
   return data as T
+}
+
+/** Share an identical, idempotent JSON request while it is in flight. */
+export function postJsonDeduplicated<T>(
+  path: string,
+  payload: unknown,
+  dedupeKey: string,
+  signal?: AbortSignal,
+): Promise<T> {
+  if (signal) return postJson<T>(path, payload, signal)
+  const key = `${path}\0${dedupeKey}`
+  const existing = inFlightJsonRequests.get(key)
+  if (existing) return existing as Promise<T>
+
+  const pending = postJson<T>(path, payload)
+  inFlightJsonRequests.set(key, pending)
+  const cleanup = () => {
+    if (inFlightJsonRequests.get(key) === pending) inFlightJsonRequests.delete(key)
+  }
+  void pending.then(cleanup, cleanup)
+  return pending
 }
 
 export async function postBlob(path: string, payload: unknown, options: {

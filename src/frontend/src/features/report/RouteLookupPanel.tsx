@@ -17,6 +17,7 @@ export function RouteLookupPanel({
   sections: ReportRow
 }) {
   const isFortiGate = vendor === 'fortigate'
+  const isCiscoAsa = vendor === 'cisco_asa'
   const isJuniper = vendor === 'juniper_srx'
   const options = useMemo(() => extractSimulatorOptions(sections), [sections])
 
@@ -76,7 +77,7 @@ export function RouteLookupPanel({
           </label>
         )}
 
-        {!isFortiGate && !isJuniper && (
+        {!isFortiGate && !isJuniper && !isCiscoAsa && (
           <label className="fw-sim-field">
             <span>Virtual / Logical Router</span>
             <select value={virtualRouter} onChange={(e) => setVirtualRouter(e.target.value)}>
@@ -177,7 +178,7 @@ export function RouteLookupPanel({
         <DataTable
           rows={candidates}
           columns={[
-            { key: 'vdom', label: isFortiGate ? 'VDOM' : 'Router', widthPx: 90, widthKind: 'short', mono: true, cellText: (cand) => String(cand.vdom ?? cand.virtual_router ?? '-') },
+            { key: 'vdom', label: isFortiGate ? 'VDOM' : isCiscoAsa ? 'Context' : 'Router', widthPx: 90, widthKind: 'short', mono: true, cellText: (cand) => String(cand.vdom ?? cand.context ?? cand.virtual_router ?? '-') },
             { key: 'type', label: 'Type', widthPx: 72, widthKind: 'short', cellText: (cand) => cand.type },
             { key: 'destination', label: 'Destination', widthPx: 130, mono: true, cellText: (cand) => cand.destination },
             { key: 'prefix_len', label: 'Prefix', widthPx: 60, widthKind: 'short', mono: true, cellText: (cand) => `/${cand.prefix_len}` },

@@ -861,10 +861,18 @@ def test_lazy_wsgi_registers_authenticated_bounded_one_time_export_stream(tmp_pa
 
 
 @pytest.mark.parametrize("browser_mode", [False, True])
-def test_desktop_server_emits_ready_and_serves_static_index(tmp_path: Path, browser_mode: bool) -> None:
+@pytest.mark.parametrize("server_backend", ["wsgiref", "waitress"])
+def test_desktop_server_emits_ready_and_serves_static_index(
+    tmp_path: Path,
+    browser_mode: bool,
+    server_backend: str,
+) -> None:
+    import http.client
+    import json
     import os
     import subprocess
     import urllib.error
+    import urllib.parse
     import urllib.request
 
     dist_dir = tmp_path / "frontend_dist"
@@ -875,6 +883,8 @@ def test_desktop_server_emits_ready_and_serves_static_index(tmp_path: Path, brow
     env = os.environ.copy()
     env["FWMIGRATE_FRONTEND_DIST_DIR"] = str(dist_dir)
     env["FWMIGRATE_WEB_MODE"] = "local"
+    env["FWMIGRATE_DESKTOP_HTTP_SERVER"] = server_backend
+    env["FWMIGRATE_DESKTOP_HTTP_THREADS"] = "2"
     env["PYTHONPATH"] = str(repo_root / "src") + os.pathsep + str(repo_root)
     desktop_token = "a" * 64
     env["FWMIGRATE_DESKTOP_TOKEN"] = desktop_token
@@ -906,12 +916,51 @@ def test_desktop_server_emits_ready_and_serves_static_index(tmp_path: Path, brow
                         urllib.request.urlopen(request, timeout=5)
                     assert error.value.code == 403
                     error.value.close()
-        with urllib.request.urlopen(urllib.request.Request(url, headers=headers), timeout=5) as resp:
-            assert resp.status == 200
-            assert "desktop-ok" in resp.read().decode("utf-8")
-        request = urllib.request.Request(url + "api/capabilities", headers=headers)
-        with urllib.request.urlopen(request, timeout=5) as resp:
-            assert resp.status == 200
+        parsed = urllib.parse.urlsplit(url)
+        class CountingHTTPConnection(http.client.HTTPConnection):
+            connect_count = 0
+
+            def connect(self) -> None:
+                self.connect_count += 1
+                super().connect()
+
+        connection = CountingHTTPConnection(parsed.hostname, parsed.port, timeout=5)
+        expected_http_version = 11 if server_backend == "waitress" else 10
+        try:
+            connection.request("GET", "/", headers=headers)
+            static_response = connection.getresponse()
+            assert static_response.status == 200
+            assert static_response.version == expected_http_version
+            assert "desktop-ok" in static_response.read().decode("utf-8")
+
+            connection.request("GET", "/api/capabilities", headers=headers)
+            capabilities_response = connection.getresponse()
+            assert capabilities_response.status == 200
+            assert capabilities_response.version == expected_http_version
+            assert b"live_device_access" in capabilities_response.read()
+
+            transfer_payload = bytes(index % 251 for index in range(2 * 1024 * 1024))
+            origin = f"http://{parsed.netloc}"
+            connection.request(
+                "POST",
+                "/_desktop_transfer/register",
+                body=transfer_payload,
+                headers={**headers, "Origin": origin, "Content-Type": "application/octet-stream"},
+            )
+            register_response = connection.getresponse()
+            assert register_response.status == 201
+            transfer_token = json.loads(register_response.read())["token"]
+
+            connection.request("GET", f"/_desktop_transfer/{transfer_token}", headers=headers)
+            transfer_response = connection.getresponse()
+            assert transfer_response.status == 200
+            assert transfer_response.read() == transfer_payload
+
+            connection.request("GET", f"/_desktop_transfer/{transfer_token}", headers=headers)
+            assert connection.getresponse().status == 404
+            assert connection.connect_count == (1 if server_backend == "waitress" else 5)
+        finally:
+            connection.close()
     finally:
         if proc.stdin is not None:
             proc.stdin.close()

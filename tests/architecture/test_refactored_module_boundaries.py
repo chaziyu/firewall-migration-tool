@@ -1,0 +1,110 @@
+"""Architecture boundary tests for Phase 1-2 refactored modules."""
+
+from __future__ import annotations
+
+import ast
+import importlib.util
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+SRC_ROOT = ROOT / "src"
+SCRIPTS_ROOT = ROOT / "scripts"
+
+
+def _iter_imported_modules(path: Path, package_name: str = "") -> set[str]:
+    tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
+    imported: set[str] = set()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            for alias in node.names:
+                imported.add(alias.name)
+        elif isinstance(node, ast.ImportFrom):
+            if node.level == 0:
+                if node.module:
+                    imported.add(node.module)
+            elif package_name:
+                target = "." * node.level + (node.module or "")
+                try:
+                    imported.add(importlib.util.resolve_name(target, package_name))
+                except ImportError:
+                    pass
+    return imported
+
+
+def _package_name_for(path: Path, root: Path) -> str:
+    rel = path.relative_to(root).with_suffix("")
+    parts = list(rel.parts)
+    if parts[-1] == "__init__":
+        parts = parts[:-1]
+    else:
+        parts = parts[:-1]
+    return ".".join(parts)
+
+
+def test_desktop_server_and_runtime_do_not_import_legacy_gui():
+    targets = [SCRIPTS_ROOT / "desktop_server.py", *sorted((SCRIPTS_ROOT / "desktop_runtime").glob("*.py"))]
+    assert targets, "Expected scripts/desktop_runtime/*.py modules to exist"
+    forbidden = ("desktop_launcher", "webview")
+    violations: list[str] = []
+    for path in targets:
+        assert path.exists(), f"Missing desktop runtime file: {path}"
+        pkg = _package_name_for(path, SCRIPTS_ROOT) if path.parent != SCRIPTS_ROOT else ""
+        for mod in _iter_imported_modules(path, pkg):
+            if any(mod == name or mod.startswith(f"{name}.") for name in forbidden):
+                violations.append(f"{path.relative_to(ROOT)} imports {mod}")
+    assert not violations, f"Desktop runtime must stay decoupled from legacy GUI: {violations}"
+
+
+def test_decomposed_native_launcher_directories_exist():
+    native_root = SCRIPTS_ROOT / "native_launcher"
+    expected = [
+        native_root / "main.cpp",
+        native_root / "app_context.h",
+        native_root / "update_helper.cpp",
+        native_root / "utilities",
+        native_root / "diagnostics",
+        native_root / "tasks",
+        native_root / "http",
+        native_root / "file_transfer",
+        native_root / "backend_process",
+        native_root / "updater" / "updater_context.h",
+        native_root / "webview",
+        native_root / "bridge",
+        native_root / "window",
+    ]
+    missing = [str(p.relative_to(ROOT)) for p in expected if not p.exists()]
+    assert not missing, f"Missing native launcher decomposed paths: {missing}"
+
+
+def test_decomposed_backend_packages_exist_and_respect_layer_boundaries():
+    packages = [
+        "fwmigrate/vendors/fortigate/export/excel_rows",
+        "fwmigrate/vendors/palo_alto/export/excel_rows",
+        "fwmigrate/vendors/fortigate/web_report",
+        "fwmigrate/vendors/fortigate/section_registry",
+        "fwmigrate/vendors/fortigate/model/selected_sections",
+        "fwmigrate/vendors/palo_alto/schema_registry",
+        "fwmigrate/vendors/fortigate/extraction/selected_sections",
+        "fwmigrate/vendors/palo_alto/extraction/extended",
+        "fwmigrate/vendors/cisco_asa/parser_mpf",
+        "fwmigrate/vendors/cisco_asa/parser_handlers",
+        "fwmigrate/vendors/fortigate/relationships/references",
+        "fwmigrate/vendors/palo_alto/relationships/references",
+        "fwmigrate/vendors/palo_alto/source_accounting",
+        "fwmigrate/vendors/cisco_ftd/derived",
+        "fwmigrate/vendors/cisco_asa/evaluators/vpn_handlers",
+        "fwmigrate/collection/checkpoint",
+    ]
+    forbidden_prefixes = ("fwmigrate.conversion", "fwmigrate.web_api", "fwmigrate.web_support")
+    violations: list[str] = []
+    for rel_pkg in packages:
+        pkg_dir = SRC_ROOT / rel_pkg
+        assert (pkg_dir / "__init__.py").is_file(), f"Missing decomposed package __init__.py: {rel_pkg}"
+        py_files = sorted(pkg_dir.glob("*.py"))
+        assert len(py_files) >= 2, f"Expected decomposed modules in {rel_pkg}"
+        for path in py_files:
+            pkg = _package_name_for(path, SRC_ROOT)
+            for mod in _iter_imported_modules(path, pkg):
+                if any(mod == prefix or mod.startswith(f"{prefix}.") for prefix in forbidden_prefixes):
+                    violations.append(f"{path.relative_to(ROOT)} imports {mod}")
+    assert not violations, f"Disallowed cross-layer imports in decomposed packages: {violations}"

@@ -4,9 +4,13 @@ import json
 
 from fwmigrate.extraction.sanitize import sanitize_raw_text, sanitize_source_attributes
 
+from fwmigrate.collection.cisco_ftd.fdm.transport import FDM_NATIVE_EXPORT_FORMAT
+from fwmigrate.collection.snapshot import FORMAT as SNAPSHOT_FORMAT
+
 from .fmc.fmc_adapter import FMC_BUNDLE_FORMAT
 from .fdm.fdm_adapter import FDM_BUNDLE_FORMAT
 from .cli.section_scanner import scan_cisco_ftd_sections
+from .ingestion.detector import is_fmc_bundle_payload, is_fmc_snapshot_payload
 
 
 def _sanitize_text_values(value):
@@ -33,6 +37,13 @@ class CiscoFTDCollectedSourceSanitizer:
             return sanitize_raw_text(source_text)
         if not isinstance(data, dict):
             raise ValueError("The vendor source must be a JSON object.")
-        if data.get("format") not in {FMC_BUNDLE_FORMAT, FDM_BUNDLE_FORMAT}:
+        if data.get("format") == SNAPSHOT_FORMAT:
+            if not is_fmc_snapshot_payload(data):
+                raise ValueError("Unsupported snapshot vendor.")
+            from fwmigrate.collection.snapshot import parse_snapshot
+
+            collected = parse_snapshot(text.encode("utf-8"))
+            return json.dumps({**data, "source_text": collected.source_text})
+        if data.get("format") not in {FMC_BUNDLE_FORMAT, FDM_BUNDLE_FORMAT, FDM_NATIVE_EXPORT_FORMAT} and not is_fmc_bundle_payload(data):
             raise ValueError("Unsupported vendor source format.")
         return json.dumps(_sanitize_text_values(sanitize_source_attributes(data)))

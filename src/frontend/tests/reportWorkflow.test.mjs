@@ -454,8 +454,9 @@ test('Excel controls explain vendor evidence and retain progress and disabled st
 
 test('live collection snapshot is retained as report evidence for immediate Excel export', () => {
   const source = readFileSync(new URL('../src/features/source/SourceConfiguration.tsx', import.meta.url), 'utf8')
-  assert.match(source, /rememberSourceDigest\(evidence, result\.preview\.source_digest\)/)
-  assert.match(source, /setPreview\(\{ \.\.\.result\.preview, source_evidence: evidence, vendor: resolvedVendor, acquisition: 'Live collection' \}\)/)
+  assert.match(source, /const preview = result\.preview\s+if \(!preview\) return/)
+  assert.match(source, /rememberSourceDigest\(evidence, preview\.source_digest\)/)
+  assert.match(source, /setPreview\(\{ \.\.\.preview, source_evidence: evidence, vendor: resolvedVendor, acquisition: 'Live collection' \}\)/)
 })
 
 test('report table observes its viewport and keeps row details', () => {

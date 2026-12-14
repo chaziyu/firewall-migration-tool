@@ -101,6 +101,70 @@ def search_juniper_where_used(analysis: Any, query_text: str) -> dict[str, Any]:
                                     "application-set" if member in app_set.source_attributes.get("nested_application_sets", ())
                                     else "application"))
 
+        for zone_name in context.zones:
+            if match := _query_match(query, zone_name):
+                object_names.setdefault((scope, "security-zone"), set()).add(zone_name)
+                address_rows.append({"kind": "Security Zone", "name": zone_name, "scope": scope,
+                                     "value": None, "match_reason": match, "identity": scope + ":" + zone_name})
+
+        for intf_name, intf in context.interfaces.items():
+            if match := _query_match(query, intf_name):
+                object_names.setdefault((scope, "interface"), set()).add(intf_name)
+                address_rows.append({"kind": "Interface", "name": intf_name, "scope": scope,
+                                     "value": None, "match_reason": match, "identity": scope + ":" + intf_name})
+            for unit_id, unit in (getattr(intf, "units", None) or {}).items():
+                unit_name = f"{intf_name}.{unit_id}"
+                unit_ips = [
+                    str(val)
+                    for addr in (getattr(unit, "addresses", None) or ())
+                    if (val := getattr(addr, "address", None) or getattr(addr, "cidr", None))
+                ]
+                reasons = [f"name: {m}" for m in [_query_match(query, unit_name)] if m]
+                reasons.extend(f"ip: {m}" for ip in unit_ips if (m := _query_match(query, ip)))
+                if reasons:
+                    object_names.setdefault((scope, "interface"), set()).add(unit_name)
+                    address_rows.append({"kind": "Interface Unit", "name": unit_name, "scope": scope,
+                                         "value": ", ".join(unit_ips) or None,
+                                         "match_reason": "; ".join(dict.fromkeys(reasons)),
+                                         "identity": scope + ":" + unit_name})
+
+        if context.nat:
+            for pool_kind, pools in (("Source NAT Pool", context.nat.source_pools),
+                                     ("Destination NAT Pool", context.nat.destination_pools)):
+                for pool_name, pool in (pools or {}).items():
+                    pool_ips = [str(ip) for ip in (getattr(pool, "addresses", ()) or ())]
+                    reasons = [f"name: {m}" for m in [_query_match(query, pool_name)] if m]
+                    reasons.extend(f"address: {m}" for ip in pool_ips if (m := _query_match(query, ip)))
+                    if reasons:
+                        object_names.setdefault((scope, "nat-pool"), set()).add(pool_name)
+                        address_rows.append({"kind": pool_kind, "name": pool_name, "scope": scope,
+                                             "value": ", ".join(pool_ips) or None,
+                                             "match_reason": "; ".join(dict.fromkeys(reasons)),
+                                             "identity": scope + ":" + pool_name})
+
+        for ri_name in (context.routing_instances or {}):
+            if match := _query_match(query, ri_name):
+                object_names.setdefault((scope, "routing-instance"), set()).add(ri_name)
+                address_rows.append({"kind": "Routing Instance", "name": ri_name, "scope": scope,
+                                     "value": None, "match_reason": match, "identity": scope + ":" + ri_name})
+
+        if context.vpn:
+            for gw_name, gw in (context.vpn.ike_gateways or {}).items():
+                reasons = [f"name: {m}" for m in [_query_match(query, gw_name)] if m]
+                if gw.address and (m := _query_match(query, gw.address)):
+                    reasons.append(f"address: {m}")
+                if reasons:
+                    object_names.setdefault((scope, "ike-gateway"), set()).add(gw_name)
+                    address_rows.append({"kind": "IKE Gateway", "name": gw_name, "scope": scope,
+                                         "value": gw.address, "match_reason": "; ".join(dict.fromkeys(reasons)),
+                                         "identity": scope + ":" + gw_name})
+            for vpn_name, vpn in (context.vpn.ipsec_vpns or {}).items():
+                if match := _query_match(query, vpn_name):
+                    object_names.setdefault((scope, "ipsec-vpn"), set()).add(vpn_name)
+                    address_rows.append({"kind": "IPSec VPN", "name": vpn_name, "scope": scope,
+                                         "value": vpn.bind_interface, "match_reason": match,
+                                         "identity": scope + ":" + vpn_name})
+
     # Expand address/application set usage upward by membership. The visited
     # identity includes context and type, so cycles terminate without leakage.
     changed = True

@@ -87,8 +87,14 @@ def validate_juniper_config(config: Any, derived: JuniperDerivedViews) -> Junipe
     for item in derived.inheritance_view.get("issues", ()):
         status = str(item.get("status", "INHERITANCE_REVIEW")).upper()
         context_type, context_name = _context_parts(item.get("context"))
+        is_cluster_macro = status == "CLUSTER_DYNAMIC_GROUP"
         issues.append(JuniperValidationIssue(
-            severity="error", category="inheritance", message=status.replace("_", " ").title(),
+            severity="warning" if is_cluster_macro else "error", category="inheritance",
+            message=(
+                "Dynamic chassis-cluster group '${node}' resolves to node0/node1 at runtime"
+                if is_cluster_macro
+                else status.replace("_", " ").title()
+            ),
             context=item.get("context"), object_name=" ".join(item.get("target_path") or ()),
             code=status, context_type=context_type, context_name=context_name,
             source_path=" ".join(item.get("target_path") or ()), object_type="configuration-group",

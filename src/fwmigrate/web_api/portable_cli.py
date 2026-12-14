@@ -11,9 +11,6 @@ import re
 from flask import current_app, has_app_context, jsonify, request
 from werkzeug.exceptions import HTTPException
 
-from fwmigrate.vendors.fortigate.parser import ParserError
-from fwmigrate.vendors.fortigate.portable_cli import build_fortigate_portable_cli
-from fwmigrate.vendors.fortigate.tokenizer import TokenizerError
 from fwmigrate.web_support.public_errors import safe_validation_message
 from fwmigrate.web_support.reporting import ConfigurationDecodeError, SourceSizeError, _parse_bool
 from fwmigrate.web_support.request_source import (
@@ -24,6 +21,21 @@ from fwmigrate.web_support.request_source import (
 
 _LOGGER = logging.getLogger(__name__)
 _DIGEST_RE = re.compile(r"^[0-9a-f]{64}$")
+
+
+class _PortableCliParseError(ValueError):
+    """Keep parser-specific imports out of web startup while preserving 400 responses."""
+
+
+def _build_fortigate_portable_cli(*args, **kwargs):
+    from fwmigrate.vendors.fortigate.parser import ParserError
+    from fwmigrate.vendors.fortigate.portable_cli import build_fortigate_portable_cli
+    from fwmigrate.vendors.fortigate.tokenizer import TokenizerError
+
+    try:
+        return build_fortigate_portable_cli(*args, **kwargs)
+    except (ParserError, TokenizerError) as exc:
+        raise _PortableCliParseError(str(exc)) from exc
 
 
 def _output_filename(original_name: str) -> str:
@@ -125,7 +137,7 @@ def register_portable_cli_routes(app) -> None:
             if stripped.startswith("<"):
                 raise ValueError("Portable CLI currently supports FortiGate (.conf / .cfg / .txt) only.")
 
-            result = build_fortigate_portable_cli(
+            result = _build_fortigate_portable_cli(
                 source_text,
                 categories=categories,
                 secret_mode=secret_mode,
@@ -143,7 +155,7 @@ def register_portable_cli_routes(app) -> None:
             return jsonify({"success": False, "error": "Configuration file is not valid UTF-8."}), 400
         except (SourceSizeError, SourceCacheExpiredError):
             raise
-        except (ValueError, ParserError, TokenizerError) as exc:
+        except ValueError as exc:
             return jsonify({"success": False, "error": safe_validation_message(exc, "Invalid FortiGate configuration")}), 400
         except HTTPException:
             raise

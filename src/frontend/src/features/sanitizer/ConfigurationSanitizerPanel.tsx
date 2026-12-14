@@ -43,7 +43,7 @@ export function ConfigurationSanitizerPanel({
   onBack?: () => void
 }) {
   const hasLoaded = Boolean(
-    sourceEvidence && (vendor === 'fortigate' || vendor === 'palo_alto'),
+    sourceEvidence && (vendor === 'fortigate' || vendor === 'palo_alto' || vendor === 'cisco_asa'),
   )
   const [sourceChoice, setSourceChoice] = useState<'loaded' | 'upload'>(hasLoaded ? 'loaded' : 'upload')
   const [uploadFile, setUploadFile] = useState<File | null>(null)
@@ -70,7 +70,7 @@ export function ConfigurationSanitizerPanel({
     }
 
     if (effectiveSourceChoice === 'upload' && !uploadFile) {
-      setError('Choose a FortiGate (.conf, .txt) or Palo Alto (.xml) configuration file first.')
+      setError('Choose a FortiGate (.conf, .txt), Cisco ASA (.cfg, .conf, .txt), or Palo Alto (.xml) configuration file first.')
       return
     }
 
@@ -181,7 +181,7 @@ export function ConfigurationSanitizerPanel({
           file={uploadFile}
           onChange={setUploadFile}
           title="Drop a configuration file here"
-          helpText="Supports FortiGate (.conf, .cfg, .txt) and Palo Alto PAN-OS (.xml) · Processed in memory only"
+          helpText="Supports FortiGate (.conf, .cfg, .txt), Cisco ASA (.cfg, .conf, .txt), and Palo Alto PAN-OS (.xml) · Processed in memory only"
         />
       )}
 

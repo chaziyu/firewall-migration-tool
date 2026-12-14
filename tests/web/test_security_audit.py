@@ -259,7 +259,7 @@ def test_diagnostics_endpoints_enforce_security_boundaries_and_csp():
     audit_resp = public_client.post("/api/source/audit", json=payload)
     assert audit_resp.status_code == 200
     assert audit_resp.get_json()["success"] is True
-    assert public_client.post("/api/source/audit", json={"source_vendor": "cisco_asa", "source": {"vendor": "cisco_asa", "source_text": ""}}).status_code == 400
+    assert public_client.post("/api/source/audit", json={"source_vendor": "checkpoint", "source": {"vendor": "checkpoint", "source_text": ""}}).status_code == 400
 
     # Live exposure probe fails closed in public mode, non-loopback local mode, and passes with local loopback.
     assert public_client.post("/api/source/exposure-probe", json=payload).status_code == 403
