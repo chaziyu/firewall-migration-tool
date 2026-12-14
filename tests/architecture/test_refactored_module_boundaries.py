@@ -160,3 +160,39 @@ def test_phase7f_naming_and_init_facades():
         reg_file = pkg / "registry.py"
         assert reg_file.is_file(), f"Missing registry module in {pkg.relative_to(ROOT)}"
         assert init_file.stat().st_size <= 2048, f"Oversized __init__.py facade: {init_file.relative_to(ROOT)}"
+
+
+def test_phase7g_scripts_and_docs_organization():
+    expected_scripts = [
+        SCRIPTS_ROOT / "desktop_launcher.py",
+        SCRIPTS_ROOT / "desktop_server.py",
+        SCRIPTS_ROOT / "desktop_version.py",
+        SCRIPTS_ROOT / "build" / "build_native_exts.py",
+        SCRIPTS_ROOT / "build" / "build_nuitka_modules.py",
+        SCRIPTS_ROOT / "build" / "verify_native_runtime.py",
+        SCRIPTS_ROOT / "benchmarks" / "benchmark_excel_exports.py",
+        SCRIPTS_ROOT / "audits" / "audit_juniper_coverage.py",
+        SCRIPTS_ROOT / "release" / "sign_release_manifest.py",
+        SCRIPTS_ROOT / "acceptance" / "docker_image_smoke.py",
+        SCRIPTS_ROOT / "acceptance" / "run_native_manifest_acceptance.py",
+        SCRIPTS_ROOT / "acceptance" / "validate_desktop_acceptance_evidence.py",
+    ]
+    missing_scripts = [str(p.relative_to(ROOT)) for p in expected_scripts if not p.is_file()]
+    assert not missing_scripts, f"Missing organized scripts: {missing_scripts}"
+
+    docs_root = ROOT / "docs"
+    assert not (ROOT / "documentation").exists(), "Legacy documentation/ directory should be merged into docs/"
+    expected_docs = [
+        docs_root / "architecture" / "backend.md",
+        docs_root / "architecture" / "frontend.md",
+        docs_root / "architecture" / "desktop.md",
+        docs_root / "architecture" / "session_cache.md",
+        docs_root / "architecture" / "migration_pipeline.md",
+        docs_root / "development" / "README.md",
+        docs_root / "deployment" / "README.md",
+        docs_root / "testing" / "README.md",
+        docs_root / "references" / "semantic" / "address_semantics.md",
+        docs_root / "references" / "vendor" / "FortiGate Selected CLI References.md",
+    ]
+    missing_docs = [str(p.relative_to(ROOT)) for p in expected_docs if not p.is_file()]
+    assert not missing_docs, f"Missing organized docs: {missing_docs}"

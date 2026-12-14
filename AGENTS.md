@@ -27,7 +27,7 @@
 
 ## Vendor & Frontend Rules
 
-- **Semantic authority**: `documentation/official-cli-references-selected version/`.
+- **Semantic authority**: `docs/references/vendor/`.
 - **Source inputs**: FortiGate = `.conf`/`.cfg` only; PAN-OS = XML only (TSF Explorer = `.tgz`/`.zip`).
 - **Frontend styling**: Follow `src/frontend/STYLE_GUIDE.md` (design tokens only; no new styles in `App.css`).
 - **Modern Web Guidance**: For HTML, CSS, and client-side behavior in `src/frontend/`, follow [the project skill](.agents/skills/modern-web-guidance/SKILL.md) from [GoogleChrome/modern-web-guidance](https://github.com/GoogleChrome/modern-web-guidance). Search and retrieve relevant guides before implementation. Use generic queries without project or customer data and pass `--telemetry=false`. Check browser and desktop WebView2 compatibility, including fallbacks, while preserving the styling and presentation-only rules above.

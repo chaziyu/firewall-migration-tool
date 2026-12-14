@@ -27,13 +27,10 @@ from cryptography.hazmat.primitives import hashes
 from cryptography.hazmat.primitives.asymmetric import padding, rsa
 
 
-if __package__:
-    from .desktop_version import write_header
-else:
-    from desktop_version import write_header
-
-
-ROOT = Path(__file__).resolve().parents[1]
+ROOT = Path(__file__).resolve().parents[2]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+from scripts.desktop_version import write_header
 VERIFY_SOURCE = ROOT / "tests/scripts/verify_release_manifest.cpp"
 SIGNATURE_HEADER = ROOT / "scripts/native_launcher/update_manifest_signature.h"
 WEBVIEW2_INCLUDE = ROOT / ".tools/webview2/build/native/include"

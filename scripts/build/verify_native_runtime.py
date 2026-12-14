@@ -11,9 +11,9 @@ import sys
 from pathlib import Path
 from types import ModuleType
 
-ROOT = Path(__file__).resolve().parents[1]
+ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
-from scripts.build_native_exts import native_extension_modules
+from scripts.build.build_native_exts import native_extension_modules
 
 
 _REQUIRED_CALLABLES = {

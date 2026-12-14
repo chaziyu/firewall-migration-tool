@@ -70,12 +70,13 @@ cd firewall-migration-tool
 | **Cisco ASA** | FortiGate (`.conf`), Palo Alto PAN-OS (`.set`), Cisco FTD (`.json` / `.sh` / `.txt`) |
 | **Check Point R81** | Palo Alto PAN-OS (`.set`), FortiGate (`.conf`) |
 
-All pairs produce offline, reviewed exports only (`deployment_available=False`). See the [Migration Support Matrix](documentation/migration-support-matrix.md) for target baselines, converted scope, blockers, and apply steps.
+All pairs produce offline, reviewed exports only (`deployment_available=False`). See [`docs/architecture/migration_pipeline.md`](docs/architecture/migration_pipeline.md) and [`src/fwmigrate/conversion/README.md`](src/fwmigrate/conversion/README.md) for architecture, pair capabilities, and artifact rules.
 
 ---
 
 ## Documentation & Development
 
-- **Migration capabilities & limits**: [`documentation/migration-support-matrix.md`](documentation/migration-support-matrix.md)
+- **Architecture & reference docs**: [`docs/architecture/backend.md`](docs/architecture/backend.md), [`docs/architecture/frontend.md`](docs/architecture/frontend.md), [`docs/architecture/desktop.md`](docs/architecture/desktop.md), and [`docs/references/vendor/`](docs/references/vendor/)
+- **Development, deployment & testing**: [`docs/development/README.md`](docs/development/README.md), [`docs/deployment/README.md`](docs/deployment/README.md), and [`docs/testing/README.md`](docs/testing/README.md)
 - **Environment & runtime configuration**: [`.env.example`](.env.example)
 - **Contributor rules & architecture boundaries**: [`AGENTS.md`](AGENTS.md) and [`src/fwmigrate/conversion/README.md`](src/fwmigrate/conversion/README.md)

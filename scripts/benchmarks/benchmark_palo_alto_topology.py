@@ -16,7 +16,7 @@ from fwmigrate.vendors.palo_alto.source_builder import build_panos_config
 from fwmigrate.vendors.palo_alto.source_report import PaloAltoSourceReporter
 
 
-ROOT = Path(__file__).resolve().parents[1]
+ROOT = Path(__file__).resolve().parents[2]
 DEFAULT_FIXTURES = (
     ROOT / "tests/fixtures/palo_alto/all_targets_explicit.xml",
     ROOT / "tests/fixtures/palo_alto/integrated_panorama.xml",

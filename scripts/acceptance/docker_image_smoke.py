@@ -18,7 +18,7 @@ from pathlib import Path
 from openpyxl import load_workbook
 
 
-ROOT = Path(__file__).resolve().parents[1]
+ROOT = Path(__file__).resolve().parents[2]
 IMAGE = "fwmigrate:ci-smoke"
 
 
@@ -47,7 +47,7 @@ def _assert_startup_rejects_missing_extension() -> None:
         "set -u; "
         "ext=$(find /opt/fwmigrate/lib/python3.14/site-packages/fwmigrate/tsf -name '_tsf_native*.so' -print -quit); "
         "test -n \"$ext\" || exit 90; mv \"$ext\" \"$ext.hidden\"; "
-        "python /opt/fwmigrate/scripts/verify_native_runtime.py --install-root /opt/fwmigrate/lib/python3.14/site-packages "
+        "python /opt/fwmigrate/scripts/build/verify_native_runtime.py --install-root /opt/fwmigrate/lib/python3.14/site-packages "
         ">/tmp/native-check.log 2>&1; status=$?; mv \"$ext.hidden\" \"$ext\"; "
         "cat /tmp/native-check.log; python -c \"assert 'Native runtime verification failed' in open('/tmp/native-check.log').read()\" "
         "&& test $status -ne 0"

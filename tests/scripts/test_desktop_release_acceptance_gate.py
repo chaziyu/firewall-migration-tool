@@ -4,7 +4,7 @@ import sys
 
 import yaml
 
-from scripts.validate_desktop_acceptance_evidence import REQUIRED_OUTCOMES, validate_evidence
+from scripts.acceptance.validate_desktop_acceptance_evidence import REQUIRED_OUTCOMES, validate_evidence
 
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -91,7 +91,7 @@ def test_acceptance_gate_fails_closed_for_skipped_failed_or_incomplete_results()
 
 
 def test_acceptance_gate_cli_fails_when_evidence_is_missing(tmp_path: Path) -> None:
-    script = ROOT / "scripts/validate_desktop_acceptance_evidence.py"
+    script = ROOT / "scripts/acceptance/validate_desktop_acceptance_evidence.py"
     result = subprocess.run(
         [sys.executable, str(script), "--evidence-dir", str(tmp_path), "--step-outcome", "skipped"],
         capture_output=True, check=False, text=True,

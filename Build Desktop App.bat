@@ -173,7 +173,7 @@ if "%ISCC%"=="" (
 
 echo.
 echo Compiling optional native C++ Python extensions...
-"%PYTHON%" scripts\build_native_exts.py --obj-dir "%INSTALLER_BUILD%\native_exts"
+"%PYTHON%" scripts\build\build_native_exts.py --obj-dir "%INSTALLER_BUILD%\native_exts"
 if errorlevel 1 goto :failed
 
 echo.
@@ -193,7 +193,7 @@ xcopy /E /I /Q /Y "%~dp0src\frontend\dist\*" "%STAGE_DIR%\frontend_dist\" >nul
 if errorlevel 1 goto :failed
 
 echo Verifying packaged native extensions...
-"%PYTHON%" scripts\build_nuitka_modules.py --verify-native-only "%STAGE_DIR%\backend"
+"%PYTHON%" scripts\build\build_nuitka_modules.py --verify-native-only "%STAGE_DIR%\backend"
 if errorlevel 1 goto :failed
 
 echo.

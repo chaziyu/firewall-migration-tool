@@ -8,7 +8,7 @@ from openpyxl import load_workbook
 from fwmigrate.native_runtime import load_extension, native_status
 from fwmigrate.source_reporting import fast_xlsx
 from fwmigrate.source_reporting.excel_lifecycle import new_report_workbook, report_workbook, save_report_workbook
-from scripts.verify_native_runtime import verify_native_runtime
+from scripts.build.verify_native_runtime import verify_native_runtime
 
 
 def test_native_mode_off_skips_extension_import(monkeypatch):

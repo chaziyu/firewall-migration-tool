@@ -4,7 +4,7 @@ import json
 from fwmigrate.vendors.juniper_srx.source_analysis import extract_juniper_source
 from fwmigrate.vendors.juniper_srx.resolver import JuniperReferenceResolver
 
-from scripts.audit_juniper_coverage import audit_source, write_audit
+from scripts.audits.audit_juniper_coverage import audit_source, write_audit
 
 
 def test_coverage_audit_accounts_typed_source_only_and_unresolved_without_values(tmp_path):

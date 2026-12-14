@@ -1,0 +1,6 @@
+# Session Provenance and Analysis Cache
+
+- **Session authorization (`infrastructure/cache/session_store.py`)**: Binds authorized sessions (`session_id`, `vendor`, `source_digest`) with expiration (`is_authorized()`) and explicit revocation (`revoke()`).
+- **Shared immutable analysis cache (`infrastructure/cache/analysis_cache.py`)**: Keys immutable parsed analysis results by `(vendor, source_digest, analysis_options)` so semantically identical configurations can share read-only `VendorConfig` and `DerivedViews` safely without cross-session state mutation.
+- **Session provenance isolation (`application/source/session.py`)**: Keys source collection provenance by `(session_id, vendor, source_digest, evidence_id)` (`compute_evidence_identity`), preventing identical configuration text across different sessions or different collection attempts (`complete` vs `partial`, distinct filenames/evidence) from inheriting another session's collection provenance.
+- **Concurrent reset & TTL coordination**: `reset_session()` increments generation counters and coordinates cache revocation with session expiration; `application/migration/design.py` fails closed when required collection completeness metadata is absent.

@@ -196,17 +196,17 @@ if "%ISCC%"=="" (
 
 echo.
 echo Compiling native C++17 Python extensions...
-"%PYTHON%" scripts\build_native_exts.py --obj-dir "%INSTALLER_BUILD%\native_exts"
+"%PYTHON%" scripts\build\build_native_exts.py --obj-dir "%INSTALLER_BUILD%\native_exts"
 if errorlevel 1 goto :failed
 
 echo.
 echo Compiling Nuitka hot modules and staging mixed source tree...
-"%PYTHON%" scripts\build_nuitka_modules.py %NUITKA_CLEAN_FLAG% --build-root "%INSTALLER_BUILD%"
+"%PYTHON%" scripts\build\build_nuitka_modules.py %NUITKA_CLEAN_FLAG% --build-root "%INSTALLER_BUILD%"
 if errorlevel 1 goto :failed
 
 echo.
 echo Packaging hybrid Nuitka + PyInstaller backend ^(version %APP_VERSION%, mode %MODE%^)...
-"%PYTHON%" scripts\build_nuitka_modules.py --build-root "%INSTALLER_BUILD%" --run-pyinstaller -- --onedir %COMMON_PYINSTALLER_ARGS% scripts\desktop_server.py
+"%PYTHON%" scripts\build\build_nuitka_modules.py --build-root "%INSTALLER_BUILD%" --run-pyinstaller -- --onedir %COMMON_PYINSTALLER_ARGS% scripts\desktop_server.py
 if errorlevel 1 goto :failed
 
 echo.
@@ -222,7 +222,7 @@ if errorlevel 1 goto :failed
 
 echo.
 echo Verifying frozen backend loads compiled .pyd extensions...
-"%PYTHON%" scripts\build_nuitka_modules.py --verify-dist "%STAGE_DIR%\backend"
+"%PYTHON%" scripts\build\build_nuitka_modules.py --verify-dist "%STAGE_DIR%\backend"
 if errorlevel 1 goto :failed
 
 echo.

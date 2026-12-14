@@ -11,7 +11,7 @@
 
 ## Benchmark method
 
-Run `scripts/benchmark_juniper_semantics.py` with the repository `.venv` Python. The script measures analysis time, command evaluation time, deferred-preview time, JSON payload size, and traced Python peak memory. It runs the previous list-scan candidate and policy lookups, then the indexed lookups, on identical generated input. Each reported comparison used one untraced timing iteration and one separate `tracemalloc` memory pass. The results are directional measurements from this Windows development machine.
+Run `scripts/benchmarks/benchmark_juniper_semantics.py` with the repository `.venv` Python. The script measures analysis time, command evaluation time, deferred-preview time, JSON payload size, and traced Python peak memory. It runs the previous list-scan candidate and policy lookups, then the indexed lookups, on identical generated input. Each reported comparison used one untraced timing iteration and one separate `tracemalloc` memory pass. The results are directional measurements from this Windows development machine.
 
 The `prior-727KiB-hostname-synthetic` fixture reproduces the earlier synthetic workload dimensions: 744,448 bytes, 19,404 lines, and 9,741 repeated hostname assignments. No real 727 KB Juniper configuration was present in the supplied attachments or repository, so this does not establish performance on a device backup.
 

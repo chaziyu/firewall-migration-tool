@@ -3,8 +3,8 @@ from types import ModuleType
 
 import pytest
 
-from scripts.build_native_exts import ROOT, _EXTENSIONS, _build_fingerprint, _extension_output_path, native_extension_modules
-from scripts.verify_native_runtime import _validate_module
+from scripts.build.build_native_exts import ROOT, _EXTENSIONS, _build_fingerprint, _extension_output_path, native_extension_modules
+from scripts.build.verify_native_runtime import _validate_module
 
 
 def test_native_build_fingerprint_tracks_quoted_header_dependencies(tmp_path):

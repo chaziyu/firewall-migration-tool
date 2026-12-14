@@ -314,7 +314,7 @@ def _revision_label(root: Path) -> str:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--root", type=Path, default=Path(__file__).resolve().parents[1])
+    parser.add_argument("--root", type=Path, default=Path(__file__).resolve().parents[2])
     parser.add_argument("--compare-root", type=Path, help="baseline checkout; candidate is --root")
     parser.add_argument("--switch-counts", type=int, nargs="+", default=[0, 1, 10, 25, 50, 100, 250])
     parser.add_argument("--warmup", type=int, default=2)

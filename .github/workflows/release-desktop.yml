@@ -186,7 +186,7 @@ jobs:
           if errorlevel 1 exit /b 1
           where cl.exe || exit /b 1
           if not exist "%RUNNER_TEMP%\desktop-acceptance" mkdir "%RUNNER_TEMP%\desktop-acceptance"
-          uv run --python 3.14 python scripts\run_native_manifest_acceptance.py --evidence-dir "%RUNNER_TEMP%\desktop-acceptance"
+          uv run --python 3.14 python scripts\acceptance\run_native_manifest_acceptance.py --evidence-dir "%RUNNER_TEMP%\desktop-acceptance"
 
       - name: Upload packaged acceptance evidence
         if: always()
@@ -203,7 +203,7 @@ jobs:
         env:
           ACCEPTANCE_STEP_OUTCOME: ${{ steps.package-acceptance.outcome }}
         run: |
-          uv run --python 3.14 python scripts/validate_desktop_acceptance_evidence.py `
+          uv run --python 3.14 python scripts/acceptance/validate_desktop_acceptance_evidence.py `
             --evidence-dir "$env:RUNNER_TEMP\desktop-acceptance" `
             --step-outcome "$env:ACCEPTANCE_STEP_OUTCOME"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
@@ -227,7 +227,7 @@ jobs:
         shell: pwsh
         env:
           UPDATE_MANIFEST_PRIVATE_KEY_PEM: ${{ secrets.UPDATE_MANIFEST_PRIVATE_KEY_PEM_V2 }}
-        run: uv run --python 3.14 python scripts/sign_release_manifest.py
+        run: uv run --python 3.14 python scripts/release/sign_release_manifest.py
 
       - name: Verify signed manifest with the Windows updater
         shell: cmd

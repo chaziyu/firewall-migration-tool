@@ -435,7 +435,7 @@ def main() -> int:
     if args.output.exists():
         parser.error(f"output already exists; choose a new file to preserve it: {args.output}")
 
-    repo_root = Path(__file__).resolve().parents[1]
+    repo_root = Path(__file__).resolve().parents[2]
     server_cases: list[tuple[str, int | None]] = []
     if "wsgiref" in args.servers:
         server_cases.append(("wsgiref", None))

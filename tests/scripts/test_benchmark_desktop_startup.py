@@ -1,7 +1,7 @@
 import json
 from types import SimpleNamespace
 
-from scripts import benchmark_desktop_startup as benchmark
+from scripts.benchmarks import benchmark_desktop_startup as benchmark
 
 
 def test_benchmark_summary_reports_p50_and_p95() -> None:

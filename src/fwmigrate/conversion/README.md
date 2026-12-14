@@ -23,7 +23,7 @@ Palo Alto PAN-OS → Cisco FTD (reviewed offline FMC REST API request specificat
 
 These are partial, directional implementations producing **offline reviewed exports** (`deployment_available=False` across all pairs). FMC-managed Cisco FTD targets the bounded FMC REST API 7.7.0 request schemas; it does not execute requests or deploy to a device. FDM and FTD CLI/device output remain separate products.
 
-Use the [migration support matrix](../../../documentation/migration-support-matrix.md)
+Use the [migration pipeline overview](../../../docs/architecture/migration_pipeline.md) and [`docs/references/vendor/`](../../../docs/references/vendor/)
 for current versions, feature subsets, destination-comparison limits and manual
 activation requirements. `builtin.py` registers implemented planners and public
 workflow metadata; `/api/migration/pairs` exposes that metadata. This architecture
@@ -66,7 +66,7 @@ deterministic approval, application facade, and FortiOS renderer under
 `palo_alto_to_fortigate/`. It consumes the existing native PAN-OS analysis directly.
 It does not call the forward converter or construct a target source-model object.
 It has no live FortiGate deployment path.
-See [coverage and usage](../../../documentation/migration-support-matrix.md#palo-alto-pan-os-to-fortigate).
+See [`docs/architecture/migration_pipeline.md`](../../../docs/architecture/migration_pipeline.md) and `palo_alto_to_fortigate/`.
 
 The Check Point pair is owned by `fortigate_to_checkpoint/`. It emits only
 version-pinned Management API request templates and a separate reviewed Gaia
@@ -74,4 +74,4 @@ static-route file. UID dependencies are response bindings. Optional existing
 Management snapshots support exact object reuse by UID and cleanup-only Drop
 rulebase insertion. Management evidence does not verify Gaia routes. It has no
 live Management API client.
-See [Check Point coverage and usage](../../../documentation/migration-support-matrix.md#fortigate-to-check-point).
+See [`docs/architecture/migration_pipeline.md`](../../../docs/architecture/migration_pipeline.md) and `fortigate_to_checkpoint/`.

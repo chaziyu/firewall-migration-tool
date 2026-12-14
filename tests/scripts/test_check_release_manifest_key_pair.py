@@ -4,7 +4,7 @@ from pathlib import Path
 import subprocess
 import sys
 
-from scripts.check_release_manifest_key_pair import key_pair_matches
+from scripts.release.check_release_manifest_key_pair import key_pair_matches
 
 
 def private_pem(key: rsa.RSAPrivateKey) -> bytes:
@@ -39,7 +39,7 @@ def test_key_pair_cli_reads_private_key_from_stdin_without_echoing_it(tmp_path: 
     key = rsa.generate_private_key(public_exponent=65537, key_size=3072)
     header_path = tmp_path / "candidate-public.h"
     header_path.write_text(header(key), encoding="ascii")
-    script = Path(__file__).resolve().parents[2] / "scripts/check_release_manifest_key_pair.py"
+    script = Path(__file__).resolve().parents[2] / "scripts/release/check_release_manifest_key_pair.py"
 
     match = subprocess.run(
         [sys.executable, str(script), "--public-header", str(header_path)],

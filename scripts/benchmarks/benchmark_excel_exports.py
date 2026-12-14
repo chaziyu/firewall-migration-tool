@@ -82,7 +82,10 @@ def source_for(args):
     if args.input:
         return args.input.read_text(encoding='utf-8')
     if args.vendor == 'fortigate':
-        from benchmark_fortigate_fast_excel import make_source
+        if __package__:
+            from .benchmark_fortigate_fast_excel import make_source
+        else:
+            from benchmark_fortigate_fast_excel import make_source
         count = args.scale
         source = make_source(1000 * count, 500 * count, 500 * count, 2000 * count)
         extra = {
@@ -97,7 +100,7 @@ def source_for(args):
         if args.workload == 'synthetic':
             return make_palo_alto_source(args.scale)
         fixture = FIXTURES[args.vendor]
-        return (Path(__file__).resolve().parents[1] / 'tests/fixtures' / fixture).read_text(encoding='utf-8')
+        return (Path(__file__).resolve().parents[2] / 'tests/fixtures' / fixture).read_text(encoding='utf-8')
     if args.vendor == 'cisco_asa':
         return make_cisco_asa_source(args.scale)
     if args.vendor == 'cisco_ftd':

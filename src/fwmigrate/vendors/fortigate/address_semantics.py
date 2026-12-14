@@ -11,7 +11,7 @@ from ...analysis.objects.semantics import (
 )
 
 
-# The exact source versions covered by the CLI references in docs/references/address_semantics.md.
+# The exact source versions covered by the CLI references in docs/references/semantic/address_semantics.md.
 _DEFAULTS = {
     ("7.6.1", "ipv4"): ("ipmask", "FG-7.6.1-ADDRESS-TYPE-DEFAULT"),
     ("7.6.6", "ipv6"): ("ipprefix", "FG-7.6.6-ADDRESS6-TYPE-DEFAULT"),

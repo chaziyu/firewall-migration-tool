@@ -3,12 +3,12 @@ from pathlib import Path
 
 import pytest
 
-from scripts import benchmark_excel_exports as benchmark
+from scripts.benchmarks import benchmark_excel_exports as benchmark
 
 
 @pytest.mark.parametrize("vendor", tuple(benchmark.FIXTURES))
 def test_synthetic_source_generation_covers_all_vendors_and_scales(vendor, monkeypatch) -> None:
-    monkeypatch.syspath_prepend(str(Path(__file__).resolve().parents[2] / "scripts"))
+    monkeypatch.syspath_prepend(str(Path(__file__).resolve().parents[2] / "scripts" / "benchmarks"))
     small = benchmark.source_for(Namespace(input=None, vendor=vendor, scale=1, workload="synthetic"))
     medium = benchmark.source_for(Namespace(input=None, vendor=vendor, scale=2, workload="synthetic"))
     repeated = benchmark.source_for(Namespace(input=None, vendor=vendor, scale=1, workload="synthetic"))

@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pytest
 
-from scripts import build_native_exts, build_nuitka_modules
+from scripts.build import build_native_exts, build_nuitka_modules
 
 
 def test_target_modules_all_exist_as_single_files():
