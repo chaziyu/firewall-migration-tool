@@ -4,6 +4,7 @@ from .common import PANNamedSourceModel, PANNestedSourceModel
 
 
 class PANIKEGateway(PANNamedSourceModel):
+    disabled: str | None = None
     local_interface: str | None = None
     local_ip: str | None = None
     peer_address_type: str | None = None

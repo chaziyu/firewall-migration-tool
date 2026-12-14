@@ -196,9 +196,9 @@ def compile_acceptance_binaries(root: Path, compiler: str, key: rsa.RSAPrivateKe
     helper_args = [
         compiler, "/nologo", "/O2", "/MT", "/EHsc", "/utf-8", "/std:c++17",
         "/DUNICODE", "/D_UNICODE", "/DNDEBUG", "/DFWMIGRATE_ACCEPTANCE_BUILD", "/DFWMIGRATE_TEST_UPDATE_INTERRUPT",
-        "/Fe" + str(root / "FirewallMigrationToolUpdater.exe"), str(native / "update_helper.cpp"),
-        "/link", "/SUBSYSTEM:WINDOWS", "user32.lib", "shell32.lib", "advapi32.lib",
-        "bcrypt.lib", "comctl32.lib", "crypt32.lib", "wintrust.lib", "version.lib",
+        "/Fe" + str(root / "FirewallMigrationToolUpdater.exe"), str(native / "update_helper.cpp"), str(resource),
+        "/link", "/SUBSYSTEM:WINDOWS", "user32.lib", "gdi32.lib", "shell32.lib", "advapi32.lib",
+        "bcrypt.lib", "comctl32.lib", "crypt32.lib", "wintrust.lib", "version.lib", "uxtheme.lib",
     ]
     result = subprocess.run(helper_args, cwd=root, capture_output=True, text=True)
     if result.returncode:

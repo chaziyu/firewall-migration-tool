@@ -13,6 +13,13 @@ from ..source_context import PANWalkContext
 from .common import raw_extra, source_fields, structured_xml_capture, typed_fields, value, values
 
 
+def _structured_dict(node: ET.Element | None) -> dict[str, object] | None:
+    if node is None:
+        return None
+    captured = structured_xml_capture(node)
+    return captured if isinstance(captured, dict) else {}
+
+
 def _extract_ospf_interface(element: ET.Element) -> PANOSPFInterface:
     extra, explicit = typed_fields(element, {"metric", "cost", "priority", "passive", "link-type", "bfd"}, {"link-type": "link_type", "bfd": "bfd_profile"})
     return PANOSPFInterface(name=element.get("name"), metric=value(element, "metric"), cost=value(element, "cost"), priority=value(element, "priority"), passive=value(element, "passive"), link_type=value(element, "link-type"), bfd_profile=value(element.find("bfd"), "profile"), raw_extra=extra, explicit_fields=explicit)
@@ -150,7 +157,9 @@ def _extract_bgp(element: ET.Element) -> PANBGPConfig:
     for tag, field in (("dampening-profile", "dampening_profiles"), ("routing-options", "routing_options")):
         if element.find(tag) is not None:
             explicit.add(field)
-    return PANBGPConfig(enable=value(element, "enable"), router_id=value(element, "router-id"), local_as=value(element, "local-as"), bfd_profile=value(element.find("bfd"), "profile"), redistribution_rules=redistribution, peer_groups=_extract_bgp_peer_groups(element), import_rules=import_rules, export_rules=export_rules, dampening_profiles=extra.get("dampening-profile") if isinstance(extra.get("dampening-profile"), dict) else None, routing_options=extra.get("routing-options") if isinstance(extra.get("routing-options"), dict) else None, raw_extra=extra, explicit_fields=explicit)
+    dampening_profiles = extra.pop("dampening-profile", None) if isinstance(extra.get("dampening-profile"), dict) else None
+    routing_options = extra.pop("routing-options", None) if isinstance(extra.get("routing-options"), dict) else None
+    return PANBGPConfig(enable=value(element, "enable"), router_id=value(element, "router-id"), local_as=value(element, "local-as"), bfd_profile=value(element.find("bfd"), "profile"), redistribution_rules=redistribution, peer_groups=_extract_bgp_peer_groups(element), import_rules=import_rules, export_rules=export_rules, dampening_profiles=dampening_profiles, routing_options=routing_options, raw_extra=extra, explicit_fields=explicit)
 
 
 def _extract_rip(element: ET.Element) -> PANRIPConfig:
@@ -287,7 +296,7 @@ def _extract_logical_router_vrfs(element: ET.Element, path: tuple[str, ...], con
             explicit.add("interfaces")
         if routes is not None:
             explicit.add("static_routes")
-        vrfs.append(PANVRF(name=vrf.get("name"), interfaces=interfaces, static_routes=routes, routing_protocol=structured_xml_capture(protocol) if protocol is not None else None, raw_extra=raw_extra(vrf, {"interface", "routing-protocol", "routing-table"}), explicit_fields=explicit))
+        vrfs.append(PANVRF(name=vrf.get("name"), interfaces=interfaces, static_routes=routes, routing_protocol=_structured_dict(protocol), raw_extra=raw_extra(vrf, {"interface", "routing-protocol", "routing-table"}), explicit_fields=explicit))
     return vrfs or None
 
 
@@ -312,8 +321,8 @@ def _extract_virtual_router(element: ET.Element, path: tuple[str, ...], context:
     redistribution_profiles = _extract_redistribution_profiles(element)
     ecmp_node = element.find("ecmp")
     admin_dists_node = element.find("admin-dists")
-    ecmp = structured_xml_capture(ecmp_node) if ecmp_node is not None else None
-    admin_dists = structured_xml_capture(admin_dists_node) if admin_dists_node is not None else None
+    ecmp = _structured_dict(ecmp_node)
+    admin_dists = _structured_dict(admin_dists_node)
     explicit.update(field for field, value_ in (("bgp", bgp), ("ospf", ospf), ("ospfv3", ospfv3), ("rip", rip), ("static_routes", static_routes), ("redistribution_profiles", redistribution_profiles), ("ecmp", ecmp), ("admin_dists", admin_dists)) if value_ is not None)
     return PANVirtualRouter(name=element.get("name"), source_path="/".join(path), scope=context.scope, source_order=source_order, interfaces=values(element, "interface"), static_routes=static_routes, bgp=bgp, ospf=ospf, ospfv3=ospfv3, rip=rip, redistribution_profiles=redistribution_profiles, ecmp=ecmp, admin_dists=admin_dists, raw_extra=extra, explicit_fields=explicit)
 

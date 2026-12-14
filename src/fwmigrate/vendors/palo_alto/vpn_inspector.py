@@ -79,6 +79,19 @@ def build_paloalto_vpn_inspector(config: PANOSConfig, derived: PANOSDerivedViews
                         "distance": route.admin_distance, "scope": _scope_str(route.scope),
                     })
 
+    resolved_zone_refs_by_owner: dict[Any, set[tuple[str, str]]] = {}
+    for item in derived.reference_resolutions:
+        if (
+            item.owner_field in {"from_zones", "to_zones"}
+            and item.status == "RESOLVED"
+            and item.resolved_target_scope is not None
+            and item.reference_name is not None
+        ):
+            resolved_zone_refs_by_owner.setdefault(item.owner_identity, set()).add(
+                (_scope_str(item.resolved_target_scope), item.reference_name)
+            )
+    rule_identities = [(rule, source_identity(rule)) for rule in config.security_rules]
+
     rows: list[dict[str, Any]] = []
     for tunnel in config.ipsec_tunnels:
         sc = _scope_str(tunnel.scope)
@@ -101,7 +114,7 @@ def build_paloalto_vpn_inspector(config: PANOSConfig, derived: PANOSDerivedViews
                                    "resolution_reason": gateway_edge.reason})
                 continue
             gateway_id = gateway_edge.target_id
-            gw_disabled = _is_yes((gw.raw_extra or {}).get("disabled") if isinstance(gw.raw_extra, dict) else None)
+            gw_disabled = _is_yes(gw.disabled if gw.disabled is not None else ((gw.raw_extra or {}).get("disabled") if isinstance(gw.raw_extra, dict) else None))
             if gw_disabled:
                 any_gw_disabled = True
             if gw.ike_version:
@@ -201,16 +214,8 @@ def build_paloalto_vpn_inspector(config: PANOSConfig, derived: PANOSDerivedViews
         # Layer 4: Security Rules matching bound zone(s)
         policy_rows: list[dict[str, Any]] = []
         if bound_zone_keys:
-            for rule in config.security_rules:
-                matched_zone = any(
-                    item.owner_identity == source_identity(rule)
-                    and item.owner_field in {"from_zones", "to_zones"}
-                    and item.status == "RESOLVED"
-                    and item.resolved_target_scope is not None
-                    and (_scope_str(item.resolved_target_scope), item.reference_name) in bound_zone_keys
-                    for item in derived.reference_resolutions
-                )
-                if matched_zone:
+            for rule, rule_id in rule_identities:
+                if resolved_zone_refs_by_owner.get(rule_id, set()) & bound_zone_keys:
                     policy_rows.append({
                         "name": rule.name,
                         "scope": _scope_str(rule.scope),

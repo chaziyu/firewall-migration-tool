@@ -77,6 +77,7 @@ EXPECTED_PATHS = {
     "user_identification", "user_id_collector",
     "log_system_setting", "log_config_setting", "log_threat_setting",
     "log_traffic_setting", "log_wildfire_setting", "log_userid_setting",
+    "ssl_decrypt", "certificate_profile", "gp_app_crypto_profile",
 }
 
 

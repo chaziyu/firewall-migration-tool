@@ -35,6 +35,7 @@ from ..model.extended_sections import (
     PANPasswordComplexity, PANPasswordProfile, PANUserIDAgent,
     PANDeviceObject, PANSCPServerProfile, PANSSHServerProfile,
     PANUserIDSetting, PANLogSettingCategory,
+    PANSSLDecryptSetting, PANCertificateProfile, PANGlobalProtectAppCryptoProfile,
 )
 from ..sanitization import sanitize_panos_attributes
 from ..model.security_profile import PANBlockIPAction, PANVulnerabilityException, PANVulnerabilityRule
@@ -137,6 +138,31 @@ def extract_ike_gateway(element, path, context, source_order, spec):
                 setattr(item, field, _value(element, source_path))
                 item.explicit_fields.add(field)
                 break
+    for container_tag, known_children in (("local-address", {"interface", "ip"}),):
+        item.raw_extra.pop(container_tag, None)
+        if (node := element.find(container_tag)) is not None and (extra := raw_extra(node, known_children)):
+            item.raw_extra[container_tag] = extra
+    item.raw_extra.pop("protocol", None)
+    if (proto := element.find("protocol")) is not None:
+        proto_extra = raw_extra(proto, {"version", "ikev1", "ikev2"})
+        for ver_tag, known_ver in (("ikev1", {"exchange-mode", "ike-crypto-profile", "dpd"}), ("ikev2", {"ike-crypto-profile", "require-cookie", "dpd"})):
+            if (ver_node := proto.find(ver_tag)) is not None:
+                ver_extra = raw_extra(ver_node, known_ver)
+                if (dpd := ver_node.find("dpd")) is not None and (dpd_extra := raw_extra(dpd, {"enable", "interval", "retry"} if ver_tag == "ikev1" else {"enable", "interval"})):
+                    ver_extra["dpd"] = dpd_extra
+                if ver_extra:
+                    proto_extra[ver_tag] = ver_extra
+        if proto_extra:
+            item.raw_extra["protocol"] = proto_extra
+    item.raw_extra.pop("protocol-common", None)
+    if (pcommon := element.find("protocol-common")) is not None:
+        pcommon_extra = raw_extra(pcommon, {"nat-traversal", "passive-mode", "fragmentation"})
+        if (nat_t := pcommon.find("nat-traversal")) is not None and (nat_t_extra := raw_extra(nat_t, {"enable", "keep-alive-interval", "udp-checksum-enable"})):
+            pcommon_extra["nat-traversal"] = nat_t_extra
+        if (frag := pcommon.find("fragmentation")) is not None and (frag_extra := raw_extra(frag, {"enable"})):
+            pcommon_extra["fragmentation"] = frag_extra
+        if pcommon_extra:
+            item.raw_extra["protocol-common"] = pcommon_extra
     peer = element.find("peer-address")
     if peer is not None:
         branch = next(iter(peer), None)
@@ -1022,5 +1048,8 @@ EXTRACTORS = {
     "log_traffic_setting": ("log_setting_categories", extract_structured(PANLogSettingCategory, default_name="traffic", entry_list_fields={"match-list": "match_list"}, static_attrs={"category": "traffic"})),
     "log_wildfire_setting": ("log_setting_categories", extract_structured(PANLogSettingCategory, default_name="wildfire", entry_list_fields={"match-list": "match_list"}, static_attrs={"category": "wildfire"})),
     "log_userid_setting": ("log_setting_categories", extract_structured(PANLogSettingCategory, default_name="userid", entry_list_fields={"match-list": "match_list"}, static_attrs={"category": "userid"})),
+    "ssl_decrypt": ("ssl_decrypt_settings", extract_structured(PANSSLDecryptSetting, default_name="ssl-decrypt", dict_fields={"forward-trust-certificate": "forward_trust_certificate", "forward-untrust-certificate": "forward_untrust_certificate"}, entry_list_fields={"ssl-exclude-cert": "ssl_exclude_cert"})),
+    "certificate_profile": ("certificate_profiles", extract_structured(PANCertificateProfile, dict_fields={"username-field": "username_field"}, entry_list_fields={"CA": "ca_certificates"})),
+    "gp_app_crypto_profile": ("gp_app_crypto_profiles", extract_named(PANGlobalProtectAppCryptoProfile)),
 }
 EXTRACTORS.update({f"{name}_cli": EXTRACTORS[name] for name in ("sdwan_interface_profile", "sdwan_path_quality_profile", "sdwan_traffic_distribution_profile", "sdwan_saas_quality_profile", "sdwan_error_correction_profile")})

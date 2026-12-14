@@ -50,6 +50,7 @@ from .extended_sections import (
     PANPasswordComplexity, PANPasswordProfile, PANUserIDAgent,
     PANDeviceObject, PANSCPServerProfile, PANSSHServerProfile,
     PANUserIDSetting, PANLogSettingCategory,
+    PANSSLDecryptSetting, PANCertificateProfile, PANGlobalProtectAppCryptoProfile,
 )
 
 
@@ -174,6 +175,9 @@ class PANOSConfig(BaseModel):
     ssh_server_profiles: list[PANSSHServerProfile] = Field(default_factory=list)
     user_id_settings: list[PANUserIDSetting] = Field(default_factory=list)
     log_setting_categories: list[PANLogSettingCategory] = Field(default_factory=list)
+    ssl_decrypt_settings: list[PANSSLDecryptSetting] = Field(default_factory=list)
+    certificate_profiles: list[PANCertificateProfile] = Field(default_factory=list)
+    gp_app_crypto_profiles: list[PANGlobalProtectAppCryptoProfile] = Field(default_factory=list)
 
     source_inventory: list[PANSourceRecord] = Field(default_factory=list)
     unknown_paths: list[str] = Field(default_factory=list)
