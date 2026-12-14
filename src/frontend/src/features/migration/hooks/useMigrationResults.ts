@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react'
 import { buildConvertedSectionTables } from '../migrationResultTables'
 import { filterResultItems, type ResultTab } from '../presentation/workflowHelpers'
-import type { UnifiedConversionResult } from '../unifiedMigrationAdapter'
+import type { UnifiedConversionResult } from '../adapters/contracts'
 
 export function useMigrationResults(result: UnifiedConversionResult | null) {
   const [resultTab, setResultTab] = useState<ResultTab>('converted')

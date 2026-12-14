@@ -4,9 +4,9 @@ import { DataTable, type DataTableColumn } from '../../components/common/DataTab
 import { ErrorBanner } from '../../components/common/ErrorBanner'
 import { LoadingState } from '../../components/common/LoadingState'
 import { Toast } from '../../components/common/Toast'
-import { saveBlobWithFallback } from '../../utils/desktop'
+import { saveBlobWithFallback } from '../../platform/desktop/files'
 import { LifecycleCard } from '../report/LifecycleCard'
-import { downloadCsvRows } from '../report/reportPresentation'
+import { downloadCsvRows } from '../report/presentation/columns'
 import { exportTsfHealthReport, fetchTsfHealth } from './tsfApi'
 import type { TsfHealthResponse, TsfHealthRow } from './types'
 

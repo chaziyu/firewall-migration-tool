@@ -3,7 +3,7 @@ from __future__ import annotations
 import io
 
 from fwmigrate.source_reporting.options import ExcelExportProfile
-from fwmigrate.source_reporting.sanitizer import (
+from fwmigrate.sanitization.config_anonymizer import (
     SanitizeOptions,
     detect_config_vendor,
     normalize_sanitizer_vendor,

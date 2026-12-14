@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react'
 import type { SourceEvidence } from '../../../storage/workspaceTypes'
-import { saveBlobWithFallback } from '../../../utils/desktop'
+import { saveBlobWithFallback } from '../../../platform/desktop/files'
 import {
   generateFortiGatePortableCliLoaded,
   generateFortiGatePortableCliUpload,

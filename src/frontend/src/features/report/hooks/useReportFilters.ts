@@ -1,17 +1,9 @@
 import { useDeferredValue, useMemo, useState } from 'react'
 import type { SourcePreviewData } from '../../source/types'
-import {
-  cellSummary,
-  defaultColumns,
-  interfaceTopologyRows,
-  interfaceTopologyViewRows,
-  reportSearchText,
-  restoreColumnSelection,
-  rowColumns,
-  rowSubtypeId,
-  subtypeFilterTabs,
-  topologyRowIdentity,
-} from '../reportPresentation'
+import { defaultColumns, restoreColumnSelection, rowColumns } from '../presentation/columns'
+import { rowSubtypeId, subtypeFilterTabs } from '../presentation/sectionGrouping'
+import { interfaceTopologyRows, interfaceTopologyViewRows } from '../presentation/topology'
+import { cellSummary, reportSearchText, topologyRowIdentity } from '../reportFormatting'
 import { numericAddressKey } from '../objects/objectTypes'
 import {
   EMPTY_ADDRESS_KINDS,
@@ -27,7 +19,7 @@ import { useUserPreferences } from '../../../storage/useUserPreferences'
 interface UseReportFiltersParams {
   data: SourcePreviewData
   sourceIdentity: string
-  sections: ReturnType<typeof import('../reportPresentation').reportSections>
+  sections: ReturnType<typeof import('../presentation/sectionGrouping').reportSections>
   activeSection: string
   activeObjectSection: string
   subsectionRowsRaw: Finding[]

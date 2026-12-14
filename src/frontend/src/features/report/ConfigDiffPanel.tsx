@@ -2,10 +2,11 @@ import { useState, type FormEvent, type MouseEvent } from 'react'
 import { DataTable } from '../../components/common/DataTable'
 import { ToolRunnerTemplate } from '../../components/templates'
 import type { SourceEvidence } from '../../storage/workspaceTypes'
-import { getDesktopApi, openFileWithDesktopApi } from '../../utils/desktop'
+import { getDesktopApi } from '../../platform/desktop/bridge'
+import { openFileWithDesktopApi } from '../../platform/desktop/files'
 import { runConfigDiff } from '../source/sourceApi'
 import type { ConfigDiffResponse } from '../source/types'
-import { downloadCsvRows } from './reportPresentation'
+import { downloadCsvRows } from './presentation/columns'
 
 type ChangeFilter = 'all' | 'added' | 'modified' | 'removed'
 

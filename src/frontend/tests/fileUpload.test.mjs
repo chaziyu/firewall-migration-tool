@@ -13,7 +13,8 @@ test('upload button opens its input and selection forwards the file', async () =
     const useState = () => [null, () => {}];
     const React = { createElement: (type, props, ...children) => ({ type, props, children }) };
   `).replace(/import .* from '..\/..\/components\/common\/Button';/, `const Button = 'button';`)
-    .replace(/import .* from '..\/..\/utils\/desktop';/, `const getDesktopApi = () => undefined; const openFileWithDesktopApi = async () => null;`)
+    .replace(/import .* from '..\/..\/platform\/desktop\/bridge';/, `const getDesktopApi = () => undefined;`)
+    .replace(/import .* from '..\/..\/platform\/desktop\/files';/, `const openFileWithDesktopApi = async () => null;`)
   const { FileUpload } = await import(`data:text/javascript;base64,${Buffer.from(compiled).toString('base64')}`)
   const selected = []
   const render = (disabled = false) => FileUpload({ file: null, onChange: (file) => selected.push(file), disabled })

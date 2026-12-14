@@ -1,4 +1,4 @@
-from fwmigrate.source_reporting.object_semantics import AddressKind, DefinitionStatus, ValueOrigin
+from fwmigrate.analysis.objects.semantics import AddressKind, DefinitionStatus, ValueOrigin
 from fwmigrate.vendors.fortigate.address_semantics import classify_address as classify_fortigate
 from fwmigrate.vendors.fortigate.model.address import FGAddress
 from fwmigrate.vendors.palo_alto.address_semantics import classify_address as classify_panos

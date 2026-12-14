@@ -10,8 +10,8 @@ from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import ec
 from cryptography.x509.oid import NameOID
 
-from fwmigrate.source_reporting.certificates import parse_pem_certificate
-from fwmigrate.source_reporting.exposure import is_public_ip, probe_exposure_targets
+from fwmigrate.analysis.security.certificates import parse_pem_certificate
+from fwmigrate.analysis.security.exposure import is_public_ip, probe_exposure_targets
 from fwmigrate.vendors.fortigate.derived import build_derived_views as build_fg_derived
 from fwmigrate.vendors.fortigate.extraction.extractor import extract_fortigate_config
 from fwmigrate.vendors.fortigate.parser import parse_fortigate_config

@@ -1,5 +1,5 @@
 import { useMemo } from 'react'
-import { asRecord } from './reportPresentation'
+import { asRecord } from './reportFormatting'
 import { SdwanDataTable } from './components/SdwanDataTable'
 import {
   buildRuleRows,

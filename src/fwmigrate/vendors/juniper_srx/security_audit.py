@@ -5,8 +5,8 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Any
 
-from fwmigrate.source_reporting.certificates import summarize_certificates
-from fwmigrate.source_reporting.exposure import bare_ip, build_exposure_targets, is_public_ip
+from fwmigrate.analysis.security.certificates import summarize_certificates
+from fwmigrate.analysis.security.exposure import bare_ip, build_exposure_targets, is_public_ip
 
 from .derived import JuniperDerivedViews
 from .model import JuniperSRXConfig

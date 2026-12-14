@@ -9,7 +9,7 @@ import zipfile
 
 from fwmigrate.collection.snapshot import sanitize_source
 from fwmigrate.source_reporting import ExcelExportProfile
-from fwmigrate.source_reporting.sanitizer import SanitizeOptions, sanitize_config
+from fwmigrate.sanitization.config_anonymizer import SanitizeOptions, sanitize_config
 from fwmigrate.vendors.fortigate.collection_source import FortiGateCollectedSourceSanitizer
 from fwmigrate.vendors.fortigate.source_report import FortiGateSourceReporter
 

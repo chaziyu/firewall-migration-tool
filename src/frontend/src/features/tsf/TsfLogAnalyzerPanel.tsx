@@ -5,7 +5,7 @@ import { DataTable, type DataTableColumn } from '../../components/common/DataTab
 import { ErrorBanner } from '../../components/common/ErrorBanner'
 import { Toast } from '../../components/common/Toast'
 import { tabKeyboard } from '../../components/common/tabKeyboard'
-import { downloadCsvRows } from '../report/reportPresentation'
+import { downloadCsvRows } from '../report/presentation/columns'
 import { useTsfLogAnalyzer } from './hooks/useTsfLogAnalyzer'
 
 const TSF_COLUMN_WIDTHS: Record<string, number> = {

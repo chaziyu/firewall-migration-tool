@@ -4,7 +4,7 @@ import { ToolRunnerTemplate } from '../../components/templates'
 import type { SourceEvidence } from '../../storage/workspaceTypes'
 import { runPacketTrace } from '../source/sourceApi'
 import type { PacketTraceResponse } from '../source/types'
-import type { ReportRow } from './reportPresentation'
+import type { ReportRow } from './reportFormatting'
 import { extractSimulatorOptions } from './simulatorOptions'
 
 function verdictBadgeVariant(verdict: string | undefined): 'allow' | 'deny' | 'info' | 'warn' {

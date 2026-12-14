@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { VpnInspectorFinding, VpnInspectorRow } from '../../source/types'
 import { tabKeyboard } from '../../../components/common/tabKeyboard'
-import { asRecord, asRows, cellSummary } from '../reportPresentation'
+import { asRecord, asRows, cellSummary } from '../reportFormatting'
 import {
   findingBadgeVariant,
   formatNatLabel,

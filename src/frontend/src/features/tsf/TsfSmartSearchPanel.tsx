@@ -4,7 +4,7 @@ import { Button } from '../../components/common/Button'
 import { DataTable, type DataTableColumn } from '../../components/common/DataTable'
 import { ErrorBanner } from '../../components/common/ErrorBanner'
 import { tabKeyboard } from '../../components/common/tabKeyboard'
-import { downloadCsvRows } from '../report/reportPresentation'
+import { downloadCsvRows } from '../report/presentation/columns'
 import { runTsfSmartSearch } from './tsfApi'
 import type { TsfSmartSearchMatch, TsfSmartSearchResponse } from './types'
 

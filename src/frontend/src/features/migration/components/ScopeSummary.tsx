@@ -1,6 +1,6 @@
 import { Badge } from '../../../components/common/Badge'
 import { Button } from '../../../components/common/Button'
-import type { UnifiedPreparedState } from '../unifiedMigrationAdapter'
+import type { UnifiedPreparedState } from '../adapters/contracts'
 import styles from '../UnifiedMigrationWorkflow.module.css'
 
 interface ScopeSummaryProps {

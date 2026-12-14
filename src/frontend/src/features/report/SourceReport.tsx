@@ -1,5 +1,6 @@
 import { useMemo } from 'react'
-import { applianceHeroInfo, fieldLabel, reportCounts, sectionLegend } from './reportPresentation'
+import { fieldLabel, reportCounts, sectionLegend } from './presentation/columns'
+import { applianceHeroInfo } from './presentation/systemOverview'
 import { groupObjectTabs } from './objects/objectTypes'
 import { PmLookupPanel } from './PmLookupPanel'
 import { SecurityAuditPanel } from './SecurityAuditPanel'

@@ -1,7 +1,7 @@
-from fwmigrate.source_reporting.object_analysis.duplicates import find_potential_duplicates
-from fwmigrate.source_reporting.object_analysis.migration_readiness import migration_readiness
-from fwmigrate.source_reporting.object_analysis.overlaps import find_address_overlaps
-from fwmigrate.source_reporting.object_analysis.usage import object_usage
+from fwmigrate.analysis.objects.duplicates import find_potential_duplicates
+from fwmigrate.analysis.objects.migration_readiness import migration_readiness
+from fwmigrate.analysis.objects.overlaps import find_address_overlaps
+from fwmigrate.analysis.objects.usage import object_usage
 
 
 def _row(name, object_id, value, kind="ip_subnet", scope="root"):

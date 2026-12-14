@@ -1,14 +1,9 @@
 import { useMemo, useState } from 'react'
 import { DataTable, type DataTableColumn } from '../../components/common/DataTable'
 import { KeyValueGrid } from '../../components/common/KeyValueGrid'
-import {
-  estimateColumnWidthPx,
-  fieldLabel,
-  isMonoColumn,
-  singletonPropertyGroups,
-  type ReportRow,
-  type SingletonTableGroup,
-} from './reportPresentation'
+import { estimateColumnWidthPx, fieldLabel } from './presentation/columns'
+import { singletonPropertyGroups, type SingletonTableGroup } from './presentation/singleton'
+import { isMonoColumn, type ReportRow } from './reportFormatting'
 
 const POSITIVE_BOOLEAN_VALUE = /^(yes|true|enable|enabled|on)$/i
 

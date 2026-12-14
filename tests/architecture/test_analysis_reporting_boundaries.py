@@ -105,3 +105,56 @@ def test_pm_checklist_evaluation_is_decoupled_from_excel_generation():
     checklist_imports = _imports(checklist_path)
     assert not any(_within(mod, "openpyxl") for mod in checklist_imports)
     assert not any(_within(mod, "fwmigrate.source_reporting") for mod in checklist_imports)
+
+
+def test_obsolete_compatibility_shims_are_removed_and_never_imported():
+    retired_paths = (
+        ROOT / "source_reporting" / "policy_lookup.py",
+        ROOT / "source_reporting" / "route_lookup.py",
+        ROOT / "source_reporting" / "packet_trace.py",
+        ROOT / "source_reporting" / "config_diff.py",
+        ROOT / "source_reporting" / "juniper_config_diff.py",
+        ROOT / "source_reporting" / "juniper_route_lookup.py",
+        ROOT / "source_reporting" / "object_semantics.py",
+        ROOT / "source_reporting" / "object_analysis",
+        ROOT / "source_reporting" / "exposure.py",
+        ROOT / "source_reporting" / "certificates.py",
+        ROOT / "source_reporting" / "sanitizer.py",
+        ROOT / "source_reporting" / "pm_checklist.py",
+        ROOT / "web_support" / "analysis_cache.py",
+    )
+    existing = [str(p.relative_to(ROOT)) for p in retired_paths if p.exists()]
+    assert not existing, f"Retired compatibility shims still exist: {existing}"
+
+    retired_modules = (
+        "fwmigrate.source_reporting.policy_lookup",
+        "fwmigrate.source_reporting.route_lookup",
+        "fwmigrate.source_reporting.packet_trace",
+        "fwmigrate.source_reporting.config_diff",
+        "fwmigrate.source_reporting.juniper_config_diff",
+        "fwmigrate.source_reporting.juniper_route_lookup",
+        "fwmigrate.source_reporting.object_semantics",
+        "fwmigrate.source_reporting.object_analysis",
+        "fwmigrate.source_reporting.exposure",
+        "fwmigrate.source_reporting.certificates",
+        "fwmigrate.source_reporting.sanitizer",
+        "fwmigrate.source_reporting.pm_checklist",
+        "fwmigrate.web_support.analysis_cache",
+    )
+    violations: list[tuple[str, list[str]]] = []
+    for root_dir in (ROOT, ROOT.parents[1] / "tests"):
+        for path in sorted(root_dir.rglob("*.py")):
+            if root_dir == ROOT:
+                imports = _imports(path)
+            else:
+                tree = ast.parse(path.read_text(encoding="utf-8-sig"), filename=str(path))
+                imports = set()
+                for node in ast.walk(tree):
+                    if isinstance(node, ast.Import):
+                        imports.update(alias.name for alias in node.names)
+                    elif isinstance(node, ast.ImportFrom) and node.module:
+                        imports.add(node.module)
+            bad = sorted(mod for mod in imports if any(_within(mod, retired) for retired in retired_modules))
+            if bad:
+                violations.append((str(path.relative_to(ROOT.parents[1])), bad))
+    assert not violations, f"Obsolete compatibility imports found: {violations}"

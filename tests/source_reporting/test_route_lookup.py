@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from fwmigrate.source_reporting.route_lookup import (
+from fwmigrate.analysis.traffic.route_lookup import (
     lookup_fortigate_route,
     lookup_paloalto_route,
 )

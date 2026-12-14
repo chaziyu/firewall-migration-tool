@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
-import { cellBadgeVariant, compactValue, detailGroups, fieldLabel, isMonoColumn, safeValue, type ReportRow } from './reportPresentation'
+import { detailGroups, fieldLabel } from './presentation/columns'
+import { cellBadgeVariant, compactValue, isMonoColumn, safeValue, type ReportRow } from './reportFormatting'
 import './ReportDetails.css'
 import { AddressGroupExplorer } from './objects/AddressGroupExplorer'
 import { ObjectReferences } from './objects/ObjectReferences'

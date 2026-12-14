@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react'
-import { groupUnifiedFields } from '../unifiedMigrationAdapter'
+import { groupUnifiedFields } from '../adapters/normalization'
 import { isFieldEdited, rowFields, type RowFilter } from '../presentation/workflowHelpers'
-import type { UnifiedPreparedState } from '../unifiedMigrationAdapter'
+import type { UnifiedPreparedState } from '../adapters/contracts'
 
 export function useMigrationMappings(
   prepared: UnifiedPreparedState | null,

@@ -1,12 +1,7 @@
 import { useMemo, useState } from 'react'
 import { DataTable, type DataTableColumn } from '../../../components/common/DataTable'
-import {
-  cellBadgeVariant,
-  columnWidth,
-  downloadCsvRows,
-  estimateColumnWidthPx,
-  isMonoColumn,
-} from '../reportPresentation'
+import { downloadCsvRows, estimateColumnWidthPx } from '../presentation/columns'
+import { cellBadgeVariant, columnWidth, isMonoColumn } from '../reportFormatting'
 import { ReportDetails } from '../ReportDetails'
 import type { SdwanColumn, SdwanTableRow } from '../presentation/sdwan'
 

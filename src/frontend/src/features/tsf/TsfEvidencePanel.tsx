@@ -5,8 +5,8 @@ import { DataTable, type DataTableColumn } from '../../components/common/DataTab
 import { ErrorBanner } from '../../components/common/ErrorBanner'
 import { Toast } from '../../components/common/Toast'
 import { tabKeyboard } from '../../components/common/tabKeyboard'
-import { saveBlobWithFallback } from '../../utils/desktop'
-import { downloadCsvRows } from '../report/reportPresentation'
+import { saveBlobWithFallback } from '../../platform/desktop/files'
+import { downloadCsvRows } from '../report/presentation/columns'
 import { searchTsfEvents } from './tsfApi'
 import type { TsfEventRow, TsfEventsSearchResponse } from './types'
 

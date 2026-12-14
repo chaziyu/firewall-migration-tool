@@ -1,4 +1,4 @@
-import type { UnifiedMappingRow, UnifiedMatchField, UnifiedResultItem } from '../unifiedMigrationAdapter'
+import type { UnifiedMappingRow, UnifiedMatchField, UnifiedResultItem } from '../adapters/contracts'
 
 export type RowFilter = 'all' | 'missing' | 'edited'
 export type ResultTab = 'converted' | 'excluded' | 'config'

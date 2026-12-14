@@ -6,7 +6,7 @@ from fwmigrate.source_reporting.object_relationships import (
     cisco_asa_address_references,
     cisco_asa_group_references,
 )
-from fwmigrate.source_reporting.object_semantics import AddressKind, DefinitionStatus
+from fwmigrate.analysis.objects.semantics import AddressKind, DefinitionStatus
 from fwmigrate.vendors.cisco_asa.address_semantics import (
     classify_address,
     classify_inline_endpoint,

@@ -144,11 +144,17 @@ export function createSourceReportMocks(hooks, overrides = {}) {
     'react/jsx-runtime': jsxRuntime,
     '../../components/common/DataTable': { DataTable },
     '../../components/common/KeyValueGrid': { KeyValueGrid },
+    './presentation/columns': presentation,
+    './presentation/singleton': presentation,
+    './reportFormatting': presentation,
     './reportPresentation': presentation,
   }).SingletonPropertyGrid
   const validationModule = loadCjs('../src/features/report/ValidationFindingsView.tsx', {
     react: hooks,
     'react/jsx-runtime': jsxRuntime,
+    './presentation/columns': presentation,
+    './reportFormatting': presentation,
+    './validationTargets': presentation,
     './reportPresentation': presentation,
     './ReportDetails': {},
   })
@@ -156,6 +162,8 @@ export function createSourceReportMocks(hooks, overrides = {}) {
     react: hooks,
     'react/jsx-runtime': jsxRuntime,
     '../../components/common/DataTable': { DataTable },
+    './presentation/columns': presentation,
+    './reportFormatting': presentation,
     './reportPresentation': presentation,
   }).SourceRowsTable
   const objectTypes = loadCjs('../src/features/report/objects/objectTypes.ts', {})
@@ -170,6 +178,16 @@ export function createSourceReportMocks(hooks, overrides = {}) {
   const baseMocks = {
     react: hooks,
     'react/jsx-runtime': jsxRuntime,
+    './presentation/columns': presentation,
+    '../presentation/columns': presentation,
+    './presentation/sectionGrouping': presentation,
+    '../presentation/sectionGrouping': presentation,
+    './presentation/systemOverview': presentation,
+    '../presentation/systemOverview': presentation,
+    './presentation/topology': presentation,
+    '../presentation/topology': presentation,
+    './reportFormatting': presentation,
+    '../reportFormatting': presentation,
     './reportPresentation': presentation,
     '../reportPresentation': presentation,
     './types': reportTypes,

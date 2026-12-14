@@ -1,18 +1,16 @@
 import { useMemo } from 'react'
 import { DataTable, type DataTableColumn } from '../../components/common/DataTable'
+import { estimateColumnWidthPx, fieldLabel, tableColumnLabel } from './presentation/columns'
 import {
   cellBadgeVariant,
   cellSummary,
   cellTooltip,
   columnWidth,
-  estimateColumnWidthPx,
-  fieldLabel,
-  isMonoColumn,
   interfaceAddressDisplay,
+  isMonoColumn,
   rowSemanticClass,
   topologyRowIdentity,
-  tableColumnLabel,
-} from './reportPresentation'
+} from './reportFormatting'
 
 type ReportRowRecord = Record<string, unknown>
 

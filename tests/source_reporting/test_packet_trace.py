@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from fwmigrate.source_reporting.packet_trace import (
+from fwmigrate.analysis.traffic.packet_trace import (
     trace_fortigate_packet,
     trace_paloalto_packet,
 )

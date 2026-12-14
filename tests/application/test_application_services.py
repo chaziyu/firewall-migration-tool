@@ -21,7 +21,7 @@ from fwmigrate.conversion.builtin import (
 from fwmigrate.conversion.workflow_registry import migration_workflows
 from fwmigrate.source_reporting import source_reporters
 from fwmigrate.source_reporting.builtin import register_builtin_source_reporters
-from fwmigrate.web_support.analysis_cache import AnalysisCache, SealedSourceStore, SourceSessionStore
+from fwmigrate.infrastructure.cache import AnalysisCache, SealedSourceStore, SourceSessionStore
 
 register_builtin_source_reporters()
 register_builtin_migration_planners()

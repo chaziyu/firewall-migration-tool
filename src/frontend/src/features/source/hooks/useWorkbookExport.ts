@@ -1,7 +1,7 @@
 import { useCallback, useRef, useState } from 'react'
 import { updatePreferences } from '../../../storage/preferencesStore'
 import { useUserPreferences } from '../../../storage/useUserPreferences'
-import { saveBlobWithFallback } from '../../../utils/desktop'
+import { saveBlobWithFallback } from '../../../platform/desktop/files'
 import { downloadSourceWorkbook } from '../sourceApi'
 import type { SourcePreviewData, SourceVendor } from '../types'
 

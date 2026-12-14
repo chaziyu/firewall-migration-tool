@@ -7,7 +7,7 @@ import type {
   UnifiedMatchField,
   UnifiedPairMeta,
   UnifiedPreparedState,
-} from '../unifiedMigrationAdapter'
+} from '../adapters/contracts'
 import styles from '../UnifiedMigrationWorkflow.module.css'
 
 interface MappingEditorProps {

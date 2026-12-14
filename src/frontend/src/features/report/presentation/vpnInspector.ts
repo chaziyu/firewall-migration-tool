@@ -1,5 +1,5 @@
 import type { VpnInspectorFinding, VpnInspectorRow } from '../../source/types'
-import { cellSummary } from '../reportPresentation'
+import { cellSummary } from '../reportFormatting'
 
 export type DrawerTab = 'selectors' | 'network' | 'policies'
 

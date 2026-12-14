@@ -1,7 +1,8 @@
 import type { SourcePreviewData } from '../../source/types'
 import { ObjectAnalysisPanel } from '../objects/ObjectAnalysisPanel'
 import { ObjectFilterBar } from '../objects/ObjectFilterBar'
-import { asRecord, downloadCsvRows, fieldLabel } from '../reportPresentation'
+import { downloadCsvRows, fieldLabel } from '../presentation/columns'
+import { asRecord } from '../reportFormatting'
 import { tabKeyboard } from '../../../components/common/tabKeyboard'
 import type { Finding, SectionViewState } from '../types'
 

@@ -10,6 +10,8 @@ function loadDetails() {
   const module = loadCjs('../src/features/report/ReportDetails.tsx', {
     react: harness.hooks,
     'react/jsx-runtime': jsxRuntime,
+    './presentation/columns': presentation,
+    './reportFormatting': presentation,
     './reportPresentation': presentation,
     './ReportDetails.css': {},
     './objects/AddressGroupExplorer': { AddressGroupExplorer: 'AddressGroupExplorer' },

@@ -3,23 +3,17 @@ import { ConfigDiffPanel } from '../ConfigDiffPanel'
 import { LifecycleCard } from '../LifecycleCard'
 import { PacketTracePanel } from '../PacketTracePanel'
 import { PublicExposureCard } from '../SecurityAuditPanel'
-import {
-  applianceHeroInfo,
-  asRecord,
-  extendedSystemOverviewItems,
-  haOverviewInfo,
-  reportCounts,
-  reportSectionRowCount,
-  safeValue,
-  type ReportRow,
-} from '../reportPresentation'
+import { reportCounts } from '../presentation/columns'
+import { reportSectionRowCount } from '../presentation/sectionGrouping'
+import { applianceHeroInfo, extendedSystemOverviewItems, haOverviewInfo } from '../presentation/systemOverview'
+import { asRecord, safeValue, type ReportRow } from '../reportFormatting'
 import { tabKeyboard } from '../../../components/common/tabKeyboard'
 import { VENDOR_DISPLAY_NAMES, type Finding, type OverviewMetric } from '../types'
 
 interface OverviewSectionProps {
   data: SourcePreviewData
   sectionsData: ReportRow
-  sections: ReturnType<typeof import('../reportPresentation').reportSections>
+  sections: ReturnType<typeof import('../presentation/sectionGrouping').reportSections>
   overviewTab: 'summary' | 'packet_trace' | 'config_diff'
   setOverviewTab: (tab: 'summary' | 'packet_trace' | 'config_diff') => void
   supportsDiagnosticTools: boolean

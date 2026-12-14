@@ -9,7 +9,7 @@ import type {
   UnifiedPairMeta,
   UnifiedPreparedState,
   UnifiedResultItem,
-} from '../unifiedMigrationAdapter'
+} from '../adapters/contracts'
 import styles from '../UnifiedMigrationWorkflow.module.css'
 
 interface ConversionResultsProps {

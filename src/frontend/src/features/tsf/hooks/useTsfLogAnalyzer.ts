@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import { saveBlobWithFallback } from '../../../utils/desktop'
+import { saveBlobWithFallback } from '../../../platform/desktop/files'
 import {
   analyzeTsfLogFile,
   analyzeUploadedDiagnosticFile,

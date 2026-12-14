@@ -1,4 +1,4 @@
-import type { ReportRow } from '../reportPresentation'
+import type { ReportRow } from '../reportFormatting'
 import styles from './ObjectExplorer.module.css'
 
 type Reference = {

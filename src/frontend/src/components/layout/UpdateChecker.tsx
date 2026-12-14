@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { getDesktopApi } from '../../utils/desktop'
+import { getDesktopApi } from '../../platform/desktop/bridge'
 
 export interface UpdateCheckResponse {
   mode: 'cloud' | 'desktop' | 'source'

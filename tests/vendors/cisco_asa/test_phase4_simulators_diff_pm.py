@@ -3,14 +3,12 @@ from __future__ import annotations
 import io
 import json
 
-from fwmigrate.source_reporting.config_diff import diff_cisco_asa_configs
-from fwmigrate.source_reporting.packet_trace import trace_cisco_asa_packet
-from fwmigrate.source_reporting.pm_checklist import (
-    evaluate_cisco_asa_pm_checklist,
-    export_pm_checklist_excel,
-)
-from fwmigrate.source_reporting.policy_lookup import evaluate_cisco_asa_policy_lookup
-from fwmigrate.source_reporting.route_lookup import lookup_cisco_asa_route
+from fwmigrate.analysis.configuration.diff import diff_cisco_asa_configs
+from fwmigrate.analysis.maintenance.checklist import evaluate_cisco_asa_pm_checklist
+from fwmigrate.analysis.traffic.packet_trace import trace_cisco_asa_packet
+from fwmigrate.analysis.traffic.policy_lookup import evaluate_cisco_asa_policy_lookup
+from fwmigrate.analysis.traffic.route_lookup import lookup_cisco_asa_route
+from fwmigrate.source_reporting.pm_excel import export_pm_checklist_excel
 from fwmigrate.vendors.cisco_asa.source_report import CiscoASASourceReporter
 from fwmigrate.web import create_app
 

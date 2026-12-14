@@ -4,7 +4,7 @@ import { ToolRunnerTemplate } from '../../components/templates'
 import type { SourceEvidence } from '../../storage/workspaceTypes'
 import { runRouteLookup } from '../source/sourceApi'
 import type { RouteLookupResponse } from '../source/types'
-import type { ReportRow } from './reportPresentation'
+import type { ReportRow } from './reportFormatting'
 import { extractSimulatorOptions } from './simulatorOptions'
 
 export function RouteLookupPanel({

@@ -5,7 +5,7 @@ import { WorkspaceProvider } from './context/WorkspaceContext'
 import { useWorkspace } from './context/useWorkspace'
 import { SourceConfiguration } from './features/source/SourceConfiguration'
 import { useEffect } from 'react'
-import { getDesktopApi } from './utils/desktop'
+import { getDesktopApi } from './platform/desktop/bridge'
 import { markStartupMilestone } from './utils/startupTelemetry.js'
 
 const landingPage = {

@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { PmChecklistResponse, SecurityAuditResponse, SourcePreviewData } from '../../source/types'
 import { useWorkspaceOptional } from '../../../context/useWorkspace'
-import { activeSubsection, fieldLabel, FORTIGATE_CORE_WIFI_SWITCH_TABS, reportSectionRowCount } from '../reportPresentation'
+import { fieldLabel } from '../presentation/columns'
+import { activeSubsection, FORTIGATE_CORE_WIFI_SWITCH_TABS, reportSectionRowCount } from '../presentation/sectionGrouping'
 import { EMPTY_ROWS, VENDOR_DISPLAY_NAMES, type Finding } from '../types'
 
 interface UseReportSelectionParams {
@@ -85,7 +86,7 @@ export function useReportSelection({
 
 export function useActiveSubsectionState(params: {
   data: SourcePreviewData
-  sections: ReturnType<typeof import('../reportPresentation').reportSections>
+  sections: ReturnType<typeof import('../presentation/sectionGrouping').reportSections>
   activeSection: string
   subsectionChoices: Record<string, string>
   supportsDiagnosticTools: boolean
@@ -166,7 +167,7 @@ export function useActiveSubsectionState(params: {
 export function useWorkspaceReportSync(params: {
   data: SourcePreviewData
   sourceIdentity: string
-  sections: ReturnType<typeof import('../reportPresentation').reportSections>
+  sections: ReturnType<typeof import('../presentation/sectionGrouping').reportSections>
   deferred: SourcePreviewData['deferred_sections']
   activeSection: string
   activeObjectSection: string

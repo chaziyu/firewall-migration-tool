@@ -10,7 +10,7 @@ import { ValidationReport } from '../ValidationFindingsView'
 import { VpnInspectorView } from '../VpnInspectorView'
 import { ErrorBanner } from '../../../components/common/ErrorBanner'
 import { LoadingState } from '../../../components/common/LoadingState'
-import type { ReportRow } from '../reportPresentation'
+import type { ReportRow } from '../reportFormatting'
 import type { Finding } from '../types'
 import { ReportFilters } from './ReportFilters'
 

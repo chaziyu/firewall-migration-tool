@@ -1,6 +1,6 @@
 from pathlib import Path
 
-from fwmigrate.source_reporting.juniper_config_diff import diff_juniper_configs
+from fwmigrate.analysis.configuration.juniper_diff import diff_juniper_configs
 from fwmigrate.vendors.juniper_srx.source_analysis import extract_juniper_source
 
 

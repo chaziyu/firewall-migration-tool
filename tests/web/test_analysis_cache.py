@@ -6,7 +6,7 @@ import pytest
 from flask import session
 
 from fwmigrate.web import create_app, source_reporters
-from fwmigrate.web_support.analysis_cache import AnalysisCache, SealedSourceStore, SourceSessionStore
+from fwmigrate.infrastructure.cache import AnalysisCache, SealedSourceStore, SourceSessionStore
 from fwmigrate.web_support.request_source import (
     SourceCacheExpiredError,
     RequestSource,

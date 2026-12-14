@@ -6,8 +6,8 @@ from collections import defaultdict
 from datetime import datetime
 from typing import Any
 
-from ...source_reporting.certificates import summarize_certificates
-from ...source_reporting.exposure import (
+from ...analysis.security.certificates import summarize_certificates
+from ...analysis.security.exposure import (
     bare_ip,
     build_exposure_targets,
     is_public_ip,

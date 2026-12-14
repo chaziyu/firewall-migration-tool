@@ -1,14 +1,13 @@
 import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { SourceEvidence } from '../../../storage/workspaceTypes'
-import { saveBlobWithFallback } from '../../../utils/desktop'
+import { saveBlobWithFallback } from '../../../platform/desktop/files'
 import type { SourcePreviewData } from '../../source/types'
 import {
-  executeUnifiedConversion,
-  prepareUnifiedMigration,
   UNIFIED_PAIR_CATALOG,
   type UnifiedConversionResult,
   type UnifiedPreparedState,
-} from '../unifiedMigrationAdapter'
+} from '../adapters/contracts'
+import { executeUnifiedConversion, prepareUnifiedMigration } from '../adapters/registry'
 
 interface UseMigrationWorkflowParams {
   preview: SourcePreviewData

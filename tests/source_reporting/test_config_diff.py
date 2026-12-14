@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from fwmigrate.source_reporting.config_diff import (
+from fwmigrate.analysis.configuration.diff import (
     diff_fortigate_configs,
     diff_paloalto_configs,
 )

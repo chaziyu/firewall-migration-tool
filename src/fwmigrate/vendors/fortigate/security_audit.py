@@ -6,8 +6,8 @@ from datetime import datetime, timezone
 from re import search as re_search
 from typing import Any
 
-from ...source_reporting.certificates import parse_pem_certificate, summarize_certificates
-from ...source_reporting.exposure import (
+from ...analysis.security.certificates import parse_pem_certificate, summarize_certificates
+from ...analysis.security.exposure import (
     CRITICAL_VIP_PORTS,
     HIGH_RISK_VIP_PORTS,
     bare_ip,

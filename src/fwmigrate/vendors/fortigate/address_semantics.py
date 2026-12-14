@@ -2,7 +2,7 @@
 
 from ipaddress import ip_address, ip_network
 
-from ...source_reporting.object_semantics import (
+from ...analysis.objects.semantics import (
     AddressKind,
     AddressSemantics,
     DefinitionStatus,

@@ -1,4 +1,4 @@
-import { asRows, type ReportRow } from './reportPresentation'
+import { asRows, type ReportRow } from './reportFormatting'
 
 export type SimulatorSelectOptions = {
   interfaces: string[]

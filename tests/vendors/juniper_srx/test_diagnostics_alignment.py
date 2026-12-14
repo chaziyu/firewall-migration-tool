@@ -1,9 +1,7 @@
 """Tests for Juniper SRX VPN Inspector, Security Audit, PM Checklist, and Where-Used alignment."""
 
-from fwmigrate.source_reporting.pm_checklist import (
-    evaluate_juniper_pm_checklist,
-    export_pm_checklist_excel,
-)
+from fwmigrate.analysis.maintenance.checklist import evaluate_juniper_pm_checklist
+from fwmigrate.source_reporting.pm_excel import export_pm_checklist_excel
 from fwmigrate.vendors.juniper_srx.security_audit import build_juniper_security_audit
 from fwmigrate.vendors.juniper_srx.source_report import JuniperSRXSourceReporter
 from fwmigrate.vendors.juniper_srx.vpn_inspector import build_juniper_vpn_inspector

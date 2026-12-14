@@ -4,7 +4,8 @@ import { ToolRunnerTemplate } from '../../components/templates'
 import type { SourceEvidence } from '../../storage/workspaceTypes'
 import { runPolicyLookup } from '../source/sourceApi'
 import type { PolicyLookupResponse, PolicyMatchRecord } from '../source/types'
-import { columnWidth, estimateColumnWidthPx, fieldLabel, type ReportRow } from './reportPresentation'
+import { estimateColumnWidthPx, fieldLabel } from './presentation/columns'
+import { columnWidth, type ReportRow } from './reportFormatting'
 import { extractSimulatorOptions } from './simulatorOptions'
 
 function actionBadgeVariant(action: string): 'allow' | 'deny' | 'warn' | 'info' {

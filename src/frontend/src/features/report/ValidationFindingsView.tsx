@@ -1,17 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { SourcePreviewData } from '../source/types'
-import {
-  asRecord,
-  asRows,
-  compactValue,
-  fieldLabel,
-  findingGroupKey,
-  findingGroups,
-  matchingSourceRows,
-  reportSearchText,
-  safeValue,
-  validationTarget,
-} from './reportPresentation'
+import { fieldLabel, findingGroupKey, findingGroups, matchingSourceRows } from './presentation/columns'
+import { asRecord, asRows, compactValue, reportSearchText, safeValue } from './reportFormatting'
+import { validationTarget } from './validationTargets'
 import { ReportDetails } from './ReportDetails'
 
 type Finding = Record<string, unknown>

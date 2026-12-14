@@ -2,7 +2,7 @@ import pytest
 
 from fwmigrate.source_reporting import source_reporters
 from fwmigrate.source_reporting.builtin import register_builtin_source_reporters
-from fwmigrate.source_reporting.sanitizer import SanitizeOptions, sanitize_config
+from fwmigrate.sanitization.config_anonymizer import SanitizeOptions, sanitize_config
 
 
 SAMPLE_FG_RAW = """#config-version=FG200F-7.2.8-FW-build1639-240101:opmode=0:vdom=0:user=admin

@@ -7,7 +7,9 @@ import type {
   SslToIpsecResponse,
 } from '../../source/types'
 import { fetchPreviewSection, fetchSecurityAudit, getEvidenceIdentity } from '../../source/sourceApi'
-import { asRecord, asRows, isLifecycleCardData, reportSections } from '../reportPresentation'
+import { reportSections } from '../presentation/sectionGrouping'
+import { isLifecycleCardData } from '../presentation/systemOverview'
+import { asRecord, asRows } from '../reportFormatting'
 import { canFetchDeferredSection, isDeferredVendor, type Finding } from '../types'
 
 type SectionState = {

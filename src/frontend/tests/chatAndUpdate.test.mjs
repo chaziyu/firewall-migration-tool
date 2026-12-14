@@ -98,7 +98,7 @@ test('UpdateChecker waits for approval before downloading an available desktop u
   const modExports = loadCjs('../src/components/layout/UpdateChecker.tsx', {
     react: hooks,
     'react/jsx-runtime': jsxRuntime,
-    '../../utils/desktop': { getDesktopApi: () => globalThis.window?.pywebview?.api },
+    '../../platform/desktop/bridge': { getDesktopApi: () => globalThis.window?.pywebview?.api },
   })
   const originalStorage = globalThis.sessionStorage
   const originalFetch = globalThis.fetch
@@ -139,7 +139,7 @@ test('UpdateChecker stages first and sends only the staged attempt ID after inst
   const modExports = loadCjs('../src/components/layout/UpdateChecker.tsx', {
     react: hooks,
     'react/jsx-runtime': jsxRuntime,
-    '../../utils/desktop': { getDesktopApi: () => globalThis.window?.pywebview?.api },
+    '../../platform/desktop/bridge': { getDesktopApi: () => globalThis.window?.pywebview?.api },
   })
   const originalStorage = globalThis.sessionStorage
   const originalFetch = globalThis.fetch
@@ -185,7 +185,7 @@ test('UpdateChecker displays a native verification failure once and offers retry
   const modExports = loadCjs('../src/components/layout/UpdateChecker.tsx', {
     react: hooks,
     'react/jsx-runtime': jsxRuntime,
-    '../../utils/desktop': { getDesktopApi: () => api },
+    '../../platform/desktop/bridge': { getDesktopApi: () => api },
   })
   const originalStorage = globalThis.sessionStorage
   const originalWindow = globalThis.window
@@ -220,7 +220,7 @@ test('UpdateChecker shows a stage-specific check failure instead of reporting Of
   const modExports = loadCjs('../src/components/layout/UpdateChecker.tsx', {
     react: hooks,
     'react/jsx-runtime': jsxRuntime,
-    '../../utils/desktop': { getDesktopApi: () => ({
+    '../../platform/desktop/bridge': { getDesktopApi: () => ({
       update_check: async () => { checkCalls += 1; throw new Error('Release metadata request timed out.') },
     }) },
   })
@@ -255,7 +255,7 @@ test('UpdateChecker immediately shows the launcher version and ignores a previou
   const { UpdateChecker } = loadCjs('../src/components/layout/UpdateChecker.tsx', {
     react: hooks,
     'react/jsx-runtime': jsxRuntime,
-    '../../utils/desktop': { getDesktopApi: () => ({ app_version: '1.2.3', update_check: async () => {} }) },
+    '../../platform/desktop/bridge': { getDesktopApi: () => ({ app_version: '1.2.3', update_check: async () => {} }) },
   })
   const originalStorage = globalThis.sessionStorage
   globalThis.sessionStorage = { getItem: () => JSON.stringify({ savedAt: Date.now(), data: {
@@ -278,7 +278,7 @@ test('UpdateChecker drops expired cache entries and coalesces simultaneous check
   const modExports = loadCjs('../src/components/layout/UpdateChecker.tsx', {
     react: hooks,
     'react/jsx-runtime': jsxRuntime,
-    '../../utils/desktop': { getDesktopApi: () => api },
+    '../../platform/desktop/bridge': { getDesktopApi: () => api },
   })
   const originalStorage = globalThis.sessionStorage
   const originalWindow = globalThis.window
@@ -313,7 +313,7 @@ test('UpdateChecker uses native release checking and download staging in the des
   const modExports = loadCjs('../src/components/layout/UpdateChecker.tsx', {
     react: hooks,
     'react/jsx-runtime': jsxRuntime,
-    '../../utils/desktop': { getDesktopApi: () => globalThis.window?.pywebview?.api },
+    '../../platform/desktop/bridge': { getDesktopApi: () => globalThis.window?.pywebview?.api },
   })
   const originalStorage = globalThis.sessionStorage
   const originalFetch = globalThis.fetch

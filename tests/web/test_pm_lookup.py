@@ -7,11 +7,11 @@ import io
 
 from openpyxl import load_workbook
 
-from fwmigrate.source_reporting.pm_checklist import (
+from fwmigrate.analysis.maintenance.checklist import (
     evaluate_fortigate_pm_checklist,
     evaluate_paloalto_pm_checklist,
-    export_pm_checklist_excel,
 )
+from fwmigrate.source_reporting.pm_excel import export_pm_checklist_excel
 from fwmigrate.vendors.fortigate.derived import build_derived_views as build_fg_derived
 from fwmigrate.vendors.fortigate.extraction.extractor import extract_fortigate_config
 from fwmigrate.vendors.fortigate.parser import parse_fortigate_config

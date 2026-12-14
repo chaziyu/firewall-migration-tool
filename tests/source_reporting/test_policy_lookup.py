@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from fwmigrate.source_reporting.policy_lookup import (
+from fwmigrate.analysis.traffic.policy_lookup import (
     evaluate_fortigate_policy_lookup,
     evaluate_paloalto_policy_lookup,
 )

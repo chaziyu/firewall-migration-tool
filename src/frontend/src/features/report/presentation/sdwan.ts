@@ -1,4 +1,4 @@
-import { asRows } from '../reportPresentation'
+import { asRows } from '../reportFormatting'
 
 export type SdwanTableRow = Record<string, unknown> & {
   detailRow?: Record<string, unknown>
