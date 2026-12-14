@@ -15,7 +15,6 @@ RUN apt-get update \
 COPY pyproject.toml README.md ./
 COPY gunicorn.conf.py ./gunicorn.conf.py
 COPY src/fwmigrate/ ./src/fwmigrate/
-COPY scripts/__init__.py ./scripts/__init__.py
 COPY scripts/build/ ./scripts/build/
 RUN python -m pip install --no-cache-dir --prefix=/opt/fwmigrate . \
     && SITE_PACKAGES="$(python -c "import sysconfig; print(sysconfig.get_path('purelib', vars={'base': '/opt/fwmigrate', 'platbase': '/opt/fwmigrate'}))")" \

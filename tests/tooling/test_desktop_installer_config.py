@@ -67,7 +67,7 @@ def test_canonical_desktop_entrypoint_uses_two_hybrid_build_modes() -> None:
     assert not (root / "Build Desktop App (Nuitka).bat").exists()
     for manifest in ("native_launcher_sources.rsp", "native_updater_sources.rsp"):
         for line in (root / "scripts/build" / manifest).read_text(encoding="utf-8").splitlines():
-            source = line.strip('"').replace("/", "\\")
+            source = line.strip('"').replace("\\", "/")
             assert (root / source).is_file(), f"Missing native source listed by {manifest}: {source}"
 
 
