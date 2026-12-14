@@ -1,18 +1,11 @@
 import io
 from pathlib import Path
 import time
-import zipfile
 
 from fwmigrate.web import create_app
-from tests.test_tsf_analysis import SAMPLE_LOG, SAMPLE_TECHSUPPORT
-
-
-def _make_tsf_zip(entries: dict[str, bytes]) -> bytes:
-    buf = io.BytesIO()
-    with zipfile.ZipFile(buf, "w", compression=zipfile.ZIP_DEFLATED) as zf:
-        for name, data in entries.items():
-            zf.writestr(name, data)
-    return buf.getvalue()
+from tests.support.analysis import SAMPLE_TSF_LOG as SAMPLE_LOG
+from tests.support.analysis import SAMPLE_TSF_TECHSUPPORT as SAMPLE_TECHSUPPORT
+from tests.support.analysis import make_zip_bytes as _make_tsf_zip
 
 
 def test_tsf_extended_api_endpoints(tmp_path: Path):

@@ -32,12 +32,7 @@ from fwmigrate.tsf.indexer import (
 from fwmigrate.tsf.search import content_index_status, search_by_content, search_by_filename
 
 
-def _make_zip_bytes(entries: dict[str, bytes]) -> bytes:
-    buf = io.BytesIO()
-    with zipfile.ZipFile(buf, "w", compression=zipfile.ZIP_DEFLATED) as zf:
-        for name, data in entries.items():
-            zf.writestr(name, data)
-    return buf.getvalue()
+from tests.support.analysis import make_zip_bytes as _make_zip_bytes
 
 
 def test_validate_and_extract_security_screening_and_cleanup(tmp_path: Path):

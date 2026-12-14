@@ -20,14 +20,14 @@ def make_package(private_key=None):
     return private_key.public_key(), manifest, signature, installer, filename
 
 
-def test_signed_update_package_is_accepted():
-    public_key, manifest, signature, installer, filename = make_package()
+def test_signed_update_package_is_accepted(rsa_3072_keypair):
+    public_key, manifest, signature, installer, filename = make_package(rsa_3072_keypair[0])
 
     assert sign_release_manifest.verify_update_package(manifest, signature, installer, filename, public_key)
 
 
-def test_tampered_manifest_and_installer_are_rejected():
-    public_key, manifest, signature, installer, filename = make_package()
+def test_tampered_manifest_and_installer_are_rejected(rsa_3072_keypair):
+    public_key, manifest, signature, installer, filename = make_package(rsa_3072_keypair[0])
 
     assert not sign_release_manifest.verify_update_package(
         manifest.replace(b"  ", b" ", 1), signature, installer, filename, public_key
@@ -37,16 +37,16 @@ def test_tampered_manifest_and_installer_are_rejected():
     )
 
 
-def test_unsigned_and_untrusted_manifests_are_rejected():
-    trusted, manifest, signature, installer, filename = make_package()
-    untrusted, _, _, _, _ = make_package()
+def test_unsigned_and_untrusted_manifests_are_rejected(rsa_3072_keypair):
+    trusted, manifest, signature, installer, filename = make_package(rsa_3072_keypair[0])
+    untrusted = rsa_3072_keypair[1].public_key()
 
     assert not sign_release_manifest.verify_update_package(manifest, b"", installer, filename, trusted)
     assert not sign_release_manifest.verify_update_package(manifest, signature, installer, filename, untrusted)
 
 
-def test_release_signer_must_match_embedded_updater_key():
-    unrelated = rsa.generate_private_key(public_exponent=65537, key_size=3072)
+def test_release_signer_must_match_embedded_updater_key(rsa_3072_keypair):
+    unrelated = rsa_3072_keypair[1]
     private_pem = unrelated.private_bytes(
         serialization.Encoding.PEM,
         serialization.PrivateFormat.PKCS8,

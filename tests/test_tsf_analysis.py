@@ -1,6 +1,5 @@
 import io
 from pathlib import Path
-import zipfile
 
 from fwmigrate.tsf.connection_view import conversations
 from fwmigrate.tsf.diagnostic_findings import findings
@@ -16,55 +15,9 @@ from fwmigrate.tsf.smart_search import search as smart_search
 from fwmigrate.tsf.vpn_stages import stages
 
 
-def _make_zip(entries: dict[str, bytes]) -> bytes:
-    buf = io.BytesIO()
-    with zipfile.ZipFile(buf, "w", compression=zipfile.ZIP_DEFLATED) as zf:
-        for name, data in entries.items():
-            zf.writestr(name, data)
-    return buf.getvalue()
-
-
-SAMPLE_TECHSUPPORT = """
-> show system info
-hostname: PA-820-HQ
-model: PA-820
-sw-version: 11.1.4-h1
-uptime: 10 days, 2:00:00
-device-certificate-status: Valid
-
-> show system disk-space
-/dev/root  10G  8.5G  1.5G  85% /
-
-> show system resources
-Cpu(s): 20.0 us, 5.0 sy, 0.0 ni, 75.0 id
-memory utilization: 82.0%
-
-> show running resource-monitor
-CPU load sampling by group:
-flow_lookup: 92%
-
-> show high-availability all
-Local Information:
-State: active
-Running Configuration: synchronized
-
-> show high-availability state-synchronization
-State Synchronization Status: complete
-
-> show system software status
-Process pan_dhcpd stopped
-"""
-
-SAMPLE_LOG = "\n".join([
-    "date=2026-12-01 time=10:00:00 level=info subtype=vpn vpntunnel=GW1 vpnstate=connected sessionid=s1 srcip=198.51.100.1 dstip=203.0.113.2 msg=\"Tunnel up\" password=supersecret",
-    "date=2026-12-01 time=10:05:00 level=info subtype=vpn vpntunnel=GW1 vpnstate=disconnected sessionid=s1 msg=\"Tunnel down\"",
-    "2026-12-01 10:06:00 error IKE SA: created 1/1 established 0/1 no proposal chosen",
-    "2026-12-01 10:07:00 debug trace_id=t-99 in wan1 -> 192.0.2.1.443 -> 198.51.100.5.51234: tcp syn",
-    "2026-12-01 10:07:01 debug 192.0.2.1.443 -> 198.51.100.5.51234: syn",
-    "2026-12-01 10:07:02 debug 198.51.100.5.51234 -> 192.0.2.1.443: syn, ack",
-    "2026-12-01 10:07:03 debug 192.0.2.1.443 -> 198.51.100.5.51234: ack",
-    "Info(12): 12/01/26 10:08:00:123 portal status is connected",
-])
+from tests.support.analysis import SAMPLE_TSF_LOG as SAMPLE_LOG
+from tests.support.analysis import SAMPLE_TSF_TECHSUPPORT as SAMPLE_TECHSUPPORT
+from tests.support.analysis import make_zip_bytes as _make_zip
 
 
 def test_tsf_smart_search_and_health_and_exports(tmp_path: Path):

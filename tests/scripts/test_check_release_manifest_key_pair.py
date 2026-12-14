@@ -24,9 +24,8 @@ def header(key: rsa.RSAPrivateKey) -> str:
     return f'#pragma once\nstatic constexpr char kUpdateManifestPublicModulusHex[] = "{modulus}";\n'
 
 
-def test_candidate_private_key_matches_only_its_rsa_3072_public_header() -> None:
-    key = rsa.generate_private_key(public_exponent=65537, key_size=3072)
-    unrelated = rsa.generate_private_key(public_exponent=65537, key_size=3072)
+def test_candidate_private_key_matches_only_its_rsa_3072_public_header(rsa_3072_keypair) -> None:
+    key, unrelated = rsa_3072_keypair
 
     assert key_pair_matches(private_pem(key), header(key))
     assert not key_pair_matches(private_pem(unrelated), header(key))
@@ -39,8 +38,8 @@ def test_candidate_key_must_be_rsa_3072() -> None:
     assert not key_pair_matches(private_pem(key), header(key))
 
 
-def test_key_pair_cli_reads_private_key_from_stdin_without_echoing_it(tmp_path: Path) -> None:
-    key = rsa.generate_private_key(public_exponent=65537, key_size=3072)
+def test_key_pair_cli_reads_private_key_from_stdin_without_echoing_it(tmp_path: Path, rsa_3072_keypair) -> None:
+    key, unrelated = rsa_3072_keypair
     header_path = tmp_path / "candidate-public.h"
     header_path.write_text(header(key), encoding="ascii")
     script = Path(__file__).resolve().parents[2] / "scripts/release/check_release_manifest_key_pair.py"
@@ -51,7 +50,7 @@ def test_key_pair_cli_reads_private_key_from_stdin_without_echoing_it(tmp_path: 
     )
     mismatch = subprocess.run(
         [sys.executable, str(script), "--public-header", str(header_path)],
-        input=private_pem(rsa.generate_private_key(public_exponent=65537, key_size=3072)),
+        input=private_pem(unrelated),
         capture_output=True, check=False,
     )
 

@@ -8,114 +8,21 @@ import zipfile
 
 import pytest
 
-from fwmigrate.web import create_app
+
+
+from tests.support.web import cp_sample_bundle_text
 
 
 PREFIX = "/api/migration/checkpoint_to_fortigate"
 
 
-def _cp_source_text():
-    return json.dumps(
-        {
-            "format": "checkpoint-export-v1",
-            "api-version": "1.8.1",
-            "responses": [
-                {
-                    "command": "show-packages",
-                    "data": {
-                        "objects": [
-                            {
-                                "uid": "pkg-1",
-                                "name": "Standard",
-                                "access-layers": [{"uid": "layer-1", "name": "Network"}],
-                            }
-                        ]
-                    },
-                },
-                {
-                    "command": "show-hosts",
-                    "data": {
-                        "objects": [
-                            {"uid": "h-1", "name": "App_Host", "ipv4-address": "10.10.10.5"},
-                            {"uid": "h-2", "name": "Pub_VIP", "ipv4-address": "203.0.113.5"},
-                        ]
-                    },
-                },
-                {
-                    "command": "show-networks",
-                    "data": {
-                        "objects": [
-                            {"uid": "n-1", "name": "Corp_LAN", "subnet4": "10.10.0.0", "mask-length4": 16},
-                        ]
-                    },
-                },
-                {
-                    "command": "show-services-tcp",
-                    "data": {"objects": [{"uid": "s-1", "name": "App_TCP", "port": "9000"}]},
-                },
-                {
-                    "command": "show-access-rulebase",
-                    "package": "Standard",
-                    "layer": "Network",
-                    "data": {
-                        "rulebase": [
-                            {
-                                "uid": "r-1",
-                                "rule-number": 1,
-                                "name": "Allow_Corp",
-                                "enabled": True,
-                                "source": [{"uid": "n-1", "name": "Corp_LAN"}],
-                                "destination": [{"uid": "h-1", "name": "App_Host"}],
-                                "service": [{"uid": "s-1", "name": "App_TCP"}],
-                                "action": {"name": "Accept"},
-                            }
-                        ]
-                    },
-                },
-                {
-                    "command": "show-nat-rulebase",
-                    "package": "Standard",
-                    "data": {
-                        "rulebase": [
-                            {
-                                "uid": "nat-1",
-                                "rule-number": 1,
-                                "name": "DNAT_App",
-                                "enabled": True,
-                                "method": "static",
-                                "original-source": [{"name": "Any"}],
-                                "original-destination": [{"uid": "h-2", "name": "Pub_VIP"}],
-                                "translated-destination": [{"uid": "h-1", "name": "App_Host"}],
-                            }
-                        ]
-                    },
-                },
-                {
-                    "command": "gaia/cli",
-                    "gateway": "cp-gw1",
-                    "data": {
-                        "cli_text": "\n".join(
-                            [
-                                "set interface eth0 ipv4-address 10.10.0.1 mask-length 16",
-                                "set interface eth0 state on",
-                            ]
-                        )
-                    },
-                },
-            ],
-            "collection_completeness": {"show-hosts": {"command": "show-hosts", "status": "SUCCESS_WITH_DATA", "complete": True}},
-        }
-    )
-
-
 @pytest.fixture
-def cp_fg_client():
-    client = create_app({"TESTING": True, "WEB_MODE": "local", "API_RATE_LIMIT_PER_MINUTE": 10000}).test_client()
+def cp_fg_client(local_client):
     payload = {
-        "source": {"vendor": "checkpoint", "source_text": _cp_source_text(), "source_name": "cp_export.json"},
+        "source": {"vendor": "checkpoint", "source_text": cp_sample_bundle_text(), "source_name": "cp_export.json"},
         "options": {"target_vdom": "root"},
     }
-    return client, payload
+    return local_client, payload
 
 
 def test_web_cp_to_fg_workflow_commands_and_bundle(cp_fg_client):

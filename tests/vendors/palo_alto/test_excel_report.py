@@ -1,25 +1,23 @@
 import io
-from pathlib import Path
 
 from openpyxl import load_workbook
 
 from fwmigrate.vendors.palo_alto.source_report import PaloAltoSourceReporter
 
 
+from tests.support.analysis import read_fixture
+from tests.support.workbooks import export_and_open_workbook, export_sheet_rows
+
+
 def _sheet_rows(source, name):
-    output = io.BytesIO()
-    PaloAltoSourceReporter().export_excel(PaloAltoSourceReporter().analyze_source(source), output)
-    workbook = load_workbook(io.BytesIO(output.getvalue()), read_only=True, data_only=True)
-    headers = next(workbook[name].iter_rows(min_row=3, max_row=3, values_only=True))
-    return [dict(zip(headers, row)) for row in workbook[name].iter_rows(min_row=4, values_only=True)]
+    return export_sheet_rows("palo_alto", source, name)
 
 
 def test_excel_report_contains_native_domain_sheets():
-    source = (Path(__file__).parents[2] / "fixtures" / "example_palo_alto.xml").read_text()
-    output = io.BytesIO()
-    reporter = PaloAltoSourceReporter()
-    reporter.export_excel(reporter.analyze_source(source), output)
-    sheetnames = set(load_workbook(io.BytesIO(output.getvalue()), read_only=True).sheetnames)
+    source = read_fixture("example_palo_alto.xml")
+    workbook = export_and_open_workbook("palo_alto", source)
+    sheetnames = set(workbook.sheetnames)
+    workbook.close()
     assert {"Summary", "Review Required", "Interfaces", "Security Policies"}.issubset(sheetnames)
     assert "Validation" not in sheetnames
 
@@ -118,10 +116,7 @@ def test_sdwan_interface_settings_are_exported():
 
 def test_formula_like_source_text_is_exported_as_literal():
     source = "<config><shared><tag><entry name='formula'><comments>=1+1</comments></entry></tag></shared></config>"
-    output = io.BytesIO()
-    reporter = PaloAltoSourceReporter()
-    reporter.export_excel(reporter.analyze_source(source), output)
-    sheet = load_workbook(io.BytesIO(output.getvalue()), data_only=False)["Tags"]
+    sheet = export_and_open_workbook("palo_alto", source, read_only=False, data_only=False)["Tags"]
     headers = {cell.value: cell.column for cell in sheet[3]}
     cell = sheet.cell(4, headers["Comments"])
     assert cell.value == "'=1+1"

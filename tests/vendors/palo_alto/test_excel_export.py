@@ -18,6 +18,9 @@ from fwmigrate.vendors.palo_alto.source_model import PANOSDerivedViews, PANScope
 from fwmigrate.vendors.palo_alto.validation.models import PANOSValidationIssue, PANOSValidationResult
 
 
+from tests.support.analysis import read_fixture
+from tests.support.workbooks import export_and_open_workbook
+
 FIXTURES = Path(__file__).parents[2] / "fixtures" / "palo_alto"
 
 
@@ -36,12 +39,14 @@ def test_fast_filter_only_covers_sheets_with_data(row_count):
 
 
 def _workbook(name: str, profile=ExcelExportProfile.FULL):
-    reporter = PaloAltoSourceReporter()
-    result = reporter.analyze_source((FIXTURES / name).read_text(encoding="utf-8"))
-    output = BytesIO()
-    reporter.export_excel(result, output, source_name=name, profile=profile)
-    output.seek(0)
-    return load_workbook(output, data_only=True)
+    return export_and_open_workbook(
+        "palo_alto",
+        read_fixture(f"palo_alto/{name}"),
+        profile=profile.value,
+        source_name=name,
+        read_only=False,
+        data_only=True,
+    )
 
 
 @pytest.mark.parametrize("name", [

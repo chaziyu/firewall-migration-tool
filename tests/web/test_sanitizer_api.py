@@ -1,7 +1,7 @@
 import io
 
 from fwmigrate.web import create_app
-from tests.source_reporting.test_sanitizer import SAMPLE_FG_RAW, SAMPLE_PA_RAW
+from tests.support.analysis import SAMPLE_FG_RAW, SAMPLE_PA_RAW
 
 
 def test_sanitizer_api_raw_upload_modes():

@@ -24,13 +24,20 @@ def test_cisco_ftd_snapshot_preserves_long_virtual_router_part_names():
 
     assert restored.parts[0].name == name
 from fwmigrate.vendors.palo_alto.source_report import PaloAltoSourceReporter
-from fwmigrate.web import create_app
+from tests.support.analysis import analyze_source_cached
+from tests.support.workbooks import export_and_open_workbook
 
 
 PAN = PaloAltoSourceReporter()
 
 
 def export(reporter, source, profile="full"):
+    if reporter is PAN:
+        analysis = analyze_source_cached("palo_alto", source)
+        before = deepcopy(analysis.config.model_dump())
+        workbook = export_and_open_workbook("palo_alto", source, profile=profile, read_only=False, data_only=False)
+        assert analysis.config.model_dump() == before
+        return analysis, workbook
     analysis = reporter.analyze_source(source)
     before = deepcopy(analysis.config.model_dump())
     stream = BytesIO()
@@ -47,8 +54,8 @@ def rows(workbook, sheet, header=None):
 
 
 @pytest.fixture(scope="module")
-def client():
-    return create_app({"TESTING": True, "API_RATE_LIMIT_PER_MINUTE": 1000}).test_client()
+def client(public_client):
+    return public_client
 
 
 PAN_SNMP = '''<config><devices><entry name="fw"><deviceconfig><system><snmp-setting>

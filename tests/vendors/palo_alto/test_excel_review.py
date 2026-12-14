@@ -1,15 +1,12 @@
-import io
 
-from openpyxl import load_workbook
 
-from fwmigrate.vendors.palo_alto.source_report import PaloAltoSourceReporter
+
+
+from tests.support.workbooks import export_and_open_workbook
 
 
 def _workbook(source):
-    output = io.BytesIO()
-    reporter = PaloAltoSourceReporter()
-    reporter.export_excel(reporter.analyze_source(source), output)
-    return load_workbook(io.BytesIO(output.getvalue()), read_only=True, data_only=True)
+    return export_and_open_workbook("palo_alto", source)
 
 
 def test_validation_issue_is_exported_to_review_required_sheet():

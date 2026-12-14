@@ -229,28 +229,23 @@ end
 """
 
 
+from tests.support.workbooks import export_and_open_workbook
+
+
 class ExcelReportTest(unittest.TestCase):
     def _workbook(
         self,
         config_text: str = _SAMPLE_CONFIG,
         profile: ExcelExportProfile = ExcelExportProfile.FULL,
     ):
-        extracted = extract_fortigate_config(
-            parse_fortigate_config(config_text),
-        )
-        derived = build_derived_views(extracted.config)
-        validation = validate_config(extracted.config, derived=derived)
-        output = io.BytesIO()
-        export_excel(
-            extracted=extracted,
-            derived=derived,
-            validation=validation,
-            output=output,
+        return export_and_open_workbook(
+            "fortigate",
+            config_text,
+            profile=profile.value,
             source_name="sample.conf",
-            profile=profile,
+            read_only=False,
+            data_only=False,
         )
-        output.seek(0)
-        return load_workbook(output, data_only=False)
 
     def test_administrator_remote_group_columns_match_preview_in_both_profiles(self):
         source = '''config user ldap
@@ -515,7 +510,17 @@ end
                 "build_typed_source_inventory",
                 lambda *args, **kwargs: self.fail("FAST must not build typed source inventory"),
             )
-            self._workbook(profile=ExcelExportProfile.FAST)
+            extracted = extract_fortigate_config(parse_fortigate_config(_SAMPLE_CONFIG))
+            derived = build_derived_views(extracted.config)
+            validation = validate_config(extracted.config, derived=derived)
+            export_excel(
+                extracted=extracted,
+                derived=derived,
+                validation=validation,
+                output=io.BytesIO(),
+                source_name="sample.conf",
+                profile=ExcelExportProfile.FAST,
+            )
 
     def test_export_profiles_do_not_mutate_analysis(self):
         extracted = extract_fortigate_config(parse_fortigate_config(_SAMPLE_CONFIG))
