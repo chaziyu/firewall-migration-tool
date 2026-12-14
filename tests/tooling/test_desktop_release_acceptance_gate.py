@@ -106,3 +106,55 @@ def test_acceptance_gate_cli_fails_when_evidence_is_missing(tmp_path: Path) -> N
 
     assert result.returncode == 1
     assert "expected exactly one" in result.stderr
+
+
+def test_update_wait_reports_terminal_failure_and_saves_evidence(tmp_path, monkeypatch) -> None:
+    import json
+    from scripts.acceptance import run_native_manifest_acceptance as acceptance
+
+    monkeypatch.setenv("LOCALAPPDATA", str(tmp_path))
+    evidence = {}
+    evidence_path = tmp_path / "evidence.json"
+    monkeypatch.setattr(acceptance, "_ACTIVE_EVIDENCE", evidence)
+    monkeypatch.setattr(acceptance, "_ACTIVE_EVIDENCE_PATH", evidence_path)
+    attempt = tmp_path / "NativeTest" / "updates" / "attempt"
+    attempt.mkdir(parents=True)
+    transaction = {
+        "state": "failed", "target_version": "0.0.19",
+        "failure_stage": "record_waiting_for_shutdown", "setup_exit_code": 0,
+    }
+    (attempt / "transaction.json").write_text(json.dumps(transaction), encoding="utf-8")
+    def unexpected_sleep(_seconds):
+        pytest.fail("Terminal transaction failure must not wait for the timeout")
+    monkeypatch.setattr(acceptance.time, "sleep", unexpected_sleep)
+    with pytest.raises(RuntimeError, match="record_waiting_for_shutdown"):
+        acceptance.wait_for_update("NativeTest", "healthy", expected_attempt=attempt)
+    assert json.loads(evidence_path.read_text(encoding="utf-8"))["observed_transactions"] == [transaction]
+
+
+def test_update_wait_only_accepts_interrupted_attempt(tmp_path, monkeypatch) -> None:
+    import json
+    from scripts.acceptance import run_native_manifest_acceptance as acceptance
+
+    monkeypatch.setenv("LOCALAPPDATA", str(tmp_path))
+    updates = tmp_path / "NativeTest" / "updates"
+    other = updates / "unrelated"
+    expected = updates / "interrupted"
+    for attempt in (other, expected):
+        attempt.mkdir(parents=True)
+        (attempt / "transaction.json").write_text(
+            json.dumps({"state": "healthy"}), encoding="utf-8",
+        )
+    assert acceptance.wait_for_update("NativeTest", "healthy", expected_attempt=expected) == expected
+
+
+def test_desktop_pull_request_cannot_publish_or_access_signing_steps() -> None:
+    workflow = yaml.safe_load(WORKFLOW.read_text(encoding="utf-8"))
+    # PyYAML uses YAML 1.1 and parses the unquoted 'on' key as True.
+    triggers = workflow.get("on", workflow.get(True))
+    assert triggers["pull_request"]["branches"] == ["main"]
+    assert "github.ref == 'refs/heads/main'" in workflow["jobs"]["publish-release"]["if"]
+    steps = workflow["jobs"]["build-desktop"]["steps"]
+    for name in ("Prepare optional signing identity", "Sign Windows installer", "Sign release manifest"):
+        step = next(step for step in steps if step.get("name") == name)
+        assert step["if"] == "github.ref == 'refs/heads/main'"

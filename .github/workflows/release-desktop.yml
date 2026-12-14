@@ -4,6 +4,18 @@ on:
   push:
     branches:
       - main
+  pull_request:
+    branches: [main]
+    paths:
+      - 'scripts/native_launcher/**'
+      - 'scripts/acceptance/**'
+      - 'scripts/installer/**'
+      - 'scripts/build/**'
+      - 'scripts/release/**'
+      - 'scripts/desktop_version.py'
+      - 'tests/tooling/test_desktop*'
+      - 'Build Desktop App.bat'
+      - '.github/workflows/release-desktop.yml'
   workflow_dispatch:
     inputs:
       action:
@@ -46,6 +58,17 @@ jobs:
           echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
           echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
           echo "commit=${GITHUB_SHA}" >> "$GITHUB_OUTPUT"
+
+          # Validate proposed desktop changes without production signing or publication.
+          if [ "$GITHUB_REF" != "refs/heads/main" ]; then
+            if [ "${{ github.event_name }}" = "workflow_dispatch" ] && [ "${{ inputs.action }}" = "publish" ]; then
+              echo "Release publication is restricted to main." >&2
+              exit 1
+            fi
+            echo "should_build=true" >> "$GITHUB_OUTPUT"
+            echo "should_release=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
 
           if git rev-parse -q --verify "refs/tags/${TAG}" >/dev/null || [ -n "$(git ls-remote --tags origin "refs/tags/${TAG}")" ]; then
             echo "Tag ${TAG} already exists."
@@ -123,6 +146,7 @@ jobs:
           key: webview2-${{ runner.os }}-1.0.2903.40
 
       - name: Prepare optional signing identity
+        if: github.ref == 'refs/heads/main'
         shell: pwsh
         env:
           FWMIGRATE_SIGNING_CERT_BASE64: ${{ secrets.WINDOWS_CERTIFICATE_PFX_BASE64 }}
@@ -132,7 +156,7 @@ jobs:
       - name: Build Windows installer
         shell: cmd
         env:
-          FWMIGRATE_SIGNING_CERT_PASSWORD: ${{ secrets.WINDOWS_CERTIFICATE_PASSWORD }}
+          FWMIGRATE_SIGNING_CERT_PASSWORD: ${{ github.ref == 'refs/heads/main' && secrets.WINDOWS_CERTIFICATE_PASSWORD || '' }}
         run: call "Build Desktop App.bat" release
 
       - name: Verify production launcher version
@@ -147,6 +171,7 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Sign Windows installer
+        if: github.ref == 'refs/heads/main'
         shell: pwsh
         env:
           FWMIGRATE_SIGNING_CERT_PASSWORD: ${{ secrets.WINDOWS_CERTIFICATE_PASSWORD }}
@@ -213,16 +238,19 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Generate SHA256SUMS.txt after installer signing
+        if: github.ref == 'refs/heads/main'
         shell: pwsh
         run: uv run --python 3.14 python scripts/release/generate_checksums.py --installer-dir installer
 
       - name: Sign release manifest
+        if: github.ref == 'refs/heads/main'
         shell: pwsh
         env:
           UPDATE_MANIFEST_PRIVATE_KEY_PEM: ${{ secrets.UPDATE_MANIFEST_PRIVATE_KEY_PEM_V2 }}
         run: uv run --python 3.14 python scripts/release/sign_release_manifest.py
 
       - name: Verify signed manifest with the Windows updater
+        if: github.ref == 'refs/heads/main'
         shell: cmd
         run: |
           for /f "usebackq delims=" %%I in (`"%ProgramFiles(x86)%\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath`) do call "%%I\VC\Auxiliary\Build\vcvars64.bat"
@@ -232,6 +260,7 @@ jobs:
           "%RUNNER_TEMP%\verify_release_manifest.exe"
 
       - name: Upload build artifacts
+        if: github.ref == 'refs/heads/main'
         uses: actions/upload-artifact@v4
         with:
           name: windows-desktop-${{ needs.check-release.outputs.tag }}
@@ -248,7 +277,7 @@ jobs:
 
   publish-release:
     needs: [check-release, verify-ci, verify-release, build-desktop]
-    if: needs.check-release.outputs.should_release == 'true'
+    if: github.ref == 'refs/heads/main' && needs.check-release.outputs.should_release == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
