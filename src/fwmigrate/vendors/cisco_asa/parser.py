@@ -4,22 +4,16 @@ import ipaddress
 import re
 from typing import Any, Dict, Iterable, List, Optional, Tuple
 
-from fwmigrate.vendors.cisco_asa.acl_parser import parse_acl_binding, parse_acl_line, reconcile_acl_object_service_operands
-from fwmigrate.vendors.cisco_asa.model.acl import CiscoACLRemark
-from fwmigrate.vendors.cisco_asa.model.address import CiscoNetworkGroup, CiscoNetworkGroupMember, CiscoNetworkObject
+from fwmigrate.vendors.cisco_asa.acl_parser import parse_acl_binding, reconcile_acl_object_service_operands
+from fwmigrate.vendors.cisco_asa.model.address import CiscoNetworkObject
 from fwmigrate.vendors.cisco_asa.model.context import CiscoMultiContextSystem
 from fwmigrate.vendors.cisco_asa.model.dhcp import CiscoDHCPServer
 from fwmigrate.vendors.cisco_asa.model.diagnostics import CiscoDiagnostic
 from fwmigrate.vendors.cisco_asa.model.failover import CiscoFailoverConfig
-from fwmigrate.vendors.cisco_asa.model.groups import CiscoNamedGroup, CiscoNamedGroupMember
 from fwmigrate.vendors.cisco_asa.model.management import CiscoConnectionControl, CiscoDNSServerGroup, CiscoDNSSettings, CiscoHTTPServerConfig, CiscoSystemSettings
 from fwmigrate.vendors.cisco_asa.model.mpf import CiscoClassMap, CiscoMPFConnectionAction, CiscoMPFPoliceAction, CiscoPolicyMap, CiscoPolicyMapClass, CiscoServicePolicy, CiscoTCPMap
-from fwmigrate.vendors.cisco_asa.model.schedule import CiscoTimeRange, CiscoTimeRangeClause
-from fwmigrate.vendors.cisco_asa.model.service import CiscoNetworkServiceObject, CiscoServiceGroup, CiscoServiceGroupMember, CiscoServiceObject
+from fwmigrate.vendors.cisco_asa.model.schedule import CiscoTimeRangeClause
 from fwmigrate.vendors.cisco_asa.model.source import CiscoASAConfig
-from fwmigrate.vendors.cisco_asa.model.zone import CiscoTrafficZone
-from fwmigrate.vendors.cisco_asa.net_utils import normalize_ipv4_network
-from fwmigrate.vendors.cisco_asa.service_parser import parse_service_clause
 from fwmigrate.extraction.sanitize import sanitize_raw_text
 from .evaluators import _mark_explicit
 from .evaluators.management import ManagementEvaluator
@@ -29,6 +23,24 @@ from .evaluators.identity import IdentityEvaluator
 from .evaluators.vpn import VPNEvaluator
 from .evaluators.contexts import ContextsEvaluator
 from .evaluators.interfaces import InterfaceEvaluator, _parse_interface_header
+from .parser_handlers.acl import (
+    apply_global_mtu_commands,
+    match_acl_consumer,
+    parse_access_group_statement,
+    parse_access_list_statement,
+    parse_zone_block,
+)
+from .parser_handlers.objects import (
+    parse_network_group_block,
+    parse_object_network_block,
+    parse_time_range_block,
+)
+from .parser_handlers.services import (
+    parse_named_group_block,
+    parse_network_service_block,
+    parse_service_group_block,
+    parse_service_object_block,
+)
 
 
 class CiscoASAParser(InterfaceEvaluator, ManagementEvaluator, RoutingEvaluator, NATEvaluator, IdentityEvaluator, VPNEvaluator, ContextsEvaluator):
@@ -363,22 +375,7 @@ class CiscoASAParser(InterfaceEvaluator, ManagementEvaluator, RoutingEvaluator, 
                 continue
             zone_match = re.match(r"^zone(?:\s+name)?\s+(\S+)$", line, re.IGNORECASE)
             if zone_match:
-                zone = CiscoTrafficZone(
-                    name=zone_match.group(1), raw_lines=[line],
-                    source_attributes={"raw_command": line},
-                )
-                i += 1
-                while i < len(lines) and bool(lines[i][:1].isspace()) and not lines[i].strip().startswith("!"):
-                    child = lines[i].strip()
-                    zone.raw_lines.append(child)
-                    child_match = re.match(r"^(?:zone-member|interface)\s+(\S+)$", child, re.IGNORECASE)
-                    if child_match:
-                        if child_match.group(1) not in zone.members:
-                            zone.members.append(child_match.group(1))
-                    else:
-                        zone.raw_extra.setdefault("unmodeled_lines", []).append(child)
-                    i += 1
-                self.config.traffic_zones.append(self._with_source_context(zone, line_number))
+                i = parse_zone_block(self, lines, i, line, line_number, zone_match.group(1))
                 continue
             if lower == "failover" or lower.startswith("failover "):
                 children = []
@@ -449,410 +446,53 @@ class CiscoASAParser(InterfaceEvaluator, ManagementEvaluator, RoutingEvaluator, 
 
             match = re.match(r"^object\s+network\s+(\S+)", line, re.IGNORECASE)
             if match:
-                obj_name = match.group(1)
-                i += 1
-                block: List[str] = []
-                while i < len(lines) and bool(lines[i][:1].isspace()) and not lines[i].strip().startswith("!"):
-                    block.append(lines[i].strip())
-                    i += 1
-                source_context = self._line_contexts.get(line_number)
-                nat_only_block = bool(block) and all(sub.lower().startswith("nat ") for sub in block)
-                existing = next(
-                    (
-                        item
-                        for item in self.config.network_objects
-                        if item.name == obj_name and item.source_context == source_context
-                    ),
-                    None,
-                ) if nat_only_block else None
-                if existing is not None:
-                    existing.nat_lines.extend(block)
-                    existing.raw_lines.extend(block)
-                    for nat_line in block:
-                        self._parse_nat_line(nat_line, line_number, owning_object=existing.name)
-                    continue
-                obj = self._parse_network_object(obj_name, block)
-                self.config.network_objects.append(self._with_source_context(obj, line_number))
-                if obj.extraction_status == "PARSE_ERROR":
-                    self._record_diagnostic(
-                        line_number, line, "Network object contains malformed or incomplete address syntax",
-                        "object network", obj.name,
-                    )
-                for nat_line in obj.nat_lines:
-                    self._parse_nat_line(nat_line, line_number, owning_object=obj.name)
+                i = parse_object_network_block(self, lines, i, line, line_number, match.group(1))
                 continue
 
             match = re.match(r"^object-group\s+network\s+(\S+)", line, re.IGNORECASE)
             if match:
-                group = CiscoNetworkGroup(name=match.group(1))
-                i += 1
-                while i < len(lines) and bool(lines[i][:1].isspace()) and not lines[i].strip().startswith("!"):
-                    sub = lines[i].strip()
-                    sub_line_number = i + 1
-                    group.raw_lines.append(sub)
-                    parts = sub.split()
-                    lower = sub.lower()
-                    member = None
-                    error = None
-                    if lower.startswith("network-object"):
-                        if len(parts) == 3 and parts[1].lower() == "host":
-                            try:
-                                address = ipaddress.ip_address(parts[2])
-                                member = CiscoNetworkGroupMember(
-                                    type="host", value=str(address), address_family=f"ipv{address.version}",
-                                    raw=sub,
-                                )
-                            except ValueError:
-                                alias = self._resolve_declared_name_alias(parts[2], sub_line_number)
-                                if alias is not None:
-                                    member = CiscoNetworkGroupMember(
-                                        type="name_alias", value=parts[2], address_family=alias.address_family,
-                                        raw=sub,
-                                    )
-                                else:
-                                    error = f"Invalid host IP: {parts[2]}"
-                        elif len(parts) == 3 and parts[1].lower() == "object":
-                            member = CiscoNetworkGroupMember(type="network_object", value=parts[2], raw=sub)
-                            group.members.append(parts[2])
-                        elif len(parts) == 2 and ":" in parts[1]:
-                            try:
-                                network = ipaddress.IPv6Network(parts[1], strict=False)
-                                member = CiscoNetworkGroupMember(
-                                    type="inline_network", value=str(network), address_family="ipv6",
-                                    raw=sub,
-                                )
-                            except ValueError:
-                                error = f"Invalid IPv6 prefix: {parts[1]}"
-                        elif len(parts) == 3:
-                            try:
-                                address = ipaddress.ip_address(parts[1])
-                            except ValueError:
-                                alias = self._resolve_declared_name_alias(parts[1], sub_line_number)
-                                if alias is None:
-                                    error = f"Invalid IPv4 network address: {parts[1]}"
-                                elif alias.address_family != "ipv4" or ":" in parts[2]:
-                                    error = "IPv4/IPv6 mismatch"
-                                else:
-                                    value = normalize_ipv4_network(alias.ip_address, parts[2])
-                                    if value is None:
-                                        error = f"Invalid IPv4 netmask: {parts[2]}"
-                                    else:
-                                        member = CiscoNetworkGroupMember(
-                                            type="name_alias", value=parts[1], address_family="ipv4",
-                                            raw=sub,
-                                        )
-                            else:
-                                if address.version != 4 or ":" in parts[2]:
-                                    error = "IPv4/IPv6 mismatch"
-                                else:
-                                    value = normalize_ipv4_network(parts[1], parts[2])
-                                    if value is None:
-                                        error = f"Invalid IPv4 netmask: {parts[2]}"
-                                    else:
-                                        member = CiscoNetworkGroupMember(
-                                            type="inline_network", value=value, address_family="ipv4",
-                                            raw=sub,
-                                        )
-                        else:
-                            error = "Invalid network-object operand count or syntax"
-                    elif lower.startswith("group-object"):
-                        if len(parts) == 2:
-                            member = CiscoNetworkGroupMember(type="network_group", value=parts[1], raw=sub)
-                            group.members.append(parts[1])
-                        else:
-                            error = "Invalid group-object operand count or syntax"
-                    elif lower.startswith("description "):
-                        group.description = sub.split(maxsplit=1)[1]
-                    else:
-                        group.extraction_status = "PARTIAL"
-                        group.requires_manual_review = True
-                        group.raw_extra.setdefault("unmodeled_lines", []).append(sanitize_raw_text(sub))
-                    if member is not None:
-                        _mark_explicit(member, "type", "value")
-                        if member.address_family:
-                            _mark_explicit(member, "address_family")
-                        group.member_entries.append(member)
-                    if error:
-                        group.extraction_status = "PARSE_ERROR"
-                        group.requires_manual_review = True
-                        group.review_reasons.append(error)
-                        group.source_attributes.setdefault("invalid_members", []).append({"raw": sub, "reason": error})
-                        self._record_diagnostic(sub_line_number, sub, error, "object-group network", group.name)
-                    i += 1
-                self.config.network_groups.append(self._with_source_context(group, line_number))
+                i = parse_network_group_block(self, lines, i, line_number, match.group(1))
                 continue
 
             match = re.match(r"^object\s+network-service\s+(\S+)", line, re.IGNORECASE)
             if match:
-                obj = CiscoNetworkServiceObject(name=match.group(1))
-                i += 1
-                while i < len(lines) and bool(lines[i][:1].isspace()) and not lines[i].strip().startswith("!"):
-                    sub = lines[i].strip()
-                    obj.raw_lines.append(sub)
-                    parts = sub.split()
-                    if sub.lower().startswith("description "):
-                        obj.description = sub.split(maxsplit=1)[1]
-                    elif parts:
-                        obj.members.append(sub)
-                    i += 1
-                obj.source_attributes["combined_address_service_semantics"] = True
-                self.config.network_service_objects.append(self._with_source_context(obj, line_number))
+                i = parse_network_service_block(self, lines, i, line_number, match.group(1), is_group=False)
                 continue
 
             match = re.match(r"^object-group\s+network-service\s+(\S+)", line, re.IGNORECASE)
             if match:
-                group = CiscoNetworkServiceObject(name=match.group(1))
-                i += 1
-                while i < len(lines) and bool(lines[i][:1].isspace()) and not lines[i].strip().startswith("!"):
-                    sub = lines[i].strip()
-                    group.raw_lines.append(sub)
-                    if sub.lower().startswith("description "):
-                        group.description = sub.split(maxsplit=1)[1]
-                    else:
-                        group.members.append(sub)
-                    i += 1
-                group.source_attributes["combined_address_service_semantics"] = True
-                self.config.network_service_groups.append(self._with_source_context(group, line_number))
+                i = parse_network_service_block(self, lines, i, line_number, match.group(1), is_group=True)
                 continue
 
             match = re.match(r"^object-group\s+(protocol|icmp-type|user|security)\s+(\S+)", line, re.IGNORECASE)
             if match:
-                group_type, group_name = match.group(1).lower(), match.group(2)
-                group = CiscoNamedGroup(name=group_name, group_type=group_type)
-                i += 1
-                while i < len(lines) and bool(lines[i][:1].isspace()) and not lines[i].strip().startswith("!"):
-                    sub = lines[i].strip()
-                    group.raw_lines.append(sub)
-                    if sub.lower().startswith("description "):
-                        group.description = sub.split(maxsplit=1)[1]
-                    else:
-                        group.members.append(sub)
-                        parts = sub.split()
-                        if group_type == "protocol" and parts:
-                            if parts[0].lower() == "protocol-object" and len(parts) == 2:
-                                group.member_entries.append(CiscoNamedGroupMember(
-                                    type="protocol", value=parts[1], raw=sub,
-                                ))
-                            elif parts[0].lower() == "group-object" and len(parts) == 2:
-                                group.member_entries.append(CiscoNamedGroupMember(
-                                    type="protocol_group", value=parts[1], raw=sub,
-                                ))
-                            else:
-                                group.extraction_status = "PARSE_ERROR"
-                                group.review_reasons.append("Malformed protocol-group member syntax")
-                        elif group_type == "icmp-type" and parts:
-                            if parts[0].lower() == "icmp-object" and len(parts) == 2:
-                                group.member_entries.append(CiscoNamedGroupMember(
-                                    type="icmp_type", value=parts[1], raw=sub,
-                                ))
-                            elif parts[0].lower() == "group-object" and len(parts) == 2:
-                                group.member_entries.append(CiscoNamedGroupMember(
-                                    type="icmp_group", value=parts[1], raw=sub,
-                                ))
-                            else:
-                                group.extraction_status = "PARSE_ERROR"
-                                group.review_reasons.append("Malformed ICMP-type-group member syntax")
-                    i += 1
-                target = {
-                    "protocol": self.config.protocol_groups,
-                    "icmp-type": self.config.icmp_type_groups,
-                    "user": self.config.user_groups,
-                    "security": self.config.security_groups,
-                }[group_type]
-                for member in group.member_entries:
-                    _mark_explicit(member, "type", "value")
-                target.append(self._with_source_context(group, line_number))
+                i = parse_named_group_block(self, lines, i, line_number, match.group(1).lower(), match.group(2))
                 continue
 
             match = re.match(r"^object\s+service\s+(\S+)", line, re.IGNORECASE)
             if match:
-                obj = CiscoServiceObject(name=match.group(1))
-                service_definitions = []
-                i += 1
-                while i < len(lines) and bool(lines[i][:1].isspace()) and not lines[i].strip().startswith("!"):
-                    sub = lines[i].strip()
-                    obj.raw_lines.append(sub)
-                    if sub.lower().startswith("service "):
-                        ports, error = parse_service_clause(sub.split()[1:])
-                        if service_definitions:
-                            obj.raw_extra.setdefault("superseded_service_commands", []).append(
-                                sanitize_raw_text(service_definitions[-1])
-                            )
-                            obj.extraction_status = "PARTIAL"
-                            obj.requires_manual_review = True
-                            obj.review_reasons.append("Multiple service specifications were configured; the last command is authoritative")
-                            self._record_diagnostic(i + 1, sub, "Multiple service specifications in one service object", "object service", obj.name, extraction_effect="PARTIAL")
-                        service_definitions.append(sub)
-                        obj.ports = ports
-                        if error:
-                            obj.extraction_status = "PARSE_ERROR"
-                            obj.requires_manual_review = True
-                    elif sub.lower().startswith("description "):
-                        obj.description = sub.split(maxsplit=1)[1]
-                    else:
-                        obj.extraction_status = "PARTIAL"
-                        obj.requires_manual_review = True
-                    i += 1
-                if not obj.ports:
-                    obj.extraction_status = "PARSE_ERROR"
-                    obj.requires_manual_review = True
-                obj.source_attributes["raw_lines"] = obj.raw_lines
-                self.config.service_objects.append(self._with_source_context(obj, line_number))
-                if obj.extraction_status == "PARSE_ERROR":
-                    self._record_diagnostic(line_number, line, "Service object contains malformed or missing service syntax", "object service", obj.name)
+                i = parse_service_object_block(self, lines, i, line, line_number, match.group(1))
                 continue
 
             match = re.match(r"^object-group\s+service\s+(\S+)(?:\s+(\S+))?", line, re.IGNORECASE)
             if match:
-                group = CiscoServiceGroup(
-                    name=match.group(1),
-                    protocol=match.group(2).lower() if match.group(2) else None,
-                )
-                i += 1
-                while i < len(lines) and bool(lines[i][:1].isspace()) and not lines[i].strip().startswith("!"):
-                    sub = lines[i].strip()
-                    group.raw_lines.append(sub)
-                    parts = sub.split()
-                    lower = sub.lower()
-                    if lower.startswith("group-object ") and len(parts) >= 2:
-                        group.members.append(parts[1])
-                        group.member_entries.append(CiscoServiceGroupMember(
-                            type="service_group", value=parts[1], raw=sub,
-                        ))
-                    elif lower.startswith("service-object object ") and len(parts) >= 3:
-                        group.members.append(parts[2])
-                        group.member_entries.append(CiscoServiceGroupMember(
-                            type="service_object", value=parts[2], raw=sub,
-                        ))
-                    elif lower.startswith("service-object "):
-                        ports, error = parse_service_clause(parts[1:])
-                        group.service_objects.extend(ports)
-                        for port in ports:
-                            group.member_entries.append(CiscoServiceGroupMember(
-                                type="inline_service", protocol=port.protocol,
-                                source=port.source, destination=port.destination,
-                                icmp_type=port.icmp_type, icmp_code=port.icmp_code, raw=sub,
-                            ))
-                        if error:
-                            group.extraction_status = "PARSE_ERROR"
-                            group.requires_manual_review = True
-                            group.review_reasons.append(error)
-                    elif lower.startswith("port-object "):
-                        if not group.protocol:
-                            group.extraction_status = "PARTIAL"
-                            group.requires_manual_review = True
-                            group.review_reasons.append("port-object requires a declared service-group protocol")
-                            group.member_entries.append(CiscoServiceGroupMember(
-                                type="port_object", raw=sub,
-                            ))
-                        else:
-                            pseudo = [group.protocol, "destination", *parts[1:]]
-                            ports, error = parse_service_clause(pseudo)
-                            group.service_objects.extend(ports)
-                            for port in ports:
-                                group.member_entries.append(CiscoServiceGroupMember(
-                                    type="port_object", protocol=port.protocol,
-                                    destination=port.destination, raw=sub,
-                                ))
-                            if error:
-                                group.extraction_status = "PARSE_ERROR"
-                                group.requires_manual_review = True
-                                group.review_reasons.append(error)
-                    elif lower.startswith("description "):
-                        group.description = sub.split(maxsplit=1)[1]
-                    else:
-                        group.extraction_status = "PARTIAL"
-                        group.requires_manual_review = True
-                    i += 1
-                for member in group.member_entries:
-                    _mark_explicit(member, "type")
-                    for field in ("value", "protocol", "source", "destination", "icmp_type", "icmp_code"):
-                        if getattr(member, field) is not None:
-                            _mark_explicit(member, field)
-                self.config.service_groups.append(self._with_source_context(group, line_number))
-                if group.extraction_status == "PARSE_ERROR":
-                    self._record_diagnostic(line_number, line, "Service group contains malformed service syntax", "object-group service", group.name)
-                group.source_attributes["raw_lines"] = group.raw_lines
+                i = parse_service_group_block(self, lines, i, line, line_number, match.group(1), match.group(2))
                 continue
 
             match = re.match(r"^time-range\s+(\S+)", line, re.IGNORECASE)
             if match:
-                schedule = CiscoTimeRange(name=match.group(1))
-                i += 1
-                while i < len(lines) and bool(lines[i][:1].isspace()) and not lines[i].strip().startswith("!"):
-                    sub = lines[i].strip()
-                    schedule.raw_lines.append(sub)
-                    parts = sub.split()
-                    lower_parts = [part.lower() for part in parts]
-                    if lower_parts and lower_parts[0] == "absolute":
-                        clause, error = self._parse_time_range_absolute_clause(sub, len(schedule.clauses) + 1)
-                        schedule.clauses.append(clause)
-                        if error:
-                            schedule.extraction_status = "PARSE_ERROR"
-                            schedule.requires_manual_review = True
-                            schedule.review_reasons.append(error)
-                    elif lower_parts and lower_parts[0] == "periodic":
-                        clause, error = self._parse_time_range_periodic_clause(sub, len(schedule.clauses) + 1)
-                        schedule.clauses.append(clause)
-                        if error:
-                            schedule.extraction_status = "PARSE_ERROR"
-                            schedule.requires_manual_review = True
-                            schedule.review_reasons.append(error)
-                    else:
-                        schedule.extraction_status = "PARTIAL"
-                        schedule.requires_manual_review = True
-                        schedule.review_reasons.append(f"Unmodeled time-range clause: {sub}")
-                        schedule.raw_extra.setdefault("unmodeled_lines", []).append(sanitize_raw_text(sub))
-                    i += 1
-                schedule.source_attributes["clauses"] = [item.model_dump() for item in schedule.clauses]
-                self.config.time_ranges.append(self._with_source_context(schedule, line_number))
-                if schedule.extraction_status == "PARSE_ERROR":
-                    self._record_diagnostic(line_number, line, "; ".join(schedule.review_reasons), "time-range", schedule.name)
+                i = parse_time_range_block(self, lines, i, line, line_number, match.group(1))
                 continue
 
             if line.lower().startswith("access-list "):
-                parts = line.split()
-                remark_index = 2 + (2 if len(parts) > 4 and parts[2].lower() == "line" and parts[3].isdigit() else 0)
-                if len(parts) > remark_index and parts[remark_index].lower() == "remark":
-                    acl_name = parts[1]
-                    sequence = int(parts[3]) if remark_index == 4 else None
-                    remark = CiscoACLRemark(name=f"{acl_name}:{line_number}", acl_name=acl_name,
-                                             sequence=sequence, source_order=line_number,
-                                             remark=" ".join(parts[remark_index + 1:]), raw_line=sanitize_raw_text(line),
-                                             explicit_fields={"acl_name", "remark", "source_order"} | ({"sequence"} if sequence is not None else set()))
-                    self.config.acl_remarks.append(self._with_source_context(remark, line_number))
-                    i += 1
-                    continue
-                rule, error = parse_acl_line(line, line_number, remarks)
-                if rule:
-                    self.config.access_rules.append(self._with_source_context(rule, line_number))
-                    if rule.extraction_status == "PARSE_ERROR":
-                        self._record_diagnostic(line_number, line, "; ".join(rule.review_reasons), "access-list", rule.acl_name)
-                if error:
-                    if error.startswith("Unsupported ACL type"):
-                        self._record_unsupported(line_number, line, error)
-                    else:
-                        self._record_diagnostic(line_number, line, error, "access-list")
+                parse_access_list_statement(self, line, line_number, remarks)
                 i += 1
                 continue
             if line.lower().startswith("access-group "):
-                binding = parse_acl_binding(line, line_number)
-                if binding:
-                    self.config.acl_bindings.append(self._with_source_context(binding, line_number))
-                else:
-                    self._record_diagnostic(line_number, line, "Malformed access-group binding", "access-group")
+                parse_access_group_statement(self, line, line_number)
                 i += 1
                 continue
-            consumer_patterns = (
-                (r"^crypto\s+map\s+\S+\s+\S+\s+match\s+address\s+(\S+)", "crypto-map"),
-                (r"^match\s+access-list\s+(\S+)", "class-map"),
-                (r"^capture\s+\S+\s+.*\baccess-list\s+(\S+)", "capture"),
-                (r"^aaa\s+.*\bmatch\s+(\S+)", "aaa"),
-            )
-            consumer_kind = next((kind for pattern, kind in consumer_patterns
-                                  if re.match(pattern, line, re.IGNORECASE)), None)
-            if consumer_kind:
-                self._record_unsupported(line_number, line, f"{consumer_kind} ACL consumer is preserved as extract-only")
+            if match_acl_consumer(self, line, line_number):
                 i += 1
                 continue
             if line.lower().startswith("nat "):
@@ -904,20 +544,7 @@ class CiscoASAParser(InterfaceEvaluator, ManagementEvaluator, RoutingEvaluator, 
         self.config.unsupported_commands = [item for item in self.config.unsupported_commands
             if not (item.get("reason") == "crypto-map ACL consumer is preserved as extract-only"
                     and self._crypto_map_acl_is_typed(item))]
-        for command in pending_global_mtu:
-            candidates = [item for item in self.config.interfaces
-                          if getattr(item, "source_context", None) == command["source_context"]
-                          and command["target"].casefold() in {item.name.casefold(), (item.nameif or "").casefold()}]
-            if len(candidates) == 1:
-                interface = candidates[0]
-                if interface.mtu is not None and interface.mtu != command["value"]:
-                    interface.source_attributes.setdefault("mtu_history", []).append(interface.mtu)
-                interface.mtu = command["value"]
-                interface.source_attributes.setdefault("global_mtu_commands", []).append(command["raw_command"])
-                _mark_explicit(interface, "mtu")
-                interface.source_attributes.setdefault("mtu_source_history", []).append(command)
-            else:
-                self._record_unsupported(command["line_number"], command["raw_command"], "Global MTU target is unresolved or ambiguous")
+        apply_global_mtu_commands(self, pending_global_mtu)
         return self.config
 
     def _crypto_map_acl_is_typed(self, item: Dict[str, Any]) -> bool:

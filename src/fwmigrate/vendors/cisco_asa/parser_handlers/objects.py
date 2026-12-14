@@ -8,8 +8,13 @@ from datetime import date
 from typing import List, Optional, Tuple
 
 from fwmigrate.extraction.sanitize import sanitize_raw_text
-from fwmigrate.vendors.cisco_asa.model.address import CiscoNameAlias, CiscoNetworkObject
-from fwmigrate.vendors.cisco_asa.model.schedule import CiscoTimeRangeClause
+from fwmigrate.vendors.cisco_asa.model.address import (
+    CiscoNameAlias,
+    CiscoNetworkGroup,
+    CiscoNetworkGroupMember,
+    CiscoNetworkObject,
+)
+from fwmigrate.vendors.cisco_asa.model.schedule import CiscoTimeRange, CiscoTimeRangeClause
 from fwmigrate.vendors.cisco_asa.net_utils import normalize_ipv4_network
 from ..evaluators import _mark_explicit
 
@@ -263,3 +268,172 @@ def _parse_time_range_periodic_clause(raw: str, source_order: int) -> Tuple[Cisc
     clause.days, clause.end_days = start_days, end_days
     clause.start, clause.end = parts[to_index - 1], parts[-1]
     return clause, None
+
+
+def parse_object_network_block(parser, lines: List[str], i: int, line: str, line_number: int, obj_name: str) -> int:
+    i += 1
+    block: List[str] = []
+    while i < len(lines) and bool(lines[i][:1].isspace()) and not lines[i].strip().startswith("!"):
+        block.append(lines[i].strip())
+        i += 1
+    source_context = parser._line_contexts.get(line_number)
+    nat_only_block = bool(block) and all(sub.lower().startswith("nat ") for sub in block)
+    existing = next(
+        (
+            item
+            for item in parser.config.network_objects
+            if item.name == obj_name and item.source_context == source_context
+        ),
+        None,
+    ) if nat_only_block else None
+    if existing is not None:
+        existing.nat_lines.extend(block)
+        existing.raw_lines.extend(block)
+        for nat_line in block:
+            parser._parse_nat_line(nat_line, line_number, owning_object=existing.name)
+        return i
+    obj = parser._parse_network_object(obj_name, block)
+    parser.config.network_objects.append(parser._with_source_context(obj, line_number))
+    if obj.extraction_status == "PARSE_ERROR":
+        parser._record_diagnostic(
+            line_number, line, "Network object contains malformed or incomplete address syntax",
+            "object network", obj.name,
+        )
+    for nat_line in obj.nat_lines:
+        parser._parse_nat_line(nat_line, line_number, owning_object=obj.name)
+    return i
+
+
+def parse_network_group_block(parser, lines: List[str], i: int, line_number: int, group_name: str) -> int:
+    group = CiscoNetworkGroup(name=group_name)
+    i += 1
+    while i < len(lines) and bool(lines[i][:1].isspace()) and not lines[i].strip().startswith("!"):
+        sub = lines[i].strip()
+        sub_line_number = i + 1
+        group.raw_lines.append(sub)
+        parts = sub.split()
+        lower = sub.lower()
+        member = None
+        error = None
+        if lower.startswith("network-object"):
+            if len(parts) == 3 and parts[1].lower() == "host":
+                try:
+                    address = ipaddress.ip_address(parts[2])
+                    member = CiscoNetworkGroupMember(
+                        type="host", value=str(address), address_family=f"ipv{address.version}",
+                        raw=sub,
+                    )
+                except ValueError:
+                    alias = parser._resolve_declared_name_alias(parts[2], sub_line_number)
+                    if alias is not None:
+                        member = CiscoNetworkGroupMember(
+                            type="name_alias", value=parts[2], address_family=alias.address_family,
+                            raw=sub,
+                        )
+                    else:
+                        error = f"Invalid host IP: {parts[2]}"
+            elif len(parts) == 3 and parts[1].lower() == "object":
+                member = CiscoNetworkGroupMember(type="network_object", value=parts[2], raw=sub)
+                group.members.append(parts[2])
+            elif len(parts) == 2 and ":" in parts[1]:
+                try:
+                    network = ipaddress.IPv6Network(parts[1], strict=False)
+                    member = CiscoNetworkGroupMember(
+                        type="inline_network", value=str(network), address_family="ipv6",
+                        raw=sub,
+                    )
+                except ValueError:
+                    error = f"Invalid IPv6 prefix: {parts[1]}"
+            elif len(parts) == 3:
+                try:
+                    address = ipaddress.ip_address(parts[1])
+                except ValueError:
+                    alias = parser._resolve_declared_name_alias(parts[1], sub_line_number)
+                    if alias is None:
+                        error = f"Invalid IPv4 network address: {parts[1]}"
+                    elif alias.address_family != "ipv4" or ":" in parts[2]:
+                        error = "IPv4/IPv6 mismatch"
+                    else:
+                        value = normalize_ipv4_network(alias.ip_address, parts[2])
+                        if value is None:
+                            error = f"Invalid IPv4 netmask: {parts[2]}"
+                        else:
+                            member = CiscoNetworkGroupMember(
+                                type="name_alias", value=parts[1], address_family="ipv4",
+                                raw=sub,
+                            )
+                else:
+                    if address.version != 4 or ":" in parts[2]:
+                        error = "IPv4/IPv6 mismatch"
+                    else:
+                        value = normalize_ipv4_network(parts[1], parts[2])
+                        if value is None:
+                            error = f"Invalid IPv4 netmask: {parts[2]}"
+                        else:
+                            member = CiscoNetworkGroupMember(
+                                type="inline_network", value=value, address_family="ipv4",
+                                raw=sub,
+                            )
+            else:
+                error = "Invalid network-object operand count or syntax"
+        elif lower.startswith("group-object"):
+            if len(parts) == 2:
+                member = CiscoNetworkGroupMember(type="network_group", value=parts[1], raw=sub)
+                group.members.append(parts[1])
+            else:
+                error = "Invalid group-object operand count or syntax"
+        elif lower.startswith("description "):
+            group.description = sub.split(maxsplit=1)[1]
+        else:
+            group.extraction_status = "PARTIAL"
+            group.requires_manual_review = True
+            group.raw_extra.setdefault("unmodeled_lines", []).append(sanitize_raw_text(sub))
+        if member is not None:
+            _mark_explicit(member, "type", "value")
+            if member.address_family:
+                _mark_explicit(member, "address_family")
+            group.member_entries.append(member)
+        if error:
+            group.extraction_status = "PARSE_ERROR"
+            group.requires_manual_review = True
+            group.review_reasons.append(error)
+            group.source_attributes.setdefault("invalid_members", []).append({"raw": sub, "reason": error})
+            parser._record_diagnostic(sub_line_number, sub, error, "object-group network", group.name)
+        i += 1
+    parser.config.network_groups.append(parser._with_source_context(group, line_number))
+    return i
+
+
+def parse_time_range_block(parser, lines: List[str], i: int, line: str, line_number: int, schedule_name: str) -> int:
+    schedule = CiscoTimeRange(name=schedule_name)
+    i += 1
+    while i < len(lines) and bool(lines[i][:1].isspace()) and not lines[i].strip().startswith("!"):
+        sub = lines[i].strip()
+        schedule.raw_lines.append(sub)
+        parts = sub.split()
+        lower_parts = [part.lower() for part in parts]
+        if lower_parts and lower_parts[0] == "absolute":
+            clause, error = parser._parse_time_range_absolute_clause(sub, len(schedule.clauses) + 1)
+            schedule.clauses.append(clause)
+            if error:
+                schedule.extraction_status = "PARSE_ERROR"
+                schedule.requires_manual_review = True
+                schedule.review_reasons.append(error)
+        elif lower_parts and lower_parts[0] == "periodic":
+            clause, error = parser._parse_time_range_periodic_clause(sub, len(schedule.clauses) + 1)
+            schedule.clauses.append(clause)
+            if error:
+                schedule.extraction_status = "PARSE_ERROR"
+                schedule.requires_manual_review = True
+                schedule.review_reasons.append(error)
+        else:
+            schedule.extraction_status = "PARTIAL"
+            schedule.requires_manual_review = True
+            schedule.review_reasons.append(f"Unmodeled time-range clause: {sub}")
+            schedule.raw_extra.setdefault("unmodeled_lines", []).append(sanitize_raw_text(sub))
+        i += 1
+    schedule.source_attributes["clauses"] = [item.model_dump() for item in schedule.clauses]
+    parser.config.time_ranges.append(parser._with_source_context(schedule, line_number))
+    if schedule.extraction_status == "PARSE_ERROR":
+        parser._record_diagnostic(line_number, line, "; ".join(schedule.review_reasons), "time-range", schedule.name)
+    return i

@@ -1,0 +1,253 @@
+"""Network, routing, SD-WAN, NAT pool/VIP, DHCP, and switch web report builders for FortiGate."""
+
+from __future__ import annotations
+
+from typing import Any
+
+from ..derived import DerivedViews
+from ..model.source import FGConfig
+from ..relationships.references import (
+    ReferenceKind,
+    resolve_internet_service_name,
+    resolve_ipam_pool,
+    resolve_scoped_reference,
+    resolve_sdwan_service_sla,
+    resolve_switch_8021x_refs,
+)
+from ..validation.index import ValidationIssueIndex
+from .sections import _managed_switch_port_rows
+from .shared import _messages, _review, _source_details, _source_rows
+
+_INTERFACE_EXTRA_FIELDS = (
+    "mtu", "tcp_mss", "distance", "priority", "ha_priority", "min_links",
+    "weight", "snmp_index", "link_up_delay", "link_down_delay",
+    "dhcp_renew_time", "defaultgw", "lacp_mode", "lacp_speed",
+    "aggregate_type", "management_ip", "dhcp_relay_ip",
+)
+
+
+def build_network_sections(
+    config: FGConfig,
+    derived: DerivedViews,
+    issue_index: ValidationIssueIndex,
+) -> dict[str, Any]:
+    """Build interface, routing, SD-WAN, VIP/IP pool, DHCP, and switch sections."""
+    interfaces = []
+    for interface_index, item in enumerate(config.interfaces):
+        top = derived.topology.interfaces[interface_index] if interface_index < len(derived.topology.interfaces) else None
+        source = _source_rows(
+            (item,),
+            (
+                "alias", "description", "mode", "dedicated_to", "mtu_override", "dhcp_relay_service",
+                "allowaccess", "vlanid", "vrf", "secondary_ips", "members", "ipv6",
+                "cli_scope", "cli_vdom", "unset_fields",
+                "remote_ip", "ike_saml_server", "netflow_sampler", "speed", "src_check", "secondary_ip",
+                "ip_managed_by_fortiipam", "fortilink", "fortilink_split_interface",
+                "fortilink_neighbor_detect", "fortilink_backup_link",
+                "auto_auth_extension_device", "lacp_mode", "lacp_speed", "min_links",
+            ),
+        )[0]
+        extra_settings = source.get("additional_settings") or {}
+        extra_projected = {field: extra_settings.get(field) for field in _INTERFACE_EXTRA_FIELDS}
+        interfaces.append(
+            {
+                **source,
+                **extra_projected,
+                "name": item.name,
+                "vdom": item.vdom,
+                "ip": item.ip,
+                "ipv6_address": item.ipv6.ip6_address if item.ipv6 else None,
+                "type": item.type,
+                "kind": top.kind if top else None,
+                "role": item.role,
+                "parent": top.parent if top else item.interface,
+                "hierarchy_parent": top.hierarchy_parent if top else None,
+                "relationship_type": top.relationship_type if top else None,
+                "fortilink_role": top.fortilink if top else "unknown",
+                "fortilink": item.fortilink,
+                "fortilink_split_interface": item.fortilink_split_interface,
+                "fortilink_neighbor_detect": item.fortilink_neighbor_detect,
+                "fortilink_backup_link": item.fortilink_backup_link,
+                "auto_auth_extension_device": item.auto_auth_extension_device,
+                "lacp_mode": item.lacp_mode,
+                "lacp_speed": item.lacp_speed,
+                "min_links": item.min_links,
+                "hierarchy_parent_index": top.hierarchy_parent_index if top else None,
+                "security_zone": (
+                    (top.security_zones[0] if len(top.security_zones) == 1 else list(top.security_zones))
+                    if top
+                    else None
+                ),
+                "sdwan_zone": (
+                    (top.sdwan_zones[0] if len(top.sdwan_zones) == 1 else list(top.sdwan_zones))
+                    if top
+                    else None
+                ),
+                "topology_issues": list(top.issues) if top else [],
+                "status": item.status,
+                "aggregate": top.aggregate if top else None,
+                "physical_interfaces": list(top.physical_interfaces) if top else [],
+                "topology_path": list(top.path) if top else [],
+                "members": list(top.members) if top else source["members"],
+                "review": _review(
+                    top.issues if top else (),
+                    _messages(
+                        issue_index,
+                        vdom=item.vdom,
+                        names=(item.name,),
+                        domains=("interface", "interface_topology"),
+                    ),
+                ),
+            }
+        )
+
+    routes = [
+        {
+            "route_id": item.seq_num,
+            "vdom": item.vdom,
+            "address_family": item.address_family,
+            "destination": item.dst,
+            "destination_address": item.dstaddr,
+            "gateway": item.gateway,
+            "device": item.device,
+            "distance": item.distance,
+            "priority": item.priority,
+            "status": item.status,
+            "review": _review(
+                _messages(
+                    issue_index,
+                    vdom=item.vdom,
+                    names=(item.seq_num,),
+                    domains=("static_route", "static_route6"),
+                )
+            ),
+        }
+        for item in config.static_routes
+    ]
+
+    sdwan_rows = _source_rows(
+        config.sdwans,
+        ("vdom", "status", "load_balance_mode", "zones", "members", "health_checks", "services"),
+    )
+    for source, sdwan in zip(sdwan_rows, config.sdwans):
+        for health_row, health in zip(source.get("health_checks") or (), sdwan.health_checks):
+            health_row["review"] = _review(
+                _messages(issue_index, vdom=sdwan.vdom, names=(health.name,), domains=("sdwan_health_check",))
+            )
+        for rule_row, rule in zip(source.get("services") or (), sdwan.services):
+            rule_row["internet_service_resolution"] = {
+                name: resolve_internet_service_name(derived.references, vdom=sdwan.vdom, name=name)[0]
+                for name in rule.internet_service_name or ()
+            }
+            rule_row["review"] = _review(
+                _messages(issue_index, vdom=sdwan.vdom, names=(rule.id,), domains=("sdwan_rule",))
+            )
+            for sla_row, sla in zip(rule_row.get("sla") or (), rule.sla):
+                status, target = resolve_sdwan_service_sla(sdwan, sla)
+                sla_row["resolution_status"] = status
+                sla_row["target"] = _source_details(target) if target is not None else None
+
+    return {
+        "interfaces": interfaces,
+        "routes": routes,
+        "zones": _source_rows(config.zones, ("name", "vdom", "members", "description", "intrazone")),
+        "sdwan": sdwan_rows,
+        "vips": _source_rows(
+            (*config.vips, *config.vips6),
+            (
+                "name", "vdom", "address_family", "type", "status", "extip", "extaddr", "extintf",
+                "mappedip", "mapped_addr", "portforward", "portmapping_type", "protocol", "extport", "mappedport",
+                "arp_reply", "nat_source_vip", "service", "ldb_method", "server_type", "monitor",
+                "nat64", "nat66", "ndp_reply", "ipv4_mappedip", "ipv4_mappedport", "comment", "realservers",
+            ),
+        ),
+        "ip_pools": _source_rows(
+            (*config.ip_pools, *config.ip_pools6),
+            (
+                "name", "vdom", "address_family", "type", "startip", "endip", "source_startip", "source_endip",
+                "startport", "endport", "associated_interface", "arp_reply", "arp_intf", "permit_any_host",
+                "nat64", "add_nat64_route", "nat46", "add_nat46_route", "exclude_ip", "comments",
+            ),
+        ),
+        "vip_groups": _source_rows(
+            (*config.vip_groups, *config.vip_groups6),
+            ("name", "vdom", "address_family", "interface", "members", "comments"),
+        ),
+        "dhcp_servers": _source_rows(
+            config.dhcp_servers,
+            (
+                "id", "vdom", "interface", "status", "server_type", "ip_mode", "default_gateway",
+                "ntp_service", "ntp_server1", "ntp_server2", "ntp_server3", "vci_match", "vci_string",
+                "netmask", "lease_time", "dns_service", "dns_server1", "dns_server2", "dns_server3",
+                "dns_server4", "timezone_option", "timezone", "relay_agent", "ip_ranges", "exclude_ranges",
+                "reserved_addresses",
+            ),
+        ),
+        "dhcp6_servers": [_source_details(item) for item in config.dhcp6_servers],
+        "virtual_switches": [_source_details(item) for item in config.virtual_switches],
+        "physical_switches": [_source_details(item) for item in config.physical_switches],
+        "router_bgp": [_source_details(item) for item in config.router_bgp],
+        "router_ospf": [_source_details(item) for item in config.router_ospf],
+        "router_ospf6": [_source_details(item) for item in config.router_ospf6],
+        "router_rip": [_source_details(item) for item in config.router_rip],
+        "policy_routes": [_source_details(item) for item in config.policy_routes],
+        "prefix_lists": [_source_details(item) for item in config.prefix_lists],
+        "route_maps": [_source_details(item) for item in config.route_maps],
+        "aspath_lists": [_source_details(item) for item in config.aspath_lists],
+        "community_lists": [_source_details(item) for item in config.community_lists],
+        "router_multicast": [_source_details(item) for item in config.router_multicast],
+        "system_ipam": [
+            {
+                **_source_details(item),
+                "rules": [
+                    {**_source_details(rule), "pool_resolution": resolve_ipam_pool(item, rule.pool)}
+                    for rule in item.rules
+                ],
+            }
+            for item in config.system_ipam
+        ],
+        "system_netflow": [_source_details(item) for item in config.system_netflow],
+        "managed_switches": [_source_details(item) for item in config.managed_switches],
+        "managed_switch_ports": _managed_switch_port_rows(config, derived),
+        "managed_switch_relationships": [
+            {
+                "source_id": edge.source_id,
+                "relationship_type": edge.relationship_type,
+                "configured_name": edge.configured_name,
+                "target_id": edge.target_id,
+                "resolution": edge.resolution,
+                "evidence": edge.evidence,
+                "fortilink_interface": edge.fortilink_interface,
+                "target_vlan_id": edge.target_vlan_id,
+                "operational_status": edge.operational_status,
+                "vdom": edge.vdom,
+            }
+            for edge in derived.managed_switch_topology.edges
+        ],
+        "fortilink_settings": [
+            {
+                **_source_details(item),
+                "fortilink_interface_resolution": (
+                    "Scope not established"
+                    if item.vdom is None
+                    else resolve_scoped_reference(
+                        derived.references,
+                        kind=ReferenceKind.INTERFACE,
+                        vdom=item.vdom,
+                        name=item.fortilink,
+                    )[0]
+                ),
+                "relationship_evidence": "explicit switch-controller fortilink-settings binding",
+            }
+            for item in config.fortilink_settings
+        ],
+        "switch_port_policies": [_source_details(item) for item in config.switch_port_policies],
+        "switch_8021x_policies": [
+            {**_source_details(item), "reference_resolution": resolve_switch_8021x_refs(derived.references, item)}
+            for item in config.switch_8021x_policies
+        ],
+        "switch_local_access_policies": [_source_details(item) for item in config.switch_local_access_policies],
+        "switch_lldp_profiles": [_source_details(item) for item in config.switch_lldp_profiles],
+        "switch_qos_policies": [_source_details(item) for item in config.switch_qos_policies],
+        "switch_vlan_policies": [_source_details(item) for item in config.switch_vlan_policies],
+    }

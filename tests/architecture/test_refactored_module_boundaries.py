@@ -94,6 +94,8 @@ def test_decomposed_backend_packages_exist_and_respect_layer_boundaries():
         "fwmigrate/vendors/cisco_ftd/derived",
         "fwmigrate/vendors/cisco_asa/evaluators/vpn_handlers",
         "fwmigrate/collection/checkpoint",
+        "fwmigrate/analysis/maintenance",
+        "fwmigrate/analysis/traffic",
     ]
     forbidden_prefixes = ("fwmigrate.conversion", "fwmigrate.web_api", "fwmigrate.web_support")
     violations: list[str] = []
@@ -108,3 +110,29 @@ def test_decomposed_backend_packages_exist_and_respect_layer_boundaries():
                 if any(mod == prefix or mod.startswith(f"{prefix}.") for prefix in forbidden_prefixes):
                     violations.append(f"{path.relative_to(ROOT)} imports {mod}")
     assert not violations, f"Disallowed cross-layer imports in decomposed packages: {violations}"
+
+
+def test_phase7d_decomposed_module_owners_exist():
+    expected = [
+        SRC_ROOT / "fwmigrate" / "vendors" / "fortigate" / "web_report" / "builder.py",
+        SRC_ROOT / "fwmigrate" / "analysis" / "maintenance" / "contracts.py",
+        SRC_ROOT / "fwmigrate" / "analysis" / "maintenance" / "shared.py",
+        SRC_ROOT / "fwmigrate" / "vendors" / "fortigate" / "maintenance.py",
+        SRC_ROOT / "fwmigrate" / "vendors" / "palo_alto" / "maintenance.py",
+        SRC_ROOT / "fwmigrate" / "analysis" / "traffic" / "policy_shared.py",
+        SRC_ROOT / "fwmigrate" / "vendors" / "fortigate" / "policy_lookup.py",
+        SRC_ROOT / "fwmigrate" / "vendors" / "palo_alto" / "policy_lookup.py",
+        SRC_ROOT / "fwmigrate" / "vendors" / "cisco_asa" / "policy_lookup.py",
+        SRC_ROOT / "fwmigrate" / "vendors" / "cisco_asa" / "parser_handlers" / "services.py",
+        SRC_ROOT / "fwmigrate" / "vendors" / "cisco_asa" / "parser_handlers" / "acl.py",
+        SRC_ROOT / "fwmigrate" / "collection" / "checkpoint" / "acquisition.py",
+        SRC_ROOT / "fwmigrate" / "collection" / "checkpoint" / "planning.py",
+        SRC_ROOT / "fwmigrate" / "vendors" / "fortigate" / "export" / "excel_rows" / "interfaces.py",
+        SRC_ROOT / "fwmigrate" / "vendors" / "fortigate" / "export" / "excel_rows" / "routing.py",
+        SRC_ROOT / "fwmigrate" / "vendors" / "fortigate" / "export" / "excel_rows" / "topology.py",
+        SRC_ROOT / "fwmigrate" / "vendors" / "cisco_ftd" / "derived" / "objects.py",
+        SRC_ROOT / "fwmigrate" / "vendors" / "cisco_ftd" / "derived" / "policies.py",
+        SRC_ROOT / "fwmigrate" / "vendors" / "cisco_ftd" / "derived" / "topology.py",
+    ]
+    missing = [str(p.relative_to(ROOT)) for p in expected if not p.exists()]
+    assert not missing, f"Missing Phase 7D decomposed modules: {missing}"
