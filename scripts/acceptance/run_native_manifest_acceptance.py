@@ -1066,6 +1066,9 @@ def main() -> int:
             _ACTIVE_EVIDENCE["failed_phase"] = _ACTIVE_EVIDENCE.pop("phase", "unknown")
             save_acceptance_evidence()
             print(f"FAIL: packaged desktop acceptance failed during {_ACTIVE_EVIDENCE['failed_phase']} ({type(exc).__name__}).", file=sys.stderr)
+            detail = str(exc).strip()
+            if detail:
+                print(detail[-12000:], file=sys.stderr)
         if isinstance(exc, SystemExit):
             return int(exc.code) if isinstance(exc.code, int) else 1
         return 1
