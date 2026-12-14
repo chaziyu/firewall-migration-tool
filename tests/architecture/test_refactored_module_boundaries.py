@@ -136,3 +136,27 @@ def test_phase7d_decomposed_module_owners_exist():
     ]
     missing = [str(p.relative_to(ROOT)) for p in expected if not p.exists()]
     assert not missing, f"Missing Phase 7D decomposed modules: {missing}"
+
+
+def test_phase7f_naming_and_init_facades():
+    assert not (SRC_ROOT / "fwmigrate" / "web_support" / "artifact_signing.py").exists()
+    offenders: list[str] = []
+    for path in list(SRC_ROOT.rglob("*.py")) + list((ROOT / "tests").rglob("*.py")):
+        if path == Path(__file__).resolve():
+            continue
+        text = path.read_text(encoding="utf-8", errors="ignore")
+        if "artifact_signing" in text:
+            offenders.append(str(path.relative_to(ROOT)))
+    assert not offenders, f"Found obsolete artifact_signing references: {offenders}"
+
+    registry_facades = [
+        SRC_ROOT / "fwmigrate" / "vendors" / "fortigate" / "export" / "excel_rows",
+        SRC_ROOT / "fwmigrate" / "vendors" / "palo_alto" / "export" / "excel_rows",
+        SRC_ROOT / "fwmigrate" / "vendors" / "fortigate" / "extraction" / "selected_sections",
+        SRC_ROOT / "fwmigrate" / "vendors" / "palo_alto" / "extraction" / "extended",
+    ]
+    for pkg in registry_facades:
+        init_file = pkg / "__init__.py"
+        reg_file = pkg / "registry.py"
+        assert reg_file.is_file(), f"Missing registry module in {pkg.relative_to(ROOT)}"
+        assert init_file.stat().st_size <= 2048, f"Oversized __init__.py facade: {init_file.relative_to(ROOT)}"

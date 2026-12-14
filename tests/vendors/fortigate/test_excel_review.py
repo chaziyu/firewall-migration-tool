@@ -8,6 +8,7 @@ from fwmigrate.vendors.fortigate.extraction.extractor import extract_fortigate_c
 from fwmigrate.vendors.fortigate.parser import parse_fortigate_config
 from fwmigrate.vendors.fortigate.validation.validator import validate_config
 from fwmigrate.source_reporting import source_reporters
+from fwmigrate.source_reporting.builtin import register_builtin_source_reporters
 from fwmigrate.vendors.fortigate.source_report import (
     FortiGateSourceReporter,
 )
@@ -73,6 +74,7 @@ def test_unnamed_policy_nat_review_stays_with_policy_id():
     next
 end
 """
+    register_builtin_source_reporters()
     reporter = source_reporters.get("fortigate")
     analysis = reporter.analyze_source(source)
     output = io.BytesIO()
