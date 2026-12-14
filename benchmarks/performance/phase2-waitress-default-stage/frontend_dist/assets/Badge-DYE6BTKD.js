@@ -1,1 +1,0 @@
-import{t as e}from"./vendor-Br0ptrPz.js";var t=e();function n({children:e,variant:n=`muted`,className:r=``,title:i}){return(0,t.jsx)(`span`,{className:[`fw-badge`,`fw-badge-${n}`,r].filter(Boolean).join(` `),title:i,children:e})}export{n as t};

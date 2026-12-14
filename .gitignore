@@ -108,3 +108,7 @@ dist-ssr
 *.ntvs*
 *.njsproj
 *.sln
+
+# Generated benchmark build and staging outputs
+benchmarks/performance/*-build/
+benchmarks/performance/*-stage/
