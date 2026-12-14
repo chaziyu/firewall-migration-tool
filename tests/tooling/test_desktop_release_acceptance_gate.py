@@ -27,8 +27,8 @@ def test_release_workflow_requires_packaged_acceptance_before_manifest_sign_or_p
     assert not steps[version_index].get("continue-on-error")
     assert acceptance_index < names.index("Sign release manifest")
     assert acceptance_index < names.index("Verify signed manifest with the Windows updater")
-    assert workflow["jobs"]["publish-release"]["needs"] == ["check-release", "verify-ci", "verify-release", "build-desktop"]
-    assert workflow["jobs"]["build-desktop"]["needs"] == ["check-release", "verify-ci", "verify-release"]
+    assert workflow["jobs"]["publish-release"]["needs"] == ["check-release", "verify-ci", "verify-performance", "build-desktop"]
+    assert workflow["jobs"]["build-desktop"]["needs"] == ["check-release", "verify-ci", "verify-performance"]
     assert "Recheck tag and publish GitHub Release" in str(workflow["jobs"]["publish-release"])
     assert acceptance["timeout-minutes"] >= 30
     assert "WINDOWS_CERTIFICATE_PFX_BASE64" not in str(job.get("env", {}))
@@ -158,3 +158,29 @@ def test_desktop_pull_request_cannot_publish_or_access_signing_steps() -> None:
     for name in ("Prepare optional signing identity", "Sign Windows installer", "Sign release manifest"):
         step = next(step for step in steps if step.get("name") == name)
         assert step["if"] == "github.ref == 'refs/heads/main'"
+
+
+def test_desktop_reuses_exact_full_ci_and_only_runs_additional_benchmark() -> None:
+    workflow = yaml.safe_load(WORKFLOW.read_text(encoding="utf-8"))
+    verify = workflow["jobs"]["verify-ci"]
+    assert "uses" not in verify
+    assert verify["permissions"] == {"contents": "read", "actions": "read"}
+    gate = next(step for step in verify["steps"] if "run" in step)
+    assert gate["env"]["CI_CHECKOUT_SHA"] == "${{ needs.check-release.outputs.commit }}"
+    assert gate["run"] == "python3 scripts/release/wait_for_full_ci.py"
+    assert workflow["jobs"]["verify-performance"]["with"]["performance_only"] is True
+
+    workflows = WORKFLOW.parent
+    ci = yaml.safe_load((workflows / "ci.yml").read_text(encoding="utf-8"))
+    marker = next(step for step in ci["jobs"]["changes"]["steps"]
+                  if step.get("name") == "Upload exact full-CI scope")
+    assert marker["with"]["name"] == "ci-full-scope-${{ github.sha }}"
+    assert marker["if"] == "steps.detect.outputs.full_release == 'true'"
+    gate_source = ci["jobs"]["ci-result"]["steps"][0]["run"]
+    assert "required release check" in gate_source
+    regression = yaml.safe_load((workflows / "regression.yml").read_text(encoding="utf-8"))
+    assert set(regression["jobs"]) == {"full-ci", "performance"}
+    assert regression["jobs"]["full-ci"]["if"] == "inputs.performance_only != true"
+    legacy = yaml.safe_load((workflows / "full-regression.yml").read_text(encoding="utf-8"))
+    triggers = legacy.get("on", legacy.get(True))
+    assert "schedule" not in triggers

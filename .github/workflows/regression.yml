@@ -3,6 +3,11 @@ name: Regression
 on:
   workflow_dispatch:
   workflow_call:
+    inputs:
+      performance_only:
+        description: Run only the extra release benchmark (full CI is verified separately)
+        type: boolean
+        default: false
   schedule:
     - cron: "23 5 * * 1"
 
@@ -14,73 +19,9 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  native:
-    runs-on: ubuntu-latest
-    timeout-minutes: 60
-    env:
-      FWMIGRATE_NATIVE_MODE: required
-    steps:
-      - uses: actions/checkout@v6
-      - uses: actions/setup-python@v7
-        with:
-          python-version: "3.14"
-          cache: pip
-      - name: Install core and collection dependencies
-        run: |
-          python -m pip install --upgrade pip
-          python -m pip install -e ".[dev,collection]"
-          python -m pip check
-      - name: Build native extensions
-        run: python scripts/build/build_native_exts.py
-      - name: Verify native extensions
-        run: python scripts/build/verify_native_runtime.py --install-root src
-      - name: Run native suite and parity checks
-        run: python -m pytest -n 2 -q
-
-  fallback:
-    runs-on: ubuntu-latest
-    timeout-minutes: 60
-    env:
-      FWMIGRATE_NATIVE_MODE: off
-    steps:
-      - uses: actions/checkout@v6
-      - uses: actions/setup-python@v7
-        with:
-          python-version: "3.14"
-          cache: pip
-      - name: Install core and collection dependencies
-        run: python -m pip install -e ".[dev,collection]"
-      - name: Run Python fallback suite
-        run: python -m pytest --ignore=tests/infrastructure/test_native_common_exts.py -n 2 -q
-
-  frontend:
-    runs-on: ubuntu-latest
-    timeout-minutes: 20
-    defaults:
-      run:
-        working-directory: src/frontend
-    steps:
-      - uses: actions/checkout@v6
-      - uses: actions/setup-node@v7
-        with:
-          node-version-file: .node-version
-          cache: npm
-          cache-dependency-path: src/frontend/package-lock.json
-      - run: npm ci
-      - run: npm test
-      - run: npm run lint
-      - run: npm run build
-
-  docker-smoke:
-    runs-on: ubuntu-latest
-    timeout-minutes: 45
-    steps:
-      - uses: actions/checkout@v6
-      - uses: actions/setup-python@v7
-        with:
-          python-version: "3.14"
-      - run: python -m pip install "openpyxl>=3.1.0"
-      - run: python scripts/acceptance/docker_image_smoke.py
+  full-ci:
+    if: inputs.performance_only != true
+    uses: ./.github/workflows/ci.yml
 
   performance:
     runs-on: ubuntu-latest

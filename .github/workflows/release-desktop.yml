@@ -95,15 +95,33 @@ jobs:
   verify-ci:
     needs: check-release
     if: needs.check-release.outputs.should_build == 'true'
-    uses: ./.github/workflows/ci.yml
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ needs.check-release.outputs.commit }}
+      - name: Require successful CI for the exact release checkout
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CI_CHECKOUT_SHA: ${{ needs.check-release.outputs.commit }}
+          CI_RUN_HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+          CI_BRANCH: ${{ github.head_ref || github.ref_name }}
+          CI_EVENT: ${{ github.event_name }}
+        run: python3 scripts/release/wait_for_full_ci.py
 
-  verify-release:
+  verify-performance:
     needs: check-release
     if: needs.check-release.outputs.should_build == 'true'
     uses: ./.github/workflows/regression.yml
+    with:
+      performance_only: true
 
   build-desktop:
-    needs: [check-release, verify-ci, verify-release]
+    needs: [check-release, verify-ci, verify-performance]
     if: needs.check-release.outputs.should_build == 'true'
     runs-on: windows-latest
     timeout-minutes: 100
@@ -276,7 +294,7 @@ jobs:
         run: Remove-Item -LiteralPath (Join-Path $env:RUNNER_TEMP "fwmigrate-release-signing.pfx") -Force -ErrorAction SilentlyContinue
 
   publish-release:
-    needs: [check-release, verify-ci, verify-release, build-desktop]
+    needs: [check-release, verify-ci, verify-performance, build-desktop]
     if: github.ref == 'refs/heads/main' && needs.check-release.outputs.should_release == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 10
