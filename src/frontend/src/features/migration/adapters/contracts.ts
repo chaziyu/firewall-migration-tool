@@ -1,3 +1,5 @@
+import type { SourceEvidence } from '../../../storage/workspaceTypes'
+
 export type UnifiedFieldRole =
   | 'target_interface'
   | 'target_zone'
@@ -99,6 +101,26 @@ export type UnifiedConversionResult = {
   commandCount: number
   commandPreview: string
   downloads: UnifiedDownloadItem[]
+}
+
+export type MigrationPrepareRequest = {
+  pairId: string
+  meta: UnifiedPairMeta
+  source: SourceEvidence
+  matchValues: Record<string, string>
+}
+
+export type MigrationExecuteRequest = {
+  pairId: string
+  meta: UnifiedPairMeta
+  source: SourceEvidence
+  prepared: UnifiedPreparedState
+  matchValues: Record<string, string>
+}
+
+export interface MigrationAdapter {
+  prepare(request: MigrationPrepareRequest): Promise<UnifiedPreparedState>
+  execute(request: MigrationExecuteRequest): Promise<UnifiedConversionResult>
 }
 
 export type UnifiedPairMeta = {

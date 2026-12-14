@@ -376,3 +376,88 @@ export function expandGenericDispositionSelection(
   for (const item of items) add(item.key)
   return items.filter((item) => eligible.has(item.key)).map((item) => item.key)
 }
+
+export function buildStandardPreparedState(
+  pairId: string,
+  targetLabel: string,
+  fields: UnifiedMatchField[],
+  items: PlanItemLike[],
+  raw: unknown,
+  options?: {
+    isReady?: (item: PlanItemLike) => boolean
+    manualCountOverride?: number
+  },
+) {
+  const isReady = options?.isReady ?? ((item: PlanItemLike) =>
+    ['CREATE', 'REUSE'].includes(item.render_disposition ?? '') && !(item.blockers?.length ?? 0))
+  const readyCount = items.filter(isReady).length
+  const manualCount = options?.manualCountOverride ?? items.filter((item) => ['MANUAL', 'UNSUPPORTED'].includes(item.render_disposition ?? '')).length
+  return {
+    pairId,
+    targetLabel,
+    fields,
+    scopeFamilies: summarizePreparedScope(items),
+    readyCount,
+    blockedCount: Math.max(0, items.length - readyCount - manualCount),
+    manualCount,
+    totalCount: items.length,
+    raw,
+  }
+}
+
+export function decisionRequirementsToGeneric(
+  decisions: Array<{ key: string; family?: string; source_name?: string; mode?: string; value?: unknown }> | undefined,
+): GenericRequirementInput[] {
+  return (decisions ?? []).map((d) => ({
+    key: d.key,
+    label: `${d.source_name ?? d.key} (${d.family ?? 'setting'})`,
+    source_kind: d.family,
+    source_name: d.source_name,
+    value: d.mode === 'AUTO' ? 'AUTO' : d.value,
+  }))
+}
+
+export function buildFileBundleConversionResult(
+  pairId: string,
+  targetLabel: string,
+  report: { items?: PlanItemLike[]; plan_status?: string } | undefined,
+  files: Record<string, { content: string }> | undefined,
+  downloads: UnifiedConversionResult['downloads'],
+): UnifiedConversionResult {
+  const summary = summarizePlanItems(report?.items ?? [])
+  const status = resolveSimpleStatus(report?.plan_status, summary.convertedTotal, summary.excludedCount)
+  const fileEntries = Object.entries(files ?? {})
+  const previewText = fileEntries.map(([name, file]) => `# === ${name} ===\n${file.content}`).join('\n\n')
+  return {
+    pairId,
+    targetLabel,
+    status,
+    statusLabel: statusLabelFor(status),
+    ...summary,
+    commandCount: fileEntries.length,
+    commandPreview: previewText,
+    downloads,
+  }
+}
+
+export function buildCommandTextConversionResult(
+  pairId: string,
+  targetLabel: string,
+  report: { items?: PlanItemLike[]; plan_status?: string } | undefined,
+  commandCount: number,
+  commandPreview: string,
+  downloads: UnifiedConversionResult['downloads'],
+): UnifiedConversionResult {
+  const summary = summarizePlanItems(report?.items ?? [])
+  const status = resolveSimpleStatus(report?.plan_status, summary.convertedTotal, summary.excludedCount)
+  return {
+    pairId,
+    targetLabel,
+    status,
+    statusLabel: statusLabelFor(status),
+    ...summary,
+    commandCount,
+    commandPreview,
+    downloads,
+  }
+}

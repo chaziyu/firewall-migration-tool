@@ -993,3 +993,103 @@ test('checkpoint_to_palo_alto and checkpoint_to_fortigate prepare, approve, buil
     assert.equal(calls.length, 3)
   }
 })
+
+test('fortigate_to_checkpoint prepares, approves, builds, previews, and exports 3 artifacts', async () => {
+  const items = [
+    { key: 'obj:h1', family: 'address', source_name: 'srv-1', target_name: 'srv-1', settings: {}, dependencies: [], blockers: [], render_disposition: 'CREATE' },
+  ]
+  const calls = []
+  const adapter = loadAdapter(async (method, url, body) => {
+    calls.push({ method, url, body })
+    if (url === '/api/migration/fortigate_to_checkpoint/design/prepare') {
+      return { options: { target_mode: 'new', management_api_version: '1.8.1' }, source_scopes: ['root'], draft: { digest: 'd-fgcp' }, requirements: [], report: { items, plan_status: 'READY', findings: [] } }
+    }
+    if (url === '/api/migration/fortigate_to_checkpoint/design/approve') return { approval: { approval_id: 'a-fgcp' } }
+    if (url === '/api/migration/fortigate_to_checkpoint/build') return { artifact: { artifact_id: 'art-fgcp', report: { items, plan_status: 'READY', findings: [] } } }
+    if (url === '/api/migration/fortigate_to_checkpoint/artifact-preview') {
+      return { files: { 'gaia_config.clish': { text: 'set interface eth0' }, 'checkpoint_management.sh': { text: 'mgmt_cli add host' } } }
+    }
+    if (method === 'POST_BLOB') return new Blob(['ok'])
+    throw new Error(`Unexpected URL ${url}`)
+  })
+  const prepared = await adapter.prepareUnifiedMigration('fortigate_to_checkpoint', { source_text: 'config' }, {})
+  assert.equal(prepared.readyCount, 1)
+  const result = await adapter.executeUnifiedConversion('fortigate_to_checkpoint', { source_text: 'config' }, prepared, {})
+  assert.equal(result.commandCount, 2)
+  assert.ok(result.commandPreview.includes('set interface eth0'))
+  assert.deepEqual(result.downloads.map((d) => d.filename), ['migration_fortigate_to_checkpoint.zip', 'gaia_config.clish', 'checkpoint_management.sh'])
+  await Promise.all(result.downloads.map((d) => d.download()))
+  assert.equal(calls.filter((c) => c.method === 'POST_BLOB').length, 3)
+})
+
+test('palo_alto_to_juniper_srx and palo_alto_to_cisco_asa prepare, approve, build, and download', async () => {
+  for (const [pairId, ext, fname, zipName] of [
+    ['palo_alto_to_juniper_srx', '.set', 'srx_config.set', 'migration_palo_alto_to_juniper_srx.zip'],
+    ['palo_alto_to_cisco_asa', '.cfg', 'asa_config.cfg', 'migration_palo_alto_to_cisco_asa.zip'],
+  ]) {
+    const items = [
+      { key: 'address:h1', family: 'address', source_name: 'srv-1', target_name: 'srv-1', settings: {}, dependencies: [], blockers: [], render_disposition: 'CREATE' },
+    ]
+    const calls = []
+    const adapter = loadAdapter(async (method, url, body) => {
+      calls.push({ method, url, body })
+      if (url === `/api/migration/${pairId}/design/prepare`) {
+        return {
+          options: { source_scope: 'vsys1' },
+          source_scopes: ['vsys1'],
+          draft: { digest: `d-${pairId}` },
+          requirements: { decisions: [{ key: 'interfaces.ethernet1/1', family: 'interface', source_name: 'ethernet1/1', mode: 'AUTO', value: 'eth1' }] },
+          report: { items, plan_status: 'READY', coverage: { manual_records: 0 }, findings: [] },
+        }
+      }
+      if (url === `/api/migration/${pairId}/design/approve`) return { approval: { approval_id: `app-${pairId}` } }
+      if (url === `/api/migration/${pairId}/build`) {
+        return { artifact: { artifact_id: `art-${pairId}`, command_text: `cmd ${pairId}`, command_count: 1, report: { items, plan_status: 'READY', findings: [] } } }
+      }
+      if (method === 'POST_BLOB') return new Blob(['ok'])
+      throw new Error(`Unexpected URL ${url}`)
+    })
+    const prepared = await adapter.prepareUnifiedMigration(pairId, { source_text: '<config/>' }, {})
+    assert.equal(prepared.fields.length, 0)
+    assert.equal(prepared.readyCount, 1)
+    const result = await adapter.executeUnifiedConversion(pairId, { source_text: '<config/>' }, prepared, {})
+    assert.equal(result.convertedTotal, 1)
+    assert.equal(result.downloads[0].label, `Download ${ext}`)
+    assert.equal(result.downloads[0].filename, fname)
+    assert.equal(result.downloads[1].filename, zipName)
+    await result.downloads[0].download()
+    await result.downloads[1].download()
+    assert.equal(calls.length, 5)
+  }
+})
+
+test('palo_alto_to_checkpoint and palo_alto_to_cisco_ftd prepare, approve, build, and bundle download', async () => {
+  for (const [pairId, zipName] of [
+    ['palo_alto_to_checkpoint', 'migration_palo_alto_to_checkpoint.zip'],
+    ['palo_alto_to_cisco_ftd', 'migration_palo_alto_to_cisco_ftd.zip'],
+  ]) {
+    const items = [
+      { key: 'address:h1', family: 'address', source_name: 'srv-1', target_name: 'srv-1', settings: {}, dependencies: [], blockers: [], render_disposition: 'CREATE' },
+    ]
+    const calls = []
+    const adapter = loadAdapter(async (method, url, body) => {
+      calls.push({ method, url, body })
+      if (url === `/api/migration/${pairId}/design/prepare`) {
+        return { options: { target_mode: 'new' }, source_scopes: ['vsys1'], draft: { digest: `d-${pairId}` }, requirements: [], report: { items, plan_status: 'READY', findings: [] } }
+      }
+      if (url === `/api/migration/${pairId}/design/approve`) return { approval: { approval_id: `app-${pairId}` } }
+      if (url === `/api/migration/${pairId}/build`) {
+        return { artifact: { artifact_id: `art-${pairId}`, files: { 'output.json': { content: '{"ok":true}', sha256: 'abc', byte_count: 11 } }, report: { items, plan_status: 'READY', findings: [] } } }
+      }
+      if (method === 'POST_BLOB') return new Blob(['ok'])
+      throw new Error(`Unexpected URL ${url}`)
+    })
+    const prepared = await adapter.prepareUnifiedMigration(pairId, { source_text: '<config/>' }, {})
+    assert.equal(prepared.readyCount, 1)
+    const result = await adapter.executeUnifiedConversion(pairId, { source_text: '<config/>' }, prepared, {})
+    assert.equal(result.commandCount, 1)
+    assert.equal(result.downloads[0].filename, zipName)
+    await result.downloads[0].download()
+    assert.equal(calls.length, 4)
+  }
+})

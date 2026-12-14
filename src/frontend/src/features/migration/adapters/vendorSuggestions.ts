@@ -1,5 +1,7 @@
 import type * as asaFgApi from '../ciscoAsaToFortigate/migrationApi'
-import type { PlanItemLike, UnifiedMatchField } from './contracts'
+import type * as asaPaApi from '../ciscoAsaToPaloAlto/migrationApi'
+import type { MigrationAdapter, PlanItemLike, UnifiedMatchField } from './contracts'
+import { resolveSimpleStatus, statusLabelFor, summarizePlanItems, summarizePreparedScope } from './normalization'
 
 /** Serialize flat UI matchValues into the nested option DTO expected by ASA pair endpoints. */
 export function buildAsaPairOptions(pairId: string, matchValues: Record<string, string>): Record<string, unknown> {
@@ -133,4 +135,55 @@ export function extractAsaMatchFields(
     }
   }
   return fields
+}
+
+export function createAsaReviewAdapter(
+  api: typeof asaFgApi | typeof asaPaApi,
+  ext: 'conf' | 'set',
+): MigrationAdapter {
+  return {
+    async prepare({ pairId, meta, source, matchValues }) {
+      const options = buildAsaPairOptions(pairId, matchValues)
+      const result = await api.review(source, options)
+      const fields = extractAsaMatchFields(pairId, result, matchValues)
+      const items = normalizeAsaPlanItems(result.plan?.items ?? [])
+      const readyCount = items.filter((i) => ['CREATE', 'CONFIGURE', 'REUSE'].includes(i.render_disposition ?? '') && !(i.blockers?.length ?? 0)).length
+      const manualCount = items.filter((i) => ['MANUAL', 'UNSUPPORTED', 'SKIP'].includes(i.render_disposition ?? '')).length
+      return {
+        pairId,
+        targetLabel: meta.targetLabel,
+        fields,
+        scopeFamilies: summarizePreparedScope(items),
+        readyCount,
+        blockedCount: items.length - readyCount - manualCount,
+        manualCount,
+        totalCount: items.length,
+        raw: result,
+      }
+    },
+
+    async execute({ pairId, meta, source, matchValues }) {
+      const options = buildAsaPairOptions(pairId, matchValues)
+      const review = await api.review(source, options)
+      const items = normalizeAsaPlanItems(review.plan?.items ?? [])
+      const summary = summarizePlanItems(items)
+      const planStatus = review.deployment_ready ? 'READY' : (summary.convertedTotal > 0 ? 'PARTIAL' : 'BLOCKED')
+      const status = resolveSimpleStatus(planStatus, summary.convertedTotal, summary.excludedCount)
+      const commands = review.deployable_commands?.length ? review.deployable_commands : (review.candidate_commands ?? [])
+      const primaryFilename = review.deployment_ready ? `deployable_config.${ext}` : `candidate_config.${ext}`
+      return {
+        pairId,
+        targetLabel: meta.targetLabel,
+        status,
+        statusLabel: statusLabelFor(status),
+        ...summary,
+        commandCount: commands.length,
+        commandPreview: commands.join('\n'),
+        downloads: [
+          { id: 'commands', label: `Download .${ext}`, filename: primaryFilename, primary: true, download: () => api.download(source, options, 'commands') },
+          { id: 'bundle', label: 'Download bundle (.zip)', filename: `migration_${pairId}.zip`, download: () => api.download(source, options, 'bundle') },
+        ],
+      }
+    },
+  }
 }
