@@ -238,7 +238,7 @@ jobs:
         run: python -m pytest -n 2 -q
       - name: Run targeted pure-Python fallback suite
         if: needs.changes.outputs.native != 'true' && needs.changes.outputs.ci_or_deps != 'true'
-        run: python -m pytest -m "fallback and not native" -n 2 -q
+        run: python -m pytest -m "fallback and not native" --ignore=tests/infrastructure/test_native_common_exts.py -n 2 -q
 
   frontend:
     needs: changes
