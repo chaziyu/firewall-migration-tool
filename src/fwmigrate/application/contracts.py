@@ -19,6 +19,7 @@ class SourceInput:
     session_id: str | None = None
     use_cache: bool = False
     max_bytes: int | None = None
+    evidence_id: str | None = None
 
 
 @dataclass(frozen=True)
@@ -32,6 +33,7 @@ class AnalysisResult:
     collection_status: Any = None
     evidence: dict[str, Any] | None = None
     cache_hit: bool = False
+    evidence_id: str | None = None
 
 
 @dataclass(frozen=True)

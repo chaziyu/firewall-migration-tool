@@ -18,6 +18,7 @@ from fwmigrate.application.errors import (
 )
 from fwmigrate.application.source.session import (
     SourceSessionCoordinator,
+    compute_evidence_identity,
     extract_evidence_metadata,
 )
 from fwmigrate.collection.snapshot import FORMAT, MAX_BYTES, make_snapshot, parse_snapshot, sanitize_source
@@ -270,16 +271,29 @@ class SourceIntakeService:
             metrics.set_metadata("input_bytes", len(text_bytes))
         options = {"metrics": metrics} if metrics is not None else {}
         asa_snapshot = collection_snapshot and vendor == "cisco_asa"
+        if collection_snapshot and (evidence is None or collection_status is None):
+            raise ValidationError("Collection snapshot requires collection status and evidence metadata.")
+        evidence_meta = extract_evidence_metadata(evidence)
         can_cache = bool(use_cache and not asa_snapshot)
+        evidence_id: str | None = None
         if can_cache:
-            self._coordinator.store_source_bytes(
+            prov = self._coordinator.store_source_bytes(
                 vendor,
                 digest,
                 text_bytes,
                 session_id=session_id,
                 source_name=source_name,
                 collection_status=collection_status,
-                evidence_metadata=extract_evidence_metadata(evidence),
+                evidence_metadata=evidence_meta,
+            )
+            evidence_id = (
+                prov.evidence_id
+                if prov is not None
+                else compute_evidence_identity(
+                    source_name=source_name,
+                    collection_status=collection_status,
+                    evidence_metadata=evidence_meta,
+                )
             )
             analysis, cache_hit = self._coordinator.get_or_load_analysis(
                 vendor,
@@ -289,17 +303,33 @@ class SourceIntakeService:
                     "source analysis",
                     lambda: self.deps.source_reporters.get(vendor).analyze_source(text, **options),
                 ),
+                session_id=session_id,
             )
             if metrics is not None:
                 metrics.set_metadata("cache_hit", cache_hit)
         else:
+            if source_name is not None or collection_status is not None or evidence_meta is not None:
+                evidence_id = compute_evidence_identity(
+                    source_name=source_name,
+                    collection_status=collection_status,
+                    evidence_metadata=evidence_meta,
+                )
             analysis = _timed(
                 metrics,
                 "source analysis",
                 lambda: self.deps.source_reporters.get(vendor).analyze_source(text, **options),
             )
             cache_hit = False
-        return AnalysisResult(vendor, digest, analysis, source_name, collection_status, evidence, cache_hit=cache_hit)
+        return AnalysisResult(
+            vendor,
+            digest,
+            analysis,
+            source_name,
+            collection_status,
+            evidence,
+            cache_hit=cache_hit,
+            evidence_id=evidence_id,
+        )
 
     def analyze(self, source_input: SourceInput, *, metrics: Any = None) -> AnalysisResult:
         vendor = source_input.vendor
@@ -389,11 +419,13 @@ class SourceIntakeService:
                 vendor,
                 digest,
                 _load_restored,
+                evidence_id=source_input.evidence_id,
             )
             if metrics is not None:
                 metrics.set_metadata("cache_hit", cache_hit)
             resolved_name = name if name is not None else (provenance.source_name if provenance else None)
             resolved_status = provenance.collection_status if provenance else None
+            resolved_evidence_id = provenance.evidence_id if provenance else source_input.evidence_id
             if restored_text is not None:
                 resolved_evidence: dict[str, Any] | None = {
                     **(provenance.evidence_metadata if provenance and provenance.evidence_metadata else {}),
@@ -402,7 +434,7 @@ class SourceIntakeService:
                     "source_name": resolved_name,
                 }
             else:
-                resolved_evidence = provenance.evidence_metadata if provenance else None
+                resolved_evidence = dict(provenance.evidence_metadata) if provenance and provenance.evidence_metadata else None
             return AnalysisResult(
                 vendor,
                 digest,
@@ -411,6 +443,7 @@ class SourceIntakeService:
                 resolved_status,
                 resolved_evidence,
                 cache_hit=cache_hit,
+                evidence_id=resolved_evidence_id,
             )
         else:
             raise ValidationError("A vendor-native source file or snapshot is required")

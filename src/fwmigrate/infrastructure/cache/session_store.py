@@ -63,11 +63,32 @@ class SourceSessionStore:
             self._entries.move_to_end(key)
             return True
 
+    def is_authorized(self, session_id: str | None, vendor_id: str, source_digest: str) -> bool:
+        """Check whether session_id currently owns (vendor_id, source_digest) without mutating stats."""
+        if not session_id:
+            return False
+        key = (session_id, vendor_id, source_digest)
+        with self._lock:
+            self._prune_locked(self._clock())
+            return key in self._entries
+
     def is_owned_by_any(self, vendor_id: str, source_digest: str) -> bool:
         with self._lock:
             now = self._clock()
             self._prune_locked(now)
             return any(v == vendor_id and d == source_digest for (_, v, d) in self._entries)
+
+    def revoke(self, session_id: str | None, vendor_id: str, source_digest: str) -> bool:
+        """Revoke one session entry and return True if (vendor_id, source_digest) is now orphaned."""
+        if not session_id:
+            return False
+        key = (session_id, vendor_id, source_digest)
+        with self._lock:
+            self._prune_locked(self._clock())
+            removed = self._entries.pop(key, None) is not None
+            if not removed:
+                return False
+            return not any(v == vendor_id and d == source_digest for (_, v, d) in self._entries)
 
     def clear_session(self, session_id: str) -> list[tuple[str, str]]:
         """Revoke all authorizations for session_id and return any orphaned (vendor_id, digest) pairs."""

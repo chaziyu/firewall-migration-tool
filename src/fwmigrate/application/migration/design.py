@@ -17,16 +17,40 @@ def clone_analysis(entry: AnalysisResult) -> Any:
     return deepcopy(entry.analysis)
 
 
+_COMPLETE_PART_STATUSES = frozenset({"SUCCESS", "SUCCESS_WITH_DATA", "SUCCESS_EMPTY", "EMPTY"})
+
+
 def require_complete_collection(entry: AnalysisResult) -> None:
     """Ensure live-collected sources are complete before migration planning or export."""
-    if getattr(entry, "collection_status", None) is not None and entry.collection_status != CollectionStatus.SUCCESS:
-        raise ValidationError("Migration requires a complete live collection; this source is PARTIAL or FAILED.")
+    collection_status = getattr(entry, "collection_status", None)
     evidence = getattr(entry, "evidence", None)
-    if isinstance(evidence, dict) and evidence.get("format") == FORMAT and any(
-        not part.get("complete") or part.get("status") not in {"SUCCESS", "SUCCESS_WITH_DATA", "SUCCESS_EMPTY", "EMPTY"}
-        for part in evidence.get("parts", ())
-    ):
-        raise ValidationError("Migration requires a complete live collection; one or more collection parts are incomplete.")
+    is_snapshot = isinstance(evidence, dict) and (
+        evidence.get("format") == FORMAT
+        or "collection_method" in evidence
+        or "parts" in evidence
+        or "status" in evidence
+    )
+    if collection_status is not None:
+        normalized_status = getattr(collection_status, "value", collection_status)
+        if normalized_status != CollectionStatus.SUCCESS.value:
+            raise ValidationError("Migration requires a complete live collection; this source is PARTIAL or FAILED.")
+        if not isinstance(evidence, dict):
+            raise ValidationError("Migration requires complete collection evidence metadata.")
+    if is_snapshot:
+        if collection_status is None:
+            raise ValidationError("Migration requires a complete live collection; collection status is missing.")
+        if evidence.get("status") != CollectionStatus.SUCCESS.value:
+            raise ValidationError("Migration requires a complete live collection; this source is PARTIAL or FAILED.")
+        parts = evidence.get("parts")
+        if not isinstance(parts, (list, tuple)):
+            raise ValidationError("Migration requires a complete live collection; collection parts metadata is missing.")
+        if any(
+            not isinstance(part, dict)
+            or not part.get("complete")
+            or part.get("status") not in _COMPLETE_PART_STATUSES
+            for part in parts
+        ):
+            raise ValidationError("Migration requires a complete live collection; one or more collection parts are incomplete.")
 
 
 class MigrationDesignService:

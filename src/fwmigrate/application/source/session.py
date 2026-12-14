@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections import OrderedDict
+from copy import deepcopy
 from dataclasses import dataclass
 import hashlib
 import json
@@ -19,6 +20,30 @@ class SourceProvenance:
     source_name: str | None = None
     collection_status: Any = None
     evidence_metadata: dict[str, Any] | None = None
+    evidence_id: str | None = None
+
+
+def _normalize_collection_status(status: Any) -> str | None:
+    if status is None:
+        return None
+    value = getattr(status, "value", status)
+    return str(value)
+
+
+def compute_evidence_identity(
+    *,
+    source_name: str | None = None,
+    collection_status: Any = None,
+    evidence_metadata: dict[str, Any] | None = None,
+) -> str:
+    """Build a deterministic identity for one source/collection evidence submission."""
+    payload = {
+        "source_name": source_name,
+        "collection_status": _normalize_collection_status(collection_status),
+        "evidence_metadata": evidence_metadata,
+    }
+    encoded = json.dumps(payload, sort_keys=True, separators=(",", ":"), default=str).encode("utf-8")
+    return hashlib.sha256(encoded).hexdigest()[:24]
 
 
 def analysis_cache_key(
@@ -39,9 +64,20 @@ def extract_evidence_metadata(evidence: dict[str, Any] | None) -> dict[str, Any]
     if not isinstance(evidence, dict):
         return None
     meta: dict[str, Any] = {}
-    for key in ("format", "vendor", "source_name", "status", "parts", "warnings", "metadata", "method"):
+    for key in (
+        "format",
+        "vendor",
+        "vendor_id",
+        "source_name",
+        "status",
+        "parts",
+        "warnings",
+        "metadata",
+        "method",
+        "collection_method",
+    ):
         if key in evidence and evidence[key] is not None:
-            meta[key] = evidence[key]
+            meta[key] = deepcopy(evidence[key])
     return meta or None
 
 
@@ -55,14 +91,18 @@ class SourceSessionCoordinator:
         sealed_source_store: Any = None,
         source_session_store: Any = None,
         max_metadata_entries: int = 1024,
+        max_variants_per_source: int = 64,
     ) -> None:
         self.analysis_cache = analysis_cache
         self.sealed_source_store = sealed_source_store
         self.source_session_store = source_session_store
         self._max_metadata_entries = max(1, int(max_metadata_entries))
+        self._max_variants_per_source = max(1, int(max_variants_per_source))
         self._lock = threading.RLock()
-        self._provenance: OrderedDict[tuple[str, str], SourceProvenance] = OrderedDict()
-        self._variant_keys: dict[tuple[str, str], set[tuple[str, str]]] = {}
+        self._provenance: OrderedDict[tuple[str, str, str, str], SourceProvenance] = OrderedDict()
+        self._session_evidence_order: dict[tuple[str, str, str], OrderedDict[str, None]] = {}
+        self._variant_keys: OrderedDict[tuple[str, str], OrderedDict[tuple[str, str], None]] = OrderedDict()
+        self._session_generations: OrderedDict[str, int] = OrderedDict()
         self._restorations = 0
         self._reanalyses = 0
         self._generation = 0
@@ -71,44 +111,159 @@ class SourceSessionCoordinator:
     def has_backing_stores(self) -> bool:
         return self.analysis_cache is not None or self.sealed_source_store is not None
 
+    def _session_generation_locked(self, session_id: str | None) -> int:
+        if not session_id:
+            return 0
+        return self._session_generations.get(session_id, 0)
+
+    def _bump_session_generation_locked(self, session_id: str) -> None:
+        self._session_generations[session_id] = self._session_generations.get(session_id, 0) + 1
+        self._session_generations.move_to_end(session_id)
+        max_tracked = self._max_metadata_entries * 2
+        while len(self._session_generations) > max_tracked:
+            self._session_generations.popitem(last=False)
+
+    def _track_variant_key_locked(self, vendor: str, digest: str, key_vendor: str, key_digest: str) -> None:
+        base_key = (vendor, digest)
+        variants = self._variant_keys.get(base_key)
+        if variants is None:
+            variants = OrderedDict()
+            self._variant_keys[base_key] = variants
+        self._variant_keys.move_to_end(base_key)
+        variants[(key_vendor, key_digest)] = None
+        variants.move_to_end((key_vendor, key_digest))
+        while len(variants) > self._max_variants_per_source:
+            variants.popitem(last=False)
+        while len(self._variant_keys) > self._max_metadata_entries:
+            self._variant_keys.popitem(last=False)
+
+    def _drop_session_source_provenance_locked(self, session_id: str, vendor: str, digest: str) -> None:
+        order = self._session_evidence_order.pop((session_id, vendor, digest), None)
+        if not order:
+            return
+        for eid in order:
+            self._provenance.pop((session_id, vendor, digest, eid), None)
+
+    def _clone_provenance(self, prov: SourceProvenance) -> SourceProvenance:
+        return SourceProvenance(
+            source_name=prov.source_name,
+            collection_status=prov.collection_status,
+            evidence_metadata=deepcopy(prov.evidence_metadata) if prov.evidence_metadata is not None else None,
+            evidence_id=prov.evidence_id,
+        )
+
+    def _has_active_session_authorization(self, session_id: str | None, vendor: str, digest: str) -> bool:
+        if not session_id:
+            return False
+        if self.source_session_store is None or not self.has_backing_stores:
+            return True
+        if hasattr(self.source_session_store, "is_authorized"):
+            return bool(self.source_session_store.is_authorized(session_id, vendor, digest))
+        return bool(self.source_session_store.is_owned_by_any(vendor, digest))
+
+    def _revoke_evicted_sessions(self, evicted_scopes: list[tuple[str, str, str]]) -> None:
+        if not evicted_scopes or self.source_session_store is None:
+            return
+        for ev_sid, ev_vendor, ev_digest in evicted_scopes:
+            orphaned = False
+            if hasattr(self.source_session_store, "revoke"):
+                orphaned = bool(self.source_session_store.revoke(ev_sid, ev_vendor, ev_digest))
+            if orphaned:
+                self.evict(ev_vendor, ev_digest)
+
     def _record_provenance(
         self,
         vendor: str,
         digest: str,
         *,
+        session_id: str | None = None,
         source_name: str | None = None,
         collection_status: Any = None,
         evidence_metadata: dict[str, Any] | None = None,
-    ) -> None:
-        if source_name is None and collection_status is None and evidence_metadata is None:
-            return
-        key = (vendor, digest)
+        evidence_id: str | None = None,
+    ) -> SourceProvenance | None:
+        if not session_id:
+            return None
+        if (
+            source_name is None
+            and collection_status is None
+            and evidence_metadata is None
+            and evidence_id is None
+        ):
+            return None
+        meta_copy = deepcopy(evidence_metadata) if evidence_metadata is not None else None
+        eid = evidence_id or compute_evidence_identity(
+            source_name=source_name,
+            collection_status=collection_status,
+            evidence_metadata=meta_copy,
+        )
+        entry = SourceProvenance(
+            source_name=source_name,
+            collection_status=collection_status,
+            evidence_metadata=meta_copy,
+            evidence_id=eid,
+        )
+        key = (session_id, vendor, digest, eid)
+        scope = (session_id, vendor, digest)
+        evicted_scopes: list[tuple[str, str, str]] = []
         with self._lock:
-            existing = self._provenance.get(key)
-            merged = SourceProvenance(
-                source_name=source_name if source_name is not None else (existing.source_name if existing else None),
-                collection_status=(
-                    collection_status
-                    if collection_status is not None
-                    else (existing.collection_status if existing else None)
-                ),
-                evidence_metadata=(
-                    evidence_metadata
-                    if evidence_metadata is not None
-                    else (existing.evidence_metadata if existing else None)
-                ),
-            )
-            self._provenance[key] = merged
+            self._provenance[key] = entry
             self._provenance.move_to_end(key)
+            order = self._session_evidence_order.setdefault(scope, OrderedDict())
+            order[eid] = None
+            order.move_to_end(eid)
             while len(self._provenance) > self._max_metadata_entries:
-                self._provenance.popitem(last=False)
+                ev_key, _ = self._provenance.popitem(last=False)
+                ev_sid, ev_vendor, ev_digest, ev_eid = ev_key
+                ev_scope = (ev_sid, ev_vendor, ev_digest)
+                ev_order = self._session_evidence_order.get(ev_scope)
+                if ev_order is not None:
+                    ev_order.pop(ev_eid, None)
+                    if not ev_order:
+                        self._session_evidence_order.pop(ev_scope, None)
+                        evicted_scopes.append(ev_scope)
+        self._revoke_evicted_sessions(evicted_scopes)
+        return self._clone_provenance(entry)
 
-    def get_provenance(self, vendor: str, digest: str) -> SourceProvenance | None:
+    def get_provenance(
+        self,
+        vendor: str,
+        digest: str,
+        *,
+        session_id: str | None = None,
+        evidence_id: str | None = None,
+    ) -> SourceProvenance | None:
+        if not session_id:
+            return None
+        if not self._has_active_session_authorization(session_id, vendor, digest):
+            with self._lock:
+                self._drop_session_source_provenance_locked(session_id, vendor, digest)
+            return None
+        scope = (session_id, vendor, digest)
         with self._lock:
-            prov = self._provenance.get((vendor, digest))
-            if prov is not None:
-                self._provenance.move_to_end((vendor, digest))
-            return prov
+            if evidence_id is not None:
+                key = (session_id, vendor, digest, evidence_id)
+                prov = self._provenance.get(key)
+                if prov is None:
+                    return None
+                self._provenance.move_to_end(key)
+                order = self._session_evidence_order.get(scope)
+                if order is not None and evidence_id in order:
+                    order.move_to_end(evidence_id)
+                return self._clone_provenance(prov)
+            order = self._session_evidence_order.get(scope)
+            if not order:
+                return None
+            latest_eid = next(reversed(order))
+            key = (session_id, vendor, digest, latest_eid)
+            prov = self._provenance.get(key)
+            if prov is None:
+                order.pop(latest_eid, None)
+                if not order:
+                    self._session_evidence_order.pop(scope, None)
+                return None
+            self._provenance.move_to_end(key)
+            return self._clone_provenance(prov)
 
     def register(
         self,
@@ -119,21 +274,32 @@ class SourceSessionCoordinator:
         source_name: str | None = None,
         collection_status: Any = None,
         evidence_metadata: dict[str, Any] | None = None,
-    ) -> None:
-        self._record_provenance(
+        evidence_id: str | None = None,
+    ) -> SourceProvenance | None:
+        if self.source_session_store is not None and self.has_backing_stores:
+            if session_id and hasattr(self.source_session_store, "is_authorized"):
+                if not self.source_session_store.is_authorized(session_id, vendor, digest):
+                    with self._lock:
+                        self._drop_session_source_provenance_locked(session_id, vendor, digest)
+            self.source_session_store.register(session_id, vendor, digest)
+        return self._record_provenance(
             vendor,
             digest,
+            session_id=session_id,
             source_name=source_name,
             collection_status=collection_status,
             evidence_metadata=evidence_metadata,
+            evidence_id=evidence_id,
         )
-        if self.source_session_store is not None and self.has_backing_stores:
-            self.source_session_store.register(session_id, vendor, digest)
 
     def authorize(self, session_id: str | None, vendor: str, digest: str) -> bool:
         if self.source_session_store is None:
             return False
-        return bool(self.source_session_store.authorize(session_id, vendor, digest))
+        authorized = bool(self.source_session_store.authorize(session_id, vendor, digest))
+        if not authorized and session_id:
+            with self._lock:
+                self._drop_session_source_provenance_locked(session_id, vendor, digest)
+        return authorized
 
     def store_source_bytes(
         self,
@@ -145,17 +311,36 @@ class SourceSessionCoordinator:
         source_name: str | None = None,
         collection_status: Any = None,
         evidence_metadata: dict[str, Any] | None = None,
-    ) -> None:
-        self.register(
+        evidence_id: str | None = None,
+    ) -> SourceProvenance | None:
+        with self._lock:
+            start_gen = self._generation
+            start_sess_gen = self._session_generation_locked(session_id)
+        provenance = self.register(
             session_id,
             vendor,
             digest,
             source_name=source_name,
             collection_status=collection_status,
             evidence_metadata=evidence_metadata,
+            evidence_id=evidence_id,
         )
         if self.sealed_source_store is not None:
+            with self._lock:
+                if self._generation != start_gen or (
+                    session_id and self._session_generation_locked(session_id) != start_sess_gen
+                ):
+                    return provenance
             self.sealed_source_store.put_bytes(vendor, digest, raw_utf8)
+            with self._lock:
+                changed = self._generation != start_gen or (
+                    bool(session_id) and self._session_generation_locked(session_id) != start_sess_gen
+                )
+            if changed and (
+                self.source_session_store is None or not self.source_session_store.is_owned_by_any(vendor, digest)
+            ):
+                self.evict(vendor, digest)
+        return provenance
 
     def store_analysis(
         self,
@@ -168,9 +353,13 @@ class SourceSessionCoordinator:
         source_name: str | None = None,
         collection_status: Any = None,
         evidence_metadata: dict[str, Any] | None = None,
+        evidence_id: str | None = None,
         analysis_options: dict[str, Any] | None = None,
-    ) -> None:
-        self.store_source_bytes(
+    ) -> SourceProvenance | None:
+        with self._lock:
+            start_gen = self._generation
+            start_sess_gen = self._session_generation_locked(session_id)
+        provenance = self.store_source_bytes(
             vendor,
             digest,
             raw_utf8,
@@ -178,12 +367,26 @@ class SourceSessionCoordinator:
             source_name=source_name,
             collection_status=collection_status,
             evidence_metadata=evidence_metadata,
+            evidence_id=evidence_id,
         )
         if self.analysis_cache is not None:
             key_vendor, key_digest = analysis_cache_key(vendor, digest, analysis_options)
             with self._lock:
-                self._variant_keys.setdefault((vendor, digest), set()).add((key_vendor, key_digest))
+                if self._generation != start_gen or (
+                    session_id and self._session_generation_locked(session_id) != start_sess_gen
+                ):
+                    return provenance
+                self._track_variant_key_locked(vendor, digest, key_vendor, key_digest)
             self.analysis_cache.put(key_vendor, key_digest, analysis)
+            with self._lock:
+                changed = self._generation != start_gen or (
+                    bool(session_id) and self._session_generation_locked(session_id) != start_sess_gen
+                )
+            if changed and (
+                self.source_session_store is None or not self.source_session_store.is_owned_by_any(vendor, digest)
+            ):
+                self.evict(vendor, digest)
+        return provenance
 
     def get_or_load_analysis(
         self,
@@ -191,6 +394,7 @@ class SourceSessionCoordinator:
         digest: str,
         loader: Callable[[], Any],
         *,
+        session_id: str | None = None,
         analysis_options: dict[str, Any] | None = None,
     ) -> tuple[Any, bool]:
         """Return (analysis, cache_hit) using single-flight loading when AnalysisCache is present."""
@@ -198,8 +402,16 @@ class SourceSessionCoordinator:
             return loader(), False
         key_vendor, key_digest = analysis_cache_key(vendor, digest, analysis_options)
         with self._lock:
-            self._variant_keys.setdefault((vendor, digest), set()).add((key_vendor, key_digest))
             start_gen = self._generation
+            start_sess_gen = self._session_generation_locked(session_id)
+            if (
+                session_id is not None
+                and self.source_session_store is not None
+                and self.has_backing_stores
+                and not self._has_active_session_authorization(session_id, vendor, digest)
+            ):
+                return loader(), False
+            self._track_variant_key_locked(vendor, digest, key_vendor, key_digest)
         loaded = False
 
         def _wrapped() -> Any:
@@ -208,10 +420,16 @@ class SourceSessionCoordinator:
             return loader()
 
         analysis = self.analysis_cache.get_or_load(key_vendor, key_digest, _wrapped)
-        if loaded:
-            with self._lock:
-                if self._generation == start_gen:
-                    self._reanalyses += 1
+        with self._lock:
+            changed = self._generation != start_gen or (
+                bool(session_id) and self._session_generation_locked(session_id) != start_sess_gen
+            )
+            if loaded and not changed:
+                self._reanalyses += 1
+        if changed and (
+            self.source_session_store is None or not self.source_session_store.is_owned_by_any(vendor, digest)
+        ):
+            self.evict(vendor, digest)
         return analysis, not loaded
 
     def resolve_by_digest(
@@ -222,15 +440,22 @@ class SourceSessionCoordinator:
         loader: Callable[[str], Any],
         *,
         analysis_options: dict[str, Any] | None = None,
+        evidence_id: str | None = None,
     ) -> tuple[Any, str | None, SourceProvenance | None, bool, bool]:
         """Authorize session, hit analysis cache or restore from sealed source.
 
         Returns (analysis, restored_text, provenance, cache_hit, restored_from_sealed).
         """
+        with self._lock:
+            start_gen = self._generation
+            start_sess_gen = self._session_generation_locked(session_id)
         if not self.authorize(session_id, vendor, digest):
             raise SourceCacheExpired("Cached source expired; please re-send configuration.")
 
-        provenance = self.get_provenance(vendor, digest)
+        provenance = self.get_provenance(vendor, digest, session_id=session_id, evidence_id=evidence_id)
+        if evidence_id is not None and provenance is None:
+            raise SourceCacheExpired("Cached source evidence expired; please re-send configuration.")
+
         key_vendor, key_digest = analysis_cache_key(vendor, digest, analysis_options)
         if self.analysis_cache is not None:
             cached = self.analysis_cache.get(key_vendor, key_digest)
@@ -247,7 +472,7 @@ class SourceSessionCoordinator:
 
         if self.analysis_cache is not None:
             with self._lock:
-                self._variant_keys.setdefault((vendor, digest), set()).add((key_vendor, key_digest))
+                self._track_variant_key_locked(vendor, digest, key_vendor, key_digest)
             loaded = False
 
             def _restore_load() -> Any:
@@ -256,9 +481,16 @@ class SourceSessionCoordinator:
                 return loader(sealed_text)
 
             analysis = self.analysis_cache.get_or_load(key_vendor, key_digest, _restore_load)
-            if loaded:
-                with self._lock:
+            with self._lock:
+                changed = self._generation != start_gen or (
+                    bool(session_id) and self._session_generation_locked(session_id) != start_sess_gen
+                )
+                if loaded and not changed:
                     self._restorations += 1
+            if changed:
+                if self.source_session_store is None or not self.source_session_store.is_owned_by_any(vendor, digest):
+                    self.evict(vendor, digest)
+                raise SourceCacheExpired("Cached source expired; please re-send configuration.")
             return analysis, sealed_text, provenance, not loaded, loaded
 
         with self._lock:
@@ -275,28 +507,45 @@ class SourceSessionCoordinator:
 
     def evict(self, vendor: str, digest: str) -> None:
         with self._lock:
-            self._provenance.pop((vendor, digest), None)
-            variants = self._variant_keys.pop((vendor, digest), set())
+            matching_scopes = [
+                scope for scope in self._session_evidence_order if scope[1] == vendor and scope[2] == digest
+            ]
+            for scope in matching_scopes:
+                self._drop_session_source_provenance_locked(*scope)
+            variants = self._variant_keys.pop((vendor, digest), None)
+            variant_list = list(variants.keys()) if variants is not None else []
         if self.analysis_cache is not None:
             self.analysis_cache.evict(vendor, digest)
-            for key_vendor, key_digest in variants:
+            for key_vendor, key_digest in variant_list:
                 self.analysis_cache.evict(key_vendor, key_digest)
         if self.sealed_source_store is not None:
             self.sealed_source_store.evict(vendor, digest)
 
     def reset_session(self, session_id: str | None) -> None:
         """Revoke one session's access and evict any orphaned cached analyses/sources."""
-        if not session_id or self.source_session_store is None:
+        if not session_id:
+            return
+        with self._lock:
+            self._bump_session_generation_locked(session_id)
+            matching_scopes = [scope for scope in self._session_evidence_order if scope[0] == session_id]
+            for scope in matching_scopes:
+                self._drop_session_source_provenance_locked(*scope)
+        if self.source_session_store is None:
             return
         orphaned = self.source_session_store.clear_session(session_id)
         for vendor, digest in orphaned:
-            self.evict(vendor, digest)
+            with self._lock:
+                still_owned = self.source_session_store.is_owned_by_any(vendor, digest)
+            if not still_owned:
+                self.evict(vendor, digest)
 
     def clear_all(self) -> None:
         with self._lock:
             self._generation += 1
             self._provenance.clear()
+            self._session_evidence_order.clear()
             self._variant_keys.clear()
+            self._session_generations.clear()
             self._restorations = 0
             self._reanalyses = 0
         if self.analysis_cache is not None:
@@ -313,6 +562,8 @@ class SourceSessionCoordinator:
         with self._lock:
             restorations = self._restorations
             reanalyses = self._reanalyses
+            provenance_entries = len(self._provenance)
+            variant_sources = len(self._variant_keys)
         return {
             "hits": analysis_stats.get("hits", 0),
             "misses": analysis_stats.get("misses", 0),
@@ -328,4 +579,6 @@ class SourceSessionCoordinator:
             "source_entries": source_stats.get("entries", 0),
             "source_estimated_bytes": source_stats.get("estimated_bytes", 0),
             "session_entries": session_stats.get("entries", 0),
+            "provenance_entries": provenance_entries,
+            "variant_sources": variant_sources,
         }
