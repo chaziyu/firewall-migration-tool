@@ -184,3 +184,12 @@ def test_desktop_reuses_exact_full_ci_and_only_runs_additional_benchmark() -> No
     legacy = yaml.safe_load((workflows / "full-regression.yml").read_text(encoding="utf-8"))
     triggers = legacy.get("on", legacy.get(True))
     assert "schedule" not in triggers
+
+
+def test_publish_release_uses_powershell_on_ubuntu() -> None:
+    workflow = yaml.safe_load(WORKFLOW.read_text(encoding="utf-8"))
+    job = workflow["jobs"]["publish-release"]
+    step = next(step for step in job["steps"] if step.get("name") == "Recheck tag and publish GitHub Release")
+    assert step["shell"] == "pwsh"
+    assert step["run"].startswith("./scripts/release/publish.ps1 ")
+    assert step["env"]["GH_TOKEN"] == "${{ github.token }}"

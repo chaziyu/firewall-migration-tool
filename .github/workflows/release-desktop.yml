@@ -322,6 +322,7 @@ jobs:
           }
           if (-not (Test-Path -LiteralPath "release-assets/SHA256SUMS.txt.sig" -PathType Leaf)) { throw "Signed manifest signature is missing." }
       - name: Recheck tag and publish GitHub Release
+        shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
         run: ./scripts/release/publish.ps1 -Tag "${{ needs.check-release.outputs.tag }}" -Commit "${{ needs.check-release.outputs.commit }}" -Repository "${{ github.repository }}"
