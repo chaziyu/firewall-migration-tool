@@ -5,6 +5,7 @@ from fwmigrate.tsf.connection_view import conversations
 from fwmigrate.tsf.diagnostic_findings import findings
 from fwmigrate.tsf.extractor import cleanup_session, validate_and_extract
 from fwmigrate.tsf.health import analyze as analyze_health
+from fwmigrate.application.tsf.health import evaluate_tsf_health
 from fwmigrate.tsf.health_exports import excel_report, pdf_report, word_report
 from fwmigrate.tsf.indexer import build_file_index, drop_index
 from fwmigrate.tsf.log_bundle import bundle
@@ -40,6 +41,11 @@ def test_tsf_smart_search_and_health_and_exports(tmp_path: Path):
     by_metric = {r["Metric"]: r for r in rows}
     assert by_metric["Model"]["Value"] == "PA-820"
     assert by_metric["PAN-OS version"]["Value"] == "11.1.4-h1"
+    lifecycle_result = evaluate_tsf_health(state)["lifecycle"]
+    assert lifecycle_result is not None
+    lifecycle_rows = {row["label"]: row["value"] for row in lifecycle_result["rows"]}
+    assert lifecycle_rows["Hardware Model"] == "PA-820"
+    assert lifecycle_rows["Firmware Compatibility"] == "Compatible"
     assert by_metric["Disk /"]["Status"] == "Warning"
     assert by_metric["DP CPU / flow_lookup"]["Status"] == "Critical"
     assert by_metric["Process / pan_dhcpd"]["Status"] == "Warning"

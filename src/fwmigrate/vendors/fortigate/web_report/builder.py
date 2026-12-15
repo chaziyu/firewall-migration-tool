@@ -18,7 +18,7 @@ from ..validation.index import ValidationIssueIndex
 from ..validation.models import ValidationResult
 from .network import build_network_sections
 from .objects import build_object_sections
-from .policies import build_policy_sections
+from .policies import build_firewall_policy_rows, build_policy_sections
 from .sections import _address_rows, _interface_topology_rows
 from .shared import _source_evidence
 from .summary import _object_counts
@@ -60,6 +60,8 @@ def build_web_report(
                 fortigate_address_references(config, derived.references),
             )
         }
+    if detail_section == "policies":
+        return {"rows": build_firewall_policy_rows(config, derived, issue_index)}
 
     severity_counts: dict[str, int] = defaultdict(int)
     validation_rows = []
@@ -96,7 +98,7 @@ def build_web_report(
         version=version,
         defer_details=defer_details,
     )
-    policy_sections = build_policy_sections(config, derived, issue_index)
+    policy_sections = build_policy_sections(config, derived, issue_index, defer_details=defer_details)
     network_sections = build_network_sections(config, derived, issue_index)
     vpn_sections = build_vpn_sections(config, derived, issue_index)
     system_sections = build_system_sections(config, derived, issue_index)
@@ -114,11 +116,12 @@ def build_web_report(
         {
             row["vdom"]
             for key, rows in combined_sections.items()
-            if key != "addresses" and isinstance(rows, list)
+            if key not in {"addresses", "policies"} and isinstance(rows, list)
             for row in rows
             if isinstance(row, dict) and row.get("vdom")
         }
         | {item.vdom for item in config.addresses if item.vdom}
+        | {item.vdom for item in config.policies if item.vdom}
     )
 
     evidence_summary, evidence_sections = (

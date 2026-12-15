@@ -11,6 +11,32 @@ from fwmigrate.application.errors import ValidationError
 from fwmigrate.source_reporting.web_report import normalize_web_report
 
 
+DEFERRED_PREVIEW_SECTIONS_BY_VENDOR: dict[str, tuple[str, ...]] = {
+    "fortigate": ("addresses", "source_inventory", "policies"),
+    "palo_alto": ("addresses", "source_inventory", "policies"),
+    "juniper_srx": (
+        "addresses",
+        "address_groups",
+        "source_inventory",
+        "policies",
+        "effective_objects",
+        "inheritance",
+        "group_inheritance",
+        "detailed_provenance",
+    ),
+    "cisco_asa": ("addresses", "source_inventory", "policies"),
+    "cisco_ftd": ("policies",),
+    "checkpoint": ("policies",),
+}
+
+
+def is_supported_preview_section(vendor: str | None, section: str | None) -> bool:
+    """Return True when the vendor supports on-demand loading for the section."""
+    if not isinstance(vendor, str) or not isinstance(section, str):
+        return False
+    return section in DEFERRED_PREVIEW_SECTIONS_BY_VENDOR.get(vendor, ())
+
+
 class SourcePreviewService:
     """Builds normalized source preview payloads and deferred section responses."""
 
@@ -27,7 +53,8 @@ class SourcePreviewService:
         vendor = entry.source_vendor
         reporter = self.deps.source_reporters.get(vendor)
         preview_options: dict[str, Any] = {"include_source_commands": False} if vendor == "fortigate" else {}
-        use_defer = vendor in {"fortigate", "palo_alto", "juniper_srx", "cisco_asa"} and defer_details
+        deferred_keys = DEFERRED_PREVIEW_SECTIONS_BY_VENDOR.get(vendor, ())
+        use_defer = bool(deferred_keys) and defer_details
         if use_defer:
             preview_options["defer_details"] = True
 
@@ -45,52 +72,31 @@ class SourcePreviewService:
                 report["deferred_sections"] = report.pop("deferred_sections", {})
             else:
                 summary = report["summary"]
-                report["deferred_sections"] = {
-                    "addresses": summary["objects"]["addresses"],
-                    "source_inventory": summary["records"],
-                }
+                deferred_sections: dict[str, int] = {}
+                for key in deferred_keys:
+                    if key == "addresses":
+                        deferred_sections["addresses"] = summary["objects"]["addresses"]
+                    elif key == "source_inventory":
+                        deferred_sections["source_inventory"] = summary["records"]
+                    elif key == "policies":
+                        deferred_sections["policies"] = summary["objects"]["policies"]
+                report["deferred_sections"] = deferred_sections
         return {
             "success": True,
             **report,
             "source_evidence": entry.evidence,
             "source_digest": entry.source_digest,
+            "analysis_cached": bool(entry.analysis_cached),
         }
 
     def build_section(self, entry: AnalysisResult, section: str) -> dict[str, Any]:
         vendor = entry.source_vendor
-        if vendor == "juniper_srx":
-            if section not in (
-                "addresses",
-                "address_groups",
-                "source_inventory",
-                "policies",
-                "effective_objects",
-                "inheritance",
-                "group_inheritance",
-                "detailed_provenance",
-            ):
-                raise ValidationError("Unsupported preview section")
-        elif vendor not in ("fortigate", "palo_alto", "cisco_asa") or section not in (
-            "addresses",
-            "source_inventory",
-            "policies",
-        ):
+        if not is_supported_preview_section(vendor, section):
             raise ValidationError("Unsupported preview section")
 
         reporter = self.deps.source_reporters.get(vendor)
         if vendor == "juniper_srx":
             return reporter.build_preview(entry.analysis, detail_section=section)
-        if section == "policies":
-            report = normalize_web_report(
-                reporter.build_preview(
-                    entry.analysis,
-                    defer_details=True,
-                    include_source_commands=False,
-                ),
-                vendor,
-                copy=False,
-            )
-            return {"rows": report["sections"]["policies"]}
         return reporter.build_preview(
             entry.analysis,
             detail_section=section,

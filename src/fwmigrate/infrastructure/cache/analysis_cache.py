@@ -9,13 +9,23 @@ from dataclasses import dataclass, field as dataclass_field, fields, is_dataclas
 import sys
 import threading
 import time
+from types import ModuleType
 from typing import Any, Callable
 
 from .settings import (
     DEFAULT_CACHE_TTL_SECONDS,
     DEFAULT_PUBLIC_CACHE_MAX_BYTES,
     DEFAULT_PUBLIC_CACHE_MAX_ENTRIES,
+    DEFAULT_PUBLIC_CACHE_MAX_ESTIMATE_OBJECTS,
 )
+
+_DEFAULT_TRAVERSAL_LIMIT = 100_000
+_SCALAR_TYPES = (str, bytes, bytearray, memoryview, int, float, complex, bool, type(None))
+_FAST_SCALAR_TYPES = frozenset((str, int, bool, float, bytes, type(None)))
+_FAST_CONTAINER_TYPES = frozenset((list, tuple, set, frozenset))
+_CONTAINER_TYPES = (list, tuple, set, frozenset)
+_OPAQUE_NATIVE_INDEX_TYPES = frozenset({"IPIntervalIndex", "ReferenceGraphIndex"})
+_OPAQUE_PYTHON_INDEX_TYPES = frozenset({"_PyIPIndex", "_PyReferenceGraph"})
 
 
 @dataclass(slots=True)
@@ -24,56 +34,172 @@ class _CacheEntry:
     expires_at: float
     size_bytes: int
     derived: dict[str, Any] = dataclass_field(default_factory=dict)
+    derived_bytes: int = 0
 
 
-def _estimate_size_bytes(value: Any, limit_bytes: int) -> int:
-    """Estimate an object's reachable Python memory without unbounded traversal."""
-    seen: set[int] = set()
-    pending = [value]
-    total = 0
-    getsizeof = sys.getsizeof
-    scalar_types = (str, bytes, bytearray, memoryview, int, float, complex, bool, type(None))
-    container_types = (list, tuple, set, frozenset)
-    while pending:
-        item = pending.pop()
-        item_id = id(item)
-        if item_id in seen:
-            continue
-        seen.add(item_id)
-        if len(seen) > 100_000:
-            # An incomplete walk cannot justify caching the entry within budget.
-            return limit_bytes + 1
-        try:
-            total += getsizeof(item)
-        except Exception:
-            return limit_bytes + 1
-        if total > limit_bytes:
-            return limit_bytes + 1
-        if isinstance(item, scalar_types):
-            continue
-        if isinstance(item, Mapping):
-            pending.extend(item.keys())
-            pending.extend(item.values())
-            continue
-        if isinstance(item, container_types):
-            pending.extend(item)
-            continue
-        try:
-            pending.extend(vars(item).values())
-        except TypeError:
-            if is_dataclass(item) and not isinstance(item, type):
-                pending.extend(getattr(item, field.name) for field in fields(item))
-        slots = getattr(type(item), "__slots__", ())
+def _native_memory_plan(item_type: type) -> tuple[int, bool]:
+    """Return (mode, skip_children) for a custom type.
+
+    mode: 0 = none, 1 = call memory_usage_bytes().
+    """
+    if not item_type.__module__.startswith("fwmigrate."):
+        return 0, False
+    mem_fn = getattr(item_type, "memory_usage_bytes", None)
+    if not callable(mem_fn):
+        return 0, False
+    type_name = item_type.__name__
+    if type_name in _OPAQUE_NATIVE_INDEX_TYPES:
+        # __sizeof__ already includes self.memory_usage_bytes(); skip _handle to avoid double-counting.
+        return 0, True
+    if type_name in _OPAQUE_PYTHON_INDEX_TYPES:
+        return 1, True
+    if item_type.__sizeof__ is object.__sizeof__:
+        return 1, False
+    return 0, True
+
+
+_SKIP_SLOTS = frozenset({
+    "__dict__",
+    "__weakref__",
+    "__pydantic_fields_set__",
+    "__pydantic_private__",
+})
+
+
+def _type_slot_names(item_type: type) -> tuple[str, ...]:
+    names: list[str] = []
+    seen_names: set[str] = set()
+    for cls in item_type.__mro__:
+        slots = cls.__dict__.get("__slots__", ())
         if isinstance(slots, str):
             slots = (slots,)
         for name in slots:
-            if name in {"__dict__", "__weakref__"}:
+            if name in _SKIP_SLOTS or name in seen_names:
                 continue
+            seen_names.add(name)
+            names.append(name)
+    return tuple(names)
+
+
+def _estimate_size_with_stats(
+    value: Any,
+    limit_bytes: int,
+    *,
+    max_objects: int = _DEFAULT_TRAVERSAL_LIMIT,
+) -> tuple[int, str | None, int, float]:
+    """Estimate reachable Python + native memory with rejection reason, visited count, and elapsed ms."""
+    started = time.perf_counter()
+    seen: set[int] = set()
+    seen_add = seen.add
+    pending = [value]
+    pending_pop = pending.pop
+    pending_extend = pending.extend
+    pending_append = pending.append
+    total = 0
+    getsizeof = sys.getsizeof
+    scalar_types = _SCALAR_TYPES
+    fast_scalars = _FAST_SCALAR_TYPES
+    fast_containers = _FAST_CONTAINER_TYPES
+    container_types = _CONTAINER_TYPES
+    object_getattribute = object.__getattribute__
+    # Per-call cache: (native_mode, skip_children, has_dict, slot_names, is_dc_fallback)
+    type_plans: dict[type, tuple[int, bool, bool, tuple[str, ...], bool]] = {}
+
+    while pending:
+        item = pending_pop()
+        item_id = id(item)
+        if item_id in seen:
+            continue
+        seen_add(item_id)
+        if len(seen) > max_objects:
+            # An incomplete walk cannot justify caching the entry within budget.
+            elapsed_ms = (time.perf_counter() - started) * 1000.0
+            return limit_bytes + 1, "traversal_limit", len(seen), elapsed_ms
+        try:
+            total += getsizeof(item)
+        except Exception:
+            elapsed_ms = (time.perf_counter() - started) * 1000.0
+            return limit_bytes + 1, "byte_limit", len(seen), elapsed_ms
+        if total > limit_bytes:
+            elapsed_ms = (time.perf_counter() - started) * 1000.0
+            return limit_bytes + 1, "byte_limit", len(seen), elapsed_ms
+
+        item_type = type(item)
+        if item_type in fast_scalars:
+            continue
+        if item_type is dict:
+            pending_extend(item.keys())
+            pending_extend(item.values())
+            continue
+        if item_type in fast_containers:
+            pending_extend(item)
+            continue
+        if isinstance(item, scalar_types) or isinstance(item, (ModuleType, type)):
+            continue
+
+        plan = type_plans.get(item_type)
+        if plan is None:
+            native_mode, skip_children = _native_memory_plan(item_type)
+            has_dict = False if skip_children else any("__dict__" in cls.__dict__ for cls in item_type.__mro__)
+            slot_names = () if skip_children else _type_slot_names(item_type)
+            dc_fallback = (
+                not skip_children
+                and not slot_names
+                and not has_dict
+                and is_dataclass(item_type)
+            )
+            plan = (native_mode, skip_children, has_dict, slot_names, dc_fallback)
+            type_plans[item_type] = plan
+
+        native_mode, skip_children, has_dict, slot_names, dc_fallback = plan
+        if native_mode == 1:
+            extra_bytes = max(0, int(item.memory_usage_bytes()))
+            if extra_bytes:
+                total += extra_bytes
+                if total > limit_bytes:
+                    elapsed_ms = (time.perf_counter() - started) * 1000.0
+                    return limit_bytes + 1, "byte_limit", len(seen), elapsed_ms
+        if skip_children:
+            continue
+        if isinstance(item, Mapping):
+            pending_extend(item.keys())
+            pending_extend(item.values())
+            continue
+        if isinstance(item, container_types):
+            pending_extend(item)
+            continue
+        if has_dict:
             try:
-                pending.append(getattr(item, name))
+                item_dict = object_getattribute(item, "__dict__")
             except AttributeError:
-                pass
-    return total
+                item_dict = None
+            if isinstance(item_dict, dict):
+                pending_extend(item_dict.values())
+        if slot_names:
+            for name in slot_names:
+                try:
+                    pending_append(object_getattribute(item, name))
+                except AttributeError:
+                    pass
+        elif dc_fallback:
+            pending_extend(object_getattribute(item, field.name) for field in fields(item_type))
+    elapsed_ms = (time.perf_counter() - started) * 1000.0
+    return total, None, len(seen), elapsed_ms
+
+
+def _estimate_size_bytes(
+    value: Any,
+    limit_bytes: int,
+    *,
+    max_objects: int = _DEFAULT_TRAVERSAL_LIMIT,
+) -> int:
+    """Estimate an object's reachable Python memory without unbounded traversal."""
+    size_bytes, _reason, _visited, _elapsed_ms = _estimate_size_with_stats(
+        value,
+        limit_bytes,
+        max_objects=max_objects,
+    )
+    return size_bytes
 
 
 class AnalysisCache:
@@ -86,15 +212,19 @@ class AnalysisCache:
         max_bytes: int = DEFAULT_PUBLIC_CACHE_MAX_BYTES,
         ttl_seconds: float = DEFAULT_CACHE_TTL_SECONDS,
         max_concurrent_loads: int | None = None,
+        max_estimate_objects: int = DEFAULT_PUBLIC_CACHE_MAX_ESTIMATE_OBJECTS,
         clock: Callable[[], float] = time.monotonic,
     ) -> None:
-        if max_entries < 1 or max_bytes < 1 or ttl_seconds <= 0:
-            raise ValueError("AnalysisCache max_entries, max_bytes, and ttl_seconds must be positive")
+        if max_entries < 1 or max_bytes < 1 or ttl_seconds <= 0 or max_estimate_objects < 1:
+            raise ValueError(
+                "AnalysisCache max_entries, max_bytes, ttl_seconds, and max_estimate_objects must be positive"
+            )
         if max_concurrent_loads is not None and max_concurrent_loads < 1:
             raise ValueError("AnalysisCache max_concurrent_loads must be positive")
         self._max_entries = int(max_entries)
         self._max_bytes = int(max_bytes)
         self._ttl_seconds = float(ttl_seconds)
+        self._max_estimate_objects = int(max_estimate_objects)
         self._clock = clock
         self._lock = threading.RLock()
         self._load_semaphore = (
@@ -105,6 +235,7 @@ class AnalysisCache:
         self._entries: OrderedDict[tuple[str, str], _CacheEntry] = OrderedDict()
         self._inflight: dict[tuple[str, str], Future[Any]] = {}
         self._current_bytes = 0
+        self._derived_cache_bytes = 0
         self._generation = 0
         self._hits = 0
         self._misses = 0
@@ -112,11 +243,17 @@ class AnalysisCache:
         self._load_errors = 0
         self._singleflight_waits = 0
         self._evictions = 0
+        self._rejected_by_byte_limit = 0
+        self._rejected_by_traversal_limit = 0
+        self._estimation_time_ms = 0.0
+        self._objects_visited = 0
+        self._derived_cache_hits = 0
 
     def _remove_locked(self, key: tuple[str, str]) -> _CacheEntry | None:
         entry = self._entries.pop(key, None)
         if entry is not None:
             self._current_bytes -= entry.size_bytes
+            self._derived_cache_bytes -= entry.derived_bytes
         return entry
 
     def _invalidate_derived_flights_locked(self, key: tuple[str, str]) -> bool:
@@ -137,12 +274,34 @@ class AnalysisCache:
             key, entry = self._entries.popitem(last=False)
             del key
             self._current_bytes -= entry.size_bytes
+            self._derived_cache_bytes -= entry.derived_bytes
             self._evictions += 1
 
-    def _store_locked(self, key: tuple[str, str], value: Any, size_bytes: int, now: float) -> None:
+    def _record_estimation_locked(
+        self,
+        rejection_reason: str | None,
+        objects_visited: int,
+        elapsed_ms: float,
+    ) -> None:
+        self._objects_visited += objects_visited
+        self._estimation_time_ms += elapsed_ms
+        if rejection_reason == "byte_limit":
+            self._rejected_by_byte_limit += 1
+        elif rejection_reason == "traversal_limit":
+            self._rejected_by_traversal_limit += 1
+
+    def _store_locked(
+        self,
+        key: tuple[str, str],
+        value: Any,
+        size_bytes: int,
+        now: float,
+        *,
+        rejection_reason: str | None = None,
+    ) -> None:
         self._invalidate_derived_flights_locked(key)
         self._remove_locked(key)
-        if size_bytes > self._max_bytes:
+        if rejection_reason is not None or size_bytes > self._max_bytes:
             return
         self._entries[key] = _CacheEntry(value=value, expires_at=now + self._ttl_seconds, size_bytes=size_bytes)
         self._entries.move_to_end(key)
@@ -179,10 +338,15 @@ class AnalysisCache:
 
     def put(self, vendor_id: str, source_digest: str, value: Any) -> None:
         key = (vendor_id, source_digest)
-        size_bytes = _estimate_size_bytes(value, self._max_bytes)
+        size_bytes, rejection_reason, objects_visited, elapsed_ms = _estimate_size_with_stats(
+            value,
+            self._max_bytes,
+            max_objects=self._max_estimate_objects,
+        )
         with self._lock:
             now = self._clock()
-            self._store_locked(key, value, size_bytes, now)
+            self._record_estimation_locked(rejection_reason, objects_visited, elapsed_ms)
+            self._store_locked(key, value, size_bytes, now, rejection_reason=rejection_reason)
 
     def get_or_load(self, vendor_id: str, source_digest: str, loader: Callable[[], Any]) -> Any:
         key = (vendor_id, source_digest)
@@ -216,7 +380,11 @@ class AnalysisCache:
                     value = loader()
             else:
                 value = loader()
-            size_bytes = _estimate_size_bytes(value, self._max_bytes)
+            size_bytes, rejection_reason, objects_visited, elapsed_ms = _estimate_size_with_stats(
+                value,
+                self._max_bytes,
+                max_objects=self._max_estimate_objects,
+            )
         except BaseException as exc:
             with self._lock:
                 self._load_errors += 1
@@ -227,6 +395,7 @@ class AnalysisCache:
 
         with self._lock:
             self._loads += 1
+            self._record_estimation_locked(rejection_reason, objects_visited, elapsed_ms)
             if self._inflight.get(key) is future:
                 del self._inflight[key]
                 if self._generation == flight_generation:
@@ -237,7 +406,13 @@ class AnalysisCache:
                         self._entries.move_to_end(key)
                         result = cached_entry.value
                     else:
-                        self._store_locked(key, value, size_bytes, now)
+                        self._store_locked(
+                            key,
+                            value,
+                            size_bytes,
+                            now,
+                            rejection_reason=rejection_reason,
+                        )
                         result = value
                 else:
                     # Cache was cleared while this flight was in progress; do not publish stale entry.
@@ -268,6 +443,7 @@ class AnalysisCache:
                 future = None
             elif derived_key in entry.derived:
                 self._hits += 1
+                self._derived_cache_hits += 1
                 self._entries.move_to_end(cache_key)
                 return entry.derived[derived_key]
             else:
@@ -290,7 +466,11 @@ class AnalysisCache:
 
         try:
             value = builder()
-            size_bytes = _estimate_size_bytes(value, self._max_bytes)
+            size_bytes, rejection_reason, objects_visited, elapsed_ms = _estimate_size_with_stats(
+                value,
+                self._max_bytes,
+                max_objects=self._max_estimate_objects,
+            )
         except BaseException as exc:
             with self._lock:
                 if self._inflight.get(flight_key) is future:
@@ -299,12 +479,15 @@ class AnalysisCache:
             raise
 
         with self._lock:
+            self._record_estimation_locked(rejection_reason, objects_visited, elapsed_ms)
             current = self._entries.get(cache_key)
             if (current is expected_entry and self._generation == generation
-                    and size_bytes <= self._max_bytes):
+                    and rejection_reason is None and size_bytes <= self._max_bytes):
                 current.derived[derived_key] = value
                 current.size_bytes += size_bytes
+                current.derived_bytes += size_bytes
                 self._current_bytes += size_bytes
+                self._derived_cache_bytes += size_bytes
                 self._prune_locked(self._clock())
             if self._inflight.get(flight_key) is future:
                 del self._inflight[flight_key]
@@ -325,10 +508,15 @@ class AnalysisCache:
             self._entries.clear()
             self._inflight.clear()
             self._current_bytes = 0
+            self._derived_cache_bytes = 0
             self._hits = self._misses = self._loads = self._load_errors = 0
             self._singleflight_waits = self._evictions = 0
+            self._rejected_by_byte_limit = self._rejected_by_traversal_limit = 0
+            self._estimation_time_ms = 0.0
+            self._objects_visited = 0
+            self._derived_cache_hits = 0
 
-    def stats(self) -> dict[str, int]:
+    def stats(self) -> dict[str, int | float]:
         with self._lock:
             self._prune_locked(self._clock())
             return {
@@ -336,12 +524,21 @@ class AnalysisCache:
                 "estimated_bytes": self._current_bytes,
                 "max_entries": self._max_entries,
                 "max_bytes": self._max_bytes,
+                "max_estimate_objects": self._max_estimate_objects,
                 "hits": self._hits,
                 "misses": self._misses,
+                "cache_hits": self._hits,
+                "cache_misses": self._misses,
                 "loads": self._loads,
                 "load_errors": self._load_errors,
                 "singleflight_waits": self._singleflight_waits,
                 "evictions": self._evictions,
+                "rejected_by_byte_limit": self._rejected_by_byte_limit,
+                "rejected_by_traversal_limit": self._rejected_by_traversal_limit,
+                "estimation_time_ms": round(self._estimation_time_ms, 3),
+                "objects_visited": self._objects_visited,
+                "derived_cache_hits": self._derived_cache_hits,
+                "derived_cache_bytes": self._derived_cache_bytes,
             }
 
     def __len__(self) -> int:

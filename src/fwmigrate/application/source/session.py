@@ -555,7 +555,7 @@ class SourceSessionCoordinator:
         if self.source_session_store is not None:
             self.source_session_store.clear()
 
-    def stats(self) -> dict[str, int]:
+    def stats(self) -> dict[str, int | float]:
         analysis_stats = self.analysis_cache.stats() if self.analysis_cache is not None else {}
         source_stats = self.sealed_source_store.stats() if self.sealed_source_store is not None else {}
         session_stats = self.source_session_store.stats() if self.source_session_store is not None else {}
@@ -567,12 +567,20 @@ class SourceSessionCoordinator:
         return {
             "hits": analysis_stats.get("hits", 0),
             "misses": analysis_stats.get("misses", 0),
+            "cache_hits": analysis_stats.get("cache_hits", analysis_stats.get("hits", 0)),
+            "cache_misses": analysis_stats.get("cache_misses", analysis_stats.get("misses", 0)),
             "loads": analysis_stats.get("loads", 0),
             "restorations": restorations,
             "reanalyses": reanalyses,
             "evictions": analysis_stats.get("evictions", 0),
             "load_errors": analysis_stats.get("load_errors", 0),
             "singleflight_waits": analysis_stats.get("singleflight_waits", 0),
+            "rejected_by_byte_limit": analysis_stats.get("rejected_by_byte_limit", 0),
+            "rejected_by_traversal_limit": analysis_stats.get("rejected_by_traversal_limit", 0),
+            "estimation_time_ms": analysis_stats.get("estimation_time_ms", 0.0),
+            "objects_visited": analysis_stats.get("objects_visited", 0),
+            "derived_cache_hits": analysis_stats.get("derived_cache_hits", 0),
+            "derived_cache_bytes": analysis_stats.get("derived_cache_bytes", 0),
             "session_rejections": session_stats.get("rejections", 0),
             "analysis_entries": analysis_stats.get("entries", 0),
             "analysis_estimated_bytes": analysis_stats.get("estimated_bytes", 0),

@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-from collections import Counter
+from collections import Counter, defaultdict
+from functools import lru_cache
 from typing import TYPE_CHECKING, Any
 from ...source_reporting.address_presentation import project_address
 from ...source_reporting.lifecycle import (
@@ -19,8 +20,13 @@ if TYPE_CHECKING:
     from .source_report import ASASourceResult
 
 
+@lru_cache(maxsize=64)
+def _split_fields(allowed: str) -> tuple[str, ...]:
+    return tuple(allowed.split())
+
+
 def _source_record(item: Any, allowed: str) -> dict[str, Any]:
-    return {field: safe_value(source_value(item, field)) for field in allowed.split()}
+    return {field: safe_value(source_value(item, field)) for field in _split_fields(allowed)}
 
 
 def _name(value: Any) -> Any:
@@ -68,6 +74,52 @@ def build_asa_preview(
     if detail_section == "source_inventory":
         return {"rows": _build_inventory_rows()}
 
+    def _build_policy_rows() -> list[dict[str, Any]]:
+        bindings_by_acl: dict[tuple[str | None, str | None], list[Any]] = defaultdict(list)
+        for binding in derived.acl_relationships.bindings:
+            bindings_by_acl[(binding.source_context, binding.acl_name)].append(binding)
+        rows: list[dict[str, Any]] = []
+        for rule in config.access_rules:
+            matching = bindings_by_acl.get((rule.source_context, rule.acl_name))
+            src_endpoint = rule.source_endpoint
+            dst_endpoint = rule.destination_endpoint
+            src_addrs = [src_endpoint.value] if src_endpoint and src_endpoint.value else []
+            dst_addrs = [dst_endpoint.value] if dst_endpoint and dst_endpoint.value else []
+            services = [value for value in (rule.service, rule.protocol_object) if value]
+            inactive = source_value(rule, "inactive")
+            review = list(rule.review_reasons)
+            for binding in matching or (None,):
+                rows.append({
+                    "policy_id": rule.source_order,
+                    "name": rule.acl_name,
+                    "acl_name": rule.acl_name,
+                    "source_order": rule.source_order,
+                    "source_sequence": rule.source_sequence,
+                    "acl_type": rule.acl_type,
+                    "action": rule.action,
+                    "protocol": rule.protocol,
+                    "source_addresses": list(src_addrs),
+                    "destination_addresses": list(dst_addrs),
+                    "services": list(services),
+                    "schedule": rule.time_range,
+                    "binding": (
+                        f"{binding.scope}:{binding.interface}"
+                        if binding and binding.interface
+                        else binding.scope
+                        if binding
+                        else "unbound"
+                    ),
+                    "direction": binding.direction if binding else None,
+                    "interface": binding.interface if binding else None,
+                    "scope": rule.source_context,
+                    "inactive": inactive,
+                    "review": list(review),
+                })
+        return rows
+
+    if detail_section == "policies":
+        return {"rows": _build_policy_rows()}
+
     def _build_address_rows() -> tuple[list[dict[str, Any]], Counter, Counter]:
         incoming_refs = cisco_asa_address_references(config, derived.references)
         addr_occurrences: dict[tuple[str | None, str], int] = {}
@@ -109,6 +161,9 @@ def build_asa_preview(
         return {"rows": rows}
     source = {}
     for section, spec in SOURCE_SECTIONS.items():
+        if defer_details and section == "Network Objects":
+            source["network_objects"] = []
+            continue
         records = getattr(config, spec[0], ()) or ()
         singleton = bool(getattr(type(records), "model_fields", None))
         if singleton:
@@ -149,7 +204,7 @@ def build_asa_preview(
         "other_source": source,
     }
     source["routing"]["static_routes"] = [_source_record(item, "source_context interface destination mask gateway administrative_distance address_family routing_context track_id tunneled raw_options raw_line") for item in config.static_routes]
-    bindings = derived.acl_relationships.bindings
+    policies = [] if defer_details else _build_policy_rows()
     interfaces_by_key = {(item.source_context, item.name): item for item in config.interfaces}
     interfaces = []
     for item in derived.interface_topology.interfaces:
@@ -164,24 +219,6 @@ def build_asa_preview(
             "status": original.extraction_status if original else "DERIVED",
             "review": list(item.issues), "scope": item.source_context,
         })
-    policies = []
-    for rule in config.access_rules:
-        matching = [binding for binding in bindings
-                    if binding.source_context == rule.source_context and binding.acl_name == rule.acl_name]
-        for binding in matching or (None,):
-            policies.append({
-                "policy_id": rule.source_order, "name": rule.acl_name, "acl_name": rule.acl_name,
-                "source_order": rule.source_order, "source_sequence": rule.source_sequence,
-                "acl_type": rule.acl_type, "action": rule.action, "protocol": rule.protocol,
-                "source_addresses": [rule.source_endpoint.value] if rule.source_endpoint and rule.source_endpoint.value else [],
-                "destination_addresses": [rule.destination_endpoint.value] if rule.destination_endpoint and rule.destination_endpoint.value else [],
-                "services": [value for value in (rule.service, rule.protocol_object) if value],
-                "schedule": rule.time_range, "binding": (f"{binding.scope}:{binding.interface}" if binding and binding.interface else binding.scope if binding else "unbound"),
-                "direction": binding.direction if binding else None,
-                "interface": binding.interface if binding else None,
-                "scope": rule.source_context, "inactive": source_value(rule, "inactive"),
-                "review": list(rule.review_reasons),
-            })
     nat_rows = [{
         "policy_id": item.source_order, "policy_name": item.source_rule.name or item.source_rule.raw_line,
         "translation_type": item.translation_semantics, "translated_addresses": [value for value in

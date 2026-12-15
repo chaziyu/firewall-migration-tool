@@ -89,6 +89,7 @@ class SourceAnalysisService:
         if normalized == "palo_alto":
             result = evaluate_paloalto_lifecycle(
                 version.strip(),
+                  model_raw=model.strip(),
                 is_exact_version=is_exact,
                 cache_only=False,
             )

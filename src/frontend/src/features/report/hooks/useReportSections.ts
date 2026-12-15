@@ -50,6 +50,11 @@ export function useReportSections(
   const sections = useMemo(() => reportSections(sectionsData), [sectionsData])
   const summary = asRecord(data.summary)
   const validationRows = useMemo(() => asRows(sectionsData.validation), [sectionsData.validation])
+  const isAnalysisUncached = data.analysis_cached === false
+  const totalReportRows = useMemo(() => (
+    sections.reduce((total, section) => total + section.totalRows, 0)
+    + Object.values(deferred ?? {}).reduce((total, count) => total + count, 0)
+  ), [sections, deferred])
 
   const supportsSecurityAudit = (data.vendor === 'fortigate' || data.vendor === 'palo_alto' || data.vendor === 'cisco_asa' || data.vendor === 'juniper_srx') && Boolean(data.source_evidence)
   const supportsDiagnosticTools = (data.vendor === 'fortigate' || data.vendor === 'palo_alto' || data.vendor === 'cisco_asa') && Boolean(data.source_evidence)
@@ -82,7 +87,12 @@ export function useReportSections(
     auditRequest.current = null
   }, [data.vendor, data.source_evidence, data.source_digest])
 
-  const prefetchAudit = activeSection === 'Overview' && overviewTab === 'summary'
+  const prefetchAudit = (
+    activeSection === 'Overview'
+    && overviewTab === 'summary'
+    && !isAnalysisUncached
+    && totalReportRows < MEDIUM_REPORT_ROW_LIMIT
+  )
   useEffect(() => {
     if (!supportsSecurityAudit || !data.source_evidence || !data.vendor || auditRequest.current) return
     if (!prefetchAudit && activeSection !== 'Security Audit') return
@@ -246,6 +256,8 @@ export function useDeferredSectionLoader(params: {
       if (!priority) prefetchedSections.current.add(key)
       void fetchPreviewSection(vendor, evidence, key, { signal: controller.signal }).then(
         ({ rows }) => {
+          if (sectionRequests.current.get(key) === controller) sectionRequests.current.delete(key)
+          if (prioritySection.current === key) prioritySection.current = null
           if (!controller.signal.aborted) {
             setSectionState((current) => {
               const results = current.sourceIdentity === sourceIdentity && current.vendor === vendor
@@ -269,6 +281,8 @@ export function useDeferredSectionLoader(params: {
           }
         },
         (error: unknown) => {
+          if (sectionRequests.current.get(key) === controller) sectionRequests.current.delete(key)
+          if (prioritySection.current === key) prioritySection.current = null
           if (!controller.signal.aborted) {
             setSectionState((current) => (current.sourceIdentity === sourceIdentity && current.vendor === vendor
               ? { ...current, results: { ...current.results, [key]: error instanceof Error ? error.message : 'Could not load report rows' } }
@@ -288,11 +302,14 @@ export function useDeferredSectionLoader(params: {
     if (canFetchDeferredSection(data.vendor, activeObjectSection) && deferred[activeObjectSection] > 0 && sectionResults[activeObjectSection] === undefined) {
       start(activeObjectSection, true)
     }
+    const rowCount = sections.reduce((total, section) => total + section.totalRows, 0)
+      + Object.values(deferred).reduce((total, count) => total + count, 0)
+    if (data.analysis_cached === false || (prioritySection.current && rowCount >= SMALL_REPORT_ROW_LIMIT)) {
+      return
+    }
     let backgroundCount = [...sectionRequests.current.keys()].filter((key) => key !== prioritySection.current).length
     const activeGroup = sections.find((item) => item.label === activeSection)
     const backgroundOrder = [...(activeGroup?.subsections.map((item) => item.key) ?? []), ...Object.keys(deferred)]
-    const rowCount = sections.reduce((total, section) => total + section.totalRows, 0)
-      + Object.values(deferred).reduce((total, count) => total + count, 0)
     const backgroundLimit = rowCount < SMALL_REPORT_ROW_LIMIT ? 2
       : rowCount < MEDIUM_REPORT_ROW_LIMIT ? 1
         : 0
@@ -302,5 +319,5 @@ export function useDeferredSectionLoader(params: {
       start(key, false)
       backgroundCount++
     }
-  }, [activeObjectSection, activeSection, sourceIdentity, data.vendor, deferred, sectionResults, sections, setSectionState])
+  }, [activeObjectSection, activeSection, sourceIdentity, data.vendor, data.analysis_cached, deferred, sectionResults, sections, setSectionState])
 }

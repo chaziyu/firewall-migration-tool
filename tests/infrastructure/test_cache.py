@@ -255,3 +255,73 @@ def test_sealed_source_store_uses_authenticated_encryption_and_deduplicates_admi
     )
     with pytest.raises(InvalidTag):
         tampered.unseal()
+
+
+def test_analysis_cache_retains_over_100k_objects_and_records_observability():
+    cache = AnalysisCache(max_entries=4, max_bytes=64 * 1024 * 1024, max_estimate_objects=1_000_000)
+    large_list = list(range(120_000))
+    cache.put("fortigate", "d-120k", large_list)
+    assert cache.get("fortigate", "d-120k") is large_list
+    assert cache.get("fortigate", "missing") is None
+
+    derived = cache.get_or_build_derived("fortigate", "d-120k", "idx", lambda: {"items": [1, 2, 3]})
+    assert cache.get_or_build_derived("fortigate", "d-120k", "idx", lambda: {"items": [4]}) is derived
+
+    stats = cache.stats()
+    assert stats["hits"] == 2
+    assert stats["cache_hits"] == 2
+    assert stats["misses"] == 1
+    assert stats["cache_misses"] == 1
+    assert stats["rejected_by_byte_limit"] == 0
+    assert stats["rejected_by_traversal_limit"] == 0
+    assert stats["objects_visited"] >= 120_000
+    assert stats["estimation_time_ms"] >= 0.0
+    assert stats["derived_cache_hits"] == 1
+    assert stats["derived_cache_bytes"] > 0
+
+    cache.evict("fortigate", "d-120k")
+    assert cache.stats()["derived_cache_bytes"] == 0
+
+
+def test_analysis_cache_tracks_rejection_reasons_and_handles_cycles_and_shared_refs():
+    cache_bytes = AnalysisCache(max_entries=4, max_bytes=200, max_estimate_objects=50)
+    cache_bytes.put("fortigate", "too-big", "x" * 500)
+    assert cache_bytes.stats()["rejected_by_byte_limit"] == 1
+    assert cache_bytes.stats()["rejected_by_traversal_limit"] == 0
+
+    cache_objs = AnalysisCache(max_entries=4, max_bytes=100_000, max_estimate_objects=50)
+    cache_objs.put("fortigate", "too-many", list(range(60)))
+    assert cache_objs.stats()["rejected_by_byte_limit"] == 0
+    assert cache_objs.stats()["rejected_by_traversal_limit"] == 1
+
+    # Circular graph terminates and shared reference is counted once
+    shared = {"payload": "y" * 100}
+    node: dict[str, object] = {"a": shared, "b": shared}
+    node["self"] = node
+    sz_once = _estimate_size_bytes(shared, 100_000)
+    sz_graph = _estimate_size_bytes(node, 100_000)
+    assert sz_graph < sz_once * 2 + 500
+
+
+def test_estimate_size_accounts_native_without_double_counting():
+    import sys
+    from fwmigrate.analysis.objects.ip_index import IPIntervalIndex
+
+    idx = IPIntervalIndex.build([(i, f"10.0.{i // 250}.{i % 250}/32") for i in range(1, 200)])
+    est = _estimate_size_bytes(idx, 10_000_000)
+    assert est == sys.getsizeof(idx)
+    assert est < idx.__sizeof__() + 128
+
+    class _FakeCompactAst:
+        __module__ = "fwmigrate.vendors.fortigate.compact_ast"
+
+        def __init__(self) -> None:
+            self.tag = "ok"
+
+        def memory_usage_bytes(self) -> int:
+            return 4096
+
+    ast_obj = _FakeCompactAst()
+    est_ast = _estimate_size_bytes(ast_obj, 10_000_000)
+    assert est_ast >= 4096
+

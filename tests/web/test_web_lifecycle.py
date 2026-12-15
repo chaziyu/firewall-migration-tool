@@ -98,6 +98,7 @@ def test_preview_includes_nonblocking_lifecycle_without_network(monkeypatch):
         "vendor": "palo_alto",
         "version": "11.1.4-h1",
         "exact": True,
+        "model": "",
     }
 
     pa_schema_resp = client.post(
@@ -108,7 +109,8 @@ def test_preview_includes_nonblocking_lifecycle_without_network(monkeypatch):
     assert pa_schema_resp.status_code == 200
     pa_schema_card = pa_schema_resp.get_json()["summary"]["lifecycle"]
     assert pa_schema_card["refresh_params"]["exact"] is False
-    assert "XML schema version" in pa_schema_card["rows"][0]["value"]
+    current_version = next(row["value"] for row in pa_schema_card["rows"] if row["label"] == "Current PAN-OS")
+    assert "XML schema version" in current_version
 
 
 def test_get_lifecycle_endpoint_fetches_live_and_rejects_unknown_vendor(monkeypatch):
@@ -130,13 +132,23 @@ def test_get_lifecycle_endpoint_fetches_live_and_rejects_unknown_vendor(monkeypa
     assert fg_live.status_code == 200
     fg_card = fg_live.get_json()["lifecycle"]
     assert fg_card["needs_live_refresh"] is False
-    assert fg_card["badge"]["text"] == "Patch Available (7.4.99)"
+    assert fg_card["badge"]["text"] == "Hardware Unverified"
 
     pa_live = client.get("/api/lifecycle?vendor=palo_alto&version=11.1.4-h1&exact=true")
     assert pa_live.status_code == 200
     pa_card = pa_live.get_json()["lifecycle"]
     assert pa_card["needs_live_refresh"] is False
-    assert pa_card["badge"]["text"] == "Patch Available (11.1.99)"
+    assert pa_card["badge"]["text"] == "Hardware Compatibility Unverified"
+    assert pa_card["badge"]["variant"] == "muted"
+    assert pa_card["data_freshness"] == "fresh"
+
+    pa_model = client.get(
+        "/api/lifecycle?vendor=palo_alto&model=PA220&version=10.2.10-h4&exact=true"
+    ).get_json()["lifecycle"]
+    assert pa_model["hardware_status"] == "active"
+    assert pa_model["compatibility_status"] == "compatible"
+    assert pa_model["rows"]
+    assert pa_model["last_successful_update"]
 
     bad = client.get("/api/lifecycle?vendor=cisco_asa")
     assert bad.status_code == 400
@@ -183,3 +195,13 @@ def test_excel_export_writes_offline_lifecycle_rows_without_network(monkeypatch)
     pa_wb.close()
     assert any(row[0] == "Lifecycle & Firmware" and row[1] == "Current PAN-OS" and "11.1.4-h1" in str(row[2])
                for row in pa_summary if len(row) >= 3)
+
+
+def test_persistent_lifecycle_cache_is_local_deployment_only(tmp_path, monkeypatch):
+    from fwmigrate.analysis.maintenance import lifecycle as lifecycle_eval
+    configured = []
+    monkeypatch.setattr(lifecycle_eval, "configure_persistent_lifecycle_cache", configured.append)
+    create_app({"TESTING": True, "WEB_MODE": "public"})
+    assert configured[-1] is None
+    create_app({"TESTING": True, "WEB_MODE": "local", "LIFECYCLE_CACHE_DIR": str(tmp_path)})
+    assert configured[-1] == str(tmp_path)

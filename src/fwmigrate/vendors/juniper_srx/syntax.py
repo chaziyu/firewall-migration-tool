@@ -73,10 +73,13 @@ def lex_junos(content: str, *, hierarchical: bool = True) -> list[JunosToken]:
         if quote:
             raise ValueError(f"Unterminated Junos quote at line {token_line}.")
         raw = content[start:i]
-        try:
-            value, = shlex.split(raw, comments=False)
-        except ValueError as error:
-            raise ValueError(f"Invalid Junos token at line {token_line}.") from error
+        if raw and not quoted and "\\" not in raw:
+            value = raw
+        else:
+            try:
+                value, = shlex.split(raw, comments=False)
+            except ValueError as error:
+                raise ValueError(f"Invalid Junos token at line {token_line}.") from error
         tokens.append(JunosToken(value, token_line, start, i, quoted=quoted))
     return tokens
 
