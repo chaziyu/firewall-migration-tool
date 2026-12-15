@@ -13,7 +13,7 @@ RUN apt-get update \
     && apt-get install -y --no-install-recommends g++ \
     && rm -rf /var/lib/apt/lists/*
 COPY pyproject.toml README.md ./
-RUN python -c "import subprocess, sys, tomllib; deps = tomllib.loads(open('pyproject.toml', 'rb').read())['project']['dependencies']; subprocess.check_call([sys.executable, '-m', 'pip', 'install', '--no-cache-dir', '--prefix=/opt/fwmigrate', *deps])"
+RUN python -c "import subprocess, sys, tomllib; deps = tomllib.load(open('pyproject.toml', 'rb'))['project']['dependencies']; subprocess.check_call([sys.executable, '-m', 'pip', 'install', '--no-cache-dir', '--prefix=/opt/fwmigrate', *deps])"
 COPY gunicorn.conf.py ./gunicorn.conf.py
 COPY src/fwmigrate/ ./src/fwmigrate/
 COPY scripts/build/ ./scripts/build/
