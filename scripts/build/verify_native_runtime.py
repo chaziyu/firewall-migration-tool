@@ -31,6 +31,12 @@ _REQUIRED_CALLABLES = {
         "difference_intervals_u64",
         "intervals_overlap_u64",
         "partition_intervals_u64",
+        "build_ip_index",
+        "query_ip",
+        "query_range",
+        "query_subnet",
+        "batch_match",
+        "ip_index_memory_usage_bytes",
     ),
     "fwmigrate.analysis.objects._reference_graph_native": (
         "build_graph",

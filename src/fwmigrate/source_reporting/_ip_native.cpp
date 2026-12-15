@@ -2,9 +2,13 @@
 #include <Python.h>
 
 #include <algorithm>
+#include <array>
 #include <cstdint>
 #include <cstring>
 #include <limits>
+#include <new>
+#include <stdexcept>
+#include <string>
 #include <string_view>
 #include <utility>
 #include <vector>
@@ -475,6 +479,627 @@ PyObject* PyPartitionIntervalsU64(PyObject* /*self*/, PyObject* args) {
     return out;
 }
 
+constexpr const char* kIPIndexCapsuleName = "fwmigrate.ip_index";
+
+struct UInt128 {
+    uint64_t hi = 0;
+    uint64_t lo = 0;
+
+    bool operator==(const UInt128& o) const noexcept { return hi == o.hi && lo == o.lo; }
+    bool operator<(const UInt128& o) const noexcept {
+        return hi < o.hi || (hi == o.hi && lo < o.lo);
+    }
+    bool operator<=(const UInt128& o) const noexcept {
+        return hi < o.hi || (hi == o.hi && lo <= o.lo);
+    }
+    bool operator>(const UInt128& o) const noexcept { return o < *this; }
+    bool operator>=(const UInt128& o) const noexcept { return o <= *this; }
+};
+
+inline bool IsHexDigit(unsigned char c) noexcept {
+    return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F');
+}
+
+inline uint32_t HexVal(unsigned char c) noexcept {
+    if (c >= '0' && c <= '9') return static_cast<uint32_t>(c - '0');
+    if (c >= 'a' && c <= 'f') return static_cast<uint32_t>(c - 'a' + 10);
+    return static_cast<uint32_t>(c - 'A' + 10);
+}
+
+static bool ParseIPv6(std::string_view s, UInt128& out) noexcept {
+    if (s.empty()) return false;
+    // Reject zone IDs or whitespace
+    for (unsigned char c : s) {
+        if (c == '%') return false;
+    }
+    const size_t dbl = s.find("::");
+    if (dbl != std::string_view::npos && s.find("::", dbl + 2) != std::string_view::npos) {
+        return false;
+    }
+
+    auto parse_groups = [](std::string_view part, std::vector<uint16_t>& dest) -> bool {
+        if (part.empty()) return true;
+        size_t pos = 0;
+        while (pos <= part.size()) {
+            const size_t colon = part.find(':', pos);
+            const std::string_view tok = (colon == std::string_view::npos)
+                ? part.substr(pos)
+                : part.substr(pos, colon - pos);
+            if (tok.empty() || tok.size() > 4) return false;
+            uint32_t val = 0;
+            for (unsigned char c : tok) {
+                if (!IsHexDigit(c)) return false;
+                val = (val << 4) | HexVal(c);
+            }
+            dest.push_back(static_cast<uint16_t>(val));
+            if (colon == std::string_view::npos) break;
+            pos = colon + 1;
+            if (pos == part.size()) return false;
+        }
+        return true;
+    };
+
+    std::vector<uint16_t> head;
+    std::vector<uint16_t> tail;
+    if (dbl == std::string_view::npos) {
+        if (!parse_groups(s, head) || head.size() != 8) return false;
+    } else {
+        if (!parse_groups(s.substr(0, dbl), head)) return false;
+        if (!parse_groups(s.substr(dbl + 2), tail)) return false;
+        if (head.size() + tail.size() >= 8) return false;
+    }
+
+    std::array<uint16_t, 8> words{};
+    for (size_t i = 0; i < head.size(); ++i) words[i] = head[i];
+    const size_t zeros = 8 - head.size() - tail.size();
+    for (size_t i = 0; i < tail.size(); ++i) words[head.size() + zeros + i] = tail[i];
+
+    out.hi = (static_cast<uint64_t>(words[0]) << 48) |
+             (static_cast<uint64_t>(words[1]) << 32) |
+             (static_cast<uint64_t>(words[2]) << 16) |
+             static_cast<uint64_t>(words[3]);
+    out.lo = (static_cast<uint64_t>(words[4]) << 48) |
+             (static_cast<uint64_t>(words[5]) << 32) |
+             (static_cast<uint64_t>(words[6]) << 16) |
+             static_cast<uint64_t>(words[7]);
+    return true;
+}
+
+static bool ParseIPv6Range(std::string_view s, UInt128& out_lo, UInt128& out_hi) noexcept {
+    s = TrimAscii(s);
+    if (s.empty()) return false;
+    const size_t dash = s.find('-');
+    if (dash != std::string_view::npos) {
+        UInt128 a, b;
+        if (ParseIPv6(TrimAscii(s.substr(0, dash)), a) &&
+            ParseIPv6(TrimAscii(s.substr(dash + 1)), b)) {
+            if (b < a) std::swap(a, b);
+            out_lo = a;
+            out_hi = b;
+            return true;
+        }
+        return false;
+    }
+    const size_t slash = s.find('/');
+    if (slash != std::string_view::npos) {
+        UInt128 addr;
+        if (!ParseIPv6(TrimAscii(s.substr(0, slash)), addr)) return false;
+        std::string_view pstr = TrimAscii(s.substr(slash + 1));
+        if (pstr.empty() || pstr.size() > 3) return false;
+        uint32_t p = 0;
+        for (unsigned char c : pstr) {
+            if (!IsAsciiDigit(c)) return false;
+            p = p * 10u + static_cast<uint32_t>(c - '0');
+        }
+        if (p > 128u) return false;
+        uint64_t mask_hi = 0;
+        uint64_t mask_lo = 0;
+        if (p == 0) {
+            mask_hi = 0;
+            mask_lo = 0;
+        } else if (p <= 64) {
+            mask_hi = ~0ULL << (64u - p);
+            mask_lo = 0;
+        } else {
+            mask_hi = ~0ULL;
+            mask_lo = ~0ULL << (128u - p);
+        }
+        out_lo.hi = addr.hi & mask_hi;
+        out_lo.lo = addr.lo & mask_lo;
+        out_hi.hi = out_lo.hi | ~mask_hi;
+        out_hi.lo = out_lo.lo | ~mask_lo;
+        return true;
+    }
+    UInt128 addr;
+    if (!ParseIPv6(s, addr)) return false;
+    out_lo = addr;
+    out_hi = addr;
+    return true;
+}
+
+struct ParsedIPv4Spec {
+    bool is_interval = false;
+    uint32_t lo = 0;
+    uint32_t hi = 0;
+    uint32_t wc_value = 0;
+    uint32_t wc_mask = 0;
+};
+
+static bool ParseIPv4Spec(std::string_view raw, ParsedIPv4Spec& out) noexcept {
+    std::string_view s = TrimAscii(raw);
+    if (s.empty()) return false;
+
+    // Check space-separated wildcard/netmask if not contiguous
+    const size_t sp = s.find(' ');
+    if (sp != std::string_view::npos) {
+        uint32_t ip = 0, raw_mask = 0;
+        if (ParseStrictIPv4(TrimAscii(s.substr(0, sp)), ip) &&
+            ParseStrictIPv4(TrimAscii(s.substr(sp + 1)), raw_mask)) {
+            uint32_t netmask = 0;
+            if (ResolveNetmaskOrHostmask(raw_mask, netmask)) {
+                out.is_interval = true;
+                out.lo = ip & netmask;
+                out.hi = out.lo | ((~netmask) & 0xFFFFFFFFu);
+                return true;
+            }
+            // Non-contiguous wildcard mask (value, mask)
+            out.is_interval = false;
+            out.wc_value = ip;
+            out.wc_mask = raw_mask;
+            return true;
+        }
+    }
+
+    // Check slash with non-contiguous mask
+    const size_t slash = s.find('/');
+    if (slash != std::string_view::npos) {
+        uint32_t ip = 0, raw_mask = 0;
+        std::string_view mstr = TrimAscii(s.substr(slash + 1));
+        if (ParseStrictIPv4(TrimAscii(s.substr(0, slash)), ip) &&
+            ParseStrictIPv4(mstr, raw_mask)) {
+            uint32_t netmask = 0;
+            if (ResolveNetmaskOrHostmask(raw_mask, netmask)) {
+                out.is_interval = true;
+                out.lo = ip & netmask;
+                out.hi = out.lo | ((~netmask) & 0xFFFFFFFFu);
+                return true;
+            }
+            out.is_interval = false;
+            out.wc_value = ip;
+            out.wc_mask = raw_mask;
+            return true;
+        }
+    }
+
+    // Standard contiguous range/CIDR/IP via existing parser helper
+    uint64_t lo64 = 0, hi64 = 0;
+    // Reuse ParseIPv4Text logic inline: dash, slash-prefix, or single IP
+    const size_t dash = s.find('-');
+    if (dash != std::string_view::npos) {
+        uint32_t a = 0, b = 0;
+        if (ParseStrictIPv4(TrimAscii(s.substr(0, dash)), a) &&
+            ParseStrictIPv4(TrimAscii(s.substr(dash + 1)), b)) {
+            if (b < a) std::swap(a, b);
+            out.is_interval = true;
+            out.lo = a;
+            out.hi = b;
+            return true;
+        }
+        return false;
+    }
+    if (slash != std::string_view::npos) {
+        uint32_t ip = 0, netmask = 0;
+        if (ParseStrictIPv4(TrimAscii(s.substr(0, slash)), ip) &&
+            ParseMaskOrPrefix(TrimAscii(s.substr(slash + 1)), netmask)) {
+            out.is_interval = true;
+            out.lo = ip & netmask;
+            out.hi = out.lo | ((~netmask) & 0xFFFFFFFFu);
+            return true;
+        }
+        return false;
+    }
+    uint32_t addr = 0;
+    if (!ParseStrictIPv4(s, addr)) return false;
+    lo64 = hi64 = addr;
+    out.is_interval = true;
+    out.lo = static_cast<uint32_t>(lo64);
+    out.hi = static_cast<uint32_t>(hi64);
+    return true;
+}
+
+struct IPv4Entry {
+    uint32_t lo;
+    uint32_t hi;
+    uint32_t max_hi;
+    uint64_t record_id;
+};
+
+struct IPv4WildcardEntry {
+    uint32_t value;
+    uint32_t mask;
+    uint64_t record_id;
+};
+
+struct IPv6Entry {
+    UInt128 lo;
+    UInt128 hi;
+    UInt128 max_hi;
+    uint64_t record_id;
+};
+
+struct IPIndex {
+    std::vector<IPv4Entry> v4_intervals;
+    std::vector<IPv4WildcardEntry> v4_wildcards;
+    std::vector<IPv6Entry> v6_intervals;
+
+    void Build() {
+        std::sort(v4_intervals.begin(), v4_intervals.end(), [](const IPv4Entry& a, const IPv4Entry& b) {
+            if (a.lo != b.lo) return a.lo < b.lo;
+            if (a.hi != b.hi) return a.hi < b.hi;
+            return a.record_id < b.record_id;
+        });
+        uint32_t cur_v4 = 0;
+        for (size_t i = 0; i < v4_intervals.size(); ++i) {
+            if (i == 0 || v4_intervals[i].hi > cur_v4) {
+                cur_v4 = v4_intervals[i].hi;
+            }
+            v4_intervals[i].max_hi = cur_v4;
+        }
+
+        std::sort(v6_intervals.begin(), v6_intervals.end(), [](const IPv6Entry& a, const IPv6Entry& b) {
+            if (!(a.lo == b.lo)) return a.lo < b.lo;
+            if (!(a.hi == b.hi)) return a.hi < b.hi;
+            return a.record_id < b.record_id;
+        });
+        UInt128 cur_v6{};
+        for (size_t i = 0; i < v6_intervals.size(); ++i) {
+            if (i == 0 || cur_v6 < v6_intervals[i].hi) {
+                cur_v6 = v6_intervals[i].hi;
+            }
+            v6_intervals[i].max_hi = cur_v6;
+        }
+    }
+
+    void QueryV4(uint32_t q_lo, uint32_t q_hi, std::vector<uint64_t>& out) const {
+        out.clear();
+        if (!v4_intervals.empty()) {
+            // Find first entry with lo > q_hi (upper bound)
+            auto upper = std::upper_bound(
+                v4_intervals.begin(),
+                v4_intervals.end(),
+                q_hi,
+                [](uint32_t val, const IPv4Entry& e) { return val < e.lo; });
+            size_t idx = static_cast<size_t>(upper - v4_intervals.begin());
+            while (idx > 0) {
+                --idx;
+                const IPv4Entry& e = v4_intervals[idx];
+                if (e.max_hi < q_lo) {
+                    break;
+                }
+                if (e.hi >= q_lo) {
+                    out.push_back(e.record_id);
+                }
+            }
+        }
+        // Check non-contiguous wildcard masks
+        for (const auto& wc : v4_wildcards) {
+            // If query is single IP, exact bitwise check; if range, check if any IP in [q_lo, q_hi] could match
+            if (q_lo == q_hi) {
+                if ((q_lo & wc.mask) == (wc.value & wc.mask)) {
+                    out.push_back(wc.record_id);
+                }
+            } else {
+                // Conservative check: bits fixed by mask where q_lo..q_hi has identical prefix
+                const uint32_t diff = q_lo ^ q_hi;
+                uint32_t varying = 0;
+                if (diff != 0) {
+                    // Highest differing bit and all lower bits can vary
+                    uint32_t d = diff;
+                    d |= d >> 1;
+                    d |= d >> 2;
+                    d |= d >> 4;
+                    d |= d >> 8;
+                    d |= d >> 16;
+                    varying = d;
+                }
+                const uint32_t fixed_mask = wc.mask & ~varying;
+                if ((q_lo & fixed_mask) == (wc.value & fixed_mask)) {
+                    out.push_back(wc.record_id);
+                }
+            }
+        }
+        std::sort(out.begin(), out.end());
+        out.erase(std::unique(out.begin(), out.end()), out.end());
+    }
+
+    void QueryV6(const UInt128& q_lo, const UInt128& q_hi, std::vector<uint64_t>& out) const {
+        out.clear();
+        if (v6_intervals.empty()) return;
+        auto upper = std::upper_bound(
+            v6_intervals.begin(),
+            v6_intervals.end(),
+            q_hi,
+            [](const UInt128& val, const IPv6Entry& e) { return val < e.lo; });
+        size_t idx = static_cast<size_t>(upper - v6_intervals.begin());
+        while (idx > 0) {
+            --idx;
+            const IPv6Entry& e = v6_intervals[idx];
+            if (e.max_hi < q_lo) {
+                break;
+            }
+            if (q_lo <= e.hi) {
+                out.push_back(e.record_id);
+            }
+        }
+        std::sort(out.begin(), out.end());
+        out.erase(std::unique(out.begin(), out.end()), out.end());
+    }
+
+    size_t MemoryUsageBytes() const noexcept {
+        return sizeof(IPIndex) +
+               v4_intervals.capacity() * sizeof(IPv4Entry) +
+               v4_wildcards.capacity() * sizeof(IPv4WildcardEntry) +
+               v6_intervals.capacity() * sizeof(IPv6Entry);
+    }
+};
+
+void DeleteIPIndex(PyObject* capsule) {
+    delete static_cast<IPIndex*>(PyCapsule_GetPointer(capsule, kIPIndexCapsuleName));
+}
+
+const IPIndex* UnwrapIPIndex(PyObject* capsule) {
+    if (!PyCapsule_IsValid(capsule, kIPIndexCapsuleName)) {
+        PyErr_SetString(PyExc_TypeError, "Expected a valid IPIndex capsule");
+        return nullptr;
+    }
+    return static_cast<const IPIndex*>(PyCapsule_GetPointer(capsule, kIPIndexCapsuleName));
+}
+
+PyObject* PyBuildIPIndex(PyObject* /*self*/, PyObject* records_obj) {
+    PyObject* fast = PySequence_Fast(records_obj, "records must be a sequence of (record_id, ip_text)");
+    if (!fast) return nullptr;
+
+    IPIndex* index = nullptr;
+    try {
+        index = new IPIndex();
+        const Py_ssize_t n = PySequence_Fast_GET_SIZE(fast);
+        PyObject** items = PySequence_Fast_ITEMS(fast);
+
+        struct RawRecord {
+            uint64_t record_id;
+            std::string text;
+        };
+        std::vector<RawRecord> raw_records;
+        raw_records.reserve(static_cast<size_t>(n));
+
+        for (Py_ssize_t i = 0; i < n; ++i) {
+            PyObject* tup = PySequence_Fast(items[i], "record must be (record_id, ip_text)");
+            if (!tup) {
+                delete index;
+                Py_DECREF(fast);
+                return nullptr;
+            }
+            if (PySequence_Fast_GET_SIZE(tup) != 2) {
+                Py_DECREF(tup);
+                delete index;
+                Py_DECREF(fast);
+                PyErr_SetString(PyExc_ValueError, "record must have 2 elements: (record_id, ip_text)");
+                return nullptr;
+            }
+            PyObject** fields = PySequence_Fast_ITEMS(tup);
+            const unsigned long long rid = PyLong_AsUnsignedLongLong(fields[0]);
+            if (rid == static_cast<unsigned long long>(-1) && PyErr_Occurred()) {
+                Py_DECREF(tup);
+                delete index;
+                Py_DECREF(fast);
+                return nullptr;
+            }
+            if (!PyUnicode_Check(fields[1])) {
+                Py_DECREF(tup);
+                continue;
+            }
+            Py_ssize_t slen = 0;
+            const char* sdata = PyUnicode_AsUTF8AndSize(fields[1], &slen);
+            if (!sdata) {
+                Py_DECREF(tup);
+                delete index;
+                Py_DECREF(fast);
+                return nullptr;
+            }
+            raw_records.push_back(RawRecord{static_cast<uint64_t>(rid), std::string(sdata, static_cast<size_t>(slen))});
+            Py_DECREF(tup);
+        }
+        Py_DECREF(fast);
+        fast = nullptr;
+
+        Py_BEGIN_ALLOW_THREADS
+        for (const auto& rec : raw_records) {
+            ParsedIPv4Spec v4;
+            if (ParseIPv4Spec(rec.text, v4)) {
+                if (v4.is_interval) {
+                    index->v4_intervals.push_back(IPv4Entry{v4.lo, v4.hi, v4.hi, rec.record_id});
+                } else {
+                    index->v4_wildcards.push_back(IPv4WildcardEntry{v4.wc_value, v4.wc_mask, rec.record_id});
+                }
+                continue;
+            }
+            UInt128 v6_lo, v6_hi;
+            if (ParseIPv6Range(rec.text, v6_lo, v6_hi)) {
+                index->v6_intervals.push_back(IPv6Entry{v6_lo, v6_hi, v6_hi, rec.record_id});
+            }
+        }
+        index->Build();
+        Py_END_ALLOW_THREADS
+
+        PyObject* capsule = PyCapsule_New(index, kIPIndexCapsuleName, DeleteIPIndex);
+        if (!capsule) {
+            delete index;
+            return nullptr;
+        }
+        return capsule;
+    } catch (const std::bad_alloc&) {
+        delete index;
+        Py_XDECREF(fast);
+        return PyErr_NoMemory();
+    } catch (const std::exception& exc) {
+        delete index;
+        Py_XDECREF(fast);
+        PyErr_SetString(PyExc_RuntimeError, exc.what());
+        return nullptr;
+    }
+}
+
+PyObject* QuerySingleText(const IPIndex* index, std::string_view text) {
+    std::vector<uint64_t> hits;
+    ParsedIPv4Spec v4;
+    if (ParseIPv4Spec(text, v4) && v4.is_interval) {
+        Py_BEGIN_ALLOW_THREADS
+        index->QueryV4(v4.lo, v4.hi, hits);
+        Py_END_ALLOW_THREADS
+    } else {
+        UInt128 v6_lo, v6_hi;
+        if (ParseIPv6Range(text, v6_lo, v6_hi)) {
+            Py_BEGIN_ALLOW_THREADS
+            index->QueryV6(v6_lo, v6_hi, hits);
+            Py_END_ALLOW_THREADS
+        }
+    }
+    PyObject* out = PyList_New(static_cast<Py_ssize_t>(hits.size()));
+    if (!out) return nullptr;
+    for (size_t i = 0; i < hits.size(); ++i) {
+        PyObject* num = PyLong_FromUnsignedLongLong(hits[i]);
+        if (!num) {
+            Py_DECREF(out);
+            return nullptr;
+        }
+        PyList_SET_ITEM(out, static_cast<Py_ssize_t>(i), num);
+    }
+    return out;
+}
+
+PyObject* PyQueryIPIndex(PyObject* /*self*/, PyObject* args) {
+    PyObject* capsule = nullptr;
+    PyObject* query_obj = nullptr;
+    if (!PyArg_ParseTuple(args, "OO", &capsule, &query_obj)) return nullptr;
+    const IPIndex* index = UnwrapIPIndex(capsule);
+    if (!index) return nullptr;
+    if (!PyUnicode_Check(query_obj)) {
+        PyErr_SetString(PyExc_TypeError, "query must be str");
+        return nullptr;
+    }
+    Py_ssize_t len = 0;
+    const char* s = PyUnicode_AsUTF8AndSize(query_obj, &len);
+    if (!s) return nullptr;
+    try {
+        return QuerySingleText(index, std::string_view(s, static_cast<size_t>(len)));
+    } catch (const std::bad_alloc&) {
+        return PyErr_NoMemory();
+    }
+}
+
+PyObject* PyQueryRangeIPIndex(PyObject* /*self*/, PyObject* args) {
+    PyObject* capsule = nullptr;
+    PyObject* start_obj = nullptr;
+    PyObject* end_obj = nullptr;
+    if (!PyArg_ParseTuple(args, "OOO", &capsule, &start_obj, &end_obj)) return nullptr;
+    const IPIndex* index = UnwrapIPIndex(capsule);
+    if (!index) return nullptr;
+    if (!PyUnicode_Check(start_obj) || !PyUnicode_Check(end_obj)) {
+        PyErr_SetString(PyExc_TypeError, "start and end must be str");
+        return nullptr;
+    }
+    Py_ssize_t s1 = 0, s2 = 0;
+    const char* p1 = PyUnicode_AsUTF8AndSize(start_obj, &s1);
+    const char* p2 = PyUnicode_AsUTF8AndSize(end_obj, &s2);
+    if (!p1 || !p2) return nullptr;
+    std::string combined;
+    combined.reserve(static_cast<size_t>(s1 + s2 + 1));
+    combined.append(p1, static_cast<size_t>(s1));
+    combined.push_back('-');
+    combined.append(p2, static_cast<size_t>(s2));
+    try {
+        return QuerySingleText(index, combined);
+    } catch (const std::bad_alloc&) {
+        return PyErr_NoMemory();
+    }
+}
+
+PyObject* PyBatchMatchIPIndex(PyObject* /*self*/, PyObject* args) {
+    PyObject* capsule = nullptr;
+    PyObject* queries_obj = nullptr;
+    if (!PyArg_ParseTuple(args, "OO", &capsule, &queries_obj)) return nullptr;
+    const IPIndex* index = UnwrapIPIndex(capsule);
+    if (!index) return nullptr;
+    PyObject* fast = PySequence_Fast(queries_obj, "queries must be a sequence of strings");
+    if (!fast) return nullptr;
+
+    const Py_ssize_t n = PySequence_Fast_GET_SIZE(fast);
+    PyObject** items = PySequence_Fast_ITEMS(fast);
+    std::vector<std::string> queries;
+    queries.reserve(static_cast<size_t>(n));
+    for (Py_ssize_t i = 0; i < n; ++i) {
+        if (!PyUnicode_Check(items[i])) {
+            Py_DECREF(fast);
+            PyErr_SetString(PyExc_TypeError, "each query must be str");
+            return nullptr;
+        }
+        Py_ssize_t len = 0;
+        const char* s = PyUnicode_AsUTF8AndSize(items[i], &len);
+        if (!s) {
+            Py_DECREF(fast);
+            return nullptr;
+        }
+        queries.emplace_back(s, static_cast<size_t>(len));
+    }
+    Py_DECREF(fast);
+
+    std::vector<std::vector<uint64_t>> results(queries.size());
+    try {
+        Py_BEGIN_ALLOW_THREADS
+        for (size_t i = 0; i < queries.size(); ++i) {
+            ParsedIPv4Spec v4;
+            if (ParseIPv4Spec(queries[i], v4) && v4.is_interval) {
+                index->QueryV4(v4.lo, v4.hi, results[i]);
+            } else {
+                UInt128 v6_lo, v6_hi;
+                if (ParseIPv6Range(queries[i], v6_lo, v6_hi)) {
+                    index->QueryV6(v6_lo, v6_hi, results[i]);
+                }
+            }
+        }
+        Py_END_ALLOW_THREADS
+    } catch (const std::bad_alloc&) {
+        return PyErr_NoMemory();
+    }
+
+    PyObject* outer = PyList_New(static_cast<Py_ssize_t>(results.size()));
+    if (!outer) return nullptr;
+    for (size_t i = 0; i < results.size(); ++i) {
+        PyObject* inner = PyList_New(static_cast<Py_ssize_t>(results[i].size()));
+        if (!inner) {
+            Py_DECREF(outer);
+            return nullptr;
+        }
+        for (size_t j = 0; j < results[i].size(); ++j) {
+            PyObject* num = PyLong_FromUnsignedLongLong(results[i][j]);
+            if (!num) {
+                Py_DECREF(inner);
+                Py_DECREF(outer);
+                return nullptr;
+            }
+            PyList_SET_ITEM(inner, static_cast<Py_ssize_t>(j), num);
+        }
+        PyList_SET_ITEM(outer, static_cast<Py_ssize_t>(i), inner);
+    }
+    return outer;
+}
+
+PyObject* PyIPIndexMemoryUsageBytes(PyObject* /*self*/, PyObject* capsule) {
+    const IPIndex* index = UnwrapIPIndex(capsule);
+    if (!index) return nullptr;
+    return PyLong_FromSize_t(index->MemoryUsageBytes());
+}
+
 PyMethodDef kMethods[] = {
     {"parse_ipv4_range", PyParseIPv4Range, METH_O, "Fast IPv4/CIDR/mask/range parser returning (start, end) or None."},
     {"merge_intervals_u64", PyMergeIntervalsU64, METH_O, "Sort and merge closed uint64 intervals."},
@@ -482,6 +1107,12 @@ PyMethodDef kMethods[] = {
     {"difference_intervals_u64", PyDifferenceIntervalsU64, METH_VARARGS, "Two-pointer difference of sorted closed uint64 intervals."},
     {"intervals_overlap_u64", PyIntervalsOverlapU64, METH_VARARGS, "Zero-allocation overlap check for sorted closed uint64 intervals."},
     {"partition_intervals_u64", PyPartitionIntervalsU64, METH_VARARGS, "Partition interval space by boundary intervals."},
+    {"build_ip_index", PyBuildIPIndex, METH_O, "Build an immutable sorted interval IPv4/IPv6/wildcard index capsule."},
+    {"query_ip", PyQueryIPIndex, METH_VARARGS, "Query matching record IDs for an IP/CIDR/range."},
+    {"query_range", PyQueryRangeIPIndex, METH_VARARGS, "Query matching record IDs for a start-end IP range."},
+    {"query_subnet", PyQueryIPIndex, METH_VARARGS, "Query matching record IDs for a subnet/CIDR."},
+    {"batch_match", PyBatchMatchIPIndex, METH_VARARGS, "Batch query matching record IDs for multiple IP/CIDR/range strings."},
+    {"ip_index_memory_usage_bytes", PyIPIndexMemoryUsageBytes, METH_O, "Return native IPIndex memory usage in bytes."},
     {nullptr, nullptr, 0, nullptr},
 };
 

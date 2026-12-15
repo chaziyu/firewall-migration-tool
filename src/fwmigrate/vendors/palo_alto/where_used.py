@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections import defaultdict
 from typing import Any
 
+from ...analysis.objects.ip_index import IPIntervalIndex, WeakConfigObjectCache
 from ...analysis.objects.reference_graph import ReferenceGraphIndex, WeakConfigGraphCache
 from ...source_reporting.ip_match import (
     ParsedQuery,
@@ -21,6 +22,24 @@ def _scope_str(scope: PANScope | None) -> str:
 
 
 _PA_GRAPH_CACHE = WeakConfigGraphCache()
+_PA_IP_INDEX_CACHE = WeakConfigObjectCache()
+
+
+def _get_pa_ip_index(config: PANOSConfig) -> tuple[IPIntervalIndex, list[tuple[int, str, str]]]:
+    def _build() -> tuple[IPIntervalIndex, list[tuple[int, str, str]]]:
+        records: list[tuple[int, str]] = []
+        meta: list[tuple[int, str, str]] = []
+        for idx, addr in enumerate(config.addresses):
+            if addr.ip_netmask:
+                records.append((idx, addr.ip_netmask))
+            if addr.ip_range:
+                records.append((idx, addr.ip_range))
+            if addr.ip_wildcard:
+                records.append((idx, addr.ip_wildcard))
+            meta.append((idx, (addr.name or "").lower(), (addr.fqdn or "").lower()))
+        return IPIntervalIndex.build(records), meta
+
+    return _PA_IP_INDEX_CACHE.get_or_build(config, _build)
 
 
 def _pa_node_key(scope: str, name: str) -> str:
@@ -82,7 +101,8 @@ def _match_refs(
         if resolved:
             reasons.append(f"object '{ref}' ({resolved})")
         else:
-            direct = query_matches_ip_text(query, ref) or query_matches_name(query, ref)
+            ip_hit = query_matches_ip_text(query, ref) if ("." in ref or ":" in ref) else None
+            direct = ip_hit or query_matches_name(query, ref)
             if direct:
                 reasons.append(f"'{ref}' ({direct})")
     return reasons
@@ -116,7 +136,19 @@ def search_paloalto_where_used(config: PANOSConfig, query_text: str) -> dict[str
 
     # 1. Direct address matches
     addr_rows: list[dict[str, Any]] = []
-    for addr in config.addresses:
+    ip_index, addr_meta = _get_pa_ip_index(config)
+    if query.mode in {"ip", "cidr", "range"}:
+        ip_hits = set(ip_index.query_ip(query.raw))
+        needle = query.needle_lower
+        candidate_indices = sorted(
+            idx for idx, name_low, fqdn_low in addr_meta
+            if idx in ip_hits or (needle and (needle in name_low or needle in fqdn_low))
+        )
+        candidate_addrs = [config.addresses[idx] for idx in candidate_indices]
+    else:
+        candidate_addrs = config.addresses
+
+    for addr in candidate_addrs:
         sc = _scope_str(addr.scope)
         reasons: list[str] = []
         if addr.name and (r := query_matches_name(query, addr.name)):

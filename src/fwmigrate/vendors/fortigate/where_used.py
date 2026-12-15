@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections import defaultdict
 from typing import Any
 
+from ...analysis.objects.ip_index import IPIntervalIndex, WeakConfigObjectCache
 from ...analysis.objects.reference_graph import ReferenceGraphIndex, WeakConfigGraphCache
 from ...source_reporting.ip_match import (
     ParsedQuery,
@@ -21,6 +22,26 @@ def _vdom_of(item: Any) -> str:
 
 
 _GRAPH_CACHE = WeakConfigGraphCache()
+_IP_INDEX_CACHE = WeakConfigObjectCache()
+
+
+def _get_fg_ip_index(config: FGConfig) -> tuple[IPIntervalIndex, list[tuple[int, str, str]]]:
+    def _build() -> tuple[IPIntervalIndex, list[tuple[int, str, str]]]:
+        records: list[tuple[int, str]] = []
+        meta: list[tuple[int, str, str]] = []
+        for idx, addr in enumerate(config.addresses):
+            if addr.subnet:
+                records.append((idx, addr.subnet))
+            if addr.start_ip and addr.end_ip:
+                records.append((idx, f"{addr.start_ip}-{addr.end_ip}"))
+            if addr.wildcard:
+                records.append((idx, addr.wildcard))
+            if addr.ip6:
+                records.append((idx, addr.ip6))
+            meta.append((idx, (addr.name or "").lower(), (addr.fqdn or "").lower()))
+        return IPIntervalIndex.build(records), meta
+
+    return _IP_INDEX_CACHE.get_or_build(config, _build)
 
 
 def _node_key(vdom: str, name: str) -> str:
@@ -69,7 +90,8 @@ def _match_ref_list(
         if ref in matched_names:
             reasons.append(f"object '{ref}' ({matched_names[ref]})")
         else:
-            direct = query_matches_ip_text(query, ref) or query_matches_name(query, ref)
+            ip_hit = query_matches_ip_text(query, ref) if ("." in ref or ":" in ref) else None
+            direct = ip_hit or query_matches_name(query, ref)
             if direct:
                 reasons.append(f"'{ref}' ({direct})")
     return reasons
@@ -82,7 +104,19 @@ def search_fortigate_where_used(config: FGConfig, query_text: str) -> dict[str, 
 
     # 1. Direct matches on addresses, VIPs, and IP pools
     addr_rows: list[dict[str, Any]] = []
-    for addr in config.addresses:
+    ip_index, addr_meta = _get_fg_ip_index(config)
+    if query.mode in {"ip", "cidr", "range"}:
+        ip_hits = set(ip_index.query_ip(query.raw))
+        needle = query.needle_lower
+        candidate_indices = sorted(
+            idx for idx, name_low, fqdn_low in addr_meta
+            if idx in ip_hits or (needle and (needle in name_low or needle in fqdn_low))
+        )
+        candidate_addrs = [config.addresses[idx] for idx in candidate_indices]
+    else:
+        candidate_addrs = config.addresses
+
+    for addr in candidate_addrs:
         vdom = _vdom_of(addr)
         reasons: list[str] = []
         name_reason = query_matches_name(query, addr.name)

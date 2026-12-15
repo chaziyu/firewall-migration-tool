@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from typing import Any
 
+from fwmigrate.analysis.objects.ip_index import IPIntervalIndex, WeakConfigObjectCache
+from fwmigrate.analysis.objects.reference_graph import ReferenceGraphIndex
 from fwmigrate.analysis.traffic.policy_shared import (
     ip_matches_literal,
     parse_port_specs,
@@ -135,6 +137,81 @@ def _format_pan_nat_summary(rule: Any) -> tuple[str, str]:
     return src_t, dst_t
 
 
+_PAN_LOOKUP_CACHE = WeakConfigObjectCache()
+
+
+def _pan_build_lookup_bundle(config: PANOSConfig, scope: str | None) -> dict[str, Any]:
+    cache = _PAN_LOOKUP_CACHE.get_or_build(config, dict)
+    scope_key = (scope or "").strip().lower()
+    if scope_key in cache:
+        return cache[scope_key]
+
+    addr_map, group_map, svc_specs, svc_groups = _pan_build_indexes(config, scope)
+    records: list[tuple[int, str]] = []
+    id_to_name: list[str] = []
+    known_names: set[str] = set()
+    always_candidate_names: set[str] = {"any", "all", ""}
+
+    for name, objs in addr_map.items():
+        known_names.add(name)
+        for obj in objs:
+            if obj.ip_netmask:
+                id_to_name.append(name)
+                records.append((len(id_to_name) - 1, obj.ip_netmask))
+            if obj.ip_range:
+                id_to_name.append(name)
+                records.append((len(id_to_name) - 1, obj.ip_range))
+            if obj.fqdn:
+                always_candidate_names.add(name)
+
+    nodes: list[tuple[str, str, str, str, bool]] = []
+    edges: list[tuple[str, str, str, str, str]] = []
+    for gname, members in group_map.items():
+        known_names.add(gname)
+        nodes.append((gname, scope_key, "address_group", gname, True))
+        for m in members:
+            edges.append((gname, m, "group_membership", "static_members", "resolved"))
+
+    def _sort_rules(raw_rules: Any) -> list[Any]:
+        return sorted(
+            raw_rules,
+            key=lambda r: (
+                _RULEBASE_ORDER.get(r.rulebase_position or "local", 1),
+                r.source_order if r.source_order is not None else 0,
+            ),
+        )
+
+    bundle = {
+        "addr_map": addr_map,
+        "group_map": group_map,
+        "svc_specs": svc_specs,
+        "svc_groups": svc_groups,
+        "ip_index": IPIntervalIndex.build(records),
+        "id_to_name": id_to_name,
+        "group_graph": ReferenceGraphIndex.build(nodes, edges),
+        "known_names": known_names,
+        "always_candidate_names": always_candidate_names,
+        "ordered_security": _sort_rules(config.security_rules),
+        "ordered_nat": _sort_rules(config.nat_rules),
+    }
+    cache[scope_key] = bundle
+    return bundle
+
+
+def _pan_candidate_names(query: str, bundle: dict[str, Any]) -> set[str] | None:
+    hits = bundle["ip_index"].query_ip(query)
+    if not hits and ("." not in query and ":" not in query):
+        return None
+    id_to_name = bundle["id_to_name"]
+    matched = {id_to_name[rid] for rid in hits}
+    matched.add(query)
+    if matched:
+        for deps in bundle["group_graph"].get_dependencies(list(matched), direction="reverse"):
+            matched.update(deps)
+    matched.update(bundle["always_candidate_names"])
+    return matched
+
+
 def evaluate_paloalto_policy_lookup(
     config: PANOSConfig,
     *,
@@ -153,7 +230,12 @@ def evaluate_paloalto_policy_lookup(
     if ptype not in ("security", "nat"):
         raise ValueError("policy_type must be 'security' or 'nat'")
 
-    addr_map, group_map, svc_specs, svc_groups = _pan_build_indexes(config, scope)
+    bundle = _pan_build_lookup_bundle(config, scope)
+    addr_map = bundle["addr_map"]
+    group_map = bundle["group_map"]
+    svc_specs = bundle["svc_specs"]
+    svc_groups = bundle["svc_groups"]
+    known_names = bundle["known_names"]
     sz_q = (src_zone or "any").strip().lower()
     dz_q = (dst_zone or "any").strip().lower()
     src_q = (src_addr or "").strip()
@@ -171,13 +253,16 @@ def evaluate_paloalto_policy_lookup(
     else:
         svc_query = proto_clean
 
-    raw_rules = list(config.security_rules if ptype == "security" else config.nat_rules)
-    ordered_rules = sorted(
-        raw_rules,
-        key=lambda r: (
-            _RULEBASE_ORDER.get(r.rulebase_position or "local", 1),
-            r.source_order if r.source_order is not None else 0,
-        ),
+    ordered_rules = bundle["ordered_security"] if ptype == "security" else bundle["ordered_nat"]
+    src_candidates = (
+        _pan_candidate_names(src_q, bundle)
+        if src_q and src_q.lower() not in ("any", "all")
+        else None
+    )
+    dst_candidates = (
+        _pan_candidate_names(dst_q, bundle)
+        if dst_q and dst_q.lower() not in ("any", "all")
+        else None
     )
 
     matches: list[dict[str, Any]] = []
@@ -195,6 +280,18 @@ def evaluate_paloalto_policy_lookup(
             continue
 
         if src_q and src_q.lower() not in ("any", "all"):
+            if (
+                src_candidates is not None
+                and rule.source
+                and not (ptype == "security" and (rule.negate_source or "no").lower() == "yes")
+                and not any(
+                    ((m := (member or "").strip()) in src_candidates)
+                    or (m not in known_names)
+                    or (m.lower() in ("any", "all", ""))
+                    for member in rule.source
+                )
+            ):
+                continue
             src_hit = _pan_addr_matches(src_q, rule.source, addr_map, group_map)
             if ptype == "security" and (rule.negate_source or "no").lower() == "yes":
                 src_hit = not src_hit
@@ -202,6 +299,18 @@ def evaluate_paloalto_policy_lookup(
                 continue
 
         if dst_q and dst_q.lower() not in ("any", "all"):
+            if (
+                dst_candidates is not None
+                and rule.destination
+                and not (ptype == "security" and (rule.negate_destination or "no").lower() == "yes")
+                and not any(
+                    ((m := (member or "").strip()) in dst_candidates)
+                    or (m not in known_names)
+                    or (m.lower() in ("any", "all", ""))
+                    for member in rule.destination
+                )
+            ):
+                continue
             dst_hit = _pan_addr_matches(dst_q, rule.destination, addr_map, group_map)
             if ptype == "security" and (rule.negate_destination or "no").lower() == "yes":
                 dst_hit = not dst_hit
