@@ -65,7 +65,13 @@ _REQUIRED_CALLABLES = {
         "compact_release",
         "evaluate_commands",
     ),
-    "fwmigrate.vendors.juniper_srx._juniper_native": ("tokenize_display_set",),
+    "fwmigrate.vendors.juniper_srx._juniper_native": (
+        "tokenize_display_set",
+        "build_command_store",
+        "query_prefix",
+        "get_commands_batch",
+        "store_memory_usage_bytes",
+    ),
 }
 _FEATURES = {
     "fwmigrate.source_reporting._fast_xlsx_native": "excel_rows",

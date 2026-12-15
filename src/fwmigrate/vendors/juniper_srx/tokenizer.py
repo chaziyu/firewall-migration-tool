@@ -2,11 +2,11 @@
 
 from __future__ import annotations
 
+from dataclasses import dataclass, field
 from enum import Enum
 import shlex
+import sys
 from typing import List, Optional, Sequence
-
-from pydantic import BaseModel, Field
 
 from fwmigrate.extraction.models import ExtractionStatus
 from fwmigrate.native_runtime import load_extension
@@ -26,11 +26,12 @@ class JunosOperation(str, Enum):
     UNKNOWN = "unknown"
 
 
-class JunosCommand(BaseModel):
+@dataclass(slots=True)
+class JunosCommand:
     operation: JunosOperation
-    tokens: List[str] = Field(default_factory=list)
-    raw_sanitized: str
-    line_number: int
+    tokens: List[str] = field(default_factory=list)
+    raw_sanitized: str = ""
+    line_number: int = 0
     normalized_line_number: Optional[int] = None
     consumed: bool = False
     handler: Optional[str] = None
@@ -39,10 +40,10 @@ class JunosCommand(BaseModel):
     requires_manual_review: bool = False
     access_denied: bool = False
     consumed_tokens: Optional[int] = None
-    remaining_tokens: List[str] = Field(default_factory=list)
+    remaining_tokens: List[str] = field(default_factory=list)
     source_group: Optional[str] = None
     source_group_path: Optional[tuple[str, ...]] = None
-    source_group_chain: List[str] = Field(default_factory=list)
+    source_group_chain: List[str] = field(default_factory=list)
     target_path: Optional[tuple[str, ...]] = None
     group_resolution: Optional[str] = None
     group_recursion_depth: int = 0
@@ -51,12 +52,16 @@ class JunosCommand(BaseModel):
     group_application_depth: int = 0
     hierarchy_depth: int = 0
     source_order: int = 0
-    candidate_records: List[dict] = Field(default_factory=list)
+    candidate_records: List[dict] = field(default_factory=list)
     synthetic: bool = False
     original_tokens: Optional[List[str]] = None
     normalized_tokens: Optional[List[str]] = None
     context_type: Optional[str] = None
     context_name: Optional[str] = None
+
+    def __post_init__(self) -> None:
+        if not isinstance(self.operation, JunosOperation):
+            self.operation = JunosOperation(self.operation)
 
     @property
     def context(self):
@@ -244,16 +249,18 @@ class JuniperSetTokenizer:
     @staticmethod
     def command_from_tokens(tokens: List[str], line: int, *, source_order: int | None = None) -> JunosCommand:
         """Build lexical command metadata without serializing and reparsing values."""
+        intern = sys.intern
+        interned_tokens = [intern(t) if len(t) <= 64 else t for t in tokens]
         operation = {"set": JunosOperation.SET, "activate": JunosOperation.ACTIVATE,
-                     "deactivate": JunosOperation.DEACTIVATE}.get(tokens[0].lower(), JunosOperation.UNKNOWN)
-        access_denied = has_access_denied_token(tokens)
+                     "deactivate": JunosOperation.DEACTIVATE}.get(interned_tokens[0].lower(), JunosOperation.UNKNOWN)
+        access_denied = has_access_denied_token(interned_tokens)
         command = JunosCommand(
-            operation=operation, tokens=tokens, raw_sanitized=sanitize_junos_command(tokens),
+            operation=operation, tokens=interned_tokens, raw_sanitized=sanitize_junos_command(interned_tokens),
             line_number=line, normalized_line_number=source_order or line, source_order=source_order or line,
             access_denied=access_denied, requires_manual_review=access_denied,
         )
         if operation == JunosOperation.UNKNOWN:
-            command.parse_error = f"Unrecognized Junos operation: {tokens[0]}"
+            command.parse_error = f"Unrecognized Junos operation: {interned_tokens[0]}"
             command.extraction_status = ExtractionStatus.PARSE_ERROR
             command.requires_manual_review = True
         elif access_denied:
