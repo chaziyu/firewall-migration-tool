@@ -4,10 +4,10 @@ from __future__ import annotations
 
 from datetime import date
 
+from fwmigrate.analysis.maintenance.lifecycle import evaluate_cisco_asa_lifecycle
 from fwmigrate.source_reporting.lifecycle import (
     build_cisco_asa_lifecycle_card,
     build_cisco_asa_lifecycle_excel_rows,
-    evaluate_cisco_asa_lifecycle,
 )
 from fwmigrate.vendors.cisco_asa.security_audit import (
     build_cisco_asa_security_audit,

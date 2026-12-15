@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from ...source_reporting.ip_match import weak_crypto_findings
+from fwmigrate.analysis.objects.ip_match import weak_crypto_findings
 from .derived import ASADerivedViews
 from .model.source import CiscoASAConfig
 

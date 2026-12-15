@@ -12,7 +12,7 @@ from ...analysis.security.exposure import (
     build_exposure_targets,
     is_public_ip,
 )
-from ...source_reporting.ip_match import weak_crypto_findings
+from fwmigrate.analysis.objects.ip_match import weak_crypto_findings
 from ...source_reporting.object_relationships import cisco_asa_address_references
 from .derived import ASADerivedViews
 from .model.source import CiscoASAConfig

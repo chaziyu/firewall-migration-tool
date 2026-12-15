@@ -8,7 +8,7 @@ from typing import Any, get_args
 
 from openpyxl.utils import get_column_letter
 
-from fwmigrate.extraction.sanitize import sanitize_source_attributes
+from fwmigrate.sanitization.secret_redaction import sanitize_source_attributes
 from ....source_reporting.excel_lifecycle import new_report_workbook, report_workbook, save_report_workbook
 from ....source_reporting.options import ExcelExportProfile
 from ....source_reporting.excel_style import append_report_row, excel_safe_value, finish_report_workbook, write_report_summary

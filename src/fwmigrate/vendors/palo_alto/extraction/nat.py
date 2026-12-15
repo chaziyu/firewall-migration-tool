@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import xml.etree.ElementTree as ET
 
-from fwmigrate.extraction.sanitize import sanitize_source_attributes
+from fwmigrate.sanitization.secret_redaction import sanitize_source_attributes
 
 from ..model import PANDestinationTranslation, PANDNSRewrite, PANDynamicDestinationTranslation, PANDynamicIPAndPortTranslation, PANDynamicIPTranslation, PANStaticIPTranslation, PANNATRule
 from ..schema_registry import PANPathSpec

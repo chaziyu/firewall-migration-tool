@@ -8,12 +8,8 @@ import ipaddress
 import re
 import xml.etree.ElementTree as ET
 
+from fwmigrate.native_runtime import load_extension
 from fwmigrate.sanitization.secret_redaction import is_sensitive_key
-
-try:
-    from fwmigrate.extraction import _sanitize_native
-except ImportError:  # pragma: no cover - pure-Python fallback when native extension is absent
-    _sanitize_native = None
 from fwmigrate.vendors.cisco_asa.sanitizer import sanitize_cisco_asa_source
 from fwmigrate.vendors.cisco_asa.section_scanner import scan_cisco_asa_sections
 from fwmigrate.vendors.fortigate.parser import FortiGateParser
@@ -24,6 +20,8 @@ from fwmigrate.vendors.fortigate.security.extraction import (
 from fwmigrate.vendors.fortigate.tokenizer import FortiGateTokenizer
 from fwmigrate.vendors.palo_alto.sanitization import _is_metadata_node
 from fwmigrate.vendors.palo_alto.xml_loader import reject_unsafe_xml_declarations
+
+_sanitize_native = load_extension("fwmigrate.sanitization._sanitize_native")
 
 _SECRET_KEYS_FG = frozenset({
     "password",

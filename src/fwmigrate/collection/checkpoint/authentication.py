@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 
-from fwmigrate.extraction.sanitize import sanitize_source_attributes
+from fwmigrate.sanitization.secret_redaction import sanitize_source_attributes
 
 from ..contracts import CollectionError, validate_connection
 

@@ -69,7 +69,7 @@ def main(argv: list[str] | None = None) -> int:
         _docker("build", "--platform=linux/amd64", "--tag", image, ".")
     _docker(
         "run", "--rm", "--entrypoint", "python", image, "-c",
-        "from importlib.resources import files; p=files('fwmigrate').joinpath('source_reporting','lifecycle_data'); assert any(item.name.endswith('.json') for item in p.iterdir())",
+        "from importlib.resources import files; p=files('fwmigrate').joinpath('analysis','maintenance','lifecycle_data'); assert any(item.name.endswith('.json') for item in p.iterdir())",
     )
     _assert_startup_rejects_missing_extension(image)
 
@@ -156,7 +156,7 @@ def main(argv: list[str] | None = None) -> int:
 
         if _docker("exec", name, "id", "-u").stdout.strip() != "10001":
             raise RuntimeError("Runtime container is not running as the unprivileged application user")
-        print("Linux amd64 image smoke passed: startup, 6 native modules, frontend, API, XLSX, public boundary, non-root.")
+        print("Linux amd64 image smoke passed: startup, 7 native modules, frontend, API, XLSX, public boundary, non-root.")
     except Exception:
         logs = _docker("logs", name, check=False)
         print(logs.stdout)

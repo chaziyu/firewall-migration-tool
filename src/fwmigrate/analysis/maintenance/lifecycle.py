@@ -4,7 +4,7 @@ Combines:
 1. Live branch EOS / EOES dates from https://endoflife.date/api/v1/products/fortios/
    and https://endoflife.date/api/v1/products/pan-os/
 2. Live latest FortiOS patch per branch from https://support.fortinet.com/rss/firmware.xml
-3. Bundled offline snapshots under source_reporting/lifecycle_data/ for hardware EOS,
+3. Bundled offline snapshots under analysis/maintenance/lifecycle_data/ for hardware EOS,
    Last Supported Firmware, and air-gapped/fallback branch metadata.
 """
 
@@ -24,7 +24,7 @@ from typing import Any
 from urllib.request import Request, urlopen
 from xml.etree import ElementTree as ET
 
-_DATA_DIR = Path(__file__).resolve().parents[2] / "source_reporting" / "lifecycle_data"
+_DATA_DIR = Path(__file__).resolve().parent / "lifecycle_data"
 _CATALOG_PATH = _DATA_DIR / "fortigate_lifecycle.json"
 _PA_CATALOG_PATH = _DATA_DIR / "paloalto_lifecycle.json"
 _ASA_CATALOG_PATH = _DATA_DIR / "cisco_asa_lifecycle.json"

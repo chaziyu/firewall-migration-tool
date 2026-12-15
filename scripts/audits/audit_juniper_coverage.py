@@ -10,7 +10,7 @@ from pathlib import Path
 from typing import Any
 
 from fwmigrate.vendors.juniper_srx.source_analysis import extract_juniper_source
-from fwmigrate.extraction.sanitize import sanitize_raw_text
+from fwmigrate.sanitization.secret_redaction import sanitize_raw_text
 from fwmigrate.vendors.juniper_srx.builtin_applications import (
     APPLICATION_CATALOG_METADATA,
     UNVERIFIED_APPLICATION_EXAMPLES,

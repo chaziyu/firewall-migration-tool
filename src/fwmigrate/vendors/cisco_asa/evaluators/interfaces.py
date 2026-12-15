@@ -6,7 +6,7 @@ import re
 import ipaddress
 from typing import Any, Dict, Optional
 
-from fwmigrate.extraction.sanitize import sanitize_raw_text
+from fwmigrate.sanitization.secret_redaction import sanitize_raw_text
 from fwmigrate.vendors.cisco_asa.model.interface import CiscoIPv6Address, CiscoInterface
 from fwmigrate.vendors.cisco_asa.model.dhcp import CiscoDHCPRelay, CiscoDHCPRelayServer
 from fwmigrate.vendors.cisco_asa.model.routing import CiscoPolicyRoutePathMonitor

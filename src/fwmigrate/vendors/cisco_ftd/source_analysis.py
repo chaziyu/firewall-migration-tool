@@ -13,7 +13,7 @@ from .source_accounting import account_cli_sections, account_fmc_snapshot, proje
 from .source_inventory import build_ftd_source_inventory
 from .validation import FTDValidationResult, validate_ftd_config
 from fwmigrate.extraction.models import ExtractionStatus, SourceSectionResult
-from fwmigrate.extraction.sanitize import sanitize_raw_text
+from fwmigrate.sanitization.secret_redaction import sanitize_raw_text
 
 
 def _sanitize(value: Any) -> Any:

@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections import defaultdict
 from typing import Any
 
-from ...source_reporting.ip_match import weak_crypto_findings
+from fwmigrate.analysis.objects.ip_match import weak_crypto_findings
 from .identity import source_identity
 from .model.source import PANOSConfig
 from .source_model import PANOSDerivedViews, PANScope, pan_scope_identity

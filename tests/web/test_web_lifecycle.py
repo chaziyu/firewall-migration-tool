@@ -7,15 +7,14 @@ import pytest
 from openpyxl import load_workbook
 
 from fwmigrate.analysis.maintenance import lifecycle as lifecycle_eval
-from fwmigrate.source_reporting import lifecycle
 from fwmigrate.web import create_app
 
 
 @pytest.fixture(autouse=True)
 def _reset_cache():
-    lifecycle.clear_lifecycle_cache()
+    lifecycle_eval.clear_lifecycle_cache()
     yield
-    lifecycle.clear_lifecycle_cache()
+    lifecycle_eval.clear_lifecycle_cache()
 
 
 FORTIGATE_CONFIG = """#config-version=FGT60F-7.4.13-FW-build2999-260101:opmode=0:vdom=0:user=admin

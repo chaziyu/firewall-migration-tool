@@ -2,7 +2,7 @@
 
 from openpyxl.utils import get_column_letter
 
-from ..extraction.sanitize import sanitize_raw_text
+from fwmigrate.sanitization.secret_redaction import sanitize_raw_text
 from .excel_style import append_report_row, style_fast_sheet
 
 

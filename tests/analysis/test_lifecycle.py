@@ -15,21 +15,21 @@ from fwmigrate.source_reporting import lifecycle
 
 @pytest.fixture(autouse=True)
 def _reset_cache():
-    lifecycle.clear_lifecycle_cache()
+    lifecycle_eval.clear_lifecycle_cache()
     yield
-    lifecycle.clear_lifecycle_cache()
+    lifecycle_eval.clear_lifecycle_cache()
 
 
 def test_fortigate_model_normalization_and_serial_derivation():
-    assert lifecycle.normalize_fortigate_model("FGT60F") == "FG-60F"
-    assert lifecycle.normalize_fortigate_model("fg100e") == "FG-100E"
-    assert lifecycle.normalize_fortigate_model("FGVM64") == "FG-VM"
-    assert lifecycle.normalize_fortigate_model("FortiGate-200F") == "FG-200F"
-    assert lifecycle.normalize_fortigate_model("Unknown") == ""
+    assert lifecycle_eval.normalize_fortigate_model("FGT60F") == "FG-60F"
+    assert lifecycle_eval.normalize_fortigate_model("fg100e") == "FG-100E"
+    assert lifecycle_eval.normalize_fortigate_model("FGVM64") == "FG-VM"
+    assert lifecycle_eval.normalize_fortigate_model("FortiGate-200F") == "FG-200F"
+    assert lifecycle_eval.normalize_fortigate_model("Unknown") == ""
 
     assert lifecycle_eval.derive_fortigate_model_from_serial("FGT60FTK21012345") == ""
     assert lifecycle_eval.derive_fortigate_model_from_serial("FGVM02TM21001234") == ""
-    assert lifecycle.derive_fortigate_model_from_serial("Unknown") == ""
+    assert lifecycle_eval.derive_fortigate_model_from_serial("Unknown") == ""
 
 
 def test_catalog_alias_collision_and_longest_verified_serial_prefix():
@@ -45,7 +45,7 @@ def test_catalog_alias_collision_and_longest_verified_serial_prefix():
 
 
 def test_unverified_hardware_suppresses_upgrade_recommendation():
-    result = lifecycle.evaluate_fortigate_lifecycle(
+    result = lifecycle_eval.evaluate_fortigate_lifecycle(
         "FG-60F", "7.4.1", allow_online=False, today=date(2026, 11, 24)
     )
     assert result["hardware_verified"] is False
@@ -63,7 +63,7 @@ def test_captured_live_responses_parse_and_catalog_is_packaged_source():
         assert root.tag == "rss" and root.find("channel") is not None
     assert lifecycle_eval._CATALOG_PATH.name == "fortigate_lifecycle.json"
     assert lifecycle_eval._CATALOG_PATH.parent.name == "lifecycle_data"
-    assert "source_reporting" in str(lifecycle_eval._CATALOG_PATH)
+    assert "analysis" in str(lifecycle_eval._CATALOG_PATH) and "maintenance" in str(lifecycle_eval._CATALOG_PATH)
 
 
 def test_failed_source_uses_bounded_exponential_backoff(monkeypatch):
@@ -105,7 +105,7 @@ def test_persistent_cache_round_trip_and_corruption_recovery(tmp_path, monkeypat
 
 
 def test_fortigate_variant_suffix_fallback_and_vm_handling():
-    res_poe = lifecycle.evaluate_fortigate_lifecycle(
+    res_poe = lifecycle_eval.evaluate_fortigate_lifecycle(
         "FG-60F-POE",
         "7.4.13",
         allow_online=False,
@@ -114,7 +114,7 @@ def test_fortigate_variant_suffix_fallback_and_vm_handling():
     assert res_poe["model_known"] is False
     assert res_poe["hw_status"] == "unknown"
 
-    res_vm = lifecycle.evaluate_fortigate_lifecycle(
+    res_vm = lifecycle_eval.evaluate_fortigate_lifecycle(
         "FGVM64",
         "7.4.13",
         allow_online=False,
@@ -130,7 +130,7 @@ def test_fortigate_badge_priority_order():
     today = date(2026, 11, 24)
 
     # Unverified hardware data cannot assert a hardware EOS result.
-    hw_eos = lifecycle.evaluate_fortigate_lifecycle(
+    hw_eos = lifecycle_eval.evaluate_fortigate_lifecycle(
         "FGT60D",
         "6.0.1",
         allow_online=False,
@@ -140,7 +140,7 @@ def test_fortigate_badge_priority_order():
     assert hw_eos["badge_variant"] == "deny"
 
     # Branch EOS beats Patch Available on active hardware
-    branch_eos = lifecycle.evaluate_fortigate_lifecycle(
+    branch_eos = lifecycle_eval.evaluate_fortigate_lifecycle(
         "FGT60F",
         "7.2.1",
         allow_online=False,
@@ -150,7 +150,7 @@ def test_fortigate_badge_priority_order():
     assert branch_eos["badge_variant"] == "deny"
 
     # Patch Available when branch is supported and newer patch exists
-    patch_avail = lifecycle.evaluate_fortigate_lifecycle(
+    patch_avail = lifecycle_eval.evaluate_fortigate_lifecycle(
         "FGT60F",
         "7.4.1",
         allow_online=False,
@@ -166,7 +166,7 @@ def test_fortigate_verified_serial_prefix_never_leaks_serial_in_card(monkeypatch
         **catalog, "models": {"FG-60F": {"aliases": ["FGT60F"], "serial_prefixes": ["FGT60FT"],
         "verification_status": "unverified", "field_verification": {"eos": "unverified"}}}
     })
-    res = lifecycle.evaluate_fortigate_lifecycle(
+    res = lifecycle_eval.evaluate_fortigate_lifecycle(
         None,
         "7.4.13",
         serial_raw="FGT60FTK99999999",
@@ -188,25 +188,25 @@ def test_panos_version_tuple_and_badge_priority():
     assert lifecycle_eval._parse_panos_version_tuple("10.2.7-h3") < lifecycle_eval._parse_panos_version_tuple("10.2.18-h15")
 
     today = date(2026, 11, 24)
-    eol = lifecycle.evaluate_paloalto_lifecycle("10.2.7", allow_online=False, today=today)
+    eol = lifecycle_eval.evaluate_paloalto_lifecycle("10.2.7", allow_online=False, today=today)
     assert eol["software_status"] == "extended_support"
     assert eol["badge_text"] == "Hardware Compatibility Unverified"
     assert eol["badge_variant"] == "muted"
 
-    patch_avail = lifecycle.evaluate_paloalto_lifecycle("11.1.4-h1", allow_online=False, today=today)
+    patch_avail = lifecycle_eval.evaluate_paloalto_lifecycle("11.1.4-h1", allow_online=False, today=today)
     assert patch_avail["patch_status"] == "unknown"
     assert patch_avail["recommended_firmware"] is None
     assert patch_avail["badge_variant"] == "muted"
 
-    eol_soon = lifecycle.evaluate_paloalto_lifecycle("11.1.16-h6", allow_online=False, today=today)
+    eol_soon = lifecycle_eval.evaluate_paloalto_lifecycle("11.1.16-h6", allow_online=False, today=today)
     assert eol_soon["badge_text"] == "Hardware Compatibility Unverified"
     assert eol_soon["badge_variant"] == "muted"
 
-    up_to_date = lifecycle.evaluate_paloalto_lifecycle("12.1.10-h6", allow_online=False, today=today)
+    up_to_date = lifecycle_eval.evaluate_paloalto_lifecycle("12.1.10-h6", allow_online=False, today=today)
     assert up_to_date["badge_text"] == "Hardware Compatibility Unverified"
     assert up_to_date["badge_variant"] == "muted"
 
-    schema_only = lifecycle.evaluate_paloalto_lifecycle(
+    schema_only = lifecycle_eval.evaluate_paloalto_lifecycle(
         "11.1.0",
         is_exact_version=False,
         allow_online=False,
@@ -225,16 +225,16 @@ def test_cache_only_and_disable_online_checks(monkeypatch):
     monkeypatch.setattr(lifecycle_eval, "_fetch_panos_endoflife_branches", lambda: called.append("pa") or {})
 
     # cache_only=True must not make HTTP calls when cache is cold, and sets needs_live_refresh=True
-    fg_cold = lifecycle.evaluate_fortigate_lifecycle("FGT60F", "7.4.13", cache_only=True)
-    pa_cold = lifecycle.evaluate_paloalto_lifecycle("11.1.16-h6", cache_only=True)
+    fg_cold = lifecycle_eval.evaluate_fortigate_lifecycle("FGT60F", "7.4.13", cache_only=True)
+    pa_cold = lifecycle_eval.evaluate_paloalto_lifecycle("11.1.16-h6", cache_only=True)
     assert called == []
     assert fg_cold["needs_live_refresh"] is True
     assert pa_cold["needs_live_refresh"] is True
 
     # DISABLE_ONLINE_CHECKS=1 disables needs_live_refresh and outbound checks
     monkeypatch.setenv("DISABLE_ONLINE_CHECKS", "1")
-    fg_offline = lifecycle.evaluate_fortigate_lifecycle("FGT60F", "7.4.13", cache_only=True)
-    pa_offline = lifecycle.evaluate_paloalto_lifecycle("11.1.16-h6", cache_only=False)
+    fg_offline = lifecycle_eval.evaluate_fortigate_lifecycle("FGT60F", "7.4.13", cache_only=True)
+    pa_offline = lifecycle_eval.evaluate_paloalto_lifecycle("11.1.16-h6", cache_only=False)
     assert fg_offline["needs_live_refresh"] is False
     assert pa_offline["needs_live_refresh"] is False
     assert called == []
@@ -259,32 +259,32 @@ def test_live_refresh_warm_cache_and_failure_fallback(monkeypatch):
     monkeypatch.setattr(lifecycle_eval, "_fetch_fortinet_rss_latest", fake_rss)
     monkeypatch.setattr(lifecycle_eval, "_fetch_panos_endoflife_branches", fake_pa)
 
-    fg_live = lifecycle.evaluate_fortigate_lifecycle("FGT60F", "7.4.13", cache_only=False)
+    fg_live = lifecycle_eval.evaluate_fortigate_lifecycle("FGT60F", "7.4.13", cache_only=False)
     assert fg_live["latest_in_branch"] == "7.4.99"
     assert fg_live["source_label"] == "Live (endoflife.date + Fortinet RSS)"
 
     # Subsequent cache_only=True hits warm cache and does not request refresh
-    fg_warm = lifecycle.evaluate_fortigate_lifecycle("FGT60F", "7.4.13", cache_only=True)
+    fg_warm = lifecycle_eval.evaluate_fortigate_lifecycle("FGT60F", "7.4.13", cache_only=True)
     assert fg_warm["needs_live_refresh"] is False
     assert fg_warm["latest_in_branch"] == "7.4.99"
     assert calls["fg"] == 1 and calls["rss"] == 1
 
     # Network failure falls back gracefully to offline snapshot
-    lifecycle.clear_lifecycle_cache()
+    lifecycle_eval.clear_lifecycle_cache()
     monkeypatch.setattr(lifecycle_eval, "_fetch_panos_endoflife_branches", lambda: (_ for _ in ()).throw(OSError("offline")))
-    pa_fallback = lifecycle.evaluate_paloalto_lifecycle("11.1.16-h6", cache_only=False)
+    pa_fallback = lifecycle_eval.evaluate_paloalto_lifecycle("11.1.16-h6", cache_only=False)
     assert "offline" in pa_fallback["source_label"].lower()
     assert pa_fallback["latest_in_branch"] is None
 
 
 def test_excel_row_builders():
-    fg_res = lifecycle.evaluate_fortigate_lifecycle("FGT60F", "7.4.13", allow_online=False)
+    fg_res = lifecycle_eval.evaluate_fortigate_lifecycle("FGT60F", "7.4.13", allow_online=False)
     fg_rows = dict(lifecycle.build_fortigate_lifecycle_excel_rows(fg_res))
     assert "Lifecycle Status" in fg_rows
     assert fg_rows["Hardware Model"] == "FortiGate-60F"
     assert "Offline snapshot" in fg_rows["Lifecycle Data Source"]
 
-    pa_res = lifecycle.evaluate_paloalto_lifecycle("11.1.16-h6", allow_online=False)
+    pa_res = lifecycle_eval.evaluate_paloalto_lifecycle("11.1.16-h6", allow_online=False)
     pa_rows = dict(lifecycle.build_paloalto_lifecycle_excel_rows(pa_res))
     assert "Lifecycle Status" in pa_rows
     assert "11.1.16-h6" in pa_rows["Current PAN-OS"]
@@ -332,7 +332,7 @@ def test_paloalto_model_alias_collision_and_unknown_hardware_are_safe(monkeypatc
     models = dict(catalog["models"])
     models["PA-220-OTHER"] = {"aliases": ["PA220"], "field_verification": {}}
     monkeypatch.setattr(lifecycle_eval, "_load_pa_bundled_catalog", lambda: {**catalog, "models": models})
-    result = lifecycle.evaluate_paloalto_lifecycle("10.2.10-h4", model_raw="PA220", allow_online=False,
+    result = lifecycle_eval.evaluate_paloalto_lifecycle("10.2.10-h4", model_raw="PA220", allow_online=False,
                                                     today=date(2026, 12, 15))
     assert lifecycle_eval._pa_model_indexes(models)[1]["PA220"] == ["PA-220", "PA-220-OTHER"]
     assert result["hardware_model_canonical"] == "Unknown"
@@ -351,7 +351,7 @@ def test_paloalto_model_alias_collision_and_unknown_hardware_are_safe(monkeypatc
 
 def test_paloalto_verified_model_support_and_unknown_recommendation():
     today = date(2027, 6, 1)
-    pa220 = lifecycle.evaluate_paloalto_lifecycle("10.2.18-h16", model_raw="PA220", allow_online=False, today=today)
+    pa220 = lifecycle_eval.evaluate_paloalto_lifecycle("10.2.18-h16", model_raw="PA220", allow_online=False, today=today)
     assert pa220["hardware_model_canonical"] == "PA-220"
     assert pa220["hardware_status"] == "active"
     assert pa220["firmware_compatibility_status"] == "compatible"
@@ -361,13 +361,13 @@ def test_paloalto_verified_model_support_and_unknown_recommendation():
     assert pa220["recommended_firmware"] is None
     assert pa220["latest_compatible_firmware"] is None
 
-    incompatible = lifecycle.evaluate_paloalto_lifecycle("11.1.16-h9", model_raw="PA-220", allow_online=False, today=today)
+    incompatible = lifecycle_eval.evaluate_paloalto_lifecycle("11.1.16-h9", model_raw="PA-220", allow_online=False, today=today)
     assert incompatible["firmware_compatibility_status"] == "incompatible"
     assert incompatible["recommended_firmware"] is None
 
 
 def test_paloalto_schema_version_does_not_compare_patches_or_recommend():
-    schema = lifecycle.evaluate_paloalto_lifecycle("11.1.0", is_exact_version=False,
+    schema = lifecycle_eval.evaluate_paloalto_lifecycle("11.1.0", is_exact_version=False,
                                                     model_raw="PA-220", allow_online=False)
     assert schema["installed_version_evidence"] == "schema_only"
     assert schema["patch_status"] == "unknown"
@@ -387,7 +387,7 @@ def test_paloalto_persistent_cache_round_trip_and_field_pairing(tmp_path, monkey
 
     lifecycle_eval.clear_lifecycle_cache()
     lifecycle_eval.configure_persistent_lifecycle_cache(tmp_path)
-    restored = lifecycle.evaluate_paloalto_lifecycle("11.2.16-h9", allow_online=True, cache_only=True)
+    restored = lifecycle_eval.evaluate_paloalto_lifecycle("11.2.16-h9", allow_online=True, cache_only=True)
     assert restored["latest_in_branch"] == "11.2.16-h9"
     assert "cached" in restored["source_label"].lower()
     assert restored["last_successful_update"]
@@ -413,7 +413,7 @@ def test_paloalto_empty_response_is_rejected_and_last_good_survives(monkeypatch)
     state.last_success_at = lifecycle_eval.monotonic() - lifecycle_eval._LIVE_CACHE_TTL_SECONDS - 1
     state.next_retry_at = None
     monkeypatch.setattr(lifecycle_eval, "_fetch_panos_endoflife_branches", lambda: (_ for _ in ()).throw(TimeoutError()))
-    result = lifecycle.evaluate_paloalto_lifecycle("11.2.16-h9", allow_online=True, today=date(2026, 12, 15))
+    result = lifecycle_eval.evaluate_paloalto_lifecycle("11.2.16-h9", allow_online=True, today=date(2026, 12, 15))
     assert result["latest_in_branch"] == "11.2.16-h9"
     assert "stale" in result["source_label"].lower()
 

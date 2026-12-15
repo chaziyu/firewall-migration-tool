@@ -3,7 +3,7 @@
 import xml.etree.ElementTree as ET
 from typing import Any
 
-from ...extraction.sanitize import is_sensitive_key, sanitize_raw_text, sanitize_source_value
+from fwmigrate.sanitization.secret_redaction import is_sensitive_key, sanitize_raw_text, sanitize_source_value
 
 
 def is_panos_metadata(key: str, value: Any) -> bool:

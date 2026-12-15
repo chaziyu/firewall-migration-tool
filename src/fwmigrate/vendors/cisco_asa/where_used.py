@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections import defaultdict
 from typing import Any
 
-from ...source_reporting.ip_match import (
+from fwmigrate.analysis.objects.ip_match import (
     ParsedQuery,
     parse_where_used_query,
     query_matches_ip_text,

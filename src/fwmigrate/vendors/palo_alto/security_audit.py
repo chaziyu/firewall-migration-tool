@@ -17,7 +17,7 @@ from ...analysis.security.exposure import (
     clean_interface_name,
     is_public_ip,
 )
-from ...source_reporting.ip_match import weak_crypto_findings
+from fwmigrate.analysis.objects.ip_match import weak_crypto_findings
 from .model.source import PANOSConfig
 from .source_model import PANOSDerivedViews, PANScope, pan_scope_identity
 from .vpn_inspector import build_paloalto_vpn_inspector

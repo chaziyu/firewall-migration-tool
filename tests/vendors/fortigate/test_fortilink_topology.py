@@ -439,8 +439,9 @@ def test_conversion_keeps_generic_lag_and_blocks_fortilink_management_semantics(
 @pytest.mark.parity
 def test_managed_switch_relationships_match_native_and_python_execution(monkeypatch):
     native = pytest.importorskip("fwmigrate.vendors.fortigate._fortigate_native")
-    from fwmigrate.extraction import sanitize as extraction_sanitizer
-    from fwmigrate.source_reporting import excel_style, fast_xlsx, ip_match
+    from fwmigrate.sanitization import secret_redaction
+    from fwmigrate.analysis.objects import ip_match
+    from fwmigrate.source_reporting import excel_style, fast_xlsx
     from fwmigrate.vendors.fortigate.export import excel as fortigate_excel
 
     if parser_module._fortigate_native is None:
@@ -487,7 +488,7 @@ def test_managed_switch_relationships_match_native_and_python_execution(monkeypa
     monkeypatch.setattr(fast_xlsx, "_fast_xlsx_native", None)
     monkeypatch.setattr(excel_style, "_fast_xlsx_native", None)
     monkeypatch.setattr(fortigate_excel, "_fast_xlsx_native", None)
-    monkeypatch.setattr(extraction_sanitizer, "_sanitize_native", None)
+    monkeypatch.setattr(secret_redaction, "_sanitize_native", None)
     monkeypatch.setattr(ip_match, "_ip_native", None)
     for profile in ("fast", "full"):
         python_excel = workbook_semantics(python_result, profile)

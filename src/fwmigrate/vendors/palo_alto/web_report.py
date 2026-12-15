@@ -9,10 +9,8 @@ from typing import Any
 
 from .source_model import PANScope, pan_scope_identity
 from .source_report import PaloAltoSourceResult
-from ...source_reporting.lifecycle import (
-    build_paloalto_lifecycle_card,
-    evaluate_paloalto_lifecycle,
-)
+from ...analysis.maintenance.lifecycle import evaluate_paloalto_lifecycle
+from ...source_reporting.lifecycle import build_paloalto_lifecycle_card
 from .vpn_inspector import build_paloalto_vpn_inspector
 from .relationships.address_interfaces import address_interface_associations
 from .address_semantics import classify_address

@@ -1,24 +1,22 @@
 """Lifecycle presentation formatters (web cards and Excel rows).
 
-Evaluation logic lives in `fwmigrate.analysis.maintenance.lifecycle`; evaluation
-symbols are re-exported here for compatibility.
+Evaluation logic lives in `fwmigrate.analysis.maintenance.lifecycle`.
 """
 
 from __future__ import annotations
 
 from typing import Any
 
-from fwmigrate.analysis.maintenance.lifecycle import (  # noqa: F401
-    _EOS_SOON_DAYS,
-    clear_lifecycle_cache,
-    derive_fortigate_model_from_serial,
-    evaluate_cisco_asa_lifecycle,
-    evaluate_fortigate_lifecycle,
-    evaluate_paloalto_lifecycle,
-    is_live_cache_warm,
-    is_pa_live_cache_warm,
-    normalize_fortigate_model,
-)
+from fwmigrate.analysis.maintenance.lifecycle import _EOS_SOON_DAYS
+
+__all__ = [
+    "build_cisco_asa_lifecycle_card",
+    "build_cisco_asa_lifecycle_excel_rows",
+    "build_fortigate_lifecycle_card",
+    "build_fortigate_lifecycle_excel_rows",
+    "build_paloalto_lifecycle_card",
+    "build_paloalto_lifecycle_excel_rows",
+]
 
 
 def _fortigate_display_rows(result: dict[str, Any]) -> list[dict[str, str]]:

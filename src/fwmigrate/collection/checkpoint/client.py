@@ -5,7 +5,7 @@ from __future__ import annotations
 import re
 import time
 
-from fwmigrate.extraction.sanitize import sanitize_raw_text
+from fwmigrate.sanitization.secret_redaction import sanitize_raw_text
 from fwmigrate.vendors.checkpoint.models import (
     CollectionStatus as CPStatus,
 )

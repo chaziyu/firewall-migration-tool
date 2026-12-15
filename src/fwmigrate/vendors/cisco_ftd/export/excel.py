@@ -6,7 +6,7 @@ from itertools import chain
 from pathlib import Path
 import json
 from typing import Any, Iterator
-from fwmigrate.extraction.sanitize import sanitize_source_attributes
+from fwmigrate.sanitization.secret_redaction import sanitize_source_attributes
 
 from ....source_reporting.excel_lifecycle import new_report_workbook, report_workbook, save_report_workbook
 from ....source_reporting.options import ExcelExportProfile

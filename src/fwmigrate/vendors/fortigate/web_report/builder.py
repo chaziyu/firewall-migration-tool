@@ -5,10 +5,8 @@ from __future__ import annotations
 from collections import Counter, defaultdict
 from typing import Any
 
-from ....source_reporting.lifecycle import (
-    build_fortigate_lifecycle_card,
-    evaluate_fortigate_lifecycle,
-)
+from ....analysis.maintenance.lifecycle import evaluate_fortigate_lifecycle
+from ....source_reporting.lifecycle import build_fortigate_lifecycle_card
 from ....source_reporting.object_relationships import fortigate_address_references
 from ..address_semantics import classify_address
 from ..derived import DerivedViews

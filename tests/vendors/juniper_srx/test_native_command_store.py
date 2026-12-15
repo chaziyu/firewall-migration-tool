@@ -1,10 +1,17 @@
 from __future__ import annotations
 
+import os
+
+import pytest
+
 from fwmigrate.native_runtime import load_extension
 from fwmigrate.vendors.juniper_srx.tokenizer import JuniperSetTokenizer, JunosCommand, JunosOperation
 
 
+@pytest.mark.native
 def test_juniper_native_command_store_prefix_and_batch() -> None:
+    if os.environ.get("FWMIGRATE_NATIVE_MODE") == "off":
+        pytest.skip("Native Juniper command store is covered by the required-native job")
     native = load_extension("fwmigrate.vendors.juniper_srx._juniper_native")
     assert native is not None
 

@@ -1,10 +1,10 @@
 """Measure warmed Excel exports, pipeline allocations and process RSS per case.
 
 Examples:
-  python scripts/benchmark_excel_exports.py --vendor all --measure-memory
-  python scripts/benchmark_excel_exports.py --vendor fortigate --workload wrapped --scale 5
-  OPENPYXL_LXML=False python scripts/benchmark_excel_exports.py --vendor all
-  python scripts/benchmark_excel_exports.py --vendor fortigate --http --concurrency 4 --read-delay-ms 10
+  python -m scripts.benchmarks.benchmark_excel_exports --vendor all --measure-memory
+  python -m scripts.benchmarks.benchmark_excel_exports --vendor fortigate --workload wrapped --scale 5
+  OPENPYXL_LXML=False python -m scripts.benchmarks.benchmark_excel_exports --vendor all
+  python -m scripts.benchmarks.benchmark_excel_exports --vendor fortigate --http --concurrency 4 --read-delay-ms 10
 
 Fixtures and generated source are synthetic. Output contains metrics, never source
 values. Each vendor/profile case runs in a fresh child process. Tracemalloc measures
@@ -34,6 +34,10 @@ import threading
 from time import perf_counter, process_time, sleep
 import tracemalloc
 from datetime import datetime, timezone
+
+ROOT = Path(__file__).resolve().parents[2]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
 
 
 FIXTURES = {
@@ -82,10 +86,7 @@ def source_for(args):
     if args.input:
         return args.input.read_text(encoding='utf-8')
     if args.vendor == 'fortigate':
-        if __package__:
-            from .benchmark_fortigate_fast_excel import make_source
-        else:
-            from benchmark_fortigate_fast_excel import make_source
+        from scripts.benchmarks.benchmark_fortigate_fast_excel import make_source
         count = args.scale
         source = make_source(1000 * count, 500 * count, 500 * count, 2000 * count)
         extra = {

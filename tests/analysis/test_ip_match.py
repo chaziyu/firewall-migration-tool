@@ -1,6 +1,6 @@
 import pytest
 
-from fwmigrate.source_reporting.ip_match import parse_where_used_query, query_matches_ip_text
+from fwmigrate.analysis.objects.ip_match import parse_where_used_query, query_matches_ip_text
 
 pytestmark = pytest.mark.fallback
 

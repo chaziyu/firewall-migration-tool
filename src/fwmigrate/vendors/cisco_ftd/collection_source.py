@@ -2,7 +2,7 @@
 
 import json
 
-from fwmigrate.extraction.sanitize import sanitize_raw_text, sanitize_source_attributes
+from fwmigrate.sanitization.secret_redaction import sanitize_raw_text, sanitize_source_attributes
 
 from fwmigrate.collection.cisco_ftd.fdm.transport import FDM_NATIVE_EXPORT_FORMAT
 from fwmigrate.collection.snapshot import FORMAT as SNAPSHOT_FORMAT

@@ -131,3 +131,58 @@ def test_installer_paths_are_unified_across_packaging_configs():
     assert "UPDATE_MANIFEST_PRIVATE_KEY_PEM" in ci_text
     assert "Sign release manifest" in ci_text
     assert "dist/FirewallMigrationTool-Setup-" not in ci_text
+
+
+def test_nuitka_native_extensions_reuse_authoritative_manifest():
+    expected = build_native_exts.native_extension_modules()
+    assert len(expected) == len(set(expected)) == 7
+    assert build_nuitka_modules.NATIVE_EXTENSIONS == expected
+    assert "fwmigrate.analysis.objects._reference_graph_native" in build_nuitka_modules.NATIVE_EXTENSIONS
+
+
+@pytest.mark.parametrize(
+    "ext_suffix",
+    [".cp314-win_amd64.pyd", ".cpython-314-x86_64-linux-gnu.so"],
+    ids=["windows-pyd", "linux-so"],
+)
+def test_frozen_backend_staging_and_verification_cover_all_seven_extensions(tmp_path: Path, ext_suffix: str):
+    import shutil
+
+    src_pkg = tmp_path / "src/fwmigrate"
+    (src_pkg / "__init__.py").parent.mkdir(parents=True)
+    (src_pkg / "__init__.py").write_text("", encoding="utf-8")
+
+    for mod in build_native_exts.native_extension_modules():
+        rel_parts = mod.split(".")[1:]
+        ext_path = src_pkg.joinpath(*rel_parts).with_name(f"{rel_parts[-1]}{ext_suffix}")
+        ext_path.parent.mkdir(parents=True, exist_ok=True)
+        ext_path.write_bytes(b"native-binary")
+
+    staged_src = tmp_path / "staged_src"
+    staged_deps = tmp_path / "staged_deps"
+    hidden_file = tmp_path / "hidden_imports.txt"
+    build_nuitka_modules.stage_workspace(
+        src_package_dir=src_pkg,
+        staged_src=staged_src,
+        staged_deps=staged_deps,
+        hidden_imports_file=hidden_file,
+        compiled_first_party={},
+        compiled_third_party={},
+    )
+
+    backend = tmp_path / "backend"
+    shutil.copytree(staged_src / "fwmigrate", backend / "_internal/fwmigrate")
+    build_nuitka_modules.verify_frozen_backend(
+        backend,
+        expected_modules=build_nuitka_modules.NATIVE_EXTENSIONS,
+        nuitka_modules=(),
+    )
+
+    ref_graph_bin = backend / f"_internal/fwmigrate/analysis/objects/_reference_graph_native{ext_suffix}"
+    ref_graph_bin.unlink()
+    with pytest.raises(RuntimeError, match="_reference_graph_native"):
+        build_nuitka_modules.verify_frozen_backend(
+            backend,
+            expected_modules=build_nuitka_modules.NATIVE_EXTENSIONS,
+            nuitka_modules=(),
+        )

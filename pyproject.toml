@@ -44,8 +44,13 @@ collection = [
 [project.scripts]
 fwmigrate = "fwmigrate.main:cli"
 
+[tool.setuptools.packages.find]
+where = ["src"]
+include = ["fwmigrate", "fwmigrate.*"]
+namespaces = false
+
 [tool.setuptools.package-data]
-fwmigrate = ["source_reporting/lifecycle_data/*.json"]
+fwmigrate = ["analysis/maintenance/lifecycle_data/*.json"]
 
 [tool.ruff]
 target-version = "py314"

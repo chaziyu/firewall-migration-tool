@@ -200,6 +200,7 @@ end
             def __init__(self, wrapped):
                 self.wrapped = wrapped
                 self.duplicates = wrapped.duplicates
+                self.duplicate_keys = wrapped.duplicate_keys
                 self.get_calls = 0
 
             def get(self, kind, *, vdom, name):

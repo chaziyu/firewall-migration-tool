@@ -10,7 +10,7 @@ from ...source_reporting.options import ExcelExportProfile
 
 from .model.source import CiscoASAConfig
 
-from fwmigrate.extraction.sanitize import sanitize_source_attributes
+from fwmigrate.sanitization.secret_redaction import sanitize_source_attributes
 
 from .accounting import build_asa_source_accounting
 from .coverage import classify_cisco_asa_coverage

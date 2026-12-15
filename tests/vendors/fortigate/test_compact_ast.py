@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import os
 from pathlib import Path
 
 import pytest
@@ -15,8 +16,12 @@ FIXTURES = (
 )
 
 
+@pytest.mark.native
+@pytest.mark.parity
 @pytest.mark.parametrize("fixture_path", FIXTURES)
 def test_compact_ast_extraction_parity_and_release(fixture_path: Path) -> None:
+    if os.environ.get("FWMIGRATE_NATIVE_MODE") == "off":
+        pytest.skip("Native compact AST extraction is covered by the required-native job")
     text = fixture_path.read_text(encoding="utf-8")
 
     compact_tree = parse_fortigate_config(text, compact=True)

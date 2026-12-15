@@ -7,7 +7,7 @@ import re
 from datetime import date
 from typing import List, Optional, Tuple
 
-from fwmigrate.extraction.sanitize import sanitize_raw_text
+from fwmigrate.sanitization.secret_redaction import sanitize_raw_text
 from fwmigrate.vendors.cisco_asa.model.address import (
     CiscoNameAlias,
     CiscoNetworkGroup,

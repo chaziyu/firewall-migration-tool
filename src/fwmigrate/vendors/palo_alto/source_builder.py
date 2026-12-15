@@ -8,7 +8,7 @@ from time import perf_counter
 from typing import Any
 import xml.etree.ElementTree as ET
 
-from fwmigrate.extraction.sanitize import sanitize_raw_text
+from fwmigrate.sanitization.secret_redaction import sanitize_raw_text
 from fwmigrate.source_reporting.metrics import SourceReportMetrics
 
 from .extraction.extractor import extract_typed, registered_typed_collections, registered_typed_domains

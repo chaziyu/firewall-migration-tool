@@ -6,8 +6,8 @@ configuration sizes, native modes (auto vs off), cache states (cold vs warm),
 and concurrent user sessions (1, 2, 4).
 
 Examples:
-  python scripts/benchmarks/benchmark_e2e.py --vendor fortigate --size small --native-mode both
-  python scripts/benchmarks/benchmark_e2e.py --vendor all --size small,medium --concurrency 1,2,4 --json-out baseline.json
+  python -m scripts.benchmarks.benchmark_e2e --vendor fortigate --size small --native-mode both
+  python -m scripts.benchmarks.benchmark_e2e --vendor all --size small,medium --concurrency 1,2,4 --json-out baseline.json
 """
 
 from __future__ import annotations

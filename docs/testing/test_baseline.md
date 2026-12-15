@@ -120,3 +120,14 @@ Currently, every push/PR to `main` (except `docs/**` and `*.md`) runs all 6 jobs
 | Packaging marker subset (`-m packaging`) | `—` | `37 passed` in `3.82s` | Explicit release/desktop targeting |
 | Frontend `node --test tests` (`215/215`) | `16.51s` | `13.82s` (runner) | `-16.3%` |
 | CI path filtering & lightweight `lint` | Unconditional 6-job fan-out installing full `.[dev]` in `lint` | Path-filtered jobs via `dorny/paths-filter`, ruff-only `lint`, required `ci-summary` gate, weekly `full-regression.yml`, pre-packaging `verify-release` in `release-desktop.yml` | Eliminates redundant `fallback` build+suite, `docker-smoke`, `frontend`, and `collection-extras` runs on unrelated PRs (`>= 20–40%` routine CI runner-minute savings) |
+
+## 8. Structural Refinement Baseline (S1.5.5 Closeout)
+
+**Measured after S1.1–S1.5.5 completion and closeout test fixes on Windows (`Python 3.14.10`, `0` failures):**
+
+- **Full native suite (`FWMIGRATE_NATIVE_MODE=required -n 2 -q`)**: `2,041 passed, 1 skipped` (`test_gunicorn_config.py`), `21 subtests passed` in `134.43s`.
+- **Full fallback suite (`FWMIGRATE_NATIVE_MODE=off --ignore=tests/infrastructure/test_native_common_exts.py -n 2 -q`)**: `1,966 passed, 8 skipped, 21 subtests passed` in `135.40s` (including fixes to `CountingReferences.duplicate_keys` in `tests/vendors/fortigate/test_interface_topology.py`, `FWMIGRATE_NATIVE_MODE=auto` scoping in `test_feature_enabled_uses_existing_native_feature_flag`, and `@pytest.mark.native` off-mode guards in `test_juniper_native_command_store_prefix_and_batch` and `test_compact_ast_extraction_parity_and_release`).
+- **Native parity (`FWMIGRATE_NATIVE_MODE=required -m parity -n 2 -q`)**: `73 passed` in `8.87s`.
+- **Targeted fallback (`FWMIGRATE_NATIVE_MODE=off -m "fallback and not native" -n 2 -q`)**: `107 passed` in `12.05s`.
+- **Packaging (`-m packaging`)**: `59 passed, 1983 deselected` in `7.37s`.
+- **Scope boundary**: Structural refinement concludes at **S1.5.5**; **S1.6** and **S1.7** are **deferred** rather than completed.

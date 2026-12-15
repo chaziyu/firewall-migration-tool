@@ -12,7 +12,7 @@ import pytest
 from fwmigrate.source_reporting import SourceReportRegistry
 from fwmigrate.source_reporting.web_report import REPORT_SECTIONS, normalize_web_report
 import fwmigrate.web_api.source as web_source
-from tests.support.architecture import SRC_ROOT, iter_imported_modules, parse_python_ast, within_package
+from tests.support.architecture import SRC_ROOT, TESTS_ROOT, iter_imported_modules, parse_python_ast, within_package
 
 
 def test_source_reporting_does_not_import_web_cli_conversion_or_legacy_ir():
@@ -154,3 +154,44 @@ def test_web_report_v2_preserves_source_digest():
     normalized = normalize_web_report({"summary": {}, "source_digest": "a" * 64}, "example")
     assert normalized["schema_version"] == 2
     assert normalized["source_digest"] == "a" * 64
+
+
+def test_lifecycle_data_is_owned_by_analysis_and_reporting_does_not_reexport_evaluation():
+    assert not (SRC_ROOT / "source_reporting" / "lifecycle_data").exists()
+    canonical_dir = SRC_ROOT / "analysis" / "maintenance" / "lifecycle_data"
+    assert canonical_dir.is_dir()
+    assert {path.name for path in canonical_dir.glob("*.json")} == {
+        "cisco_asa_lifecycle.json",
+        "fortigate_lifecycle.json",
+        "fortios_supported_models.json",
+        "paloalto_lifecycle.json",
+    }
+
+    retired_eval_symbols = {
+        "clear_lifecycle_cache",
+        "derive_fortigate_model_from_serial",
+        "evaluate_cisco_asa_lifecycle",
+        "evaluate_fortigate_lifecycle",
+        "evaluate_paloalto_lifecycle",
+        "is_live_cache_warm",
+        "is_pa_live_cache_warm",
+        "normalize_fortigate_model",
+    }
+    reporting_lifecycle = SRC_ROOT / "source_reporting" / "lifecycle.py"
+    reporting_tree = parse_python_ast(reporting_lifecycle)
+    imported_names = {
+        alias.name
+        for node in ast.walk(reporting_tree)
+        if isinstance(node, ast.ImportFrom) and node.module == "fwmigrate.analysis.maintenance.lifecycle"
+        for alias in node.names
+    }
+    assert not (imported_names & retired_eval_symbols), imported_names & retired_eval_symbols
+
+    violations: list[str] = []
+    for root_dir, base_pkg in ((SRC_ROOT, "fwmigrate"), (TESTS_ROOT, "tests")):
+        for path in sorted(root_dir.rglob("*.py")):
+            mods = iter_imported_modules(path, root=root_dir, base_package=base_pkg, include_aliases=True)
+            for sym in retired_eval_symbols:
+                if f"fwmigrate.source_reporting.lifecycle.{sym}" in mods:
+                    violations.append(f"{path.relative_to(root_dir.parent)}:{sym}")
+    assert not violations, violations

@@ -194,7 +194,7 @@ class IPIntervalIndex:
     @classmethod
     def build(cls, records: Iterable[tuple[int, str]]) -> IPIntervalIndex:
         rec_list = records if isinstance(records, (list, tuple)) else list(records)
-        native = load_extension("fwmigrate.source_reporting._ip_native")
+        native = load_extension("fwmigrate.analysis.objects._ip_native")
         if native is not None and hasattr(native, "build_ip_index"):
             return cls(native, native.build_ip_index(rec_list))
         return cls(None, _PyIPIndex(rec_list))

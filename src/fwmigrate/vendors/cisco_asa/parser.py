@@ -14,7 +14,7 @@ from fwmigrate.vendors.cisco_asa.model.management import CiscoConnectionControl,
 from fwmigrate.vendors.cisco_asa.model.mpf import CiscoClassMap, CiscoMPFConnectionAction, CiscoMPFPoliceAction, CiscoPolicyMap, CiscoPolicyMapClass, CiscoServicePolicy, CiscoTCPMap
 from fwmigrate.vendors.cisco_asa.model.schedule import CiscoTimeRangeClause
 from fwmigrate.vendors.cisco_asa.model.source import CiscoASAConfig
-from fwmigrate.extraction.sanitize import sanitize_raw_text
+from fwmigrate.sanitization.secret_redaction import sanitize_raw_text
 from .evaluators import _mark_explicit
 from .evaluators.management import ManagementEvaluator
 from .evaluators.routing import RoutingEvaluator

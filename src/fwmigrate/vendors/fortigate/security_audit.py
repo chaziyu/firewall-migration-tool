@@ -15,7 +15,7 @@ from ...analysis.security.exposure import (
     clean_interface_name,
     is_public_ip,
 )
-from ...source_reporting.ip_match import weak_crypto_findings
+from fwmigrate.analysis.objects.ip_match import weak_crypto_findings
 from .derived import DerivedViews
 from .extraction.source_metadata import FortiGateSourceMetadata
 from .model.source import FGConfig

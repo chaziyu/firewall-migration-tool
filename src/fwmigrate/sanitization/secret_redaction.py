@@ -8,7 +8,7 @@ from typing import Any, Dict
 
 from fwmigrate.native_runtime import load_extension
 
-_sanitize_native = load_extension("fwmigrate.extraction._sanitize_native")
+_sanitize_native = load_extension("fwmigrate.sanitization._sanitize_native")
 
 SENSITIVE_KEY_PREFIXES = (
     "password",

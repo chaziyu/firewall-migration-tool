@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import ast
 import hashlib
+import importlib.machinery
 import importlib.util
 import os
 import shutil
@@ -14,7 +15,11 @@ import sysconfig
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
 DEFAULT_INSTALLER_BUILD = ROOT / "installer/build"
+
+from scripts.build.build_native_exts import native_extension_modules
 
 # Single-file pure-computation modules (never use --include-package on PEP 420 namespaces).
 TARGET_MODULES: tuple[str, ...] = (
@@ -57,14 +62,17 @@ TARGET_MODULES: tuple[str, ...] = (
 # Optional single-file third-party module whitelist (empty by default).
 THIRD_PARTY_MODULES: tuple[str, ...] = ()
 
-NATIVE_EXTENSIONS: tuple[str, ...] = (
-    "fwmigrate.tsf._tsf_native",
-    "fwmigrate.source_reporting._fast_xlsx_native",
-    "fwmigrate.source_reporting._ip_native",
-    "fwmigrate.extraction._sanitize_native",
-    "fwmigrate.vendors.fortigate._fortigate_native",
-    "fwmigrate.vendors.juniper_srx._juniper_native",
-)
+NATIVE_EXTENSIONS: tuple[str, ...] = native_extension_modules()
+
+
+def _compiled_extension_matches(directory: Path, stem: str) -> list[Path]:
+    suffixes = dict.fromkeys((*importlib.machinery.EXTENSION_SUFFIXES, ".pyd", ".so"))
+    return sorted({
+        match
+        for suffix in suffixes
+        for match in directory.glob(f"{stem}*{suffix}")
+        if not match.name.endswith(".fingerprint")
+    })
 
 
 def _ext_suffix() -> str:
@@ -228,9 +236,9 @@ def compile_nuitka_module(
 
     _check_nuitka_version()
     mod_cache.mkdir(parents=True, exist_ok=True)
-    for old_pyd in mod_cache.glob(f"{stem}*.pyd"):
-        if old_pyd != expected_pyd:
-            old_pyd.unlink()
+    for old_ext in _compiled_extension_matches(mod_cache, stem):
+        if old_ext != expected_pyd:
+            old_ext.unlink()
 
     cmd = [
         sys.executable,
@@ -250,7 +258,7 @@ def compile_nuitka_module(
     if expected_pyd.is_file():
         expected_pyd.with_suffix(expected_pyd.suffix + ".fingerprint").write_text(fingerprint, encoding="ascii")
         return expected_pyd
-    matches = sorted(mod_cache.glob(f"{stem}*.pyd"))
+    matches = _compiled_extension_matches(mod_cache, stem)
     if not matches:
         raise FileNotFoundError(f"Nuitka did not produce a .pyd for {module_name} in {mod_cache}")
     matches[0].with_suffix(matches[0].suffix + ".fingerprint").write_text(fingerprint, encoding="ascii")
@@ -376,7 +384,7 @@ def verify_frozen_backend(
         parts = mod.split(".")
         parent_dir = internal_dir.joinpath(*parts[:-1])
         stem = parts[-1]
-        if not list(parent_dir.glob(f"{stem}*.pyd")):
+        if not _compiled_extension_matches(parent_dir, stem):
             missing.append(mod)
     if missing:
         raise RuntimeError(f"Missing compiled .pyd files in {internal_dir}: {', '.join(missing)}")

@@ -5,7 +5,7 @@ The candidate and baseline use the same interpreter, environment, source text,
 native-mode setting, warmups and measured repetitions.
 
 Example:
-  python scripts/benchmark_fortigate_topology_scaling.py --compare-root C:/repo-main
+  python -m scripts.benchmarks.benchmark_fortigate_topology_scaling --compare-root C:/repo-main
 """
 
 from __future__ import annotations

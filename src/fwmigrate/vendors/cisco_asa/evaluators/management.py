@@ -7,7 +7,7 @@ import re
 from fwmigrate.vendors.cisco_asa.acl_parser import parse_endpoint
 from fwmigrate.vendors.cisco_asa.model.management import CiscoConnectionControl, CiscoDNSServerGroup, CiscoEnableCredential, CiscoICMPManagementRule, CiscoLoggingSetting, CiscoManagementAccessRule, CiscoManagementSetting, CiscoNTPServer, CiscoSNMPSetting
 from fwmigrate.vendors.cisco_asa.net_utils import normalize_ipv4_network
-from fwmigrate.extraction.sanitize import sanitize_raw_text
+from fwmigrate.sanitization.secret_redaction import sanitize_raw_text
 from . import _mark_explicit
 
 

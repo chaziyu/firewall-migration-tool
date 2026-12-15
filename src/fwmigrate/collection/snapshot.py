@@ -121,7 +121,7 @@ def _mark_checkpoint_partial(status, parts, issue):
 
 
 def _unsafe_keys(value) -> bool:
-    from fwmigrate.extraction.sanitize import is_sensitive_key
+    from fwmigrate.sanitization.secret_redaction import is_sensitive_key
 
     if isinstance(value, dict):
         return any(is_sensitive_key(str(key)) or _unsafe_keys(item) for key, item in value.items())
@@ -138,7 +138,7 @@ def sanitize_source(vendor_id: str, source_text: str) -> str:
 
 
 def make_snapshot(source: CollectedSource) -> dict:
-    from fwmigrate.extraction.sanitize import sanitize_raw_text, sanitize_source_attributes
+    from fwmigrate.sanitization.secret_redaction import sanitize_raw_text, sanitize_source_attributes
 
     safe_text = sanitize_source(source.vendor_id, source.source_text)
     parts = source.parts
@@ -224,7 +224,7 @@ def parse_snapshot(raw: bytes) -> CollectedSource:
             raise ValueError("Snapshot parts are invalid.")
         if any(not isinstance(warning, str) or len(warning) > 200 for warning in warnings):
             raise ValueError("Snapshot warnings are invalid.")
-        from fwmigrate.extraction.sanitize import sanitize_raw_text
+        from fwmigrate.sanitization.secret_redaction import sanitize_raw_text
 
         safe_source = sanitize_source(vendor, source)
         if vendor == "cisco_asa":

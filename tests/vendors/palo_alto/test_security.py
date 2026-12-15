@@ -89,7 +89,7 @@ def test_pan_os_xml_rejects_dtd_and_entity_declarations_before_parsing():
     '<config><entry password="attribute-secret">untrusted</entry></config>',
 ])
 def test_xml_secret_scanner_redacts_nested_and_malformed_content(source):
-    from fwmigrate.extraction.sanitize import sanitize_raw_text
+    from fwmigrate.sanitization.secret_redaction import sanitize_raw_text
 
     safe = sanitize_raw_text(source)
     assert 'secret' not in safe
@@ -98,7 +98,7 @@ def test_xml_secret_scanner_redacts_nested_and_malformed_content(source):
 
 
 def test_xml_secret_scanner_handles_long_nested_and_repeated_delimiters():
-    from fwmigrate.extraction.sanitize import sanitize_raw_text
+    from fwmigrate.sanitization.secret_redaction import sanitize_raw_text
 
     source = '<config>' + '<container>' * 5_000 + '<password>long-secret' + ('</password>' * 2_000)
     safe = sanitize_raw_text(source)

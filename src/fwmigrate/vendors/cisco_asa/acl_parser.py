@@ -4,7 +4,7 @@ import ipaddress
 import re
 from typing import Any, Dict, List, Optional, Tuple
 
-from fwmigrate.extraction.sanitize import sanitize_raw_text
+from fwmigrate.sanitization.secret_redaction import sanitize_raw_text
 from fwmigrate.vendors.cisco_asa.model.acl import CiscoACLBinding, CiscoACLEndpoint, CiscoAccessRule
 from fwmigrate.vendors.cisco_asa.model.service import CiscoPortSpec
 from fwmigrate.vendors.cisco_asa.net_utils import normalize_ipv4_network

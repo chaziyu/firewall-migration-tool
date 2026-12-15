@@ -5,7 +5,7 @@ from __future__ import annotations
 from typing import List
 
 from fwmigrate.vendors.cisco_asa.model.vpn import CiscoCryptoMap, CiscoIKEPolicy, CiscoTrustpointRecord
-from fwmigrate.extraction.sanitize import sanitize_raw_text
+from fwmigrate.sanitization.secret_redaction import sanitize_raw_text
 from .. import _mark_explicit
 
 

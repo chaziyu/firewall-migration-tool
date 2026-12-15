@@ -6,7 +6,7 @@ from pathlib import Path
 from typing import Any
 
 from fwmigrate.extraction.models import ExtractionStatus
-from fwmigrate.extraction.sanitize import sanitize_raw_text
+from fwmigrate.sanitization.secret_redaction import sanitize_raw_text
 from ....source_reporting.excel_lifecycle import new_report_workbook, report_workbook, save_report_workbook
 from ....source_reporting.options import ExcelExportProfile
 from ....source_reporting.excel_style import append_report_row, finish_report_workbook, write_report_summary

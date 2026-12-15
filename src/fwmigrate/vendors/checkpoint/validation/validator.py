@@ -5,7 +5,7 @@ from __future__ import annotations
 from ipaddress import ip_network
 from typing import Any
 
-from fwmigrate.extraction.sanitize import REDACTED_PLACEHOLDER, is_sensitive_key, sanitize_raw_text
+from fwmigrate.sanitization.secret_redaction import REDACTED_PLACEHOLDER, is_sensitive_key, sanitize_raw_text
 
 from ..derived import CheckPointDerivedViews
 from ..model.common import CheckPointSourceObject

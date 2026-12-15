@@ -1,6 +1,6 @@
 """Optional real-browser walkthrough against built frontend + Flask (no device work).
 
-Run: python scripts/browser/migration_workflow.py --url http://127.0.0.1:5000
+Run: python -m scripts.browser.migration_workflow --url http://127.0.0.1:5000
 Requires Playwright and a Chromium binary; neither is a runtime dependency.
 """
 import argparse

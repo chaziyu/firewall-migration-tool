@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 from datetime import datetime, timezone
 
-from fwmigrate.extraction.sanitize import sanitize_source_attributes
+from fwmigrate.sanitization.secret_redaction import sanitize_source_attributes
 from fwmigrate.vendors.checkpoint.models import (
     CheckPointExportBundle,
     CollectionCompletenessRecord,

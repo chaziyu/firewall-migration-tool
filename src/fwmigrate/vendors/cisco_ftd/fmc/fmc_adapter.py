@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 
-from fwmigrate.extraction.sanitize import sanitize_source_attributes
+from fwmigrate.sanitization.secret_redaction import sanitize_source_attributes
 
 from ..ingestion.detector import FMC_BUNDLE_FORMAT, is_fmc_bundle_payload
 from ..model import CiscoFTDConfig

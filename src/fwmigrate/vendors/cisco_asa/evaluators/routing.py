@@ -8,7 +8,7 @@ from typing import Optional, Tuple
 from fwmigrate.vendors.cisco_asa.model.base import CiscoSourceRecord
 from fwmigrate.vendors.cisco_asa.model.routing import CiscoBGPAddressFamily, CiscoBGPNeighbor, CiscoBGPNetwork, CiscoBGPProcess, CiscoSLAMonitor, CiscoTrack, CiscoStaticRoute, CiscoRouteMap, CiscoRouteMapRule
 from fwmigrate.vendors.cisco_asa.net_utils import normalize_ipv4_network
-from fwmigrate.extraction.sanitize import sanitize_raw_text
+from fwmigrate.sanitization.secret_redaction import sanitize_raw_text
 from . import _mark_explicit
 
 

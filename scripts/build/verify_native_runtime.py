@@ -12,7 +12,8 @@ from pathlib import Path
 from types import ModuleType
 
 ROOT = Path(__file__).resolve().parents[2]
-sys.path.insert(0, str(ROOT))
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
 from scripts.build.build_native_exts import native_extension_modules
 
 
@@ -24,7 +25,7 @@ _REQUIRED_CALLABLES = {
         "search_single_file",
     ),
     "fwmigrate.source_reporting._fast_xlsx_native": ("serialize_row", "serialize_rows_batch", "serialize_readable_row"),
-    "fwmigrate.source_reporting._ip_native": (
+    "fwmigrate.analysis.objects._ip_native": (
         "parse_ipv4_range",
         "merge_intervals_u64",
         "intersect_intervals_u64",
@@ -46,7 +47,7 @@ _REQUIRED_CALLABLES = {
         "detect_cycles",
         "memory_usage_bytes",
     ),
-    "fwmigrate.extraction._sanitize_native": (
+    "fwmigrate.sanitization._sanitize_native": (
         "is_sensitive_key",
         "sanitize_xml_secret_text",
         "sanitize_raw_text",
@@ -75,6 +76,7 @@ _REQUIRED_CALLABLES = {
 }
 _FEATURES = {
     "fwmigrate.source_reporting._fast_xlsx_native": "excel_rows",
+    "fwmigrate.analysis.objects._reference_graph_native": "reference_graph",
     "fwmigrate.vendors.fortigate._fortigate_native": "fortigate_extraction",
 }
 

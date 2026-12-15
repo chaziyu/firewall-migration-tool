@@ -5,7 +5,7 @@ from __future__ import annotations
 import re
 from typing import Any, Dict, List
 
-from fwmigrate.extraction.sanitize import sanitize_raw_text
+from fwmigrate.sanitization.secret_redaction import sanitize_raw_text
 from fwmigrate.vendors.cisco_asa.acl_parser import parse_acl_binding, parse_acl_line
 from fwmigrate.vendors.cisco_asa.model.acl import CiscoACLRemark
 from fwmigrate.vendors.cisco_asa.model.zone import CiscoTrafficZone

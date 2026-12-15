@@ -6,7 +6,7 @@ import tempfile
 from dataclasses import asdict
 from datetime import datetime, timezone
 
-from fwmigrate.extraction.sanitize import sanitize_source_attributes
+from fwmigrate.sanitization.secret_redaction import sanitize_source_attributes
 
 from ...contracts import CollectedSource, CollectionError, CollectionStatus
 from .archive import process_export_archive

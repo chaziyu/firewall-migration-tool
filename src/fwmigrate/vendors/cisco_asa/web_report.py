@@ -5,11 +5,9 @@ from __future__ import annotations
 from collections import Counter, defaultdict
 from functools import lru_cache
 from typing import TYPE_CHECKING, Any
+from ...analysis.maintenance.lifecycle import evaluate_cisco_asa_lifecycle
 from ...source_reporting.address_presentation import project_address
-from ...source_reporting.lifecycle import (
-    build_cisco_asa_lifecycle_card,
-    evaluate_cisco_asa_lifecycle,
-)
+from ...source_reporting.lifecycle import build_cisco_asa_lifecycle_card
 from ...source_reporting.object_relationships import cisco_asa_address_references
 from .address_semantics import asa_object_id, classify_address
 from .presentation_schema import SOURCE_SECTIONS

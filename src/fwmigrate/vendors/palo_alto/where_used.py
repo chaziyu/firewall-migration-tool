@@ -7,7 +7,7 @@ from typing import Any
 
 from ...analysis.objects.ip_index import IPIntervalIndex
 from ...analysis.objects.reference_graph import ReferenceGraphIndex
-from ...source_reporting.ip_match import (
+from fwmigrate.analysis.objects.ip_match import (
     ParsedQuery,
     parse_where_used_query,
     query_matches_ip_text,

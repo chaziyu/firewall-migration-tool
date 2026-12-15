@@ -9,7 +9,7 @@ from typing import Iterable, Literal
 
 from fwmigrate.native_runtime import load_extension
 
-_ip_native = load_extension("fwmigrate.source_reporting._ip_native")
+_ip_native = load_extension("fwmigrate.analysis.objects._ip_native")
 
 QueryMode = Literal["ip", "cidr", "range", "name"]
 

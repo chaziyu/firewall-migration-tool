@@ -6,10 +6,9 @@ from dataclasses import dataclass
 from enum import Enum
 from ipaddress import IPv4Address, IPv6Address, ip_address, ip_network
 
-try:
-    from fwmigrate.source_reporting import _ip_native
-except ImportError:  # pragma: no cover
-    _ip_native = None
+from fwmigrate.native_runtime import load_extension
+
+_ip_native = load_extension("fwmigrate.analysis.objects._ip_native")
 
 
 class TriState(str, Enum):

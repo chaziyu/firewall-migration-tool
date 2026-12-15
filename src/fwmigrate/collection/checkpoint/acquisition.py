@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from fwmigrate.extraction.sanitize import sanitize_raw_text, sanitize_source_attributes
+from fwmigrate.sanitization.secret_redaction import sanitize_raw_text, sanitize_source_attributes
 from fwmigrate.vendors.checkpoint.gaia_commands import (
     GAIA_COMMAND_REGISTRY,
     is_gaia_command_supported,

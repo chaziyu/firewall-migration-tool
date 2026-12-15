@@ -7,10 +7,11 @@ import pytest
 pytestmark = [pytest.mark.native, pytest.mark.parity]
 
 from fwmigrate.analysis.objects import ip_match as ip_match_mod
-from fwmigrate.conversion.cisco_asa_to_palo_alto.semantics.address_space import AddressSpace, TriState
-from fwmigrate.extraction import _sanitize_native
+from fwmigrate.conversion.cisco_asa_to_fortigate.semantics import address_space as fg_address_space_mod
+from fwmigrate.conversion.cisco_asa_to_palo_alto.semantics import address_space as pa_address_space_mod
+from fwmigrate.sanitization import _sanitize_native
 from fwmigrate.sanitization import config_anonymizer as sanitizer_mod, secret_redaction as sanitize_mod
-from fwmigrate.source_reporting import _ip_native
+from fwmigrate.analysis.objects import _ip_native
 
 
 def test_native_extensions_loaded():
@@ -105,17 +106,53 @@ def test_parse_ipv4_range_parity(raw: str | None):
     assert ip_match_mod.parse_ipv4_range(raw) == ip_match_mod._py_parse_ipv4_range(raw)
 
 
-def test_interval_algebra_and_address_space_parity():
-    a = AddressSpace.from_cidr("10.0.0.0/23").union(AddressSpace.from_host("10.0.2.0"))
-    b = AddressSpace.from_range("10.0.0.100", "10.0.1.50")
-    assert a.overlaps(b) is TriState.TRUE
-    assert b.is_subset_of(a) is TriState.TRUE
-    diff = a.difference(b)
-    assert diff.contains_ip("10.0.0.99") is TriState.TRUE
-    assert diff.contains_ip("10.0.0.100") is TriState.FALSE
-    assert diff.contains_ip("10.0.1.51") is TriState.TRUE
+@pytest.mark.parametrize(
+    "address_space_mod",
+    [fg_address_space_mod, pa_address_space_mod],
+    ids=["cisco_asa_to_fortigate", "cisco_asa_to_palo_alto"],
+)
+def test_interval_algebra_and_address_space_parity(address_space_mod, monkeypatch):
+    assert address_space_mod._ip_native is not None
 
-    cuts = _ip_native.partition_intervals_u64(a.intervals, [b.intervals])
+    def _run_suite():
+        cls = address_space_mod.AddressSpace
+        a = cls.from_cidr("10.0.0.0/23").union(cls.from_host("10.0.2.0"))
+        adj = cls.from_cidr("10.0.3.0/24").union(cls.from_cidr("10.0.4.0/24"))
+        b = cls.from_range("10.0.0.100", "10.0.1.50")
+        disjoint = cls.from_cidr("192.168.1.0/24")
+        unk = cls.unknown("ipv4", "FQDN")
+        diff = a.difference(b)
+        inter = a.intersection(b)
+        return {
+            "union_cidrs": a.union(adj).to_cidrs(),
+            "inter_cidrs": inter.to_cidrs(),
+            "diff_cidrs": diff.to_cidrs(),
+            "overlap_true": a.overlaps(b),
+            "overlap_false": a.overlaps(disjoint),
+            "overlap_unknown": a.overlaps(unk),
+            "subset_true": b.is_subset_of(a),
+            "subset_false": a.is_subset_of(b),
+            "contains": (
+                diff.contains_ip("10.0.0.99"),
+                diff.contains_ip("10.0.0.100"),
+                diff.contains_ip("10.0.1.51"),
+            ),
+        }
+
+    native_result = _run_suite()
+    assert native_result["overlap_true"] is address_space_mod.TriState.TRUE
+    assert native_result["overlap_false"] is address_space_mod.TriState.FALSE
+    assert native_result["overlap_unknown"] is address_space_mod.TriState.UNKNOWN
+    assert native_result["subset_true"] is address_space_mod.TriState.TRUE
+    assert native_result["subset_false"] is address_space_mod.TriState.FALSE
+
+    monkeypatch.setattr(address_space_mod, "_ip_native", None)
+    py_result = _run_suite()
+    assert native_result == py_result
+
+    sample = address_space_mod.AddressSpace.from_cidr("10.0.0.0/23")
+    sub = address_space_mod.AddressSpace.from_range("10.0.0.100", "10.0.1.50")
+    cuts = _ip_native.partition_intervals_u64(sample.intervals, [sub.intervals])
     assert len(cuts) == 3
     assert _ip_native.intervals_overlap_u64([(10, 20)], [(21, 30)]) is False
     assert _ip_native.intervals_overlap_u64([(10, 20)], [(20, 30)]) is True
@@ -162,21 +199,33 @@ end
   </entry></vsys></entry></devices>
 </config>
 """
+    asa_cfg = """ASA Version 9.16(4)
+hostname prod-asa-01
+domain-name corp.acme-corp.com
+enable password SuperSecret! encrypted
+username alice password UserPass! privilege 15
+! branch remark
+interface GigabitEthernet0/0
+ nameif outside
+ ip address 52.10.20.40 255.255.255.248
+object network Web_VIP
+ host 45.12.34.50
+"""
     opts = sanitizer_mod.SanitizeOptions(mode="full_anonymize", shift_private_ips=True, custom_keywords=("acme-corp",))
+    assert sanitizer_mod._sanitize_native is not None
 
     native_fg = sanitizer_mod.sanitize_config(fg_cfg, options=opts, vendor="fortigate")
     native_pa = sanitizer_mod.sanitize_config(pa_cfg, options=opts, vendor="palo_alto")
+    native_asa = sanitizer_mod.sanitize_config(asa_cfg, options=opts, vendor="cisco_asa")
 
     monkeypatch.setattr(sanitizer_mod, "_sanitize_native", None)
     monkeypatch.setattr(sanitize_mod, "_sanitize_native", None)
 
     py_fg = sanitizer_mod.sanitize_config(fg_cfg, options=opts, vendor="fortigate")
     py_pa = sanitizer_mod.sanitize_config(pa_cfg, options=opts, vendor="palo_alto")
+    py_asa = sanitizer_mod.sanitize_config(asa_cfg, options=opts, vendor="cisco_asa")
 
-    assert native_fg.sanitized_text == py_fg.sanitized_text
-    assert native_fg.counts == py_fg.counts
-    assert native_fg.mapping == py_fg.mapping
-
-    assert native_pa.sanitized_text == py_pa.sanitized_text
-    assert native_pa.counts == py_pa.counts
-    assert native_pa.mapping == py_pa.mapping
+    for native_res, py_res in ((native_fg, py_fg), (native_pa, py_pa), (native_asa, py_asa)):
+        assert native_res.sanitized_text == py_res.sanitized_text
+        assert native_res.counts == py_res.counts
+        assert native_res.mapping == py_res.mapping
