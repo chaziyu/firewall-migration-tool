@@ -583,47 +583,32 @@ bool HandleCellObject(
     return AppendScalarCell(out, col_idx, row_str, s_attr, val);
 }
 
-PyObject* PySerializeRow(PyObject* /*self*/, PyObject* args) {
-    Py_ssize_t row_num = 0;
-    const char* row_open_ptr = nullptr;
-    Py_ssize_t row_open_len = 0;
-    PyObject* values_obj = nullptr;
-    PyObject* fast_cell_type = nullptr;
-    PyObject* register_cell_fn = nullptr;
-    PyObject* hyperlinks_list = nullptr;
-
-    if (!PyArg_ParseTuple(
-            args,
-            "ns#OOOO",
-            &row_num,
-            &row_open_ptr,
-            &row_open_len,
-            &values_obj,
-            &fast_cell_type,
-            &register_cell_fn,
-            &hyperlinks_list)) {
-        return nullptr;
-    }
-
+bool AppendRowXml(
+    std::string& out,
+    Py_ssize_t row_num,
+    std::string_view row_open,
+    PyObject* values_obj,
+    PyObject* fast_cell_type,
+    PyObject* register_cell_fn,
+    PyObject* hyperlinks_list
+) {
     char row_buf[32];
     auto [row_end, ec] = std::to_chars(row_buf, row_buf + sizeof(row_buf), static_cast<long long>(row_num));
     if (ec != std::errc{}) {
         PyErr_SetString(PyExc_ValueError, "invalid row number");
-        return nullptr;
+        return false;
     }
     std::string_view row_str(row_buf, static_cast<size_t>(row_end - row_buf));
 
     PyObject* seq = PySequence_Fast(values_obj, "row values must be iterable");
     if (!seq) {
-        return nullptr;
+        return false;
     }
 
     const Py_ssize_t n_cols = PySequence_Fast_GET_SIZE(seq);
     PyObject** items = PySequence_Fast_ITEMS(seq);
 
-    std::string out;
-    out.reserve(static_cast<size_t>(row_open_len) + static_cast<size_t>(n_cols) * 48 + 8);
-    out.append(row_open_ptr, static_cast<size_t>(row_open_len));
+    out.append(row_open);
 
     for (Py_ssize_t i = 0; i < n_cols; ++i) {
         PyObject* item = items[i];
@@ -637,7 +622,7 @@ PyObject* PySerializeRow(PyObject* /*self*/, PyObject* args) {
             itype == &PyBool_Type || itype == &PyFloat_Type) {
             if (!AppendScalarCell(out, col_idx, row_str, std::string_view{}, item)) {
                 Py_DECREF(seq);
-                return nullptr;
+                return false;
             }
             continue;
         }
@@ -648,12 +633,12 @@ PyObject* PySerializeRow(PyObject* /*self*/, PyObject* args) {
             val = PyObject_GetAttr(item, kAttrValue);
             if (!val) {
                 Py_DECREF(seq);
-                return nullptr;
+                return false;
             }
         } else {
             if (!GetOptionalAttr(item, kAttrValue, &val)) {
                 Py_DECREF(seq);
-                return nullptr;
+                return false;
             }
         }
 
@@ -663,19 +648,130 @@ PyObject* PySerializeRow(PyObject* /*self*/, PyObject* args) {
             Py_DECREF(val);
             if (!ok) {
                 Py_DECREF(seq);
-                return nullptr;
+                return false;
             }
             continue;
         }
 
         if (!AppendScalarCell(out, col_idx, row_str, std::string_view{}, item)) {
             Py_DECREF(seq);
-            return nullptr;
+            return false;
         }
     }
     Py_DECREF(seq);
 
     out.append("</row>");
+    return true;
+}
+
+PyObject* PySerializeRow(PyObject* /*self*/, PyObject* args) {
+    Py_ssize_t row_num = 0;
+    const char* row_open_ptr = nullptr;
+    Py_ssize_t row_open_len = 0;
+    PyObject* values_obj = nullptr;
+    PyObject* fast_cell_type = nullptr;
+    PyObject* register_cell_fn = nullptr;
+    PyObject* hyperlinks_list = nullptr;
+    if (!PyArg_ParseTuple(
+            args,
+            "ns#OOOO",
+            &row_num,
+            &row_open_ptr,
+            &row_open_len,
+            &values_obj,
+            &fast_cell_type,
+            &register_cell_fn,
+            &hyperlinks_list)) {
+        return nullptr;
+    }
+
+    std::string out;
+    out.reserve(static_cast<size_t>(row_open_len) + 256);
+    if (!AppendRowXml(
+            out,
+            row_num,
+            std::string_view(row_open_ptr, static_cast<size_t>(row_open_len)),
+            values_obj,
+            fast_cell_type,
+            register_cell_fn,
+            hyperlinks_list)) {
+        return nullptr;
+    }
+    return PyBytes_FromStringAndSize(out.data(), static_cast<Py_ssize_t>(out.size()));
+}
+
+PyObject* PySerializeRowsBatch(PyObject* /*self*/, PyObject* args) {
+    PyObject* batch_obj = nullptr;
+    PyObject* fast_cell_type = nullptr;
+    PyObject* register_cell_fn = nullptr;
+    PyObject* hyperlinks_list = nullptr;
+    if (!PyArg_ParseTuple(
+            args,
+            "OOOO",
+            &batch_obj,
+            &fast_cell_type,
+            &register_cell_fn,
+            &hyperlinks_list)) {
+        return nullptr;
+    }
+
+    PyObject* batch_seq = PySequence_Fast(batch_obj, "batch must be a sequence of (row_num, row_open, values)");
+    if (!batch_seq) {
+        return nullptr;
+    }
+    const Py_ssize_t n_rows = PySequence_Fast_GET_SIZE(batch_seq);
+    PyObject** row_items = PySequence_Fast_ITEMS(batch_seq);
+
+    std::string out;
+    out.reserve(static_cast<size_t>(n_rows) * 512 + 64);
+
+    for (Py_ssize_t r = 0; r < n_rows; ++r) {
+        PyObject* entry = PySequence_Fast(row_items[r], "row entry must be (row_num, row_open, values)");
+        if (!entry) {
+            Py_DECREF(batch_seq);
+            return nullptr;
+        }
+        if (PySequence_Fast_GET_SIZE(entry) != 3) {
+            Py_DECREF(entry);
+            Py_DECREF(batch_seq);
+            PyErr_SetString(PyExc_ValueError, "row entry must have 3 elements");
+            return nullptr;
+        }
+        PyObject** fields = PySequence_Fast_ITEMS(entry);
+        const Py_ssize_t row_num = PyLong_AsSsize_t(fields[0]);
+        if (row_num == -1 && PyErr_Occurred()) {
+            Py_DECREF(entry);
+            Py_DECREF(batch_seq);
+            return nullptr;
+        }
+        if (!PyUnicode_Check(fields[1])) {
+            Py_DECREF(entry);
+            Py_DECREF(batch_seq);
+            PyErr_SetString(PyExc_TypeError, "row_open must be str");
+            return nullptr;
+        }
+        Py_ssize_t row_open_len = 0;
+        const char* row_open_ptr = PyUnicode_AsUTF8AndSize(fields[1], &row_open_len);
+        if (!row_open_ptr) {
+            Py_DECREF(entry);
+            Py_DECREF(batch_seq);
+            return nullptr;
+        }
+        const bool ok = AppendRowXml(
+            out,
+            row_num,
+            std::string_view(row_open_ptr, static_cast<size_t>(row_open_len)),
+            fields[2],
+            fast_cell_type,
+            register_cell_fn,
+            hyperlinks_list);
+        Py_DECREF(entry);
+        if (!ok) {
+            Py_DECREF(batch_seq);
+            return nullptr;
+        }
+    }
+    Py_DECREF(batch_seq);
     return PyBytes_FromStringAndSize(out.data(), static_cast<Py_ssize_t>(out.size()));
 }
 
@@ -932,6 +1028,7 @@ PyObject* PySerializeReadableRow(PyObject* /*self*/, PyObject* args) {
 
 PyMethodDef kMethods[] = {
     {"serialize_row", PySerializeRow, METH_VARARGS, "Serialize a worksheet row into UTF-8 OOXML bytes."},
+    {"serialize_rows_batch", PySerializeRowsBatch, METH_VARARGS, "Serialize a bounded batch of worksheet rows into UTF-8 OOXML bytes."},
     {"serialize_readable_row", PySerializeReadableRow, METH_VARARGS, "Sanitize, wrap, and serialize a worksheet row into UTF-8 OOXML bytes."},
     {nullptr, nullptr, 0, nullptr},
 };

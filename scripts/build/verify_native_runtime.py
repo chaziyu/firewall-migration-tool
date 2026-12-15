@@ -23,7 +23,7 @@ _REQUIRED_CALLABLES = {
         "index_preview_offsets",
         "search_single_file",
     ),
-    "fwmigrate.source_reporting._fast_xlsx_native": ("serialize_row", "serialize_readable_row"),
+    "fwmigrate.source_reporting._fast_xlsx_native": ("serialize_row", "serialize_rows_batch", "serialize_readable_row"),
     "fwmigrate.source_reporting._ip_native": (
         "parse_ipv4_range",
         "merge_intervals_u64",
