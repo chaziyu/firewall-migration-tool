@@ -37,6 +37,13 @@ def _enabled(feature: str | None) -> bool:
     raise ValueError(f"{env_name} must be a boolean value")
 
 
+def feature_enabled(feature: str) -> bool:
+    """Return whether an optional native capability is enabled by configuration."""
+    if feature not in _FEATURE_ENV:
+        raise ValueError(f"Unknown native feature: {feature}")
+    return _enabled(feature)
+
+
 def load_extension(module_name: str, *, feature: str | None = None) -> ModuleType | None:
     """Load one extension, falling back only for disabled or unavailable modules."""
     mode = _mode()
@@ -71,4 +78,4 @@ def native_status() -> dict[str, dict[str, object]]:
     return {name: dict(value) for name, value in _STATUS.items()}
 
 
-__all__ = ["load_extension", "native_status"]
+__all__ = ["feature_enabled", "load_extension", "native_status"]
