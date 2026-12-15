@@ -62,6 +62,7 @@ _EXTENSIONS: tuple[tuple[str, tuple[Path, ...]], ...] = (
     ("_tsf_native", (ROOT / "src/fwmigrate/tsf/_tsf_native.cpp",)),
     ("_fast_xlsx_native", (ROOT / "src/fwmigrate/source_reporting/_fast_xlsx_native.cpp",)),
     ("_ip_native", (ROOT / "src/fwmigrate/source_reporting/_ip_native.cpp",)),
+    ("_reference_graph_native", (ROOT / "src/fwmigrate/analysis/objects/_reference_graph_native.cpp",)),
     ("_sanitize_native", (ROOT / "src/fwmigrate/extraction/_sanitize_native.cpp",)),
     ("_fortigate_native", (ROOT / "src/fwmigrate/vendors/fortigate/_fortigate_native.cpp",)),
     ("_juniper_native", (ROOT / "src/fwmigrate/vendors/juniper_srx/_juniper_native.cpp",)),

@@ -32,6 +32,14 @@ _REQUIRED_CALLABLES = {
         "intervals_overlap_u64",
         "partition_intervals_u64",
     ),
+    "fwmigrate.analysis.objects._reference_graph_native": (
+        "build_graph",
+        "get_references",
+        "get_reverse_references",
+        "get_dependencies",
+        "detect_cycles",
+        "memory_usage_bytes",
+    ),
     "fwmigrate.extraction._sanitize_native": (
         "is_sensitive_key",
         "sanitize_xml_secret_text",

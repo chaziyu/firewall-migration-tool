@@ -11,6 +11,7 @@ _FEATURE_ENV = {
     "palo_alto_extraction": "FWMIGRATE_NATIVE_PAN_EXTRACTION",
     "excel_rows": "FWMIGRATE_NATIVE_EXCEL_ROWS",
     "excel_batch": "FWMIGRATE_NATIVE_EXCEL_BATCH",
+    "reference_graph": "FWMIGRATE_NATIVE_REFERENCE_GRAPH",
 }
 _STATUS: dict[str, dict[str, object]] = {}
 

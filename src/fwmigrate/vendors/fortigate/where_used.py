@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections import defaultdict
 from typing import Any
 
+from ...analysis.objects.reference_graph import ReferenceGraphIndex, WeakConfigGraphCache
 from ...source_reporting.ip_match import (
     ParsedQuery,
     parse_where_used_query,
@@ -17,6 +18,39 @@ from .model.source import FGConfig
 
 def _vdom_of(item: Any) -> str:
     return getattr(item, "vdom", None) or "root"
+
+
+_GRAPH_CACHE = WeakConfigGraphCache()
+
+
+def _node_key(vdom: str, name: str) -> str:
+    return f"{vdom}\x00{name}"
+
+
+def _parse_node_key(node_id: str) -> tuple[str, str]:
+    vdom, _, name = node_id.partition("\x00")
+    return vdom, name
+
+
+def _get_group_graph(config: FGConfig) -> ReferenceGraphIndex:
+    def _build() -> ReferenceGraphIndex:
+        nodes: list[tuple[str, str, str, str, bool]] = []
+        edges: list[tuple[str, str, str, str, str]] = []
+        for grp in config.address_groups:
+            vdom = _vdom_of(grp)
+            src_id = _node_key(vdom, grp.name)
+            nodes.append((src_id, vdom, "address_group", grp.name, True))
+            for member in grp.members or ():
+                edges.append((src_id, _node_key(vdom, member), "addrgrp_member", "members", "resolved"))
+        for vgrp in config.vip_groups:
+            vdom = _vdom_of(vgrp)
+            src_id = _node_key(vdom, vgrp.name)
+            nodes.append((src_id, vdom, "vip_group", vgrp.name, True))
+            for member in vgrp.members:
+                edges.append((src_id, _node_key(vdom, member), "vipgrp_member", "members", "resolved"))
+        return ReferenceGraphIndex.build(nodes, edges)
+
+    return _GRAPH_CACHE.get_or_build(config, _build)
 
 
 def _add_match(bucket: dict[str, dict[str, str]], vdom: str, name: str | None, reason: str) -> None:
@@ -127,6 +161,7 @@ def search_fortigate_where_used(config: FGConfig, query_text: str) -> dict[str, 
             _add_match(matched_by_vdom, vdom, pool.name, reason_text)
 
     # 2. Recursive upward expansion through address groups and VIP groups (cycle-safe)
+    group_graph = _get_group_graph(config)
     group_reasons: dict[tuple[str, str], list[str]] = defaultdict(list)
     for grp in config.address_groups:
         vdom = _vdom_of(grp)
@@ -134,20 +169,40 @@ def search_fortigate_where_used(config: FGConfig, query_text: str) -> dict[str, 
             group_reasons[(vdom, grp.name)].append(r)
             _add_match(matched_by_vdom, vdom, grp.name, r)
 
-    changed = True
-    while changed:
-        changed = False
-        for grp in config.address_groups:
-            vdom = _vdom_of(grp)
-            vdom_matches = matched_by_vdom[vdom]
-            for member in grp.members or ():
-                if member in vdom_matches:
-                    msg = f"contains member '{member}' ({vdom_matches[member]})"
-                    if msg not in group_reasons[(vdom, grp.name)]:
-                        group_reasons[(vdom, grp.name)].append(msg)
-                    if grp.name not in vdom_matches:
-                        vdom_matches[grp.name] = msg
-                        changed = True
+    seed_ids = [
+        _node_key(vdom, name)
+        for vdom, names in matched_by_vdom.items()
+        for name in names
+    ]
+    if seed_ids:
+        deps_per_seed = group_graph.get_dependencies(
+            seed_ids,
+            direction="reverse",
+            edge_types=("addrgrp_member",),
+        )
+        reachable_addr_groups: set[tuple[str, str]] = set()
+        for deps in deps_per_seed:
+            for dep_id in deps:
+                reachable_addr_groups.add(_parse_node_key(dep_id))
+        if reachable_addr_groups:
+            candidate_groups = [
+                grp for grp in config.address_groups
+                if (_vdom_of(grp), grp.name) in reachable_addr_groups
+            ]
+            changed = True
+            while changed:
+                changed = False
+                for grp in candidate_groups:
+                    vdom = _vdom_of(grp)
+                    vdom_matches = matched_by_vdom[vdom]
+                    for member in grp.members or ():
+                        if member in vdom_matches:
+                            msg = f"contains member '{member}' ({vdom_matches[member]})"
+                            if msg not in group_reasons[(vdom, grp.name)]:
+                                group_reasons[(vdom, grp.name)].append(msg)
+                            if grp.name not in vdom_matches:
+                                vdom_matches[grp.name] = msg
+                                changed = True
 
     vip_group_reasons: dict[tuple[str, str], list[str]] = defaultdict(list)
     for vgrp in config.vip_groups:
@@ -156,20 +211,40 @@ def search_fortigate_where_used(config: FGConfig, query_text: str) -> dict[str, 
             vip_group_reasons[(vdom, vgrp.name)].append(r)
             _add_match(matched_by_vdom, vdom, vgrp.name, r)
 
-    changed = True
-    while changed:
-        changed = False
-        for vgrp in config.vip_groups:
-            vdom = _vdom_of(vgrp)
-            vdom_matches = matched_by_vdom[vdom]
-            for member in vgrp.members:
-                if member in vdom_matches:
-                    msg = f"contains VIP '{member}' ({vdom_matches[member]})"
-                    if msg not in vip_group_reasons[(vdom, vgrp.name)]:
-                        vip_group_reasons[(vdom, vgrp.name)].append(msg)
-                    if vgrp.name not in vdom_matches:
-                        vdom_matches[vgrp.name] = msg
-                        changed = True
+    vip_seed_ids = [
+        _node_key(vdom, name)
+        for vdom, names in matched_by_vdom.items()
+        for name in names
+    ]
+    if vip_seed_ids:
+        vip_deps_per_seed = group_graph.get_dependencies(
+            vip_seed_ids,
+            direction="reverse",
+            edge_types=("vipgrp_member",),
+        )
+        reachable_vip_groups: set[tuple[str, str]] = set()
+        for deps in vip_deps_per_seed:
+            for dep_id in deps:
+                reachable_vip_groups.add(_parse_node_key(dep_id))
+        if reachable_vip_groups:
+            candidate_vgrps = [
+                vgrp for vgrp in config.vip_groups
+                if (_vdom_of(vgrp), vgrp.name) in reachable_vip_groups
+            ]
+            changed = True
+            while changed:
+                changed = False
+                for vgrp in candidate_vgrps:
+                    vdom = _vdom_of(vgrp)
+                    vdom_matches = matched_by_vdom[vdom]
+                    for member in vgrp.members:
+                        if member in vdom_matches:
+                            msg = f"contains VIP '{member}' ({vdom_matches[member]})"
+                            if msg not in vip_group_reasons[(vdom, vgrp.name)]:
+                                vip_group_reasons[(vdom, vgrp.name)].append(msg)
+                            if vgrp.name not in vdom_matches:
+                                vdom_matches[vgrp.name] = msg
+                                changed = True
 
     # Also match VIPs referencing matched address objects via extaddr / mapped_addr
     for vip in config.vips:
