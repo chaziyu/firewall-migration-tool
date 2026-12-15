@@ -4,9 +4,6 @@
 #ifndef AppVersion
   #error AppVersion must be supplied by the desktop build
 #endif
-#ifndef FastCompression
-  #define FastCompression "0"
-#endif
 #ifndef StageDir
   #define StageDir "..\..\installer\dist\FirewallMigrationTool"
 #endif
@@ -71,13 +68,8 @@ OutputBaseFilename=FirewallMigrationTool-Setup-{#AppVersion}
 #endif
 SetupIconFile=..\..\scripts\assets\app.ico
 UninstallDisplayIcon={app}\{#AppExeName}
-#if Str(FastCompression) == "1"
 Compression=lzma2/fast
 SolidCompression=no
-#else
-Compression=lzma2/ultra64
-SolidCompression=yes
-#endif
 WizardStyle=modern
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible

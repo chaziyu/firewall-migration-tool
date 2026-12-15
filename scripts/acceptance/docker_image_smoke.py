@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import argparse
 import http.cookiejar
 import io
 import json
@@ -42,7 +43,7 @@ def _request(url: str, *, method: str = "GET", data: bytes | None = None, header
         return response
 
 
-def _assert_startup_rejects_missing_extension() -> None:
+def _assert_startup_rejects_missing_extension(image: str) -> None:
     command = (
         "set -u; "
         "ext=$(find /opt/fwmigrate/lib/python3.14/site-packages/fwmigrate/tsf -name '_tsf_native*.so' -print -quit); "
@@ -52,18 +53,25 @@ def _assert_startup_rejects_missing_extension() -> None:
         "cat /tmp/native-check.log; python -c \"assert 'Native runtime verification failed' in open('/tmp/native-check.log').read()\" "
         "&& test $status -ne 0"
     )
-    result = _docker("run", "--rm", "--user", "0:0", "--entrypoint", "sh", IMAGE, "-c", command, check=False)
+    result = _docker("run", "--rm", "--user", "0:0", "--entrypoint", "sh", image, "-c", command, check=False)
     if result.returncode:
         raise RuntimeError(f"Missing-extension startup check failed: {result.stdout}{result.stderr}")
 
 
-def main() -> int:
-    _docker("build", "--platform=linux/amd64", "--tag", IMAGE, ".")
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--image", default=IMAGE, help="Docker image tag to build and/or verify.")
+    parser.add_argument("--skip-build", action="store_true", help="Exercise an already-built image without running docker build.")
+    args = parser.parse_args(argv)
+    image = args.image
+
+    if not args.skip_build:
+        _docker("build", "--platform=linux/amd64", "--tag", image, ".")
     _docker(
-        "run", "--rm", "--entrypoint", "python", IMAGE, "-c",
+        "run", "--rm", "--entrypoint", "python", image, "-c",
         "from importlib.resources import files; p=files('fwmigrate').joinpath('source_reporting','lifecycle_data'); assert any(item.name.endswith('.json') for item in p.iterdir())",
     )
-    _assert_startup_rejects_missing_extension()
+    _assert_startup_rejects_missing_extension(image)
 
     with socket.socket() as sock:
         sock.bind(("127.0.0.1", 0))
@@ -78,7 +86,7 @@ def main() -> int:
         "--env", "FWMIGRATE_TRUSTED_PROXY_FOR=1",
         "--env", "FWMIGRATE_TRUSTED_PROXY_PROTO=1",
         "--env", "RENDER_EXTERNAL_HOSTNAME=firewall-migration-tool.onrender.com",
-        IMAGE,
+        image,
     )
     base = f"http://127.0.0.1:{host_port}"
     try:

@@ -132,6 +132,22 @@ def extract_hidden_imports(module_name: str, source_path: Path) -> set[str]:
     return imports
 
 
+def _compiler_identity() -> str:
+    if os.name == "nt":
+        cl = shutil.which("cl.exe")
+        if cl:
+            proc = subprocess.run([cl, "/Bv"], capture_output=True, text=True, check=False)
+            lines = (proc.stdout + proc.stderr).strip().splitlines()
+            return f"{Path(cl).resolve()}:{lines[0] if lines else 'unknown'}"
+        return "msvc-latest"
+    cxx = shutil.which("c++") or shutil.which("g++") or shutil.which("clang++")
+    if cxx:
+        proc = subprocess.run([cxx, "--version"], capture_output=True, text=True, check=False)
+        lines = (proc.stdout + proc.stderr).strip().splitlines()
+        return f"{Path(cxx).resolve()}:{lines[0] if lines else 'unknown'}"
+    return "compiler-unknown"
+
+
 def module_fingerprint(module_name: str, source_path: Path) -> str:
     """Fingerprint every input that can change a compiled module's ABI or code."""
     digest = hashlib.sha256()
@@ -139,7 +155,9 @@ def module_fingerprint(module_name: str, source_path: Path) -> str:
         ("module", module_name),
         ("python", sys.version),
         ("implementation", sys.implementation.cache_tag or ""),
+        ("platform", sysconfig.get_platform()),
         ("extension_suffix", _ext_suffix()),
+        ("compiler", _compiler_identity()),
         ("nuitka_options", "--module --msvc=latest --lto=no"),
     ):
         digest.update(label.encode("utf-8"))

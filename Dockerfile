@@ -13,10 +13,11 @@ RUN apt-get update \
     && apt-get install -y --no-install-recommends g++ \
     && rm -rf /var/lib/apt/lists/*
 COPY pyproject.toml README.md ./
+RUN python -c "import subprocess, sys, tomllib; deps = tomllib.loads(open('pyproject.toml', 'rb').read())['project']['dependencies']; subprocess.check_call([sys.executable, '-m', 'pip', 'install', '--no-cache-dir', '--prefix=/opt/fwmigrate', *deps])"
 COPY gunicorn.conf.py ./gunicorn.conf.py
 COPY src/fwmigrate/ ./src/fwmigrate/
 COPY scripts/build/ ./scripts/build/
-RUN python -m pip install --no-cache-dir --prefix=/opt/fwmigrate . \
+RUN python -m pip install --no-cache-dir --no-deps --prefix=/opt/fwmigrate . \
     && SITE_PACKAGES="$(python -c "import sysconfig; print(sysconfig.get_path('purelib', vars={'base': '/opt/fwmigrate', 'platbase': '/opt/fwmigrate'}))")" \
     && python scripts/build/build_native_exts.py --output-root "$SITE_PACKAGES/fwmigrate" \
     && python scripts/build/verify_native_runtime.py --install-root "$SITE_PACKAGES"

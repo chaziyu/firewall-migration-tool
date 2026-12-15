@@ -6,18 +6,24 @@ cd /d "%ROOT%"
 set "MODE=%~1"
 if "%MODE%"=="" set "MODE=fast"
 
-if /i not "%MODE%"=="fast" if /i not "%MODE%"=="release" (
-    echo Usage: "%~nx0" [fast^|release]
-    echo   fast     Incremental Nuitka-hotspots + PyInstaller + WebView2 build with fast installer compression ^(default^)
-    echo   release  Clean Nuitka-hotspots + full dependency/frontend sync + ultra64 installer compression
+if /i not "%MODE%"=="fast" if /i not "%MODE%"=="production" if /i not "%MODE%"=="release" (
+    echo Usage: "%~nx0" [fast^|production^|release]
+    echo   fast        Incremental Nuitka-hotspots + PyInstaller + WebView2 build ^(default^)
+    echo   production  Cached production distribution build with required validation
+    echo   release     Clean production rebuild ^(refreshes deps, frontend, C++, and Nuitka^)
     exit /b 1
 )
 
-set "FAST_COMPRESSION=1"
 set "NUITKA_CLEAN_FLAG="
 set "NATIVE_FORCE_FLAG="
+set "USE_BUILD_CACHE=1"
+set "PROD_VALIDATION=0"
+if /i "%MODE%"=="production" (
+    set "PROD_VALIDATION=1"
+)
 if /i "%MODE%"=="release" (
-    set "FAST_COMPRESSION=0"
+    set "USE_BUILD_CACHE=0"
+    set "PROD_VALIDATION=1"
     set "NUITKA_CLEAN_FLAG=--clean"
     set "NATIVE_FORCE_FLAG=--force"
 )
@@ -91,10 +97,10 @@ echo Creating .venv with Python 3.14...
 if errorlevel 1 goto :failed
 
 :python_ready
-if /i "%MODE%"=="fast" (
+if "%USE_BUILD_CACHE%"=="1" (
     "%PYTHON%" scripts\build\desktop_build_state.py dependencies-check --state "%INSTALLER_BUILD%\dependencies.fingerprint"
     if not errorlevel 1 (
-        echo Skipping Python dependency install in fast mode ^(fingerprint matches^).
+        echo Skipping Python dependency install in %MODE% mode ^(fingerprint matches^).
         goto :deps_ready
     )
 )
@@ -115,10 +121,10 @@ if not defined APP_VERSION goto :failed
 "%PYTHON%" -c "from importlib.metadata import version; v = version('firewall-migration-tool'); raise SystemExit(0 if v == '%APP_VERSION%' else f'Package metadata version {v} does not match installer version %APP_VERSION%.')"
 if errorlevel 1 goto :failed
 
-if /i "%MODE%"=="fast" (
+if "%USE_BUILD_CACHE%"=="1" (
     "%PYTHON%" scripts\build\desktop_build_state.py check --state "%INSTALLER_BUILD%\frontend.fingerprint"
     if not errorlevel 1 (
-        echo Skipping frontend build in fast mode ^(fingerprint matches^).
+        echo Skipping frontend build in %MODE% mode ^(fingerprint matches^).
         goto :frontend_ready
     )
 )
@@ -264,12 +270,27 @@ if defined FWMIGRATE_SIGNING_CERT_PATH (
     signtool.exe sign /f "%FWMIGRATE_SIGNING_CERT_PATH%" /p "%FWMIGRATE_SIGNING_CERT_PASSWORD%" /fd SHA256 /tr http://timestamp.digicert.com /td SHA256 "%STAGE_DIR%\FirewallMigrationToolUpdater.exe"
     if errorlevel 1 goto :failed
 )
-echo Building Windows installer ^(FastCompression=%FAST_COMPRESSION%^)...
+echo Building Windows installer ^(Compression=lzma2/fast^)...
 "%PYTHON%" scripts\desktop_version.py --verify "%STAGE_DIR%\FirewallMigrationTool.exe"
 if errorlevel 1 goto :failed
 
-"%ISCC%" /DAppVersion=%APP_VERSION% /DFastCompression=%FAST_COMPRESSION% %ACCEPTANCE_INNO_DEFINE% /DStageDir="%STAGE_DIR%" /DOutputDirPath="%INSTALLER_ROOT%" "%ROOT%\scripts\installer\FirewallMigrationTool.iss"
+if "%PROD_VALIDATION%"=="1" (
+    if /i not "%FWMIGRATE_ACCEPTANCE_BUILD%"=="1" (
+        del /q "%INSTALLER_ROOT%\FirewallMigrationTool-Setup-*.exe" 2>nul
+        del /q "%INSTALLER_ROOT%\SHA256SUMS.txt" 2>nul
+        del /q "%INSTALLER_ROOT%\SHA256SUMS.txt.sig" 2>nul
+    )
+)
+
+"%ISCC%" /DAppVersion=%APP_VERSION% %ACCEPTANCE_INNO_DEFINE% /DStageDir="%STAGE_DIR%" /DOutputDirPath="%INSTALLER_ROOT%" "%ROOT%\scripts\installer\FirewallMigrationTool.iss"
 if errorlevel 1 goto :failed
+
+if "%PROD_VALIDATION%"=="1" (
+    if /i not "%FWMIGRATE_ACCEPTANCE_BUILD%"=="1" (
+        "%PYTHON%" scripts\release\check_version.py --tag "v%APP_VERSION%" --installer "%INSTALLER_ROOT%\%INSTALLER_BASE%-%APP_VERSION%.exe"
+        if errorlevel 1 goto :failed
+    )
+)
 
 echo.
 echo Installer build complete: "%INSTALLER_ROOT%\%INSTALLER_BASE%-%APP_VERSION%.exe"

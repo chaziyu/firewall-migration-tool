@@ -55,12 +55,16 @@ def test_acceptance_build_isolates_shortcuts_native_state_and_build_outputs() ->
     assert 'FWMIGRATE_ACCEPTANCE_BUILD' in pipeline and 'installer\\acceptance-build' in pipeline
 
 
-def test_canonical_desktop_entrypoint_uses_two_hybrid_build_modes() -> None:
+def test_canonical_desktop_entrypoint_uses_three_hybrid_build_modes() -> None:
     entrypoint = (INSTALLER_SCRIPT.parents[2] / "Build Desktop App.bat").read_text(encoding="utf-8")
     root = INSTALLER_SCRIPT.parents[2]
     pipeline = (root / "scripts/build/desktop-pipeline.cmd").read_text(encoding="utf-8")
+    iss = INSTALLER_SCRIPT.read_text(encoding="utf-8")
     assert "desktop.ps1" in entrypoint
-    assert "fast" in pipeline and "release" in pipeline
+    assert "fast" in pipeline and "production" in pipeline and "release" in pipeline
+    assert "Compression=lzma2/fast" in iss
+    assert "FastCompression" not in iss and "FastCompression" not in pipeline
+    assert "ultra64" not in iss
     assert "--run-pyinstaller" in pipeline
     assert "native_launcher_sources.rsp" in pipeline
     assert "native_updater_sources.rsp" in pipeline

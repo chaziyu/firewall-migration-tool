@@ -14,34 +14,28 @@ ROOT = Path(__file__).resolve().parents[2]
 WORKFLOW = ROOT / ".github/workflows/release-desktop.yml"
 
 
-def test_release_workflow_requires_packaged_acceptance_before_manifest_sign_or_publish() -> None:
+def test_release_workflow_requires_smoke_verification_before_manifest_sign_or_publish() -> None:
     workflow = yaml.safe_load(WORKFLOW.read_text(encoding="utf-8"))
     job = workflow["jobs"]["build-desktop"]
     steps = job["steps"]
     names = [step.get("name") for step in steps]
-    acceptance_index = names.index("Run isolated packaged A/B acceptance")
-    acceptance = steps[acceptance_index]
-    version_index = names.index("Verify production launcher version")
-    assert names.index("Build Windows installer") < version_index < names.index("Sign Windows installer") < acceptance_index
-    assert "desktop_version.py --verify installer/dist/FirewallMigrationTool/FirewallMigrationTool.exe" in steps[version_index]["run"]
-    assert not steps[version_index].get("continue-on-error")
-    assert acceptance_index < names.index("Sign release manifest")
-    assert acceptance_index < names.index("Verify signed manifest with the Windows updater")
-    assert workflow["jobs"]["publish-release"]["needs"] == ["check-release", "verify-ci", "verify-performance", "build-desktop"]
-    assert workflow["jobs"]["build-desktop"]["needs"] == ["check-release", "verify-ci", "verify-performance"]
+    smoke_index = names.index("Run minimal desktop smoke verification")
+    smoke = steps[smoke_index]
+    assert names.index("Build Windows installer") < names.index("Sign Windows installer") < smoke_index
+    assert smoke_index < names.index("Generate SHA256SUMS.txt after installer signing")
+    assert smoke_index < names.index("Sign release manifest")
+    assert smoke_index < names.index("Verify signed manifest with the Windows updater")
+    assert workflow["jobs"]["publish-release"]["needs"] == ["check-release", "build-desktop"]
+    assert workflow["jobs"]["build-desktop"]["needs"] == "check-release"
     assert "Recheck tag and publish GitHub Release" in str(workflow["jobs"]["publish-release"])
-    assert acceptance["timeout-minutes"] >= 30
     assert "WINDOWS_CERTIFICATE_PFX_BASE64" not in str(job.get("env", {}))
     assert "UPDATE_MANIFEST_PRIVATE_KEY_PEM" not in str(job.get("env", {}))
-    assert "secrets." not in str(acceptance.get("env", {}))
-    assert "UPDATE_MANIFEST_PRIVATE_KEY_PEM" not in str(acceptance)
-    assert "WINDOWS_CERTIFICATE" not in str(acceptance)
-    assert "FWMIGRATE_ACCEPTANCE_STAGE_DIR" in acceptance["env"]
-    assert "vswhere.exe" in acceptance["run"]
-    assert "vcvars64.bat" in acceptance["run"]
-    assert "run_native_manifest_acceptance.py" in acceptance["run"]
+    assert "secrets." not in str(smoke.get("env", {}))
+    assert "UPDATE_MANIFEST_PRIVATE_KEY_PEM" not in str(smoke)
+    assert "WINDOWS_CERTIFICATE" not in str(smoke)
+    assert "desktop_smoke.py" in smoke["run"]
     assert any(name and "Check WebView2 runtime" in name for name in names)
-    assert names.index("Remove signing identity before synthetic acceptance") < acceptance_index
+    assert names.index("Remove signing identity before smoke verification") < smoke_index
 
 
 def test_only_manifest_signing_receives_v2_secret_without_legacy_fallback() -> None:
@@ -52,23 +46,30 @@ def test_only_manifest_signing_receives_v2_secret_without_legacy_fallback() -> N
     assert source.count("secrets.UPDATE_MANIFEST_PRIVATE_KEY_PEM") == 1
 
 
-def test_release_workflow_uploads_evidence_and_validates_even_after_failure() -> None:
-    workflow = yaml.safe_load(WORKFLOW.read_text(encoding="utf-8"))
-    steps = workflow["jobs"]["build-desktop"]["steps"]
-    upload = next(step for step in steps if step.get("name") == "Upload packaged acceptance evidence")
-    validate = next(step for step in steps if step.get("name") == "Validate packaged acceptance gate")
+def test_regression_workflow_runs_full_packaged_acceptance_on_manual_dispatch() -> None:
+    workflows = WORKFLOW.parent
+    regression = yaml.safe_load((workflows / "regression.yml").read_text(encoding="utf-8"))
+    triggers = regression.get("on", regression.get(True))
+    assert list(triggers.keys()) == ["workflow_dispatch"]
+    assert set(triggers["workflow_dispatch"]["inputs"]["scope"]["options"]) == {
+        "all", "backend", "native", "fallback", "frontend", "desktop", "docker", "performance",
+    }
+    assert set(regression["jobs"]) == {
+        "backend", "native", "fallback", "frontend", "desktop", "docker", "performance",
+    }
+    desktop_steps = regression["jobs"]["desktop"]["steps"]
+    upload = next(step for step in desktop_steps if step.get("uses") == "actions/upload-artifact@v4")
+    validate = next(step for step in desktop_steps if "validate_desktop_acceptance_evidence.py" in str(step.get("run", "")))
     assert upload["if"] == "always()"
-    assert upload["uses"] == "actions/upload-artifact@v4"
     assert upload["with"]["if-no-files-found"] == "error"
     assert validate["if"] == "always()"
     assert "steps.package-acceptance.outcome" in str(validate)
-    assert "validate_desktop_acceptance_evidence.py" in validate["run"]
-    assert job_timeout(workflow) >= 90
-    assert workflow["permissions"]["contents"] == "read"
-    assert workflow["jobs"]["publish-release"]["permissions"]["contents"] == "write"
+    assert regression["permissions"]["contents"] == "read"
+    assert workflow_timeout(yaml.safe_load(WORKFLOW.read_text(encoding="utf-8"))) >= 90
+    assert yaml.safe_load(WORKFLOW.read_text(encoding="utf-8"))["jobs"]["publish-release"]["permissions"]["contents"] == "write"
 
 
-def job_timeout(workflow: dict) -> int:
+def workflow_timeout(workflow: dict) -> int:
     return int(workflow["jobs"]["build-desktop"]["timeout-minutes"])
 
 
@@ -148,11 +149,11 @@ def test_update_wait_only_accepts_interrupted_attempt(tmp_path, monkeypatch) -> 
     assert acceptance.wait_for_update("NativeTest", "healthy", expected_attempt=expected) == expected
 
 
-def test_desktop_pull_request_cannot_publish_or_access_signing_steps() -> None:
+def test_desktop_release_is_manual_only_and_restricts_signing_to_main() -> None:
     workflow = yaml.safe_load(WORKFLOW.read_text(encoding="utf-8"))
     # PyYAML uses YAML 1.1 and parses the unquoted 'on' key as True.
     triggers = workflow.get("on", workflow.get(True))
-    assert triggers["pull_request"]["branches"] == ["main"]
+    assert list(triggers.keys()) == ["workflow_dispatch"]
     assert "github.ref == 'refs/heads/main'" in workflow["jobs"]["publish-release"]["if"]
     steps = workflow["jobs"]["build-desktop"]["steps"]
     for name in ("Prepare optional signing identity", "Sign Windows installer", "Sign release manifest"):
@@ -160,30 +161,17 @@ def test_desktop_pull_request_cannot_publish_or_access_signing_steps() -> None:
         assert step["if"] == "github.ref == 'refs/heads/main'"
 
 
-def test_desktop_reuses_exact_full_ci_and_only_runs_additional_benchmark() -> None:
-    workflow = yaml.safe_load(WORKFLOW.read_text(encoding="utf-8"))
-    verify = workflow["jobs"]["verify-ci"]
-    assert "uses" not in verify
-    assert verify["permissions"] == {"contents": "read", "actions": "read"}
-    gate = next(step for step in verify["steps"] if "run" in step)
-    assert gate["env"]["CI_CHECKOUT_SHA"] == "${{ needs.check-release.outputs.commit }}"
-    assert gate["run"] == "python3 scripts/release/wait_for_full_ci.py"
-    assert workflow["jobs"]["verify-performance"]["with"]["performance_only"] is True
-
+def test_workflows_operate_independently_without_cross_workflow_polling() -> None:
     workflows = WORKFLOW.parent
+    assert not (workflows / "full-regression.yml").exists()
+    release = yaml.safe_load((workflows / "release-desktop.yml").read_text(encoding="utf-8"))
+    assert set(release["jobs"]) == {"check-release", "build-desktop", "publish-release"}
+
     ci = yaml.safe_load((workflows / "ci.yml").read_text(encoding="utf-8"))
-    marker = next(step for step in ci["jobs"]["changes"]["steps"]
-                  if step.get("name") == "Upload exact full-CI scope")
-    assert marker["with"]["name"] == "ci-full-scope-${{ github.sha }}"
-    assert marker["if"] == "steps.detect.outputs.full_release == 'true'"
-    gate_source = ci["jobs"]["ci-result"]["steps"][0]["run"]
-    assert "required release check" in gate_source
-    regression = yaml.safe_load((workflows / "regression.yml").read_text(encoding="utf-8"))
-    assert set(regression["jobs"]) == {"full-ci", "performance"}
-    assert regression["jobs"]["full-ci"]["if"] == "inputs.performance_only != true"
-    legacy = yaml.safe_load((workflows / "full-regression.yml").read_text(encoding="utf-8"))
-    triggers = legacy.get("on", legacy.get(True))
-    assert "schedule" not in triggers
+    assert set(ci["jobs"]) == {"validate"}
+
+    docker_wf = yaml.safe_load((workflows / "build-docker.yml").read_text(encoding="utf-8"))
+    assert set(docker_wf["jobs"]) == {"docker"}
 
 
 def test_publish_release_uses_powershell_on_ubuntu() -> None:

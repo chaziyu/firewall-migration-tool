@@ -4,7 +4,7 @@
 
 - **Stack**: React/Vite (`src/frontend/` → `dist/`) + Flask (`src/fwmigrate/web.py`) + CLI (`src/fwmigrate/main.py`). Python 3.14 (`.python-version`), Node 24 (`.node-version`).
 - **Hosting & access**: Single-worker Gunicorn (`WEB_MODE=public` default); live collection requires `WEB_MODE=local` + loopback (`403` in `public`).
-- **Local & Desktop**: `Start Local.bat` bootstraps `uv` + Python 3.14 (`.python/`, `.venv/`), builds `src/frontend/dist/` if missing, and runs Flask on `127.0.0.1:5000`. Desktop builds use `Build Desktop App.bat [fast|release]` for the hybrid Nuitka hotspot + PyInstaller backend and Inno Setup 6 installer.
+- **Local & Desktop**: `Start Local.bat` bootstraps `uv` + Python 3.14 (`.python/`, `.venv/`), builds `src/frontend/dist/` if missing, and runs Flask on `127.0.0.1:5000`. Desktop builds use `Build Desktop App.bat [fast|production|release]` for the hybrid Nuitka hotspot + PyInstaller backend and Inno Setup 6 installer (`lzma2/fast`).
 
 ## Architecture & Semantic Rules
 
@@ -37,3 +37,11 @@
 - Prefer DI hooks (e.g., `SOURCE_COLLECTOR_REGISTRY` on Flask `app.config`) over monkeypatching. Only report checks that actually ran:
   - Python: `python -m compileall -q src tests scripts`, `ruff check src tests scripts`, `python -m pytest -q`
   - Frontend (`src/frontend/`): `npm test`, `npm run lint`, `npm run build`
+
+## Desktop Release Workflow
+
+- When the user asks to **bump version and push to `main`** (or publish a desktop release):
+  1. Bump `project.version` in `pyproject.toml` (patch increment unless a specific version is requested) and confirm `v<version>` does not already exist locally or on `origin`.
+  2. Commit the changes and `git push origin main` so the working tree is clean and local `HEAD` matches `origin/main`.
+  3. Run `"Publish Desktop Release.bat"` to execute the cached `production` build, `scripts/acceptance/desktop_smoke.py`, installer/manifest signing (`SHA256SUMS.txt` + `SHA256SUMS.txt.sig`), and GitHub Release publication (`FirewallMigrationTool-Setup-<version>.exe`, `SHA256SUMS.txt`, `SHA256SUMS.txt.sig`).
+  4. Keep signing keys/certificates outside the repository and build caches (`UPDATE_MANIFEST_PRIVATE_KEY_PATH` or `UPDATE_MANIFEST_PRIVATE_KEY_PEM`, and optional `FWMIGRATE_SIGNING_CERT_PATH`). If the updater manifest private key is not configured locally, stop and report it rather than bypassing manifest signing (the manual `.github/workflows/release-desktop.yml` workflow remains available as a cloud fallback).

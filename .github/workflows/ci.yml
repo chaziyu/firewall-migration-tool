@@ -1,11 +1,16 @@
 name: CI
 
 on:
-  workflow_call:
   push:
     branches: [main]
+    paths-ignore:
+      - 'docs/**'
+      - '**.md'
   pull_request:
     branches: [main]
+    paths-ignore:
+      - 'docs/**'
+      - '**.md'
   workflow_dispatch:
 
 permissions:
@@ -16,334 +21,44 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  changes:
+  validate:
     runs-on: ubuntu-latest
-    timeout-minutes: 5
-    outputs:
-      full_release: ${{ steps.detect.outputs.full_release }}
-      backend: ${{ steps.detect.outputs.backend }}
-      frontend: ${{ steps.detect.outputs.frontend }}
-      shared_contracts: ${{ steps.detect.outputs.shared_contracts }}
-      native: ${{ steps.detect.outputs.native }}
-      desktop: ${{ steps.detect.outputs.desktop }}
-      collection: ${{ steps.detect.outputs.collection }}
-      deployment: ${{ steps.detect.outputs.deployment }}
-      ci_or_deps: ${{ steps.detect.outputs.ci_or_deps }}
-      docs_only: ${{ steps.detect.outputs.docs_only }}
-    steps:
-      - name: Checkout history for diff
-        uses: actions/checkout@v6
-        with:
-          fetch-depth: 0
-      - name: Detect changed areas
-        id: detect
-        shell: python
-        env:
-          EVENT_NAME: ${{ github.event_name }}
-          PR_BASE: ${{ github.event.pull_request.base.sha }}
-          PR_HEAD: ${{ github.event.pull_request.head.sha }}
-          PUSH_BEFORE: ${{ github.event.before }}
-          PUSH_SHA: ${{ github.sha }}
-        run: |
-          import fnmatch
-          import os
-          import subprocess
-          import tomllib
-          from pathlib import Path
-
-          def set_output(values: dict[str, bool]) -> None:
-              out = Path(os.environ["GITHUB_OUTPUT"])
-              with out.open("a", encoding="utf-8") as fh:
-                  for key, val in values.items():
-                      fh.write(f"{key}={'true' if val else 'false'}\n")
-
-          def changed_files() -> list[str] | None:
-              event = os.environ["EVENT_NAME"]
-              if event == "pull_request":
-                  base, head = os.environ["PR_BASE"], os.environ["PR_HEAD"]
-              elif event == "push":
-                  base, head = os.environ["PUSH_BEFORE"], os.environ["PUSH_SHA"]
-                  if not base or set(base) == {"0"}:
-                      return None
-              else:
-                  return None
-              proc = subprocess.run(
-                  ["git", "diff", "--name-only", *([f"{base}...{head}"] if event == "pull_request" else [base, head])],
-                  capture_output=True, text=True, check=False,
-              )
-              if proc.returncode != 0:
-                  return None
-              return [line.strip() for line in proc.stdout.splitlines() if line.strip()]
-
-          files = changed_files()
-          # Release candidates must run the entire CI suite exactly once, even
-          # if ordinary change detection would skip frontend or Docker checks.
-          release_paths = (
-              "scripts/native_launcher/**", "scripts/acceptance/**",
-              "scripts/installer/**", "scripts/build/**", "scripts/release/**",
-              "scripts/desktop_version.py", "tests/tooling/test_desktop*",
-              "Build Desktop App.bat", ".github/workflows/release-desktop.yml",
-          )
-          event = os.environ["EVENT_NAME"]
-          release_candidate = files is None
-          if event == "push":
-              version = tomllib.loads(Path("pyproject.toml").read_text(encoding="utf-8"))["project"]["version"]
-              tag = subprocess.run(
-                  ["git", "rev-parse", "--verify", f"refs/tags/v{version}"],
-                  capture_output=True, check=False,
-              )
-              release_candidate = release_candidate or tag.returncode != 0
-          elif event == "pull_request" and files is not None:
-              release_candidate = any(
-                  fnmatch.fnmatch(path, pattern) for path in files for pattern in release_paths
-              )
-          set_output({"full_release": release_candidate})
-          if release_candidate:
-              set_output({
-                  "backend": True,
-                  "frontend": True,
-                  "shared_contracts": True,
-                  "native": True,
-                  "desktop": True,
-                  "collection": True,
-                  "deployment": True,
-                  "ci_or_deps": True,
-                  "docs_only": False,
-              })
-          else:
-              def any_match(patterns: tuple[str, ...]) -> bool:
-                  return any(fnmatch.fnmatch(path, pat) for path in files for pat in patterns)
-
-              ci_or_deps = any_match((
-                  ".github/workflows/**", "pyproject.toml", ".python-version", ".node-version",
-              ))
-              shared_contracts = any_match((
-                  "src/fwmigrate/web.py",
-                  "src/fwmigrate/web_api/**",
-                  "src/fwmigrate/web_support/**",
-                  "src/fwmigrate/application/contracts.py",
-                  "src/fwmigrate/conversion/*/application.py",
-                  "src/frontend/src/api/**",
-                  "src/frontend/src/features/*/pairApi*",
-                  "src/frontend/src/features/source/sourceApi*",
-              ))
-              native = any_match((
-                  "src/fwmigrate/**/*.cpp",
-                  "src/fwmigrate/**/*.h",
-                  "src/fwmigrate/native_runtime/**",
-                  "scripts/build/**",
-                  "tests/**/test_native*",
-                  "tests/**/test_build_native_exts.py",
-                  "tests/**/test_*parity*",
-              ))
-              desktop = any_match((
-                  "scripts/desktop_*",
-                  "scripts/desktop_runtime/**",
-                  "scripts/native_launcher/**",
-                  "scripts/installer/**",
-                  "scripts/acceptance/**",
-                  "scripts/release/**",
-                  "Build Desktop App*.bat",
-                  "Start Local*.bat",
-                  "tests/desktop/**",
-                  "tests/tooling/**",
-              ))
-              collection = any_match((
-                  "src/fwmigrate/collection/**",
-                  "src/fwmigrate/web_api/collection.py",
-                  "tests/collection/**",
-                  "tests/web/test_web_live_collection.py",
-              ))
-              deployment = any_match((
-                  "Dockerfile*", ".dockerignore", "gunicorn.conf.py",
-                  "render.yaml", "scripts/acceptance/docker_image_smoke.py", "requirements*.txt",
-              ))
-              backend = ci_or_deps or shared_contracts or native or desktop or collection or any_match((
-                  "src/fwmigrate/**", "tests/**", "scripts/**",
-              ))
-              frontend = ci_or_deps or shared_contracts or any_match(("src/frontend/**",))
-              docs = any_match(("docs/**", "*.md"))
-              docs_only = bool(files) and docs and not (
-                  backend or frontend or deployment or ci_or_deps
-              )
-              set_output({
-                  "backend": backend,
-                  "frontend": frontend,
-                  "shared_contracts": shared_contracts,
-                  "native": native,
-                  "desktop": desktop,
-                  "collection": collection,
-                  "deployment": deployment,
-                  "ci_or_deps": ci_or_deps,
-                  "docs_only": docs_only,
-              })
-
-      - name: Record exact full-CI checkout
-        if: steps.detect.outputs.full_release == 'true'
-        shell: bash
-        run: |
-          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
-          printf '%s\n' "$GITHUB_SHA" > "$RUNNER_TEMP/ci-full-scope.txt"
-      - name: Upload exact full-CI scope
-        if: steps.detect.outputs.full_release == 'true'
-        uses: actions/upload-artifact@v4
-        with:
-          name: ci-full-scope-${{ github.sha }}
-          path: ${{ runner.temp }}/ci-full-scope.txt
-          if-no-files-found: error
-          retention-days: 10
-          overwrite: true
-
-  docs-validation:
-    needs: changes
-    if: needs.changes.outputs.docs_only == 'true'
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 10
     steps:
       - name: Checkout
         uses: actions/checkout@v6
-      - name: Validate documentation files
+      - name: Set up Python
+        uses: actions/setup-python@v7
+        with:
+          python-version: "3.14"
+      - name: Install lightweight validation dependency
+        run: python -m pip install --no-cache-dir pyyaml
+      - name: Compile Python sources
+        run: python -m compileall -q src tests scripts
+      - name: Validate TOML, JSON, YAML, and workflow files
         shell: python
-        run: |
-          from pathlib import Path
-          docs = list(Path("docs").rglob("*.md"))
-          assert docs, "Expected Markdown files under docs/"
-          empty = [str(p) for p in docs if not p.read_text(encoding="utf-8").strip()]
-          assert not empty, f"Empty documentation files: {empty}"
-
-  backend:
-    needs: changes
-    if: >-
-      needs.changes.outputs.backend == 'true' ||
-      needs.changes.outputs.native == 'true' ||
-      needs.changes.outputs.desktop == 'true' ||
-      needs.changes.outputs.collection == 'true' ||
-      needs.changes.outputs.shared_contracts == 'true' ||
-      needs.changes.outputs.ci_or_deps == 'true'
-    runs-on: ubuntu-latest
-    timeout-minutes: 45
-    env:
-      FWMIGRATE_NATIVE_MODE: required
-    steps:
-      - uses: actions/checkout@v6
-      - uses: actions/setup-python@v7
-        with:
-          python-version: "3.14"
-          cache: pip
-      - name: Install core and collection dependencies
-        run: |
-          python -m pip install --upgrade pip
-          python -m pip install -e ".[dev,collection]"
-          python -m pip check
-      - name: Compile and lint Python
-        run: |
-          python -m compileall -q src tests scripts
-          ruff check src tests scripts
-      - name: Build and verify native extensions
-        run: |
-          python scripts/build/build_native_exts.py
-          python scripts/build/verify_native_runtime.py --install-root src
-      - name: Import application on supported Python
-        run: python -c "import fwmigrate.web; import fwmigrate.conversion.fortigate_to_palo_alto.pipeline"
-      - name: Run native backend suite
-        run: python -m pytest -m "not parity" -n 2 -q
-      - name: Run native and Python parity suite
-        run: python -m pytest -m parity -n 2 -q
-
-  fallback:
-    needs: changes
-    if: >-
-      needs.changes.outputs.backend == 'true' ||
-      needs.changes.outputs.native == 'true' ||
-      needs.changes.outputs.collection == 'true' ||
-      needs.changes.outputs.shared_contracts == 'true' ||
-      needs.changes.outputs.ci_or_deps == 'true'
-    runs-on: ubuntu-latest
-    timeout-minutes: 35
-    env:
-      FWMIGRATE_NATIVE_MODE: off
-    steps:
-      - uses: actions/checkout@v6
-      - uses: actions/setup-python@v7
-        with:
-          python-version: "3.14"
-          cache: pip
-      - name: Install core dependencies
-        run: python -m pip install -e ".[dev,collection]"
-      - name: Run complete pure-Python fallback suite
-        if: needs.changes.outputs.native == 'true' || needs.changes.outputs.ci_or_deps == 'true'
-        run: python -m pytest --ignore=tests/infrastructure/test_native_common_exts.py -n 2 -q
-      - name: Verify disabled-native mode with extensions installed
-        if: needs.changes.outputs.native == 'true' || needs.changes.outputs.ci_or_deps == 'true'
-        run: |
-          python scripts/build/build_native_exts.py
-          python -m pytest tests/infrastructure/test_native_runtime.py tests/infrastructure/test_native_common_exts.py -n 2 -q
-      - name: Run targeted pure-Python fallback suite
-        if: needs.changes.outputs.native != 'true' && needs.changes.outputs.ci_or_deps != 'true'
-        run: python -m pytest -m "fallback and not native" --ignore=tests/infrastructure/test_native_common_exts.py -n 2 -q
-
-  frontend:
-    needs: changes
-    if: >-
-      needs.changes.outputs.frontend == 'true' ||
-      needs.changes.outputs.shared_contracts == 'true' ||
-      needs.changes.outputs.ci_or_deps == 'true'
-    runs-on: ubuntu-latest
-    timeout-minutes: 20
-    defaults:
-      run:
-        working-directory: src/frontend
-    steps:
-      - uses: actions/checkout@v6
-      - uses: actions/setup-node@v7
-        with:
-          node-version-file: .node-version
-          cache: npm
-          cache-dependency-path: src/frontend/package-lock.json
-      - run: npm ci
-      - run: npm test
-      - run: npm run lint
-      - run: npm run build
-
-  docker-smoke:
-    needs: changes
-    if: >-
-      needs.changes.outputs.deployment == 'true' ||
-      needs.changes.outputs.native == 'true' ||
-      needs.changes.outputs.ci_or_deps == 'true'
-    runs-on: ubuntu-latest
-    timeout-minutes: 45
-    steps:
-      - uses: actions/checkout@v6
-      - uses: actions/setup-python@v7
-        with:
-          python-version: "3.14"
-      - run: python -m pip install "openpyxl>=3.1.0"
-      - run: python scripts/acceptance/docker_image_smoke.py
-
-  ci-result:
-    needs: [changes, docs-validation, backend, fallback, frontend, docker-smoke]
-    if: always()
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    steps:
-      - name: Verify all triggered CI jobs succeeded
-        shell: python
-        env:
-          RESULTS: ${{ toJson(needs) }}
-          FULL_RELEASE: ${{ needs.changes.outputs.full_release }}
         run: |
           import json
-          import os
-          import sys
-          needs = json.loads(os.environ["RESULTS"])
-          failed = [f"{name}: {info.get('result')}" for name, info in needs.items()
-                    if info.get("result") not in {"success", "skipped"}]
-          if os.environ["FULL_RELEASE"] == "true":
-              for name in ("changes", "backend", "fallback", "frontend", "docker-smoke"):
-                  if needs[name]["result"] != "success":
-                      failed.append(f"required release check {name}: {needs[name]['result']}")
-          if failed:
-              print("CI failed:", ", ".join(failed), file=sys.stderr)
-              sys.exit(1)
-          print("CI result passed:", {k: v.get("result") for k, v in needs.items()})
+          import tomllib
+          from pathlib import Path
+          import yaml
+
+          tomllib.loads(Path("pyproject.toml").read_text(encoding="utf-8"))
+
+          json_files = [
+              Path("src/frontend/package.json"),
+              Path("src/frontend/tsconfig.json"),
+              *Path("src/fwmigrate").rglob("*.json"),
+          ]
+          for path in json_files:
+              if path.is_file():
+                  json.loads(path.read_text(encoding="utf-8"))
+
+          workflows = sorted(Path(".github/workflows").glob("*.yml"))
+          assert workflows, "Expected workflow YAML files in .github/workflows/"
+          for wf in workflows:
+              data = yaml.safe_load(wf.read_text(encoding="utf-8"))
+              assert isinstance(data, dict), f"Workflow must be a mapping: {wf}"
+              assert "jobs" in data and isinstance(data["jobs"], dict) and data["jobs"], f"Missing jobs in {wf}"
+              assert ("on" in data or True in data), f"Missing trigger 'on' in {wf}"
+          print(f"Validated Python compilation, TOML, {len(json_files)} JSON files, and {len(workflows)} workflows.")

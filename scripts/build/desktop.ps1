@@ -1,5 +1,5 @@
 param(
-    [ValidateSet("fast", "release")]
+    [ValidateSet("fast", "production", "release")]
     [string]$Mode = "fast"
 )
 
