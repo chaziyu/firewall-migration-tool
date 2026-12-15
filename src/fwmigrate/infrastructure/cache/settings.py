@@ -11,6 +11,8 @@ DEFAULT_PUBLIC_CACHE_MAX_ENTRIES = 16
 DEFAULT_LOCAL_CACHE_MAX_ENTRIES = 4
 DEFAULT_PUBLIC_CACHE_MAX_BYTES = 512 * 1024 * 1024
 DEFAULT_LOCAL_CACHE_MAX_BYTES = 256 * 1024 * 1024
+DEFAULT_PUBLIC_CACHE_MAX_ESTIMATE_OBJECTS = 1_000_000
+DEFAULT_LOCAL_CACHE_MAX_ESTIMATE_OBJECTS = 1_000_000
 DEFAULT_PUBLIC_SOURCE_MAX_BYTES = 128 * 1024 * 1024
 DEFAULT_LOCAL_SOURCE_MAX_BYTES = 64 * 1024 * 1024
 DEFAULT_SOURCE_SESSION_MAX_ENTRIES = 1024
@@ -28,6 +30,16 @@ def default_cache_max_bytes(web_mode: str = "public") -> int:
     """Return the approximate-analysis memory budget for this runtime."""
     is_desktop = bool(getattr(sys, "frozen", False) or web_mode == "local")
     return DEFAULT_LOCAL_CACHE_MAX_BYTES if is_desktop else DEFAULT_PUBLIC_CACHE_MAX_BYTES
+
+
+def default_cache_max_estimate_objects(web_mode: str = "public") -> int:
+    """Return the object-graph traversal cap for analysis size estimation."""
+    is_desktop = bool(getattr(sys, "frozen", False) or web_mode == "local")
+    return (
+        DEFAULT_LOCAL_CACHE_MAX_ESTIMATE_OBJECTS
+        if is_desktop
+        else DEFAULT_PUBLIC_CACHE_MAX_ESTIMATE_OBJECTS
+    )
 
 
 def default_source_max_bytes(web_mode: str = "public") -> int:
@@ -80,5 +92,16 @@ def cache_concurrency_limit_from_app(app: Any) -> int:
     raw_limit = app.config.get(
         "ANALYSIS_CACHE_MAX_CONCURRENT_LOADS",
         os.environ.get("FWMIGRATE_ANALYSIS_CACHE_MAX_CONCURRENT_LOADS", default_limit),
+    )
+    return max(1, int(raw_limit))
+
+
+def cache_estimate_object_limit_from_app(app: Any) -> int:
+    """Resolve the object traversal limit for cache size estimation."""
+    web_mode = str(app.config.get("WEB_MODE", "public"))
+    default_limit = default_cache_max_estimate_objects(web_mode)
+    raw_limit = app.config.get(
+        "ANALYSIS_CACHE_MAX_ESTIMATE_OBJECTS",
+        os.environ.get("FWMIGRATE_ANALYSIS_CACHE_MAX_ESTIMATE_OBJECTS", default_limit),
     )
     return max(1, int(raw_limit))

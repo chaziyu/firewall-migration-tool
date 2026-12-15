@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
-from dataclasses import asdict, is_dataclass
+from dataclasses import fields
 from enum import Enum
+from functools import lru_cache
+from itertools import chain
 from typing import Any
 
 from .extraction import is_sensitive_key, sanitize_tokens
@@ -12,28 +14,59 @@ from .vpn_inspector import build_juniper_vpn_inspector
 from .transforms.effective_state import EffectivePathStateIndex
 
 
+_PRIMITIVE_TYPES = frozenset((str, int, float, bool))
+
+
+@lru_cache(maxsize=256)
+def _dataclass_field_names(cls: type[Any]) -> tuple[str, ...]:
+    return tuple(field.name for field in fields(cls))
+
+
+@lru_cache(maxsize=4096)
+def _key_meta(key: str) -> tuple[str, bool]:
+    normalized = key.lower().replace("-", "_")
+    return normalized, is_sensitive_key(normalized)
+
+
+def _project_dict(value: dict[Any, Any]) -> dict[str, Any]:
+    projected: dict[str, Any] = {}
+    for raw_key, item in value.items():
+        normalized_key, sensitive = _key_meta(raw_key if type(raw_key) is str else str(raw_key))
+        if sensitive:
+            projected[normalized_key] = "[REDACTED]"
+        elif normalized_key == "tokens" and isinstance(item, list) and all(isinstance(token, str) for token in item):
+            projected[normalized_key] = sanitize_tokens(item)
+        else:
+            projected[normalized_key] = _project(item)
+    return projected
+
+
 def _project(value: Any, *, key: str | None = None) -> Any:
-    if key is not None and is_sensitive_key(key):
+    if key is not None and _key_meta(key if type(key) is str else str(key))[1]:
         return "[REDACTED]"
+    value_type = type(value)
+    if value is None or value_type in _PRIMITIVE_TYPES:
+        return value
     if isinstance(value, Enum):
         return value.value
+    if value_type is dict or isinstance(value, dict):
+        return _project_dict(value)
+    if value_type is list or value_type is tuple or isinstance(value, (list, tuple)):
+        return [_project(item) for item in value]
     if hasattr(value, "model_dump"):
-        value = value.model_dump(mode="python")
-    elif is_dataclass(value):
-        value = asdict(value)
-    if isinstance(value, dict):
-        projected = {}
-        for raw_key, item in value.items():
-            normalized_key = str(raw_key).lower().replace("-", "_")
-            if is_sensitive_key(normalized_key):
+        return _project_dict(value.model_dump(mode="python"))
+    if hasattr(value_type, "__dataclass_fields__"):
+        projected: dict[str, Any] = {}
+        for name in _dataclass_field_names(value_type):
+            normalized_key, sensitive = _key_meta(name)
+            item = getattr(value, name)
+            if sensitive:
                 projected[normalized_key] = "[REDACTED]"
             elif normalized_key == "tokens" and isinstance(item, list) and all(isinstance(token, str) for token in item):
                 projected[normalized_key] = sanitize_tokens(item)
             else:
-                projected[normalized_key] = _project(item, key=normalized_key)
+                projected[normalized_key] = _project(item)
         return projected
-    if isinstance(value, (list, tuple)):
-        return [_project(item) for item in value]
     return value
 
 
@@ -41,6 +74,73 @@ def _translated_addresses(action: dict[str, Any]) -> list[str]:
     if action.get("type") == "static_prefix" and action.get("prefix"):
         return [str(action["prefix"])]
     return []
+
+
+def _policy_row(
+    index: int, item: Any, scope: str, state_index: EffectivePathStateIndex,
+) -> dict[str, Any]:
+    policy_path = (
+        ("security", "policies", "global", "policy", item.name)
+        if item.policy_scope == "global"
+        else ("security", "policies", "from-zone", item.from_zone, "to-zone", item.to_zone, "policy", item.name)
+    )
+    return {
+        "policy_id": index,
+        "name": item.name,
+        "source_zones": item.from_zones,
+        "destination_zones": item.to_zones,
+        "source_addresses": item.source_addresses,
+        "destination_addresses": item.destination_addresses,
+        "services": [*item.applications, *item.dynamic_applications],
+        "schedule": item.scheduler_name,
+        "action": item.action,
+        "policy_scope": item.policy_scope,
+        "scope": scope,
+        "effective_state": state_index.state(scope, policy_path),
+        "provenance": _project(getattr(item, "provenance", None)),
+    }
+
+
+def _address_row(
+    item: Any, scope: str, book_name: str, state_index: EffectivePathStateIndex,
+) -> dict[str, Any]:
+    prefix = item.prefix
+    return {
+        "name": item.name,
+        "value": prefix or item.fqdn or item.range_start or item.wildcard,
+        "type": item.type,
+        "prefix": prefix,
+        "fqdn": item.fqdn,
+        "range_start": item.range_start,
+        "range_end": item.range_end,
+        "wildcard": item.wildcard,
+        "address_family": "IPv6" if ":" in (prefix or "") else "IPv4" if prefix else None,
+        "associated_interface": item.zone,
+        "scope": scope,
+        "address_book": book_name,
+        "effective_state": state_index.state(
+            scope, ("security", "address-book", book_name, "address", item.name),
+        ),
+        "provenance": _project(getattr(item, "provenance", None)),
+    }
+
+
+def _address_group_row(
+    item: Any, scope: str, book_name: str, state_index: EffectivePathStateIndex,
+) -> dict[str, Any]:
+    return {
+        "name": item.name,
+        "members": [member.name for member in item.members],
+        "address_family": None,
+        "exclude_members": [],
+        "scope": scope,
+        "address_book": book_name,
+        "zone": item.zone,
+        "effective_state": state_index.state(
+            scope, ("security", "address-book", book_name, "address-set", item.name),
+        ),
+        "provenance": _project(getattr(item, "provenance", None)),
+    }
 
 
 def _deferred_rows(result: Any, section: str) -> list[dict[str, Any]]:
@@ -57,42 +157,25 @@ def _deferred_rows(result: Any, section: str) -> list[dict[str, Any]]:
         return _detailed_provenance_rows(config)
     state_index = EffectivePathStateIndex(result.derived.inheritance_view)
     rows = []
-    for context in config.iter_contexts():
-        scope = context.name if context.context_type == "root" else f"{context.context_type} {context.name}"
-        if section in {"addresses", "address_groups"}:
+    if section == "addresses":
+        for context in config.iter_contexts():
+            scope = context.name if context.context_type == "root" else f"{context.context_type} {context.name}"
             for book in context.address_books.values():
-                if section == "addresses":
-                    for item in book.addresses.values():
-                        rows.append({"name": item.name,
-                                     "value": item.prefix or item.fqdn or item.range_start or item.wildcard,
-                                     "type": item.type, "prefix": item.prefix, "fqdn": item.fqdn,
-                                     "range_start": item.range_start, "range_end": item.range_end,
-                                     "wildcard": item.wildcard,
-                                     "address_family": "IPv6" if ":" in (item.prefix or "") else "IPv4" if item.prefix else None,
-                                     "associated_interface": item.zone, "scope": scope, "address_book": book.name,
-                                     "effective_state": state_index.state(scope, ("security", "address-book", book.name, "address", item.name)),
-                                     "provenance": _project(getattr(item, "provenance", None))})
-                else:
-                    for item in book.address_sets.values():
-                        rows.append({"name": item.name, "members": [member.name for member in item.members],
-                                     "address_family": None, "exclude_members": [], "scope": scope,
-                                     "address_book": book.name, "zone": item.zone,
-                                     "effective_state": state_index.state(scope, ("security", "address-book", book.name, "address-set", item.name)),
-                                     "provenance": _project(getattr(item, "provenance", None))})
-        elif section == "policies":
-            for index, item in enumerate((*context.policies, *context.global_policies), 1):
-                policy_path = (("security", "policies", "global", "policy", item.name)
-                               if item.policy_scope == "global" else
-                               ("security", "policies", "from-zone", item.from_zone, "to-zone", item.to_zone, "policy", item.name))
-                rows.append({"policy_id": index, "name": item.name,
-                             "source_zones": item.from_zones, "destination_zones": item.to_zones,
-                             "source_addresses": item.source_addresses, "destination_addresses": item.destination_addresses,
-                             "services": [*item.applications, *item.dynamic_applications], "schedule": item.scheduler_name,
-                             "action": item.action, "policy_scope": item.policy_scope, "scope": scope,
-                             "effective_state": state_index.state(scope, policy_path),
-                             "provenance": _project(getattr(item, "provenance", None))})
-        else:
-            raise ValueError(f"Unsupported Juniper preview section: {section}")
+                for item in book.addresses.values():
+                    rows.append(_address_row(item, scope, book.name, state_index))
+    elif section == "address_groups":
+        for context in config.iter_contexts():
+            scope = context.name if context.context_type == "root" else f"{context.context_type} {context.name}"
+            for book in context.address_books.values():
+                for item in book.address_sets.values():
+                    rows.append(_address_group_row(item, scope, book.name, state_index))
+    elif section == "policies":
+        for context in config.iter_contexts():
+            scope = context.name if context.context_type == "root" else f"{context.context_type} {context.name}"
+            for index, item in enumerate(chain(context.policies, context.global_policies), 1):
+                rows.append(_policy_row(index, item, scope, state_index))
+    else:
+        raise ValueError(f"Unsupported Juniper preview section: {section}")
     return rows
 
 
@@ -133,28 +216,12 @@ def build_juniper_preview(result: Any, *, defer_details: bool = False,
                                    "scope": scope,
                                    "effective_state": state_index.state(scope, interface_path),
                                    "provenance": _project(getattr(unit, "field_provenance", None) or interface.field_provenance)})
-        for book in context.address_books.values():
-            for item in (() if defer_details else book.addresses.values()):
-                addresses.append({"name": item.name,
-                                  "value": item.prefix or item.fqdn or item.range_start or item.wildcard,
-                                  "type": item.type,
-                                  "prefix": item.prefix, "fqdn": item.fqdn,
-                                  "range_start": item.range_start, "range_end": item.range_end,
-                                  "wildcard": item.wildcard,
-                                  "address_family": "IPv6" if ":" in (item.prefix or "") else "IPv4" if item.prefix else None,
-                                  "associated_interface": item.zone, "scope": scope, "address_book": book.name,
-                                  "effective_state": state_index.state(
-                                      scope,
-                                      ("security", "address-book", book.name, "address", item.name)),
-                                  "provenance": _project(getattr(item, "provenance", None))})
-            for item in (() if defer_details else book.address_sets.values()):
-                address_groups.append({"name": item.name, "members": [member.name for member in item.members],
-                                       "address_family": None, "exclude_members": [], "scope": scope,
-                                       "address_book": book.name, "zone": item.zone,
-                                       "effective_state": state_index.state(
-                                           scope,
-                                           ("security", "address-book", book.name, "address-set", item.name)),
-                                       "provenance": _project(getattr(item, "provenance", None))})
+        if not defer_details:
+            for book in context.address_books.values():
+                for item in book.addresses.values():
+                    addresses.append(_address_row(item, scope, book.name, state_index))
+                for item in book.address_sets.values():
+                    address_groups.append(_address_group_row(item, scope, book.name, state_index))
         for item in context.applications.values():
             settings = item.terms or (item.top_level,)
             for term in settings:
@@ -177,20 +244,9 @@ def build_juniper_preview(result: Any, *, defer_details: bool = False,
                               scope, ("schedulers", "scheduler", item.name)),
                           "provenance": _project(getattr(item, "provenance", None))}
                          for item in context.schedulers.values())
-        for index, item in enumerate(() if defer_details else (*context.policies, *context.global_policies), 1):
-            policy_path = (
-                ("security", "policies", "global", "policy", item.name)
-                if item.policy_scope == "global"
-                else ("security", "policies", "from-zone", item.from_zone, "to-zone", item.to_zone, "policy", item.name)
-            )
-            policies.append({"policy_id": index, "name": item.name,
-                             "source_zones": item.from_zones, "destination_zones": item.to_zones,
-                             "source_addresses": item.source_addresses, "destination_addresses": item.destination_addresses,
-                             "services": [*item.applications, *item.dynamic_applications], "schedule": item.scheduler_name,
-                             "action": item.action, "policy_scope": item.policy_scope,
-                             "scope": scope,
-                             "effective_state": state_index.state(scope, policy_path),
-                             "provenance": _project(getattr(item, "provenance", None))})
+        if not defer_details:
+            for index, item in enumerate(chain(context.policies, context.global_policies), 1):
+                policies.append(_policy_row(index, item, scope, state_index))
         for item in context.idp_policies.values():
             idp_policies.append({"context": scope, "name": item.name, "rulebases": list(item.rulebase),
                                  "source_attributes": item.source_attributes})
@@ -362,22 +418,31 @@ def build_juniper_preview(result: Any, *, defer_details: bool = False,
 def _candidate_models(value: Any, seen: set[int] | None = None):
     if seen is None:
         seen = set()
-    if isinstance(value, dict):
-        for item in value.values():
-            yield from _candidate_models(item, seen)
-    elif isinstance(value, (list, tuple)):
-        for item in value:
-            yield from _candidate_models(item, seen)
-    elif hasattr(value, "__dict__"):
-        identity = id(value)
-        if identity in seen:
-            return
-        seen.add(identity)
-        history = getattr(value, "field_candidate_history", None)
-        if history:
-            yield history
-        for item in vars(value).values():
-            yield from _candidate_models(item, seen)
+    stack = [value]
+    while stack:
+        current = stack.pop()
+        if current is None or type(current) in _PRIMITIVE_TYPES:
+            continue
+        current_type = type(current)
+        if current_type is dict or isinstance(current, dict):
+            values = [v for v in current.values() if v is not None and type(v) not in _PRIMITIVE_TYPES]
+            values.reverse()
+            stack.extend(values)
+        elif current_type is list or current_type is tuple or isinstance(current, (list, tuple)):
+            values = [v for v in current if v is not None and type(v) not in _PRIMITIVE_TYPES]
+            values.reverse()
+            stack.extend(values)
+        elif hasattr(current, "__dict__"):
+            identity = id(current)
+            if identity in seen:
+                continue
+            seen.add(identity)
+            history = getattr(current, "field_candidate_history", None)
+            if history:
+                yield history
+            values = [v for v in vars(current).values() if v is not None and type(v) not in _PRIMITIVE_TYPES]
+            values.reverse()
+            stack.extend(values)
 
 
 def _candidate_count(config: Any) -> int:

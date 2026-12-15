@@ -165,7 +165,8 @@ def test_progressive_preview_matches_full_and_restores_expired_source(vendor, fi
         assert response.status_code == 200
         assert response.get_json()["rows"] == initial["sections"][section]
         restored_client = create_app({"TESTING": True}).test_client()
-    assert set(deferred) == {"addresses", "source_inventory"}
+    expected_deferred = {"addresses", "policies", "source_inventory"}
+    assert set(deferred) == expected_deferred
     assert initial == full
 
 
@@ -220,6 +221,137 @@ def test_policy_section_preserves_rows_and_can_restore_source(vendor, fixture):
     restored = restored_client.post("/api/preview/section", json={**request, "source": full["source_evidence"]})
     assert restored.status_code == 200
     assert restored.get_json()["rows"] == full["sections"]["policies"]
+
+
+@pytest.mark.parametrize(("vendor", "filename", "source", "expected_deferred"), [
+    (
+        "cisco_asa",
+        "asa_policies.cfg",
+        "\n".join((
+            "hostname asa-gw",
+            "interface GigabitEthernet0/0",
+            " nameif outside",
+            " security-level 0",
+            " ip address 198.51.100.1 255.255.255.0",
+            "object network WEB",
+            " host 203.0.113.10",
+            "access-list OUT_IN extended permit tcp any object WEB eq 443",
+            "access-group OUT_IN in interface outside",
+        )).encode(),
+        {"addresses", "policies", "source_inventory"},
+    ),
+    (
+        "cisco_ftd",
+        "ftd_policies.json",
+        json.dumps({
+            "format": "cisco-fmc-rest-export-v1",
+            "source": "fmc-rest-api",
+            "domain": {"id": "dom-1", "name": "Global"},
+            "devices": [{"id": "dev-1", "name": "FTD01", "resources": {"ftd_interfaces": []}}],
+            "objects": {
+                "networkaddresses": [{"id": "n1", "name": "WEB", "type": "Host", "value": "203.0.113.10"}],
+                "securityzones": [{"id": "z1", "name": "OUTSIDE", "type": "SecurityZone"}],
+            },
+            "access_policies": [{
+                "id": "acp-1",
+                "name": "EdgeACP",
+                "rules": [{
+                    "id": "r1",
+                    "name": "AllowHTTPS",
+                    "position": 1,
+                    "action": "ALLOW",
+                    "sourceZones": {"objects": [{"id": "z1", "name": "OUTSIDE", "type": "SecurityZone"}]},
+                    "destinationNetworks": {"objects": [{"id": "n1", "name": "WEB", "type": "Host"}]},
+                }],
+            }],
+        }).encode(),
+        {"policies"},
+    ),
+    (
+        "checkpoint",
+        "cp_policies.json",
+        json.dumps({
+            "format": "checkpoint-export-v1",
+            "responses": [
+                {"command": "show-hosts", "data": {"objects": [
+                    {"uid": "h1", "name": "WEB", "type": "host", "ipv4-address": "203.0.113.10"},
+                ]}},
+                {"command": "show-packages", "data": {"packages": [
+                    {"uid": "p1", "name": "Standard", "access-layers": [{"uid": "l1", "name": "Network"}]},
+                ]}},
+                {"command": "show-access-rulebase", "data": {
+                    "uid": "l1",
+                    "name": "Network",
+                    "rulebase": [{
+                        "uid": "r1",
+                        "name": "Rule1",
+                        "rule-number": 1,
+                        "type": "access-rule",
+                        "enabled": True,
+                        "source": ["h1"],
+                        "destination": ["h1"],
+                        "service": [],
+                        "action": "act-allow",
+                    }],
+                    "objects-dictionary": [
+                        {"uid": "h1", "name": "WEB", "type": "host", "ipv4-address": "203.0.113.10"},
+                        {"uid": "act-allow", "name": "Accept", "type": "RulebaseAction"},
+                    ],
+                }},
+            ],
+        }).encode(),
+        {"policies"},
+    ),
+])
+def test_multivendor_progressive_policy_preview_matches_full_and_restores(vendor, filename, source, expected_deferred):
+    client = create_app({"TESTING": True}).test_client()
+
+    def preview(**options):
+        response = client.post("/api/preview", data={
+            "source_vendor": vendor, "file": (io.BytesIO(source), filename), **options,
+        })
+        assert response.status_code == 200
+        return response.get_json()
+
+    full, initial = preview(), preview(defer_details="true")
+    deferred = initial.pop("deferred_sections")
+    assert set(deferred) == expected_deferred
+    assert initial["summary"]["objects"] == full["summary"]["objects"]
+    assert initial["summary"]["scopes"] == full["summary"]["scopes"]
+
+    restored_client = create_app({"TESTING": True}).test_client()
+    for section, count in deferred.items():
+        is_asa_inventory = vendor == "cisco_asa" and section == "source_inventory"
+        if is_asa_inventory:
+            assert initial["inventory"] == []
+            expected_rows = full["inventory"]
+        else:
+            assert initial["sections"][section] == []
+            expected_rows = full["sections"][section]
+        assert count == len(expected_rows) > 0
+        request = {"source_vendor": vendor, "source_digest": initial["source_digest"], "section": section}
+        response = client.post("/api/preview/section", json=request)
+        assert response.status_code == 200
+        rows = response.get_json()["rows"]
+        assert rows == expected_rows
+        if is_asa_inventory:
+            initial["inventory"] = rows
+        else:
+            initial["sections"][section] = rows
+
+        assert restored_client.post("/api/preview/section", json=request).status_code == 410
+        request.pop("source_digest")
+        restored = restored_client.post("/api/preview/section", json={**request, "source": initial["source_evidence"]})
+        assert restored.status_code == 200
+        assert restored.get_json()["rows"] == rows
+        restored_client = create_app({"TESTING": True}).test_client()
+
+    if vendor == "cisco_asa":
+        assert initial["source"]["addresses"] == []
+        initial["source"]["addresses"] = full["source"]["addresses"]
+        assert initial["summary"]["address_inventory"]["completeness"] == "deferred"
+        initial["summary"]["address_inventory"] = full["summary"]["address_inventory"]
+    assert initial == full
 
 
 def test_juniper_deferred_preview_loads_large_sections_from_cached_analysis():

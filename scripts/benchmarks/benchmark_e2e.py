@@ -194,9 +194,19 @@ def _run_worker(args: argparse.Namespace) -> dict[str, Any]:
     from fwmigrate.application.simulators import SimulatorsService
     from fwmigrate.application.source.analysis import SourceAnalysisService
     from fwmigrate.collection.snapshot import sanitize_source
+    from fwmigrate.infrastructure.cache.analysis_cache import _estimate_size_with_stats
+    from fwmigrate.infrastructure.cache.settings import (
+        DEFAULT_LOCAL_CACHE_MAX_BYTES,
+        DEFAULT_LOCAL_CACHE_MAX_ESTIMATE_OBJECTS,
+    )
     from fwmigrate.native_runtime import native_status
     from fwmigrate.source_reporting import SourceReportMetrics, source_reporters
     from fwmigrate.source_reporting.builtin import register_builtin_source_reporters
+
+    try:
+        import orjson as _orjson
+    except ImportError:
+        _orjson = None
 
     register_builtin_source_reporters()
     deps = build_application_dependencies(source_reporters=source_reporters)
@@ -222,8 +232,21 @@ def _run_worker(args: argparse.Namespace) -> dict[str, Any]:
         entry = AnalysisResult(source_vendor=args.vendor, source_digest="bench", analysis=analysis)
 
         p0 = perf_counter()
-        _preview = reporter.build_preview(analysis)
+        preview = reporter.build_preview(analysis)
         p1 = perf_counter()
+
+        _est_bytes, _est_reason, _est_visited, est_ms = _estimate_size_with_stats(
+            analysis,
+            DEFAULT_LOCAL_CACHE_MAX_BYTES,
+            max_objects=DEFAULT_LOCAL_CACHE_MAX_ESTIMATE_OBJECTS,
+        )
+
+        ser0 = perf_counter()
+        if _orjson is not None:
+            _orjson.dumps(preview)
+        else:
+            json.dumps(preview)
+        ser1 = perf_counter()
 
         wu_queries = _where_used_queries(args.vendor, args.size)
         wu_times: list[float] = []
@@ -255,7 +278,9 @@ def _run_worker(args: argparse.Namespace) -> dict[str, Any]:
             "sanitization_s": s1 - s0,
             "analyze_source_s": a1 - a0,
             "analyze_stages_ms": stages_ms,
+            "cache_estimation_ms": est_ms,
             "preview_s": p1 - p0,
+            "serialization_s": ser1 - ser0,
             "where_used_total_s": sum(wu_times) if wu_queries else None,
             "where_used_queries": len(wu_queries),
             "policy_lookup_s": pl_time,
@@ -362,7 +387,9 @@ def _run_worker(args: argparse.Namespace) -> dict[str, Any]:
             "sanitization_s": _summarize([it["sanitization_s"] for it in iterations]),
             "analyze_source_s": _summarize([it["analyze_source_s"] for it in iterations]),
             "analyze_stages_ms": stage_summary,
+            "cache_estimation_ms": _summarize([it["cache_estimation_ms"] for it in iterations]),
             "preview_s": _summarize([it["preview_s"] for it in iterations]),
+            "serialization_s": _summarize([it["serialization_s"] for it in iterations]),
             "where_used_total_s": _summarize([it["where_used_total_s"] for it in iterations if it["where_used_total_s"] is not None]),
             "policy_lookup_s": _summarize([it["policy_lookup_s"] for it in iterations if it["policy_lookup_s"] is not None]),
             "export_s": _summarize([it["export_s"] for it in iterations]),

@@ -77,33 +77,20 @@ class DiagnosticsService:
         return {"success": True, "vendor": vendor, **probe_result}
 
     def evaluate_pm_lookup(self, entry: AnalysisResult) -> dict[str, Any]:
-        from fwmigrate.analysis.maintenance.checklist import (
-            evaluate_cisco_asa_pm_checklist,
-            evaluate_fortigate_pm_checklist,
-            evaluate_juniper_pm_checklist,
-            evaluate_paloalto_pm_checklist,
-        )
+        from fwmigrate.analysis.maintenance.checklist import evaluate_pm_checklist
 
         vendor = entry.source_vendor
         if vendor not in SUPPORTED_DIAGNOSTIC_VENDORS:
             raise ValidationError("Security diagnostics support fortigate, palo_alto, cisco_asa, and juniper_srx only")
         if vendor == "fortigate":
-            return evaluate_fortigate_pm_checklist(
+            return evaluate_pm_checklist(
+                vendor,
                 entry.analysis.extracted.config,
                 entry.analysis.derived,
                 metadata=entry.analysis.extracted.source_metadata,
             )
-        if vendor == "palo_alto":
-            return evaluate_paloalto_pm_checklist(
-                entry.analysis.config,
-                entry.analysis.derived,
-            )
-        if vendor == "juniper_srx":
-            return evaluate_juniper_pm_checklist(
-                entry.analysis.config,
-                entry.analysis.derived,
-            )
-        return evaluate_cisco_asa_pm_checklist(
+        return evaluate_pm_checklist(
+            vendor,
             entry.analysis.config,
             entry.analysis.derived,
         )

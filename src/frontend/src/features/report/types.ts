@@ -49,20 +49,28 @@ export const VENDOR_DISPLAY_NAMES: Record<string, string> = {
   checkpoint: 'Check Point',
 }
 
-const FETCHABLE_DEFERRED_SECTIONS = new Set(['addresses', 'source_inventory'])
+const DEFERRED_SECTIONS_BY_VENDOR: Record<string, ReadonlySet<string>> = {
+  fortigate: new Set(['addresses', 'source_inventory', 'policies']),
+  palo_alto: new Set(['addresses', 'source_inventory', 'policies']),
+  cisco_asa: new Set(['addresses', 'source_inventory', 'policies']),
+  cisco_ftd: new Set(['policies']),
+  checkpoint: new Set(['policies']),
+  juniper_srx: new Set([
+    'addresses',
+    'address_groups',
+    'source_inventory',
+    'policies',
+    'effective_objects',
+    'inheritance',
+    'group_inheritance',
+    'detailed_provenance',
+  ]),
+}
 
 export const isDeferredVendor = (
   vendor: string | undefined,
-): vendor is 'fortigate' | 'palo_alto' | 'juniper_srx' | 'cisco_asa' =>
-  vendor === 'fortigate' || vendor === 'palo_alto' || vendor === 'juniper_srx' || vendor === 'cisco_asa'
+): vendor is 'fortigate' | 'palo_alto' | 'juniper_srx' | 'cisco_asa' | 'cisco_ftd' | 'checkpoint' =>
+  Boolean(vendor && vendor in DEFERRED_SECTIONS_BY_VENDOR)
 
 export const canFetchDeferredSection = (vendor: string | undefined, key: string) =>
-  FETCHABLE_DEFERRED_SECTIONS.has(key)
-  || (vendor === 'juniper_srx' && (
-    key === 'address_groups'
-    || key === 'policies'
-    || key === 'effective_objects'
-    || key === 'inheritance'
-    || key === 'group_inheritance'
-    || key === 'detailed_provenance'
-  ))
+  Boolean(vendor && DEFERRED_SECTIONS_BY_VENDOR[vendor]?.has(key))

@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-from dataclasses import fields, is_dataclass
+from dataclasses import fields
+from functools import lru_cache
 import json
 from typing import Any
 
@@ -10,12 +11,33 @@ from fwmigrate.extraction.sanitize import sanitize_raw_text
 from ...source_reporting.excel_style import excel_safe_value
 
 _SENSITIVE = ("password", "secret", "credential", "private", "token", "psk", "key")
+_PRIMITIVES = frozenset((int, float, bool))
+
+
+@lru_cache(maxsize=2048)
+def _key_meta(key: str) -> tuple[bool, bool]:
+    folded = key.casefold()
+    return folded.endswith(("_present", "_configured")), not any(word in folded for word in _SENSITIVE)
+
+
+@lru_cache(maxsize=256)
+def _false_default_fields(cls: type[Any]) -> frozenset[str]:
+    model_fields = getattr(cls, "model_fields", None)
+    if not model_fields:
+        return frozenset()
+    return frozenset(name for name, info in model_fields.items() if info.default is False)
+
+
+@lru_cache(maxsize=256)
+def _dataclass_field_names(cls: type[Any]) -> tuple[str, ...]:
+    return tuple(field.name for field in fields(cls))
 
 
 def _safe_key(key: str, value: Any) -> bool:
-    if isinstance(value, bool) and key.casefold().endswith(("_present", "_configured")):
+    is_flag, is_clean = _key_meta(key)
+    if isinstance(value, bool) and is_flag:
         return True
-    return not any(word in key.casefold() for word in _SENSITIVE)
+    return is_clean
 
 
 def source_value(record: Any, field_name: str) -> Any:
@@ -23,11 +45,12 @@ def source_value(record: Any, field_name: str) -> Any:
     if isinstance(record, dict):
         return record.get(field_name)
     value = getattr(record, field_name, None)
+    if value is not False:
+        return value
     explicit_fields = getattr(record, "explicit_fields", None)
     if explicit_fields is None or field_name in explicit_fields:
         return value
-    model_field = getattr(type(record), "model_fields", {}).get(field_name)
-    if model_field is not None and model_field.default is False and value is False:
+    if field_name in _false_default_fields(type(record)):
         return None
     return value
 
@@ -37,22 +60,39 @@ def source_explicit_fields(record: Any) -> str:
 
 
 def safe_value(value: Any) -> Any:
-    if isinstance(value, dict):
-        return {key: safe_value(item) for key, item in value.items()
-                if _safe_key(str(key), item)
-                and str(key).casefold() not in {"raw_extra", "source_attributes"}}
-    if isinstance(value, (list, tuple, set)):
-        return tuple(safe_value(item) for item in value)
-    model_fields = getattr(type(value), "model_fields", None)
-    if model_fields:
-        return {key: safe_value(source_value(value, key)) for key in model_fields
-                if _safe_key(key, source_value(value, key))
-                and key not in {"explicit_fields", "raw_extra", "source_attributes"}}
-    if is_dataclass(value):
-        return {field.name: safe_value(getattr(value, field.name)) for field in fields(value)
-                if _safe_key(field.name, getattr(value, field.name))}
+    value_type = type(value)
+    if value is None or value_type in _PRIMITIVES:
+        return value
     if isinstance(value, str):
         return sanitize_raw_text(value)
+    if isinstance(value, dict):
+        out: dict[Any, Any] = {}
+        for key, item in value.items():
+            key_str = key if type(key) is str else str(key)
+            if key_str.casefold() in {"raw_extra", "source_attributes"}:
+                continue
+            if _safe_key(key_str, item):
+                out[key] = safe_value(item)
+        return out
+    if isinstance(value, (list, tuple, set)):
+        return tuple(safe_value(item) for item in value)
+    model_fields = getattr(value_type, "model_fields", None)
+    if model_fields:
+        out = {}
+        for key in model_fields:
+            if key in {"explicit_fields", "raw_extra", "source_attributes"}:
+                continue
+            item = source_value(value, key)
+            if _safe_key(key, item):
+                out[key] = safe_value(item)
+        return out
+    if hasattr(value_type, "__dataclass_fields__"):
+        out = {}
+        for name in _dataclass_field_names(value_type):
+            item = getattr(value, name)
+            if _safe_key(name, item):
+                out[name] = safe_value(item)
+        return out
     return value
 
 

@@ -5,7 +5,7 @@ from __future__ import annotations
 import logging
 from time import perf_counter
 
-from flask import jsonify, request
+from flask import current_app, jsonify, request
 from werkzeug.exceptions import HTTPException, RequestEntityTooLarge
 
 from fwmigrate.application.collection.collect import CollectionService
@@ -16,7 +16,7 @@ from fwmigrate.application.errors import ExternalServiceError, SourceLimitError
 from fwmigrate.application.source.analysis import SourceAnalysisService
 from fwmigrate.application.source.export import SourceExportService
 from fwmigrate.application.source.intake import VendorAutoDetectError, detect_source_vendor
-from fwmigrate.application.source.preview import SourcePreviewService
+from fwmigrate.application.source.preview import SourcePreviewService, is_supported_preview_section
 from fwmigrate.collection import source_collectors
 from fwmigrate.collection.snapshot import MAX_BYTES
 from fwmigrate.infrastructure.artifact_storage import (
@@ -146,6 +146,13 @@ def register_source_routes(app, collector_registry=None) -> None:
                 metrics.total_duration_ms = (perf_counter() - started) * 1000
                 metrics.add("preview_total", metrics.total_duration_ms)
                 response["diagnostics"] = {"metrics": metrics.as_dict()}
+                ser_started = perf_counter()
+                http_response = current_app.json.response(response)
+                ser_ms = (perf_counter() - ser_started) * 1000
+                http_response.headers["Server-Timing"] = (
+                    f"preview_total;dur={metrics.total_duration_ms:.2f}, serialization;dur={ser_ms:.2f}"
+                )
+                return http_response
             return jsonify(response)
         except ConfigurationDecodeError:
             return jsonify({"success": False, "error": "Configuration file is not valid UTF-8.", "stage": "decode"}), 400
@@ -168,23 +175,7 @@ def register_source_routes(app, collector_registry=None) -> None:
         if not isinstance(payload, dict):
             return jsonify({"error": "Preview section request must be an object"}), 400
         vendor, section = payload.get("source_vendor"), payload.get("section")
-        if vendor == "juniper_srx":
-            if section not in (
-                "addresses",
-                "address_groups",
-                "source_inventory",
-                "policies",
-                "effective_objects",
-                "inheritance",
-                "group_inheritance",
-                "detailed_provenance",
-            ):
-                return jsonify({"error": "Unsupported preview section"}), 400
-        elif vendor not in ("fortigate", "palo_alto", "cisco_asa") or section not in (
-            "addresses",
-            "source_inventory",
-            "policies",
-        ):
+        if not is_supported_preview_section(vendor, section):
             return jsonify({"error": "Unsupported preview section"}), 400
         try:
             entry = analyze_request_source(payload, vendor, use_cache=True)

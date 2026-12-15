@@ -210,6 +210,8 @@ export function importCollectionSnapshot(file: File) {
   })
 }
 
+const lifecycleRequests = new Map<string, Promise<LifecycleCardData>>()
+
 export async function fetchLifecycleStatus(
   params: LifecycleRefreshParams,
   signal?: AbortSignal,
@@ -223,12 +225,29 @@ export async function fetchLifecycleStatus(
     if (params.version) query.set('version', params.version)
     if (typeof params.exact === 'boolean') query.set('exact', params.exact ? 'true' : 'false')
   }
-  const response = await apiFetch(`/api/lifecycle?${query.toString()}`, { signal })
-  const data = (await response.json()) as { success?: boolean; error?: string; lifecycle?: LifecycleCardData }
-  if (!response.ok || data.success === false || !data.lifecycle) {
-    throw new Error(data.error || 'Could not refresh lifecycle status')
+  const key = query.toString()
+  let pending = lifecycleRequests.get(key)
+  if (!pending) {
+    pending = (async () => {
+      const response = await apiFetch(`/api/lifecycle?${key}`)
+      const data = (await response.json()) as { success?: boolean; error?: string; lifecycle?: LifecycleCardData }
+      if (!response.ok || data.success === false || !data.lifecycle) {
+        throw new Error(data.error || 'Could not refresh lifecycle status')
+      }
+      return data.lifecycle
+    })()
+    lifecycleRequests.set(key, pending)
+    void pending.finally(() => {
+      if (lifecycleRequests.get(key) === pending) lifecycleRequests.delete(key)
+    }).catch(() => undefined)
   }
-  return data.lifecycle
+  if (!signal) return pending
+  if (signal.aborted) throw new DOMException('Request aborted', 'AbortError')
+  return new Promise<LifecycleCardData>((resolve, reject) => {
+    const abort = () => reject(new DOMException('Request aborted', 'AbortError'))
+    signal.addEventListener('abort', abort, { once: true })
+    pending.then(resolve, reject).finally(() => signal.removeEventListener('abort', abort))
+  })
 }
 
 export function searchWhereUsed(

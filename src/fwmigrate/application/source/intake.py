@@ -296,17 +296,35 @@ class SourceIntakeService:
                     evidence_metadata=evidence_meta,
                 )
             )
+            def _load_source() -> Any:
+                reporter = self.deps.source_reporters.get(vendor)
+                loader_fn = getattr(reporter, "_load", None)
+                if metrics is not None and callable(loader_fn) and getattr(reporter, "_reporter", None) is None:
+                    _timed(metrics, "module_import", loader_fn)
+                return _timed(
+                    metrics,
+                    "source analysis",
+                    lambda: reporter.analyze_source(text, **options),
+                )
+
+            est_before = (
+                float(self._coordinator.analysis_cache.stats()["estimation_time_ms"])
+                if metrics is not None and self._coordinator.analysis_cache is not None
+                else 0.0
+            )
             analysis, cache_hit = self._coordinator.get_or_load_analysis(
                 vendor,
                 digest,
-                lambda: _timed(
-                    metrics,
-                    "source analysis",
-                    lambda: self.deps.source_reporters.get(vendor).analyze_source(text, **options),
-                ),
+                _load_source,
                 session_id=session_id,
             )
             if metrics is not None:
+                if self._coordinator.analysis_cache is not None:
+                    est_delta = max(
+                        0.0,
+                        float(self._coordinator.analysis_cache.stats()["estimation_time_ms"]) - est_before,
+                    )
+                    metrics.add("cache_estimation", est_delta)
                 metrics.set_metadata("cache_hit", cache_hit)
         else:
             if source_name is not None or collection_status is not None or evidence_meta is not None:
@@ -315,12 +333,21 @@ class SourceIntakeService:
                     collection_status=collection_status,
                     evidence_metadata=evidence_meta,
                 )
+            reporter = self.deps.source_reporters.get(vendor)
+            loader_fn = getattr(reporter, "_load", None)
+            if metrics is not None and callable(loader_fn) and getattr(reporter, "_reporter", None) is None:
+                _timed(metrics, "module_import", loader_fn)
             analysis = _timed(
                 metrics,
                 "source analysis",
-                lambda: self.deps.source_reporters.get(vendor).analyze_source(text, **options),
+                lambda: reporter.analyze_source(text, **options),
             )
             cache_hit = False
+        analysis_cached = bool(
+            can_cache
+            and self._coordinator.analysis_cache is not None
+            and self._coordinator.analysis_cache.has_valid(*analysis_cache_key(vendor, digest))
+        )
         return AnalysisResult(
             vendor,
             digest,
@@ -331,6 +358,7 @@ class SourceIntakeService:
             cache_hit=cache_hit,
             evidence_id=evidence_id,
             cache_key=(analysis_cache_key(vendor, digest) if can_cache and self._coordinator.analysis_cache is not None else None),
+            analysis_cached=analysis_cached,
         )
 
     def analyze(self, source_input: SourceInput, *, metrics: Any = None) -> AnalysisResult:
@@ -376,7 +404,7 @@ class SourceIntakeService:
         elif source_input.raw_bytes is not None:
             if len(source_input.raw_bytes) > limit:
                 raise SourceLimitError("Source configuration exceeds the size limit.")
-            raw_text = decode_configuration(source_input.raw_bytes)
+            raw_text = _timed(metrics, "input_decoding", lambda: decode_configuration(source_input.raw_bytes))
             stripped_upload = raw_text.lstrip("\ufeff \t\r\n")
             parsed_upload = None
             if stripped_upload.startswith("{"):
@@ -397,7 +425,7 @@ class SourceIntakeService:
                 status = collected.status
                 evidence = make_snapshot(collected)
             else:
-                text = _timed(metrics, "source decode and sanitization", lambda: sanitize_source(vendor, raw_text))
+                text = _timed(metrics, "source_sanitization", lambda: sanitize_source(vendor, raw_text))
                 name = os.path.basename(source_input.filename) if source_input.filename else name
                 evidence = {"vendor": vendor, "source_text": text, "source_name": name}
         elif source_input.source_digest is not None:
@@ -410,12 +438,21 @@ class SourceIntakeService:
             options = {"metrics": metrics} if metrics is not None else {}
 
             def _load_restored(sealed_text: str) -> Any:
+                reporter = self.deps.source_reporters.get(vendor)
+                loader_fn = getattr(reporter, "_load", None)
+                if metrics is not None and callable(loader_fn) and getattr(reporter, "_reporter", None) is None:
+                    _timed(metrics, "module_import", loader_fn)
                 return _timed(
                     metrics,
                     "source analysis",
-                    lambda: self.deps.source_reporters.get(vendor).analyze_source(sealed_text, **options),
+                    lambda: reporter.analyze_source(sealed_text, **options),
                 )
 
+            est_before = (
+                float(self._coordinator.analysis_cache.stats()["estimation_time_ms"])
+                if metrics is not None and self._coordinator.analysis_cache is not None
+                else 0.0
+            )
             analysis, restored_text, provenance, cache_hit, _restored = self._coordinator.resolve_by_digest(
                 source_input.session_id,
                 vendor,
@@ -424,6 +461,13 @@ class SourceIntakeService:
                 evidence_id=source_input.evidence_id,
             )
             if metrics is not None:
+                if self._coordinator.analysis_cache is not None:
+                    est_delta = max(
+                        0.0,
+                        float(self._coordinator.analysis_cache.stats()["estimation_time_ms"]) - est_before,
+                    )
+                    if est_delta > 0:
+                        metrics.add("cache_estimation", est_delta)
                 metrics.set_metadata("cache_hit", cache_hit)
             resolved_name = name if name is not None else (provenance.source_name if provenance else None)
             resolved_status = provenance.collection_status if provenance else None
@@ -437,6 +481,10 @@ class SourceIntakeService:
                 }
             else:
                 resolved_evidence = dict(provenance.evidence_metadata) if provenance and provenance.evidence_metadata else None
+            analysis_cached = bool(
+                self._coordinator.analysis_cache is not None
+                and self._coordinator.analysis_cache.has_valid(*analysis_cache_key(vendor, digest))
+            )
             return AnalysisResult(
                 vendor,
                 digest,
@@ -447,6 +495,7 @@ class SourceIntakeService:
                 cache_hit=cache_hit,
                 evidence_id=resolved_evidence_id,
                 cache_key=(analysis_cache_key(vendor, digest) if self._coordinator.analysis_cache is not None else None),
+                analysis_cached=analysis_cached,
             )
         else:
             raise ValidationError("A vendor-native source file or snapshot is required")

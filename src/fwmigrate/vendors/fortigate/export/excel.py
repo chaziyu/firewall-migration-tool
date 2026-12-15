@@ -481,7 +481,7 @@ def _build_summary(
         meta.hardware_model,
         meta.fortios_version,
         serial_raw=meta.serial_number,
-        allow_online=False,
+        cache_only=True,
     )
     write_report_summary(
         workbook["Summary"], title="FortiGate Configuration Report",

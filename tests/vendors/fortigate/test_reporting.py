@@ -67,6 +67,50 @@ def test_progressive_preview_reuses_source_coverage(monkeypatch):
     assert len(inventory["rows"]) == initial["summary"]["records"]
 
 
+def test_fortigate_policy_deferral_preserves_nat_vdoms_and_fast_section_path(monkeypatch):
+    from fwmigrate.vendors.fortigate.web_report import builder, objects
+
+    source = """config vdom
+    edit edge-vdom
+        config firewall policy
+            edit 7
+                set name allow-web
+                set srcintf port1
+                set dstintf port2
+                set srcaddr all
+                set dstaddr all
+                set service HTTP
+                set schedule always
+                set action accept
+                set nat enable
+            next
+        end
+    next
+end
+"""
+    reporter = source_reporters.get("fortigate")
+    analysis = reporter.analyze_source(source)
+    full = reporter.build_preview(analysis, include_source_commands=False)
+
+    def unexpected(*_args, **_kwargs):
+        raise AssertionError("Unrelated builder should not run")
+
+    monkeypatch.setattr(objects, "fortigate_address_references", unexpected)
+    deferred = reporter.build_preview(analysis, include_source_commands=False, defer_details=True)
+    assert deferred["sections"]["policies"] == []
+    assert deferred["sections"]["nat"] == full["sections"]["nat"]
+    assert deferred["summary"]["objects"]["policies"] == len(full["sections"]["policies"]) == 1
+    assert deferred["summary"]["vdoms"] == ["edge-vdom"]
+    assert deferred["summary"]["scopes"] == ["edge-vdom"]
+
+    monkeypatch.setattr(builder, "build_object_sections", unexpected)
+    monkeypatch.setattr(builder, "build_network_sections", unexpected)
+    monkeypatch.setattr(builder, "build_vpn_sections", unexpected)
+    monkeypatch.setattr(builder, "build_system_sections", unexpected)
+    policies_only = reporter.build_preview(analysis, detail_section="policies", include_source_commands=False)
+    assert policies_only["rows"] == full["sections"]["policies"]
+
+
 def test_source_preview_exposes_sla_resolution_dos_state_and_referenced_catalog_only():
     source = '''config system sdwan
     config health-check

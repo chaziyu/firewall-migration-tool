@@ -18,29 +18,32 @@ from ..validation.index import ValidationIssueIndex
 from .shared import _messages, _review, _source_details, _source_rows
 
 
-def build_policy_sections(
+_POLICY_DETAIL_FIELDS = (
+    "srcaddr_negate", "dstaddr_negate", "service_negate", "groups", "users", "logtraffic", "comments",
+    "utm_status", "inspection_mode", "profile_type", "profile_group", "av_profile", "ips_sensor",
+    "webfilter_profile", "dnsfilter_profile", "application_list", "ssl_ssh_profile", "vpntunnel",
+    "nat64", "nat46", "natinbound", "natoutbound", "natip", "ippool", "poolname", "poolname6",
+    "dlp_profile", "match_vip", "match_vip_only", "traffic_shaper", "traffic_shaper_reverse", "ztna_status",
+    "timeout_send_rst", "auto_asic_offload", "np_acceleration", "session_ttl", "ztna_ems_tag", "per_ip_shaper",
+    "fixedport", "port_preserve", "internet_service", "internet_service_name", "internet_service_group",
+    "internet_service_custom", "internet_service_src", "internet_service_src_name",
+    "internet_service_src_group", "internet_service_src_custom",
+)
+
+
+def build_firewall_policy_rows(
     config: FGConfig,
     derived: DerivedViews,
     issue_index: ValidationIssueIndex,
-) -> dict[str, Any]:
-    """Build policy, security policy, NAT, shaping, DoS, and proxy policy sections."""
-    nat_counts, nat = policy_nat_entries(config, derived)
-    policies = []
-    policy_details = _source_rows(
-        config.policies,
-        (
-            "srcaddr_negate", "dstaddr_negate", "service_negate", "groups", "users", "logtraffic", "comments",
-            "utm_status", "inspection_mode", "profile_type", "profile_group", "av_profile", "ips_sensor",
-            "webfilter_profile", "dnsfilter_profile", "application_list", "ssl_ssh_profile", "vpntunnel",
-            "nat64", "nat46", "natinbound", "natoutbound", "natip", "ippool", "poolname", "poolname6",
-            "dlp_profile", "match_vip", "match_vip_only", "traffic_shaper", "traffic_shaper_reverse", "ztna_status",
-            "timeout_send_rst", "auto_asic_offload", "np_acceleration", "session_ttl", "ztna_ems_tag", "per_ip_shaper",
-            "fixedport", "port_preserve", "internet_service", "internet_service_name", "internet_service_group",
-            "internet_service_custom", "internet_service_src", "internet_service_src_name",
-            "internet_service_src_group", "internet_service_src_custom",
-        ),
-    )
-    for item, detail in zip(config.policies, policy_details):
+    *,
+    nat_data: tuple[Any, dict[tuple[str, Any], Any]] | None = None,
+) -> list[dict[str, Any]]:
+    """Build presentation rows for FortiGate firewall policies."""
+    nat_counts, nat = nat_data if nat_data is not None else policy_nat_entries(config, derived)
+    policies: list[dict[str, Any]] = []
+    policy_details = _source_rows(config.policies, _POLICY_DETAIL_FIELDS)
+    references = derived.references
+    for item, row in zip(config.policies, policy_details):
         key = (item.vdom, item.policy_id)
         nat_items = nat.get(key, ())
         service_catalog = []
@@ -49,7 +52,7 @@ def build_policy_sections(
             ("Source", item.internet_service_src_name or (), item.internet_service_src),
         ):
             for name in names:
-                resolution, target = resolve_internet_service_name(derived.references, vdom=item.vdom, name=name)
+                resolution, target = resolve_internet_service_name(references, vdom=item.vdom, name=name)
                 service_catalog.append(
                     {
                         "direction": direction,
@@ -59,41 +62,51 @@ def build_policy_sections(
                         "resolution_status": resolution,
                     }
                 )
-        policies.append(
-            {
-                **detail,
-                "policy_id": item.policy_id,
-                "object_id": address_object_id(("fortigate", item.vdom, "firewall policy", item.policy_id, 0)),
-                "name": item.name,
-                "source_name": item.name,
-                "vdom": item.vdom,
-                "source_interfaces": list(item.srcintf) if item.srcintf is not None else None,
-                "destination_interfaces": list(item.dstintf) if item.dstintf is not None else None,
-                "source_addresses": list(item.srcaddr) if item.srcaddr is not None else None,
-                "destination_addresses": list(item.dstaddr) if item.dstaddr is not None else None,
-                "source_addresses_ipv6": list(item.srcaddr6) if item.srcaddr6 is not None else None,
-                "destination_addresses_ipv6": list(item.dstaddr6) if item.dstaddr6 is not None else None,
-                "source_address_negate_ipv6": item.srcaddr6_negate,
-                "destination_address_negate_ipv6": item.dstaddr6_negate,
-                "services": list(item.service) if item.service is not None else None,
-                "schedule": item.schedule,
-                "profile_protocol_options": item.profile_protocol_options,
-                "per_ip_shaper": item.per_ip_shaper,
-                "action": item.action,
-                "nat": item.nat,
-                "status": item.status,
-                "internet_service_catalog": service_catalog,
-                "review": _review(
-                    policy_nat_review(key, nat_counts, nat_items),
-                    _messages(
-                        issue_index,
-                        vdom=item.vdom,
-                        names=(item.policy_id, item.name),
-                        domains=("policy", "nat"),
-                    ),
-                ),
-            }
+        row["policy_id"] = item.policy_id
+        row["object_id"] = address_object_id(("fortigate", item.vdom, "firewall policy", item.policy_id, 0))
+        row["name"] = item.name
+        row["source_name"] = item.name
+        row["vdom"] = item.vdom
+        row["source_interfaces"] = list(item.srcintf) if item.srcintf is not None else None
+        row["destination_interfaces"] = list(item.dstintf) if item.dstintf is not None else None
+        row["source_addresses"] = list(item.srcaddr) if item.srcaddr is not None else None
+        row["destination_addresses"] = list(item.dstaddr) if item.dstaddr is not None else None
+        row["source_addresses_ipv6"] = list(item.srcaddr6) if item.srcaddr6 is not None else None
+        row["destination_addresses_ipv6"] = list(item.dstaddr6) if item.dstaddr6 is not None else None
+        row["source_address_negate_ipv6"] = item.srcaddr6_negate
+        row["destination_address_negate_ipv6"] = item.dstaddr6_negate
+        row["services"] = list(item.service) if item.service is not None else None
+        row["schedule"] = item.schedule
+        row["profile_protocol_options"] = item.profile_protocol_options
+        row["per_ip_shaper"] = item.per_ip_shaper
+        row["action"] = item.action
+        row["nat"] = item.nat
+        row["status"] = item.status
+        row["internet_service_catalog"] = service_catalog
+        row["review"] = _review(
+            policy_nat_review(key, nat_counts, nat_items),
+            _messages(
+                issue_index,
+                vdom=item.vdom,
+                names=(item.policy_id, item.name),
+                domains=("policy", "nat"),
+            ),
         )
+        policies.append(row)
+    return policies
+
+
+def build_policy_sections(
+    config: FGConfig,
+    derived: DerivedViews,
+    issue_index: ValidationIssueIndex,
+    *,
+    defer_details: bool = False,
+) -> dict[str, Any]:
+    """Build policy, security policy, NAT, shaping, DoS, and proxy policy sections."""
+    nat_data = policy_nat_entries(config, derived)
+    nat_counts, _ = nat_data
+    policies = [] if defer_details else build_firewall_policy_rows(config, derived, issue_index, nat_data=nat_data)
 
     security_policies = [
         {

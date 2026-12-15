@@ -23,7 +23,11 @@ class CiscoFTDSourceReporter:
 
     def build_preview(self, analysis: FTDSourceResult, **options: Any) -> dict[str, Any]:
         from .web_report import build_ftd_preview
-        return build_ftd_preview(analysis)
+        return build_ftd_preview(
+            analysis,
+            defer_details=bool(options.get("defer_details")),
+            detail_section=options.get("detail_section"),
+        )
 
     def export_excel(self, analysis: FTDSourceResult, output: Any, profile: ExcelExportProfile | str = ExcelExportProfile.FULL, **options: Any) -> Any:
         from .export.excel import export_ftd_excel

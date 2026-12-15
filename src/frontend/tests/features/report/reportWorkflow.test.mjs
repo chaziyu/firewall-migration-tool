@@ -286,15 +286,15 @@ test('active deferred tabs get a priority slot and source changes abort stale re
     return tree
   }
   render(initial)
-  assert.deepEqual(requests.map(({ section }) => section), ['addresses', 'source_inventory'])
+  assert.deepEqual(requests.map(({ section }) => section), ['addresses', 'source_inventory', 'policies'])
   render(replacement)
-  assert.equal(requests.slice(0, 2).every(({ signal }) => signal.aborted), true)
-  assert.deepEqual(requests.slice(2).map(({ section }) => section), ['addresses', 'source_inventory'])
+  assert.equal(requests.slice(0, 3).every(({ signal }) => signal.aborted), true)
+  assert.deepEqual(requests.slice(3).map(({ section }) => section), ['addresses', 'source_inventory', 'policies'])
   requests[0].resolve({ rows: [{ name: 'stale-address' }] })
   await Promise.resolve()
   const next = render(replacement)
   assert.notEqual(next.find((node) => node.type?.name === 'SourceRowsTable')?.props.rows[0]?.name, 'stale-address')
-  assert.equal(requests.length, 4)
+  assert.equal(requests.length, 6)
 })
 
 test('CSV export neutralizes formula prefixes and report helpers keep sensitive values out of search', async () => {
@@ -771,4 +771,101 @@ test('FortiGate Interfaces & Network hides SD-WAN (0) behind toggle and shows SD
   assert.ok(html.includes('Columns ('))
   const emptyHtml = renderToStaticMarkup(createElement(SdwanView, { rows: [], scope: '' }))
   assert.ok(emptyHtml.includes('No SD-WAN configuration found.'))
+})
+
+test('uncached analyses skip speculative audit and background deferred prefetch until requested', async (t) => {
+  const harness = createHookHarness()
+  const auditRequests = []
+  const sectionRequests = []
+  const frames = new Map()
+  let frameId = 0
+  globalThis.requestAnimationFrame = (callback) => { frames.set(++frameId, callback); return frameId }
+  globalThis.cancelAnimationFrame = (id) => frames.delete(id)
+  t.after(() => {
+    delete globalThis.requestAnimationFrame
+    delete globalThis.cancelAnimationFrame
+  })
+
+  const { SourceReport } = loadSourceReport(harness.hooks, { overrides: {
+    '../source/sourceApi': {
+      fetchSecurityAudit: (_vendor, source, { signal }) =>
+        new Promise((resolve) => auditRequests.push({ source, signal, resolve })),
+      fetchPreviewSection: (_vendor, _source, section, options) =>
+        new Promise((resolve) => sectionRequests.push({ section, signal: options?.signal, resolve })),
+    },
+    './SecurityAuditPanel': { PublicExposureCard: 'PublicExposureCard', SecurityAuditPanel: 'SecurityAuditPanel' },
+  } })
+
+  const uncachedData = {
+    vendor: 'palo_alto',
+    analysis_cached: false,
+    source_evidence: { source_name: 'uncached.xml' },
+    deferred_sections: { addresses: 5, source_inventory: 5, policies: 5 },
+    sections: { addresses: [], source_inventory: [], policies: [] },
+  }
+  function render(activeSection) {
+    harness.resetCursor()
+    const tree = nodes(SourceReport({ data: uncachedData, activeSection, exportStatus: '' }))
+    harness.flushEffects()
+    return tree
+  }
+
+  render('Overview')
+  await new Promise((resolve) => setTimeout(resolve, 0))
+  assert.equal(frames.size, 0)
+  assert.equal(auditRequests.length, 0)
+  assert.equal(sectionRequests.length, 0)
+
+  render('Objects')
+  assert.deepEqual(sectionRequests.map(({ section }) => section), ['addresses'])
+
+  render('Security Audit')
+  assert.equal(auditRequests.length, 1)
+})
+
+test('FortiGate enables deferred policies fetch while keeping Overview NAT and policy counts', async () => {
+  const { canFetchDeferredSection } = await import('../../../src/features/report/types.ts')
+  assert.equal(canFetchDeferredSection('fortigate', 'policies'), true)
+  assert.equal(canFetchDeferredSection('palo_alto', 'policies'), true)
+  assert.equal(canFetchDeferredSection('cisco_asa', 'policies'), true)
+  assert.equal(canFetchDeferredSection('cisco_ftd', 'policies'), true)
+  assert.equal(canFetchDeferredSection('cisco_ftd', 'addresses'), false)
+  assert.equal(canFetchDeferredSection('checkpoint', 'policies'), true)
+  assert.equal(canFetchDeferredSection('checkpoint', 'addresses'), false)
+  assert.equal(canFetchDeferredSection('cisco_asa', 'nat'), false)
+
+  const harness = createHookHarness()
+  const requests = []
+  const { SourceReport } = loadSourceReport(harness.hooks, { overrides: {
+    '../source/sourceApi': {
+      fetchSecurityAudit: async () => null,
+      fetchPreviewSection: (_vendor, _source, section, options) =>
+        new Promise((resolve) => requests.push({ section, resolve, signal: options?.signal })),
+    },
+    '../../components/common/LoadingState': { LoadingState: 'LoadingState' },
+  } })
+  const data = {
+    vendor: 'fortigate',
+    source_evidence: { source_name: 'fgt.conf' },
+    summary: { objects: { addresses: 2, address_groups: 0, services: 1, service_groups: 0, policies: 1, interfaces: 1 }, records: 4 },
+    deferred_sections: { addresses: 2, policies: 1, source_inventory: 4 },
+    sections: { addresses: [], policies: [], nat: [{ policy_id: 1, vdom: 'root' }], source_inventory: [] },
+  }
+  function render(activeSection) {
+    harness.resetCursor()
+    const tree = nodes(SourceReport({ data, activeSection, exportStatus: '' }))
+    harness.flushEffects()
+    return tree
+  }
+
+  const overviewText = render('Overview')
+  assert.equal(overviewText.some((node) => node.type === 'LoadingState'), false)
+  render('Policies & NAT')
+  assert.equal(requests.some((item) => item.section === 'policies'), true)
+  requests.find((item) => item.section === 'policies').resolve({
+    rows: [{ policy_id: 1, name: 'allow-web', vdom: 'root', action: 'accept' }],
+  })
+  await Promise.resolve()
+  const policiesView = render('Policies & NAT')
+  assert.equal(policiesView.find((node) => node.type?.name === 'SourceRowsTable').props.rows[0].name, 'allow-web')
 })

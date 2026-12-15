@@ -17,9 +17,14 @@ def evaluate_tsf_health(idx: Any) -> dict[str, Any]:
         (r for r in rows if r.get("Metric") == "PAN-OS version" and r.get("Value") not in ("", "Unknown")),
         None,
     )
+    model_row = next(
+        (r for r in rows if r.get("Metric") == "Model" and r.get("Value") not in ("", "Unknown")),
+        None,
+    )
     if panos_row is not None:
         eval_res = evaluate_paloalto_lifecycle(
             panos_row["Value"],
+            model_raw=model_row["Value"] if model_row else None,
             is_exact_version=True,
             cache_only=True,
         )

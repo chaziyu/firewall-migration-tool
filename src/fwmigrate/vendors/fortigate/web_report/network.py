@@ -26,6 +26,17 @@ _INTERFACE_EXTRA_FIELDS = (
 )
 
 
+_INTERFACE_DETAIL_FIELDS = frozenset({
+    "alias", "description", "mode", "dedicated_to", "mtu_override", "dhcp_relay_service",
+    "allowaccess", "vlanid", "vrf", "secondary_ips", "members", "ipv6",
+    "cli_scope", "cli_vdom", "unset_fields",
+    "remote_ip", "ike_saml_server", "netflow_sampler", "speed", "src_check", "secondary_ip",
+    "ip_managed_by_fortiipam", "fortilink", "fortilink_split_interface",
+    "fortilink_neighbor_detect", "fortilink_backup_link",
+    "auto_auth_extension_device", "lacp_mode", "lacp_speed", "min_links",
+})
+
+
 def build_network_sections(
     config: FGConfig,
     derived: DerivedViews,
@@ -35,18 +46,7 @@ def build_network_sections(
     interfaces = []
     for interface_index, item in enumerate(config.interfaces):
         top = derived.topology.interfaces[interface_index] if interface_index < len(derived.topology.interfaces) else None
-        source = _source_rows(
-            (item,),
-            (
-                "alias", "description", "mode", "dedicated_to", "mtu_override", "dhcp_relay_service",
-                "allowaccess", "vlanid", "vrf", "secondary_ips", "members", "ipv6",
-                "cli_scope", "cli_vdom", "unset_fields",
-                "remote_ip", "ike_saml_server", "netflow_sampler", "speed", "src_check", "secondary_ip",
-                "ip_managed_by_fortiipam", "fortilink", "fortilink_split_interface",
-                "fortilink_neighbor_detect", "fortilink_backup_link",
-                "auto_auth_extension_device", "lacp_mode", "lacp_speed", "min_links",
-            ),
-        )[0]
+        source = _source_details(item, allowed_fields=_INTERFACE_DETAIL_FIELDS)
         extra_settings = source.get("additional_settings") or {}
         extra_projected = {field: extra_settings.get(field) for field in _INTERFACE_EXTRA_FIELDS}
         interfaces.append(

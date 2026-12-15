@@ -182,3 +182,38 @@ def test_asa_collection_snapshot_does_not_enter_text_only_digest_cache():
     with app.test_request_context("/api/test", method="POST", json={"source_digest": entry.source_digest}):
         with pytest.raises(ValueError, match="Cached source expired"):
             analyze_request_source({"source_digest": entry.source_digest}, "cisco_asa", use_cache=True)
+
+
+def test_preview_exposes_analysis_cached_and_phase6_stage_metrics():
+    cached_app = create_app({"TESTING": True, "WEB_MODE": "local"})
+    cached_resp = cached_app.test_client().post(
+        "/api/preview",
+        data={
+            "file": (io.BytesIO(b"config system global\n    set hostname CACHED-PREVIEW\nend\n"), "fg.conf"),
+            "source_vendor": "fortigate",
+            "defer_details": "true",
+            "collect_metrics": "true",
+        },
+    )
+    assert cached_resp.status_code == 200
+    cached_payload = cached_resp.get_json()
+    assert cached_payload["analysis_cached"] is True
+    stage_names = {item["stage"] for item in cached_payload["diagnostics"]["metrics"]["stages"]}
+    assert {"input_decoding", "source_sanitization", "cache_estimation", "web_preview_construction", "preview_total"} <= stage_names
+    assert "serialization;dur=" in cached_resp.headers.get("Server-Timing", "")
+
+    uncached_app = create_app({
+        "TESTING": True,
+        "WEB_MODE": "local",
+        "ANALYSIS_CACHE_MAX_ESTIMATE_OBJECTS": 1,
+    })
+    uncached_resp = uncached_app.test_client().post(
+        "/api/preview",
+        data={
+            "file": (io.BytesIO(b"config system global\n    set hostname UNCACHED-PREVIEW\nend\n"), "fg.conf"),
+            "source_vendor": "fortigate",
+            "defer_details": "true",
+        },
+    )
+    assert uncached_resp.status_code == 200
+    assert uncached_resp.get_json()["analysis_cached"] is False

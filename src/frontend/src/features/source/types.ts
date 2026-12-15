@@ -50,6 +50,14 @@ export type LifecycleCardData = {
   subtitle: string
   source_label: string
   snapshot_updated_at?: string
+  data_freshness?: 'fresh' | 'partial' | 'stale' | 'offline' | string
+  hardware_status?: string
+  firmware_status?: string
+  compatibility_status?: string
+  last_successful_update?: string | null
+  source_updates?: Record<string, { freshness: string; last_success_at: string | null }>
+  field_verification?: Record<string, string>
+  field_provenance?: Record<string, string | null>
   needs_live_refresh: boolean
   badge: LifecycleBadge
   rows: LifecycleRow[]
@@ -60,6 +68,7 @@ export type SourcePreviewData = {
   schema_version?: 2
   source_evidence?: import('../../storage/workspaceTypes').SourceEvidence
   source_digest?: string
+  analysis_cached?: boolean
   vendor?: string
   summary?: Record<string, unknown>
   sections?: Record<string, unknown>

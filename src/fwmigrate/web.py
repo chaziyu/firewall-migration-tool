@@ -23,6 +23,7 @@ from fwmigrate.infrastructure.cache import (
     SourceSessionStore,
     cache_byte_limits_from_app,
     cache_concurrency_limit_from_app,
+    cache_estimate_object_limit_from_app,
     cache_settings_from_app,
 )
 from fwmigrate.web_support.request_controls import live_device_access_allowed, register_request_controls
@@ -207,6 +208,14 @@ def create_app(test_config=None):
         if render_host:
             app.config['ALLOWED_HOSTS'].append(render_host.strip().lower())
     is_local_mode = app.config['WEB_MODE'] == 'local'
+    from fwmigrate.analysis.maintenance.lifecycle import configure_persistent_lifecycle_cache
+    lifecycle_cache_dir = app.config.get('LIFECYCLE_CACHE_DIR')
+    if is_local_mode and not lifecycle_cache_dir:
+        from pathlib import Path
+        root = os.environ.get('LOCALAPPDATA') or os.environ.get('XDG_DATA_HOME')
+        lifecycle_cache_dir = (Path(root) / 'FirewallMigrationTool' / 'lifecycle'
+                               if root else Path.home() / '.local' / 'share' / 'fwmigrate' / 'lifecycle')
+    configure_persistent_lifecycle_cache(lifecycle_cache_dir if is_local_mode else None)
     app.config.setdefault(
         'ALLOW_DEV_ORIGINS',
         str(os.environ.get('FWMIGRATE_ALLOW_DEV_ORIGIN', '')).strip().lower() in {'1', 'true', 'yes', 'on'},
@@ -249,11 +258,13 @@ def create_app(test_config=None):
     cache_max, cache_ttl = cache_settings_from_app(app)
     analysis_max_bytes, source_max_bytes = cache_byte_limits_from_app(app)
     max_concurrent_loads = cache_concurrency_limit_from_app(app)
+    max_estimate_objects = cache_estimate_object_limit_from_app(app)
     app.extensions['analysis_cache'] = AnalysisCache(
         max_entries=cache_max,
         max_bytes=analysis_max_bytes,
         ttl_seconds=cache_ttl,
         max_concurrent_loads=max_concurrent_loads,
+        max_estimate_objects=max_estimate_objects,
     )
     app.extensions['sealed_source_store'] = SealedSourceStore(
         max_entries=cache_max,

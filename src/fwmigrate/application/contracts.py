@@ -35,6 +35,7 @@ class AnalysisResult:
     cache_hit: bool = False
     evidence_id: str | None = None
     cache_key: tuple[str, str] | None = None
+    analysis_cached: bool = False
 
 
 @dataclass(frozen=True)

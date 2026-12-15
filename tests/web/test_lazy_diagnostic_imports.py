@@ -48,3 +48,24 @@ with ThreadPoolExecutor(max_workers=2) as pool:
     list(pool.map(sanitize, range(2)))
 """
     subprocess.run([sys.executable, "-c", code], cwd=repo_root, check=True, timeout=60)
+
+
+def test_fortigate_pm_lookup_does_not_import_other_vendor_maintenance_modules() -> None:
+    repo_root = Path(__file__).resolve().parents[2]
+    code = r"""
+import sys
+from fwmigrate.application.contracts import AnalysisResult
+from fwmigrate.application.diagnostics import DiagnosticsService
+from fwmigrate.vendors.fortigate.source_report import FortiGateSourceReporter
+
+sample = "config system global\n    set hostname FG-LAZY-PM\nend\n"
+analysis = FortiGateSourceReporter().analyze_source(sample)
+entry = AnalysisResult("fortigate", "0" * 64, analysis, "fg.conf")
+result = DiagnosticsService().evaluate_pm_lookup(entry)
+assert result["rows"]
+assert "fwmigrate.vendors.fortigate.maintenance" in sys.modules
+assert "fwmigrate.vendors.palo_alto.maintenance" not in sys.modules
+assert "fwmigrate.vendors.cisco_asa.maintenance" not in sys.modules
+assert "fwmigrate.vendors.juniper_srx.maintenance" not in sys.modules
+"""
+    subprocess.run([sys.executable, "-c", code], cwd=repo_root, check=True, timeout=60)
