@@ -56,6 +56,13 @@ _REQUIRED_CALLABLES = {
     ),
     "fwmigrate.vendors.fortigate._fortigate_native": (
         "parse_fortigate_config",
+        "parse_fortigate_compact",
+        "compact_get_top_info",
+        "compact_get_config_info",
+        "compact_get_edit_info",
+        "compact_get_commands",
+        "compact_memory_usage_bytes",
+        "compact_release",
         "evaluate_commands",
     ),
     "fwmigrate.vendors.juniper_srx._juniper_native": ("tokenize_display_set",),

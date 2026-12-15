@@ -811,6 +811,637 @@ PyObject* PyParseFortiGateConfig(PyObject* /*self*/, PyObject* args) {
     }
 }
 
+constexpr const char* kCompactAstCapsuleName = "fwmigrate.fortigate_ast";
+
+struct CompactSlice {
+    uint32_t offset = 0;
+    uint32_t length = 0;
+    bool is_owned = false;
+};
+
+struct CompactCommand {
+    CompactSlice op;
+    CompactSlice key;
+    uint32_t val_start = 0;
+    uint32_t val_count = 0;
+    Py_ssize_t line_number = 0;
+    bool is_unknown = false;
+};
+
+struct CompactComment {
+    CompactSlice value;
+    Py_ssize_t line_number = 0;
+};
+
+struct CompactEdit {
+    CompactSlice name;
+    Py_ssize_t start_line = 0;
+    Py_ssize_t end_line = 0;
+    std::vector<uint32_t> commands;
+    std::vector<uint32_t> children;
+    std::vector<uint32_t> comments;
+};
+
+struct CompactConfig {
+    CompactSlice name;
+    Py_ssize_t start_line = 0;
+    Py_ssize_t end_line = 0;
+    std::vector<uint32_t> commands;
+    std::vector<uint32_t> edits;
+    std::vector<uint32_t> children;
+    std::vector<uint32_t> comments;
+};
+
+struct CompactAST {
+    std::string source;
+    std::vector<std::string> owned_strings;
+    std::vector<CompactSlice> value_slices;
+    std::vector<CompactCommand> commands;
+    std::vector<CompactComment> comments;
+    std::vector<CompactEdit> edits;
+    std::vector<CompactConfig> configs;
+    std::vector<uint32_t> top_configs;
+    std::vector<uint32_t> top_comments;
+    std::vector<uint32_t> top_unknown_commands;
+    bool released = false;
+
+    CompactSlice MakeSlice(std::string_view sv) {
+        const char* base = source.data();
+        const char* end = base + source.size();
+        if (!sv.empty() && sv.data() >= base && sv.data() + sv.size() <= end) {
+            return CompactSlice{
+                static_cast<uint32_t>(sv.data() - base),
+                static_cast<uint32_t>(sv.size()),
+                false,
+            };
+        }
+        if (sv.empty()) {
+            return CompactSlice{0, 0, false};
+        }
+        const uint32_t idx = static_cast<uint32_t>(owned_strings.size());
+        owned_strings.emplace_back(sv.data(), sv.size());
+        return CompactSlice{idx, static_cast<uint32_t>(sv.size()), true};
+    }
+
+    CompactSlice MakeOwnedSlice(std::string s) {
+        if (s.empty()) {
+            return CompactSlice{0, 0, false};
+        }
+        const uint32_t idx = static_cast<uint32_t>(owned_strings.size());
+        const uint32_t len = static_cast<uint32_t>(s.size());
+        owned_strings.push_back(std::move(s));
+        return CompactSlice{idx, len, true};
+    }
+
+    std::string_view View(const CompactSlice& s) const noexcept {
+        if (s.length == 0) {
+            return std::string_view();
+        }
+        if (s.is_owned) {
+            return std::string_view(owned_strings[s.offset]);
+        }
+        return std::string_view(source.data() + s.offset, s.length);
+    }
+
+    void Release() noexcept {
+        if (released) return;
+        released = true;
+        std::string().swap(source);
+        std::vector<std::string>().swap(owned_strings);
+        std::vector<CompactSlice>().swap(value_slices);
+        std::vector<CompactCommand>().swap(commands);
+        std::vector<CompactComment>().swap(comments);
+        std::vector<CompactEdit>().swap(edits);
+        std::vector<CompactConfig>().swap(configs);
+        std::vector<uint32_t>().swap(top_configs);
+        std::vector<uint32_t>().swap(top_comments);
+        std::vector<uint32_t>().swap(top_unknown_commands);
+    }
+
+    size_t MemoryUsageBytes() const noexcept {
+        size_t total = sizeof(CompactAST) + source.capacity();
+        total += owned_strings.capacity() * sizeof(std::string);
+        for (const auto& s : owned_strings) {
+            if (s.capacity() > sizeof(std::string)) total += s.capacity() + 1;
+        }
+        total += value_slices.capacity() * sizeof(CompactSlice);
+        total += commands.capacity() * sizeof(CompactCommand);
+        total += comments.capacity() * sizeof(CompactComment);
+        total += edits.capacity() * sizeof(CompactEdit);
+        for (const auto& e : edits) {
+            total += (e.commands.capacity() + e.children.capacity() + e.comments.capacity()) * sizeof(uint32_t);
+        }
+        total += configs.capacity() * sizeof(CompactConfig);
+        for (const auto& c : configs) {
+            total += (c.commands.capacity() + c.edits.capacity() + c.children.capacity() + c.comments.capacity()) * sizeof(uint32_t);
+        }
+        total += (top_configs.capacity() + top_comments.capacity() + top_unknown_commands.capacity()) * sizeof(uint32_t);
+        return total;
+    }
+};
+
+class CompactParser {
+public:
+    CompactParser(const std::vector<NativeToken>& tokens, CompactAST& ast)
+        : tokens_(tokens), ast_(ast) {}
+
+    void Parse() {
+        while (const NativeToken* tok = Peek()) {
+            if (tok->type == TokType::COMMENT) {
+                const NativeToken& c = Consume(TokType::COMMENT);
+                ast_.top_comments.push_back(AddComment(c));
+                continue;
+            }
+            if (tok->type == TokType::CONFIG) {
+                ast_.top_configs.push_back(ParseConfig());
+                continue;
+            }
+            if (tok->type == TokType::UNKNOWN) {
+                ast_.top_unknown_commands.push_back(ParseUnknownCommand());
+                continue;
+            }
+            throw ParseException(
+                "Unexpected token '" + std::string(TokTypeName(tok->type)) +
+                "' at line " + std::to_string(tok->line_number) + ": '" + tok->value + "'");
+        }
+    }
+
+private:
+    const std::vector<NativeToken>& tokens_;
+    CompactAST& ast_;
+    size_t idx_{0};
+
+    const NativeToken* Peek() const noexcept {
+        return idx_ < tokens_.size() ? &tokens_[idx_] : nullptr;
+    }
+
+    const NativeToken& Consume(TokType expected) {
+        if (idx_ >= tokens_.size()) {
+            throw ParseException(
+                std::string("Expected '") + TokTypeName(expected) + "', but reached end of input");
+        }
+        const NativeToken& tok = tokens_[idx_++];
+        if (tok.type != expected) {
+            throw ParseException(
+                std::string("Expected '") + TokTypeName(expected) + "' at line " +
+                std::to_string(tok.line_number) + ", got '" + TokTypeName(tok.type) +
+                "' ('" + tok.value + "')");
+        }
+        return tok;
+    }
+
+    void ReadLineValues(Py_ssize_t line_number, std::vector<std::string_view>& out) {
+        out.clear();
+        while (idx_ < tokens_.size()) {
+            const NativeToken& tok = tokens_[idx_];
+            if (tok.type != TokType::STRING || tok.line_number != line_number) break;
+            out.emplace_back(tok.value);
+            ++idx_;
+        }
+    }
+
+    uint32_t AddComment(const NativeToken& tok) {
+        const uint32_t id = static_cast<uint32_t>(ast_.comments.size());
+        ast_.comments.push_back(CompactComment{ast_.MakeSlice(tok.value), tok.line_number});
+        return id;
+    }
+
+    uint32_t ParseCommand() {
+        const NativeToken& op_tok = tokens_[idx_++];
+        const NativeToken* key_tok = Peek();
+        if (!key_tok || key_tok->type != TokType::STRING || key_tok->line_number != op_tok.line_number) {
+            throw ParseException(
+                std::string("Missing key after '") + TokTypeName(op_tok.type) +
+                "' at line " + std::to_string(op_tok.line_number));
+        }
+        ++idx_;
+        std::vector<std::string_view> vals;
+        ReadLineValues(op_tok.line_number, vals);
+        const uint32_t vstart = static_cast<uint32_t>(ast_.value_slices.size());
+        for (std::string_view v : vals) {
+            ast_.value_slices.push_back(ast_.MakeSlice(v));
+        }
+        const uint32_t cmd_id = static_cast<uint32_t>(ast_.commands.size());
+        ast_.commands.push_back(CompactCommand{
+            ast_.MakeSlice(TokTypeName(op_tok.type)),
+            ast_.MakeSlice(key_tok->value),
+            vstart,
+            static_cast<uint32_t>(vals.size()),
+            op_tok.line_number,
+            false,
+        });
+        return cmd_id;
+    }
+
+    uint32_t ParseUnknownCommand() {
+        const NativeToken& kw_tok = Consume(TokType::UNKNOWN);
+        std::vector<std::string_view> vals;
+        ReadLineValues(kw_tok.line_number, vals);
+        const uint32_t vstart = static_cast<uint32_t>(ast_.value_slices.size());
+        for (std::string_view v : vals) {
+            ast_.value_slices.push_back(ast_.MakeSlice(v));
+        }
+        const uint32_t cmd_id = static_cast<uint32_t>(ast_.commands.size());
+        ast_.commands.push_back(CompactCommand{
+            ast_.MakeSlice(kw_tok.value),
+            CompactSlice{},
+            vstart,
+            static_cast<uint32_t>(vals.size()),
+            kw_tok.line_number,
+            true,
+        });
+        return cmd_id;
+    }
+
+    uint32_t ParseEdit(bool allow_implicit_end) {
+        const NativeToken& edit_tok = Consume(TokType::EDIT);
+        std::vector<std::string_view> vals;
+        ReadLineValues(edit_tok.line_number, vals);
+        if (vals.empty()) {
+            throw ParseException(
+                "Missing identifier after 'edit' at line " + std::to_string(edit_tok.line_number));
+        }
+        CompactSlice name_slice;
+        std::string joined_name;
+        if (vals.size() == 1) {
+            name_slice = ast_.MakeSlice(vals[0]);
+            joined_name.assign(vals[0]);
+        } else {
+            for (size_t i = 0; i < vals.size(); ++i) {
+                if (i > 0) joined_name.push_back(' ');
+                joined_name.append(vals[i]);
+            }
+            name_slice = ast_.MakeOwnedSlice(joined_name);
+        }
+
+        const uint32_t edit_id = static_cast<uint32_t>(ast_.edits.size());
+        ast_.edits.emplace_back();
+        ast_.edits[edit_id].name = name_slice;
+        ast_.edits[edit_id].start_line = edit_tok.line_number;
+
+        while (const NativeToken* tok = Peek()) {
+            if (tok->type == TokType::NEXT) {
+                const NativeToken& end_tok = Consume(TokType::NEXT);
+                ast_.edits[edit_id].end_line = end_tok.line_number;
+                return edit_id;
+            }
+            if (tok->type == TokType::CONFIG) {
+                const uint32_t child_id = ParseConfig();
+                ast_.edits[edit_id].children.push_back(child_id);
+                continue;
+            }
+            if (tok->type == TokType::SET || tok->type == TokType::UNSET || tok->type == TokType::APPEND) {
+                const uint32_t cmd_id = ParseCommand();
+                ast_.edits[edit_id].commands.push_back(cmd_id);
+                continue;
+            }
+            if (tok->type == TokType::COMMENT) {
+                const NativeToken& c = Consume(TokType::COMMENT);
+                const uint32_t cid = AddComment(c);
+                ast_.edits[edit_id].comments.push_back(cid);
+                continue;
+            }
+            if (tok->type == TokType::EDIT) {
+                throw ParseException(
+                    "Nested 'edit' without closing previous edit at line " + std::to_string(tok->line_number));
+            }
+            if (tok->type == TokType::END) {
+                if (allow_implicit_end) {
+                    ast_.edits[edit_id].end_line = tok->line_number;
+                    return edit_id;
+                }
+                throw ParseException(
+                    "Expected 'next' before 'end' for edit '" + joined_name + "' started at line " +
+                    std::to_string(edit_tok.line_number));
+            }
+            if (tok->type == TokType::UNKNOWN) {
+                const uint32_t cmd_id = ParseUnknownCommand();
+                ast_.edits[edit_id].commands.push_back(cmd_id);
+                continue;
+            }
+            throw ParseException(
+                "Unexpected token inside edit '" + joined_name + "': '" +
+                std::string(TokTypeName(tok->type)) + "' at line " + std::to_string(tok->line_number));
+        }
+
+        throw ParseException(
+            "Unterminated edit '" + joined_name + "' starting at line " + std::to_string(edit_tok.line_number));
+    }
+
+    uint32_t ParseConfig() {
+        const NativeToken& cfg_tok = Consume(TokType::CONFIG);
+        std::vector<std::string_view> vals;
+        ReadLineValues(cfg_tok.line_number, vals);
+        if (vals.empty()) {
+            throw ParseException(
+                "Missing section name after 'config' at line " + std::to_string(cfg_tok.line_number));
+        }
+        CompactSlice name_slice;
+        std::string joined_name;
+        if (vals.size() == 1) {
+            name_slice = ast_.MakeSlice(vals[0]);
+            joined_name.assign(vals[0]);
+        } else {
+            for (size_t i = 0; i < vals.size(); ++i) {
+                if (i > 0) joined_name.push_back(' ');
+                joined_name.append(vals[i]);
+            }
+            name_slice = ast_.MakeOwnedSlice(joined_name);
+        }
+        const bool is_vdom = (joined_name == "vdom");
+
+        const uint32_t cfg_id = static_cast<uint32_t>(ast_.configs.size());
+        ast_.configs.emplace_back();
+        ast_.configs[cfg_id].name = name_slice;
+        ast_.configs[cfg_id].start_line = cfg_tok.line_number;
+
+        while (const NativeToken* tok = Peek()) {
+            if (tok->type == TokType::END) {
+                const NativeToken& end_tok = Consume(TokType::END);
+                ast_.configs[cfg_id].end_line = end_tok.line_number;
+                return cfg_id;
+            }
+            if (tok->type == TokType::EDIT) {
+                const uint32_t ed_id = ParseEdit(is_vdom);
+                ast_.configs[cfg_id].edits.push_back(ed_id);
+                continue;
+            }
+            if (tok->type == TokType::CONFIG) {
+                const uint32_t ch_id = ParseConfig();
+                ast_.configs[cfg_id].children.push_back(ch_id);
+                continue;
+            }
+            if (tok->type == TokType::SET || tok->type == TokType::UNSET || tok->type == TokType::APPEND) {
+                const uint32_t cmd_id = ParseCommand();
+                ast_.configs[cfg_id].commands.push_back(cmd_id);
+                continue;
+            }
+            if (tok->type == TokType::COMMENT) {
+                const NativeToken& c = Consume(TokType::COMMENT);
+                const uint32_t cid = AddComment(c);
+                ast_.configs[cfg_id].comments.push_back(cid);
+                continue;
+            }
+            if (tok->type == TokType::UNKNOWN) {
+                const uint32_t cmd_id = ParseUnknownCommand();
+                ast_.configs[cfg_id].commands.push_back(cmd_id);
+                continue;
+            }
+            throw ParseException(
+                "Unexpected token inside config '" + joined_name + "': '" +
+                std::string(TokTypeName(tok->type)) + "' at line " + std::to_string(tok->line_number));
+        }
+
+        throw ParseException(
+            "Unterminated config '" + joined_name + "' starting at line " + std::to_string(cfg_tok.line_number));
+    }
+};
+
+void DeleteCompactAST(PyObject* capsule) {
+    delete static_cast<CompactAST*>(PyCapsule_GetPointer(capsule, kCompactAstCapsuleName));
+}
+
+CompactAST* UnwrapCompactAST(PyObject* capsule) {
+    if (!PyCapsule_IsValid(capsule, kCompactAstCapsuleName)) {
+        PyErr_SetString(PyExc_TypeError, "Expected a valid CompactAST capsule");
+        return nullptr;
+    }
+    return static_cast<CompactAST*>(PyCapsule_GetPointer(capsule, kCompactAstCapsuleName));
+}
+
+PyObject* PyParseFortiGateCompact(PyObject* /*self*/, PyObject* args) {
+    const char* text_ptr = nullptr;
+    Py_ssize_t text_len = 0;
+    PyObject* tokenizer_err_cls = nullptr;
+    PyObject* parser_err_cls = nullptr;
+    if (!PyArg_ParseTuple(args, "s#OO", &text_ptr, &text_len, &tokenizer_err_cls, &parser_err_cls)) {
+        return nullptr;
+    }
+
+    CompactAST* ast = nullptr;
+    try {
+        ast = new CompactAST();
+        ast->source.assign(text_ptr, static_cast<size_t>(text_len));
+
+        std::string err_msg;
+        bool is_tok_err = false;
+        bool ok = false;
+
+        Py_BEGIN_ALLOW_THREADS
+        std::vector<NativeToken> tokens;
+        ok = TokenizeFortiGate(ast->source, tokens, err_msg);
+        if (!ok) {
+            is_tok_err = true;
+        } else {
+            try {
+                CompactParser parser(tokens, *ast);
+                parser.Parse();
+                std::vector<NativeToken>().swap(tokens);
+            } catch (const ParseException& exc) {
+                ok = false;
+                is_tok_err = exc.is_tokenizer_error;
+                err_msg = exc.what();
+            }
+        }
+        Py_END_ALLOW_THREADS
+
+        if (!ok) {
+            delete ast;
+            PyErr_SetString(is_tok_err ? tokenizer_err_cls : parser_err_cls, err_msg.c_str());
+            return nullptr;
+        }
+
+        PyObject* capsule = PyCapsule_New(ast, kCompactAstCapsuleName, DeleteCompactAST);
+        if (!capsule) {
+            delete ast;
+            return nullptr;
+        }
+        return capsule;
+    } catch (const std::bad_alloc&) {
+        delete ast;
+        return PyErr_NoMemory();
+    } catch (const std::exception& exc) {
+        delete ast;
+        PyErr_SetString(PyExc_RuntimeError, exc.what());
+        return nullptr;
+    }
+}
+
+PyObject* PyStrView(std::string_view sv) {
+    return PyUnicode_FromStringAndSize(sv.data(), static_cast<Py_ssize_t>(sv.size()));
+}
+
+PyObject* MaterializeCommandList(
+    const CompactAST& ast,
+    const std::vector<uint32_t>& cmd_ids,
+    PyObject* cmd_cls,
+    PyObject* unknown_cls
+) {
+    PyRef list(PyList_New(static_cast<Py_ssize_t>(cmd_ids.size())));
+    if (!list) return nullptr;
+    for (size_t i = 0; i < cmd_ids.size(); ++i) {
+        const CompactCommand& c = ast.commands[cmd_ids[i]];
+        PyRef vals(PyList_New(static_cast<Py_ssize_t>(c.val_count)));
+        if (!vals) return nullptr;
+        for (uint32_t j = 0; j < c.val_count; ++j) {
+            PyRef v(PyStrView(ast.View(ast.value_slices[c.val_start + j])));
+            if (!v) return nullptr;
+            PyList_SET_ITEM(vals.get(), static_cast<Py_ssize_t>(j), v.release());
+        }
+        PyRef ln(PyLong_FromLong(c.line_number));
+        PyRef op(PyStrView(ast.View(c.op)));
+        if (!ln || !op) return nullptr;
+        PyObject* node = nullptr;
+        if (c.is_unknown) {
+            node = PyObject_CallFunctionObjArgs(unknown_cls, op.get(), vals.get(), ln.get(), nullptr);
+        } else {
+            PyRef key(PyStrView(ast.View(c.key)));
+            if (!key) return nullptr;
+            node = PyObject_CallFunctionObjArgs(cmd_cls, op.get(), key.get(), vals.get(), ln.get(), nullptr);
+        }
+        if (!node) return nullptr;
+        PyList_SET_ITEM(list.get(), static_cast<Py_ssize_t>(i), node);
+    }
+    return list.release();
+}
+
+PyObject* PyCompactGetTopInfo(PyObject* /*self*/, PyObject* capsule) {
+    const CompactAST* ast = UnwrapCompactAST(capsule);
+    if (!ast) return nullptr;
+    PyRef top_cfgs(PyTuple_New(static_cast<Py_ssize_t>(ast->top_configs.size())));
+    PyRef top_cmts(PyList_New(static_cast<Py_ssize_t>(ast->top_comments.size())));
+    PyRef top_unks(PyTuple_New(static_cast<Py_ssize_t>(ast->top_unknown_commands.size())));
+    if (!top_cfgs || !top_cmts || !top_unks) return nullptr;
+
+    for (size_t i = 0; i < ast->top_configs.size(); ++i) {
+        PyObject* id_obj = PyLong_FromUnsignedLong(ast->top_configs[i]);
+        if (!id_obj) return nullptr;
+        PyTuple_SET_ITEM(top_cfgs.get(), static_cast<Py_ssize_t>(i), id_obj);
+    }
+    for (size_t i = 0; i < ast->top_comments.size(); ++i) {
+        const CompactComment& cm = ast->comments[ast->top_comments[i]];
+        PyRef val(PyStrView(ast->View(cm.value)));
+        PyRef ln(PyLong_FromLong(cm.line_number));
+        if (!val || !ln) return nullptr;
+        PyObject* pair = PyTuple_Pack(2, val.get(), ln.get());
+        if (!pair) return nullptr;
+        PyList_SET_ITEM(top_cmts.get(), static_cast<Py_ssize_t>(i), pair);
+    }
+    for (size_t i = 0; i < ast->top_unknown_commands.size(); ++i) {
+        PyObject* id_obj = PyLong_FromUnsignedLong(ast->top_unknown_commands[i]);
+        if (!id_obj) return nullptr;
+        PyTuple_SET_ITEM(top_unks.get(), static_cast<Py_ssize_t>(i), id_obj);
+    }
+    return PyTuple_Pack(3, top_cfgs.get(), top_cmts.get(), top_unks.get());
+}
+
+PyObject* PyCompactGetConfigInfo(PyObject* /*self*/, PyObject* args) {
+    PyObject* capsule = nullptr;
+    unsigned long cfg_id = 0;
+    if (!PyArg_ParseTuple(args, "Ok", &capsule, &cfg_id)) return nullptr;
+    const CompactAST* ast = UnwrapCompactAST(capsule);
+    if (!ast) return nullptr;
+    if (cfg_id >= ast->configs.size()) {
+        PyErr_SetString(PyExc_IndexError, "config_id out of range");
+        return nullptr;
+    }
+    const CompactConfig& cfg = ast->configs[cfg_id];
+    PyRef name(PyStrView(ast->View(cfg.name)));
+    PyRef sl(PyLong_FromLong(cfg.start_line));
+    PyRef el(PyLong_FromLong(cfg.end_line));
+    PyRef ed_ids(PyTuple_New(static_cast<Py_ssize_t>(cfg.edits.size())));
+    PyRef ch_ids(PyTuple_New(static_cast<Py_ssize_t>(cfg.children.size())));
+    PyRef cm_ids(PyTuple_New(static_cast<Py_ssize_t>(cfg.comments.size())));
+    PyRef has_cmds(PyBool_FromLong(cfg.commands.empty() ? 0 : 1));
+    if (!name || !sl || !el || !ed_ids || !ch_ids || !cm_ids || !has_cmds) return nullptr;
+
+    for (size_t i = 0; i < cfg.edits.size(); ++i) {
+        PyObject* o = PyLong_FromUnsignedLong(cfg.edits[i]);
+        if (!o) return nullptr;
+        PyTuple_SET_ITEM(ed_ids.get(), static_cast<Py_ssize_t>(i), o);
+    }
+    for (size_t i = 0; i < cfg.children.size(); ++i) {
+        PyObject* o = PyLong_FromUnsignedLong(cfg.children[i]);
+        if (!o) return nullptr;
+        PyTuple_SET_ITEM(ch_ids.get(), static_cast<Py_ssize_t>(i), o);
+    }
+    for (size_t i = 0; i < cfg.comments.size(); ++i) {
+        PyObject* o = PyLong_FromUnsignedLong(cfg.comments[i]);
+        if (!o) return nullptr;
+        PyTuple_SET_ITEM(cm_ids.get(), static_cast<Py_ssize_t>(i), o);
+    }
+    return PyTuple_Pack(7, name.get(), sl.get(), el.get(), ed_ids.get(), ch_ids.get(), cm_ids.get(), has_cmds.get());
+}
+
+PyObject* PyCompactGetEditInfo(PyObject* /*self*/, PyObject* args) {
+    PyObject* capsule = nullptr;
+    unsigned long edit_id = 0;
+    if (!PyArg_ParseTuple(args, "Ok", &capsule, &edit_id)) return nullptr;
+    const CompactAST* ast = UnwrapCompactAST(capsule);
+    if (!ast) return nullptr;
+    if (edit_id >= ast->edits.size()) {
+        PyErr_SetString(PyExc_IndexError, "edit_id out of range");
+        return nullptr;
+    }
+    const CompactEdit& ed = ast->edits[edit_id];
+    PyRef name(PyStrView(ast->View(ed.name)));
+    PyRef sl(PyLong_FromLong(ed.start_line));
+    PyRef el(PyLong_FromLong(ed.end_line));
+    PyRef ch_ids(PyTuple_New(static_cast<Py_ssize_t>(ed.children.size())));
+    PyRef cm_ids(PyTuple_New(static_cast<Py_ssize_t>(ed.comments.size())));
+    if (!name || !sl || !el || !ch_ids || !cm_ids) return nullptr;
+
+    for (size_t i = 0; i < ed.children.size(); ++i) {
+        PyObject* o = PyLong_FromUnsignedLong(ed.children[i]);
+        if (!o) return nullptr;
+        PyTuple_SET_ITEM(ch_ids.get(), static_cast<Py_ssize_t>(i), o);
+    }
+    for (size_t i = 0; i < ed.comments.size(); ++i) {
+        PyObject* o = PyLong_FromUnsignedLong(ed.comments[i]);
+        if (!o) return nullptr;
+        PyTuple_SET_ITEM(cm_ids.get(), static_cast<Py_ssize_t>(i), o);
+    }
+    return PyTuple_Pack(5, name.get(), sl.get(), el.get(), ch_ids.get(), cm_ids.get());
+}
+
+PyObject* PyCompactGetCommands(PyObject* /*self*/, PyObject* args) {
+    PyObject* capsule = nullptr;
+    int is_edit = 0;
+    unsigned long node_id = 0;
+    PyObject* cmd_cls = nullptr;
+    PyObject* unknown_cls = nullptr;
+    if (!PyArg_ParseTuple(args, "OpkOO", &capsule, &is_edit, &node_id, &cmd_cls, &unknown_cls)) {
+        return nullptr;
+    }
+    const CompactAST* ast = UnwrapCompactAST(capsule);
+    if (!ast) return nullptr;
+    if (is_edit) {
+        if (node_id >= ast->edits.size()) {
+            PyErr_SetString(PyExc_IndexError, "edit_id out of range");
+            return nullptr;
+        }
+        return MaterializeCommandList(*ast, ast->edits[node_id].commands, cmd_cls, unknown_cls);
+    }
+    if (node_id >= ast->configs.size()) {
+        PyErr_SetString(PyExc_IndexError, "config_id out of range");
+        return nullptr;
+    }
+    return MaterializeCommandList(*ast, ast->configs[node_id].commands, cmd_cls, unknown_cls);
+}
+
+PyObject* PyCompactMemoryUsageBytes(PyObject* /*self*/, PyObject* capsule) {
+    const CompactAST* ast = UnwrapCompactAST(capsule);
+    if (!ast) return nullptr;
+    return PyLong_FromSize_t(ast->MemoryUsageBytes());
+}
+
+PyObject* PyCompactRelease(PyObject* /*self*/, PyObject* capsule) {
+    CompactAST* ast = UnwrapCompactAST(capsule);
+    if (!ast) return nullptr;
+    ast->Release();
+    Py_RETURN_NONE;
+}
+
 PyObject* NotImplementedResult() {
     Py_INCREF(Py_NotImplemented);
     return Py_NotImplemented;
@@ -1029,6 +1660,13 @@ PyObject* PyEvaluateCommands(PyObject* /*self*/, PyObject* args) {
 
 PyMethodDef kMethods[] = {
     {"parse_fortigate_config", PyParseFortiGateConfig, METH_VARARGS, "Tokenize and parse FortiGate CLI text in C++17."},
+    {"parse_fortigate_compact", PyParseFortiGateCompact, METH_VARARGS, "Tokenize and parse FortiGate CLI text into a compact native AST capsule."},
+    {"compact_get_top_info", PyCompactGetTopInfo, METH_O, "Return (top_config_ids, top_comments, top_unknown_ids) from compact AST."},
+    {"compact_get_config_info", PyCompactGetConfigInfo, METH_VARARGS, "Return config metadata and child IDs from compact AST."},
+    {"compact_get_edit_info", PyCompactGetEditInfo, METH_VARARGS, "Return edit metadata and child IDs from compact AST."},
+    {"compact_get_commands", PyCompactGetCommands, METH_VARARGS, "Materialize command nodes for one config or edit block."},
+    {"compact_memory_usage_bytes", PyCompactMemoryUsageBytes, METH_O, "Return native compact AST memory usage in bytes."},
+    {"compact_release", PyCompactRelease, METH_O, "Release compact AST native buffers immediately."},
     {"evaluate_commands", PyEvaluateCommands, METH_VARARGS, "Evaluate ordinary FortiGate command nodes in C++."},
     {nullptr, nullptr, 0, nullptr},
 };
