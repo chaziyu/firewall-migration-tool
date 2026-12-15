@@ -1,3 +1,4 @@
+import type { Mode, Query, Response as AnalysisResponse } from '../report/objects/analysis/types'
 import type { ExportDownload } from '../../platform/desktop/transfers'
 import {
   apiFetch,
@@ -176,17 +177,34 @@ export function fetchPreviewSection(vendor: SourceVendor, source: SourceEvidence
   return postSourceJson<{ rows: Record<string, unknown>[] }>('/api/preview/section', vendor, source, { section }, options)
 }
 
-export function fetchObjectAnalysis(
-  vendor: SourceVendor,
-  source: SourceEvidence,
-  analysisType: 'duplicates' | 'overlaps' | 'usage' | 'migration_readiness',
-  options: { offset?: number; limit?: number; signal?: AbortSignal } = {},
+export interface IdentityReference {
+  configured_name: string
+  reference_field: string
+  resolution_status?: string
+  section?: string | null
+  object_id?: string | null
+  scope?: string | null
+}
+
+export function fetchIdentityReferences(vendor: SourceVendor, source: SourceEvidence, section: string, objectId: string, signal?: AbortSignal) {
+  return postSourceJson<{ dependencies: IdentityReference[]; consumers: IdentityReference[] }>(
+    '/api/preview/section', vendor, source, { section, identity_object_id: objectId }, { signal },
+  )
+}
+
+export function fetchObjectAnalysis<M extends Mode>(
+  vendor: SourceVendor, source: SourceEvidence, analysisType: M, options: Query & { signal?: AbortSignal } = {},
 ) {
   const { signal, ...pagination } = options
-  return postSourceJson<Record<string, unknown>>(
+  return postSourceJson<AnalysisResponse<M>>(
     '/api/source-objects/analysis', vendor, source,
     { analysis_type: analysisType, ...pagination }, { signal },
   )
+}
+
+export function exportObjectAnalysis(vendor: SourceVendor, source: SourceEvidence, mode: Mode, query: Query, format: 'csv' | 'xlsx', signal: AbortSignal) {
+  return postSourceBlob('/api/source-objects/analysis', vendor, source, { ...query, analysis_type: mode, export: format },
+    { signal, contentTypes: [format === 'csv' ? 'text/csv' : 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'], requireNonEmpty: true })
 }
 
 export function downloadSourceWorkbook(vendor: SourceVendor, source: SourceEvidence, profile: 'fast' | 'full', signal?: AbortSignal) {

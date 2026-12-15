@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import * as jsxRuntime from 'react/jsx-runtime'
-import { loadCjs, nodes } from '../../support/testHelpers.mjs'
+import { createHookHarness, loadCjs, nodes } from '../../support/testHelpers.mjs'
 import { addressKind, groupObjectTabs, hasLegacyAddressSemantics, numericAddressKey, objectCategory } from '../../../src/features/report/objects/objectTypes.ts'
 
 test('address filters prefer normalized semantic kinds and retain a legacy fallback', () => {
@@ -21,6 +21,8 @@ test('object navigation groups only known vendor capabilities and keeps unknowns
   assert.equal(objectCategory('new_vendor_object'), 'Advanced Objects')
   assert.deepEqual(groupObjectTabs(['addresses', 'services', 'address_groups', 'new_vendor_object']),
     ['addresses', 'address_groups', 'services', 'new_vendor_object'])
+  assert.deepEqual(groupObjectTabs(['addresses', 'protocol_options', 'schedules', 'external_resources', 'object_analysis']),
+    ['addresses', 'protocol_options', 'schedules', 'external_resources', 'object_analysis'])
 })
 
 test('address sort keys compare IPv4 and IPv6 numerically', () => {
@@ -67,4 +69,58 @@ test('address where-used references navigate to their stable source object', () 
   }))
   tree.find((node) => node.type === 'button').props.onClick()
   assert.deepEqual(target, ['policy-id', 'policies'])
+})
+
+test('analysis cancels replaced requests and ignores stale results', async () => {
+  const harness = createHookHarness()
+  const calls = []
+  const { useObjectAnalysis } = loadCjs('../src/features/report/objects/analysis/useObjectAnalysis.ts', {
+    react: harness.hooks,
+    '../../../source/sourceApi': { fetchObjectAnalysis: (vendor, source, mode, options) =>
+      new Promise(resolve => calls.push({ source, mode, options, resolve })) },
+  })
+  const source = {}
+  async function render(evidence, active) {
+    harness.resetCursor()
+    const result = useObjectAnalysis({ vendor: 'fortigate', sourceEvidence: evidence }, 'usage', {}, active)
+    harness.flushEffects()
+    await new Promise(resolve => setTimeout(resolve, 180))
+    return result
+  }
+  await render(source, false)
+  assert.equal(calls.length, 0)
+  await render(source, true)
+  const replacement = {}
+  await render(replacement, true)
+  assert.equal(calls[0].options.signal.aborted, true)
+  calls[1].resolve({ source_digest: 'current' })
+  calls[0].resolve({ source_digest: 'old' })
+  await Promise.resolve()
+  assert.equal((await render(replacement, true)).data.source_digest, 'current')
+  assert.equal((await render(source, false)).data, undefined)
+})
+
+test('analysis distinguishes loading, error, empty results and incomplete coverage', () => {
+  const harness = createHookHarness()
+  let response = {}
+  const { ObjectAnalysisPanel } = loadCjs('../src/features/report/objects/ObjectAnalysisPanel.tsx', {
+    react: harness.hooks, 'react/jsx-runtime': jsxRuntime,
+    '../../../components/common/tabKeyboard': {}, '../../../platform/desktop/files': {},
+    '../../../platform/desktop/transfers': {}, '../../source/sourceApi': {},
+    './analysis/types': loadCjs('../src/features/report/objects/analysis/types.ts', {}),
+    './analysis/useObjectAnalysis': { useObjectAnalysis: () => response },
+    './analysis/Results': { Pager: 'Pager' }, './analysis/ObjectAnalysis.module.css': {},
+  })
+  function render() {
+    harness.resetCursor()
+    return nodes(ObjectAnalysisPanel({ active: true }))
+  }
+  assert.ok(render().some(n => n.props.role === 'status'))
+  response = { error: 'Failed' }
+  assert.ok(render().some(n => n.props.role === 'alert'))
+  response = { data: { summary: {}, results: [], coverage: { complete: false }, pagination: {}, scopes: [] } }
+  const tree = render()
+  assert.match(tree.find(n => n.props.role === 'status').props.children.join(''), /No matching findings.*incomplete/)
+  assert.deepEqual(tree.filter(n => n.props.role === 'tab').map(n => n.props.children),
+    ['Potential Duplicates', 'Address Overlaps', 'Object Usage'])
 })

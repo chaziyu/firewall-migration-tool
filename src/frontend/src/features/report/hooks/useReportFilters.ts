@@ -115,6 +115,13 @@ export function useReportFilters({
     }
   }
   function changeScope(value: string) { setScope(value); setSelectedRow(null) }
+  function resetObjectView(section: string) {
+    setViews((current) => ({
+      ...current, [section]: { ...current[section], search: '', searchCol: '__all__' },
+    }))
+    setAddressFilters((current) => ({ ...current, [`${sourceIdentity}:${section}`]: [] }))
+  }
+
   function resetUserGroupView() {
     setViews((current) => ({
       ...current,
@@ -246,6 +253,7 @@ export function useReportFilters({
     wrapRows,
     setWrapRows,
     filteredRows,
+    resetObjectView,
     resetUserGroupView,
   }
 }

@@ -175,11 +175,17 @@ def register_source_routes(app, collector_registry=None) -> None:
         if not isinstance(payload, dict):
             return jsonify({"error": "Preview section request must be an object"}), 400
         vendor, section = payload.get("source_vendor"), payload.get("section")
-        if not is_supported_preview_section(vendor, section):
+        identity_id = payload.get("identity_object_id")
+        identity_request = (vendor in ("fortigate", "palo_alto") and isinstance(section, str)
+                            and isinstance(identity_id, str) and len(identity_id) == 41 and identity_id.startswith("identity-"))
+        if (identity_id is not None and not identity_request) or (identity_id is None and not is_supported_preview_section(vendor, section)):
             return jsonify({"error": "Unsupported preview section"}), 400
         try:
             entry = analyze_request_source(payload, vendor, use_cache=True)
-            return jsonify(SourcePreviewService(_deps()).build_section(entry, section))
+            service = SourcePreviewService(_deps())
+            if identity_request:
+                return jsonify(service.identity_references(entry, section, identity_id))
+            return jsonify(service.build_section(entry, section))
         except (SourceSizeError, SourceCacheExpiredError):
             raise
         except (ConfigurationDecodeError, ValueError):
@@ -197,15 +203,26 @@ def register_source_routes(app, collector_registry=None) -> None:
             return jsonify({"error": "Object analysis supports FortiGate and Palo Alto sources"}), 400
         if analysis_type not in ("duplicates", "overlaps", "usage", "migration_readiness"):
             return jsonify({"error": "Unsupported object analysis"}), 400
+        if any(type(payload.get(key, 0)) is not int for key in ("limit", "offset", "reference_offset")):
+            return jsonify({"error": "Invalid analysis pagination"}), 400
+        if any(not isinstance(payload.get(key, ""), str) for key in (
+            "scope", "family", "filter", "sort", "search", "focus", "parent", "export",
+        )):
+            return jsonify({"error": "Invalid analysis filters"}), 400
         try:
             entry = analyze_request_source(payload, vendor, use_cache=True)
             result = SourceAnalysisService(_deps()).analyze_objects(
                 entry,
                 analysis_type,
                 offset=payload.get("offset", 0),
-                limit=payload.get("limit", 100),
+                limit=payload.get("limit", 50),
+                options=payload,
             )
+            if "content" in result:
+                return current_app.response_class(result["content"], mimetype=result["mime"])
             return jsonify(result)
+        except OverflowError:
+            return jsonify({"error": "Narrow the filters to export at most 1,048,575 results."}), 400
         except (SourceSizeError, SourceCacheExpiredError):
             raise
         except (ConfigurationDecodeError, ValueError):

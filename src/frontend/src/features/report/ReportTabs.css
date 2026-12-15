@@ -256,3 +256,15 @@
       color var(--duration-fast) var(--ease-standard);
   }
 }
+
+.source-report .report-object-tabs.profile-categories {
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  max-width: 100%;
+  padding-block: var(--space-2);
+  border-bottom: 1px solid var(--line);
+}
+.source-report .profile-categories .fw-tab-btn {
+  flex: none;
+  white-space: nowrap;
+}

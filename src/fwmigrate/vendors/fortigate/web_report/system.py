@@ -87,13 +87,7 @@ def build_system_sections(
         ),
         "external_resources": _source_rows(config.external_resources, ("name", "vdom", "type", "resource", "comments", "refresh_rate")),
         "service_categories": _source_rows(config.service_categories, ("name", "vdom", "comment")),
-        "local_users": _source_rows(
-            config.local_users,
-            (
-                "name", "vdom", "id", "type", "status", "two_factor", "ldap_server", "radius_server",
-                "tacacs_server", "authtimeout", "passwd_time", "passwd_policy", "email_to",
-            ),
-        ),
+        "local_users": [_source_details(item) for item in config.local_users],
         "administrators": administrators,
         "fortigate_auth_rules": [
             {**_source_details(rule), "scheme_resolution": resolve_auth_schemes(derived.references, rule)}

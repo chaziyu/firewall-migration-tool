@@ -1,6 +1,9 @@
-import { lazy, Suspense, useMemo } from 'react'
+import { shortLabels } from './securityProfiles/categories'
+import { identityNavigation, identityTabLabels } from './identity/categories'
+import { lazy, Suspense, useMemo, useState } from 'react'
 import { fieldLabel, reportCounts, sectionLegend } from './presentation/columns'
 import { applianceHeroInfo } from './presentation/systemOverview'
+import { ObjectAnalysisPanel } from './objects/ObjectAnalysisPanel'
 import { groupObjectTabs } from './objects/objectTypes'
 import { LoadingState } from '../../components/common/LoadingState'
 import { ErrorBanner } from '../../components/common/ErrorBanner'
@@ -30,6 +33,8 @@ const COMPACT_TAB_LABELS: Record<string, string> = {
   router_ospf6: 'OSPFv3',
   router_rip: 'RIP',
 }
+
+const NO_EMPTY_TAB_TOGGLE_SECTIONS = new Set(['WiFi & Switch', 'System & Logs', 'Users & Auth'])
 
 export function SourceReport({
   data,
@@ -189,18 +194,24 @@ export function SourceReport({
       .find((row) => row.name === name && row.vdom === vdom) ?? null
     changeSection('Users & Auth')
     setPendingUserGroupTarget({ name, vdom })
+    setSourceSection('user_groups', 'Users & Auth')
     setSelectedRow(targetRow)
-    selection.setSubsectionChoices((current) => ({ ...current, 'Users & Auth': 'user_groups' }))
     setSubtypeChoices((current) => ({ ...current, user_groups: 'all' }))
     setScope(vdom)
     filters.resetUserGroupView()
   }
 
+  const [origin, setOrigin] = useState<{ source: string; section: string; id: string } | null>(null)
   function navigateToObject(objectId: string, section: string) {
-    const target = sections.find((item) => item.label === 'Objects')?.subsections
+    const owner = sections.find((item) => item.subsections.some((part) => part.key === section))
+    if (!owner) return
+    const target = owner.subsections
       .find((item) => item.key === section)?.rows
       .find((row) => row.object_id === objectId)
-    setSourceSection(section, 'Objects')
+    if (activeSection !== owner.label) changeSection(owner.label)
+    filters.resetObjectView(section)
+    setSubtypeChoices((current) => ({ ...current, [section]: 'all' }))
+    setSourceSection(section, owner.label)
     if (target) {
       setSelectedRow(target)
       setScope(String(target.scope ?? target.vdom ?? ''))
@@ -217,7 +228,10 @@ export function SourceReport({
     ? `${filters.filteredRows.length} of ${subtypeTotalCount}`
     : filters.subsectionRows.length
 
-  const baseObjectTabs = isFortiGateWifiSwitch
+  const identityMapping = identityNavigation(activeSection, data.vendor)
+  const profileNavigation = (data.vendor === 'fortigate' || data.vendor === 'palo_alto') &&
+    (activeSection === 'Security Profiles' || activeSection === 'System & Logs')
+  const baseObjectTabs = isFortiGateWifiSwitch || identityMapping || profileNavigation
     ? sourceSections
     : sourceSections.filter((key) => (
       key === activeObjectSection
@@ -227,6 +241,7 @@ export function SourceReport({
     ))
   const objectTabs = [
     ...baseObjectTabs,
+    ...(activeSection === 'Objects' && data.source_evidence && (data.vendor === 'fortigate' || data.vendor === 'palo_alto') ? ['object_analysis'] : []),
     ...(supportsDiagnosticTools && activeSection === 'Policies & NAT' ? ['policy_lookup'] : []),
     ...((supportsDiagnosticTools || supportsJuniperRouteLookup) && activeSection === 'Interfaces & Network' ? ['route_lookup'] : []),
     ...(supportsSecurityAudit && data.vendor === 'fortigate' && activeSection === 'VPN' ? ['ssl_to_ipsec'] : []),
@@ -247,7 +262,7 @@ export function SourceReport({
   )
   const tabRawCount = (item: string): number | null => {
     if (deferred?.[item] !== undefined) return deferred[item]
-    if (item === 'policy_lookup' || item === 'route_lookup' || item === 'ssl_to_ipsec') return null
+    if (item === 'object_analysis' || item === 'policy_lookup' || item === 'route_lookup' || item === 'ssl_to_ipsec') return null
     if (item === 'config_warnings') return errorCount + warningCount
     if (item === 'sdwan') {
       const sdwanRows = effectiveSubsections.find((section) => section.key === 'sdwan')?.rows ?? EMPTY_ROWS
@@ -256,13 +271,16 @@ export function SourceReport({
     if (item === 'interface_topology' && activeSection === 'Interfaces & Network') return filters.unifiedRows.length
     return effectiveSubsections.find((section) => section.key === item)?.rows.length ?? 0
   }
-  const explicitChoice = subsectionChoices[activeSection]
-  const emptyTabCount = objectTabs.filter((item) => tabRawCount(item) === 0 && item !== explicitChoice).length
+  const explicitChoice = subsectionChoices[activeSection] || (identityMapping ? activeObjectSection : '')
+  const emptyTabCount = activeSection === 'Security Profiles' || NO_EMPTY_TAB_TOGGLE_SECTIONS.has(activeSection)
+    ? 0
+    : objectTabs.filter((item) => tabRawCount(item) === 0 && (profileNavigation || item !== explicitChoice)).length
   const emptyTabsVisible = Boolean(showEmptyTabs[activeSection])
   const visibleTabs = objectTabs.filter((item) => emptyTabsVisible || tabRawCount(item) !== 0 || item === explicitChoice)
   const visibleObjectTabs = activeSection === 'Objects' ? groupObjectTabs(visibleTabs) : visibleTabs
   const isSingletonGrid =
     activeSection === 'System & Logs'
+    && !activeObjectSection.startsWith('automation_')
     && activeObjectSection !== 'config_warnings'
     && filters.subsectionRows.length === 1
     && filters.filteredRows.length === 1
@@ -270,13 +288,14 @@ export function SourceReport({
     && !filters.effectiveScope
     && filters.activeSubtype === 'all'
   const tabLabel = (item: string) => {
+    if (item === 'object_analysis') return 'Analysis'
     if (item === 'policy_lookup') return 'Policy Lookup'
     if (item === 'route_lookup') return 'Route Lookup'
     if (item === 'ssl_to_ipsec') return 'SSL-to-IPSec Assistant'
     if (item === 'config_warnings') return `Config Warnings (${(errorCount + warningCount).toLocaleString()})`
     if (item === 'sdwan') return `SD-WAN (${tabRawCount(item) ?? 0})`
-    const count = activeObjectSection === item ? subsectionCount : (tabRawCount(item) ?? 0)
-    const label = COMPACT_TAB_LABELS[item] ?? subsectionLabel(item)
+    const count = activeObjectSection === item && (!deferred?.[item] || sectionResults[item]) ? subsectionCount : (tabRawCount(item) ?? 0)
+    const label = (identityMapping && identityTabLabels[item]) || shortLabels[item] || COMPACT_TAB_LABELS[item] || subsectionLabel(item)
     return `${label} (${count})`
   }
 
@@ -389,18 +408,30 @@ export function SourceReport({
       ) : (
         <>
           <SectionNavigation
+            categoryMapping={identityMapping}
+            categoryChoices={identityMapping
+              ? Object.fromEntries([...Object.keys(identityMapping), 'Other'].map(label => [label, subsectionChoices[`identity:${data.vendor}:${label}`]]))
+              : profileNavigation ? subsectionChoices : undefined}
             visibleObjectTabs={visibleObjectTabs}
             activeObjectSection={activeObjectSection}
             emptyTabCount={emptyTabCount}
             emptyTabsVisible={emptyTabsVisible}
-            legendItems={legendItems}
+            legendItems={activeObjectSection === 'object_analysis' ? [] : legendItems}
             tabRawCount={tabRawCount}
             tabLabel={tabLabel}
             onSelectSubsection={(item) => setSourceSection(item)}
-            onToggleEmptyTabs={() => setShowEmptyTabs((current) => ({ ...current, [activeSection]: !emptyTabsVisible }))}
+            onToggleEmptyTabs={() => {
+              if ((profileNavigation || identityMapping) && emptyTabsVisible && tabRawCount(activeObjectSection) === 0) {
+                setSourceSection(objectTabs.find(item => tabRawCount(item) !== 0) ?? '')
+              }
+              setShowEmptyTabs(current => ({ ...current, [activeSection]: !emptyTabsVisible }))
+            }}
           />
           {objectTabs.filter((item) => item !== activeObjectSection).map((item) => <div key={item} hidden role="tabpanel" id={`subsection-panel-${encodeURIComponent(item)}`} aria-labelledby={`subsection-tab-${encodeURIComponent(item)}`} />)}
-          <SectionContent
+          {activeSection === 'Objects' && data.source_evidence && (data.vendor === 'fortigate' || data.vendor === 'palo_alto') &&
+            <ObjectAnalysisPanel key={sourceIdentity} active={activeObjectSection === 'object_analysis'}
+              vendor={data.vendor} sourceEvidence={data.source_evidence} onNavigateObject={navigateToObject} />}
+          {activeObjectSection !== 'object_analysis' && <SectionContent
             data={data}
             activeSection={activeSection}
             activeObjectSection={activeObjectSection}
@@ -436,7 +467,16 @@ export function SourceReport({
             isAddressSection={filters.isAddressSection}
             activeAddressKinds={filters.activeAddressKinds}
             onSelectedKindsChange={filters.setSelectedAddressKinds}
-            onNavigateObject={navigateToObject}
+            onReturn={origin?.source === sourceIdentity && origin.id !== currentSelected?.object_id ? () => {
+              setOrigin(null)
+              navigateToObject(origin.id, origin.section)
+            } : undefined}
+            onNavigateObject={(id, section) => {
+              if ((currentSelected?.usage_status || currentSelected?.identity_reference_coverage) && typeof currentSelected.object_id === 'string') {
+                setOrigin({ source: sourceIdentity, section: activeObjectSection, id: currentSelected.object_id })
+              }
+              navigateToObject(id, section)
+            }}
             subtypeTabs={filters.subtypeTabs}
             activeSubtype={filters.activeSubtype}
             onSelectSubtype={(id) => {
@@ -466,9 +506,9 @@ export function SourceReport({
             selectedIndex={selectedIndex}
             selectedGroupTarget={selectedGroupTarget}
             onNavigateUserGroup={navigateToUserGroup}
-            onSelectRow={(row) => { setPendingUserGroupTarget(null); setSelectedRow(row) }}
-            onClearSelection={() => { setPendingUserGroupTarget(null); setPendingObjectTarget(null); setSelectedRow(null) }}
-          />
+            onSelectRow={(row) => { setOrigin(null); setPendingUserGroupTarget(null); setSelectedRow(row) }}
+            onClearSelection={() => { setOrigin(null); setPendingUserGroupTarget(null); setPendingObjectTarget(null); setSelectedRow(null) }}
+          />}
         </>
       )}
     </div>

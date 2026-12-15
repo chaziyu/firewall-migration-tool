@@ -2,11 +2,12 @@
 
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from re import DOTALL, compile as re_compile
 from typing import Any
 
 from cryptography import x509
+from cryptography.hazmat.primitives import hashes
 from cryptography.x509.oid import ExtensionOID, NameOID
 
 _PEM_CERT_RE = re_compile(
@@ -65,8 +66,8 @@ def _cert_dates(cert: x509.Certificate) -> tuple[datetime, datetime]:
     return not_before, not_after
 
 
-def parse_pem_certificate(pem_text: str, now: datetime | None = None) -> dict[str, Any] | None:
-    """Parse a public X.509 PEM certificate into display metadata."""
+def public_certificate_metadata(pem_text: str) -> dict[str, Any] | None:
+    """Read public X.509 metadata without retaining certificate or key data."""
     pem_block = extract_pem_block(pem_text)
     if not pem_block:
         return None
@@ -76,7 +77,6 @@ def parse_pem_certificate(pem_text: str, now: datetime | None = None) -> dict[st
         return None
 
     not_before, not_after = _cert_dates(cert)
-    days_left, status = classify_expiry(not_after, now=now)
 
     cn = _attr_value(cert.subject, NameOID.COMMON_NAME)
     issuer_cn = _attr_value(cert.issuer, NameOID.COMMON_NAME)
@@ -95,13 +95,48 @@ def parse_pem_certificate(pem_text: str, now: datetime | None = None) -> dict[st
     except Exception:
         pass
 
-    san_display = ", ".join(sans[:6]) + ("..." if len(sans) > 6 else "") if sans else "-"
     return {
         "common_name": cn,
-        "san": san_display,
-        "issuer": issuer_cn,
-        "not_before": not_before.strftime("%Y-%m-%d"),
-        "expires": not_after.strftime("%Y-%m-%d"),
+        "subject_alternative_names": sans,
+        "issuer_common_name": issuer_cn,
+        "issuer": cert.issuer.rfc4514_string(),
+        "subject": cert.subject.rfc4514_string(),
+        "valid_from": not_before,
+        "expires_at": not_after,
+        "sha256_fingerprint": cert.fingerprint(hashes.SHA256()).hex(":").upper(),
+    }
+
+
+def certificate_validity(start, end, *, now: datetime, warning_days: int = 30) -> tuple[int | None, str]:
+    """Classify date validity, with inclusive start, end and warning boundaries."""
+    if start is not None and end is not None and start > end:
+        return None, "Unverified"
+    remaining = end - now if end is not None else None
+    days = remaining.days if remaining is not None else None
+    if end is not None and now > end:
+        return days, "Expired"
+    if start is not None and now < start:
+        return days, "Not Yet Valid"
+    if start is None or remaining is None:
+        return days, "Unverified"
+    if remaining <= timedelta(days=warning_days):
+        return days, "Expiring Soon"
+    return days, "Within Validity Period"
+
+
+def parse_pem_certificate(pem_text: str, now: datetime | None = None) -> dict[str, Any] | None:
+    """Format public certificate metadata for the existing security audit."""
+    metadata = public_certificate_metadata(pem_text)
+    if metadata is None:
+        return None
+    sans = metadata["subject_alternative_names"]
+    days_left, status = classify_expiry(metadata["expires_at"], now=now)
+    return {
+        "common_name": metadata["common_name"],
+        "san": (", ".join(sans[:6]) + ("..." if len(sans) > 6 else "")) if sans else "-",
+        "issuer": metadata["issuer_common_name"],
+        "not_before": metadata["valid_from"].strftime("%Y-%m-%d"),
+        "expires": metadata["expires_at"].strftime("%Y-%m-%d"),
         "days_left": days_left,
         "status": status,
     }

@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
+import { fetchPreviewSection } from '../source/sourceApi'
 import type { SourcePreviewData } from '../source/types'
 import { fieldLabel, findingGroupKey, findingGroups, matchingSourceRows } from './presentation/columns'
 import { asRecord, asRows, compactValue, reportSearchText, safeValue } from './reportFormatting'
@@ -214,6 +215,24 @@ export function ValidationReport({ data, reportScope, onReportScope, active }: {
   const [activeGroup, setActiveGroup] = useState('')
   const [selected, setSelected] = useState<Finding | null>(null)
   const [target, setTarget] = useState<ValidationTarget | null>(null)
+  const [requested, setRequested] = useState<Finding | null>(null)
+  const [loadError, setLoadError] = useState(false)
+  useEffect(() => {
+    const vendor = data.vendor
+    if (!requested || requested !== selected || !data.source_evidence || !allRows.includes(requested)
+      || (vendor !== 'fortigate' && vendor !== 'palo_alto')) return
+    const route = validationTarget(requested)
+    if (!route) return
+    const controller = new AbortController()
+    void fetchPreviewSection(vendor, data.source_evidence, route[0], { signal: controller.signal }).then(result => {
+      if (controller.signal.aborted) return
+      setTarget({ section: route[0], label: route[1], rows: matchingSourceRows(result.rows, requested).map(row => safeValue(row)) })
+      setRequested(null)
+    }).catch(() => {
+      if (!controller.signal.aborted) { setLoadError(true); setRequested(null) }
+    })
+    return () => controller.abort()
+  }, [requested, selected, data.vendor, data.source_evidence, allRows])
   const scopes = useMemo(() => [...new Set(allRows.map((row) => String(row.scope || row.vdom || '')).filter(Boolean))], [allRows])
   const scope = scopes.includes(reportScope) ? reportScope : ''
   const [requestedScope, setRequestedScope] = useState(reportScope)
@@ -246,6 +265,14 @@ export function ValidationReport({ data, reportScope, onReportScope, active }: {
     if (!route || finding.object_name == null) return
     const rows = matchingSourceRows(asRows(sections[route[0]]), finding)
     setSelected(finding)
+    setLoadError(false)
+    if (!rows.length && data.deferred_sections?.[route[0]] && data.source_evidence &&
+        (data.vendor === 'fortigate' || data.vendor === 'palo_alto')) {
+      setRequested(finding)
+      setTarget(null)
+      return
+    }
+    setRequested(null)
     setTarget({ section: route[0], label: route[1], rows: rows.map((row) => safeValue(row)) })
   }
 
@@ -256,7 +283,9 @@ export function ValidationReport({ data, reportScope, onReportScope, active }: {
       <ValidationSummary rows={matchingRows} activeGroup={group?.key ?? ''} onGroupChange={(key) => { setActiveGroup(key); setSelected(null) }} />
       {group && <p className="validation-group-explanation"><strong>{group.count} affected findings</strong> · {text(group.row.message)}</p>}
       <div className={`validation-workspace${selected && filteredRows.includes(selected) ? ' has-details' : ''}`}>
-        <ValidationTable rows={filteredRows} selected={selected} grouped={!!group} onSelect={(row) => { setSelected(row); setTarget(null) }} onNavigate={navigateToObject} />
+        <ValidationTable rows={filteredRows} selected={selected} grouped={!!group} onSelect={(row) => { setRequested(null); setLoadError(false); setSelected(row); setTarget(null) }} onNavigate={navigateToObject} />
+        {active && selected && loadError && <p role="alert">Could not load the source object. Try View object again.</p>}
+        {active && selected && requested === selected && <p role="status">Loading source object…</p>}
         {active && selected && filteredRows.includes(selected) && <ReportDetails finding row={selected} target={target} onNavigate={() => navigateToObject(selected)} onClose={() => { setSelected(null); setTarget(null) }} />}
       </div>
       {!allRows.length && <p className="validation-empty">No config warnings were reported.</p>}

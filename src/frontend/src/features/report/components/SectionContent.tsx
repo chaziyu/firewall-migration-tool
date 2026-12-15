@@ -37,6 +37,7 @@ interface SectionContentProps {
   isAddressSection: boolean
   activeAddressKinds: string[]
   onSelectedKindsChange: (kinds: string[]) => void
+  onReturn?: () => void
   onNavigateObject: (objectId: string, section: string) => void
   subtypeTabs: Array<{ id: string; label: string; count: number }>
   activeSubtype: string
@@ -91,6 +92,7 @@ export function SectionContent({
   isAddressSection,
   activeAddressKinds,
   onSelectedKindsChange,
+  onReturn,
   onNavigateObject,
   subtypeTabs,
   activeSubtype,
@@ -186,7 +188,6 @@ export function SectionContent({
           isAddressSection={isAddressSection}
           activeAddressKinds={activeAddressKinds}
           onSelectedKindsChange={onSelectedKindsChange}
-          onNavigateObject={onNavigateObject}
           subtypeTabs={subtypeTabs}
           activeSubtype={activeSubtype}
           onSelectSubtype={onSelectSubtype}
@@ -231,11 +232,13 @@ export function SectionContent({
               onSelect={onSelectRow}
             />
             {currentSelected && <ReportDetails
+              sourceEvidence={data.source_evidence}
               row={currentSelected}
               subsection={activeObjectSection}
               vendor={data.vendor}
               target={selectedGroupTarget ? { label: 'User group', rows: selectedGroupTarget.rows } : undefined}
               onNavigate={selectedGroupTarget ? () => onNavigateUserGroup(selectedGroupTarget.name, selectedGroupTarget.vdom) : undefined}
+              onReturn={onReturn}
               onNavigateObject={onNavigateObject}
               onClose={onClearSelection}
               previous={selectedIndex > 0 ? () => onSelectRow(filteredRows[selectedIndex - 1]) : undefined}

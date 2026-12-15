@@ -50,6 +50,8 @@ def find_potential_duplicates(objects: Iterable[dict[str, Any]]) -> list[dict[st
 
 def static_interval(row: dict[str, Any]) -> tuple[int, int, int] | None:
     """Return (IP version, inclusive start, inclusive end) for supported static kinds."""
+    if "_interval" in row:
+        return row["_interval"]
     kind = row.get("address_kind")
     value = row.get("normalized_value")
     if kind not in {"ip_host", "ip_subnet", "ip_range"} or not isinstance(value, str) or not value:

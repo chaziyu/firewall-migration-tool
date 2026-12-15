@@ -15,12 +15,48 @@ function fallbackSubtitle(card: LifecycleCardData): string {
   return `${prefix} · Source: ${card.source_label || 'Offline snapshot'}`
 }
 
+function overviewLifecycleRows(card: LifecycleCardData): Array<{ label: string; value: string }> {
+  const labels = card.vendor === 'palo_alto'
+    ? {
+        current: 'Current PAN-OS',
+        latest: 'Latest Patch in Branch',
+        supportEnd: 'Branch End of Life (EOL)',
+        hardwareEnd: 'Hardware End-of-Life',
+      }
+    : card.vendor === 'cisco_asa'
+      ? {
+          current: 'Current ASA Software',
+          latest: 'Latest Release in Branch',
+          supportEnd: 'Branch End of Life (EOL)',
+          hardwareEnd: null,
+        }
+      : {
+          current: 'Current Firmware',
+          latest: 'Latest Firmware in Branch',
+          supportEnd: 'Branch End of Support (EOS)',
+        hardwareEnd: 'Hardware End of Support (EOS)',
+        }
+  const byLabel = new Map(card.rows.map((row) => [row.label, row.value]))
+  const latest = byLabel.get(labels.latest) ?? 'Unknown'
+  const supportEnd = byLabel.get(labels.supportEnd) ?? 'Unknown'
+  const hardwareEnd = labels.hardwareEnd ? byLabel.get(labels.hardwareEnd) : undefined
+
+  return [
+    { label: 'Current Version', value: byLabel.get(labels.current) ?? 'Unknown' },
+    { label: 'Latest in Branch', value: latest },
+    { label: 'Branch EOS', value: supportEnd },
+    { label: 'Hardware EOS', value: hardwareEnd ?? 'Unverified' },
+  ]
+}
+
 export function LifecycleCard({
   lifecycle,
   onLifecycleResolved,
+  overview = false,
 }: {
   lifecycle: LifecycleCardData
   onLifecycleResolved?: (card: LifecycleCardData) => void
+  overview?: boolean
 }) {
   const [resolved, setResolved] = useState<{
     forLifecycle: LifecycleCardData
@@ -28,6 +64,7 @@ export function LifecycleCard({
   } | null>(null)
 
   const card = resolved?.forLifecycle === lifecycle ? resolved.card : lifecycle
+  const rows: Array<{ label: string; value: string; detail?: string }> = overview ? overviewLifecycleRows(card) : card.rows
 
   useEffect(() => {
     if (!lifecycle.needs_live_refresh || !lifecycle.refresh_params) return
@@ -76,14 +113,17 @@ export function LifecycleCard({
           </span>
         </div>
         <dl className="lifecycle-rows">
-          {card.rows.map((row) => (
+          {rows.map((row) => (
             <div key={row.label} className="lifecycle-row">
               <dt>{row.label}</dt>
-              <dd className={isMutedLifecycleValue(row.value) ? 'is-muted' : undefined}>{row.value}</dd>
+              <dd className={isMutedLifecycleValue(row.value) ? 'is-muted' : undefined}>
+                {row.value}
+                {row.detail && <span className="lifecycle-row-detail">{row.detail}</span>}
+              </dd>
             </div>
           ))}
         </dl>
-        {card.subtitle && <p className="lifecycle-subtitle">{card.subtitle}</p>}
+        {!overview && card.subtitle && <p className="lifecycle-subtitle">{card.subtitle}</p>}
       </div>
     </section>
   )

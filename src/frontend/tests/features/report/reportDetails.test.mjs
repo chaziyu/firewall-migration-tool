@@ -13,8 +13,11 @@ function loadDetails() {
     './presentation/columns': presentation,
     './reportFormatting': presentation,
     './reportPresentation': presentation,
+    './identity/IdentityReferences': { IdentityReferences: 'IdentityReferences' },
+    './securityProfiles/SecurityProfileDetails': { SecurityProfileDetails: 'SecurityProfileDetails', SecurityProfileReferences: 'SecurityProfileReferences' },
     './ReportDetails.css': {},
     './objects/AddressGroupExplorer': { AddressGroupExplorer: 'AddressGroupExplorer' },
+    './objects/analysis/ObjectAnalysisDetails': { ObjectAnalysisDetails: 'ObjectAnalysisDetails' },
     './objects/ObjectReferences': { ObjectReferences: 'ObjectReferences' },
     './objects/ObjectExplorer.module.css': objectStyles,
   }, { append: 'export { ReportValue }' })

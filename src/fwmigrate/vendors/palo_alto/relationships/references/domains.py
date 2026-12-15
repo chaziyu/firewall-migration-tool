@@ -365,6 +365,16 @@ def resolve_references(config: PANOSConfig, index: ReferenceIndex | None = None)
                 _append_user_reference(result, index, rule, "source_user", name, ext_owner_family)
             if getattr(rule, "log_setting", None):
                 result.append(_resolve(index, rule, "log_setting", rule.log_setting, ("log-setting",), owner_family=ext_owner_family, source_only="log-setting" not in present_families))
+            if ext_owner_family == "dos-rule":
+                # The DoS model retains nested protection settings as structured XML.
+                protection = rule.protection or {}
+                for field, settings in (("protection", protection),
+                                        ("protection.aggregate", protection.get("aggregate")),
+                                        ("protection.classified", protection.get("classified"))):
+                    name = settings.get("profile") if isinstance(settings, dict) else None
+                    if isinstance(name, str) and name:
+                        result.append(_resolve(index, rule, f"{field}.profile", name,
+                                               ("dos-protection-profile",), owner_family=ext_owner_family))
             if getattr(rule, "profile", None):
                 prof_family = "decryption-profile" if ext_owner_family == "decryption-rule" else f"{ext_owner_family}-profile"
                 result.append(_resolve(index, rule, "profile", rule.profile, (prof_family,), owner_family=ext_owner_family, source_only=prof_family not in present_families))

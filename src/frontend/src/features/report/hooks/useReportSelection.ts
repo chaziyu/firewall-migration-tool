@@ -1,3 +1,5 @@
+import { categoryOf } from '../securityProfiles/categories'
+import { identityNavigation } from '../identity/categories'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { PmChecklistResponse, SecurityAuditResponse, SourcePreviewData } from '../../source/types'
 import { useWorkspaceOptional } from '../../../context/useWorkspace'
@@ -44,8 +46,21 @@ export function useReportSelection({
   const [pendingUserGroupTarget, setPendingUserGroupTarget] = useState<{ name: string; vdom: string } | null>(null)
   const [pendingObjectTarget, setPendingObjectTarget] = useState<{ objectId: string; section: string; sourceIdentity: string } | null>(null)
 
+  const snapshot = data.source_digest || data.source_evidence || data.vendor
+  const [previousSnapshot, setPreviousSnapshot] = useState(snapshot)
+  if (snapshot !== previousSnapshot) {
+    setPreviousSnapshot(snapshot)
+    setSubsectionChoices({})
+    setShowEmptyTabs({})
+    setSelectedRow(null)
+    setPendingObjectTarget(null)
+  }
+
   function setSourceSection(value: string, section = activeSection) {
-    setSubsectionChoices((current) => ({ ...current, [section]: value }))
+    const mapping = identityNavigation(section, data.vendor)
+    const category = categoryOf(value, mapping)
+    const choiceKey = mapping ? `identity:${data.vendor}:${category}` : category
+    setSubsectionChoices((current) => ({ ...current, ...(choiceKey ? { [choiceKey]: value } : {}), [section]: value }))
     setSelectedRow(null)
   }
 
@@ -140,6 +155,8 @@ export function useActiveSubsectionState(params: {
   ), [effectiveSubsections, defaultNetworkChoice, deferred])
 
   const virtualToolTab =
+    activeSection === 'Objects' && subsectionChoices.Objects === 'object_analysis' && data.source_evidence &&
+      (data.vendor === 'fortigate' || data.vendor === 'palo_alto') ? 'object_analysis' :
     supportsDiagnosticTools && activeSection === 'Policies & NAT' && subsectionChoices[activeSection] === 'policy_lookup'
       ? 'policy_lookup'
       : (supportsDiagnosticTools || supportsJuniperRouteLookup) && activeSection === 'Interfaces & Network' && subsectionChoices[activeSection] === 'route_lookup'
@@ -223,7 +240,7 @@ export function useWorkspaceReportSync(params: {
 
   const reportTabs = useMemo(
     () => {
-      const hasSection = (label: string) => sections.some((item) => item.label === label && item.subsections.some((part) => part.rows.length > 0))
+      const hasSection = (label: string) => sections.some((item) => item.label === label && item.subsections.some((part) => part.rows.length > 0 || deferred?.[part.key]))
       return [
         'Overview',
         ...(supportsSecurityAudit ? ['Security Audit'] : []),
@@ -242,12 +259,12 @@ export function useWorkspaceReportSync(params: {
         ...(showConvertSection ? ['Convert / Migrate'] : []),
       ]
     },
-    [sections, supportsSecurityAudit, supportsPmLookup, showConvertSection, showPortableCliSection, validationRowsLength],
+    [sections, deferred, supportsSecurityAudit, supportsPmLookup, showConvertSection, showPortableCliSection, validationRowsLength],
   )
 
   useEffect(() => {
     if (!pendingObjectTarget || pendingObjectTarget.sourceIdentity !== sourceIdentity) return
-    const target = sections.find((section) => section.label === 'Objects')?.subsections
+    const target = sections.flatMap((section) => section.subsections)
       .find((item) => item.key === pendingObjectTarget.section)?.rows
       .find((row) => row.object_id === pendingObjectTarget.objectId)
     if (target) {

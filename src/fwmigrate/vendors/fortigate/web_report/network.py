@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from ....source_reporting.object_relationships import fortigate_owner_id
 from ..derived import DerivedViews
 from ..model.source import FGConfig
 from ..relationships.references import (
@@ -104,6 +105,7 @@ def build_network_sections(
     routes = [
         {
             "route_id": item.seq_num,
+            "object_id": fortigate_owner_id("routes", item, i),
             "vdom": item.vdom,
             "address_family": item.address_family,
             "destination": item.dst,
@@ -122,7 +124,7 @@ def build_network_sections(
                 )
             ),
         }
-        for item in config.static_routes
+        for i, item in enumerate(config.static_routes)
     ]
 
     sdwan_rows = _source_rows(
@@ -147,20 +149,25 @@ def build_network_sections(
                 sla_row["resolution_status"] = status
                 sla_row["target"] = _source_details(target) if target is not None else None
 
+    vip_items = (*config.vips, *config.vips6)
+    vip_rows = _source_rows(
+        vip_items,
+        (
+            "name", "vdom", "address_family", "type", "status", "extip", "extaddr", "extintf",
+            "mappedip", "mapped_addr", "portforward", "portmapping_type", "protocol", "extport", "mappedport",
+            "arp_reply", "nat_source_vip", "service", "ldb_method", "server_type", "monitor",
+            "nat64", "nat66", "ndp_reply", "ipv4_mappedip", "ipv4_mappedport", "comment", "realservers",
+        ),
+    )
+    for i, (item, row) in enumerate(zip(vip_items, vip_rows)):
+        row["object_id"] = fortigate_owner_id("vips", item, i)
+
     return {
         "interfaces": interfaces,
         "routes": routes,
         "zones": _source_rows(config.zones, ("name", "vdom", "members", "description", "intrazone")),
         "sdwan": sdwan_rows,
-        "vips": _source_rows(
-            (*config.vips, *config.vips6),
-            (
-                "name", "vdom", "address_family", "type", "status", "extip", "extaddr", "extintf",
-                "mappedip", "mapped_addr", "portforward", "portmapping_type", "protocol", "extport", "mappedport",
-                "arp_reply", "nat_source_vip", "service", "ldb_method", "server_type", "monitor",
-                "nat64", "nat66", "ndp_reply", "ipv4_mappedip", "ipv4_mappedport", "comment", "realservers",
-            ),
-        ),
+        "vips": vip_rows,
         "ip_pools": _source_rows(
             (*config.ip_pools, *config.ip_pools6),
             (

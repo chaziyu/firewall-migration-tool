@@ -1,78 +1,154 @@
-import { useState } from 'react'
-import { fetchObjectAnalysis } from '../../source/sourceApi'
-import type { SourceVendor } from '../../source/types'
-import type { SourceEvidence } from '../../../storage/workspaceTypes'
-import styles from './ObjectExplorer.module.css'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { tabKeyboard } from '../../../components/common/tabKeyboard'
+import { saveBlobWithFallback } from '../../../platform/desktop/files'
+import { discardTransfer } from '../../../platform/desktop/transfers'
+import { exportObjectAnalysis } from '../../source/sourceApi'
+import { labels, modes, type Context, type Mode, type Query, type Response } from './analysis/types'
 
-type AnalysisKind = 'duplicates' | 'overlaps' | 'usage' | 'migration_readiness'
-type AnalysisResult = Record<string, unknown>
+type Coverage = Response<Mode>['coverage']
+import { useObjectAnalysis } from './analysis/useObjectAnalysis'
+import { DuplicateAnalysisTable, OverlapAnalysisTable, Pager, UncertainEvidence, UsageAnalysisTable } from './analysis/Results'
+import styles from './analysis/ObjectAnalysis.module.css'
 
-const ACTIONS: { key: AnalysisKind; label: string }[] = [
-  { key: 'duplicates', label: 'Potential duplicates' },
-  { key: 'overlaps', label: 'Address overlaps' },
-  { key: 'usage', label: 'Usage coverage' },
-  { key: 'migration_readiness', label: 'Migration readiness' },
-]
+const filters = {
+  duplicates: ['duplicate_name', 'same_static_definition', 'equivalent_address_set'],
+  overlaps: ['review', 'equal', 'partial_overlap', 'contains'],
+  usage: ['referenced', 'no_references_found', 'unverified'],
+}
+const summaries = {
+  duplicates: { duplicate_names: 'Duplicate names', equivalent_groups: 'Equivalent groups', affected_objects: 'Affected objects' },
+  overlaps: { equal: 'Equal ranges', partial_overlap: 'Partial overlaps', contains: 'Containment' },
+  usage: { referenced: 'Referenced', no_references_found: 'No references found', unverified: 'Unverified' },
+}
+const notes = {
+  duplicates: 'Review references, interfaces and metadata before consolidating equivalent definitions.',
+  overlaps: 'Review candidates include equal and partial overlaps. Choose Containment to explore nested networks.',
+  usage: 'Counts show unique owners. Select a count to inspect reference occurrences.',
+}
 
-export function ObjectAnalysisPanel({ vendor, sourceEvidence, onNavigateObject }: {
-  vendor: SourceVendor
-  sourceEvidence: SourceEvidence
-  onNavigateObject: (objectId: string, section: string) => void
-}) {
-  const [active, setActive] = useState<AnalysisKind | null>(null)
-  const [results, setResults] = useState<AnalysisResult[]>([])
-  const [offset, setOffset] = useState(0)
-  const [hasMore, setHasMore] = useState(false)
-  const [error, setError] = useState('')
-  const [loading, setLoading] = useState(false)
-
-  async function run(kind: AnalysisKind, nextOffset = 0) {
-    setActive(kind)
-    setLoading(true)
-    setError('')
+function ExportButtons({ context, mode, query }: { context: Context; mode: Mode; query: Query }) {
+  const controller = useRef<AbortController | null>(null)
+  const [status, setStatus] = useState('')
+  useEffect(() => () => controller.current?.abort(), [])
+  async function download(format: 'csv' | 'xlsx') {
+    controller.current = new AbortController()
+    const { signal } = controller.current
+    setStatus('Exporting…')
     try {
-      const result = await fetchObjectAnalysis(vendor, sourceEvidence, kind, { offset: nextOffset, limit: 100 })
-      const rows = Array.isArray(result.results) ? result.results as AnalysisResult[] : []
-      setResults(nextOffset ? (current) => [...current, ...rows] : rows)
-      setOffset(nextOffset)
-      setHasMore(result.has_more === true)
-    } catch {
-      setError('Analysis could not be loaded. Retry the request.')
-    } finally {
-      setLoading(false)
+      const file = await exportObjectAnalysis(context.vendor, context.sourceEvidence, mode, query, format, signal)
+      if (signal.aborted) {
+        if ('token' in file) await discardTransfer(file.token)
+        return
+      }
+      const saved = await saveBlobWithFallback(file, 'address-' + mode + '.' + format)
+      if (!signal.aborted) setStatus(saved.status === 'cancelled' ? 'Cancelled' : 'Export ready')
+    } catch (cause) {
+      if (!signal.aborted) setStatus(cause instanceof Error ? cause.message : 'Export failed')
     }
   }
+  return <div className={styles.controls}>
+    {(['csv', 'xlsx'] as const).map(format => <button key={format} type="button" className="secondary-button"
+      disabled={status === 'Exporting…'} onClick={() => void download(format)}>Export {format === 'csv' ? 'CSV' : 'Excel'}</button>)}
+    <span role="status">{status}</span>
+  </div>
+}
 
-  function objectLink(id: unknown, label: unknown, key: string) {
-    if (typeof id !== 'string' || !id) return null
-    return <button className={styles.analysisLink} key={key} type="button" onClick={() => onNavigateObject(id, 'addresses')}>
-      {typeof label === 'string' && label ? label : 'Open address'}
-    </button>
-  }
+function AnalysisSummary({ mode, summary }: { mode: Mode; summary: Record<string, number> }) {
+  return <div className={styles.summary}>{Object.entries(summaries[mode]).map(([key, label]) =>
+    <div key={key} title={notes[mode]}>{label}<strong>{(summary[key] ?? 0).toLocaleString()}</strong></div>)}</div>
+}
 
-  return <details className={styles.analysisPanel}>
-    <summary>Advanced analysis</summary>
-    <p className={styles.analysisNote}>Static checks use the current source snapshot. A finding does not recommend deleting an object.</p>
-    <div className={styles.analysisActions}>
-      {ACTIONS.map((action) => <button key={action.key} type="button" className="secondary-button button-compact"
-        aria-pressed={active === action.key} disabled={loading} onClick={() => { setOffset(0); void run(action.key) }}>
-        {action.label}
-      </button>)}
-    </div>
-    {loading && <p role="status">Analyzing addresses…</p>}
-    {error && <p role="alert">{error}</p>}
-    {active === 'migration_readiness' && results.length > 0 && <p className={styles.analysisNote}>All results are unverified until the selected conversion planner provides object-level evidence.</p>}
-    {active === 'usage' && results.length > 0 && <p className={styles.analysisNote}>Reference coverage is incomplete for this analysis. No object is marked unused.</p>}
-    {results.length > 0 && <ul className={styles.analysisResults}>
-      {results.map((item, index) => <li key={`${String(item.duplicate_kind ?? item.relation ?? item.object_id)}-${index}`}>
-        {typeof item.duplicate_kind === 'string' && <><strong>{item.duplicate_kind.replaceAll('_', ' ')}</strong>{Array.isArray(item.object_ids) && item.object_ids.map((id, n) => objectLink(id, Array.isArray(item.names) ? item.names[n] : null, `${index}-${n}`))}</>}
-        {typeof item.relation === 'string' && <><strong>{item.relation.replaceAll('_', ' ')}</strong>{objectLink(item.left_object_id, item.left_name, `${index}-left`)}{objectLink(item.right_object_id, item.right_name, `${index}-right`)}</>}
-        {typeof item.usage_status === 'string' && <><strong>{item.usage_status.replaceAll('_', ' ')}</strong>{objectLink(item.object_id, item.object_id, `${index}-usage`)}</>}
-        {typeof item.migration_readiness === 'string' && <><strong>{item.migration_readiness.replaceAll('_', ' ')}</strong>{objectLink(item.object_id, item.object_id, `${index}-readiness`)}</>}
-      </li>)}
-    </ul>}
-    {active === 'overlaps' && hasMore && <button type="button" className="secondary-button button-compact" disabled={loading}
-      onClick={() => void run('overlaps', offset + 100)}>Load more overlaps</button>}
-    {active && !loading && !error && results.length === 0 && <p>No findings in this source snapshot.</p>}
+function Field({ label, children }: { label: string; children: ReactNode }) {
+  return <label className={styles.field}><span>{label}</span>{children}</label>
+}
+
+function AnalysisFilters({ mode, query, change, scopes }: {
+  mode: Mode; query: Query; change: (patch: Query) => void; scopes: string[]
+}) {
+  return <search className={styles.filters} aria-label="Filter results">
+    <Field label="Search">
+      <input type="search" name="search" placeholder="Name or address" value={query.search ?? ''} onChange={e => change({ search: e.target.value })} />
+    </Field>
+    <Field label="Finding type">
+      <select name="filter" value={query.filter ?? ''} onChange={e => change({ filter: e.target.value })}>
+        {mode !== 'overlaps' && <option value="">All findings</option>}
+        {filters[mode].map(key => <option key={key} value={key}>{labels[key]}</option>)}
+      </select>
+    </Field>
+    <Field label="Scope">
+      <select name="scope" value={query.scope ?? ''} onChange={e => change({ scope: e.target.value })}>
+        <option value="">All scopes</option>{scopes.map(scope => <option key={scope}>{scope}</option>)}
+      </select>
+    </Field>
+    {mode === 'overlaps' && <Field label="Address family">
+      <select name="family" value={query.family ?? ''} onChange={e => change({ family: e.target.value })}>
+        <option value="">All families</option><option value="4">IPv4</option><option value="6">IPv6</option>
+      </select>
+    </Field>}
+    <Field label="Sort by">
+    <select name="sort" value={query.sort ?? 'name'} onChange={e => change({ sort: e.target.value })}>
+      <option value="name">{mode === 'overlaps' ? 'Network ascending' : 'Name A–Z'}</option>
+      <option value="-name">{mode === 'overlaps' ? 'Network descending' : 'Name Z–A'}</option>
+      {mode !== 'overlaps' && <option value="-count">{mode === 'usage' ? 'Most direct references' : 'Largest groups'}</option>}
+    </select>
+    </Field>
+  </search>
+}
+
+function Coverage({ coverage }: { coverage: Coverage }) {
+  const warn = !coverage.complete || coverage.uncertain > 0
+  return <details className={styles.coverage} data-warn={warn || undefined}>
+    <summary>{warn ? 'Coverage is incomplete: review before acting' : 'Coverage details'}</summary>
+    <ul>
+      <li>{coverage.analyzed.toLocaleString()} addresses analyzed</li>
+      <li>{coverage.excluded.toLocaleString()} excluded from static checks</li>
+      <li>{coverage.uncertain.toLocaleString()} unresolved or uncertain references</li>
+      <li>{coverage.cycles.toLocaleString()} reference cycles</li>
+    </ul>
+    <p>{coverage.limitation}</p>
   </details>
+}
+
+export function ObjectAnalysisPanel({ active, ...context }: Context & { active: boolean }) {
+  const [mode, setMode] = useState<Mode>('duplicates')
+  const [queries, setQueries] = useState<Record<Mode, Query>>({ duplicates: {}, overlaps: { filter: 'review' }, usage: {} })
+  const query = queries[mode]
+  function change(patch: Query) {
+    setQueries(prev => ({ ...prev, [mode]: { ...prev[mode], offset: 0, ...patch } }))
+  }
+  const { data, error, retry } = useObjectAnalysis(context, mode, query, active)
+  if (!active) return null
+  const coverage = data?.coverage
+  return <div role="tabpanel" id="subsection-panel-object_analysis" aria-labelledby="subsection-tab-object_analysis" className={styles.workspace}>
+    <nav className="fw-subtablist" aria-label="Address analysis" role="tablist" onKeyDown={tabKeyboard}>
+      {(Object.keys(modes) as Mode[]).map(key => <button key={key} className={'fw-subtab-btn' + (mode === key ? ' active' : '')}
+        role="tab" type="button" aria-selected={mode === key} tabIndex={mode === key ? 0 : -1} id={'analysis-' + key}
+        aria-controls={'results-' + key} onClick={() => setMode(key)}>{modes[key]}</button>)}
+    </nav>
+    <section role="tabpanel" aria-labelledby={'analysis-' + mode} id={'results-' + mode} className={styles.workspace}>
+      <p className={styles.note}>{notes[mode]}</p>
+      {data && <AnalysisSummary mode={mode} summary={data.summary} />}
+      <AnalysisFilters mode={mode} query={query} change={change} scopes={data?.scopes ?? (query.scope ? [query.scope] : [])} />
+      {error ? <div role="alert">{error} <button type="button" onClick={retry}>Retry</button></div>
+        : !data || !coverage ? <span role="status">Analyzing addresses…</span>
+        : <>
+          <Coverage coverage={coverage} />
+          {mode === 'usage' && coverage.uncertain > 0 && <UncertainEvidence context={context} />}
+          {!data.results.length ? <p role="status">No matching findings.{!coverage.complete && ' Reference evidence is incomplete.'}</p>
+            : data.analysis_type === 'duplicates' ? <DuplicateAnalysisTable context={context} rows={data.results} />
+            : data.analysis_type === 'usage' ? <UsageAnalysisTable context={context} rows={data.results} />
+            : <OverlapAnalysisTable context={context} rows={data.results} query={query} />}
+          <div role="toolbar" aria-label="Results navigation and export" className={styles.footer}>
+            <span>{data.pagination.total?.toLocaleString()} results</span>
+            <Field label="Rows per page">
+              <select name="limit" value={query.limit ?? 50} onChange={e => change({ limit: Number(e.target.value) })}>
+                {[25, 50, 100].map(n => <option key={n} value={n}>{n}</option>)}
+              </select>
+            </Field>
+            <Pager {...data.pagination} more={data.pagination.has_more} change={offset => change({ offset })} />
+            <ExportButtons context={context} mode={mode} query={query} />
+          </div>
+        </>}
+    </section>
+  </div>
 }

@@ -8,17 +8,17 @@ from fwmigrate.analysis.maintenance.lifecycle import (
     evaluate_fortigate_lifecycle,
     evaluate_paloalto_lifecycle,
 )
-from fwmigrate.analysis.objects.duplicates import find_potential_duplicates
+from fwmigrate.analysis.objects.workspace import AddressWorkspace
 from fwmigrate.analysis.objects.migration_readiness import migration_readiness
-from fwmigrate.analysis.objects.overlaps import find_address_overlaps
-from fwmigrate.analysis.objects.usage import object_usage
-from fwmigrate.application.contracts import AnalysisResult
+from fwmigrate.application.contracts import AnalysisOptions, AnalysisResult
 from fwmigrate.application.dependencies import ApplicationDependencies
 from fwmigrate.application.errors import ValidationError
 from fwmigrate.source_reporting.lifecycle import (
     build_fortigate_lifecycle_card,
     build_paloalto_lifecycle_card,
 )
+
+from .object_evidence import address_rows, build_usage
 
 
 class SourceAnalysisService:
@@ -33,7 +33,8 @@ class SourceAnalysisService:
         analysis_type: str,
         *,
         offset: int = 0,
-        limit: int = 100,
+        limit: int = 50,
+        options: AnalysisOptions | None = None,
     ) -> dict[str, Any]:
         vendor = entry.source_vendor
         if vendor not in ("fortigate", "palo_alto"):
@@ -41,37 +42,22 @@ class SourceAnalysisService:
         if analysis_type not in ("duplicates", "overlaps", "usage", "migration_readiness"):
             raise ValidationError("Unsupported object analysis")
 
-        reporter = self.deps.source_reporters.get(vendor)
-        address_report = reporter.build_preview(entry.analysis, detail_section="addresses")
-        addresses = address_report.get("rows", ())
+        def build() -> AddressWorkspace:
+            return AddressWorkspace(address_rows(entry), build_usage(entry))
 
-        if analysis_type == "duplicates":
-            result: dict[str, Any] = {"results": find_potential_duplicates(addresses)}
-        elif analysis_type == "overlaps":
-            result = find_address_overlaps(addresses, offset=offset, limit=limit)
-        elif analysis_type == "usage":
-            result = {
-                "results": [
-                    object_usage(
-                        row["object_id"],
-                        (),
-                        coverage_complete=False,
-                        object_name=row.get("name"),
-                        scope_id=row.get("scope_id"),
-                    )
-                    for row in addresses
-                    if row.get("object_id")
-                ]
-            }
-        else:
-            result = {
-                "results": [
-                    migration_readiness(row["object_id"], None)
-                    for row in addresses
-                    if row.get("object_id")
-                ]
-            }
-        return {"success": True, "analysis_type": analysis_type, **result}
+        workspace = self.deps.analysis_cache.get_or_build_derived(
+            *entry.cache_key, f"objects.workspace.{entry.collection_status}", build,
+        ) if entry.cache_key and self.deps.analysis_cache is not None else build()
+        if analysis_type == "migration_readiness":
+            # Legacy clients only. Source analysis has no target planner evidence.
+            return {"success": True, "analysis_type": analysis_type,
+                    "results": [migration_readiness(oid, None) for oid in workspace.rows]}
+        options = options or {}
+        if options.get("export") in ("csv", "xlsx"):
+            from fwmigrate.source_reporting.object_analysis_export import export_analysis
+            return export_analysis(workspace, analysis_type, options)
+        result = workspace.query(analysis_type, options, max(0, int(offset)), max(1, min(int(limit), 100)))
+        return {"success": True, "analysis_type": analysis_type, "source_digest": entry.source_digest, **result}
 
     def evaluate_lifecycle(
         self,

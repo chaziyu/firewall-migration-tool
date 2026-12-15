@@ -3,7 +3,20 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Any, BinaryIO
+from typing import Any, BinaryIO, TypedDict
+
+
+class AnalysisOptions(TypedDict, total=False):
+    scope: str
+    family: str
+    search: str
+    filter: str
+    sort: str
+    focus: str
+    parent: str
+    reference_offset: int
+    uncertain: bool
+    export: str
 
 
 @dataclass(frozen=True)

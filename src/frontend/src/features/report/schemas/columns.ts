@@ -199,6 +199,8 @@ export const TABLE_COLUMN_LABELS: Record<string, string> = {
   to_zones: 'Dst Zone',
   logtraffic: 'Log',
   status: 'Status',
+  tag: 'VLAN ID',
+  zone: 'Security Zone',
   security_zone: 'Security Zone',
   sdwan_zone: 'SD-WAN Zone',
   associated_interface: 'Interface',

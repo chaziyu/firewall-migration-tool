@@ -315,6 +315,8 @@ export function useDeferredSectionLoader(params: {
         : 0
     for (const key of backgroundOrder) {
       if (backgroundCount >= backgroundLimit) break
+      if ((data.vendor === 'fortigate' || data.vendor === 'palo_alto') &&
+          !['addresses', 'source_inventory', 'policies'].includes(key)) continue
       if (!canFetchDeferredSection(data.vendor, key) || key === activeObjectSection || deferred[key] <= 0 || sectionResults[key] !== undefined || sectionRequests.current.has(key) || prefetchedSections.current.has(key)) continue
       start(key, false)
       backgroundCount++

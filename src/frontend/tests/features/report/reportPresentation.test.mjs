@@ -230,13 +230,13 @@ test('PAN-OS topology relationship columns remain available to CSV and details',
     topology_relationships: [{ relation_type: 'structural-parent', status: 'RESOLVED', target_id: 'if-port' }] }
   const fields = detailGroups(row, 'interface_topology', 'palo_alto').flatMap((group) => group.fields)
   for (const key of ['topology_relation_type', 'topology_issues', 'topology_relationships']) assert.ok(fields.some(([field]) => field === key), key)
-  assert.ok(defaultColumns([row], 'interface_topology', 'palo_alto').includes('topology_relationships'))
+  assert.equal(defaultColumns([row], 'interface_topology', 'palo_alto').includes('topology_relationships'), false)
   assert.equal(fieldLabel('topology_parent_id'), 'Topology Parent Id')
 })
 
 test('FortiGate topology columns and address display keep source semantics', async () => {
   const rows = [
-    { name: 'port1', alias: null, description: 'WAN uplink', vdom: 'branch', kind: 'physical', role: 'wan', vrf: 3,
+    { name: 'port1', alias: null, description: 'WAN uplink', vdom: 'branch', kind: 'physical', role: 'wan', vlanid: 0, vrf: 3,
       ip: '192.0.2.9 255.255.255.0', security_zone: 'outside', sdwan_zone: 'internet', status: 'down', topology_id: 'i0', topology_parent_id: null, topology_child_count: 2, topology_depth: 0 },
     { name: 'port1.1', vdom: 'branch', kind: 'physical', topology_id: 'i1', topology_parent_id: 'i0', topology_child_count: 1, topology_depth: 1 },
     { name: 'vlan20', vdom: 'branch', kind: 'vlan', topology_id: 'i2', topology_parent_id: 'i1', topology_child_count: 0, topology_depth: 2 },
@@ -244,13 +244,38 @@ test('FortiGate topology columns and address display keep source semantics', asy
   ]
   const columns = rowColumns(rows, 'interface_topology', 'fortigate')
   const defaults = defaultColumns(rows, 'interface_topology', 'fortigate')
-  for (const key of ['alias', 'description', 'security_zone', 'sdwan_zone', 'vdom']) assert.ok(defaults.includes(key))
+  for (const key of ['name', 'alias', 'kind', 'ip', 'security_zone', 'vlanid', 'status']) assert.ok(defaults.includes(key))
+  for (const key of ['description', 'sdwan_zone', 'vdom']) assert.equal(defaults.includes(key), false)
   assert.ok(columns.includes('role'))
   assert.ok(columns.includes('vrf'))
   assert.ok(!defaults.includes('role'))
   assert.ok(!defaults.includes('vrf'))
-  const otherVendorDefaults = defaultColumns([{ name: 'ethernet1', scope: 'vsys1', kind: 'physical', role: 'layer3', ip: '192.0.2.1/24', zone: 'trust', virtual_routers: ['default'], vrf: 1, status: 'up', issues: [] }], 'interface_topology', 'other_vendor')
-  for (const key of ['role', 'zone', 'virtual_routers', 'vrf']) assert.ok(otherVendorDefaults.includes(key))
+  const otherVendorDefaults = defaultColumns([{ name: 'ethernet1', scope: 'vsys1', kind: 'physical', role: 'layer3', ip: '192.0.2.1/24', zone: 'trust', vlanid: 10, virtual_routers: ['default'], vrf: 1, status: 'up', issues: [] }], 'interface_topology', 'other_vendor')
+  assert.deepEqual(otherVendorDefaults, ['name', 'kind', 'ip', 'vlanid', 'zone', 'status'])
+  assert.equal(tableColumnLabel('zone'), 'Security Zone')
+  const sharedInterfaceRow = {
+    name: 'ethernet1', alias: 'WAN', kind: 'physical', ip: '192.0.2.1/24', vlanid: 10,
+    security_zone: 'outside', status: 'up', allowaccess: ['ping', 'https'], vdom: 'single',
+  }
+  for (const vendor of ['fortigate', 'palo_alto', 'juniper_srx', 'cisco_asa', 'cisco_ftd', 'checkpoint']) {
+    assert.deepEqual(
+      defaultColumns([sharedInterfaceRow], 'interface_topology', vendor),
+      ['name', 'alias', 'kind', 'ip', 'vlanid', 'security_zone', 'status', 'allowaccess'],
+      vendor,
+    )
+  }
+  const panosTagDefaults = defaultColumns([
+    { name: 'ethernet1/3.10', kind: 'layer3', ip: '192.0.2.1/24', tag: 10, zone: 'trust', status: 'up' },
+  ], 'interface_topology', 'palo_alto')
+  assert.deepEqual(panosTagDefaults, ['name', 'kind', 'ip', 'tag', 'zone', 'status'])
+  assert.equal(tableColumnLabel('tag'), 'VLAN ID')
+  const multiVdomDefaults = defaultColumns([
+    { name: 'ethernet1', vdom: 'root', kind: 'physical' },
+    { name: 'ethernet2', vdom: 'branch', kind: 'physical' },
+  ], 'interface_topology', 'cisco_ftd')
+  assert.ok(multiVdomDefaults.includes('vdom'))
+  const singleNonRootDefaults = defaultColumns([{ name: 'ethernet1', vdom: 'branch', kind: 'physical' }], 'interface_topology', 'cisco_ftd')
+  assert.equal(singleNonRootDefaults.includes('vdom'), false)
   assert.equal(presentation.interfaceAddressDisplay(rows[0].ip), '192.0.2.9/24')
   assert.equal(presentation.interfaceAddressDisplay('192.0.2.9/24'), '192.0.2.9/24')
   assert.equal(presentation.interfaceAddressDisplay('192.0.2.1'), '192.0.2.1')

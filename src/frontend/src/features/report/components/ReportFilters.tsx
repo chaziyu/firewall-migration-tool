@@ -1,10 +1,10 @@
 import type { SourcePreviewData } from '../../source/types'
-import { ObjectAnalysisPanel } from '../objects/ObjectAnalysisPanel'
 import { ObjectFilterBar } from '../objects/ObjectFilterBar'
 import { downloadCsvRows, fieldLabel } from '../presentation/columns'
 import { asRecord } from '../reportFormatting'
 import { tabKeyboard } from '../../../components/common/tabKeyboard'
 import type { Finding, SectionViewState } from '../types'
+import { CertificateLifecycle } from '../identity/CertificateLifecycle'
 
 interface ReportFiltersProps {
   data: SourcePreviewData
@@ -14,7 +14,6 @@ interface ReportFiltersProps {
   isAddressSection: boolean
   activeAddressKinds: string[]
   onSelectedKindsChange: (kinds: string[]) => void
-  onNavigateObject: (objectId: string, section: string) => void
   subtypeTabs: Array<{ id: string; label: string; count: number }>
   activeSubtype: string
   onSelectSubtype: (id: string) => void
@@ -46,7 +45,6 @@ export function ReportFilters({
   isAddressSection,
   activeAddressKinds,
   onSelectedKindsChange,
-  onNavigateObject,
   subtypeTabs,
   activeSubtype,
   onSelectSubtype,
@@ -80,12 +78,10 @@ export function ReportFilters({
         onSelectedKindsChange={onSelectedKindsChange}
         totalCount={Number(asRecord(summary.address_inventory).total ?? (subsectionRows.length + (deferred?.[activeObjectSection] ?? 0)))}
       />}
-      {isAddressSection && data.source_evidence && (data.vendor === 'fortigate' || data.vendor === 'palo_alto') && <ObjectAnalysisPanel
-        vendor={data.vendor}
-        sourceEvidence={data.source_evidence}
-        onNavigateObject={onNavigateObject}
-      />}
-      {!isAddressSection && subtypeTabs.length > 0 && (
+      {activeObjectSection === 'certificates' && subtypeTabs.length > 0 && (
+        <CertificateLifecycle options={subtypeTabs} value={activeSubtype} onChange={onSelectSubtype} />
+      )}
+      {!isAddressSection && activeObjectSection !== 'certificates' && subtypeTabs.length > 0 && (
         <nav className="fw-subtablist" role="tablist" aria-label="Object type filters" onKeyDown={tabKeyboard}>
           {subtypeTabs.map((sub) => (
             <button
@@ -110,7 +106,10 @@ export function ReportFilters({
               {columns.map((col) => <option key={col} value={col}>{fieldLabel(col)}</option>)}
             </select>
             {scopes.length > 0 && <select aria-label="Filter report scope" value={effectiveScope} onChange={(event) => onScopeChange(event.target.value)}><option value="">All scopes</option>{scopes.map((item) => <option key={item} value={item}>{item}</option>)}</select>}
-            <button type="button" className="filter-clear" disabled={!search && !effectiveScope && !sortCol && searchCol === '__all__' && !activeAddressKinds.length} onClick={onClearFilters}>Clear filters</button>
+            <button type="button" className="filter-clear" disabled={!search && !effectiveScope && !sortCol && searchCol === '__all__' && !activeAddressKinds.length && (activeObjectSection !== 'certificates' || activeSubtype === 'all')} onClick={() => {
+              onClearFilters()
+              if (activeObjectSection === 'certificates') onSelectSubtype('all')
+            }}>Clear filters</button>
           </div>
           <div className="fw-table-toolbar-right">
             {unifiedInterfaces && topologyParentsCount > 0 && <button type="button" className="secondary-button button-compact" onClick={onToggleAllTopology}>{allTopologyCollapsed ? 'Expand All' : 'Collapse All'}</button>}

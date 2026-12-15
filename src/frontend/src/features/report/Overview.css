@@ -52,7 +52,24 @@
   margin-bottom: 0;
 }
 
+.fw-overview-exposure .report-table {
+  width: 100%;
+}
+
+.fw-overview-exposure .report-table td {
+  overflow-wrap: anywhere;
+}
+
+.fw-overview-exposure .audit-section-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
 .fw-overview-exposure {
+  min-width: 0;
   margin-bottom: 12px;
 }
 
@@ -254,6 +271,40 @@
   font-weight: 600;
   color: var(--text-heading);
   overflow-wrap: anywhere;
+}
+
+.lifecycle-row-detail {
+  display: block;
+  margin-top: 2px;
+  font-family: var(--font-ui);
+  font-size: 11.5px;
+  font-weight: 500;
+  color: var(--text-muted);
+}
+
+.fw-overview-aside .lifecycle-card {
+  gap: 9px;
+}
+
+.fw-overview-aside .lifecycle-rows {
+  grid-template-columns: 1fr;
+  gap: 8px;
+  padding-top: 8px;
+}
+
+.fw-overview-aside .lifecycle-row {
+  flex-direction: row;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.fw-overview-aside .lifecycle-row dt {
+  flex: 0 0 auto;
+}
+
+.fw-overview-aside .lifecycle-row dd {
+  text-align: right;
 }
 
 .fw-hero-card {

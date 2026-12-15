@@ -5,6 +5,7 @@ from __future__ import annotations
 from typing import Any
 
 from ....source_reporting.address_presentation import address_object_id
+from ....source_reporting.object_relationships import fortigate_owner_id
 from ..derived import DerivedViews
 from ..model.source import FGConfig
 from ..relationships.references import (
@@ -215,7 +216,11 @@ def build_policy_sections(
 
     return {
         "policies": policies,
-        "central_snat": [item.model_dump(mode="json", exclude={"raw_extra"}) for item in config.central_snat],
+        "central_snat": [
+            {**item.model_dump(mode="json", exclude={"raw_extra"}),
+             "object_id": fortigate_owner_id("central_snat", item, i)}
+            for i, item in enumerate(config.central_snat)
+        ],
         "security_policies": security_policies,
         "protocol_options": protocol_options,
         "per_ip_shapers": per_ip_shapers,
@@ -248,8 +253,9 @@ def build_policy_sections(
             for anomaly in (policy.anomalies or (None,))
         ],
         "proxy_policies": [
-            {**_source_details(item), "address_resolution": resolve_proxy_address_refs(derived.references, item)}
-            for item in config.proxy_policies
+            {**_source_details(item), "object_id": fortigate_owner_id("proxy_policies", item, i),
+             "address_resolution": resolve_proxy_address_refs(derived.references, item)}
+            for i, item in enumerate(config.proxy_policies)
         ],
         "auth_policies": [_source_details(item) for item in config.auth_policies],
         "multicast_policies": [

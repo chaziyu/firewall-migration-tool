@@ -1,3 +1,92 @@
+const certificateDetails: Array<[string, string[]]> = [
+  ['Certificate', ['certificate_type', 'common_name', 'subject', 'issuer', 'subject_alternative_names', 'sha256_fingerprint', 'private_key_configured']],
+  ['Date Validity', ['certificate_status', 'certificate_valid_from', 'certificate_expiration', 'certificate_days_remaining']],
+]
+
+export const IDENTITY_DETAILS: Record<string, Record<string, Array<[string, string[]]>>> = {
+  fortigate: {
+    local_users: [
+      ['Authentication', ['authentication_summary', 'account_status', 'account_status_evidence', 'password_configured', 'ldap_server', 'radius_server', 'tacacs_server']],
+      ['MFA', ['mfa_summary', 'fortitoken', 'two_factor']],
+    ],
+    user_groups: [
+      ['Configured Members', ['group_type', 'members']],
+      ['Remote Group Mapping', ['matches']],
+      ['Guest Accounts', ['guests']],
+    ],
+    ldap_servers: [
+      ['Connection Settings', ['server', 'port', 'dn', 'cnid']],
+      ['Security', ['secure', 'ca_cert']],
+      ['Bind Configuration', ['type', 'username', 'password_configured']],
+    ],
+    radius_servers: [
+      ['Connection Settings', ['server', 'radius_port', 'secondary_server', 'tertiary_server']],
+      ['Authentication Protocol', ['auth_type', 'secret_configured']],
+    ],
+    tacacs_servers: [
+      ['Connection Settings', ['server', 'port', 'secondary_server', 'tertiary_server', 'source_ip']],
+      ['Authentication Protocol', ['authen_type', 'authorization', 'key_configured']],
+    ],
+    saml_servers: [
+      ['Identity Provider', ['idp_entity_id', 'idp_single_sign_on_url', 'idp_single_logout_url', 'idp_cert']],
+      ['Service Provider', ['entity_id', 'single_sign_on_url', 'single_logout_url', 'cert', 'user_name', 'group_name']],
+    ],
+    fortitokens: [
+      ['Token Assignment', ['serial_number', 'status', 'assigned_users', 'activation_code', 'license']],
+    ],
+    administrators: [
+      ['Access Configuration', ['access_profile', 'access_profile_status', 'authentication_summary', 'mfa_summary', 'vdoms', 'remote_auth', 'wildcard', 'remote_group', 'remote_group_status', 'remote_group_matches', 'accprofile_override']],
+      ['Trusted Hosts', ['trusted_hosts_summary', 'configured_trusted_hosts', 'trusthosts', 'ip6_trusthosts']],
+      ['Configured Administrative Permissions', ['configured_permissions']],
+      ['Review', ['review']],
+    ],
+    admin_profiles: [
+      ['Configured Permissions', ['profile_scope', 'access_summary', 'configured_permissions']],
+      ['Custom Permissions', ['firewall_permission', 'log_permission', 'network_permission', 'system_permission', 'utm_permission']],
+    ],
+    certificates: certificateDetails,
+  },
+  palo_alto: {
+    local_users: [['Authentication', ['authentication_summary', 'account_status', 'password_configured']]],
+    local_user_groups: [['Local Members', ['members']]],
+    dynamic_user_groups: [['Membership Filter', ['filter']]],
+    ldap_server_profiles: [
+      ['Connection Settings', ['servers', 'base', 'ldap_type']],
+      ['Security', ['ssl', 'verify_server_certificate']],
+      ['Bind Configuration', ['bind_dn', 'bind_password_configured']],
+    ],
+    radius_server_profiles: [
+      ['Connection Settings', ['servers', 'timeout', 'retries']],
+      ['Authentication Protocol', ['protocol', 'secret_configured']],
+    ],
+    tacplus_server_profiles: [
+      ['Connection Settings', ['servers', 'timeout', 'use_single_connection']],
+      ['Authentication Protocol', ['protocol', 'secret_configured']],
+    ],
+    saml_idp_server_profiles: [
+      ['Identity Provider', ['entity_id', 'sso_url', 'slo_url', 'certificate', 'validate_idp_certificate']],
+      ['Bindings', ['sso_binding', 'slo_binding', 'want_auth_requests_signed']],
+    ],
+    ssl_tls_service_profiles: [
+      ['Certificate & Protocol', ['certificate', 'min_version', 'max_version', 'protocol_settings']],
+    ],
+    authentication_sequences: [
+      ['Sequence', ['authentication_profiles', 'use_domain_find_profile']],
+    ],
+    administrators: [
+      ['Access Configuration', ['access_profile', 'access_profile_status', 'role_type', 'authentication_summary', 'authentication_profile', 'mfa_summary', 'password_configured']],
+      ['Configured Administrative Permissions', ['configured_permissions']],
+      ['Review', ['review']],
+    ],
+    admin_roles: [['Configured Permissions', ['role_scope', 'access_summary', 'configured_permissions']]],
+    certificates: certificateDetails,
+    authentication_profiles: [
+      ['Authentication', ['authentication_summary', 'auth_server_profile', 'mfa_summary', 'user_domain', 'username_modifier']],
+      ['Allow List', ['allow_list']],
+    ],
+  },
+}
+
 export const FORTIGATE_DETAILS: Record<string, Array<[string, string[]]>> = {
   antivirus_profiles: [['Protocol settings', ['protocols']]],
   protocol_options: [['Protocol settings', ['protocols']]],

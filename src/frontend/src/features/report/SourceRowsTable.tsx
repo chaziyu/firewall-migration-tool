@@ -138,6 +138,10 @@ export function SourceRowsTable({
       },
       renderCell: (row, _idx, summaryText) => {
         const value = topology && key === 'name' ? row.display_name ?? row.name : row[key]
+        if (row.usage_status && (key === 'policy_references' || key === 'rule_references')) {
+          return <button type="button" className="table-cell-action" aria-label={`${fieldLabel(key)} · ${row.name} · ${summaryText}`}
+            onClick={event => { event.stopPropagation(); onSelect(row) }}>{summaryText}</button>
+        }
         if (topology && key === 'name') {
           const identity = topologyRowIdentity(row, _idx)
           const childCount = Number(row.topology_child_count ?? 0)
@@ -156,11 +160,11 @@ export function SourceRowsTable({
         if (topology && ['alias', 'description', 'security_zone', 'sdwan_zone', 'vdom', 'scope', 'role', 'vrf'].includes(key)) return <span className="topology-secondary-cell">{shownText}</span>
         const badgeVariant = topology && key === 'status'
           ? (['disable', 'disabled'].includes(String(value ?? '').trim().toLowerCase()) ? 'deny' : ['enable', 'enabled'].includes(String(value ?? '').trim().toLowerCase()) ? 'allow' : null)
-          : cellBadgeVariant(key, value)
+          : cellBadgeVariant(key, value, subsection)
         return badgeVariant ? <span className={`fw-badge fw-badge-${badgeVariant}`}>{shownText}</span> : shownText
       },
     }
-  }), [columns, estimatedWidths, topology, hasSort, wrapRows, collapsedTopologyIds, onToggleTopology, onSelect, topologyConnectors])
+  }), [columns, estimatedWidths, topology, hasSort, wrapRows, collapsedTopologyIds, onToggleTopology, onSelect, topologyConnectors, subsection])
 
   return (
     <DataTable

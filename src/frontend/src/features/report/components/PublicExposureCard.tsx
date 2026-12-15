@@ -57,7 +57,7 @@ export function PublicExposureCard({
     if (!exposureWarnings.length) return null
     const names = exposureWarnings.map((row) => String(row.object_name ?? '')).filter(Boolean).join(', ')
     return (
-      <section id="overview-public-exposure" className="audit-section fw-overview-exposure" aria-label="Public management exposure">
+      <section id="overview-public-exposure" className="fw-card fw-overview-exposure" aria-label="Public management exposure">
         <div className="report-exposure-warning" role="status">
           <div>
             <strong>Public management exposure ({exposureWarnings.length})</strong>
@@ -94,7 +94,7 @@ export function PublicExposureCard({
   }
 
   return (
-    <section id="overview-public-exposure" className="audit-section fw-overview-exposure" aria-label="Public management and VIP exposure">
+    <section id="overview-public-exposure" className="fw-card fw-overview-exposure" aria-label="Public management and VIP exposure">
       <div className="audit-section-header">
         <h3 className="fw-overview-panel-title">
           Public Management &amp; High-Risk VIP Exposure ({audit.exposure.length})
@@ -113,14 +113,17 @@ export function PublicExposureCard({
           <span className="audit-card-sub">Live TCP/TLS/SSH reachability probe is available in local/desktop mode only.</span>
         )}
       </div>
+      {audit.exposure.length > 0 && (
+        <p className="preview-status">Configuration findings alone do not confirm Internet reachability.</p>
+      )}
       {probeError && <ErrorBanner message={probeError} />}
       {!audit.exposure.length ? (
         <p className="audit-ok">No active interfaces with public IPs exposing HTTP/HTTPS/SSH or high-risk public VIPs detected.</p>
       ) : (
-        <div className="audit-table-wrap">
-          <table className="audit-table">
+        <div className="report-table-wrap">
+          <table className="report-table">
             <thead>
-              <tr><th>Severity</th><th>Interface / VIP</th><th>IP</th><th>Exposed Services</th><th>Restrictions &amp; Notes</th></tr>
+              <tr><th scope="col">Severity</th><th scope="col">Interface / VIP</th><th scope="col">IP</th><th scope="col">Exposed Services</th><th scope="col">Restrictions &amp; Notes</th></tr>
             </thead>
             <tbody>
               {audit.exposure.map((item, idx) => (
@@ -132,7 +135,7 @@ export function PublicExposureCard({
                   </td>
                   <td className="fw-cell-mono">{item.interface}</td>
                   <td className="fw-cell-mono fw-cell-nowrap">{item.ip}</td>
-                  <td className="fw-cell-nowrap">{(item.display_protocols ?? item.protocols).join(', ')}</td>
+                  <td>{(item.display_protocols ?? item.protocols).join(', ')}</td>
                   <td className="audit-cell-details">{item.note}</td>
                 </tr>
               ))}
@@ -146,10 +149,10 @@ export function PublicExposureCard({
             Live probe completed: {probeResult.open_count} of {probeResult.total} tested port(s) accepted TCP connections from this host.
           </p>
           {probeResult.results.length > 0 && (
-            <div className="audit-table-wrap">
-              <table className="audit-table">
+            <div className="report-table-wrap">
+              <table className="report-table">
                 <thead>
-                  <tr><th>Interface</th><th>Public IP</th><th>Protocol / Port</th><th>Config Severity</th><th>Live Reachability</th></tr>
+                  <tr><th scope="col">Interface</th><th scope="col">Public IP</th><th scope="col">Protocol / Port</th><th scope="col">Config Severity</th><th scope="col">Live Reachability</th></tr>
                 </thead>
                 <tbody>
                   {probeResult.results.map((row, idx) => (

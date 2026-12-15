@@ -24,7 +24,12 @@ test('Objects uses shared report tabs and compact multi-select address filters',
   const tree = render()
   const tabs = tree.find((node) => node.props['aria-label'] === 'Source subsections')
   assert.equal(tabs.props.className, 'report-object-tabs fw-tablist')
-  assert.ok(tree.some((node) => node.type === 'ObjectAnalysisPanel'))
+  assert.equal(tree.find(node => node.type === 'ObjectAnalysisPanel').props.active, false)
+  tree.find(node => node.props.id === 'subsection-tab-object_analysis').props.onClick()
+  const analysis = render()
+  assert.equal(analysis.find(node => node.type === 'ObjectAnalysisPanel').props.active, true)
+  assert.ok(!analysis.some(node => node.type?.name === 'ObjectFilterBar'))
+  analysis.find(node => node.props.id === 'subsection-tab-addresses').props.onClick()
   const filters = () => {
     const bar = render().find((node) => node.type?.name === 'ObjectFilterBar')
     return nodes(bar.type(bar.props)).filter((node) => node.props.className?.includes('fw-subtab-btn'))
@@ -637,7 +642,7 @@ test('large report tables virtualize on initial mount before viewport measuremen
   assert.ok(renderedRows.length > 1 && renderedRows.length < 50, `Expected bounded initial window, got ${renderedRows.length} rows`)
 })
 
-test('FortiGate WiFi & Switch hides empty (0) tabs behind + Show empty tabs toggle', () => {
+test('FortiGate WiFi & Switch hides empty (0) tabs without a Show empty tabs toggle', () => {
   const { hooks, resetCursor, isPending, clearPending } = createHookHarness()
   const exports = loadSourceReport(hooks, { overrides: { './ReportDetails': { ReportDetails: 'ReportDetails' } } })
   const data = { vendor: 'fortigate', sections: { wireless_wtps: [], wireless_vaps: [], wtp_profiles: [], wids_profiles: [], managed_switches: [], switch_port_policies: [], nac_policies: [] } }
@@ -667,27 +672,7 @@ test('FortiGate WiFi & Switch hides empty (0) tabs behind + Show empty tabs togg
   let tabs = rendered.filter((node) => node.props.role === 'tab' && String(node.props.id ?? '').startsWith('subsection-tab-'))
   assert.equal(tabs.length, 0)
   const toggleBtn = rendered.find((node) => node.type === 'button' && String(node.props.className ?? '').includes('fw-empty-tabs-toggle'))
-  assert.equal(String(toggleBtn.props.children), '+ Show empty tabs (10)')
-
-  toggleBtn.props.onClick()
-  rendered = render()
-  tabs = rendered.filter((node) => node.props.role === 'tab' && String(node.props.id ?? '').startsWith('subsection-tab-'))
-  assert.deepEqual(
-    tabs.map((node) => node.props.id),
-    [
-      'subsection-tab-wireless_wtps',
-      'subsection-tab-wireless_vaps',
-      'subsection-tab-wtp_profiles',
-      'subsection-tab-wids_profiles',
-      'subsection-tab-managed_switches',
-      'subsection-tab-managed_switch_ports',
-      'subsection-tab-managed_switch_relationships',
-      'subsection-tab-fortilink_settings',
-      'subsection-tab-switch_port_policies',
-      'subsection-tab-nac_policies',
-    ],
-  )
-  assert.ok(tabs.every((node) => String(node.props.children).includes('(0)')))
+  assert.equal(toggleBtn, undefined)
 })
 
 test('FortiGate Interfaces & Network hides SD-WAN (0) behind toggle and shows SD-WAN when populated', async () => {

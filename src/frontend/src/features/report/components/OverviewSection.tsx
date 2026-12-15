@@ -282,7 +282,7 @@ export function OverviewSection({
 
           {activeLifecycle && (
             <div className="fw-overview-aside">
-              <LifecycleCard lifecycle={activeLifecycle} onLifecycleResolved={onLifecycleResolved} />
+              <LifecycleCard lifecycle={activeLifecycle} onLifecycleResolved={onLifecycleResolved} overview />
             </div>
           )}
         </div>

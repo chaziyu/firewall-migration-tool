@@ -250,8 +250,9 @@ def find_fortigate_exposure(config: FGConfig) -> list[dict[str, Any]]:
             ext_ip = bare_ip(vip.extip)
             if not vip.name or not is_public_ip(ext_ip):
                 continue
-            port_str = str(vip.extport or vip.mappedport or "").strip()
-            if not port_str.isdigit():
+            # Only the external port identifies the public service and probe target.
+            port_str = (vip.extport or "").strip()
+            if not port_str.isascii() or not port_str.isdigit() or len(port_str) > 5:
                 continue
             vip_port = int(port_str)
             if vip_port not in HIGH_RISK_VIP_PORTS:

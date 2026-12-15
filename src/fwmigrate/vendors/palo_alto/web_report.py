@@ -119,7 +119,7 @@ def build_panos_preview(
                   (review_fallbacks.get((scope_id, name), []) if path is None else []))]
 
     def source_row(item: Any) -> dict[str, Any]:
-        fields = item.model_dump(mode="json", exclude={"scope", "raw_extra", "explicit_fields"})
+        fields = item.model_dump(mode="json", exclude={"scope", "raw_extra", "explicit_fields", "public_key"})
         identity = source_identity(item)
         scope = scope_fields(item)
         # Child metadata uses the same report key as parent metadata; keep the API alias.

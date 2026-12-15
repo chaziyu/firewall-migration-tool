@@ -1,6 +1,9 @@
+import { navigationGroups, categoryOf } from '../securityProfiles/categories'
 import { tabKeyboard } from '../../../components/common/tabKeyboard'
 
 interface SectionNavigationProps {
+  categoryChoices?: Record<string, string>
+  categoryMapping?: Record<string, string[]>
   visibleObjectTabs: string[]
   activeObjectSection: string
   emptyTabCount: number
@@ -13,6 +16,8 @@ interface SectionNavigationProps {
 }
 
 export function SectionNavigation({
+  categoryChoices,
+  categoryMapping,
   visibleObjectTabs,
   activeObjectSection,
   emptyTabCount,
@@ -23,13 +28,33 @@ export function SectionNavigation({
   onSelectSubsection,
   onToggleEmptyTabs,
 }: SectionNavigationProps) {
+  const groups = categoryChoices && navigationGroups(visibleObjectTabs, categoryChoices, categoryMapping)
+  const current = groups?.find(group => group.items.includes(activeObjectSection))
+  const secondary = current && current.items.length > 1 ? current.items : []
+  const tabs = groups ? secondary : visibleObjectTabs
   return (
     <>
-      {(visibleObjectTabs.length > 0 || emptyTabCount > 0) && (
+      {groups && groups.length > 0 && <nav className="report-object-tabs fw-tablist profile-categories" role="tablist" aria-label="Categories" onKeyDown={tabKeyboard}>
+        {groups.map(group => {
+          const selected = group === current
+          const key = selected ? activeObjectSection : group.target
+          const multi = group.items.length > 1
+          const count = group.items.reduce((sum, item) => sum + (tabRawCount(item) ?? 0), 0)
+          return <button type="button" role="tab" key={group.label}
+            id={multi ? 'category-' + encodeURIComponent(group.label) : 'subsection-tab-' + encodeURIComponent(key)}
+            aria-controls={'subsection-panel-' + encodeURIComponent(key)}
+            tabIndex={selected ? 0 : -1} aria-selected={selected}
+            className={`fw-tab-btn${selected ? ' active' : ''}${!count ? ' fw-tab-btn--empty' : ''}`}
+            onClick={() => onSelectSubsection(key)}>
+            {categoryOf(key, categoryMapping) ? `${group.label} (${count})` : tabLabel(key)}
+          </button>
+        })}
+      </nav>}
+      {(tabs.length > 0 || (emptyTabCount > 0 && legendItems.length === 0)) && (
         <div className="fw-tablist-row">
-          {!!visibleObjectTabs.length && (
+          {!!tabs.length && (
             <nav className="report-object-tabs fw-tablist" role="tablist" aria-label="Source subsections" onKeyDown={tabKeyboard}>
-              {visibleObjectTabs.map((item) => {
+              {tabs.map((item) => {
                 const isEmpty = tabRawCount(item) === 0
                 return (
                   <button

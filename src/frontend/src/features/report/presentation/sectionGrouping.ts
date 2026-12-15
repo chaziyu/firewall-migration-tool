@@ -44,11 +44,10 @@ const SECTION_KEYS: Record<string, string[]> = {
     'security_profile_groups', 'profile_groups', 'vulnerability_profiles', 'ips_sensors', 'ips_settings',
     'antivirus_profiles', 'antivirus_settings', 'anti_spyware_profiles', 'webfilter_profiles', 'urlfilter_tables',
     'webfilter_local_categories', 'webfilter_local_ratings', 'webfilter_overrides',
-    'dnsfilter_profiles', 'dns_domain_filter_tables', 'application_lists', 'file_filter_profiles', 'emailfilter_profiles',
-    'voip_profiles', 'waf_profiles', 'ssl_ssh_profiles', 'dlp_profiles', 'dlp_dependencies',
-    'automation_stitches', 'automation_triggers', 'automation_actions',
-    'url_filtering_profiles', 'file_blocking_profiles', 'wildfire_profiles', 'data_filtering_profiles',
-    'dos_protection_profiles', 'decryption_profiles',
+    'dnsfilter_profiles', 'dns_domain_filter_tables', 'application_lists', 'ssl_ssh_profiles', 'dlp_profiles', 'dlp_dependencies',
+    'file_filter_profiles', 'emailfilter_profiles', 'voip_profiles', 'waf_profiles',
+    'url_filtering_profiles', 'wildfire_profiles', 'decryption_profiles', 'file_blocking_profiles',
+    'data_filtering_profiles', 'dos_protection_profiles',
   ],
   VPN: [
     'vpn_inspector', 'vpn_tunnels', 'vpn_phase2', 'policy_vpn_phase1', 'policy_vpn_phase2', 'ipsec_profiles',
@@ -74,6 +73,7 @@ const SECTION_KEYS: Record<string, string[]> = {
     'switch_lldp_profiles', 'switch_qos_policies', 'switch_vlan_policies',
   ],
   'System & Logs': [
+    'automation_stitches', 'automation_triggers', 'automation_actions',
     'system_global', 'system_dns', 'system_ntp', 'system_settings', 'device_setup_settings',
     'ha_config', 'ha_configs', 'system_password_policies', 'system_storages',
     'snmp_sysinfo', 'snmp_communities', 'snmp_users', 'fortiguard',
@@ -119,6 +119,8 @@ export type SubtypeFilter = {
   count: number
 }
 
+const certificateStatuses = ['Within Validity Period', 'Expiring Soon', 'Expired', 'Not Yet Valid', 'Unverified']
+
 function addressSubtype(row: ReportRow): string {
   if (typeof row.address_kind === 'string') return addressKind(row)
   const raw = String(row.type ?? row.address_type ?? '').trim().toLowerCase()
@@ -140,6 +142,11 @@ function serviceSubtype(row: ReportRow): string {
 }
 
 export function rowSubtypeId(subsectionKey: string, row: ReportRow): string {
+  if (subsectionKey === 'certificates') {
+    const status = String(row.certificate_status ?? '')
+    return certificateStatuses.includes(status) ? status : 'Unverified'
+  }
+  if (typeof row.usage_status === 'string' && 'referencing_policies' in row) return row.usage_status
   if (subsectionKey === 'addresses' || subsectionKey === 'addresses_ipv6') return addressSubtype(row)
   if (subsectionKey === 'services') return serviceSubtype(row)
   return 'all'
@@ -147,7 +154,19 @@ export function rowSubtypeId(subsectionKey: string, row: ReportRow): string {
 
 export function subtypeFilterTabs(subsectionKey: string, rows: ReportRow[]): SubtypeFilter[] {
   if (!rows.length) return []
+  if (subsectionKey === 'certificates' && rows.some(row => typeof row.certificate_status === 'string')) {
+    const counts = new Map<string, number>()
+    for (const row of rows) {
+      const status = rowSubtypeId(subsectionKey, row)
+      counts.set(status, (counts.get(status) ?? 0) + 1)
+    }
+    return [{ id: 'all', label: 'All certificates', count: rows.length },
+      ...certificateStatuses.map(status => ({ id: status, label: status, count: counts.get(status) ?? 0 }))]
+  }
   const labels: Record<string, Record<string, string>> = {
+    ...(rows[0].referencing_policies ? { [subsectionKey]: {
+      Referenced: 'Referenced', 'No References Found': 'No References Found', Unverified: 'Unverified',
+    } } : {}),
     addresses: {
       subnet: 'Subnet / IP Mask',
       range: 'IP Range',

@@ -50,8 +50,10 @@ export const VENDOR_DISPLAY_NAMES: Record<string, string> = {
 }
 
 const DEFERRED_SECTIONS_BY_VENDOR: Record<string, ReadonlySet<string>> = {
-  fortigate: new Set(['addresses', 'source_inventory', 'policies']),
-  palo_alto: new Set(['addresses', 'source_inventory', 'policies']),
+  fortigate: new Set(['addresses', 'source_inventory', 'policies', 'certificates',
+    'profile_groups', 'ips_sensors', 'antivirus_profiles', 'webfilter_profiles', 'dnsfilter_profiles', 'application_lists', 'ssl_ssh_profiles', 'file_filter_profiles', 'emailfilter_profiles', 'voip_profiles', 'waf_profiles', 'dlp_profiles', 'proxy_policies']),
+  palo_alto: new Set(['addresses', 'source_inventory', 'policies', 'certificates',
+    'security_profile_groups', 'vulnerability_profiles', 'antivirus_profiles', 'anti_spyware_profiles', 'url_filtering_profiles', 'wildfire_profiles', 'file_blocking_profiles', 'data_filtering_profiles', 'dos_protection_profiles', 'decryption_profiles', 'default_security_rules', 'decryption_rules', 'dos_rules']),
   cisco_asa: new Set(['addresses', 'source_inventory', 'policies']),
   cisco_ftd: new Set(['policies']),
   checkpoint: new Set(['policies']),

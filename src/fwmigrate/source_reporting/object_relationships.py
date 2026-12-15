@@ -18,8 +18,12 @@ class ObjectReference(BaseModel):
     source_path: str | None = None
 
 
-def _fortigate_identity(item, section: str, occurrence: int = 0) -> str:
+def fortigate_identity(item, section: str, occurrence: int = 0) -> str:
     return address_object_id(("fortigate", item.vdom, section, item.address_family, item.name, occurrence))
+
+
+def fortigate_owner_id(section, item, index):
+    return address_object_id(("fortigate", item.vdom, section, index))
 
 
 def fortigate_group_references(config, index) -> dict[tuple[str | None, str, str], list[dict]]:
@@ -30,7 +34,7 @@ def fortigate_group_references(config, index) -> dict[tuple[str | None, str, str
     output: dict[tuple[str | None, str, str], list[dict]] = {}
     for group in config.address_groups:
         source_section = "firewall addrgrp6" if group.address_family == "ipv6" else "firewall addrgrp"
-        source_id = _fortigate_identity(group, source_section)
+        source_id = fortigate_identity(group, source_section)
         output[(group.vdom, group.name, group.address_family)] = []
         address_kind = ReferenceKind.ADDRESS6 if group.address_family == "ipv6" else ReferenceKind.ADDRESS
         group_kind = ReferenceKind.ADDRESS_GROUP6 if group.address_family == "ipv6" else ReferenceKind.ADDRESS_GROUP
@@ -53,7 +57,7 @@ def fortigate_group_references(config, index) -> dict[tuple[str | None, str, str
                     if resolved.kind in {ReferenceKind.ADDRESS, ReferenceKind.ADDRESS6, ReferenceKind.ADDRESS_GROUP, ReferenceKind.ADDRESS_GROUP6}:
                         source_path = ("firewall addrgrp6" if target.address_family == "ipv6" else "firewall addrgrp") if target_is_group else ("firewall address6" if target.address_family == "ipv6" else "firewall address")
                         target_section = "address_groups" if target_is_group else "addresses"
-                        target_id = _fortigate_identity(target, source_path)
+                        target_id = fortigate_identity(target, source_path)
                     else:
                         reason = "reference resolved to a source object outside the address inventory"
                     duplicates = (resolved.kind, group.vdom or "root", name) in duplicate_keys
@@ -77,7 +81,7 @@ def fortigate_group_references(config, index) -> dict[tuple[str | None, str, str
     return output
 
 
-def fortigate_address_references(config, index) -> dict[str, list[dict]]:
+def fortigate_address_references(config, index, *, evidence=None) -> dict[str, list[dict]]:
     """Project direct policy address references using the existing VDOM index."""
     from ..vendors.fortigate.relationships.references import ReferenceKind
 
@@ -88,10 +92,14 @@ def fortigate_address_references(config, index) -> dict[str, list[dict]]:
         key = (item.vdom, section, item.name)
         occurrence = occurrences.get(key, 0)
         occurrences[key] = occurrence + 1
-        target_ids[id(item)] = _fortigate_identity(item, section, occurrence)
+        target_ids[id(item)] = fortigate_identity(item, section, occurrence)
 
     duplicate_keys = index.duplicate_keys
     output: dict[str, list[dict]] = {}
+    if evidence is not None:
+        for group in config.address_groups:
+            section = "firewall addrgrp6" if group.address_family == "ipv6" else "firewall addrgrp"
+            target_ids[id(group)] = fortigate_identity(group, section)
     for policy in config.policies:
         owner_id = address_object_id(("fortigate", policy.vdom, "firewall policy", policy.policy_id, 0))
         for field, names, family in (
@@ -123,16 +131,27 @@ def fortigate_address_references(config, index) -> dict[str, list[dict]]:
                     resolution_status=status,
                     resolution_reason="duplicate definitions in the same VDOM" if duplicates else None,
                 ).model_dump(mode="json")
+                if evidence is not None:
+                    evidence.append(dict(edge, source_name=policy.name or str(policy.policy_id), scope_id=policy.vdom))
                 if target_id:
                     output.setdefault(target_id, []).append(edge)
     group_edges = fortigate_group_references(config, index)
-    for edges in group_edges.values():
+    for (scope, group_name, _family), edges in group_edges.items():
         for edge in edges:
+            if evidence is not None:
+                evidence.append(dict(edge, source_section="address_groups", source_name=group_name, scope_id=scope))
             target_id = edge.get("target_object_id")
             if target_id and edge.get("reference_type") == "group_membership":
                 edge["source_section"] = "address_groups"
                 output.setdefault(target_id, []).append(edge)
     return output
+
+
+def pan_reference_owner_id(resolution) -> str:
+    identity = tuple(resolution.owner_identity)
+    if resolution.owner_family != "address-group":
+        identity = (resolution.owner_family, *identity)
+    return address_object_id(("palo_alto", *identity))
 
 
 def palo_alto_address_references(config, resolutions) -> dict[str, list[dict]]:
@@ -144,7 +163,7 @@ def palo_alto_address_references(config, resolutions) -> dict[str, list[dict]]:
     for item in objects:
         targets.setdefault((item.source_path, pan_scope_key(item.scope), item.name), []).append(item)
     output: dict[str, list[dict]] = {}
-    owner_sections = {"policy": "policies", "nat": "nat_rules", "address-group": "address_groups"}
+    owner_sections = {"policy": "policies", "nat": "nat", "address-group": "address_groups"}
     for resolution in resolutions:
         if resolution.owner_family not in owner_sections or not resolution.target_source_path:
             continue
@@ -155,7 +174,7 @@ def palo_alto_address_references(config, resolutions) -> dict[str, list[dict]]:
         if id(target) in group_ids or id(target) not in address_ids:
             continue
         target_id = address_object_id(("palo_alto", *source_identity_key(target)))
-        owner_id = address_object_id(("palo_alto", resolution.owner_family, *tuple(resolution.owner_identity)))
+        owner_id = pan_reference_owner_id(resolution)
         field = resolution.owner_field or ""
         edge = ObjectReference(
             source_object_id=owner_id,
@@ -163,7 +182,7 @@ def palo_alto_address_references(config, resolutions) -> dict[str, list[dict]]:
             source_section=owner_sections[resolution.owner_family],
             target_section="addresses",
             reference_type=("policy_source" if field == "source" else "policy_destination")
-            if resolution.owner_family == "policy" else "nat_reference",
+            if resolution.owner_family == "policy" else "group_membership" if resolution.owner_family == "address-group" else "nat_reference",
             reference_field=field,
             configured_name=resolution.reference_name,
             resolution_status=resolution.status.lower(),

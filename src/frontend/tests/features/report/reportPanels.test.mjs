@@ -123,7 +123,10 @@ const SAMPLE_LIFECYCLE = {
   badge: { id: 'fg_lifecycle_badge', text: 'Lifecycle OK · Up to Date', variant: 'allow' },
   rows: [
     { label: 'Hardware Model', value: 'FortiGate-60F' },
+    { label: 'Hardware End of Support (EOS)', value: '2027-01-10' },
     { label: 'Current Firmware', value: '7.4.13 (Branch 7.4)' },
+    { label: 'Latest Firmware in Branch', value: '7.4.14 (Upgrade Available)' },
+    { label: 'Branch End of Support (EOS)', value: '2026-09-30' },
   ],
   refresh_params: { vendor: 'fortigate', model: 'FG-60F', firmware: '7.4.13' },
 }
@@ -433,6 +436,9 @@ test('PublicExposureCard gates live exposure probe on liveDeviceAccess and Secur
 
   const publicExposureHtml = renderExposure(false)
   assert.ok(publicExposureHtml.includes('Public Management &amp; High-Risk VIP Exposure (1)'))
+  assert.match(publicExposureHtml, /class="report-table-wrap"><table class="report-table">/)
+  assert.match(publicExposureHtml, /<th scope="col">Interface/)
+  assert.ok(publicExposureHtml.includes('do not confirm Internet reachability'))
   assert.ok(!publicExposureHtml.includes('Verify Live Reachability'))
   assert.ok(publicExposureHtml.includes('local/desktop mode only'))
   assert.ok(renderExposure(true).includes('Verify Live Reachability'))
@@ -538,6 +544,7 @@ test('PublicExposureCard gates live exposure probe on liveDeviceAccess and Secur
   const lifecycleNode = tree.find((n) => n.type === 'LifecycleCard')
   assert.ok(lifecycleNode, 'Overview renders LifecycleCard')
   assert.equal(lifecycleNode.props.lifecycle, SAMPLE_LIFECYCLE)
+  assert.equal(lifecycleNode.props.overview, true)
   assert.ok(tree.some((n) => n.type === 'PublicExposureCard'), 'Overview renders PublicExposureCard')
   assert.equal(tree.some((n) => n.props?.children === 'Review findings →'), false, 'Overview must not render Validation card')
 
@@ -565,6 +572,47 @@ test('LifecycleCard renders initial snapshot card and badge cleanly via SSR', as
   assert.ok(html.includes('fw-badge-allow'))
   assert.ok(html.includes('FortiGate-60F'))
   assert.ok(html.includes('Fetching live data…'))
+
+  const overviewHtml = renderToStaticMarkup(createElement(LifecycleCard, { lifecycle: SAMPLE_LIFECYCLE, overview: true }))
+  assert.ok(overviewHtml.includes('Current Version'))
+  assert.ok(overviewHtml.includes('Latest in Branch'))
+  assert.ok(overviewHtml.includes('Branch EOS'))
+  assert.ok(overviewHtml.includes('2026-09-30'))
+  assert.ok(overviewHtml.includes('Hardware EOS'))
+  assert.ok(!overviewHtml.includes('Hardware Model'))
+  assert.ok(!overviewHtml.includes('Fetching live data'))
+
+  const vendorRows = [
+    {
+      vendor: 'palo_alto',
+      rows: [
+        { label: 'Current PAN-OS', value: '10.2.12-h2' },
+        { label: 'Latest Patch in Branch', value: '10.2.12-h5 (Upgrade Available)' },
+        { label: 'Branch End of Life (EOL)', value: '2027-01-31' },
+        { label: 'Hardware End-of-Life', value: '2028-05-01' },
+      ],
+      supportEnd: '2027-01-31',
+    },
+    {
+      vendor: 'cisco_asa',
+      rows: [
+        { label: 'Current ASA Software', value: '9.18(4)20 (Branch 9.18)' },
+        { label: 'Latest Release in Branch', value: '9.18(4)47 (Upgrade Available)' },
+        { label: 'Branch End of Life (EOL)', value: '2029-01-31' },
+      ],
+      supportEnd: '2029-01-31',
+    },
+  ]
+  for (const [index, vendor] of vendorRows.entries()) {
+    const vendorHtml = renderToStaticMarkup(createElement(LifecycleCard, {
+      lifecycle: { ...SAMPLE_LIFECYCLE, ...vendor, id: `lifecycle-${index}` },
+      overview: true,
+    }))
+    assert.ok(vendorHtml.includes('Current Version'))
+    assert.ok(vendorHtml.includes('Latest in Branch'))
+    assert.ok(vendorHtml.includes('Branch EOS'))
+    assert.ok(vendorHtml.includes(vendor.supportEnd))
+  }
 })
 
 test('LifecycleCard refreshes from /api/lifecycle when needs_live_refresh is true and keeps snapshot on failure', async () => {

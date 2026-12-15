@@ -68,11 +68,17 @@ export function objectCategory(key: string): string {
 
 export function groupObjectTabs(keys: string[]): string[] {
   const groups = new Map<string, string[]>()
+  let hasAnalysis = false
   for (const key of keys) {
+    if (key === 'object_analysis') {
+      hasAnalysis = true
+      continue
+    }
     const category = objectCategory(key)
     const group = groups.get(category)
     if (group) group.push(key)
     else groups.set(category, [key])
   }
-  return Array.from(groups.values()).flat()
+  const ordered = Array.from(groups.values()).flat()
+  return hasAnalysis ? [...ordered, 'object_analysis'] : ordered
 }

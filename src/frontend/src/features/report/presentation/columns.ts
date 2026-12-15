@@ -9,6 +9,7 @@ import {
   type ReportRow,
 } from '../reportFormatting.ts'
 import { writeCsvRows } from '../reportCsv.ts'
+import { identityDefaultColumns, identityFieldLabels } from '../identity/columns.ts'
 import {
   CHECKPOINT_COLUMNS,
   CISCO_FTD_COLUMNS,
@@ -18,6 +19,7 @@ import {
 } from '../schemas/columns.ts'
 import {
   FORTIGATE_DETAILS,
+  IDENTITY_DETAILS,
   PANOS_DETAILS,
 } from '../schemas/details.ts'
 
@@ -46,7 +48,13 @@ export function reportCounts(data: { summary?: ReportRow; sections?: ReportRow }
 }
 
 export function fieldLabel(key: string) {
+  if (identityFieldLabels[key]) return identityFieldLabels[key]
   const labels: Record<string, string> = {
+    rule_count: 'Rules', policy_references: 'Policy References', rule_references: 'Rule References',
+    category_rules: 'Category Rules', rule_entries: 'Rule Entries', assigned_profiles: 'Assigned Profiles',
+    urlfilter_table: 'URL Filter', domain_filter_table: 'Domain Filter',
+    dns_protection: 'DNS Protection', sip_status: 'SIP Status', sip_rtp: 'SIP RTP',
+    safe_search_enforcement: 'Safe Search', scan_botnet_connections: 'Botnet Scanning',
     policy_id: 'Policy ID', rule_id: 'Rule ID', route_id: 'Route ID', sdwan: 'SD-WAN',
     domain_id: 'Domain ID', device_id: 'Device ID', device_name: 'Device', virtual_router_name: 'Virtual Router',
     parent_policy_name: 'Parent Policy', vdom: 'VDOM', ip: 'IP / prefix', nat: 'NAT',
@@ -244,6 +252,9 @@ export function rowColumns(rows: ReportRow[], subsection = '', vendor = '') {
     for (const key of Object.keys(row)) {
       if (
         seen.has(key)
+        || key === 'summary_fields' || key === 'profile_dependencies' || key === 'referencing_policies'
+        || key === 'identity_dependencies' || key === 'identity_consumers' || key === 'identity_reference_coverage'
+        || (key === 'object_id' && typeof row.object_id === 'string' && row.object_id.startsWith('identity-'))
         || key === 'Source section'
         || key === 'review'
         || key === 'unset_fields'
@@ -259,25 +270,19 @@ export function rowColumns(rows: ReportRow[], subsection = '', vendor = '') {
   }
   const keys = [...seen]
   if (!keys.length && rows.length) return ['Source section']
-  const identity = vendor === 'palo_alto' && PANOS_COLUMNS[subsection] || (subsection === 'interface_topology'
-    ? ['name', 'display_name', 'alias', 'description', 'vdom', 'domain_id', 'device_name', 'device_id', 'scope', 'kind', 'role', 'ip', 'vlanid', 'security_zone', 'sdwan_zone', 'vrf', 'status', 'issues', 'topology_issues', 'prefix', 'parent', 'members', 'aggregate', 'physical_interfaces', 'path', 'topology_path', 'topology_id', 'topology_parent_id', 'topology_child_count', 'topology_depth']
-    : vendor === 'fortigate' && FORTIGATE_COLUMNS[subsection]
-    || vendor === 'cisco_ftd' && CISCO_FTD_COLUMNS[subsection]
-    || vendor === 'checkpoint' && CHECKPOINT_COLUMNS[subsection]
-    || ['name', 'policy_id', 'rule_id', 'route_id', 'display_name', 'policy_name', 'domain_id', 'device_name', 'device_id', 'vdom', 'scope'])
+  if (rows[0]?.usage_status && keys.includes('name')) return ['name', ...keys.filter(key => key !== 'name')]
+  const identity = subsection === 'interface_topology'
+    ? ['name', 'display_name', 'alias', 'description', 'vdom', 'domain_id', 'device_name', 'device_id', 'scope', 'kind', 'role', 'ip', 'vlanid', 'tag', 'zone', 'security_zone', 'sdwan_zone', 'vrf', 'status', 'allowaccess', 'issues', 'topology_issues', 'prefix', 'parent', 'members', 'aggregate', 'physical_interfaces', 'path', 'topology_path', 'topology_id', 'topology_parent_id', 'topology_child_count', 'topology_depth']
+    : (vendor === 'palo_alto' && PANOS_COLUMNS[subsection])
+      || (vendor === 'fortigate' && FORTIGATE_COLUMNS[subsection])
+      || (vendor === 'cisco_ftd' && CISCO_FTD_COLUMNS[subsection])
+      || (vendor === 'checkpoint' && CHECKPOINT_COLUMNS[subsection])
+      || ['name', 'policy_id', 'rule_id', 'route_id', 'display_name', 'policy_name', 'domain_id', 'device_name', 'device_id', 'vdom', 'scope']
   return [...identity.filter((key) => keys.includes(key)), ...keys.filter((key) => !identity.includes(key))]
 }
 
 const INTERFACE_DEFAULT_COLUMNS = new Set([
-  'name', 'vdom', 'domain_id', 'device_name', 'device_id', 'scope',
-  'kind', 'role', 'ip', 'vlanid', 'zone', 'virtual_routers', 'vrf', 'status', 'issues',
-])
-
-const FORTIGATE_INTERFACE_DEFAULT_COLUMNS = new Set([
-  'name', 'alias', 'description', 'vdom', 'domain_id', 'device_name', 'device_id', 'scope',
-  'kind', 'ip', 'vlanid', 'allowaccess', 'hierarchy_parent', 'relationship_type',
-  'physical_interfaces', 'topology_path', 'fortilink_role', 'security_zone', 'sdwan_zone', 'status',
-  'issues', 'topology_issues',
+  'name', 'alias', 'kind', 'ip', 'vlanid', 'tag', 'zone', 'security_zone', 'status', 'allowaccess', 'vdom',
 ])
 
 function shouldHideRootOnlyVdom(rows: ReportRow[]): boolean {
@@ -292,15 +297,73 @@ function shouldHideRootOnlyVdom(rows: ReportRow[]): boolean {
   return sawRoot
 }
 
+function hasMultipleVdoms(rows: ReportRow[]): boolean {
+  const vdoms = new Set<string>()
+  for (const row of rows) {
+    const raw = row.vdom
+    if (raw == null || raw === '') continue
+    vdoms.add(String(raw).trim().toLowerCase())
+    if (vdoms.size > 1) return true
+  }
+  return false
+}
+
+const profileFields: Record<string, string[]> = {
+  profile_groups: ['assigned_profiles'], security_profile_groups: ['assigned_profiles'],
+  ips_sensors: ['comment', 'rule_entries'],
+  antivirus_profiles: ['feature_set', 'configured_protocols', 'protocol_decoders'],
+  webfilter_profiles: ['category_rules', 'urlfilter_table'],
+  dnsfilter_profiles: ['category_rules', 'domain_filter_table'],
+  application_lists: ['application_rules', 'other_application_action'],
+  ssl_ssh_profiles: ['inspection_summary', 'configured_protocols'],
+  dlp_profiles: ['rule_count', 'configured_actions'],
+  file_filter_profiles: ['rule_count', 'configured_actions'],
+  emailfilter_profiles: ['spam_filtering', 'options'],
+  voip_profiles: ['sip_status', 'sip_rtp'],
+  waf_profiles: ['configured_sections', 'extended_log'],
+  vulnerability_profiles: ['rules', 'exceptions'],
+  anti_spyware_profiles: ['rule_count', 'dns_protection'],
+  url_filtering_profiles: ['category_actions', 'safe_search_enforcement'],
+  wildfire_profiles: ['rule_count'], file_blocking_profiles: ['rule_count', 'configured_actions'],
+  data_filtering_profiles: ['rule_count'], decryption_profiles: ['inspection_settings'],
+  dos_protection_profiles: ['type'],
+}
+
 export function defaultColumns(rows: ReportRow[], subsection = '', vendor = '', precomputedColumns?: string[]) {
   const columns = precomputedColumns ?? rowColumns(rows, subsection, vendor)
   const hideRootVdom = shouldHideRootOnlyVdom(rows)
   const filterVdom = (list: string[]) => (hideRootVdom ? list.filter((key) => key !== 'vdom') : list)
-  if (vendor === 'palo_alto' && PANOS_COLUMNS[subsection]) return filterVdom(columns.filter((key) => PANOS_COLUMNS[subsection].includes(key)))
-  if (subsection === 'interface_topology') {
-    const preferredInterfaces = vendor === 'fortigate' ? FORTIGATE_INTERFACE_DEFAULT_COLUMNS : INTERFACE_DEFAULT_COLUMNS
-    return filterVdom(columns.filter((key) => preferredInterfaces.has(key)))
+  const identity = identityDefaultColumns(subsection, vendor, rows.some(row => row.identity_reference_coverage != null))
+  if (identity) {
+    const hasValue = (key: string) => rows.some(row => {
+      const value = row[key]
+      return value != null && (typeof value !== 'string' || value.trim() !== '') &&
+        (typeof value !== 'object' || Object.keys(value).length > 0)
+    })
+    const scope = vendor === 'fortigate' ? 'vdom' : 'scope'
+    const scopes = new Set(rows.map(row => row[scope] ?? ''))
+    const keys = scopes.size > 1 ? [...identity, scope] : identity
+    const selected = keys.filter(key => columns.includes(key) && hasValue(key))
+    return selected.length ? selected : filterVdom(columns.filter(hasValue).slice(0, 4))
   }
+  if (rows[0]?.usage_status && profileFields[subsection]) {
+    const keys = ['name', 'vdom', 'scope', ...profileFields[subsection], 'policy_references', 'rule_references']
+    return filterVdom(keys.filter(key => columns.includes(key) && (key === 'name' || rows.some(row => {
+      const value = row[key]
+      return value != null && (typeof value !== 'string' || value.trim()) &&
+        (typeof value !== 'object' || Object.keys(value).length > 0)
+    }))))
+  }
+  if (subsection === 'interface_topology') {
+    const vlanKey = columns.includes('vlanid') ? 'vlanid' : 'tag'
+    const zoneKey = columns.includes('security_zone') ? 'security_zone' : 'zone'
+    const selected = new Set(['name', 'alias', 'kind', 'ip', 'status', 'allowaccess'])
+    if (columns.includes(vlanKey)) selected.add(vlanKey)
+    if (columns.includes(zoneKey)) selected.add(zoneKey)
+    if (hasMultipleVdoms(rows)) selected.add('vdom')
+    return columns.filter((key) => selected.has(key) && INTERFACE_DEFAULT_COLUMNS.has(key))
+  }
+  if (vendor === 'palo_alto' && PANOS_COLUMNS[subsection]) return filterVdom(columns.filter((key) => PANOS_COLUMNS[subsection].includes(key)))
   const preferred = vendor === 'fortigate' ? FORTIGATE_COLUMNS[subsection]
     : vendor === 'cisco_ftd' ? CISCO_FTD_COLUMNS[subsection]
       : vendor === 'checkpoint' ? CHECKPOINT_COLUMNS[subsection]
@@ -317,19 +380,20 @@ export function restoreColumnSelection(saved: string[] | undefined, available: s
 }
 
 export function detailGroups(row: ReportRow, subsection = '', vendor = '') {
+  const identity = row.identity_reference_coverage ? IDENTITY_DETAILS[vendor]?.[subsection] : undefined
   const definitions: Array<[string, string[]]> = [
     ['Identity', ['name', 'policy_id', 'rule_id', 'rule_uuid', 'rule_order', 'source_order', 'source_id', 'route_id', 'policy_name', 'display_name', 'object_name', 'source_name', 'vdom', 'scope', 'Source section']],
     ...(vendor === 'cisco_ftd' ? [['Source scope', ['source_context', 'domain_id', 'device_id', 'device_name',
       'virtual_router_id', 'virtual_router_name', 'parent_policy_id', 'parent_policy_name']]] as Array<[string, string[]]> : []),
-    ...((vendor === 'fortigate' ? FORTIGATE_DETAILS[subsection] : vendor === 'palo_alto' ? PANOS_DETAILS[subsection] : undefined)
+    ...(identity ?? (vendor === 'fortigate' ? FORTIGATE_DETAILS[subsection] : vendor === 'palo_alto' ? PANOS_DETAILS[subsection] : undefined)
       ?? [['Reported fields', defaultColumns([row], subsection, vendor)]]),
-    ['Additional fields', Object.keys(row)],
+    [identity ? 'Advanced Configuration' : 'Additional fields', Object.keys(row)],
   ]
   const used = new Set<string>()
   const empty: Array<[string, unknown]> = []
   const groups = definitions.map(([title, keys]) => ({
     title, fields: keys.flatMap((key): Array<[string, unknown]> => {
-      if (used.has(key) || !Object.hasOwn(row, key) || sensitiveKey(key, row[key]) || (subsection === 'interface_topology' && ['topology_id', 'topology_parent_id', 'topology_child_count', 'topology_depth', 'hierarchy_parent_index'].includes(key)) || (vendor === 'palo_alto' && key === 'policy_id')) return []
+      if ((row.identity_reference_coverage && (key === 'object_id' || key.startsWith('identity_'))) || key === 'summary_fields' || key === 'profile_dependencies' || key === 'referencing_policies' || used.has(key) || !Object.hasOwn(row, key) || sensitiveKey(key, row[key]) || (subsection === 'interface_topology' && ['topology_id', 'topology_parent_id', 'topology_child_count', 'topology_depth', 'hierarchy_parent_index'].includes(key)) || (vendor === 'palo_alto' && key === 'policy_id')) return []
       used.add(key)
       const value = safeValue(row[key], key)
       if (value == null || value === '' || (typeof value === 'object' && Object.keys(value).length === 0)) { empty.push([key, value]); return [] }

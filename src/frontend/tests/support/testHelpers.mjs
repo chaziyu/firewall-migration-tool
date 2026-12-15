@@ -155,6 +155,7 @@ export function createSourceReportMocks(hooks, overrides = {}) {
     'react/jsx-runtime': jsxRuntime,
     './presentation/columns': presentation,
     './reportFormatting': presentation,
+    '../source/sourceApi': overrides['../source/sourceApi'] ?? {},
     './validationTargets': presentation,
     './reportPresentation': presentation,
     './ReportDetails': {},
@@ -182,7 +183,14 @@ export function createSourceReportMocks(hooks, overrides = {}) {
     lazy: (loader) => resolveLazyImport(loader),
     Suspense: 'Suspense',
   }
+  const categories = loadCjs('../src/features/report/securityProfiles/categories.ts', {})
+  const identity = loadCjs('../src/features/report/identity/categories.ts', {})
   const baseMocks = {
+    './identity/categories': identity,
+    '../identity/categories': identity,
+    '../identity/CertificateLifecycle': { CertificateLifecycle: 'CertificateLifecycle' },
+    './securityProfiles/categories': categories,
+    '../securityProfiles/categories': categories,
     react: testReact,
     'react/jsx-runtime': jsxRuntime,
     './presentation/columns': presentation,
