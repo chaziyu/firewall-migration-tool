@@ -5,7 +5,16 @@ from types import ModuleType
 import pytest
 from openpyxl import load_workbook
 
-from fwmigrate.native_runtime import load_extension, native_status
+from fwmigrate.native_runtime import feature_enabled, load_extension, native_status
+
+
+def test_feature_enabled_uses_existing_native_feature_flag(monkeypatch):
+    monkeypatch.setenv("FWMIGRATE_NATIVE_EXCEL_BATCH", "0")
+    assert feature_enabled("excel_batch") is False
+    monkeypatch.setenv("FWMIGRATE_NATIVE_EXCEL_BATCH", "1")
+    assert feature_enabled("excel_batch") is True
+
+
 from fwmigrate.source_reporting import fast_xlsx
 from fwmigrate.source_reporting.excel_lifecycle import new_report_workbook, report_workbook, save_report_workbook
 from scripts.build.verify_native_runtime import verify_native_runtime
@@ -85,6 +94,7 @@ def test_fast_worksheet_native_and_python_paths_write_equivalent_xlsx(monkeypatc
     if os.environ.get("FWMIGRATE_NATIVE_MODE") == "off":
         pytest.skip("Native worksheet delegation is covered by the required-native job")
     native = pytest.importorskip("fwmigrate.source_reporting._fast_xlsx_native")
+    monkeypatch.setattr(fast_xlsx, "_excel_batch_enabled", False)
     original = native.serialize_row
     native_calls = []
 
