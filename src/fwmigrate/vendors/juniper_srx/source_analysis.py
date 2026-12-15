@@ -66,10 +66,19 @@ def extract_juniper_source(content: str, *, metrics=None) -> JuniperSourceResult
         metrics.set_metadata("parsed_command_count", len(parser.commands))
     sections, inventory, unsupported = timed("juniper_source_accounting", lambda: _account(parser.commands))
     derived = timed("juniper_derived_views", lambda: build_juniper_derived_views(config, source_commands=parser.commands))
+    unresolved_by_ctx: dict[str | None, list[str]] = {}
+    for dependency in derived.dependencies:
+        if dependency.result in {"UNRESOLVED", "AMBIGUOUS", "UNVERIFIED", "VERSION_UNSUPPORTED"}:
+            unresolved_by_ctx.setdefault(dependency.source_context or None, []).append(dependency.source_path or "")
     for section in sections:
+        ctx_deps = unresolved_by_ctx.get(section.source_context or None)
+        if not ctx_deps:
+            section.unresolved_dependencies = 0
+            continue
+        section_path = _section_leaf_path(section.path)
+        prefix = section_path + " "
         section.unresolved_dependencies = sum(
-            _dependency_belongs_to_section(dependency, section)
-            for dependency in derived.dependencies
+            1 for dep_path in ctx_deps if dep_path == section_path or dep_path.startswith(prefix)
         )
     validation = timed("juniper_validation", lambda: validate_juniper_config(config, derived))
     review = timed("juniper_review_projection", lambda: build_review_items(validation, sections, unsupported))

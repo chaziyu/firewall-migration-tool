@@ -23,7 +23,7 @@ _REQUIRED_CALLABLES = {
         "index_preview_offsets",
         "search_single_file",
     ),
-    "fwmigrate.source_reporting._fast_xlsx_native": ("serialize_row", "serialize_readable_row"),
+    "fwmigrate.source_reporting._fast_xlsx_native": ("serialize_row", "serialize_rows_batch", "serialize_readable_row"),
     "fwmigrate.source_reporting._ip_native": (
         "parse_ipv4_range",
         "merge_intervals_u64",
@@ -31,6 +31,20 @@ _REQUIRED_CALLABLES = {
         "difference_intervals_u64",
         "intervals_overlap_u64",
         "partition_intervals_u64",
+        "build_ip_index",
+        "query_ip",
+        "query_range",
+        "query_subnet",
+        "batch_match",
+        "ip_index_memory_usage_bytes",
+    ),
+    "fwmigrate.analysis.objects._reference_graph_native": (
+        "build_graph",
+        "get_references",
+        "get_reverse_references",
+        "get_dependencies",
+        "detect_cycles",
+        "memory_usage_bytes",
     ),
     "fwmigrate.extraction._sanitize_native": (
         "is_sensitive_key",
@@ -42,9 +56,22 @@ _REQUIRED_CALLABLES = {
     ),
     "fwmigrate.vendors.fortigate._fortigate_native": (
         "parse_fortigate_config",
+        "parse_fortigate_compact",
+        "compact_get_top_info",
+        "compact_get_config_info",
+        "compact_get_edit_info",
+        "compact_get_commands",
+        "compact_memory_usage_bytes",
+        "compact_release",
         "evaluate_commands",
     ),
-    "fwmigrate.vendors.juniper_srx._juniper_native": ("tokenize_display_set",),
+    "fwmigrate.vendors.juniper_srx._juniper_native": (
+        "tokenize_display_set",
+        "build_command_store",
+        "query_prefix",
+        "get_commands_batch",
+        "store_memory_usage_bytes",
+    ),
 }
 _FEATURES = {
     "fwmigrate.source_reporting._fast_xlsx_native": "excel_rows",

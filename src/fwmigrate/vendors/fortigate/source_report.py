@@ -64,7 +64,7 @@ class FortiGateSourceReporter:
             metrics.set_metadata("source_byte_count", byte_count)
             metrics.set_metadata("physical_line_count", source.count("\n") + (1 if source else 0))
 
-        tree = timed("fortigate_parse", lambda: parse_fortigate_config(source))
+        tree = timed("fortigate_parse", lambda: parse_fortigate_config(source, compact=True))
         top_level_sections = len(tree.configs)
         if metrics is not None:
             metrics.set_metadata("top_level_section_count", top_level_sections)

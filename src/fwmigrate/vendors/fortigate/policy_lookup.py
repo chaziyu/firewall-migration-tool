@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from typing import Any
 
+from fwmigrate.analysis.objects.ip_index import IPIntervalIndex, WeakConfigObjectCache
+from fwmigrate.analysis.objects.reference_graph import ReferenceGraphIndex
 from fwmigrate.analysis.traffic.policy_shared import (
     WELL_KNOWN_SERVICES,
     ip_matches_literal,
@@ -150,6 +152,109 @@ def _fg_policy_record(pol: Any) -> dict[str, Any]:
     }
 
 
+_FG_LOOKUP_CACHE = WeakConfigObjectCache()
+
+
+def _fg_build_lookup_bundle(config: FGConfig, vdom: str | None) -> dict[str, Any]:
+    cache = _FG_LOOKUP_CACHE.get_or_build(config, dict)
+    vdom_key = (vdom or "").strip().lower()
+    if vdom_key in cache:
+        return cache[vdom_key]
+
+    addr_by_name, iface_subnets, groups, vips, vip_groups, svc_specs, svc_groups = _fg_build_indexes(config, vdom)
+
+    src_records: list[tuple[int, str]] = []
+    src_names: list[str] = []
+    known_names: set[str] = set()
+    always_candidate_names: set[str] = {"all", "any", ""}
+
+    def _add_src_record(name: str, text: str | None) -> None:
+        if not text:
+            return
+        rid = len(src_names)
+        src_names.append(name)
+        src_records.append((rid, text))
+
+    for name, addrs in addr_by_name.items():
+        known_names.add(name)
+        for addr in addrs:
+            if addr.subnet:
+                _add_src_record(name, addr.subnet)
+            if addr.ip6:
+                _add_src_record(name, addr.ip6)
+            if addr.start_ip and addr.end_ip:
+                _add_src_record(name, f"{addr.start_ip}-{addr.end_ip}")
+            if addr.fqdn:
+                always_candidate_names.add(name)
+            if (addr.type or "").lower() == "interface-subnet" and addr.associated_interface:
+                for ip_net in iface_subnets.get(addr.associated_interface, ()):
+                    _add_src_record(name, ip_net)
+
+    dst_records = list(src_records)
+    dst_names = list(src_names)
+    for name, vip in vips.items():
+        known_names.add(name)
+        if vip.extip:
+            rid = len(dst_names)
+            dst_names.append(name)
+            dst_records.append((rid, vip.extip))
+        for m_ip in vip.mappedip or ():
+            rid = len(dst_names)
+            dst_names.append(name)
+            dst_records.append((rid, m_ip))
+
+    nodes: list[tuple[str, str, str, str, bool]] = []
+    edges: list[tuple[str, str, str, str, str]] = []
+    for gname, grp in groups.items():
+        known_names.add(gname)
+        nodes.append((gname, vdom_key, "address_group", gname, True))
+        for member in grp.members or ():
+            edges.append((gname, member, "group_membership", "members", "resolved"))
+    for vgname, members in vip_groups.items():
+        known_names.add(vgname)
+        nodes.append((vgname, vdom_key, "vip_group", vgname, True))
+        for member in members:
+            edges.append((vgname, member, "vip_membership", "members", "resolved"))
+
+    bundle = {
+        "addr_by_name": addr_by_name,
+        "iface_subnets": iface_subnets,
+        "groups": groups,
+        "vips": vips,
+        "vip_groups": vip_groups,
+        "svc_specs": svc_specs,
+        "svc_groups": svc_groups,
+        "src_ip_index": IPIntervalIndex.build(src_records),
+        "src_names": src_names,
+        "dst_ip_index": IPIntervalIndex.build(dst_records),
+        "dst_names": dst_names,
+        "group_graph": ReferenceGraphIndex.build(nodes, edges),
+        "known_names": known_names,
+        "always_candidate_names": always_candidate_names,
+    }
+    cache[vdom_key] = bundle
+    return bundle
+
+
+def _fg_candidate_names(
+    query: str,
+    ip_index: IPIntervalIndex,
+    id_to_name: list[str],
+    group_graph: ReferenceGraphIndex,
+    always_candidate_names: set[str],
+) -> set[str] | None:
+    hits = ip_index.query_ip(query)
+    if not hits and ("." not in query and ":" not in query):
+        return None
+    matched = {id_to_name[rid] for rid in hits}
+    matched.add(query)
+    if matched:
+        for deps in group_graph.get_dependencies(list(matched), direction="reverse"):
+            matched.update(deps)
+    matched.update(always_candidate_names)
+    return matched
+
+
 def evaluate_fortigate_policy_lookup(
     config: FGConfig,
     *,
@@ -161,13 +266,44 @@ def evaluate_fortigate_policy_lookup(
     protocol: str = "any",
 ) -> dict[str, Any]:
     """Evaluate FortiGate firewall policies top-to-bottom for a 5-tuple query."""
-    addr_by_name, iface_subnets, groups, vips, vip_groups, svc_specs, svc_groups = _fg_build_indexes(config, vdom)
+    bundle = _fg_build_lookup_bundle(config, vdom)
+    addr_by_name = bundle["addr_by_name"]
+    iface_subnets = bundle["iface_subnets"]
+    groups = bundle["groups"]
+    vips = bundle["vips"]
+    vip_groups = bundle["vip_groups"]
+    svc_specs = bundle["svc_specs"]
+    svc_groups = bundle["svc_groups"]
+    known_names = bundle["known_names"]
 
     src_i_q = (src_iface or "any").strip().lower()
     dst_i_q = (dst_iface or "any").strip().lower()
     src_q = (src_addr or "").strip()
     dst_q = (dst_addr or "").strip()
     proto_q = (protocol or "any").strip()
+
+    src_candidates = (
+        _fg_candidate_names(
+            src_q,
+            bundle["src_ip_index"],
+            bundle["src_names"],
+            bundle["group_graph"],
+            bundle["always_candidate_names"],
+        )
+        if src_q and src_q.lower() not in ("any", "all")
+        else None
+    )
+    dst_candidates = (
+        _fg_candidate_names(
+            dst_q,
+            bundle["dst_ip_index"],
+            bundle["dst_names"],
+            bundle["group_graph"],
+            bundle["always_candidate_names"],
+        )
+        if dst_q and dst_q.lower() not in ("any", "all")
+        else None
+    )
 
     matches: list[dict[str, Any]] = []
     for pol in config.policies:
@@ -186,6 +322,15 @@ def evaluate_fortigate_policy_lookup(
 
         if src_q and src_q.lower() not in ("any", "all"):
             src_names = pol.srcaddr or pol.srcaddr6 or ["all"]
+            if (
+                src_candidates is not None
+                and (pol.srcaddr_negate or "").lower() != "enable"
+                and not any(
+                    (n in src_candidates) or (n not in known_names) or (n.lower() in ("all", "any", ""))
+                    for n in src_names
+                )
+            ):
+                continue
             src_hit = any(
                 _fg_addr_matches(src_q, n, addr_by_name, iface_subnets, groups, None, None)
                 for n in src_names
@@ -197,6 +342,15 @@ def evaluate_fortigate_policy_lookup(
 
         if dst_q and dst_q.lower() not in ("any", "all"):
             dst_names = pol.dstaddr or pol.dstaddr6 or ["all"]
+            if (
+                dst_candidates is not None
+                and (pol.dstaddr_negate or "").lower() != "enable"
+                and not any(
+                    (n in dst_candidates) or (n not in known_names) or (n.lower() in ("all", "any", ""))
+                    for n in dst_names
+                )
+            ):
+                continue
             dst_hit = any(
                 _fg_addr_matches(dst_q, n, addr_by_name, iface_subnets, groups, vips, vip_groups)
                 for n in dst_names

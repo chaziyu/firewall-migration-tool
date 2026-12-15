@@ -347,8 +347,19 @@ class FortiGateParser:
 
 def parse_fortigate_config(
     text: str,
+    *,
+    compact: bool = False,
 ) -> FortiGateConfigTree:
     if _fortigate_native is not None and "\x0b" not in text and "\x0c" not in text:
+        if compact and hasattr(_fortigate_native, "parse_fortigate_compact"):
+            from .compact_ast import CompactFortiGateTree
+
+            capsule = _fortigate_native.parse_fortigate_compact(
+                text,
+                TokenizerError,
+                ParserError,
+            )
+            return CompactFortiGateTree(_fortigate_native, capsule)  # type: ignore[return-value]
         return _fortigate_native.parse_fortigate_config(
             text,
             FortiGateConfigTree,
