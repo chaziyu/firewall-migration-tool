@@ -1,3 +1,4 @@
+import './SecurityAuditPanel.css'
 import { useEffect, useMemo, useState } from 'react'
 import type { SourceEvidence } from '../../storage/workspaceTypes'
 import type { SecurityAuditResponse } from '../source/types'
@@ -237,7 +238,7 @@ export function SecurityAuditPanel({
           </h3>
           <div className="audit-inline-actions">
             {findings.length > 0 && (
-              <div className="audit-filter-pills" role="group" aria-label="Filter findings by severity">
+              <div className="report-filter-group" role="group" aria-label="Filter findings by severity">
                 {(
                   [
                     ['all', `All (${findings.length})`],
@@ -250,7 +251,7 @@ export function SecurityAuditPanel({
                     key={key}
                     type="button"
                     aria-pressed={severityFilter === key}
-                    className={`audit-filter-pill${severityFilter === key ? ' active' : ''}`}
+                    className={`report-filter-button${severityFilter === key ? ' active' : ''}`}
                     onClick={() => setSeverityFilter(key)}
                   >
                     {label}
@@ -278,8 +279,8 @@ export function SecurityAuditPanel({
         ) : !filteredFindings.length ? (
           <p className="audit-card-sub">No findings match the selected severity filter.</p>
         ) : (
-          <div className="audit-table-wrap">
-            <table className="audit-table">
+          <div className="report-table-wrap audit-table-wrap" tabIndex={0} role="region" aria-label="Security findings">
+            <table className="report-table fw-table report-static-table">
               <thead>
                 <tr><th>Severity</th><th>Category</th><th className="fw-cell-num">Count</th><th>Details</th></tr>
               </thead>
@@ -291,7 +292,7 @@ export function SecurityAuditPanel({
                     </td>
                     <td className="audit-cell-primary">{finding.category}</td>
                     <td className="fw-cell-num">{finding.count}</td>
-                    <td className="audit-cell-details">{finding.details}</td>
+                    <td>{finding.details}</td>
                   </tr>
                 ))}
               </tbody>
@@ -315,11 +316,11 @@ export function SecurityAuditPanel({
 
         {audit.certificates.length > 0 && (
           <div className="audit-toolbar-row">
-            <div className="audit-filter-pills" role="group" aria-label="Certificate view">
+            <div className="report-filter-group" role="group" aria-label="Certificate view">
               <button
                 type="button"
                 aria-pressed={effectiveCertView === 'flagged'}
-                className={`audit-filter-pill${effectiveCertView === 'flagged' ? ' active' : ''}`}
+                className={`report-filter-button${effectiveCertView === 'flagged' ? ' active' : ''}`}
                 onClick={() => setCertView('flagged')}
               >
                 Flagged ({flaggedCerts.length})
@@ -327,7 +328,7 @@ export function SecurityAuditPanel({
               <button
                 type="button"
                 aria-pressed={effectiveCertView === 'all'}
-                className={`audit-filter-pill${effectiveCertView === 'all' ? ' active' : ''}`}
+                className={`report-filter-button${effectiveCertView === 'all' ? ' active' : ''}`}
                 onClick={() => setCertView('all')}
               >
                 All ({audit.certificates.length})
@@ -375,8 +376,8 @@ export function SecurityAuditPanel({
           </p>
         ) : (
           <>
-            <div className="audit-table-wrap">
-              <table className="audit-table">
+            <div className="report-table-wrap audit-table-wrap" tabIndex={0} role="region" aria-label="Certificates">
+              <table className="report-table fw-table report-static-table">
                 <thead>
                   <tr><th>Status</th><th>Name</th><th>Store / Scope</th><th>Common Name</th><th>SAN / FQDN</th><th>Issuer</th><th>Expires</th><th className="fw-cell-num">Days Left</th></tr>
                 </thead>
@@ -467,8 +468,8 @@ export function SecurityAuditPanel({
                   {!filteredHygieneIssues.length ? (
                     <p className="audit-card-sub">No hygiene issues match the current filter.</p>
                   ) : (
-                    <div className="audit-table-wrap">
-                      <table className="audit-table">
+                    <div className="report-table-wrap audit-table-wrap" tabIndex={0} role="region" aria-label="Hygiene issues">
+                      <table className="report-table fw-table report-static-table">
                         <thead>
                           <tr><th>Severity</th><th>Finding</th><th>Target</th><th>Details</th></tr>
                         </thead>
@@ -478,7 +479,7 @@ export function SecurityAuditPanel({
                               <td className="fw-cell-nowrap"><span className={`fw-badge fw-badge-${issue.tone === 'danger' ? 'deny' : 'warn'}`}>{issue.severity}</span></td>
                               <td className="audit-cell-primary">{issue.finding}</td>
                               <td className="fw-cell-mono">{issue.target}</td>
-                              <td className="audit-cell-details">{issue.details}</td>
+                              <td>{issue.details}</td>
                             </tr>
                           ))}
                         </tbody>
@@ -492,11 +493,11 @@ export function SecurityAuditPanel({
                 <div className="audit-subtab-panel" role="tabpanel" aria-label="Unused Objects">
                   <div className="audit-toolbar-row">
                     {unusedCategories.length > 1 && (
-                      <div className="audit-filter-pills" role="group" aria-label="Filter unused objects by category">
+                      <div className="report-filter-group" role="group" aria-label="Filter unused objects by category">
                         <button
                           type="button"
                           aria-pressed={unusedCategory === 'all'}
-                          className={`audit-filter-pill${unusedCategory === 'all' ? ' active' : ''}`}
+                          className={`report-filter-button${unusedCategory === 'all' ? ' active' : ''}`}
                           onClick={() => setUnusedCategory('all')}
                         >
                           All ({unusedObjectsCount})
@@ -506,7 +507,7 @@ export function SecurityAuditPanel({
                             key={cat}
                             type="button"
                             aria-pressed={unusedCategory === cat}
-                            className={`audit-filter-pill${unusedCategory === cat ? ' active' : ''}`}
+                            className={`report-filter-button${unusedCategory === cat ? ' active' : ''}`}
                             onClick={() => setUnusedCategory(cat)}
                           >
                             {cat} ({count})
@@ -542,8 +543,8 @@ export function SecurityAuditPanel({
                     <p className="audit-card-sub">No unused objects match the current filter.</p>
                   ) : (
                     <>
-                      <div className="audit-table-wrap">
-                        <table className="audit-table">
+                      <div className="report-table-wrap audit-table-wrap" tabIndex={0} role="region" aria-label="Unused objects">
+                        <table className="report-table fw-table report-static-table">
                           <thead>
                             <tr><th>Category</th><th>Name</th><th>Scope</th><th>Value</th></tr>
                           </thead>
@@ -553,7 +554,7 @@ export function SecurityAuditPanel({
                                 <td>{obj.category}</td>
                                 <td className="fw-cell-mono">{obj.name}</td>
                                 <td>{obj.scope}</td>
-                                <td className="fw-cell-mono audit-cell-details">{obj.value}</td>
+                                <td className="fw-cell-mono">{obj.value}</td>
                               </tr>
                             ))}
                           </tbody>

@@ -4,6 +4,7 @@ import threading
 import pytest
 
 from fwmigrate.infrastructure.cache import AnalysisCache, SealedSourceStore, SourceSessionStore
+from fwmigrate.infrastructure.cache.analysis_cache import _estimate_size_bytes
 
 
 def test_analysis_cache_lru_ttl_and_thread_safety():
@@ -131,6 +132,56 @@ def test_analysis_cache_enforces_estimated_memory_budget():
     cache.put("fortigate", "oversized", "z" * 500)
     assert cache.get("fortigate", "oversized") is None
     assert cache.stats()["estimated_bytes"] <= cache.stats()["max_bytes"]
+
+
+def test_analysis_cache_rejects_size_estimates_after_traversal_limit():
+    limit_bytes = 1_000_000_000
+    value = list(range(100_001))
+    assert _estimate_size_bytes(value, limit_bytes) == limit_bytes + 1
+
+
+def test_analysis_cache_attaches_budgeted_derived_values_until_eviction():
+    cache = AnalysisCache(max_entries=4, max_bytes=1_000_000)
+    cache.put("fortigate", "digest", {"analysis": "ready"})
+    built = []
+
+    def builder():
+        value = {"index": [1, 2, 3]}
+        built.append(value)
+        return value
+
+    first = cache.get_or_build_derived("fortigate", "digest", "where-used", builder)
+    second = cache.get_or_build_derived("fortigate", "digest", "where-used", builder)
+    assert first is second
+    assert built == [first]
+    assert cache.stats()["estimated_bytes"] > 0
+
+    assert cache.evict("fortigate", "digest") is True
+    assert cache.get_or_build_derived("fortigate", "digest", "where-used", builder) is not first
+
+
+def test_analysis_cache_singleflights_derived_index_builds():
+    cache = AnalysisCache(max_entries=2)
+    cache.put("palo_alto", "digest", {"analysis": True})
+    started = threading.Event()
+    release = threading.Event()
+    calls = []
+
+    def builder():
+        calls.append(True)
+        started.set()
+        assert release.wait(timeout=5)
+        return {"index": [1]}
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        first = pool.submit(cache.get_or_build_derived, "palo_alto", "digest", "where-used", builder)
+        assert started.wait(timeout=3)
+        second = pool.submit(cache.get_or_build_derived, "palo_alto", "digest", "where-used", builder)
+        release.set()
+        assert first.result(timeout=5) is second.result(timeout=5)
+
+    assert calls == [True]
+    assert cache.stats()["singleflight_waits"] == 1
 
 
 def test_source_session_store_scopes_digests_and_expires_entries():

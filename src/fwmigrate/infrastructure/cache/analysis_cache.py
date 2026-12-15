@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections import OrderedDict
 from collections.abc import Mapping
 from concurrent.futures import Future
-from dataclasses import dataclass, fields, is_dataclass
+from dataclasses import dataclass, field as dataclass_field, fields, is_dataclass
 import sys
 import threading
 import time
@@ -23,6 +23,7 @@ class _CacheEntry:
     value: Any
     expires_at: float
     size_bytes: int
+    derived: dict[str, Any] = dataclass_field(default_factory=dict)
 
 
 def _estimate_size_bytes(value: Any, limit_bytes: int) -> int:
@@ -40,7 +41,8 @@ def _estimate_size_bytes(value: Any, limit_bytes: int) -> int:
             continue
         seen.add(item_id)
         if len(seen) > 100_000:
-            return total
+            # An incomplete walk cannot justify caching the entry within budget.
+            return limit_bytes + 1
         try:
             total += getsizeof(item)
         except Exception:
@@ -117,6 +119,15 @@ class AnalysisCache:
             self._current_bytes -= entry.size_bytes
         return entry
 
+    def _invalidate_derived_flights_locked(self, key: tuple[str, str]) -> bool:
+        prefix = f"{key[1]}\0"
+        invalidated = False
+        for flight_key in tuple(self._inflight):
+            if flight_key[0] == key[0] and flight_key[1].startswith(prefix):
+                self._inflight.pop(flight_key, None)
+                invalidated = True
+        return invalidated
+
     def _prune_locked(self, now: float) -> None:
         expired = [key for key, entry in self._entries.items() if entry.expires_at <= now]
         for key in expired:
@@ -129,6 +140,7 @@ class AnalysisCache:
             self._evictions += 1
 
     def _store_locked(self, key: tuple[str, str], value: Any, size_bytes: int, now: float) -> None:
+        self._invalidate_derived_flights_locked(key)
         self._remove_locked(key)
         if size_bytes > self._max_bytes:
             return
@@ -236,11 +248,75 @@ class AnalysisCache:
         future.set_result(result)
         return result
 
+    def get_or_build_derived(
+        self,
+        vendor_id: str,
+        source_digest: str,
+        derived_key: str,
+        builder: Callable[[], Any],
+    ) -> Any:
+        """Build a single-flight derived value attached to a live analysis entry."""
+        cache_key = (vendor_id, source_digest)
+        flight_key = (vendor_id, f"{source_digest}\0{derived_key}")
+        should_wait = False
+        with self._lock:
+            self._prune_locked(self._clock())
+            entry = self._entries.get(cache_key)
+            if entry is None:
+                expected_entry = None
+                generation = self._generation
+                future = None
+            elif derived_key in entry.derived:
+                self._hits += 1
+                self._entries.move_to_end(cache_key)
+                return entry.derived[derived_key]
+            else:
+                expected_entry = entry
+                generation = self._generation
+                future = self._inflight.get(flight_key)
+                if future is None:
+                    future = Future()
+                    self._inflight[flight_key] = future
+                else:
+                    self._singleflight_waits += 1
+                    should_wait = True
+
+        if should_wait:
+            return future.result()
+
+        if expected_entry is None:
+            # Uncached analyses do not retain derived data outside their lifetime.
+            return builder()
+
+        try:
+            value = builder()
+            size_bytes = _estimate_size_bytes(value, self._max_bytes)
+        except BaseException as exc:
+            with self._lock:
+                if self._inflight.get(flight_key) is future:
+                    del self._inflight[flight_key]
+            future.set_exception(exc)
+            raise
+
+        with self._lock:
+            current = self._entries.get(cache_key)
+            if (current is expected_entry and self._generation == generation
+                    and size_bytes <= self._max_bytes):
+                current.derived[derived_key] = value
+                current.size_bytes += size_bytes
+                self._current_bytes += size_bytes
+                self._prune_locked(self._clock())
+            if self._inflight.get(flight_key) is future:
+                del self._inflight[flight_key]
+        future.set_result(value)
+        return value
+
     def evict(self, vendor_id: str, source_digest: str) -> bool:
         with self._lock:
             key = (vendor_id, source_digest)
             removed = self._remove_locked(key) is not None
             invalidated_flight = self._inflight.pop(key, None) is not None
+            invalidated_flight |= self._invalidate_derived_flights_locked(key)
             return removed or invalidated_flight
 
     def clear(self) -> None:

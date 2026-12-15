@@ -22,6 +22,7 @@ from fwmigrate.infrastructure.artifact_storage import (
     artifact_file_for_app,
 )
 from fwmigrate.web_support.public_errors import safe_validation_message
+from fwmigrate.web_support.downloads import artifact_response
 from fwmigrate.web_support.request_controls import limit_export_response
 from fwmigrate.web_support.request_source import (
     _clone_preview,
@@ -365,12 +366,7 @@ def register_migration_routes(
                 envelope_verifier=verify_envelope,
                 output=output,
             )
-            return send_file(
-                artifact.content,
-                mimetype=artifact.mimetype,
-                as_attachment=True,
-                download_name=artifact.filename,
-            )
+            return artifact_response(artifact)
         except ArtifactStorageBusyError as exc:
             if output is not None:
                 output.close()

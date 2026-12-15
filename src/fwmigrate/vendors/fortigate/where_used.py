@@ -5,8 +5,8 @@ from __future__ import annotations
 from collections import defaultdict
 from typing import Any
 
-from ...analysis.objects.ip_index import IPIntervalIndex, WeakConfigObjectCache
-from ...analysis.objects.reference_graph import ReferenceGraphIndex, WeakConfigGraphCache
+from ...analysis.objects.ip_index import IPIntervalIndex
+from ...analysis.objects.reference_graph import ReferenceGraphIndex
 from ...source_reporting.ip_match import (
     ParsedQuery,
     parse_where_used_query,
@@ -21,11 +21,7 @@ def _vdom_of(item: Any) -> str:
     return getattr(item, "vdom", None) or "root"
 
 
-_GRAPH_CACHE = WeakConfigGraphCache()
-_IP_INDEX_CACHE = WeakConfigObjectCache()
-
-
-def _get_fg_ip_index(config: FGConfig) -> tuple[IPIntervalIndex, list[tuple[int, str, str]]]:
+def _get_fg_ip_index(config: FGConfig, derived_cache=None, cache_key=None) -> tuple[IPIntervalIndex, list[tuple[int, str, str]]]:
     def _build() -> tuple[IPIntervalIndex, list[tuple[int, str, str]]]:
         records: list[tuple[int, str]] = []
         meta: list[tuple[int, str, str]] = []
@@ -41,7 +37,9 @@ def _get_fg_ip_index(config: FGConfig) -> tuple[IPIntervalIndex, list[tuple[int,
             meta.append((idx, (addr.name or "").lower(), (addr.fqdn or "").lower()))
         return IPIntervalIndex.build(records), meta
 
-    return _IP_INDEX_CACHE.get_or_build(config, _build)
+    if derived_cache is not None and cache_key is not None:
+        return derived_cache.get_or_build_derived(*cache_key, "fortigate.where_used.ip", _build)
+    return _build()
 
 
 def _node_key(vdom: str, name: str) -> str:
@@ -53,7 +51,7 @@ def _parse_node_key(node_id: str) -> tuple[str, str]:
     return vdom, name
 
 
-def _get_group_graph(config: FGConfig) -> ReferenceGraphIndex:
+def _get_group_graph(config: FGConfig, derived_cache=None, cache_key=None) -> ReferenceGraphIndex:
     def _build() -> ReferenceGraphIndex:
         nodes: list[tuple[str, str, str, str, bool]] = []
         edges: list[tuple[str, str, str, str, str]] = []
@@ -71,7 +69,9 @@ def _get_group_graph(config: FGConfig) -> ReferenceGraphIndex:
                 edges.append((src_id, _node_key(vdom, member), "vipgrp_member", "members", "resolved"))
         return ReferenceGraphIndex.build(nodes, edges)
 
-    return _GRAPH_CACHE.get_or_build(config, _build)
+    if derived_cache is not None and cache_key is not None:
+        return derived_cache.get_or_build_derived(*cache_key, "fortigate.where_used.groups", _build)
+    return _build()
 
 
 def _add_match(bucket: dict[str, dict[str, str]], vdom: str, name: str | None, reason: str) -> None:
@@ -97,14 +97,14 @@ def _match_ref_list(
     return reasons
 
 
-def search_fortigate_where_used(config: FGConfig, query_text: str) -> dict[str, Any]:
+def search_fortigate_where_used(config: FGConfig, query_text: str, *, derived_cache=None, cache_key=None) -> dict[str, Any]:
     """Resolve IP/CIDR/range/object references across FortiGate configuration layers."""
     query = parse_where_used_query(query_text)
     matched_by_vdom: dict[str, dict[str, str]] = defaultdict(dict)
 
     # 1. Direct matches on addresses, VIPs, and IP pools
     addr_rows: list[dict[str, Any]] = []
-    ip_index, addr_meta = _get_fg_ip_index(config)
+    ip_index, addr_meta = _get_fg_ip_index(config, derived_cache, cache_key)
     if query.mode in {"ip", "cidr", "range"}:
         ip_hits = set(ip_index.query_ip(query.raw))
         needle = query.needle_lower
@@ -195,7 +195,7 @@ def search_fortigate_where_used(config: FGConfig, query_text: str) -> dict[str, 
             _add_match(matched_by_vdom, vdom, pool.name, reason_text)
 
     # 2. Recursive upward expansion through address groups and VIP groups (cycle-safe)
-    group_graph = _get_group_graph(config)
+    group_graph = _get_group_graph(config, derived_cache, cache_key)
     group_reasons: dict[tuple[str, str], list[str]] = defaultdict(list)
     for grp in config.address_groups:
         vdom = _vdom_of(grp)

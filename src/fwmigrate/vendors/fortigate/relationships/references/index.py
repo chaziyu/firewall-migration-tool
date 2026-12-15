@@ -74,9 +74,9 @@ def resolve_administrator_remote_groups(
             if (vdom, administrator.remote_group) in group_objects
         ]
         duplicates = {
-            (duplicate.vdom, duplicate.name)
-            for duplicate in index.duplicates
-            if duplicate.kind is ReferenceKind.USER_GROUP
+            (duplicate_vdom, duplicate_name)
+            for duplicate_kind, duplicate_vdom, duplicate_name in index.duplicate_keys
+            if duplicate_kind is ReferenceKind.USER_GROUP
         }
         for vdom, _ in candidates:
             if (vdom, administrator.remote_group) in duplicates:
@@ -332,8 +332,7 @@ def build_reference_index(
     return index
 
 def resolve_internet_service_name(index: ReferenceIndex, *, vdom: str, name: str) -> tuple[str, Any | None]:
-    if any(item.kind == ReferenceKind.INTERNET_SERVICE_NAME and item.vdom == vdom and item.name == name
-           for item in index.duplicates):
+    if (ReferenceKind.INTERNET_SERVICE_NAME, vdom, name) in index.duplicate_keys:
         return "Ambiguous", None
     target = index.get(ReferenceKind.INTERNET_SERVICE_NAME, vdom=vdom, name=name)
     if target is None and vdom is not None:
@@ -351,7 +350,7 @@ def resolve_scoped_reference(
 ) -> tuple[str, Any | None]:
     if not name:
         return "Not configured", None
-    if any(item.kind == kind and item.vdom == vdom and item.name == name for item in index.duplicates):
+    if (kind, vdom, name) in index.duplicate_keys:
         return "Ambiguous", None
     target = index.get(kind, vdom=vdom, name=name)
     return ("Resolved", target) if target is not None else ("Missing", None)

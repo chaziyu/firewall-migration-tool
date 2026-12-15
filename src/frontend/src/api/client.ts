@@ -1,3 +1,5 @@
+import { getDesktopApi } from '../platform/desktop/bridge.ts'
+import { discardTransfer, readDesktopArtifact, type ExportDownload } from '../platform/desktop/transfers.ts'
 import { markStartupMilestone } from '../utils/startupTelemetry.js'
 import {
   isApiRecord,
@@ -131,17 +133,27 @@ export function postJsonDeduplicated<T>(
   return pending
 }
 
-export async function postBlob(path: string, payload: unknown, options: PostBlobOptions = {}): Promise<Blob> {
+export async function postBlob(path: string, payload: unknown, options: PostBlobOptions = {}): Promise<ExportDownload> {
   options.signal?.throwIfAborted()
+  const epoch = sessionEpoch
+  const direct = Boolean(getDesktopApi()?.save_transfer)
   const response = await apiFetch(path, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: { 'Content-Type': 'application/json', ...(direct && { 'X-Desktop-Transfer': '1' }) },
     body: JSON.stringify(payload),
     signal: options.signal,
   })
   if (!response.ok) {
     const data = await readJsonResponse(response)
     throw new RequestError(data, response.status)
+  }
+  if (direct && response.headers.get('X-Desktop-Transfer') === '1') {
+    const artifact = await readDesktopArtifact(response, options.contentTypes)
+    if (options.signal?.aborted || sessionEpoch !== epoch) {
+      await discardTransfer(artifact.token)
+      throw new DOMException('Export cancelled', 'AbortError')
+    }
+    return artifact
   }
   if (options.contentTypes) {
     const type = response.headers.get('Content-Type')?.split(';', 1)[0].trim().toLowerCase()
@@ -216,7 +228,7 @@ export async function postMigrationBlob(
   source: SourceNamed,
   payload: Record<string, unknown> = {},
   options: PostBlobOptions = {},
-): Promise<Blob> {
+): Promise<ExportDownload> {
   const expectedEpoch = sessionEpoch
   const sourceDigest = getSourceDigest(source)
   if (!sourceDigest) {

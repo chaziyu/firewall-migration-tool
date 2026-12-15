@@ -1,5 +1,6 @@
 import test, { before, after } from 'node:test'
 import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
 import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import * as jsxRuntime from 'react/jsx-runtime'
@@ -136,6 +137,13 @@ const reportProps = (vendor) => ({
   onExport: () => {},
 })
 
+test('lazy report panels load their own stylesheets', () => {
+  for (const panel of ['SecurityAuditPanel', 'PmLookupPanel']) {
+    const source = readFileSync(new URL(`../../../src/features/report/${panel}.tsx`, import.meta.url), 'utf8')
+    assert.ok(source.includes(`import './${panel}.css'`), panel)
+  }
+})
+
 test('PmLookupPanel renders triage sorting and neutral accent rows without top hero card or Copy Finding', async () => {
   const { PmLookupPanel } = await vite.load('/src/features/report/PmLookupPanel.tsx')
   const html = renderToStaticMarkup(createElement(PmLookupPanel, {
@@ -144,6 +152,8 @@ test('PmLookupPanel renders triage sorting and neutral accent rows without top h
     initialData: SAMPLE_PM,
   }))
   assert.ok(!html.includes('fw-hero-card'))
+  assert.ok(html.includes('report-filter-button active'))
+  assert.ok(html.includes('report-table fw-table report-static-table'))
   assert.ok(html.includes('All (4)'))
   assert.ok(html.includes('Pass (1)'))
   assert.ok(html.includes('Warn (1)'))
@@ -459,7 +469,8 @@ test('PublicExposureCard gates live exposure probe on liveDeviceAccess and Secur
   assert.ok(!auditHtml.includes('valid.example.test'), 'Flagged certificate view is active by default when flagged certs exist')
   assert.ok(auditHtml.includes('Rule Hygiene &amp; Unused Objects'))
   assert.ok(auditHtml.includes('audit-table-wrap'))
-  assert.ok(auditHtml.includes('audit-table'))
+  assert.ok(auditHtml.includes('report-filter-button active'))
+  assert.ok(auditHtml.includes('report-table fw-table report-static-table'))
   assert.ok(auditHtml.includes('Showing 1 of 2 certificates'))
 
   const populatedHygieneAudit = {

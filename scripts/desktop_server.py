@@ -7,6 +7,7 @@ import os
 import signal
 import sys
 import threading
+import time
 from pathlib import Path
 from typing import Any
 
@@ -51,6 +52,55 @@ __all__ = [
 ]
 
 
+class _DesktopActivity:
+    """Keep the backend busy through response streaming and detached TSF extraction."""
+
+    def __init__(self, app: Any) -> None:
+        self.app = app
+        self.lock = threading.Lock()
+        self.resumed = threading.Event()
+        self.active = 0
+        self.idle = False
+        self.last_work = time.monotonic()
+
+    def poll(self) -> None:
+        with self.lock:
+            if self.active or self.idle:
+                return
+            if any(t.name.startswith("tsf-extract-") for t in threading.enumerate()):
+                self.last_work = time.monotonic()
+            elif time.monotonic() - self.last_work >= 30:
+                self.idle = True
+                print("DESKTOP IDLE", flush=True)
+
+    def __call__(self, environ: dict[str, Any], start_response: Any) -> Any:
+        if environ.get("PATH_INFO") == "/api/capabilities" and environ.get("REQUEST_METHOD") == "GET":
+            return self.app(environ, start_response)
+        return self._stream(environ, start_response)
+
+    def _stream(self, environ: dict[str, Any], start_response: Any) -> Any:
+        with self.lock:
+            if self.idle:
+                self.resumed.clear()
+                print("DESKTOP BUSY", flush=True)
+                # Bound the wait if the launcher is shutting down or unresponsive.
+                self.resumed.wait(timeout=2)
+                self.idle = False
+            self.active += 1
+        try:
+            response = self.app(environ, start_response)
+            try:
+                for chunk in response:
+                    yield chunk
+            finally:
+                if hasattr(response, "close"):
+                    response.close()
+        finally:
+            with self.lock:
+                self.active -= 1
+                self.last_work = time.monotonic()
+
+
 def main(argv: list[str] | None = None) -> int:
     """Bind the loopback HTTP server immediately and initialize Flask in parallel."""
     record_startup_event("python_entry")
@@ -88,7 +138,10 @@ def main(argv: list[str] | None = None) -> int:
         require_desktop_token=not args.browser_mode,
     )
 
-    server = _bind_local_server(wsgi_app, args.port)
+    activity = None
+    if os.environ.pop("FWMIGRATE_DESKTOP_ACTIVITY", None) == "1" and args.ready_stdout and not args.browser_mode:
+        activity = _DesktopActivity(wsgi_app)
+    server = _bind_local_server(activity or wsgi_app, args.port)
     record_startup_event("http_bound")
     stop_event = threading.Event()
 
@@ -129,6 +182,8 @@ def main(argv: list[str] | None = None) -> int:
                 try:
                     while True:
                         chunk = stdin.read(1)
+                        if chunk == "R" and activity:
+                            activity.resumed.set()
                         if chunk == "":
                             break
                 except Exception:
@@ -140,6 +195,8 @@ def main(argv: list[str] | None = None) -> int:
 
     try:
         while not stop_event.wait(timeout=0.5):
+            if activity and flask_ready.is_set():
+                activity.poll()
             if not server_thread.is_alive():
                 break
     except KeyboardInterrupt:

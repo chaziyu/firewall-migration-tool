@@ -5,8 +5,8 @@ from __future__ import annotations
 from collections import defaultdict
 from typing import Any
 
-from ...analysis.objects.ip_index import IPIntervalIndex, WeakConfigObjectCache
-from ...analysis.objects.reference_graph import ReferenceGraphIndex, WeakConfigGraphCache
+from ...analysis.objects.ip_index import IPIntervalIndex
+from ...analysis.objects.reference_graph import ReferenceGraphIndex
 from ...source_reporting.ip_match import (
     ParsedQuery,
     parse_where_used_query,
@@ -21,11 +21,7 @@ def _scope_str(scope: PANScope | None) -> str:
     return pan_scope_identity(scope) if scope else "<unscoped>"
 
 
-_PA_GRAPH_CACHE = WeakConfigGraphCache()
-_PA_IP_INDEX_CACHE = WeakConfigObjectCache()
-
-
-def _get_pa_ip_index(config: PANOSConfig) -> tuple[IPIntervalIndex, list[tuple[int, str, str]]]:
+def _get_pa_ip_index(config: PANOSConfig, derived_cache=None, cache_key=None) -> tuple[IPIntervalIndex, list[tuple[int, str, str]]]:
     def _build() -> tuple[IPIntervalIndex, list[tuple[int, str, str]]]:
         records: list[tuple[int, str]] = []
         meta: list[tuple[int, str, str]] = []
@@ -39,7 +35,9 @@ def _get_pa_ip_index(config: PANOSConfig) -> tuple[IPIntervalIndex, list[tuple[i
             meta.append((idx, (addr.name or "").lower(), (addr.fqdn or "").lower()))
         return IPIntervalIndex.build(records), meta
 
-    return _PA_IP_INDEX_CACHE.get_or_build(config, _build)
+    if derived_cache is not None and cache_key is not None:
+        return derived_cache.get_or_build_derived(*cache_key, "palo_alto.where_used.ip", _build)
+    return _build()
 
 
 def _pa_node_key(scope: str, name: str) -> str:
@@ -51,7 +49,7 @@ def _parse_pa_node_key(node_id: str) -> tuple[str, str]:
     return scope, name
 
 
-def _get_pa_group_graph(config: PANOSConfig) -> ReferenceGraphIndex:
+def _get_pa_group_graph(config: PANOSConfig, derived_cache=None, cache_key=None) -> ReferenceGraphIndex:
     def _build() -> ReferenceGraphIndex:
         nodes: list[tuple[str, str, str, str, bool]] = []
         edges: list[tuple[str, str, str, str, str]] = []
@@ -70,7 +68,9 @@ def _get_pa_group_graph(config: PANOSConfig) -> ReferenceGraphIndex:
                     edges.append((_pa_node_key("__shared__", grp.name), _pa_node_key("__shared__", member), "addrgrp_member", "static_members", "resolved"))
         return ReferenceGraphIndex.build(nodes, edges)
 
-    return _PA_GRAPH_CACHE.get_or_build(config, _build)
+    if derived_cache is not None and cache_key is not None:
+        return derived_cache.get_or_build_derived(*cache_key, "palo_alto.where_used.groups", _build)
+    return _build()
 
 
 def _is_inheritable_scope(scope: PANScope | None) -> bool:
@@ -120,7 +120,7 @@ def _dict_strings(mapping: dict[str, Any] | None) -> list[str]:
     return out
 
 
-def search_paloalto_where_used(config: PANOSConfig, query_text: str) -> dict[str, Any]:
+def search_paloalto_where_used(config: PANOSConfig, query_text: str, *, derived_cache=None, cache_key=None) -> dict[str, Any]:
     """Resolve IP/CIDR/range/object references across Palo Alto PAN-OS configuration layers."""
     query = parse_where_used_query(query_text)
     matched_by_scope: dict[str, dict[str, str]] = defaultdict(dict)
@@ -136,7 +136,7 @@ def search_paloalto_where_used(config: PANOSConfig, query_text: str) -> dict[str
 
     # 1. Direct address matches
     addr_rows: list[dict[str, Any]] = []
-    ip_index, addr_meta = _get_pa_ip_index(config)
+    ip_index, addr_meta = _get_pa_ip_index(config, derived_cache, cache_key)
     if query.mode in {"ip", "cidr", "range"}:
         ip_hits = set(ip_index.query_ip(query.raw))
         needle = query.needle_lower
@@ -175,7 +175,7 @@ def search_paloalto_where_used(config: PANOSConfig, query_text: str) -> dict[str
             })
 
     # 2. Recursive upward address-group expansion (cycle-safe)
-    group_graph = _get_pa_group_graph(config)
+    group_graph = _get_pa_group_graph(config, derived_cache, cache_key)
     group_reasons: dict[tuple[str, str], list[str]] = defaultdict(list)
     for grp in config.address_groups:
         sc = _scope_str(grp.scope)

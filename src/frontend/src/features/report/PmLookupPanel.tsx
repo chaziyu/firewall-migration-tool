@@ -1,3 +1,4 @@
+import './PmLookupPanel.css'
 import { useEffect, useMemo, useState } from 'react'
 import type { SourceEvidence } from '../../storage/workspaceTypes'
 import type { PmChecklistResponse, PmChecklistRow } from '../source/types'
@@ -117,15 +118,15 @@ export function PmLookupPanel({
 
   function renderChecklistTable(rows: PmChecklistRow[]) {
     return (
-      <div className="report-table-wrap" role="region" aria-label="Preventive Maintenance checklist">
-        <table className="report-table fw-table fw-pm-table fw-pm-checklist-table">
+      <div className="report-table-wrap" tabIndex={0} role="region" aria-label="Preventive Maintenance checklist">
+        <table className="report-table fw-table report-static-table fw-pm-checklist-table">
           <colgroup>
             <col style={{ width: '58px' }} />
             <col style={{ width: '132px' }} />
             <col style={{ width: '185px' }} />
             <col style={{ width: '82px' }} />
-            <col style={{ width: '35%' }} />
-            <col style={{ width: '35%' }} />
+            <col />
+            <col />
           </colgroup>
           <thead>
             <tr>
@@ -198,13 +199,13 @@ export function PmLookupPanel({
         resultCount={filteredRows.length}
         totalCount={data.rows.length}
         filters={
-          <div className="fw-pm-filter-group" role="group" aria-label="Filter PM checks by status">
+          <div className="report-filter-group" role="group" aria-label="Filter PM checks by status">
             {filters.map((item) => (
               <button
                 key={item.id}
                 type="button"
                 aria-pressed={statusFilter === item.id}
-                className={`fw-pm-filter-btn${statusFilter === item.id ? ' active' : ''}`}
+                className={`report-filter-button${statusFilter === item.id ? ' active' : ''}`}
                 onClick={() => setStatusFilter(item.id)}
               >
                 {item.label} ({item.count})

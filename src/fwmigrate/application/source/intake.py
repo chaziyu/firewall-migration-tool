@@ -18,6 +18,7 @@ from fwmigrate.application.errors import (
 )
 from fwmigrate.application.source.session import (
     SourceSessionCoordinator,
+    analysis_cache_key,
     compute_evidence_identity,
     extract_evidence_metadata,
 )
@@ -329,6 +330,7 @@ class SourceIntakeService:
             evidence,
             cache_hit=cache_hit,
             evidence_id=evidence_id,
+            cache_key=(analysis_cache_key(vendor, digest) if can_cache and self._coordinator.analysis_cache is not None else None),
         )
 
     def analyze(self, source_input: SourceInput, *, metrics: Any = None) -> AnalysisResult:
@@ -444,6 +446,7 @@ class SourceIntakeService:
                 resolved_evidence,
                 cache_hit=cache_hit,
                 evidence_id=resolved_evidence_id,
+                cache_key=(analysis_cache_key(vendor, digest) if self._coordinator.analysis_cache is not None else None),
             )
         else:
             raise ValidationError("A vendor-native source file or snapshot is required")

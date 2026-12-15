@@ -296,29 +296,40 @@ class _LazyFlaskWSGI:
         if gate is False:
             start_response("503 Service Unavailable", [("Content-Length", "0"), ("Cache-Control", "no-store")])
             return [b""]
-        path = self._transfer_store.consume(token)
+        path = self._transfer_store.consume_transfer(token)
         if path is None:
             start_response("404 Not Found", [("Content-Length", "0"), ("Cache-Control", "no-store")])
             if gate is not None:
                 gate.leave()
             return [b""]
         try:
-            size = path.stat().st_size
-            stream = path.open("rb")
-        except OSError:
+            if isinstance(path, Path):
+                size = path.stat().st_size
+                stream = path.open("rb")
+            else:
+                stream = path.stream
+                size = path.size
+                if stream.seek(0, 2) != size:
+                    raise OSError("Artifact length changed")
+                stream.seek(0)
+        except (OSError, ValueError):
             self._transfer_store.discard(path)
             start_response("404 Not Found", [("Content-Length", "0"), ("Cache-Control", "no-store")])
             if gate is not None:
                 gate.leave()
             return [b""]
-        start_response("200 OK", [
-            ("Content-Type", "application/octet-stream"),
-            ("Content-Length", str(size)),
-            ("Cache-Control", "no-store"),
-            ("X-Content-Type-Options", "nosniff"),
-        ])
-
-        return _OwnedFileStream(stream, path, self._transfer_store, gate.leave if gate is not None else None)
+        owned = _OwnedFileStream(stream, path, self._transfer_store, gate.leave if gate is not None else None)
+        try:
+            start_response("200 OK", [
+                ("Content-Type", "application/octet-stream"),
+                ("Content-Length", str(size)),
+                ("Cache-Control", "no-store"),
+                ("X-Content-Type-Options", "nosniff"),
+            ])
+        except BaseException:
+            owned.close()
+            raise
+        return owned
 
     def __call__(self, environ: dict[str, Any], start_response: Any) -> Any:
         if self._require_desktop_token and not self._has_desktop_token(environ):
@@ -337,6 +348,12 @@ class _LazyFlaskWSGI:
             return self._register_desktop_transfer(environ, method, start_response)
         if path_info.startswith("/_desktop_transfer/"):
             return self._serve_desktop_transfer(method, path_info, start_response)
+        if (
+            self._require_desktop_token and self._transfer_store is not None
+            and method == "POST" and self._same_origin(environ)
+            and environ.get("HTTP_X_DESKTOP_TRANSFER") == "1"
+        ):
+            environ["fwmigrate.register_artifact"] = self._transfer_store.register_artifact
         if self._flask_ready.is_set():
             return self._delegate_to_flask(environ, start_response)
         if method in ("GET", "HEAD") and not path_info.startswith("/api/"):

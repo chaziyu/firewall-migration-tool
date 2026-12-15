@@ -70,19 +70,36 @@ class _DesktopOpenFileStore:
         return path
 
 
+class _ArtifactTransfer:
+    """Own a generated spool until consumed, cancelled or expired."""
+
+    def __init__(self, stream: Any, size: int) -> None:
+        self.stream = stream
+        self.size = size
+        self.timer: threading.Timer | None = None
+
+    def close(self) -> None:
+        if self.timer:
+            self.timer.cancel()
+        self.stream.close()
+
+
 class _DesktopTransferStore:
-    """Store bounded, one-time desktop export uploads as private temporary files."""
+    """Own one-time generated artifacts and private staged uploads."""
 
     def __init__(self, *, ttl_seconds: float = 120.0, max_entries: int = 8) -> None:
         self._ttl_seconds = ttl_seconds
         self._max_entries = max_entries
         self._lock = threading.Lock()
         self._temp_dir = tempfile.TemporaryDirectory(prefix="fwmigrate-transfer-")
-        self._entries: dict[str, tuple[Path, float]] = {}
+        self._entries: dict[str, tuple[Path | _ArtifactTransfer, float]] = {}
         self._pending = 0
 
     @staticmethod
-    def _remove(path: Path) -> None:
+    def _remove(path: Path | _ArtifactTransfer) -> None:
+        if isinstance(path, _ArtifactTransfer):
+            path.close()
+            return
         try:
             path.unlink(missing_ok=True)
         except OSError:
@@ -93,6 +110,29 @@ class _DesktopTransferStore:
         for token in expired:
             path, _ = self._entries.pop(token)
             self._remove(path)
+
+    def register_artifact(self, stream: Any) -> tuple[str, int]:
+        from fwmigrate.infrastructure.artifact_storage import BoundedArtifactFile
+
+        if not isinstance(stream, BoundedArtifactFile):
+            raise TypeError("Expected a generated export artifact")
+        with self._lock:
+            now = time.monotonic()
+            self._prune_locked(now)
+            if len(self._entries) + self._pending >= self._max_entries:
+                raise ValueError("Too many pending desktop transfers")
+            size = stream.seal_for_transfer()
+            if not 0 < size <= MAX_DESKTOP_SAVE_BYTES:
+                raise ValueError("Invalid desktop artifact size")
+            token = secrets.token_urlsafe(32)
+            artifact = _ArtifactTransfer(stream, size)
+            # Release the storage reservation even when the desktop goes idle.
+            timer = threading.Timer(self._ttl_seconds, self.discard_token, args=(token,))
+            timer.daemon = True
+            artifact.timer = timer
+            timer.start()
+            self._entries[token] = (artifact, now + self._ttl_seconds)
+            return token, size
 
     def register_stream(self, stream: Any, size: int) -> str:
         if not 0 <= size <= MAX_DESKTOP_SAVE_BYTES:
@@ -130,6 +170,14 @@ class _DesktopTransferStore:
             raise
 
     def consume(self, token: str) -> Path | None:
+        """Legacy pywebview only consumes staged uploads."""
+        entry = self.consume_transfer(token)
+        if isinstance(entry, _ArtifactTransfer):
+            entry.close()
+            return None
+        return entry
+
+    def consume_transfer(self, token: str) -> Path | _ArtifactTransfer | None:
         now = time.monotonic()
         with self._lock:
             self._prune_locked(now)
@@ -137,12 +185,16 @@ class _DesktopTransferStore:
         if entry is None:
             return None
         path, expires_at = entry
+        if isinstance(path, _ArtifactTransfer):
+            if path.timer:
+                path.timer.cancel()
+            return path
         if expires_at <= now or not path.is_file():
             self._remove(path)
             return None
         return path
 
-    def discard(self, path: Path) -> None:
+    def discard(self, path: Path | _ArtifactTransfer) -> None:
         self._remove(path)
 
     def discard_token(self, token: str) -> bool:

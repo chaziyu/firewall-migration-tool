@@ -307,3 +307,42 @@ test('authenticated backend readiness is reported even when startup tracing is d
     else globalThis.window = originalWindow
   }
 })
+
+test('direct download bypasses Blob and staging and deletes a cancelled token', async (context) => {
+  const { postBlob } = await import('../../src/api/client.ts')
+  const { saveBlobWithFallback } = loadDesktopUtils()
+  const originalWindow = globalThis.window
+  const meta = { token: 'a'.repeat(43), size: 50, filename: 'test.xlsx', mimetype: 'application/octet-stream' }
+  const deleted = []
+  let cancelled = false
+  globalThis.window = { pywebview: { api: {
+    async save_transfer(token, filename) {
+      assert.equal(token, meta.token)
+      assert.equal(filename, 'chosen.xlsx')
+      return { saved: !cancelled, cancelled }
+    },
+  } } }
+  context.mock.method(globalThis, 'fetch', async (url, init) => {
+    if (init.method === 'DELETE') {
+      deleted.push(url)
+      return new Response(null, { status: 204 })
+    }
+    assert.equal(init.headers['X-Desktop-Transfer'], '1')
+    const response = Response.json(meta, { headers: { 'X-Desktop-Transfer': '1' } })
+    response.blob = () => assert.fail('renderer must not allocate a Blob')
+    return response
+  })
+  try {
+    const download = () => postBlob('/api/extract/excel', {}, { contentTypes: [meta.mimetype] })
+    assert.equal((await saveBlobWithFallback(await download(), 'chosen.xlsx')).status, 'saved')
+    assert.deepEqual(deleted, [])
+    cancelled = true
+    assert.equal((await saveBlobWithFallback(await download(), 'chosen.xlsx')).status, 'cancelled')
+    assert.deepEqual(deleted, ['/_desktop_transfer/' + meta.token])
+    meta.size = -1
+    await assert.rejects(download(), /Invalid desktop export metadata/)
+    assert.equal(deleted.length, 2)
+  } finally {
+    globalThis.window = originalWindow
+  }
+})

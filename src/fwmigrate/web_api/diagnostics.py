@@ -2,14 +2,14 @@
 
 from __future__ import annotations
 
-import io
 import logging
 from threading import Lock
 
-from flask import jsonify, request, send_file
+from flask import jsonify, request
 from werkzeug.exceptions import HTTPException
 
 from fwmigrate.application.diagnostics_contracts import SUPPORTED_DIAGNOSTIC_VENDORS
+from fwmigrate.web_support.downloads import artifact_response
 from fwmigrate.web_support.public_errors import safe_validation_message
 from fwmigrate.web_support.reporting import ConfigurationDecodeError, SourceSizeError
 from fwmigrate.web_support.request_controls import limit_export_response, live_device_access_allowed
@@ -107,12 +107,7 @@ def register_diagnostic_routes(app) -> None:
         try:
             _vendor, entry = _parse_audit_request()
             artifact = get_service().export_pm_lookup_excel(entry)
-            return send_file(
-                io.BytesIO(artifact.content),
-                mimetype=artifact.mimetype,
-                as_attachment=True,
-                download_name=artifact.filename,
-            )
+            return artifact_response(artifact)
         except ConfigurationDecodeError:
             return jsonify({"success": False, "error": "Configuration file is not valid UTF-8."}), 400
         except (SourceSizeError, SourceCacheExpiredError):

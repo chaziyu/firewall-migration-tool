@@ -5,7 +5,7 @@ from __future__ import annotations
 import logging
 from time import perf_counter
 
-from flask import jsonify, request, send_file
+from flask import jsonify, request
 from werkzeug.exceptions import HTTPException, RequestEntityTooLarge
 
 from fwmigrate.application.collection.collect import CollectionService
@@ -33,6 +33,7 @@ from fwmigrate.source_reporting import (
 from fwmigrate.source_reporting.options import ExcelReportLimitError
 from fwmigrate.web_support.public_errors import safe_validation_message
 from fwmigrate.web_support.reporting import ConfigurationDecodeError, SourceSizeError, _parse_bool
+from fwmigrate.web_support.downloads import artifact_response
 from fwmigrate.web_support.request_controls import limit_export_response, live_device_access_allowed
 from fwmigrate.web_support.request_source import (
     SourceCacheExpiredError,
@@ -359,12 +360,7 @@ def register_source_routes(app, collector_registry=None) -> None:
             except BaseException:
                 output.close()
                 raise
-            response = send_file(
-                artifact.content,
-                mimetype=artifact.mimetype,
-                as_attachment=True,
-                download_name=artifact.filename,
-            )
+            response = artifact_response(artifact)
             if metrics is not None:
                 metrics.total_duration_ms = (perf_counter() - total_started) * 1000
                 _LOGGER.debug(

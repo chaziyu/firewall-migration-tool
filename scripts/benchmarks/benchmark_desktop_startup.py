@@ -92,7 +92,38 @@ def _remember_process(pid: int, known_processes: dict[int, float]) -> None:
         return
 
 
-def _tree_snapshot(root: psutil.Process, known_processes: dict[int, float]) -> tuple[int, int, float, int, int, int]:
+def _process_role(proc: psutil.Process, root_pid: int) -> str:
+    if proc.pid == root_pid:
+        return "launcher"
+    try:
+        name = proc.name().lower()
+        if name == "fwmigrate-server.exe":
+            return "backend"
+        if name == "msedgewebview2.exe":
+            kind = next((arg[7:] for arg in proc.cmdline() if arg.startswith("--type=")), "browser")
+            return {
+                "browser": "browser", "renderer": "renderer",
+                "gpu-process": "gpu", "utility": "utility",
+            }.get(kind, "other")
+    except psutil.Error:
+        pass
+    return "other"
+
+
+def _window_state(pid: int) -> str:
+    hwnd = _window_for_pid(pid)
+    if not hwnd:
+        return "hidden_or_starting"
+    user32 = ctypes.windll.user32
+    if user32.IsIconic(hwnd):
+        return "minimized"
+    return "foreground" if user32.GetForegroundWindow() == hwnd else "background"
+
+
+def _tree_snapshot(
+    root: psutil.Process, known_processes: dict[int, float],
+    details: list[dict[str, Any]] | None = None,
+) -> tuple[int, int, float, int, int, int]:
     processes: dict[int, psutil.Process] = {root.pid: root}
     try:
         for child in root.children(recursive=True):
@@ -107,7 +138,17 @@ def _tree_snapshot(root: psutil.Process, known_processes: dict[int, float]) -> t
             private += getattr(memory, "private", memory.vms)
             times = proc.cpu_times()
             cpu += times.user + times.system
-            thread_count += proc.num_threads()
+            threads = proc.num_threads()
+            thread_count += threads
+            if details is not None:
+                details.append({
+                    "pid": proc.pid,
+                    "role": _process_role(proc, root.pid),
+                    "working_set_bytes": memory.rss,
+                    "private_bytes": getattr(memory, "private", None),
+                    "cpu_seconds": times.user + times.system,
+                    "thread_count": threads,
+                })
             try:
                 io = proc.io_counters()
                 read_bytes += io.read_bytes
@@ -280,13 +321,14 @@ def run_benchmark(args: argparse.Namespace) -> dict[str, Any]:
         known_processes: dict[int, float] = {proc.pid: root.create_time()}
         peak_rss = peak_private = tree_cpu = 0.0
         latest_read_bytes = latest_write_bytes = 0
-        process_samples: list[dict[str, float | int]] = []
+        process_samples: list[dict[str, Any]] = []
         deadline = time.monotonic() + args.startup_timeout
         failure: str | None = None
         events: dict[str, dict[str, Any]] = {}
         while time.monotonic() < deadline:
             try:
-                rss, private, cpu, read_bytes, write_bytes, thread_count = _tree_snapshot(root, known_processes)
+                details = []
+                rss, private, cpu, read_bytes, write_bytes, thread_count = _tree_snapshot(root, known_processes, details)
                 peak_rss = max(peak_rss, float(rss))
                 peak_private = max(peak_private, float(private))
                 tree_cpu = max(tree_cpu, cpu)
@@ -295,6 +337,8 @@ def run_benchmark(args: argparse.Namespace) -> dict[str, Any]:
                 process_samples.append(
                     {
                         "elapsed_ms": (time.perf_counter_ns() - launch_request_perf_ns) / 1_000_000,
+                        "window_state": _window_state(root.pid),
+                        "processes": details,
                         "process_tree_working_set_bytes": rss,
                         "process_tree_private_bytes": private,
                         "process_tree_cpu_seconds": cpu,
@@ -327,7 +371,8 @@ def run_benchmark(args: argparse.Namespace) -> dict[str, Any]:
             )
             while time.monotonic() < operation_deadline:
                 try:
-                    rss, private, cpu, read_bytes, write_bytes, thread_count = _tree_snapshot(root, known_processes)
+                    details = []
+                    rss, private, cpu, read_bytes, write_bytes, thread_count = _tree_snapshot(root, known_processes, details)
                     peak_rss = max(peak_rss, float(rss))
                     peak_private = max(peak_private, float(private))
                     tree_cpu = max(tree_cpu, cpu)
@@ -336,6 +381,8 @@ def run_benchmark(args: argparse.Namespace) -> dict[str, Any]:
                     process_samples.append(
                         {
                             "elapsed_ms": (time.perf_counter_ns() - launch_request_perf_ns) / 1_000_000,
+                            "window_state": _window_state(root.pid),
+                            "processes": details,
                             "process_tree_working_set_bytes": rss,
                             "process_tree_private_bytes": private,
                             "process_tree_cpu_seconds": cpu,

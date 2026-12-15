@@ -1,23 +1,33 @@
 import { downloadBlobInBrowser } from '../browser/files'
 import type { SaveBlobResult } from '../contracts'
 import { getDesktopApi } from './bridge'
-import { blobToBase64, stageDesktopTransfer } from './transfers'
+import { blobToBase64, discardTransfer, stageDesktopTransfer, type ExportDownload } from './transfers'
 
 export async function saveBlobWithFallback(
-  blob: Blob,
+  blob: ExportDownload,
   filename: string,
 ): Promise<SaveBlobResult> {
   const api = getDesktopApi()
   if (api?.save_transfer) {
-    const transfer = await stageDesktopTransfer(blob)
-    const result = await api.save_transfer(transfer.token, filename)
-    if (result?.cancelled) return { status: 'cancelled', filename }
-    if (!result?.saved) throw new Error(result?.error || 'Could not save file')
-    return {
-      status: 'saved',
-      filename: result.filename || filename,
-      ...(result.path ? { path: result.path } : {}),
+    const transfer = 'token' in blob ? blob : await stageDesktopTransfer(blob)
+    let saved = false
+    try {
+      const result = await api.save_transfer(transfer.token, filename)
+      if (result?.cancelled) return { status: 'cancelled', filename }
+      if (!result?.saved) throw new Error(result?.error || 'Could not save file')
+      saved = true
+      return {
+        status: 'saved',
+        filename: result.filename || filename,
+        ...(result.path ? { path: result.path } : {}),
+      }
+    } finally {
+      if (!saved) await discardTransfer(transfer.token)
     }
+  }
+  if ('token' in blob) {
+    await discardTransfer(blob.token)
+    throw new Error('Desktop file save is unavailable')
   }
   if (api?.save_file || api?.download_file) {
     const contentBase64 = await blobToBase64(blob)

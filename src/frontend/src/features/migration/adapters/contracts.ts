@@ -1,3 +1,4 @@
+import type { ExportDownload } from '../../../platform/desktop/transfers'
 import type { SourceEvidence } from '../../../storage/workspaceTypes'
 
 export type UnifiedFieldRole =
@@ -72,7 +73,7 @@ export type UnifiedDownloadItem = {
   label: string
   filename: string
   primary?: boolean
-  download: () => Promise<Blob>
+  download: () => Promise<ExportDownload>
 }
 
 export type UnifiedPreparedState = {

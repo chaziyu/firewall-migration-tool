@@ -105,11 +105,17 @@ class SourceAnalysisService:
         if vendor == "fortigate":
             from fwmigrate.vendors.fortigate.where_used import search_fortigate_where_used
 
-            return search_fortigate_where_used(entry.analysis.extracted.config, query)
+            return search_fortigate_where_used(
+                entry.analysis.extracted.config, query,
+                derived_cache=self.deps.analysis_cache, cache_key=entry.cache_key,
+            )
         if vendor == "palo_alto":
             from fwmigrate.vendors.palo_alto.where_used import search_paloalto_where_used
 
-            return search_paloalto_where_used(entry.analysis.config, query)
+            return search_paloalto_where_used(
+                entry.analysis.config, query,
+                derived_cache=self.deps.analysis_cache, cache_key=entry.cache_key,
+            )
         if vendor == "cisco_asa":
             from fwmigrate.vendors.cisco_asa.where_used import search_cisco_asa_where_used
 

@@ -89,6 +89,9 @@ void NotifyNativeTask(AppState& app, const NativeTaskEvent& event) {
 
 bool ShowAndFocusMainWindow(AppState& app) {
     if (!app.hwnd || app.shutdown_started || !IsWindow(app.hwnd)) return false;
+    app.backend_tray = false;
+    KillTimer(app.hwnd, kBackendPolicyTimerId);
+    RefreshBackendPolicy(app);
     CancelWebViewBackgroundMemoryTarget(app);
     if (app.webview_ctrl) {
         app.webview_ctrl->put_IsVisible(TRUE);
@@ -142,6 +145,8 @@ void HideToTrayAndReset(AppState& app) {
     }
     ScheduleWebViewBackgroundMemoryTarget(app);
     ShowWindow(app.hwnd, SW_HIDE);
+    app.backend_tray = SetTimer(app.hwnd, kBackendPolicyTimerId, 5000, nullptr) != 0;
+    RefreshBackendPolicy(app);
 }
 
 void ShowTrayContextMenu(AppState& app) {
@@ -261,11 +266,30 @@ LRESULT CALLBACK MainWndProc(HWND hwnd, UINT msg, WPARAM wparam, LPARAM lparam) 
             break;
         case WM_SHOWWINDOW:
             if (app) {
-                if (wparam) CancelWebViewBackgroundMemoryTarget(*app);
+                if (wparam) {
+                    app->backend_tray = false;
+                    KillTimer(hwnd, kBackendPolicyTimerId);
+                    RefreshBackendPolicy(*app);
+                    CancelWebViewBackgroundMemoryTarget(*app);
+                }
                 else ScheduleWebViewBackgroundMemoryTarget(*app);
             }
             break;
+        case WM_APP_BACKEND_ACTIVITY:
+            if (app && wparam == app->backend_generation && app->backend_stdin_write) {
+                app->backend_idle = lparam != 0;
+                RefreshBackendPolicy(*app);
+                if (!app->backend_idle) {
+                    DWORD written = 0;
+                    WriteFile(app->backend_stdin_write, "R", 1, &written, nullptr);
+                }
+            }
+            return 0;
         case WM_TIMER:
+            if (app && wparam == kBackendPolicyTimerId) {
+                RefreshBackendPolicy(*app);
+                return 0;
+            }
             if (app && wparam == kWebViewMemoryPolicyTimerId) {
                 KillTimer(hwnd, kWebViewMemoryPolicyTimerId);
                 if (!IsWindowVisible(hwnd) || IsIconic(hwnd) || GetForegroundWindow() != hwnd) {
@@ -392,6 +416,8 @@ LRESULT CALLBACK MainWndProc(HWND hwnd, UINT msg, WPARAM wparam, LPARAM lparam) 
             auto* payload = reinterpret_cast<std::string*>(lparam);
             if (payload) {
                 if (app) {
+                    // A bridge call can start a worker before its first task notification.
+                    RefreshBackendPolicy(*app, true);
                     ProcessBridgeMessage(*app, *payload);
                 }
                 delete payload;
@@ -408,6 +434,7 @@ LRESULT CALLBACK MainWndProc(HWND hwnd, UINT msg, WPARAM wparam, LPARAM lparam) 
                 } else {
                     UpdateTaskbarProgress(*app);
                 }
+                RefreshBackendPolicy(*app);
                 NotifyNativeTask(*app, *event);
             }
             if (event && app && app->webview) {
@@ -521,6 +548,7 @@ LRESULT CALLBACK MainWndProc(HWND hwnd, UINT msg, WPARAM wparam, LPARAM lparam) 
                 app->backend_recovery_pending = false;
                 KillTimer(hwnd, kBackendRecoveryTimerId);
                 KillTimer(hwnd, kBackendReadinessTimerId);
+                KillTimer(hwnd, kBackendPolicyTimerId);
                 KillTimer(hwnd, kBackendHealthPollTimerId);
                 KillTimer(hwnd, kWebViewMemoryPolicyTimerId);
                 app->update_cancelled.store(true);

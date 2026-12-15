@@ -267,6 +267,59 @@
   color: color-mix(in srgb, var(--text-main) 35%, var(--text-muted));
 }
 
+.report-filter-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex-wrap: wrap;
+}
+
+.report-filter-button {
+  padding: 5px 10px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  color: var(--text-muted);
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.report-filter-button:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+}
+
+.report-filter-button:hover {
+  border-color: var(--line-strong);
+  color: var(--text-heading);
+}
+
+.report-filter-button.active {
+  border-color: var(--color-primary);
+  background: var(--color-primary-subtle);
+  color: var(--text-heading);
+}
+
+.source-report .report-table.report-static-table {
+  width: 100%;
+  table-layout: auto;
+  background: var(--surface);
+}
+
+.source-report .report-table.report-static-table tbody tr {
+  cursor: default;
+}
+
+.source-report .report-table.report-static-table th,
+.source-report .report-table.report-static-table td {
+  overflow-wrap: anywhere;
+  vertical-align: top;
+  line-height: 1.45;
+  padding: 9px 12px;
+}
+
 .report-table-wrap {
   max-width: 100%;
   overflow: auto;

@@ -1,3 +1,4 @@
+import type { ExportDownload } from '../../platform/desktop/transfers'
 import {
   apiFetch,
   assertCurrentSession,
@@ -112,7 +113,7 @@ async function postSourceBlob(
   source: SourceEvidence,
   extra: Record<string, unknown>,
   options: Parameters<typeof postBlob>[2],
-): Promise<Blob> {
+): Promise<ExportDownload> {
   const expectedEpoch = getSessionEpoch()
   const digest = getSourceDigest(source)
   if (!digest) {
@@ -264,7 +265,7 @@ export function downloadPmLookupExcel(
   vendor: SourceVendor,
   source: SourceEvidence,
   signal?: AbortSignal,
-): Promise<Blob> {
+): Promise<ExportDownload> {
   return postSourceBlob('/api/source/pm-lookup/export', vendor, source, {}, {
     signal,
     contentTypes: ['application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', 'application/octet-stream'],

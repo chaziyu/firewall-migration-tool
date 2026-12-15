@@ -1,5 +1,25 @@
 import type { DesktopTransferResult } from './contracts'
 
+export type DesktopArtifact = DesktopTransferResult & { filename: string; mimetype: string }
+export type ExportDownload = Blob | DesktopArtifact
+
+export async function discardTransfer(token: string): Promise<void> {
+  await fetch(`/_desktop_transfer/${token}`, { method: 'DELETE', credentials: 'same-origin' }).catch(() => {})
+}
+
+export async function readDesktopArtifact(response: Response, types?: readonly string[]): Promise<DesktopArtifact> {
+  const data = await response.json() as DesktopArtifact
+  if (typeof data?.token !== 'string' || !/^[A-Za-z0-9_-]{43}$/.test(data.token)) {
+    throw new Error('Invalid desktop transfer token')
+  }
+  if (!Number.isSafeInteger(data.size) || data.size <= 0 || typeof data.filename !== 'string' ||
+      !data.filename || typeof data.mimetype !== 'string' || (types && !types.includes(data.mimetype))) {
+    await discardTransfer(data.token)
+    throw new Error('Invalid desktop export metadata')
+  }
+  return data
+}
+
 export async function blobToBase64(blob: Blob): Promise<string> {
   const bytes = new Uint8Array(await blob.arrayBuffer())
   const chunks: string[] = []

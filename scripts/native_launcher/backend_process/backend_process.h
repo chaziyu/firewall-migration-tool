@@ -8,6 +8,7 @@
 namespace fwmigrate::launcher {
 
 bool ParseReadyUrl(const std::string& line, std::string& outUrl, uint16_t& outPort);
+void RefreshBackendPolicy(AppState& app, bool forceNormal = false);
 bool SpawnBackendProcess(AppState& app, bool browserMode);
 void ShutdownBackend(AppState& app);
 void StartBackendHealthProbe(AppState& app);

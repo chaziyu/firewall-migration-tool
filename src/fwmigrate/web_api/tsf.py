@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import atexit
-import io
 import threading
 
 from flask import jsonify, request, send_file
@@ -23,6 +22,7 @@ from fwmigrate.application.tsf import (
     search_tsf_file,
     smart_search_tsf,
 )
+from fwmigrate.web_support.downloads import artifact_response
 from fwmigrate.web_support.request_controls import limit_export_response
 from fwmigrate.web_support.request_source import _source_session_id
 
@@ -306,12 +306,7 @@ def register_tsf_routes(app) -> None:
                 fmt=str(payload.get("format") or "excel"),
                 customer=str(payload.get("customer") or ""),
             )
-            return send_file(
-                io.BytesIO(artifact.content),
-                as_attachment=True,
-                download_name=artifact.filename,
-                mimetype=artifact.mimetype,
-            )
+            return artifact_response(artifact)
         except (ValidationError, NotFoundError, AccessDeniedError) as exc:
             return _error_response(exc)
 
@@ -413,11 +408,6 @@ def register_tsf_routes(app) -> None:
                 fmt=str(payload.get("format") or "excel"),
                 customer=str(payload.get("customer") or ""),
             )
-            return send_file(
-                io.BytesIO(artifact.content),
-                as_attachment=True,
-                download_name=artifact.filename,
-                mimetype=artifact.mimetype,
-            )
+            return artifact_response(artifact)
         except (ValidationError, NotFoundError, AccessDeniedError) as exc:
             return _error_response(exc)

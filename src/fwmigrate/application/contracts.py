@@ -34,6 +34,7 @@ class AnalysisResult:
     evidence: dict[str, Any] | None = None
     cache_hit: bool = False
     evidence_id: str | None = None
+    cache_key: tuple[str, str] | None = None
 
 
 @dataclass(frozen=True)

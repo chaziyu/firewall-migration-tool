@@ -58,6 +58,8 @@ inline constexpr UINT WM_APP_UPDATE_PROGRESS = WM_APP + 8;
 inline constexpr UINT WM_APP_BACKEND_EXITED = WM_APP + 9;
 inline constexpr UINT WM_APP_BACKEND_HEALTH_RESULT = WM_APP + 10;
 inline constexpr UINT WM_APP_NATIVE_TASK = WM_APP + 11;
+inline constexpr UINT WM_APP_BACKEND_ACTIVITY = WM_APP + 13;
+inline constexpr UINT_PTR kBackendPolicyTimerId = 41005;
 inline constexpr UINT WM_APP_WEBVIEW_PROFILE_EXIT = WM_APP + 12;
 
 inline constexpr DWORD kWebViewShutdownWaitMs = 10'000;
@@ -102,6 +104,13 @@ struct AppState {
     bool backend_recovery_notice = false;
 
     HANDLE job_object = nullptr;
+    bool backend_idle = false;
+    bool backend_tray = false;
+    bool backend_eco = false;
+    bool backend_low_memory = false;
+    bool backend_power_supported = true;
+    bool backend_memory_supported = true;
+    ULONGLONG backend_idle_since = 0;
     HANDLE backend_process = nullptr;
     HANDLE render_ready_event = nullptr;
     HANDLE backend_stdin_write = nullptr;

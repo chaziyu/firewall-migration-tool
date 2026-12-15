@@ -133,6 +133,9 @@ class ReferenceIndex:
     duplicates: list[DuplicateObject] = dataclass_field(
         default_factory=list
     )
+    duplicate_keys: set[tuple[ReferenceKind, str, str]] = dataclass_field(
+        default_factory=set
+    )
 
     def add(
         self,
@@ -153,13 +156,9 @@ class ReferenceIndex:
         )
 
         if key in bucket:
-            self.duplicates.append(
-                DuplicateObject(
-                    kind=kind,
-                    vdom=vdom,
-                    name=name,
-                )
-            )
+            duplicate_key = (kind, vdom, name)
+            self.duplicates.append(DuplicateObject(kind=kind, vdom=vdom, name=name))
+            self.duplicate_keys.add(duplicate_key)
             return
 
         bucket[key] = target

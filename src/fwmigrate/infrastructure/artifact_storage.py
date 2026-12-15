@@ -66,6 +66,7 @@ class BoundedArtifactFile(io.BufferedIOBase):
         self._budget = budget
         self._reservation = budget.max_artifact_bytes
         self._spool = None
+        self._sealed = False
         self._reserved = False
         budget.reserve(self._reservation)
         self._reserved = True
@@ -77,8 +78,17 @@ class BoundedArtifactFile(io.BufferedIOBase):
             self._reserved = False
             raise
 
+    def seal_for_transfer(self) -> int:
+        """Finish generation once, retaining the spool reservation until close."""
+        if not self.writable():
+            raise ValueError("Artifact is closed or already registered")
+        size = self.seek(0, io.SEEK_END)
+        self.seek(0)
+        self._sealed = True
+        return size
+
     def writable(self) -> bool:
-        return not self.closed
+        return not self.closed and not self._sealed
 
     def readable(self) -> bool:
         return not self.closed
@@ -89,6 +99,8 @@ class BoundedArtifactFile(io.BufferedIOBase):
     def write(self, data: bytes | bytearray | memoryview) -> int:
         if self.closed:
             raise ValueError("I/O operation on closed artifact")
+        if self._sealed:
+            raise io.UnsupportedOperation("Artifact is sealed for transfer")
         start = self._spool.tell()
         end = start + len(data)
         if end > self._budget.max_artifact_bytes:
@@ -110,6 +122,8 @@ class BoundedArtifactFile(io.BufferedIOBase):
         return self._spool.tell()
 
     def truncate(self, size: int | None = None) -> int:
+        if self._sealed:
+            raise io.UnsupportedOperation("Artifact is sealed for transfer")
         target = self._spool.tell() if size is None else size
         if target > self._budget.max_artifact_bytes:
             raise ArtifactSizeLimitError("Export exceeds the artifact size limit")
@@ -122,6 +136,8 @@ class BoundedArtifactFile(io.BufferedIOBase):
             self._spool.flush()
 
     def fileno(self) -> int:
+        if self._sealed:
+            raise io.UnsupportedOperation("Artifact is sealed for transfer")
         return self._spool.fileno()
 
     def close(self) -> None:

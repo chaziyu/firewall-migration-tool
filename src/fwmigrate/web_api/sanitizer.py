@@ -8,7 +8,6 @@ from flask import jsonify, request
 from werkzeug.exceptions import HTTPException
 
 from fwmigrate.application.errors import SourceDecodeError, SourceLimitError
-from fwmigrate.application.sanitizer import SanitizerService
 from fwmigrate.web_support.public_errors import safe_validation_message
 from fwmigrate.web_support.reporting import ConfigurationDecodeError, SourceSizeError, _parse_bool
 from fwmigrate.web_support.request_source import (
@@ -33,6 +32,9 @@ def register_sanitizer_routes(app) -> None:
 
     @app.route("/api/source/sanitize", methods=["POST"])
     def source_sanitize():
+        # Keep the anonymizer and extraction models off the app startup path.
+        from fwmigrate.application.sanitizer import SanitizerService
+
         svc = SanitizerService(build_app_dependencies(use_cache=True))
         try:
             uploaded = request.files.get("file")

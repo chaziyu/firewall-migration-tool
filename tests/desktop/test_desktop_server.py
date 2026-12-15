@@ -116,3 +116,47 @@ def test_waitress_thread_count_is_bounded(monkeypatch, threads: str) -> None:
 
     with pytest.raises(ValueError, match="FWMIGRATE_DESKTOP_HTTP_THREADS"):
         desktop_server._bind_local_server(_ok_application, 0)
+
+
+def test_desktop_activity_waits_for_restore_and_tracks_stream(capsys, monkeypatch) -> None:
+    def stream(environ, start_response):
+        assert activity.resumed.is_set()
+        yield b"data"
+
+    activity = desktop_server._DesktopActivity(stream)
+    activity.last_work -= 31
+    activity.poll()
+    activity.poll()
+    assert capsys.readouterr().out == "DESKTOP IDLE\n"
+    response = activity({}, None)
+    def acknowledge(timeout):
+        assert timeout > 0
+        activity.resumed.set()
+        return True
+
+    monkeypatch.setattr(activity.resumed, "wait", acknowledge)
+    assert next(response) == b"data"
+    assert capsys.readouterr().out == "DESKTOP BUSY\n"
+    activity.last_work -= 31
+    activity.poll()
+    assert not activity.idle
+    response.close()
+    assert activity.active == 0
+
+
+def test_desktop_activity_excludes_health_probe_and_tracks_tsf_worker(capsys) -> None:
+    activity = desktop_server._DesktopActivity(_ok_application)
+    done = threading.Event()
+    worker = threading.Thread(target=done.wait, name="tsf-extract-test")
+    worker.start()
+    try:
+        activity.last_work -= 31
+        activity.poll()
+        assert not activity.idle
+    finally:
+        done.set()
+        worker.join()
+    activity.last_work -= 31
+    activity.poll()
+    assert activity({"PATH_INFO": "/api/capabilities", "REQUEST_METHOD": "GET"}, lambda *_: None) == [b"ok"]
+    assert capsys.readouterr().out == "DESKTOP IDLE\n"

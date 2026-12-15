@@ -74,6 +74,24 @@ def test_process_tree_snapshot_includes_thread_count() -> None:
         def create_time():
             return 1.0
 
-    snapshot = benchmark._tree_snapshot(FakeProcess(), {})
+    details = []
+    snapshot = benchmark._tree_snapshot(FakeProcess(), {}, details)
+    assert details == [{
+        "pid": 7, "role": "launcher", "working_set_bytes": 100, "private_bytes": 80,
+        "cpu_seconds": 0.75, "thread_count": 4,
+    }]
 
     assert snapshot == (100, 80, 0.75, 10, 20, 4)
+
+
+def test_process_roles_do_not_record_command_line_data() -> None:
+    child = SimpleNamespace(pid=8, name=lambda: "fwmigrate-server.exe")
+    assert benchmark._process_role(child, 7) == "backend"
+    child.name = lambda: "msedgewebview2.exe"
+    for args, expected in [
+        ([], "browser"), (["--type=renderer"], "renderer"),
+        (["--type=gpu-process"], "gpu"), (["--type=utility"], "utility"),
+        (["--type=unknown"], "other"),
+    ]:
+        child.cmdline = lambda args=args: ["--private-data=fixture", *args]
+        assert benchmark._process_role(child, 7) == expected

@@ -2,6 +2,7 @@ import { useCallback, useRef, useState } from 'react'
 import { updatePreferences } from '../../../storage/preferencesStore'
 import { useUserPreferences } from '../../../storage/useUserPreferences'
 import { saveBlobWithFallback } from '../../../platform/desktop/files'
+import { discardTransfer } from '../../../platform/desktop/transfers'
 import { downloadSourceWorkbook } from '../sourceApi'
 import type { SourcePreviewData, SourceVendor } from '../types'
 
@@ -48,7 +49,10 @@ export function useWorkbookExport(params: {
     setExportError(null)
     try {
       const blob = await downloadSourceWorkbook(vendor, preview.source_evidence, excelProfile, controller.signal)
-      if (!current()) return
+      if (!current()) {
+        if ('token' in blob) await discardTransfer(blob.token)
+        return
+      }
       const rawSource = String(preview.source_evidence.source_name || file?.name || '')
       const stem = rawSource
         .replace(/^.*[\\/]/, '')
