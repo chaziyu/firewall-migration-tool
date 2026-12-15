@@ -26,7 +26,7 @@ def test_native_module_list_is_derived_from_build_manifest():
         ".".join((*sources[0].parent.relative_to(ROOT / "src").parts, name))
         for name, sources in _EXTENSIONS
     ]
-    assert len(expected) == 6
+    assert len(expected) == 7
     assert native_extension_modules() == tuple(expected)
 
 
