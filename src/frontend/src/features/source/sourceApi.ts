@@ -48,9 +48,11 @@ import type {
 export { loadMigrationPairs } from '../migration/pairApi'
 
 const sourceEvidenceIds = new WeakMap<object, number>()
+const sourceEvidenceKeys = new WeakMap<object, string>()
 let nextSourceEvidenceId = 1
 
-export function getEvidenceIdentity(evidence: SourceEvidence | null | undefined, digest?: string | null): string {
+export function getEvidenceIdentity(evidence: SourceEvidence | null | undefined, digest?: string | null, evidenceId?: string | null): string {
+  if (digest && evidenceId) return `${digest}:${evidenceId}`
   if (digest) return digest
   if (!evidence || typeof evidence !== 'object') return ''
   let id = sourceEvidenceIds.get(evidence)
@@ -64,6 +66,9 @@ export function getEvidenceIdentity(evidence: SourceEvidence | null | undefined,
 function rememberReturnedDigest(source: SourceEvidence | null | undefined, result: unknown): void {
   if (result && typeof result === 'object' && 'source_digest' in result && typeof result.source_digest === 'string') {
     rememberSourceDigest(source, result.source_digest)
+    if (source && 'evidence_id' in result && typeof result.evidence_id === 'string') {
+      sourceEvidenceKeys.set(source, result.evidence_id)
+    }
   }
 }
 
@@ -72,7 +77,7 @@ async function postSourceJson<T>(
   vendor: SourceVendor,
   source: SourceEvidence,
   extra: Record<string, unknown> = {},
-  options: { signal?: AbortSignal } = {},
+  options: { signal?: AbortSignal; evidenceId?: string | null } = {},
 ): Promise<T> {
   const expectedEpoch = getSessionEpoch()
   const digest = getSourceDigest(source)
@@ -82,11 +87,13 @@ async function postSourceJson<T>(
     rememberReturnedDigest(source, result)
     return result
   }
-  const dedupeKey = JSON.stringify([expectedEpoch, vendor, digest, source.source_name ?? null, extra])
+  const evidenceId = options.evidenceId ?? sourceEvidenceKeys.get(source)
+  const dedupeKey = JSON.stringify([expectedEpoch, vendor, digest, evidenceId ?? null, source.source_name ?? null, extra])
   try {
     const result = await postJsonDeduplicated<T>(path, {
       source_vendor: vendor,
       source_digest: digest,
+      ...(evidenceId ? { evidence_id: evidenceId } : {}),
       ...(source.source_name ? { source_name: source.source_name } : {}),
       ...extra,
     }, dedupeKey, options.signal)
@@ -117,6 +124,7 @@ async function postSourceBlob(
 ): Promise<ExportDownload> {
   const expectedEpoch = getSessionEpoch()
   const digest = getSourceDigest(source)
+  const evidenceId = sourceEvidenceKeys.get(source)
   if (!digest) {
     const blob = await postBlob(path, { source_vendor: vendor, source, ...extra }, options)
     assertCurrentSession(expectedEpoch)
@@ -126,6 +134,7 @@ async function postSourceBlob(
     const blob = await postBlob(path, {
       source_vendor: vendor,
       source_digest: digest,
+      ...(evidenceId ? { evidence_id: evidenceId } : {}),
       ...(source.source_name ? { source_name: source.source_name } : {}),
       ...extra,
     }, options)
@@ -168,19 +177,21 @@ export function previewSource(file: File, vendor: SourceVendor) {
   formData.append('source_vendor', vendor)
   formData.append('defer_details', 'true')
   return postForm<SourcePreviewData>('/api/preview', formData).then((result) => {
-    rememberSourceDigest(result.source_evidence, result.source_digest)
+    rememberReturnedDigest(result.source_evidence, result)
     return result
   })
 }
 
-export async function fetchPreviewSection(vendor: SourceVendor, source: SourceEvidence, section: string, options?: { signal?: AbortSignal; prefetch?: boolean }) {
+export async function fetchPreviewSection(vendor: SourceVendor, source: SourceEvidence, section: string, options?: { signal?: AbortSignal; prefetch?: boolean; evidenceId?: string | null }) {
   if (options?.prefetch) {
     const digest = getSourceDigest(source)
     if (!digest) throw new Error('Speculative request skipped: no cached source digest')
     const expectedEpoch = getSessionEpoch()
+    const evidenceId = options.evidenceId ?? sourceEvidenceKeys.get(source)
     const result = await postJson<{ rows: Record<string, unknown>[] }>('/api/preview/section', {
       source_vendor: vendor,
       source_digest: digest,
+      ...(evidenceId ? { evidence_id: evidenceId } : {}),
       ...(source.source_name ? { source_name: source.source_name } : {}),
       section,
       prefetch: true,
@@ -236,8 +247,8 @@ export function importCollectionSnapshot(file: File) {
     preview: SourcePreviewData
     collection: { status: string; warnings: string[] }
   }>('/api/collection/snapshot/import', formData).then((result) => {
-    rememberSourceDigest(result.snapshot, result.preview?.source_digest)
-    rememberSourceDigest(result.preview?.source_evidence, result.preview?.source_digest)
+    rememberReturnedDigest(result.snapshot, result.preview)
+    rememberReturnedDigest(result.preview?.source_evidence, result.preview)
     return result
   })
 }
