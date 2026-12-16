@@ -14,7 +14,6 @@ export type ToolRunnerTemplateProps = {
   error?: string | null
   emptyState?: ReactNode
   hideEmptyResult?: boolean
-  layout?: 'stacked' | 'split'
   className?: string
 }
 
@@ -29,7 +28,6 @@ export function ToolRunnerTemplate({
   error = null,
   emptyState,
   hideEmptyResult = false,
-  layout = 'stacked',
   className = '',
 }: ToolRunnerTemplateProps) {
   const showResultSurface = !hideEmptyResult || loading || Boolean(error) || Boolean(resultPanel) || Boolean(emptyState)
@@ -44,7 +42,7 @@ export function ToolRunnerTemplate({
         {actions && <div className={styles.actions}>{actions}</div>}
       </header>
 
-      <div className={[styles.body, layout === 'split' ? styles.split : ''].filter(Boolean).join(' ')}>
+      <div className={styles.body}>
         <div className={styles.surface}>{inputPanel}</div>
 
         {showResultSurface && (

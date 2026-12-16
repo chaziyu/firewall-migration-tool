@@ -2,9 +2,9 @@ import { useMemo, useState } from 'react'
 import { AlertBox } from '../../components/common/AlertBox'
 import { Button } from '../../components/common/Button'
 import { DataTable, type DataTableColumn } from '../../components/common/DataTable'
-import { ErrorBanner } from '../../components/common/ErrorBanner'
+import { FormGrid } from '../../components/common/FormGrid'
 import { Toast } from '../../components/common/Toast'
-import { TabBar } from '../../components/templates/TabBar'
+import { MetricGrid, TabBar, ToolRunnerTemplate } from '../../components/templates'
 import type { SourceEvidence } from '../../storage/workspaceTypes'
 import { saveBlobWithFallback } from '../../platform/desktop/files'
 import { FileUpload } from '../source/FileUpload'
@@ -135,23 +135,8 @@ export function ConfigurationSanitizerPanel({
     return rows
   }, [result])
 
-  return (
-    <section id="sanitize-config-panel" className="source-configuration fw-landing-panel fw-sanitizer-panel" aria-label="Configuration Sanitizer">
-      <div className="fw-sanitizer-head">
-        <div className="fw-landing-header">
-          <div className="fw-landing-eyebrow">Mode 4 · Sanitize Config</div>
-          <h2 className="fw-landing-title">Sanitize firewall configurations</h2>
-          <p className="fw-landing-desc">
-            In-memory Mode 1 (Secrets Only) or Mode 2 (Full Anonymization) export for FortiGate (.conf / .cfg / .txt) and Palo Alto (.xml).
-          </p>
-        </div>
-        {onBack && (
-          <Button type="button" variant="secondary" className="button-compact" onClick={onBack}>
-            ← Back to upload
-          </Button>
-        )}
-      </div>
-
+  const inputPanel = (
+    <div className="fw-sanitizer-panel">
       {hasLoaded && (
         <div className="fw-sanitizer-source-toggle" role="radiogroup" aria-label="Configuration source">
           <label className="fw-sanitizer-radio">
@@ -228,112 +213,103 @@ export function ConfigurationSanitizerPanel({
               <span>Redact comments &amp; descriptions</span>
             </label>
           </div>
-          <div className="fw-sanitizer-keywords">
-            <label htmlFor="fw-sanitizer-kw">Custom customer / site keywords (comma-separated)</label>
-            <input
-              id="fw-sanitizer-kw"
-              type="text"
-              placeholder="e.g. Acme, Contoso, KL-HQ"
-              value={customKeywords}
-              onChange={(e) => setCustomKeywords(e.target.value)}
-            />
-          </div>
+          <FormGrid>
+            <label htmlFor="fw-sanitizer-kw">
+              Custom customer / site keywords (comma-separated)
+              <input
+                id="fw-sanitizer-kw"
+                type="text"
+                placeholder="e.g. Acme, Contoso, KL-HQ"
+                value={customKeywords}
+                onChange={(e) => setCustomKeywords(e.target.value)}
+              />
+            </label>
+          </FormGrid>
         </div>
       )}
 
       <div className="fw-sanitizer-actions">
-        <Button
-          type="button"
-          variant="primary"
-          disabled={loading || (effectiveSourceChoice === 'upload' && !uploadFile)}
-          onClick={() => void handleRun()}
-        >
-          {loading ? 'Sanitizing…' : 'Sanitize Configuration'}
-        </Button>
         {effectiveSourceChoice === 'loaded' && (
           <p className="fw-sanitizer-note">
             Loaded configurations already have upload-time secret redaction applied; Mode 1 ensures PEM/SNMP export parity and Mode 2 anonymizes identifiers and IPs.
           </p>
         )}
+        <Button
+          type="button"
+          variant="primary"
+          size="compact"
+          disabled={loading || (effectiveSourceChoice === 'upload' && !uploadFile)}
+          onClick={() => void handleRun()}
+        >
+          {loading ? 'Sanitizing…' : 'Sanitize Configuration'}
+        </Button>
+      </div>
+    </div>
+  )
+
+  const resultPanel = result ? (
+    <div className="fw-sanitizer-panel" aria-label="Sanitization results">
+      <AlertBox
+        tone={result.parser_valid && result.warnings.length === 0 ? 'success' : 'warn'}
+        title={
+          result.parser_valid && result.warnings.length === 0
+            ? `Sanitization Complete — ${result.vendor === 'palo_alto' ? 'Palo Alto PAN-OS' : 'FortiGate'} (${result.mode === 'full_anonymize' ? 'Mode 2 · Full Anonymization' : 'Mode 1 · Secrets Only'})`
+            : 'Sanitization Complete with Warnings'
+        }
+      >
+        <p style={{ margin: '4px 0 0' }}>
+          {result.warnings.length > 0
+            ? result.warnings.join(' ')
+            : 'Post-sanitization leak scan clean and parser structure verified.'}
+        </p>
+      </AlertBox>
+
+      <MetricGrid
+        items={[
+          { id: 'secrets', label: 'Secrets Redacted', value: result.counts.secrets.toLocaleString() },
+          { id: 'certs', label: 'Certs / Keys', value: result.counts.certificates.toLocaleString() },
+          { id: 'ips', label: 'Public IPs Mapped', value: result.counts.public_ips.toLocaleString() },
+          {
+            id: 'hosts',
+            label: 'Hostnames / Domains',
+            value: (result.counts.hostnames + result.counts.domains + result.counts.serials).toLocaleString(),
+          },
+          {
+            id: 'comments',
+            label: 'Comments / Keywords',
+            value: (result.counts.comments + result.counts.keywords).toLocaleString(),
+          },
+        ]}
+      />
+
+      <div className="fw-sanitizer-actions">
+        <Button type="button" variant="primary" size="compact" onClick={() => void handleDownloadConfig()}>
+          Export Sanitized Config
+        </Button>
+        {mapRows.length > 0 && (
+          <Button type="button" variant="secondary" size="compact" onClick={() => void handleDownloadMapJson()}>
+            Download Redaction Map
+          </Button>
+        )}
+        {onOpenSanitized && (
+          <Button type="button" variant="secondary" size="compact" onClick={handleOpenInInspector}>
+            Open in Inspector
+          </Button>
+        )}
       </div>
 
-      {error && <ErrorBanner message={error} />}
-      {downloadStatus && <Toast message={downloadStatus} onDismiss={() => setDownloadStatus('')} />}
+      <TabBar
+        ariaLabel="Sanitizer output view"
+        activeId={activeTab}
+        onChange={(id) => setActiveTab(id as OutputTab)}
+        tabs={[
+          { id: 'diff', label: 'Diff Preview' },
+          { id: 'sanitized', label: 'Sanitized Preview' },
+          { id: 'mapping', label: `Redaction Map (${mapRows.length.toLocaleString()})` },
+        ]}
+      />
 
-      {result && (
-        <section className="fw-card" aria-label="Sanitization results">
-          <AlertBox
-            tone={result.parser_valid && result.warnings.length === 0 ? 'success' : 'warn'}
-            title={
-              result.parser_valid && result.warnings.length === 0
-                ? `Sanitization Complete — ${result.vendor === 'palo_alto' ? 'Palo Alto PAN-OS' : 'FortiGate'} (${result.mode === 'full_anonymize' ? 'Mode 2 · Full Anonymization' : 'Mode 1 · Secrets Only'})`
-                : 'Sanitization Complete with Warnings'
-            }
-          >
-            <p style={{ margin: '4px 0 0' }}>
-              {result.warnings.length > 0
-                ? result.warnings.join(' ')
-                : 'Post-sanitization leak scan clean and parser structure verified.'}
-            </p>
-          </AlertBox>
-
-          <div className="fw-sanitizer-metrics" style={{ marginTop: 12 }}>
-            <div className="fw-sanitizer-metric">
-              <span className="fw-sanitizer-metric-label">Secrets Redacted</span>
-              <span className="fw-sanitizer-metric-value">{result.counts.secrets.toLocaleString()}</span>
-            </div>
-            <div className="fw-sanitizer-metric">
-              <span className="fw-sanitizer-metric-label">Certs / Keys</span>
-              <span className="fw-sanitizer-metric-value">{result.counts.certificates.toLocaleString()}</span>
-            </div>
-            <div className="fw-sanitizer-metric">
-              <span className="fw-sanitizer-metric-label">Public IPs Mapped</span>
-              <span className="fw-sanitizer-metric-value">{result.counts.public_ips.toLocaleString()}</span>
-            </div>
-            <div className="fw-sanitizer-metric">
-              <span className="fw-sanitizer-metric-label">Hostnames / Domains</span>
-              <span className="fw-sanitizer-metric-value">
-                {(result.counts.hostnames + result.counts.domains + result.counts.serials).toLocaleString()}
-              </span>
-            </div>
-            <div className="fw-sanitizer-metric">
-              <span className="fw-sanitizer-metric-label">Comments / Keywords</span>
-              <span className="fw-sanitizer-metric-value">
-                {(result.counts.comments + result.counts.keywords).toLocaleString()}
-              </span>
-            </div>
-          </div>
-
-          <div className="fw-sanitizer-actions" style={{ marginTop: 12 }}>
-            <Button type="button" variant="primary" onClick={() => void handleDownloadConfig()}>
-              Export Sanitized Config
-            </Button>
-            {mapRows.length > 0 && (
-              <Button type="button" variant="secondary" onClick={() => void handleDownloadMapJson()}>
-                Download Redaction Map
-              </Button>
-            )}
-            {onOpenSanitized && (
-              <Button type="button" variant="secondary" onClick={handleOpenInInspector}>
-                Open in Inspector
-              </Button>
-            )}
-          </div>
-
-          <div style={{ marginTop: 14 }}>
-            <TabBar
-              ariaLabel="Sanitizer output view"
-              activeId={activeTab}
-              onChange={(id) => setActiveTab(id as OutputTab)}
-              tabs={[
-                { id: 'diff', label: 'Diff Preview' },
-                { id: 'sanitized', label: 'Sanitized Preview' },
-                { id: 'mapping', label: `Redaction Map (${mapRows.length.toLocaleString()})` },
-              ]}
-            />
-          </div>
-
-          <div style={{ marginTop: 10 }}>
+      <div>
             {activeTab === 'diff' ? (
               result.diff_lines.length === 0 ? (
                 <p className="fw-sanitizer-note">No differences detected (no matching items to redact).</p>
@@ -394,9 +370,28 @@ export function ConfigurationSanitizerPanel({
                 />
               </>
             )}
-          </div>
-        </section>
-      )}
+      </div>
+    </div>
+  ) : undefined
+
+  return (
+    <section id="sanitize-config-panel" className="source-configuration fw-landing-panel fw-sanitizer-panel" aria-label="Configuration Sanitizer">
+      {downloadStatus && <Toast message={downloadStatus} onDismiss={() => setDownloadStatus('')} />}
+      <ToolRunnerTemplate
+        title="Sanitize firewall configurations"
+        description="In-memory Mode 1 (Secrets Only) or Mode 2 (Full Anonymization) export for FortiGate (.conf / .cfg / .txt) and Palo Alto (.xml)."
+        actions={onBack ? (
+          <Button type="button" variant="secondary" size="compact" onClick={onBack}>
+            ← Back to upload
+          </Button>
+        ) : undefined}
+        inputPanel={inputPanel}
+        resultPanel={resultPanel}
+        loading={loading}
+        loadingLabel="Sanitizing…"
+        error={error}
+        hideEmptyResult
+      />
     </section>
   )
 }

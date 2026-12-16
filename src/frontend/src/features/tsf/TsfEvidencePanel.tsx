@@ -116,7 +116,7 @@ export function TsfEvidencePanel({
 
   return (
     <div className="tsf-subpanel">
-      <section className="fw-card" aria-label="Evidence and TAC Bundle">
+      <section className="tsf-section" aria-label="Evidence and TAC Bundle">
         <div className="fw-sim-header">
           <div>
             <h3 className="fw-sim-title">Evidence &amp; TAC Bundle</h3>
@@ -142,7 +142,7 @@ export function TsfEvidencePanel({
 
       {subTab === 'events' ? (
         <>
-          <section className="fw-card">
+          <section className="tsf-section">
             <form className="tsf-form-row" onSubmit={(e) => void handleSearch(e)}>
               <label className="tsf-field">
                 <span>File path contains</span>
@@ -161,7 +161,7 @@ export function TsfEvidencePanel({
           </section>
 
           {result && (
-            <section className="fw-card">
+            <section className="tsf-section">
               <p className="tsf-muted-note">
                 Keyword-selected sample only; level hints are text matches, not verified vendor severity. Timestamps have no inferred timezone.
               </p>

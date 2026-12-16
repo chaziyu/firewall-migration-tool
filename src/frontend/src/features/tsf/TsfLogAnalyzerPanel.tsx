@@ -3,6 +3,7 @@ import { AlertBox } from '../../components/common/AlertBox'
 import { Button } from '../../components/common/Button'
 import { DataTable, type DataTableColumn } from '../../components/common/DataTable'
 import { ErrorBanner } from '../../components/common/ErrorBanner'
+import { MetricGrid } from '../../components/templates/MetricGrid'
 import { Toast } from '../../components/common/Toast'
 import { TabBar } from '../../components/templates/TabBar'
 import { downloadCsvRows } from '../report/presentation/columns'
@@ -88,7 +89,7 @@ export function TsfLogAnalyzerPanel({ sessionId }: { sessionId: string }) {
 
   return (
     <div className="tsf-subpanel">
-      <section className="fw-card" aria-label="Diagnostic log workspace">
+      <section className="tsf-section" aria-label="Diagnostic log workspace">
         <div className="fw-sim-header">
           <div>
             <h3 className="fw-sim-title">Diagnostic Log Analyzer &amp; Connection Visualization</h3>
@@ -148,21 +149,15 @@ export function TsfLogAnalyzerPanel({ sessionId }: { sessionId: string }) {
             </AlertBox>
           )}
 
-          <section className="fw-card">
-            <div className="tsf-metric-strip">
-              <div className="tsf-metric-box">
-                <span>Parsed lines</span>
-                <strong>{analysis.total_rows.toLocaleString()}</strong>
-              </div>
-              <div className="tsf-metric-box">
-                <span>Source files</span>
-                <strong>{analysis.source_files.length.toLocaleString()}</strong>
-              </div>
-              <div className="tsf-metric-box">
-                <span>Categories</span>
-                <strong>{analysis.categories.length.toLocaleString()}</strong>
-              </div>
-            </div>
+          <section className="tsf-section">
+            <MetricGrid
+              columns={3}
+              items={[
+                { id: 'rows', label: 'Parsed lines', value: analysis.total_rows.toLocaleString() },
+                { id: 'files', label: 'Source files', value: analysis.source_files.length.toLocaleString() },
+                { id: 'categories', label: 'Categories', value: analysis.categories.length.toLocaleString() },
+              ]}
+            />
 
             <div className="tsf-filter-toolbar">
               <div className="tsf-pill-group" role="group" aria-label="Filter categories">
@@ -459,7 +454,7 @@ export function TsfLogAnalyzerPanel({ sessionId }: { sessionId: string }) {
             </div>
           </section>
 
-          <section className="fw-card" aria-label="Export diagnostic report">
+          <section className="tsf-section" aria-label="Export diagnostic report">
             <h4 className="tsf-card-subtitle">Diagnostic Report Export</h4>
             <div className="tsf-form-row">
               <label className="tsf-field tsf-field-grow">

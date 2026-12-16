@@ -29,24 +29,23 @@
 
 .fw-sanitizer-modes {
   display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  gap: 10px;
+  grid-template-columns: repeat(auto-fit, minmax(min(280px, 100%), 1fr));
+  gap: 8px;
 }
 
 .fw-sanitizer-mode-card {
   text-align: left;
-  padding: 12px 14px;
+  padding: 8px 12px;
   border: 1px solid var(--line);
-  border-radius: 9px;
-  background: var(--surface);
+  border-radius: var(--radius-sm);
+  background: transparent;
   cursor: pointer;
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: 2px;
   transition:
     border-color var(--duration-fast) var(--ease-standard),
-    background-color var(--duration-fast) var(--ease-standard),
-    box-shadow var(--duration-fast) var(--ease-standard);
+    background-color var(--duration-fast) var(--ease-standard);
 }
 
 .fw-sanitizer-mode-card:hover {
@@ -57,7 +56,6 @@
 .fw-sanitizer-mode-card.active {
   border-color: var(--color-primary);
   background: var(--color-primary-subtle);
-  box-shadow: inset 3px 0 0 var(--color-primary);
 }
 
 .fw-sanitizer-mode-card strong {

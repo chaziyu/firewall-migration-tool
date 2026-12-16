@@ -3,6 +3,7 @@ import { AlertBox } from '../../components/common/AlertBox'
 import { Button } from '../../components/common/Button'
 import { DataTable, type DataTableColumn } from '../../components/common/DataTable'
 import { ErrorBanner } from '../../components/common/ErrorBanner'
+import { MetricGrid } from '../../components/templates/MetricGrid'
 import { TabBar } from '../../components/templates/TabBar'
 import { downloadCsvRows } from '../report/presentation/columns'
 import { runTsfSmartSearch } from './tsfApi'
@@ -103,7 +104,7 @@ export function TsfSmartSearchPanel({
 
   return (
     <div className="tsf-subpanel">
-      <section className="fw-card" aria-label="TSF Smart Search">
+      <section className="tsf-section" aria-label="TSF Smart Search">
         <div className="fw-sim-header">
           <div>
             <h3 className="fw-sim-title">TSF Smart Search</h3>
@@ -189,21 +190,15 @@ export function TsfSmartSearchPanel({
       {error && <ErrorBanner message={error} />}
 
       {result && (
-        <section className="fw-card" aria-label="Smart Search results">
-          <div className="tsf-metric-strip">
-            <div className="tsf-metric-box">
-              <span>Returned matches</span>
-              <strong>{result.matches.length.toLocaleString()}</strong>
-            </div>
-            <div className="tsf-metric-box">
-              <span>Matching files</span>
-              <strong>{files.length.toLocaleString()}</strong>
-            </div>
-            <div className="tsf-metric-box">
-              <span>Files scanned</span>
-              <strong>{result.stats.files.toLocaleString()}</strong>
-            </div>
-          </div>
+        <section className="tsf-section" aria-label="Smart Search results">
+          <MetricGrid
+            columns={3}
+            items={[
+              { id: 'matches', label: 'Returned matches', value: result.matches.length.toLocaleString() },
+              { id: 'files', label: 'Matching files', value: files.length.toLocaleString() },
+              { id: 'scanned', label: 'Files scanned', value: result.stats.files.toLocaleString() },
+            ]}
+          />
           <p className="tsf-muted-note" style={{ marginTop: 8 }}>
             {(result.stats.bytes / 1048576).toFixed(1)} MiB scanned · {result.stats.skipped} files skipped · {result.stats.long_lines} oversized lines skipped.
           </p>

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Button } from '../../components/common/Button'
 import { DataTable, type DataTableColumn } from '../../components/common/DataTable'
 import { ErrorBanner } from '../../components/common/ErrorBanner'
+import { MetricGrid } from '../../components/templates/MetricGrid'
 import { LoadingState } from '../../components/common/LoadingState'
 import { Toast } from '../../components/common/Toast'
 import { saveBlobWithFallback } from '../../platform/desktop/files'
@@ -158,7 +159,7 @@ export function TsfHealthPanel({
 
   return (
     <div className="tsf-subpanel">
-      <section className="fw-card" aria-label="TSF Health Check">
+      <section className="tsf-section" aria-label="TSF Health Check">
         <div className="fw-sim-header">
           <div>
             <h3 className="fw-sim-title">TSF Health Check</h3>
@@ -176,20 +177,14 @@ export function TsfHealthPanel({
 
         {data && (
           <>
-            <div className="tsf-metric-strip">
-              <div className="tsf-metric-box">
-                <span>Files inspected</span>
-                <strong>{data.scanned.toLocaleString()}</strong>
-              </div>
-              <div className="tsf-metric-box">
-                <span>Review findings</span>
-                <strong>{findingsCount.toLocaleString()}</strong>
-              </div>
-              <div className="tsf-metric-box">
-                <span>Unknown metrics</span>
-                <strong>{unknownCount.toLocaleString()}</strong>
-              </div>
-            </div>
+            <MetricGrid
+              columns={3}
+              items={[
+                { id: 'scanned', label: 'Files inspected', value: data.scanned.toLocaleString() },
+                { id: 'findings', label: 'Review findings', value: findingsCount.toLocaleString() },
+                { id: 'unknown', label: 'Unknown metrics', value: unknownCount.toLocaleString() },
+              ]}
+            />
             <p className="tsf-muted-note" style={{ marginTop: 8 }}>
               {data.skipped} candidate files skipped. Thresholds are application heuristics, not vendor fault diagnoses. CPU readings are snapshots.
             </p>
@@ -200,7 +195,7 @@ export function TsfHealthPanel({
       {(diskBars.length > 0 || dpCpuBars.length > 0) && (
         <div className="tsf-chart-grid">
           {diskBars.length > 0 && (
-            <section className="fw-card">
+            <section className="tsf-section">
               <h4 className="tsf-card-subtitle">Disk utilization</h4>
               <div className="tsf-bar-list">
                 {diskBars.map((b) => (
@@ -219,7 +214,7 @@ export function TsfHealthPanel({
             </section>
           )}
           {dpCpuBars.length > 0 && (
-            <section className="fw-card">
+            <section className="tsf-section">
               <h4 className="tsf-card-subtitle">Dataplane CPU by group</h4>
               <div className="tsf-bar-list">
                 {dpCpuBars.map((b) => (
@@ -245,7 +240,7 @@ export function TsfHealthPanel({
       )}
 
       {data && (
-        <section className="fw-card" aria-label="Health findings table">
+        <section className="tsf-section" aria-label="Health findings table">
           <div className="fw-sim-header" style={{ marginBottom: 8 }}>
             <h4 className="tsf-card-subtitle" style={{ margin: 0 }}>Observed Metrics (click a row with Source to open in File Explorer)</h4>
             <Button
@@ -270,7 +265,7 @@ export function TsfHealthPanel({
       )}
 
       {data && (
-        <section className="fw-card" aria-label="Export Health Report">
+        <section className="tsf-section" aria-label="Export Health Report">
           <h4 className="tsf-card-subtitle">Export Health Report</h4>
           <div className="tsf-form-row">
             <label className="tsf-field tsf-field-grow">
