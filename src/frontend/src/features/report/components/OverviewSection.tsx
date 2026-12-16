@@ -293,6 +293,7 @@ export function OverviewSection({
           audit={auditData}
           liveDeviceAccess={liveDeviceAccess}
           exposureWarnings={exposureWarnings}
+          onInspectAudit={() => changeSection('Security Audit')}
           onInspectValidation={() => { changeSection('Diagnostics & Coverage'); setSourceSection('config_warnings', 'Diagnostics & Coverage') }}
         />
 
