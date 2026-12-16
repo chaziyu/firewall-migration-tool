@@ -7,7 +7,7 @@ type Props = {
   model: RelationshipModel
   navigate?: (id: string, section: string) => void
   // Server-paged results already have a single external pager.
-  serverPaged?: boolean
+  serverPage?: { offset: number; total: number; loading: boolean; change: (offset: number) => void }
   initialGroup?: number
 }
 const PAGE_SIZE = 12
@@ -18,7 +18,7 @@ function NodeButton({ node, selected, select }: { node: RelationshipNode; select
     {node.status && <small data-status={node.status}>{node.status.replaceAll('_', ' ')}</small>}
   </button>
 }
-export function RelationshipViewer({ model, navigate, serverPaged = false, initialGroup = 0 }: Props) {
+export function RelationshipViewer({ model, navigate, serverPage, initialGroup = 0 }: Props) {
   const [view, setView] = useState<'diagram' | 'list'>('diagram')
   const [groupIndex, setGroupIndex] = useState(initialGroup)
   const [selectedIndex, setSelectedIndex] = useState<number | null>(null)
@@ -29,7 +29,7 @@ export function RelationshipViewer({ model, navigate, serverPaged = false, initi
   const titleId = useId()
   const group = model.groups[groupIndex] ?? model.groups[0]
   const selected = selectedIndex === null ? model.root : group?.nodes[selectedIndex] ?? model.root
-  const size = serverPaged ? Math.max(1, group?.nodes.length ?? 0) : PAGE_SIZE
+  const size = serverPage ? Math.max(1, group?.nodes.length ?? 0) : PAGE_SIZE
   const offset = Math.min(page * size, Math.max(0, Math.floor(((group?.nodes.length ?? 0) - 1) / size) * size))
   const visible = group?.nodes.slice(offset, offset + size) ?? []
   function chooseGroup(index: number) {
@@ -39,7 +39,7 @@ export function RelationshipViewer({ model, navigate, serverPaged = false, initi
   }
   function movePage(next: number) { setPage(next); setSelectedIndex(null) }
   function openExpanded() {
-    if (modal.current && !modal.current.open) { modal.current.showModal(); setExpanded(true) }
+    if (modal.current && !modal.current.open && typeof modal.current.showModal === 'function') { modal.current.showModal(); setExpanded(true) }
   }
   function closeExpanded() { modal.current?.close() }
   function openSource(node: RelationshipNode) {
@@ -47,15 +47,16 @@ export function RelationshipViewer({ model, navigate, serverPaged = false, initi
     if (modal.current?.open) closeExpanded()
     navigate(node.target.id, node.target.section)
   }
-  function content() {
+  function content(inModal = false) {
     return <div className={styles.content} data-layout={model.layout ?? 'dependency'}>
       <div className={styles.toolbar}>
         <TabBar compact selectionMode="filter" ariaLabel="Relationship view" activeId={view}
           onChange={id => setView(id as 'diagram' | 'list')} tabs={[{ id: 'diagram', label: 'Diagram' }, { id: 'list', label: 'List' }]} />
-        {!expanded && <button ref={trigger} type="button" className="secondary-button button-compact" onClick={openExpanded}>Expand diagram</button>}
+        {!inModal && <button ref={trigger} type="button" className="secondary-button button-compact" onClick={openExpanded}>Expand diagram</button>}
       </div>
       <div className={styles.workspace}>
         <div className={styles.canvas}>
+          <div className={styles.overview} data-view={view}>
           <button type="button" className={styles.root} aria-pressed={selectedIndex === null} onClick={() => setSelectedIndex(null)}>
             <small>Selected configuration</small><strong>{model.root.label}</strong>
           </button>
@@ -67,19 +68,20 @@ export function RelationshipViewer({ model, navigate, serverPaged = false, initi
               </button>
             </div>)}
           </div>
+          </div>
           {group && <section className={styles.records} data-relation={group.relation} data-view={view} aria-label={group.label}>
             <h4>{group.label}</h4>
-            {visible.length ? <ul className={styles.nodes}>{visible.map((node, index) => <li key={offset + index}>
+            {serverPage?.loading ? <p role="status">Loading reference occurrences…</p> : visible.length ? <ul className={styles.nodes}>{visible.map((node, index) => <li key={offset + index}>
               {view === 'diagram' ? <NodeButton node={node} selected={selectedIndex === offset + index} select={() => setSelectedIndex(offset + index)} />
                 : <div className={styles.listRow}><NodeButton node={node} selected={selectedIndex === offset + index} select={() => setSelectedIndex(offset + index)} />
                   <small>{node.detail}</small>{node.target && navigate && <button type="button" className="text-button" onClick={() => openSource(node)}>Open {node.label}</button>}</div>}
             </li>)}</ul> : <p className={styles.note}>{group.empty || 'No evidence reported.'}</p>}
-            {!serverPaged && group.nodes.length > size && <div className={styles.pager}>
+            {!serverPage && group.nodes.length > size && <div className={styles.pager}>
               <button type="button" className="secondary-button button-compact" disabled={!offset} onClick={() => movePage(offset / size - 1)}>Previous</button>
               <small aria-live="polite">{offset + 1}–{Math.min(offset + size, group.nodes.length)} of {group.nodes.length}</small>
               <button type="button" className="secondary-button button-compact" disabled={offset + size >= group.nodes.length} onClick={() => movePage(offset / size + 1)}>Next</button>
             </div>}
-            {serverPaged && <p className={styles.note}>{visible.length} occurrences on this page</p>}
+            {serverPage && !serverPage.loading && <p className={styles.note}>{visible.length} occurrences on this page</p>}
           </section>}
         </div>
         <section className={styles.detail} aria-label="Selected relationship details">
@@ -91,6 +93,11 @@ export function RelationshipViewer({ model, navigate, serverPaged = false, initi
           {selected.target && navigate && <button type="button" className="secondary-button button-compact" onClick={() => openSource(selected)}>Open configuration</button>}
         </section>
       </div>
+      {serverPage && (serverPage.offset > 0 || serverPage.total > 50) && <div className={styles.pager} aria-label="Reference occurrence pagination">
+        <button type="button" className="secondary-button button-compact" disabled={serverPage.loading || !serverPage.offset} onClick={() => { setSelectedIndex(null); serverPage.change(Math.max(0, serverPage.offset - 50)) }}>Previous</button>
+        <small aria-live="polite">Page {1 + Math.floor(serverPage.offset / 50)}</small>
+        <button type="button" className="secondary-button button-compact" disabled={serverPage.loading || serverPage.offset + 50 >= serverPage.total} onClick={() => { setSelectedIndex(null); serverPage.change(serverPage.offset + 50) }}>Next</button>
+      </div>}
       <div className={styles.legend} aria-label="Relationship legend">
         {model.groups.some(g => g.relation !== 'indirect') && <span><i />{model.layout === 'vpn' ? 'Configuration association' : 'Direct reference'}</span>}
         {model.groups.some(g => g.relation === 'indirect') && <span><i data-indirect />Indirect dependency</span>}
@@ -106,7 +113,7 @@ export function RelationshipViewer({ model, navigate, serverPaged = false, initi
       onCancel={event => event.stopPropagation()}
       onClose={event => { event.stopPropagation(); setExpanded(false); if (trigger.current?.isConnected) trigger.current.focus() }}>
       <header className={styles.header}><h3 id={titleId}>Relationships · {model.root.label}</h3><button type="button" className="secondary-button button-compact" onClick={closeExpanded}>Close</button></header>
-      {expanded && content()}
+      {expanded && content(true)}
     </dialog>
   </section>
 }

@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
+import * as jsxRuntime from 'react/jsx-runtime'
+import { createHookHarness, loadCjs, nodes } from '../../support/testHelpers.mjs'
 import { vpnRelationships, objectRelationships, groupRelationships, combinedObjectRelationships } from '../../../src/features/report/relationships/model.ts'
 
 test('VPN relationships use only reported evidence and keep empty groups', () => {
@@ -46,4 +48,28 @@ test('combined dependencies use both occurrence totals and do not invent interme
   const model = combinedObjectRelationships({ name: 'SERVER', direct_reference_occurrences: 51, indirect_reference_occurrences: 120, direct: [], indirect: [] })
   assert.deepEqual(model.groups.map(g => [g.relation, g.total]), [['direct', 51], ['indirect', 120]])
   assert.match(model.note, /Intermediate dependency paths are not reported/)
+})
+
+test('viewer selects relationship categories and exposes a single server pager', () => {
+  const harness = createHookHarness()
+  const { RelationshipViewer } = loadCjs('../src/features/report/relationships/RelationshipViewer.tsx', {
+    react: harness.hooks, 'react/jsx-runtime': jsxRuntime,
+    '../../../components/templates/TabBar': { TabBar: 'TabBar' },
+  })
+  const model = combinedObjectRelationships({ name: 'SERVER', direct_reference_occurrences: 51, indirect_reference_occurrences: 120,
+    direct: [{ source_name: 'group-a', resolution_status: 'resolved' }],
+    indirect: [{ source_name: 'policy-b', resolution_status: 'resolved' }] })
+  let requested = null
+  const props = { model, serverPage: { offset: 0, total: 120, loading: false, change: n => { requested = n } } }
+  const render = () => { harness.resetCursor(); return nodes(RelationshipViewer(props)) }
+  let tree = render()
+  const indirect = tree.find(n => n.type === 'button' && Array.isArray(n.props.children) && n.props.children[0]?.props?.children === 'Indirect referencing records')
+  assert.ok(indirect)
+  indirect.props.onClick()
+  tree = render()
+  assert.ok(tree.some(n => n.type === 'h4' && n.props.children === 'Indirect referencing records'))
+  const next = tree.filter(n => n.type === 'button' && n.props.children === 'Next')
+  assert.equal(next.length, 1)
+  next[0].props.onClick()
+  assert.equal(requested, 50)
 })

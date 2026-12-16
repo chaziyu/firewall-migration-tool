@@ -5,7 +5,9 @@
 .workspace { display: grid; gap: var(--space-3); min-width: 0; }
 .canvas { display: grid; gap: var(--space-2); align-content: start; min-width: 0; padding: var(--space-3); background: var(--canvas); border: 1px solid var(--line); border-radius: var(--radius-md); }
 .root, .group, .node { display: grid; gap: var(--space-1); min-inline-size: 24px; min-block-size: 30px; max-inline-size: 100%; padding: var(--space-2); border: 1px solid var(--line-strong); border-radius: var(--radius-sm); background: var(--surface); color: var(--text-main); font: inherit; text-align: start; overflow-wrap: anywhere; cursor: pointer; }
-.root { justify-self: center; text-align: center; position: relative; background: var(--color-primary-subtle); }
+.overview { display: grid; gap: var(--space-2); min-width: 0; }
+.root { justify-self: start; text-align: start; position: relative; background: var(--color-primary-subtle); }
+.overview[data-view='diagram'] .root::after { content: ''; position: absolute; inset-inline-start: var(--space-2); top: 100%; height: var(--space-2); border-inline-start: 1px solid var(--line-strong); }
 .root strong, .group strong, .node span { font-weight: 600; }
 .root[aria-pressed='true'], .group[aria-pressed='true'], .node[aria-pressed='true'] { border-color: var(--color-primary); box-shadow: inset 0 0 0 1px var(--color-primary); background: var(--color-primary-subtle); }
 .root[aria-pressed='true'] strong, .group[aria-pressed='true'] span, .node[aria-pressed='true'] span { text-decoration: underline; text-underline-offset: 2px; }
@@ -18,6 +20,8 @@
 .branch::before { content: ''; position: absolute; inset-inline-end: 100%; top: 50%; width: var(--space-3); border-top: 1px solid var(--line-strong); }
 .branch[data-relation='indirect']::before { border-top-style: dashed; }
 .branch[data-active='true']::before { border-color: var(--color-primary); border-width: 2px; }
+.branches[data-view='list'] { border: 0; padding: 0; margin: 0; }
+.branches[data-view='list'] .branch::before { display: none; }
 .group { width: 100%; grid-template-columns: minmax(0, 1fr) auto; }
 .group small { grid-column: 1 / -1; }
 .records { min-width: 0; border-top: 1px solid var(--line-strong); padding-top: var(--space-2); }
@@ -43,15 +47,15 @@
 .expanded .header { margin-bottom: var(--space-3); }
 .header h3 { margin: 0; overflow-wrap: anywhere; }
 @container (min-width: 36rem) {
-  .branches { grid-template-columns: repeat(2, minmax(0, 1fr)); margin-inline-start: 0; padding-inline-start: 0; padding-top: var(--space-3); border-inline-start: 0; border-top: 1px solid var(--line-strong); }
-  .branch::before { inset-inline-end: auto; left: 50%; top: auto; bottom: 100%; width: 0; height: var(--space-3); border-top: 0; border-inline-start: 1px solid var(--line-strong); }
-  .branch[data-relation='indirect']::before { border-inline-start-style: dashed; }
-  .branch[data-active='true']::before { border-inline-start-color: var(--color-primary); border-inline-start-width: 2px; }
+  .overview { grid-template-columns: minmax(9rem, 1fr) minmax(0, 2fr); align-items: center; gap: var(--space-3); }
+  .root { width: 100%; }
+  .overview[data-view='diagram'] .root::after { inset-inline-start: 100%; top: 50%; width: var(--space-3); height: 0; border-inline-start: 0; border-top: 1px solid var(--line-strong); }
+  .branches { margin-inline-start: 0; }
   .records[data-view='diagram'] .nodes { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 @container (min-width: 58rem) {
   .workspace { grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); align-items: start; }
-  [data-layout='vpn'] .branches { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  [data-layout='vpn'] .overview { grid-template-columns: minmax(10rem, 1fr) minmax(0, 2fr); }
 }
 @media (pointer: coarse) {
   .root, .group, .node, .toolbar button, .pager button, .detail button, .header button { min-block-size: 48px; }
@@ -59,3 +63,5 @@
 @media (forced-colors: active) {
   .root[aria-pressed='true'], .group[aria-pressed='true'], .node[aria-pressed='true'] { outline: 2px solid Highlight; outline-offset: -2px; }
 }
+
+@media (pointer: coarse) { .listRow button { min-block-size: 48px; } }
