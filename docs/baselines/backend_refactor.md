@@ -101,3 +101,28 @@ Do not start behavior-sensitive decomposition until applicable correctness and p
 ## UI branch integration note
 
 The original snapshot above remains tied to 3209959b58c8fc4f1b60a90513b9358e41731a5d. The integration base is compact-enterprise-ui at 0e6a8f352231e4f82a85600a847cfdfff80ba168. Cache, preview and frontend changes after the original snapshot are not represented by its metrics. Run a fresh static audit and same-environment runtime benchmark before Phase B; record results separately with their actual commit and workload. No new runtime measurements are claimed here.
+
+## Phase B0 — current UI branch snapshot
+
+- Revision: 45569afbb9e804329d3356b985f37e3a937738e9; recorded 2026-12-16 UTC.
+- Environment: Linux-7.0.0-1020-azure-x86_64-with-glibc2.43, Python 3.14.10, native mode off; GitHub-hosted Linux runner. Synthetic small workloads, one warmup and three measured repetitions, concurrency 1. Times are medians; RSS is process peak. These are smoke measurements, not Windows packaged acceptance.
+- Baseline architecture and audit tests passed.
+
+| Metric | Measured |
+| --- | ---: |
+| Python files | 1235 |
+| Package markers | 201 |
+| Physical LOC | 173312 |
+| Modules >600 LOC | 30 |
+| Functions >100 LOC | 274 |
+| Functions complexity >15 | 845 |
+| Naming candidates | 13 |
+| Static cycle witnesses | 22 |
+| Cross-domain relative imports | 101 |
+| Files with cross-domain relative imports | 41 |
+| Parse errors | 0 |
+
+| Vendor | Analysis ms | Preview ms | Excel ms | Pipeline ms | Peak RSS MiB |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| fortigate | 376.36 | 294.542 | 583.266 | 1503.239 | 228.39 |
+| juniper_srx | 2204.262 | 182.228 | 1231.077 | 4347.91 | 294.84 |
