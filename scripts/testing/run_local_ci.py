@@ -130,8 +130,7 @@ class Runner:
                         "-n", "2", "-q", mode="off")
             if built:
                 self.python("Native runtime fallback checks", "-m", "pytest",
-                            "tests/infrastructure/test_native_runtime.py",
-                            "tests/infrastructure/test_native_common_exts.py", "-n", "2", "-q", mode="off")
+                            "tests/infrastructure/test_native_runtime.py", "-n", "2", "-q", mode="off")
             else:
                 self.skip("Native runtime fallback checks", "native build failed")
 

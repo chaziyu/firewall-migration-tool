@@ -11,7 +11,11 @@ from fwmigrate.web import create_app
 
 
 @pytest.fixture(autouse=True)
-def _reset_cache():
+def _reset_cache(monkeypatch):
+    monkeypatch.delenv("DISABLE_ONLINE_CHECKS", raising=False)
+    monkeypatch.delenv("FWMIGRATE_DISABLE_ONLINE_CHECKS", raising=False)
+    monkeypatch.setattr(lifecycle_eval, "_persistent_cache_path", None)
+    monkeypatch.setattr(lifecycle_eval, "urlopen", lambda *args, **kwargs: (_ for _ in ()).throw(OSError("Network disabled in web tests")))
     lifecycle_eval.clear_lifecycle_cache()
     yield
     lifecycle_eval.clear_lifecycle_cache()

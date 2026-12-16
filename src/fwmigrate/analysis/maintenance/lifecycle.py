@@ -660,7 +660,6 @@ def evaluate_fortigate_lifecycle(
     branch_eos_str = branch_meta.get("eos") if branch_meta else None
     latest_in_branch = branch_meta.get("latest") if branch_meta else None
     global_latest = max((meta.get("latest") for meta in branches.values() if meta.get("latest")), key=lambda x: _parse_version_tuple(x) or (), default=None)
-    compat = (model_entry or {}).get("firmware_compatibility", {})
     latest_compatible = None  # Branch compatibility alone does not establish patch compatibility.
 
     eoes_date = _parse_iso_date(eoes_str)

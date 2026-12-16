@@ -15,6 +15,9 @@ from fwmigrate.source_reporting import lifecycle
 
 @pytest.fixture(autouse=True)
 def _reset_cache(monkeypatch):
+    monkeypatch.delenv("DISABLE_ONLINE_CHECKS", raising=False)
+    monkeypatch.delenv("FWMIGRATE_DISABLE_ONLINE_CHECKS", raising=False)
+    monkeypatch.setattr(lifecycle_eval, "urlopen", lambda *args, **kwargs: (_ for _ in ()).throw(OSError("Network disabled in unit tests")))
     monkeypatch.setattr(lifecycle_eval, "_persistent_cache_path", None)
     lifecycle_eval.clear_lifecycle_cache()
     yield
@@ -185,7 +188,10 @@ def test_fortigate_verified_serial_prefix_never_leaks_serial_in_card(monkeypatch
     }
 
 
-def test_panos_version_tuple_and_badge_priority():
+def test_panos_version_tuple_and_badge_priority(monkeypatch):
+    catalog = lifecycle_eval._load_pa_bundled_catalog()
+    branches = {key: {**entry, "latest": None, "latest_date": None} for key, entry in catalog["branches"].items()}
+    monkeypatch.setattr(lifecycle_eval, "_load_pa_bundled_catalog", lambda: {**catalog, "branches": branches})
     assert lifecycle_eval._parse_panos_version_tuple("10.2.7") < lifecycle_eval._parse_panos_version_tuple("10.2.7-h3")
     assert lifecycle_eval._parse_panos_version_tuple("10.2.7-h3") < lifecycle_eval._parse_panos_version_tuple("10.2.18-h15")
 
@@ -276,7 +282,7 @@ def test_live_refresh_warm_cache_and_failure_fallback(monkeypatch):
     monkeypatch.setattr(lifecycle_eval, "_fetch_panos_endoflife_branches", lambda: (_ for _ in ()).throw(OSError("offline")))
     pa_fallback = lifecycle_eval.evaluate_paloalto_lifecycle("11.1.16-h6", cache_only=False)
     assert "offline" in pa_fallback["source_label"].lower()
-    assert pa_fallback["latest_in_branch"] is None
+    assert pa_fallback["latest_in_branch"] == lifecycle_eval._load_pa_bundled_catalog()["branches"]["11.1"]["latest"]
 
 
 def test_excel_row_builders():

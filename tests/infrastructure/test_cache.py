@@ -380,6 +380,7 @@ def test_new_core_admission_survives_full_cache():
     assert cache.stats()["entries"] == 2
 
 
+@pytest.mark.parametrize("invalidate", ["clear", "evict"])
 def test_pending_put_cannot_republish_after_invalidation(monkeypatch, invalidate):
     from fwmigrate.infrastructure.cache import analysis_cache as cache_module
 

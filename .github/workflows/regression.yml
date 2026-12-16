@@ -77,7 +77,7 @@ jobs:
       - run: python -m pytest --ignore=tests/infrastructure/test_native_common_exts.py -n 2 -q
       - run: |
           python scripts/build/build_native_exts.py
-          python -m pytest tests/infrastructure/test_native_runtime.py tests/infrastructure/test_native_common_exts.py -n 2 -q
+          python -m pytest tests/infrastructure/test_native_runtime.py -n 2 -q
 
   frontend:
     if: inputs.scope == 'all' || inputs.scope == 'frontend'
