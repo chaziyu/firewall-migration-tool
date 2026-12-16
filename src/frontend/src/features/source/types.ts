@@ -68,6 +68,7 @@ export type SourcePreviewData = {
   schema_version?: 2
   source_evidence?: import('../../storage/workspaceTypes').SourceEvidence
   source_digest?: string
+  evidence_id?: string | null
   analysis_cached?: boolean
   vendor?: string
   summary?: Record<string, unknown>
