@@ -325,3 +325,23 @@ def test_estimate_size_accounts_native_without_double_counting():
     est_ast = _estimate_size_bytes(ast_obj, 10_000_000)
     assert est_ast >= 4096
 
+
+
+def test_derived_admission_never_evicts_core_and_reclaims_derived_lru():
+    cache = AnalysisCache(max_entries=4, max_bytes=10000)
+    core = b"c" * 4000
+    cache.put("fortigate", "a", core)
+    first = cache.get_or_build_derived("fortigate", "a", "first", lambda: b"a" * 3000)
+    second = cache.get_or_build_derived("fortigate", "a", "second", lambda: b"b" * 3000)
+    assert cache.get("fortigate", "a") is core
+    assert cache.stats()["derived_evictions"] == 1
+    assert cache.get_or_build_derived("fortigate", "a", "second", lambda: None) is second
+    large = cache.get_or_build_derived("fortigate", "a", "large", lambda: b"x" * 7000)
+    assert len(large) == 7000
+    assert cache.get("fortigate", "a") is core
+    assert cache.stats()["derived_admission_skips"] == 1
+    assert cache.get_or_build_derived("fortigate", "a", "first", lambda: b"new") != first
+    assert cache.stats()["estimated_bytes"] <= 10000
+    cache.clear()
+    assert cache.stats()["derived_cache_bytes"] == 0
+    assert cache.stats()["core_cache_bytes"] == 0
