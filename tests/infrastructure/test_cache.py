@@ -325,3 +325,87 @@ def test_estimate_size_accounts_native_without_double_counting():
     est_ast = _estimate_size_bytes(ast_obj, 10_000_000)
     assert est_ast >= 4096
 
+
+
+def test_derived_admission_never_evicts_core_and_reclaims_derived_lru():
+    cache = AnalysisCache(max_entries=4, max_bytes=10000)
+    core = b"c" * 4000
+    cache.put("fortigate", "a", core)
+    first = cache.get_or_build_derived("fortigate", "a", "first", lambda: b"a" * 3000)
+    second = cache.get_or_build_derived("fortigate", "a", "second", lambda: b"b" * 3000)
+    assert cache.get("fortigate", "a") is core
+    assert cache.stats()["derived_evictions"] == 1
+    assert cache.get_or_build_derived("fortigate", "a", "second", lambda: None) is second
+    large = cache.get_or_build_derived("fortigate", "a", "large", lambda: b"x" * 7000)
+    assert len(large) == 7000
+    assert cache.get("fortigate", "a") is core
+    assert cache.stats()["derived_admission_skips"] == 1
+    assert cache.get_or_build_derived("fortigate", "a", "first", lambda: b"new") != first
+    assert cache.stats()["estimated_bytes"] <= 10000
+    cache.clear()
+    assert cache.stats()["derived_cache_bytes"] == 0
+    assert cache.stats()["core_cache_bytes"] == 0
+
+
+def test_core_retention_uses_lru_without_session_pinning():
+    cache = AnalysisCache(max_entries=2, max_bytes=10000)
+    cache.put("fortigate", "old", b"a" * 1000)
+    cache.put("fortigate", "recent", b"i" * 1000)
+    assert cache.get("fortigate", "old") is not None
+    cache.put("fortigate", "new", b"n" * 1000)
+    assert cache.has_valid("fortigate", "old")
+    assert not cache.has_valid("fortigate", "recent")
+    assert cache.has_valid("fortigate", "new")
+
+
+def test_repeated_put_of_same_core_does_not_repeat_estimation():
+    cache = AnalysisCache()
+    core = {"rows": list(range(100))}
+    cache.put("fortigate", "digest", core)
+    stats = cache.stats()
+    cache.put("fortigate", "digest", core)
+    assert cache.stats()["objects_visited"] == stats["objects_visited"]
+    assert cache.get("fortigate", "digest") is core
+
+
+def test_new_core_admission_survives_full_cache():
+    cache = AnalysisCache(max_entries=2, max_bytes=10000)
+    for key in ("old", "recent"):
+        cache.put("fortigate", key, key.encode() * 100)
+    new_core = b"new" * 100
+    assert cache.get_or_load("fortigate", "new", lambda: new_core) is new_core
+    assert cache.has_valid("fortigate", "new")
+    assert not cache.has_valid("fortigate", "old")
+    assert cache.has_valid("fortigate", "recent")
+    assert cache.stats()["entries"] == 2
+
+
+def test_pending_put_cannot_republish_after_invalidation(monkeypatch, invalidate):
+    from fwmigrate.infrastructure.cache import analysis_cache as cache_module
+
+    cache = AnalysisCache()
+    started = threading.Event()
+    release = threading.Event()
+    original = cache_module._estimate_size_with_stats
+
+    def blocked(value, *args, **kwargs):
+        if value == "old":
+            started.set()
+            assert release.wait(timeout=5)
+        return original(value, *args, **kwargs)
+
+    monkeypatch.setattr(cache_module, "_estimate_size_with_stats", blocked)
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        pending = pool.submit(cache.put, "fortigate", "digest", "old")
+        try:
+            assert started.wait(timeout=5)
+            if invalidate == "clear":
+                cache.clear()
+            else:
+                assert cache.evict("fortigate", "digest")
+            cache.put("fortigate", "digest", "new")
+        finally:
+            release.set()
+        pending.result(timeout=5)
+    assert cache.get("fortigate", "digest") == "new"
+    assert cache.stats()["entries"] == 1

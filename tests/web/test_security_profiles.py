@@ -62,7 +62,10 @@ def preview(source, vendor="fortigate", defer=False):
     assert response.status_code == 200
     data = response.get_json()
     if defer:
-        for key in ("ips_sensors", "profile_groups", "policies"):
+        keys = ("ips_sensors", "profile_groups", "policies") if vendor == "fortigate" else (
+            "security_profile_groups", "vulnerability_profiles", "policies",
+        )
+        for key in keys:
             assert not data["sections"][key]
             result = client.post("/api/preview/section", json={
                 "source_vendor": vendor, "source_digest": data["source_digest"], "section": key,
@@ -151,3 +154,10 @@ def test_pan_device_group_direct_and_dos_rule():
     assert rows["dos_protection_profiles"][0]["rule_references"] == 1
     partial = profile_projection("palo_alto", config, derived, complete=False)
     assert partial["vulnerability_profiles"][1]["policy_references"] == "Unverified"
+
+
+def test_panos_security_profile_deferred_rows_match_full_preview():
+    full = preview(PAN, "palo_alto")
+    deferred = preview(PAN, "palo_alto", defer=True)
+    for key in ("policies", "security_profile_groups", "vulnerability_profiles"):
+        assert deferred[key] == full[key]

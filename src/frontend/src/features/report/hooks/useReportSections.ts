@@ -7,7 +7,7 @@ import type {
   SslToIpsecResponse,
 } from '../../source/types'
 import { fetchPreviewSection, fetchSecurityAudit, getEvidenceIdentity } from '../../source/sourceApi'
-import { reportSections } from '../presentation/sectionGrouping'
+import { normalizeSectionRows, reportSections } from '../presentation/sectionGrouping'
 import { isLifecycleCardData } from '../presentation/systemOverview'
 import { asRecord, asRows } from '../reportFormatting'
 import { canFetchDeferredSection, isDeferredVendor, type Finding } from '../types'
@@ -17,18 +17,37 @@ type SectionState = {
   vendor?: string
   results: Record<string, Finding[] | string>
   accessedAt?: Record<string, number>
+  sizes?: Record<string, number>
 }
 
-const MAX_CACHED_DEFERRED_SECTIONS = 5
-const SMALL_REPORT_ROW_LIMIT = 5_000
-const MEDIUM_REPORT_ROW_LIMIT = 25_000
+const SECTION_CACHE_BYTES = 100 * 1024 * 1024
+// Estimate parsed JSON ownership once, without allocating a serialized copy.
+// This is an approximate cache budget, not a JavaScript heap limit.
+export function estimateSectionBytes(rows: Finding[]): number {
+  const pending: unknown[] = [rows]
+  let bytes = 0
+  while (pending.length && bytes <= SECTION_CACHE_BYTES) {
+    const value = pending.pop()
+    if (typeof value === 'string') bytes += 24 + value.length * 2
+    else if (Array.isArray(value)) {
+      bytes += 32 + value.length * 8
+      for (const item of value) pending.push(item)
+    } else if (value && typeof value === 'object') {
+      bytes += 48
+      for (const [key, item] of Object.entries(value)) {
+        bytes += 32 + key.length * 2
+        pending.push(item)
+      }
+    } else bytes += 8
+  }
+  return bytes
+}
 
 export function useReportSections(
   data: SourcePreviewData,
   activeSection: string,
-  overviewTab: 'summary' | 'packet_trace' | 'config_diff',
 ) {
-  const sourceIdentity = getEvidenceIdentity(data.source_evidence, data.source_digest)
+  const sourceIdentity = getEvidenceIdentity(data.source_evidence, data.source_digest, data.evidence_id ?? null)
   const [sectionState, setSectionState] = useState<SectionState>({ results: {} })
 
   const sectionResults = useMemo(
@@ -47,14 +66,9 @@ export function useReportSections(
     return merged
   }, [data.sections, sectionResults])
 
-  const sections = useMemo(() => reportSections(sectionsData), [sectionsData])
+  const sections = useMemo(() => reportSections(sectionsData, sectionResults), [sectionsData, sectionResults])
   const summary = asRecord(data.summary)
   const validationRows = useMemo(() => asRows(sectionsData.validation), [sectionsData.validation])
-  const isAnalysisUncached = data.analysis_cached === false
-  const totalReportRows = useMemo(() => (
-    sections.reduce((total, section) => total + section.totalRows, 0)
-    + Object.values(deferred ?? {}).reduce((total, count) => total + count, 0)
-  ), [sections, deferred])
 
   const supportsSecurityAudit = (data.vendor === 'fortigate' || data.vendor === 'palo_alto' || data.vendor === 'cisco_asa' || data.vendor === 'juniper_srx') && Boolean(data.source_evidence)
   const supportsDiagnosticTools = (data.vendor === 'fortigate' || data.vendor === 'palo_alto' || data.vendor === 'cisco_asa') && Boolean(data.source_evidence)
@@ -87,55 +101,24 @@ export function useReportSections(
     auditRequest.current = null
   }, [data.vendor, data.source_evidence, data.source_digest])
 
-  const prefetchAudit = (
-    activeSection === 'Overview'
-    && overviewTab === 'summary'
-    && !isAnalysisUncached
-    && totalReportRows < MEDIUM_REPORT_ROW_LIMIT
-  )
   useEffect(() => {
-    if (!supportsSecurityAudit || !data.source_evidence || !data.vendor || auditRequest.current) return
-    if (!prefetchAudit && activeSection !== 'Security Audit') return
+    if (!supportsSecurityAudit || !data.source_evidence || !data.vendor || auditRequest.current || activeSection !== 'Security Audit') return
     const vendor = data.vendor
     const evidence = data.source_evidence
     const digest = data.source_digest
-    const start = () => {
-      const controller = new AbortController()
-      auditRequest.current = controller
-      void fetchSecurityAudit(vendor, evidence, { signal: controller.signal }).then(
-        (result) => {
-          if (!controller.signal.aborted) {
-            setAuditState({ vendor, sourceEvidence: evidence, digest, data: result, error: null })
-          }
-        },
-        (err: unknown) => {
-          if (controller.signal.aborted) return
-          auditRequest.current = null
-          setAuditState({
-            vendor,
-            sourceEvidence: evidence,
-            digest,
-            data: null,
-            error: err instanceof Error ? err.message : 'Security audit failed',
-          })
-        },
-      )
-    }
-    if (!prefetchAudit) {
-      start()
-      return
-    }
-
-    // Give the browser a chance to paint Overview before starting the audit.
-    let timer: ReturnType<typeof setTimeout> | undefined
-    const schedule = () => { timer = setTimeout(start, 0) }
-    const frame = typeof requestAnimationFrame === 'function' ? requestAnimationFrame(schedule) : undefined
-    if (frame === undefined) schedule()
-    return () => {
-      if (frame !== undefined) cancelAnimationFrame(frame)
-      clearTimeout(timer)
-    }
-  }, [supportsSecurityAudit, prefetchAudit, activeSection, data.vendor, data.source_evidence, data.source_digest])
+    const controller = new AbortController()
+    auditRequest.current = controller
+    void fetchSecurityAudit(vendor, evidence, { signal: controller.signal }).then(
+      (result) => {
+        if (!controller.signal.aborted) setAuditState({ vendor, sourceEvidence: evidence, digest, data: result, error: null })
+      },
+      (err: unknown) => {
+        if (controller.signal.aborted) return
+        auditRequest.current = null
+        setAuditState({ vendor, sourceEvidence: evidence, digest, data: null, error: err instanceof Error ? err.message : 'Security audit failed' })
+      },
+    )
+  }, [supportsSecurityAudit, activeSection, data.vendor, data.source_evidence, data.source_digest])
 
   const matchingAuditState =
     supportsSecurityAudit && data.source_evidence && auditState
@@ -144,7 +127,7 @@ export function useReportSections(
       ? auditState
       : null
   const auditData = matchingAuditState?.data ?? null
-  const auditLoading = supportsSecurityAudit && Boolean(data.source_evidence) && !matchingAuditState
+  const auditLoading = activeSection === 'Security Audit' && supportsSecurityAudit && Boolean(data.source_evidence) && !matchingAuditState
   const auditError = matchingAuditState?.error ?? null
   const matchingPmData =
     supportsPmLookup && data.source_evidence && pmState
@@ -163,7 +146,9 @@ export function useReportSections(
     setSectionState((current) => {
       const results = { ...current.results }
       delete results[key]
-      return { ...current, results }
+      const sizes = { ...current.sizes }
+      delete sizes[key]
+      return { ...current, results, sizes }
     })
   }
 
@@ -208,16 +193,17 @@ export function useDeferredSectionLoader(params: {
     sourceIdentity,
     activeSection,
     activeObjectSection,
-    sections,
     sectionResults,
     setSectionState,
   } = params
   const deferred = data.deferred_sections
   const sourceRequest = useRef({ evidence: data.source_evidence, vendor: data.vendor })
   const sectionRequests = useRef(new Map<string, AbortController>())
-  const prefetchedSections = useRef(new Set<string>())
-  const prioritySection = useRef<string | null>(null)
+  const activeKey = useRef(activeObjectSection)
+  const [requestRevision, setRequestRevision] = useState(0)
   const activeSectionResult = sectionResults[activeObjectSection]
+
+  useEffect(() => { activeKey.current = activeObjectSection }, [activeObjectSection])
 
   useEffect(() => {
     sourceRequest.current = { evidence: data.source_evidence, vendor: data.vendor }
@@ -227,13 +213,12 @@ export function useDeferredSectionLoader(params: {
     const requests = sectionRequests.current
     for (const controller of requests.values()) controller.abort()
     requests.clear()
-    prefetchedSections.current.clear()
-    prioritySection.current = null
+    setSectionState({ sourceIdentity, vendor: data.vendor, results: {}, sizes: {}, accessedAt: {} })
     return () => {
       for (const controller of requests.values()) controller.abort()
       requests.clear()
     }
-  }, [sourceIdentity, data.vendor])
+  }, [sourceIdentity, data.vendor, setSectionState])
 
   useEffect(() => {
     if (!Array.isArray(activeSectionResult)) return
@@ -246,80 +231,73 @@ export function useDeferredSectionLoader(params: {
 
   useEffect(() => {
     if (!deferred || !sourceRequest.current.evidence || !isDeferredVendor(data.vendor)) return
-    const start = (key: string, priority: boolean) => {
-      if (!canFetchDeferredSection(data.vendor, key) || sectionRequests.current.has(key) || sectionResults[key] !== undefined) return
+    const start = (key: string) => {
+      if (sectionRequests.current.size >= 2 || !canFetchDeferredSection(data.vendor, key) || sectionRequests.current.has(key) || sectionResults[key] !== undefined) return
       const { evidence, vendor } = sourceRequest.current
       if (!evidence || !isDeferredVendor(vendor)) return
       const controller = new AbortController()
       sectionRequests.current.set(key, controller)
-      if (priority) prioritySection.current = key
-      if (!priority) prefetchedSections.current.add(key)
-      void fetchPreviewSection(vendor, evidence, key, { signal: controller.signal }).then(
+      void fetchPreviewSection(vendor, evidence, key, { signal: controller.signal, evidenceId: data.evidence_id }).then(
         ({ rows }) => {
-          if (sectionRequests.current.get(key) === controller) sectionRequests.current.delete(key)
-          if (prioritySection.current === key) prioritySection.current = null
-          if (!controller.signal.aborted) {
-            setSectionState((current) => {
-              const results = current.sourceIdentity === sourceIdentity && current.vendor === vendor
-                ? { ...current.results, [key]: rows }
-                : { [key]: rows }
-              const accessedAt = current.sourceIdentity === sourceIdentity && current.vendor === vendor
-                ? { ...current.accessedAt, [key]: Date.now() }
-                : { [key]: Date.now() }
-              const cachedKeys = Object.keys(results).filter((item) => Array.isArray(results[item]))
-              while (cachedKeys.length > MAX_CACHED_DEFERRED_SECTIONS) {
-                const evictable = cachedKeys
-                  .filter((item) => item !== key && item !== activeObjectSection)
-                  .sort((left, right) => (accessedAt[left] ?? 0) - (accessedAt[right] ?? 0))[0]
-                if (!evictable) break
-                delete results[evictable]
-                delete accessedAt[evictable]
-                cachedKeys.splice(cachedKeys.indexOf(evictable), 1)
-              }
-              return { sourceIdentity, vendor, results, accessedAt }
-            })
-          }
+          if (controller.signal.aborted) return
+          const canonical = normalizeSectionRows(key, rows)
+          const size = estimateSectionBytes(canonical)
+          setSectionState((current) => {
+            if (current.sourceIdentity !== sourceIdentity || current.vendor !== vendor) return current
+            const active = activeKey.current
+            const sizes = { ...current.sizes }
+            const results = { ...current.results }
+            const accessedAt = { ...current.accessedAt }
+            let total = Object.values(sizes).reduce((sum, value) => sum + value, 0)
+            for (const victim of Object.keys(sizes).filter(item => item !== active && item !== key)
+              .sort((left, right) => (accessedAt[left] ?? 0) - (accessedAt[right] ?? 0))) {
+              if (total + size <= SECTION_CACHE_BYTES) break
+              total -= sizes[victim]
+              delete sizes[victim]
+              delete results[victim]
+              delete accessedAt[victim]
+            }
+            // A large active section may be displayed transiently, not retained on navigation.
+            if (active !== key && total + size > SECTION_CACHE_BYTES) return current
+            results[key] = canonical
+            sizes[key] = size
+            accessedAt[key] = Date.now()
+            return { sourceIdentity, vendor, results, accessedAt, sizes }
+          })
         },
         (error: unknown) => {
-          if (sectionRequests.current.get(key) === controller) sectionRequests.current.delete(key)
-          if (prioritySection.current === key) prioritySection.current = null
-          if (!controller.signal.aborted) {
-            setSectionState((current) => (current.sourceIdentity === sourceIdentity && current.vendor === vendor
-              ? { ...current, results: { ...current.results, [key]: error instanceof Error ? error.message : 'Could not load report rows' } }
-              : { sourceIdentity, vendor, results: { [key]: error instanceof Error ? error.message : 'Could not load report rows' } }))
-          }
+          if (controller.signal.aborted) return
+          setSectionState((current) => current.sourceIdentity === sourceIdentity && current.vendor === vendor
+            ? { ...current, results: { ...current.results, [key]: error instanceof Error ? error.message : 'Could not load report rows' } }
+            : current)
         },
       ).finally(() => {
-        if (sectionRequests.current.get(key) === controller) sectionRequests.current.delete(key)
-        if (prioritySection.current === key) prioritySection.current = null
+        if (sectionRequests.current.get(key) !== controller) return
+        sectionRequests.current.delete(key)
+        if (!controller.signal.aborted) setRequestRevision(value => value + 1)
       })
     }
-    if (prioritySection.current && prioritySection.current !== activeObjectSection) {
-      sectionRequests.current.get(prioritySection.current)?.abort()
-      sectionRequests.current.delete(prioritySection.current)
-      prioritySection.current = null
+    if (activeSection !== 'Overview' && activeSection !== 'Security Audit' && canFetchDeferredSection(data.vendor, activeObjectSection) && deferred[activeObjectSection] > 0 && sectionResults[activeObjectSection] === undefined) {
+      start(activeObjectSection)
     }
-    if (canFetchDeferredSection(data.vendor, activeObjectSection) && deferred[activeObjectSection] > 0 && sectionResults[activeObjectSection] === undefined) {
-      start(activeObjectSection, true)
-    }
-    const rowCount = sections.reduce((total, section) => total + section.totalRows, 0)
-      + Object.values(deferred).reduce((total, count) => total + count, 0)
-    if (data.analysis_cached === false || (prioritySection.current && rowCount >= SMALL_REPORT_ROW_LIMIT)) {
-      return
-    }
-    let backgroundCount = [...sectionRequests.current.keys()].filter((key) => key !== prioritySection.current).length
-    const activeGroup = sections.find((item) => item.label === activeSection)
-    const backgroundOrder = [...(activeGroup?.subsections.map((item) => item.key) ?? []), ...Object.keys(deferred)]
-    const backgroundLimit = rowCount < SMALL_REPORT_ROW_LIMIT ? 2
-      : rowCount < MEDIUM_REPORT_ROW_LIMIT ? 1
-        : 0
-    for (const key of backgroundOrder) {
-      if (backgroundCount >= backgroundLimit) break
-      if ((data.vendor === 'fortigate' || data.vendor === 'palo_alto') &&
-          !['addresses', 'source_inventory', 'policies'].includes(key)) continue
-      if (!canFetchDeferredSection(data.vendor, key) || key === activeObjectSection || deferred[key] <= 0 || sectionResults[key] !== undefined || sectionRequests.current.has(key) || prefetchedSections.current.has(key)) continue
-      start(key, false)
-      backgroundCount++
-    }
-  }, [activeObjectSection, activeSection, sourceIdentity, data.vendor, data.analysis_cached, deferred, sectionResults, sections, setSectionState])
+  }, [activeObjectSection, activeSection, sourceIdentity, data.vendor, data.evidence_id, deferred, sectionResults, setSectionState, requestRevision])
+
+  useEffect(() => {
+    setSectionState(current => {
+      if (current.sourceIdentity !== sourceIdentity || current.vendor !== data.vendor || !current.sizes) return current
+      const results = { ...current.results }
+      const sizes = { ...current.sizes }
+      const accessedAt = { ...current.accessedAt }
+      let changed = false
+      for (const key of Object.keys(sizes)) {
+        if (key === activeObjectSection || sizes[key] <= SECTION_CACHE_BYTES) continue
+        delete sizes[key]
+        delete results[key]
+        delete accessedAt[key]
+        changed = true
+      }
+      return changed ? { ...current, results, sizes, accessedAt } : current
+    })
+  }, [activeObjectSection, sourceIdentity, data.vendor, setSectionState])
+
 }

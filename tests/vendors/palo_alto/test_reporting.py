@@ -153,6 +153,14 @@ def test_reference_findings_keep_exact_owner_identity_in_normalized_preview():
     sections = preview["sections"]
     assert len(sections["unresolved_references"]) == 2
     assert all(isinstance(item, str) for item in sections["unresolved_references"])
+    analysis = reporter.analyze_source(source)
+    deferred = reporter.build_preview(analysis, defer_details=True)
+    assert deferred["summary"]["unresolved_references"] == len(sections["unresolved_references"])
+    assert deferred["unresolved_references"] == []
+    assert deferred["sections"]["unresolved_references"] == []
+    detail = reporter.build_preview(analysis, detail_section="unresolved_references")
+    assert detail["rows"] == sections["unresolved_references"]
+    assert detail["unresolved_references"] == preview["unresolved_references"]
     targets = {"policy": sections["policies"], "security-profile-group": sections["security_profile_groups"]}
     for finding in sections["validation"]:
         matches = [row for row in targets[finding["object_type"]]
@@ -300,6 +308,16 @@ def test_preview_reports_source_inventory_truncation_explicitly():
     assert len(preview["records"]) == 200
     assert len(preview["sections"]["source_inventory"]) == 205
     assert preview["sections"]["source_inventory"][-1]["name"] == "a-204"
+
+    analysis = reporter.analyze_source(source)
+    deferred = reporter.build_preview(analysis, defer_details=True)
+    assert deferred["records_total"] == 205
+    assert deferred["records_returned"] == 0
+    assert deferred["records_truncated"] is True
+    assert deferred["records"] == []
+    assert deferred["sections"]["source_inventory"] == []
+    assert reporter.build_preview(analysis, detail_section="source_inventory")["rows"] == preview["sections"]["source_inventory"]
+
 
 
 def test_vulnerability_preview_preserves_count_fields_and_adds_serializable_details():

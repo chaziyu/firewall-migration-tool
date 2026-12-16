@@ -97,6 +97,14 @@ def build_firewall_policy_rows(
     return policies
 
 
+def build_proxy_policy_rows(config: FGConfig, derived: DerivedViews) -> list[dict[str, Any]]:
+    return [
+        {**_source_details(item), "object_id": fortigate_owner_id("proxy_policies", item, i),
+         "address_resolution": resolve_proxy_address_refs(derived.references, item)}
+        for i, item in enumerate(config.proxy_policies)
+    ]
+
+
 def build_policy_sections(
     config: FGConfig,
     derived: DerivedViews,
@@ -252,11 +260,7 @@ def build_policy_sections(
             for policy in config.dos_policies
             for anomaly in (policy.anomalies or (None,))
         ],
-        "proxy_policies": [
-            {**_source_details(item), "object_id": fortigate_owner_id("proxy_policies", item, i),
-             "address_resolution": resolve_proxy_address_refs(derived.references, item)}
-            for i, item in enumerate(config.proxy_policies)
-        ],
+        "proxy_policies": [] if defer_details else build_proxy_policy_rows(config, derived),
         "auth_policies": [_source_details(item) for item in config.auth_policies],
         "multicast_policies": [
             {

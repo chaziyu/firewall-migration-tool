@@ -365,6 +365,8 @@ class SourceIntakeService:
         vendor = source_input.vendor
         limit = self._limit(source_input)
         evidence = source_input.evidence
+        if source_input.evidence_id is not None and (not isinstance(source_input.evidence_id, str) or len(source_input.evidence_id) > 128):
+            raise ValidationError("Invalid source evidence identity")
         if isinstance(evidence, str):
             try:
                 evidence = json.loads(evidence)

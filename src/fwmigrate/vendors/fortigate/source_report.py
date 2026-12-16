@@ -104,7 +104,7 @@ class FortiGateSourceReporter:
             include_source_commands=bool(options.get("include_source_commands", True)),
             defer_details=bool(options.get("defer_details")),
             detail_section=detail_section,
-            source_coverage=analysis.source_coverage if detail_section not in {"addresses", "policies"} else None,
+            source_coverage=analysis.source_coverage if detail_section in (None, "source_inventory") else None,
         )
 
     def export_excel(

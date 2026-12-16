@@ -63,6 +63,16 @@ def _jsonable(value: Any) -> Any:
 def build_panos_preview(
     analysis: PaloAltoSourceResult, *, defer_details: bool = False, detail_section: str | None = None,
 ) -> dict[str, Any]:
+    if detail_section == "unresolved_references":
+        # Keep legacy Diagnostics rows and the structured reference evidence
+        # available through the same on-demand request.
+        return {
+            "rows": list(analysis.derived.unresolved_references),
+            "unresolved_references": [
+                _jsonable(item) for item in analysis.derived.reference_resolutions if item.status != "RESOLVED"
+            ],
+        }
+
     config = analysis.config
     records = config.source_inventory
     identity_reviews = defaultdict(list)
@@ -158,6 +168,27 @@ def build_panos_preview(
             rows.append(row)
         return rows
 
+    def vulnerability_rows() -> list[dict[str, Any]]:
+        return [
+            {**source_row(item), "rules": len(item.rules or ()),
+             "exceptions": len(item.exceptions or ()),
+             "rule_details": [rule.model_dump(mode="json") for rule in item.rules or ()],
+             "exception_details": [rule.model_dump(mode="json") for rule in item.exceptions or ()]}
+            for item in config.vulnerability_profiles
+        ]
+
+    deferred_profile_sections = {
+        "security_profile_groups", "vulnerability_profiles", "antivirus_profiles", "anti_spyware_profiles",
+        "url_filtering_profiles", "wildfire_profiles", "file_blocking_profiles", "data_filtering_profiles",
+        "dos_protection_profiles", "decryption_profiles", "certificates",
+    }
+    deferred_rule_sections = {"default_security_rules", "decryption_rules", "dos_rules"}
+    if detail_section == "vulnerability_profiles":
+        return {"rows": vulnerability_rows()}
+    if detail_section in deferred_profile_sections:
+        return {"rows": [source_row(item) for item in getattr(config, detail_section)]}
+    if detail_section in deferred_rule_sections:
+        return {"rows": list(rule_rows(getattr(config, detail_section)))}
     if detail_section == "policies":
         return {"rows": build_policy_rows()}
 
@@ -587,9 +618,9 @@ def build_panos_preview(
         },
         "extraction_coverage": coverage,
         "records_total": len(records),
-        "records_returned": min(len(records), _PREVIEW_RECORD_LIMIT),
-        "records_truncated": len(records) > _PREVIEW_RECORD_LIMIT,
-        "records": [
+        "records_returned": 0 if defer_details else min(len(records), _PREVIEW_RECORD_LIMIT),
+        "records_truncated": bool(records) if defer_details else len(records) > _PREVIEW_RECORD_LIMIT,
+        "records": [] if defer_details else [
             {
                 "extraction_status": analysis.accounting.inventory_status(record),
                 "kind": record.kind,
@@ -601,11 +632,11 @@ def build_panos_preview(
             }
             for record in records[:_PREVIEW_RECORD_LIMIT]
         ],
-        "unresolved_references": [_jsonable(item) for item in analysis.derived.reference_resolutions if item.status != "RESOLVED"],
+        "unresolved_references": [] if defer_details else [_jsonable(item) for item in analysis.derived.reference_resolutions if item.status != "RESOLVED"],
         "validation": [_jsonable(issue) for issue in analysis.validation.issues],
         "sections": {
             "applications": [source_row(item) for item in config.custom_applications],
-            **{name: source_rows_with_relationships(name) for name in (
+            **{name: [] if defer_details and name in deferred_profile_sections else source_rows_with_relationships(name) for name in (
                 "tags", "schedules", "zones", "security_profile_groups", "admin_roles",
                 "dhcp_servers", "sdwan_rules", "administrators", "local_users", "local_user_groups",
                 "group_mappings", "ike_gateways", "ike_crypto_profiles", "ipsec_crypto_profiles",
@@ -636,12 +667,12 @@ def build_panos_preview(
             )},
             "qos_rules": list(rule_rows(config.qos_rules)),
             "pbf_rules": list(rule_rows(config.pbf_rules)),
-            "decryption_rules": list(rule_rows(config.decryption_rules)),
+            "decryption_rules": [] if defer_details else list(rule_rows(config.decryption_rules)),
             "tunnel_inspect_rules": list(rule_rows(config.tunnel_inspect_rules)),
             "app_override_rules": list(rule_rows(config.app_override_rules)),
             "authentication_rules": list(rule_rows(config.authentication_rules)),
-            "dos_rules": list(rule_rows(config.dos_rules)),
-            "default_security_rules": list(rule_rows(config.default_security_rules)),
+            "dos_rules": [] if defer_details else list(rule_rows(config.dos_rules)),
+            "default_security_rules": [] if defer_details else list(rule_rows(config.default_security_rules)),
             "extraction_coverage": coverage,
             "source_inventory": inventory_rows,
             "interfaces": interface_rows,
@@ -659,11 +690,7 @@ def build_panos_preview(
                             "tunnel": tunnel.name, "additional_settings": proxy.raw_extra, **scope_fields(tunnel)}
                            for tunnel in config.ipsec_tunnels for proxy in tunnel.proxy_ids or ()],
             "validation": validation_rows,
-            "unresolved_references": [_jsonable(item) for item in analysis.derived.unresolved_references],
-            "vulnerability_profiles": [{**source_row(item), "rules": len(item.rules or ()),
-                                         "exceptions": len(item.exceptions or ()),
-                                         "rule_details": [rule.model_dump(mode="json") for rule in item.rules or ()],
-                                         "exception_details": [rule.model_dump(mode="json") for rule in item.exceptions or ()]}
-                                        for item in config.vulnerability_profiles],
+            "unresolved_references": [] if defer_details else [_jsonable(item) for item in analysis.derived.unresolved_references],
+            "vulnerability_profiles": [] if defer_details else vulnerability_rows(),
         },
     }

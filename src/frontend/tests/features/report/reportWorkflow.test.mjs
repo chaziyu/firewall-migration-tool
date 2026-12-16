@@ -44,7 +44,7 @@ test('Objects uses shared report tabs and compact multi-select address filters',
   assert.equal(render().find((node) => node.props.id === 'subsection-tab-services').props['aria-selected'], true)
 })
 
-test('Overview prefetches deferred sections while the active section remains available', async () => {
+test('Overview stays idle and loads rows only when selected', async () => {
   const harness = createHookHarness()
   const requests = []
   const audits = []
@@ -58,8 +58,8 @@ test('Overview prefetches deferred sections while the active section remains ava
   } })
   const data = {
     vendor: 'palo_alto', source_evidence: { source_name: 'report.xml' },
-    deferred_sections: { addresses: 1, source_inventory: 1 },
-    sections: { addresses: [], source_inventory: [] },
+    deferred_sections: { addresses: 1, source_inventory: 1, policies: 1 },
+    sections: { addresses: [], source_inventory: [], policies: [] },
   }
   function render(activeSection) {
     harness.resetCursor()
@@ -69,19 +69,132 @@ test('Overview prefetches deferred sections while the active section remains ava
   }
 
   assert.equal(render('Overview').some((node) => node.type === 'LoadingState'), false)
-  assert.deepEqual(requests.map(({ section }) => section), ['addresses', 'source_inventory'])
+  assert.equal(requests.length, 0)
+  await new Promise(resolve => setTimeout(resolve, 550))
+  assert.equal(requests.length, 0)
   assert.equal(audits.length, 0)
   assert.equal(render('Objects').some((node) => node.type === 'LoadingState'), true)
-  assert.equal(requests.length, 2)
+  assert.equal(requests.length, 1)
 
   requests[0].resolve({ rows: [{ name: 'address-1' }] })
   await Promise.resolve()
+  await Promise.resolve()
   const objects = render('Objects')
   assert.equal(objects.find((node) => node.type?.name === 'SourceRowsTable').props.rows[0].name, 'address-1')
-  assert.equal(requests.length, 2)
+  assert.equal(requests.length, 1)
 })
 
-test('large report loading keeps only five deferred sections and reloads an evicted section', async () => {
+test('new deferred sections load only on selection and reuse canonical rows', async () => {
+  const { canFetchDeferredSection, isDeferredVendor } = await import('../../../src/features/report/types.ts')
+  for (const [vendor, keys] of [['fortigate', ['address_groups', 'services']], ['palo_alto', ['unresolved_references']]]) {
+    const harness = createHookHarness()
+    const requests = []
+    const hook = loadCjs('../src/features/report/hooks/useReportSections.ts', {
+      react: harness.hooks,
+      '../../source/types': {},
+      '../../source/sourceApi': {
+        getEvidenceIdentity: () => 'fixture-source',
+        fetchPreviewSection: (_vendor, _source, section) =>
+          new Promise(resolve => requests.push({ section, resolve })),
+      },
+      '../presentation/sectionGrouping': presentation,
+      '../presentation/systemOverview': { isLifecycleCardData: () => false },
+      '../reportFormatting': presentation,
+      '../types': { canFetchDeferredSection, isDeferredVendor },
+    })
+    const data = {
+      vendor, source_evidence: { source_name: 'fixture' },
+      deferred_sections: Object.fromEntries(keys.map(key => [key, 1])),
+      sections: Object.fromEntries(keys.map(key => [key, []])),
+    }
+    const group = vendor === 'fortigate' ? 'Objects' : 'Diagnostics & Coverage'
+    function render(activeSection, key) {
+      harness.resetCursor()
+      const report = hook.useReportSections(data, activeSection)
+      hook.useDeferredSectionLoader({
+        data, sourceIdentity: report.sourceIdentity, activeSection,
+        activeObjectSection: key, sections: report.sections,
+        sectionResults: report.sectionResults, setSectionState: report.setSectionState,
+      })
+      harness.flushEffects()
+      return report
+    }
+    render('Overview', keys[0])
+    assert.equal(requests.length, 0)
+    for (const key of keys) {
+      render(group, key)
+      const request = requests.at(-1)
+      assert.equal(request.section, key)
+      request.resolve({ rows: key === 'unresolved_references' ? ['missing object'] : [{ name: key }] })
+      await Promise.resolve()
+      await Promise.resolve()
+      const loaded = render(group, key).sectionResults[key]
+      assert.equal(loaded.length, 1)
+      assert.equal(loaded[0]['Source section'], key)
+      if (key === 'unresolved_references') assert.equal(loaded[0].value, 'missing object')
+      else assert.equal(loaded[0].name, key)
+    }
+    render(group, keys[0])
+    assert.deepEqual(requests.map(item => item.section), keys)
+  }
+})
+
+test('rapid navigation reuses pending section loads and invalidates them on evidence changes', async () => {
+  const harness = createHookHarness()
+  const requests = []
+  const hook = loadCjs('../src/features/report/hooks/useReportSections.ts', {
+    react: harness.hooks,
+    '../../source/types': {},
+    '../../source/sourceApi': {
+      getEvidenceIdentity: (_source, digest, evidenceId) => [digest, evidenceId].join(':'),
+      fetchPreviewSection: (_vendor, _source, section, options) =>
+        new Promise(resolve => requests.push({ section, signal: options.signal, evidenceId: options.evidenceId, resolve })),
+    },
+    '../presentation/sectionGrouping': presentation,
+    '../presentation/systemOverview': { isLifecycleCardData: () => false },
+    '../reportFormatting': presentation,
+    '../types': {
+      canFetchDeferredSection: () => true,
+      isDeferredVendor: () => true,
+    },
+  })
+  let data = {
+    vendor: 'fortigate', source_digest: 'digest', evidence_id: 'complete',
+    source_evidence: { source_name: 'fixture.conf' },
+    deferred_sections: { addresses: 1, policies: 1 }, sections: { addresses: [], policies: [] },
+  }
+  function render(key) {
+    harness.resetCursor()
+    const report = hook.useReportSections(data, 'Objects')
+    hook.useDeferredSectionLoader({
+      data, sourceIdentity: report.sourceIdentity, activeSection: 'Objects',
+      activeObjectSection: key, sections: report.sections,
+      sectionResults: report.sectionResults, setSectionState: report.setSectionState,
+    })
+    harness.flushEffects()
+    return report
+  }
+  render('addresses')
+  render('policies')
+  render('addresses')
+  assert.deepEqual(requests.map(item => item.section), ['addresses', 'policies'])
+  assert.ok(requests.every(item => !item.signal.aborted))
+  data = { ...data, evidence_id: 'partial' }
+  render('addresses')
+  assert.ok(requests.slice(0, 2).every(item => item.signal.aborted))
+  assert.equal(requests[2].evidenceId, 'partial')
+  requests[0].resolve({ rows: [{ name: 'stale' }] })
+  requests[1].resolve({ rows: [{ name: 'stale policy' }] })
+  requests[2].resolve({ rows: [{ name: 'current' }] })
+  await Promise.resolve()
+  await Promise.resolve()
+  const result = render('addresses')
+  assert.equal(result.sectionResults.addresses[0].name, 'current')
+  assert.equal(result.sectionResults.addresses[0]['Source section'], 'addresses')
+  assert.equal(result.sectionResults.policies, undefined)
+})
+
+test('small loaded sections remain cached beyond the old five-section cap', async () => {
   const harness = createHookHarness()
   const requests = []
   const sourceApi = {
@@ -111,7 +224,7 @@ test('large report loading keeps only five deferred sections and reloads an evic
   }
   function render(activeObjectSection) {
     harness.resetCursor()
-    const report = hook.useReportSections(data, 'Objects', 'summary')
+    const report = hook.useReportSections(data, 'Objects')
     hook.useDeferredSectionLoader({
       data,
       sourceIdentity: report.sourceIdentity,
@@ -135,39 +248,10 @@ test('large report loading keeps only five deferred sections and reloads an evic
     await Promise.resolve()
   }
 
-  assert.equal(render('inheritance').sectionResults.addresses, undefined)
+  assert.equal(render('inheritance').sectionResults.addresses[0].name, 'addresses')
   assert.equal(requests.length, keys.length)
   render('addresses')
-  assert.equal(requests.length, keys.length + 1)
-})
-
-test('report prefetch falls from one background section to none as row count grows', () => {
-  function requestCount(rowCount) {
-    const harness = createHookHarness()
-    const requests = []
-    const { SourceReport } = loadSourceReport(harness.hooks, { overrides: {
-      '../source/sourceApi': {
-        fetchSecurityAudit: async () => null,
-        fetchPreviewSection: (_vendor, _source, section) => {
-          requests.push(section)
-          return new Promise(() => {})
-        },
-      },
-    } })
-    const data = {
-      vendor: 'palo_alto',
-      source_evidence: { source_name: 'sized-report.xml' },
-      deferred_sections: { addresses: 1, source_inventory: 1 },
-      sections: { policies: Array.from({ length: rowCount }, (_, index) => ({ name: `rule-${index}` })) },
-    }
-    harness.resetCursor()
-    nodes(SourceReport({ data, activeSection: 'Overview', exportStatus: '' }))
-    harness.flushEffects()
-    return requests.length
-  }
-
-  assert.equal(requestCount(6_000), 1)
-  assert.equal(requestCount(30_000), 0)
+  assert.equal(requests.length, keys.length)
 })
 
 test('topology CSV keeps identity and relationship columns when the user hides them', () => {
@@ -203,75 +287,7 @@ test('topology CSV keeps identity and relationship columns when the user hides t
   }
 })
 
-test('Overview loads static exposure after its first frame and shares the audit across tabs', async (t) => {
-  const harness = createHookHarness()
-  const requests = []
-  const frames = new Map()
-  let frameId = 0
-  globalThis.requestAnimationFrame = (callback) => { frames.set(++frameId, callback); return frameId }
-  globalThis.cancelAnimationFrame = (id) => frames.delete(id)
-  t.after(() => {
-    delete globalThis.requestAnimationFrame
-    delete globalThis.cancelAnimationFrame
-  })
-
-  const { SourceReport } = loadSourceReport(harness.hooks, { overrides: {
-    '../source/sourceApi': {
-      fetchSecurityAudit: (_vendor, source, { signal }) =>
-        new Promise((resolve) => requests.push({ source, signal, resolve })),
-    },
-    './SecurityAuditPanel': { PublicExposureCard: 'PublicExposureCard', SecurityAuditPanel: 'SecurityAuditPanel' },
-  } })
-  const data = { vendor: 'palo_alto', source_evidence: { source_name: 'first.xml' }, sections: {} }
-  const replacement = { ...data, source_evidence: { source_name: 'second.xml' } }
-  const audit = {
-    exposure: [{ interface: 'wan', severity: 'critical' }],
-    certificate_summary: { expired: 0, expiring_soon: 0 },
-    quick_audit: { high_count: 0, med_count: 0 },
-    posture: {},
-  }
-  function render(activeSection, report = data) {
-    harness.resetCursor()
-    const tree = nodes(SourceReport({ data: report, activeSection, exportStatus: '' }))
-    harness.flushEffects()
-    return tree
-  }
-
-  assert.equal(render('Overview').find((node) => node.type === 'PublicExposureCard').props.audit, null)
-  assert.equal(requests.length, 0)
-  assert.equal(frames.size, 1)
-  frames.get(frameId)()
-  assert.equal(requests.length, 0)
-  await new Promise((resolve) => setTimeout(resolve, 0))
-  assert.equal(requests.length, 1)
-
-  assert.equal(render('Security Audit').find((node) => node.type === 'SecurityAuditPanel').props.externalLoading, true)
-  assert.equal(requests.length, 1)
-  assert.equal(requests[0].signal.aborted, false)
-  requests[0].resolve(audit)
-  await Promise.resolve()
-  assert.equal(render('Overview').find((node) => node.type === 'PublicExposureCard').props.audit, audit)
-  assert.equal(render('Security Audit').find((node) => node.type === 'SecurityAuditPanel').props.initialAudit, audit)
-  assert.equal(requests.length, 1)
-
-  render('Overview', replacement)
-  assert.equal(frames.size, 1)
-  const panel = render('Security Audit', replacement).find((node) => node.type === 'SecurityAuditPanel')
-  assert.equal(frames.size, 0)
-  assert.equal(panel.props.initialAudit, null)
-  assert.equal(requests.length, 2)
-  assert.equal(requests[1].source, replacement.source_evidence)
-
-  render('Overview')
-  assert.equal(requests[1].signal.aborted, true)
-  requests[1].resolve({ ...audit })
-  await Promise.resolve()
-  assert.equal(render('Overview').find((node) => node.type === 'PublicExposureCard').props.audit, audit)
-  render('Objects')
-  assert.equal(frames.size, 0)
-})
-
-test('active deferred tabs get a priority slot and source changes abort stale requests', async () => {
+test('active deferred tab loads on demand and source changes abort stale requests', async () => {
   const harness = createHookHarness()
   const requests = []
   const { SourceReport } = loadSourceReport(harness.hooks, { overrides: {
@@ -291,15 +307,15 @@ test('active deferred tabs get a priority slot and source changes abort stale re
     return tree
   }
   render(initial)
-  assert.deepEqual(requests.map(({ section }) => section), ['addresses', 'source_inventory', 'policies'])
+  assert.deepEqual(requests.map(({ section }) => section), ['addresses'])
   render(replacement)
-  assert.equal(requests.slice(0, 3).every(({ signal }) => signal.aborted), true)
-  assert.deepEqual(requests.slice(3).map(({ section }) => section), ['addresses', 'source_inventory', 'policies'])
+  assert.equal(requests.slice(0, 1).every(({ signal }) => signal.aborted), true)
+  assert.deepEqual(requests.slice(1).map(({ section }) => section), ['addresses'])
   requests[0].resolve({ rows: [{ name: 'stale-address' }] })
   await Promise.resolve()
   const next = render(replacement)
   assert.notEqual(next.find((node) => node.type?.name === 'SourceRowsTable')?.props.rows[0]?.name, 'stale-address')
-  assert.equal(requests.length, 6)
+  assert.equal(requests.length, 2)
 })
 
 test('CSV export neutralizes formula prefixes and report helpers keep sensitive values out of search', async () => {
@@ -758,7 +774,7 @@ test('FortiGate Interfaces & Network hides SD-WAN (0) behind toggle and shows SD
   assert.ok(emptyHtml.includes('No SD-WAN configuration found.'))
 })
 
-test('uncached analyses skip speculative audit and background deferred prefetch until requested', async (t) => {
+test('cached and uncached workspaces stay idle until a section or audit is requested', async (t) => {
   const harness = createHookHarness()
   const auditRequests = []
   const sectionRequests = []
@@ -781,7 +797,7 @@ test('uncached analyses skip speculative audit and background deferred prefetch 
     './SecurityAuditPanel': { PublicExposureCard: 'PublicExposureCard', SecurityAuditPanel: 'SecurityAuditPanel' },
   } })
 
-  const uncachedData = {
+  let uncachedData = {
     vendor: 'palo_alto',
     analysis_cached: false,
     source_evidence: { source_name: 'uncached.xml' },
@@ -798,6 +814,11 @@ test('uncached analyses skip speculative audit and background deferred prefetch 
   render('Overview')
   await new Promise((resolve) => setTimeout(resolve, 0))
   assert.equal(frames.size, 0)
+  assert.equal(auditRequests.length, 0)
+  assert.equal(sectionRequests.length, 0)
+  uncachedData = { ...uncachedData, analysis_cached: true }
+  render('Overview')
+  await new Promise(resolve => setTimeout(resolve, 550))
   assert.equal(auditRequests.length, 0)
   assert.equal(sectionRequests.length, 0)
 

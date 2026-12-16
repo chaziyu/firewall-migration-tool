@@ -15,12 +15,12 @@ from ..model.source import FGConfig
 from ..validation.index import ValidationIssueIndex
 from ..validation.models import ValidationResult
 from .network import build_network_sections
-from .objects import build_object_sections
-from .policies import build_firewall_policy_rows, build_policy_sections
+from .objects import build_address_group_rows, build_object_sections, build_service_rows
+from .policies import build_firewall_policy_rows, build_policy_sections, build_proxy_policy_rows
 from .sections import _address_rows, _interface_topology_rows
 from .shared import _source_evidence
 from .summary import _object_counts
-from .system import build_system_sections
+from .system import DEFERRED_SYSTEM_SECTIONS, build_deferred_system_section, build_system_sections
 from .vpn import build_vpn_sections
 
 
@@ -58,8 +58,16 @@ def build_web_report(
                 fortigate_address_references(config, derived.references),
             )
         }
+    if detail_section == "address_groups":
+        return {"rows": build_address_group_rows(config, derived, issue_index)}
+    if detail_section == "services":
+        return {"rows": build_service_rows(derived, issue_index)}
     if detail_section == "policies":
         return {"rows": build_firewall_policy_rows(config, derived, issue_index)}
+    if detail_section == "proxy_policies":
+        return {"rows": build_proxy_policy_rows(config, derived)}
+    if detail_section in DEFERRED_SYSTEM_SECTIONS:
+        return {"rows": build_deferred_system_section(config, derived, detail_section)}
 
     severity_counts: dict[str, int] = defaultdict(int)
     validation_rows = []
@@ -99,7 +107,7 @@ def build_web_report(
     policy_sections = build_policy_sections(config, derived, issue_index, defer_details=defer_details)
     network_sections = build_network_sections(config, derived, issue_index)
     vpn_sections = build_vpn_sections(config, derived, issue_index)
-    system_sections = build_system_sections(config, derived, issue_index)
+    system_sections = build_system_sections(config, derived, issue_index, defer_details=defer_details)
 
     combined_sections = {
         **object_sections,
@@ -114,12 +122,16 @@ def build_web_report(
         {
             row["vdom"]
             for key, rows in combined_sections.items()
-            if key not in {"addresses", "policies"} and isinstance(rows, list)
+            if key not in {"addresses", "address_groups", "services", "policies"} and isinstance(rows, list)
             for row in rows
             if isinstance(row, dict) and row.get("vdom")
         }
         | {item.vdom for item in config.addresses if item.vdom}
         | {item.vdom for item in config.policies if item.vdom}
+        | {item.vdom for item in config.address_groups if item.vdom}
+        | {item.vdom for item in derived.services.services if item.vdom}
+        | {item.vdom for key in (*DEFERRED_SYSTEM_SECTIONS, "proxy_policies")
+           for item in getattr(config, key) if getattr(item, "vdom", None)}
     )
 
     evidence_summary, evidence_sections = (

@@ -21,6 +21,7 @@ export {
   FORTIGATE_CORE_WIFI_SWITCH_TABS,
   rowSubtypeId,
   subtypeFilterTabs,
+  normalizeSectionRows,
   reportSections,
   reportSectionRowCount,
   activeSubsection,

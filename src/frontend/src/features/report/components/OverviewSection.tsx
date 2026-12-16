@@ -79,7 +79,8 @@ export function OverviewSection({
   overviewMetrics.push({ label: 'Routes', value: routesGroup ? routesGroup.rows.length : null, section: 'Interfaces & Network', objectSection: 'routes' })
   const vpnGroup = sections.find((item) => item.label === 'VPN')
   overviewMetrics.push({ label: 'VPN', value: reportSectionRowCount(vpnGroup), section: 'VPN' })
-  const unresolved = Array.isArray(sectionsData.unresolved_references) ? sectionsData.unresolved_references.length : null
+  const unresolved = data.deferred_sections?.unresolved_references
+    ?? (Array.isArray(sectionsData.unresolved_references) ? sectionsData.unresolved_references.length : null)
   const unsupportedCount = summary.unsupported_count != null || summary.source_only_count != null
     ? Number(summary.unsupported_count ?? summary.source_only_count ?? 0)
     : null
@@ -293,6 +294,7 @@ export function OverviewSection({
           audit={auditData}
           liveDeviceAccess={liveDeviceAccess}
           exposureWarnings={exposureWarnings}
+          onInspectAudit={() => changeSection('Security Audit')}
           onInspectValidation={() => { changeSection('Diagnostics & Coverage'); setSourceSection('config_warnings', 'Diagnostics & Coverage') }}
         />
 

@@ -61,6 +61,7 @@ export function SourceRowsTable({
 }) {
   const hasSort = Boolean(onSort)
   const topologyConnectors = useMemo(() => {
+    if (!topology) return new Map<string, { width: number; path: string }>()
     const byId = new Map(rows.map((row, index) => [topologyRowIdentity(row, index), row]))
     const idByRow = new Map(rows.map((row, index) => [row, topologyRowIdentity(row, index)]))
     const siblings = new Map<string, string[]>()
@@ -74,7 +75,6 @@ export function SourceRowsTable({
     const hasFollowingSibling = new Map<string, boolean>()
     for (const ids of siblings.values()) ids.forEach((id, index) => hasFollowingSibling.set(id, index < ids.length - 1))
     const guides = new Map<string, { width: number; path: string }>()
-    if (!topology) return guides
     for (let index = 0; index < rows.length; index += 1) {
       const row = rows[index]
       const id = topologyRowIdentity(row, index)

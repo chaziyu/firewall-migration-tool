@@ -180,6 +180,8 @@ def register_source_routes(app, collector_registry=None) -> None:
                             and isinstance(identity_id, str) and len(identity_id) == 41 and identity_id.startswith("identity-"))
         if (identity_id is not None and not identity_request) or (identity_id is None and not is_supported_preview_section(vendor, section)):
             return jsonify({"error": "Unsupported preview section"}), 400
+        if payload.get("prefetch") is True:
+            return jsonify({"error": "Speculative loading is no longer supported"}), 409
         try:
             entry = analyze_request_source(payload, vendor, use_cache=True)
             service = SourcePreviewService(_deps())

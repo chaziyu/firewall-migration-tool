@@ -217,3 +217,105 @@ def test_preview_exposes_analysis_cached_and_phase6_stage_metrics():
     )
     assert uncached_resp.status_code == 200
     assert uncached_resp.get_json()["analysis_cached"] is False
+
+
+def test_obsolete_speculative_request_does_not_compute_and_foreground_recovers():
+    app = create_app({"TESTING": True, "WEB_MODE": "local"})
+    client = app.test_client()
+    preview = client.post(
+        "/api/preview",
+        data={
+            "source_vendor": "fortigate",
+            "file": (io.BytesIO(b"config firewall address\n edit host\n set subnet 10.0.0.1 255.255.255.255\n next\nend\n"), "fg.conf"),
+            "defer_details": "true",
+        },
+    )
+    assert preview.status_code == 200
+    digest = preview.get_json()["source_digest"]
+    payload = {"source_vendor": "fortigate", "source_digest": digest, "section": "addresses"}
+    speculative = {**payload, "prefetch": True}
+    assert app.test_client().post("/api/preview/section", json=speculative).status_code == 409
+    assert client.post("/api/preview/section", json=speculative).status_code == 409
+    assert app.test_client().post("/api/preview/section", json=payload).status_code == 410
+    assert client.post("/api/preview/section", json=payload).status_code == 200
+    cache = app.extensions["analysis_cache"]
+    cache.evict("fortigate", digest)
+    assert app.extensions["sealed_source_store"].get_text("fortigate", digest) is not None
+    before = cache.stats()["loads"]
+    assert client.post("/api/preview/section", json=speculative).status_code == 409
+    assert cache.stats()["loads"] == before
+    assert not cache.has_valid("fortigate", digest)
+    normal = client.post("/api/preview/section", json=payload)
+    assert normal.status_code == 200
+    assert normal.get_json()["rows"][0]["name"] == "host"
+    assert cache.has_valid("fortigate", digest)
+
+
+def test_preview_evidence_id_is_bound_to_the_registered_source():
+    app = create_app({"TESTING": True, "WEB_MODE": "local"})
+    client = app.test_client()
+    text = b"config firewall address\n edit host\n set subnet 10.0.0.1 255.255.255.255\n next\nend\n"
+
+    def upload(name):
+        response = client.post("/api/preview", data={
+            "source_vendor": "fortigate",
+            "file": (io.BytesIO(text), name),
+            "defer_details": "true",
+        })
+        assert response.status_code == 200
+        return response.get_json()
+
+    first = upload("first.conf")
+    second = upload("second.conf")
+    assert first["source_digest"] == second["source_digest"]
+    assert first["evidence_id"] != second["evidence_id"]
+    for preview in (first, second):
+        payload = {"source_vendor": "fortigate", "source_digest": preview["source_digest"],
+                   "evidence_id": preview["evidence_id"], "section": "addresses"}
+        assert client.post("/api/preview/section", json=payload).status_code == 200
+    payload["evidence_id"] = "unknown"
+    assert client.post("/api/preview/section", json=payload).status_code == 410
+    payload["evidence_id"] = []
+    assert client.post("/api/preview/section", json=payload).status_code == 400
+    assert app.extensions["analysis_cache"].stats()["entries"] == 1
+
+
+def test_reset_during_analysis_does_not_remove_another_sessions_shared_core():
+    import threading
+    from concurrent.futures import ThreadPoolExecutor
+    from fwmigrate.application.source.session import SourceSessionCoordinator
+    from fwmigrate.infrastructure.cache import SourceSessionStore
+
+    cache = AnalysisCache()
+    sealed = SealedSourceStore()
+    sessions = SourceSessionStore()
+    coordinator = SourceSessionCoordinator(
+        analysis_cache=cache, sealed_source_store=sealed, source_session_store=sessions,
+    )
+    vendor, digest = "fortigate", "shared"
+    coordinator.store_source_bytes(vendor, digest, b"source", session_id="first")
+    coordinator.store_source_bytes(vendor, digest, b"source", session_id="second")
+    started = threading.Event()
+    release = threading.Event()
+    result = {"analysis": True}
+
+    def load():
+        started.set()
+        assert release.wait(timeout=5)
+        return result
+
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        pending = pool.submit(coordinator.get_or_load_analysis, vendor, digest, load, session_id="first")
+        try:
+            assert started.wait(timeout=5)
+            coordinator.reset_session("first")
+            assert not coordinator.authorize("first", vendor, digest)
+            assert coordinator.authorize("second", vendor, digest)
+        finally:
+            release.set()
+        assert pending.result(timeout=5)[0] is result
+    assert cache.get(vendor, digest) is result
+    assert sealed.get_text(vendor, digest) == "source"
+    coordinator.reset_session("second")
+    assert not cache.has_valid(vendor, digest)
+    assert sealed.get_text(vendor, digest) is None

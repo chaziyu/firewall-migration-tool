@@ -18,10 +18,76 @@ from .shared import (
 )
 
 
+# These sections are independently buildable and share the full-report row definitions.
+DEFERRED_SYSTEM_SECTIONS = frozenset({
+    "profile_groups", "ips_sensors", "antivirus_profiles", "webfilter_profiles", "dnsfilter_profiles", "application_lists", "ssl_ssh_profiles", "file_filter_profiles", "emailfilter_profiles", "voip_profiles", "waf_profiles", "dlp_profiles", "certificates",
+})
+
+
+def build_deferred_system_section(config: FGConfig, derived: DerivedViews, section: str) -> list[dict[str, Any]]:
+    if section == "profile_groups":
+        return _source_rows(
+            config.profile_groups,
+            (
+                "name", "vdom", "application_list", "av_profile", "ips_sensor", "webfilter_profile",
+                "dnsfilter_profile", "ssl_ssh_profile", "casb_profile", "cifs_profile",
+                "diameter_filter_profile", "dlp_profile", "emailfilter_profile", "file_filter_profile",
+                "icap_profile", "profile_protocol_options", "sctp_filter_profile", "ssh_filter_profile",
+                "ips_voip_filter", "videofilter_profile", "virtual_patch_profile", "voip_profile", "waf_profile",
+            ),
+        )
+    if section == "ips_sensors":
+        return _source_rows(
+            config.ips_sensors,
+            ("name", "vdom", "comment", "block_malicious_url", "scan_botnet_connections", "extended_log", "replacemsg_group", "entries"),
+        )
+    if section == "antivirus_profiles":
+        return [_source_details(item) for item in config.antivirus_profiles]
+    if section == "webfilter_profiles":
+        return [
+            {
+                **_source_details(item),
+                "ftgd_wf_options": (item.ftgd_wf.options if item.ftgd_wf else item.ftgd_options),
+                "ftgd_wf_overrides": (item.ftgd_wf.overrides if item.ftgd_wf else item.ftgd_ovrd),
+                "ftgd_wf_exempt_quota": item.ftgd_wf.exempt_quota if item.ftgd_wf else None,
+                "ftgd_wf_rate_image_urls": item.ftgd_wf.rate_image_urls if item.ftgd_wf else None,
+            }
+            for item in config.webfilter_profiles
+        ]
+    if section == "dnsfilter_profiles":
+        dns_tables = index_dns_domain_filter_tables(config) if config.dnsfilter_profiles else {}
+        return [_dnsfilter_profile_details(config, item, dns_tables) for item in config.dnsfilter_profiles]
+    if section == "application_lists":
+        return [_source_details(item) for item in config.application_lists]
+    if section == "ssl_ssh_profiles":
+        return [_ssl_ssh_profile_details(derived.references, item) for item in config.ssl_ssh_profiles]
+    if section == "file_filter_profiles":
+        return [_source_details(item) for item in config.file_filter_profiles]
+    if section == "emailfilter_profiles":
+        return [_source_details(item) for item in config.emailfilter_profiles]
+    if section == "voip_profiles":
+        return [_source_details(item) for item in config.voip_profiles]
+    if section == "waf_profiles":
+        return [_source_details(item) for item in config.waf_profiles]
+    if section == "dlp_profiles":
+        return [_source_details(item) for item in config.dlp_profiles]
+    if section == "certificates":
+        return _source_rows(
+            config.certificates,
+            (
+                "name", "store", "vdom", "ca_identifier", "comments", "source", "source_ip",
+                "range", "scep_url", "private_key_configured", "password_configured",
+            ),
+        )
+    raise ValueError(f"Unsupported deferred system section: {section}")
+
+
 def build_system_sections(
     config: FGConfig,
     derived: DerivedViews,
     issue_index: ValidationIssueIndex,
+    *,
+    defer_details: bool = False,
 ) -> dict[str, Any]:
     """Build system, user/auth, UTM profile, automation, wireless, and logging sections."""
     administrators = []
@@ -55,7 +121,6 @@ def build_system_sections(
             }
         )
 
-    dns_tables = index_dns_domain_filter_tables(config) if config.dnsfilter_profiles else {}
     return {
         "user_groups": _source_rows(
             config.user_groups,
@@ -81,10 +146,7 @@ def build_system_sections(
             }
             for item in config.admin_profiles
         ],
-        "ips_sensors": _source_rows(
-            config.ips_sensors,
-            ("name", "vdom", "comment", "block_malicious_url", "scan_botnet_connections", "extended_log", "replacemsg_group", "entries"),
-        ),
+        "ips_sensors": [] if defer_details else build_deferred_system_section(config, derived, "ips_sensors"),
         "external_resources": _source_rows(config.external_resources, ("name", "vdom", "type", "resource", "comments", "refresh_rate")),
         "service_categories": _source_rows(config.service_categories, ("name", "vdom", "comment")),
         "local_users": [_source_details(item) for item in config.local_users],
@@ -96,16 +158,7 @@ def build_system_sections(
         "auth_schemes": _source_rows(config.auth_schemes, ("name", "method", "user_database", "vdom")),
         "session_ttl_ports": _source_rows(config.session_ttl_ports, ("id", "protocol", "start_port", "end_port", "timeout", "vdom")),
         "session_helpers": _source_rows(config.session_helpers, ("id", "name", "vdom", "protocol", "port")),
-        "profile_groups": _source_rows(
-            config.profile_groups,
-            (
-                "name", "vdom", "application_list", "av_profile", "ips_sensor", "webfilter_profile",
-                "dnsfilter_profile", "ssl_ssh_profile", "casb_profile", "cifs_profile",
-                "diameter_filter_profile", "dlp_profile", "emailfilter_profile", "file_filter_profile",
-                "icap_profile", "profile_protocol_options", "sctp_filter_profile", "ssh_filter_profile",
-                "ips_voip_filter", "videofilter_profile", "virtual_patch_profile", "voip_profile", "waf_profile",
-            ),
-        ),
+        "profile_groups": [] if defer_details else build_deferred_system_section(config, derived, "profile_groups"),
         "ips_settings": _source_rows(config.ips_settings, ("vdom", "ips_packet_quota", "packet_log_history")),
         "kmip_servers": _source_rows(
             config.kmip_servers,
@@ -144,18 +197,9 @@ def build_system_sections(
             (item for item in config.vips if item.type == "server-load-balance" or item.realservers),
             ("name", "vdom", "type", "status", "extip", "extintf", "extport", "server_type", "ldb_method", "monitor", "realservers", "comment"),
         ),
-        "antivirus_profiles": [_source_details(item) for item in config.antivirus_profiles],
+        "antivirus_profiles": [] if defer_details else build_deferred_system_section(config, derived, "antivirus_profiles"),
         "antivirus_settings": [_source_details(item) for item in config.antivirus_settings],
-        "webfilter_profiles": [
-            {
-                **_source_details(item),
-                "ftgd_wf_options": (item.ftgd_wf.options if item.ftgd_wf else item.ftgd_options),
-                "ftgd_wf_overrides": (item.ftgd_wf.overrides if item.ftgd_wf else item.ftgd_ovrd),
-                "ftgd_wf_exempt_quota": item.ftgd_wf.exempt_quota if item.ftgd_wf else None,
-                "ftgd_wf_rate_image_urls": item.ftgd_wf.rate_image_urls if item.ftgd_wf else None,
-            }
-            for item in config.webfilter_profiles
-        ],
+        "webfilter_profiles": [] if defer_details else build_deferred_system_section(config, derived, "webfilter_profiles"),
         "webfilter_search_engines": [_source_details(item) for item in config.webfilter_search_engines],
         "icap_profiles": [_source_details(item) for item in config.icap_profiles],
         "virtual_patch_profiles": [_source_details(item) for item in config.virtual_patch_profiles],
@@ -168,14 +212,14 @@ def build_system_sections(
         "webfilter_local_categories": [_source_details(item) for item in config.webfilter_local_categories],
         "webfilter_local_ratings": [_source_details(item) for item in config.webfilter_local_ratings],
         "webfilter_overrides": [_source_details(item) for item in config.webfilter_overrides],
-        "dnsfilter_profiles": [_dnsfilter_profile_details(config, item, dns_tables) for item in config.dnsfilter_profiles],
-        "application_lists": [_source_details(item) for item in config.application_lists],
-        "file_filter_profiles": [_source_details(item) for item in config.file_filter_profiles],
-        "emailfilter_profiles": [_source_details(item) for item in config.emailfilter_profiles],
-        "voip_profiles": [_source_details(item) for item in config.voip_profiles],
-        "waf_profiles": [_source_details(item) for item in config.waf_profiles],
-        "ssl_ssh_profiles": [_ssl_ssh_profile_details(derived.references, item) for item in config.ssl_ssh_profiles],
-        "dlp_profiles": [_source_details(item) for item in config.dlp_profiles],
+        "dnsfilter_profiles": [] if defer_details else build_deferred_system_section(config, derived, "dnsfilter_profiles"),
+        "application_lists": [] if defer_details else build_deferred_system_section(config, derived, "application_lists"),
+        "file_filter_profiles": [] if defer_details else build_deferred_system_section(config, derived, "file_filter_profiles"),
+        "emailfilter_profiles": [] if defer_details else build_deferred_system_section(config, derived, "emailfilter_profiles"),
+        "voip_profiles": [] if defer_details else build_deferred_system_section(config, derived, "voip_profiles"),
+        "waf_profiles": [] if defer_details else build_deferred_system_section(config, derived, "waf_profiles"),
+        "ssl_ssh_profiles": [] if defer_details else build_deferred_system_section(config, derived, "ssl_ssh_profiles"),
+        "dlp_profiles": [] if defer_details else build_deferred_system_section(config, derived, "dlp_profiles"),
         "dlp_dependencies": [_source_details(item) for item in config.dlp_dependencies],
         "automation_stitches": [_source_details(item) for item in config.automation_stitches],
         "automation_triggers": [_source_details(item) for item in config.automation_triggers],
@@ -201,13 +245,7 @@ def build_system_sections(
         "log_settings": [_source_details(item) for item in config.log_settings],
         "log_threat_weights": [_source_details(item) for item in config.log_threat_weights],
         "system_storages": [_source_details(item) for item in config.system_storages],
-        "certificates": _source_rows(
-            config.certificates,
-            (
-                "name", "store", "vdom", "ca_identifier", "comments", "source", "source_ip",
-                "range", "scep_url", "private_key_configured", "password_configured",
-            ),
-        ),
+        "certificates": [] if defer_details else build_deferred_system_section(config, derived, "certificates"),
         "saml_servers": [_source_details(item) for item in config.saml_servers],
         "guest_users": [_source_details(item) for item in config.guest_users],
     }

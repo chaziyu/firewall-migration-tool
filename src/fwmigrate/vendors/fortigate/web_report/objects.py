@@ -13,26 +13,10 @@ from .sections import _address_rows
 from .shared import _messages, _review, _source_details, _source_rows
 
 
-def build_object_sections(
-    config: FGConfig,
-    derived: DerivedViews,
-    issue_index: ValidationIssueIndex,
-    *,
-    version: str | None,
-    defer_details: bool,
-) -> dict[str, Any]:
-    """Build object, service, and schedule presentation sections."""
-    addresses = (
-        []
-        if defer_details
-        else _address_rows(
-            config,
-            issue_index,
-            version,
-            fortigate_address_references(config, derived.references),
-        )
-    )
-
+def build_address_group_rows(
+    config: FGConfig, derived: DerivedViews, issue_index: ValidationIssueIndex,
+) -> list[dict[str, Any]]:
+    """Build address-group rows from existing core relationships."""
     address_group_references = fortigate_group_references(config, derived.references)
     address_groups = []
     for item in config.address_groups:
@@ -78,8 +62,12 @@ def build_object_sections(
                 ),
             }
         )
+    return address_groups
 
-    services = [
+
+def build_service_rows(derived: DerivedViews, issue_index: ValidationIssueIndex) -> list[dict[str, Any]]:
+    """Build normalized service rows without building unrelated sections."""
+    return [
         {
             "name": item.name,
             "source_name": item.source_name,
@@ -103,6 +91,30 @@ def build_object_sections(
         }
         for item in derived.services.services
     ]
+
+
+def build_object_sections(
+    config: FGConfig,
+    derived: DerivedViews,
+    issue_index: ValidationIssueIndex,
+    *,
+    version: str | None,
+    defer_details: bool,
+) -> dict[str, Any]:
+    """Build object, service, and schedule presentation sections."""
+    addresses = (
+        []
+        if defer_details
+        else _address_rows(
+            config,
+            issue_index,
+            version,
+            fortigate_address_references(config, derived.references),
+        )
+    )
+
+    address_groups = [] if defer_details else build_address_group_rows(config, derived, issue_index)
+    services = [] if defer_details else build_service_rows(derived, issue_index)
 
     service_groups = [
         {

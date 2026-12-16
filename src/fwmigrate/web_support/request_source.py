@@ -163,6 +163,7 @@ def analyze_request_source(payload, vendor, *, target=False, metrics=None, use_c
         session_id=_source_session_id(),
         use_cache=use_cache,
         max_bytes=_max_source_bytes(),
+        evidence_id=payload.get("target_evidence_id" if target else "evidence_id"),
     )
     try:
         return SourceIntakeService(deps).analyze(source_input, metrics=metrics)
