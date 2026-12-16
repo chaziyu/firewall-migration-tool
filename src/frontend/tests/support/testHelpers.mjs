@@ -169,11 +169,18 @@ export function createSourceReportMocks(hooks, overrides = {}) {
   }).SourceRowsTable
   const objectTypes = loadCjs('../src/features/report/objects/objectTypes.ts', {})
   const objectStyles = new Proxy({}, { get: (_target, property) => String(property) })
+  const TabBar = loadCjs('../src/components/templates/TabBar.tsx', {
+    'react/jsx-runtime': jsxRuntime,
+    '../common/ScrollableStrip': { ScrollableStrip: 'div' },
+    '../common/tabKeyboard': {},
+    './TabBar.module.css': new Proxy({}, { get: (_target, property) => String(property) }),
+  }).TabBar
+  TabBar.__reportExpandable = true
   const ObjectFilterBar = loadCjs('../src/features/report/objects/ObjectFilterBar.tsx', {
     react: hooks,
     'react/jsx-runtime': jsxRuntime,
     './objectTypes': objectTypes,
-    '../../../components/common/ScrollableStrip': { ScrollableStrip: 'div' },
+    '../../../components/templates/TabBar': { TabBar },
     './ObjectExplorer.module.css': objectStyles,
   }).ObjectFilterBar
   const reportTypes = loadCjs('../src/features/report/types.ts', {})
@@ -189,6 +196,7 @@ export function createSourceReportMocks(hooks, overrides = {}) {
   FilterToolbar.__reportExpandable = true
   const baseMocks = {
     '../../../components/common/ScrollableStrip': { ScrollableStrip: 'div' },
+    '../../../components/templates/TabBar': { TabBar },
     '../../../components/templates/ToolbarDisclosure': { ToolbarDisclosure: 'details' },
     '../../../components/templates/FilterToolbar': { FilterToolbar },
     './identity/categories': identity,

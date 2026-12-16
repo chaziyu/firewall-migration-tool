@@ -1,5 +1,5 @@
 import { ADDRESS_KIND_LABELS, addressKind, hasLegacyAddressSemantics, type ObjectRow } from './objectTypes'
-import { ScrollableStrip } from '../../../components/common/ScrollableStrip'
+import { TabBar } from '../../../components/templates/TabBar'
 import styles from './ObjectExplorer.module.css'
 
 export function ObjectFilterBar({ rows, selectedKinds, onSelectedKindsChange, totalCount }: {
@@ -20,20 +20,21 @@ export function ObjectFilterBar({ rows, selectedKinds, onSelectedKindsChange, to
   )
 
   return <section className={styles.filters} aria-label="Address filters">
-    <ScrollableStrip activeKey={selectedKinds.join(",")} className="fw-subtablist" role="group" aria-label="Address types">
-      <button type="button" className={`fw-subtab-btn${!selectedKinds.length ? ' active' : ''}`} aria-pressed={!selectedKinds.length} onClick={() => onSelectedKindsChange([])}>
-        All <span>({totalCount.toLocaleString()})</span>
-      </button>
-      {kinds.map((kind) => <button
-        key={kind}
-        type="button"
-        className={`fw-subtab-btn${selectedKinds.includes(kind) ? ' active' : ''}`}
-        aria-pressed={selectedKinds.includes(kind)}
-        onClick={() => toggle(kind)}
-      >
-        {ADDRESS_KIND_LABELS[kind]} <span>({(counts.get(kind) ?? 0).toLocaleString()})</span>
-      </button>)}
-    </ScrollableStrip>
+    <TabBar
+      compact
+      selectionMode="filter"
+      ariaLabel="Address types"
+      activeId=""
+      activeIds={selectedKinds.length ? selectedKinds : ['__all__']}
+      onChange={(id) => (id === '__all__' ? onSelectedKindsChange([]) : toggle(id))}
+      tabs={[
+        { id: '__all__', label: `All (${totalCount.toLocaleString()})` },
+        ...kinds.map((kind) => ({
+          id: kind,
+          label: `${ADDRESS_KIND_LABELS[kind]} (${(counts.get(kind) ?? 0).toLocaleString()})`,
+        })),
+      ]}
+    />
     {hasLegacyRows && <div className={styles.filterSummary}>Some rows use legacy type classification.</div>}
     {rows.length < totalCount && <div className={styles.filterSummary}>{rows.length.toLocaleString()} of {totalCount.toLocaleString()} addresses loaded.</div>}
   </section>

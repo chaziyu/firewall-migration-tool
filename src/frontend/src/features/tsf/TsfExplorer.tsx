@@ -1,8 +1,7 @@
 import { type ReactNode, useCallback, useEffect, useMemo } from 'react'
 import { Button } from '../../components/common/Button'
 import { ErrorBanner } from '../../components/common/ErrorBanner'
-import { ScrollableStrip } from '../../components/common/ScrollableStrip'
-import { tabKeyboard } from '../../components/common/tabKeyboard'
+import { TabBar } from '../../components/templates/TabBar'
 import { TsfFileViewer } from './components/TsfFileViewer'
 import { useTsfExplorer } from './hooks/useTsfExplorer'
 import { TsfEvidencePanel } from './TsfEvidencePanel'
@@ -162,26 +161,18 @@ export function TsfExplorer({
 
   return (
     <section className="tsf-explorer" aria-label="Palo Alto TSF Explorer">
-      <ScrollableStrip activeKey={workbenchTab} className="report-object-tabs fw-tablist" role="tablist" aria-label="TSF Workbench sections" onKeyDown={tabKeyboard}>
-        {([
-          ['explorer', 'File Explorer'],
-          ['smart_search', 'Smart Search'],
-          ['health', 'Health Check'],
-          ['evidence', 'Evidence & TAC Bundle'],
-          ['logs', 'Log Analyzer & Connections'],
-        ] as const).map(([key, label]) => (
-          <button
-            key={key}
-            type="button"
-            role="tab"
-            aria-selected={workbenchTab === key}
-            className={`fw-tab-btn${workbenchTab === key ? ' active' : ''}`}
-            onClick={() => setWorkbenchTab(key)}
-          >
-            {label}
-          </button>
-        ))}
-      </ScrollableStrip>
+      <TabBar
+        ariaLabel="TSF Workbench sections"
+        activeId={workbenchTab}
+        onChange={(id) => setWorkbenchTab(id as typeof workbenchTab)}
+        tabs={[
+          { id: 'explorer', label: 'File Explorer' },
+          { id: 'smart_search', label: 'Smart Search' },
+          { id: 'health', label: 'Health Check' },
+          { id: 'evidence', label: 'Evidence & TAC Bundle' },
+          { id: 'logs', label: 'Log Analyzer & Connections' },
+        ]}
+      />
 
       {workbenchTab === 'smart_search' ? (
         <TsfSmartSearchPanel sessionId={session.sessionId} onOpenInExplorer={handleJumpToExplorer} />

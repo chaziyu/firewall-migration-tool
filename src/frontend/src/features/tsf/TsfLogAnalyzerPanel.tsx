@@ -4,7 +4,7 @@ import { Button } from '../../components/common/Button'
 import { DataTable, type DataTableColumn } from '../../components/common/DataTable'
 import { ErrorBanner } from '../../components/common/ErrorBanner'
 import { Toast } from '../../components/common/Toast'
-import { tabKeyboard } from '../../components/common/tabKeyboard'
+import { TabBar } from '../../components/templates/TabBar'
 import { downloadCsvRows } from '../report/presentation/columns'
 import { useTsfLogAnalyzer } from './hooks/useTsfLogAnalyzer'
 
@@ -222,27 +222,19 @@ export function TsfLogAnalyzerPanel({ sessionId }: { sessionId: string }) {
               </label>
             </div>
 
-            <nav className="report-object-tabs fw-tablist" role="tablist" aria-label="Log Analyzer views" onKeyDown={tabKeyboard}>
-              {([
-                ['overview', 'Overview'],
-                ['timeline', 'Event timeline'],
-                ['vpn', 'VPN sessions'],
-                ['findings', 'Diagnostic findings'],
-                ['connections', 'Connection visualization'],
-                ['raw', 'Original evidence'],
-              ] as const).map(([key, label]) => (
-                <button
-                  key={key}
-                  type="button"
-                  role="tab"
-                  aria-selected={activeTab === key}
-                  className={`fw-tab-btn${activeTab === key ? ' active' : ''}`}
-                  onClick={() => setActiveTab(key)}
-                >
-                  {label}
-                </button>
-              ))}
-            </nav>
+            <TabBar
+              ariaLabel="Log Analyzer views"
+              activeId={activeTab}
+              onChange={(id) => setActiveTab(id as typeof activeTab)}
+              tabs={[
+                { id: 'overview', label: 'Overview' },
+                { id: 'timeline', label: 'Event timeline' },
+                { id: 'vpn', label: 'VPN sessions' },
+                { id: 'findings', label: 'Diagnostic findings' },
+                { id: 'connections', label: 'Connection visualization' },
+                { id: 'raw', label: 'Original evidence' },
+              ]}
+            />
 
             <div style={{ marginTop: 12 }}>
               {activeTab === 'overview' && (

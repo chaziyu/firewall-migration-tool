@@ -2,7 +2,7 @@ import { AlertBox } from '../../../components/common/AlertBox'
 import { Badge } from '../../../components/common/Badge'
 import { Button } from '../../../components/common/Button'
 import { DataTable, type DataTableColumn } from '../../../components/common/DataTable'
-import { tabKeyboard } from '../../../components/common/tabKeyboard'
+import { TabBar } from '../../../components/templates/TabBar'
 import type { PortableCliResponse, PortableCliSkippedSecret } from '../../source/types'
 import { riskBadgeProps, type OutputTab } from '../hooks/usePortableCli'
 import styles from '../PortableCliPanel.module.css'
@@ -60,35 +60,18 @@ export function PortableCliResults({
         </Button>
       </div>
 
-      <nav className="report-object-tabs fw-tablist" style={{ marginTop: 14 }} role="tablist" aria-label="Portable CLI views" onKeyDown={tabKeyboard}>
-        <button
-          type="button"
-          role="tab"
-          aria-selected={activeTab === 'parts'}
-          className={`fw-tab-btn${activeTab === 'parts' ? ' active' : ''}`}
-          onClick={() => onTabChange('parts')}
-        >
-          By Part ({result.blocks.length})
-        </button>
-        <button
-          type="button"
-          role="tab"
-          aria-selected={activeTab === 'combined'}
-          className={`fw-tab-btn${activeTab === 'combined' ? ' active' : ''}`}
-          onClick={() => onTabChange('combined')}
-        >
-          Combined CLI
-        </button>
-        <button
-          type="button"
-          role="tab"
-          aria-selected={activeTab === 'secrets'}
-          className={`fw-tab-btn${activeTab === 'secrets' ? ' active' : ''}`}
-          onClick={() => onTabChange('secrets')}
-        >
-          Guarded Secrets ({result.skipped_secrets.length})
-        </button>
-      </nav>
+      <div style={{ marginTop: 14 }}>
+        <TabBar
+          ariaLabel="Portable CLI views"
+          activeId={activeTab}
+          onChange={(id) => onTabChange(id as OutputTab)}
+          tabs={[
+            { id: 'parts', label: `By Part (${result.blocks.length})` },
+            { id: 'combined', label: 'Combined CLI' },
+            { id: 'secrets', label: `Guarded Secrets (${result.skipped_secrets.length})` },
+          ]}
+        />
+      </div>
 
       <div style={{ marginTop: 12 }}>
         {activeTab === 'parts' ? (

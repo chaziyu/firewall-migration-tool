@@ -3,7 +3,7 @@ import { AlertBox } from '../../components/common/AlertBox'
 import { Button } from '../../components/common/Button'
 import { DataTable, type DataTableColumn } from '../../components/common/DataTable'
 import { ErrorBanner } from '../../components/common/ErrorBanner'
-import { tabKeyboard } from '../../components/common/tabKeyboard'
+import { TabBar } from '../../components/templates/TabBar'
 import { downloadCsvRows } from '../report/presentation/columns'
 import { runTsfSmartSearch } from './tsfApi'
 import type { TsfSmartSearchMatch, TsfSmartSearchResponse } from './types'
@@ -252,26 +252,15 @@ export function TsfSmartSearchPanel({
                 </div>
               </div>
 
-              <nav className="report-object-tabs fw-tablist" role="tablist" aria-label="Smart Search view mode" onKeyDown={tabKeyboard}>
-                <button
-                  type="button"
-                  role="tab"
-                  aria-selected={viewTab === 'cards'}
-                  className={`fw-tab-btn${viewTab === 'cards' ? ' active' : ''}`}
-                  onClick={() => setViewTab('cards')}
-                >
-                  Context cards
-                </button>
-                <button
-                  type="button"
-                  role="tab"
-                  aria-selected={viewTab === 'table'}
-                  className={`fw-tab-btn${viewTab === 'table' ? ' active' : ''}`}
-                  onClick={() => setViewTab('table')}
-                >
-                  Table
-                </button>
-              </nav>
+              <TabBar
+                ariaLabel="Smart Search view mode"
+                activeId={viewTab}
+                onChange={(id) => setViewTab(id as 'cards' | 'table')}
+                tabs={[
+                  { id: 'cards', label: 'Context cards' },
+                  { id: 'table', label: 'Table' },
+                ]}
+              />
 
               {viewTab === 'cards' ? (
                 <div className="tsf-context-list">

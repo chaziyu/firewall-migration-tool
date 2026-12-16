@@ -2,7 +2,7 @@ import type { SourcePreviewData } from '../../source/types'
 import { ObjectFilterBar } from '../objects/ObjectFilterBar'
 import { downloadCsvRows, fieldLabel } from '../presentation/columns'
 import { asRecord } from '../reportFormatting'
-import { ScrollableStrip } from '../../../components/common/ScrollableStrip'
+import { TabBar } from '../../../components/templates/TabBar'
 import { FilterToolbar } from '../../../components/templates/FilterToolbar'
 import { ToolbarDisclosure } from '../../../components/templates/ToolbarDisclosure'
 import type { Finding, SectionViewState } from '../types'
@@ -80,19 +80,17 @@ export function ReportFilters({
         <CertificateLifecycle options={subtypeTabs} value={activeSubtype} onChange={onSelectSubtype} />
       )}
       {!isAddressSection && activeObjectSection !== 'certificates' && subtypeTabs.length > 0 && (
-        <ScrollableStrip activeKey={activeSubtype} className="fw-subtablist" role="group" aria-label="Object type filters">
-          {subtypeTabs.map((sub) => (
-            <button
-              key={sub.id}
-              type="button"
-              aria-pressed={activeSubtype === sub.id}
-              className={`fw-subtab-btn${activeSubtype === sub.id ? ' active' : ''}`}
-              onClick={() => onSelectSubtype(sub.id)}
-            >
-              {sub.label} ({sub.count.toLocaleString()})
-            </button>
-          ))}
-        </ScrollableStrip>
+        <TabBar
+          compact
+          selectionMode="filter"
+          ariaLabel="Object type filters"
+          activeId={activeSubtype}
+          onChange={onSelectSubtype}
+          tabs={subtypeTabs.map((sub) => ({
+            id: sub.id,
+            label: `${sub.label} (${sub.count.toLocaleString()})`,
+          }))}
+        />
       )}
       {!isSingletonGrid && (
         <FilterToolbar

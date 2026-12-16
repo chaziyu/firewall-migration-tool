@@ -4,7 +4,7 @@ import { Button } from '../../components/common/Button'
 import { DataTable, type DataTableColumn } from '../../components/common/DataTable'
 import { ErrorBanner } from '../../components/common/ErrorBanner'
 import { Toast } from '../../components/common/Toast'
-import { tabKeyboard } from '../../components/common/tabKeyboard'
+import { TabBar } from '../../components/templates/TabBar'
 import { saveBlobWithFallback } from '../../platform/desktop/files'
 import { downloadCsvRows } from '../report/presentation/columns'
 import { searchTsfEvents } from './tsfApi'
@@ -126,26 +126,15 @@ export function TsfEvidencePanel({
           </div>
         </div>
 
-        <nav className="report-object-tabs fw-tablist" role="tablist" aria-label="Evidence sections" onKeyDown={tabKeyboard}>
-          <button
-            type="button"
-            role="tab"
-            aria-selected={subTab === 'events'}
-            className={`fw-tab-btn${subTab === 'events' ? ' active' : ''}`}
-            onClick={() => setSubTab('events')}
-          >
-            Event Search
-          </button>
-          <button
-            type="button"
-            role="tab"
-            aria-selected={subTab === 'bundle'}
-            className={`fw-tab-btn${subTab === 'bundle' ? ' active' : ''}`}
-            onClick={() => setSubTab('bundle')}
-          >
-            TAC Evidence Bundle ({selectedIndexes.length})
-          </button>
-        </nav>
+        <TabBar
+          ariaLabel="Evidence sections"
+          activeId={subTab}
+          onChange={(id) => setSubTab(id as 'events' | 'bundle')}
+          tabs={[
+            { id: 'events', label: 'Event Search' },
+            { id: 'bundle', label: `TAC Evidence Bundle (${selectedIndexes.length})` },
+          ]}
+        />
       </section>
 
       {error && <ErrorBanner message={error} />}

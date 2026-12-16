@@ -1,6 +1,6 @@
 import { navigationGroups, categoryOf } from '../securityProfiles/categories'
-import { ScrollableStrip } from '../../../components/common/ScrollableStrip'
-import { tabKeyboard } from '../../../components/common/tabKeyboard'
+import { TabBar } from '../../../components/templates/TabBar'
+import styles from './SectionNavigation.module.css'
 
 interface SectionNavigationProps {
   categoryChoices?: Record<string, string>
@@ -35,51 +35,47 @@ export function SectionNavigation({
   const tabs = groups ? secondary : visibleObjectTabs
   return (
     <>
-      {groups && groups.length > 0 && <ScrollableStrip activeKey={activeObjectSection} className="report-object-tabs fw-tablist profile-categories" role="tablist" aria-label="Categories" onKeyDown={tabKeyboard}>
-        {groups.map(group => {
-          const selected = group === current
-          const key = selected ? activeObjectSection : group.target
-          const multi = group.items.length > 1
-          const count = group.items.reduce((sum, item) => sum + (tabRawCount(item) ?? 0), 0)
-          return <button type="button" role="tab" key={group.label}
-            id={multi ? 'category-' + encodeURIComponent(group.label) : 'subsection-tab-' + encodeURIComponent(key)}
-            aria-controls={'subsection-panel-' + encodeURIComponent(key)}
-            tabIndex={selected ? 0 : -1} aria-selected={selected}
-            className={`fw-tab-btn${selected ? ' active' : ''}${!count ? ' fw-tab-btn--empty' : ''}`}
-            onClick={() => onSelectSubsection(key)}>
-            {categoryOf(key, categoryMapping) ? `${group.label} (${count})` : tabLabel(key)}
-          </button>
-        })}
-      </ScrollableStrip>}
+      {groups && groups.length > 0 && (
+        <TabBar
+          ariaLabel="Categories"
+          activeId={activeObjectSection}
+          onChange={onSelectSubsection}
+          tabs={groups.map((group) => {
+            const selected = group === current
+            const key = selected ? activeObjectSection : group.target
+            const multi = group.items.length > 1
+            const count = group.items.reduce((sum, item) => sum + (tabRawCount(item) ?? 0), 0)
+            return {
+              id: key,
+              domId: multi ? 'category-' + encodeURIComponent(group.label) : 'subsection-tab-' + encodeURIComponent(key),
+              ariaControls: 'subsection-panel-' + encodeURIComponent(key),
+              label: categoryOf(key, categoryMapping) ? `${group.label} (${count})` : tabLabel(key),
+              empty: !count,
+            }
+          })}
+        />
+      )}
       {(tabs.length > 0 || (emptyTabCount > 0 && legendItems.length === 0)) && (
-        <div className="fw-tablist-row">
+        <div className={styles.tablistRow}>
           {!!tabs.length && (
-            <ScrollableStrip activeKey={activeObjectSection} className="report-object-tabs fw-tablist" role="tablist" aria-label="Source subsections" onKeyDown={tabKeyboard}>
-              {tabs.map((item) => {
-                const isEmpty = tabRawCount(item) === 0
-                return (
-                  <button
-                    type="button"
-                    role="tab"
-                    id={`subsection-tab-${encodeURIComponent(item)}`}
-                    aria-controls={`subsection-panel-${encodeURIComponent(item)}`}
-                    tabIndex={activeObjectSection === item ? 0 : -1}
-                    aria-selected={activeObjectSection === item}
-                    className={`fw-tab-btn${activeObjectSection === item ? ' active' : ''}${isEmpty ? ' fw-tab-btn--empty' : ''}`}
-                    key={item}
-                    onClick={() => onSelectSubsection(item)}
-                  >
-                    {tabLabel(item)}
-                  </button>
-                )
-              })}
-            </ScrollableStrip>
+            <TabBar
+              ariaLabel="Source subsections"
+              activeId={activeObjectSection}
+              onChange={onSelectSubsection}
+              tabs={tabs.map((item) => ({
+                id: item,
+                domId: `subsection-tab-${encodeURIComponent(item)}`,
+                ariaControls: `subsection-panel-${encodeURIComponent(item)}`,
+                label: tabLabel(item),
+                empty: tabRawCount(item) === 0,
+              }))}
+            />
           )}
 
           {emptyTabCount > 0 && legendItems.length === 0 && (
             <button
               type="button"
-              className="fw-empty-tabs-toggle"
+              className={styles.emptyTabsToggle}
               aria-pressed={emptyTabsVisible}
               onClick={onToggleEmptyTabs}
             >
@@ -101,7 +97,7 @@ export function SectionNavigation({
           {emptyTabCount > 0 && (
             <button
               type="button"
-              className="fw-empty-tabs-toggle"
+              className={styles.emptyTabsToggle}
               aria-pressed={emptyTabsVisible}
               onClick={onToggleEmptyTabs}
             >

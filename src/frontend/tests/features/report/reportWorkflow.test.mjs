@@ -23,7 +23,7 @@ test('Objects uses shared report tabs and compact multi-select address filters',
   }
   const tree = render()
   const tabs = tree.find((node) => node.props['aria-label'] === 'Source subsections')
-  assert.equal(tabs.props.className, 'report-object-tabs fw-tablist')
+  assert.equal(tabs.props.role, 'tablist')
   assert.equal(tree.find(node => node.type === 'ObjectAnalysisPanel').props.active, false)
   tree.find(node => node.props.id === 'subsection-tab-object_analysis').props.onClick()
   const analysis = render()
@@ -32,7 +32,7 @@ test('Objects uses shared report tabs and compact multi-select address filters',
   analysis.find(node => node.props.id === 'subsection-tab-addresses').props.onClick()
   const filters = () => {
     const bar = render().find((node) => node.type?.name === 'ObjectFilterBar')
-    return nodes(bar.type(bar.props)).filter((node) => node.props.className?.includes('fw-subtab-btn'))
+    return nodes(bar.type(bar.props)).filter((node) => node.type === 'button' && node.props['aria-pressed'] !== undefined)
   }
   assert.equal(filters()[0].props['aria-pressed'], true)
   filters()[1].props.onClick()
@@ -687,7 +687,7 @@ test('FortiGate WiFi & Switch hides empty (0) tabs without a Show empty tabs tog
   let rendered = render()
   let tabs = rendered.filter((node) => node.props.role === 'tab' && String(node.props.id ?? '').startsWith('subsection-tab-'))
   assert.equal(tabs.length, 0)
-  const toggleBtn = rendered.find((node) => node.type === 'button' && String(node.props.className ?? '').includes('fw-empty-tabs-toggle'))
+  const toggleBtn = rendered.find((node) => node.type === 'button' && String(node.props.children ?? '').includes('empty tabs'))
   assert.equal(toggleBtn, undefined)
 })
 
@@ -720,7 +720,7 @@ test('FortiGate Interfaces & Network hides SD-WAN (0) behind toggle and shows SD
 
   let emptyRendered = renderTree(emptyData)
   assert.equal(emptyRendered.find((node) => node.props.id === 'subsection-tab-sdwan'), undefined)
-  const emptyToggle = emptyRendered.find((node) => node.type === 'button' && String(node.props.className ?? '').includes('fw-empty-tabs-toggle'))
+  const emptyToggle = emptyRendered.find((node) => node.type === 'button' && String(node.props.children ?? '').includes('empty tabs'))
   assert.equal(String(emptyToggle.props.children), '+ Show empty tabs (1)')
   emptyToggle.props.onClick()
   emptyRendered = renderTree(emptyData)

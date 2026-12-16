@@ -1,8 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
-import { ScrollableStrip } from '../../../components/common/ScrollableStrip'
+import { TabBar } from '../../../components/templates/TabBar'
 import { FilterToolbar } from '../../../components/templates/FilterToolbar'
 import { ToolbarDisclosure } from '../../../components/templates/ToolbarDisclosure'
-import { tabKeyboard } from '../../../components/common/tabKeyboard'
 import { saveBlobWithFallback } from '../../../platform/desktop/files'
 import { discardTransfer } from '../../../platform/desktop/transfers'
 import { exportObjectAnalysis } from '../../source/sourceApi'
@@ -123,11 +122,18 @@ export function ObjectAnalysisPanel({ active, ...context }: Context & { active: 
   if (!active) return null
   const coverage = data?.coverage
   return <div role="tabpanel" id="subsection-panel-object_analysis" aria-labelledby="subsection-tab-object_analysis" className={styles.workspace}>
-    <ScrollableStrip activeKey={mode} className="fw-subtablist" aria-label="Address analysis" role="tablist" onKeyDown={tabKeyboard}>
-      {(Object.keys(modes) as Mode[]).map(key => <button key={key} className={'fw-subtab-btn' + (mode === key ? ' active' : '')}
-        role="tab" type="button" aria-selected={mode === key} tabIndex={mode === key ? 0 : -1} id={'analysis-' + key}
-        aria-controls={'results-' + key} onClick={() => setMode(key)}>{modes[key]}</button>)}
-    </ScrollableStrip>
+    <TabBar
+      compact
+      ariaLabel="Address analysis"
+      activeId={mode}
+      onChange={(id) => setMode(id as Mode)}
+      tabs={(Object.keys(modes) as Mode[]).map(key => ({
+        id: key,
+        domId: 'analysis-' + key,
+        ariaControls: 'results-' + key,
+        label: modes[key],
+      }))}
+    />
     <section role="tabpanel" aria-labelledby={'analysis-' + mode} id={'results-' + mode} className={styles.workspace}>
       <p className={styles.note}>{notes[mode]}</p>
       {data && <AnalysisSummary mode={mode} summary={data.summary} />}

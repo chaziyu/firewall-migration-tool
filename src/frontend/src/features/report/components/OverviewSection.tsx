@@ -6,8 +6,7 @@ import { reportCounts } from '../presentation/columns'
 import { reportSectionRowCount } from '../presentation/sectionGrouping'
 import { applianceHeroInfo, extendedSystemOverviewItems, haOverviewInfo } from '../presentation/systemOverview'
 import { asRecord, safeValue, type ReportRow } from '../reportFormatting'
-import { ScrollableStrip } from '../../../components/common/ScrollableStrip'
-import { tabKeyboard } from '../../../components/common/tabKeyboard'
+import { TabBar } from '../../../components/templates/TabBar'
 import { LoadingState } from '../../../components/common/LoadingState'
 import { VENDOR_DISPLAY_NAMES, type Finding, type OverviewMetric } from '../types'
 
@@ -124,35 +123,16 @@ export function OverviewSection({
   return (
     <div key="Overview" className="fw-panel-enter fw-overview-flat">
       {(supportsDiagnosticTools || supportsJuniperConfigDiff) && (
-        <ScrollableStrip activeKey={overviewTab} className="report-object-tabs fw-tablist" role="tablist" aria-label="Overview subsections" onKeyDown={tabKeyboard}>
-          <button
-            type="button"
-            role="tab"
-            aria-selected={overviewTab === 'summary'} tabIndex={overviewTab === 'summary' ? 0 : -1}
-            className={`fw-tab-btn${overviewTab === 'summary' ? ' active' : ''}`}
-            onClick={() => setOverviewTab('summary')}
-          >
-            Summary
-          </button>
-          {supportsDiagnosticTools && <button
-            type="button"
-            role="tab"
-            aria-selected={overviewTab === 'packet_trace'} tabIndex={overviewTab === 'packet_trace' ? 0 : -1}
-            className={`fw-tab-btn${overviewTab === 'packet_trace' ? ' active' : ''}`}
-            onClick={() => setOverviewTab('packet_trace')}
-          >
-            Trace Packet
-          </button>}
-          <button
-            type="button"
-            role="tab"
-            aria-selected={overviewTab === 'config_diff'} tabIndex={overviewTab === 'config_diff' ? 0 : -1}
-            className={`fw-tab-btn${overviewTab === 'config_diff' ? ' active' : ''}`}
-            onClick={() => setOverviewTab('config_diff')}
-          >
-            Config Diff
-          </button>
-        </ScrollableStrip>
+        <TabBar
+          ariaLabel="Overview subsections"
+          activeId={overviewTab}
+          onChange={(id) => setOverviewTab(id as 'summary' | 'packet_trace' | 'config_diff')}
+          tabs={[
+            { id: 'summary', label: 'Summary' },
+            ...(supportsDiagnosticTools ? [{ id: 'packet_trace', label: 'Trace Packet' }] : []),
+            { id: 'config_diff', label: 'Config Diff' },
+          ]}
+        />
       )}
       {supportsDiagnosticTools && data.source_evidence && overviewTab === 'packet_trace' ? (
         <Suspense fallback={<LoadingState label="Loading packet trace…" />}>

@@ -486,7 +486,6 @@
   animation: fw-panel-enter 220ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
-.fw-tab-btn,
 .vendor-card {
   transition:
     background-color 150ms ease,
@@ -514,7 +513,6 @@
   .fw-panel-enter {
     animation: none;
   }
-  .fw-tab-btn,
   .vendor-card,
   .fw-collapse {
     transition: none;

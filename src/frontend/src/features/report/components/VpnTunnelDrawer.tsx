@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { VpnInspectorFinding, VpnInspectorRow } from '../../source/types'
-import { tabKeyboard } from '../../../components/common/tabKeyboard'
+import { TabBar } from '../../../components/templates/TabBar'
 import { asRecord, asRows, cellSummary } from '../reportFormatting'
 import {
   findingBadgeVariant,
@@ -174,35 +174,17 @@ export function VpnTunnelDrawer({
           )}
         </div>
 
-        <nav className="fw-tablist fw-vpn-drawer-tabs" role="tablist" aria-label="Tunnel inspection layers" onKeyDown={tabKeyboard}>
-          <button
-            type="button"
-            role="tab"
-            aria-selected={activeTab === 'selectors'}
-            className={`fw-tab-btn${activeTab === 'selectors' ? ' active' : ''}`}
-            onClick={() => onTabChange('selectors')}
-          >
-            Phase 1 &amp; 2 Selectors ({phase2Rows.length})
-          </button>
-          <button
-            type="button"
-            role="tab"
-            aria-selected={activeTab === 'network'}
-            className={`fw-tab-btn${activeTab === 'network' ? ' active' : ''}`}
-            onClick={() => onTabChange('network')}
-          >
-            Interface &amp; Routing ({routeRows.length})
-          </button>
-          <button
-            type="button"
-            role="tab"
-            aria-selected={activeTab === 'policies'}
-            className={`fw-tab-btn${activeTab === 'policies' ? ' active' : ''}`}
-            onClick={() => onTabChange('policies')}
-          >
-            Firewall Policies ({policyRows.length})
-          </button>
-        </nav>
+        <TabBar
+          className="fw-vpn-drawer-tabs"
+          ariaLabel="Tunnel inspection layers"
+          activeId={activeTab}
+          onChange={(id) => onTabChange(id as DrawerTab)}
+          tabs={[
+            { id: 'selectors', label: `Phase 1 & 2 Selectors (${phase2Rows.length})` },
+            { id: 'network', label: `Interface & Routing (${routeRows.length})` },
+            { id: 'policies', label: `Firewall Policies (${policyRows.length})` },
+          ]}
+        />
 
         {activeTab === 'selectors' && (
           <div className="fw-vpn-drawer-section" role="tabpanel" aria-label="Phase 1 and 2 Selectors">

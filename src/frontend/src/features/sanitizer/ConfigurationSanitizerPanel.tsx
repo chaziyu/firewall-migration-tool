@@ -4,7 +4,7 @@ import { Button } from '../../components/common/Button'
 import { DataTable, type DataTableColumn } from '../../components/common/DataTable'
 import { ErrorBanner } from '../../components/common/ErrorBanner'
 import { Toast } from '../../components/common/Toast'
-import { tabKeyboard } from '../../components/common/tabKeyboard'
+import { TabBar } from '../../components/templates/TabBar'
 import type { SourceEvidence } from '../../storage/workspaceTypes'
 import { saveBlobWithFallback } from '../../platform/desktop/files'
 import { FileUpload } from '../source/FileUpload'
@@ -320,35 +320,18 @@ export function ConfigurationSanitizerPanel({
             )}
           </div>
 
-          <nav className="report-object-tabs fw-tablist" style={{ marginTop: 14 }} role="tablist" aria-label="Sanitizer output view" onKeyDown={tabKeyboard}>
-            <button
-              type="button"
-              role="tab"
-              aria-selected={activeTab === 'diff'}
-              className={`fw-tab-btn${activeTab === 'diff' ? ' active' : ''}`}
-              onClick={() => setActiveTab('diff')}
-            >
-              Diff Preview
-            </button>
-            <button
-              type="button"
-              role="tab"
-              aria-selected={activeTab === 'sanitized'}
-              className={`fw-tab-btn${activeTab === 'sanitized' ? ' active' : ''}`}
-              onClick={() => setActiveTab('sanitized')}
-            >
-              Sanitized Preview
-            </button>
-            <button
-              type="button"
-              role="tab"
-              aria-selected={activeTab === 'mapping'}
-              className={`fw-tab-btn${activeTab === 'mapping' ? ' active' : ''}`}
-              onClick={() => setActiveTab('mapping')}
-            >
-              Redaction Map ({mapRows.length.toLocaleString()})
-            </button>
-          </nav>
+          <div style={{ marginTop: 14 }}>
+            <TabBar
+              ariaLabel="Sanitizer output view"
+              activeId={activeTab}
+              onChange={(id) => setActiveTab(id as OutputTab)}
+              tabs={[
+                { id: 'diff', label: 'Diff Preview' },
+                { id: 'sanitized', label: 'Sanitized Preview' },
+                { id: 'mapping', label: `Redaction Map (${mapRows.length.toLocaleString()})` },
+              ]}
+            />
+          </div>
 
           <div style={{ marginTop: 10 }}>
             {activeTab === 'diff' ? (
