@@ -73,18 +73,6 @@ class SourcePreviewService:
             return self.deps.analysis_cache.get_or_build_derived(*entry.cache_key, key, build)
         return build()
 
-    def _certificate_rows(self, entry, sections=None):
-        def build():
-            if sections is not None:
-                return sections.get("certificates", [])
-            reporter = self.deps.source_reporters.get(entry.source_vendor)
-            return reporter.build_preview(entry.analysis, defer_details=True,
-                                          include_source_commands=False)["sections"].get("certificates", [])
-
-        if entry.cache_key:
-            return self.deps.analysis_cache.get_or_build_derived(*entry.cache_key, "identity.certificate_rows", build)
-        return build()
-
     def _certificate_validity(self, entry, rows):
         try:
             warning_days = max(0, int(getenv("FWMIGRATE_CERTIFICATE_WARNING_DAYS", "30")))
@@ -112,19 +100,6 @@ class SourcePreviewService:
         if entry.cache_key:
             return self.deps.analysis_cache.get_or_build_derived(
                 *entry.cache_key, f"profiles.projection.{entry.collection_status}", build)
-        return build()
-
-    def _profile_rows(self, entry, sections=None):
-        vendor = entry.source_vendor
-        def build():
-            source = sections
-            if source is None:
-                reporter = self.deps.source_reporters.get(vendor)
-                source = reporter.build_preview(entry.analysis, defer_details=True, include_source_commands=False)["sections"]
-            return {key: source[key] for key in PROFILE_SECTIONS[vendor] if source.get(key)}
-
-        if entry.cache_key:
-            return self.deps.analysis_cache.get_or_build_derived(*entry.cache_key, "profiles.rows", build)
         return build()
 
     def build_preview(
@@ -171,13 +146,11 @@ class SourcePreviewService:
                     elif key == "policies":
                         deferred_sections["policies"] = summary["objects"]["policies"]
                 if vendor in PROFILE_SECTIONS:
-                    certificate_rows = self._certificate_rows(entry, report["sections"])
-                    if certificate_rows:
-                        deferred_sections["certificates"] = len(certificate_rows)
-                        report["sections"]["certificates"] = []
-                    for key, rows in self._profile_rows(entry, report["sections"]).items():
-                        deferred_sections[key] = len(rows)
-                        report["sections"][key] = []
+                    config = entry.analysis.extracted.config if vendor == "fortigate" else entry.analysis.config
+                    for key in ("certificates", *PROFILE_SECTIONS[vendor]):
+                        count = len(getattr(config, key))
+                        if count:
+                            deferred_sections[key] = count
                 report["deferred_sections"] = deferred_sections
         return {
             "success": True,
@@ -195,20 +168,16 @@ class SourcePreviewService:
         reporter = self.deps.source_reporters.get(vendor)
         if vendor == "juniper_srx":
             return reporter.build_preview(entry.analysis, detail_section=section)
+        response = reporter.build_preview(
+            entry.analysis,
+            detail_section=section,
+            include_source_commands=False,
+        )
         if section == "certificates":
-            sections = {section: [dict(row) for row in self._certificate_rows(entry)]}
+            sections = {section: response["rows"]}
             apply_identity_projection(sections, self._identity_data(entry))
             self._certificate_validity(entry, sections[section])
             return {"rows": sections[section]}
-        if section in PROFILE_SECTIONS.get(vendor, ()):
-            rows = self._profile_rows(entry).get(section, ())
-            response = {"rows": [dict(row) for row in rows]}
-        else:
-            response = reporter.build_preview(
-                entry.analysis,
-                detail_section=section,
-                include_source_commands=False,
-            )
         if vendor in PROFILE_SECTIONS and (section == "policies" or section in PROFILE_SECTIONS[vendor]):
             apply_projection({section: response["rows"]}, self._profiles(entry))
         return response
