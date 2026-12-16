@@ -8,7 +8,7 @@ from typing import Any, Iterator
 from fwmigrate.extraction.models import ExtractionStatus
 from fwmigrate.sanitization.secret_redaction import sanitize_source_attributes, sanitize_source_value
 
-from ..transforms.effective_state import EffectivePathStateIndex
+from ..transform.effective_state import EffectivePathStateIndex
 
 
 def _value(value: Any) -> Any:
