@@ -82,8 +82,8 @@
 
 .ui-kv-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(180px, 100%), 1fr));
-  gap: var(--space-2);
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, max(180px, calc((100% - 3 * var(--space-3)) / 4))), 1fr));
+  gap: var(--space-2) var(--space-3);
   margin: 0;
 }
 .ui-kv-item {
@@ -103,10 +103,149 @@
   color: var(--text-heading);
   word-break: break-word;
 }
-.ui-kv-mono { font-family: var(--font-mono); }
+.ui-kv-mono {
+  font-family: var(--font-mono);
+  font-size: 12px;
+}
+
+.ui-section {
+  display: grid;
+  gap: var(--space-2);
+  min-width: 0;
+}
+.ui-section + .ui-section {
+  margin-top: var(--panel-gap);
+}
+.ui-section-divided {
+  padding-top: var(--panel-gap);
+  border-top: 1px solid var(--line-divider);
+}
+.ui-section-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--space-2);
+  margin-bottom: var(--space-2);
+}
+.ui-section-heading-group {
+  min-width: 0;
+}
+.ui-section-title {
+  margin: 0;
+  font-size: var(--section-heading-size);
+  font-weight: 600;
+  line-height: 1.35;
+  color: var(--text-heading);
+}
+.ui-section-desc {
+  margin: 2px 0 0;
+  font-size: 12px;
+  color: var(--text-muted);
+}
+.ui-section-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  flex-shrink: 0;
+}
+
+.ui-form-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, max(220px, calc((100% - 2 * var(--space-3)) / 3))), 1fr));
+  gap: var(--space-3);
+  align-items: end;
+}
+.ui-form-grid > label,
+.ui-form-grid .ui-form-field {
+  min-width: 0;
+  display: grid;
+  gap: var(--space-1);
+  margin: 0;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--text-muted);
+}
+.ui-form-grid :is(input:not([type='checkbox']):not([type='radio']), select, textarea) {
+  box-sizing: border-box;
+  width: 100%;
+  min-height: var(--control-height-compact);
+  padding: 4px var(--space-2);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-sm);
+  background: var(--bg-input);
+  color: var(--text-main);
+  font-family: var(--font-ui);
+  font-size: var(--font-size-small);
+  font-weight: 400;
+}
+.ui-form-grid :is(input:not([type='checkbox']):not([type='radio']), select, textarea):focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 1px;
+  border-color: var(--color-primary);
+}
+
+.ui-structured-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  border-top: 1px solid var(--line-divider);
+}
+.ui-structured-row {
+  border-bottom: 1px solid var(--line-divider);
+}
+.ui-structured-static,
+.ui-structured-btn {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  width: 100%;
+  min-height: 30px;
+  padding: 6px var(--space-2);
+  box-sizing: border-box;
+  background: transparent;
+  border: 0;
+  text-align: left;
+  font: inherit;
+  color: var(--text-main);
+}
+.ui-structured-btn {
+  cursor: pointer;
+}
+.ui-structured-btn:hover {
+  background: var(--surface-muted);
+}
+.ui-structured-btn:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: -2px;
+}
+.ui-structured-main {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.ui-structured-label {
+  font-size: var(--font-size-small);
+  font-weight: 500;
+  color: var(--text-heading);
+}
+.ui-structured-meta {
+  font-size: 12px;
+  color: var(--text-muted);
+}
+.ui-structured-value {
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  font-size: var(--font-size-small);
+  font-variant-numeric: tabular-nums;
+  color: var(--text-main);
+}
 
 /* Lightweight GPU-composited micro-interactions and transitions */
-:where(.primary-button, .secondary-button, .outline-button, .fw-topbar-btn, .fw-subtab-btn) {
+:where(.primary-button, .secondary-button, .outline-button, .fw-topbar-btn) {
   transition:
     background-color var(--duration-fast) var(--ease-standard),
     border-color var(--duration-fast) var(--ease-standard),
@@ -114,7 +253,7 @@
     transform var(--duration-fast) var(--ease-standard);
 }
 
-:where(.primary-button, .secondary-button, .outline-button, .fw-topbar-btn, .fw-subtab-btn):active:not(:disabled) {
+:where(.primary-button, .secondary-button, .outline-button, .fw-topbar-btn):active:not(:disabled) {
   transform: scale(0.98);
 }
 
