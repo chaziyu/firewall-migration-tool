@@ -560,7 +560,8 @@
 }
 
 .fw-badge-link:hover {
-  background: var(--surface-hover);
+  text-decoration: underline;
+  text-underline-offset: 2px;
 }
 
 .fw-legend {

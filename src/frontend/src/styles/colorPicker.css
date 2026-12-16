@@ -38,11 +38,11 @@
 @keyframes fwColorPopoverIn {
   from {
     opacity: 0;
-    transform: translateY(-4px);
+    translate: 0 calc(-1 * var(--motion-distance));
   }
   to {
     opacity: 1;
-    transform: translateY(0);
+    translate: 0 0;
   }
 }
 

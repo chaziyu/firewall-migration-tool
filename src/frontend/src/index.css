@@ -123,7 +123,7 @@ summary:active {
 
 /* No animated state changes inside virtualized or native shared tables.
    Stable row geometry, sticky headers and immediate resize feedback win. */
-[data-shared-table] :is(button, a, input, select, textarea, summary, [role='button']) {
+[data-shared-table] :is(button, a, input, select, textarea, summary, [role='button'], .loading-state, .error-banner, .ui-alert) {
   transition: none;
   animation: none;
 }
@@ -132,10 +132,9 @@ summary:active {
 }
 
 @media (prefers-reduced-motion: reduce) {
+  /* Preserve non-spatial feedback and native focus; individual motion
+     components opt in or override their own spatial animation. */
   *, *::before, *::after {
-    animation-duration: 0.01ms !important;
-    animation-iteration-count: 1 !important;
-    transition-duration: 0.01ms !important;
     scroll-behavior: auto !important;
   }
 }

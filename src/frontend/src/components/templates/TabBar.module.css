@@ -91,7 +91,7 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .tab {
+  .tab::after {
     transition: none;
   }
 }

@@ -64,7 +64,7 @@
 @keyframes fwChatPopoverIn {
   from {
     opacity: 0;
-    transform: translateY(-6px);
+    transform: translateY(calc(-1 * var(--motion-distance)));
   }
   to {
     opacity: 1;

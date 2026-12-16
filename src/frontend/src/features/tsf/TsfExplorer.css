@@ -19,7 +19,7 @@
 .tsf-progress-fill {
   height: 100%;
   background: var(--color-primary);
-  transition: width 0.2s ease;
+  transition: none;
 }
 
 .tsf-progress-meta {
