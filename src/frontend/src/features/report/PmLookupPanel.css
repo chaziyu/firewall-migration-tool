@@ -2,15 +2,14 @@
 .fw-pm-panel {
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: var(--space-2);
 }
 
 .fw-pm-note {
   margin: 0;
-  padding: 8px 12px;
-  border: 1px solid var(--line);
-  border-radius: var(--radius-sm);
-  background: var(--surface-muted);
+  padding: var(--space-1) 0;
+  border: 0;
+  background: transparent;
   color: var(--text-muted);
   font-size: 12.5px;
   line-height: 1.45;
@@ -40,5 +39,7 @@
 .source-report .fw-pm-panel .report-table-wrap {
   height: auto;
   max-height: none;
-  overflow-y: visible;
+  overflow: auto;
 }
+
+.fw-pm-count { min-height: 24px; display: flex; align-items: center; color: var(--text-muted); font-size: 11px; }

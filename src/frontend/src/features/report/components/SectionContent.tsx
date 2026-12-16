@@ -209,7 +209,7 @@ export function SectionContent({
         ) : isSingletonGrid ? (
           <SingletonPropertyGrid row={filteredRows[0]} subsection={activeObjectSection} vendor={data.vendor} />
         ) : (
-          <div className={`validation-workspace report-inventory${currentSelected ? ' has-details' : ''}${unifiedInterfaces ? ' report-topology-view' : ''}`}>
+          <div className={`validation-workspace report-inventory${subsectionRows.length > 50 ? ' report-inventory-fill' : ''}${currentSelected ? ' has-details' : ''}${unifiedInterfaces ? ' report-topology-view' : ''}`}>
             <SourceRowsTable
               rows={filteredRows}
               columns={columns}

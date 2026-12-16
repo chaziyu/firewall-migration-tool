@@ -351,14 +351,13 @@ export function SourceReport({
         />
       ) : activeSection === 'Security Audit' && securityHeroInfo ? (
         <div key="Security Audit" className="fw-panel-enter">
-          <section className="fw-card fw-card-flex fw-hero-card" aria-label="Security audit summary">
+          <section className="fw-card-flex fw-audit-context" aria-label="Security audit summary">
             <div className="fw-hero-heading">
-              <div className="fw-hero-eyebrow">Security Audit</div>
               <div className="fw-hero-title fw-mono">{securityHeroInfo.title}</div>
               {securityHeroInfo.subtitle && <div className="fw-hero-sub">{securityHeroInfo.subtitle}</div>}
             </div>
             <div className="fw-hero-badges">
-              {securityHeroInfo.badges
+              {!auditData && securityHeroInfo.badges
                 .filter((b) => b.targetSection === 'Security Audit')
                 .map((badge, idx) => (
                   <span key={`${badge.text}-${idx}`} className={`fw-badge fw-badge-${badge.variant}`}>

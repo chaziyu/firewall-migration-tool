@@ -608,7 +608,7 @@
   background: transparent;
   box-shadow: none;
   padding: 0;
-  margin-bottom: var(--space-4);
+  margin-bottom: 0;
 }
 .source-report .fw-overview-flat .fw-spec-list,
 .source-report .fw-overview-flat .lifecycle-rows {
@@ -629,3 +629,31 @@
 .source-report .fw-overview-flat .lifecycle-row dd { text-align: start; }
 .source-report .fw-overview-flat .fw-spec-val { font-weight: 500; }
 .source-report .fw-overview-flat .fw-overview-panel-title { text-transform: none; }
+
+/* A section gap is owned by the containing layout, not by each old card. */
+.fw-overview-flat {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+.source-report .fw-overview-flat .fw-overview-bento {
+  margin-bottom: 0;
+}
+.source-report .fw-overview-flat .fw-overview-panel-head {
+  margin-bottom: var(--space-2);
+}
+.source-report .fw-overview-flat .fw-ha-panel .fw-spec-list-compact {
+  margin-top: var(--space-2);
+  padding-top: 0;
+  border-top: 0;
+}
+.source-report .fw-overview-flat .fw-ha-panel .fw-spec-list-compact .fw-spec-row {
+  padding: 0;
+}
+.source-report .fw-overview-flat .fw-spec-val {
+  font-weight: 500;
+}
+.fw-audit-context {
+  margin-bottom: var(--space-2);
+  padding: var(--space-1) 0;
+}

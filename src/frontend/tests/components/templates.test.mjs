@@ -269,3 +269,13 @@ test('fixed-height virtual rows retain correct spacers for large datasets', () =
   assert.equal(scrolled.visibleRows.length, 37)
   assert.equal(scrolled.bottomSpacerHeight, (50000 - 129) * 30)
 })
+
+
+test('DataTable identifies its module-owned table and scroll container', async () => {
+  const { DataTable } = await vite.load('/src/components/common/DataTable.tsx')
+  const html = renderToStaticMarkup(createElement(DataTable, {
+    rows: [{ name: 'LAN' }], columns: [{ key: 'name', label: 'Name' }],
+    rowKey: row => row.name, wrapClassName: 'report-table-wrap', tableClassName: 'report-table',
+  }))
+  assert.equal((html.match(/data-shared-table="true"/g) ?? []).length, 2)
+})

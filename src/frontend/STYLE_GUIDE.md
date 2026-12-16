@@ -69,3 +69,7 @@ npm test
 npm run lint
 npm run build
 ```
+
+### Native evidence tables and inventory sizing
+
+Native HTML report tables (including PM and Security Audit) keep compact shared borders, typography and scroll containment in `SourceReport.css`. The `data-shared-table` marker excludes module-owned DataTable elements from these native rules. Evidence may wrap beyond two lines when full prose is needed; do not silently hide guidance. Only inventory sections with more than 50 source rows opt into the desktop workspace-height layout, and the scroll container shrinks to its contents for small filtered results. Keep native small tables content-height. Avoid stacking card margins with section gaps.

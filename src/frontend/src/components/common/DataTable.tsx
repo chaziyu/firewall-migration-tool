@@ -167,6 +167,7 @@ export function DataTable<T>({
     <>
     <div
       ref={wrapRef}
+      data-shared-table="true"
       className={[styles.wrap, wrapClassName].filter(Boolean).join(' ')}
       role="region"
       aria-label={ariaLabel}
@@ -174,6 +175,7 @@ export function DataTable<T>({
       onScroll={onScroll}
     >
       <table
+        data-shared-table="true"
         className={[styles.table, tableClassName].filter(Boolean).join(' ')}
         style={tableStyle}
         aria-rowcount={rows.length + 1}
