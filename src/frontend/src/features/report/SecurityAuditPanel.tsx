@@ -6,6 +6,7 @@ import { fetchSecurityAudit } from '../source/sourceApi'
 import { downloadCsvRows } from './presentation/columns'
 import { ErrorBanner } from '../../components/common/ErrorBanner'
 import { LoadingState } from '../../components/common/LoadingState'
+import { FilterToolbar } from '../../components/templates/FilterToolbar'
 import { auditSeverityBadge, certStatusBadge, sortCertificates } from './presentation/securityAudit'
 export { PublicExposureCard } from './components/PublicExposureCard'
 
@@ -334,16 +335,11 @@ export function SecurityAuditPanel({
                 All ({audit.certificates.length})
               </button>
             </div>
-            <div className="audit-inline-actions">
-              <input
-                type="search"
-                className="audit-search-input"
-                aria-label="Filter certificates"
-                value={certFilter}
-                onChange={(event) => setCertFilter(event.target.value)}
-                placeholder="Filter certs by name, CN, SAN, or issuer…"
-              />
-              {visibleCerts.length > 0 && (
+            <FilterToolbar
+              query={certFilter}
+              onQueryChange={setCertFilter}
+              placeholder="Filter certs by name, CN, SAN, or issuer…"
+              actions={visibleCerts.length > 0 ? (
                 <button
                   type="button"
                   className="secondary-button button-compact"
@@ -355,8 +351,8 @@ export function SecurityAuditPanel({
                 >
                   ⬇ CSV
                 </button>
-              )}
-            </div>
+              ) : undefined}
+            />
           </div>
         )}
 
@@ -452,19 +448,13 @@ export function SecurityAuditPanel({
 
               {effectiveHygieneTab === 'issues' && (
                 <div className="audit-subtab-panel" role="tabpanel" aria-label="Hygiene Issues">
-                  <div className="audit-toolbar-row">
-                    <input
-                      type="search"
-                      className="audit-search-input"
-                      aria-label="Filter hygiene issues"
-                      value={hygieneSearch}
-                      onChange={(event) => setHygieneSearch(event.target.value)}
-                      placeholder="Filter hygiene issues…"
-                    />
-                    <span className="audit-card-sub">
-                      Showing {filteredHygieneIssues.length} of {hygieneIssuesCount} issues
-                    </span>
-                  </div>
+                  <FilterToolbar
+                    query={hygieneSearch}
+                    onQueryChange={setHygieneSearch}
+                    placeholder="Filter hygiene issues…"
+                    resultCount={filteredHygieneIssues.length}
+                    totalCount={hygieneIssuesCount}
+                  />
                   {!filteredHygieneIssues.length ? (
                     <p className="audit-card-sub">No hygiene issues match the current filter.</p>
                   ) : (
@@ -515,16 +505,11 @@ export function SecurityAuditPanel({
                         ))}
                       </div>
                     )}
-                    <div className="audit-inline-actions">
-                      <input
-                        type="search"
-                        className="audit-search-input"
-                        aria-label="Filter unused objects"
-                        value={unusedSearch}
-                        onChange={(event) => setUnusedSearch(event.target.value)}
-                        placeholder="Filter unused objects by name, scope, or value…"
-                      />
-                      {filteredUnusedObjects.length > 0 && (
+                    <FilterToolbar
+                      query={unusedSearch}
+                      onQueryChange={setUnusedSearch}
+                      placeholder="Filter unused objects by name, scope, or value…"
+                      actions={filteredUnusedObjects.length > 0 ? (
                         <button
                           type="button"
                           className="secondary-button button-compact"
@@ -536,8 +521,8 @@ export function SecurityAuditPanel({
                         >
                           ⬇ Unused Objects CSV
                         </button>
-                      )}
-                    </div>
+                      ) : undefined}
+                    />
                   </div>
                   {!filteredUnusedObjects.length ? (
                     <p className="audit-card-sub">No unused objects match the current filter.</p>

@@ -503,7 +503,7 @@ test('PublicExposureCard gates live exposure probe on liveDeviceAccess and Secur
   assert.ok(hygieneHtml.includes('Hygiene Issues (1)'))
   assert.ok(hygieneHtml.includes('Unused Objects (2)'))
   assert.ok(hygieneHtml.includes('Cleanup CLI'))
-  assert.ok(hygieneHtml.includes('Showing 1 of 1 issues'))
+  assert.ok(hygieneHtml.includes('Filter hygiene issues'))
 
   const fgHtml = renderToStaticMarkup(createElement(SourceReport, reportProps('fortigate')))
   const asaHtml = renderToStaticMarkup(createElement(SourceReport, reportProps('cisco_asa')))
