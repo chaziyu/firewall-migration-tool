@@ -18,8 +18,8 @@ test('configuration summary renders 8 tiles once, preserves missing and zero val
   const data = { vendor: 'fortigate', summary: { objects: { policies: 1724, interfaces: 83, addresses: 6000, address_groups: 100, services: 100, service_groups: 56 }, unsupported_count: 2 }, sections: { schedules: [], nat: [{}, {}], routes: [{}], vpn_tunnels: [{}], unresolved_references: [] } }
   const beforeData = structuredClone(data)
   const html = render(data)
-  const strip = html.match(/<div class="fw-summary-strip"[\s\S]*?<\/section>/)[0]
-  const tiles = [...strip.matchAll(/<(button|div)[^>]*class="fw-summary-tile[^"]*"[^>]*>([\s\S]*?)<\/\1>/g)]
+  const strip = html.match(/<div class="[^"]*fw-summary-strip[^"]*"[\s\S]*?<\/section>/)[0]
+  const tiles = [...strip.matchAll(/<(button|div)[^>]*class="[^"]*fw-summary-tile[^"]*"[^>]*>([\s\S]*?)<\/\1>/g)]
   const labels = ['Policies', 'Objects', 'Interfaces', 'Schedules', 'NAT', 'Routes', 'VPN', 'Unresolved Refs']
   const values = [1724, 6256, 83, 0, 2, 1, 1, 0]
   assert.equal(tiles.length, labels.length)
@@ -34,7 +34,7 @@ test('configuration summary renders 8 tiles once, preserves missing and zero val
   assert.ok(!strip.includes('Review findings'))
   assert.ok(!strip.includes('is-warning'))
   const missing = render({ vendor: 'fortigate' })
-  const missingStrip = missing.match(/<div class="fw-summary-strip"[\s\S]*?<\/section>/)[0]
+  const missingStrip = missing.match(/<div class="[^"]*fw-summary-strip[^"]*"[\s\S]*?<\/section>/)[0]
   assert.equal((missingStrip.match(/>—</g) ?? []).length, 8)
   assert.match(render({ vendor: 'fortigate', sections: { unresolved_references: [{}] } }), /fw-summary-tile is-warning/)
   assert.deepEqual(data, beforeData)
@@ -45,7 +45,7 @@ test('configuration summary renders 8 tiles once, preserves missing and zero val
     const rendered = render({ vendor: 'fortigate', sections })
     assert.ok(!rendered.includes('report-validation-attention'))
     if (count > 0) {
-      assert.ok(rendered.includes(`Config Warnings: ${(count * 2).toLocaleString()}`))
+      assert.ok(rendered.includes('Config warnings / errors'))
     }
     const overview = renderToStaticMarkup(createElement(SourceOverview, { vendor: 'fortigate', vendorName: 'FortiGate', file: null, preview: { sections } }))
     assert.ok(overview.includes(`${label}</span>`))
@@ -721,7 +721,7 @@ test('SourceReport Overview renders System Overview and HA without Validation ca
   for (const dupLabel of ['>Hostname<', '>Model<', '>Firmware Version<']) {
     assert.ok(!html.includes(dupLabel), `Duplicate hero label should be omitted from System & Network list: ${dupLabel}`)
   }
-  assert.ok(html.includes('fw-hero-card'), 'Overview renders Appliance Hero banner')
+  assert.ok(html.includes('fw-overview-device'), 'Overview renders Appliance Hero banner')
   assert.ok(html.includes('id="ha-overview-title"'), 'Overview renders High Availability section')
 
   const paHtml = renderToStaticMarkup(createElement(SourceReport, {

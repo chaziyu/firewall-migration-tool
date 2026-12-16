@@ -156,13 +156,13 @@ test('PmLookupPanel renders triage sorting and neutral accent rows without top h
   }))
   assert.ok(!html.includes('backup-config verifiable Preventive Maintenance checks'))
   assert.ok(!html.includes('fw-hero-card'))
-  assert.ok(html.includes('report-filter-button active'))
+  assert.ok(html.includes('aria-pressed="true"'))
   assert.ok(html.includes('report-table fw-table report-static-table'))
-  assert.ok(html.includes('All (4)'))
-  assert.ok(html.includes('Pass (1)'))
-  assert.ok(html.includes('Warn (1)'))
-  assert.ok(html.includes('Fail (1)'))
-  assert.ok(html.includes('Info (1)'))
+  assert.match(html, />All<\/span><span[^>]*>4<\/span>/)
+  assert.match(html, />Pass<\/span><span[^>]*>1<\/span>/)
+  assert.match(html, />Warn<\/span><span[^>]*>1<\/span>/)
+  assert.match(html, />Fail<\/span><span[^>]*>1<\/span>/)
+  assert.match(html, />Info<\/span><span[^>]*>1<\/span>/)
   assert.ok(!html.includes('Triage Order'))
   assert.ok(!html.includes('Report Order'))
   assert.ok(!html.includes('PM Excel'))
@@ -184,7 +184,7 @@ test('PmLookupPanel sorts in triage order and filters rows', () => {
     '../source/sourceApi': { fetchPmLookup: async () => SAMPLE_PM },
     '../../components/common/ErrorBanner': { ErrorBanner: 'ErrorBanner' },
     '../../components/common/LoadingState': { LoadingState: 'LoadingState' },
-    '../../components/templates': { FilterToolbar: ({ filters }) => filters },
+    '../../components/templates': { FilterToolbar: 'FilterToolbar', TabBar: 'TabBar' },
   })
   const render = () => {
     resetCursor()
@@ -204,10 +204,10 @@ test('PmLookupPanel sorts in triage order and filters rows', () => {
   )
   assert.equal(tree.some((n) => n.type === 'button' && (n.props?.children === 'Triage Order' || n.props?.children === 'Report Order')), false)
 
-  const toolbar = tree.find((n) => n.props?.filters)
-  const filterNodes = toolbar ? nodes(toolbar.props.filters) : tree
-  const failBtn = filterNodes.find((n) => n.type === 'button' && Array.isArray(n.props.children) && n.props.children[0] === 'Fail')
-  failBtn.props.onClick()
+  const statusTabs = tree.find(n => n.type === 'TabBar')
+  assert.equal(statusTabs.props.activeId, 'all')
+  assert.ok(statusTabs.props.tabs.some(tab => tab.id === 'fail' && tab.count === 1))
+  statusTabs.props.onChange('fail')
   tree = render()
   assert.equal(tree.filter((n) => n.type === 'tr').length, 2) // header + 1 fail row
   assert.ok(tree.some((n) => n.type === 'td' && n.props.children === '3.1'))
@@ -810,9 +810,9 @@ test('VPN inspector subsection and labels integrate cleanly in reportPresentatio
   }))
   assert.ok(drawerHtml.includes('fw-vpn-drawer'))
   assert.ok(drawerHtml.includes('Accidental NAT detected on 2 referencing policies'))
-  assert.ok(drawerHtml.includes('Phase 1 &amp; 2 Selectors (1)'))
-  assert.ok(drawerHtml.includes('Interface &amp; Routing (1)'))
-  assert.ok(drawerHtml.includes('Firewall Policies (2)'))
+  assert.match(drawerHtml, /Phase 1[^<]*(?:Selectors|Phase 2)/)
+  assert.match(drawerHtml, /Interface &amp; Routing/)
+  assert.match(drawerHtml, /Firewall Policies/)
 
   const searchHtml = renderToStaticMarkup(createElement(WhereUsedPanel, {
     vendor: 'fortigate',

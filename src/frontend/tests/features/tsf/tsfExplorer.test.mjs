@@ -322,12 +322,12 @@ test('TSF Workbench subpanels render Smart Search, Health Check, Evidence Bundle
   assert.ok(healthHtml.includes('TSF Health Check'))
 
   const evHtml = renderToStaticMarkup(createElement(TsfEvidencePanel, { sessionId: 'a'.repeat(32), onOpenInExplorer: () => {} }))
-  assert.ok(evHtml.includes('Evidence &amp; TAC Bundle'))
+  assert.ok(evHtml.includes('aria-label="Evidence and TAC Bundle"'))
   assert.ok(evHtml.includes('TAC Evidence Bundle'))
 
   const logHtml = renderToStaticMarkup(createElement(TsfLogAnalyzerPanel, { sessionId: 'a'.repeat(32) }))
-  assert.ok(logHtml.includes('Diagnostic Log Analyzer'))
-  assert.ok(logHtml.includes('Select TSF file'))
+  assert.ok(logHtml.includes('aria-label="Diagnostic log workspace"'))
+  assert.ok(logHtml.includes('Archive'))
 })
 
 test('DataTable falls back to row[col.key] when cellText is omitted, rendering TSF health/search columns cleanly', async () => {

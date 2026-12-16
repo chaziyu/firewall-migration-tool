@@ -81,6 +81,6 @@ test('overview displays public management exposure warning when interface allowa
     },
     excelProfile: 'fast', onExcelProfileChange() {}, exporting: false, exportStatus: '', onExport() {},
   })).replace(/<!-- -->/g, '')
-  assert.ok(html.includes('Public management exposure (1)'))
+  assert.ok(html.includes('Preliminary configuration warnings (1)'))
   assert.ok(html.includes('wan1'))
 })

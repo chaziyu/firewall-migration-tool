@@ -25,11 +25,12 @@ test('Objects uses shared report tabs and compact multi-select address filters',
   const tabs = tree.find((node) => node.props['aria-label'] === 'Source subsections')
   assert.equal(tabs.props.role, 'tablist')
   assert.equal(tree.find(node => node.type === 'ObjectAnalysisPanel').props.active, false)
-  tree.find(node => node.props.id === 'subsection-tab-object_analysis').props.onClick()
+  assert.ok(!tree.some(node => node.props.id === 'subsection-tab-object_analysis'))
+  tree.find(node => node.type === 'button' && node.props.children === 'Object Analysis').props.onClick()
   const analysis = render()
   assert.equal(analysis.find(node => node.type === 'ObjectAnalysisPanel').props.active, true)
-  assert.ok(!analysis.some(node => node.type?.name === 'ObjectFilterBar'))
-  analysis.find(node => node.props.id === 'subsection-tab-addresses').props.onClick()
+  assert.ok(analysis.some(node => node.props.hidden === true))
+  analysis.find(node => node.type === 'ObjectAnalysisPanel').props.onBack()
   const filters = () => {
     const bar = render().find((node) => node.type?.name === 'ObjectFilterBar')
     return nodes(bar.type(bar.props)).filter((node) => node.type === 'button' && node.props['aria-pressed'] !== undefined)
@@ -94,6 +95,7 @@ test('new deferred sections load only on selection and reuse canonical rows', as
       '../../source/types': {},
       '../../source/sourceApi': {
         getEvidenceIdentity: () => 'fixture-source',
+        fetchOverviewAssessment: async () => ({ exposure: [] }),
         fetchPreviewSection: (_vendor, _source, section) =>
           new Promise(resolve => requests.push({ section, resolve })),
       },
@@ -583,7 +585,7 @@ test('report table observes its viewport and keeps row details', () => {
     disconnect() {}
   }
   try {
-    const hooks = { useRef: (initial) => ({ current: initial ?? table }), useState: (initial) => [initial, () => {}], useMemo: (factory) => factory(), useEffect: (callback) => callback() }
+    const hooks = { useRef: (initial) => ({ current: initial ?? table }), useState: (initial) => [typeof initial === 'function' ? initial() : initial, () => {}], useMemo: (factory) => factory(), useCallback: fn => fn, useEffect: (callback) => callback() }
     const exports = loadSourceReport(hooks, { extraExports: ['SourceRowsTable'] })
     const wrapper = exports.SourceRowsTable({ rows: [{ name: 'port1' }], columns: ['name'], onSelect(row) { selected = row } })
     const tree = typeof wrapper.type === 'function' ? wrapper.type(wrapper.props) : wrapper
@@ -591,7 +593,7 @@ test('report table observes its viewport and keeps row details', () => {
     const tableWrap = rendered.find((node) => String(node.props?.className ?? '').includes('report-table-wrap'))
     assert.equal(tableWrap.props.role, 'region')
     assert.equal(tableWrap.props.tabIndex, 0)
-    assert.equal(tableWrap.props.style, undefined)
+    assert.equal(tableWrap.props.style?.['--data-row-height'], '35px')
     assert.deepEqual(listeners, [], 'Table height does not listen for page scroll or resize')
     assert.equal(observerCreated, true, 'Table height tracks container resizing')
     const tableEl = rendered.find((node) => node.type === 'table')
@@ -646,8 +648,9 @@ test('topology disclosure and identity selection are sibling controls', () => {
 test('large report tables virtualize on initial mount before viewport measurement', () => {
   const hooks = {
     useRef: (initial) => ({ current: initial }),
-    useState: (initial) => [initial, () => {}],
+    useState: (initial) => [typeof initial === 'function' ? initial() : initial, () => {}],
     useMemo: (factory) => factory(),
+    useCallback: fn => fn,
     useEffect: () => {},
   }
   const exports = loadSourceReport(hooks, { extraExports: ['SourceRowsTable'] })
