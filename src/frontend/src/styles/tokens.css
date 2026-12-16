@@ -75,8 +75,10 @@
   --property-padding-block: 10px;
   --property-padding-inline: var(--space-4);
   --sidebar-collapsed-width: 52px;
-  --subsection-height: 34px;
-  --category-height: 28px;
+  --subsection-height: 30px;
+  --category-height: 26px;
+  --workspace-file-height: 28px;
+  --navigation-level-gap: var(--space-1);
   --table-row-height: 30px;
   --table-header-height: 32px;
   --section-heading-size: 14px;

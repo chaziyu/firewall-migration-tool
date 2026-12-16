@@ -392,7 +392,7 @@
 .page-header.fw-workspace-bar {
   min-height: var(--workspace-header-height);
   padding: var(--space-2) var(--page-gutter);
-  margin: 0 auto var(--space-1);
+  margin: 0 auto var(--space-2);
   box-sizing: border-box;
   gap: 12px;
   align-items: center;
@@ -506,7 +506,7 @@
   flex: 0 1 auto;
   box-sizing: border-box;
   min-width: 0;
-  min-height: var(--category-height);
+  min-height: var(--workspace-file-height);
   max-width: min(420px, 100%);
   gap: var(--space-1);
   padding: 4px var(--space-2);

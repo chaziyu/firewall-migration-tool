@@ -60,6 +60,7 @@ export function SectionNavigation({
           {!!tabs.length && (
             <TabBar
               ariaLabel="Source subsections"
+              compact={Boolean(groups)}
               activeId={activeObjectSection}
               onChange={onSelectSubsection}
               tabs={tabs.map((item) => ({

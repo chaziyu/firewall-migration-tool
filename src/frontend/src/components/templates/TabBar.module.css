@@ -16,13 +16,13 @@
   min-height: var(--subsection-height);
   flex: none;
   white-space: nowrap;
-  padding: 0 var(--space-3);
+  padding: 0 10px;
   border: 1px solid transparent;
   border-radius: var(--radius-sm);
   background: transparent;
   color: var(--text-muted);
   font-family: var(--font-ui);
-  font-size: var(--font-size-small);
+  font-size: 12.5px;
   font-weight: 500;
   cursor: pointer;
   transition: background-color var(--duration-fast) var(--ease-standard),
@@ -37,7 +37,7 @@
 .compact .tab {
   min-height: var(--category-height);
   font-size: 12px;
-  padding: 0 var(--space-2);
+  padding: 0 6px;
   border-color: var(--line-divider);
 }
 
@@ -48,7 +48,7 @@
 
 .tab:focus-visible {
   outline: 2px solid var(--focus-ring);
-  outline-offset: 1px;
+  outline-offset: -2px;
 }
 
 .tab:disabled {
@@ -76,6 +76,10 @@
 
 .compact .tabActive::after {
   content: none;
+}
+
+.tabBar:not(.compact) {
+  margin-bottom: var(--navigation-level-gap);
 }
 
 .compact {

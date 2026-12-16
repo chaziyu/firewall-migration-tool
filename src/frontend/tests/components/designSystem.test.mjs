@@ -149,3 +149,18 @@ test('App.css does not grow past its line-count ratchet', async () => {
     `App.css has ${lineCount} lines (limit: 50). Colocate new feature styles in *.module.css or feature CSS files instead of appending to App.css.`,
   )
 })
+
+
+test('ScrollableStrip exposes native horizontal navigation without redundant arrow buttons', () => {
+  const { ScrollableStrip } = loadCjs('../src/components/common/ScrollableStrip.tsx', {
+    react: { useRef: () => ({ current: null }), useEffect: () => {} },
+    'react/jsx-runtime': jsxRuntime,
+  })
+  const strip = ScrollableStrip({ activeKey: 'a', role: 'tablist', 'aria-label': 'Subsections', children: 'Tabs' })
+  const viewport = strip.props.children
+  assert.equal(viewport.type, 'div')
+  assert.equal(viewport.props.role, 'tablist')
+  assert.equal(viewport.props['aria-label'], 'Subsections')
+  assert.equal(viewport.props.children, 'Tabs')
+  assert.equal(typeof viewport.props.onFocus, 'function')
+})
