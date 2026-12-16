@@ -215,6 +215,7 @@ class AnalysisCache:
         max_concurrent_loads: int | None = None,
         max_estimate_objects: int = DEFAULT_PUBLIC_CACHE_MAX_ESTIMATE_OBJECTS,
         clock: Callable[[], float] = time.monotonic,
+        protect_active: bool = False,
     ) -> None:
         if max_entries < 1 or max_bytes < 1 or ttl_seconds <= 0 or max_estimate_objects < 1:
             raise ValueError(
@@ -227,6 +228,8 @@ class AnalysisCache:
         self._ttl_seconds = float(ttl_seconds)
         self._max_estimate_objects = int(max_estimate_objects)
         self._clock = clock
+        self._protect_active = protect_active
+        self._active_by_session: OrderedDict[str, tuple[str, str]] = OrderedDict()
         self._lock = threading.RLock()
         self._load_semaphore = (
             threading.BoundedSemaphore(int(max_concurrent_loads))
@@ -253,10 +256,30 @@ class AnalysisCache:
         self._objects_visited = 0
         self._derived_cache_hits = 0
 
+    def activate(self, session_id: str | None, vendor_id: str, source_digest: str) -> None:
+        """Prefer the most recently authorized source per local session until its TTL expires."""
+        if not self._protect_active or not session_id:
+            return
+        key = (vendor_id, source_digest)
+        with self._lock:
+            self._active_by_session.pop(session_id, None)
+            self._prune_locked(self._clock())
+            if key in self._entries:
+                self._active_by_session[session_id] = key
+                while len(self._active_by_session) > self._max_entries * 16:
+                    self._active_by_session.popitem(last=False)
+
+    def release_session(self, session_id: str | None) -> None:
+        if session_id:
+            with self._lock:
+                self._active_by_session.pop(session_id, None)
+
     def _remove_locked(self, key: tuple[str, str]) -> _CacheEntry | None:
         entry = self._entries.pop(key, None)
         if entry is not None:
             self._invalidate_derived_flights_locked(key)
+            for session in [session for session, active in self._active_by_session.items() if active == key]:
+                self._active_by_session.pop(session, None)
             self._current_bytes -= entry.size_bytes
             self._derived_cache_bytes -= entry.derived_bytes
             for derived_key in entry.derived:
@@ -301,7 +324,11 @@ class AnalysisCache:
         while self._current_bytes > self._max_bytes and self._derived_lru:
             self._evict_oldest_derived_locked()
         while len(self._entries) > self._max_entries or self._current_bytes > self._max_bytes:
-            key = next(iter(self._entries))
+            protected = set(self._active_by_session.values())
+            key = next((key for key in self._entries if key not in protected), None)
+            if key is None:
+                # Hard bounds still win if all remaining cores are protected.
+                key = next(iter(self._entries))
             self._remove_locked(key)
             self._evictions += 1
 
@@ -545,6 +572,7 @@ class AnalysisCache:
             self._current_bytes = 0
             self._derived_cache_bytes = 0
             self._derived_lru.clear()
+            self._active_by_session.clear()
             self._derived_evictions = 0
             self._derived_admission_skips = 0
             self._hits = self._misses = self._loads = self._load_errors = 0
@@ -578,6 +606,7 @@ class AnalysisCache:
                 "derived_cache_hits": self._derived_cache_hits,
                 "derived_cache_bytes": self._derived_cache_bytes,
                 "core_cache_bytes": self._current_bytes - self._derived_cache_bytes,
+                "active_core_entries": len(set(self._active_by_session.values())),
                 "derived_evictions": self._derived_evictions,
                 "derived_admission_skips": self._derived_admission_skips,
             }
