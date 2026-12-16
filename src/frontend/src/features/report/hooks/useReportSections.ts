@@ -21,45 +21,6 @@ type SectionState = {
 }
 
 const SECTION_CACHE_BYTES = 100 * 1024 * 1024
-const PREFETCH_DELAY_MS = 500
-const PREFETCH_ROW_LIMIT = 20_000
-const PREFETCH_QUEUE = ['addresses', 'policies', 'address_groups']
-
-function scheduleIdlePrefetch(start: () => void): () => void {
-  let timer: ReturnType<typeof setTimeout> | undefined
-  let idle: number | undefined
-  let stopped = false
-  const browser = typeof window !== 'undefined' ? window : undefined
-  const page = typeof document !== 'undefined' ? document : undefined
-  const activity = ['pointerdown', 'keydown', 'wheel', 'touchstart', 'visibilitychange'] as const
-  const cancelPending = () => {
-    clearTimeout(timer)
-    if (idle !== undefined) browser?.cancelIdleCallback?.(idle)
-    idle = undefined
-  }
-  const cleanup = () => {
-    stopped = true
-    cancelPending()
-    for (const event of activity) page?.removeEventListener(event, schedule)
-  }
-  const run = () => {
-    if (stopped || page?.hidden) return
-    cleanup()
-    start()
-  }
-  function schedule() {
-    cancelPending()
-    if (stopped || page?.hidden) return
-    timer = setTimeout(() => {
-      if (browser?.requestIdleCallback) idle = browser.requestIdleCallback(run)
-      else run()
-    }, PREFETCH_DELAY_MS)
-  }
-  for (const event of activity) page?.addEventListener(event, schedule, { passive: true })
-  schedule()
-  return cleanup
-}
-
 // Estimate parsed JSON ownership once, without allocating a serialized copy.
 // This is an approximate cache budget, not a JavaScript heap limit.
 export function estimateSectionBytes(rows: Finding[]): number {
@@ -85,7 +46,6 @@ export function estimateSectionBytes(rows: Finding[]): number {
 export function useReportSections(
   data: SourcePreviewData,
   activeSection: string,
-  _overviewTab: 'summary' | 'packet_trace' | 'config_diff',
 ) {
   const sourceIdentity = getEvidenceIdentity(data.source_evidence, data.source_digest, data.evidence_id ?? null)
   const [sectionState, setSectionState] = useState<SectionState>({ results: {} })
@@ -167,7 +127,7 @@ export function useReportSections(
       ? auditState
       : null
   const auditData = matchingAuditState?.data ?? null
-  const auditLoading = supportsSecurityAudit && Boolean(data.source_evidence) && !matchingAuditState
+  const auditLoading = activeSection === 'Security Audit' && supportsSecurityAudit && Boolean(data.source_evidence) && !matchingAuditState
   const auditError = matchingAuditState?.error ?? null
   const matchingPmData =
     supportsPmLookup && data.source_evidence && pmState
@@ -196,8 +156,6 @@ export function useReportSections(
     sourceIdentity,
     deferred,
     sectionResults,
-    sectionCacheBytes: sectionState.sourceIdentity === sourceIdentity && sectionState.vendor === data.vendor
-      ? Object.values(sectionState.sizes ?? {}).reduce((sum, value) => sum + value, 0) : 0,
     setSectionState,
     sectionsData,
     sections,
@@ -227,8 +185,6 @@ export function useDeferredSectionLoader(params: {
   activeSection: string
   activeObjectSection: string
   sections: ReturnType<typeof reportSections>
-  overviewTab?: 'summary' | 'packet_trace' | 'config_diff'
-  sectionCacheBytes?: number
   sectionResults: Record<string, Finding[] | string>
   setSectionState: Dispatch<SetStateAction<SectionState>>
 }) {
@@ -237,15 +193,12 @@ export function useDeferredSectionLoader(params: {
     sourceIdentity,
     activeSection,
     activeObjectSection,
-    overviewTab = 'summary',
-    sectionCacheBytes = 0,
     sectionResults,
     setSectionState,
   } = params
   const deferred = data.deferred_sections
   const sourceRequest = useRef({ evidence: data.source_evidence, vendor: data.vendor })
   const sectionRequests = useRef(new Map<string, AbortController>())
-  const prefetchedSections = useRef(new Set<string>())
   const activeKey = useRef(activeObjectSection)
   const [requestRevision, setRequestRevision] = useState(0)
   const activeSectionResult = sectionResults[activeObjectSection]
@@ -260,7 +213,6 @@ export function useDeferredSectionLoader(params: {
     const requests = sectionRequests.current
     for (const controller of requests.values()) controller.abort()
     requests.clear()
-    prefetchedSections.current.clear()
     setSectionState({ sourceIdentity, vendor: data.vendor, results: {}, sizes: {}, accessedAt: {} })
     return () => {
       for (const controller of requests.values()) controller.abort()
@@ -279,14 +231,13 @@ export function useDeferredSectionLoader(params: {
 
   useEffect(() => {
     if (!deferred || !sourceRequest.current.evidence || !isDeferredVendor(data.vendor)) return
-    const start = (key: string, priority: boolean) => {
+    const start = (key: string) => {
       if (sectionRequests.current.size >= 2 || !canFetchDeferredSection(data.vendor, key) || sectionRequests.current.has(key) || sectionResults[key] !== undefined) return
       const { evidence, vendor } = sourceRequest.current
       if (!evidence || !isDeferredVendor(vendor)) return
       const controller = new AbortController()
       sectionRequests.current.set(key, controller)
-      if (!priority) prefetchedSections.current.add(key)
-      void fetchPreviewSection(vendor, evidence, key, { signal: controller.signal, prefetch: !priority, evidenceId: data.evidence_id }).then(
+      void fetchPreviewSection(vendor, evidence, key, { signal: controller.signal, evidenceId: data.evidence_id }).then(
         ({ rows }) => {
           if (controller.signal.aborted) return
           const canonical = normalizeSectionRows(key, rows)
@@ -298,8 +249,6 @@ export function useDeferredSectionLoader(params: {
             const results = { ...current.results }
             const accessedAt = { ...current.accessedAt }
             let total = Object.values(sizes).reduce((sum, value) => sum + value, 0)
-            // Speculation never displaces an already visited section.
-            if (!priority && active !== key && total + size > SECTION_CACHE_BYTES) return current
             for (const victim of Object.keys(sizes).filter(item => item !== active && item !== key)
               .sort((left, right) => (accessedAt[left] ?? 0) - (accessedAt[right] ?? 0))) {
               if (total + size <= SECTION_CACHE_BYTES) break
@@ -317,9 +266,7 @@ export function useDeferredSectionLoader(params: {
           })
         },
         (error: unknown) => {
-          // A skipped or failed speculative request must not become a foreground error.
-          // The next render can issue a normal request if the user opened that section.
-          if (controller.signal.aborted || !priority) return
+          if (controller.signal.aborted) return
           setSectionState((current) => current.sourceIdentity === sourceIdentity && current.vendor === vendor
             ? { ...current, results: { ...current.results, [key]: error instanceof Error ? error.message : 'Could not load report rows' } }
             : current)
@@ -330,19 +277,10 @@ export function useDeferredSectionLoader(params: {
         if (!controller.signal.aborted) setRequestRevision(value => value + 1)
       })
     }
-    if (canFetchDeferredSection(data.vendor, activeObjectSection) && deferred[activeObjectSection] > 0 && sectionResults[activeObjectSection] === undefined) {
-      start(activeObjectSection, true)
+    if (activeSection !== 'Overview' && activeSection !== 'Security Audit' && canFetchDeferredSection(data.vendor, activeObjectSection) && deferred[activeObjectSection] > 0 && sectionResults[activeObjectSection] === undefined) {
+      start(activeObjectSection)
     }
-    if (data.analysis_cached === false || activeSection !== 'Overview' || overviewTab !== 'summary' || sectionRequests.current.size || sectionCacheBytes >= SECTION_CACHE_BYTES * 0.9) return
-    const key = PREFETCH_QUEUE.find(item => canFetchDeferredSection(data.vendor, item)
-      && deferred[item] > 0 && deferred[item] <= PREFETCH_ROW_LIMIT
-      && sectionResults[item] === undefined && !prefetchedSections.current.has(item))
-    if (!key) return
-    // After the committed overview, wait for a quiet period and an idle browser slot.
-    return scheduleIdlePrefetch(() => {
-      if (!sectionRequests.current.size) start(key, false)
-    })
-  }, [activeObjectSection, activeSection, overviewTab, sourceIdentity, data.vendor, data.analysis_cached, data.evidence_id, deferred, sectionResults, sectionCacheBytes, setSectionState, requestRevision])
+  }, [activeObjectSection, activeSection, sourceIdentity, data.vendor, data.evidence_id, deferred, sectionResults, setSectionState, requestRevision])
 
   useEffect(() => {
     setSectionState(current => {
