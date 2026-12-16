@@ -35,6 +35,7 @@ class _CacheEntry:
     size_bytes: int
     derived: dict[str, Any] = dataclass_field(default_factory=dict)
     derived_bytes: int = 0
+    derived_sizes: dict[str, int] = dataclass_field(default_factory=dict)
 
 
 def _native_memory_plan(item_type: type) -> tuple[int, bool]:
@@ -236,6 +237,9 @@ class AnalysisCache:
         self._inflight: dict[tuple[str, str], Future[Any]] = {}
         self._current_bytes = 0
         self._derived_cache_bytes = 0
+        self._derived_lru: OrderedDict[tuple[tuple[str, str], str], None] = OrderedDict()
+        self._derived_evictions = 0
+        self._derived_admission_skips = 0
         self._generation = 0
         self._hits = 0
         self._misses = 0
@@ -254,6 +258,8 @@ class AnalysisCache:
         if entry is not None:
             self._current_bytes -= entry.size_bytes
             self._derived_cache_bytes -= entry.derived_bytes
+            for derived_key in entry.derived:
+                self._derived_lru.pop((key, derived_key), None)
         return entry
 
     def _invalidate_derived_flights_locked(self, key: tuple[str, str]) -> bool:
@@ -265,16 +271,37 @@ class AnalysisCache:
                 invalidated = True
         return invalidated
 
+    def _evict_oldest_derived_locked(self) -> None:
+        (key, derived_key), _ = self._derived_lru.popitem(last=False)
+        entry = self._entries[key]
+        size = entry.derived_sizes.pop(derived_key)
+        del entry.derived[derived_key]
+        entry.size_bytes -= size
+        entry.derived_bytes -= size
+        self._current_bytes -= size
+        self._derived_cache_bytes -= size
+        self._derived_evictions += 1
+
+    def _make_derived_room_locked(self, incoming: int) -> bool:
+        """Reclaim independently cached derived values, never core analyses."""
+        core_bytes = self._current_bytes - self._derived_cache_bytes
+        if core_bytes + incoming > self._max_bytes:
+            return False
+        while self._current_bytes + incoming > self._max_bytes and self._derived_lru:
+            self._evict_oldest_derived_locked()
+        return self._current_bytes + incoming <= self._max_bytes
+
     def _prune_locked(self, now: float) -> None:
         expired = [key for key, entry in self._entries.items() if entry.expires_at <= now]
         for key in expired:
             self._remove_locked(key)
         self._evictions += len(expired)
+        # Core admission may evict older cores, but reclaim derived data first.
+        while self._current_bytes > self._max_bytes and self._derived_lru:
+            self._evict_oldest_derived_locked()
         while len(self._entries) > self._max_entries or self._current_bytes > self._max_bytes:
-            key, entry = self._entries.popitem(last=False)
-            del key
-            self._current_bytes -= entry.size_bytes
-            self._derived_cache_bytes -= entry.derived_bytes
+            key = next(iter(self._entries))
+            self._remove_locked(key)
             self._evictions += 1
 
     def _record_estimation_locked(
@@ -445,6 +472,8 @@ class AnalysisCache:
                 self._hits += 1
                 self._derived_cache_hits += 1
                 self._entries.move_to_end(cache_key)
+                entry.expires_at = self._clock() + self._ttl_seconds
+                self._derived_lru.move_to_end((cache_key, derived_key))
                 return entry.derived[derived_key]
             else:
                 expected_entry = entry
@@ -481,14 +510,19 @@ class AnalysisCache:
         with self._lock:
             self._record_estimation_locked(rejection_reason, objects_visited, elapsed_ms)
             current = self._entries.get(cache_key)
-            if (current is expected_entry and self._generation == generation
-                    and rejection_reason is None and size_bytes <= self._max_bytes):
-                current.derived[derived_key] = value
-                current.size_bytes += size_bytes
-                current.derived_bytes += size_bytes
-                self._current_bytes += size_bytes
-                self._derived_cache_bytes += size_bytes
-                self._prune_locked(self._clock())
+            if current is expected_entry and self._generation == generation:
+                if rejection_reason is None and self._make_derived_room_locked(size_bytes):
+                    current.derived[derived_key] = value
+                    current.derived_sizes[derived_key] = size_bytes
+                    current.size_bytes += size_bytes
+                    current.derived_bytes += size_bytes
+                    self._current_bytes += size_bytes
+                    self._derived_cache_bytes += size_bytes
+                    self._derived_lru[(cache_key, derived_key)] = None
+                    current.expires_at = self._clock() + self._ttl_seconds
+                    self._entries.move_to_end(cache_key)
+                else:
+                    self._derived_admission_skips += 1
             if self._inflight.get(flight_key) is future:
                 del self._inflight[flight_key]
         future.set_result(value)
@@ -509,6 +543,9 @@ class AnalysisCache:
             self._inflight.clear()
             self._current_bytes = 0
             self._derived_cache_bytes = 0
+            self._derived_lru.clear()
+            self._derived_evictions = 0
+            self._derived_admission_skips = 0
             self._hits = self._misses = self._loads = self._load_errors = 0
             self._singleflight_waits = self._evictions = 0
             self._rejected_by_byte_limit = self._rejected_by_traversal_limit = 0
@@ -539,6 +576,9 @@ class AnalysisCache:
                 "objects_visited": self._objects_visited,
                 "derived_cache_hits": self._derived_cache_hits,
                 "derived_cache_bytes": self._derived_cache_bytes,
+                "core_cache_bytes": self._current_bytes - self._derived_cache_bytes,
+                "derived_evictions": self._derived_evictions,
+                "derived_admission_skips": self._derived_admission_skips,
             }
 
     def __len__(self) -> int:
