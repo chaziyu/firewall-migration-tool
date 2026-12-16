@@ -21,6 +21,16 @@ test('overview counts string references as well as structured reference rows', a
   }
 })
 
+test('overview shows unresolved reference count before deferred rows are loaded', async () => {
+  const { SourceReport } = await vite.load('/src/features/report/SourceReport.tsx')
+  const html = renderToStaticMarkup(createElement(SourceReport, {
+    data: { vendor: 'palo_alto', deferred_sections: { unresolved_references: 42 },
+      sections: { unresolved_references: [] } },
+    exportStatus: '',
+  })).replace(/<!-- -->/g, '')
+  assert.match(html, /Unresolved Refs[\s\S]*?<strong class="fw-summary-tile-value">42<\/strong>/)
+})
+
 test('PAN-OS rule columns and details distinguish source order, position, UUID and disabled state', () => {
   const policy = { name: 'disabled-rule', rule_order: 1, policy_id: 502, source_order: 502,
     rule_uuid: 'native-uuid', scope: 'vsys:vsys1', from_zones: ['trust'], to_zones: ['untrust'],
