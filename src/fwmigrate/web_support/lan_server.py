@@ -6,7 +6,6 @@ import errno
 import ipaddress
 import os
 import signal
-import socket
 import threading
 import time
 import urllib.request
