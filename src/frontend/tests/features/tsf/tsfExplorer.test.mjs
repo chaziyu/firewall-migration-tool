@@ -319,7 +319,7 @@ test('TSF Workbench subpanels render Smart Search, Health Check, Evidence Bundle
   assert.ok(smartHtml.includes('Troubleshooting preset'))
 
   const healthHtml = renderToStaticMarkup(createElement(TsfHealthPanel, { sessionId: 'a'.repeat(32), onOpenInExplorer: () => {} }))
-  assert.ok(healthHtml.includes('TSF Health Check'))
+  assert.ok(healthHtml.includes('Reading selected diagnostic files'))
 
   const evHtml = renderToStaticMarkup(createElement(TsfEvidencePanel, { sessionId: 'a'.repeat(32), onOpenInExplorer: () => {} }))
   assert.ok(evHtml.includes('aria-label="Evidence and TAC Bundle"'))
