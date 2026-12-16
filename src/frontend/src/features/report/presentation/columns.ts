@@ -90,7 +90,7 @@ export function fieldLabel(key: string) {
     ha_config: 'HA configuration', snmp_sysinfo: 'SNMP sysinfo', snmp_communities: 'SNMP communities', snmp_users: 'SNMP users',
     fortiguard: 'FortiGuard', router_bgp: 'BGP router', router_ospf: 'OSPF router', router_ospf6: 'OSPFv3 router', router_rip: 'RIP router',
     policy_routes: 'Policy routes', prefix_lists: 'Prefix lists', route_maps: 'Route maps', aspath_lists: 'AS-path lists',
-    community_lists: 'Community lists', router_multicast: 'Multicast router', multicast_addresses: 'Multicast addresses', multicast_policies: 'Multicast policies', system_ipam: 'System IPAM', fortiextenders: 'FortiExtenders',
+    community_lists: 'Community lists', router_multicast: 'Multicast router', multicast_addresses: 'Multicast addresses', multicast_policies: 'Multicast policies', system_ipam: 'System IPAM',
     proxy_policies: 'Proxy policies', auth_policies: 'Authentication policies', traffic_shapers: 'Traffic shapers', ldb_monitors: 'Load balance monitors',
     virtual_servers: 'Virtual servers', antivirus_profiles: 'Antivirus profiles', webfilter_profiles: 'Web filter profiles',
     urlfilter_tables: 'URL filter tables', dnsfilter_profiles: 'DNS filter profiles', dns_domain_filter_tables: 'DNS domain filter tables', application_lists: 'Application lists',
