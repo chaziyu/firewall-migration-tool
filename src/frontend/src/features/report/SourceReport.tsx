@@ -81,7 +81,7 @@ export function SourceReport({
     changeSection,
   } = selection
 
-  const reportData = useReportSections(data, activeSection, overviewTab)
+  const reportData = useReportSections(data, activeSection)
   const {
     sourceIdentity,
     deferred,
@@ -136,8 +136,6 @@ export function SourceReport({
     activeSection,
     activeObjectSection,
     sections,
-    overviewTab,
-    sectionCacheBytes: reportData.sectionCacheBytes,
     sectionResults,
     setSectionState,
   })
