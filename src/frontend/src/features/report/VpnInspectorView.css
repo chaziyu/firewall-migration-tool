@@ -271,7 +271,7 @@
   font-size: 12px;
 }
 
-/* Specialist inspector: fixed navigation, bounded findings, one scrolling detail region. */
+/* Specialist inspector: fixed header and one continuous scrolling content region. */
 .fw-vpn-drawer .finding-inspector-header {
   flex: 0 0 auto;
   justify-content: space-between;
@@ -304,11 +304,7 @@
   margin-block: var(--space-2) var(--space-3);
 }
 .fw-vpn-drawer .fw-vpn-findings-box {
-  flex: 0 1 auto;
   min-height: 36px;
-  max-height: 28vh;
-  overflow-y: auto;
-  overscroll-behavior: contain;
   border: 1px solid var(--line);
   border-radius: var(--radius-sm);
   margin-bottom: var(--space-3);
@@ -340,12 +336,22 @@
 .fw-vpn-findings-list > .vpn-inspector-ok {
   padding: var(--space-2) var(--space-3);
 }
+.fw-vpn-drawer .fw-vpn-sticky-tabs {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  background: var(--surface);
+  padding-block: var(--space-1);
+  margin-block-end: var(--space-3);
+}
 .fw-vpn-drawer .fw-vpn-drawer-tabs {
-  flex: 0 0 auto;
   margin-bottom: 0;
 }
 .fw-vpn-drawer .finding-inspector-content {
   padding-top: var(--space-4);
+  overflow-y: auto;
+  overflow-x: hidden;
+  scroll-padding-top: calc(var(--subsection-height) + var(--space-4));
 }
 .fw-vpn-drawer-section {
   gap: var(--space-4);

@@ -65,7 +65,7 @@ export function useInspectorDialog({
     const content = dialogRef.current?.querySelector<HTMLElement>(contentSelector)
     if (!content) return
     content.scrollTop = 0
-    content.querySelectorAll<HTMLDetailsElement>('details[open]').forEach((details) => {
+    content.querySelectorAll<HTMLDetailsElement>('details[open]:not([data-preserve-open])').forEach((details) => {
       details.open = false
     })
   }, [resetKey, contentSelector])

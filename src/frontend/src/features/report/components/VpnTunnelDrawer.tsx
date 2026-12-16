@@ -37,7 +37,7 @@ export function VpnTunnelDrawer({
 }) {
   const { mobile, resizing, dialogProps, resizeHandleProps } = useInspectorDialog({
     onClose,
-    resetKey: `${tunnel.vdom ?? tunnel.scope ?? ''}:${tunnel.name}:${activeTab}`,
+    resetKey: `${tunnel.vdom ?? tunnel.scope ?? ''}:${tunnel.name}`,
     defaultWidth: 1000,
     minWidth: 620,
     maxWidth: 1100,
@@ -107,7 +107,8 @@ export function VpnTunnelDrawer({
         <span className="fw-drawer-key-hint">↑ / ↓ step · Esc close</span>
       </div>
 
-      <details className="fw-vpn-findings-box" key={`${tunnel.vdom ?? tunnel.scope ?? ''}:${tunnel.name}`} open={findings.length > 0}>
+      <div className="finding-inspector-content" tabIndex={0}>
+      <details data-preserve-open className="fw-vpn-findings-box" key={`${tunnel.vdom ?? tunnel.scope ?? ''}:${tunnel.name}`} open={findings.length > 0}>
         <summary>Findings ({findings.length})</summary>
         <div className="fw-vpn-findings-list">
           {!findings.length ? (
@@ -151,6 +152,7 @@ export function VpnTunnelDrawer({
         </div>
       </details>
 
+        <div className="fw-vpn-sticky-tabs">
         <TabBar
           className="fw-vpn-drawer-tabs"
           ariaLabel="Tunnel inspection layers"
@@ -162,8 +164,8 @@ export function VpnTunnelDrawer({
             { id: 'policies', label: `Firewall Policies (${policyRows.length})` },
           ]}
         />
+        </div>
 
-      <div className="finding-inspector-content" tabIndex={0}>
         {activeTab === 'selectors' && (
           <div className="fw-vpn-drawer-section" role="tabpanel" aria-label="Phase 1 and 2 Selectors">
             <section className="fw-vpn-drawer-section">
