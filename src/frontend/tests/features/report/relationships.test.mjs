@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { vpnRelationships, objectRelationships, groupRelationships } from '../../../src/features/report/relationships/model.ts'
+import { vpnRelationships, objectRelationships, groupRelationships, combinedObjectRelationships } from '../../../src/features/report/relationships/model.ts'
 
 test('VPN relationships use only reported evidence and keep empty groups', () => {
   const model = vpnRelationships({ name: 'HQ', health: 'healthy', vdom: 'root', phase1: { interface: 'wan1', psk: 'never-display' }, phase2: [{ name: 'P2', local_selector: '10.0.0.0/24', remote_selector: '10.1.0.0/24' }], binding: { tunnel_interface: 'HQ' }, routes: [], policies: [{ policy_id: 12, action: 'accept', nat: false }] }, false)
@@ -40,4 +40,10 @@ test('group graph preserves exclusions, unresolved names and stable navigation',
   assert.equal(model.groups[1].label, 'Configured exclusions (not enabled)')
   assert.equal(model.groups[1].nodes.length, 1)
   assert.match(groupRelationships({ membership_completeness: 'runtime_dependent' }).note, /runtime tags/)
+})
+
+test('combined dependencies use both occurrence totals and do not invent intermediate paths', () => {
+  const model = combinedObjectRelationships({ name: 'SERVER', direct_reference_occurrences: 51, indirect_reference_occurrences: 120, direct: [], indirect: [] })
+  assert.deepEqual(model.groups.map(g => [g.relation, g.total]), [['direct', 51], ['indirect', 120]])
+  assert.match(model.note, /Intermediate dependency paths are not reported/)
 })

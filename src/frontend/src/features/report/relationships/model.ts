@@ -7,8 +7,8 @@ export type RelationshipNode = {
   status?: string
   target?: { id: string; section: string }
 }
-export type RelationshipGroup = { label: string; relation: 'associated' | 'direct' | 'indirect'; nodes: RelationshipNode[]; empty?: string }
-export type RelationshipModel = { root: RelationshipNode; groups: RelationshipGroup[]; note: string }
+export type RelationshipGroup = { label: string; relation: 'associated' | 'direct' | 'indirect'; nodes: RelationshipNode[]; empty?: string; total?: number }
+export type RelationshipModel = { root: RelationshipNode; groups: RelationshipGroup[]; note: string; layout?: 'vpn' | 'dependency' }
 
 type Row = Record<string, unknown>
 const record = (value: unknown): Row => value && typeof value === 'object' && !Array.isArray(value) ? value as Row : {}
@@ -31,23 +31,26 @@ export function vpnRelationships(tunnel: VpnInspectorRow, isPanos: boolean): Rel
   const ike = isPanos
     ? rows(phase1.ike_gateways).map(gw => node(text(gw.name) || 'IKE gateway', join(gw.ike_version, gw.peer_address, gw.local_interface, gw.ike_crypto_profile)))
     : fields(phase1, [['IKE version', 'ike_version'], ['Remote gateway', 'remote_gateway'], ['Local interface', 'interface'], ['Proposal', 'proposal'], ['DH groups', 'dh_groups']])
-  const selectors = rows(tunnel.phase2).map(p => node(text(p.name) || 'Selector', join(text(p.local_selector) || 'Local not reported', text(p.remote_selector) || 'Remote not reported', p.proposal, p.protocol)))
+  if (isPanos) ike.push(...fields(phase1, [['IPsec crypto profile', 'ipsec_crypto_profile'], ['ESP encryption', 'ipsec_esp_encryption'], ['ESP authentication', 'ipsec_esp_authentication'], ['IPsec DH group', 'ipsec_dh_group']]))
+  const selectors = rows(tunnel.phase2).map(p => node(text(p.name) || 'Selector', join('Local: ' + (text(p.local_selector) || 'not reported'), 'Remote: ' + (text(p.remote_selector) || 'not reported'), p.proposal, p.protocol)))
   const interfaces = fields(binding, [['Tunnel interface', 'tunnel_interface'], ['Tunnel IP', 'tunnel_ip'], ['Underlying interface', 'underlying_interface'], ['Zones', 'zones'], ['Virtual router / VRF', 'virtual_router']])
   if (!text(binding.tunnel_interface) && text(tunnel.tunnel_interface)) interfaces.unshift(node('Tunnel interface', text(tunnel.tunnel_interface)))
   return {
+    layout: 'vpn',
     root: node(tunnel.name, join(tunnel.vdom ?? tunnel.scope, tunnel.vpn_mode, tunnel.remote_gateway)),
     groups: [
       { label: 'IKE / Phase 1', relation: 'associated', nodes: ike },
       { label: isPanos ? 'IPsec / Proxy IDs' : 'IPsec / Phase 2', relation: 'associated', nodes: selectors },
       { label: 'Interface & zones', relation: 'associated', nodes: interfaces },
       { label: 'Static routes', relation: 'associated', nodes: rows(tunnel.routes).map(r => node(text(r.destination) || text(r.route_id) || 'Route', join(r.route_id, r.device, r.gateway))) },
-      { label: 'Firewall policies', relation: 'associated', nodes: rows(tunnel.policies).map(p => node(text(p.name ?? p.policy_id) || 'Policy', join(p.from_zones ?? p.srcintf, p.to_zones ?? p.dstintf, p.action, p.nat == null ? '' : 'NAT: ' + text(p.nat)))) },
+      { label: 'Firewall policies', relation: 'associated', nodes: rows(tunnel.policies).map(p => node(text(p.name ?? p.policy_id) || 'Policy', join(text(p.from_zones ?? p.srcintf) ? 'From: ' + text(p.from_zones ?? p.srcintf) : '', text(p.to_zones ?? p.dstintf) ? 'To: ' + text(p.to_zones ?? p.dstintf) : '', text(p.source ?? p.srcaddr) ? 'Source: ' + text(p.source ?? p.srcaddr) : '', text(p.destination ?? p.dstaddr) ? 'Destination: ' + text(p.destination ?? p.dstaddr) : '', p.action, p.nat == null ? '' : 'NAT: ' + text(p.nat)))) },
     ],
     note: 'Configuration associations from the VPN inspector, not packet-processing order or observed tunnel status. Missing evidence does not establish a fault.',
   }
 }
 export function objectRelationships(row: Address, references: Reference[], field: 'direct' | 'indirect'): RelationshipModel {
   return {
+    layout: 'dependency',
     root: node(row.name, join(row.normalized_value || row.address_kind, row.scope_id)),
     groups: [{
       label: field === 'direct' ? 'Direct referencing records' : 'Indirect referencing records',
@@ -84,10 +87,24 @@ export function groupRelationships(row: Row): RelationshipModel {
     nodes: excluded.map(member),
   })
   return {
+    layout: 'dependency',
     root: node(text(row.name ?? row.object_name) || 'Address group', join(row.scope ?? row.vdom, row.membership_completeness)),
     groups,
     note: row.membership_completeness === 'runtime_dependent'
       ? 'Effective membership depends on runtime tags; only reported configuration references are shown.'
       : 'Direct configured membership only. Open a resolved nested group to inspect its own members. Exclusions are shown separately.',
+  }
+}
+
+export function combinedObjectRelationships(row: Address): RelationshipModel {
+  const direct = objectRelationships(row, row.direct ?? [], 'direct')
+  const indirect = objectRelationships(row, row.indirect ?? [], 'indirect')
+  return {
+    ...direct,
+    groups: [
+      { ...direct.groups[0], total: row.direct_reference_occurrences, empty: 'No direct reference occurrences on this page.' },
+      { ...indirect.groups[0], total: row.indirect_reference_occurrences, empty: 'No indirect reference occurrences on this page.' },
+    ],
+    note: 'Direct and indirect reference occurrences may share the same owner. Intermediate dependency paths are not reported. No references found does not establish safe deletion.',
   }
 }

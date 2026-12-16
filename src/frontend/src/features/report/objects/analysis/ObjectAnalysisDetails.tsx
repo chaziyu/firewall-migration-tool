@@ -6,7 +6,7 @@ import styles from './ObjectAnalysis.module.css'
 
 export function ObjectAnalysisDetails({ id, ...context }: Context & { id: string }) {
   const [open, setOpen] = useState(false)
-  const [expanded, setExpanded] = useState({ direct: false, indirect: false })
+  const [expanded, setExpanded] = useState(false)
   const [filter, setFilter] = useState('equal')
   const [offset, setOffset] = useState(0)
   const usage = useObjectAnalysis(context, 'usage', { focus: id }, open)
@@ -18,13 +18,10 @@ export function ObjectAnalysisDetails({ id, ...context }: Context & { id: string
     {open && (usage.error || overlaps.error ? <button type="button" onClick={() => { usage.retry(); overlaps.retry() }}>Analysis failed. Retry</button>
       : !row ? <span role="status">{usage.data ? 'Object unavailable' : 'Loading references…'}</span>
       : <div className={styles.workspace}>
-        {(['direct', 'indirect'] as const).map(field => <details key={field} onToggle={event => {
-          const visible = event.currentTarget.open
-          setExpanded(prev => ({ ...prev, [field]: visible }))
-        }}>
-          <summary>{field === 'direct' ? 'Direct references' : 'Indirect references'} · {row.usage_status === 'unverified' ? 'Unverified' : field === 'direct' ? row.direct_count : row.indirect_count}</summary>
-          {expanded[field] && <Dependencies context={context} row={row} field={field} />}
-        </details>)}
+        <details onToggle={event => setExpanded(event.currentTarget.open)}>
+          <summary>Relationships · {row.usage_status === 'unverified' ? 'Unverified' : row.direct_count + ' direct · ' + row.indirect_count + ' indirect'}</summary>
+          {expanded && <Dependencies context={context} row={row} field="direct" />}
+        </details>
         <div className={styles.controls}>
           {Object.entries({ equal: 'Equivalent objects', containing: 'Containing networks', contained: 'Contained objects', partial_overlap: 'Partial overlaps' }).map(([key, label]) =>
             <button type="button" className="secondary-button" key={key} aria-pressed={filter === key} onClick={() => { setFilter(key); setOffset(0) }}>{label} · {counts?.[key] ?? '…'}</button>)}

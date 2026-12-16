@@ -1,33 +1,112 @@
-import { useState } from 'react'
-import type { RelationshipGroup, RelationshipModel, RelationshipNode } from './model'
+import { useId, useRef, useState } from 'react'
+import { TabBar } from '../../../components/templates/TabBar'
+import type { RelationshipModel, RelationshipNode } from './model'
 import styles from './RelationshipViewer.module.css'
 
-const PAGE_SIZE = 8
-function Node({ node, navigate }: { node: RelationshipNode; navigate?: (id: string, section: string) => void }) {
-  return <li className={styles.node}>
-    {node.target && navigate ? <button type="button" className="text-button" onClick={() => navigate(node.target!.id, node.target!.section)}>{node.label}</button> : <strong>{node.label}</strong>}
-    {node.detail && <small>{node.detail}</small>}
-    {node.status && <small className={styles.status}>{node.status}</small>}
-  </li>
+type Props = {
+  model: RelationshipModel
+  navigate?: (id: string, section: string) => void
+  // Server-paged results already have a single external pager.
+  serverPaged?: boolean
+  initialGroup?: number
 }
-function Group({ group, navigate }: { group: RelationshipGroup; navigate?: (id: string, section: string) => void }) {
+const PAGE_SIZE = 12
+const relationLabels = { associated: 'Configuration association', direct: 'Direct reference', indirect: 'Indirect dependency' }
+function NodeButton({ node, selected, select }: { node: RelationshipNode; selected: boolean; select: () => void }) {
+  return <button type="button" className={styles.node} aria-pressed={selected} onClick={select}>
+    <span>{node.label}</span>
+    {node.status && <small data-status={node.status}>{node.status.replaceAll('_', ' ')}</small>}
+  </button>
+}
+export function RelationshipViewer({ model, navigate, serverPaged = false, initialGroup = 0 }: Props) {
+  const [view, setView] = useState<'diagram' | 'list'>('diagram')
+  const [groupIndex, setGroupIndex] = useState(initialGroup)
+  const [selectedIndex, setSelectedIndex] = useState<number | null>(null)
   const [page, setPage] = useState(0)
-  const offset = Math.min(page * PAGE_SIZE, Math.max(0, Math.floor((group.nodes.length - 1) / PAGE_SIZE) * PAGE_SIZE))
-  return <section className={styles.group} data-relation={group.relation} aria-label={group.label}>
-    <h5>{group.label} ({group.nodes.length})</h5>
-    {group.nodes.length ? <ul className={styles.nodes}>{group.nodes.slice(offset, offset + PAGE_SIZE).map((item, i) => <Node key={offset + i} node={item} navigate={navigate} />)}</ul>
-      : <p className={styles.note}>{group.empty || 'No evidence reported.'}</p>}
-    {group.nodes.length > PAGE_SIZE && <div className={styles.pager}>
-      <button type="button" className="secondary-button button-compact" disabled={!offset} onClick={() => setPage(offset / PAGE_SIZE - 1)}>Previous</button>
-      <small aria-live="polite">{offset + 1}–{Math.min(offset + PAGE_SIZE, group.nodes.length)} of {group.nodes.length}</small>
-      <button type="button" className="secondary-button button-compact" disabled={offset + PAGE_SIZE >= group.nodes.length} onClick={() => setPage(offset / PAGE_SIZE + 1)}>Next</button>
-    </div>}
-  </section>
-}
-export function RelationshipViewer({ model, navigate }: { model: RelationshipModel; navigate?: (id: string, section: string) => void }) {
-  return <section className={styles.viewer} aria-label="Configuration relationship diagram">
-    <div className={styles.root}><small>Selected configuration</small><strong>{model.root.label}</strong>{model.root.detail && <small>{model.root.detail}</small>}</div>
-    <div className={styles.branches}>{model.groups.map(group => <Group key={group.label} group={group} navigate={navigate} />)}</div>
-    <p className={styles.note}>{model.note}</p>
+  const [expanded, setExpanded] = useState(false)
+  const modal = useRef<HTMLDialogElement>(null)
+  const trigger = useRef<HTMLButtonElement>(null)
+  const titleId = useId()
+  const group = model.groups[groupIndex] ?? model.groups[0]
+  const selected = selectedIndex === null ? model.root : group?.nodes[selectedIndex] ?? model.root
+  const size = serverPaged ? Math.max(1, group?.nodes.length ?? 0) : PAGE_SIZE
+  const offset = Math.min(page * size, Math.max(0, Math.floor(((group?.nodes.length ?? 0) - 1) / size) * size))
+  const visible = group?.nodes.slice(offset, offset + size) ?? []
+  function chooseGroup(index: number) {
+    setGroupIndex(index)
+    setSelectedIndex(null)
+    setPage(0)
+  }
+  function movePage(next: number) { setPage(next); setSelectedIndex(null) }
+  function openExpanded() {
+    if (modal.current && !modal.current.open) { modal.current.showModal(); setExpanded(true) }
+  }
+  function closeExpanded() { modal.current?.close() }
+  function openSource(node: RelationshipNode) {
+    if (!node.target || !navigate) return
+    if (modal.current?.open) closeExpanded()
+    navigate(node.target.id, node.target.section)
+  }
+  function content() {
+    return <div className={styles.content} data-layout={model.layout ?? 'dependency'}>
+      <div className={styles.toolbar}>
+        <TabBar compact selectionMode="filter" ariaLabel="Relationship view" activeId={view}
+          onChange={id => setView(id as 'diagram' | 'list')} tabs={[{ id: 'diagram', label: 'Diagram' }, { id: 'list', label: 'List' }]} />
+        {!expanded && <button ref={trigger} type="button" className="secondary-button button-compact" onClick={openExpanded}>Expand diagram</button>}
+      </div>
+      <div className={styles.workspace}>
+        <div className={styles.canvas}>
+          <button type="button" className={styles.root} aria-pressed={selectedIndex === null} onClick={() => setSelectedIndex(null)}>
+            <small>Selected configuration</small><strong>{model.root.label}</strong>
+          </button>
+          <div className={styles.branches} data-view={view} role="group" aria-label="Relationship categories">
+            {model.groups.map((g, index) => <div key={g.label} className={styles.branch} data-relation={g.relation} data-active={index === groupIndex}>
+              <button type="button" className={styles.group} aria-pressed={index === groupIndex} onClick={() => chooseGroup(index)}>
+                <span>{g.label}</span><strong>{g.total ?? g.nodes.length}</strong>
+                <small>{relationLabels[g.relation]}</small>
+              </button>
+            </div>)}
+          </div>
+          {group && <section className={styles.records} data-relation={group.relation} data-view={view} aria-label={group.label}>
+            <h4>{group.label}</h4>
+            {visible.length ? <ul className={styles.nodes}>{visible.map((node, index) => <li key={offset + index}>
+              {view === 'diagram' ? <NodeButton node={node} selected={selectedIndex === offset + index} select={() => setSelectedIndex(offset + index)} />
+                : <div className={styles.listRow}><NodeButton node={node} selected={selectedIndex === offset + index} select={() => setSelectedIndex(offset + index)} />
+                  <small>{node.detail}</small>{node.target && navigate && <button type="button" className="text-button" onClick={() => openSource(node)}>Open {node.label}</button>}</div>}
+            </li>)}</ul> : <p className={styles.note}>{group.empty || 'No evidence reported.'}</p>}
+            {!serverPaged && group.nodes.length > size && <div className={styles.pager}>
+              <button type="button" className="secondary-button button-compact" disabled={!offset} onClick={() => movePage(offset / size - 1)}>Previous</button>
+              <small aria-live="polite">{offset + 1}–{Math.min(offset + size, group.nodes.length)} of {group.nodes.length}</small>
+              <button type="button" className="secondary-button button-compact" disabled={offset + size >= group.nodes.length} onClick={() => movePage(offset / size + 1)}>Next</button>
+            </div>}
+            {serverPaged && <p className={styles.note}>{visible.length} occurrences on this page</p>}
+          </section>}
+        </div>
+        <section className={styles.detail} aria-label="Selected relationship details">
+          <h4>Selected node</h4>
+          <div aria-live="polite"><strong>{selected.label}</strong>
+            <p>{selected.detail || 'No additional details reported.'}</p>
+            {selected.status && <span className={styles.status} data-status={selected.status}>{selected.status.replaceAll('_', ' ')}</span>}
+          </div>
+          {selected.target && navigate && <button type="button" className="secondary-button button-compact" onClick={() => openSource(selected)}>Open configuration</button>}
+        </section>
+      </div>
+      <div className={styles.legend} aria-label="Relationship legend">
+        {model.groups.some(g => g.relation !== 'indirect') && <span><i />{model.layout === 'vpn' ? 'Configuration association' : 'Direct reference'}</span>}
+        {model.groups.some(g => g.relation === 'indirect') && <span><i data-indirect />Indirect dependency</span>}
+      </div>
+      <p className={styles.note}>{model.note}</p>
+    </div>
+  }
+  return <section className={styles.viewer} aria-label="Configuration relationships">
+    {content()}
+    <dialog ref={modal} className={styles.expanded}
+      aria-labelledby={titleId}
+      onKeyDown={event => event.stopPropagation()}
+      onCancel={event => event.stopPropagation()}
+      onClose={event => { event.stopPropagation(); setExpanded(false); if (trigger.current?.isConnected) trigger.current.focus() }}>
+      <header className={styles.header}><h3 id={titleId}>Relationships · {model.root.label}</h3><button type="button" className="secondary-button button-compact" onClick={closeExpanded}>Close</button></header>
+      {expanded && content()}
+    </dialog>
   </section>
 }
