@@ -158,6 +158,10 @@ def test_progressive_preview_matches_full_and_restores_expired_source(vendor, fi
         response = client.post("/api/preview/section", json=request)
         assert response.status_code == 200
         initial["sections"][section] = response.get_json()["rows"]
+        if vendor == "palo_alto" and section == "unresolved_references":
+            assert initial["unresolved_references"] == []
+            assert response.get_json()["unresolved_references"] == full["unresolved_references"]
+            initial["unresolved_references"] = response.get_json()["unresolved_references"]
 
         assert restored_client.post("/api/preview/section", json=request).status_code == 410
         request.pop("source_digest")
@@ -166,8 +170,28 @@ def test_progressive_preview_matches_full_and_restores_expired_source(vendor, fi
         assert response.get_json()["rows"] == initial["sections"][section]
         restored_client = create_app({"TESTING": True}).test_client()
     expected_deferred = {"addresses", "policies", "source_inventory"}
+    if vendor == "fortigate":
+        expected_deferred.update({"address_groups", "services"})
     if vendor == "palo_alto":
         expected_deferred.add("security_profile_groups")
+        if full["sections"]["unresolved_references"]:
+            expected_deferred.add("unresolved_references")
+        # The compact preview intentionally omits the legacy capped inventory.
+        assert initial["records"] == []
+        assert initial["records_returned"] == 0
+        for key in ("records", "records_returned", "records_truncated"):
+            initial[key] = full[key]
+        # Non-resolved structured evidence can exist even when there are no
+        # legacy UNRESOLVED strings (e.g. an ambiguous resolution).
+        if "unresolved_references" not in deferred:
+            assert initial["unresolved_references"] == []
+            result = client.post("/api/preview/section", json={
+                "source_vendor": vendor, "source_digest": initial["source_digest"],
+                "section": "unresolved_references",
+            })
+            assert result.status_code == 200
+            assert result.get_json()["unresolved_references"] == full["unresolved_references"]
+            initial["unresolved_references"] = result.get_json()["unresolved_references"]
     assert set(deferred) == expected_deferred
     assert initial == full
 
