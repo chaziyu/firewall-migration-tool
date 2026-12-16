@@ -150,10 +150,3 @@
   flex-shrink: 0;
 }
 
-.sidebarThemeRow :global(.color-picker-panel) {
-  position: fixed;
-  top: auto;
-  bottom: 92px;
-  left: 12px;
-  right: auto;
-}

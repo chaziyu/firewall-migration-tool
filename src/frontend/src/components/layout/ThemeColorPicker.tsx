@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type PointerEvent } from 'react'
+import { useEffect, useId, useRef, useState, type PointerEvent } from 'react'
 import { buildColorTheme, CUSTOM_COLOR_PROPERTIES, DEFAULT_COLOR, hexToHsv, hsvToHex, normalizeHex, type HsvColor, type ThemeMode } from '../../styles/themeColor'
 import { resetPreference, updatePreferences } from '../../storage/preferencesStore'
 import { useUserPreferences } from '../../storage/useUserPreferences'
@@ -13,7 +13,10 @@ const presets = [
 ]
 
 export function ThemeColorPicker({ theme }: { theme: ThemeMode }) {
-  const details = useRef<HTMLDetailsElement>(null)
+  const dialog = useRef<HTMLDialogElement>(null)
+  const trigger = useRef<HTMLButtonElement>(null)
+  const id = useId()
+  const [open, setOpen] = useState(false)
   const userPreferences = useUserPreferences()
   const [color, setColor] = useState<HsvColor | null>(() => {
     const saved = normalizeHex(userPreferences.theme_color)
@@ -37,24 +40,22 @@ export function ThemeColorPicker({ theme }: { theme: ThemeMode }) {
     else if (!customHex && userPreferences.theme_color) void resetPreference('theme_color')
   }, [customHex, theme, userPreferences.theme_color])
 
-  useEffect(() => {
-    const closeOutside = (event: globalThis.PointerEvent) => {
-      if (details.current?.open && event.target instanceof Node && !details.current.contains(event.target)) details.current.open = false
-    }
-    const closeOnEscape = (event: KeyboardEvent) => {
-      if (event.key === 'Escape' && details.current?.open) {
-        event.preventDefault()
-        details.current.open = false
-        details.current.querySelector('summary')?.focus()
-      }
-    }
-    document.addEventListener('pointerdown', closeOutside)
-    document.addEventListener('keydown', closeOnEscape)
-    return () => {
-      document.removeEventListener('pointerdown', closeOutside)
-      document.removeEventListener('keydown', closeOnEscape)
-    }
-  }, [])
+  function openPicker() {
+    const element = dialog.current
+    if (!element || element.open) return
+    element.showModal()
+    setOpen(true)
+  }
+
+  function closePicker() {
+    if (dialog.current?.open) dialog.current.close()
+  }
+
+  function onClosed() {
+    setOpen(false)
+    setHexDraft(null)
+    if (trigger.current?.isConnected) trigger.current.focus()
+  }
 
   function choose(next: HsvColor | null) {
     setHexDraft(null)
@@ -72,12 +73,12 @@ export function ThemeColorPicker({ theme }: { theme: ThemeMode }) {
     })
   }
 
-  return <details className="theme-picker" ref={details}>
-    <summary className="secondary-button color-picker-toggle"><span className="color-picker-swatch" style={{ background: hex }} aria-hidden="true" />Colors</summary>
-    <div className="color-picker-panel" role="group" aria-label="Workspace colors">
-      <div className="color-picker-heading"><h2>Workspace color</h2><button type="button" className="text-button" onClick={() => { if (details.current) details.current.open = false; details.current?.querySelector('summary')?.focus() }} aria-label="Close color picker">×</button></div>
-      <p className="color-picker-description">{theme === 'dark' ? 'Choose an accent color. Dark surfaces stay neutral.' : 'Pick a color to make the workspace yours.'} Your choice saves automatically.</p>
-      <div className="color-wheel" role="slider" tabIndex={0} aria-label="Color wheel hue" aria-valuemin={0} aria-valuemax={359} aria-valuenow={Math.round(selected.hue) % 360} aria-valuetext={`${Math.round(selected.hue) % 360} degrees`} aria-describedby="color-wheel-help"
+  return <div className="theme-picker">
+    <button ref={trigger} type="button" className="secondary-button color-picker-toggle" aria-haspopup="dialog" aria-expanded={open} aria-controls={`${id}-dialog`} onClick={openPicker}><span className="color-picker-swatch" style={{ background: hex }} aria-hidden="true" />Colors</button>
+    <dialog ref={dialog} id={`${id}-dialog`} className="color-picker-panel" aria-labelledby={`${id}-title`} aria-describedby={`${id}-description`} onClose={onClosed} onCancel={event => { event.preventDefault(); closePicker() }} onClick={event => { if (event.target !== event.currentTarget) return; const rect = event.currentTarget.getBoundingClientRect(); if (event.clientX < rect.left || event.clientX > rect.right || event.clientY < rect.top || event.clientY > rect.bottom) closePicker() }}>
+      <div className="color-picker-heading"><h2 id={`${id}-title`}>Workspace color</h2><button type="button" className="text-button" onClick={closePicker} aria-label="Close color picker">×</button></div>
+      <p className="color-picker-description" id={`${id}-description`}>{theme === 'dark' ? 'Choose an accent color. Dark surfaces stay neutral.' : 'Pick a color to make the workspace yours.'} Your choice saves automatically.</p>
+      <div className="color-wheel" role="slider" tabIndex={0} aria-label="Color wheel hue" aria-valuemin={0} aria-valuemax={359} aria-valuenow={Math.round(selected.hue) % 360} aria-valuetext={`${Math.round(selected.hue) % 360} degrees`} aria-describedby={`${id}-wheel-help`}
         onPointerDown={(event) => { event.currentTarget.focus(); event.currentTarget.setPointerCapture(event.pointerId); chooseFromWheel(event) }}
         onPointerMove={(event) => { if (event.currentTarget.hasPointerCapture(event.pointerId)) chooseFromWheel(event) }}
         onKeyDown={(event) => {
@@ -91,18 +92,18 @@ export function ThemeColorPicker({ theme }: { theme: ThemeMode }) {
         <span className="color-wheel-shade" style={{ opacity: 1 - selected.value }} />
         <span className="color-wheel-thumb" style={{ left: `${50 + Math.cos(angle) * selected.saturation * 50}%`, top: `${50 + Math.sin(angle) * selected.saturation * 50}%`, background: hex }} />
       </div>
-      <span id="color-wheel-help" className="visually-hidden">Drag to choose hue and saturation. Use arrow keys to change hue, or Shift and an arrow for larger steps. Adjust saturation and brightness below.</span>
+      <span id={`${id}-wheel-help`} className="visually-hidden">Drag to choose hue and saturation. Use arrow keys to change hue, or Shift and an arrow for larger steps. Adjust saturation and brightness below.</span>
       <label className="color-range-label"><span>Saturation <span className="color-range-value" aria-hidden="true">{Math.round(selected.saturation * 100)}%</span></span><input type="range" min="0" max="100" value={Math.round(selected.saturation * 100)} onChange={(event) => choose({ ...selected, saturation: Number(event.target.value) / 100 })} /></label>
       <label className="color-range-label"><span>Brightness <span className="color-range-value" aria-hidden="true">{Math.round(selected.value * 100)}%</span></span><input type="range" min="0" max="100" value={Math.round(selected.value * 100)} onChange={(event) => choose({ ...selected, value: Number(event.target.value) / 100 })} /></label>
-      <label className="color-hex-label">Hex color<input type="text" value={hexDraft ?? hex.toUpperCase()} maxLength={7} spellCheck={false} autoComplete="off" aria-invalid={invalidHex} aria-describedby={invalidHex ? 'color-hex-error' : undefined} onChange={(event) => {
+      <label className="color-hex-label">Hex color<input type="text" value={hexDraft ?? hex.toUpperCase()} maxLength={7} spellCheck={false} autoComplete="off" aria-invalid={invalidHex} aria-describedby={invalidHex ? `${id}-hex-error` : undefined} onChange={(event) => {
         const value = event.target.value
         setHexDraft(value)
         const valid = normalizeHex(value)
         if (valid) setColor(hexToHsv(valid))
       }} /></label>
-      {invalidHex && <p className="color-hex-error" id="color-hex-error">Enter six hex digits, for example #2563eb.</p>}
+      {invalidHex && <p className="color-hex-error" id={`${id}-hex-error`}>Enter six hex digits, for example #2563eb.</p>}
       <div className="color-presets" role="group" aria-label="Color presets">{presets.map((preset) => <button key={preset.name} type="button" className="color-preset" aria-label={`${preset.name} color`} aria-pressed={customHex === preset.color} title={preset.name} onClick={() => choose(preset.color ? hexToHsv(preset.color) : null)}><span style={{ background: preset.color ?? DEFAULT_COLOR }} aria-hidden="true" /></button>)}</div>
-      <button className="secondary-button color-reset" type="button" disabled={color === null && hexDraft === null} onClick={() => choose(null)}>Reset to original palette</button>
-    </div>
-  </details>
+      <div className="color-picker-actions"><button className="secondary-button color-reset" type="button" disabled={color === null && hexDraft === null} onClick={() => choose(null)}>Reset palette</button><button className="primary-button" type="button" onClick={closePicker}>Done</button></div>
+    </dialog>
+  </div>
 }

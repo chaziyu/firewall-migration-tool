@@ -323,3 +323,18 @@ test('AppLayout uses the sidebar mode labels as shared landing page headings', a
     assert.ok(!html.includes('fw-workspace-bar-empty'))
   }
 })
+
+
+test('workspace color picker uses a closed native dialog and accessible actions', async () => {
+  const { ThemeColorPicker } = await vite.load('/src/components/layout/ThemeColorPicker.tsx')
+  const html = renderToStaticMarkup(createElement(ThemeColorPicker, { theme: 'dark' }))
+  assert.match(html, /aria-haspopup="dialog"/)
+  assert.match(html, /aria-expanded="false"/)
+  assert.match(html, /<dialog[^>]*class="color-picker-panel"/)
+  assert.doesNotMatch(html, /<dialog[^>]*\sopen(?:\s|=|>)/)
+  assert.match(html, /Workspace color/)
+  assert.match(html, /Close color picker/)
+  assert.match(html, /Reset palette/)
+  assert.match(html, />Done<\/button>/)
+  assert.doesNotMatch(html, /<details/)
+})
