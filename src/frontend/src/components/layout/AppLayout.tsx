@@ -2,7 +2,8 @@ import { useRef, useState, type ReactNode } from 'react'
 import { Button } from '../common/Button'
 import { closeDialogWithTransition } from '../../utils/dialogTransitions'
 import { PageHeader, type WorkspaceTopbarActions } from './PageHeader'
-import { Sidebar, WORKSPACE_MODES, type SidebarWorkspaceMeta, type WorkspaceMode } from './Sidebar'
+import { Sidebar, type SidebarWorkspaceMeta, type WorkspaceMode } from './Sidebar'
+import { WORKSPACE_MODES } from './workspaceModes'
 import styles from './AppLayout.module.css'
 
 export function AppLayout({

@@ -5,7 +5,8 @@ import { UpdateChecker } from './UpdateChecker'
 import { ZoomControl } from './ZoomControl'
 import styles from './Sidebar.module.css'
 
-export type WorkspaceMode = 'report' | 'collect' | 'migration' | 'sanitize' | 'portable_cli'
+import { WORKSPACE_MODES, type WorkspaceMode } from './workspaceModes'
+export type { WorkspaceMode } from './workspaceModes'
 
 export type SidebarReportSection = {
   label: string
@@ -57,14 +58,6 @@ const SECTION_ICON_PATHS: Record<string, string> = {
   'Sanitize Config': 'M12 3 5 6v6c0 4.5 3 7.8 7 9 4-1.2 7-4.5 7-9V6l-7-3Zm-3 9h6',
   'Portable CLI': 'M8 9l3 3-3 3m5 0h3M5 4h14a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2Z',
 }
-
-export const WORKSPACE_MODES: Array<{ id: WorkspaceMode; label: string; badge?: string }> = [
-  { id: 'report', label: 'Read Config' },
-  { id: 'collect', label: 'Live Collect' },
-  { id: 'migration', label: 'Convert Config' },
-  { id: 'sanitize', label: 'Sanitize Config' },
-  { id: 'portable_cli', label: 'Portable CLI' },
-]
 
 function SectionIcon({ label }: { label: string }) {
   const path = SECTION_ICON_PATHS[label] ?? 'M6 4h9l4 4v12H6z'
