@@ -351,22 +351,6 @@ class AnalysisCache:
                 self._entries.move_to_end(key)
             return True
 
-    def get_for_prefetch(self, vendor_id: str, source_digest: str) -> Any | None:
-        """Reuse only a resident core when speculative work has memory headroom."""
-        key = (vendor_id, source_digest)
-        with self._lock:
-            now = self._clock()
-            self._prune_locked(now)
-            if self._current_bytes * 10 >= self._max_bytes * 9 or self._inflight or self._pending_puts:
-                return None
-            entry = self._entries.get(key)
-            if entry is None:
-                return None
-            self._hits += 1
-            entry.expires_at = now + self._ttl_seconds
-            self._entries.move_to_end(key)
-            return entry.value
-
     def get(self, vendor_id: str, source_digest: str) -> Any | None:
         key = (vendor_id, source_digest)
         with self._lock:
