@@ -365,6 +365,8 @@ class SourceIntakeService:
         vendor = source_input.vendor
         limit = self._limit(source_input)
         evidence = source_input.evidence
+        if source_input.evidence_id is not None and (not isinstance(source_input.evidence_id, str) or len(source_input.evidence_id) > 128):
+            raise ValidationError("Invalid source evidence identity")
         if source_input.cache_only and (evidence is not None or source_input.raw_bytes is not None or not source_input.source_digest):
             raise ValidationError("Speculative requests require a cached source digest")
         if isinstance(evidence, str):
