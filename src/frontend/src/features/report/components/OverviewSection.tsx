@@ -211,7 +211,7 @@ export function OverviewSection({
           <KeyValueGrid className="fw-overview-properties" items={displaySystemItems.map(item => ({
             label: item.label,
             value: <>
-              <span className={item.value == null ? 'fw-overview-missing' : /(?:\\bIP\\b|DNS|Serial Number|Gateway|IPv6)/i.test(item.label) ? 'fw-overview-technical' : undefined}>
+              <span className={item.value == null ? 'fw-overview-missing' : /(?:\bIP\b|DNS|Serial Number|Gateway|IPv6)/i.test(item.label) ? 'fw-overview-technical' : undefined}>
                 {item.value ?? '—'}
               </span>
               {item.detail && <span className="fw-overview-detail">{item.detail}</span>}
@@ -229,11 +229,11 @@ export function OverviewSection({
               <KeyValueGrid className="fw-overview-properties" items={[
                 ...(!haInfo.items.some(item => item.label === 'Mode') ? [{ label: 'Cluster', value: haInfo.title }] : []),
                 ...(!haInfo.items.some(item => item.label === 'Group Name' || item.label === 'Group ID') && haInfo.subtitle
-                  ? [{ label: 'Group', value: haInfo.subtitle.replace(/^Group(?: ID)?:\\s*/, '') }] : []),
+                  ? [{ label: 'Group', value: haInfo.subtitle.replace(/^Group(?: ID)?:\s*/, '') }] : []),
                 ...haInfo.items.map(item => ({
                   label: item.label,
                   value: item.value ?? '—',
-                  mono: /(?:\\bIP\\b|Heartbeat Interfaces|HA1 Interface)/i.test(item.label),
+                  mono: /(?:\bIP\b|Heartbeat Interfaces|HA1 Interface)/i.test(item.label),
                 })),
               ]} />
             ) : <p className="fw-overview-detail">{haInfo.title}</p>}
