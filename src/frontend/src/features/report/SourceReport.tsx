@@ -395,7 +395,7 @@ export function SourceReport({
         </Suspense>
       ) : (
         <>
-          <div hidden={analysisOpen}>
+          <div className="report-inventory-host" hidden={analysisOpen}>
           <SectionNavigation
             categoryMapping={identityMapping}
             categoryChoices={identityMapping

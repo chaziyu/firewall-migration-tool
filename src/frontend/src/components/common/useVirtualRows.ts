@@ -25,6 +25,7 @@ export function useVirtualRows<T>(
   const wrapRef = useRef<HTMLDivElement>(null)
   const frame = useRef<number | null>(null)
   const viewportHeight = useRef(DEFAULT_VIRTUAL_VIEWPORT_HEIGHT)
+  const previousDataset = useRef({ rows, resetKey })
   const count = rows.length
   const virtualize = count > threshold
   const [range, setRange] = useState(() => visibleRange(count, rowHeight, threshold, overscan, 0, DEFAULT_VIRTUAL_VIEWPORT_HEIGHT))
@@ -36,13 +37,23 @@ export function useVirtualRows<T>(
 
   useEffect(() => {
     const element = wrapRef.current
+    const previous = previousDataset.current
+    // An equivalent array of immutable row references is not a new view.
+    const changed = !Object.is(previous.resetKey, resetKey) ||
+      (previous.rows !== rows && (previous.rows.length !== rows.length ||
+        previous.rows.some((row, index) => !Object.is(row, rows[index]))))
+    previousDataset.current = { rows, resetKey }
+    if (frame.current !== null && typeof cancelAnimationFrame === 'function') {
+      cancelAnimationFrame(frame.current)
+      frame.current = null
+    }
     if (element) {
-      element.scrollTop = 0
-      viewportHeight.current = element.clientHeight || DEFAULT_VIRTUAL_VIEWPORT_HEIGHT
+      if (changed) element.scrollTop = 0
+      if (element.clientHeight > 0) viewportHeight.current = element.clientHeight
     }
     const reset = () => {
       frame.current = null
-      updateRange(0, viewportHeight.current)
+      updateRange(element?.scrollTop ?? 0, viewportHeight.current)
     }
     if (typeof requestAnimationFrame === 'function') frame.current = requestAnimationFrame(reset)
     else {
@@ -61,7 +72,9 @@ export function useVirtualRows<T>(
     const element = wrapRef.current
     if (!element || typeof ResizeObserver === 'undefined') return
     const observer = new ResizeObserver(() => {
-      viewportHeight.current = element.clientHeight || DEFAULT_VIRTUAL_VIEWPORT_HEIGHT
+      // A hidden inventory has no viewport; retain its last visible range.
+      if (element.clientHeight <= 0) return
+      viewportHeight.current = element.clientHeight
       updateRange(element.scrollTop, viewportHeight.current)
     })
     observer.observe(element)
@@ -74,8 +87,9 @@ export function useVirtualRows<T>(
     const apply = () => {
       frame.current = null
       // Read the latest position once per frame; never measure individual rows.
-      const height = target.clientHeight || viewportHeight.current
-      updateRange(target.scrollTop, height)
+      if (target.clientHeight <= 0) return
+      viewportHeight.current = target.clientHeight
+      updateRange(target.scrollTop, viewportHeight.current)
     }
     if (typeof requestAnimationFrame === 'function') frame.current = requestAnimationFrame(apply)
     else apply()

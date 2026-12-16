@@ -332,3 +332,23 @@ test('DataTable bounds every data cell, including interactive and custom identit
     assert.ok(html.includes('disabled'))
   }
 })
+
+
+test('large inventory ranges remain bounded through repeated scrolling', () => {
+  const { useVirtualRows } = loadCjs('../src/components/common/useVirtualRows.ts', { react: createHookHarness().hooks })
+  assert.equal(typeof useVirtualRows, 'function')
+  for (const count of [1000, 5000, 7393, 10000, 50000]) {
+    const harness = createHookHarness()
+    const { useVirtualRows: useRows } = loadCjs('../src/components/common/useVirtualRows.ts', { react: harness.hooks })
+    const rows = Array.from({ length: count }, (_, index) => index)
+    harness.resetCursor()
+    let result = useRows(rows, 35, 50, 8, 'inventory')
+    for (const top of [0, count * 35 / 2, count * 35, 3500, 0]) {
+      result.onScroll({ currentTarget: { scrollTop: top, clientHeight: 600 } })
+      harness.resetCursor()
+      result = useRows(rows, 35, 50, 8, 'inventory')
+      assert.ok(result.visibleRows.length <= 35)
+      assert.equal(result.topSpacerHeight + result.visibleRows.length * 35 + result.bottomSpacerHeight, count * 35)
+    }
+  }
+})
