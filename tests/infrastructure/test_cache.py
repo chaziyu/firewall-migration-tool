@@ -347,18 +347,15 @@ def test_derived_admission_never_evicts_core_and_reclaims_derived_lru():
     assert cache.stats()["core_cache_bytes"] == 0
 
 
-def test_local_active_core_preference_is_bounded_and_released():
-    cache = AnalysisCache(max_entries=2, max_bytes=10000, protect_active=True)
-    cache.put("fortigate", "active", b"a" * 1000)
-    cache.activate("browser", "fortigate", "active")
-    cache.put("fortigate", "idle", b"i" * 1000)
+def test_core_retention_uses_lru_without_session_pinning():
+    cache = AnalysisCache(max_entries=2, max_bytes=10000)
+    cache.put("fortigate", "old", b"a" * 1000)
+    cache.put("fortigate", "recent", b"i" * 1000)
+    assert cache.get("fortigate", "old") is not None
     cache.put("fortigate", "new", b"n" * 1000)
-    assert cache.has_valid("fortigate", "active")
-    assert not cache.has_valid("fortigate", "idle")
-    cache.release_session("browser")
-    cache.put("fortigate", "next", b"x" * 1000)
-    assert not cache.has_valid("fortigate", "active")
-    assert cache.stats()["active_core_entries"] == 0
+    assert cache.has_valid("fortigate", "old")
+    assert not cache.has_valid("fortigate", "recent")
+    assert cache.has_valid("fortigate", "new")
 
 
 def test_repeated_put_of_same_core_does_not_repeat_estimation():
@@ -371,11 +368,10 @@ def test_repeated_put_of_same_core_does_not_repeat_estimation():
     assert cache.get("fortigate", "digest") is core
 
 
-def test_new_core_admission_survives_when_all_existing_cores_are_active():
-    cache = AnalysisCache(max_entries=2, max_bytes=10000, protect_active=True)
+def test_new_core_admission_survives_full_cache():
+    cache = AnalysisCache(max_entries=2, max_bytes=10000)
     for key in ("old", "recent"):
         cache.put("fortigate", key, key.encode() * 100)
-        cache.activate(key, "fortigate", key)
     new_core = b"new" * 100
     assert cache.get_or_load("fortigate", "new", lambda: new_core) is new_core
     assert cache.has_valid("fortigate", "new")
@@ -393,3 +389,35 @@ def test_prefetch_requires_resident_core_and_memory_headroom():
     cache.get_or_build_derived("fortigate", "core", "large", lambda: b"x" * 9000)
     assert cache.get_for_prefetch("fortigate", "core") is None
     assert cache.get("fortigate", "core") is core
+
+
+@pytest.mark.parametrize("invalidate", ["clear", "evict"])
+def test_pending_put_cannot_republish_after_invalidation(monkeypatch, invalidate):
+    from fwmigrate.infrastructure.cache import analysis_cache as cache_module
+
+    cache = AnalysisCache()
+    started = threading.Event()
+    release = threading.Event()
+    original = cache_module._estimate_size_with_stats
+
+    def blocked(value, *args, **kwargs):
+        if value == "old":
+            started.set()
+            assert release.wait(timeout=5)
+        return original(value, *args, **kwargs)
+
+    monkeypatch.setattr(cache_module, "_estimate_size_with_stats", blocked)
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        pending = pool.submit(cache.put, "fortigate", "digest", "old")
+        try:
+            assert started.wait(timeout=5)
+            if invalidate == "clear":
+                cache.clear()
+            else:
+                assert cache.evict("fortigate", "digest")
+            cache.put("fortigate", "digest", "new")
+        finally:
+            release.set()
+        pending.result(timeout=5)
+    assert cache.get("fortigate", "digest") == "new"
+    assert cache.stats()["entries"] == 1
