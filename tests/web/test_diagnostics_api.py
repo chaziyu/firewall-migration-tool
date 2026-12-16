@@ -142,3 +142,47 @@ def test_where_used_http_endpoints_and_secret_redaction():
         },
     )
     assert bad.status_code == 400
+
+
+def test_overview_is_independent_of_full_audit_and_matches_audit_results(monkeypatch):
+    from fwmigrate.vendors.fortigate import security_audit
+
+    app = create_app({"TESTING": True, "WEB_MODE": "public"})
+    client = app.test_client()
+    payload = {
+        "source_vendor": "fortigate",
+        "source": {"vendor": "fortigate", "source_text": FG_PM_PASS_CONF, "source_name": "fg.conf"},
+    }
+    original = security_audit.inspect_fortigate_certificates
+
+    def forbidden(*args, **kwargs):
+        raise AssertionError("Overview must not run certificate inspection or hygiene")
+
+    with monkeypatch.context() as m:
+        m.setattr(security_audit, "inspect_fortigate_certificates", forbidden)
+        m.setattr(security_audit, "analyze_fortigate_hygiene", forbidden)
+        m.setattr(security_audit, "run_fortigate_quick_audit", forbidden)
+        overview = client.post("/api/source/overview", json=payload)
+    assert security_audit.inspect_fortigate_certificates is original
+    assert overview.status_code == 200
+    result = overview.get_json()
+    assert result["success"] is True
+    assert set(result) == {"success", "vendor", "source_digest", "evidence_id", "exposure", "posture"}
+    audit = client.post("/api/source/audit", json=payload)
+    assert audit.status_code == 200
+    assert result["exposure"] == audit.get_json()["exposure"]
+    assert result["posture"] == audit.get_json()["posture"]
+    assert client.post("/api/source/exposure-probe", json=payload).status_code == 403
+
+
+def test_overview_pan_os_and_unsupported_vendor():
+    client = create_app({"TESTING": True, "WEB_MODE": "public"}).test_client()
+    payload = {"source_vendor": "palo_alto",
+               "source": {"vendor": "palo_alto", "source_text": PA_PM_PASS_XML, "source_name": "pa.xml"}}
+    overview = client.post("/api/source/overview", json=payload)
+    assert overview.status_code == 200
+    audit = client.post("/api/source/audit", json=payload)
+    assert audit.status_code == 200
+    assert overview.get_json()["exposure"] == audit.get_json()["exposure"]
+    assert overview.get_json()["posture"] == audit.get_json()["posture"]
+    assert client.post("/api/source/overview", json={"source_vendor": "checkpoint"}).status_code == 400

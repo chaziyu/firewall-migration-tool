@@ -399,12 +399,13 @@ def build_cisco_asa_security_audit(
     config: CiscoASAConfig,
     derived: ASADerivedViews,
     *,
+    overview: dict[str, Any] | None = None,
     now: datetime | None = None,  # noqa: ARG001
 ) -> dict[str, Any]:
     """Build complete security audit payload for Cisco ASA."""
     certificates = inspect_asa_certificates(config)
-    exposure = find_asa_exposure(config, derived)
-    posture = evaluate_asa_posture(config, derived)
+    exposure = overview["exposure"] if overview is not None else find_asa_exposure(config, derived)
+    posture = overview["posture"] if overview is not None else evaluate_asa_posture(config, derived)
     hygiene = analyze_asa_hygiene(config, derived)
     quick_audit = run_asa_quick_audit(config, derived, hygiene=hygiene)
     return {

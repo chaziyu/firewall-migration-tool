@@ -14,10 +14,53 @@ from fwmigrate.source_reporting import XLSX_MIMETYPE
 class DiagnosticsService:
     """Runs security audits, exposure probes, PM checklists, and SSL-to-IPSec analysis."""
 
+    def __init__(self, analysis_cache: Any = None) -> None:
+        self.analysis_cache = analysis_cache
+
+    def run_overview(self, entry: AnalysisResult) -> dict[str, Any]:
+        """Static device assessment only; never run certificates, hygiene or live probes."""
+        vendor = entry.source_vendor
+        if vendor not in SUPPORTED_DIAGNOSTIC_VENDORS:
+            raise ValidationError("Security diagnostics support fortigate, palo_alto, cisco_asa, and juniper_srx only")
+
+        def build() -> dict[str, Any]:
+            analysis = entry.analysis
+            if vendor == "fortigate":
+                from fwmigrate.vendors.fortigate.security_audit import find_fortigate_exposure, evaluate_fortigate_posture
+
+                config = analysis.extracted.config
+                exposure = find_fortigate_exposure(config)
+                posture = evaluate_fortigate_posture(config, metadata=analysis.extracted.source_metadata)
+            elif vendor == "palo_alto":
+                from fwmigrate.vendors.palo_alto.security_audit import find_paloalto_exposure, evaluate_paloalto_posture
+
+                exposure = find_paloalto_exposure(analysis.config, analysis.derived)
+                posture = evaluate_paloalto_posture(analysis.config, analysis.derived)
+            elif vendor == "juniper_srx":
+                from fwmigrate.vendors.juniper_srx.security_audit import find_juniper_exposure, evaluate_juniper_posture
+
+                exposure = find_juniper_exposure(analysis.config, analysis.derived)
+                posture = evaluate_juniper_posture(analysis.config, analysis.derived)
+            else:
+                from fwmigrate.vendors.cisco_asa.security_audit import find_asa_exposure, evaluate_asa_posture
+
+                exposure = find_asa_exposure(analysis.config, analysis.derived)
+                posture = evaluate_asa_posture(analysis.config, analysis.derived)
+            return {"exposure": exposure, "posture": posture}
+
+        overview = (
+            self.analysis_cache.get_or_build_derived(
+                *entry.cache_key, "diagnostics.overview.v1", build,
+            ) if entry.cache_key and self.analysis_cache is not None else build()
+        )
+        return {"success": True, "vendor": vendor, "source_digest": entry.source_digest,
+                "evidence_id": entry.evidence_id, **overview}
+
     def run_security_audit(self, entry: AnalysisResult) -> dict[str, Any]:
         vendor = entry.source_vendor
         if vendor not in SUPPORTED_DIAGNOSTIC_VENDORS:
             raise ValidationError("Security diagnostics support fortigate, palo_alto, cisco_asa, and juniper_srx only")
+        overview = self.run_overview(entry)
         if vendor == "fortigate":
             from fwmigrate.vendors.fortigate.security_audit import build_fortigate_security_audit
 
@@ -25,6 +68,7 @@ class DiagnosticsService:
                 entry.analysis.extracted.config,
                 entry.analysis.derived,
                 metadata=entry.analysis.extracted.source_metadata,
+                overview=overview,
             )
         elif vendor == "palo_alto":
             from fwmigrate.vendors.palo_alto.security_audit import build_paloalto_security_audit
@@ -32,6 +76,7 @@ class DiagnosticsService:
             audit = build_paloalto_security_audit(
                 entry.analysis.config,
                 entry.analysis.derived,
+                overview=overview,
             )
         elif vendor == "juniper_srx":
             from fwmigrate.vendors.juniper_srx.security_audit import build_juniper_security_audit
@@ -39,6 +84,7 @@ class DiagnosticsService:
             audit = build_juniper_security_audit(
                 entry.analysis.config,
                 entry.analysis.derived,
+                overview=overview,
             )
         else:
             from fwmigrate.vendors.cisco_asa.security_audit import build_cisco_asa_security_audit
@@ -46,6 +92,7 @@ class DiagnosticsService:
             audit = build_cisco_asa_security_audit(
                 entry.analysis.config,
                 entry.analysis.derived,
+                overview=overview,
             )
         audit.pop("vpn_health", None)
         return {"success": True, **audit}

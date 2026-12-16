@@ -367,12 +367,13 @@ def build_juniper_security_audit(
     config: JuniperSRXConfig,
     derived: JuniperDerivedViews,
     *,
+    overview: dict[str, Any] | None = None,
     now: datetime | None = None,
 ) -> dict[str, Any]:
     """Build complete Phase 2 security audit payload for Juniper SRX."""
     certificates = inspect_juniper_certificates(config, now=now)
-    exposure = find_juniper_exposure(config, derived)
-    posture = evaluate_juniper_posture(config, derived)
+    exposure = overview["exposure"] if overview is not None else find_juniper_exposure(config, derived)
+    posture = overview["posture"] if overview is not None else evaluate_juniper_posture(config, derived)
     hygiene = analyze_juniper_hygiene(config, derived)
     quick_audit = run_juniper_quick_audit(config, derived, hygiene=hygiene)
     vpn_health = build_juniper_vpn_inspector(config, derived)

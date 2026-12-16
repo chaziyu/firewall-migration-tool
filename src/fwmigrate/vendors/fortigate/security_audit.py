@@ -782,12 +782,13 @@ def build_fortigate_security_audit(
     derived: DerivedViews,
     *,
     metadata: FortiGateSourceMetadata | None = None,
+    overview: dict[str, Any] | None = None,
     now: datetime | None = None,
 ) -> dict[str, Any]:
     """Build complete Phase 2 security audit payload for FortiGate."""
     certificates = inspect_fortigate_certificates(config, now=now)
-    exposure = find_fortigate_exposure(config)
-    posture = evaluate_fortigate_posture(config, metadata=metadata)
+    exposure = overview["exposure"] if overview is not None else find_fortigate_exposure(config)
+    posture = overview["posture"] if overview is not None else evaluate_fortigate_posture(config, metadata=metadata)
     hygiene = analyze_fortigate_hygiene(config, now=now)
     quick_audit = run_fortigate_quick_audit(config, hygiene=hygiene)
     vpn_health = build_fortigate_vpn_inspector(config, derived)

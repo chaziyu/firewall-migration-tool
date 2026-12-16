@@ -40,8 +40,26 @@ def register_diagnostic_routes(app) -> None:
                 if service is None:
                     from fwmigrate.application.diagnostics import DiagnosticsService
 
-                    service = DiagnosticsService()
+                    service = DiagnosticsService(analysis_cache=app.extensions.get("analysis_cache"))
         return service
+
+    @app.route("/api/source/overview", methods=["POST"])
+    def source_overview():
+        """Analyze public exposure and system posture without the full audit."""
+        try:
+            _vendor, entry = _parse_audit_request()
+            return jsonify(get_service().run_overview(entry))
+        except ConfigurationDecodeError:
+            return jsonify({"success": False, "error": "Configuration file is not valid UTF-8."}), 400
+        except (SourceSizeError, SourceCacheExpiredError):
+            raise
+        except ValueError as exc:
+            return jsonify({"success": False, "error": safe_validation_message(exc, "Invalid overview request")}), 400
+        except HTTPException:
+            raise
+        except Exception:
+            _LOGGER.exception("Overview assessment failed")
+            return jsonify({"success": False, "error": "Overview assessment failed"}), 500
 
     @app.route("/api/source/audit", methods=["POST"])
     def source_security_audit():

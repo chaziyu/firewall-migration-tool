@@ -562,12 +562,13 @@ def build_paloalto_security_audit(
     config: PANOSConfig,
     derived: PANOSDerivedViews,
     *,
+    overview: dict[str, Any] | None = None,
     now: datetime | None = None,
 ) -> dict[str, Any]:
     """Build complete Phase 2 security audit payload for PAN-OS."""
     certificates = inspect_paloalto_certificates(config, now=now)
-    exposure = find_paloalto_exposure(config, derived)
-    posture = evaluate_paloalto_posture(config, derived)
+    exposure = overview["exposure"] if overview is not None else find_paloalto_exposure(config, derived)
+    posture = overview["posture"] if overview is not None else evaluate_paloalto_posture(config, derived)
     hygiene = analyze_paloalto_hygiene(config, now=now)
     quick_audit = run_paloalto_quick_audit(config, hygiene=hygiene)
     vpn_health = build_paloalto_vpn_inspector(config, derived)
