@@ -63,6 +63,16 @@ def _jsonable(value: Any) -> Any:
 def build_panos_preview(
     analysis: PaloAltoSourceResult, *, defer_details: bool = False, detail_section: str | None = None,
 ) -> dict[str, Any]:
+    if detail_section == "unresolved_references":
+        # Keep legacy Diagnostics rows and the structured reference evidence
+        # available through the same on-demand request.
+        return {
+            "rows": list(analysis.derived.unresolved_references),
+            "unresolved_references": [
+                _jsonable(item) for item in analysis.derived.reference_resolutions if item.status != "RESOLVED"
+            ],
+        }
+
     config = analysis.config
     records = config.source_inventory
     identity_reviews = defaultdict(list)
@@ -622,7 +632,7 @@ def build_panos_preview(
             }
             for record in records[:_PREVIEW_RECORD_LIMIT]
         ],
-        "unresolved_references": [_jsonable(item) for item in analysis.derived.reference_resolutions if item.status != "RESOLVED"],
+        "unresolved_references": [] if defer_details else [_jsonable(item) for item in analysis.derived.reference_resolutions if item.status != "RESOLVED"],
         "validation": [_jsonable(issue) for issue in analysis.validation.issues],
         "sections": {
             "applications": [source_row(item) for item in config.custom_applications],
@@ -680,7 +690,7 @@ def build_panos_preview(
                             "tunnel": tunnel.name, "additional_settings": proxy.raw_extra, **scope_fields(tunnel)}
                            for tunnel in config.ipsec_tunnels for proxy in tunnel.proxy_ids or ()],
             "validation": validation_rows,
-            "unresolved_references": [_jsonable(item) for item in analysis.derived.unresolved_references],
+            "unresolved_references": [] if defer_details else [_jsonable(item) for item in analysis.derived.unresolved_references],
             "vulnerability_profiles": [] if defer_details else vulnerability_rows(),
         },
     }
