@@ -87,7 +87,7 @@ export function useReportSections(
   activeSection: string,
   _overviewTab: 'summary' | 'packet_trace' | 'config_diff',
 ) {
-  const sourceIdentity = getEvidenceIdentity(data.source_evidence, data.source_digest, data.evidence_id)
+  const sourceIdentity = getEvidenceIdentity(data.source_evidence, data.source_digest, data.evidence_id ?? null)
   const [sectionState, setSectionState] = useState<SectionState>({ results: {} })
 
   const sectionResults = useMemo(
