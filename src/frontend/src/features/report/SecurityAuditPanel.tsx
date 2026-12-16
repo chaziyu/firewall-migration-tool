@@ -260,11 +260,10 @@ export function SecurityAuditPanel({
           </>}
         {!findings.length ? (
           <p className="audit-ok">No risky ANY-ANY rules, unprotected allow rules, weak VPN crypto, or unused objects detected.</p>
-        ) : !filteredFindings.length ? (
-          <p className="audit-card-sub">No findings match the current search or severity filter.</p>
         ) : (
           <AuditRecordTable rows={filteredFindings} columns={FINDING_COLUMNS} identityKey="category"
-            ariaLabel="Security findings" totalCount={findings.length} />
+            ariaLabel="Security findings" totalCount={findings.length}
+            emptyMessage="No findings match the current search or severity filter." />
         )}
         </>}
       </section>
@@ -313,17 +312,12 @@ export function SecurityAuditPanel({
 
         {!audit.certificates.length ? (
           <p className="audit-card-sub">No certificates found in this configuration.</p>
-        ) : !visibleCerts.length ? (
-          <p className="audit-ok">
-            {certFilter.trim()
-              ? 'No certificates match the current search filter.'
-              : 'No expired or expiring certificates detected.'}
-          </p>
         ) : (
-          <>
-            <AuditRecordTable rows={visibleCerts} columns={CERTIFICATE_COLUMNS} identityKey="name"
-              ariaLabel="Certificates" totalCount={audit.certificates.length} />
-          </>
+          <AuditRecordTable rows={visibleCerts} columns={CERTIFICATE_COLUMNS} identityKey="name"
+            ariaLabel="Certificates" totalCount={audit.certificates.length}
+            emptyMessage={certFilter.trim()
+              ? 'No certificates match the current search filter.'
+              : 'No expired or expiring certificates detected.'} />
         )}
         </>}
       </section>
@@ -359,12 +353,9 @@ export function SecurityAuditPanel({
                         )}>CSV</button>
                     ) : undefined}
                   />
-                  {!filteredHygieneIssues.length ? (
-                    <p className="audit-card-sub">No hygiene issues match the current filter.</p>
-                  ) : (
-                    <AuditRecordTable rows={filteredHygieneIssues} columns={HYGIENE_COLUMNS} identityKey="finding"
-                      ariaLabel="Hygiene issues" totalCount={hygieneIssuesCount} />
-                  )}
+                  <AuditRecordTable rows={filteredHygieneIssues} columns={HYGIENE_COLUMNS} identityKey="finding"
+                    ariaLabel="Hygiene issues" totalCount={hygieneIssuesCount}
+                    emptyMessage="No hygiene issues match the current filter." />
                   </>}
                 </div>
               )}
@@ -403,14 +394,9 @@ export function SecurityAuditPanel({
                       ) : undefined}
                     />
                   </div>
-                  {!filteredUnusedObjects.length ? (
-                    <p className="audit-card-sub">No unused objects match the current filter.</p>
-                  ) : (
-                    <>
-                      <AuditRecordTable rows={filteredUnusedObjects} columns={UNUSED_COLUMNS} identityKey="name"
-                        ariaLabel="Unused objects" totalCount={unusedObjectsCount} />
-                    </>
-                  )}
+                  <AuditRecordTable rows={filteredUnusedObjects} columns={UNUSED_COLUMNS} identityKey="name"
+                    ariaLabel="Unused objects" totalCount={unusedObjectsCount}
+                    emptyMessage="No unused objects match the current filter." />
                   </>}
                 </div>
               )}

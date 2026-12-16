@@ -817,3 +817,28 @@ test('VPN inspector subsection and labels integrate cleanly in reportPresentatio
   }))
   assert.ok(searchHtml.includes('Global IP / Object'))
 })
+
+
+test('AuditRecordTable opens an inspector with full untruncated evidence', async () => {
+  const harness = createHookHarness()
+  const { AuditRecordTable } = loadCjs('../src/features/report/AuditRecordTable.tsx', {
+    react: harness.hooks,
+    'react/jsx-runtime': jsxRuntime,
+    '../../components/common/DataTable': await vite.load('/src/components/common/DataTable.tsx'),
+    '../../components/common/useInspectorDialog': await vite.load('/src/components/common/useInspectorDialog.ts'),
+  })
+  const evidence = 'Full evidence: ' + 'configuration context and reference details; '.repeat(30)
+  const rows = [{ name: 'record', details: evidence }]
+  const columns = [{ key: 'name', label: 'Name', widthPx: 280 }, { key: 'details', label: 'Details', widthPx: 360 }]
+  const props = { rows, columns, identityKey: 'name', ariaLabel: 'Audit records', totalCount: 1 }
+  harness.resetCursor()
+  const tree = AuditRecordTable(props)
+  const table = nodes(tree).find(node => node.props?.resizable === true)
+  assert.ok(table)
+  table.props.onRowClick(rows[0], 0)
+  harness.resetCursor()
+  const html = renderToStaticMarkup(AuditRecordTable(props))
+  assert.match(html, /<dialog/)
+  assert.ok(html.includes('Close details'))
+  assert.ok(html.includes(evidence))
+})

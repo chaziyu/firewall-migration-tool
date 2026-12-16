@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useMemo, useState } from 'react'
 import { DataTable, type DataTableColumn } from '../../components/common/DataTable'
 import { useInspectorDialog } from '../../components/common/useInspectorDialog'
 import drawerStyles from '../../components/common/InspectorDrawer.module.css'
@@ -44,9 +44,7 @@ export function AuditRecordTable<T extends object>({ rows, columns, identityKey,
 }) {
   const [selected, setSelected] = useState<T | null>(null)
   const current = selected && rows.includes(selected) ? selected : null
-  useEffect(() => {
-    if (selected && !rows.includes(selected)) setSelected(null)
-  }, [rows, selected])
+  if (selected && !current) setSelected(null)
 
   // A visible identity link provides keyboard access to the complete record.
   // Keep the original column order, including severity/status as the first field.
