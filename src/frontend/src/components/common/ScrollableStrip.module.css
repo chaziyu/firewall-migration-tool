@@ -1,0 +1,43 @@
+.strip {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  width: 100%;
+  gap: var(--space-1);
+}
+
+.viewport {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  scrollbar-width: thin;
+  scroll-padding-inline: var(--space-1);
+}
+
+.viewport > * {
+  flex-shrink: 0;
+}
+
+.arrow {
+  flex: 0 0 24px;
+  min-height: 24px;
+  padding: 0;
+  background: transparent;
+  border: 0;
+  border-radius: var(--radius-sm);
+  color: var(--text-main);
+  cursor: pointer;
+  font: inherit;
+}
+
+.arrow:disabled {
+  opacity: .45;
+  cursor: default;
+}
+
+.arrow:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: -2px;
+}

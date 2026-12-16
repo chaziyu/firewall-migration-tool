@@ -1,3 +1,4 @@
+import { ScrollableStrip } from '../common/ScrollableStrip'
 import { tabKeyboard } from '../common/tabKeyboard'
 import styles from './TabBar.module.css'
 
@@ -29,7 +30,8 @@ export function TabBar({
   const rootClass = [styles.tabBar, compact ? styles.compact : '', className].filter(Boolean).join(' ')
 
   return (
-    <div
+    <ScrollableStrip
+      activeKey={activeId}
       className={rootClass}
       role="tablist"
       aria-label={ariaLabel}
@@ -55,6 +57,6 @@ export function TabBar({
           </button>
         )
       })}
-    </div>
+    </ScrollableStrip>
   )
 }

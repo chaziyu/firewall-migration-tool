@@ -1,4 +1,5 @@
 import { navigationGroups, categoryOf } from '../securityProfiles/categories'
+import { ScrollableStrip } from '../../../components/common/ScrollableStrip'
 import { tabKeyboard } from '../../../components/common/tabKeyboard'
 
 interface SectionNavigationProps {
@@ -34,7 +35,7 @@ export function SectionNavigation({
   const tabs = groups ? secondary : visibleObjectTabs
   return (
     <>
-      {groups && groups.length > 0 && <nav className="report-object-tabs fw-tablist profile-categories" role="tablist" aria-label="Categories" onKeyDown={tabKeyboard}>
+      {groups && groups.length > 0 && <ScrollableStrip activeKey={activeObjectSection} className="report-object-tabs fw-tablist profile-categories" role="tablist" aria-label="Categories" onKeyDown={tabKeyboard}>
         {groups.map(group => {
           const selected = group === current
           const key = selected ? activeObjectSection : group.target
@@ -49,11 +50,11 @@ export function SectionNavigation({
             {categoryOf(key, categoryMapping) ? `${group.label} (${count})` : tabLabel(key)}
           </button>
         })}
-      </nav>}
+      </ScrollableStrip>}
       {(tabs.length > 0 || (emptyTabCount > 0 && legendItems.length === 0)) && (
         <div className="fw-tablist-row">
           {!!tabs.length && (
-            <nav className="report-object-tabs fw-tablist" role="tablist" aria-label="Source subsections" onKeyDown={tabKeyboard}>
+            <ScrollableStrip activeKey={activeObjectSection} className="report-object-tabs fw-tablist" role="tablist" aria-label="Source subsections" onKeyDown={tabKeyboard}>
               {tabs.map((item) => {
                 const isEmpty = tabRawCount(item) === 0
                 return (
@@ -72,7 +73,7 @@ export function SectionNavigation({
                   </button>
                 )
               })}
-            </nav>
+            </ScrollableStrip>
           )}
 
           {emptyTabCount > 0 && legendItems.length === 0 && (

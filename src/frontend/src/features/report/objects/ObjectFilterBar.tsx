@@ -1,4 +1,5 @@
 import { ADDRESS_KIND_LABELS, addressKind, hasLegacyAddressSemantics, type ObjectRow } from './objectTypes'
+import { ScrollableStrip } from '../../../components/common/ScrollableStrip'
 import styles from './ObjectExplorer.module.css'
 
 export function ObjectFilterBar({ rows, selectedKinds, onSelectedKindsChange, totalCount }: {
@@ -20,7 +21,7 @@ export function ObjectFilterBar({ rows, selectedKinds, onSelectedKindsChange, to
   )
 
   return <section className={styles.filters} aria-label="Address filters">
-    <div className="fw-subtablist">
+    <ScrollableStrip activeKey={selectedKinds.join(",")} className="fw-subtablist" role="group" aria-label="Address types">
       <button type="button" className={`fw-subtab-btn${!selectedKinds.length ? ' active' : ''}`} aria-pressed={!selectedKinds.length} onClick={() => onSelectedKindsChange([])}>
         All <span>({totalCount.toLocaleString()})</span>
       </button>
@@ -33,7 +34,7 @@ export function ObjectFilterBar({ rows, selectedKinds, onSelectedKindsChange, to
       >
         {ADDRESS_KIND_LABELS[kind]} <span>({(counts.get(kind) ?? 0).toLocaleString()})</span>
       </button>)}
-    </div>
+    </ScrollableStrip>
     <div className={styles.filterSummary}>
       <span>Showing {filteredCount.toLocaleString()} of {totalCount.toLocaleString()} addresses{hasLegacyRows ? ' · Some rows use legacy type classification' : ''}</span>
       {!!selectedKinds.length && <button type="button" className="filter-clear" onClick={() => onSelectedKindsChange([])}>Reset types</button>}

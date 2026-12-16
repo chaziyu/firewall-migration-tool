@@ -2,7 +2,7 @@
 
 .report-tabs {
   display: flex;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
   gap: 8px;
   border-bottom: 1px solid var(--line-divider);
   padding-bottom: 10px;
@@ -31,7 +31,7 @@
 
 .report-object-tabs {
   display: flex;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
   gap: 8px;
   margin-bottom: 16px;
 }
@@ -71,7 +71,7 @@
   position: sticky;
   top: 0;
   z-index: 3;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
   overflow: visible;
   margin: 6px 0 10px;
   padding: 4px 0;
@@ -91,10 +91,10 @@
 }
 
 .source-report .report-object-tabs {
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
   align-items: center;
-  overflow: visible;
-  margin: 6px 0 8px;
+  overflow-x: auto;
+  margin: 0;
 }
 
 .fw-tablist,
@@ -102,12 +102,14 @@
 .source-report .report-tabs {
   display: flex;
   align-items: center;
-  gap: 4px 6px;
+  gap: var(--space-1);
   border-bottom: 1px solid var(--line-divider);
-  overflow-x: visible;
-  flex-wrap: wrap;
-  padding: 0 0 8px 0;
-  margin: 2px 0 8px 0;
+  overflow-x: auto;
+  flex-wrap: nowrap;
+  padding: 0;
+  margin: 0;
+  min-width: 0;
+  scrollbar-width: thin;
 }
 
 .fw-tab-btn,
@@ -117,10 +119,11 @@
   border: 1px solid transparent;
   border-radius: 6px;
   color: var(--text-muted);
-  font-size: 12px;
+  font-size: 13px;
   font-weight: 500;
   line-height: 1.35;
-  padding: 3px 9px;
+  min-height: var(--subsection-height);
+  padding: 0 var(--space-3);
   margin: 0;
   white-space: nowrap;
   flex-shrink: 0;
@@ -145,8 +148,9 @@
 .source-report .report-object-tabs button[aria-selected="true"],
 .source-report .report-tabs .report-tab.active {
   background: color-mix(in srgb, var(--color-primary) 10%, var(--surface-muted));
-  border-color: color-mix(in srgb, var(--color-primary) 28%, var(--line));
-  color: var(--fw-info, var(--color-primary));
+  border-color: transparent;
+  box-shadow: inset 0 -2px var(--color-primary);
+  color: var(--color-primary);
   font-weight: 600;
 }
 
@@ -154,10 +158,11 @@
   display: flex;
   align-items: center;
   gap: 4px;
-  flex-wrap: wrap;
-  padding-bottom: 8px;
-  margin: -4px 0 12px 0;
-  border-bottom: 1px solid var(--line-divider);
+  flex-wrap: nowrap;
+  padding-bottom: 0;
+  margin: 0;
+  border-bottom: 0;
+  min-width: 0;
 }
 
 .fw-subtab-btn {
@@ -165,10 +170,11 @@
   border: 1px solid transparent;
   border-radius: 6px;
   color: var(--text-muted);
-  font-size: 12.5px;
+  font-size: 12px;
   font-weight: 500;
   font-family: inherit;
-  padding: 5px 10px;
+  min-height: var(--category-height);
+  padding: 0 var(--space-2);
   cursor: pointer;
   white-space: nowrap;
   transition: color 0.12s, background 0.12s, border-color 0.12s;
@@ -196,13 +202,18 @@
   display: flex;
   align-items: center;
   gap: 6px 10px;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
   position: relative;
+}
+
+.fw-tablist-row > div:first-child {
+  flex: 1 1 auto;
+  min-width: 0;
 }
 
 .fw-tablist-row .fw-tablist {
   flex: 1 1 auto;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
   min-width: 0;
 }
 
@@ -261,7 +272,7 @@
   flex-wrap: nowrap;
   overflow-x: auto;
   max-width: 100%;
-  padding-block: var(--space-2);
+  padding-block: 0;
   border-bottom: 1px solid var(--line);
 }
 .source-report .profile-categories .fw-tab-btn {
