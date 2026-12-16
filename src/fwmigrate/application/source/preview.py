@@ -26,8 +26,8 @@ PROFILE_SECTIONS = {
 }
 
 DEFERRED_PREVIEW_SECTIONS_BY_VENDOR: dict[str, tuple[str, ...]] = {
-    "fortigate": ("addresses", "source_inventory", "policies", "certificates", *PROFILE_SECTIONS["fortigate"]),
-    "palo_alto": ("addresses", "source_inventory", "policies", "certificates", *PROFILE_SECTIONS["palo_alto"]),
+    "fortigate": ("addresses", "address_groups", "services", "source_inventory", "policies", "certificates", *PROFILE_SECTIONS["fortigate"]),
+    "palo_alto": ("addresses", "source_inventory", "policies", "unresolved_references", "certificates", *PROFILE_SECTIONS["palo_alto"]),
     "juniper_srx": (
         "addresses",
         "address_groups",
@@ -141,6 +141,18 @@ class SourcePreviewService:
                 for key in deferred_keys:
                     if key == "addresses":
                         deferred_sections["addresses"] = summary["objects"]["addresses"]
+                    elif key == "address_groups":
+                        count = len(entry.analysis.extracted.config.address_groups)
+                        if count:
+                            deferred_sections[key] = count
+                    elif key == "services":
+                        count = len(entry.analysis.derived.services.services)
+                        if count:
+                            deferred_sections[key] = count
+                    elif key == "unresolved_references":
+                        count = summary["unresolved_references"]
+                        if count:
+                            deferred_sections[key] = count
                     elif key == "source_inventory":
                         deferred_sections["source_inventory"] = summary["records"]
                     elif key == "policies":
