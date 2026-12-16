@@ -27,23 +27,23 @@ Open **[Firewall Migration Tool](https://firewall-migration-tool.onrender.com/)*
 Download **`FirewallMigrationTool-Setup-<version>.exe`** from **[GitHub Releases](https://github.com/chaziyu/firewall-migration-tool/releases/latest)**. Runs locally in a native window with zero Python/Node setup, saves Excel exports directly to **Downloads**, and checks for updates automatically.
 
 ### 3. Run Locally from Source (Windows)
-Clone the repository and run [`Start Local.bat`](Start%20Local.bat):
+Clone the repository and run [`Local Mode Web.bat`](Local%20Mode%20Web.bat):
 
 ```bash
 git clone https://github.com/chaziyu/firewall-migration-tool.git
 cd firewall-migration-tool
 ```
 
-[`Start Local.bat`](Start%20Local.bat) automatically provisions an isolated **Python 3.14** runtime via `uv` (inside `.tools/`, `.python/`, and `.venv/`), installs backend dependencies, builds the frontend (requires **Node.js `>=24.22.1`** if `src/frontend/dist` is missing), and launches `http://127.0.0.1:5000`.
+[`Local Mode Web.bat`](Local%20Mode%20Web.bat) automatically provisions an isolated **Python 3.14** runtime via `uv` (inside `.tools/`, `.python/`, and `.venv/`), installs backend dependencies, builds the frontend only when missing or stale (requires **Node.js `>=24.22.1`** when rebuilding), and launches `http://127.0.0.1:5000`.
 
 ### 4. LAN Hosting Mode (Windows, Optional)
-Run [`Start Local.bat`](Start%20Local.bat) and select `[2] LAN Hosting Mode` (or press `Enter` for default Local Mode) to share the web workspace on a trusted internal network using **Waitress**:
+Run [`LAN Hosting Web.bat`](LAN%20Hosting%20Web.bat) for temporary, isolated lab testing with **Waitress**. Both launchers share runtime and frontend build fingerprints; unchanged builds skip Node/npm, and `--rebuild` forces a frontend rebuild. `Start Local.bat` remains a compatibility alias for local mode.
 
 - **Network & Host Allowlist**: Automatically detects active physical LAN IPv4 adapters (excluding VPN and virtual adapters by default), lets you choose an interface if multiple exist, optionally accepts an internal DNS hostname, and populates `FWMIGRATE_ALLOWED_HOSTS` with approved IPs/hostnames. Proxy header trust remains disabled (`TRUSTED_PROXY_FOR=0`, `TRUSTED_PROXY_PROTO=0`).
-- **Authentication (Fail-Closed)**: Shared LAN mode enforces HTTP Basic Authentication (`FWMIGRATE_REQUIRE_WEB_AUTH=1`) via `FWMIGRATE_WEB_USERNAME` and `FWMIGRATE_WEB_PASSWORD` and refuses to start if no password is configured.
+- **Authentication**: Explicit LAN lab mode has no login, even if hosted credentials exist in the environment. It binds only a specific private IPv4 address. Standard public hosting authentication is unchanged.
 - **Server-Side Isolation**: Live Collection (`/api/collection/*`) and global session reset (`/api/session/reset`) are disabled (`403`) in LAN mode (`WEB_MODE=public`). Conservative process-local limits are applied initially (`4` Waitress threads, `2` concurrent API requests, `1` concurrent export, `1` concurrent TSF job, `4` analysis cache entries / `256 MB` / `1800s` TTL).
-- **HTTPS Requirement**: Plain HTTP Basic Auth does **not** encrypt credentials or uploaded configurations in transit. Use plain HTTP only for isolated testing with synthetic configurations; place a trusted internal HTTPS reverse proxy in front of Waitress before handling real customer configurations or credentials.
-- **Windows Firewall**: `Start Local.bat` never requests administrator elevation or modifies firewall policies automatically. If peers cannot connect, an administrator can allow the port **only** for approved internal subnets and `Private`/`Domain` profiles:
+- **Lab-only warning**: Anyone able to reach the LAN listener can use it; HTTP does not encrypt uploads. Use synthetic configurations on an isolated lab network only. Do not use this unauthenticated launcher for production, customer data, or internet exposure.
+- **Windows Firewall**: The web launchers never request administrator elevation or modifies firewall policies automatically. If peers cannot connect, an administrator can allow the port **only** for approved internal subnets and `Private`/`Domain` profiles:
 
   ```powershell
   New-NetFirewallRule `

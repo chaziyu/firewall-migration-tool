@@ -177,7 +177,7 @@ def commit(host, port, username, password):
 @click.option('--host', default='127.0.0.1', show_default=True,
               help='Interface to bind. Live device access is available only on loopback.')
 @click.option('--lan', is_flag=True, default=False,
-              help='Enable LAN hosting mode with Waitress, required auth, and conservative limits.')
+              help='Enable isolated LAN lab hosting with Waitress, no login, and conservative limits.')
 @click.option('--threads', default=4, show_default=True, type=click.IntRange(1, 32),
               help='Waitress worker threads for LAN/public hosting.')
 @click.option('--interface-name', default=None, help='Interface label for the LAN startup banner.')

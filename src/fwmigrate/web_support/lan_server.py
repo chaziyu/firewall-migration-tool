@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import errno
+import ipaddress
 import os
 import signal
 import socket
@@ -17,6 +18,17 @@ LOOPBACK_HOSTS = frozenset({"127.0.0.1", "::1", "localhost"})
 def is_loopback_host(host: str) -> bool:
     """Return True when host is a local loopback bind target."""
     return (host or "").strip().lower() in LOOPBACK_HOSTS
+
+
+def validate_lan_host(host: str) -> None:
+    """Unauthenticated lab hosting must bind a specific private IPv4 address."""
+    try:
+        address = ipaddress.IPv4Address(host)
+    except ValueError as exc:
+        raise click.ClickException("LAN lab mode requires a private IPv4 bind address.") from exc
+    if (not address.is_private or address.is_loopback or address.is_unspecified
+            or address.is_link_local or address.is_multicast or address.is_reserved):
+        raise click.ClickException("LAN lab mode requires a specific private IPv4 address (not wildcard or public).")
 
 
 def resolve_waitress_max_request_body_size(app: Any) -> int:
@@ -45,10 +57,12 @@ def build_lan_app_config(
     if not lan_mode:
         return config
 
-    # Direct LAN hosting: never trust proxy headers and require web authentication.
+    validate_lan_host(host)
+    # Explicit lab mode only: retain public-mode restrictions, but no login.
+    config["LAN_LAB_MODE"] = True
     config["TRUSTED_PROXY_FOR"] = 0
     config["TRUSTED_PROXY_PROTO"] = 0
-    config["REQUIRE_WEB_AUTH"] = True
+    config["REQUIRE_WEB_AUTH"] = False
 
     # Conservative Phase 5 LAN resource defaults unless explicitly overridden by environment.
     config["MAX_CONCURRENT_REQUESTS"] = _env_int("FWMIGRATE_MAX_CONCURRENT_REQUESTS") or 2
@@ -60,10 +74,8 @@ def build_lan_app_config(
     config["ANALYSIS_CACHE_TTL_SECONDS"] = _env_int("FWMIGRATE_ANALYSIS_CACHE_TTL_SECONDS") or 1800
     config["MAX_CONCURRENT_TSF_JOBS"] = _env_int("FWMIGRATE_MAX_CONCURRENT_TSF_JOBS") or 1
 
-    raw_allowed = os.environ.get("FWMIGRATE_ALLOWED_HOSTS", "")
-    allowed = [item.strip().lower() for item in raw_allowed.split(",") if item.strip()]
-    if host and host not in {"0.0.0.0", "::"} and host.lower() not in allowed:
-        allowed.append(host.lower())
+    # Keep the lab allowlist explicit, independent of inherited public settings.
+    allowed = [host.lower()]
     local_hostname = (socket.gethostname() or "").strip().lower()
     if local_hostname and local_hostname not in allowed:
         allowed.append(local_hostname)
@@ -103,6 +115,8 @@ def format_lan_banner(
             f"http://{display_hostname}:{port}",
         ])
     lines.extend([
+        "Authentication : Disabled (isolated lab only)",
+        "WARNING: No transport encryption. Use synthetic configurations only.",
         "Live Collection : Disabled",
         "Internet Access : Not configured",
         "Press Ctrl+C to stop.",

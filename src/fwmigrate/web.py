@@ -305,6 +305,11 @@ def create_app(test_config=None):
         or 'fwmigrate'
     )
     web_password = app.config.get('WEB_AUTH_PASSWORD') or os.environ.get('FWMIGRATE_WEB_PASSWORD')
+    # Only explicit LAN lab mode suppresses inherited hosted credentials.
+    # Regular public deployment authentication remains unchanged.
+    if app.config.get('LAN_LAB_MODE') is True and app.config['WEB_MODE'] == 'public':
+        require_web_auth = False
+        web_password = None
     if require_web_auth and not web_password:
         raise RuntimeError(
             'Hosted web authentication is required but FWMIGRATE_WEB_PASSWORD is not configured'
