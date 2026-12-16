@@ -141,7 +141,7 @@ def cache_source_analysis(vendor: str, digest: str, analysis: object, text: str)
     )
 
 
-def analyze_request_source(payload, vendor, *, target=False, metrics=None, use_cache=False):
+def analyze_request_source(payload, vendor, *, target=False, metrics=None, use_cache=False, cache_only=False):
     if not isinstance(payload, dict):
         raise ValueError("Source request must be an object")
     evidence = payload.get("target_source" if target else "source")
@@ -163,6 +163,7 @@ def analyze_request_source(payload, vendor, *, target=False, metrics=None, use_c
         session_id=_source_session_id(),
         use_cache=use_cache,
         max_bytes=_max_source_bytes(),
+        cache_only=cache_only,
     )
     try:
         return SourceIntakeService(deps).analyze(source_input, metrics=metrics)
