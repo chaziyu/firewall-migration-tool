@@ -1,0 +1,13 @@
+.filters { margin: 0; min-width: 0; }
+.filterSummary { color: var(--text-muted); font-size: 11px; display: flex; justify-content: space-between; gap: var(--space-2); margin-top: var(--space-1); }
+.analysisPanel { margin: 0 0 var(--space-3); padding: var(--space-3); border: 1px solid var(--line); border-radius: var(--radius-md); background: var(--surface); }
+.analysisPanel > summary { color: var(--text-heading); font-weight: 650; cursor: pointer; }
+.analysisNote { color: var(--text-muted); font-size: var(--font-size-small); }
+.analysisActions { display: flex; flex-wrap: wrap; gap: var(--space-2); margin: var(--space-2) 0; }
+.analysisResults { display: grid; gap: var(--space-2); padding-left: var(--space-4); }
+.analysisResults li { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
+.analysisLink { padding: 0; border: 0; background: none; color: var(--color-primary); font: inherit; text-decoration: underline; cursor: pointer; }
+.referenceList { display: grid; gap: var(--space-2); margin: 0; padding-left: var(--space-4); }
+.referenceList li { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
+.referenceStatus { color: var(--text-muted); font-size: var(--font-size-small); }
+.referenceList small { flex-basis: 100%; color: var(--text-muted); }

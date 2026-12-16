@@ -6,7 +6,7 @@ import re
 import ipaddress
 from typing import Any, Dict, Optional
 
-from fwmigrate.extraction.sanitize import sanitize_raw_text
+from fwmigrate.sanitization.secret_redaction import sanitize_raw_text
 from fwmigrate.vendors.cisco_asa.model.interface import CiscoIPv6Address, CiscoInterface
 from fwmigrate.vendors.cisco_asa.model.dhcp import CiscoDHCPRelay, CiscoDHCPRelayServer
 from fwmigrate.vendors.cisco_asa.model.routing import CiscoPolicyRoutePathMonitor
@@ -146,18 +146,43 @@ class InterfaceEvaluator:
                 else:
                     interface.routing_context = value
             elif lower.startswith("ip address "):
-                _mark_explicit(interface, "ip_mode", "ip", "mask", "standby_ip", "dhcp_setroute")
+                _mark_explicit(interface, "ip_mode", "ip", "mask", "standby_ip", "dhcp_setroute", "pppoe_setroute")
                 interface.source_attributes.setdefault("ip_address_history", []).append(sub)
                 if len(parts) >= 3 and parts[2].lower() == "dhcp":
                     interface.ip_mode = "dhcp"
                     interface.dhcp_setroute = "setroute" in {p.lower() for p in parts[3:]}
                     interface.source_attributes["ip_address"] = " ".join(parts[2:])
+                elif len(parts) >= 3 and parts[2].lower() == "pppoe":
+                    interface.ip_mode = "pppoe"
+                    interface.pppoe_setroute = "setroute" in {p.lower() for p in parts[3:]}
+                    interface.source_attributes["ip_address"] = " ".join(parts[2:])
+                    extra_tokens = [p for p in parts[3:] if p.lower() != "setroute"]
+                    if extra_tokens:
+                        interface.raw_extra.setdefault("unmodeled_ip_address_tokens", []).extend(map(sanitize_raw_text, extra_tokens))
                 elif len(parts) >= 4:
-                    interface.ip_mode, interface.ip, interface.mask = "static", parts[2], parts[3]
-                    if len(parts) >= 6 and parts[4].lower() == "standby":
-                        interface.standby_ip = parts[5]
-                    elif len(parts) > 4:
-                        interface.raw_extra.setdefault("unmodeled_ip_address_tokens", []).extend(map(sanitize_raw_text, parts[4:]))
+                    if len(parts) >= 5 and parts[4].lower() == "pppoe":
+                        interface.ip_mode, interface.ip, interface.mask = "pppoe", parts[2], parts[3]
+                        interface.pppoe_setroute = "setroute" in {p.lower() for p in parts[5:]}
+                        extra_tokens = [p for p in parts[5:] if p.lower() != "setroute"]
+                        if extra_tokens:
+                            interface.raw_extra.setdefault("unmodeled_ip_address_tokens", []).extend(map(sanitize_raw_text, extra_tokens))
+                    else:
+                        interface.ip_mode, interface.ip, interface.mask = "static", parts[2], parts[3]
+                        if len(parts) >= 6 and parts[4].lower() == "standby":
+                            interface.standby_ip = parts[5]
+                        elif len(parts) > 4:
+                            interface.raw_extra.setdefault("unmodeled_ip_address_tokens", []).extend(map(sanitize_raw_text, parts[4:]))
+            elif lower.startswith("pppoe client vpdn group ") and len(parts) >= 5:
+                interface.pppoe_vpdn_group = parts[4]
+                _mark_explicit(interface, "pppoe_vpdn_group")
+            elif lower.startswith("pppoe client route distance "):
+                try:
+                    interface.pppoe_route_distance = int(parts[4])
+                    _mark_explicit(interface, "pppoe_route_distance")
+                except (IndexError, ValueError):
+                    interface.extraction_status = "PARSE_ERROR"
+                    interface.requires_manual_review = True
+                    interface.raw_extra.setdefault("invalid_interface_settings", []).append(sanitize_raw_text(sub))
             elif lower.startswith("ipv6 address "):
                 _mark_explicit(interface, "ipv6_autoconfig", "ipv6_dhcp", "ipv6_dhcp_setroute", "ipv6_addresses")
                 args = parts[2:]
@@ -290,7 +315,10 @@ class InterfaceEvaluator:
             else:
                 interface.raw_extra.setdefault("unmodeled_lines", []).append(sanitize_raw_text(sub))
             i += 1
-        if interface.ip_mode == "static" and normalize_ipv4_network(interface.ip or "", interface.mask or "") is None:
+        if (
+            (interface.ip_mode == "static" or (interface.ip_mode == "pppoe" and (interface.ip or interface.mask)))
+            and normalize_ipv4_network(interface.ip or "", interface.mask or "") is None
+        ):
             interface.extraction_status = "PARSE_ERROR"
             interface.requires_manual_review = True
             interface.source_attributes["invalid_ip_address"] = f"{interface.ip or ''} {interface.mask or ''}".strip()
@@ -298,7 +326,7 @@ class InterfaceEvaluator:
         if interface.raw_extra.get("unmodeled_lines"):
             interface.requires_manual_review = True
             interface.extraction_status = "PARTIAL"
-        if interface.dhcp_setroute or interface.ipv6_dhcp_setroute or interface.management_only or interface.ipv6_addresses:
+        if interface.dhcp_setroute or interface.pppoe_setroute or interface.ipv6_dhcp_setroute or interface.management_only or interface.ipv6_addresses:
             interface.requires_manual_review = True
             if interface.extraction_status == "EXTRACTED":
                 interface.extraction_status = "PARTIAL"

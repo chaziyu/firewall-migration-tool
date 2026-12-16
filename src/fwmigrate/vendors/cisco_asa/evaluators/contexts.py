@@ -6,7 +6,7 @@ from typing import Dict, List, Optional
 from fwmigrate.vendors.cisco_asa.model.context import CiscoASAContext, CiscoAllocatedInterface
 
 
-from fwmigrate.extraction.sanitize import sanitize_raw_text
+from fwmigrate.sanitization.secret_redaction import sanitize_raw_text
 
 
 class ContextsEvaluator:

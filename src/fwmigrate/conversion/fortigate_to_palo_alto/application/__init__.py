@@ -45,19 +45,19 @@ from ..decision_propagation import (
 )
 from ..plan_dependencies import build_plan_dependency_index, item_key
 from ..recommendations.support_guidance import build_support_guidance
-from ..target.target_evidence import (
+from ..target.evidence import (
     reconcile_target_evidence,
     target_evidence_changed,
     target_evidence_identity,
 )
-from ..target.target_intent import apply_target_intent, export_target_intent
-from ..target.target_object_reuse import classify_target_object_reuse
-from ..target.target_plan_validation import assess_target_plan, validate_target_plan
-from ..target.target_suggestions import target_device_metadata, target_devices, target_serial
+from ..target.intent import apply_target_intent, export_target_intent
+from ..target.object_reuse import classify_target_object_reuse
+from ..target.plan_validation import assess_target_plan, validate_target_plan
+from ..target.suggestions import target_device_metadata, target_devices, target_serial
 from ..validation import validate_plan
-from ..target.target_suggestions import suggest_from_target
-from ..target.target_suggestions import discover_target_candidates
-from ..target.target_validation import validate_against_target
+from ..target.suggestions import suggest_from_target
+from ..target.suggestions import discover_target_candidates
+from ..target.validation import validate_against_target
 from ..requirements import build_mapping_requirements
 from ..review.review_context import build_review_context
 from ..review.review_evidence import build_review_evidence

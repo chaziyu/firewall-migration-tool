@@ -22,6 +22,7 @@ FORTIOS_PREDEFINED_SERVICES: frozenset[str] = frozenset(
         "ALL_ICMP",
         "ALL_TCP",
         "ALL_UDP",
+        "ANY",  # Legacy FortiOS 4.x wildcard service (replaced by ALL in 5.x+)
         "AOL",
         "BGP",
         "CVSPSERVER",

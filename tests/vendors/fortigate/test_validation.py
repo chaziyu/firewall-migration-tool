@@ -1,0 +1,183 @@
+from fwmigrate.vendors.fortigate.model.interface import FGInterface, FGInterfaceSecondaryIP
+from fwmigrate.vendors.fortigate.model.source import FGConfig
+from fwmigrate.vendors.fortigate.validation.validator import validate_config
+
+
+def test_public_facing_management_access_warns_for_wan_and_public_ips():
+    config = FGConfig(
+        interfaces=[
+            FGInterface(name="wan1", role="wan", ip="198.51.100.2 255.255.255.0", allowaccess=["https", "ssh", "ping"]),
+            FGInterface(name="port2", role="lan", ip="1.1.1.2 255.255.255.0", allowaccess=["http"]),
+            FGInterface(name="port3", role="lan", ip="192.168.10.1 255.255.255.0", allowaccess=["https", "ssh"]),
+            FGInterface(name="cgnat1", ip="100.64.1.2 255.255.255.0", allowaccess=["https"]),
+            FGInterface(
+                name="sec_pub",
+                ip="10.0.0.1 255.255.255.0",
+                secondary_ips=[FGInterfaceSecondaryIP(id=1, ip="9.9.9.9 255.255.255.0", allowaccess=["telnet"])],
+            ),
+        ]
+    )
+    result = validate_config(config)
+    exposed = [issue for issue in result.issues if issue.domain == "interface" and issue.field == "allowaccess"]
+    assert [issue.object_name for issue in exposed] == ["wan1", "port2", "sec_pub"]
+    assert "https, ssh" in exposed[0].message
+    assert "http" in exposed[1].message
+    assert "telnet" in exposed[2].message
+
+import unittest
+
+from fwmigrate.vendors.fortigate.model.address import FGAddress
+from fwmigrate.vendors.fortigate.model.vip import FGVIP, FGVIPRealServer
+from fwmigrate.vendors.fortigate.validation.models import ValidationSeverity
+
+
+class VIPValidationTest(unittest.TestCase):
+    def _issues(self, vip, addresses=()):
+        return validate_config(FGConfig(vips=[vip], addresses=list(addresses))).issues
+
+    def test_one_backend_with_ip_has_no_warning(self):
+        self.assertFalse(self._issues(
+            FGVIP(
+                name="mwg",
+                type="server-load-balance",
+                realservers=[FGVIPRealServer(ip="192.168.169.131")],
+            )
+        ))
+
+    def test_one_backend_with_address_has_no_warning(self):
+        self.assertFalse(self._issues(
+            FGVIP(
+                name="qradartest",
+                type="server-load-balance",
+                realservers=[FGVIPRealServer(address="backend-address")],
+            ),
+            addresses=[FGAddress(name="backend-address")],
+        ))
+
+    def test_two_backends_have_no_warning(self):
+        self.assertFalse(self._issues(
+            FGVIP(
+                name="vip",
+                type="load-balance",
+                realservers=[
+                    FGVIPRealServer(ip="192.0.2.10"),
+                    FGVIPRealServer(ip="192.0.2.11"),
+                ],
+            )
+        ))
+
+    def test_zero_backends_warns(self):
+        issues = self._issues(FGVIP(name="vip", type="server-load-balance"))
+
+        self.assertEqual(len(issues), 1)
+        self.assertEqual(issues[0].severity, ValidationSeverity.WARNING)
+        self.assertEqual(issues[0].domain, "vip")
+        self.assertEqual(issues[0].field, "realservers")
+        self.assertEqual(
+            issues[0].message,
+            "Load-balancing VIP has no configured real-server backend with an IP or address.",
+        )
+
+    def test_backend_without_ip_or_address_warns(self):
+        issues = self._issues(
+            FGVIP(
+                name="vip",
+                type="server-load-balance",
+                realservers=[FGVIPRealServer(port=443)],
+            )
+        )
+
+        self.assertEqual(len(issues), 1)
+        self.assertEqual(issues[0].field, "realservers")
+
+    def test_static_nat_vip_is_not_checked(self):
+        self.assertFalse(self._issues(FGVIP(name="vip", type="static-nat")))
+
+
+if __name__ == "__main__":
+    unittest.main()
+
+from fwmigrate.vendors.fortigate.validation.index import ValidationIssueIndex
+from fwmigrate.vendors.fortigate.validation.models import (
+    ValidationIssue,
+    ValidationResult,
+)
+
+
+def issue(domain: str, vdom: str, name: str, message: str) -> ValidationIssue:
+    return ValidationIssue(
+        severity=ValidationSeverity.WARNING,
+        domain=domain,
+        vdom=vdom,
+        object_name=name,
+        message=message,
+    )
+
+
+def test_lookup_is_scoped_by_vdom_and_domain():
+    validation = ValidationResult(
+        issues=[
+            issue("address", "root", "same", "root address"),
+            issue("address", "tenant", "same", "tenant address"),
+            issue("policy", "root", "same", "root policy"),
+        ]
+    )
+    index = ValidationIssueIndex(validation)
+
+    assert [item.message for item in index.issues_for("root", ["same"])] == [
+        "root address",
+        "root policy",
+    ]
+    assert [
+        item.message
+        for item in index.issues_for("root", ["same"], domains=["policy"])
+    ] == ["root policy"]
+    assert [item.message for item in index.issues_for("tenant", ["same"])] == [
+        "tenant address",
+    ]
+
+
+def test_lookup_preserves_issue_order_for_multiple_names_and_duplicates():
+    validation = ValidationResult(
+        issues=[
+            issue("policy", "root", "second", "second one"),
+            issue("address", "root", "first", "first one"),
+            issue("policy", "root", "first", "first two"),
+            issue("policy", "root", "second", "second two"),
+        ]
+    )
+    index = ValidationIssueIndex(validation)
+
+    assert [item.message for item in index.issues_for("root", ["first", "second"])] == [
+        "second one",
+        "first one",
+        "first two",
+        "second two",
+    ]
+
+
+def test_lookup_without_names_returns_all_vdom_issues():
+    validation = ValidationResult(
+        issues=[
+            issue("address", "root", "one", "one"),
+            issue("address", "tenant", "two", "two"),
+            issue("policy", "root", "three", "three"),
+        ]
+    )
+    index = ValidationIssueIndex(validation)
+
+    assert [item.message for item in index.issues_for("root", [])] == [
+        "one",
+        "three",
+    ]
+
+
+def test_lookup_returns_empty_for_unknown_object_or_domain():
+    index = ValidationIssueIndex(
+        ValidationResult(
+            issues=[issue("address", "root", "known", "known")]
+        )
+    )
+
+    assert index.issues_for("root", ["missing"]) == []
+    assert index.issues_for("root", ["known"], domains=["policy"]) == []

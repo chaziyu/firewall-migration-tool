@@ -8,7 +8,7 @@ All CSS custom properties live in:
 - `src/styles/tokens.css` (palette, light theme defaults, spacing, radii, typography—Windows UI fonts prioritize `'Segoe UI Variable', 'Segoe UI'`)
 - `src/styles/themes.css` (`[data-theme='dark']` and `[data-theme='light']` overrides, including `color-scheme`)
 
-**Hard rule:** Never invent unverified `--*` variable names (such as `--text-body`, `--accent`, or `--status-warn-bg`). This is enforced by `tests/designSystem.test.mjs`.
+**Hard rule:** Never invent unverified `--*` variable names (such as `--text-body`, `--accent`, or `--status-warn-bg`). This is enforced by `tests/components/designSystem.test.mjs`.
 
 Core tokens to use:
 - **Surfaces:** `--canvas`, `--surface`, `--surface-muted`, `--surface-hover`, `--bg-input`, `--sidebar`, `--sidebar-hover`, `--sidebar-active`
@@ -19,27 +19,48 @@ Core tokens to use:
 - **Spacing, Radii & Typography:** `--space-1`..`--space-8`, `--control-height`, `--control-height-compact`, `--radius-sm`, `--radius-md`, `--radius-lg`, `--font-ui`, `--font-display`, `--font-mono`, `--font-size-small`, `--font-size-body`, `--font-size-title`
 - **Shadows:** `--shadow-panel`, `--shadow-popover`
 
-## 2. Reuse Shared Primitives First
+## 2. Reuse Shared Primitives & Components First
 
 Before adding custom CSS classes, check and reuse:
-- Components in `src/components/common/`: `Button`, `ErrorBanner`, `LoadingState`, `Badge`, `AlertBox`, `CollapsibleSection`, `KeyValueGrid`, `DataTable`, `Toast`
-- Global utility classes in `src/styles/primitives.css`: `.panel`, `.field`, `.action-row`, `.primary-button`, `.secondary-button`, `.outline-button`, `.text-button`, `.button-compact`, `.ui-alert*`, `.ui-collapsible*`, `.ui-kv-*`, `.fw-badge*`, `.fw-legend*`, `.fw-card*`, `.fw-kv-row*`, `.fw-expander*`, `.fw-mono`, `.loading-state`, `.error-banner`, `.visually-hidden`
+- **Layout & Navigation (`src/components/templates/`)**: `ExplorerTemplate`, `ToolRunnerTemplate`, `StepWorkflowTemplate`, `TabBar`, `FilterToolbar`, `ToolbarDisclosure`, `MetricGrid`
+- **Content & Primitives (`src/components/common/`)**: `SectionHeader`, `ContentSection`, `KeyValueGrid`, `FormGrid`, `StructuredList`, `DataTable`, `AlertBox`, `CollapsibleSection`, `ScrollableStrip`, `Button`, `Badge`, `ErrorBanner`, `LoadingState`, `Toast`, `useInspectorDialog`
+- Global utility classes in `src/styles/primitives.css`: `.panel`, `.field`, `.action-row`, `.primary-button`, `.secondary-button`, `.outline-button`, `.text-button`, `.button-compact`, `.ui-section*`, `.ui-form-grid*`, `.ui-structured-*`, `.ui-alert*`, `.ui-collapsible*`, `.ui-kv-*`, `.fw-badge*`, `.fw-legend*`, `.fw-kv-row*`, `.fw-expander*`, `.fw-mono`, `.loading-state`, `.error-banner`, `.visually-hidden`
 
-## 3. Stylesheet Architecture (Keep `App.css` Retired)
+## 3. CSS Ownership & Stylesheet Architecture (Keep `App.css` Retired)
 
-- **`src/App.css` is retired to `@import './styles/primitives.css';`.** Never add rules to `src/App.css` (`tests/designSystem.test.mjs` enforces a `<= 50`-line ratchet).
+Ownership hierarchy: `tokens.css` → `themes.css` → `primitives.css` → Component CSS Modules → Feature CSS exceptions.
+
+- **`src/App.css` is retired to `@import './styles/primitives.css';`.** Never add rules to `src/App.css` (`tests/components/designSystem.test.mjs` enforces a `<= 50`-line ratchet).
 - **App-wide base & shell styles**:
   - `src/index.css`: document reset, thin scrollbars, `overscroll-behavior: none`, and `html[data-desktop='true']` native selection/cursor rules.
   - `src/components/layout/AppShell.css`: shared shell, sidebar, workspace header bar, and responsive layout.
-- **Component & feature stylesheets** (colocated next to their components):
-  - Prefer CSS Modules (`*.module.css`) for self-contained components (`DataTable.module.css`, `Toast.module.css`, `Sidebar.module.css`, `UnifiedMigrationWorkflow.module.css`).
-  - Or place styles in a feature-scoped CSS file imported by the component or `src/main.tsx` (such as `SourceConfiguration.css`, `SourceReport.css`, `Overview.css`, `ReportTabs.css`, `ReportDetails.css`, `WhereUsedPanel.css`, `QuickSearchModal.css`, `VpnInspectorView.css`, `SecurityAuditPanel.css`, `PmLookupPanel.css`, `SingletonPropertyGrid.css`, `SdwanView.css`, `SslToIpsecPanel.css`, `simulatorsAndDiff.css`, `ConfigurationSanitizerPanel.css`, `ConfigChatWidget.css`, `TsfExplorer.css`).
+- **Component CSS Modules (`*.module.css`)**: self-contained shared components (`TabBar`, `ScrollableStrip`, `FilterToolbar`, `ToolbarDisclosure`, `DataTable`, `MetricGrid`, `ExplorerTemplate`, `ToolRunnerTemplate`, `StepWorkflowTemplate`, `InspectorDrawer`, `Toast`, `Sidebar`).
+- **Feature CSS**: genuine domain-specific exceptions only (`SourceConfiguration.css`, `SourceReport.css`, `Overview.css`, `ReportDetails.css`, `WhereUsedPanel.css`, `QuickSearchModal.css`, `VpnInspectorView.css`, `SecurityAuditPanel.css`, `PmLookupPanel.css`, `SingletonPropertyGrid.css`, `SdwanView.css`, `SslToIpsecPanel.css`, `simulatorsAndDiff.css`, `ConfigurationSanitizerPanel.css`, `ConfigChatWidget.css`, `TsfExplorer.css`). Do not duplicate shared table, tab, or toolbar styles in feature CSS.
 
-## 4. Desktop Behavior, Visual Effects & Verification
+## 4. Two Base Layouts & Approved Visual Parameters
 
-- **Desktop native selection**: `initDesktopRuntime()` (`src/utils/desktop.ts`) sets `data-desktop="true"` on `<html>` inside the `pywebview` desktop shell, disabling selection on chrome while keeping `user-select: text` on `input`, `textarea`, `code`, `pre`, `td`, `.fw-mono`, `.fw-chat-panel`, and alerts. Do not put `user-select: none` on inspectable/copyable data cells.
-- **Restrained effects**: prefer semantic tokens, clean borders, and subtle state transitions over heavy shadows, gradients, or animations. Respect `@media (prefers-reduced-motion: reduce)`.
-- Avoid inline `style={{ ... }}` except for truly dynamic values (e.g. calculated widths/positions).
+One shared shell (`AppLayout`, `Sidebar`, `PageHeader`); two base layouts:
+1. **Explorer Layout**: configuration inventory and large structured findings (`TabBar` + `FilterToolbar` + `DataTable` filling remaining workspace height + `useInspectorDialog` drawer).
+2. **Flat Content Layout**: single vertical flow of flat `ContentSection` blocks for overview, custom analysis, diagnostics (`ToolRunnerTemplate`), and workflows (`StepWorkflowTemplate`).
+
+Approved nominal desktop CSS px targets:
+- **Shell**: 248px / 52px sidebar, 30px desktop report nav items (12px labels, 14px icons; mobile drawer retains 34px report rows), comfortable pre-upload Workspace Mode navigation (38px minimum row height, 13px labels, 16px icons, 8px vertical and 12px horizontal padding, 4px row gap, 10px icon gap), 48px borderless workspace header and aligned sidebar brand row, shared 18px display font (page title 700, app wordmark 600), one semantic h1 in PageHeader for both intake modes and loaded report sections; intake descriptions use muted 12px text with no duplicated hero title, mode eyebrow or top spacer, vertically centered 28px minimum file-context box (12px monospace, subtle border, muted surface, 6px radius, 4px 8px padding, 14px file icon, ellipsis with full filename in tooltip), 16px page gutter, 4/8/12/16px spacing.
+- **Navigation**: `TabBar` subsection 30px (12.5px font, 10px horizontal padding, 4px gap, 2px underline); category/filter strip 26px (12px font, 6px horizontal padding, 4px gap, outlined tonal selection); native horizontal scrollbar only, with keyboard focus and active-tab reveal via `ScrollableStrip`. Workspace header has 8px bottom spacing, primary tabs add 8px separation before the next level. Explorer navigation and filter stacks own an 8px vertical gap between subsections, secondary controls, legend, toolbar and table; avoid accumulated margins.
+- **Toolbar**: 36px nominal height, 30px controls, 12px font, 6px gap, 180–320px flexible search, 240–280px viewport-aware `ToolbarDisclosure` popovers.
+- **DataTable**: fixed 35px row height with two-line ordinary text wrap (`data-limited-wrap="true"`, no user wrap toggle), 32px min sticky header, 24px nominal footer, 13px body / 12px header & mono, 1px 8px cell padding and a 16px line height (32px two-line content budget).
+- **Content & Grids**: 14px/600 section headings (8px bottom gap, 16px section gap); adaptive 1–4 col `KeyValueGrid` (180px min, 36px min height, 12px/13px label/value); `MetricGrid` (22px/600 value, ~56px strip height); adaptive 1–3 col `FormGrid` (220px min, 30px input height, 12px gap, 4px label gap); `StructuredList` (30px min row).
+- **Inspector Drawer**: 400px default width, 320–600px pointer & keyboard resize (rAF-batched), 44px min header, 16px content padding, 12px section gap, modal/full-width on narrow workspaces (`<= 760px`).
+
+## 5. Responsive, Accessibility, Specialist Exceptions & Performance
+
+- **Accessibility & Responsiveness**: Follow **WCAG 2.2 AA** (4.5:1 text contrast, 3:1 UI contrast, >= 24x24 targets, keyboard navigation, visible unobscured focus, native `<dialog>` / `<details>` / `role="tablist"` / `role="group"` semantics, status not colour-only, 200% text resize and reflow). Use CSS Grid, Flexbox, and Container Queries; keep Browser and desktop WebView2 implementations shared.
+- **Permitted Specialist Layout Exceptions**: Configuration Diff side-by-side comparison, TSF Explorer file tree & viewer split, topology tree/canvas, Detail Inspector drawer, raw/CLI/log viewers, and meaningful charts.
+- **Performance Constraints**: Virtualize large tables (`useVirtualRows`) using constant-time fixed-height offsets and frame-batched visible-range updates; batch inspector resize updates with `requestAnimationFrame`; introduce no additional UI frameworks or runtime dependencies.
+
+## 6. Desktop Behavior & Verification
+
+- **Desktop native selection**: `initDesktopRuntime()` (`src/utils/desktop.ts`) sets `data-desktop="true"` on `<html>` inside the native Win32/WebView2 desktop shell, disabling selection on chrome while keeping `user-select: text` on `input`, `textarea`, `code`, `pre`, `td`, `.fw-mono`, `.fw-chat-panel`, and alerts. Do not put `user-select: none` on inspectable or copyable data cells.
+- **External References**: [PatternFly](https://www.patternfly.org/), [Material Design 3](https://m3.material.io/), [IBM Carbon](https://carbondesignsystem.com/), [Google Modern Web Guidance](https://developer.chrome.com/docs/modern-web-guidance/), [WCAG 2.2 AA](https://www.w3.org/TR/WCAG22/).
 - Verify all frontend changes before finishing (use `npm.cmd` in Windows PowerShell if `npm.ps1` is blocked):
 
 ```bash
@@ -48,3 +69,76 @@ npm test
 npm run lint
 npm run build
 ```
+
+### Native evidence tables and inventory sizing
+
+Native HTML report tables (including PM and Overview exposure) keep compact shared borders, typography and scroll containment in `SourceReport.css`. The `data-shared-table` marker excludes module-owned DataTable elements from these native rules. Evidence may wrap beyond two lines when full prose is needed; do not silently hide guidance. Only inventory sections with more than 50 source rows opt into the desktop workspace-height layout, and the scroll container shrinks to its contents for small filtered results. Keep native small tables content-height. Avoid stacking card margins with section gaps.
+
+### Fixed-height table performance
+
+All shared DataTable consumers use a fixed 35px row height. CSS receives the same value from the React table. The 32px content budget plus 2px padding and 1px bottom border equals 35px; keep virtual geometry invariant. The two-line clamp remains; there is no row measurement, dynamic height map or prefix-offset array. Scrolling updates the rendered range only when its boundaries change. Native PM, Overview exposure and other full-prose evidence tables retain natural row heights and are not forced into fixed-height virtualization. Verify actual row geometry, text resizing, full-value access, and scrolling at 1k/10k/50k records in Browser and WebView2 before release.
+
+### Overview summary layout
+
+Overview uses an adaptive device assessment inside the flat-content layout: hostname and metadata, three compact assessment status tiles, System & Network beside HA and Lifecycle, then full-width exposure evidence and configuration summary. Use a single column below 800px of workspace width, two columns from 800px, and 60/40 from 1200px. Use shared horizontal KeyValueGrid rows (natural height, 36px minimum, 8px 12px padding) for system, HA and lifecycle, 20px section gaps and 16px column gaps. Preserve vendor evidence, status semantics, and navigation; no decorative cards or layout measurement. Exposure and posture load independently of full audit; never show zero before assessment completes.
+
+### Bordered property grids
+
+Use the shared KeyValueGrid bordered presentation for Overview system/HA/lifecycle properties, singleton property groups and diagnostic result properties. One continuous surface with 1px subtle outer and internal borders, 6px radius, 220px minimum track width, adaptive one to four columns (up to three for longer Overview properties), 52px minimum cell height and 10px 16px cell padding. The 1px CSS grid gap is occupied by the separator, not decorative spacing. Labels are 12px/500, values 13px/400 (12px monospace for technical values). Preserve full values and wide fields; allow natural height growth. No individual cell cards, shadows or JavaScript measurement. Plain KeyValueGrid remains available where borders add no value.
+
+Configuration summary metrics reuse the same continuous bordered grid and cell spacing as property grids, with up to four adaptive columns. Use compact 18px metric values, warning tones, accessible focus and navigation actions; non-interactive metrics use static cells. No separate metric cards.
+
+### Security Audit layout
+
+Use the standard Explorer layout: borderless workspace header, shared primary subsection tabs (Findings, Certificates, Rule Hygiene), contextual secondary controls, shared search toolbar, and one active result area. Do not render a device hero or separate summary grid. Preserve filter state while switching subsections. Use the shared resizable DataTable for Findings, Certificates, Hygiene Issues and Unused Objects. Give every column an explicit width; preserve fixed 35px virtual rows and full evidence via the record inspector. Use the shared result count footer. Rule Hygiene is directly accessible, not a disclosure; its internal views are issues, unused objects, and draft cleanup CLI. Keep non-redundant hygiene and certificate statistics in their relevant subsections. Place unused-object category filters in the toolbar rather than creating a third navigation row. Use 24px nominal result footers.
+
+### Secondary controls and audit tables
+
+Compact TabBar categories and secondary views use a subtle 1px outline, 6px radius, 26px minimum height, 4px spacing and primary-colored border plus tonal background when selected. Primary subsections retain their underline. Audit tables specify field-based widths (unused objects: 160/280/100/360px), retain keyboard and pointer column resizing, and allow horizontal scrolling. Record identity links and row selection open full-value details through the shared inspector dialog infrastructure. PM Lookup retains its native prose-oriented table with explicit column widths.
+
+### Virtual scroll stability
+Virtualized DataTable regions opt out of browser scroll anchoring and vertical overscroll chaining; native short tables keep normal page scrolling. Spacer rows have no text line height, borders or padding. Range calculation clamps the offset to the last complete viewport, preserving constant logical body height and frame-batched updates. Do not add per-row measurements or smooth-scroll animation. Verify rapid wheel scrolling, scrollbar dragging and repeated bottom-edge scrolling in Browser and WebView2.
+
+
+### Fixed-cell geometry at application zoom
+The shared DataTable uses a fixed-size 35px inner cell frame with size containment. Cell padding and bottom separator are included inside the frame, not added to the table row. A table row's CSS height alone is a minimum and can expand when borders or line boxes round at fractional zoom. Keep the frame height synchronized with the virtualizer, preserve the two-line text clamp and inspector access, and give virtual spacer rows stable keys. Verify invariant scroll height at 70–150% application zoom, narrow columns, custom cell renderers, and rapid bottom-edge scrolling. Native evidence tables remain unchanged.
+
+
+### Shared interaction motion
+Use CSS state transitions with the shared 100ms (controls), 160ms (feedback/modal) and 200ms (drawer) tokens. Use opacity and small transforms only for non-table entry effects; keep state updates, focus, disabled state and accessibility announcements immediate. Tabs and steps fade selection indicators; toolbar disclosures fade without overriding collision-position transforms. Mobile navigation, dialogs, inspector drawers, toasts and non-table panels use short entrance effects. Use native dialog top-layer transitions and retain existing close fallback. Do not add global view-transition snapshots, delayed React state changes, animation dependencies, animated row/column dimensions, sidebar width animation or smooth table scrolling. Shared table geometry, scroll, filter/sort results and resize handles remain immediate. Respect reduced-motion preferences and avoid looping decorative effects. Reference: https://developer.chrome.com/docs/modern-web-guidance/guides/ui-behaviors/motion
+
+### Unified motion policy
+
+Use the existing motion tokens: 100ms micro-interaction feedback, 160ms content and dismissal transitions, 200ms drawer entrances. Prefer opacity and small transforms; no animated geometry, smooth-scroll overrides, or runtime animation dependencies for shared/virtualized tables, sorting, filtering, scroll restoration, sidebar width changes or inspector resizing. Native toolbar disclosures use feature-detected discrete content visibility transitions with instant-close fallback. Inspector close controls and Escape use the shared dismissal path; notifications fade before dismissal. Respect reduced-motion preferences; spatial motion and content fades are opt-in through `prefers-reduced-motion: no-preference`. Theme feedback is limited to shell surfaces and controls. Keep keyboard focus, semantic open state and single-scroll inspector layouts intact.
+
+### Configuration section ownership
+
+Group typed report sections by operational purpose, not vendor CLI parent path. Preserve backend section keys and source provenance. Use existing Security Profiles and Users & Auth category navigation for related configuration families. Other Configurations is a fallback for unmapped vendor keys and is hidden from the sidebar when it has no populated or deferred rows.
+
+Config Diff runs automatically when a valid comparison file is selected or replaced. Keep retry available only after an error; removing the file clears the comparison. Do not require a redundant submit action.
+
+TSF intake uses shared LinearProgress with a normalized 0–1 value, matching visual and accessible percentages, and independently loaded styles. TSF Health Check uses top-aligned responsive chart cards, shared lifecycle styles, and a contained evidence table. Preserve all observed metrics and source links.
+
+TSF archive tree uses compact 28px rows, neutral folder/file icons, hierarchy guides, a full-path filter, bounded visible search matches and loaded-folder expansion. Preserve lazy directory fetching and avoid animating tree geometry.
+
+TSF File Explorer uses compact secondary viewer actions, fixed metadata and pagination around the scrollable log area, sticky line numbers, optional wrap, and direct line navigation. Keep paginated rendering; do not introduce a full editor dependency.
+
+### Dark theme palette
+
+Use neutral graphite canvas, sidebar, surface and editor roles. Accent text and filled primary buttons have separate accessible foreground/background pairs. Decorative dividers use `--line-divider`; required control outlines use `--line-strong`. Dark custom colors change accent and selection roles without tinting neutral surfaces. Preserve semantic status colors, native color-scheme, visible focus and forced-colors behavior. Light palette remains unchanged.
+
+Table and bordered property-grid separators use dedicated `--table-border`, `--table-header-border` and `--table-outer-border` tokens in both themes. Keep existing one-pixel grid geometry and virtualization; do not strengthen unrelated decorative dividers. Dark graphite uses a deeper canvas with brighter body and label text; unavailable values remain dimmer. Custom accents retain neutral surfaces and do not override table separators.
+
+Contextual analysis tools belong in inventory toolbar actions, not inventory subsection tabs. Object Analysis opens a full-width workspace with a return action, retaining the underlying inventory and its filter/column state. Preserve existing analysis modes and on-demand requests.
+
+Workspace-wide color preferences use a centered native modal dialog in the browser top layer, not an anchored sidebar disclosure. Keep a 320px maximum width, zoom-aware viewport clearance, compact wheel, live preview and automatic saving. Escape, backdrop, close and Done dismiss without undoing saved colors; restore trigger focus. Use shared motion tokens and no arbitrary stacking overrides.
+
+Large report inventory uses a continuous flex/min-height:0 chain through the visible inventory host; hidden Object Analysis inventory must not activate the desktop fill layout. The table owns vertical scrolling, and its footer and toolbars remain outside the scroll region. Equivalent immutable row arrays do not reset virtual scroll; hidden viewport measurements are ignored. Preserve 35px row geometry and bounded rendering.
+
+Object Analysis is an inline configuration-wide address view: retain primary Objects tabs, hide only inventory content, close on subsection selection, and restore inventory on dismissal. Use compact context strip, MetricGrid, coverage disclosure, toolbar exports and paginated fixed-height tables. Open multi-object and reference evidence in the shared inspector, never inside bounded table cells.
+
+Route Lookup is an inline contextual tool for supported Interfaces & Network inventories. Keep primary subsection navigation and inventory state, expose the action in normal, deferred and SD-WAN views, and use Close Lookup to dismiss. Inputs remain vendor-specific; label results as configuration evidence and avoid inferring operational forwarding.
+
+High Availability uses the same bordered horizontal key-value grid as other Overview properties for enabled, explicitly standalone and unreported states. Do not duplicate standalone status in a badge or infer operational HA role from static configuration. Show unknown mode as Not reported.
+
+Diagnostics coverage and source inventory use counted status filters instead of combined legends. Preserve raw backend classifications and export values; display sentence-case labels, neutral successful states, muted absent states and semantic text for review or parse failures. Hide unknown path columns by default in extraction coverage, retaining column selection and details. Empty coverage lists render as a dash.

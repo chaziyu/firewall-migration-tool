@@ -1,0 +1,12 @@
+.ui-linear-progress { display: grid; gap: var(--space-2); min-width: 0; width: 100%; }
+.ui-linear-progress-header { display: flex; justify-content: space-between; align-items: baseline; gap: var(--space-3); font-size: var(--font-size-small); color: var(--text-heading); }
+.ui-linear-progress-header strong { color: var(--color-primary); font-variant-numeric: tabular-nums; }
+.ui-linear-progress-track { height: 8px; overflow: hidden; border-radius: 999px; border: 1px solid var(--line); background: var(--surface-muted); }
+.ui-linear-progress-fill { height: 100%; border-radius: inherit; background: var(--color-primary); }
+.ui-linear-progress-detail { margin: 0; color: var(--text-muted); font-size: var(--font-size-small); overflow-wrap: anywhere; }
+.ui-linear-progress-track:not([aria-valuenow]) .ui-linear-progress-fill { opacity: .35; }
+@media (prefers-reduced-motion: no-preference) {
+  .ui-linear-progress-fill { transition: width var(--duration-base) linear; }
+  .ui-linear-progress-track:not([aria-valuenow]) .ui-linear-progress-fill { width: 35% !important; animation: uiLinearIndeterminate 1s ease-in-out infinite alternate; }
+}
+@keyframes uiLinearIndeterminate { from { transform: translateX(0); } to { transform: translateX(185%); } }

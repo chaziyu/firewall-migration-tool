@@ -1,5 +1,6 @@
 import { useEffect, useRef } from 'react'
 import type { SourceEvidence } from '../../storage/workspaceTypes'
+import { closeDialogWithTransition } from '../../utils/dialogTransitions'
 import { WhereUsedSearchContent } from './WhereUsedPanel'
 
 export function QuickSearchModal({
@@ -14,41 +15,58 @@ export function QuickSearchModal({
   sourceEvidence: SourceEvidence
 }) {
   const inputRef = useRef<HTMLInputElement>(null)
+  const dialogRef = useRef<HTMLDialogElement>(null)
+  const onCloseRef = useRef(onClose)
+  const returnFocusRef = useRef<HTMLElement | null>(null)
+  const openRef = useRef(false)
 
   useEffect(() => {
-    if (!open) return
-    const timer = window.setTimeout(() => {
-      inputRef.current?.focus()
-    }, 0)
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') {
-        event.preventDefault()
-        onClose()
-      }
-    }
-    document.addEventListener('keydown', onKeyDown)
-    return () => {
-      window.clearTimeout(timer)
-      document.removeEventListener('keydown', onKeyDown)
-    }
-  }, [open, onClose])
+    onCloseRef.current = onClose
+  }, [onClose])
 
-  if (!open) return null
+  useEffect(() => {
+    const dialog = dialogRef.current
+    if (!dialog) return
+    if (open && !openRef.current) {
+      returnFocusRef.current = document.activeElement instanceof HTMLElement ? document.activeElement : null
+      openRef.current = true
+      dialog.removeAttribute('data-closing')
+      if (!dialog.open) dialog.showModal()
+      inputRef.current?.focus()
+    }
+    if (!open && openRef.current) {
+      openRef.current = false
+      void closeDialogWithTransition(dialog).then(() => {
+        if (openRef.current) return
+        const trigger = returnFocusRef.current
+        returnFocusRef.current = null
+        if (trigger?.isConnected) trigger.focus()
+      })
+    }
+  }, [open])
+
+  useEffect(() => () => {
+    const dialog = dialogRef.current
+    if (dialog?.open) dialog.close()
+    openRef.current = false
+    const trigger = returnFocusRef.current
+    returnFocusRef.current = null
+    if (trigger?.isConnected) trigger.focus()
+  }, [])
 
   return (
-    <div
-      className="fw-qs-backdrop"
-      role="presentation"
+    <dialog
+      ref={dialogRef}
+      className="fw-qs-dialog fw-dialog-transition"
+      aria-label="Global Quick Search"
+      onCancel={(event) => {
+        event.preventDefault()
+        if (openRef.current) onCloseRef.current()
+      }}
       onClick={(event) => {
-        if (event.target === event.currentTarget) onClose()
+        if (event.target === event.currentTarget && openRef.current) onCloseRef.current()
       }}
     >
-      <div
-        className="fw-qs-dialog"
-        role="dialog"
-        aria-modal="true"
-        aria-label="Global Quick Search"
-      >
         <div className="fw-qs-header">
           <div className="fw-qs-title">
             <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
@@ -78,7 +96,7 @@ export function QuickSearchModal({
             compact
           />
         </div>
-      </div>
-    </div>
+    </dialog>
   )
 }
+import './QuickSearchModal.css'

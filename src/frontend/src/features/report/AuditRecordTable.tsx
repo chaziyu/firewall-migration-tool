@@ -1,0 +1,78 @@
+import { useMemo, useState } from 'react'
+import { DataTable, type DataTableColumn } from '../../components/common/DataTable'
+import { useInspectorDialog } from '../../components/common/useInspectorDialog'
+import drawerStyles from '../../components/common/InspectorDrawer.module.css'
+import './ReportDetails.css'
+
+function fieldText<T extends object>(row: T, col: DataTableColumn<T>): string {
+  if (col.cellText) return col.cellText(row)
+  const value = (row as Record<string, unknown>)[col.key]
+  return value == null || value === '' ? '—' : String(value)
+}
+
+function AuditRecordDetails<T extends object>({ row, columns, title, onClose }: {
+  row: T
+  columns: DataTableColumn<T>[]
+  title: string
+  onClose: () => void
+}) {
+  const { mobile, resizing, dialogProps, resizeHandleProps } = useInspectorDialog({ onClose, resetKey: row })
+  return <dialog {...dialogProps} className={`report-details fw-inspector-drawer${mobile ? ' report-details-mobile' : ''}${resizing ? ` ${drawerStyles.resizing}` : ''}`} aria-label={title}>
+    {resizeHandleProps && <button {...resizeHandleProps} className={drawerStyles.resizeHandle} />}
+    <div className="finding-inspector-header">
+      <div className="fw-drawer-title-block"><h3>{title}</h3></div>
+      <button data-close type="button" className="fw-drawer-close-btn" onClick={onClose} aria-label="Close details">×</button>
+    </div>
+    <div className="finding-inspector-content" tabIndex={0}>
+      <dl className="audit-record-fields">
+        {columns.map(col => <div key={col.key}>
+          <dt>{col.label}</dt>
+          <dd className={col.mono ? 'fw-cell-mono' : undefined}>{fieldText(row, col)}</dd>
+        </div>)}
+      </dl>
+    </div>
+  </dialog>
+}
+
+export function AuditRecordTable<T extends object>({ rows, columns, identityKey, ariaLabel, totalCount, emptyMessage }: {
+  rows: T[]
+  columns: DataTableColumn<T>[]
+  identityKey: string
+  ariaLabel: string
+  totalCount: number
+  emptyMessage?: string
+}) {
+  const [selected, setSelected] = useState<T | null>(null)
+  const current = selected && rows.includes(selected) ? selected : null
+  if (selected && !current) setSelected(null)
+
+  // A visible identity link provides keyboard access to the complete record.
+  // Keep the original column order, including severity/status as the first field.
+  const tableColumns = useMemo(() => columns.map((column, index) => {
+    const col = index === 0 ? { ...column, customIdentityCell: true } : column
+    if (column.key !== identityKey) return col
+    return {
+      ...col,
+      renderCell: (row: T, _index: number, text: string) => <button
+        type="button"
+        className="audit-record-link"
+        aria-label={`View details for ${text}`}
+        onClick={event => { event.stopPropagation(); setSelected(row) }}
+      >{text}</button>,
+    }
+  }), [columns, identityKey])
+
+  return <>
+    <DataTable rows={rows} columns={tableColumns}
+      rowKey={(_row, index) => index}
+      resizable ariaLabel={ariaLabel}
+      selectedRow={current} onRowClick={setSelected}
+      totalCount={totalCount}
+      emptyMessage={emptyMessage}
+      resetKey={ariaLabel}
+    />
+    {current && <AuditRecordDetails row={current} columns={columns}
+      title={`${ariaLabel}: ${fieldText(current, columns.find(col => col.key === identityKey) ?? columns[0])}`}
+      onClose={() => setSelected(null)} />}
+  </>
+}

@@ -1,5 +1,5 @@
 import type { SourceEvidence } from '../../storage/workspaceTypes'
-import { postBlob, postJson } from '../../api/client'
+import { postMigrationBlob, postMigrationJson } from '../../api/client'
 
 export type Decision = {
   key: string
@@ -33,22 +33,20 @@ export type PlanArtifact = {
 }
 
 export const buildPlan = (source: SourceEvidence, document: unknown, targetSource?: SourceEvidence | null, targetDevice?: string, workflowMode?: 'offline' | 'destination') =>
-  postJson<Omit<PlanArtifact, 'commands' | 'report' | 'decision_document' | 'recommendations' | 'support_guidance'>>('/api/migrate', {
+  postMigrationJson<Omit<PlanArtifact, 'commands' | 'report' | 'decision_document' | 'recommendations' | 'support_guidance'>>('/api/migrate', source, {
     compact_response: true,
-    source,
     source_vendor: 'fortigate',
     target_vendor: 'palo_alto',
     decision_document: document,
     ...(workflowMode ? { workflow_mode: workflowMode === 'offline' ? 'OFFLINE_EXPORT' : 'DESTINATION_AWARE' } : {}),
-    ...(targetSource ? { target_source: targetSource } : {}),
     ...(targetDevice ? { target_device: targetDevice } : {}),
-  }).then((result): PlanArtifact => ({ ...result, commands: result.artifact.commands,
+  }, { targetSource }).then((result): PlanArtifact => ({ ...result, commands: result.artifact.commands,
     report: result.artifact.report, decision_document: result.artifact.decision_document,
     recommendations: result.artifact.report.review.recommendations,
     support_guidance: result.artifact.report.review.support_guidance,
   }))
 
-export const downloadBundle = (artifact: PlanArtifact, source: SourceEvidence) => postBlob('/api/migration/bundle', { artifact: artifact.artifact, source })
+export const downloadBundle = (artifact: PlanArtifact, source: SourceEvidence) => postMigrationBlob('/api/migration/bundle', source, { artifact: artifact.artifact })
 export const downloadCommands = (artifact: PlanArtifact) => Promise.resolve(new Blob([artifact.artifact.commands.join('\n')], { type: 'text/plain' }))
 
 export function downloadFile(blob: Blob, filename: string) {

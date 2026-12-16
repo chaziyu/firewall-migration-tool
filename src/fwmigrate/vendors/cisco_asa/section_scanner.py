@@ -16,6 +16,8 @@ def _path(line: str, parent: str | None = None) -> str:
         return "nat object"
     patterns = (
         (r"^hostname\b", "system hostname"),
+        (r"^names$", "names"),
+        (r"^name\s+", "name"),
         (r"^interface\b", "interface"),
         (r"^object network-service\b", "object network-service"),
         (r"^object network\b", "object network"),

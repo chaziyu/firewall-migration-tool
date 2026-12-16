@@ -24,7 +24,7 @@ _VERSION_REFERENCES = {
     ),
     '7.4.6': (
         'https://docs.fortinet.com/document/fortigate/7.4.6/cli-reference/333889629/config-firewall-policy',
-        'documentation/official-cli-references-selected version/FortiGate Selected CLI References.md',
+        'docs/references/vendor/fortigate.md',
     ),
 }
 

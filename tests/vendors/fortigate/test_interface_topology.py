@@ -30,6 +30,37 @@ end
 '''
 
 class InterfaceTopologyTest(unittest.TestCase):
+    def test_duplicate_interface_members_are_not_resolved_by_first_index_entry(self):
+        config = FGConfig(interfaces=[
+            FGInterface(name="port1", vdom="root", type="physical"),
+            FGInterface(name="port1", vdom="root", type="physical"),
+            FGInterface(name="agg1", vdom="root", type="aggregate", members=["port1"]),
+            FGInterface(name="vlan100", vdom="root", type="vlan", interface="port1"),
+        ])
+        derived = build_derived_views(config)
+        entries = {(item.name, index): item for index, item in enumerate(derived.topology.interfaces)}
+        aggregate = entries[("agg1", 2)]
+        vlan = entries[("vlan100", 3)]
+        self.assertEqual((), aggregate.physical_interfaces)
+        self.assertTrue(any("member 'port1' was ambiguous" in issue for issue in aggregate.issues))
+        self.assertEqual((), vlan.physical_interfaces)
+        self.assertTrue(any("Parent interface 'port1' was ambiguous" in issue for issue in vlan.issues))
+
+    def test_duplicate_fortilink_interface_identity_does_not_select_split_definition(self):
+        config = FGConfig(interfaces=[
+            FGInterface(name="port1", vdom="root", type="physical"),
+            FGInterface(name="port2", vdom="root", type="physical"),
+            FGInterface(name="fortilink-a", vdom="root", type="aggregate", members=["port1", "port2"],
+                        fortilink="enable", fortilink_split_interface="enable"),
+            FGInterface(name="fortilink-a", vdom="root", type="aggregate", members=["port1"],
+                        fortilink="enable", fortilink_split_interface="enable"),
+        ])
+        derived = build_derived_views(config)
+        validation = validate_config(config, derived=derived)
+        messages = [item.message for item in validation.issues]
+        self.assertTrue(any("FG-FORTILINK-INTERFACE-IDENTITY-AMBIGUOUS" in item for item in messages))
+        self.assertFalse(any("FG-FORTILINK-SPLIT-MEMBER-COUNT" in item for item in messages))
+
     def test_hierarchy_memberships_resolve_in_scope_and_preserve_uncertain_edges(self):
         config = FGConfig(
             interfaces=[
@@ -168,6 +199,8 @@ end
         class CountingReferences:
             def __init__(self, wrapped):
                 self.wrapped = wrapped
+                self.duplicates = wrapped.duplicates
+                self.duplicate_keys = wrapped.duplicate_keys
                 self.get_calls = 0
 
             def get(self, kind, *, vdom, name):

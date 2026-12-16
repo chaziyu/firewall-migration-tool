@@ -46,18 +46,19 @@ inline bool VerifySignedUpdateManifest(const std::string& manifest, const std::s
     memcpy(keyBlob.data() + sizeof(publicHeader), exponent, sizeof(exponent));
     memcpy(keyBlob.data() + sizeof(publicHeader) + sizeof(exponent), modulus.data(), modulus.size());
 
-    BCRYPT_ALG_HANDLE algorithm = nullptr;
+    BCRYPT_ALG_HANDLE hashAlgorithm = nullptr, rsaAlgorithm = nullptr;
     BCRYPT_KEY_HANDLE key = nullptr;
     BCRYPT_HASH_HANDLE hash = nullptr;
     DWORD hashObjectSize = 0, bytesWritten = 0, hashSize = 0;
-    bool ok = BCryptOpenAlgorithmProvider(&algorithm, BCRYPT_SHA256_ALGORITHM, nullptr, 0) == 0 &&
-        BCryptGetProperty(algorithm, BCRYPT_OBJECT_LENGTH, reinterpret_cast<PUCHAR>(&hashObjectSize), sizeof(hashObjectSize), &bytesWritten, 0) == 0 &&
-        BCryptGetProperty(algorithm, BCRYPT_HASH_LENGTH, reinterpret_cast<PUCHAR>(&hashSize), sizeof(hashSize), &bytesWritten, 0) == 0 &&
+    bool ok = BCryptOpenAlgorithmProvider(&hashAlgorithm, BCRYPT_SHA256_ALGORITHM, nullptr, 0) == 0 &&
+        BCryptOpenAlgorithmProvider(&rsaAlgorithm, BCRYPT_RSA_ALGORITHM, nullptr, 0) == 0 &&
+        BCryptGetProperty(hashAlgorithm, BCRYPT_OBJECT_LENGTH, reinterpret_cast<PUCHAR>(&hashObjectSize), sizeof(hashObjectSize), &bytesWritten, 0) == 0 &&
+        BCryptGetProperty(hashAlgorithm, BCRYPT_HASH_LENGTH, reinterpret_cast<PUCHAR>(&hashSize), sizeof(hashSize), &bytesWritten, 0) == 0 &&
         hashSize == 32;
     std::vector<BYTE> hashObject(hashObjectSize), digest(hashSize);
-    if (ok) ok = BCryptImportKeyPair(algorithm, nullptr, BCRYPT_RSAPUBLIC_BLOB, &key,
+    if (ok) ok = BCryptImportKeyPair(rsaAlgorithm, nullptr, BCRYPT_RSAPUBLIC_BLOB, &key,
         keyBlob.data(), static_cast<ULONG>(keyBlob.size()), 0) == 0;
-    if (ok) ok = BCryptCreateHash(algorithm, &hash, hashObject.data(), hashObjectSize, nullptr, 0, 0) == 0;
+    if (ok) ok = BCryptCreateHash(hashAlgorithm, &hash, hashObject.data(), hashObjectSize, nullptr, 0, 0) == 0;
     if (ok) ok = BCryptHashData(hash, reinterpret_cast<PUCHAR>(const_cast<char*>(manifest.data())),
         static_cast<ULONG>(manifest.size()), 0) == 0 && BCryptFinishHash(hash, digest.data(), hashSize, 0) == 0;
     if (ok) {
@@ -68,6 +69,7 @@ inline bool VerifySignedUpdateManifest(const std::string& manifest, const std::s
     }
     if (hash) BCryptDestroyHash(hash);
     if (key) BCryptDestroyKey(key);
-    if (algorithm) BCryptCloseAlgorithmProvider(algorithm, 0);
+    if (rsaAlgorithm) BCryptCloseAlgorithmProvider(rsaAlgorithm, 0);
+    if (hashAlgorithm) BCryptCloseAlgorithmProvider(hashAlgorithm, 0);
     return ok;
 }

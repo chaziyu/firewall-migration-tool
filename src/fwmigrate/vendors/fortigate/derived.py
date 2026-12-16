@@ -7,6 +7,10 @@ from .relationships.interface_topology import (
     InterfaceTopology,
     build_interface_topology,
 )
+from .relationships.managed_switch_topology import (
+    ManagedSwitchTopology,
+    build_managed_switch_topology,
+)
 from .relationships.references import (
     AdministratorRemoteGroupResolution,
     BrokenReference,
@@ -38,6 +42,7 @@ class DerivedViews:
     references: ReferenceIndex
     broken_references: tuple[BrokenReference, ...]
     topology: InterfaceTopology
+    managed_switch_topology: ManagedSwitchTopology
     administrator_remote_groups: dict[tuple[str, str], AdministratorRemoteGroupResolution]
 
     services: ServiceTransformResult
@@ -119,7 +124,9 @@ def build_derived_views(
         topology=build_interface_topology(
             config,
             references=references,
+            source_metadata=source_metadata,
         ),
+        managed_switch_topology=build_managed_switch_topology(config, references),
         administrator_remote_groups=administrator_remote_groups,
         fsso_group_evidence=fsso_group_evidence,
         multicast_policy_references=multicast_policy_references,

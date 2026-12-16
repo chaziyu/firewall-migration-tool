@@ -13,8 +13,8 @@
 
 .fw-sim-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
-  gap: 10px;
+  grid-template-columns: repeat(auto-fit, minmax(min(220px, 100%), 1fr));
+  gap: var(--space-3);
 }
 
 .fw-sim-field {
@@ -28,17 +28,21 @@
 
 .fw-sim-field input,
 .fw-sim-field select {
-  padding: 6px 8px;
+  box-sizing: border-box;
+  min-width: 0;
+  min-height: var(--control-height-compact);
+  padding: 4px 8px;
   border: 1px solid var(--line-strong);
   border-radius: var(--radius-sm);
   background: var(--surface);
   color: var(--text-main);
-  font-size: 12.5px;
+  font-size: 13px;
 }
 
 .fw-sim-actions {
   display: flex;
   align-items: center;
+  justify-content: flex-end;
   gap: 8px;
   flex-wrap: wrap;
 }
@@ -78,23 +82,21 @@
 
 .fw-sim-kv {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(180px, 100%), 1fr));
   gap: 8px;
   margin: 0;
 }
 
 .fw-sim-kv-item {
-  padding: 8px 10px;
-  border: 1px solid var(--line);
-  border-radius: var(--radius-sm);
-  background: var(--surface-muted);
+  min-width: 0;
+  min-height: 36px;
+  padding: 0;
 }
 
 .fw-sim-kv-item dt {
-  font-size: 11px;
-  font-weight: 600;
+  font-size: 12px;
+  font-weight: 500;
   color: var(--text-muted);
-  text-transform: uppercase;
 }
 
 .fw-sim-kv-item dd {
@@ -178,3 +180,50 @@
 .fw-diff-domain[open] > summary {
   margin-bottom: 8px;
 }
+
+.fw-diff-snapshots {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(280px, 100%), 1fr));
+  gap: var(--space-3);
+  align-items: stretch;
+}
+.fw-diff-baseline, .fw-diff-comparison {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  gap: var(--space-2);
+}
+.fw-diff-baseline {
+  padding: var(--space-4);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+  background: var(--surface);
+}
+.fw-diff-snapshot-label {
+  font-size: var(--font-size-small);
+  font-weight: 600;
+  color: var(--text-heading);
+}
+.fw-diff-comparison .dropzone {
+  width: 100%;
+  min-height: 160px;
+  padding: var(--space-3);
+}
+.fw-diff-comparison .drop-illustration {
+  height: 48px;
+  margin-bottom: 0;
+  transform: scale(.65);
+  transform-origin: top center;
+}
+.fw-diff-comparison .dropzone small {
+  margin-top: var(--space-1);
+}
+
+/* Inline contextual routing tool shares the compact report workspace density. */
+.fw-route-lookup { display: grid; gap: var(--space-2); min-width: 0; }
+.fw-route-context { display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-2); padding: var(--space-1) var(--space-2); border: 1px solid var(--line); border-radius: var(--radius-sm); background: var(--surface-muted); }
+.fw-route-context h2 { margin: 0; font-size: 13px; color: var(--text-heading); }
+.fw-route-context span, .fw-route-evidence-note { color: var(--text-muted); font-size: 12px; }
+.fw-route-context button { margin-inline-start: auto; }
+.fw-route-candidates-title { margin: 0; font-size: 13px; color: var(--text-heading); }
+.fw-route-evidence-note { margin: 0; }

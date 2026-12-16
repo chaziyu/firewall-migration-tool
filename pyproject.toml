@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "firewall-migration-tool"
-version = "0.0.15"
+version = "0.0.33"
 description = "Vendor-native firewall reporting and pair-specific migration planning"
 readme = "README.md"
 requires-python = ">=3.14"
@@ -25,11 +25,17 @@ dependencies = [
 
 [project.optional-dependencies]
 dev = [
+    "setuptools>=70",
     "pytest>=7.0",
     "pytest-cov>=4.0",
     "pytest-xdist>=3.5",
     "requests>=2.28",
     "ruff>=0.16.10,<0.18",
+    "psutil>=7.0",
+    "waitress==3.0.2",
+]
+desktop = [
+    "waitress==3.0.2",
 ]
 collection = [
     "netmiko>=4.0",
@@ -39,8 +45,13 @@ collection = [
 [project.scripts]
 fwmigrate = "fwmigrate.main:cli"
 
+[tool.setuptools.packages.find]
+where = ["src"]
+include = ["fwmigrate", "fwmigrate.*"]
+namespaces = false
+
 [tool.setuptools.package-data]
-fwmigrate = ["source_reporting/lifecycle_data/*.json"]
+fwmigrate = ["analysis/maintenance/lifecycle_data/*.json"]
 
 [tool.ruff]
 target-version = "py314"
@@ -48,6 +59,18 @@ target-version = "py314"
 [tool.ruff.lint]
 select = ["E9", "F"]
 
+[tool.ruff.lint.mccabe]
+max-complexity = 15
+
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 pythonpath = ["."]
+addopts = "--strict-markers"
+markers = [
+    "native: requires compiled native extensions",
+    "fallback: exercises Python fallback behavior",
+    "parity: compares native and Python implementations",
+    "integration: verifies cross-component workflows",
+    "slow: measured expensive tests",
+    "packaging: verifies build and release behavior",
+]

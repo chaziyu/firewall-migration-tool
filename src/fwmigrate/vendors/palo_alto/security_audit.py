@@ -5,19 +5,19 @@ from __future__ import annotations
 from datetime import datetime, timezone
 from typing import Any
 
-from ...source_reporting.certificates import (
+from fwmigrate.analysis.security.certificates import (
     classify_expiry,
     parse_panos_cert_time,
     parse_pem_certificate,
     summarize_certificates,
 )
-from ...source_reporting.exposure import (
+from fwmigrate.analysis.security.exposure import (
     bare_ip,
     build_exposure_targets,
     clean_interface_name,
     is_public_ip,
 )
-from ...source_reporting.ip_match import weak_crypto_findings
+from fwmigrate.analysis.objects.ip_match import weak_crypto_findings
 from .model.source import PANOSConfig
 from .source_model import PANOSDerivedViews, PANScope, pan_scope_identity
 from .vpn_inspector import build_paloalto_vpn_inspector
@@ -562,12 +562,13 @@ def build_paloalto_security_audit(
     config: PANOSConfig,
     derived: PANOSDerivedViews,
     *,
+    overview: dict[str, Any] | None = None,
     now: datetime | None = None,
 ) -> dict[str, Any]:
     """Build complete Phase 2 security audit payload for PAN-OS."""
     certificates = inspect_paloalto_certificates(config, now=now)
-    exposure = find_paloalto_exposure(config, derived)
-    posture = evaluate_paloalto_posture(config, derived)
+    exposure = overview["exposure"] if overview is not None else find_paloalto_exposure(config, derived)
+    posture = overview["posture"] if overview is not None else evaluate_paloalto_posture(config, derived)
     hygiene = analyze_paloalto_hygiene(config, now=now)
     quick_audit = run_paloalto_quick_audit(config, hygiene=hygiene)
     vpn_health = build_paloalto_vpn_inspector(config, derived)

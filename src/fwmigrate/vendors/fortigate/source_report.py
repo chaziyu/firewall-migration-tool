@@ -64,7 +64,7 @@ class FortiGateSourceReporter:
             metrics.set_metadata("source_byte_count", byte_count)
             metrics.set_metadata("physical_line_count", source.count("\n") + (1 if source else 0))
 
-        tree = timed("fortigate_parse", lambda: parse_fortigate_config(source))
+        tree = timed("fortigate_parse", lambda: parse_fortigate_config(source, compact=True))
         top_level_sections = len(tree.configs)
         if metrics is not None:
             metrics.set_metadata("top_level_section_count", top_level_sections)
@@ -104,7 +104,7 @@ class FortiGateSourceReporter:
             include_source_commands=bool(options.get("include_source_commands", True)),
             defer_details=bool(options.get("defer_details")),
             detail_section=detail_section,
-            source_coverage=analysis.source_coverage if detail_section != "addresses" else None,
+            source_coverage=analysis.source_coverage if detail_section in (None, "source_inventory") else None,
         )
 
     def export_excel(

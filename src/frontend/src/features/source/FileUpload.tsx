@@ -1,7 +1,8 @@
 import { useId, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 import { Button } from '../../components/common/Button'
-import { getDesktopApi, openFileWithDesktopApi } from '../../utils/desktop'
+import { getDesktopApi } from '../../platform/desktop/bridge'
+import { openFileWithDesktopApi } from '../../platform/desktop/files'
 
 export function FileUpload({ file, onChange, accept, title = 'Drop your configuration here', helpText, disabled = false, description, children, maxBytes, maxBytesForFile }: {
   file: File | null

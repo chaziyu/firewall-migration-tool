@@ -11,6 +11,7 @@ def test_react_build_is_served(tmp_path: Path, monkeypatch):
     assets.mkdir(parents=True)
     (dist / "index.html").write_text('<div id="root"></div><script src="/assets/app.js"></script>', encoding="utf-8")
     (assets / "app.js").write_text("React app", encoding="utf-8")
+    (assets / "app-deadbeef.js").write_text("Hashed React app", encoding="utf-8")
     fonts = dist / "fonts"
     fonts.mkdir()
     (fonts / "dm-sans.ttf").write_bytes(b"font data")
@@ -23,12 +24,13 @@ def test_react_build_is_served(tmp_path: Path, monkeypatch):
     assert "immutable" not in client.get("/").headers.get("Cache-Control", "")
     asset_resp = client.get("/assets/app.js")
     assert asset_resp.data == b"React app"
-    assert "max-age=31536000" in asset_resp.headers.get("Cache-Control", "")
-    assert "immutable" in asset_resp.headers.get("Cache-Control", "")
+    assert asset_resp.headers.get("Cache-Control") == "no-cache"
+    hashed_asset_resp = client.get("/assets/app-deadbeef.js")
+    assert hashed_asset_resp.data == b"Hashed React app"
+    assert hashed_asset_resp.headers.get("Cache-Control") == "public, max-age=31536000, immutable"
     font_resp = client.get("/fonts/dm-sans.ttf")
     assert font_resp.data == b"font data"
-    assert "max-age=31536000" in font_resp.headers.get("Cache-Control", "")
-    assert "immutable" in font_resp.headers.get("Cache-Control", "")
+    assert font_resp.headers.get("Cache-Control") == "no-cache"
     assert client.get("/fonts/missing.ttf").status_code == 404
     assert client.get("/fonts/../index.html").status_code == 404
     assert client.get("/fonts/%2e%2e/index.html").status_code == 404

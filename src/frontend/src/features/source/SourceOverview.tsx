@@ -1,5 +1,6 @@
 import type { SourcePreviewData, SourceVendor } from './types'
-import { asRecord, reportCounts } from '../report/reportPresentation'
+import { reportCounts } from '../report/presentation/columns'
+import { asRecord } from '../report/reportFormatting'
 
 export function SourceOverview({ vendor, vendorName, file, preview }: { vendor: SourceVendor; vendorName: string; file: File | null; preview: SourcePreviewData }) {
   const { policies, objects, errors, warnings } = reportCounts(preview)

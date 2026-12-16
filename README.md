@@ -1,81 +1,88 @@
 # Firewall Migration Tool
 
-Inspect firewall configurations, export vendor-native Excel reports, collect snapshots from live devices, and plan directional vendor migrations—via Web UI, Windows Desktop App, or CLI.
+Inspect firewall configurations, troubleshoot network and security settings, export vendor-native reports, collect live configuration snapshots, and plan cross-vendor migrations.
 
-**Live Web App:** **[Firewall Migration Tool](https://firewall-migration-tool.onrender.com/)**  
-**Windows Desktop App:** **[Download Latest Windows Installer (`.exe`)](https://github.com/chaziyu/firewall-migration-tool/releases/latest)**
+Available as a web application, Windows desktop application, and CLI.
 
----
+**[Open Web App](https://firewall-migration-tool.onrender.com/)** · **[Download Windows Installer](https://github.com/chaziyu/firewall-migration-tool/releases/latest)** · **[Documentation](docs/README.md)**
 
-## Core Functions
+## Features
 
-- **Source Analysis & Excel Reports**: Parse configurations, validate object references and topology, and export structured Excel workbooks while keeping unsupported syntax visible.
-- **Palo Alto TSF Explorer**: Inspect PAN-OS Tech Support File (TSF) archives with archive browsing, search, health checks, and log analysis.
-- **Config Sanitizer**: Redact credentials, keys, IP addresses, and sensitive identifiers from firewall configurations for safe sharing.
-- **Live Collection (`local` / Desktop mode)**: Pull sanitized configuration snapshots directly from Cisco ASA, Cisco FTD, Juniper SRX, and Check Point devices/managers.
-- **Convert Configurations**: Generate reviewed target configurations, coverage reports, and downloadable artifact bundles across 14 directional vendor pairs.
-- **AI Config Assistant**: Built-in assistant for configuration Q&A and review (bring your own Gemini API key).
+- **Configuration Report** — Upload a configuration or sanitized snapshot, inspect objects, policies, interfaces, topology and validation findings, and export an Excel workbook. Unsupported source syntax remains visible.
+- **Live Collection** — Collect sanitized snapshots from supported devices and managers over SSH or HTTPS in local or desktop mode.
+- **Convert Configurations** — Select source and target, review mappings and conversion decisions, approve the plan, and download offline migration artifacts.
+- **Palo Alto TSF Explorer** — Browse PAN-OS technical support archives, search logs, and inspect health and diagnostic findings.
+- **Config Sanitizer** — Redact credentials and anonymize supported configuration data before sharing.
+- **AI Config Assistant** — Ask configuration questions and review findings using your own Gemini API key.
 
----
+## Quick Start
 
-## Quickstart
+### Online Web
 
-### 1. Online Web App (No Install)
-Open **[Firewall Migration Tool](https://firewall-migration-tool.onrender.com/)** in your browser. Uploaded files are processed in ephemeral session memory only. To use the AI Config Assistant, click the **🔑 key icon** in the chatbox header to enter your Gemini API key.
+Open the [web application](https://firewall-migration-tool.onrender.com/) in a browser. No installation is required. Live device collection is unavailable in public mode.
 
-### 2. Windows Desktop App (`.exe`)
-Download **`FirewallMigrationTool-Setup-<version>.exe`** from **[GitHub Releases](https://github.com/chaziyu/firewall-migration-tool/releases/latest)**. Runs locally in a native window with zero Python/Node setup, saves Excel exports directly to **Downloads**, and checks for updates automatically.
+### Windows Desktop
 
-### 3. Run Locally from Source (Windows)
-Clone the repository and run [`Start Local.bat`](Start%20Local.bat):
+Download and run the latest Windows installer from [GitHub Releases](https://github.com/chaziyu/firewall-migration-tool/releases/latest). No separate Python or Node.js installation is required. Configuration processing runs locally and the application supports update checks.
 
-```bash
+### Local Web from Source
+
+Clone the repository and run [Local Mode Web.bat](Local%20Mode%20Web.bat) on Windows.
+
+```powershell
 git clone https://github.com/chaziyu/firewall-migration-tool.git
 cd firewall-migration-tool
+& '.\Local Mode Web.bat'
 ```
 
-[`Start Local.bat`](Start%20Local.bat) automatically provisions an isolated **Python 3.14** runtime via `uv` (inside `.tools/`, `.python/`, and `.venv/`), installs backend dependencies, builds the frontend (requires **Node.js `>=24.22.1`** if `src/frontend/dist` is missing), and launches `http://127.0.0.1:5000`.
+The launcher prepares the isolated Python environment, installs backend dependencies, builds the frontend only when missing or stale (use `--rebuild` to force it). Both web launchers accept `--fast` to reuse a prepared runtime and frontend without content fingerprint checks; use normal startup after source or dependency changes, and opens the local workspace at http://127.0.0.1:5000. Start Local.bat remains a local-mode compatibility alias. See the [development guide](docs/development/README.md) for prerequisites and CLI/developer workflows.
 
----
+### LAN Hosting
 
-## How to Use
+Run [LAN Hosting Web.bat](LAN%20Hosting%20Web.bat) for isolated synthetic lab testing. It binds a private IPv4 address on an OS-assigned port without authentication or transport encryption. Do not use it for real customer configurations, production or internet exposure. See the [deployment guide](docs/deployment/README.md).
 
-### Web Workspace (`http://127.0.0.1:5000`)
+## Supported Vendors
 
-- **Configuration Report**: Upload a firewall config or sanitized snapshot to inspect parsed objects, review validation findings, and download an Excel workbook.
-- **Live Collection** *(local / Desktop mode only)*: Connect via SSH or HTTPS API to capture a sanitized snapshot directly from a device or manager.
-- **Convert Configurations**: Follow the 4-stage flow (**Source → Target setup → Review conversion → Download**) to map zones/interfaces, review dispositions, approve, and download the output bundle.
+| Vendor | Configuration input | Live collection (local / desktop) |
+| --- | --- | --- |
+| Fortinet FortiGate | .conf, .cfg | — |
+| Palo Alto PAN-OS | .xml | — |
+| Cisco ASA | .cfg, .txt, .conf | SSH |
+| Cisco FTD | .cfg, .txt, .conf, .json | FMC / FDM HTTPS API |
+| Juniper SRX | .set, .txt, .conf | SSH |
+| Check Point R81 | .json, .txt, .cfg | Management API |
 
----
+PAN-OS TSF Explorer accepts .tgz and .zip archives.
 
-## Supported Vendors & Migration Pairs
+## Supported Migration Pairs
 
-### Source Reporting & Live Collection (6 Vendors)
+| Source | Supported targets and output formats |
+| --- | --- |
+| FortiGate | Palo Alto PAN-OS (.set), Cisco ASA (.cfg), Juniper SRX (.set), Check Point R81 (.json / .sh / .clish) |
+| Palo Alto PAN-OS | FortiGate (.conf), Juniper SRX (.set), Cisco ASA (.cfg), Check Point R81 (.json / .sh / .clish), Cisco FTD (.json / .sh / .txt) |
+| Cisco ASA | FortiGate (.conf), Palo Alto PAN-OS (.set), Cisco FTD (.json / .sh / .txt) |
+| Check Point R81 | Palo Alto PAN-OS (.set), FortiGate (.conf) |
 
-| Vendor | ID | Accepted Input | Live Collection (`local` mode) |
-| :--- | :--- | :--- | :--- |
-| **Fortinet FortiGate** | `fortigate` | `.conf`, `.cfg` | — |
-| **Cisco ASA** | `cisco_asa` | `.cfg`, `.txt`, `.conf` | SSH |
-| **Cisco FTD** | `cisco_ftd` | `.cfg`, `.txt`, `.conf`, `.json` | FMC REST API |
-| **Juniper SRX** | `juniper_srx` | `.set`, `.txt`, `.conf` | SSH |
-| **Check Point R81** | `checkpoint` | `.json`, `.txt`, `.cfg` | Management API |
-| **Palo Alto PAN-OS** | `palo_alto` | `.xml` (TSF Explorer: `.tgz`, `.zip`) | — |
+All 14 directional migration pairs produce reviewed offline exports only. Supported versions, coverage and manual activation requirements vary by pair. See [migration documentation](docs/architecture/migration.md) and the [conversion guide](src/fwmigrate/conversion/README.md).
 
-### Directional Migration Pairs (14 Offline Exports)
+## Security & Limitations
 
-| Source Vendor | Supported Targets & Output Formats |
-| :--- | :--- |
-| **FortiGate** | Palo Alto PAN-OS (`.set`), Cisco ASA (`.cfg`), Juniper SRX (`.set`), Check Point R81 (`.json` / `.sh` / `.clish`) |
-| **Palo Alto PAN-OS** | FortiGate (`.conf`), Juniper SRX (`.set`), Cisco ASA (`.cfg`), Check Point R81 (`.json` / `.sh` / `.clish`), Cisco FTD (`.json` / `.sh` / `.txt`) |
-| **Cisco ASA** | FortiGate (`.conf`), Palo Alto PAN-OS (`.set`), Cisco FTD (`.json` / `.sh` / `.txt`) |
-| **Check Point R81** | Palo Alto PAN-OS (`.set`), FortiGate (`.conf`) |
+- Public web and LAN modes do not permit live device collection.
+- Prefer local or desktop processing for sensitive configurations. Use sanitized inputs when sharing data.
+- AI assistant requests may send supplied context to the external API provider; review its data-handling requirements before submitting sensitive information.
+- The unauthenticated LAN lab launcher is for synthetic data only. Anyone who can reach the listener can use it. Do not expose it to the internet or use it for production.
+- Migration artifacts are not a guarantee of equivalent device behavior. Review findings, unresolved references and unsupported settings; back up the target, validate and apply artifacts manually.
 
-All pairs produce offline, reviewed exports only (`deployment_available=False`). See the [Migration Support Matrix](documentation/migration-support-matrix.md) for target baselines, converted scope, blockers, and apply steps.
+## Documentation
 
----
+| Topic | Guide |
+| --- | --- |
+| All documentation | [Documentation index](docs/README.md) |
+| Development and verification | [Development](docs/development/README.md) · [Testing](docs/development/testing.md) |
+| Hosting and releases | [Deployment](docs/deployment/README.md) · [Desktop release](docs/deployment/desktop_release.md) |
+| Contributor and agent rules | [AGENTS.md](AGENTS.md) |
+| Environment settings | [.env.example](.env.example) |
 
-## Documentation & Development
+### Local CI
 
-- **Migration capabilities & limits**: [`documentation/migration-support-matrix.md`](documentation/migration-support-matrix.md)
-- **Environment & runtime configuration**: [`.env.example`](.env.example)
-- **Contributor rules & architecture boundaries**: [`AGENTS.md`](AGENTS.md) and [`src/fwmigrate/conversion/README.md`](src/fwmigrate/conversion/README.md)
+Run `Run Local CI.bat` before pushing changes. Choose quick, full regression or an individual scope; use `--scope full` for noninteractive execution. Reports (`Local CI Results - *.txt`) contain command output and failure summaries. Desktop, Docker and performance scopes are optional; `all` includes them. See the [development guide](docs/development/README.md).

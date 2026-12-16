@@ -7,11 +7,12 @@ from pathlib import Path
 from time import perf_counter
 from typing import Any, BinaryIO, Iterable, Mapping, Sequence
 
-from ....source_reporting.excel_style import check_report_dimensions, REPORT_BODY_NOTE, excel_safe_value, report_cell_value, append_readable_report_row, style_report_header, write_report_summary
-from ....source_reporting.fast_xlsx import FastCell, FastWorksheet, _fast_xlsx_native
-from ....source_reporting.lifecycle import build_fortigate_lifecycle_excel_rows, evaluate_fortigate_lifecycle
+from fwmigrate.analysis.maintenance.lifecycle import evaluate_fortigate_lifecycle
+from fwmigrate.source_reporting.excel_style import check_report_dimensions, REPORT_BODY_NOTE, excel_safe_value, report_cell_value, append_readable_report_row, style_report_header, write_report_summary
+from fwmigrate.source_reporting.fast_xlsx import FastCell, FastWorksheet, _fast_xlsx_native
+from fwmigrate.source_reporting.lifecycle import build_fortigate_lifecycle_excel_rows
 
-from ....source_reporting.excel_lifecycle import new_report_workbook, report_workbook, save_report_workbook
+from fwmigrate.source_reporting.excel_lifecycle import new_report_workbook, report_workbook, save_report_workbook
 
 from openpyxl import Workbook
 from openpyxl.cell import WriteOnlyCell
@@ -20,7 +21,7 @@ from openpyxl.utils import get_column_letter
 
 from fwmigrate.source_reporting import ExcelExportProfile
 from fwmigrate.source_reporting.metrics import ExcelExportMetrics
-from ....source_reporting.collection_excel import collection_summary, write_collection_evidence
+from fwmigrate.source_reporting.collection_excel import collection_summary, write_collection_evidence
 
 from ..derived import DerivedViews, build_derived_views
 from ..extraction.result import ExtractionResult
@@ -481,7 +482,7 @@ def _build_summary(
         meta.hardware_model,
         meta.fortios_version,
         serial_raw=meta.serial_number,
-        allow_online=False,
+        cache_only=True,
     )
     write_report_summary(
         workbook["Summary"], title="FortiGate Configuration Report",

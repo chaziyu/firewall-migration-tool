@@ -22,20 +22,26 @@ def extract_dlp(tree, config) -> None:
             evaluation = evaluate_edit(path, source.edit)
             values = dict(evaluation.values)
             children = []
-            child_name = {"dlp profile": "rule", "dlp sensor": "entries", "dlp dictionary": "entries", "dlp filepattern": "entries"}.get(path)
-            child_config = get_child_config(source.edit, child_name) if child_name else None
-            if child_config is not None:
-                for edit in child_config.edits:
-                    child_path = f"{path} {child_name}"
-                    child_eval = evaluate_edit(child_path, edit)
-                    child_values = _record_fields(child_eval, edit.name, source.vdom)
-                    if child_path == "dlp filepattern entries" and "file_type" in child_values:
-                        child_values["file_type"] = [int(value) if value.isdecimal() else value for value in child_values["file_type"]]
-                    child_values["id"] = int(edit.name) if edit.name.isdigit() else None
-                    child_values["source_path"] = child_path
-                    child_values["values"] = dict(child_eval.values)
-                    child_values["explicit_fields"] = set(child_eval.explicit_fields)
-                    children.append(FGDLPRecord(**child_values))
+            child_names = {
+                "dlp profile": ("rule",),
+                "dlp sensor": ("entries", "filter"),
+                "dlp dictionary": ("entries",),
+                "dlp filepattern": ("entries",),
+            }.get(path, ())
+            for child_name in child_names:
+                child_config = get_child_config(source.edit, child_name)
+                if child_config is not None:
+                    for edit in child_config.edits:
+                        child_path = f"{path} {child_name}"
+                        child_eval = evaluate_edit(child_path, edit)
+                        child_values = _record_fields(child_eval, edit.name, source.vdom)
+                        if child_path == "dlp filepattern entries" and "file_type" in child_values:
+                            child_values["file_type"] = [int(value) if value.isdecimal() else value for value in child_values["file_type"]]
+                        child_values["id"] = int(edit.name) if edit.name.isdigit() else None
+                        child_values["source_path"] = child_path
+                        child_values["values"] = dict(child_eval.values)
+                        child_values["explicit_fields"] = set(child_eval.explicit_fields)
+                        children.append(FGDLPRecord(**child_values))
             record_values = _record_fields(evaluation, source.edit.name, source.vdom)
             record_values["id"] = int(source.edit.name) if source.edit.name.isdigit() else None
             record_values["source_path"] = path

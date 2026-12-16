@@ -2,7 +2,7 @@
 
 import json
 
-from fwmigrate.extraction.sanitize import sanitize_source_attributes
+from fwmigrate.sanitization.secret_redaction import sanitize_source_attributes
 
 from .gaia import is_gaia_confd_initial, sanitize_gaia_confd_text
 

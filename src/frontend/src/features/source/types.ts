@@ -50,6 +50,14 @@ export type LifecycleCardData = {
   subtitle: string
   source_label: string
   snapshot_updated_at?: string
+  data_freshness?: 'fresh' | 'partial' | 'stale' | 'offline' | string
+  hardware_status?: string
+  firmware_status?: string
+  compatibility_status?: string
+  last_successful_update?: string | null
+  source_updates?: Record<string, { freshness: string; last_success_at: string | null }>
+  field_verification?: Record<string, string>
+  field_provenance?: Record<string, string | null>
   needs_live_refresh: boolean
   badge: LifecycleBadge
   rows: LifecycleRow[]
@@ -60,6 +68,8 @@ export type SourcePreviewData = {
   schema_version?: 2
   source_evidence?: import('../../storage/workspaceTypes').SourceEvidence
   source_digest?: string
+  evidence_id?: string | null
+  analysis_cached?: boolean
   vendor?: string
   summary?: Record<string, unknown>
   sections?: Record<string, unknown>
@@ -222,6 +232,15 @@ export type QuickAuditSummary = {
   info_count: number
 }
 
+export type OverviewAssessment = {
+  success: boolean
+  vendor: string
+  source_digest: string
+  evidence_id?: string | null
+  exposure: ExposureFinding[]
+  posture: PostureInfo
+}
+
 export type SecurityAuditResponse = {
   success?: boolean
   vendor: string
@@ -305,6 +324,8 @@ export type RouteLookupRequest = {
 export type RouteCandidate = {
   vdom?: string
   virtual_router?: string
+  routing_instance?: string
+  context?: string | null
   type: string
   route_name?: string
   destination: string
@@ -316,6 +337,10 @@ export type RouteCandidate = {
   priority?: number
   ad?: number
   metric?: number
+  preference?: number | null
+  next_hop_state?: string
+  effective_state?: string
+  source_path?: string | null
   comment?: string
 }
 
@@ -328,6 +353,9 @@ export type RouteLookupResponse = {
   candidates?: RouteCandidate[]
   active_policy_routes?: number
   virtual_routers?: string[]
+  selection_status?: string
+  routing_instance_filter?: string | null
+  warning?: string
   vdoms?: string[]
   error?: string
 }
@@ -394,6 +422,9 @@ export type ConfigDiffResponse = {
     total: number
   }
   domains: ConfigDiffDomain[]
+  mode?: string
+  warning?: string
+  truncated?: boolean
 }
 
 export type SslToIpsecPolicyRow = {

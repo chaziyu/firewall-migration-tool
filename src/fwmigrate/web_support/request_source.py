@@ -1,18 +1,44 @@
-"""Request-owned source evidence; no parsed configuration survives a request."""
-from dataclasses import dataclass
-import hashlib
-import json
-import os
-import re
+"""Flask-to-application adapter for request-owned source evidence."""
 
-from flask import current_app, has_app_context, request
-from fwmigrate.collection import CollectionStatus
-from fwmigrate.collection.snapshot import FORMAT, MAX_BYTES, parse_snapshot, sanitize_source, make_snapshot
+from __future__ import annotations
+
+import secrets
+from typing import Any
+
+from flask import current_app, has_app_context, has_request_context, request, session
+
+from fwmigrate.application.contracts import AnalysisResult, SourceInput
+from fwmigrate.application.dependencies import ApplicationDependencies, build_application_dependencies
+from fwmigrate.application.errors import SourceCacheExpired, SourceDecodeError, SourceLimitError
+from fwmigrate.application.migration.design import clone_analysis, require_complete_collection
+from fwmigrate.application.source.intake import (
+    SourceIntakeService,
+    compute_source_digest,  # noqa: F401
+    compute_source_digest_bytes,  # noqa: F401
+)
+from fwmigrate.collection import source_collectors
+from fwmigrate.collection.snapshot import MAX_BYTES
+from fwmigrate.conversion import migration_planners
+from fwmigrate.conversion.workflow_registry import migration_workflows
 from fwmigrate.source_reporting import source_reporters
-from .reporting import SourceSizeError, _decode_configuration, _timed
+from .reporting import ConfigurationDecodeError, SourceSizeError
 
-_DIGEST_RE = re.compile(r"^[0-9a-f]{64}$")
 _DEFAULT_MAX_BYTES = MAX_BYTES
+_SOURCE_SESSION_KEY = "_fwmigrate_source_session"
+
+SourceCacheExpiredError = SourceCacheExpired
+RequestSource = AnalysisResult
+
+
+def _source_session_id() -> str | None:
+    """Get or create the signed-cookie session identity used to scope cached sources."""
+    if not has_request_context():
+        return None
+    session_id = session.get(_SOURCE_SESSION_KEY)
+    if not isinstance(session_id, str) or not session_id:
+        session_id = secrets.token_urlsafe(32)
+        session[_SOURCE_SESSION_KEY] = session_id
+    return session_id
 
 
 def _max_source_bytes() -> int:
@@ -23,18 +49,58 @@ def _max_source_bytes() -> int:
     return MAX_BYTES
 
 
-class SourceCacheExpiredError(ValueError):
-    """Raised when a client-referenced source_digest is not present in server RAM caches."""
+def build_app_dependencies(*, collector_registry: Any = None, use_cache: bool = True) -> ApplicationDependencies:
+    """Reuse composition-root ApplicationDependencies with explicit request/app overrides."""
+    in_app = has_app_context()
+    base = current_app.extensions.get("application_dependencies") if in_app else None
+    active_collectors = collector_registry
+    if active_collectors is None and in_app:
+        active_collectors = current_app.config.get("SOURCE_COLLECTOR_REGISTRY")
+    if active_collectors is None:
+        active_collectors = base.source_collectors if base is not None else source_collectors
 
+    if use_cache and in_app:
+        analysis_cache = current_app.extensions.get("analysis_cache")
+        sealed_source_store = current_app.extensions.get("sealed_source_store")
+        source_session_store = current_app.extensions.get("source_session_store")
+        coordinator = current_app.extensions.get("source_session_coordinator")
+        if coordinator is not None and (
+            coordinator.analysis_cache is not analysis_cache
+            or coordinator.sealed_source_store is not sealed_source_store
+            or coordinator.source_session_store is not source_session_store
+        ):
+            coordinator = None
+    else:
+        analysis_cache = None
+        sealed_source_store = None
+        source_session_store = None
+        coordinator = None
 
-@dataclass(frozen=True)
-class RequestSource:
-    source_vendor: str
-    source_digest: str
-    analysis: object
-    source_name: str | None = None
-    collection_status: CollectionStatus | None = None
-    evidence: dict | None = None
+    if base is not None and use_cache and coordinator is base.session_coordinator:
+        return build_application_dependencies(
+            base=base,
+            source_collectors=active_collectors,
+            analysis_cache=analysis_cache,
+            sealed_source_store=sealed_source_store,
+            source_session_store=source_session_store,
+            session_coordinator=coordinator,
+            max_source_bytes=_max_source_bytes(),
+            use_cache=True,
+        )
+
+    return build_application_dependencies(
+        base=base,
+        source_reporters=source_reporters,
+        source_collectors=active_collectors,
+        migration_planners=migration_planners,
+        migration_workflows=migration_workflows,
+        analysis_cache=analysis_cache,
+        sealed_source_store=sealed_source_store,
+        source_session_store=source_session_store,
+        session_coordinator=coordinator,
+        max_source_bytes=_max_source_bytes(),
+        use_cache=use_cache,
+    )
 
 
 def _ensure_source_size(text: str) -> str:
@@ -44,138 +110,93 @@ def _ensure_source_size(text: str) -> str:
     return text
 
 
-def compute_source_digest(text: str, vendor: str, *, collection_snapshot: bool = False) -> str:
-    return _compute_source_digest_bytes(text.encode('utf-8'), vendor, collection_snapshot=collection_snapshot)
-
-
-def _compute_source_digest_bytes(raw_utf8: bytes, vendor: str, *, collection_snapshot: bool = False) -> str:
-    hasher = hashlib.sha256()
-    hasher.update(raw_utf8)
-    hasher.update(b'\0')
-    hasher.update(vendor.encode('utf-8'))
-    if collection_snapshot and vendor == 'cisco_asa':
-        hasher.update(b'\0collection-snapshot-v1')
-    return hasher.hexdigest()
-
-
-def cache_source_analysis(vendor: str, digest: str, analysis: object, text: str) -> None:
-    if not has_app_context() or vendor == "cisco_asa":
-        return
-    cache = current_app.extensions.get("analysis_cache")
-    sealed_store = current_app.extensions.get("sealed_source_store")
-    if cache is not None:
-        cache.put(vendor, digest, analysis)
-    if sealed_store is not None:
-        sealed_store.put_bytes(vendor, digest, text.encode("utf-8"))
-
-
-def _read_uploaded_source(uploaded) -> str:
+def _read_uploaded_bytes(uploaded: Any) -> bytes:
     limit = _max_source_bytes()
     raw = uploaded.read(limit + 1)
     if len(raw) > limit:
         raise SourceSizeError("Source configuration exceeds the size limit.")
-    return _decode_configuration(raw)
+    return raw
+
+
+def _read_uploaded_source(uploaded: Any) -> str:
+    raw = _read_uploaded_bytes(uploaded)
+    try:
+        from fwmigrate.application.source.intake import decode_configuration
+
+        return decode_configuration(raw)
+    except SourceDecodeError as exc:
+        raise ConfigurationDecodeError(str(exc)) from exc
+
+
+def cache_source_analysis(vendor: str, digest: str, analysis: object, text: str) -> None:
+    if not has_app_context():
+        return
+    deps = build_app_dependencies(use_cache=True)
+    SourceIntakeService(deps).cache_source_analysis(
+        vendor,
+        digest,
+        analysis,
+        text,
+        session_id=_source_session_id(),
+    )
 
 
 def analyze_request_source(payload, vendor, *, target=False, metrics=None, use_cache=False):
     if not isinstance(payload, dict):
-        raise ValueError('Source request must be an object')
-    evidence = payload.get('target_source' if target else 'source')
-    uploaded = request.files.get('target_file' if target else 'file')
-    if isinstance(evidence, str):
-        try: evidence = json.loads(evidence)
-        except json.JSONDecodeError as exc: raise ValueError('Invalid source evidence') from exc
-    status = None
-    name = None
-    asa_snapshot = False
-    if evidence is not None:
-        if not isinstance(evidence, dict):
-            raise ValueError('Source evidence must be an object')
-        if evidence.get('format'):
-            raw_snapshot = json.dumps(evidence).encode('utf-8')
-            if len(raw_snapshot) > MAX_BYTES:
-                raise SourceSizeError('Snapshot exceeds the size limit')
-            collected = _timed(metrics, 'snapshot validation and sanitization', lambda: parse_snapshot(raw_snapshot))
-            del raw_snapshot
-            if collected.vendor_id != vendor:
-                raise ValueError('Snapshot vendor does not match the requested vendor')
-            asa_snapshot = vendor == 'cisco_asa'
-            text, name, status = collected.source_text, collected.source_name, collected.status
-            evidence = make_snapshot(collected)
-        else:
-            if evidence.get('vendor') != vendor or not isinstance(evidence.get('source_text'), str):
-                raise ValueError('Vendor-native source evidence is required')
-            name = evidence.get('source_name')
-            if name is not None and (not isinstance(name, str) or len(name) > 255):
-                raise ValueError('Source name must be a string of at most 255 characters')
-            text = _timed(metrics, 'source sanitization', lambda: sanitize_source(vendor, _ensure_source_size(evidence['source_text'])))
-            evidence = {'vendor': vendor, 'source_text': text, 'source_name': name}
-    elif uploaded and uploaded.filename:
-        text = _timed(metrics, 'source decode and sanitization', lambda: sanitize_source(vendor, _read_uploaded_source(uploaded)))
-        name = os.path.basename(uploaded.filename)
-        evidence = {'vendor': vendor, 'source_text': text, 'source_name': name}
-    else:
-        digest_arg = payload.get('target_source_digest' if target else 'source_digest')
-        if digest_arg is not None:
-            if not isinstance(digest_arg, str) or not _DIGEST_RE.fullmatch(digest_arg.strip()):
-                raise ValueError('Invalid source digest')
-            digest = digest_arg.strip()
-            name = payload.get('target_source_name' if target else 'source_name')
-            if name is not None and (not isinstance(name, str) or len(name) > 255):
-                raise ValueError('Source name must be a string of at most 255 characters')
-            options = {'metrics': metrics} if metrics is not None else {}
-            cache = current_app.extensions.get('analysis_cache') if has_app_context() else None
-            sealed_store = current_app.extensions.get('sealed_source_store') if has_app_context() else None
-            analysis = cache.get(vendor, digest) if cache is not None else None
-            if analysis is not None:
-                if metrics is not None:
-                    metrics.set_metadata('cache_hit', True)
-                return RequestSource(vendor, digest, analysis, name, None, None)
-            if metrics is not None:
-                metrics.set_metadata('cache_hit', False)
-            sealed_text = sealed_store.get_text(vendor, digest) if sealed_store is not None else None
-            if sealed_text is None:
-                raise SourceCacheExpiredError('Cached source expired; please re-send configuration.')
-            analysis = _timed(metrics, 'source analysis', lambda: source_reporters.get(vendor).analyze_source(sealed_text, **options))
-            if cache is not None:
-                cache.put(vendor, digest, analysis)
-            return RequestSource(vendor, digest, analysis, name, None, {'vendor': vendor, 'source_text': sealed_text, 'source_name': name})
-        raise ValueError('A vendor-native source file or snapshot is required')
-    text_bytes = text.encode('utf-8')
-    digest = _compute_source_digest_bytes(text_bytes, vendor, collection_snapshot=asa_snapshot)
-    if metrics is not None:
-        metrics.set_metadata('input_bytes', len(text_bytes))
-    options = {'metrics': metrics} if metrics is not None else {}
-    cache = current_app.extensions.get('analysis_cache') if (use_cache and has_app_context() and not asa_snapshot) else None
-    sealed_store = current_app.extensions.get('sealed_source_store') if (use_cache and has_app_context() and not asa_snapshot) else None
-    if sealed_store is not None:
-        sealed_store.put_bytes(vendor, digest, text_bytes)
-    if cache is not None:
-        loaded = False
+        raise ValueError("Source request must be an object")
+    evidence = payload.get("target_source" if target else "source")
+    uploaded = request.files.get("target_file" if target else "file")
+    raw_bytes = None
+    filename = None
+    if evidence is None and uploaded and uploaded.filename:
+        raw_bytes = _read_uploaded_bytes(uploaded)
+        filename = uploaded.filename
 
-        def load_analysis():
-            nonlocal loaded
-            loaded = True
-            return _timed(metrics, 'source analysis', lambda: source_reporters.get(vendor).analyze_source(text, **options))
-
-        analysis = cache.get_or_load(vendor, digest, load_analysis)
-        if metrics is not None:
-            metrics.set_metadata('cache_hit', not loaded)
-    else:
-        analysis = _timed(metrics, 'source analysis', lambda: source_reporters.get(vendor).analyze_source(text, **options))
-    return RequestSource(vendor, digest, analysis, name, status, evidence)
+    deps = build_app_dependencies(use_cache=True)
+    source_input = SourceInput(
+        vendor=vendor,
+        evidence=evidence,
+        raw_bytes=raw_bytes,
+        filename=filename,
+        source_digest=payload.get("target_source_digest" if target else "source_digest"),
+        source_name=payload.get("target_source_name" if target else "source_name"),
+        session_id=_source_session_id(),
+        use_cache=use_cache,
+        max_bytes=_max_source_bytes(),
+        evidence_id=payload.get("target_evidence_id" if target else "evidence_id"),
+    )
+    try:
+        return SourceIntakeService(deps).analyze(source_input, metrics=metrics)
+    except SourceLimitError as exc:
+        raise SourceSizeError(str(exc)) from exc
+    except SourceDecodeError as exc:
+        raise ConfigurationDecodeError(str(exc)) from exc
 
 
 def _clone_preview(entry):
-    return entry.analysis
+    """Give pair-specific transforms their own mutable view of cached analysis."""
+    return clone_analysis(entry)
 
 
 def _require_complete_collection(entry):
-    if getattr(entry, 'collection_status', None) is not None and entry.collection_status != CollectionStatus.SUCCESS:
-        raise ValueError('Migration requires a complete live collection; this source is PARTIAL or FAILED.')
-    evidence = getattr(entry, 'evidence', None)
-    if isinstance(evidence, dict) and evidence.get('format') == FORMAT and any(
-        not part.get('complete') or part.get('status') not in {'SUCCESS', 'SUCCESS_WITH_DATA', 'SUCCESS_EMPTY', 'EMPTY'}
-        for part in evidence.get('parts', ())
-    ):
-        raise ValueError('Migration requires a complete live collection; one or more collection parts are incomplete.')
+    require_complete_collection(entry)
+
+
+def resolve_entry_source_text(entry: AnalysisResult) -> str:
+    """Return source_text from an AnalysisResult or its authorized sealed store entry."""
+    evidence = getattr(entry, "evidence", None)
+    if isinstance(evidence, dict):
+        source_text = evidence.get("source_text")
+        if isinstance(source_text, str):
+            return source_text
+        if evidence.get("format"):
+            from fwmigrate.collection.snapshot import parse_snapshot
+            import json
+
+            return parse_snapshot(json.dumps(evidence).encode("utf-8")).source_text
+    if has_app_context():
+        deps = build_app_dependencies(use_cache=True)
+        text = SourceIntakeService(deps).resolve_source_text(entry, session_id=_source_session_id())
+        if text is not None:
+            return text
+    raise ValueError("Source configuration text is unavailable")

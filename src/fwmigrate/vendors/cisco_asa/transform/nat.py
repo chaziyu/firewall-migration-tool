@@ -220,8 +220,8 @@ def transform_nat(config: Any, relationships: Any) -> ASANATTransformResult:
         if object_static or destination_static:
             mapped_ref = (rel.mapped_source if object_static else rel.mapped_destination) if rel else None
             real_ref = rel.owning_object if object_static and rel else rel.real_destination if rel else None
-            mapped = getattr(mapped_ref, "value", None) or (rule.mapped_source if object_static else rule.mapped_destination)
-            real = (getattr(real_ref, "value", None) or rule.real_source) if object_static else (getattr(real_ref, "value", None) or rule.real_destination)
+            mapped = getattr(mapped_ref, "value", None) or getattr(mapped_ref, "ip_address", None) or (rule.mapped_source if object_static else rule.mapped_destination)
+            real = (getattr(real_ref, "value", None) or getattr(real_ref, "ip_address", None) or rule.real_source) if object_static else (getattr(real_ref, "value", None) or getattr(real_ref, "ip_address", None) or rule.real_destination)
             mapped_service, real_service, service_issue = derive_twice_nat_service_semantics(rule)
             vip_issues = [issue.reason for issue in (rel.issues if rel else ())]
             if service_issue:

@@ -9,7 +9,8 @@ from .source_model import (
     pan_scope_identity,
 )
 from .xml_loader import load_pan_source
-from .relationships import build_interface_topology, build_policy_order, build_reference_index, build_scope_hierarchy
+from .relationships import build_policy_order, build_reference_index, build_scope_hierarchy
+from .relationships.topology import build_topology_relationships
 from .relationships.topology import PANRelationshipIssue
 from .relationships.references import resolve_references
 from .transform.nat import transform_nat
@@ -77,7 +78,7 @@ def build_derived_views(config: PANOSConfig) -> PANOSDerivedViews:
     hierarchy = build_scope_hierarchy(config.scopes)
     index = build_reference_index(config)
     resolutions, shadowing = resolve_references(config, index)
-    topology = build_interface_topology(config)
+    topology, topology_relationships = build_topology_relationships(config, index)
     policy_order = build_policy_order(config, hierarchy)
     scopes = {pan_scope_identity(scope): scope for scope in config.scopes}
     relationship_issues = [PANRelationshipIssue("scope", message) for message in hierarchy.issues]
@@ -99,6 +100,7 @@ def build_derived_views(config: PANOSConfig) -> PANOSDerivedViews:
         reference_resolutions=resolutions,
         shadowing=shadowing,
         interface_topology=topology,
+        topology_relationships=topology_relationships,
         static_routes=static_routes,
         policy_order=policy_order,
         nat=transform_nat(config.nat_rules),

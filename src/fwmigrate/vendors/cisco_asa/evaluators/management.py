@@ -7,7 +7,7 @@ import re
 from fwmigrate.vendors.cisco_asa.acl_parser import parse_endpoint
 from fwmigrate.vendors.cisco_asa.model.management import CiscoConnectionControl, CiscoDNSServerGroup, CiscoEnableCredential, CiscoICMPManagementRule, CiscoLoggingSetting, CiscoManagementAccessRule, CiscoManagementSetting, CiscoNTPServer, CiscoSNMPSetting
 from fwmigrate.vendors.cisco_asa.net_utils import normalize_ipv4_network
-from fwmigrate.extraction.sanitize import sanitize_raw_text
+from fwmigrate.sanitization.secret_redaction import sanitize_raw_text
 from . import _mark_explicit
 
 
@@ -200,8 +200,12 @@ class ManagementEvaluator:
                     valid = False
                 reason = "Invalid management source IPv6 prefix"
             else:
+                source_ip = item.source or ""
+                alias = self._resolve_declared_name_alias(source_ip, line_number)
+                if alias is not None and alias.address_family == "ipv4":
+                    source_ip = alias.ip_address
                 valid = len(parts) >= 4 and normalize_ipv4_network(
-                    item.source or "", item.mask_or_prefix or ""
+                    source_ip, item.mask_or_prefix or ""
                 ) is not None
                 reason = "Invalid management source IPv4 address/netmask"
             if not valid:

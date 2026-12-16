@@ -1,20 +1,20 @@
-import { postBlob, postJson } from '../../../api/client'
+import { postMigrationBlob, postMigrationJson } from '../../../api/client'
 import type { SourceEvidence } from '../../../storage/workspaceTypes'
 import type { FortiGateArtifact, FortiGateDraft, FortiGateOptions, FortiGateReview } from './types'
 
 const prefix = '/api/migration/palo_alto_to_fortigate'
 export const prepare = (source: SourceEvidence, options: Partial<FortiGateOptions>, targetSource?: SourceEvidence | null) =>
-  postJson<FortiGateReview>(`${prefix}/design/prepare`, { source, options, ...(targetSource ? { target_source: targetSource } : {}) })
+  postMigrationJson<FortiGateReview>(`${prefix}/design/prepare`, source, { options }, { targetSource })
 export const approve = (source: SourceEvidence, options: FortiGateOptions, targetSource: SourceEvidence | null, draft: FortiGateDraft, selected: string[]) =>
-  postJson<{ approval: Record<string, unknown> }>(`${prefix}/design/approve`, { source, options, ...(targetSource ? { target_source: targetSource } : {}), draft, selected_items: selected })
+  postMigrationJson<{ approval: Record<string, unknown> }>(`${prefix}/design/approve`, source, { options, draft, selected_items: selected }, { targetSource })
 export const build = (source: SourceEvidence, options: FortiGateOptions, targetSource: SourceEvidence | null, approval: Record<string, unknown>) =>
-  postJson<{ artifact: FortiGateArtifact }>(`${prefix}/build`, { source, options, ...(targetSource ? { target_source: targetSource } : {}), approval })
+  postMigrationJson<{ artifact: FortiGateArtifact }>(`${prefix}/build`, source, { options, approval }, { targetSource })
 export const download = (source: SourceEvidence, artifact: FortiGateArtifact, kind: 'commands' | 'bundle') =>
-  postBlob(`${prefix}/${kind}`, { source, artifact })
+  postMigrationBlob(`${prefix}/${kind}`, source, { artifact })
 export const exportDecisions = (source: SourceEvidence, options: FortiGateOptions, targetSource?: SourceEvidence | null) =>
-  postJson<{ document: Record<string, unknown> }>(`${prefix}/decisions/export`, { source, options, ...(targetSource ? { target_source: targetSource } : {}) })
+  postMigrationJson<{ document: Record<string, unknown> }>(`${prefix}/decisions/export`, source, { options }, { targetSource })
 export const importDecisions = (source: SourceEvidence, document: unknown) =>
-  postJson<{ options: FortiGateOptions }>(`${prefix}/decisions/import`, { source, document })
+  postMigrationJson<{ options: FortiGateOptions }>(`${prefix}/decisions/import`, source, { document })
 
 export function approvalSelection(rows: FortiGateDraft['configuration'], selected: string[]) {
   const byKey = new Map(rows.map((row) => [row.key, row]))

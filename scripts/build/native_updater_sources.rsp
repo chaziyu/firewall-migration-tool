@@ -1,0 +1,4 @@
+"scripts/native_launcher/update_helper.cpp"
+"scripts/native_launcher/updater/transaction.cpp"
+"scripts/native_launcher/updater/rollback.cpp"
+"scripts/native_launcher/updater/updater_window.cpp"

@@ -6,12 +6,13 @@ from itertools import chain
 from pathlib import Path
 import json
 from typing import Any, Iterator
-from fwmigrate.extraction.sanitize import sanitize_source_attributes
+from fwmigrate.sanitization.secret_redaction import sanitize_source_attributes
 
-from ....source_reporting.excel_lifecycle import new_report_workbook, report_workbook, save_report_workbook
-from ....source_reporting.options import ExcelExportProfile
-from ....source_reporting.excel_style import append_report_row, excel_safe_value, finish_report_workbook, write_report_summary
-from ....source_reporting.collection_excel import collection_summary, write_collection_evidence
+from fwmigrate.source_reporting.excel_lifecycle import new_report_workbook, report_workbook, save_report_workbook
+from fwmigrate.source_reporting.options import ExcelExportProfile
+from fwmigrate.source_reporting.excel_style import append_report_row, excel_safe_value, finish_report_workbook, write_report_summary
+from fwmigrate.source_reporting.collection_excel import collection_summary, write_collection_evidence
+from ..fmc.resolution.report_views import build_fmc_resolved_views
 from .excel_schema import SHEET_HEADERS, SHEET_ORDER
 
 
@@ -339,11 +340,15 @@ def export_ftd_excel(
         scopes = sorted({f"{key}: {item.source_attributes[key]}" for item in inventory_items
                          for key in ("domain_id", "device_id", "parent_policy_id", "policy_id")
                          if item.source_attributes.get(key) is not None})
+        resolved_views = build_fmc_resolved_views(result) if config.source_plane == "fmc-rest-bundle" else {}
+        dims = resolved_views.get("completeness_dimensions", {})
+        acct = resolved_views.get("extraction_accounting", {})
         write_report_summary(
             workbook["Summary"], title="Cisco FTD Configuration Report", profile=profile.value.upper(),
             metadata=(("Hostname", None),
                       ("Serial Number", getattr(config, "serial_number", None)),
-                      ("FTD Version", config.version),
+                      ("FTD Version", resolved_views.get("fmc_version") or config.version),
+                      ("Domain", resolved_views.get("domain_name")),
                       ("Scopes", "\n".join(scopes) or None), ("Source File", source_name),
                       ("Input Source", config.input_source_type), ("Source Plane", config.source_plane)),
             validation=(("Errors", sum(issue.severity == "error" for issue in result.validation.issues)),
@@ -359,6 +364,13 @@ def export_ftd_excel(
                       ("Incomplete Collection Parts", sum(not part.complete for part in config.collection_metadata.parts)
                        if collection_provided else None),
                       ("Unsupported Source Evidence", len(config.unsupported_evidence)),
+                      *((("Extraction Completeness", dims.get("extraction_completeness"), "Completeness Dimensions"),
+                         ("Device Applicability", dims.get("device_applicability"), "Completeness Dimensions"),
+                         ("Configuration State", dims.get("configuration_state"), "Completeness Dimensions"),
+                         ("Source Records", acct.get("source_count"), "Extraction Accounting"),
+                         ("Extracted Records", acct.get("extracted_count"), "Extraction Accounting"),
+                         ("Unsupported Records", acct.get("unsupported_count"), "Extraction Accounting"))
+                        if dims else ()),
                       *((f"Coverage: {status}", count, "Semantic Completeness") for status, count in Counter(
                           status for family, status in getattr(derived, "source_plane_completeness", {}).items()
                           if not family.startswith("collection:")).items()),

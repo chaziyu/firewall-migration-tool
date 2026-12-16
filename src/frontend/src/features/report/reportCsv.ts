@@ -18,7 +18,13 @@ export function writeCsvRows(
   if (typeof document === 'undefined' || typeof Blob === 'undefined') return
   const lines = [columns.map((c) => csvEscape(headerLookup(c))).join(',')]
   for (const r of rows) {
-    lines.push(columns.map((c) => csvEscape(r[c])).join(','))
+    lines.push(columns.map((c) => {
+      const value = r[c]
+      if (c.startsWith('topology_') && value != null && typeof value === 'object') {
+        return csvEscape(JSON.stringify(value))
+      }
+      return csvEscape(value)
+    }).join(','))
   }
   const blob = new Blob([lines.join('\r\n')], { type: 'text/csv;charset=utf-8;' })
   const url = URL.createObjectURL(blob)

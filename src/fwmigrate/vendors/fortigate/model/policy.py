@@ -44,6 +44,9 @@ class FGPolicy(BaseModel):
     # Identity / authentication
     groups: list[str] | None = None
     users: list[str] | None = None
+    fsso: str | None = None
+    fsso_agent_for_ntlm: str | None = None
+    fsso_groups: list[str] | None = None
 
     # Action
     action: str | None = None
@@ -98,11 +101,15 @@ class FGPolicy(BaseModel):
     casb_profile: str | None = None
     icap_profile: str | None = None
     virtual_patch_profile: str | None = None
+    spamfilter_profile: str | None = None
+    scan_botnet_connections: str | None = None
 
     # State / metadata
     status: str | None = None
     logtraffic: str | None = None
     comments: str | None = None
+    label: str | None = None
+    global_label: str | None = None
 
     raw_extra: dict[str, Any] = Field(default_factory=dict)
     explicit_fields: set[str] = Field(default_factory=set)

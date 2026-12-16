@@ -2,10 +2,7 @@
 ; Builds a per-user (or optional all-users) Windows installer from the PyInstaller --onedir output.
 
 #ifndef AppVersion
-  #define AppVersion "0.0.12"
-#endif
-#ifndef FastCompression
-  #define FastCompression "0"
+  #error AppVersion must be supplied by the desktop build
 #endif
 #ifndef StageDir
   #define StageDir "..\..\installer\dist\FirewallMigrationTool"
@@ -13,19 +10,46 @@
 #ifndef OutputDirPath
   #define OutputDirPath "..\..\installer"
 #endif
+#ifndef AcceptanceBuild
+  #define AcceptanceBuild "0"
+#endif
+#ifndef AppId
+#if Str(AcceptanceBuild) == "1"
+  #define AppId "{{2D73103D-8AB9-4D7A-95E4-2FE3C069A8F1}"
+#else
+  #define AppId "{{8F6A2E54-9C1D-4E7A-B3C2-5A4D7E9F1B02}"
+#endif
+#endif
+#ifndef AppDisplayName
+#if Str(AcceptanceBuild) == "1"
+  #define AppDisplayName "Firewall Migration Tool Acceptance"
+#else
+  #define AppDisplayName "Firewall Migration Tool"
+#endif
+#endif
 
-#define AppName "Firewall Migration Tool"
+#if Str(AcceptanceBuild) == "1"
+  #define AppInstallDir "{localappdata}\Programs\Firewall Migration Tool Acceptance"
+#else
+  #define AppInstallDir "{autopf}\" + AppDisplayName
+#endif
+
+#define AppName AppDisplayName
 #define AppPublisher "Firewall Migration Tool"
 #define AppExeName "FirewallMigrationTool.exe"
 
 [Setup]
 ; Stable GUID so newer installers upgrade the existing installation in-place.
-AppId={{8F6A2E54-9C1D-4E7A-B3C2-5A4D7E9F1B02}
+AppId={#AppId}
 AppName={#AppName}
 AppVersion={#AppVersion}
+VersionInfoVersion={#AppVersion}.0
+VersionInfoProductVersion={#AppVersion}.0
+VersionInfoTextVersion={#AppVersion}
+VersionInfoProductTextVersion={#AppVersion}
 AppVerName={#AppName} {#AppVersion}
 AppPublisher={#AppPublisher}
-DefaultDirName={autopf}\{#AppName}
+DefaultDirName={#AppInstallDir}
 DefaultGroupName={#AppName}
 AllowNoIcons=yes
 DisableProgramGroupPage=yes
@@ -33,20 +57,19 @@ DisableProgramGroupPage=yes
 ; while still offering an "All users" choice when elevated.
 PrivilegesRequired=lowest
 PrivilegesRequiredOverridesAllowed=dialog
-CloseApplications=force
+CloseApplications=yes
 CloseApplicationsFilter={#AppExeName},fwmigrate-server.exe
 RestartApplications=no
 OutputDir={#OutputDirPath}
+#if Str(AcceptanceBuild) == "1"
+OutputBaseFilename=FirewallMigrationTool-Acceptance-Setup-{#AppVersion}
+#else
 OutputBaseFilename=FirewallMigrationTool-Setup-{#AppVersion}
+#endif
 SetupIconFile=..\..\scripts\assets\app.ico
 UninstallDisplayIcon={app}\{#AppExeName}
-#if Str(FastCompression) == "1"
 Compression=lzma2/fast
 SolidCompression=no
-#else
-Compression=lzma2/ultra64
-SolidCompression=yes
-#endif
 WizardStyle=modern
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
@@ -55,7 +78,9 @@ ArchitecturesInstallIn64BitMode=x64compatible
 Name: "english"; MessagesFile: "compiler:Default.isl"
 
 [Tasks]
+#if Str(AcceptanceBuild) != "1"
 Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"; Flags: unchecked
+#endif
 
 [InstallDelete]
 ; Remove stale bundle directories before installing an updated version.
@@ -67,12 +92,16 @@ Type: filesandordirs; Name: "{app}\frontend_dist"
 Source: "{#StageDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
 
 [Icons]
+#if Str(AcceptanceBuild) != "1"
 Name: "{group}\{#AppName}"; Filename: "{app}\{#AppExeName}"
 Name: "{group}\Uninstall {#AppName}"; Filename: "{uninstallexe}"
 Name: "{autodesktop}\{#AppName}"; Filename: "{app}\{#AppExeName}"; Tasks: desktopicon
+#endif
 
 [Run]
+#if Str(AcceptanceBuild) != "1"
 Filename: "{app}\{#AppExeName}"; Description: "{cm:LaunchProgram,{#StringChange(AppName, '&', '&&')}}"; Flags: nowait postinstall skipifsilent
+#endif
 
 [Code]
 const

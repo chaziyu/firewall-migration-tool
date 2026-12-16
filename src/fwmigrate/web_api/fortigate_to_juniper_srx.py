@@ -2,15 +2,17 @@
 
 from functools import lru_cache
 import io
-import json
 import zipfile
 
 from flask import Response, jsonify, request, send_file
 
 from fwmigrate.source_reporting import source_reporters
-from fwmigrate.collection.snapshot import parse_snapshot
-from fwmigrate.web_support.artifact_signing import verify_envelope
-from fwmigrate.web_support.request_source import analyze_request_source, _require_complete_collection
+from fwmigrate.application.migration.artifact_integrity import verify_envelope
+from fwmigrate.web_support.request_source import (
+    _require_complete_collection,
+    analyze_request_source,
+    resolve_entry_source_text,
+)
 
 
 @lru_cache(maxsize=1)
@@ -24,14 +26,15 @@ def register_fortigate_to_juniper_srx_routes(app):
     prefix = "/api/migration/fortigate_to_juniper_srx"
 
     def target_source(payload):
-        if payload.get("target_source") is None and not request.files.get("target_file"):
+        if (
+            payload.get("target_source") is None
+            and payload.get("target_source_digest") is None
+            and not request.files.get("target_file")
+        ):
             return None, None, None
-        entry = analyze_request_source(payload, "juniper_srx", target=True)
+        entry = analyze_request_source(payload, "juniper_srx", target=True, use_cache=True)
         _require_complete_collection(entry)
-        target_text = entry.evidence.get("source_text") if isinstance(entry.evidence, dict) else None
-        if not isinstance(target_text, str):
-            snapshot = parse_snapshot(json.dumps(entry.evidence).encode("utf-8"))
-            target_text = snapshot.source_text
+        target_text = resolve_entry_source_text(entry)
         metadata = payload.get("target_metadata")
         return entry.analysis, target_text, metadata
 
@@ -59,7 +62,7 @@ def register_fortigate_to_juniper_srx_routes(app):
                         headers={"Content-Disposition": 'attachment; filename="juniper_config.set"'},
                     )
 
-                entry = analyze_request_source(payload, "fortigate")
+                entry = analyze_request_source(payload, "fortigate", use_cache=True)
                 _require_complete_collection(entry)
                 if entry.source_digest != artifact["report"]["source_digest"]:
                     raise ValueError("Bundle source differs from the approved artifact")
@@ -80,7 +83,7 @@ def register_fortigate_to_juniper_srx_routes(app):
                     download_name="migration_fortigate_to_juniper_srx.zip",
                 )
 
-            entry = analyze_request_source(payload, "fortigate")
+            entry = analyze_request_source(payload, "fortigate", use_cache=True)
             _require_complete_collection(entry)
             if action == "decisions/import":
                 return jsonify({

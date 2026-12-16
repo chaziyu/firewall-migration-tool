@@ -1,22 +1,27 @@
 import { useMemo, useState, type FormEvent } from 'react'
 import { DataTable, type DataTableColumn } from '../../components/common/DataTable'
+import { KeyValueGrid } from '../../components/common/KeyValueGrid'
 import { ToolRunnerTemplate } from '../../components/templates'
 import type { SourceEvidence } from '../../storage/workspaceTypes'
 import { runRouteLookup } from '../source/sourceApi'
 import type { RouteLookupResponse } from '../source/types'
-import type { ReportRow } from './reportPresentation'
+import type { ReportRow } from './reportFormatting'
 import { extractSimulatorOptions } from './simulatorOptions'
 
 export function RouteLookupPanel({
   vendor,
   sourceEvidence,
   sections,
+  onClose,
 }: {
   vendor: string
   sourceEvidence: SourceEvidence
   sections: ReportRow
+  onClose?: () => void
 }) {
   const isFortiGate = vendor === 'fortigate'
+  const isCiscoAsa = vendor === 'cisco_asa'
+  const isJuniper = vendor === 'juniper_srx'
   const options = useMemo(() => extractSimulatorOptions(sections), [sections])
 
   const [destIp, setDestIp] = useState('')
@@ -28,12 +33,14 @@ export function RouteLookupPanel({
 
   async function handleSubmit(event: FormEvent) {
     event.preventDefault()
+    if (loading) return
     setLoading(true)
+    setResult(null)
     setError(null)
     try {
       const res = await runRouteLookup(vendor, sourceEvidence, {
         dest_ip: destIp.trim(),
-        ...(isFortiGate ? { vdom: vdom || undefined } : { virtual_router: virtualRouter }),
+        ...(isFortiGate ? { vdom: vdom || undefined } : isJuniper ? {} : { virtual_router: virtualRouter }),
       })
       if (!res.valid) {
         setError(res.error || 'Invalid destination IP address.')
@@ -75,7 +82,7 @@ export function RouteLookupPanel({
           </label>
         )}
 
-        {!isFortiGate && (
+        {!isFortiGate && !isJuniper && !isCiscoAsa && (
           <label className="fw-sim-field">
             <span>Virtual / Logical Router</span>
             <select value={virtualRouter} onChange={(e) => setVirtualRouter(e.target.value)}>
@@ -96,6 +103,42 @@ export function RouteLookupPanel({
 
   const resultPanel = result && result.valid ? (
     <div className="fw-sim-result" aria-label="Route lookup result">
+      {isJuniper ? (
+        <>
+          <div className="fw-sim-note-warn" role="status">{result.warning}</div>
+          <div className="fw-sim-verdict-row">
+            <div>
+              <div className="fw-sim-verdict-label">Configured static route candidates for <span className="fw-mono">{result.dest_ip}</span></div>
+              <div className="fw-sim-verdict-reason">
+                {candidates.length
+                  ? `${candidates.length} configured route candidate(s) match this destination. Junos forwarding selection is not determined from configuration alone.`
+                  : 'No matching configured static route was found in the modeled source. This does not prove that no operational route exists.'}
+              </div>
+            </div>
+            <span className="fw-badge fw-badge-warn">Configuration only</span>
+          </div>
+          {candidates.length > 0 && (
+            <DataTable
+              rows={candidates}
+              columns={[
+                { key: 'routing_instance', label: 'Routing Instance', widthPx: 130, mono: true, cellText: (cand) => String(cand.routing_instance ?? '-') },
+                { key: 'destination', label: 'Configured Destination', widthPx: 145, mono: true, cellText: (cand) => cand.destination },
+                { key: 'prefix_len', label: 'Prefix', widthPx: 60, widthKind: 'short', mono: true, cellText: (cand) => `/${cand.prefix_len}` },
+                { key: 'next_hop', label: 'Configured Next Hop / Table', widthPx: 150, mono: true, cellText: (cand) => String(cand.next_hop ?? '-') },
+                { key: 'preference', label: 'Preference', widthPx: 85, widthKind: 'short', mono: true, cellText: (cand) => String(cand.preference ?? 'unspecified') },
+                { key: 'metric', label: 'Metric', widthPx: 70, widthKind: 'short', mono: true, cellText: (cand) => String(cand.metric ?? 'unspecified') },
+                { key: 'effective_state', label: 'Source State', widthPx: 95, widthKind: 'short', cellText: (cand) => String(cand.effective_state ?? 'CONFIGURED') },
+                { key: 'context', label: 'Context', widthPx: 110, mono: true, cellText: (cand) => String(cand.context ?? 'root') },
+              ] satisfies DataTableColumn<(typeof candidates)[number]>[]}
+              rowKey={(cand, idx) => `${cand.routing_instance}-${cand.destination}-${idx}`}
+              ariaLabel="Configured Junos route candidates"
+              wrapClassName="report-table-wrap"
+              tableClassName="report-table fw-table"
+            />
+          )}
+        </>
+      ) : (
+        <>
       {(result.active_policy_routes ?? 0) > 0 && (
         <div className="fw-sim-note-warn" role="status">
           Note: {result.active_policy_routes} active Policy Route(s) exist and are evaluated before static/connected routes on FortiGate.
@@ -104,11 +147,11 @@ export function RouteLookupPanel({
 
       <div className="fw-sim-verdict-row">
         <div>
-          <div className="fw-sim-verdict-label">Winning Route for <span className="fw-mono">{result.dest_ip}</span></div>
+          <div className="fw-sim-verdict-label">Best matching configured route for <span className="fw-mono">{result.dest_ip}</span></div>
           <div className="fw-sim-verdict-reason">
             {winner
               ? `${winner.type} route ${winner.destination} via ${winner.interface} (${winner.gateway ?? winner.next_hop ?? '-'})`
-              : 'No matching connected or static route found (packet would be dropped).'}
+              : 'No matching connected or static route found in the modeled configuration. Live forwarding is not determined.'}
           </div>
         </div>
         <span className={`fw-badge fw-badge-${winner ? (winner.type === 'Blackhole' ? 'deny' : 'allow') : 'deny'}`}>
@@ -117,28 +160,22 @@ export function RouteLookupPanel({
       </div>
 
       {winner && (
-        <dl className="fw-sim-kv">
-          {winner.virtual_router && (
-            <div className="fw-sim-kv-item"><dt>Router</dt><dd className="fw-mono">{winner.virtual_router}</dd></div>
-          )}
-          {winner.vdom && (
-            <div className="fw-sim-kv-item"><dt>VDOM</dt><dd className="fw-mono">{winner.vdom}</dd></div>
-          )}
-          <div className="fw-sim-kv-item"><dt>Destination</dt><dd className="fw-mono">{winner.destination}</dd></div>
-          <div className="fw-sim-kv-item"><dt>Interface</dt><dd className="fw-mono">{winner.interface}</dd></div>
-          <div className="fw-sim-kv-item"><dt>Next Hop / Gateway</dt><dd className="fw-mono">{winner.gateway ?? winner.next_hop ?? '-'}</dd></div>
-          <div className="fw-sim-kv-item">
-            <dt>{isFortiGate ? 'Distance / Priority' : 'AD / Metric'}</dt>
-            <dd className="fw-mono">{isFortiGate ? `${winner.distance ?? 0} / ${winner.priority ?? 0}` : `${winner.ad ?? 0} / ${winner.metric ?? 0}`}</dd>
-          </div>
-        </dl>
+        <KeyValueGrid bordered items={[
+          ...(winner.virtual_router ? [{ label: 'Router', value: winner.virtual_router, mono: true }] : []),
+          ...(winner.vdom ? [{ label: 'VDOM', value: winner.vdom, mono: true }] : []),
+          { label: 'Destination', value: winner.destination, mono: true },
+          { label: 'Interface', value: winner.interface, mono: true },
+          { label: 'Next Hop / Gateway', value: winner.gateway ?? winner.next_hop ?? '-', mono: true },
+          { label: isFortiGate ? 'Distance / Priority' : 'AD / Metric', value: isFortiGate ? `${winner.distance ?? 0} / ${winner.priority ?? 0}` : `${winner.ad ?? 0} / ${winner.metric ?? 0}` },
+        ]} />
       )}
 
+      {candidates.length > 0 && <h3 className="fw-route-candidates-title">Matching route candidates</h3>}
       {candidates.length > 0 && (
         <DataTable
           rows={candidates}
           columns={[
-            { key: 'vdom', label: isFortiGate ? 'VDOM' : 'Router', widthPx: 90, widthKind: 'short', mono: true, cellText: (cand) => String(cand.vdom ?? cand.virtual_router ?? '-') },
+            { key: 'vdom', label: isFortiGate ? 'VDOM' : isCiscoAsa ? 'Context' : 'Router', widthPx: 90, widthKind: 'short', mono: true, cellText: (cand) => String(cand.vdom ?? cand.context ?? cand.virtual_router ?? '-') },
             { key: 'type', label: 'Type', widthPx: 72, widthKind: 'short', cellText: (cand) => cand.type },
             { key: 'destination', label: 'Destination', widthPx: 130, mono: true, cellText: (cand) => cand.destination },
             { key: 'prefix_len', label: 'Prefix', widthPx: 60, widthKind: 'short', mono: true, cellText: (cand) => `/${cand.prefix_len}` },
@@ -147,21 +184,25 @@ export function RouteLookupPanel({
             { key: 'metric', label: isFortiGate ? 'Dist / Prio' : 'AD / Metric', widthPx: 90, widthKind: 'short', mono: true, cellText: (cand) => (isFortiGate ? `${cand.distance ?? 0} / ${cand.priority ?? 0}` : `${cand.ad ?? 0} / ${cand.metric ?? 0}`) },
           ] satisfies DataTableColumn<(typeof candidates)[number]>[]}
           rowKey={(cand, idx) => `${cand.destination}-${cand.interface}-${idx}`}
-          rowHeight={30}
-          wrapRows={false}
-          rowClassName={(_cand, idx) => (idx === 0 ? 'row-success' : '')}
           ariaLabel="Matching route candidates"
           wrapClassName="report-table-wrap"
           tableClassName="report-table fw-table"
         />
       )}
+        </>
+      )}
+      <p className="fw-route-evidence-note">Based on configuration evidence, not the live routing table or verified packet forwarding.</p>
     </div>
   ) : undefined
 
   return (
+    <section className="fw-route-lookup" aria-label="Route Lookup">
+      {onClose && <div className="fw-route-context"><h2>Route Lookup</h2><span>Configuration-wide</span><button type="button" className="secondary-button button-compact" onClick={onClose}>× Close Lookup</button></div>}
     <ToolRunnerTemplate
-      title="Longest-Prefix-Match (LPM) Route Lookup"
-      description={`Resolve the winning connected or static route for a destination IP against ${isFortiGate ? 'FortiGate interfaces & static routes' : 'PAN-OS Virtual / Logical Routers'}.`}
+      title={onClose ? undefined : "Longest-Prefix-Match (LPM) Route Lookup"}
+      description={isJuniper
+        ? 'Review configured Junos static route candidates. Operational route installation and forwarding selection are not inferred.'
+        : `Resolve the winning connected or static route for a destination IP against ${isFortiGate ? 'FortiGate interfaces & static routes' : isCiscoAsa ? 'Cisco ASA configured routes' : 'PAN-OS Virtual / Logical Routers'}.`}
       inputPanel={inputPanel}
       resultPanel={resultPanel}
       loading={loading}
@@ -169,5 +210,6 @@ export function RouteLookupPanel({
       error={error}
       hideEmptyResult
     />
+    </section>
   )
 }

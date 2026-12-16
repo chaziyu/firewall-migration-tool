@@ -182,7 +182,7 @@
   border: 1px solid var(--line);
   border-radius: 7px;
   padding: 8px 10px;
-  transition: border-color 0.15s, background 0.15s, transform 0.12s;
+  transition: border-color var(--duration-fast) var(--ease-standard), background-color var(--duration-fast) var(--ease-standard);
 }
 
 .source-report .configuration-summary tbody tr:has(button):hover {
@@ -267,14 +267,111 @@
   color: color-mix(in srgb, var(--text-main) 35%, var(--text-muted));
 }
 
-.report-table-wrap {
-  max-width: 100%;
-  overflow: auto;
-  border: 1px solid var(--line);
-  border-radius: var(--radius-sm);
+.report-filter-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex-wrap: wrap;
 }
 
-.report-table,
+.report-filter-button {
+  padding: 5px 10px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  color: var(--text-muted);
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.report-filter-button:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+}
+
+.report-filter-button:hover {
+  border-color: var(--line-strong);
+  color: var(--text-heading);
+}
+
+.report-filter-button.active {
+  border-color: var(--color-primary);
+  background: var(--color-primary-subtle);
+  color: var(--text-heading);
+}
+
+/* Native evidence tables do not inherit DataTable's CSS module.
+   Keep their scroll containment and visual foundation separate from shared DataTable. */
+.report-table-wrap:not([data-shared-table]) {
+  min-width: 0;
+  max-width: 100%;
+  max-height: clamp(240px, 75svh, 820px);
+  overflow: auto;
+  scrollbar-gutter: stable;
+  border: 1px solid var(--table-outer-border);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+}
+
+.report-table:not([data-shared-table]) {
+  width: 100%;
+  border-collapse: separate;
+  border-spacing: 0;
+  font-size: 13px;
+  line-height: 1.3;
+  text-align: start;
+  background: var(--surface);
+}
+
+.report-table:not([data-shared-table]) th,
+.report-table:not([data-shared-table]) td {
+  box-sizing: border-box;
+  padding: 3px 8px;
+  border-bottom: 1px solid var(--table-border);
+  overflow-wrap: anywhere;
+  vertical-align: top;
+}
+
+.report-table:not([data-shared-table]) th:not(:last-child),
+.report-table:not([data-shared-table]) td:not(:last-child) {
+  border-inline-end: 1px solid var(--table-border);
+}
+
+.report-table:not([data-shared-table]) th {
+  border-bottom-color: var(--table-header-border);
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  height: var(--table-header-height);
+  padding: 4px 8px;
+  text-align: start;
+  vertical-align: middle;
+  background: var(--surface-muted);
+  color: var(--text-heading);
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.3;
+}
+
+.report-table:not([data-shared-table]) tbody tr {
+  height: var(--table-row-height);
+}
+
+.report-table:not([data-shared-table]) tbody tr:last-child td {
+  border-bottom: 0;
+}
+
+.report-table:not([data-shared-table]) .fw-cell-num {
+  text-align: end;
+}
+
+.report-table.report-static-table {
+  table-layout: auto;
+}
+
+
 .validation-table {
   width: 100%;
   border-collapse: collapse;
@@ -282,40 +379,19 @@
   text-align: left;
 }
 
-.report-table th,
-.report-table td,
 .validation-table th,
 .validation-table td {
   min-width: 130px;
   max-width: 360px;
   padding: 10px 12px;
-  border-bottom: 1px solid var(--line-divider);
+  border-bottom: 1px solid var(--table-border);
   vertical-align: top;
   overflow-wrap: break-word;
 }
 
-.report-table th:not(:last-child),
-.report-table td:not(:last-child),
 .validation-table th:not(:last-child),
 .validation-table td:not(:last-child) {
-  border-right: 1px solid var(--line-divider);
-}
-
-.report-table {
-  width: max-content;
-  min-width: 0;
-}
-
-.report-cell {
-  display: block;
-  width: 190px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.report-table tbody tr.selected {
-  background: var(--color-primary-subtle);
+  border-right: 1px solid var(--table-border);
 }
 
 .report-count-note {
@@ -324,12 +400,11 @@
   font-size: 13px;
 }
 
-.report-table th,
 .validation-table th {
   position: sticky;
   top: 0;
   background: var(--canvas);
-  border-bottom: 1.5px solid var(--line);
+  border-bottom: 1.5px solid var(--table-header-border);
   color: var(--text-muted);
   font-weight: 700;
   text-transform: capitalize;
@@ -394,28 +469,6 @@
   font-weight: 700;
 }
 
-.validation-filters {
-  align-items: end;
-  margin-bottom: 16px;
-}
-
-.validation-filters label {
-  display: grid;
-  gap: 4px;
-  color: var(--text-muted);
-  font-size: 13px;
-}
-
-.validation-filters input,
-.validation-filters select {
-  min-width: 145px;
-  padding: 8px 10px;
-  border: 1px solid var(--line);
-  border-radius: var(--radius-sm);
-  background: var(--bg-input);
-  color: var(--text-main);
-}
-
 .filter-clear,
 .finding-inline-link,
 .finding-object-link,
@@ -425,6 +478,21 @@
   color: var(--color-primary);
   font: inherit;
   cursor: pointer;
+}
+
+.table-cell-action {
+  border: 0;
+  padding: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+.table-cell-action:hover {
+  color: var(--color-primary);
+  text-decoration: underline;
+  text-underline-offset: 2px;
 }
 
 .filter-clear:not(:disabled) {
@@ -715,83 +783,15 @@ body:has(.finding-inspector[open]) {
   cursor: default;
 }
 
-.source-report .report-table {
-  table-layout: fixed;
-  border-collapse: separate;
-  border-spacing: 0;
-  font-size: 12px;
-}
-
-.source-report .report-table th,
-.source-report .report-table td {
-  box-sizing: border-box;
-  min-width: 0;
-  max-width: none;
-  padding: 3px 6px;
-  overflow-wrap: normal;
-}
-
-.source-report .report-table tbody tr:not(.report-virtual-spacer) {
-  min-height: 30px;
-  cursor: pointer;
-}
-
-.source-report .report-virtual-spacer td {
-  padding: 0;
-  border: 0;
-}
-
 .source-report .report-table .finding-inline-link {
   flex-shrink: 0;
   margin: 0;
   min-height: 24px;
 }
 
-.source-report .report-table th {
-  position: sticky;
-  top: 0;
-  z-index: 2;
-  padding: 5px 6px;
-  background: var(--surface-muted);
-  white-space: normal;
-  line-height: 1.15;
-  vertical-align: bottom;
-}
-
-.source-report .report-table th.fw-sortable-th {
-  cursor: pointer;
-  user-select: none;
-  font-size: 10.5px;
-  text-transform: uppercase;
-  letter-spacing: 0.04em;
-}
-
-.source-report .report-table th.fw-sortable-th:hover {
-  color: var(--text-heading);
-  background: var(--surface-hover);
-}
-
 .fw-cell-mono {
   font-family: var(--font-mono);
-  font-size: 11.5px;
-}
-
-.source-report .report-cell {
-  display: block;
-  width: 100%;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.source-report .report-table-wrap {
-  height: auto;
-  max-height: clamp(320px, 75svh, 820px);
-  max-width: 100%;
-  min-width: 0;
-  overflow: auto;
-  overscroll-behavior: contain auto;
-  contain: layout style;
+  font-size: 12px;
 }
 
 .report-detail-value {
@@ -822,14 +822,6 @@ body:has(.finding-inspector[open]) {
 .source-report th.report-identity {
   z-index: 3;
   background: var(--surface-muted);
-}
-
-.source-report .report-table tbody tr:hover td {
-  background: var(--surface-hover);
-}
-
-.source-report .report-table tbody tr.selected td {
-  background: var(--color-primary-subtle);
 }
 
 .report-not-reported {
@@ -941,6 +933,11 @@ body:has(.finding-inspector[open]) {
   min-height: 44px;
 }
 
+.source-report .report-table[data-shared-table] .topology-name-cell.wrapped {
+  min-height: 0;
+  height: calc(var(--data-row-height, 35px) - 3px);
+}
+
 .source-report .report-table button:has(.topology-name-cell) {
   overflow: visible;
 }
@@ -995,6 +992,22 @@ body:has(.finding-inspector[open]) {
   color: inherit;
 }
 
+button.topology-secondary-cell {
+  border: 0;
+  padding: 0;
+  background: transparent;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  user-select: text;
+}
+
+button.topology-secondary-cell:hover {
+  color: var(--color-primary);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
 .source-report .topology-child-count {
   position: relative;
   z-index: 1;
@@ -1014,12 +1027,6 @@ body:has(.finding-inspector[open]) {
   margin-left: auto;
   flex-shrink: 0;
   flex-wrap: nowrap;
-}
-
-.fw-wrap-toggle.active {
-  border-color: var(--color-primary);
-  background: var(--color-primary-subtle);
-  color: var(--color-primary);
 }
 
 /* Semantic table row highlights & 3.5px left accent bars */
@@ -1106,5 +1113,89 @@ body:has(.finding-inspector[open]) {
 
   .source-report .validation-group > span:last-child {
     grid-column: 1 / -1;
+  }
+}
+
+/* Separate navigation levels, filters and results without changing control density.
+   Stack owners provide spacing, rather than accumulating per-control margins. */
+.source-report .report-navigation-stack,
+.source-report .report-filter-stack {
+  display: flex;
+  flex-direction: column;
+  flex: 0 0 auto;
+  min-width: 0;
+  gap: var(--navigation-level-gap);
+  margin-block-end: var(--navigation-level-gap);
+}
+.source-report .report-navigation-stack:empty,
+.source-report .report-filter-stack:empty {
+  display: none;
+}
+.source-report .report-navigation-stack [role="tablist"] {
+  margin-block-end: 0;
+}
+
+/* Ordinary inventory fills the remaining desktop workspace. Keep specialist
+   panels and narrow/short windows in natural document flow. */
+.source-report .report-inventory {
+  gap: 0;
+}
+
+.source-report .report-inventory-body[hidden] {
+  display: none;
+}
+
+@media (min-width: 761px) and (min-height: 480px) {
+  .app-content:has(.report-inventory-body:not([hidden]) .report-inventory-fill) {
+    display: flex;
+    flex-direction: column;
+    box-sizing: border-box;
+    height: calc(100dvh / var(--app-zoom, 1));
+    overflow-y: auto;
+  }
+
+  .app-content:has(.report-inventory-body:not([hidden]) .report-inventory-fill) > .page-header {
+    flex: 0 0 auto;
+    width: 100%;
+  }
+
+  .feature-content:has(.report-inventory-body:not([hidden]) .report-inventory-fill),
+  .workflow-panel:has(.report-inventory-body:not([hidden]) .report-inventory-fill),
+  .source-report:has(.report-inventory-body:not([hidden]) .report-inventory-fill),
+  .source-report > [role="tabpanel"]:has(.report-inventory-body:not([hidden]) .report-inventory-fill),
+  .source-report .report-inventory-host:has(.report-inventory-body:not([hidden]) .report-inventory-fill),
+  .source-report .report-inventory-body:not([hidden]):has(.report-inventory-fill),
+  .source-report .fw-panel-enter:has(> .report-inventory-fill) {
+    display: flex;
+    flex-direction: column;
+    flex: 1 1 auto;
+    min-width: 0;
+    min-height: 0;
+  }
+
+  .feature-content:has(.report-inventory-body:not([hidden]) .report-inventory-fill) {
+    padding-bottom: var(--space-3);
+    gap: var(--space-2);
+  }
+
+  .source-report .report-inventory-fill {
+    display: flex;
+    flex-direction: column;
+    flex: 1 1 auto;
+    align-items: stretch;
+    min-height: 0;
+    min-width: 0;
+  }
+
+  .source-report .report-inventory-fill > .report-table-wrap {
+    flex: 1 1 0;
+    min-height: 0;
+    max-height: none;
+  }
+
+  /* Keep the navigation, filters and result count outside the shrinking table. */
+  .source-report .report-inventory-host:not([hidden]) > .report-navigation-stack,
+  .source-report .report-inventory-fill > [role="status"] {
+    flex: 0 0 auto;
   }
 }

@@ -4,7 +4,7 @@ import ipaddress
 import re
 from typing import Any, Dict, List, Optional, Tuple
 
-from fwmigrate.extraction.sanitize import sanitize_raw_text
+from fwmigrate.sanitization.secret_redaction import sanitize_raw_text
 from fwmigrate.vendors.cisco_asa.model.acl import CiscoACLBinding, CiscoACLEndpoint, CiscoAccessRule
 from fwmigrate.vendors.cisco_asa.model.service import CiscoPortSpec
 from fwmigrate.vendors.cisco_asa.net_utils import normalize_ipv4_network
@@ -12,6 +12,7 @@ from fwmigrate.vendors.cisco_asa.net_utils import normalize_ipv4_network
 
 PORT_OPERATORS = {"eq", "neq", "lt", "gt", "range", "object", "object-group"}
 TRANSPORT_PROTOCOLS = {"tcp", "udp", "sctp"}
+PORT_ELIGIBLE_PROTOCOLS = TRANSPORT_PROTOCOLS | {"object", "object-group"}
 KNOWN_PROTOCOLS = {
     "ip", "tcp", "udp", "sctp", "icmp", "icmp6", "icmpv6",
     "gre", "esp", "ah", "eigrp", "ospf", "igmp", "ipinip", "pim",
@@ -198,12 +199,12 @@ def parse_acl_line(
         source_sg_type, source_sg_value, index = parse_security_group(index)
         source, index = parse_endpoint(tokens, index)
         source_port_start = index
-        if protocol in TRANSPORT_PROTOCOLS:
+        if protocol in PORT_ELIGIBLE_PROTOCOLS:
             source_port, index = parse_port_spec(tokens, index)
         destination_sg_type, destination_sg_value, index = parse_security_group(index)
         destination, index = parse_endpoint(tokens, index)
         if (
-            protocol in TRANSPORT_PROTOCOLS
+            protocol in PORT_ELIGIBLE_PROTOCOLS
             and source_port is not None
             and source_port.operator in {"object", "object-group"}
             and not destination.valid
@@ -214,7 +215,7 @@ def parse_acl_line(
             source_port = None
             destination_sg_type, destination_sg_value, index = parse_security_group(source_port_start)
             destination, index = parse_endpoint(tokens, index)
-        if protocol in TRANSPORT_PROTOCOLS:
+        if protocol in PORT_ELIGIBLE_PROTOCOLS:
             destination_port, index = parse_port_spec(tokens, index)
 
     explicit_fields = {"acl_name", "acl_type", "action"}
@@ -352,14 +353,43 @@ def parse_acl_line(
 
 def reconcile_acl_object_service_operands(config: Any) -> None:
     """Correct object operands whose service-group interpretation needs config context."""
-    network_names = {item.name for item in config.network_objects}
-    service_group_names = {item.name for item in config.service_groups}
+    network_objects = {(getattr(item, "source_context", None), item.name) for item in config.network_objects}
+    network_groups = {(getattr(item, "source_context", None), item.name) for item in config.network_groups}
+    service_objects = {(getattr(item, "source_context", None), item.name) for item in config.service_objects}
+    service_groups = {(getattr(item, "source_context", None), item.name) for item in config.service_groups}
     for rule in config.access_rules:
         source_port = rule.source_port
         destination = rule.destination_endpoint
-        if (source_port is None or source_port.operator != "object" or not source_port.object_name
-                or source_port.object_name not in network_names or destination is None
-                or destination.type != "object-group" or destination.value not in service_group_names):
+        if (
+            rule.destination_port is not None
+            or source_port is None
+            or source_port.operator not in {"object", "object-group"}
+            or not source_port.object_name
+            or destination is None
+            or destination.type not in {"object", "object-group"}
+            or not destination.value
+        ):
+            continue
+        context = getattr(rule, "source_context", None)
+        src_name = source_port.object_name
+        dst_name = destination.value
+        src_is_net = (
+            (source_port.operator == "object" and (context, src_name) in network_objects)
+            or (source_port.operator == "object-group" and (context, src_name) in network_groups)
+        )
+        src_is_svc = (
+            (source_port.operator == "object" and (context, src_name) in service_objects)
+            or (source_port.operator == "object-group" and (context, src_name) in service_groups)
+        )
+        dst_is_svc = (
+            (destination.type == "object" and (context, dst_name) in service_objects)
+            or (destination.type == "object-group" and (context, dst_name) in service_groups)
+        )
+        dst_is_net = (
+            (destination.type == "object" and (context, dst_name) in network_objects)
+            or (destination.type == "object-group" and (context, dst_name) in network_groups)
+        )
+        if not ((src_is_net and dst_is_svc) or (not src_is_svc and dst_is_svc and not dst_is_net)):
             continue
         endpoint, endpoint_index = parse_endpoint(source_port.raw.split(), 0)
         service, _ = parse_port_spec(destination.raw.split(), 0)

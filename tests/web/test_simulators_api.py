@@ -41,6 +41,13 @@ end
 
 _FG_CONF_2 = _FG_CONF.replace('set name "Allow_HTTPS"', 'set name "Allow_HTTPS_V2"')
 
+_JUNIPER_ROUTES = """set routing-options static route 0.0.0.0/0 next-hop 192.0.2.1
+set routing-options static route 10.20.0.0/16 next-hop 192.0.2.2
+set routing-options static route 10.20.1.0/24 next-hop 192.0.2.3
+deactivate routing-options static route 10.20.1.0/24
+set routing-options static route 2001:db8:20::/48 next-hop 2001:db8::1
+"""
+
 _PA_XML = """<config version="11.1.0">
   <devices><entry name="fw">
     <network>
@@ -161,10 +168,87 @@ def test_simulator_endpoints_fortigate_and_paloalto():
 
     # Unsupported vendor rejected with 400
     bad_vendor = client.post("/api/source/policy-lookup", json={
-        "source_vendor": "cisco_asa",
-        "source": {"vendor": "cisco_asa", "source_text": ""},
+        "source_vendor": "checkpoint",
+        "source": {"vendor": "checkpoint", "source_text": ""},
     })
     assert bad_vendor.status_code == 400
+
+
+def test_juniper_route_lookup_reports_configured_candidates_without_forwarding_winner():
+    client = create_app({"TESTING": True, "WEB_MODE": "public"}).test_client()
+    response = client.post("/api/source/route-lookup", json={
+        "source_vendor": "juniper_srx",
+        "source": {"vendor": "juniper_srx", "source_text": _JUNIPER_ROUTES},
+        "dest_ip": "10.20.1.8",
+    })
+
+    assert response.status_code == 200
+    data = response.get_json()
+    assert data["vendor"] == "juniper_srx"
+    assert data["selection_status"] == "CONFIGURED_CANDIDATES_ONLY"
+    assert data["winner"] is None
+    assert [candidate["destination"] for candidate in data["candidates"]] == [
+        "10.20.1.0/24",
+        "10.20.0.0/16",
+        "0.0.0.0/0",
+    ]
+    assert data["candidates"][0]["effective_state"] == "INACTIVE"
+    assert "not operational forwarding entries" in data["warning"]
+
+    ipv6 = client.post("/api/source/route-lookup", json={
+        "source_vendor": "juniper_srx",
+        "source": {"vendor": "juniper_srx", "source_text": _JUNIPER_ROUTES},
+        "dest_ip": "2001:db8:20::5",
+    })
+    assert ipv6.status_code == 200
+    assert [row["destination"] for row in ipv6.get_json()["candidates"]] == ["2001:db8:20::/48"]
+
+    invalid = client.post("/api/source/route-lookup", json={
+        "source_vendor": "juniper_srx",
+        "source": {"vendor": "juniper_srx", "source_text": _JUNIPER_ROUTES},
+        "dest_ip": "not-an-ip",
+    })
+    assert invalid.status_code == 200
+    assert invalid.get_json()["valid"] is False
+
+
+def test_juniper_config_diff_compares_typed_source_model():
+    client = create_app({"TESTING": True, "WEB_MODE": "public"}).test_client()
+    current = {"vendor": "juniper_srx", "source_text": _JUNIPER_ROUTES, "source_name": "before.set"}
+    changed = _JUNIPER_ROUTES.replace("192.0.2.2", "192.0.2.99")
+    response = client.post(
+        "/api/source/config-diff",
+        data={
+            "source_vendor": "juniper_srx",
+            "source": json.dumps(current),
+            "compare_file": (io.BytesIO(changed.encode("utf-8")), "after.set"),
+        },
+        content_type="multipart/form-data",
+    )
+    assert response.status_code == 200
+    data = response.get_json()
+    assert data["vendor"] == "juniper_srx"
+    assert data["has_diff"] is True
+    assert data["summary"]["modified"] > 0
+    assert data["mode"] == "typed_effective_and_source_statements"
+    assert "Unmodeled source statements" in data["warning"]
+
+
+def test_juniper_config_diff_does_not_return_secret_values():
+    client = create_app({"TESTING": True, "WEB_MODE": "public"}).test_client()
+    source_text = 'set security ike policy ike1 pre-shared-key ascii-text "JUNIPER_TEST_PSK"\n'
+    current = {"vendor": "juniper_srx", "source_text": source_text, "source_name": "before.set"}
+    response = client.post(
+        "/api/source/config-diff",
+        data={
+            "source_vendor": "juniper_srx",
+            "source": json.dumps(current),
+            "compare_file": (io.BytesIO(source_text.encode("utf-8")), "after.set"),
+        },
+        content_type="multipart/form-data",
+    )
+    assert response.status_code == 200
+    assert "JUNIPER_TEST_PSK" not in response.get_data(as_text=True)
 
 
 def test_config_diff_large_multipart_source_and_source_digest_cache():

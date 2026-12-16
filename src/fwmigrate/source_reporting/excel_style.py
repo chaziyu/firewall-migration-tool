@@ -105,6 +105,7 @@ def append_readable_report_row(sheet, row_number, values, *, sanitize: bool = Fa
         else:
             outline_level = int(rdim.outlineLevel) if rdim.outlineLevel else 0
             explicit_height = rdim.height
+        sheet.flush_batch()
         sheet._rows_file.write(
             serialize_fn(
                 row_num,

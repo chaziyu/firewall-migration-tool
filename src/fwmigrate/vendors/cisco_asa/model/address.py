@@ -30,6 +30,19 @@ class CiscoNetworkGroupMember(CiscoSourceModel):
         return getattr(self, key)
 
 
+class CiscoNameAlias(CiscoSourceModel):
+    name: str
+    ip_address: str
+    description: Optional[str] = None
+    address_family: Optional[str] = None
+    source_context: Optional[str] = None
+    source_order: Optional[int] = None
+    raw_line: str = ""
+    extraction_status: str = "EXTRACTED"
+    requires_manual_review: bool = False
+    source_attributes: Dict[str, Any] = Field(default_factory=dict)
+
+
 class CiscoNetworkGroup(CiscoSourceModel):
     name: str
     source_context: Optional[str] = None

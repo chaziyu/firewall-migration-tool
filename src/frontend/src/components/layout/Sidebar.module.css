@@ -3,9 +3,10 @@
   align-items: center;
   justify-content: space-between;
   gap: var(--space-2);
-  height: 54px;
-  padding-top: 2px;
-  border-bottom: 1px solid var(--line-divider);
+  box-sizing: border-box;
+  min-height: var(--workspace-header-height);
+  padding-top: 0;
+  border-bottom: 0;
   margin-bottom: 0;
   flex-shrink: 0;
 }
@@ -149,10 +150,3 @@
   flex-shrink: 0;
 }
 
-.sidebarThemeRow :global(.color-picker-panel) {
-  position: fixed;
-  top: auto;
-  bottom: 92px;
-  left: 12px;
-  right: auto;
-}

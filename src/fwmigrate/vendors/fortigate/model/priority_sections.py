@@ -228,6 +228,7 @@ class FGFCTEMSEntry(BaseModel):
 
 
 class FGSSHSetting(BaseModel):
+    vdom: str = "root"
     caname: str | None = None
     untrusted_caname: str | None = None
     host_trusted_checking: str | None = None

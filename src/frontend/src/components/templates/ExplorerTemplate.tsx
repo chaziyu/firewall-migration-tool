@@ -90,8 +90,6 @@ export function ExplorerTemplate<T>({
         query={query}
         onQueryChange={setQuery}
         placeholder={searchPlaceholder}
-        resultCount={filteredRows.length}
-        totalCount={rows.length}
         filters={filters}
         actions={actions}
       />
@@ -100,6 +98,7 @@ export function ExplorerTemplate<T>({
         <div className={styles.tablePane}>
           <DataTable
             rows={filteredRows}
+            totalCount={rows.length}
             columns={columns}
             rowKey={resolvedRowKey}
             selectedRow={selectedRow}

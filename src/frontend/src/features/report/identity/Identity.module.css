@@ -1,0 +1,14 @@
+.lifecycle {
+  display: grid;
+  gap: var(--space-2);
+  padding-block: var(--space-2);
+}
+
+.coverage { color: var(--text-muted); }
+
+.referenceList {
+  display: grid;
+  gap: var(--space-2);
+  padding-inline-start: var(--space-4);
+  overflow-wrap: anywhere;
+}

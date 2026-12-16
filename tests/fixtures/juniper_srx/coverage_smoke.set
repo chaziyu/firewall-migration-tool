@@ -1,0 +1,18 @@
+set groups baseline system services ssh
+set apply-groups baseline
+set security address-book global address web 192.0.2.10/32
+set security address-book global address-set web-servers address web
+set applications application web-app protocol tcp
+set applications application web-app destination-port 443
+set security zones security-zone trust interfaces ge-0/0/0.0
+set security zones security-zone untrust
+set interfaces ge-0/0/0 unit 0 family inet address 192.0.2.1/24
+set security policies from-zone trust to-zone untrust policy allow-web match source-address web-servers
+set security policies from-zone trust to-zone untrust policy allow-web match application web-app
+set security policies from-zone trust to-zone untrust policy allow-web then permit
+set security nat source rule-set internet from zone trust
+set security nat source rule-set internet to zone untrust
+set security nat source rule-set internet rule snat match source-address 192.0.2.0/24
+set security nat source rule-set internet rule snat then source-nat interface
+set routing-options static route 203.0.113.0/24 next-hop 192.0.2.254
+set security flow tcp-session no-syn-check

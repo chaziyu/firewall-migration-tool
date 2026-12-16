@@ -157,6 +157,7 @@ class CheckPointExportBundle(BaseModel):
 
     format: str = "checkpoint-export-v1"
     api_version: Optional[str] = None
+    management_release: Optional[str] = None
     management_server: Optional[str] = None
     domain: Optional[str] = None
     domain_uid: Optional[str] = None
@@ -167,9 +168,12 @@ class CheckPointExportBundle(BaseModel):
     selected_domain: Optional[str] = None
     selected_domain_uid: Optional[str] = None
     selected_package: Optional[str] = None
+    selected_package_uid: Optional[str] = None
     selected_access_layer: Optional[str] = None
     selected_access_layer_uid: Optional[str] = None
     selected_gateway: Optional[str] = None
+    selected_gateway_uid: Optional[str] = None
+    read_only_session: Optional[bool] = None
     collection_scope: Optional[str] = None
     collection_completeness: Dict[str, CollectionCompletenessRecord] = Field(default_factory=dict)
     responses: List[CheckPointResponse] = Field(default_factory=list)
@@ -181,3 +185,4 @@ class CheckPointExportBundle(BaseModel):
     failed_command_count: Optional[int] = None
     unsupported_command_count: Optional[int] = None
     permission_denied_count: Optional[int] = None
+    coverage_report: Optional[Dict[str, Any]] = None

@@ -1,0 +1,140 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import * as jsxRuntime from 'react/jsx-runtime'
+import { createHookHarness, nodes, loadCjs } from '../../support/testHelpers.mjs'
+import * as presentation from '../../../src/features/report/reportPresentation.ts'
+
+function loadDetails() {
+  const harness = createHookHarness()
+  const objectStyles = new Proxy({}, { get: (_target, property) => String(property) })
+  const useInspectorDialog = loadCjs('../src/components/common/useInspectorDialog.ts', {
+    react: harness.hooks,
+  }).useInspectorDialog
+  const module = loadCjs('../src/features/report/ReportDetails.tsx', {
+    react: harness.hooks,
+    'react/jsx-runtime': jsxRuntime,
+    '../../components/common/useInspectorDialog': { useInspectorDialog },
+    '../../components/common/InspectorDrawer.module.css': objectStyles,
+    './presentation/columns': presentation,
+    './reportFormatting': presentation,
+    './reportPresentation': presentation,
+    './identity/IdentityReferences': { IdentityReferences: 'IdentityReferences' },
+    './securityProfiles/SecurityProfileDetails': { SecurityProfileDetails: 'SecurityProfileDetails', SecurityProfileReferences: 'SecurityProfileReferences' },
+    './ReportDetails.css': {},
+    './objects/AddressGroupExplorer': { AddressGroupExplorer: 'AddressGroupExplorer' },
+    './objects/analysis/ObjectAnalysisDetails': { ObjectAnalysisDetails: 'ObjectAnalysisDetails' },
+    './objects/ObjectReferences': { ObjectReferences: 'ObjectReferences' },
+    './objects/ObjectExplorer.module.css': objectStyles,
+  }, { append: 'export { ReportValue }' })
+  return { ...module, harness }
+}
+
+const byClass = (tree, name) => nodes(tree).filter((node) => String(node.props?.className ?? '').split(/\s+/).includes(name))
+const text = (tree) => {
+  if (tree == null || typeof tree === 'boolean') return ''
+  if (typeof tree === 'string' || typeof tree === 'number') return String(tree)
+  if (Array.isArray(tree)) return tree.map(text).join('')
+  return text(tree.props?.children)
+}
+const renderValues = (tree, ReportValue) => {
+  if (Array.isArray(tree)) return tree.map((child) => renderValues(child, ReportValue))
+  if (!tree || typeof tree !== 'object') return tree
+  if (tree.type === ReportValue) return renderValues(ReportValue(tree.props), ReportValue)
+  return { ...tree, props: { ...tree.props, children: renderValues(tree.props?.children, ReportValue) } }
+}
+const withWindow = (callback) => {
+  const original = globalThis.window
+  globalThis.window = { matchMedia: () => ({ matches: false, addEventListener() {}, removeEventListener() {} }) }
+  try { return callback() } finally {
+    if (original === undefined) delete globalThis.window
+    else globalThis.window = original
+  }
+}
+
+test('shows false and zero, and keeps empty fields in their collapsed group', () => {
+  const { ReportDetails, ReportValue } = loadDetails()
+  const dialog = withWindow(() => ReportDetails({
+    row: { name: 'edge-policy', policy_id: 'p-0', enabled: false, retry_count: 0, comment: '', members: [] },
+    subsection: 'policies',
+    onClose() {},
+  }))
+  const tree = nodes(renderValues(dialog, ReportValue))
+  assert.ok(text(tree).includes('edge-policy'))
+  assert.ok(text(tree).includes('false'))
+  assert.ok(text(tree).includes('0'))
+  assert.ok(byClass(tree, 'identity-compact').length || nodes(dialog).some((node) => node.type === 'details'))
+  assert.ok(text(tree).includes('Empty / not reported fields'))
+  assert.ok(!text(tree).includes('raw_extra'))
+})
+
+test('shows five primitive values first and keeps duplicates in reversible native disclosure', () => {
+  const { ReportValue } = loadDetails()
+  const tree = ReportValue({ value: ['2001:db8::1', '2001:db8::1', '2001:db8::2', '2001:db8::3', '2001:db8::4', '2001:db8::5', '2001:db8::5', '2001:db8::6'], fieldKey: 'members' })
+  assert.equal(byClass(tree, 'report-value-list').length, 2)
+  assert.equal(byClass(tree, 'report-value-list')[0].props.children.length, 5)
+  assert.match(text(tree), /Show 3 more values/)
+  assert.equal(text(tree).match(/2001:db8::5/g)?.length, 2)
+  assert.equal(nodes(tree).filter((node) => node.type === 'details').length, 1)
+})
+
+test('renders sanitized nested data and uses safe names or Entry N for records', () => {
+  const { ReportValue } = loadDetails()
+  const safe = presentation.safeValue({
+    password: 'should not render',
+    members: [
+      { name: 'IPv6 member', ip: '2001:db8::9', psk: 'also hidden' },
+      { ip: '2001:db8::10' },
+    ],
+    nested: { comment: 'Long note\nwith another line' },
+  })
+  const records = renderValues(ReportValue({ value: safe.members }), ReportValue)
+  const note = renderValues(ReportValue({ value: safe.nested }), ReportValue)
+  assert.ok(text(records).includes('IPv6 member'))
+  assert.ok(text(records).includes('Entry 2'))
+  assert.ok(text(records).includes('2001:db8::9'))
+  assert.ok(text(note).includes('Long note\nwith another line'))
+  assert.ok(!JSON.stringify(safe).includes('should not render'))
+  assert.ok(!JSON.stringify(safe).includes('also hidden'))
+  assert.equal(byClass(records, 'report-nested-records').length, 1)
+  const mixed = renderValues(ReportValue({ value: [{ address: '2001:db8::12' }, false] }), ReportValue)
+  assert.ok(text(mixed).includes('Entry 1'))
+  assert.ok(text(mixed).includes('Entry 2'))
+})
+
+test('keeps arrows native in content and handles unmodified arrows only in navigation', () => {
+  const { ReportDetails, ReportValue } = loadDetails()
+  let previous = 0
+  let next = 0
+  const dialog = withWindow(() => ReportDetails({ row: { name: 'item' }, onClose() {}, previous: () => previous++, next: () => next++ }))
+  const nav = nodes(dialog).find((node) => node.props?.['aria-label'] === 'Record navigation')
+  assert.ok(nav)
+  const fire = (handler, key, modifiers = {}) => {
+    let prevented = false
+    handler({ key, ...modifiers, preventDefault() { prevented = true } })
+    return prevented
+  }
+  assert.equal(fire(nav.props.onKeyDown, 'ArrowUp'), true)
+  assert.equal(fire(nav.props.onKeyDown, 'ArrowDown'), true)
+  assert.equal(fire(nav.props.onKeyDown, 'ArrowDown', { ctrlKey: true }), false)
+  assert.equal(previous, 1)
+  assert.equal(next, 1)
+  assert.equal(fire(dialog.props.onKeyDown, 'ArrowDown'), false)
+  assert.equal(next, 1)
+  let closeCount = 0
+  const escapeDialog = withWindow(() => ReportDetails({ row: { name: 'escape' }, onClose: () => closeCount++ }))
+  escapeDialog.props.onKeyDown({ key: 'Escape', preventDefault() {} })
+  escapeDialog.props.onCancel({ preventDefault() {} })
+  assert.equal(closeCount, 1)
+})
+
+test('preserves full visible and accessible identity, scope, IDs, and close action', () => {
+  const { ReportDetails, ReportValue } = loadDetails()
+  const title = 'policy-name-that-is-intentionally-long-'.repeat(3)
+  const dialog = withWindow(() => ReportDetails({ row: { policy_name: title, policy_id: 'policy-42', scope: 'root-vdom' }, subsection: 'policies', onClose() {} }))
+  assert.match(dialog.props['aria-label'], new RegExp(title))
+  const tree = nodes(renderValues(dialog, ReportValue))
+  assert.ok(text(tree).includes(title))
+  assert.ok(text(tree).includes('root-vdom'))
+  assert.ok(text(tree).includes('policy-42'))
+  assert.ok(tree.some((node) => node.props?.['aria-label'] === 'Close details'))
+})

@@ -1,4 +1,4 @@
-/* Overview Top Bar, Bento Grid, Spec Cards, HA & Lifecycle */
+/* Flat overview, device properties, HA & lifecycle */
 
 .fw-overview-top-bar {
   display: flex;
@@ -52,7 +52,24 @@
   margin-bottom: 0;
 }
 
+.fw-overview-exposure .report-table {
+  width: 100%;
+}
+
+.fw-overview-exposure .report-table td {
+  overflow-wrap: anywhere;
+}
+
+.fw-overview-exposure .audit-section-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
 .fw-overview-exposure {
+  min-width: 0;
   margin-bottom: 12px;
 }
 
@@ -81,18 +98,14 @@
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  padding-bottom: 8px;
-  margin-bottom: 8px;
-  border-bottom: 1px solid var(--line-divider);
+  margin-bottom: var(--space-2);
 }
 
 .fw-overview-panel-title {
   margin: 0;
-  font-size: 11.5px;
-  font-weight: 700;
-  text-transform: uppercase;
-  letter-spacing: 0.05em;
-  color: var(--text-muted);
+  font-size: var(--section-heading-size);
+  font-weight: 600;
+  color: var(--text-heading);
 }
 
 .fw-spec-list {
@@ -256,6 +269,40 @@
   overflow-wrap: anywhere;
 }
 
+.lifecycle-row-detail {
+  display: block;
+  margin-top: 2px;
+  font-family: var(--font-ui);
+  font-size: 11.5px;
+  font-weight: 500;
+  color: var(--text-muted);
+}
+
+.fw-overview-aside .lifecycle-card {
+  gap: 9px;
+}
+
+.fw-overview-aside .lifecycle-rows {
+  grid-template-columns: 1fr;
+  gap: 8px;
+  padding-top: 8px;
+}
+
+.fw-overview-aside .lifecycle-row {
+  flex-direction: row;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.fw-overview-aside .lifecycle-row dt {
+  flex: 0 0 auto;
+}
+
+.fw-overview-aside .lifecycle-row dd {
+  text-align: right;
+}
+
 .fw-hero-card {
   margin-bottom: 12px;
   padding: 12px 16px;
@@ -277,8 +324,8 @@
 }
 
 .fw-hero-title {
-  font-size: 20px;
-  font-weight: 800;
+  font-size: 15px;
+  font-weight: 600;
   letter-spacing: -0.02em;
   color: var(--text-heading);
   line-height: 1.2;
@@ -323,8 +370,8 @@
 
 .source-report .fw-overview-bento {
   display: grid;
-  grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr);
-  gap: 12px;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-4);
   align-items: stretch;
   margin-bottom: 12px;
 }
@@ -337,7 +384,7 @@
 .source-report .fw-overview-aside {
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: var(--space-4);
   min-width: 0;
 }
 
@@ -449,47 +496,35 @@
   font-size: var(--font-size-small);
 }
 
-.source-report .fw-summary-strip {
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 10px;
-}
-
 .source-report .fw-summary-tile {
   display: flex;
   flex-direction: column;
   align-items: flex-start;
   justify-content: space-between;
-  gap: 6px;
-  padding: 12px 14px;
-  border: 1px solid var(--line);
-  border-radius: var(--radius-sm);
-  background: var(--surface);
+  gap: var(--space-1);
+  border: 0;
+  border-radius: 0;
+  background: transparent;
   color: var(--text-heading);
-  text-align: left;
+  text-align: start;
   font-family: inherit;
-  cursor: pointer;
-  transition:
-    border-color var(--duration-base) var(--ease-standard),
-    background-color var(--duration-base) var(--ease-standard);
 }
 
-.source-report .fw-summary-tile:hover:not(:disabled) {
-  border-color: var(--color-primary);
+.source-report button.fw-summary-tile {
+  cursor: pointer;
+}
+
+.source-report button.fw-summary-tile:hover {
   background: var(--surface-muted);
 }
 
-.source-report .fw-summary-tile:focus-visible {
+.source-report button.fw-summary-tile:focus-visible {
   outline: 2px solid var(--focus-ring);
-  outline-offset: 2px;
+  outline-offset: -2px;
 }
 
-.source-report .fw-summary-tile.is-static {
-  cursor: default;
-}
-
-.source-report .fw-summary-tile.is-warning {
-  border-left: 3px solid var(--fw-warn);
+.source-report .fw-summary-tile.is-warning .fw-summary-tile-value {
+  color: var(--fw-warn);
 }
 
 .source-report .fw-summary-tile-top {
@@ -512,9 +547,9 @@
 }
 
 .source-report .fw-summary-tile-value {
-  font-family: var(--font-mono);
-  font-size: 20px;
-  font-weight: 700;
+  font-family: var(--font-ui);
+  font-size: 22px;
+  font-weight: 600;
   font-variant-numeric: tabular-nums;
   line-height: 1.15;
   color: var(--text-heading);
@@ -536,9 +571,6 @@
     grid-template-columns: 1fr;
   }
 
-  .source-report .fw-summary-strip {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
 }
 
 @media (max-width: 560px) {
@@ -546,7 +578,160 @@
     flex-wrap: wrap;
   }
 
-  .source-report .fw-summary-strip {
-    grid-template-columns: 1fr;
+}
+
+/* Adaptive device assessment within the shared flat-content layout. */
+.fw-overview-flat {
+  container-type: inline-size;
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+  min-width: 0;
+}
+
+.fw-overview-content {
+  display: grid;
+  gap: var(--space-5);
+  padding-block: var(--space-3);
+  min-width: 0;
+}
+
+.fw-overview-device {
+  display: grid;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.fw-overview-device .fw-hero-sub {
+  font-family: var(--font-ui);
+  font-size: 12px;
+}
+
+.fw-overview-device .fw-hero-badges {
+  gap: var(--space-2);
+}
+
+.source-report .fw-overview-content .fw-overview-panel,
+.source-report .fw-overview-content .lifecycle-card,
+.source-report .fw-overview-content .fw-overview-exposure {
+  min-width: 0;
+  padding: 0;
+  margin: 0;
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+}
+
+.fw-overview-content .fw-overview-panel,
+.fw-overview-content .fw-overview-exposure {
+  display: grid;
+  gap: var(--space-2);
+}
+
+.fw-overview-content .fw-overview-panel-head {
+  margin: 0;
+}
+
+.fw-overview-content .fw-overview-inline-heading,
+.fw-overview-content .lifecycle-card-header {
+  justify-content: flex-start;
+  align-items: center;
+  gap: var(--space-2);
+  flex-wrap: wrap;
+}
+
+.fw-overview-content .ui-kv-grid.fw-overview-properties {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.fw-overview-content .ui-kv-item dd {
+  font-family: var(--font-ui);
+  font-size: 13px;
+  font-weight: 400;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+
+.fw-overview-content .ui-kv-item dd.ui-kv-mono,
+.fw-overview-technical {
+  font-family: var(--font-mono);
+  font-size: 12px;
+}
+
+.fw-overview-detail {
+  display: block;
+  margin: 2px 0 0;
+  color: var(--text-muted);
+  font-family: var(--font-ui);
+  font-size: 12px;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+
+.fw-overview-missing { color: var(--text-muted); }
+
+.fw-overview-content .lifecycle-section { margin: 0; }
+.fw-overview-content .lifecycle-card { gap: var(--space-2); }
+
+
+.fw-overview-device .fw-hero-title {
+  margin: 0;
+  font-size: 20px;
+  font-weight: 650;
+  line-height: 1.3;
+}
+.fw-overview-assessment-grid,
+.fw-overview-supporting {
+  display: grid;
+  min-width: 0;
+  align-items: start;
+  gap: var(--space-4);
+}
+.fw-overview-assessment-grid {
+  grid-template-columns: minmax(0, 1fr);
+}
+.fw-overview-supporting:empty { display: none; }
+@container (min-width: 800px) {
+  .fw-overview-assessment-grid:has(.fw-overview-supporting:not(:empty)) {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
+@container (min-width: 1200px) {
+  .fw-overview-assessment-grid:has(.fw-overview-supporting:not(:empty)) {
+    grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
+  }
+}
+.fw-overview-content .fw-overview-status {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, max(180px, calc((100% - 2px) / 3))), 1fr));
+}
+.fw-overview-content .fw-summary-tile {
+  min-height: 48px;
+  padding: var(--space-2) var(--space-3);
+}
+.fw-overview-content .fw-summary-tile-value { font-size: 18px; }
+.fw-assessment-value {
+  font-size: 18px;
+  font-weight: 600;
+  line-height: 1.25;
+  font-variant-numeric: tabular-nums;
+}
+.fw-assessment-value.is-warning { color: var(--fw-warn); }
+.fw-assessment-value.is-danger { color: var(--fw-deny); }
+.fw-overview-assessment-error {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+.fw-overview-content .fw-overview-status-strip .audit-ok { color: var(--text-muted); }
+@container (max-width: 360px) {
+  .fw-overview-content .ui-kv-grid-horizontal > .ui-kv-item {
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--space-1);
+  }
+}
+
+/* Coverage states emphasize exceptions, not successful extraction. */
+.fw-coverage-status-warn { color: var(--fw-warn); font-weight: 500; }
+.fw-coverage-status-danger { color: var(--fw-deny); font-weight: 500; }
+.fw-coverage-number { display: block; width: 100%; text-align: end; font-variant-numeric: tabular-nums; }

@@ -6,8 +6,8 @@ from datetime import datetime, timezone
 from re import search as re_search
 from typing import Any
 
-from ...source_reporting.certificates import parse_pem_certificate, summarize_certificates
-from ...source_reporting.exposure import (
+from fwmigrate.analysis.security.certificates import parse_pem_certificate, summarize_certificates
+from fwmigrate.analysis.security.exposure import (
     CRITICAL_VIP_PORTS,
     HIGH_RISK_VIP_PORTS,
     bare_ip,
@@ -15,7 +15,7 @@ from ...source_reporting.exposure import (
     clean_interface_name,
     is_public_ip,
 )
-from ...source_reporting.ip_match import weak_crypto_findings
+from fwmigrate.analysis.objects.ip_match import weak_crypto_findings
 from .derived import DerivedViews
 from .extraction.source_metadata import FortiGateSourceMetadata
 from .model.source import FGConfig
@@ -250,8 +250,9 @@ def find_fortigate_exposure(config: FGConfig) -> list[dict[str, Any]]:
             ext_ip = bare_ip(vip.extip)
             if not vip.name or not is_public_ip(ext_ip):
                 continue
-            port_str = str(vip.extport or vip.mappedport or "").strip()
-            if not port_str.isdigit():
+            # Only the external port identifies the public service and probe target.
+            port_str = (vip.extport or "").strip()
+            if not port_str.isascii() or not port_str.isdigit() or len(port_str) > 5:
                 continue
             vip_port = int(port_str)
             if vip_port not in HIGH_RISK_VIP_PORTS:
@@ -781,12 +782,13 @@ def build_fortigate_security_audit(
     derived: DerivedViews,
     *,
     metadata: FortiGateSourceMetadata | None = None,
+    overview: dict[str, Any] | None = None,
     now: datetime | None = None,
 ) -> dict[str, Any]:
     """Build complete Phase 2 security audit payload for FortiGate."""
     certificates = inspect_fortigate_certificates(config, now=now)
-    exposure = find_fortigate_exposure(config)
-    posture = evaluate_fortigate_posture(config, metadata=metadata)
+    exposure = overview["exposure"] if overview is not None else find_fortigate_exposure(config)
+    posture = overview["posture"] if overview is not None else evaluate_fortigate_posture(config, metadata=metadata)
     hygiene = analyze_fortigate_hygiene(config, now=now)
     quick_audit = run_fortigate_quick_audit(config, hygiene=hygiene)
     vpn_health = build_fortigate_vpn_inspector(config, derived)

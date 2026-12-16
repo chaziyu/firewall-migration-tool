@@ -149,13 +149,11 @@ def test_panos_non_secret_authentication_metadata_survives_preview_and_excel(pro
     gateway = preview["sections"]["globalprotect_gateways"][0]
     reported, absent, empty = gateway["client_authentication"]
     assert reported["auto_retrieve_passcode"] == "no"
-    assert reported["raw_extra"]["password-label"] == "Password prompt"
-    assert reported["additional_settings"]["password-label"] == "Password prompt"
+    assert reported["password_label"] == "Password prompt"
     assert absent["auto_retrieve_passcode"] is None and empty["auto_retrieve_passcode"] is None
     assert "auto_retrieve_passcode" not in absent["explicit_fields"]
     assert "auto_retrieve_passcode" in empty["explicit_fields"]
-    assert preview["sections"]["globalprotect_portals"][0]["client_configs"][0]["raw_extra"]["save-user-credentials"] == "1"
-    assert preview["sections"]["globalprotect_portals"][0]["client_configs"][0]["additional_settings"]["save-user-credentials"] == "1"
+    assert preview["sections"]["globalprotect_portals"][0]["client_configs"][0]["save_user_credentials"] == "1"
     assert "PUBLIC_CERTIFICATE" in json.dumps(preview["sections"]["source_inventory"])
     response = client.post("/api/extract/excel", json={"source_vendor": "palo_alto", "source": preview["source_evidence"], "excel_profile": profile})
     assert response.status_code == 200
@@ -163,8 +161,8 @@ def test_panos_non_secret_authentication_metadata_survives_preview_and_excel(pro
     try:
         auth = sheet_rows(workbook, "GP Gateway Client Auth")[0]
         assert auth["Auto Retrieve Passcode"] == "no"
-        assert "Password prompt" in auth["Additional Settings"]
-        assert "save-user-credentials: 1" in sheet_rows(workbook, "GP Portal Client Configs")[0]["Additional Settings"]
+        assert auth["Password Label"] == "Password prompt"
+        assert sheet_rows(workbook, "GP Portal Client Configs")[0]["Save User Credentials"] == "1"
         if profile == "full":
             appendix = sheet_rows(workbook, "PAN-OS Source Appendix")
             assert any(row["Evidence Value"] == "PUBLIC_CERTIFICATE" for row in appendix)

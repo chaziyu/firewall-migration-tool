@@ -1,24 +1,28 @@
 .tabBar {
   display: flex;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
+  min-width: 0;
   align-items: center;
   gap: var(--space-1);
   border-bottom: 1px solid var(--line-divider);
-  padding-bottom: var(--space-1);
+  padding-bottom: 0;
 }
 
 .tab {
+  position: relative;
   display: inline-flex;
   align-items: center;
   gap: var(--space-2);
-  height: var(--control-height);
-  padding: 0 var(--space-3);
+  min-height: var(--subsection-height);
+  flex: none;
+  white-space: nowrap;
+  padding: 0 10px;
   border: 1px solid transparent;
   border-radius: var(--radius-sm);
   background: transparent;
   color: var(--text-muted);
   font-family: var(--font-ui);
-  font-size: var(--font-size-small);
+  font-size: 12.5px;
   font-weight: 500;
   cursor: pointer;
   transition: background-color var(--duration-fast) var(--ease-standard),
@@ -26,9 +30,15 @@
     border-color var(--duration-fast) var(--ease-standard);
 }
 
+.tabEmpty:not(.tabActive):not(:hover) {
+  opacity: 0.56;
+}
+
 .compact .tab {
-  height: var(--control-height-compact);
-  padding: 0 var(--space-2);
+  min-height: var(--category-height);
+  font-size: 12px;
+  padding: 0 6px;
+  border-color: var(--line-divider);
 }
 
 .tab:hover:not(:disabled) {
@@ -38,7 +48,7 @@
 
 .tab:focus-visible {
   outline: 2px solid var(--focus-ring);
-  outline-offset: 1px;
+  outline-offset: -2px;
 }
 
 .tab:disabled {
@@ -48,9 +58,42 @@
 
 .tabActive {
   background: var(--color-primary-subtle);
-  border-color: var(--line);
+  border-color: transparent;
   color: var(--color-primary);
   font-weight: 600;
+}
+
+.tab::after {
+  content: '';
+  position: absolute;
+  inset: auto 0 0;
+  border-block-end: 2px solid var(--color-primary);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity var(--duration-fast) var(--ease-standard);
+}
+.tabActive::after { opacity: 1; }
+
+.compact .tabActive {
+  border-color: var(--color-primary);
+}
+
+.compact .tab::after {
+  content: none;
+}
+
+.tabBar:not(.compact) {
+  margin-bottom: var(--navigation-level-gap);
+}
+
+.compact {
+  border-bottom: 0;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .tab::after {
+    transition: none;
+  }
 }
 
 .count {

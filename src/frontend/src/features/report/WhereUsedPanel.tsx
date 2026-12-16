@@ -2,7 +2,8 @@ import { useState, type RefObject } from 'react'
 import type { SourceEvidence } from '../../storage/workspaceTypes'
 import type { WhereUsedResponse } from '../source/types'
 import { searchWhereUsed } from '../source/sourceApi'
-import { cellSummary, columnWidth, downloadCsvRows, estimateColumnWidthPx, fieldLabel, isMonoColumn } from './reportPresentation'
+import { downloadCsvRows, estimateColumnWidthPx, fieldLabel } from './presentation/columns'
+import { cellSummary, columnWidth, isMonoColumn } from './reportFormatting'
 import { ErrorBanner } from '../../components/common/ErrorBanner'
 import { DataTable, type DataTableColumn } from '../../components/common/DataTable'
 
@@ -144,8 +145,6 @@ export function WhereUsedSearchContent({
                       cellText: (row) => cellSummary(row[col]),
                     }))}
                     rowKey={(_row, idx) => `${cat.key}-${idx}`}
-                    rowHeight={30}
-                    wrapRows={false}
                     ariaLabel={cat.label}
                     wrapClassName="where-used-table-wrap"
                     tableClassName="where-used-table"

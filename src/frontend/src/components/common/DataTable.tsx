@@ -1,11 +1,11 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import styles from './DataTable.module.css'
+import { useVirtualRows } from './useVirtualRows'
 
-const DEFAULT_ROW_HEIGHT = 30
+// Keep the virtualizer and CSS row geometry in sync through the table custom property.
+const ROW_HEIGHT = 35
 const DEFAULT_VIRTUAL_OVERSCAN = 8
 const DEFAULT_VIRTUAL_THRESHOLD = 50
-// Bounds initial mount before clientHeight is measured so large tables never render thousands of DOM rows.
-const DEFAULT_VIRTUAL_VIEWPORT_HEIGHT = 600
 
 export type DataTableColumn<T> = {
   key: string
@@ -19,121 +19,15 @@ export type DataTableColumn<T> = {
   cellTitle?: (row: T, text: string) => string | undefined
   isMuted?: (row: T) => boolean
   renderCell?: (row: T, index: number, text: string) => ReactNode
-}
-
-function useVirtualRows<T>(rows: T[], rowHeight: number, threshold: number, overscan: number, resetKey: unknown, wrapRows: boolean) {
-  const wrapRef = useRef<HTMLDivElement>(null)
-  const rafRef = useRef<number | null>(null)
-  const [measuredRows, setMeasuredRows] = useState<{ rows: T[]; resetKey: unknown; heights: Map<number, number> }>({ rows, resetKey, heights: new Map() })
-  const [scrollState, setScrollState] = useState({ scrollTop: 0, viewportHeight: 0 })
-
-  useEffect(() => {
-    const element = wrapRef.current
-    if (!element) return
-    if (element.scrollTop) element.scrollTop = 0
-    const nextHeight = element.clientHeight ?? 0
-    setScrollState((current) =>
-      current.scrollTop === 0 && current.viewportHeight === nextHeight
-        ? current
-        : { scrollTop: 0, viewportHeight: nextHeight },
-    )
-  }, [rows, resetKey])
-
-  useEffect(() => {
-    const element = wrapRef.current
-    if (!element || typeof ResizeObserver === 'undefined') return
-    const observer = new ResizeObserver((entries) => {
-      const nextHeight = Math.round(entries[0]?.contentRect.height ?? element.clientHeight)
-      setScrollState((current) => current.viewportHeight === nextHeight
-        ? current
-        : { ...current, viewportHeight: nextHeight })
-    })
-    observer.observe(element)
-    return () => observer.disconnect()
-  }, [])
-
-  useEffect(() => () => {
-    if (rafRef.current !== null && typeof cancelAnimationFrame === 'function') {
-      cancelAnimationFrame(rafRef.current)
-    }
-  }, [])
-
-  function onScroll(event: React.UIEvent<HTMLDivElement>) {
-    const target = event.currentTarget
-    const nextTop = target.scrollTop
-    const nextHeight = target.clientHeight
-    const apply = () => {
-      rafRef.current = null
-      setScrollState((current) =>
-        current.scrollTop === nextTop && current.viewportHeight === nextHeight
-          ? current
-          : { scrollTop: nextTop, viewportHeight: nextHeight },
-      )
-    }
-    if (typeof requestAnimationFrame === 'function') {
-      if (rafRef.current !== null) cancelAnimationFrame(rafRef.current)
-      rafRef.current = requestAnimationFrame(apply)
-    } else {
-      apply()
-    }
-  }
-
-  const rowHeights = measuredRows.rows === rows && Object.is(measuredRows.resetKey, resetKey) ? measuredRows.heights : null
-  const offsets = useMemo(() => {
-    const result = new Array<number>(rows.length + 1)
-    result[0] = 0
-    for (let i = 0; i < rows.length; i++) result[i + 1] = result[i] + (wrapRows ? rowHeights?.get(i) ?? rowHeight : rowHeight)
-    return result
-  }, [rows, rowHeight, wrapRows, rowHeights])
-  const virtualize = rows.length > threshold
-  const effectiveHeight =
-    (scrollState?.viewportHeight ?? 0) > 0 ? scrollState.viewportHeight : DEFAULT_VIRTUAL_VIEWPORT_HEIGHT
-  const scrollTop = scrollState?.scrollTop ?? 0
-  const findIndexAtOffset = (offset: number) => {
-    let low = 0
-    let high = rows.length
-    while (low < high) {
-      const mid = (low + high) >>> 1
-      if (offsets[mid + 1] <= offset) low = mid + 1
-      else high = mid
-    }
-    return low
-  }
-  const startIndex = virtualize ? Math.max(0, findIndexAtOffset(scrollTop) - overscan) : 0
-  const endIndex = virtualize ? Math.min(rows.length, findIndexAtOffset(scrollTop + effectiveHeight) + overscan + 1) : rows.length
-  function measureRow(index: number, element: HTMLTableRowElement | null) {
-    if (!wrapRows || !element) return
-    const height = Math.ceil(element.getBoundingClientRect().height)
-    if (!height) return
-    setMeasuredRows((current) => {
-      const currentHeights = current.rows === rows && Object.is(current.resetKey, resetKey) ? current.heights : new Map<number, number>()
-      if (currentHeights.get(index) === height) return current
-      const heights = new Map(currentHeights)
-      heights.set(index, height)
-      return { rows, resetKey, heights }
-    })
-  }
-
-  return {
-    wrapRef,
-    onScroll,
-    virtualize,
-    startIndex,
-    visibleRows: virtualize ? rows.slice(startIndex, endIndex) : rows,
-    measureRow,
-    topSpacerHeight: offsets[startIndex],
-    bottomSpacerHeight: offsets[rows.length] - offsets[endIndex],
-  }
+  customIdentityCell?: boolean
 }
 
 export function DataTable<T>({
   rows,
   columns,
   rowKey,
-  rowHeight = DEFAULT_ROW_HEIGHT,
   virtualThreshold = DEFAULT_VIRTUAL_THRESHOLD,
   virtualOverscan = DEFAULT_VIRTUAL_OVERSCAN,
-  wrapRows = false,
   resizable = false,
   selectedRow = null,
   onRowClick,
@@ -146,14 +40,13 @@ export function DataTable<T>({
   wrapClassName = '',
   tableClassName = '',
   resetKey,
+  totalCount,
 }: {
   rows: T[]
   columns: DataTableColumn<T>[]
   rowKey: (row: T, index: number) => string | number
-  rowHeight?: number
   virtualThreshold?: number
   virtualOverscan?: number
-  wrapRows?: boolean
   resizable?: boolean
   selectedRow?: T | null
   onRowClick?: (row: T, index: number) => void
@@ -166,17 +59,9 @@ export function DataTable<T>({
   wrapClassName?: string
   tableClassName?: string
   resetKey?: unknown
+  totalCount?: number
 }) {
-  const { wrapRef, onScroll, startIndex, visibleRows, measureRow, topSpacerHeight, bottomSpacerHeight } = useVirtualRows(
-    rows,
-    rowHeight,
-    virtualThreshold,
-    virtualOverscan,
-    resetKey,
-    wrapRows,
-  )
   const [rawOverrides, setWidthOverrides] = useState<Record<string, number>>({})
-  const widthOverrides = rawOverrides ?? {}
   const dragCleanupRef = useRef<(() => void) | null>(null)
 
   useEffect(() => () => {
@@ -184,62 +69,85 @@ export function DataTable<T>({
     dragCleanupRef.current = null
   }, [])
 
+  const { effectiveWidths, tableStyle, colWidths } = useMemo(() => {
+    const widthOverrides = rawOverrides ?? {}
+    const widths = columns.map((col) => widthOverrides[col.key] ?? col.widthPx)
+    const allHaveWidths = widths.every((width) => typeof width === 'number')
+    const baseTotalWidth = allHaveWidths
+      ? widths.reduce<number>((sum, width) => sum + (width ?? 0), 0)
+      : null
+    const hasManualResize = Object.keys(widthOverrides).length > 0
+
+    const style: React.CSSProperties = allHaveWidths && baseTotalWidth !== null
+      ? hasManualResize
+        ? { width: `${baseTotalWidth}px`, minWidth: '100%' }
+        : { width: '100%', minWidth: `${baseTotalWidth}px` }
+      : { width: '100%' }
+
+    const resolvedColWidths = widths.map((width) => {
+      if (typeof width !== 'number') return undefined
+      if (allHaveWidths && baseTotalWidth && !hasManualResize) {
+        return `${((width / baseTotalWidth) * 100).toFixed(4)}%`
+      }
+      return `${width}px`
+    })
+
+    return { effectiveWidths: widths, tableStyle: style, colWidths: resolvedColWidths }
+  }, [columns, rawOverrides])
+
+  const { wrapRef, onScroll, virtualize, startIndex, visibleRows, topSpacerHeight, bottomSpacerHeight } = useVirtualRows(
+    rows,
+    ROW_HEIGHT,
+    virtualThreshold,
+    virtualOverscan,
+    resetKey,
+  )
+
+  const footer = typeof totalCount === 'number' ? <div className={styles.footer} role="status">{rows.length.toLocaleString()} of {totalCount.toLocaleString()} rows</div> : null
   if (!rows.length) {
-    return <p className={`report-empty ${styles.empty}`}>{emptyMessage}</p>
+    return <><p className={`report-empty ${styles.empty}`}>{emptyMessage}</p>{footer}</>
   }
 
-  const effectiveWidths = columns.map((col) => widthOverrides[col.key] ?? col.widthPx)
-  const allHaveWidths = effectiveWidths.every((width) => typeof width === 'number')
-  const baseTotalWidth = allHaveWidths
-    ? effectiveWidths.reduce<number>((sum, width) => sum + (width ?? 0), 0)
-    : null
-  const hasManualResize = Object.keys(widthOverrides).length > 0
-
-  const tableStyle: React.CSSProperties = allHaveWidths && baseTotalWidth !== null
-    ? hasManualResize
-      ? { width: `${baseTotalWidth}px`, minWidth: '100%' }
-      : { width: '100%', minWidth: `${baseTotalWidth}px` }
-    : { width: '100%' }
-
-  const colWidths = effectiveWidths.map((width) => {
-    if (typeof width !== 'number') return undefined
-    if (allHaveWidths && baseTotalWidth && !hasManualResize) {
-      return `${((width / baseTotalWidth) * 100).toFixed(4)}%`
-    }
-    return `${width}px`
-  })
-
-  function startResize(event: React.MouseEvent<HTMLSpanElement>, col: DataTableColumn<T>, currentWidth?: number) {
+  function startResize(event: React.PointerEvent<HTMLButtonElement>, col: DataTableColumn<T>, currentWidth?: number) {
+    if (event.button !== 0) return
     event.preventDefault()
     event.stopPropagation()
     dragCleanupRef.current?.()
     const th = event.currentTarget.closest('th')
-    const startWidth = currentWidth ?? th?.getBoundingClientRect().width ?? 120
+    const startWidth = th?.getBoundingClientRect().width ?? currentWidth ?? 120
     const startX = event.clientX
+    const handle = event.currentTarget
+    const pointerId = event.pointerId
+    try { handle.setPointerCapture(pointerId) } catch { return }
+    const root = handle.ownerDocument.documentElement
+    root.classList.add(styles.resizing)
 
-    const onMouseMove = (moveEvent: MouseEvent) => {
+    const onPointerMove = (moveEvent: PointerEvent) => {
+      if (moveEvent.pointerId !== pointerId) return
       const nextWidth = Math.round(Math.min(600, Math.max(48, startWidth + (moveEvent.clientX - startX))))
       setWidthOverrides((prev) => ({ ...(prev ?? {}), [col.key]: nextWidth }))
     }
 
     const cleanup = () => {
-      if (typeof window !== 'undefined') {
-        window.removeEventListener('mousemove', onMouseMove)
-        window.removeEventListener('mouseup', cleanup)
-      }
+      root.classList.remove(styles.resizing)
+      handle.removeEventListener('pointermove', onPointerMove)
+      handle.removeEventListener('pointerup', cleanup)
+      handle.removeEventListener('pointercancel', cleanup)
+      handle.removeEventListener('lostpointercapture', cleanup)
+      try { if (handle.hasPointerCapture(pointerId)) handle.releasePointerCapture(pointerId) } catch { /* Already released. */ }
       if (dragCleanupRef.current === cleanup) {
         dragCleanupRef.current = null
       }
     }
 
     dragCleanupRef.current = cleanup
-    if (typeof window !== 'undefined') {
-      window.addEventListener('mousemove', onMouseMove)
-      window.addEventListener('mouseup', cleanup)
-    }
+    handle.addEventListener('pointermove', onPointerMove)
+    handle.addEventListener('pointerup', cleanup)
+    handle.addEventListener('pointercancel', cleanup)
+    handle.addEventListener('lostpointercapture', cleanup)
   }
 
-  function resetColumnWidth(event: React.MouseEvent<HTMLSpanElement>, key: string) {
+  function resetColumnWidth(event: React.MouseEvent<HTMLButtonElement>, key: string) {
     event.preventDefault()
     event.stopPropagation()
     setWidthOverrides((prev) => {
@@ -252,8 +160,11 @@ export function DataTable<T>({
   }
 
   return (
+    <>
     <div
       ref={wrapRef}
+      data-shared-table="true"
+      data-virtualized={virtualize ? "true" : undefined}
       className={[styles.wrap, wrapClassName].filter(Boolean).join(' ')}
       role="region"
       aria-label={ariaLabel}
@@ -261,8 +172,10 @@ export function DataTable<T>({
       onScroll={onScroll}
     >
       <table
+        data-shared-table="true"
         className={[styles.table, tableClassName].filter(Boolean).join(' ')}
-        style={tableStyle}
+        style={{ ...tableStyle, '--data-row-height': `${ROW_HEIGHT}px` } as React.CSSProperties}
+        aria-rowcount={rows.length + 1}
       >
         <colgroup>
           {columns.map((col, index) => {
@@ -271,7 +184,7 @@ export function DataTable<T>({
           })}
         </colgroup>
         <thead>
-          <tr>
+          <tr aria-rowindex={1}>
             {columns.map((col, index) => {
               const sortable = Boolean(onSort && col.sortable !== false)
               const isSorted = sortCol === col.key
@@ -286,21 +199,36 @@ export function DataTable<T>({
                   key={col.key}
                   scope="col"
                   className={thClasses || undefined}
-                  onClick={sortable ? () => onSort?.(col.key) : undefined}
-                  title={sortable ? `Sort by ${baseTitle}` : baseTitle}
+                  aria-sort={isSorted ? (sortAsc ? 'ascending' : 'descending') : undefined}
+                  title={baseTitle}
                 >
-                  {col.label}
-                  {isSorted ? (sortAsc ? ' ▲' : ' ▼') : ''}
+                  {sortable ? (
+                    <button type="button" className={styles.sortButton} onClick={() => onSort?.(col.key)} aria-label={`Sort by ${baseTitle}`} aria-description="Sortable">
+                      {col.label}{isSorted && <span aria-hidden="true"> {sortAsc ? '▲' : '▼'}</span>}
+                    </button>
+                  ) : col.label}
                   {resizable && (
-                    <span
+                    <button
+                      type="button"
                       className={styles.resizeHandle}
                       role="separator"
                       aria-orientation="vertical"
                       aria-label={`Resize ${baseTitle} column`}
-                      title="Drag to resize column (double-click to auto-fit)"
+                      aria-valuemin={48}
+                      aria-valuemax={600}
+                      aria-valuenow={Math.round(effectiveWidths[index] ?? 120)}
+                      aria-valuetext={`${Math.round(effectiveWidths[index] ?? 120)} pixels`}
+                      tabIndex={0}
+                      title="Drag or use arrow keys to resize. Double-click to reset."
                       onClick={(event) => event.stopPropagation()}
                       onDoubleClick={(event) => resetColumnWidth(event, col.key)}
-                      onMouseDown={(event) => startResize(event, col, effectiveWidths[index])}
+                      onPointerDown={(event) => startResize(event, col, effectiveWidths[index])}
+                      onKeyDown={(event) => {
+                        if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return
+                        event.preventDefault()
+                        const delta = event.key === 'ArrowRight' ? (event.shiftKey ? 32 : 8) : (event.shiftKey ? -32 : -8)
+                        setWidthOverrides((prev) => ({ ...(prev ?? {}), [col.key]: Math.min(600, Math.max(48, Math.round((effectiveWidths[index] ?? 120) + delta))) }))
+                      }}
                     />
                   )}
                 </th>
@@ -310,7 +238,7 @@ export function DataTable<T>({
         </thead>
         <tbody>
           {topSpacerHeight > 0 && (
-            <tr aria-hidden="true" className={`report-virtual-spacer ${styles.spacer}`}>
+            <tr key="virtual-spacer-top" aria-hidden="true" className={`report-virtual-spacer ${styles.spacer}`}>
               <td colSpan={columns.length} style={{ height: `${topSpacerHeight}px` }} />
             </tr>
           )}
@@ -318,7 +246,6 @@ export function DataTable<T>({
             const rowIndex = startIndex + offset
             const extraRowClass = rowClassName?.(row, rowIndex) ?? ''
             const trClasses = [
-              !wrapRows ? styles.singleLineRow : '',
               onRowClick ? styles.clickableRow : '',
               selectedRow === row ? `selected ${styles.selected ?? ''}` : '',
               extraRowClass,
@@ -327,7 +254,7 @@ export function DataTable<T>({
             return (
               <tr
                 key={rowKey(row, rowIndex)}
-                ref={(element) => measureRow(rowIndex, element)}
+                aria-rowindex={rowIndex + 2}
                 className={trClasses || undefined}
                 onClick={onRowClick ? () => onRowClick(row, rowIndex) : undefined}
               >
@@ -344,7 +271,7 @@ export function DataTable<T>({
                   const content = col.renderCell ? col.renderCell(row, rowIndex, rawText) : rawText
                   const cellClasses = [
                     'report-cell',
-                    wrapRows ? styles.wrapCell : styles.singleLineCell,
+                    styles.wrapCell,
                     muted ? `report-not-reported ${styles.mutedValue}` : '',
                     col.mono ? `${styles.mono} fw-cell-mono` : '',
                   ].filter(Boolean).join(' ')
@@ -353,12 +280,17 @@ export function DataTable<T>({
                     colIndex === 0 ? 'report-identity' : '',
                   ].filter(Boolean).join(' ')
 
+                  if (colIndex === 0 && onRowClick && col.customIdentityCell) {
+                    return <td key={col.key} className={tdClasses || undefined}><div className={styles.cellFrame} data-cell-frame="true"><div className={cellClasses} data-limited-wrap="true" title={title}>{content}</div></div></td>
+                  }
                   if (colIndex === 0 && onRowClick) {
                     return (
                       <td key={col.key} className={tdClasses || undefined}>
+                        <div className={styles.cellFrame} data-cell-frame="true">
                         <button
                           type="button"
-                          className={[styles.identityBtn, col.mono ? styles.mono : '', muted ? styles.mutedValue : ''].filter(Boolean).join(' ')}
+                          className={[styles.identityBtn, styles.wrapCell, col.mono ? styles.mono : '', muted ? styles.mutedValue : ''].filter(Boolean).join(' ')}
+                          data-limited-wrap="true"
                           title={title}
                           onClick={(event) => {
                             event?.stopPropagation?.()
@@ -367,15 +299,18 @@ export function DataTable<T>({
                         >
                           {content}
                         </button>
+                        </div>
                       </td>
                     )
                   }
 
                   return (
                     <td key={col.key} className={tdClasses || undefined}>
-                      <span className={cellClasses} title={title}>
-                        {content}
-                      </span>
+                      <div className={styles.cellFrame} data-cell-frame="true">
+                        <div className={cellClasses} data-limited-wrap="true" title={title}>
+                          {content}
+                        </div>
+                      </div>
                     </td>
                   )
                 })}
@@ -383,12 +318,14 @@ export function DataTable<T>({
             )
           })}
           {bottomSpacerHeight > 0 && (
-            <tr aria-hidden="true" className={`report-virtual-spacer ${styles.spacer}`}>
+            <tr key="virtual-spacer-bottom" aria-hidden="true" className={`report-virtual-spacer ${styles.spacer}`}>
               <td colSpan={columns.length} style={{ height: `${bottomSpacerHeight}px` }} />
             </tr>
           )}
         </tbody>
       </table>
     </div>
+    {footer}
+    </>
   )
 }

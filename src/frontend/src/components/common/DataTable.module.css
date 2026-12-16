@@ -1,4 +1,5 @@
 .wrap {
+  --data-row-height: 35px;
   height: auto;
   max-height: clamp(320px, 75svh, 820px);
   max-width: 100%;
@@ -8,16 +9,26 @@
   overscroll-behavior-x: contain;
   overscroll-behavior-y: auto;
   contain: layout style;
-  border: 1px solid var(--line);
+  border: 1px solid var(--table-outer-border);
   border-radius: var(--radius-sm);
   background: var(--surface);
+}
+
+/* Virtual rows and spacers already preserve scroll position. Do not let
+   browser scroll anchoring compensate a second time, or chain wheel motion
+   into the outer workspace when the virtual viewport reaches its edge. */
+.wrap[data-virtualized="true"] {
+  overflow-anchor: none;
+  overscroll-behavior-y: none;
+  scroll-behavior: auto;
 }
 
 .table {
   table-layout: fixed;
   border-collapse: separate;
   border-spacing: 0;
-  font-size: 12px;
+  font-size: 13px;
+  line-height: 1.3;
   width: 100%;
 }
 
@@ -27,13 +38,15 @@
   z-index: 2;
   background: var(--surface-muted);
   color: var(--text-muted);
-  font-size: 10.5px;
-  font-weight: 700;
-  text-transform: uppercase;
-  letter-spacing: 0.04em;
+  font-size: 12px;
+  font-weight: 600;
+  height: var(--table-header-height);
+  box-sizing: border-box;
+  text-transform: none;
+  letter-spacing: normal;
   text-align: left;
-  padding: 5px 6px;
-  border-bottom: 1px solid var(--line);
+  padding: 4px 8px;
+  border-bottom: 1px solid var(--table-header-border);
   white-space: normal;
   line-height: 1.15;
   vertical-align: bottom;
@@ -44,20 +57,30 @@
   top: 0;
   right: 0;
   bottom: 0;
-  width: 6px;
+  width: 12px;
+  border: 0;
+  padding: 0;
+  background: transparent;
+  color: transparent;
   cursor: col-resize;
   touch-action: none;
+  transition: none;
 }
 
 .resizeHandle:hover,
 .resizeHandle:active {
-  background: var(--color-primary);
-  opacity: 0.45;
+  box-shadow: inset -2px 0 var(--color-primary);
+}
+
+/* Keep the cursor over cells and controls while the pointer is captured. */
+.resizing,
+.resizing * {
+  cursor: col-resize !important;
 }
 
 .table th:not(:last-child),
 .table td:not(:last-child) {
-  border-right: 1px solid var(--line-divider);
+  border-right: 1px solid var(--table-border);
 }
 
 .sortableTh {
@@ -71,8 +94,32 @@
   background: var(--surface-hover);
 }
 
-.singleLineRow {
-  height: 30px;
+.sortButton {
+  width: 100%;
+  min-height: 24px;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  max-width: calc(100% - 6px);
+  border: 0;
+  padding: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  letter-spacing: inherit;
+  text-align: left;
+  text-transform: inherit;
+  cursor: pointer;
+}
+
+.sortButton:focus-visible,
+.resizeHandle:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: -2px;
+}
+
+.table tbody tr:not(.spacer) {
+  height: var(--data-row-height, 35px);
 }
 
 .clickableRow {
@@ -91,34 +138,41 @@
   box-sizing: border-box;
   min-width: 0;
   overflow: hidden;
-  padding: 3px 6px;
-  border-bottom: 1px solid var(--line-divider);
+  padding: 0;
+  border-bottom: 0;
   color: var(--text-main);
   vertical-align: middle;
-  transition: background-color var(--duration-fast) var(--ease-standard);
 }
 
-.table tbody tr:last-child td {
-  border-bottom: 0;
-}
-
-.singleLineCell {
-  display: block;
+/* Table-row height alone is only a minimum. Constrain the complete cell
+   box, including its separator and padding, so zoom rounding and custom
+   renderers cannot change the virtual scroll extent. */
+.cellFrame {
+  display: flex;
+  align-items: center;
+  box-sizing: border-box;
   width: 100%;
+  min-width: 0;
+  height: var(--data-row-height, 35px);
+  padding: 1px 8px;
+  border-bottom: 1px solid var(--table-border);
+  contain: size;
   overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
 .wrapCell {
   display: -webkit-box;
   width: 100%;
+  box-sizing: border-box;
+  min-width: 0;
+  min-height: 0;
+  max-height: min(100%, calc(var(--data-row-height, 35px) - 3px));
   -webkit-line-clamp: 2;
   -webkit-box-orient: vertical;
   overflow: hidden;
   white-space: normal;
   overflow-wrap: anywhere;
-  line-height: 1.25;
+  line-height: 16px;
 }
 
 .mutedValue {
@@ -127,7 +181,7 @@
 
 .mono {
   font-family: var(--font-mono);
-  font-size: 11.5px;
+  font-size: 12px;
 }
 
 .identityBtn {
@@ -147,6 +201,16 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+  user-select: text;
+}
+
+.identityBtn.wrapCell {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  line-height: 16px;
 }
 
 .identityBtn:hover {
@@ -157,8 +221,14 @@
 
 .identityBtn:focus-visible {
   outline: 2px solid var(--focus-ring);
-  outline-offset: 2px;
+  outline-offset: -2px;
   border-radius: 3px;
+}
+
+.spacer,
+.spacer td {
+  font-size: 0;
+  line-height: 0;
 }
 
 .spacer td {
@@ -172,3 +242,21 @@
   color: var(--text-muted);
   font-size: var(--font-size-small);
 }
+
+.footer {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  min-height: 24px;
+  padding-inline: var(--space-2);
+  color: var(--text-muted);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Never animate table viewport, sticky header, row, spacer, or cell geometry. */
+.wrap, .table, .table :is(thead, tbody, tr, th, td), .table .cellFrame {
+  transition: none;
+  animation: none;
+}
+.table .resizeHandle { transition: none; }

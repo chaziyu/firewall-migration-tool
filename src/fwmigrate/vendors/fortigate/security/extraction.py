@@ -1,6 +1,6 @@
 """Helpers for retaining safe FortiGate source attributes during extraction."""
 
-from functools import cache, lru_cache
+from functools import lru_cache
 from enum import IntEnum
 import re
 from typing import Any, Dict, Mapping
@@ -203,7 +203,7 @@ def _normalize_source_key(key: str) -> str:
     return str(key).lower().replace("-", "_")
 
 
-@cache
+@lru_cache(maxsize=4096)
 def classify_source_key(normalized_key: str) -> SourceKeyClassification:
     normalized_key = _normalize_source_key(normalized_key)
     if normalized_key in NON_SECRET_CREDENTIAL_METADATA:

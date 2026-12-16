@@ -39,3 +39,50 @@ class FGStaticRoute(BaseModel):
 
     raw_extra: dict[str, Any] = Field(default_factory=dict)
     explicit_fields: set[str] = Field(default_factory=set)
+
+
+class FGRouterAccessListRule(BaseModel):
+    id: int | None = None
+    action: str | None = None
+    prefix: str | None = None
+    wildcard: str | None = None
+    exact_match: str | None = None
+    raw_extra: dict[str, Any] = Field(default_factory=dict)
+    explicit_fields: set[str] = Field(default_factory=set)
+
+
+class FGRouterAccessList(BaseModel):
+    name: str
+    vdom: str | None = "root"
+    comments: str | None = None
+    rules: list[FGRouterAccessListRule] = Field(default_factory=list)
+    raw_extra: dict[str, Any] = Field(default_factory=dict)
+    explicit_fields: set[str] = Field(default_factory=set)
+
+
+class FGDNSDatabaseEntry(BaseModel):
+    id: int | None = None
+    status: str | None = None
+    type: str | None = None
+    ttl: int | None = None
+    preference: int | None = None
+    ip: str | None = None
+    ipv6: str | None = None
+    hostname: str | None = None
+    canonical_name: str | None = None
+    raw_extra: dict[str, Any] = Field(default_factory=dict)
+    explicit_fields: set[str] = Field(default_factory=set)
+
+
+class FGDNSDatabase(BaseModel):
+    name: str
+    vdom: str | None = "root"
+    status: str | None = None
+    domain: str | None = None
+    type: str | None = None
+    view: str | None = None
+    authoritative: str | None = None
+    forwarder: list[str] = Field(default_factory=list)
+    dns_entries: list[FGDNSDatabaseEntry] = Field(default_factory=list)
+    raw_extra: dict[str, Any] = Field(default_factory=dict)
+    explicit_fields: set[str] = Field(default_factory=set)

@@ -66,8 +66,8 @@ def _portal_gateway(element: ET.Element) -> PANGlobalProtectPortalGateway:
 
 
 def _client_config(element: ET.Element) -> PANGlobalProtectPortalClientConfig:
-    known = {"internal-host-detection", "authentication-override", "agent-ui-settings", "hip-collection-settings", "agent-configuration", "app-configuration", "agent-ui", "hip-collection", "agent-config", "gp-app-config", "gateways"}
-    extra, explicit = _nested_metadata(element, known, {"internal-host-detection": "internal_host_detection"})
+    known = {"os", "source-user", "save-user-credentials", "portal-2fa", "internal-gateway-2fa", "manual-only-gateway-2fa", "auto-discovery-external-gateway-2fa", "mdm-enrollment-port", "internal-host-detection", "authentication-override", "agent-ui-settings", "hip-collection-settings", "agent-configuration", "app-configuration", "agent-ui", "hip-collection", "agent-config", "gp-app-config", "gateways"}
+    extra, explicit = _nested_metadata(element, known, {"internal-host-detection": "internal_host_detection", "source-user": "source_user", "save-user-credentials": "save_user_credentials", "portal-2fa": "portal_2fa", "internal-gateway-2fa": "internal_gateway_2fa", "manual-only-gateway-2fa": "manual_only_gateway_2fa", "auto-discovery-external-gateway-2fa": "auto_discovery_external_gateway_2fa", "mdm-enrollment-port": "mdm_enrollment_port"})
     detection = element.find("internal-host-detection")
     gateways = _entries(element, "gateways")
     if detection is not None:
@@ -84,6 +84,14 @@ def _client_config(element: ET.Element) -> PANGlobalProtectPortalClientConfig:
         explicit.add("gateways")
     return PANGlobalProtectPortalClientConfig(
         name=element.get("name"),
+        os=_values(element, "os"),
+        source_user=_values(element, "source-user"),
+        save_user_credentials=_value(element, "save-user-credentials"),
+        portal_2fa=_value(element, "portal-2fa"),
+        internal_gateway_2fa=_value(element, "internal-gateway-2fa"),
+        manual_only_gateway_2fa=_value(element, "manual-only-gateway-2fa"),
+        auto_discovery_external_gateway_2fa=_value(element, "auto-discovery-external-gateway-2fa"),
+        mdm_enrollment_port=_value(element, "mdm-enrollment-port"),
         internal_host_detection_ip=_value(detection, "ip-address") or _value(detection, "ip"),
         internal_host_detection_hostname=_value(detection, "hostname"),
         authentication_override=_capture(element.find("authentication-override")),
@@ -155,6 +163,9 @@ def extract_portal(element: ET.Element, path: tuple[str, ...], context: PANWalkC
         unknown = raw_extra(portal_config, {"client-auth", "local-address", "ssl-tls-service-profile"})
         if unknown:
             extra.setdefault("portal-config", {}).update(unknown)
+    satellite = element.find("satellite-config")
+    if satellite is not None:
+        explicit.add("satellite_config")
     return PANGlobalProtectPortal(
         name=element.get("name"), source_path="/".join(path), scope=context.scope, source_order=source_order,
         local_interface=_value(local_address, "interface"), local_ip=_value(local_address, "ip/ipv4") or _value(local_address, "ip/ipv6"),
@@ -163,23 +174,27 @@ def extract_portal(element: ET.Element, path: tuple[str, ...], context: PANWalkC
         client_authentication=[_client_auth(item) for item in client_authentication] if client_authentication is not None else None,
         client_configs=[_client_config(item) for item in client_configs] if client_configs is not None else None,
         clientless_vpn=_clientless_vpn(clientless) if clientless is not None else None,
+        satellite_config=_capture(satellite),
         raw_extra=extra, explicit_fields=explicit,
     )
 
 
 def _client_auth(element: ET.Element) -> PANGlobalProtectGatewayClientAuth:
-    known = {"operating-system", "os", "authentication-profile", "auto-retrieve-passcode"}
-    extra, explicit = _nested_metadata(element, known, {"os": "operating_system"})
+    known = {"operating-system", "os", "authentication-profile", "auto-retrieve-passcode", "username-label", "password-label", "authentication-message", "user-credential-or-client-cert-required"}
+    extra, explicit = _nested_metadata(element, known, {"os": "operating_system", "username-label": "username_label", "password-label": "password_label", "authentication-message": "authentication_message", "user-credential-or-client-cert-required": "user_credential_or_client_cert_required"})
     return PANGlobalProtectGatewayClientAuth(
         name=element.get("name"), operating_system=_value(element, "os") or _value(element, "operating-system"),
         authentication_profile=_value(element, "authentication-profile"), auto_retrieve_passcode=_value(element, "auto-retrieve-passcode"),
+        username_label=_value(element, "username-label"), password_label=_value(element, "password-label"),
+        authentication_message=_value(element, "authentication-message"),
+        user_credential_or_client_cert_required=_value(element, "user-credential-or-client-cert-required"),
         raw_extra=extra, explicit_fields=explicit,
     )
 
 
 def _remote_user_tunnel(element: ET.Element) -> PANGlobalProtectRemoteUserTunnel:
-    known = {"ip-pools", "ip-pool", "authentication-server-ip-pools", "authentication-server-ip-pool", "split-tunneling", "no-direct-access-to-local-network", "retrieve-framed-ip", "retrieve-framed-ip-address"}
-    field_map = {"ip-pools": "ip_pools", "ip-pool": "ip_pools", "authentication-server-ip-pools": "authentication_server_ip_pools", "authentication-server-ip-pool": "authentication_server_ip_pools", "no-direct-access-to-local-network": "no_direct_access_to_local_network", "retrieve-framed-ip": "retrieve_framed_ip", "retrieve-framed-ip-address": "retrieve_framed_ip"}
+    known = {"os", "source-user", "ip-pools", "ip-pool", "authentication-server-ip-pools", "authentication-server-ip-pool", "split-tunneling", "no-direct-access-to-local-network", "retrieve-framed-ip", "retrieve-framed-ip-address"}
+    field_map = {"source-user": "source_user", "ip-pools": "ip_pools", "ip-pool": "ip_pools", "authentication-server-ip-pools": "authentication_server_ip_pools", "authentication-server-ip-pool": "authentication_server_ip_pools", "no-direct-access-to-local-network": "no_direct_access_to_local_network", "retrieve-framed-ip": "retrieve_framed_ip", "retrieve-framed-ip-address": "retrieve_framed_ip"}
     extra, explicit = _nested_metadata(element, known, field_map)
     split_tunneling = element.find("split-tunneling")
     if split_tunneling is not None:
@@ -194,7 +209,7 @@ def _remote_user_tunnel(element: ET.Element) -> PANGlobalProtectRemoteUserTunnel
         else _values(element, "authentication-server-ip-pool")
     )
     return PANGlobalProtectRemoteUserTunnel(
-        name=element.get("name"), ip_pools=ip_pools,
+        name=element.get("name"), os=_values(element, "os"), source_user=_values(element, "source-user"), ip_pools=ip_pools,
         authentication_server_ip_pools=authentication_server_ip_pools,
         split_tunneling=_capture(split_tunneling),
         split_tunnel_include_domains=_values(split_tunneling, "include-domains/list") if include_domains is not None else None,
@@ -225,6 +240,9 @@ def extract_gateway(element: ET.Element, path: tuple[str, ...], context: PANWalk
             explicit.add("local_interface")
         if ip_address_family is not None:
             explicit.add("ip_address_family")
+    roles = element.find("roles")
+    if roles is not None:
+        explicit.add("roles")
     return PANGlobalProtectGateway(
         name=element.get("name"), source_path="/".join(path), scope=context.scope, source_order=source_order,
         tunnel_mode=_value(element, "tunnel-mode"), local_interface=local_interface,
@@ -232,5 +250,6 @@ def extract_gateway(element: ET.Element, path: tuple[str, ...], context: PANWalk
         ssl_tls_service_profile=_value(element, "ssl-tls-service-profile"), certificate_profile=_value(element, "certificate-profile"),
         client_authentication=[_client_auth(item) for item in client_authentication] if client_authentication is not None else None,
         remote_user_tunnels=[_remote_user_tunnel(item) for item in remote_user_tunnels] if remote_user_tunnels is not None else None,
+        roles=_capture(roles),
         raw_extra=extra, explicit_fields=explicit,
     )

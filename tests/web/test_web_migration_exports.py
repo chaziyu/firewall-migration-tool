@@ -1,4 +1,4 @@
-from tests.approved_design import approved_migrate, approved_payload
+from tests.support.web import approved_migrate, approved_payload
 import io
 import json
 import zipfile

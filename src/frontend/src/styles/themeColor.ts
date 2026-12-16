@@ -67,7 +67,25 @@ function readable(color: string, backgrounds: string[], mode: ThemeMode, minimum
 export function buildColorTheme(color: string, mode: ThemeMode): Record<string, string> {
   const seed = normalizeHex(color)
   if (!seed) throw new Error('Expected a six-digit hex color')
-  const light = mode === 'light'
+  if (mode === 'dark') {
+    const canvas = '#101113', surface = '#1a1c1f', input = '#16181b'
+    const muted = '#22252a', hover = '#2b2e33'
+    const subtle = mix(seed, surface, 0.86)
+    const backgrounds = [canvas, surface, input, muted, hover, subtle]
+    const onPrimary = '#131f33'
+    const primary = readable(seed, [...backgrounds, onPrimary], 'dark')
+    const fill = readable(mix(seed, '#3064ba', 0.25), ['#ffffff'], 'light', 4.5)
+    return {
+      '--canvas': canvas, '--surface': surface, '--bg-input': input,
+      '--surface-muted': muted, '--surface-hover': hover,
+      '--text-heading': '#f4f4f5', '--text-main': '#ebedf0', '--text-muted': '#b0b5bf',
+      '--line': '#45474d', '--line-divider': '#36393f', '--line-strong': readable('#80848c', backgrounds, 'dark', 3),
+      '--color-primary': primary, '--color-primary-hover': mix(primary, '#ffffff', 0.15),
+      '--color-on-primary': onPrimary, '--color-primary-subtle': subtle, '--color-accent': primary,
+      '--button-primary-fill': fill, '--button-primary-hover': mix(fill, '#000000', 0.15), '--button-primary-text': '#ffffff',
+    }
+  }
+  const light = true
   const canvas = mix(seed, light ? '#f8f4ef' : '#1b201d', light ? 0.96 : 0.94)
   const surface = mix(seed, light ? '#fffdf9' : '#272f29', light ? 0.985 : 0.93)
   const input = mix(seed, light ? '#fffcf8' : '#202822', light ? 0.985 : 0.94)
@@ -94,6 +112,9 @@ export function buildColorTheme(color: string, mode: ThemeMode): Record<string, 
     '--color-on-primary': onPrimary,
     '--color-primary-subtle': subtle,
     '--color-accent': readable(seed, backgrounds, mode, 3),
+    '--button-primary-fill': primary,
+    '--button-primary-hover': mix(primary, '#000000', 0.15),
+    '--button-primary-text': onPrimary,
   }
 }
 

@@ -2,7 +2,13 @@ from __future__ import annotations
 
 from typing import Protocol
 
-from ..model.firewall_policy_extra import FGPerIPShaper, FGShapingPolicy
+from ..model.firewall_policy_extra import (
+    FGPerIPShaper,
+    FGShapingPolicy,
+    FGShapingProfile,
+    FGShapingProfileEntry,
+    FGTrafficClass,
+)
 from .common import evaluate_edit, evaluate_edit_sequence, iter_grouped_section_edits, iter_section_edits, source_model_kwargs
 from .section_index import SectionIndex
 
@@ -10,6 +16,8 @@ from .section_index import SectionIndex
 class ShaperConfig(Protocol):
     per_ip_shapers: list[FGPerIPShaper]
     shaping_policies: list[FGShapingPolicy]
+    shaping_profiles: list[FGShapingProfile]
+    traffic_classes: list[FGTrafficClass]
 
 
 def extract_per_ip_shapers(tree: SectionIndex, config: ShaperConfig) -> None:
@@ -39,3 +47,41 @@ def extract_shaping_policies(tree: SectionIndex, config: ShaperConfig) -> None:
             attributes["policy_id"] = None
             attributes["raw_extra"]["unparsed_policy_id"] = source.edit.name
         config.shaping_policies.append(FGShapingPolicy(**attributes))
+
+
+def extract_shaping_profiles(tree: SectionIndex, config: ShaperConfig) -> None:
+    section_path = "firewall shaping-profile"
+    for source, edits in iter_grouped_section_edits(tree, section_path):
+        evaluation = evaluate_edit_sequence(section_path, edits)
+        attributes = source_model_kwargs(
+            evaluation, model_type=FGShapingProfile, name=source.edit.name, vdom=source.vdom
+        )
+        entries: list[FGShapingProfileEntry] = []
+        for edit in edits:
+            for child in edit.children:
+                if child.name != "shaping-entries":
+                    continue
+                for entry_edit in child.edits:
+                    entry_eval = evaluate_edit(f"{section_path} shaping-entries", entry_edit)
+                    entry_attrs = source_model_kwargs(entry_eval, model_type=FGShapingProfileEntry)
+                    try:
+                        entry_attrs["id"] = int(entry_edit.name)
+                    except ValueError:
+                        entry_attrs["id"] = None
+                        entry_attrs["raw_extra"]["unparsed_id"] = entry_edit.name
+                    entries.append(FGShapingProfileEntry(**entry_attrs))
+        attributes["shaping_entries"] = entries
+        config.shaping_profiles.append(FGShapingProfile(**attributes))
+
+
+def extract_traffic_classes(tree: SectionIndex, config: ShaperConfig) -> None:
+    section_path = "firewall traffic-class"
+    for source in iter_section_edits(tree, section_path):
+        evaluation = evaluate_edit(section_path, source.edit)
+        attributes = source_model_kwargs(evaluation, model_type=FGTrafficClass, vdom=source.vdom)
+        try:
+            attributes["class_id"] = int(source.edit.name)
+        except ValueError:
+            attributes["class_id"] = None
+            attributes["raw_extra"]["unparsed_class_id"] = source.edit.name
+        config.traffic_classes.append(FGTrafficClass(**attributes))

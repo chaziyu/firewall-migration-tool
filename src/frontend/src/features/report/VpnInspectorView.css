@@ -171,8 +171,8 @@
 }
 
 .report-details.fw-inspector-drawer.fw-vpn-drawer:not(.report-details-mobile) {
-  width: clamp(620px, 65vw, 1080px);
-  max-width: calc(100vw - 36px);
+  width: min(1000px, 94vw);
+  max-width: min(94vw, calc(100vw - 36px));
 }
 
 .fw-vpn-drawer-header-right {
@@ -262,11 +262,118 @@
   outline-offset: -2px;
 }
 
-.fw-vpn-drawer-section {
-  transition: opacity var(--duration-fast) var(--ease-standard);
+@media (prefers-reduced-motion: no-preference) {
+  .fw-vpn-findings-box[open] > .fw-vpn-findings-list,
+  .fw-vpn-finding-group[open] > .fw-vpn-finding-group-list,
+  .fw-vpn-drawer-section[role='tabpanel'] {
+    animation: fwContentFadeIn var(--duration-fast) var(--ease-standard);
+  }
 }
 
 .fw-vpn-nat-status {
   white-space: nowrap;
   font-size: 12px;
+}
+
+/* Specialist inspector: fixed header and one continuous scrolling content region. */
+.fw-vpn-drawer .finding-inspector-header {
+  flex: 0 0 auto;
+  justify-content: space-between;
+  align-items: flex-start;
+}
+.fw-vpn-drawer .finding-inspector-header h3 {
+  font-size: 18px;
+  font-weight: 600;
+}
+.fw-vpn-drawer .fw-inspector-eyebrow {
+  font-family: var(--font-ui);
+  font-size: 12px;
+  text-transform: none;
+  letter-spacing: normal;
+}
+.fw-vpn-drawer .fw-vpn-drawer-header-right [data-close] {
+  box-sizing: border-box;
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  min-height: 32px;
+  padding: 0;
+  font-size: 20px;
+}
+.fw-vpn-drawer .report-detail-navigation {
+  align-items: center;
+  flex-wrap: wrap;
+  flex-shrink: 0;
+  margin-block: var(--space-2) var(--space-3);
+}
+.fw-vpn-drawer .fw-vpn-findings-box {
+  min-height: 36px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  margin-bottom: var(--space-3);
+}
+.fw-vpn-findings-box > summary {
+  padding: var(--space-2) var(--space-3);
+  cursor: pointer;
+  font-size: var(--font-size-small);
+  font-weight: 600;
+}
+.fw-vpn-findings-list > .vpn-inspector-finding-item,
+.fw-vpn-findings-list > .fw-vpn-finding-group {
+  border: 0;
+  border-top: 1px solid var(--line-divider);
+  border-radius: 0;
+  margin: 0;
+  padding: var(--space-2) var(--space-3);
+}
+.fw-vpn-findings-list .vpn-inspector-finding-item > span:last-child {
+  flex-basis: 100%;
+}
+.fw-vpn-findings-list strong {
+  text-transform: capitalize;
+}
+.fw-vpn-findings-list .fw-vpn-finding-group-summary {
+  padding: 0;
+  background: transparent;
+}
+.fw-vpn-findings-list > .vpn-inspector-ok {
+  padding: var(--space-2) var(--space-3);
+}
+.fw-vpn-drawer .fw-vpn-sticky-tabs {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  background: var(--surface);
+  padding-block: var(--space-1);
+  margin-block-end: var(--space-3);
+}
+.fw-vpn-drawer .fw-vpn-drawer-tabs {
+  margin-bottom: 0;
+}
+.fw-vpn-drawer .finding-inspector-content {
+  padding-top: var(--space-4);
+  overflow-y: auto;
+  overflow-x: hidden;
+  scroll-padding-top: calc(var(--subsection-height) + var(--space-4));
+}
+.fw-vpn-drawer-section {
+  gap: var(--space-4);
+}
+.fw-vpn-drawer-section h4 {
+  margin: 0;
+  font-size: var(--section-heading-size);
+  font-weight: 600;
+}
+.fw-vpn-drawer .vpn-inspector-subtable td {
+  padding: var(--space-2);
+  height: 35px;
+  font-size: var(--font-size-small);
+  overflow-wrap: anywhere;
+}
+.fw-vpn-drawer .vpn-inspector-subtable th {
+  padding: var(--space-2);
+  font-size: 12px;
+  text-transform: none;
+  letter-spacing: normal;
 }

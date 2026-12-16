@@ -12,7 +12,7 @@ from .dhcp import extract_dhcp
 from .external_resource import extract_external_resources
 from .dlp import extract_dlp
 from .automation import extract_automation
-from .interfaces import extract_interfaces
+from .interfaces import extract_interfaces, extract_software_switches
 from .ip_pools import extract_ip_pools
 from .central_snat import extract_central_snat
 from .ips import extract_ips
@@ -24,7 +24,12 @@ from .protocol_options import extract_protocol_options
 from .security_policy import extract_security_policies
 from .session_helper import extract_session_helpers
 from .selected_sections import extract_selected_sections
-from .shapers import extract_per_ip_shapers, extract_shaping_policies
+from .shapers import (
+    extract_per_ip_shapers,
+    extract_shaping_policies,
+    extract_shaping_profiles,
+    extract_traffic_classes,
+)
 from .profiles_group import extract_profile_groups
 from .result import ExtractionResult
 from .schedules import extract_schedules
@@ -56,85 +61,93 @@ def extract_fortigate_config(
     """
 
     source = FGConfig()
-    if metrics is None:
-        index = SectionIndex.build(tree)
-    else:
-        started = perf_counter()
-        index = SectionIndex.build(tree)
-        metrics.add("fortigate_section_index", (perf_counter() - started) * 1000)
-    if metrics is not None:
-        metrics.set_metadata("section_index_entries", len(index.entries))
-
-    with use_evaluation_cache(CommandEvaluationCache()):
-        started = perf_counter() if metrics is not None else None
-        # Network/source topology.
-        extract_interfaces(index, source)
-        extract_zones(index, source)
-
-        # Reusable firewall objects.
-        extract_addresses(index, source)
-        extract_services(index, source)
-        extract_schedules(index, source)
-
-        # NAT source objects.
-        extract_ip_pools(index, source)
-        extract_central_snat(index, source)
-        extract_vips(index, source)
-
-        # Policies.
-        extract_policies(index, source)
-        extract_internet_service_names(index, source)
-        extract_dos_policies(index, source)
-        extract_security_policies(index, source)
-        extract_multicast(index, source)
-        extract_protocol_options(index, source)
-        extract_per_ip_shapers(index, source)
-        extract_shaping_policies(index, source)
-        extract_session_helpers(index, source)
-        extract_selected_sections(index, source)
-        extract_dlp(index, source)
-        extract_automation(index, source)
-
-        # Routing / VPN / SD-WAN.
-        extract_routes(index, source)
-        extract_vpn(index, source)
-        extract_sdwan(index, source)
-
-        # DHCP.
-        extract_dhcp(index, source)
-
-        # SSL VPN.
-        extract_ssl_vpn(index, source)
-
-        # Identity / administration.
-        extract_users(index, source)
-        extract_admin(index, source)
-
-        # Security profiles.
-        extract_ips(index, source)
-        extract_profile_groups(index, source)
-
-        extract_external_resources(index, source)
+    try:
+        if metrics is None:
+            index = SectionIndex.build(tree)
+        else:
+            started = perf_counter()
+            index = SectionIndex.build(tree)
+            metrics.add("fortigate_section_index", (perf_counter() - started) * 1000)
         if metrics is not None:
-            metrics.add("fortigate_typed_extraction", (perf_counter() - started) * 1000)
+            metrics.set_metadata("section_index_entries", len(index.entries))
 
-        started = perf_counter() if metrics is not None else None
-        source_objects = capture_source_objects(index)
+        with use_evaluation_cache(CommandEvaluationCache()):
+            started = perf_counter() if metrics is not None else None
+            # Network/source topology.
+            extract_interfaces(index, source)
+            extract_software_switches(index, source)
+            extract_zones(index, source)
+
+            # Reusable firewall objects.
+            extract_addresses(index, source)
+            extract_services(index, source)
+            extract_schedules(index, source)
+
+            # NAT source objects.
+            extract_ip_pools(index, source)
+            extract_central_snat(index, source)
+            extract_vips(index, source)
+
+            # Policies.
+            extract_policies(index, source)
+            extract_internet_service_names(index, source)
+            extract_dos_policies(index, source)
+            extract_security_policies(index, source)
+            extract_multicast(index, source)
+            extract_protocol_options(index, source)
+            extract_per_ip_shapers(index, source)
+            extract_shaping_policies(index, source)
+            extract_shaping_profiles(index, source)
+            extract_traffic_classes(index, source)
+            extract_session_helpers(index, source)
+            extract_selected_sections(index, source)
+            extract_dlp(index, source)
+            extract_automation(index, source)
+
+            # Routing / VPN / SD-WAN.
+            extract_routes(index, source)
+            extract_vpn(index, source)
+            extract_sdwan(index, source)
+
+            # DHCP.
+            extract_dhcp(index, source)
+
+            # SSL VPN.
+            extract_ssl_vpn(index, source)
+
+            # Identity / administration.
+            extract_users(index, source)
+            extract_admin(index, source)
+
+            # Security profiles.
+            extract_ips(index, source)
+            extract_profile_groups(index, source)
+
+            extract_external_resources(index, source)
+            if metrics is not None:
+                metrics.add("fortigate_typed_extraction", (perf_counter() - started) * 1000)
+
+            started = perf_counter() if metrics is not None else None
+            source_objects = capture_source_objects(index)
+            if metrics is not None:
+                metrics.add("fortigate_source_evidence", (perf_counter() - started) * 1000)
         if metrics is not None:
-            metrics.add("fortigate_source_evidence", (perf_counter() - started) * 1000)
-    if metrics is not None:
-        metrics.set_metadata("source_object_count", len(source_objects))
-        metrics.set_metadata(
-            "typed_object_count",
-            sum(
-                len(getattr(source, field_name))
-                for field_name in type(source).model_fields
-                if isinstance(getattr(source, field_name), list)
-            ),
+            metrics.set_metadata("source_object_count", len(source_objects))
+            metrics.set_metadata(
+                "typed_object_count",
+                sum(
+                    len(getattr(source, field_name))
+                    for field_name in type(source).model_fields
+                    if isinstance(getattr(source, field_name), list)
+                ),
+            )
+
+        return ExtractionResult(
+            config=source,
+            source_objects=source_objects,
+            source_metadata=capture_source_metadata(tree),
         )
-
-    return ExtractionResult(
-        config=source,
-        source_objects=source_objects,
-        source_metadata=capture_source_metadata(tree),
-    )
+    finally:
+        release = getattr(tree, "release", None)
+        if callable(release):
+            release()

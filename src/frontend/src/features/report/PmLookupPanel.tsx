@@ -1,10 +1,11 @@
+import './PmLookupPanel.css'
 import { useEffect, useMemo, useState } from 'react'
 import type { SourceEvidence } from '../../storage/workspaceTypes'
 import type { PmChecklistResponse, PmChecklistRow } from '../source/types'
 import { fetchPmLookup } from '../source/sourceApi'
 import { ErrorBanner } from '../../components/common/ErrorBanner'
 import { LoadingState } from '../../components/common/LoadingState'
-import { FilterToolbar } from '../../components/templates'
+import { FilterToolbar, TabBar } from '../../components/templates'
 
 type StatusFilter = 'all' | 'fail' | 'warn' | 'info' | 'pass'
 
@@ -107,7 +108,7 @@ export function PmLookupPanel({
         .some((val) => String(val ?? '').toLowerCase().includes(q))
     })
 
-    return filtered.slice().sort((a, b) => {
+    return filtered.toSorted((a, b) => {
       const ra = TRIAGE_RANK[a.status.trim().toLowerCase()] ?? 9
       const rb = TRIAGE_RANK[b.status.trim().toLowerCase()] ?? 9
       if (ra !== rb) return ra - rb
@@ -117,15 +118,15 @@ export function PmLookupPanel({
 
   function renderChecklistTable(rows: PmChecklistRow[]) {
     return (
-      <div className="report-table-wrap" role="region" aria-label="Preventive Maintenance checklist">
-        <table className="report-table fw-table fw-pm-table fw-pm-checklist-table">
+      <div className="report-table-wrap" tabIndex={0} role="region" aria-label="Preventive Maintenance checklist">
+        <table className="report-table fw-table report-static-table fw-pm-checklist-table">
           <colgroup>
             <col style={{ width: '58px' }} />
             <col style={{ width: '132px' }} />
             <col style={{ width: '185px' }} />
             <col style={{ width: '82px' }} />
-            <col style={{ width: '35%' }} />
-            <col style={{ width: '35%' }} />
+            <col />
+            <col />
           </colgroup>
           <thead>
             <tr>
@@ -187,31 +188,18 @@ export function PmLookupPanel({
 
   return (
     <div className="fw-pm-panel">
-      <p className="fw-pm-note">
-        Evaluated {summary.total} backup-config verifiable Preventive Maintenance checks (live-only metrics such as CPU, memory, uptime, PSU, and license expiry are omitted).
-      </p>
 
+
+      <TabBar compact selectionMode="filter"
+        ariaLabel="Filter PM checks by status"
+        tabs={filters}
+        activeId={statusFilter}
+        onChange={id => setStatusFilter(id as StatusFilter)}
+      />
       <FilterToolbar
         query={search}
         onQueryChange={setSearch}
         placeholder="Filter checks or findings…"
-        resultCount={filteredRows.length}
-        totalCount={data.rows.length}
-        filters={
-          <div className="fw-pm-filter-group" role="group" aria-label="Filter PM checks by status">
-            {filters.map((item) => (
-              <button
-                key={item.id}
-                type="button"
-                aria-pressed={statusFilter === item.id}
-                className={`fw-pm-filter-btn${statusFilter === item.id ? ' active' : ''}`}
-                onClick={() => setStatusFilter(item.id)}
-              >
-                {item.label} ({item.count})
-              </button>
-            ))}
-          </div>
-        }
       />
 
       {!filteredRows.length ? (
@@ -219,6 +207,7 @@ export function PmLookupPanel({
       ) : (
         renderChecklistTable(filteredRows)
       )}
+      <div className="fw-pm-count" role="status">{filteredRows.length.toLocaleString()} of {data.rows.length.toLocaleString()} checks</div>
     </div>
   )
 }

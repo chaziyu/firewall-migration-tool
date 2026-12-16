@@ -1,12 +1,13 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { Button } from '../../components/common/Button'
 import { DataTable, type DataTableColumn } from '../../components/common/DataTable'
 import { ErrorBanner } from '../../components/common/ErrorBanner'
+import { MetricGrid } from '../../components/templates/MetricGrid'
 import { LoadingState } from '../../components/common/LoadingState'
 import { Toast } from '../../components/common/Toast'
-import { saveBlobWithFallback } from '../../utils/desktop'
+import { saveBlobWithFallback } from '../../platform/desktop/files'
 import { LifecycleCard } from '../report/LifecycleCard'
-import { downloadCsvRows } from '../report/reportPresentation'
+import { downloadCsvRows } from '../report/presentation/columns'
 import { exportTsfHealthReport, fetchTsfHealth } from './tsfApi'
 import type { TsfHealthResponse, TsfHealthRow } from './types'
 
@@ -33,58 +34,43 @@ export function TsfHealthPanel({
   sessionId: string
   onOpenInExplorer: (relPath: string, lineNo: number) => void
 }) {
-  const [data, setData] = useState<TsfHealthResponse | null>(null)
-  const [loading, setLoading] = useState(false)
-  const [error, setError] = useState<string | null>(null)
+  const [revision, setRevision] = useState(0)
+  const [result, setResult] = useState<{ session: string; revision: number; data: TsfHealthResponse | null; error: string | null } | null>(null)
+  const current = result?.session === sessionId && result.revision === revision ? result : null
+  const data = current?.data ?? null
+  const loading = current === null
+  const [exportError, setExportError] = useState<string | null>(null)
+  const error = current?.error ?? exportError
   const [customer, setCustomer] = useState('')
   const [format, setFormat] = useState<'excel' | 'word' | 'pdf'>('excel')
   const [exporting, setExporting] = useState(false)
   const [exportStatus, setExportStatus] = useState('')
 
-  const loadHealth = useCallback(async () => {
-    setLoading(true)
-    setError(null)
-    try {
-      const res = await fetchTsfHealth(sessionId)
-      setData(res)
-    } catch (err: unknown) {
-      setError(err instanceof Error ? err.message : 'Failed to analyze TSF health.')
-    } finally {
-      setLoading(false)
-    }
-  }, [sessionId])
-
   useEffect(() => {
     const controller = new AbortController()
     let active = true
     void fetchTsfHealth(sessionId, controller.signal)
-      .then((res) => {
-        if (active) setData(res)
-      })
+      .then(data => { if (active) setResult({ session: sessionId, revision, data, error: null }) })
       .catch((err: unknown) => {
-        if (!active || controller.signal.aborted) return
-        setError(err instanceof Error ? err.message : 'Failed to analyze TSF health.')
+        if (active && !controller.signal.aborted) setResult({ session: sessionId, revision, data: null, error: err instanceof Error ? err.message : 'Failed to analyze TSF health.' })
       })
-    return () => {
-      active = false
-      controller.abort()
-    }
-  }, [sessionId])
+    return () => { active = false; controller.abort() }
+  }, [sessionId, revision])
 
   const columns = useMemo<DataTableColumn<TsfHealthRow>[]>(() => [
-    { key: 'Metric', label: 'Metric', sortable: true, cellText: (row) => row.Metric || '—' },
+    { key: 'Metric', label: 'Metric', widthPx: 210, cellText: (row) => row.Metric || '—' },
     {
       key: 'Value',
       label: 'Value',
+      widthPx: 160,
       mono: true,
-      sortable: true,
       cellText: (row) => row.Value || '—',
       isMuted: (row) => !row.Value || row.Value === 'Unknown',
     },
     {
       key: 'Status',
       label: 'Status',
-      sortable: true,
+      widthPx: 100,
       cellText: (row) => row.Status || '—',
       renderCell: (row) => (
         <span className={`fw-badge fw-badge-${statusBadgeVariant(row.Status)}`}>{row.Status}</span>
@@ -93,6 +79,7 @@ export function TsfHealthPanel({
     {
       key: 'Source',
       label: 'Source',
+      widthPx: 240,
       mono: true,
       cellText: (row) => row.Source || '—',
       isMuted: (row) => !row.Source,
@@ -100,6 +87,7 @@ export function TsfHealthPanel({
     {
       key: 'Line',
       label: 'Line',
+      widthPx: 64,
       mono: true,
       widthKind: 'short',
       cellText: (row) => ((row.Line ?? 0) > 0 ? String(row.Line) : '—'),
@@ -108,6 +96,7 @@ export function TsfHealthPanel({
     {
       key: 'Evidence',
       label: 'Evidence',
+      widthPx: 320,
       mono: true,
       cellText: (row) => row.Evidence || '—',
       isMuted: (row) => !row.Evidence,
@@ -131,7 +120,7 @@ export function TsfHealthPanel({
   async function handleExportReport() {
     setExporting(true)
     setExportStatus('')
-    setError(null)
+    setExportError(null)
     try {
       const blob = await exportTsfHealthReport(sessionId, format, customer)
       const ext = format === 'excel' ? 'xlsx' : format === 'word' ? 'docx' : 'pdf'
@@ -142,7 +131,7 @@ export function TsfHealthPanel({
         setExportStatus(`Download started: ${saved.filename}`)
       }
     } catch (err: unknown) {
-      setError(err instanceof Error ? err.message : 'Health report export failed.')
+      setExportError(err instanceof Error ? err.message : 'Health report export failed.')
     } finally {
       setExporting(false)
     }
@@ -157,16 +146,16 @@ export function TsfHealthPanel({
   const unknownCount = rows.filter((r) => r.Status === 'Unknown').length
 
   return (
-    <div className="tsf-subpanel">
-      <section className="fw-card" aria-label="TSF Health Check">
-        <div className="fw-sim-header">
+    <div className="tsf-subpanel tsf-health-panel">
+      <section className="tsf-section" aria-label="TSF Health Check">
+        <div className="tsf-health-header">
           <div>
-            <h3 className="fw-sim-title">TSF Health Check</h3>
-            <p className="fw-sim-subtitle">
+            <h3 className="tsf-health-title">TSF Health Check</h3>
+            <p className="tsf-muted-note">
               Palo Alto diagnostic snapshot — not live monitoring. Missing evidence is marked Unknown.
             </p>
           </div>
-          <Button type="button" variant="secondary" className="button-compact" disabled={loading} onClick={() => void loadHealth()}>
+          <Button type="button" variant="secondary" className="button-compact" disabled={loading} onClick={() => { setExportError(null); setRevision(n => n + 1) }}>
             {loading ? 'Refreshing…' : '↻ Re-run'}
           </Button>
         </div>
@@ -176,20 +165,15 @@ export function TsfHealthPanel({
 
         {data && (
           <>
-            <div className="tsf-metric-strip">
-              <div className="tsf-metric-box">
-                <span>Files inspected</span>
-                <strong>{data.scanned.toLocaleString()}</strong>
-              </div>
-              <div className="tsf-metric-box">
-                <span>Review findings</span>
-                <strong>{findingsCount.toLocaleString()}</strong>
-              </div>
-              <div className="tsf-metric-box">
-                <span>Unknown metrics</span>
-                <strong>{unknownCount.toLocaleString()}</strong>
-              </div>
-            </div>
+            <MetricGrid
+              className="tsf-health-metrics"
+              columns={3}
+              items={[
+                { id: 'scanned', label: 'Files inspected', value: data.scanned.toLocaleString() },
+                { id: 'findings', label: 'Review findings', value: findingsCount.toLocaleString(), tone: findingsCount ? 'warn' : 'default' },
+                { id: 'unknown', label: 'Unknown metrics', value: unknownCount.toLocaleString() },
+              ]}
+            />
             <p className="tsf-muted-note" style={{ marginTop: 8 }}>
               {data.skipped} candidate files skipped. Thresholds are application heuristics, not vendor fault diagnoses. CPU readings are snapshots.
             </p>
@@ -200,12 +184,12 @@ export function TsfHealthPanel({
       {(diskBars.length > 0 || dpCpuBars.length > 0) && (
         <div className="tsf-chart-grid">
           {diskBars.length > 0 && (
-            <section className="fw-card">
+            <section className="tsf-section">
               <h4 className="tsf-card-subtitle">Disk utilization</h4>
               <div className="tsf-bar-list">
                 {diskBars.map((b) => (
                   <div key={b.label} className="tsf-bar-row">
-                    <span className="tsf-bar-label fw-mono">{b.label}</span>
+                    <span className="tsf-bar-label fw-mono" title={b.label}>{b.label}</span>
                     <div className="tsf-bar-track">
                       <div
                         className={`tsf-bar-fill tsf-bar-${statusBadgeVariant(b.status)}`}
@@ -219,12 +203,12 @@ export function TsfHealthPanel({
             </section>
           )}
           {dpCpuBars.length > 0 && (
-            <section className="fw-card">
+            <section className="tsf-section">
               <h4 className="tsf-card-subtitle">Dataplane CPU by group</h4>
               <div className="tsf-bar-list">
                 {dpCpuBars.map((b) => (
                   <div key={b.label} className="tsf-bar-row">
-                    <span className="tsf-bar-label fw-mono">{b.label}</span>
+                    <span className="tsf-bar-label fw-mono" title={b.label}>{b.label}</span>
                     <div className="tsf-bar-track">
                       <div
                         className={`tsf-bar-fill tsf-bar-${statusBadgeVariant(b.status)}`}
@@ -245,9 +229,9 @@ export function TsfHealthPanel({
       )}
 
       {data && (
-        <section className="fw-card" aria-label="Health findings table">
-          <div className="fw-sim-header" style={{ marginBottom: 8 }}>
-            <h4 className="tsf-card-subtitle" style={{ margin: 0 }}>Observed Metrics (click a row with Source to open in File Explorer)</h4>
+        <section className="tsf-section" aria-label="Health findings table">
+          <div className="tsf-health-header">
+            <div><h4 className="tsf-card-subtitle">Observed Metrics</h4><p className="tsf-muted-note">Select a row with source evidence to open it in File Explorer.</p></div>
             <Button
               type="button"
               variant="secondary"
@@ -260,6 +244,10 @@ export function TsfHealthPanel({
           <DataTable
             columns={columns}
             rows={rows}
+            ariaLabel="TSF observed health metrics"
+            wrapClassName="tsf-health-table"
+            resizable
+            totalCount={rows.length}
             rowKey={(row, idx) => `${row.Metric}:${row.Source}:${idx}`}
             rowClassName={rowToneClass}
             onRowClick={(row) => {
@@ -270,7 +258,7 @@ export function TsfHealthPanel({
       )}
 
       {data && (
-        <section className="fw-card" aria-label="Export Health Report">
+        <section className="tsf-section" aria-label="Export Health Report">
           <h4 className="tsf-card-subtitle">Export Health Report</h4>
           <div className="tsf-form-row">
             <label className="tsf-field tsf-field-grow">

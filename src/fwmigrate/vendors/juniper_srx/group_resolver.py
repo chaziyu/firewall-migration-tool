@@ -183,6 +183,14 @@ def resolve_group_commands(commands: List[JunosCommand], *, inactive_paths=None,
         definitions = [item for owner in owner_candidates for item in groups.get(owner, [])]
         nested_refs = [item for owner in owner_candidates for item in nested.get(owner, [])]
         if not definitions and not nested_refs:
+            if lower_name.lower() == "${node}" and any(
+                _group_key(scope, node_name) in groups
+                for scope in (target_scope, ())
+                for node_name in ("node0", "node1")
+            ):
+                application.group_resolution = "CLUSTER_DYNAMIC_GROUP"
+                application.requires_manual_review = True
+                return
             application.group_resolution = "GROUP_NOT_FOUND"
             application.requires_manual_review = True
             return

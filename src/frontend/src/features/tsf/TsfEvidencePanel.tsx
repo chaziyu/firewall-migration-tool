@@ -4,9 +4,9 @@ import { Button } from '../../components/common/Button'
 import { DataTable, type DataTableColumn } from '../../components/common/DataTable'
 import { ErrorBanner } from '../../components/common/ErrorBanner'
 import { Toast } from '../../components/common/Toast'
-import { tabKeyboard } from '../../components/common/tabKeyboard'
-import { saveBlobWithFallback } from '../../utils/desktop'
-import { downloadCsvRows } from '../report/reportPresentation'
+import { TabBar } from '../../components/templates/TabBar'
+import { saveBlobWithFallback } from '../../platform/desktop/files'
+import { downloadCsvRows } from '../report/presentation/columns'
 import { searchTsfEvents } from './tsfApi'
 import type { TsfEventRow, TsfEventsSearchResponse } from './types'
 
@@ -25,6 +25,8 @@ export function TsfEvidencePanel({
   sessionId: string
   onOpenInExplorer: (relPath: string, lineNo: number) => void
 }) {
+  const [page, setPage] = useState(1)
+  const [bundlePage, setBundlePage] = useState(1)
   const [subTab, setSubTab] = useState<'events' | 'bundle'>('events')
   const [pathFilter, setPathFilter] = useState('show_log_system')
   const [query, setQuery] = useState('critical,error,warning,failed')
@@ -46,6 +48,8 @@ export function TsfEvidencePanel({
     try {
       const res = await searchTsfEvents(sessionId, pathFilter, query)
       setResult(res)
+      setPage(1)
+      setBundlePage(1)
       setSelectedLevels(res.levels)
       setSelectedIndexes([])
     } catch (err: unknown) {
@@ -93,6 +97,7 @@ export function TsfEvidencePanel({
   }, [result, selectedIndexes, summary])
 
   function toggleLevel(level: string) {
+    setPage(1)
     setSelectedLevels((prev) =>
       prev.includes(level) ? prev.filter((item) => item !== level) : [...prev, level],
     )
@@ -115,37 +120,17 @@ export function TsfEvidencePanel({
   }
 
   return (
-    <div className="tsf-subpanel">
-      <section className="fw-card" aria-label="Evidence and TAC Bundle">
-        <div className="fw-sim-header">
-          <div>
-            <h3 className="fw-sim-title">Evidence &amp; TAC Bundle</h3>
-            <p className="fw-sim-subtitle">
-              Search log events and assemble a shareable TAC evidence summary.
-            </p>
-          </div>
-        </div>
-
-        <nav className="report-object-tabs fw-tablist" role="tablist" aria-label="Evidence sections" onKeyDown={tabKeyboard}>
-          <button
-            type="button"
-            role="tab"
-            aria-selected={subTab === 'events'}
-            className={`fw-tab-btn${subTab === 'events' ? ' active' : ''}`}
-            onClick={() => setSubTab('events')}
-          >
-            Event Search
-          </button>
-          <button
-            type="button"
-            role="tab"
-            aria-selected={subTab === 'bundle'}
-            className={`fw-tab-btn${subTab === 'bundle' ? ' active' : ''}`}
-            onClick={() => setSubTab('bundle')}
-          >
-            TAC Evidence Bundle ({selectedIndexes.length})
-          </button>
-        </nav>
+    <div className="tsf-subpanel tsf-tool-panel">
+      <section className="tsf-section" aria-label="Evidence and TAC Bundle">
+        <TabBar
+          ariaLabel="Evidence sections"
+          activeId={subTab}
+          onChange={(id) => setSubTab(id as 'events' | 'bundle')}
+          tabs={[
+            { id: 'events', label: 'Event Search' },
+            { id: 'bundle', label: `TAC Evidence Bundle (${selectedIndexes.length})` },
+          ]}
+        />
       </section>
 
       {error && <ErrorBanner message={error} />}
@@ -153,7 +138,7 @@ export function TsfEvidencePanel({
 
       {subTab === 'events' ? (
         <>
-          <section className="fw-card">
+          <section className="tsf-section">
             <form className="tsf-form-row" onSubmit={(e) => void handleSearch(e)}>
               <label className="tsf-field">
                 <span>File path contains</span>
@@ -172,13 +157,13 @@ export function TsfEvidencePanel({
           </section>
 
           {result && (
-            <section className="fw-card">
+            <section className="tsf-section">
               <p className="tsf-muted-note">
                 Keyword-selected sample only; level hints are text matches, not verified vendor severity. Timestamps have no inferred timezone.
               </p>
               {result.stats.limited && (
                 <AlertBox tone="warn" title="Partial Scan">
-                  Scan or result limit reached; results are partial.
+                  Search stopped at the 1,000-match or 256 MiB scan budget. Date and level filters and CSV export cover collected matches only.
                 </AlertBox>
               )}
 
@@ -200,11 +185,11 @@ export function TsfEvidencePanel({
                 </div>
                 <label className="tsf-field">
                   <span>From (YYYY-MM-DD HH:MM:SS)</span>
-                  <input type="text" value={fromTs} placeholder="2026-12-01 00:00:00" onChange={(e) => setFromTs(e.target.value)} />
+                  <input type="text" value={fromTs} placeholder="2026-12-01 00:00:00" onChange={(e) => { setFromTs(e.target.value); setPage(1) }} />
                 </label>
                 <label className="tsf-field">
                   <span>To</span>
-                  <input type="text" value={toTs} placeholder="2026-12-01 23:59:59" onChange={(e) => setToTs(e.target.value)} />
+                  <input type="text" value={toTs} placeholder="2026-12-01 23:59:59" onChange={(e) => { setToTs(e.target.value); setPage(1) }} />
                 </label>
                 <div className="tsf-field-action">
                   <Button
@@ -219,7 +204,7 @@ export function TsfEvidencePanel({
               </div>
 
               {hourlyBars.length > 0 && (
-                <div className="tsf-bar-list" style={{ marginTop: 10, marginBottom: 12 }}>
+                <details className="tsf-accordion"><summary>Event distribution ({hourlyBars.length} hourly buckets)</summary><div className="tsf-bar-list">
                   {hourlyBars.map(([hour, cnt]) => (
                     <div key={hour} className="tsf-bar-row">
                       <span className="tsf-bar-label fw-mono">{hour}</span>
@@ -229,15 +214,17 @@ export function TsfEvidencePanel({
                       <span className="tsf-bar-val fw-mono">{cnt}</span>
                     </div>
                   ))}
-                </div>
+                </div></details>
               )}
 
+              <div className="tsf-health-header"><strong>Search results ({filteredEvents.length.toLocaleString()})</strong></div>
               <DataTable
                 columns={EVENT_COLUMNS}
-                rows={filteredEvents.slice(0, 1000)}
+                rows={filteredEvents.slice((page - 1) * 100, page * 100)}
                 rowKey={(row, idx) => `${row.File}:${row.Line}:${idx}`}
                 onRowClick={(row) => onOpenInExplorer(row.File, row.Line)}
               />
+              <div className="tsf-pager"><Button type="button" disabled={page <= 1} onClick={() => setPage(page - 1)}>Previous</Button><span>Page {page} / {Math.max(1, Math.ceil(filteredEvents.length / 100))}</span><Button type="button" disabled={page * 100 >= filteredEvents.length} onClick={() => setPage(page + 1)}>Next</Button></div>
             </section>
           )}
         </>
@@ -250,7 +237,9 @@ export function TsfEvidencePanel({
               <div>
                 <h4 className="tsf-card-subtitle">Select evidence events ({selectedIndexes.length} selected)</h4>
                 <div className="tsf-bundle-list">
-                  {result.events.slice(0, 500).map((ev, idx) => (
+                  {result.events.slice((bundlePage - 1) * 100, bundlePage * 100).map((ev, localIdx) => {
+                    const idx = (bundlePage - 1) * 100 + localIdx
+                    return (
                     <label key={`${ev.File}:${ev.Line}:${idx}`} className="tsf-bundle-item">
                       <input
                         type="checkbox"
@@ -259,8 +248,9 @@ export function TsfEvidencePanel({
                       />
                       <span className="fw-mono">{ev.File}:{ev.Line} — {ev.Text.slice(0, 100)}</span>
                     </label>
-                  ))}
+                  )})}
                 </div>
+                <div className="tsf-pager"><Button type="button" disabled={bundlePage <= 1} onClick={() => setBundlePage(bundlePage - 1)}>Previous</Button><span>Page {bundlePage} / {Math.max(1, Math.ceil(result.events.length / 100))}</span><Button type="button" disabled={bundlePage * 100 >= result.events.length} onClick={() => setBundlePage(bundlePage + 1)}>Next</Button></div>
               </div>
 
               <div className="tsf-bundle-compose">

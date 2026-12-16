@@ -1,6 +1,6 @@
 from fwmigrate.vendors.juniper_srx.parser import JuniperSRXParser
 from fwmigrate.vendors.juniper_srx.model import JuniperEffectiveCandidate, JuniperSRXConfig
-from fwmigrate.vendors.juniper_srx.transforms.resolution import resolve_junos_configuration
+from fwmigrate.vendors.juniper_srx.transform.resolution import resolve_junos_configuration
 from fwmigrate.vendors.juniper_srx.web_report import _detailed_provenance_rows, _project
 
 

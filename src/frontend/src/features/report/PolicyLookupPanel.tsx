@@ -1,10 +1,12 @@
 import { useMemo, useState, type FormEvent } from 'react'
 import { DataTable, type DataTableColumn } from '../../components/common/DataTable'
+import { KeyValueGrid } from '../../components/common/KeyValueGrid'
 import { ToolRunnerTemplate } from '../../components/templates'
 import type { SourceEvidence } from '../../storage/workspaceTypes'
 import { runPolicyLookup } from '../source/sourceApi'
 import type { PolicyLookupResponse, PolicyMatchRecord } from '../source/types'
-import { columnWidth, estimateColumnWidthPx, fieldLabel, type ReportRow } from './reportPresentation'
+import { estimateColumnWidthPx, fieldLabel } from './presentation/columns'
+import { columnWidth, type ReportRow } from './reportFormatting'
 import { extractSimulatorOptions } from './simulatorOptions'
 
 function actionBadgeVariant(action: string): 'allow' | 'deny' | 'warn' | 'info' {
@@ -25,6 +27,7 @@ export function PolicyLookupPanel({
   sections: ReportRow
 }) {
   const isFortiGate = vendor === 'fortigate'
+  const useInterfaceModel = isFortiGate || vendor === 'cisco_asa'
   const options = useMemo(() => extractSimulatorOptions(sections), [sections])
 
   const [vdom, setVdom] = useState('')
@@ -52,9 +55,9 @@ export function PolicyLookupPanel({
       const res = await runPolicyLookup(
         vendor,
         sourceEvidence,
-        isFortiGate
+        useInterfaceModel
           ? {
-              vdom: vdom || undefined,
+              ...(isFortiGate ? { vdom: vdom || undefined } : { context: scope || undefined }),
               src_iface: srcIface,
               dst_iface: dstIface,
               src_addr: srcAddr,
@@ -108,7 +111,7 @@ export function PolicyLookupPanel({
   const inputPanel = (
     <form className="fw-sim-form" aria-label="Policy lookup simulator" onSubmit={(e) => void handleSubmit(e)}>
       <div className="fw-sim-grid">
-        {isFortiGate ? (
+        {useInterfaceModel ? (
           <>
             {options.vdoms.length > 1 && (
               <label className="fw-sim-field">
@@ -234,14 +237,7 @@ export function PolicyLookupPanel({
       </div>
 
       {matchEntries.length > 0 && (
-        <dl className="fw-sim-kv">
-          {matchEntries.map(([label, val]) => (
-            <div key={label} className="fw-sim-kv-item">
-              <dt>{label}</dt>
-              <dd className="fw-mono">{val}</dd>
-            </div>
-          ))}
-        </dl>
+        <KeyValueGrid bordered items={matchEntries.map(([label, val]) => ({ label, value: val, mono: true }))} />
       )}
 
       {shadowedRows.length > 0 && (
@@ -258,8 +254,6 @@ export function PolicyLookupPanel({
               cellText: (row) => String(row[col] ?? '-'),
             }))}
             rowKey={(_row, idx) => String(idx)}
-            rowHeight={30}
-            wrapRows={false}
             ariaLabel="Shadowed rules"
             wrapClassName="report-table-wrap"
             tableClassName="report-table fw-table"

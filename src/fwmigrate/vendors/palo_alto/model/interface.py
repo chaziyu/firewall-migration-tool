@@ -22,10 +22,12 @@ class PANInterfaceUnit(BaseModel):
     scope: PANScope | None = None
     source_order: int | None = None
     tag: str | None = None
+    comment: str | None = None
     ipv4_addresses: list[str] | None = None
     ipv6_addresses: list[PANInterfaceIPv6Address] | None = None
     management_profile: str | None = None
     netflow_profile: str | None = None
+    adjust_tcp_mss: dict[str, Any] | None = None
     ndp_proxy_enabled: str | None = None
     lldp_enable: str | None = None
     upstream_nat_static_ip: str | None = None
@@ -53,6 +55,7 @@ class PANInterface(BaseModel):
     duplex: str | None = None
     management_profile: str | None = None
     netflow_profile: str | None = None
+    adjust_tcp_mss: dict[str, Any] | None = None
     ndp_proxy_enabled: str | None = None
     upstream_nat_static_ip: str | None = None
     mtu: str | None = None

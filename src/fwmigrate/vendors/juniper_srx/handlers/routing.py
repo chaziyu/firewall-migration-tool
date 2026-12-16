@@ -153,17 +153,29 @@ def _parse_route_settings(cmd: JunosCommand, toks: list[str], route: JuniperRout
     key = toks[0].lower()
 
     if key == "next-hop" and len(toks) >= 2:
-        nh_val = toks[1]
-        nh = JuniperRouteNextHop(value=nh_val, qualified=False)
-        record_member_candidate(route.member_candidate_history, "next_hops", nh_val, cmd)
-        if len(toks) > 2:
-            i = 2
+        _NH_KEYWORDS = {"metric", "preference", "tag", "install", "no-install"}
+        nh_vals: list[str] = []
+        i = 1
+        while i < len(toks) and toks[i].lower() not in _NH_KEYWORDS:
+            if toks[i] not in {"[", "]"}:
+                nh_vals.append(toks[i])
+            i += 1
+        if not nh_vals:
+            return False
+        next_hops = []
+        for nh_val in nh_vals:
+            nh = JuniperRouteNextHop(value=nh_val, qualified=False)
+            record_member_candidate(route.member_candidate_history, "next_hops", nh_val, cmd)
+            next_hops.append(nh)
+        if i < len(toks):
             while i < len(toks):
                 sub = toks[i].lower()
                 if sub == "metric" and i + 1 < len(toks):
                     try:
-                        nh.metric = int(toks[i + 1])
-                        record_scalar_candidate(nh.field_provenance, nh.field_candidate_history, "metric", nh.metric, cmd)
+                        metric_val = int(toks[i + 1])
+                        for nh in next_hops:
+                            nh.metric = metric_val
+                            record_scalar_candidate(nh.field_provenance, nh.field_candidate_history, "metric", nh.metric, cmd)
                     except ValueError:
                         cmd.extraction_status = ExtractionStatus.PARSE_ERROR
                         cmd.parse_error = f"Invalid next-hop metric: {toks[i + 1]}"
@@ -172,8 +184,10 @@ def _parse_route_settings(cmd: JunosCommand, toks: list[str], route: JuniperRout
                     i += 2
                 elif sub == "preference" and i + 1 < len(toks):
                     try:
-                        nh.preference = int(toks[i + 1])
-                        record_scalar_candidate(nh.field_provenance, nh.field_candidate_history, "preference", nh.preference, cmd)
+                        pref_val = int(toks[i + 1])
+                        for nh in next_hops:
+                            nh.preference = pref_val
+                            record_scalar_candidate(nh.field_provenance, nh.field_candidate_history, "preference", nh.preference, cmd)
                     except ValueError:
                         cmd.extraction_status = ExtractionStatus.PARSE_ERROR
                         cmd.parse_error = f"Invalid next-hop preference: {toks[i + 1]}"
@@ -182,8 +196,10 @@ def _parse_route_settings(cmd: JunosCommand, toks: list[str], route: JuniperRout
                     i += 2
                 elif sub == "tag" and i + 1 < len(toks):
                     try:
-                        nh.tag = int(toks[i + 1])
-                        record_scalar_candidate(nh.field_provenance, nh.field_candidate_history, "tag", nh.tag, cmd)
+                        tag_val = int(toks[i + 1])
+                        for nh in next_hops:
+                            nh.tag = tag_val
+                            record_scalar_candidate(nh.field_provenance, nh.field_candidate_history, "tag", nh.tag, cmd)
                     except ValueError:
                         cmd.extraction_status = ExtractionStatus.PARSE_ERROR
                         cmd.parse_error = f"Invalid next-hop tag: {toks[i + 1]}"
@@ -201,7 +217,7 @@ def _parse_route_settings(cmd: JunosCommand, toks: list[str], route: JuniperRout
                     )
                     i += 1
                 else:
-                    nh.source_attributes.setdefault("unknown_children", []).append(
+                    next_hops[0].source_attributes.setdefault("unknown_children", []).append(
                         sanitize_source_attributes(
                             {"tokens": sanitize_tokens(toks[i:]), "raw": cmd.raw_sanitized}
                         )
@@ -209,7 +225,8 @@ def _parse_route_settings(cmd: JunosCommand, toks: list[str], route: JuniperRout
                     cmd.extraction_status = ExtractionStatus.PARTIAL
                     cmd.requires_manual_review = True
                     break
-        _append_next_hop(route, nh)
+        for nh in next_hops:
+            _append_next_hop(route, nh)
         if cmd.extraction_status != ExtractionStatus.PARTIAL:
             cmd.extraction_status = ExtractionStatus.EXTRACTED
         return True

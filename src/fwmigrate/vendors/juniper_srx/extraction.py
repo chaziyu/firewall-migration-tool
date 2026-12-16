@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 from typing import Any, Dict, List, Mapping, Sequence
-from fwmigrate.extraction.sanitize import sanitize_raw_text
+from fwmigrate.sanitization.secret_redaction import sanitize_raw_text
 
 
 _SENSITIVE_KEYWORDS = {
@@ -13,6 +13,7 @@ _SENSITIVE_KEYWORDS = {
     "plain-text-password",
     "simple-password",
     "authentication-key",
+    "privacy-key",
     "auth-password",
     "priv-password",
     "authentication-password",
@@ -45,6 +46,7 @@ _SENSITIVE_KEY_SET = {
     "plain_text_password",
     "simple_password",
     "authentication_key",
+    "privacy_key",
     "auth_password",
     "priv_password",
     "authentication_password",

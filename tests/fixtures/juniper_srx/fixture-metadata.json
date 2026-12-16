@@ -1,0 +1,19 @@
+{
+  "coverage_smoke.set": {
+    "kind": "synthetic regression fixture",
+    "format": "Junos display-set",
+    "syntax_reference_baseline": "Junos 25.2R1 selected CLI references",
+    "source_version": null,
+    "platform": null,
+    "platform_validation": "not performed"
+  },
+  "coverage_smoke.conf": {
+    "kind": "synthetic semantic-parity regression fixture",
+    "format": "Junos hierarchical",
+    "syntax_reference_baseline": "Junos 25.2R1 selected CLI references",
+    "source_version": null,
+    "platform": null,
+    "platform_validation": "not performed",
+    "equivalent_to": "coverage_smoke.set"
+  }
+}

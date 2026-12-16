@@ -25,7 +25,10 @@ def extract_protocol_options(tree: SectionIndex, config: ProtocolOptionsConfig) 
         combined_edits.append(combined)
         for child in combined.children:
             protocol = child.name
-            if protocol not in ("cifs", "dns", "ftp", "http", "imap", "mapi", "nntp", "pop3", "smtp", "ssh"):
+            if protocol not in (
+                "cifs", "dns", "ftp", "ftps", "http", "https", "imap", "imaps",
+                "mapi", "nntp", "pop3", "pop3s", "smtp", "smtps", "ssh",
+            ):
                 continue
             child_eval = evaluate_config(f"{section_path} {protocol}", child)
             child_values = source_model_kwargs(child_eval, model_type=FGProtocolOptionsProtocol)

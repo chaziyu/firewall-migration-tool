@@ -42,8 +42,8 @@ def get_app_version() -> str:
             pass
     try:
         return metadata.version("firewall-migration-tool")
-    except Exception:
-        return "0.0.15"
+    except metadata.PackageNotFoundError:
+        return "unknown"
 
 
 APP_VERSION = get_app_version()
@@ -60,7 +60,8 @@ def parse_version_tuple(ver_str: str) -> tuple[int, ...]:
 
 
 def is_newer_version(latest: str, current: str | None = None) -> bool:
-    return parse_version_tuple(latest) > parse_version_tuple(current or APP_VERSION)
+    installed = current or APP_VERSION
+    return installed != "unknown" and parse_version_tuple(latest) > parse_version_tuple(installed)
 
 
 def is_frozen_desktop_exe() -> bool:
@@ -112,6 +113,13 @@ def check_for_updates(timeout: float = 4.0, *, is_loopback: bool = True) -> dict
             "latest_version": current_version,
             "update_available": False,
             "can_auto_install": False,
+        }
+
+    if current_version == "unknown":
+        return {
+            "mode": mode, "checked": False, "current_version": current_version,
+            "update_available": False, "can_auto_install": False,
+            "error": "Could not determine the installed version.",
         }
 
     api_url = f"{WORKER_BASE}/latest"

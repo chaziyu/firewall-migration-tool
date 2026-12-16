@@ -6,11 +6,11 @@ from copy import deepcopy
 from dataclasses import dataclass
 from typing import Any, Dict, Optional
 
-from ...source_reporting.options import ExcelExportProfile
+from fwmigrate.source_reporting.options import ExcelExportProfile
 
 from .model.source import CiscoASAConfig
 
-from fwmigrate.extraction.sanitize import sanitize_source_attributes
+from fwmigrate.sanitization.secret_redaction import sanitize_source_attributes
 
 from .accounting import build_asa_source_accounting
 from .coverage import classify_cisco_asa_coverage
@@ -56,7 +56,7 @@ class CiscoASASourceReporter:
     def build_preview(self, analysis: ASASourceResult, **options: Any) -> dict[str, Any]:
         from .web_report import build_asa_preview
 
-        return build_asa_preview(analysis)
+        return build_asa_preview(analysis, **options)
 
     def export_excel(self, analysis: ASASourceResult, output: Any, profile: ExcelExportProfile | str = ExcelExportProfile.FULL, **options: Any) -> Any:
         from .export.excel import export_asa_excel

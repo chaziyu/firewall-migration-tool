@@ -1,11 +1,11 @@
-import { saveBlobWithFallback } from '../../utils/desktop'
+import { saveBlobWithFallback } from '../../platform/desktop/files'
 import { buildConvertedSectionTables } from './migrationResultTables'
 import type {
   UnifiedConversionResult,
   UnifiedMappingColumn,
   UnifiedMappingRow,
   UnifiedMatchField,
-} from './unifiedMigrationAdapter'
+} from './adapters/contracts'
 
 export type MigrationHtmlReportParams = {
   sourceVendor: string

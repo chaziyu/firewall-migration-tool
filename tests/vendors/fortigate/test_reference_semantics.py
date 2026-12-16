@@ -16,7 +16,7 @@ from fwmigrate.vendors.fortigate.model.sdwan import FGSDWAN, FGSDWANZone
 from fwmigrate.vendors.fortigate.model.service import FGServiceGroup
 from fwmigrate.vendors.fortigate.model.vip import FGVIPGroup
 from fwmigrate.vendors.fortigate.model.user import FGLocalUser, FGUserGroup, FGUserGroupMatch
-from fwmigrate.vendors.fortigate.model.selected_sections import FGLDAPServer
+from fwmigrate.vendors.fortigate.model.selected_sections import FGLDAPServer, FGSAMLServer
 from fwmigrate.vendors.fortigate.model.vpn import FGIPsecPhase1
 from fwmigrate.vendors.fortigate.relationships.references import (
     ReferenceKind,
@@ -194,6 +194,7 @@ class ReferenceSemanticsTest(unittest.TestCase):
                 FGAdministrator(name="admin", accprofile="missing"),
                 FGAdministrator(name="operator", accprofile="read_only"),
                 FGAdministrator(name="super", accprofile="super_admin"),
+                FGAdministrator(name="readonly", accprofile="super_admin_readonly"),
             ],
             admin_profiles=[FGAdminProfile(name="read_only")],
         )
@@ -205,6 +206,34 @@ class ReferenceSemanticsTest(unittest.TestCase):
             FGAdminProfile(name="duplicate"), FGAdminProfile(name="duplicate")
         ])).duplicates
         self.assertEqual([ReferenceKind.ADMIN_PROFILE], [item.kind for item in duplicates])
+
+    def test_builtin_ips_sensors_resolve_implicitly(self):
+        config = FGConfig(
+            policies=[
+                FGPolicy(policy_id=1, ips_sensor="g-default"),
+                FGPolicy(policy_id=2, ips_sensor="default"),
+                FGPolicy(policy_id=3, ips_sensor="missing-sensor"),
+            ],
+        )
+        broken = collect_broken_references(config)
+        self.assertEqual([("policy", "ips_sensor", "missing-sensor")], [
+            (item.source_kind, item.source_field, item.reference) for item in broken
+        ])
+
+    def test_user_group_matches_resolve_saml_servers(self):
+        config = FGConfig(
+            saml_servers=[FGSAMLServer(name="Azure")],
+            user_groups=[
+                FGUserGroup(name="Azure_All_User", matches=[
+                    FGUserGroupMatch(server_name="Azure", group_name="group-guid"),
+                    FGUserGroupMatch(server_name="missing-saml", group_name="other-guid"),
+                ]),
+            ],
+        )
+        broken = collect_broken_references(config)
+        self.assertEqual([("user_group", "matches.server_name", "missing-saml")], [
+            (item.source_kind, item.source_field, item.reference) for item in broken
+        ])
 
     def test_route_and_dhcp_bindings_validate_only_typed_references(self):
         config = FGConfig(
@@ -345,3 +374,350 @@ class Phase2SemanticTest(unittest.TestCase):
             [broken.reference for broken in derived.broken_references],
             ["torip"],
         )
+
+    def test_legacy_any_service_and_global_isdb_resolve(self):
+        from fwmigrate.vendors.fortigate.model.internet_service import FGInternetServiceName
+        from fwmigrate.vendors.fortigate.relationships.references import resolve_internet_service_name
+
+        config = FGConfig(
+            internet_service_names=[
+                FGInternetServiceName(name="Tor-Exit.Node", internet_service_id=2818243),
+            ],
+            policies=[
+                FGPolicy(
+                    policy_id=1,
+                    vdom="RWG_DMZ",
+                    service=["ANY"],
+                    internet_service_name=["Tor-Exit.Node", "Missing-ISDB"],
+                ),
+            ],
+        )
+        index = build_reference_index(config)
+        self.assertEqual(
+            resolve_internet_service_name(index, vdom="RWG_DMZ", name="Tor-Exit.Node")[0],
+            "Resolved",
+        )
+        broken = collect_broken_references(config)
+        self.assertEqual(
+            [("policy", "internet_service_name", "Missing-ISDB")],
+            [(item.source_kind, item.source_field, item.reference) for item in broken],
+        )
+
+    def test_multi_vdom_ssh_setting_has_no_model_gap(self):
+        from fwmigrate.vendors.fortigate.source_report import FortiGateSourceReporter
+
+        source = """config vdom
+edit root
+config firewall ssh setting
+    set caname "Fortinet_SSH_CA"
+end
+next
+edit dmz
+config firewall ssh setting
+    set caname "Fortinet_SSH_CA"
+end
+next
+end
+"""
+        analysis = FortiGateSourceReporter().analyze_source(source)
+        statuses, _ = analysis.source_coverage
+        self.assertNotIn("MODEL_GAP", statuses)
+        self.assertEqual([s.vdom for s in analysis.extracted.config.ssh_settings], ["root", "dmz"])
+
+    def test_virtual_wan_link_extracts_and_resolves_policy_interface(self):
+        from fwmigrate.vendors.fortigate.source_report import FortiGateSourceReporter
+
+        source = """config system interface
+    edit "wan1"
+        set ip 192.0.2.1 255.255.255.0
+    next
+end
+config system virtual-wan-link
+    set status enable
+    set load-balance-mode weight-based
+    config members
+        edit 1
+            set interface "wan1"
+            set gateway 192.0.2.254
+        next
+    end
+    config health-check
+        edit "ping-check"
+            set server "1.1.1.1"
+            set password ENC secret123
+            set members 1
+            config sla
+                edit 1
+                    set latency-threshold 100
+                next
+            end
+        next
+    end
+    config service
+        edit 1
+            set name "internet"
+            set health-check "ping-check"
+            set priority-members 1
+        next
+    end
+end
+config firewall policy
+    edit 1
+        set srcintf "wan1"
+        set dstintf "virtual-wan-link"
+        set srcaddr "all"
+        set dstaddr "all"
+        set service "ALL"
+        set schedule "always"
+    next
+end
+"""
+        analysis = FortiGateSourceReporter().analyze_source(source)
+        self.assertFalse(analysis.derived.broken_references)
+        self.assertEqual(len(analysis.extracted.config.virtual_wan_links), 1)
+        vwl = analysis.extracted.config.virtual_wan_links[0]
+        self.assertEqual(vwl.status, "enable")
+        self.assertEqual(len(vwl.members), 1)
+        self.assertTrue(vwl.health_checks[0].password_configured)
+        self.assertNotIn("password", vwl.health_checks[0].raw_extra)
+        statuses, _ = analysis.source_coverage
+        self.assertNotIn("SOURCE_ONLY", statuses)
+        self.assertNotIn("MODEL_GAP", statuses)
+
+    def test_internet_service_custom_extracts_entries_and_port_ranges(self):
+        from fwmigrate.vendors.fortigate.source_report import FortiGateSourceReporter
+
+        source = """config firewall internet-service-custom
+    edit "Custom-App"
+        set id 4278190080
+        set comment "Custom ISDB"
+        config entry
+            edit 1
+                set addr-mode ipv4
+                set protocol 6
+                config port-range
+                    edit 1
+                        set start-port 8443
+                        set end-port 8443
+                    next
+                end
+            next
+        end
+    next
+end
+"""
+        analysis = FortiGateSourceReporter().analyze_source(source)
+        self.assertEqual(len(analysis.extracted.config.internet_service_custom), 1)
+        custom = analysis.extracted.config.internet_service_custom[0]
+        self.assertEqual(custom.name, "Custom-App")
+        self.assertEqual(custom.id, 4278190080)
+        self.assertEqual(custom.entries[0].protocol, 6)
+        self.assertEqual(custom.entries[0].port_ranges[0].start_port, 8443)
+        statuses, _ = analysis.source_coverage
+        self.assertNotIn("SOURCE_ONLY", statuses)
+        self.assertNotIn("MODEL_GAP", statuses)
+
+    def test_promoted_raw_extra_fields_extract_as_typed_attributes(self):
+        from fwmigrate.vendors.fortigate.source_report import FortiGateSourceReporter
+
+        source = """config system admin
+    edit "ops"
+        set accprofile "super_admin_readonly"
+        set wildcard enable
+        set trusthost1 10.0.0.0 255.255.255.0
+    next
+end
+config system interface
+    edit "port1"
+        set ip 192.0.2.1 255.255.255.0
+        set device-identification enable
+        set vlanforward disable
+        set lldp-transmission enable
+    next
+end
+config firewall policy
+    edit 1
+        set srcintf "port1"
+        set dstintf "port1"
+        set srcaddr "all"
+        set dstaddr "all"
+        set service "ALL"
+        set schedule "always"
+        set fsso enable
+        set label "DMZ Rules"
+        set scan-botnet-connections block
+    next
+end
+"""
+        analysis = FortiGateSourceReporter().analyze_source(source)
+        admin = analysis.extracted.config.administrators[0]
+        self.assertEqual(admin.wildcard, "enable")
+        self.assertEqual(admin.trusthosts, ["10.0.0.0 255.255.255.0"])
+        self.assertNotIn("trusthost1", admin.raw_extra)
+        self.assertNotIn("wildcard", admin.raw_extra)
+
+        iface = analysis.extracted.config.interfaces[0]
+        self.assertEqual(iface.device_identification, "enable")
+        self.assertEqual(iface.vlanforward, "disable")
+        self.assertEqual(iface.lldp_transmission, "enable")
+        self.assertNotIn("device_identification", iface.raw_extra)
+
+        policy = analysis.extracted.config.policies[0]
+        self.assertEqual(policy.fsso, "enable")
+        self.assertEqual(policy.label, "DMZ Rules")
+        self.assertEqual(policy.scan_botnet_connections, "block")
+        self.assertNotIn("fsso", policy.raw_extra)
+        self.assertNotIn("label", policy.raw_extra)
+
+    def test_protocol_options_encrypted_subblocks_extract_as_typed(self):
+        from fwmigrate.vendors.fortigate.source_report import FortiGateSourceReporter
+
+        source = """config firewall profile-protocol-options
+    edit "default"
+        config https
+            set ports 443
+            set status enable
+        end
+        config ftps
+            set ports 990
+        end
+        config imaps
+            set ports 993
+        end
+        config pop3s
+            set ports 995
+        end
+        config smtps
+            set ports 465
+        end
+    next
+end
+"""
+        analysis = FortiGateSourceReporter().analyze_source(source)
+        self.assertEqual(len(analysis.extracted.config.protocol_options), 1)
+        protos = {p.protocol: p for p in analysis.extracted.config.protocol_options[0].protocols}
+        self.assertEqual(set(protos), {"https", "ftps", "imaps", "pop3s", "smtps"})
+        self.assertEqual(protos["https"].ports, [443])
+        statuses, _ = analysis.source_coverage
+        self.assertNotIn("SOURCE_ONLY", statuses)
+        self.assertNotIn("MODEL_GAP", statuses)
+
+    def test_certificate_local_ca_and_dlp_sensor_filter_and_shaping_profile(self):
+        from fwmigrate.vendors.fortigate.source_report import FortiGateSourceReporter
+
+        source = """config certificate local
+    edit "Fortinet_SSL"
+        set comments "Built-in cert"
+        set source factory
+        set private-key "-----BEGIN PRIVATE KEY-----secret"
+    next
+end
+config certificate ca
+    edit "Corp_CA"
+        set source user
+    next
+end
+config dlp sensor
+    edit "Legacy-DLP"
+        config filter
+            edit 1
+                set proto smtp http
+                set action log-only
+            next
+        end
+    next
+end
+config firewall traffic-class
+    edit 2
+        set class-name "High"
+    next
+end
+config firewall shaping-profile
+    edit "Outbound_CAP"
+        set default-class-id 2
+        config shaping-entries
+            edit 1
+                set class-id 2
+                set priority top
+                set guaranteed-bandwidth-percentage 90
+                set maximum-bandwidth-percentage 95
+            next
+        end
+    next
+end
+"""
+        analysis = FortiGateSourceReporter().analyze_source(source)
+        cfg = analysis.extracted.config
+        self.assertEqual(len(cfg.certificates), 2)
+        local_cert = next(c for c in cfg.certificates if c.name == "Fortinet_SSL")
+        self.assertEqual(local_cert.store, "local")
+        self.assertTrue(local_cert.private_key_configured)
+        self.assertNotIn("private_key", local_cert.raw_extra)
+
+        self.assertEqual(len(cfg.dlp_dependencies), 1)
+        self.assertEqual(cfg.dlp_dependencies[0].children[0].source_path, "dlp sensor filter")
+
+        self.assertEqual(len(cfg.traffic_classes), 1)
+        self.assertEqual(cfg.traffic_classes[0].class_name, "High")
+        self.assertEqual(len(cfg.shaping_profiles), 1)
+        self.assertEqual(cfg.shaping_profiles[0].shaping_entries[0].priority, "top")
+
+        statuses, _ = analysis.source_coverage
+        self.assertNotIn("SOURCE_ONLY", statuses)
+        self.assertNotIn("MODEL_GAP", statuses)
+
+    def test_ips_dos_router_access_list_and_dns_database_extract_as_typed(self):
+        from fwmigrate.vendors.fortigate.source_report import FortiGateSourceReporter
+
+        source = """config ips DoS
+    edit "all_default"
+        config anomaly
+            edit "tcp_syn_flood"
+                set status enable
+                set threshold 2000
+            next
+        end
+    next
+end
+config router access-list
+    edit "BGP-Filter"
+        set comments "Allow RFC1918"
+        config rule
+            edit 1
+                set action permit
+                set prefix 10.0.0.0 255.0.0.0
+                set exact-match disable
+            next
+        end
+    next
+end
+config system dns-database
+    edit "corp.local"
+        set domain "corp.local"
+        set type primary
+        config dns-entry
+            edit 1
+                set status enable
+                set type A
+                set hostname "fw"
+                set ip 10.0.0.1
+                set ttl 300
+            next
+        end
+    next
+end
+"""
+        analysis = FortiGateSourceReporter().analyze_source(source)
+        cfg = analysis.extracted.config
+        self.assertEqual(len(cfg.ips_dos_profiles), 1)
+        self.assertEqual(cfg.ips_dos_profiles[0].anomalies[0].threshold, 2000)
+
+        self.assertEqual(len(cfg.router_access_lists), 1)
+        self.assertEqual(cfg.router_access_lists[0].rules[0].action, "permit")
+
+        self.assertEqual(len(cfg.dns_databases), 1)
+        self.assertEqual(cfg.dns_databases[0].dns_entries[0].hostname, "fw")
+
+        statuses, _ = analysis.source_coverage
+        self.assertNotIn("SOURCE_ONLY", statuses)
+        self.assertNotIn("MODEL_GAP", statuses)

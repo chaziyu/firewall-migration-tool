@@ -2,7 +2,7 @@
 from .base import CiscoSourceModel, CiscoSourceRecord
 from .interface import CiscoIPv6Address, CiscoInterface
 from .zone import CiscoTrafficZone
-from .address import CiscoNetworkObject, CiscoNetworkGroupMember, CiscoNetworkGroup
+from .address import CiscoNameAlias, CiscoNetworkObject, CiscoNetworkGroupMember, CiscoNetworkGroup
 from .groups import CiscoNamedGroupMember, CiscoNamedGroup
 from .service import CiscoNetworkServiceObject, CiscoPortSpec, CiscoServicePort, CiscoServiceGroupMember, CiscoServiceObject, CiscoServiceGroup
 from .acl import CiscoACLEndpoint, CiscoACLBinding, CiscoAccessRule, CiscoACLRemark
@@ -22,6 +22,7 @@ from .source import CiscoASAConfig
 __all__ = [
     'CiscoSourceModel',
     'CiscoInterface',
+    'CiscoNameAlias',
     'CiscoNetworkObject',
     'CiscoNetworkGroupMember',
     'CiscoNetworkGroup',

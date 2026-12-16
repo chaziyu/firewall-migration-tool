@@ -17,11 +17,12 @@ from openpyxl.utils import get_column_letter
 from openpyxl.utils.indexed_list import IndexedList
 from openpyxl.writer.theme import theme_xml
 
-from fwmigrate.native_runtime import load_extension
+from fwmigrate.native_runtime import feature_enabled, load_extension
 
 _fast_xlsx_native = load_extension(
     "fwmigrate.source_reporting._fast_xlsx_native", feature="excel_rows"
 )
+_excel_batch_enabled = feature_enabled("excel_batch")
 
 
 _COL_LETTERS: tuple[str, ...] = ("", *(get_column_letter(i) for i in range(1, 257)))
@@ -514,6 +515,22 @@ class FastWorksheet:
             max_size=4 * 1024 * 1024, mode="w+b"
         )
         self._hyperlinks: list[tuple[str, str]] = []
+        self._pending_batch: list[tuple[int, str, Any]] = []
+        self._batch_size = 1024
+
+    def flush_batch(self) -> None:
+        if not self._pending_batch or self._rows_file is None:
+            return
+        batch = self._pending_batch
+        self._pending_batch = []
+        self._rows_file.write(
+            _fast_xlsx_native.serialize_rows_batch(
+                batch,
+                FastCell,
+                self.parent._styles.register_cell,
+                self._hyperlinks,
+            )
+        )
 
     def append(self, values: Any) -> None:
         if self.closed or self._rows_file is None:
@@ -539,6 +556,12 @@ class FastWorksheet:
         hyperlinks = self._hyperlinks
 
         if _fast_xlsx_native is not None:
+            if _excel_batch_enabled and hasattr(_fast_xlsx_native, "serialize_rows_batch"):
+                row_vals = values if isinstance(values, tuple) else tuple(values)
+                self._pending_batch.append((row_num, row_open, row_vals))
+                if len(self._pending_batch) >= self._batch_size:
+                    self.flush_batch()
+                return
             self._rows_file.write(
                 _fast_xlsx_native.serialize_row(
                     row_num,
@@ -624,6 +647,8 @@ class FastWorksheet:
         self._rows_file.write("".join(row_parts).encode("utf-8"))
 
     def close(self) -> None:
+        if not self.closed:
+            self.flush_batch()
         self.closed = True
         if self._rows_file is not None:
             try:
@@ -744,6 +769,7 @@ class FastExcelWriter:
             self.write_worksheet(sheet, idx)
 
     def write_worksheet(self, sheet: FastWorksheet, sheet_idx: int) -> None:
+        sheet.flush_batch()
         header = self._worksheet_header_xml(sheet)
         footer = self._worksheet_footer_xml(sheet)
         with self.archive.open(f"xl/worksheets/sheet{sheet_idx}.xml", "w") as out:
