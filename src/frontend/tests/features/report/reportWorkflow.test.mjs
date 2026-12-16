@@ -84,6 +84,61 @@ test('Overview stays idle and loads rows only when selected', async () => {
   assert.equal(requests.length, 1)
 })
 
+test('new deferred sections load only on selection and reuse canonical rows', async () => {
+  const { canFetchDeferredSection, isDeferredVendor } = await import('../../../src/features/report/types.ts')
+  for (const [vendor, keys] of [['fortigate', ['address_groups', 'services']], ['palo_alto', ['unresolved_references']]]) {
+    const harness = createHookHarness()
+    const requests = []
+    const hook = loadCjs('../src/features/report/hooks/useReportSections.ts', {
+      react: harness.hooks,
+      '../../source/types': {},
+      '../../source/sourceApi': {
+        getEvidenceIdentity: () => 'fixture-source',
+        fetchPreviewSection: (_vendor, _source, section) =>
+          new Promise(resolve => requests.push({ section, resolve })),
+      },
+      '../presentation/sectionGrouping': presentation,
+      '../presentation/systemOverview': { isLifecycleCardData: () => false },
+      '../reportFormatting': presentation,
+      '../types': { canFetchDeferredSection, isDeferredVendor },
+    })
+    const data = {
+      vendor, source_evidence: { source_name: 'fixture' },
+      deferred_sections: Object.fromEntries(keys.map(key => [key, 1])),
+      sections: Object.fromEntries(keys.map(key => [key, []])),
+    }
+    const group = vendor === 'fortigate' ? 'Objects' : 'Diagnostics & Coverage'
+    function render(activeSection, key) {
+      harness.resetCursor()
+      const report = hook.useReportSections(data, activeSection)
+      hook.useDeferredSectionLoader({
+        data, sourceIdentity: report.sourceIdentity, activeSection,
+        activeObjectSection: key, sections: report.sections,
+        sectionResults: report.sectionResults, setSectionState: report.setSectionState,
+      })
+      harness.flushEffects()
+      return report
+    }
+    render('Overview', keys[0])
+    assert.equal(requests.length, 0)
+    for (const key of keys) {
+      render(group, key)
+      const request = requests.at(-1)
+      assert.equal(request.section, key)
+      request.resolve({ rows: key === 'unresolved_references' ? ['missing object'] : [{ name: key }] })
+      await Promise.resolve()
+      await Promise.resolve()
+      const loaded = render(group, key).sectionResults[key]
+      assert.equal(loaded.length, 1)
+      assert.equal(loaded[0]['Source section'], key)
+      if (key === 'unresolved_references') assert.equal(loaded[0].value, 'missing object')
+      else assert.equal(loaded[0].name, key)
+    }
+    render(group, keys[0])
+    assert.deepEqual(requests.map(item => item.section), keys)
+  }
+})
+
 test('rapid navigation reuses pending section loads and invalidates them on evidence changes', async () => {
   const harness = createHookHarness()
   const requests = []
