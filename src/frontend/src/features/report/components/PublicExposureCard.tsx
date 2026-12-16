@@ -55,9 +55,10 @@ export function PublicExposureCard({
     }
   }
 
+  const canInspectAudit = Boolean(onInspectAudit && sourceEvidence && ['fortigate', 'palo_alto', 'cisco_asa', 'juniper_srx'].includes(vendor))
   if (!audit) {
     if (!exposureWarnings.length) {
-      if (!onInspectAudit || !sourceEvidence || !['fortigate', 'palo_alto', 'cisco_asa', 'juniper_srx'].includes(vendor)) return null
+      if (!canInspectAudit) return null
       return (
         <section id="overview-public-exposure" className="fw-card fw-overview-exposure" aria-label="Public management and VIP exposure">
           <h3 className="fw-overview-panel-title">Public Management &amp; High-Risk VIP Exposure</h3>
@@ -73,7 +74,7 @@ export function PublicExposureCard({
             <strong>Public management exposure ({exposureWarnings.length})</strong>
             <p>{names} — HTTP/HTTPS/SSH/Telnet management access is enabled on a WAN or public-facing interface.</p>
           </div>
-          {onInspectAudit && <button type="button" className="secondary-button" onClick={onInspectAudit}>Run Security Audit</button>}
+          {canInspectAudit && <button type="button" className="secondary-button" onClick={onInspectAudit}>Run Security Audit</button>}
           {onInspectValidation && (
             <button type="button" className="secondary-button" onClick={onInspectValidation}>
               Inspect Config Warnings →
