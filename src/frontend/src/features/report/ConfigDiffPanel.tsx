@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from 'react'
+import { useRef, useState } from 'react'
 import { DataTable } from '../../components/common/DataTable'
 import { ToolRunnerTemplate } from '../../components/templates'
 import type { SourceEvidence } from '../../storage/workspaceTypes'
@@ -43,25 +43,31 @@ export function ConfigDiffPanel({
   const [error, setError] = useState<string | null>(null)
   const [result, setResult] = useState<ConfigDiffResponse | null>(null)
 
-  async function handleSubmit(event: FormEvent) {
-    event.preventDefault()
-    if (!compareFile) return
-    setLoading(true)
+  const requestId = useRef(0)
+
+  async function compare(file: File | null) {
+    const id = ++requestId.current
+    setCompareFile(file)
     setResult(null)
     setError(null)
-    try {
-      const res = await runConfigDiff(vendor, sourceEvidence, compareFile)
-      setResult(res)
-      setFilter('all')
-    } catch (err: unknown) {
-      setError(err instanceof Error ? err.message : 'Config diff failed')
-    } finally {
+    setFilter('all')
+    if (!file) {
       setLoading(false)
+      return
+    }
+    setLoading(true)
+    try {
+      const res = await runConfigDiff(vendor, sourceEvidence, file)
+      if (id === requestId.current) setResult(res)
+    } catch (err: unknown) {
+      if (id === requestId.current) setError(err instanceof Error ? err.message : 'Config diff failed')
+    } finally {
+      if (id === requestId.current) setLoading(false)
     }
   }
 
   const inputPanel = (
-    <form className="fw-sim-form" aria-label="Firewall-aware structural config diff" onSubmit={(e) => void handleSubmit(e)}>
+    <div className="fw-sim-form" role="group" aria-label="Firewall-aware structural config diff">
       <div className="fw-diff-snapshots">
         <section className="fw-diff-baseline" aria-label="Baseline configuration">
           <span className="fw-diff-snapshot-label">Baseline configuration</span>
@@ -72,19 +78,13 @@ export function ConfigDiffPanel({
         </section>
         <section className="fw-diff-comparison" aria-label="Comparison configuration">
           <span className="fw-diff-snapshot-label">Comparison configuration</span>
-          <FileUpload file={compareFile} disabled={loading} accept={acceptExt} title="Drop comparison config here" helpText={`Supported formats: ${acceptExt.split(',').join(', ')}`} onChange={(file) => {
-            setCompareFile(file)
-            setResult(null)
-            setError(null)
-          }} />
+          <FileUpload file={compareFile} disabled={loading} accept={acceptExt} title="Drop comparison config here" helpText={`Supported formats: ${acceptExt.split(',').join(', ')} · Automatically compares on selection`} onChange={(file) => void compare(file)} />
         </section>
       </div>
-      <div className="fw-sim-actions">
-        <button type="submit" className="primary-button button-compact" disabled={loading || !compareFile}>
-          {loading ? 'Comparing…' : 'Compare Configs'}
-        </button>
-      </div>
-    </form>
+      {error && compareFile && !loading && <div className="fw-sim-actions">
+        <button type="button" className="secondary-button button-compact" onClick={() => void compare(compareFile)}>Retry comparison</button>
+      </div>}
+    </div>
   )
 
   const resultPanel = result ? (

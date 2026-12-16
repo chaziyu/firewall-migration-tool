@@ -322,7 +322,9 @@ test('Phase 3 panels render forms and results cleanly for FortiGate and Palo Alt
   }))
   assert.ok(diffHtml.includes('Firewall-Aware Structural Config Diff'))
   assert.ok(diffHtml.includes('fw-baseline.xml'))
-  assert.ok(diffHtml.includes('Compare Configs'))
+  assert.ok(!diffHtml.includes('Compare Configs'))
+  assert.ok(diffHtml.includes('Automatically compares on selection'))
+  assert.ok(!diffHtml.includes('Retry comparison'))
 
   const juniperDiffHtml = renderToStaticMarkup(createElement(ConfigDiffPanel, {
     vendor: 'juniper_srx',
