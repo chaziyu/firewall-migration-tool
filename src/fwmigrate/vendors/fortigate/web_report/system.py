@@ -19,41 +19,43 @@ from .shared import (
 
 
 # These sections are independently buildable and share the full-report row definitions.
-DEFERRED_SYSTEM_SECTIONS = frozenset(["profile_groups","ips_sensors","antivirus_profiles","webfilter_profiles","dnsfilter_profiles","application_lists","ssl_ssh_profiles","file_filter_profiles","emailfilter_profiles","voip_profiles","waf_profiles","dlp_profiles","certificates"])
+DEFERRED_SYSTEM_SECTIONS = frozenset({
+    "profile_groups", "ips_sensors", "antivirus_profiles", "webfilter_profiles", "dnsfilter_profiles", "application_lists", "ssl_ssh_profiles", "file_filter_profiles", "emailfilter_profiles", "voip_profiles", "waf_profiles", "dlp_profiles", "certificates",
+})
 
 
 def build_deferred_system_section(config: FGConfig, derived: DerivedViews, section: str) -> list[dict[str, Any]]:
     if section == "profile_groups":
         return _source_rows(
-        config.profile_groups,
-        (
-            "name", "vdom", "application_list", "av_profile", "ips_sensor", "webfilter_profile",
-            "dnsfilter_profile", "ssl_ssh_profile", "casb_profile", "cifs_profile",
-            "diameter_filter_profile", "dlp_profile", "emailfilter_profile", "file_filter_profile",
-            "icap_profile", "profile_protocol_options", "sctp_filter_profile", "ssh_filter_profile",
-            "ips_voip_filter", "videofilter_profile", "virtual_patch_profile", "voip_profile", "waf_profile",
-        ),
-    )
+            config.profile_groups,
+            (
+                "name", "vdom", "application_list", "av_profile", "ips_sensor", "webfilter_profile",
+                "dnsfilter_profile", "ssl_ssh_profile", "casb_profile", "cifs_profile",
+                "diameter_filter_profile", "dlp_profile", "emailfilter_profile", "file_filter_profile",
+                "icap_profile", "profile_protocol_options", "sctp_filter_profile", "ssh_filter_profile",
+                "ips_voip_filter", "videofilter_profile", "virtual_patch_profile", "voip_profile", "waf_profile",
+            ),
+        )
     if section == "ips_sensors":
         return _source_rows(
-        config.ips_sensors,
-        ("name", "vdom", "comment", "block_malicious_url", "scan_botnet_connections", "extended_log", "replacemsg_group", "entries"),
-    )
+            config.ips_sensors,
+            ("name", "vdom", "comment", "block_malicious_url", "scan_botnet_connections", "extended_log", "replacemsg_group", "entries"),
+        )
     if section == "antivirus_profiles":
         return [_source_details(item) for item in config.antivirus_profiles]
     if section == "webfilter_profiles":
         return [
-        {
-            **_source_details(item),
-            "ftgd_wf_options": (item.ftgd_wf.options if item.ftgd_wf else item.ftgd_options),
-            "ftgd_wf_overrides": (item.ftgd_wf.overrides if item.ftgd_wf else item.ftgd_ovrd),
-            "ftgd_wf_exempt_quota": item.ftgd_wf.exempt_quota if item.ftgd_wf else None,
-            "ftgd_wf_rate_image_urls": item.ftgd_wf.rate_image_urls if item.ftgd_wf else None,
-        }
-        for item in config.webfilter_profiles
-    ]
+            {
+                **_source_details(item),
+                "ftgd_wf_options": (item.ftgd_wf.options if item.ftgd_wf else item.ftgd_options),
+                "ftgd_wf_overrides": (item.ftgd_wf.overrides if item.ftgd_wf else item.ftgd_ovrd),
+                "ftgd_wf_exempt_quota": item.ftgd_wf.exempt_quota if item.ftgd_wf else None,
+                "ftgd_wf_rate_image_urls": item.ftgd_wf.rate_image_urls if item.ftgd_wf else None,
+            }
+            for item in config.webfilter_profiles
+        ]
     if section == "dnsfilter_profiles":
-        dns_tables = index_dns_domain_filter_tables(config)
+        dns_tables = index_dns_domain_filter_tables(config) if config.dnsfilter_profiles else {}
         return [_dnsfilter_profile_details(config, item, dns_tables) for item in config.dnsfilter_profiles]
     if section == "application_lists":
         return [_source_details(item) for item in config.application_lists]
@@ -71,12 +73,12 @@ def build_deferred_system_section(config: FGConfig, derived: DerivedViews, secti
         return [_source_details(item) for item in config.dlp_profiles]
     if section == "certificates":
         return _source_rows(
-        config.certificates,
-        (
-            "name", "store", "vdom", "ca_identifier", "comments", "source", "source_ip",
-            "range", "scep_url", "private_key_configured", "password_configured",
-        ),
-    )
+            config.certificates,
+            (
+                "name", "store", "vdom", "ca_identifier", "comments", "source", "source_ip",
+                "range", "scep_url", "private_key_configured", "password_configured",
+            ),
+        )
     raise ValueError(f"Unsupported deferred system section: {section}")
 
 
