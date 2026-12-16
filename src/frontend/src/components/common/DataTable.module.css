@@ -8,7 +8,7 @@
   overscroll-behavior-x: contain;
   overscroll-behavior-y: auto;
   contain: layout style;
-  border: 1px solid var(--line);
+  border: 1px solid var(--table-outer-border);
   border-radius: var(--radius-sm);
   background: var(--surface);
 }
@@ -45,7 +45,7 @@
   letter-spacing: normal;
   text-align: left;
   padding: 4px 8px;
-  border-bottom: 1px solid var(--line);
+  border-bottom: 1px solid var(--table-header-border);
   white-space: normal;
   line-height: 1.15;
   vertical-align: bottom;
@@ -79,7 +79,7 @@
 
 .table th:not(:last-child),
 .table td:not(:last-child) {
-  border-right: 1px solid var(--line-divider);
+  border-right: 1px solid var(--table-border);
 }
 
 .sortableTh {
@@ -154,7 +154,7 @@
   min-width: 0;
   height: var(--data-row-height, 35px);
   padding: 1px 8px;
-  border-bottom: 1px solid var(--line-divider);
+  border-bottom: 1px solid var(--table-border);
   contain: size;
   overflow: hidden;
 }

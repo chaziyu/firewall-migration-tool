@@ -126,3 +126,5 @@ TSF File Explorer uses compact secondary viewer actions, fixed metadata and pagi
 ### Dark theme palette
 
 Use neutral graphite canvas, sidebar, surface and editor roles. Accent text and filled primary buttons have separate accessible foreground/background pairs. Decorative dividers use `--line-divider`; required control outlines use `--line-strong`. Dark custom colors change accent and selection roles without tinting neutral surfaces. Preserve semantic status colors, native color-scheme, visible focus and forced-colors behavior. Light palette remains unchanged.
+
+Table and bordered property-grid separators use dedicated `--table-border`, `--table-header-border` and `--table-outer-border` tokens in both themes. Keep existing one-pixel grid geometry and virtualization; do not strengthen unrelated decorative dividers. Dark graphite uses a deeper canvas with brighter body and label text; unavailable values remain dimmer. Custom accents retain neutral surfaces and do not override table separators.

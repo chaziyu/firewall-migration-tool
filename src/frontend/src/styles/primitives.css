@@ -116,7 +116,7 @@
   grid-template-columns: repeat(auto-fit, minmax(min(100%, max(220px, calc((100% - 3px) / 4))), 1fr));
   gap: 1px;
   align-items: stretch;
-  border: 1px solid var(--line-divider);
+  border: 1px solid var(--table-outer-border);
   border-radius: var(--radius-sm);
   background: var(--surface);
   overflow: hidden;
@@ -125,7 +125,7 @@
   box-sizing: border-box;
   min-height: 52px;
   padding: var(--property-padding-block) var(--property-padding-inline);
-  outline: 1px solid var(--line-divider);
+  outline: 1px solid var(--table-border);
 }
 .ui-kv-grid-bordered .ui-kv-item dd {
   font-size: 13px;
@@ -152,7 +152,7 @@
   outline: none;
 }
 .ui-kv-grid-horizontal.ui-kv-grid-bordered > .ui-kv-item + .ui-kv-item {
-  border-top: 1px solid var(--line-divider);
+  border-top: 1px solid var(--table-border);
 }
 .ui-kv-grid-horizontal > .ui-kv-item > :is(dt, dd) {
   min-width: 0;

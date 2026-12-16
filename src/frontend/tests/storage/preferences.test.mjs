@@ -139,9 +139,9 @@ test('custom themes keep readable text and buttons for bright, dark, and saturat
         assert.ok(contrastRatio(theme['--button-primary-text'], theme[bg]) >= 4.5, `${seed}/${mode}: filled button on ${bg}`)
       }
       if (mode === 'dark') {
-        assert.equal(theme['--canvas'], '#161719')
-        assert.equal(theme['--surface'], '#202226')
-        assert.equal(theme['--bg-input'], '#1c1d20')
+        assert.equal(theme['--canvas'], '#101113')
+        assert.equal(theme['--surface'], '#1a1c1f')
+        assert.equal(theme['--bg-input'], '#16181b')
       }
       for (const semantic of ['--danger', '--warning', '--success', '--terminal-error', '--terminal-success']) assert.equal(theme[semantic], undefined)
     }
@@ -183,4 +183,17 @@ test('default graphite dark palette has accessible text, controls and action col
     ['--fw-warn', '--fw-warn-soft', 4.5],
     ['--fw-deny', '--fw-deny-soft', 4.5],
   ]) assert.ok(contrastRatio(tokens[fg], tokens[bg]) >= minimum, `${fg} on ${bg}`)
+})
+
+
+test('table separators remain independent of panel and accent colors', () => {
+  const light = readFileSync(new URL('../../src/styles/tokens.css', import.meta.url), 'utf8')
+  const dark = readFileSync(new URL('../../src/styles/themes.css', import.meta.url), 'utf8')
+  for (const css of [light, dark]) {
+    const tokens = Object.fromEntries([...css.matchAll(/(--[\w-]+):\s*(#[0-9a-f]{6});/gi)].map(m => [m[1], m[2]]))
+    assert.ok(contrastRatio(tokens['--table-border'], tokens['--surface']) >= 1.9)
+    assert.ok(contrastRatio(tokens['--table-header-border'], tokens['--surface-muted']) > contrastRatio(tokens['--table-border'], tokens['--surface-muted']))
+    assert.notEqual(tokens['--table-border'], tokens['--line-divider'])
+  }
+  for (const mode of ['light', 'dark']) assert.equal(buildColorTheme('#ff0000', mode)['--table-border'], undefined)
 })

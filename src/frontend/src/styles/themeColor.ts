@@ -68,8 +68,8 @@ export function buildColorTheme(color: string, mode: ThemeMode): Record<string, 
   const seed = normalizeHex(color)
   if (!seed) throw new Error('Expected a six-digit hex color')
   if (mode === 'dark') {
-    const canvas = '#161719', surface = '#202226', input = '#1c1d20'
-    const muted = '#25272b', hover = '#2b2e33'
+    const canvas = '#101113', surface = '#1a1c1f', input = '#16181b'
+    const muted = '#22252a', hover = '#2b2e33'
     const subtle = mix(seed, surface, 0.86)
     const backgrounds = [canvas, surface, input, muted, hover, subtle]
     const onPrimary = '#131f33'
@@ -78,7 +78,7 @@ export function buildColorTheme(color: string, mode: ThemeMode): Record<string, 
     return {
       '--canvas': canvas, '--surface': surface, '--bg-input': input,
       '--surface-muted': muted, '--surface-hover': hover,
-      '--text-heading': '#e6e7e9', '--text-main': '#d4d4d8', '--text-muted': '#9ca3af',
+      '--text-heading': '#f4f4f5', '--text-main': '#ebedf0', '--text-muted': '#b0b5bf',
       '--line': '#45474d', '--line-divider': '#36393f', '--line-strong': '#80848c',
       '--color-primary': primary, '--color-primary-hover': mix(primary, '#ffffff', 0.15),
       '--color-on-primary': onPrimary, '--color-primary-subtle': subtle, '--color-accent': primary,
