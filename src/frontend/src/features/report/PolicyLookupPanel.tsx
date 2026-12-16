@@ -261,7 +261,6 @@ export function PolicyLookupPanel({
             }))}
             rowKey={(_row, idx) => String(idx)}
             rowHeight={30}
-            wrapRows={false}
             ariaLabel="Shadowed rules"
             wrapClassName="report-table-wrap"
             tableClassName="report-table fw-table"

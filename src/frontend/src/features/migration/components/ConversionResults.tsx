@@ -362,7 +362,6 @@ export function ConversionResults({
               columns={excludedColumns}
               rowKey={(item, idx) => `${item.family}-${item.sourceName}-${idx}`}
               resizable
-              wrapRows
               resetKey={`${activePairId}:excluded:${resultCategory}:${resultSearch}`}
               ariaLabel="Manual or excluded items"
             />

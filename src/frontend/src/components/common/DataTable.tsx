@@ -28,7 +28,6 @@ export function DataTable<T>({
   rowHeight = DEFAULT_ROW_HEIGHT,
   virtualThreshold = DEFAULT_VIRTUAL_THRESHOLD,
   virtualOverscan = DEFAULT_VIRTUAL_OVERSCAN,
-  wrapRows = true,
   resizable = false,
   selectedRow = null,
   onRowClick,
@@ -49,7 +48,6 @@ export function DataTable<T>({
   rowHeight?: number
   virtualThreshold?: number
   virtualOverscan?: number
-  wrapRows?: boolean
   resizable?: boolean
   selectedRow?: T | null
   onRowClick?: (row: T, index: number) => void
@@ -105,7 +103,7 @@ export function DataTable<T>({
     virtualThreshold,
     virtualOverscan,
     resetKey,
-    wrapRows,
+    true,
     widthKey,
   )
 
@@ -249,7 +247,6 @@ export function DataTable<T>({
             const rowIndex = startIndex + offset
             const extraRowClass = rowClassName?.(row, rowIndex) ?? ''
             const trClasses = [
-              !wrapRows ? styles.singleLineRow : '',
               onRowClick ? styles.clickableRow : '',
               selectedRow === row ? `selected ${styles.selected ?? ''}` : '',
               extraRowClass,
@@ -276,7 +273,7 @@ export function DataTable<T>({
                   const content = col.renderCell ? col.renderCell(row, rowIndex, rawText) : rawText
                   const cellClasses = [
                     'report-cell',
-                    wrapRows ? styles.wrapCell : styles.singleLineCell,
+                    styles.wrapCell,
                     muted ? `report-not-reported ${styles.mutedValue}` : '',
                     col.mono ? `${styles.mono} fw-cell-mono` : '',
                   ].filter(Boolean).join(' ')
@@ -286,14 +283,15 @@ export function DataTable<T>({
                   ].filter(Boolean).join(' ')
 
                   if (colIndex === 0 && onRowClick && col.customIdentityCell) {
-                    return <td key={col.key} className={tdClasses || undefined}><span className={cellClasses} data-limited-wrap={wrapRows || undefined} title={title}>{content}</span></td>
+                    return <td key={col.key} className={tdClasses || undefined}><span className={cellClasses} data-limited-wrap="true" title={title}>{content}</span></td>
                   }
                   if (colIndex === 0 && onRowClick) {
                     return (
                       <td key={col.key} className={tdClasses || undefined}>
                         <button
                           type="button"
-                          className={[styles.identityBtn, wrapRows ? styles.wrapCell : '', col.mono ? styles.mono : '', muted ? styles.mutedValue : ''].filter(Boolean).join(' ')}
+                          className={[styles.identityBtn, styles.wrapCell, col.mono ? styles.mono : '', muted ? styles.mutedValue : ''].filter(Boolean).join(' ')}
+                          data-limited-wrap="true"
                           title={title}
                           onClick={(event) => {
                             event?.stopPropagation?.()
@@ -308,7 +306,7 @@ export function DataTable<T>({
 
                   return (
                     <td key={col.key} className={tdClasses || undefined}>
-                      <span className={cellClasses} title={title}>
+                      <span className={cellClasses} data-limited-wrap="true" title={title}>
                         {content}
                       </span>
                     </td>

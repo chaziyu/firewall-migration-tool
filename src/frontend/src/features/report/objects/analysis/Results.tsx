@@ -58,7 +58,7 @@ function Count({ context, row, field }: Props & { row: Address; field: 'direct' 
   </>
 }
 
-const common = { wrapRows: true, wrapClassName: styles.table, virtualThreshold: 101 }
+const common = { wrapClassName: styles.table, virtualThreshold: 101 }
 export function UsageAnalysisTable({ context, rows }: Props & { rows: Address[] }) {
   return <DataTable {...common} ariaLabel="Object Usage" rows={rows} rowKey={r => r.object_id} columns={[
     { key: 'name', label: 'Object', renderCell: row => <AddressLink context={context} row={row} /> },

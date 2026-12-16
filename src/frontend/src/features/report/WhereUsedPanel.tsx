@@ -146,7 +146,6 @@ export function WhereUsedSearchContent({
                     }))}
                     rowKey={(_row, idx) => `${cat.key}-${idx}`}
                     rowHeight={30}
-                    wrapRows={false}
                     ariaLabel={cat.label}
                     wrapClassName="where-used-table-wrap"
                     tableClassName="where-used-table"

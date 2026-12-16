@@ -604,12 +604,12 @@ test('report table observes its viewport and keeps row details', () => {
     identityBtn.props.onClick()
     assert.equal(selected.name, 'port1', 'Clicking the primary identity cell selects the row')
 
-    const css = readFileSync(new URL('../../../src/features/report/SourceReport.css', import.meta.url), 'utf8')
-    const tableRule = css.match(/\.source-report \.report-table-wrap\s*\{([^}]*)\}/)?.[1] ?? ''
+    const css = readFileSync(new URL('../../../src/components/common/DataTable.module.css', import.meta.url), 'utf8')
+    const tableRule = css.match(/\.wrap\s*\{([^}]*)\}/)?.[1] ?? ''
     assert.match(tableRule, /height:\s*auto/)
     assert.match(tableRule, /max-height:\s*clamp\(320px,\s*75svh,\s*820px\)/)
     assert.match(tableRule, /overflow:\s*auto/)
-    assert.match(css, /\.source-report \.report-table th\s*\{[^}]*position:\s*sticky/)
+    assert.match(css, /\.table th\s*\{[^}]*position:\s*sticky/)
     assert.equal(Math.max(320, Math.min(900 * 0.75, 820)), 675, 'Desktop table height follows 75svh')
     assert.equal(Math.max(320, Math.min(390 * 0.75, 820)), 320, 'Mobile table height respects its minimum')
   } finally {

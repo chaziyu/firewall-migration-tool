@@ -203,7 +203,6 @@ export function PacketTracePanel({
           ]}
           rowKey={(st) => `${st.step}-${st.stage}`}
           rowHeight={30}
-          wrapRows={false}
           rowClassName={(st) => stepToneClass(st.tone)}
           ariaLabel="Packet trace stages"
           wrapClassName="report-table-wrap"

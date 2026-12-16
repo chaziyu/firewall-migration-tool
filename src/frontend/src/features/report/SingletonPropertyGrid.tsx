@@ -45,7 +45,6 @@ function SingletonSubTable({ table }: { table: SingletonTableGroup }) {
         rows={sortedRows}
         columns={columns}
         rowKey={(_, idx) => `${table.key}-${idx}`}
-        wrapRows
         resizable
         sortCol={sortCol}
         sortAsc={sortAsc}

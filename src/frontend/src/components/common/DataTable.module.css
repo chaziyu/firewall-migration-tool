@@ -112,10 +112,6 @@
   height: var(--table-row-height);
 }
 
-.singleLineRow {
-  height: var(--table-row-height);
-}
-
 .clickableRow {
   cursor: pointer;
 }
@@ -141,14 +137,6 @@
 
 .table tbody tr:last-child td {
   border-bottom: 0;
-}
-
-.singleLineCell {
-  display: block;
-  width: 100%;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
 .wrapCell {

@@ -194,7 +194,6 @@ export function SdwanDataTable({
         columns={tableColumns}
         rowKey={(row, idx) => `${row.id ?? row.seq ?? row.name ?? idx}-${idx}`}
         rowHeight={30}
-        wrapRows
         resizable
         selectedRow={selectedRow}
         onRowClick={setSelectedRow}

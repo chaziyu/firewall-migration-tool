@@ -37,7 +37,6 @@ export function SourceRowsTable({
   totalCount,
   topology,
   subsection = '',
-  wrapRows = true,
   sortCol = null,
   sortAsc = true,
   onSort,
@@ -52,7 +51,6 @@ export function SourceRowsTable({
   totalCount?: number
   topology: boolean
   subsection?: string
-  wrapRows?: boolean
   sortCol?: string | null
   sortAsc?: boolean
   onSort?: (col: string) => void
@@ -148,7 +146,7 @@ export function SourceRowsTable({
           const childCount = Number(row.topology_child_count ?? 0)
           const depth = Math.max(0, Number(row.topology_depth ?? 0))
           const guide = topologyConnectors.get(identity)
-          return <div className={`topology-name-cell${wrapRows ? ' wrapped' : ''}`} style={{ marginInlineStart: `${depth * 16}px` }}>
+          return <div className="topology-name-cell wrapped" style={{ marginInlineStart: `${depth * 16}px` }}>
             {guide && <svg className="topology-connector" aria-hidden="true" focusable="false" viewBox={`0 0 ${guide.width} 100`} preserveAspectRatio="none" style={{ left: `${-depth * 16}px`, width: `${guide.width}px` }}><path d={guide.path} /></svg>}
             {childCount > 0 ? <button type="button" className="topology-expand-toggle" aria-label={`${collapsedTopologyIds?.has(identity) ? 'Expand' : 'Collapse'} ${summaryText}; ${childCount} resolved direct children`} aria-expanded={!collapsedTopologyIds?.has(identity)} onClick={(event) => { event.stopPropagation(); onToggleTopology?.(identity) }}>{collapsedTopologyIds?.has(identity) ? '▸' : '▾'}</button> : <span className="topology-expand-spacer" aria-hidden="true" />}
             <button type="button" className="topology-secondary-cell" aria-label={`Select ${summaryText}`} onClick={(event) => { event.stopPropagation(); onSelect(row) }}>
@@ -165,7 +163,7 @@ export function SourceRowsTable({
         return badgeVariant ? <span className={`fw-badge fw-badge-${badgeVariant}`}>{shownText}</span> : shownText
       },
     }
-  }), [columns, estimatedWidths, topology, hasSort, wrapRows, collapsedTopologyIds, onToggleTopology, onSelect, topologyConnectors, subsection])
+  }), [columns, estimatedWidths, topology, hasSort, collapsedTopologyIds, onToggleTopology, onSelect, topologyConnectors, subsection])
 
   return (
     <DataTable
@@ -174,7 +172,6 @@ export function SourceRowsTable({
       columns={tableColumns}
       rowKey={(row, rowIndex) => topology ? topologyRowIdentity(row, rowIndex) : `${row.name ?? row.policy_id ?? rowIndex}-${rowIndex}`}
       rowHeight={SOURCE_ROW_HEIGHT}
-      wrapRows={wrapRows}
       resizable
       selectedRow={selected}
       onRowClick={(row) => onSelect(row)}

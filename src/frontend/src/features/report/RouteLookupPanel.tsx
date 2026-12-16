@@ -127,7 +127,6 @@ export function RouteLookupPanel({
               ] satisfies DataTableColumn<(typeof candidates)[number]>[]}
               rowKey={(cand, idx) => `${cand.routing_instance}-${cand.destination}-${idx}`}
               rowHeight={30}
-              wrapRows={false}
               ariaLabel="Configured Junos route candidates"
               wrapClassName="report-table-wrap"
               tableClassName="report-table fw-table"
@@ -188,7 +187,6 @@ export function RouteLookupPanel({
           ] satisfies DataTableColumn<(typeof candidates)[number]>[]}
           rowKey={(cand, idx) => `${cand.destination}-${cand.interface}-${idx}`}
           rowHeight={30}
-          wrapRows={false}
           rowClassName={(_cand, idx) => (idx === 0 ? 'row-success' : '')}
           ariaLabel="Matching route candidates"
           wrapClassName="report-table-wrap"
