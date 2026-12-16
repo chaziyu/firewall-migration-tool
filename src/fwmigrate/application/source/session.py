@@ -342,6 +342,11 @@ class SourceSessionCoordinator:
                 self.evict(vendor, digest)
         return provenance
 
+    def _activate_analysis(self, session_id: str | None, key_vendor: str, key_digest: str) -> None:
+        activate = getattr(self.analysis_cache, "activate", None)
+        if activate is not None:
+            activate(session_id, key_vendor, key_digest)
+
     def store_analysis(
         self,
         vendor: str,
@@ -377,11 +382,14 @@ class SourceSessionCoordinator:
                 ):
                     return provenance
                 self._track_variant_key_locked(vendor, digest, key_vendor, key_digest)
+                self._activate_analysis(session_id, key_vendor, key_digest)
             self.analysis_cache.put(key_vendor, key_digest, analysis)
             with self._lock:
                 changed = self._generation != start_gen or (
                     bool(session_id) and self._session_generation_locked(session_id) != start_sess_gen
                 )
+                if not changed:
+                    self._activate_analysis(session_id, key_vendor, key_digest)
             if changed and (
                 self.source_session_store is None or not self.source_session_store.is_owned_by_any(vendor, digest)
             ):
@@ -412,6 +420,7 @@ class SourceSessionCoordinator:
             ):
                 return loader(), False
             self._track_variant_key_locked(vendor, digest, key_vendor, key_digest)
+            self._activate_analysis(session_id, key_vendor, key_digest)
         loaded = False
 
         def _wrapped() -> Any:
@@ -424,8 +433,10 @@ class SourceSessionCoordinator:
             changed = self._generation != start_gen or (
                 bool(session_id) and self._session_generation_locked(session_id) != start_sess_gen
             )
-            if loaded and not changed:
-                self._reanalyses += 1
+            if not changed:
+                self._activate_analysis(session_id, key_vendor, key_digest)
+                if loaded:
+                    self._reanalyses += 1
         if changed and (
             self.source_session_store is None or not self.source_session_store.is_owned_by_any(vendor, digest)
         ):
@@ -460,6 +471,9 @@ class SourceSessionCoordinator:
         if self.analysis_cache is not None:
             cached = self.analysis_cache.get(key_vendor, key_digest)
             if cached is not None:
+                with self._lock:
+                    if self._generation == start_gen and self._session_generation_locked(session_id) == start_sess_gen:
+                        self._activate_analysis(session_id, key_vendor, key_digest)
                 return cached, None, provenance, True, False
 
         sealed_text = (
@@ -473,6 +487,8 @@ class SourceSessionCoordinator:
         if self.analysis_cache is not None:
             with self._lock:
                 self._track_variant_key_locked(vendor, digest, key_vendor, key_digest)
+                if self._generation == start_gen and self._session_generation_locked(session_id) == start_sess_gen:
+                    self._activate_analysis(session_id, key_vendor, key_digest)
             loaded = False
 
             def _restore_load() -> Any:
@@ -485,8 +501,10 @@ class SourceSessionCoordinator:
                 changed = self._generation != start_gen or (
                     bool(session_id) and self._session_generation_locked(session_id) != start_sess_gen
                 )
-                if loaded and not changed:
-                    self._restorations += 1
+                if not changed:
+                    self._activate_analysis(session_id, key_vendor, key_digest)
+                    if loaded:
+                        self._restorations += 1
             if changed:
                 if self.source_session_store is None or not self.source_session_store.is_owned_by_any(vendor, digest):
                     self.evict(vendor, digest)
@@ -527,6 +545,9 @@ class SourceSessionCoordinator:
             return
         with self._lock:
             self._bump_session_generation_locked(session_id)
+            release = getattr(self.analysis_cache, "release_session", None)
+            if release is not None:
+                release(session_id)
             matching_scopes = [scope for scope in self._session_evidence_order if scope[0] == session_id]
             for scope in matching_scopes:
                 self._drop_session_source_provenance_locked(*scope)
@@ -582,6 +603,7 @@ class SourceSessionCoordinator:
             "derived_cache_hits": analysis_stats.get("derived_cache_hits", 0),
             "derived_cache_bytes": analysis_stats.get("derived_cache_bytes", 0),
             "core_cache_bytes": analysis_stats.get("core_cache_bytes", 0),
+            "active_core_entries": analysis_stats.get("active_core_entries", 0),
             "derived_evictions": analysis_stats.get("derived_evictions", 0),
             "derived_admission_skips": analysis_stats.get("derived_admission_skips", 0),
             "session_rejections": session_stats.get("rejections", 0),
