@@ -137,6 +137,7 @@ export function SourceReport({
     activeObjectSection,
     sections,
     overviewTab,
+    sectionCacheBytes: reportData.sectionCacheBytes,
     sectionResults,
     setSectionState,
   })
