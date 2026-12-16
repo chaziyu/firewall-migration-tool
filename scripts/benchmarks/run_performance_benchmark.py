@@ -84,7 +84,7 @@ class Report:
 
     def finish(self):
         self.log("\n=== FINAL STATUS ===")
-        self.log("FAILED / INCOMPLETE" if self.failures else "COMPLETED (review findings below)")
+        self.log("FAILED / INCOMPLETE" if self.failures else "COMPLETED REQUESTED SCOPE (review findings below)")
         self.log("Failures: " + json.dumps(self.failures))
         self.log("Review findings: " + json.dumps(self.notes))
         self.log("Not measured: real browser paint, WebView2 interaction, frontend heap, "
@@ -208,7 +208,7 @@ def run_suite(args, report, temp, candidate_sha):
 
         # Fail early on Windows alias/path resolution or a nonfunctional preview API.
         worker = candidate / "scripts" / "benchmarks" / "benchmark_cache_lifecycle.py"
-        if args.scope in ("all", "lifecycle", "pipeline"):
+        if args.scope in ("all", "preflight", "lifecycle", "pipeline"):
             for name, root in roots.items():
                 output = temp / f"{name}-preflight.json"
                 label = f"{name}: preflight import and preview"
@@ -219,6 +219,9 @@ def run_suite(args, report, temp, candidate_sha):
                 if data is None:
                     return
                 report.data(label, data)
+
+        if args.scope == "preflight":
+            return
 
         native_ok = {}
         for name, root in roots.items():
@@ -326,12 +329,12 @@ def run_suite(args, report, temp, candidate_sha):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("mode", choices=("quick", "standard", "full", "validate", "lifecycle", "pipeline"),
+    parser.add_argument("mode", choices=("quick", "standard", "full", "preflight", "validate", "lifecycle", "pipeline"),
                         default="standard", nargs="?")
     parser.add_argument("--preset", choices=("quick", "standard", "full"),
-                        help="Sampling preset for validate/lifecycle/pipeline (default: standard).")
+                        help="Sampling preset for scoped runs (default: standard).")
     args = parser.parse_args()
-    args.scope = args.mode if args.mode in ("validate", "lifecycle", "pipeline") else "all"
+    args.scope = args.mode if args.mode in ("preflight", "validate", "lifecycle", "pipeline") else "all"
     args.preset = args.preset or (args.mode if args.scope == "all" else "standard")
     stamp = datetime.now().strftime("%Y%m%d-%H%M%S-%f")
     path = ROOT / f"Benchmark Results - {stamp}.txt"
