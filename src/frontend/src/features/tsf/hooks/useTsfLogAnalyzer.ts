@@ -45,17 +45,19 @@ export function useTsfLogAnalyzer(sessionId: string) {
     return () => { active = false }
   }, [sessionId])
 
-  async function handleAnalyze() {
+  async function handleAnalyze(file = standaloneFile, path = selectedTsfPath) {
     setError(null)
-    if (!standaloneFile && !selectedTsfPath) {
+    if (!file && !path) {
       setError('Select a TSF file or upload a standalone diagnostic log/archive.')
       return
     }
     setLoading(true)
+    setAnalysis(null)
+    setPagedData(null)
     try {
-      const res = standaloneFile
-        ? await analyzeUploadedDiagnosticFile(standaloneFile, sessionId)
-        : await analyzeTsfLogFile(sessionId, selectedTsfPath)
+      const res = file
+        ? await analyzeUploadedDiagnosticFile(file, sessionId)
+        : await analyzeTsfLogFile(sessionId, path)
       setAnalysis(res)
       setSelectedCategories(res.categories)
       setSelectedLevels(res.levels)
@@ -145,6 +147,7 @@ export function useTsfLogAnalyzer(sessionId: string) {
     tsfFiles,
     selectedTsfPath,
     setSelectedTsfPath,
+    standaloneFile,
     setStandaloneFile,
     loading,
     error,
@@ -173,6 +176,7 @@ export function useTsfLogAnalyzer(sessionId: string) {
     dlStatus,
     setDlStatus,
     handleAnalyze,
+    clearAnalysis: () => { setAnalysis(null); setPagedData(null); setError(null) },
     handleExportReport,
     effectiveFindings,
     effectiveGrouped,

@@ -717,3 +717,13 @@
 @container (max-width: 600px) {
   .tsf-health-metrics { grid-template-columns: repeat(auto-fit, minmax(min(140px, 100%), 1fr)); }
 }
+
+.tsf-tool-panel { gap: var(--space-3); }
+.tsf-tool-panel > .tsf-section { margin: 0; align-content: start; gap: var(--space-2); }
+.tsf-tool-panel .tsf-form-row { gap: var(--space-3); }
+.tsf-tool-panel .tsf-field { min-width: 0; }
+.tsf-tool-panel .tsf-field input, .tsf-tool-panel .tsf-field select, .tsf-tool-panel .tsf-field-action button { min-height: var(--control-height-compact); height: var(--control-height-compact); padding-block: 0; }
+.tsf-tool-panel .tsf-filter-toolbar { margin: var(--space-2) 0; }
+.tsf-tool-panel .tsf-source-mode { justify-self: start; }
+.tsf-tool-panel .dropzone { min-height: 160px; }
+.tsf-tool-panel .tsf-bundle-grid { grid-template-columns: repeat(auto-fit, minmax(min(340px, 100%), 1fr)); }

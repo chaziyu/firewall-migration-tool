@@ -1,4 +1,7 @@
-import { useMemo } from 'react'
+import { useMemo, useState } from 'react'
+import { FileUpload } from '../source/FileUpload'
+import '../source/SourceConfiguration.css'
+import { LoadingState } from '../../components/common/LoadingState'
 import { AlertBox } from '../../components/common/AlertBox'
 import { Button } from '../../components/common/Button'
 import { DataTable, type DataTableColumn } from '../../components/common/DataTable'
@@ -39,6 +42,7 @@ export function TsfLogAnalyzerPanel({ sessionId }: { sessionId: string }) {
     tsfFiles,
     selectedTsfPath,
     setSelectedTsfPath,
+    standaloneFile,
     setStandaloneFile,
     loading,
     error,
@@ -67,6 +71,7 @@ export function TsfLogAnalyzerPanel({ sessionId }: { sessionId: string }) {
     dlStatus,
     setDlStatus,
     handleAnalyze,
+    clearAnalysis,
     handleExportReport,
     effectiveFindings,
     effectiveGrouped,
@@ -82,57 +87,48 @@ export function TsfLogAnalyzerPanel({ sessionId }: { sessionId: string }) {
     traceEvents,
   } = useTsfLogAnalyzer(sessionId)
 
+  const [inputMode, setInputMode] = useState<'archive' | 'upload'>('archive')
+  const [fileQuery, setFileQuery] = useState('')
+  const archiveFiles = tsfFiles.filter(path => path === selectedTsfPath || path.toLowerCase().includes(fileQuery.toLowerCase()))
+
   const timelineCols = useMemo(
     () => dynamicColumns([], ['File', 'Timestamp', 'Level', 'Category', 'Event', 'State', 'Source', 'Destination', 'Session', 'Trace', 'Line']),
     [],
   )
 
   return (
-    <div className="tsf-subpanel">
+    <div className="tsf-subpanel tsf-tool-panel">
       <section className="tsf-section" aria-label="Diagnostic log workspace">
-        <div className="fw-sim-header">
-          <div>
-            <h3 className="fw-sim-title">Diagnostic Log Analyzer &amp; Connection Visualization</h3>
-            <p className="fw-sim-subtitle">
-              Offline evidence review. Select a file inside this TSF archive or upload a standalone log/bundle (.txt, .log, .csv, .out, .zip, .tar, .tgz, .gz).
-            </p>
-          </div>
+        <p className="tsf-muted-note">Analyze offline diagnostic logs and connection evidence from the archive or a standalone file.</p>
+        <div className="tsf-mode-group tsf-source-mode" role="group" aria-label="Diagnostic source">
+          {(['archive', 'upload'] as const).map(mode => <button key={mode} type="button" className={`tsf-mode-btn${inputMode === mode ? ' active' : ''}`} aria-pressed={inputMode === mode} disabled={loading} onClick={() => {
+            if (mode === inputMode) return
+            setInputMode(mode)
+            setSelectedTsfPath('')
+            setStandaloneFile(null)
+            clearAnalysis()
+          }}>{mode === 'archive' ? 'From TSF archive' : 'Upload log'}</button>)}
         </div>
-
-        <div className="tsf-form-row">
-          <label className="tsf-field tsf-field-grow">
-            <span>Select TSF file</span>
-            <select
-              value={selectedTsfPath}
-              onChange={(e) => {
-                setSelectedTsfPath(e.target.value)
-                if (e.target.value) setStandaloneFile(null)
-              }}
-            >
-              <option value="">-- Choose a file from TSF --</option>
-              {tsfFiles.map((path) => (
-                <option key={path} value={path}>{path}</option>
-              ))}
+        {inputMode === 'archive' ? <div className="tsf-form-row">
+          <label className="tsf-field"><span>Find archive file</span><input type="search" value={fileQuery} onChange={e => setFileQuery(e.target.value)} placeholder="Filter by path…" disabled={loading} /></label>
+          <label className="tsf-field tsf-field-grow"><span>Diagnostic file</span>
+            <select value={selectedTsfPath} disabled={loading} onChange={e => {
+              const path = e.target.value
+              setSelectedTsfPath(path)
+              if (path) void handleAnalyze(null, path)
+              else clearAnalysis()
+            }}>
+              <option value="">Choose a file from TSF</option>
+              {archiveFiles.map(path => <option key={path} value={path}>{path}</option>)}
             </select>
           </label>
-          <label className="tsf-field">
-            <span>Or upload standalone diagnostic file</span>
-            <input
-              type="file"
-              accept=".txt,.log,.csv,.out,.zip,.tar,.tgz,.gz"
-              onChange={(e) => {
-                const f = e.target.files?.[0] ?? null
-                setStandaloneFile(f)
-                if (f) setSelectedTsfPath('')
-              }}
-            />
-          </label>
-          <div className="tsf-field-action">
-            <Button type="button" variant="primary" disabled={loading} onClick={() => void handleAnalyze()}>
-              {loading ? 'Analyzing…' : 'Analyze log'}
-            </Button>
-          </div>
-        </div>
+        </div> : <FileUpload file={standaloneFile} disabled={loading} accept=".txt,.log,.csv,.out,.zip,.tar,.tgz,.gz" title="Drop diagnostic file here" onChange={file => {
+          setStandaloneFile(file)
+          if (file) void handleAnalyze(file, '')
+          else clearAnalysis()
+        }} />}
+        {loading && <LoadingState label="Analyzing diagnostic log…" />}
+        {error && !loading && (selectedTsfPath || standaloneFile) && <div><Button type="button" variant="secondary" className="button-compact" onClick={() => void handleAnalyze()}>Retry analysis</Button></div>}
         <p className="tsf-muted-note">
           Credential masking is best effort; review exports before sharing.
         </p>
