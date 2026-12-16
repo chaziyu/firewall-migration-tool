@@ -270,12 +270,6 @@
   margin: 0 0 var(--space-3);
 }
 
-.report-details .report-detail-group.fw-card {
-  padding: var(--space-3);
-  border-color: var(--line-divider);
-  box-shadow: none;
-}
-
 .report-details .report-detail-group h4,
 .report-details .report-detail-group > summary {
   margin: 0 0 var(--space-2);

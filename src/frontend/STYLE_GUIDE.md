@@ -19,27 +19,48 @@ Core tokens to use:
 - **Spacing, Radii & Typography:** `--space-1`..`--space-8`, `--control-height`, `--control-height-compact`, `--radius-sm`, `--radius-md`, `--radius-lg`, `--font-ui`, `--font-display`, `--font-mono`, `--font-size-small`, `--font-size-body`, `--font-size-title`
 - **Shadows:** `--shadow-panel`, `--shadow-popover`
 
-## 2. Reuse Shared Primitives First
+## 2. Reuse Shared Primitives & Components First
 
 Before adding custom CSS classes, check and reuse:
-- Components in `src/components/common/`: `Button`, `ErrorBanner`, `LoadingState`, `Badge`, `AlertBox`, `CollapsibleSection`, `KeyValueGrid`, `DataTable`, `Toast`
-- Global utility classes in `src/styles/primitives.css`: `.panel`, `.field`, `.action-row`, `.primary-button`, `.secondary-button`, `.outline-button`, `.text-button`, `.button-compact`, `.ui-alert*`, `.ui-collapsible*`, `.ui-kv-*`, `.fw-badge*`, `.fw-legend*`, `.fw-card*`, `.fw-kv-row*`, `.fw-expander*`, `.fw-mono`, `.loading-state`, `.error-banner`, `.visually-hidden`
+- **Layout & Navigation (`src/components/templates/`)**: `ExplorerTemplate`, `ToolRunnerTemplate`, `StepWorkflowTemplate`, `TabBar`, `FilterToolbar`, `ToolbarDisclosure`, `MetricGrid`
+- **Content & Primitives (`src/components/common/`)**: `SectionHeader`, `ContentSection`, `KeyValueGrid`, `FormGrid`, `StructuredList`, `DataTable`, `AlertBox`, `CollapsibleSection`, `ScrollableStrip`, `Button`, `Badge`, `ErrorBanner`, `LoadingState`, `Toast`, `useInspectorDialog`
+- Global utility classes in `src/styles/primitives.css`: `.panel`, `.field`, `.action-row`, `.primary-button`, `.secondary-button`, `.outline-button`, `.text-button`, `.button-compact`, `.ui-section*`, `.ui-form-grid*`, `.ui-structured-*`, `.ui-alert*`, `.ui-collapsible*`, `.ui-kv-*`, `.fw-badge*`, `.fw-legend*`, `.fw-kv-row*`, `.fw-expander*`, `.fw-mono`, `.loading-state`, `.error-banner`, `.visually-hidden`
 
-## 3. Stylesheet Architecture (Keep `App.css` Retired)
+## 3. CSS Ownership & Stylesheet Architecture (Keep `App.css` Retired)
+
+Ownership hierarchy: `tokens.css` → `themes.css` → `primitives.css` → Component CSS Modules → Feature CSS exceptions.
 
 - **`src/App.css` is retired to `@import './styles/primitives.css';`.** Never add rules to `src/App.css` (`tests/designSystem.test.mjs` enforces a `<= 50`-line ratchet).
 - **App-wide base & shell styles**:
   - `src/index.css`: document reset, thin scrollbars, `overscroll-behavior: none`, and `html[data-desktop='true']` native selection/cursor rules.
   - `src/components/layout/AppShell.css`: shared shell, sidebar, workspace header bar, and responsive layout.
-- **Component & feature stylesheets** (colocated next to their components):
-  - Prefer CSS Modules (`*.module.css`) for self-contained components (`DataTable.module.css`, `Toast.module.css`, `Sidebar.module.css`, `UnifiedMigrationWorkflow.module.css`).
-  - Or place styles in a feature-scoped CSS file imported by the component or `src/main.tsx` (such as `SourceConfiguration.css`, `SourceReport.css`, `Overview.css`, `ReportTabs.css`, `ReportDetails.css`, `WhereUsedPanel.css`, `QuickSearchModal.css`, `VpnInspectorView.css`, `SecurityAuditPanel.css`, `PmLookupPanel.css`, `SingletonPropertyGrid.css`, `SdwanView.css`, `SslToIpsecPanel.css`, `simulatorsAndDiff.css`, `ConfigurationSanitizerPanel.css`, `ConfigChatWidget.css`, `TsfExplorer.css`).
+- **Component CSS Modules (`*.module.css`)**: self-contained shared components (`TabBar`, `ScrollableStrip`, `FilterToolbar`, `ToolbarDisclosure`, `DataTable`, `MetricGrid`, `ExplorerTemplate`, `ToolRunnerTemplate`, `StepWorkflowTemplate`, `InspectorDrawer`, `Toast`, `Sidebar`).
+- **Feature CSS**: genuine domain-specific exceptions only (`SourceConfiguration.css`, `SourceReport.css`, `Overview.css`, `ReportDetails.css`, `WhereUsedPanel.css`, `QuickSearchModal.css`, `VpnInspectorView.css`, `SecurityAuditPanel.css`, `PmLookupPanel.css`, `SingletonPropertyGrid.css`, `SdwanView.css`, `SslToIpsecPanel.css`, `simulatorsAndDiff.css`, `ConfigurationSanitizerPanel.css`, `ConfigChatWidget.css`, `TsfExplorer.css`). Do not duplicate shared table, tab, or toolbar styles in feature CSS.
 
-## 4. Desktop Behavior, Visual Effects & Verification
+## 4. Two Base Layouts & Approved Visual Parameters
 
-- **Desktop native selection**: `initDesktopRuntime()` (`src/utils/desktop.ts`) sets `data-desktop="true"` on `<html>` inside the `pywebview` desktop shell, disabling selection on chrome while keeping `user-select: text` on `input`, `textarea`, `code`, `pre`, `td`, `.fw-mono`, `.fw-chat-panel`, and alerts. Do not put `user-select: none` on inspectable/copyable data cells.
-- **Restrained effects**: prefer semantic tokens, clean borders, and subtle state transitions over heavy shadows, gradients, or animations. Respect `@media (prefers-reduced-motion: reduce)`.
-- Avoid inline `style={{ ... }}` except for truly dynamic values (e.g. calculated widths/positions).
+One shared shell (`AppLayout`, `Sidebar`, `PageHeader`); two base layouts:
+1. **Explorer Layout**: configuration inventory and large structured findings (`TabBar` + `FilterToolbar` + `DataTable` filling remaining workspace height + `useInspectorDialog` drawer).
+2. **Flat Content Layout**: single vertical flow of flat `ContentSection` blocks for overview, custom analysis, diagnostics (`ToolRunnerTemplate`), and workflows (`StepWorkflowTemplate`).
+
+Approved nominal desktop CSS px targets:
+- **Shell**: 248px / 52px sidebar, 34px nav items, 44px borderless workspace header, 12px page gutter, 4/8/12/16px spacing.
+- **Navigation**: `TabBar` subsection 34px (13px font, 12px horizontal padding, 4px gap, 2px underline); category/filter strip 28px (12px font, 8px horizontal padding, 4px gap, tonal fill); horizontal overflow via `ScrollableStrip` with 24px arrow targets.
+- **Toolbar**: 36px nominal height, 30px controls, 12px font, 6px gap, 180–320px flexible search, 240–280px viewport-aware `ToolbarDisclosure` popovers.
+- **DataTable**: 30px minimum row, ~42px fixed two-line ordinary text wrap (`data-limited-wrap="true"`, no user wrap toggle), 32px min sticky header, 24px nominal footer, 13px body / 12px header & mono, 3px 8px cell padding.
+- **Content & Grids**: 14px/600 section headings (8px bottom gap, 16px section gap); adaptive 1–4 col `KeyValueGrid` (180px min, 36px min height, 12px/13px label/value); `MetricGrid` (22px/600 value, ~56px strip height); adaptive 1–3 col `FormGrid` (220px min, 30px input height, 12px gap, 4px label gap); `StructuredList` (30px min row).
+- **Inspector Drawer**: 400px default width, 320–600px pointer & keyboard resize (rAF-batched), 44px min header, 16px content padding, 12px section gap, modal/full-width on narrow workspaces (`<= 760px`).
+
+## 5. Responsive, Accessibility, Specialist Exceptions & Performance
+
+- **Accessibility & Responsiveness**: Follow **WCAG 2.2 AA** (4.5:1 text contrast, 3:1 UI contrast, >= 24x24 targets, keyboard navigation, visible unobscured focus, native `<dialog>` / `<details>` / `role="tablist"` / `role="group"` semantics, status not colour-only, 200% text resize and reflow). Use CSS Grid, Flexbox, and Container Queries; keep Browser and desktop WebView2 implementations shared.
+- **Permitted Specialist Layout Exceptions**: Configuration Diff side-by-side comparison, TSF Explorer file tree & viewer split, topology tree/canvas, Detail Inspector drawer, raw/CLI/log viewers, and meaningful charts.
+- **Performance Constraints**: Virtualize large tables (`useVirtualRows`) using measured row heights and batched updates; batch inspector resize updates with `requestAnimationFrame`; introduce no additional UI frameworks or runtime dependencies.
+
+## 6. Desktop Behavior & Verification
+
+- **Desktop native selection**: `initDesktopRuntime()` (`src/utils/desktop.ts`) sets `data-desktop="true"` on `<html>` inside the `pywebview` desktop shell, disabling selection on chrome while keeping `user-select: text` on `input`, `textarea`, `code`, `pre`, `td`, `.fw-mono`, `.fw-chat-panel`, and alerts.
+- **External References**: [PatternFly](https://www.patternfly.org/), [Material Design 3](https://m3.material.io/), [IBM Carbon](https://carbondesignsystem.com/), [Google Modern Web Guidance](https://developer.chrome.com/docs/modern-web-guidance/), [WCAG 2.2 AA](https://www.w3.org/TR/WCAG22/).
 - Verify all frontend changes before finishing (use `npm.cmd` in Windows PowerShell if `npm.ps1` is blocked):
 
 ```bash
@@ -48,22 +69,3 @@ npm test
 npm run lint
 npm run build
 ```
-
-## 5. Compact Enterprise Workspace (target specification)
-
-One shared shell; two base layouts: Explorer and Flat Content. Use PatternFly for enterprise navigation/toolbars/drawers, Material Design 3 for semantic colours, typography and states, Carbon for dense structured data, and Google Modern Web Guidance for native HTML/CSS and responsive implementation. WCAG 2.2 AA remains an acceptance constraint. No additional UI library.
-
-- Borderless 44px workspace header, 248/52px sidebar, 34px navigation items, 12px page gutter, 4/8/12/16px spacing. Keep shell vertical divider.
-- Scrollable subsection 34px and optional category 28px, no wrapping; keep selected items visible and preserve semantic tabs versus filter buttons.
-- Toolbar: Search, Filters (scope and search field), Columns, CSV where applicable. 30px controls, 36px nominal toolbar. Preserve existing feature actions, state and export semantics.
-- Shared tables: minimum 30px rows; ordinary text limited to two lines (~42px), 13px body, 12px header and mono, sticky minimum 32px header, 3px 8px cells. Target fixed wrap without user toggle; validate virtual measurement before rollout. Preserve full-value access.
-- Flat content: vertical sections, 14px/600 headings, 16px section gaps, no default card borders/shadows. Adaptive property (180px min) and form grids (220px min); metrics 22px. Keep specialist split views for actual comparison or linked selection.
-- All dimensions nominal desktop CSS pixels; permit zoom/reflow and accessible target sizes. Keep browser/WebView2 parity.
-
-References: [PatternFly](https://www.patternfly.org/), [Material 3](https://m3.material.io/), [Carbon](https://carbondesignsystem.com/), [Modern Web Guidance](https://developer.chrome.com/docs/modern-web-guidance/), [WCAG 2.2](https://www.w3.org/TR/WCAG22/).
-
-Implementation status: staged rollout; specifications above are targets, not a claim that all existing feature views have migrated. Compare against baseline, run npm test/lint/build, then verify actual browser and WebView2, keyboard/zoom, themes and large tables before merging.
-
-### Refinement rollout
-
-Ordinary report inventory uses remaining desktop workspace height and a shared 24px nominal result footer. Short or narrow windows retain natural document flow. Embedded diagnostic tables retain their own natural/capped height. Certificate status categories and address types use filter buttons; actual independent views remain tabs. Analysis-specific evidence cells and exports retain their existing semantics. Fixed-height virtual tables use direct index arithmetic; dynamic tables retain measured offsets. These changes require browser/WebView2 validation before release, including resize, zoom, overflow, scroll stability, and comparison at 1k/10k/50k rows.

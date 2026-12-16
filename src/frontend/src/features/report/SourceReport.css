@@ -417,28 +417,6 @@
   font-weight: 700;
 }
 
-.validation-filters {
-  align-items: end;
-  margin-bottom: 16px;
-}
-
-.validation-filters label {
-  display: grid;
-  gap: 4px;
-  color: var(--text-muted);
-  font-size: 13px;
-}
-
-.validation-filters input,
-.validation-filters select {
-  min-width: 145px;
-  padding: 8px 10px;
-  border: 1px solid var(--line);
-  border-radius: var(--radius-sm);
-  background: var(--bg-input);
-  color: var(--text-main);
-}
-
 .filter-clear,
 .finding-inline-link,
 .finding-object-link,

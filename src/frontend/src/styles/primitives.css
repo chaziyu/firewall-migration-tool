@@ -11,8 +11,8 @@
 .primary-button { min-height: var(--control-height); padding: 10px 16px; border: 1px solid transparent; border-radius: var(--radius-sm); background: var(--color-primary); color: var(--color-on-primary); font: inherit; font-weight: 700; }
 .primary-button:hover:not(:disabled) { background: var(--color-primary-hover); }
 .outline-button { border: 1px solid var(--line); background: transparent; color: var(--text-main); }
-:where(.field, .review-work-field, .report-toolbar, .validation-filters, .excel-profile-control, .excel-profile, .report-pager, .report-section-select) :is(input:not([type='checkbox']), select, textarea) { border-color: var(--line-strong); }
-:where(.field, .review-work-field, .report-toolbar, .validation-filters) :is(input:not([type='checkbox']), select, textarea):focus-visible { border-color: var(--color-primary); }
+:where(.field, .review-work-field, .report-toolbar, .excel-profile-control, .excel-profile, .report-pager, .report-section-select) :is(input:not([type='checkbox']), select, textarea) { border-color: var(--line-strong); }
+:where(.field, .review-work-field, .report-toolbar) :is(input:not([type='checkbox']), select, textarea):focus-visible { border-color: var(--color-primary); }
 
 /* Class selectors also support existing native buttons and summary controls. */
 :where(.primary-button, .secondary-button, .outline-button, .text-button) {

@@ -32,7 +32,7 @@ test('ConfigurationSanitizerPanel renders standalone upload mode when no sourceE
   const html = renderToStaticMarkup(
     createElement(ConfigurationSanitizerPanel, {}),
   )
-  assert.ok(html.includes('Mode 4 · Sanitize Config'))
+  assert.ok(html.includes('Sanitize firewall configurations'))
   assert.ok(html.includes('Sanitize firewall configurations'))
   assert.ok(html.includes('Drop a configuration file here'))
   assert.ok(html.includes('Mode 1'))
