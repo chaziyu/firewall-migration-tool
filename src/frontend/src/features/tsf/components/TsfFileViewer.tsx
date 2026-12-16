@@ -1,4 +1,4 @@
-import type { RefObject } from 'react'
+import { useState, useRef, useLayoutEffect, type RefObject } from 'react'
 import { Button } from '../../../components/common/Button'
 import { ErrorBanner } from '../../../components/common/ErrorBanner'
 import { Toast } from '../../../components/common/Toast'
@@ -62,8 +62,24 @@ export function TsfFileViewer({
   onRunInFileSearch,
   onClearInFileSearch,
 }: TsfFileViewerProps) {
+  const [wrap, setWrap] = useState(false)
+  const [line, setLine] = useState('')
+  const [copyStatus, setCopyStatus] = useState('')
+  const codeRef = useRef<HTMLDivElement>(null)
+  const findRef = useRef<HTMLInputElement>(null)
+  const lineRef = useRef<HTMLInputElement>(null)
+  useLayoutEffect(() => {
+    if (!highlightLine && codeRef.current) codeRef.current.scrollTop = 0
+  }, [fileData?.rel_path, fileData?.page, fileLoading, highlightLine])
+  const jump = () => {
+    const target = Number(line)
+    if (fileData?.success && Number.isInteger(target) && target > 0 && target <= (fileData.total_lines ?? 0)) onOpenFile(fileData.rel_path, 0, target)
+  }
   return (
-    <div className="tsf-viewer-pane" aria-label="TSF file viewer">
+    <div className="tsf-viewer-pane" aria-label="TSF file viewer" onKeyDown={event => {
+      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'f' && findRef.current) { event.preventDefault(); findRef.current.focus() }
+      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'g' && lineRef.current) { event.preventDefault(); lineRef.current.focus() }
+    }}>
       {viewMode === 'results' ? (
         <>
           <div className="tsf-viewer-header">
@@ -113,7 +129,8 @@ export function TsfFileViewer({
         <>
           <div className="tsf-viewer-header">
             <div>
-              <div className="tsf-viewer-path">{fileData.rel_path}</div>
+              <div className="tsf-viewer-path" title={fileData.rel_path}>{fileData.rel_path.split('/').pop()}</div>
+              <div className="tsf-viewer-meta tsf-parent-path" title={fileData.rel_path}>{fileData.rel_path.split('/').slice(0, -1).join('/') || '/'}</div>
               <div className="tsf-viewer-meta">
                 {fileData.success
                   ? `${fileData.size_human} · ${(fileData.total_lines ?? 0).toLocaleString()} lines · Page ${(fileData.page ?? 0) + 1} of ${fileData.total_pages ?? 1}${fileData.truncated ? ' (truncated at 10 MB)' : ''}`
@@ -128,6 +145,8 @@ export function TsfFileViewer({
               )}
               <Button
                 type="button"
+                variant="secondary"
+                className="button-compact"
                 disabled={downloading}
                 onClick={() => onDownload(fileData.rel_path)}
               >
@@ -141,6 +160,7 @@ export function TsfFileViewer({
           {fileData.success && (
             <div className="tsf-infile-bar">
               <input
+                ref={findRef}
                 type="search"
                 className="tsf-search-input"
                 aria-label="Search inside open file"
@@ -163,6 +183,15 @@ export function TsfFileViewer({
               >
                 {inFileSearching ? 'Finding…' : 'Find in file'}
               </Button>
+              <form className="tsf-jump-form" onSubmit={event => { event.preventDefault(); jump() }}>
+                <input ref={lineRef} type="number" min={1} max={fileData.total_lines ?? 1} placeholder="Line" aria-label="Go to line number" value={line} onChange={event => setLine(event.target.value)} />
+                <Button type="submit" variant="secondary" className="button-compact" disabled={!line || Number(line) < 1 || Number(line) > (fileData.total_lines ?? 0)}>Go</Button>
+              </form>
+              <Button type="button" variant="secondary" className="button-compact" aria-pressed={wrap} onClick={() => setWrap(value => !value)}>{wrap ? 'Unwrap' : 'Wrap'}</Button>
+              <Button type="button" variant="secondary" className="button-compact" onClick={() => {
+                const text = (fileData.lines ?? []).map(([, value]) => value).join('\n')
+                void navigator.clipboard.writeText(text).then(() => setCopyStatus('Page copied'), () => setCopyStatus('Copy unavailable; select text manually.'))
+              }}>Copy page</Button>
               {inFileMatches !== null && (
                 <Button
                   type="button"
@@ -175,6 +204,7 @@ export function TsfFileViewer({
             </div>
           )}
 
+          {copyStatus && <Toast message={copyStatus} onDismiss={() => setCopyStatus('')} />}
           {inFileError && <ErrorBanner message={inFileError} />}
           {fileData.success && inFileMatches !== null && inFileMatches.length === 0 && !inFileError && (
             <div className="tsf-empty-state">No matches found in this file.</div>
@@ -209,7 +239,7 @@ export function TsfFileViewer({
             </div>
           ) : (
             <>
-              <div className="tsf-code-wrap">
+              <div ref={codeRef} className={`tsf-code-wrap${wrap ? ' tsf-code-wrapped' : ''}`} tabIndex={0} aria-label="File content">
                 {(fileData.lines ?? []).map(([lineNo, lineText]) => {
                   const isTarget = highlightLine > 0 && lineNo === highlightLine
                   return (
@@ -225,10 +255,13 @@ export function TsfFileViewer({
                 })}
               </div>
 
-              {(fileData.total_pages ?? 0) > 1 && (
-                <div className="tsf-pager">
+              <div className="tsf-pager tsf-file-pager">
+                  <span className="tsf-pager-range">{fileData.lines?.length ? `Lines ${fileData.lines[0][0].toLocaleString()}–${fileData.lines[fileData.lines.length - 1][0].toLocaleString()} of ${(fileData.total_lines ?? 0).toLocaleString()}` : 'No lines'}</span>
+                  <Button type="button" variant="secondary" className="button-compact" disabled={(fileData.page ?? 0) <= 0} onClick={() => onOpenFile(fileData.rel_path, 0, 0)}>First</Button>
                   <Button
                     type="button"
+                    variant="secondary"
+                    className="button-compact"
                     disabled={(fileData.page ?? 0) <= 0}
                     onClick={() => onOpenFile(fileData.rel_path, (fileData.page ?? 0) - 1, 0)}
                   >
@@ -239,13 +272,15 @@ export function TsfFileViewer({
                   </span>
                   <Button
                     type="button"
+                    variant="secondary"
+                    className="button-compact"
                     disabled={(fileData.page ?? 0) >= (fileData.total_pages ?? 1) - 1}
                     onClick={() => onOpenFile(fileData.rel_path, (fileData.page ?? 0) + 1, 0)}
                   >
                     Next →
                   </Button>
+                  <Button type="button" variant="secondary" className="button-compact" disabled={(fileData.page ?? 0) >= (fileData.total_pages ?? 1) - 1} onClick={() => onOpenFile(fileData.rel_path, (fileData.total_pages ?? 1) - 1, 0)}>Last</Button>
                 </div>
-              )}
             </>
           )}
         </>

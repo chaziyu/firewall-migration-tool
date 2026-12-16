@@ -120,3 +120,5 @@ Config Diff runs automatically when a valid comparison file is selected or repla
 TSF intake uses shared LinearProgress with a normalized 0–1 value, matching visual and accessible percentages, and independently loaded styles. TSF Health Check uses top-aligned responsive chart cards, shared lifecycle styles, and a contained evidence table. Preserve all observed metrics and source links.
 
 TSF archive tree uses compact 28px rows, neutral folder/file icons, hierarchy guides, a full-path filter, bounded visible search matches and loaded-folder expansion. Preserve lazy directory fetching and avoid animating tree geometry.
+
+TSF File Explorer uses compact secondary viewer actions, fixed metadata and pagination around the scrollable log area, sticky line numbers, optional wrap, and direct line navigation. Keep paginated rendering; do not introduce a full editor dependency.

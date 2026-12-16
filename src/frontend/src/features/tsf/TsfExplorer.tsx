@@ -201,7 +201,7 @@ export function TsfExplorer({
   }, [onSidebarSlotChange])
 
   return (
-    <section className="tsf-explorer" aria-label="Palo Alto TSF Explorer">
+    <section className={`tsf-explorer${workbenchTab === 'explorer' ? ' tsf-explorer-file-mode' : ''}`} aria-label="Palo Alto TSF Explorer">
       <TabBar
         ariaLabel="TSF Workbench sections"
         activeId={workbenchTab}
@@ -262,7 +262,7 @@ export function TsfExplorer({
                   }
                 }}
               />
-              <Button type="button" onClick={() => void runSearch()} disabled={searching || !query.trim()}>
+              <Button type="button" variant="secondary" className="button-compact" onClick={() => void runSearch()} disabled={searching || !query.trim()}>
                 {searching ? 'Searching…' : 'Search'}
               </Button>
               {(searchResults !== null || searching || searchError !== null) && (
@@ -278,7 +278,7 @@ export function TsfExplorer({
                   {session.skippedCount} skipped
                 </span>
               )}
-              <span className={`fw-badge ${contentReady ? 'fw-badge-allow' : 'fw-badge-info'}`}>
+              <span className={`fw-badge ${contentReady ? 'fw-badge-muted' : 'fw-badge-info'}`}>
                 {contentReady
                   ? `Indexed · ${totalFiles.toLocaleString()} files`
                   : `Indexing content (${contentPct}%) · ${totalFiles.toLocaleString()} files`}
