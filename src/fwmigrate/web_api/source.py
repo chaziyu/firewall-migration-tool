@@ -183,6 +183,9 @@ def register_source_routes(app, collector_registry=None) -> None:
         speculative = payload.get("prefetch") is True
         if speculative and (identity_request or payload.get("source") is not None or not payload.get("source_digest")):
             return jsonify({"error": "Speculative requests require a cached source digest"}), 400
+        permit = current_app.extensions["request_controls"]["prefetch"] if speculative else None
+        if permit is not None and not permit.acquire(blocking=False):
+            return jsonify({"error": "Speculative request skipped"}), 409
         try:
             entry = analyze_request_source(payload, vendor, use_cache=True, cache_only=speculative)
             service = SourcePreviewService(_deps())
@@ -197,6 +200,9 @@ def register_source_routes(app, collector_registry=None) -> None:
             raise
         except (ConfigurationDecodeError, ValueError):
             return jsonify({"error": "Invalid source configuration"}), 400
+        finally:
+            if permit is not None:
+                permit.release()
 
     @app.route("/api/source-objects/analysis", methods=["POST"])
     def analyze_source_objects():
