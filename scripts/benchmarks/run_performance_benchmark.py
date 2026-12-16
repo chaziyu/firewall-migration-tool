@@ -95,14 +95,16 @@ class Report:
         self.file.close()
 
 
-def clean_env(root, mode="off"):
+def clean_env(root, mode="off", *, web_mode=None):
     # Benchmark the committed defaults rather than inheriting server overrides or credentials.
     env = {k: v for k, v in os.environ.items() if not k.upper().startswith("FWMIGRATE_")}
     env.pop("PYTHONHOME", None)
+    root = root.resolve()
     env["PYTHONPATH"] = os.pathsep.join((str(root / "src"), str(root)))
     env["PYTHONIOENCODING"] = "utf-8"
     env["PYTHONUTF8"] = "1"
-    env["FWMIGRATE_WEB_MODE"] = "local"
+    if web_mode is not None:
+        env["FWMIGRATE_WEB_MODE"] = web_mode
     env["FWMIGRATE_NATIVE_MODE"] = mode
     return env
 
@@ -177,11 +179,14 @@ def pipeline_comparison(report, results):
 def run_suite(args, report, temp, candidate_sha):
     roots = {}
     try:
-        for name, sha in (("baseline", BASELINE), ("candidate", candidate_sha)):
+        revisions = (("candidate", candidate_sha),) if args.scope == "validate" else (
+            ("baseline", BASELINE), ("candidate", candidate_sha),
+        )
+        for name, sha in revisions:
             root = temp / name
             if report.run(f"Create {name} worktree", ["git", "worktree", "add", "--detach", root, sha], ROOT):
                 return
-            roots[name] = root
+            roots[name] = root.resolve()
 
         # Both commits use the same isolated dependency set and interpreter.
         venv = temp / "venv"
@@ -191,13 +196,29 @@ def run_suite(args, report, temp, candidate_sha):
         candidate = roots["candidate"]
         env = clean_env(candidate)
         if report.run("Install benchmark and regression dependencies",
-                      [py, "-m", "pip", "install", "-e", ".[dev,collection]"], candidate, env):
+                      [py, "-m", "pip", "install", "-e", ".[dev,collection]", "setuptools"], candidate, env):
+            return
+        if report.run("Dependency consistency", [py, "-m", "pip", "check"], candidate, env):
             return
         report.run("Environment and dependency versions", [py, "-m", "pip", "freeze"], candidate, env)
         report.run("Machine information", [py, "-c",
                    "import platform,psutil; print(platform.platform()); print(platform.processor()); "
                    "print('logical CPU:', psutil.cpu_count()); print('RAM bytes:', psutil.virtual_memory().total)"],
                    candidate, env)
+
+        # Fail early on Windows alias/path resolution or a nonfunctional preview API.
+        worker = candidate / "scripts" / "benchmarks" / "benchmark_cache_lifecycle.py"
+        if args.scope in ("all", "lifecycle", "pipeline"):
+            for name, root in roots.items():
+                output = temp / f"{name}-preflight.json"
+                label = f"{name}: preflight import and preview"
+                if report.run(label, [py, worker, "--scenario", "preflight", "--output", output],
+                              root, clean_env(root)):
+                    return
+                data = read_json(report, label, output)
+                if data is None:
+                    return
+                report.data(label, data)
 
         native_ok = {}
         for name, root in roots.items():
@@ -212,33 +233,37 @@ def run_suite(args, report, temp, candidate_sha):
         if native_mode == "off":
             report.note("Native A/B unavailable; both versions use Python fallback. Native acceptance remains incomplete.")
 
-        # Candidate correctness. Continue to benchmark even when a test fails.
-        report.run("Candidate Python compilation", [py, "-m", "compileall", "-q", "src", "tests", "scripts"], candidate, env)
-        report.run("Candidate Ruff lint", [py, "-m", "ruff", "check", "src", "tests", "scripts"], candidate, env)
-        report.run("Candidate targeted fallback regressions", [py, "-m", "pytest", *TARGETED, "-q"], candidate, env)
-        if args.preset != "quick":
-            report.run("Candidate full fallback regressions",
-                       [py, "-m", "pytest", "--ignore=tests/infrastructure/test_native_common_exts.py", "-n", "2", "-q"],
-                       candidate, env)
-            if native_ok["candidate"]:
-                report.run("Candidate native regression including parity", [py, "-m", "pytest", "-n", "2", "-q"],
-                           candidate, clean_env(candidate, "required"))
-                report.run("Candidate fallback runtime tests with native binaries present",
-                           [py, "-m", "pytest", "tests/infrastructure/test_native_runtime.py",
-                            "tests/infrastructure/test_native_common_exts.py", "-n", "2", "-q"], candidate, env)
+        if args.scope in ("all", "validate"):
+            # Candidate correctness. Continue to benchmark even when a test fails.
+            report.run("Candidate Python compilation", [py, "-m", "compileall", "-q", "src", "tests", "scripts"], candidate, env)
+            report.run("Candidate Ruff lint", [py, "-m", "ruff", "check", "src", "tests", "scripts"], candidate, env)
+            report.run("Candidate targeted fallback regressions", [py, "-m", "pytest", *TARGETED, "-q"], candidate, env)
+            if args.preset != "quick":
+                report.run("Candidate full fallback regressions",
+                           [py, "-m", "pytest", "--ignore=tests/infrastructure/test_native_common_exts.py", "-n", "2", "-q"],
+                           candidate, env)
+                if native_ok["candidate"]:
+                    report.run("Candidate native regression including parity", [py, "-m", "pytest", "-n", "2", "-q"],
+                               candidate, clean_env(candidate, "required"))
+                    report.run("Candidate fallback runtime tests with native binaries present",
+                               [py, "-m", "pytest", "tests/infrastructure/test_native_runtime.py",
+                                "tests/infrastructure/test_native_common_exts.py", "-n", "2", "-q"], candidate, env)
+                else:
+                    report.note("Full candidate native regression skipped: native runtime unavailable.")
+            npm = shutil.which("npm.cmd" if os.name == "nt" else "npm")
+            if npm:
+                def npm_command(*parts):
+                    return ["cmd.exe", "/d", "/c", "npm", *parts] if os.name == "nt" else [npm, *parts]
+                frontend = candidate / "src" / "frontend"
+                report.run("Node version", ["node", "--version"], frontend, env)
+                if not report.run("Frontend npm ci", npm_command("ci"), frontend, env):
+                    for task, parts in (("tests", ("test",)), ("lint", ("run", "lint")), ("production build", ("run", "build"))):
+                        report.run(f"Frontend {task}", npm_command(*parts), frontend, env)
             else:
-                report.note("Full candidate native regression skipped: native runtime unavailable.")
-        npm = shutil.which("npm.cmd" if os.name == "nt" else "npm")
-        if npm:
-            def npm_command(*parts):
-                return ["cmd.exe", "/d", "/c", "npm", *parts] if os.name == "nt" else [npm, *parts]
-            frontend = candidate / "src" / "frontend"
-            report.run("Node version", ["node", "--version"], frontend, env)
-            if not report.run("Frontend npm ci", npm_command("ci"), frontend, env):
-                for task, parts in (("tests", ("test",)), ("lint", ("run", "lint")), ("production build", ("run", "build"))):
-                    report.run(f"Frontend {task}", npm_command(*parts), frontend, env)
-        else:
-            report.failures.append("Node/npm missing: frontend validation not run.")
+                report.failures.append("Node/npm missing: frontend validation not run.")
+
+        if args.scope == "validate":
+            return
 
         sizes = ("small",) if args.preset == "quick" else ("small", "medium", "large")
         repeats = {"quick": 2, "standard": 10, "full": 30}[args.preset]
@@ -246,44 +271,45 @@ def run_suite(args, report, temp, candidate_sha):
         warmup = 0 if args.preset == "quick" else 1
         lifecycle_results = {}
         pipeline_results = {}
-        worker = candidate / "scripts" / "benchmarks" / "benchmark_cache_lifecycle.py"
-        # Alternate checkout order per case to reduce systematic thermal/order bias.
-        case_index = 0
-        for vendor in VENDORS:
-            for size in sizes:
-                order = ("baseline", "candidate") if case_index % 2 == 0 else ("candidate", "baseline")
-                case_index += 1
-                for name in order:
-                    root = roots[name]
-                    output = temp / f"{name}-{vendor}-{size}-lifecycle.json"
-                    command = [py, worker, "--vendor", vendor, "--size", size, "--repeat", str(repeats),
-                               "--warmup", str(warmup), "--output", output]
-                    if name == "baseline":
-                        command.append("--legacy")
-                    label = f"{name}: lifecycle {vendor}/{size}"
-                    if not report.run(label, command, root, clean_env(root, native_mode)):
+        if args.scope in ("all", "lifecycle"):
+            # Alternate checkout order per case to reduce systematic thermal/order bias.
+            case_index = 0
+            for vendor in VENDORS:
+                for size in sizes:
+                    order = ("baseline", "candidate") if case_index % 2 == 0 else ("candidate", "baseline")
+                    case_index += 1
+                    for name in order:
+                        root = roots[name]
+                        output = temp / f"{name}-{vendor}-{size}-lifecycle.json"
+                        command = [py, worker, "--vendor", vendor, "--size", size, "--repeat", str(repeats),
+                                   "--warmup", str(warmup), "--output", output]
+                        if name == "baseline":
+                            command.append("--legacy")
+                        label = f"{name}: lifecycle {vendor}/{size}"
+                        if not report.run(label, command, root, clean_env(root, native_mode)):
+                            data = read_json(report, label, output)
+                            if data is not None:
+                                lifecycle_results[name, vendor, size] = data
+                                report.data(label, data)
+            comparison(report, lifecycle_results)
+
+        if args.scope in ("all", "pipeline"):
+            for vendor in VENDORS:
+                for name, root in roots.items():
+                    output = temp / f"{name}-{vendor}-pipeline.json"
+                    label = f"{name}: existing full pipeline {vendor}"
+                    pipeline_sizes = "small" if args.preset == "quick" else "small,medium" if args.preset == "standard" else "small,medium,large"
+                    command = [py, "-m", "scripts.benchmarks.benchmark_e2e", "--vendor", vendor,
+                               "--size", pipeline_sizes, "--native-mode", native_mode, "--cache-state", "both",
+                               "--concurrency", "1", "--warmup", str(warmup), "--repeat", str(pipeline_repeats),
+                               "--json-out", output]
+                    if not report.run(label, command, root, clean_env(root, native_mode, web_mode="local")):
                         data = read_json(report, label, output)
                         if data is not None:
-                            lifecycle_results[name, vendor, size] = data
-                            report.data(label, data)
-        comparison(report, lifecycle_results)
+                            pipeline_results[name, vendor] = data
+            pipeline_comparison(report, pipeline_results)
 
-        for vendor in VENDORS:
-            for name, root in roots.items():
-                output = temp / f"{name}-{vendor}-pipeline.json"
-                label = f"{name}: existing full pipeline {vendor}"
-                pipeline_sizes = "small" if args.preset == "quick" else "small,medium" if args.preset == "standard" else "small,medium,large"
-                command = [py, "-m", "scripts.benchmarks.benchmark_e2e", "--vendor", vendor,
-                           "--size", pipeline_sizes, "--native-mode", native_mode, "--cache-state", "both",
-                           "--concurrency", "1", "--warmup", str(warmup), "--repeat", str(pipeline_repeats),
-                           "--json-out", output]
-                if not report.run(label, command, root, clean_env(root, native_mode)):
-                    data = read_json(report, label, output)
-                    if data is not None:
-                        pipeline_results[name, vendor] = data
-        pipeline_comparison(report, pipeline_results)
-
-        if args.preset != "quick":
+        if args.scope in ("all", "lifecycle") and args.preset != "quick":
             for scenario in ("pressure", "server"):
                 for name, root in roots.items():
                     output = temp / f"{name}-{scenario}.json"
@@ -300,8 +326,13 @@ def run_suite(args, report, temp, candidate_sha):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("preset", choices=("quick", "standard", "full"), default="standard", nargs="?")
+    parser.add_argument("mode", choices=("quick", "standard", "full", "validate", "lifecycle", "pipeline"),
+                        default="standard", nargs="?")
+    parser.add_argument("--preset", choices=("quick", "standard", "full"),
+                        help="Sampling preset for validate/lifecycle/pipeline (default: standard).")
     args = parser.parse_args()
+    args.scope = args.mode if args.mode in ("validate", "lifecycle", "pipeline") else "all"
+    args.preset = args.preset or (args.mode if args.scope == "all" else "standard")
     stamp = datetime.now().strftime("%Y%m%d-%H%M%S-%f")
     path = ROOT / f"Benchmark Results - {stamp}.txt"
     report = Report(path)
@@ -310,7 +341,7 @@ def main():
         candidate_sha = git("rev-parse", "HEAD")
         report.log("FIREWALL MIGRATION TOOL - PERFORMANCE AND REGRESSION REPORT")
         report.log(f"Started UTC: {datetime.now(timezone.utc).isoformat()}")
-        report.log(f"Preset: {args.preset}; baseline: {BASELINE}; candidate: {candidate_sha}")
+        report.log(f"Scope: {args.scope}; preset: {args.preset}; baseline: {BASELINE}; candidate: {candidate_sha}")
         report.log(f"Branch: {git('rev-parse', '--abbrev-ref', 'HEAD')}")
         report.log(f"Bootstrap Python: {sys.version}; OS: {platform.platform()}; CPU count: {os.cpu_count()}")
         report.log("Uncommitted files are excluded from detached worktrees: " +
@@ -318,7 +349,9 @@ def main():
         if sys.version_info[:2] != (3, 14):
             raise RuntimeError("Use Python 3.14 for a comparable benchmark and native ABI.")
         with tempfile.TemporaryDirectory(prefix="fwmigrate-bench-") as directory:
-            run_suite(args, report, Path(directory), candidate_sha)
+            temp = Path(directory).resolve()
+            report.log(f"Canonical temporary directory: {temp}")
+            run_suite(args, report, temp, candidate_sha)
     except (Exception, KeyboardInterrupt) as exc:
         report.failures.append(str(exc) or type(exc).__name__)
         report.log(traceback.format_exc())
