@@ -496,48 +496,35 @@
   font-size: var(--font-size-small);
 }
 
-.source-report .fw-summary-strip {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(140px, 100%), 1fr));
-  gap: var(--space-2);
-}
-
 .source-report .fw-summary-tile {
   display: flex;
   flex-direction: column;
   align-items: flex-start;
   justify-content: space-between;
-  gap: 6px;
-  padding: var(--space-1) var(--space-2);
-  min-height: 56px;
-  border: 1px solid transparent;
-  border-radius: var(--radius-sm);
+  gap: var(--space-1);
+  border: 0;
+  border-radius: 0;
   background: transparent;
   color: var(--text-heading);
-  text-align: left;
+  text-align: start;
   font-family: inherit;
-  cursor: pointer;
-  transition:
-    border-color var(--duration-base) var(--ease-standard),
-    background-color var(--duration-base) var(--ease-standard);
 }
 
-.source-report .fw-summary-tile:hover:not(:disabled) {
-  border-color: var(--color-primary);
+.source-report button.fw-summary-tile {
+  cursor: pointer;
+}
+
+.source-report button.fw-summary-tile:hover {
   background: var(--surface-muted);
 }
 
-.source-report .fw-summary-tile:focus-visible {
+.source-report button.fw-summary-tile:focus-visible {
   outline: 2px solid var(--focus-ring);
-  outline-offset: 2px;
+  outline-offset: -2px;
 }
 
-.source-report .fw-summary-tile.is-static {
-  cursor: default;
-}
-
-.source-report .fw-summary-tile.is-warning {
-  border-left: 3px solid var(--fw-warn);
+.source-report .fw-summary-tile.is-warning .fw-summary-tile-value {
+  color: var(--fw-warn);
 }
 
 .source-report .fw-summary-tile-top {
@@ -560,7 +547,7 @@
 }
 
 .source-report .fw-summary-tile-value {
-  font-family: var(--font-mono);
+  font-family: var(--font-ui);
   font-size: 22px;
   font-weight: 600;
   font-variant-numeric: tabular-nums;
@@ -584,9 +571,6 @@
     grid-template-columns: 1fr;
   }
 
-  .source-report .fw-summary-strip {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
 }
 
 @media (max-width: 560px) {
@@ -594,9 +578,6 @@
     flex-wrap: wrap;
   }
 
-  .source-report .fw-summary-strip {
-    grid-template-columns: 1fr;
-  }
 }
 
 /* Overview summary has one vertical layout and one owner for section spacing. */
@@ -690,9 +671,6 @@
 
 .fw-overview-content .lifecycle-section { margin: 0; }
 .fw-overview-content .lifecycle-card { gap: var(--space-2); }
-.fw-overview-content .fw-summary-tile-value {
-  font-family: var(--font-ui);
-}
 
 .fw-audit-context {
   margin-bottom: var(--space-2);

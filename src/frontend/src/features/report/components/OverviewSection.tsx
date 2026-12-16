@@ -94,7 +94,7 @@ export function OverviewSection({
   }
 
   function renderOverviewMetric(item: OverviewMetric) {
-    const className = `fw-summary-tile${item.tone ? ` is-${item.tone}` : ''}${item.section ? '' : ' is-static'}`
+    const className = `ui-kv-item fw-summary-tile${item.tone ? ` is-${item.tone}` : ''}${item.section ? '' : ' is-static'}`
     const content = (
       <>
         <span className="fw-summary-tile-top">
@@ -261,7 +261,7 @@ export function OverviewSection({
               </span>
             )}
           </div>
-          <div className="fw-summary-strip" role="region" aria-labelledby="configuration-summary-title">
+          <div className="ui-kv-grid ui-kv-grid-bordered fw-summary-strip" role="region" aria-labelledby="configuration-summary-title">
             {overviewMetrics.map(renderOverviewMetric)}
           </div>
         </section>

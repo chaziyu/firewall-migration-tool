@@ -85,3 +85,5 @@ Overview uses one vertical content grid with 12px top padding and 16px section g
 ### Bordered property grids
 
 Use the shared KeyValueGrid bordered presentation for Overview system/HA/lifecycle properties, singleton property groups and diagnostic result properties. One continuous surface with 1px subtle outer and internal borders, 6px radius, 220px minimum track width, adaptive one to four columns (up to three for longer Overview properties), 52px minimum cell height and 8px 12px cell padding. The 1px CSS grid gap is occupied by the separator, not decorative spacing. Labels are 12px/500, values 13px/400 (12px monospace for technical values). Preserve full values and wide fields; allow natural height growth. No individual cell cards, shadows or JavaScript measurement. Plain KeyValueGrid remains available where borders add no value.
+
+Configuration summary metrics reuse the same continuous bordered grid and cell spacing as property grids, with up to four adaptive columns. Retain 22px metric values, warning tones, accessible focus and navigation actions; non-interactive metrics use static cells. No separate metric cards.
