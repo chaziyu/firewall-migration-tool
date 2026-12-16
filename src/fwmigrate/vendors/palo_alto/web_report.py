@@ -608,9 +608,9 @@ def build_panos_preview(
         },
         "extraction_coverage": coverage,
         "records_total": len(records),
-        "records_returned": min(len(records), _PREVIEW_RECORD_LIMIT),
-        "records_truncated": len(records) > _PREVIEW_RECORD_LIMIT,
-        "records": [
+        "records_returned": 0 if defer_details else min(len(records), _PREVIEW_RECORD_LIMIT),
+        "records_truncated": bool(records) if defer_details else len(records) > _PREVIEW_RECORD_LIMIT,
+        "records": [] if defer_details else [
             {
                 "extraction_status": analysis.accounting.inventory_status(record),
                 "kind": record.kind,
