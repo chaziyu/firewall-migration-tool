@@ -188,7 +188,7 @@ def register_source_routes(app, collector_registry=None) -> None:
             if identity_request:
                 return jsonify(service.identity_references(entry, section, identity_id))
             return jsonify(service.build_section(entry, section))
-        except SourceSizeError:
+        except (SourceSizeError, SourceCacheExpiredError):
             raise
         except (ConfigurationDecodeError, ValueError):
             return jsonify({"error": "Invalid source configuration"}), 400
