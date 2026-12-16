@@ -119,13 +119,6 @@
   letter-spacing: -0.02em;
 }
 
-.brand-wordmark small {
-  display: block;
-  margin-top: 3px;
-  color: var(--sidebar-text);
-  font: 600 8px/1 var(--font-ui);
-  letter-spacing: 1.8px;
-}
 
 .workflow-nav {
   display: grid;
