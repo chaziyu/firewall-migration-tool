@@ -120,7 +120,6 @@ export function useActiveSubsectionState(params: {
     activeSection,
     subsectionChoices,
     supportsDiagnosticTools,
-    supportsJuniperRouteLookup,
     supportsSecurityAudit,
     validationRows,
   } = params
@@ -164,9 +163,7 @@ export function useActiveSubsectionState(params: {
       (data.vendor === 'fortigate' || data.vendor === 'palo_alto') ? 'object_analysis' :
     supportsDiagnosticTools && activeSection === 'Policies & NAT' && subsectionChoices[activeSection] === 'policy_lookup'
       ? 'policy_lookup'
-      : (supportsDiagnosticTools || supportsJuniperRouteLookup) && activeSection === 'Interfaces & Network' && subsectionChoices[activeSection] === 'route_lookup'
-        ? 'route_lookup'
-        : supportsSecurityAudit && data.vendor === 'fortigate' && activeSection === 'VPN' && subsectionChoices[activeSection] === 'ssl_to_ipsec'
+      : supportsSecurityAudit && data.vendor === 'fortigate' && activeSection === 'VPN' && subsectionChoices[activeSection] === 'ssl_to_ipsec'
           ? 'ssl_to_ipsec'
           : activeSection === 'Diagnostics & Coverage' && (
             subsectionChoices[activeSection] === 'config_warnings'

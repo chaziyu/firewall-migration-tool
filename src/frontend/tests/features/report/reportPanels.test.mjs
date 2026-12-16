@@ -383,9 +383,10 @@ test('SourceReport wires Overview sub-tabs, Policy Lookup tab, and Route Lookup 
 
   activeSection = 'Interfaces & Network'
   tree = render()
-  const routeTab = tree.find((n) => n.props?.role === 'tab' && n.props?.children === 'Route Lookup')
-  assert.ok(routeTab)
-  routeTab.props.onClick()
+  assert.ok(!tree.some(n => n.props?.role === 'tab' && n.props?.children === 'Route Lookup'))
+  const routeAction = tree.find(n => n.type === 'button' && n.props?.children === 'Route Lookup') ?? tree.find(n => typeof n.props?.onOpenRouteLookup === 'function')
+  assert.ok(routeAction)
+  ;(routeAction.props.onOpenRouteLookup ?? routeAction.props.onClick)()
   tree = render()
   assert.ok(tree.some((n) => n.type === 'RouteLookupPanel'))
 })
@@ -419,9 +420,10 @@ test('SourceReport exposes Juniper Config Diff and configuration-only Route Look
 
   activeSection = 'Interfaces & Network'
   tree = render()
-  const routeTab = tree.find((node) => node.props?.role === 'tab' && node.props?.children === 'Route Lookup')
-  assert.ok(routeTab)
-  routeTab.props.onClick()
+  assert.ok(!tree.some(n => n.props?.role === 'tab' && n.props?.children === 'Route Lookup'))
+  const routeAction = tree.find(n => n.type === 'button' && n.props?.children === 'Route Lookup') ?? tree.find(n => typeof n.props?.onOpenRouteLookup === 'function')
+  assert.ok(routeAction)
+  ;(routeAction.props.onOpenRouteLookup ?? routeAction.props.onClick)()
   tree = render()
   assert.ok(tree.some((node) => node.type === 'RouteLookupPanel'))
 })

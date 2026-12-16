@@ -1,7 +1,6 @@
 import type { SourcePreviewData, SslToIpsecResponse } from '../../source/types'
 import { PolicyLookupPanel } from '../PolicyLookupPanel'
 import { ReportDetails } from '../ReportDetails'
-import { RouteLookupPanel } from '../RouteLookupPanel'
 import { SdwanView } from '../SdwanView'
 import { SingletonPropertyGrid } from '../SingletonPropertyGrid'
 import { SourceRowsTable } from '../SourceRowsTable'
@@ -15,6 +14,7 @@ import type { Finding } from '../types'
 import { ReportFilters } from './ReportFilters'
 
 interface SectionContentProps {
+  onOpenRouteLookup?: () => void
   onOpenObjectAnalysis?: () => void
   data: SourcePreviewData
   activeSection: string
@@ -69,13 +69,13 @@ interface SectionContentProps {
 }
 
 export function SectionContent({
+  onOpenRouteLookup,
   onOpenObjectAnalysis,
   data,
   activeSection,
   activeObjectSection,
   sectionsData,
   supportsDiagnosticTools,
-  supportsJuniperRouteLookup,
   supportsSecurityAudit,
   matchingSslToIpsecData,
   onSslToIpsecLoaded,
@@ -131,13 +131,7 @@ export function SectionContent({
           sourceEvidence={data.source_evidence}
           sections={sectionsData}
         />
-      ) : activeObjectSection === 'route_lookup' && (supportsDiagnosticTools || supportsJuniperRouteLookup) && data.source_evidence ? (
-        <RouteLookupPanel
-          vendor={data.vendor ?? ''}
-          sourceEvidence={data.source_evidence}
-          sections={sectionsData}
-        />
-      ) : activeObjectSection === 'ssl_to_ipsec' && supportsSecurityAudit && data.vendor === 'fortigate' && data.source_evidence ? (
+       ) : activeObjectSection === 'ssl_to_ipsec' && supportsSecurityAudit && data.vendor === 'fortigate' && data.source_evidence ? (
         <SslToIpsecPanel
           vendor={data.vendor ?? ''}
           sourceEvidence={data.source_evidence}
@@ -146,20 +140,22 @@ export function SectionContent({
         />
       ) : activeObjectSection === 'sdwan' && data.vendor === 'fortigate' ? (
         <>
-          {scopes.length > 0 && (
+          {(scopes.length > 0 || onOpenRouteLookup) && (
             <div className="report-toolbar fw-table-toolbar sdwan-scope-bar">
-              <div className="report-filter-controls">
+              {scopes.length > 0 && <div className="report-filter-controls">
                 <select aria-label="Filter report scope" value={effectiveScope} onChange={(event) => onScopeChange(event.target.value)}>
                   <option value="">All scopes</option>
                   {scopes.map((item) => <option key={item} value={item}>{item}</option>)}
                 </select>
-              </div>
+              </div>}
+              {onOpenRouteLookup && <button type="button" className="secondary-button button-compact" onClick={onOpenRouteLookup}>Route Lookup</button>}
             </div>
           )}
           <SdwanView rows={subsectionRows} scope={effectiveScope} />
         </>
       ) : awaitingSection ? (
         <>
+        {onOpenRouteLookup && <div className="report-toolbar"><button type="button" className="secondary-button button-compact" onClick={onOpenRouteLookup}>Route Lookup</button></div>}
         {onOpenObjectAnalysis && <div className="report-toolbar"><button type="button" className="secondary-button button-compact" onClick={onOpenObjectAnalysis}>Object Analysis</button></div>}
         {typeof activeSectionError === 'string' ? (
           <>
@@ -182,6 +178,7 @@ export function SectionContent({
           </div>
         )}
         <ReportFilters
+          onOpenRouteLookup={onOpenRouteLookup}
           onOpenObjectAnalysis={onOpenObjectAnalysis}
           data={data}
           activeObjectSection={activeObjectSection}

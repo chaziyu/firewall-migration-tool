@@ -2,6 +2,7 @@ import { shortLabels } from './securityProfiles/categories'
 import { identityNavigation, identityTabLabels } from './identity/categories'
 import { lazy, Suspense, useMemo, useState } from 'react'
 import { fieldLabel, reportCounts, sectionLegend } from './presentation/columns'
+import { RouteLookupPanel } from './RouteLookupPanel'
 import { ObjectAnalysisPanel } from './objects/ObjectAnalysisPanel'
 import { groupObjectTabs } from './objects/objectTypes'
 import { LoadingState } from '../../components/common/LoadingState'
@@ -204,6 +205,9 @@ export function SourceReport({
     filters.resetUserGroupView()
   }
 
+  const [routeSource, setRouteSource] = useState<string | null>(null)
+  const routeAvailable = activeSection === 'Interfaces & Network' && Boolean(data.source_evidence) && (supportsDiagnosticTools || supportsJuniperRouteLookup)
+  const routeOpen = routeAvailable && routeSource === sourceIdentity
   const [analysisSource, setAnalysisSource] = useState<string | null>(null)
   const analysisAvailable = activeSection === 'Objects' && Boolean(data.source_evidence) && (data.vendor === 'fortigate' || data.vendor === 'palo_alto')
   const analysisOpen = analysisAvailable && analysisSource === sourceIdentity
@@ -212,6 +216,7 @@ export function SourceReport({
     const owner = sections.find((item) => item.subsections.some((part) => part.key === section))
     if (!owner) return
     setAnalysisSource(null)
+    setRouteSource(null)
     const target = owner.subsections
       .find((item) => item.key === section)?.rows
       .find((row) => row.object_id === objectId)
@@ -249,7 +254,6 @@ export function SourceReport({
   const objectTabs = [
     ...baseObjectTabs,
     ...(supportsDiagnosticTools && activeSection === 'Policies & NAT' ? ['policy_lookup'] : []),
-    ...((supportsDiagnosticTools || supportsJuniperRouteLookup) && activeSection === 'Interfaces & Network' ? ['route_lookup'] : []),
     ...(supportsSecurityAudit && data.vendor === 'fortigate' && activeSection === 'VPN' ? ['ssl_to_ipsec'] : []),
     ...(activeSection === 'Diagnostics & Coverage' && (validationRows.length > 0 || activeObjectSection === 'config_warnings') ? ['config_warnings'] : []),
   ]
@@ -408,7 +412,7 @@ export function SourceReport({
             legendItems={legendItems}
             tabRawCount={tabRawCount}
             tabLabel={tabLabel}
-            onSelectSubsection={(item) => { setAnalysisSource(null); setSourceSection(item) }}
+            onSelectSubsection={(item) => { setAnalysisSource(null); setRouteSource(null); setSourceSection(item) }}
             onToggleEmptyTabs={() => {
               if ((profileNavigation || identityMapping) && emptyTabsVisible && tabRawCount(activeObjectSection) === 0) {
                 setSourceSection(objectTabs.find(item => tabRawCount(item) !== 0) ?? '')
@@ -417,8 +421,9 @@ export function SourceReport({
             }}
           />
           {objectTabs.filter((item) => item !== activeObjectSection).map((item) => <div key={item} hidden role="tabpanel" id={`subsection-panel-${encodeURIComponent(item)}`} aria-labelledby={`subsection-tab-${encodeURIComponent(item)}`} />)}
-          <div className="report-inventory-body" hidden={analysisOpen}>
+          <div className="report-inventory-body" hidden={analysisOpen || routeOpen}>
           <SectionContent
+            onOpenRouteLookup={routeAvailable ? () => { setSelectedRow(null); setRouteSource(sourceIdentity) } : undefined}
             onOpenObjectAnalysis={analysisAvailable ? () => { setSelectedRow(null); setAnalysisSource(sourceIdentity) } : undefined}
             data={data}
             activeSection={activeSection}
@@ -496,6 +501,7 @@ export function SourceReport({
             onClearSelection={() => { setOrigin(null); setPendingUserGroupTarget(null); setPendingObjectTarget(null); setSelectedRow(null) }}
           />
           </div>
+          {routeOpen && data.source_evidence && <RouteLookupPanel key={sourceIdentity} vendor={data.vendor ?? ''} sourceEvidence={data.source_evidence} sections={sectionsData} onClose={() => setRouteSource(null)} />}
           {analysisAvailable && data.source_evidence && (data.vendor === 'fortigate' || data.vendor === 'palo_alto') &&
             <ObjectAnalysisPanel key={sourceIdentity} active={analysisOpen} onBack={() => setAnalysisSource(null)}
               vendor={data.vendor} sourceEvidence={data.source_evidence} onNavigateObject={navigateToObject} />}

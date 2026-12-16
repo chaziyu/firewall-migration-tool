@@ -218,3 +218,12 @@
 .fw-diff-comparison .dropzone small {
   margin-top: var(--space-1);
 }
+
+/* Inline contextual routing tool shares the compact report workspace density. */
+.fw-route-lookup { display: grid; gap: var(--space-2); min-width: 0; }
+.fw-route-context { display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-2); padding: var(--space-1) var(--space-2); border: 1px solid var(--line); border-radius: var(--radius-sm); background: var(--surface-muted); }
+.fw-route-context h2 { margin: 0; font-size: 13px; color: var(--text-heading); }
+.fw-route-context span, .fw-route-evidence-note { color: var(--text-muted); font-size: 12px; }
+.fw-route-context button { margin-inline-start: auto; }
+.fw-route-candidates-title { margin: 0; font-size: 13px; color: var(--text-heading); }
+.fw-route-evidence-note { margin: 0; }

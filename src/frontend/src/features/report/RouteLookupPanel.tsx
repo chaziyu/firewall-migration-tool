@@ -12,10 +12,12 @@ export function RouteLookupPanel({
   vendor,
   sourceEvidence,
   sections,
+  onClose,
 }: {
   vendor: string
   sourceEvidence: SourceEvidence
   sections: ReportRow
+  onClose?: () => void
 }) {
   const isFortiGate = vendor === 'fortigate'
   const isCiscoAsa = vendor === 'cisco_asa'
@@ -31,7 +33,9 @@ export function RouteLookupPanel({
 
   async function handleSubmit(event: FormEvent) {
     event.preventDefault()
+    if (loading) return
     setLoading(true)
+    setResult(null)
     setError(null)
     try {
       const res = await runRouteLookup(vendor, sourceEvidence, {
@@ -143,11 +147,11 @@ export function RouteLookupPanel({
 
       <div className="fw-sim-verdict-row">
         <div>
-          <div className="fw-sim-verdict-label">Winning Route for <span className="fw-mono">{result.dest_ip}</span></div>
+          <div className="fw-sim-verdict-label">Best matching configured route for <span className="fw-mono">{result.dest_ip}</span></div>
           <div className="fw-sim-verdict-reason">
             {winner
               ? `${winner.type} route ${winner.destination} via ${winner.interface} (${winner.gateway ?? winner.next_hop ?? '-'})`
-              : 'No matching connected or static route found (packet would be dropped).'}
+              : 'No matching connected or static route found in the modeled configuration. Live forwarding is not determined.'}
           </div>
         </div>
         <span className={`fw-badge fw-badge-${winner ? (winner.type === 'Blackhole' ? 'deny' : 'allow') : 'deny'}`}>
@@ -166,6 +170,7 @@ export function RouteLookupPanel({
         ]} />
       )}
 
+      {candidates.length > 0 && <h3 className="fw-route-candidates-title">Matching route candidates</h3>}
       {candidates.length > 0 && (
         <DataTable
           rows={candidates}
@@ -179,7 +184,6 @@ export function RouteLookupPanel({
             { key: 'metric', label: isFortiGate ? 'Dist / Prio' : 'AD / Metric', widthPx: 90, widthKind: 'short', mono: true, cellText: (cand) => (isFortiGate ? `${cand.distance ?? 0} / ${cand.priority ?? 0}` : `${cand.ad ?? 0} / ${cand.metric ?? 0}`) },
           ] satisfies DataTableColumn<(typeof candidates)[number]>[]}
           rowKey={(cand, idx) => `${cand.destination}-${cand.interface}-${idx}`}
-          rowClassName={(_cand, idx) => (idx === 0 ? 'row-success' : '')}
           ariaLabel="Matching route candidates"
           wrapClassName="report-table-wrap"
           tableClassName="report-table fw-table"
@@ -187,15 +191,18 @@ export function RouteLookupPanel({
       )}
         </>
       )}
+      <p className="fw-route-evidence-note">Based on configuration evidence, not the live routing table or verified packet forwarding.</p>
     </div>
   ) : undefined
 
   return (
+    <section className="fw-route-lookup" aria-label="Route Lookup">
+      {onClose && <div className="fw-route-context"><h2>Route Lookup</h2><span>Configuration-wide</span><button type="button" className="secondary-button button-compact" onClick={onClose}>× Close Lookup</button></div>}
     <ToolRunnerTemplate
-      title="Longest-Prefix-Match (LPM) Route Lookup"
+      title={onClose ? undefined : "Longest-Prefix-Match (LPM) Route Lookup"}
       description={isJuniper
         ? 'Review configured Junos static route candidates. Operational route installation and forwarding selection are not inferred.'
-        : `Resolve the winning connected or static route for a destination IP against ${isFortiGate ? 'FortiGate interfaces & static routes' : 'PAN-OS Virtual / Logical Routers'}.`}
+        : `Resolve the winning connected or static route for a destination IP against ${isFortiGate ? 'FortiGate interfaces & static routes' : isCiscoAsa ? 'Cisco ASA configured routes' : 'PAN-OS Virtual / Logical Routers'}.`}
       inputPanel={inputPanel}
       resultPanel={resultPanel}
       loading={loading}
@@ -203,5 +210,6 @@ export function RouteLookupPanel({
       error={error}
       hideEmptyResult
     />
+    </section>
   )
 }
