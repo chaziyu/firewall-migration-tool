@@ -44,7 +44,7 @@ One shared shell (`AppLayout`, `Sidebar`, `PageHeader`); two base layouts:
 2. **Flat Content Layout**: single vertical flow of flat `ContentSection` blocks for overview, custom analysis, diagnostics (`ToolRunnerTemplate`), and workflows (`StepWorkflowTemplate`).
 
 Approved nominal desktop CSS px targets:
-- **Shell**: 248px / 52px sidebar, 34px nav items, 48px borderless workspace header, 18px/700 semantic page title, 16px page gutter, 4/8/12/16px spacing.
+- **Shell**: 248px / 52px sidebar, 34px nav items, 48px borderless workspace header, 18px/700 semantic page title, vertically centered 28px minimum file-context box (12px monospace, subtle border, muted surface, 6px radius, 4px 8px padding, 14px file icon, ellipsis with full filename in tooltip), 16px page gutter, 4/8/12/16px spacing.
 - **Navigation**: `TabBar` subsection 34px (13px font, 12px horizontal padding, 4px gap, 2px underline); category/filter strip 28px (12px font, 8px horizontal padding, 4px gap, tonal fill); horizontal overflow via `ScrollableStrip` with 24px arrow targets.
 - **Toolbar**: 36px nominal height, 30px controls, 12px font, 6px gap, 180–320px flexible search, 240–280px viewport-aware `ToolbarDisclosure` popovers.
 - **DataTable**: fixed 42px row height with two-line ordinary text wrap (`data-limited-wrap="true"`, no user wrap toggle), 32px min sticky header, 24px nominal footer, 13px body / 12px header & mono, 3px 8px cell padding.

@@ -507,18 +507,37 @@
 }
 
 .fw-workspace-file {
+  display: inline-flex;
+  align-items: center;
+  align-self: center;
+  flex: 0 1 auto;
+  box-sizing: border-box;
+  min-width: 0;
+  min-height: var(--category-height);
+  max-width: min(420px, 100%);
+  gap: var(--space-1);
+  padding: 4px var(--space-2);
+  border: 1px solid var(--line-divider);
+  border-radius: var(--radius-sm);
+  background: var(--surface-muted);
+  color: var(--text-main);
   font-family: var(--font-mono);
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 400;
+  line-height: 1.3;
+}
+
+.fw-workspace-file > svg {
+  flex: none;
   color: var(--text-muted);
-  background: transparent;
-  border: 0;
-  padding: 2px 4px;
-  border-radius: 6px;
-  max-width: 280px;
+}
+
+.fw-workspace-file-name {
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+  user-select: text;
 }
 
 .page-header.fw-workspace-bar .page-description {

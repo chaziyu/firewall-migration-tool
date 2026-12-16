@@ -51,7 +51,10 @@ export function PageHeader({
               <h1 className="fw-crumb-section">{workspaceMeta.activeSection || 'Overview'}</h1>
               {workspaceMeta.filename && (
                 <span className="fw-workspace-file" title={workspaceMeta.filename}>
-                  {workspaceMeta.filename}
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                    <path d="M13 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V10zM13 3v7h7M8 14h8M8 17h6" />
+                  </svg>
+                  <span className="fw-workspace-file-name">{workspaceMeta.filename}</span>
                 </span>
               )}
             </div>
