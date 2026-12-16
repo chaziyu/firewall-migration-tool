@@ -15,6 +15,7 @@ import type { Finding } from '../types'
 import { ReportFilters } from './ReportFilters'
 
 interface SectionContentProps {
+  onOpenObjectAnalysis?: () => void
   data: SourcePreviewData
   activeSection: string
   activeObjectSection: string
@@ -68,6 +69,7 @@ interface SectionContentProps {
 }
 
 export function SectionContent({
+  onOpenObjectAnalysis,
   data,
   activeSection,
   activeObjectSection,
@@ -157,12 +159,15 @@ export function SectionContent({
           <SdwanView rows={subsectionRows} scope={effectiveScope} />
         </>
       ) : awaitingSection ? (
-        typeof activeSectionError === 'string' ? (
+        <>
+        {onOpenObjectAnalysis && <div className="report-toolbar"><button type="button" className="secondary-button button-compact" onClick={onOpenObjectAnalysis}>Object Analysis</button></div>}
+        {typeof activeSectionError === 'string' ? (
           <>
             <ErrorBanner message={activeSectionError} />
             <button type="button" className="secondary-button" onClick={onRetrySection}>Retry</button>
           </>
-        ) : <LoadingState label="Loading report rows…" />
+        ) : <LoadingState label="Loading report rows…" />}
+        </>
       ) : <>
         {activeObjectSection === 'ssl_vpn_settings' && supportsSecurityAudit && data.vendor === 'fortigate' && (
           <div className="fw-ssl-ipsec-callout" role="note">
@@ -177,6 +182,7 @@ export function SectionContent({
           </div>
         )}
         <ReportFilters
+          onOpenObjectAnalysis={onOpenObjectAnalysis}
           data={data}
           activeObjectSection={activeObjectSection}
           subsectionRows={subsectionRows}

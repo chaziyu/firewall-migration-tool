@@ -111,7 +111,7 @@ function Coverage({ coverage }: { coverage: Coverage }) {
   </details>
 }
 
-export function ObjectAnalysisPanel({ active, ...context }: Context & { active: boolean }) {
+export function ObjectAnalysisPanel({ active, onBack, ...context }: Context & { active: boolean; onBack?: () => void }) {
   const [mode, setMode] = useState<Mode>('duplicates')
   const [queries, setQueries] = useState<Record<Mode, Query>>({ duplicates: {}, overlaps: { filter: 'review' }, usage: {} })
   const query = queries[mode]
@@ -121,7 +121,14 @@ export function ObjectAnalysisPanel({ active, ...context }: Context & { active: 
   const { data, error, retry } = useObjectAnalysis(context, mode, query, active)
   if (!active) return null
   const coverage = data?.coverage
-  return <div role="tabpanel" id="subsection-panel-object_analysis" aria-labelledby="subsection-tab-object_analysis" className={styles.workspace}>
+  return <section aria-labelledby="object-analysis-title" className={styles.workspace}>
+    <div className="ui-section-header">
+      <div className="ui-section-heading-group">
+        <h2 id="object-analysis-title" className="ui-section-title">Object Analysis</h2>
+        <p className="ui-section-desc">Address duplicates, overlaps and reference usage across the configuration.</p>
+      </div>
+      <button type="button" className="secondary-button button-compact" onClick={onBack}>Back to Objects</button>
+    </div>
     <TabBar
       compact
       ariaLabel="Address analysis"
@@ -159,5 +166,5 @@ export function ObjectAnalysisPanel({ active, ...context }: Context & { active: 
           </div>
         </>}
     </section>
-  </div>
+  </section>
 }

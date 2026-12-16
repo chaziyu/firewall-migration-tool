@@ -9,6 +9,7 @@ import type { Finding, SectionViewState } from '../types'
 import { CertificateLifecycle } from '../identity/CertificateLifecycle'
 
 interface ReportFiltersProps {
+  onOpenObjectAnalysis?: () => void
   data: SourcePreviewData
   activeObjectSection: string
   subsectionRows: Finding[]
@@ -38,6 +39,7 @@ interface ReportFiltersProps {
 }
 
 export function ReportFilters({
+  onOpenObjectAnalysis,
   data,
   activeObjectSection,
   subsectionRows,
@@ -110,6 +112,7 @@ export function ReportFilters({
             }}>Clear filters</button>
           </ToolbarDisclosure>}
           actions={<>
+            {onOpenObjectAnalysis && <button type="button" className="secondary-button button-compact" onClick={onOpenObjectAnalysis}>Object Analysis</button>}
             {unifiedInterfaces && topologyParentsCount > 0 && <button type="button" className="secondary-button button-compact" onClick={onToggleAllTopology}>{allTopologyCollapsed ? 'Expand All' : 'Collapse All'}</button>}
             <ToolbarDisclosure label={`Columns (${columns.length})`} align="end">{allColumns.map((key, index) => <label key={key}><input type="checkbox" checked={columns.includes(key)} disabled={index === 0} onChange={(event) => onUpdateView({ columns: allColumns.filter((column) => column === allColumns[0] || (column === key ? event.target.checked : columns.includes(column))) })} />{fieldLabel(key)}</label>)}<button className="filter-clear" type="button" onClick={() => onUpdateView({ columns: undefined })}>Reset columns</button></ToolbarDisclosure>
             <button

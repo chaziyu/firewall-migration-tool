@@ -204,10 +204,14 @@ export function SourceReport({
     filters.resetUserGroupView()
   }
 
+  const [analysisSource, setAnalysisSource] = useState<string | null>(null)
+  const analysisAvailable = activeSection === 'Objects' && Boolean(data.source_evidence) && (data.vendor === 'fortigate' || data.vendor === 'palo_alto')
+  const analysisOpen = analysisAvailable && analysisSource === sourceIdentity
   const [origin, setOrigin] = useState<{ source: string; section: string; id: string } | null>(null)
   function navigateToObject(objectId: string, section: string) {
     const owner = sections.find((item) => item.subsections.some((part) => part.key === section))
     if (!owner) return
+    setAnalysisSource(null)
     const target = owner.subsections
       .find((item) => item.key === section)?.rows
       .find((row) => row.object_id === objectId)
@@ -244,7 +248,6 @@ export function SourceReport({
     ))
   const objectTabs = [
     ...baseObjectTabs,
-    ...(activeSection === 'Objects' && data.source_evidence && (data.vendor === 'fortigate' || data.vendor === 'palo_alto') ? ['object_analysis'] : []),
     ...(supportsDiagnosticTools && activeSection === 'Policies & NAT' ? ['policy_lookup'] : []),
     ...((supportsDiagnosticTools || supportsJuniperRouteLookup) && activeSection === 'Interfaces & Network' ? ['route_lookup'] : []),
     ...(supportsSecurityAudit && data.vendor === 'fortigate' && activeSection === 'VPN' ? ['ssl_to_ipsec'] : []),
@@ -291,7 +294,6 @@ export function SourceReport({
     && !filters.effectiveScope
     && filters.activeSubtype === 'all'
   const tabLabel = (item: string) => {
-    if (item === 'object_analysis') return 'Analysis'
     if (item === 'policy_lookup') return 'Policy Lookup'
     if (item === 'route_lookup') return 'Route Lookup'
     if (item === 'ssl_to_ipsec') return 'SSL-to-IPSec Assistant'
@@ -393,6 +395,7 @@ export function SourceReport({
         </Suspense>
       ) : (
         <>
+          <div hidden={analysisOpen}>
           <SectionNavigation
             categoryMapping={identityMapping}
             categoryChoices={identityMapping
@@ -402,7 +405,7 @@ export function SourceReport({
             activeObjectSection={activeObjectSection}
             emptyTabCount={emptyTabCount}
             emptyTabsVisible={emptyTabsVisible}
-            legendItems={activeObjectSection === 'object_analysis' ? [] : legendItems}
+            legendItems={legendItems}
             tabRawCount={tabRawCount}
             tabLabel={tabLabel}
             onSelectSubsection={(item) => setSourceSection(item)}
@@ -414,10 +417,8 @@ export function SourceReport({
             }}
           />
           {objectTabs.filter((item) => item !== activeObjectSection).map((item) => <div key={item} hidden role="tabpanel" id={`subsection-panel-${encodeURIComponent(item)}`} aria-labelledby={`subsection-tab-${encodeURIComponent(item)}`} />)}
-          {activeSection === 'Objects' && data.source_evidence && (data.vendor === 'fortigate' || data.vendor === 'palo_alto') &&
-            <ObjectAnalysisPanel key={sourceIdentity} active={activeObjectSection === 'object_analysis'}
-              vendor={data.vendor} sourceEvidence={data.source_evidence} onNavigateObject={navigateToObject} />}
-          {activeObjectSection !== 'object_analysis' && <SectionContent
+          <SectionContent
+            onOpenObjectAnalysis={analysisAvailable ? () => { setSelectedRow(null); setAnalysisSource(sourceIdentity) } : undefined}
             data={data}
             activeSection={activeSection}
             activeObjectSection={activeObjectSection}
@@ -492,7 +493,11 @@ export function SourceReport({
             onNavigateUserGroup={navigateToUserGroup}
             onSelectRow={(row) => { setOrigin(null); setPendingUserGroupTarget(null); setSelectedRow(row) }}
             onClearSelection={() => { setOrigin(null); setPendingUserGroupTarget(null); setPendingObjectTarget(null); setSelectedRow(null) }}
-          />}
+          />
+          </div>
+          {analysisAvailable && data.source_evidence && (data.vendor === 'fortigate' || data.vendor === 'palo_alto') &&
+            <ObjectAnalysisPanel key={sourceIdentity} active={analysisOpen} onBack={() => setAnalysisSource(null)}
+              vendor={data.vendor} sourceEvidence={data.source_evidence} onNavigateObject={navigateToObject} />}
         </>
       )}
     </div>
