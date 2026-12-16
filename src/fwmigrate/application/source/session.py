@@ -438,7 +438,6 @@ class SourceSessionCoordinator:
         *,
         analysis_options: dict[str, Any] | None = None,
         evidence_id: str | None = None,
-        cache_only: bool = False,
     ) -> tuple[Any, str | None, SourceProvenance | None, bool, bool]:
         """Authorize session, hit analysis cache or restore from sealed source.
 
@@ -456,8 +455,7 @@ class SourceSessionCoordinator:
 
         key_vendor, key_digest = analysis_cache_key(vendor, digest, analysis_options)
         if self.analysis_cache is not None:
-            cached = (self.analysis_cache.get_for_prefetch(key_vendor, key_digest)
-                      if cache_only else self.analysis_cache.get(key_vendor, key_digest))
+            cached = self.analysis_cache.get(key_vendor, key_digest)
             if cached is not None:
                 with self._lock:
                     if (self._generation != start_gen
@@ -465,9 +463,6 @@ class SourceSessionCoordinator:
                             or not self._has_active_session_authorization(session_id, vendor, digest)):
                         raise SourceCacheExpired("Cached source expired; please re-send configuration.")
                 return cached, None, provenance, True, False
-
-        if cache_only:
-            raise SourceCacheExpired("Speculative request skipped; cached analysis unavailable or busy.")
 
         sealed_text = (
             self.sealed_source_store.get_text(vendor, digest)
