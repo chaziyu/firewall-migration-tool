@@ -315,7 +315,7 @@ class AnalysisCache:
             self._evict_oldest_derived_locked()
         return self._current_bytes + incoming <= self._max_bytes
 
-    def _prune_locked(self, now: float) -> None:
+    def _prune_locked(self, now: float, *, admitting: tuple[str, str] | None = None) -> None:
         expired = [key for key, entry in self._entries.items() if entry.expires_at <= now]
         for key in expired:
             self._remove_locked(key)
@@ -325,9 +325,13 @@ class AnalysisCache:
             self._evict_oldest_derived_locked()
         while len(self._entries) > self._max_entries or self._current_bytes > self._max_bytes:
             protected = set(self._active_by_session.values())
-            key = next((key for key in self._entries if key not in protected), None)
+            # Never choose the just-admitted core merely because its session has
+            # not had a chance to activate it. Prefer an older inactive core;
+            # when all older cores are protected, the hard budget still wins.
+            key = next((key for key in self._entries if key != admitting and key not in protected), None)
             if key is None:
-                # Hard bounds still win if all remaining cores are protected.
+                key = next((key for key in self._entries if key != admitting), None)
+            if key is None:
                 key = next(iter(self._entries))
             self._remove_locked(key)
             self._evictions += 1
@@ -361,7 +365,7 @@ class AnalysisCache:
         self._entries[key] = _CacheEntry(value=value, expires_at=now + self._ttl_seconds, size_bytes=size_bytes)
         self._entries.move_to_end(key)
         self._current_bytes += size_bytes
-        self._prune_locked(now)
+        self._prune_locked(now, admitting=key)
 
     def has_valid(self, vendor_id: str, source_digest: str, *, touch: bool = False) -> bool:
         """Return whether a non-expired entry exists without inflating hit/miss stats."""
@@ -376,6 +380,22 @@ class AnalysisCache:
                 entry.expires_at = now + self._ttl_seconds
                 self._entries.move_to_end(key)
             return True
+
+    def get_for_prefetch(self, vendor_id: str, source_digest: str) -> Any | None:
+        """Reuse only a resident core when speculative work has memory headroom."""
+        key = (vendor_id, source_digest)
+        with self._lock:
+            now = self._clock()
+            self._prune_locked(now)
+            if self._current_bytes * 10 >= self._max_bytes * 9 or self._inflight:
+                return None
+            entry = self._entries.get(key)
+            if entry is None:
+                return None
+            self._hits += 1
+            entry.expires_at = now + self._ttl_seconds
+            self._entries.move_to_end(key)
+            return entry.value
 
     def get(self, vendor_id: str, source_digest: str) -> Any | None:
         key = (vendor_id, source_digest)
