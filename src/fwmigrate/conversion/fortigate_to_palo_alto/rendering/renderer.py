@@ -10,7 +10,7 @@ from pathlib import Path
 from . import cli_paths
 from ..plan_dependencies import target_identity
 from fwmigrate.conversion.fortigate_to_palo_alto.models import PANMigrationPlan, PANMigrationStatus
-from fwmigrate.conversion.fortigate_to_palo_alto.target.target_plan_validation import PANRenderDisposition, item_key
+from fwmigrate.conversion.fortigate_to_palo_alto.target.plan_validation import PANRenderDisposition, item_key
 from fwmigrate.conversion.fortigate_to_palo_alto.validation import MigrationValidationResult, validate_plan
 
 

@@ -4,8 +4,8 @@ from __future__ import annotations
 
 from typing import Any
 
-from ...analysis.maintenance.contracts import PM_LEGEND, PMChecklistRow
-from ...analysis.maintenance.shared import make_pm_row, summarize_pm_rows
+from fwmigrate.analysis.maintenance.contracts import PM_LEGEND, PMChecklistRow
+from fwmigrate.analysis.maintenance.shared import make_pm_row, summarize_pm_rows
 from .security_audit import (
     analyze_juniper_hygiene,
     evaluate_juniper_posture,

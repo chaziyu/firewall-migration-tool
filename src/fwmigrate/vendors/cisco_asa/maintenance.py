@@ -4,9 +4,9 @@ from __future__ import annotations
 
 from typing import Any
 
-from ...analysis.maintenance.contracts import PM_LEGEND, PMChecklistRow
-from ...analysis.maintenance.lifecycle import evaluate_cisco_asa_lifecycle
-from ...analysis.maintenance.shared import make_pm_row, summarize_pm_rows
+from fwmigrate.analysis.maintenance.contracts import PM_LEGEND, PMChecklistRow
+from fwmigrate.analysis.maintenance.lifecycle import evaluate_cisco_asa_lifecycle
+from fwmigrate.analysis.maintenance.shared import make_pm_row, summarize_pm_rows
 from .derived import ASADerivedViews
 from .model.source import CiscoASAConfig
 from .security_audit import find_asa_exposure, run_asa_quick_audit

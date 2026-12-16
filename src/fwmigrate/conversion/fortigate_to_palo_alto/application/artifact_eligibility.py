@@ -89,7 +89,7 @@ def validate_artifact_approval(rendered, document, approval):
 
 
 def validate_approved_plan(plan, approval):
-    from ..target.target_plan_validation import _items
+    from ..target.plan_validation import _items
 
     current = {item_key(item): item for item in _items(plan)}
     for key, row in approval["configuration"].items():

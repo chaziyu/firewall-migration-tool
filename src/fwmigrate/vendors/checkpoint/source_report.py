@@ -5,7 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Any
 
-from ...source_reporting.options import ExcelExportProfile
+from fwmigrate.source_reporting.options import ExcelExportProfile
 
 from .derived import CheckPointDerivedViews, build_checkpoint_derived_views
 from .loader import load_checkpoint_input

@@ -7,12 +7,12 @@ from .graph import build_decision_graph
 from .models import PANDecisionGraph, PANDecisionDependency
 from ..decisions import PANDecisionMode, PANDecisionReviewState, PANMigrationDecisionSet, make_decision_key
 from ..planner import FortiGateToPaloAltoPlanner
-from ..target.target_intent import parse_target_intent
-from ..target.target_suggestions import discover_target_candidates, _device
-from ..target.target_validation import validate_against_target
+from ..target.intent import parse_target_intent
+from ..target.suggestions import discover_target_candidates, _device
+from ..target.validation import validate_against_target
 from ..target.name_validation import zone_name_issue
-from ..target.target_object_reuse import classify_target_object_reuse
-from ..target.target_plan_validation import assess_target_plan, _items, item_key
+from ..target.object_reuse import classify_target_object_reuse
+from ..target.plan_validation import assess_target_plan, _items, item_key
 from ..plan_dependencies import build_plan_dependency_index, policy_order_predecessors, target_identity
 from ..target.profile import bind_vip_external_zones
 from ..validation import validate_plan, validate_source_interfaces

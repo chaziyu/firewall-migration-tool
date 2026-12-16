@@ -4,8 +4,8 @@ from __future__ import annotations
 
 from typing import Any
 
-from ....source_reporting.address_presentation import address_object_id
-from ....source_reporting.object_relationships import fortigate_owner_id
+from fwmigrate.source_reporting.address_presentation import address_object_id
+from fwmigrate.source_reporting.object_relationships import fortigate_owner_id
 from ..derived import DerivedViews
 from ..model.source import FGConfig
 from ..relationships.references import (

@@ -5,14 +5,14 @@ from __future__ import annotations
 from ipaddress import ip_address, ip_network
 from typing import Any
 
-from ...analysis.objects.semantics import (
+from fwmigrate.analysis.objects.semantics import (
     AddressKind,
     AddressSemantics,
     DefinitionStatus,
     ResolutionStatus,
     ValueOrigin,
 )
-from ...source_reporting.address_presentation import address_object_id
+from fwmigrate.source_reporting.address_presentation import address_object_id
 from .model.address import CiscoNameAlias, CiscoNetworkObject
 
 

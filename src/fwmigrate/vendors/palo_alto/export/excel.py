@@ -5,19 +5,19 @@ from itertools import chain
 from pathlib import Path
 from typing import Any, BinaryIO, Iterable, Mapping
 
-from ....source_reporting.excel_lifecycle import new_report_workbook, report_workbook, save_report_workbook
+from fwmigrate.source_reporting.excel_lifecycle import new_report_workbook, report_workbook, save_report_workbook
 
 from openpyxl import Workbook
 from openpyxl.cell import WriteOnlyCell
 from openpyxl.styles import Alignment, Font, PatternFill
 from openpyxl.utils import get_column_letter
 
-from ....analysis.maintenance.lifecycle import evaluate_paloalto_lifecycle
-from ....source_reporting.options import ExcelExportProfile
-from ....source_reporting.collection_excel import collection_summary, write_collection_evidence
-from ....source_reporting.excel_style import check_report_dimensions, REPORT_BODY_NOTE, excel_safe_value, report_cell_value, append_readable_report_row, report_column_width, style_report_header, write_report_summary
-from ....source_reporting.fast_xlsx import FastCell, FastWorksheet
-from ....source_reporting.lifecycle import build_paloalto_lifecycle_excel_rows
+from fwmigrate.analysis.maintenance.lifecycle import evaluate_paloalto_lifecycle
+from fwmigrate.source_reporting.options import ExcelExportProfile
+from fwmigrate.source_reporting.collection_excel import collection_summary, write_collection_evidence
+from fwmigrate.source_reporting.excel_style import check_report_dimensions, REPORT_BODY_NOTE, excel_safe_value, report_cell_value, append_readable_report_row, report_column_width, style_report_header, write_report_summary
+from fwmigrate.source_reporting.fast_xlsx import FastCell, FastWorksheet
+from fwmigrate.source_reporting.lifecycle import build_paloalto_lifecycle_excel_rows
 
 from .excel_rows import ROW_BUILDERS, _PANExcelContext
 from .excel_schema import SHEET_ORDER, HIDDEN_COLUMNS_BY_DEFAULT, SHEET_HEADERS, OWNER_COLUMNS

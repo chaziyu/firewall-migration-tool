@@ -11,7 +11,7 @@ from .planning.services import PAN_BUILTIN_SERVICES
 from .planning.schedules import WEEKDAYS, valid_time_range
 from .target.name_validation import object_description_issue, zone_name_issue
 from .planning.vpn import crypto_lifetime
-from ...vendors.palo_alto.validation.validator import _validate_ip_wildcard, _validate_non_recurring_range, _validate_ports
+from fwmigrate.vendors.palo_alto.validation.validator import _validate_ip_wildcard, _validate_non_recurring_range, _validate_ports
 
 
 ItemKey = tuple[str | None, str | None, str | None]

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from ...source_reporting.options import ExcelExportProfile
+from fwmigrate.source_reporting.options import ExcelExportProfile
 
 from .source_analysis import JuniperSourceResult, extract_juniper_source as _analyze_juniper_source
 

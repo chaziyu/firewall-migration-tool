@@ -6,7 +6,7 @@ import json
 import re
 
 from ..models import PANMigrationStatus
-from ..target.target_suggestions import _device
+from ..target.suggestions import _device
 
 
 FAMILIES = {

@@ -5,8 +5,8 @@ from __future__ import annotations
 from collections import defaultdict
 from typing import Any
 
-from ...analysis.objects.ip_index import IPIntervalIndex
-from ...analysis.objects.reference_graph import ReferenceGraphIndex
+from fwmigrate.analysis.objects.ip_index import IPIntervalIndex
+from fwmigrate.analysis.objects.reference_graph import ReferenceGraphIndex
 from fwmigrate.analysis.objects.ip_match import (
     ParsedQuery,
     parse_where_used_query,

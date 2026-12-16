@@ -101,3 +101,53 @@ Do not start behavior-sensitive decomposition until applicable correctness and p
 ## UI branch integration note
 
 The original snapshot above remains tied to 3209959b58c8fc4f1b60a90513b9358e41731a5d. The integration base is compact-enterprise-ui at 0e6a8f352231e4f82a85600a847cfdfff80ba168. Cache, preview and frontend changes after the original snapshot are not represented by its metrics. Run a fresh static audit and same-environment runtime benchmark before Phase B; record results separately with their actual commit and workload. No new runtime measurements are claimed here.
+
+## Phase B0 — current UI branch snapshot
+
+- Revision: 45569afbb9e804329d3356b985f37e3a937738e9; recorded 2026-12-16 UTC.
+- Environment: Linux-7.0.0-1020-azure-x86_64-with-glibc2.43, Python 3.14.10, native mode off; GitHub-hosted Linux runner. Synthetic small workloads, one warmup and three measured repetitions, concurrency 1. Times are medians; RSS is process peak. These are smoke measurements, not Windows packaged acceptance.
+- Baseline architecture and audit tests passed.
+
+| Metric | Measured |
+| --- | ---: |
+| Python files | 1235 |
+| Package markers | 201 |
+| Physical LOC | 173312 |
+| Modules >600 LOC | 30 |
+| Functions >100 LOC | 274 |
+| Functions complexity >15 | 845 |
+| Naming candidates | 13 |
+| Static cycle witnesses | 22 |
+| Cross-domain relative imports | 101 |
+| Files with cross-domain relative imports | 41 |
+| Parse errors | 0 |
+
+| Vendor | Analysis ms | Preview ms | Excel ms | Pipeline ms | Peak RSS MiB |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| fortigate | 376.36 | 294.542 | 583.266 | 1503.239 | 228.39 |
+| juniper_srx | 2204.262 | 182.228 | 1231.077 | 4347.91 | 294.84 |
+
+## Phase B1–B3 candidate
+
+Seven target modules renamed, Juniper transform package renamed, 101 baseline cross-domain relative imports normalized with resolved-AST equivalence checks. No changes to function bodies other than import paths. Current candidate measured in the same job before the final import-only commit. Targeted fallback, architecture and tooling tests passed.
+
+| Metric | B0 | Candidate |
+| --- | ---: | ---: |
+| Python files | 1235 | 1235 |
+| Package markers | 201 | 201 |
+| Physical LOC | 173312 | 173312 |
+| Modules >600 LOC | 30 | 30 |
+| Functions >100 LOC | 274 | 274 |
+| Functions complexity >15 | 845 | 845 |
+| Naming candidates | 13 | 6 |
+| Static cycle witnesses | 22 | 22 |
+| Cross-domain relative imports | 101 | 0 |
+| Files with cross-domain relative imports | 41 | 0 |
+| Parse errors | 0 | 0 |
+
+| Vendor | B0 pipeline ms | Candidate pipeline ms | B0 peak RSS MiB | Candidate peak RSS MiB |
+| --- | ---: | ---: | ---: | ---: |
+| fortigate | 1503.239 | 1489.803 | 228.39 | 226.75 |
+| juniper_srx | 4347.91 | 4353.539 | 294.84 | 293.76 |
+
+Smoke timings are directional and may vary on shared runners. Full native/parity and packaged Windows checks are not established by this comparison.

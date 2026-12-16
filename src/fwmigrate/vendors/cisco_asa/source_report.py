@@ -6,7 +6,7 @@ from copy import deepcopy
 from dataclasses import dataclass
 from typing import Any, Dict, Optional
 
-from ...source_reporting.options import ExcelExportProfile
+from fwmigrate.source_reporting.options import ExcelExportProfile
 
 from .model.source import CiscoASAConfig
 

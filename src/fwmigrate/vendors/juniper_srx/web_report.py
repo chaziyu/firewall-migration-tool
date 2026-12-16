@@ -11,7 +11,7 @@ from typing import Any
 from .extraction import is_sensitive_key, sanitize_tokens
 from .validation import JuniperValidationIssueIndex
 from .vpn_inspector import build_juniper_vpn_inspector
-from .transforms.effective_state import EffectivePathStateIndex
+from .transform.effective_state import EffectivePathStateIndex
 
 
 _PRIMITIVE_TYPES = frozenset((str, int, float, bool))
