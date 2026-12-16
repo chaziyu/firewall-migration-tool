@@ -345,3 +345,27 @@ def test_derived_admission_never_evicts_core_and_reclaims_derived_lru():
     cache.clear()
     assert cache.stats()["derived_cache_bytes"] == 0
     assert cache.stats()["core_cache_bytes"] == 0
+
+
+def test_local_active_core_preference_is_bounded_and_released():
+    cache = AnalysisCache(max_entries=2, max_bytes=10000, protect_active=True)
+    cache.put("fortigate", "active", b"a" * 1000)
+    cache.activate("browser", "fortigate", "active")
+    cache.put("fortigate", "idle", b"i" * 1000)
+    cache.put("fortigate", "new", b"n" * 1000)
+    assert cache.has_valid("fortigate", "active")
+    assert not cache.has_valid("fortigate", "idle")
+    cache.release_session("browser")
+    cache.put("fortigate", "next", b"x" * 1000)
+    assert not cache.has_valid("fortigate", "active")
+    assert cache.stats()["active_core_entries"] == 0
+
+
+def test_repeated_put_of_same_core_does_not_repeat_estimation():
+    cache = AnalysisCache()
+    core = {"rows": list(range(100))}
+    cache.put("fortigate", "digest", core)
+    stats = cache.stats()
+    cache.put("fortigate", "digest", core)
+    assert cache.stats()["objects_visited"] == stats["objects_visited"]
+    assert cache.get("fortigate", "digest") is core
