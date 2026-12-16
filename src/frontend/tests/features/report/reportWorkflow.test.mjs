@@ -719,7 +719,7 @@ test('FortiGate Interfaces & Network hides SD-WAN (0) behind toggle and shows SD
   assert.ok(emptyHtml.includes('No SD-WAN configuration found.'))
 })
 
-test('uncached analyses skip speculative audit and background deferred prefetch until requested', async (t) => {
+test('cached and uncached workspaces stay idle until a section or audit is requested', async (t) => {
   const harness = createHookHarness()
   const auditRequests = []
   const sectionRequests = []
@@ -742,7 +742,7 @@ test('uncached analyses skip speculative audit and background deferred prefetch 
     './SecurityAuditPanel': { PublicExposureCard: 'PublicExposureCard', SecurityAuditPanel: 'SecurityAuditPanel' },
   } })
 
-  const uncachedData = {
+  let uncachedData = {
     vendor: 'palo_alto',
     analysis_cached: false,
     source_evidence: { source_name: 'uncached.xml' },
@@ -759,6 +759,11 @@ test('uncached analyses skip speculative audit and background deferred prefetch 
   render('Overview')
   await new Promise((resolve) => setTimeout(resolve, 0))
   assert.equal(frames.size, 0)
+  assert.equal(auditRequests.length, 0)
+  assert.equal(sectionRequests.length, 0)
+  uncachedData = { ...uncachedData, analysis_cached: true }
+  render('Overview')
+  await new Promise(resolve => setTimeout(resolve, 550))
   assert.equal(auditRequests.length, 0)
   assert.equal(sectionRequests.length, 0)
 
