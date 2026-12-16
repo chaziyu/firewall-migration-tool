@@ -136,7 +136,10 @@ def comparison(report, results):
             x, y = a["median_ms"], z["median_ms"]
             delta = (y / x - 1) * 100 if x else float("nan")
             report.log(f"{name:32} {x:12.3f} {y:12.3f} {delta:10.1f} {a['p95_ms']:12.3f} {z['p95_ms']:12.3f}")
-        report.log(f"Peak RSS MiB: {old['peak_rss_bytes']/1048576:.1f} -> {new['peak_rss_bytes']/1048576:.1f}")
+        if old["peak_rss_bytes"] is not None and new["peak_rss_bytes"] is not None:
+            report.log(f"Peak RSS MiB: {old['peak_rss_bytes']/1048576:.1f} -> {new['peak_rss_bytes']/1048576:.1f}")
+        else:
+            report.note(f"{vendor}/{size}: peak RSS unavailable")
         for name, item in new["deferred_parity"].items():
             if not item["equal"] or item["actual"] != item["declared"]:
                 report.note(f"{vendor}/{size}/{name}: candidate full/deferred parity or count mismatch")
@@ -228,7 +231,7 @@ def run_suite(args, report, temp, candidate_sha):
         npm = shutil.which("npm.cmd" if os.name == "nt" else "npm")
         if npm:
             def npm_command(*parts):
-                return ["cmd.exe", "/d", "/c", npm, *parts] if os.name == "nt" else [npm, *parts]
+                return ["cmd.exe", "/d", "/c", "npm", *parts] if os.name == "nt" else [npm, *parts]
             frontend = candidate / "src" / "frontend"
             report.run("Node version", ["node", "--version"], frontend, env)
             if not report.run("Frontend npm ci", npm_command("ci"), frontend, env):
@@ -243,7 +246,7 @@ def run_suite(args, report, temp, candidate_sha):
         warmup = 0 if args.preset == "quick" else 1
         lifecycle_results = {}
         pipeline_results = {}
-        worker = ROOT / "scripts" / "benchmarks" / "benchmark_cache_lifecycle.py"
+        worker = candidate / "scripts" / "benchmarks" / "benchmark_cache_lifecycle.py"
         # Alternate checkout order per case to reduce systematic thermal/order bias.
         case_index = 0
         for vendor in VENDORS:
