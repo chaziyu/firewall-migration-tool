@@ -151,3 +151,10 @@ def test_pan_device_group_direct_and_dos_rule():
     assert rows["dos_protection_profiles"][0]["rule_references"] == 1
     partial = profile_projection("palo_alto", config, derived, complete=False)
     assert partial["vulnerability_profiles"][1]["policy_references"] == "Unverified"
+
+
+def test_panos_security_profile_deferred_rows_match_full_preview():
+    full = preview(PAN, "palo_alto")
+    deferred = preview(PAN, "palo_alto", defer=True)
+    for key in ("policies", "security_profile_groups", "vulnerability_profiles"):
+        assert deferred[key] == full[key]
