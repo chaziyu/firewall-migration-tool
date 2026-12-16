@@ -219,7 +219,7 @@ def test_preview_exposes_analysis_cached_and_phase6_stage_metrics():
     assert uncached_resp.get_json()["analysis_cached"] is False
 
 
-def test_speculative_section_never_restores_evicted_core_or_crosses_sessions():
+def test_obsolete_speculative_request_does_not_compute_and_foreground_recovers():
     app = create_app({"TESTING": True, "WEB_MODE": "local"})
     client = app.test_client()
     preview = client.post(
@@ -235,7 +235,9 @@ def test_speculative_section_never_restores_evicted_core_or_crosses_sessions():
     payload = {"source_vendor": "fortigate", "source_digest": digest, "section": "addresses"}
     speculative = {**payload, "prefetch": True}
     assert app.test_client().post("/api/preview/section", json=speculative).status_code == 409
-    assert client.post("/api/preview/section", json=speculative).status_code == 200
+    assert client.post("/api/preview/section", json=speculative).status_code == 409
+    assert app.test_client().post("/api/preview/section", json=payload).status_code == 410
+    assert client.post("/api/preview/section", json=payload).status_code == 200
     cache = app.extensions["analysis_cache"]
     cache.evict("fortigate", digest)
     assert app.extensions["sealed_source_store"].get_text("fortigate", digest) is not None
@@ -276,28 +278,6 @@ def test_preview_evidence_id_is_bound_to_the_registered_source():
     payload["evidence_id"] = []
     assert client.post("/api/preview/section", json=payload).status_code == 400
     assert app.extensions["analysis_cache"].stats()["entries"] == 1
-
-
-def test_speculative_section_releases_process_permit():
-    app = create_app({"TESTING": True, "WEB_MODE": "local"})
-    client = app.test_client()
-    preview = client.post("/api/preview", data={
-        "source_vendor": "fortigate",
-        "file": (io.BytesIO(b"config system global\nend\n"), "fg.conf"),
-        "defer_details": "true",
-    })
-    assert preview.status_code == 200
-    data = preview.get_json()
-    payload = {"source_vendor": "fortigate", "source_digest": data["source_digest"],
-               "evidence_id": data["evidence_id"], "section": "addresses", "prefetch": True}
-    permit = app.extensions["request_controls"]["prefetch"]
-    assert permit.acquire(blocking=False)
-    try:
-        assert client.post("/api/preview/section", json=payload).status_code == 409
-    finally:
-        permit.release()
-    assert client.post("/api/preview/section", json=payload).status_code == 200
-    assert client.post("/api/preview/section", json=payload).status_code == 200
 
 
 def test_reset_during_analysis_does_not_remove_another_sessions_shared_core():
