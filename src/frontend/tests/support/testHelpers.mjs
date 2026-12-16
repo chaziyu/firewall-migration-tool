@@ -57,6 +57,7 @@ export function nodes(node) {
 
 export function createHookHarness() {
   const slots = []
+  const setters = new Map()
   let cursor = 0
   let pending = false
   let pendingEffects = []
@@ -64,16 +65,14 @@ export function createHookHarness() {
     useState(initial) {
       const index = cursor++
       if (!(index in slots)) slots[index] = typeof initial === 'function' ? initial() : initial
-      return [
-        slots[index],
-        (value) => {
-          const next = typeof value === 'function' ? value(slots[index]) : value
-          if (!Object.is(next, slots[index])) {
-            slots[index] = next
-            pending = true
-          }
-        },
-      ]
+      if (!setters.has(index)) setters.set(index, (value) => {
+        const next = typeof value === 'function' ? value(slots[index]) : value
+        if (!Object.is(next, slots[index])) {
+          slots[index] = next
+          pending = true
+        }
+      })
+      return [slots[index], setters.get(index)]
     },
     useMemo(factory, dependencies) {
       const index = cursor++
