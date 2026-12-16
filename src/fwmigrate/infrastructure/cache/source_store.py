@@ -61,14 +61,10 @@ class SealedSourceStore:
         return self._cache.has_valid(vendor_id, source_digest, touch=touch)
 
     def put_text(self, vendor_id: str, source_digest: str, text: str) -> None:
-        if self._cache.has_valid(vendor_id, source_digest, touch=True):
-            return
-        self._cache.put(vendor_id, source_digest, SealedPayload.seal(text.encode("utf-8")))
+        self.put_bytes(vendor_id, source_digest, text.encode("utf-8"))
 
     def put_bytes(self, vendor_id: str, source_digest: str, raw_utf8: bytes) -> None:
-        if self._cache.has_valid(vendor_id, source_digest, touch=True):
-            return
-        self._cache.put(vendor_id, source_digest, SealedPayload.seal(raw_utf8))
+        self._cache.get_or_load(vendor_id, source_digest, lambda: SealedPayload.seal(raw_utf8))
 
     def get_text(self, vendor_id: str, source_digest: str) -> str | None:
         sealed = self._cache.get(vendor_id, source_digest)
