@@ -147,26 +147,30 @@ export function useReportFilters({
       if (!isAddressSection && !unifiedInterfaces && activeSubtype !== 'all' && rowSubtypeId(activeObjectSection, row) !== activeSubtype) return false
       return unifiedInterfaces || matchesSearch(row)
     })
+    const sortKeys = new Map<Finding, { value: string; number: number; ip: ReturnType<typeof numericAddressKey> | null }>()
+    const sortKey = (row: Finding) => {
+      const cached = sortKeys.get(row)
+      if (cached) return cached
+      const raw = sortCol ? row[sortCol] : ''
+      const value = sortCol === 'ip' && unifiedInterfaces ? String(row.ip ?? '')
+        : sortCol === 'name' && unifiedInterfaces ? String(row.name ?? '')
+        : raw == null ? '' : typeof raw === 'object' ? cellSummary(raw) : String(raw)
+      const key = {
+        value,
+        number: value === '' ? Number.NaN : Number(value),
+        ip: isAddressSection && (sortCol === 'normalized_value' || sortCol === 'value') ? numericAddressKey(value) : null,
+      }
+      sortKeys.set(row, key)
+      return key
+    }
     const compareRows = (left: Finding, right: Finding) => {
       const direction = sortAsc ? 1 : -1
-      const valueFor = (row: Finding) => {
-        if (sortCol === 'ip' && unifiedInterfaces) return String(row.ip ?? '')
-        if (sortCol === 'name' && unifiedInterfaces) return String(row.name ?? '')
-        const raw = sortCol ? row[sortCol] : ''
-        return raw == null ? '' : typeof raw === 'object' ? cellSummary(raw) : String(raw)
-      }
-      const aValue = valueFor(left)
-      const bValue = valueFor(right)
-      if (isAddressSection && (sortCol === 'normalized_value' || sortCol === 'value')) {
-        const aIp = numericAddressKey(aValue)
-        const bIp = numericAddressKey(bValue)
-        if (aIp && bIp) return (aIp.version - bIp.version || (aIp.value < bIp.value ? -1 : aIp.value > bIp.value ? 1 : 0)) * direction
-      }
-      const aNumber = aValue === '' ? Number.NaN : Number(aValue)
-      const bNumber = bValue === '' ? Number.NaN : Number(bValue)
-      return !Number.isNaN(aNumber) && !Number.isNaN(bNumber)
-        ? (aNumber - bNumber) * direction
-        : SORT_COLLATOR.compare(aValue, bValue) * direction
+      const a = sortKey(left)
+      const b = sortKey(right)
+      if (a.ip && b.ip) return (a.ip.version - b.ip.version || (a.ip.value < b.ip.value ? -1 : a.ip.value > b.ip.value ? 1 : 0)) * direction
+      return !Number.isNaN(a.number) && !Number.isNaN(b.number)
+        ? (a.number - b.number) * direction
+        : SORT_COLLATOR.compare(a.value, b.value) * direction
     }
     if (unifiedInterfaces) {
       const matchingRows = rows.filter((row) => (activeSubtype === 'all' || rowSubtypeId(activeObjectSection, row) === activeSubtype) && matchesSearch(row))
