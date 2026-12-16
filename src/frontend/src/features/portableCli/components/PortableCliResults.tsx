@@ -30,7 +30,7 @@ export function PortableCliResults({
   onDownload,
 }: PortableCliResultsProps) {
   return (
-    <section className="fw-card" aria-label="Portable CLI output">
+    <section aria-label="Portable CLI output">
       {result.warnings.length > 0 && (
         <AlertBox tone="warn" title="Review before pasting onto target FortiGate">
           <ul style={{ margin: '4px 0 0', paddingLeft: 18 }}>

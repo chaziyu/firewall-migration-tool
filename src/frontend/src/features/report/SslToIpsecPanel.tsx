@@ -171,7 +171,7 @@ export function SslToIpsecPanel({
 
   return (
     <div className="fw-ssl-ipsec-panel">
-      <section className="fw-card fw-card-flex fw-hero-card" aria-label="SSL-VPN to Dial-up IPSec summary">
+      <section className="fw-card-flex fw-hero-card" aria-label="SSL-VPN to Dial-up IPSec summary">
         <div className="fw-hero-heading">
           <div className="fw-hero-eyebrow">SSL-VPN → Dial-up IPSec (IKEv2) Assistant</div>
           <div className="fw-hero-title fw-mono">{data.model}</div>
@@ -242,7 +242,7 @@ export function SslToIpsecPanel({
         </div>
       )}
 
-      <section className="fw-card fw-sim-card" aria-label="Existing SSL-VPN policies to migrate">
+      <section className="fw-sim-card" aria-label="Existing SSL-VPN policies to migrate">
         <div className="fw-sim-header">
           <div>
             <h3 className="fw-sim-title">1. Existing SSL-VPN Policies to Migrate</h3>
@@ -345,7 +345,7 @@ export function SslToIpsecPanel({
         </div>
       </details>
 
-      <section className="fw-card fw-sim-card" aria-label="Draft Dial-up IPSec Migration CLI">
+      <section className="fw-sim-card" aria-label="Draft Dial-up IPSec Migration CLI">
         <div className="fw-sim-header">
           <div>
             <h3 className="fw-sim-title">3. Draft Dial-up IPSec Migration CLI (Phase 1, Phase 2 &amp; Policies)</h3>

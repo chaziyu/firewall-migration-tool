@@ -27,7 +27,7 @@ export function SdwanView({
 
   if (!entries.length) {
     return (
-      <div className="fw-card sdwan-empty">
+      <div className="sdwan-empty">
         <p>No SD-WAN configuration found.</p>
       </div>
     )
@@ -51,7 +51,7 @@ export function SdwanView({
 
         return (
           <div key={`${vdom}-${idx}`} className="sdwan-vdom-group">
-            <div className="fw-card sdwan-status-card">
+            <div className="sdwan-status-card">
               <div className="sdwan-status-left">
                 <h3 className="sdwan-status-title">SD-WAN Status</h3>
                 {entries.length > 1 && <span className="fw-badge fw-badge-info">VDOM: {vdom}</span>}

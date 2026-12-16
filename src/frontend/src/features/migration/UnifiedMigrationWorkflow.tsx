@@ -1,6 +1,7 @@
 import { type ReactNode, useEffect } from 'react'
 import { ErrorBanner } from '../../components/common/ErrorBanner'
 import { LoadingState } from '../../components/common/LoadingState'
+import { StepWorkflowTemplate } from '../../components/templates/StepWorkflowTemplate'
 import type { SourceEvidence } from '../../storage/workspaceTypes'
 import type { SourcePreviewData } from '../source/types'
 import { buildMigrationHtmlReport, downloadHtmlReport } from './migrationHtmlReport'
@@ -168,95 +169,110 @@ export function UnifiedMigrationWorkflow({
     downloadHtmlReport(html, `migration_${activeMeta.id}_report.html`)
   }
 
+  const activeStepId = phase === 'done'
+    ? 'done'
+    : phase === 'matching' || phase === 'converting'
+      ? 'matching'
+      : 'target'
+
   return (
     <section className={styles.container} aria-label="Convert configuration">
-      {(!onSidebarSlotChange || phase !== 'done') && (
-        <PairSelection
-          availablePairs={availablePairs}
-          activePairId={activePairId}
-          activeMeta={activeMeta}
-          hasSidebarSlot={Boolean(onSidebarSlotChange)}
-          phase={phase}
-          prepared={prepared}
-          missingCount={mappings.missingCount}
-          onSelectPair={selectPairAndReset}
-          onConvertClick={() => void convertAndReset()}
-        />
-      )}
-
-      {error && <ErrorBanner message={error} />}
-
-      {(phase === 'preparing' || phase === 'converting') && (
-        <div className={styles.card}>
-          <LoadingState
-            label={
-              phase === 'preparing'
-                ? `Analyzing ${activeMeta.targetLabel} mappings…`
-                : `Converting configuration to ${activeMeta.targetLabel}…`
-            }
-          />
-        </div>
-      )}
-
-      {phase === 'matching' && prepared && (
-        <>
-          <ScopeSummary
-            prepared={prepared}
-            showBreakdown={showScopeBreakdown}
-            onToggleBreakdown={() => setShowScopeBreakdown((v) => !v)}
-          />
-          <MappingEditor
+      <StepWorkflowTemplate
+        activeStepId={activeStepId}
+        steps={[
+          { id: 'target', label: 'Target', status: activeStepId === 'target' ? 'active' : 'done' },
+          { id: 'matching', label: 'Review & Map', status: activeStepId === 'matching' ? 'active' : activeStepId === 'done' ? 'done' : 'pending' },
+          { id: 'done', label: 'Result', status: activeStepId === 'done' ? 'active' : 'pending' },
+        ]}
+      >
+        {(!onSidebarSlotChange || phase !== 'done') && (
+          <PairSelection
+            availablePairs={availablePairs}
+            activePairId={activePairId}
             activeMeta={activeMeta}
+            hasSidebarSlot={Boolean(onSidebarSlotChange)}
+            phase={phase}
             prepared={prepared}
-            globalFields={mappings.grouped.globalFields}
-            mappingColumns={mappings.grouped.mappingColumns}
-            mappingRows={mappings.grouped.mappingRows}
-            filteredRows={mappings.filteredRows}
-            hasScopeColumn={mappings.hasScopeColumn}
-            matchValues={matchValues}
-            initialAutoValues={initialAutoValues}
             missingCount={mappings.missingCount}
-            editedCount={mappings.editedCount}
-            rowCounts={mappings.rowCounts}
-            searchQuery={mappings.searchQuery}
-            rowFilter={mappings.rowFilter}
-            onSearchChange={mappings.setSearchQuery}
-            onRowFilterChange={mappings.setRowFilter}
-            onFieldChange={(key, value) => setMatchValues((prev) => ({ ...prev, [key]: value }))}
-            onResetDefaults={mappings.handleResetDefaults}
-            onClearFilters={mappings.resetMappingFilters}
+            onSelectPair={selectPairAndReset}
             onConvertClick={() => void convertAndReset()}
           />
-        </>
-      )}
+        )}
 
-      {phase === 'done' && result && (
-        <ConversionResults
-          activePairId={activePairId}
-          activeMeta={activeMeta}
-          prepared={prepared}
-          result={result}
-          downloadingId={downloadingId}
-          copiedOutput={copiedOutput}
-          resultTab={results.resultTab}
-          convertedSections={results.convertedSections}
-          activeSection={results.activeSection}
-          filteredSectionRows={results.filteredSectionRows}
-          excludedItems={results.excludedItems}
-          excludedCategories={results.excludedCategories}
-          filteredExcludedItems={results.filteredExcludedItems}
-          resultSearch={results.resultSearch}
-          resultCategory={results.resultCategory}
-          onSwitchResultTab={results.switchResultTab}
-          onSelectSectionCategory={results.setSelectedSectionCategory}
-          onResultSearchChange={results.setResultSearch}
-          onResultCategoryChange={results.setResultCategory}
-          onDownload={(item) => void handleDownload(item)}
-          onDownloadHtmlReport={handleDownloadHtmlReport}
-          onEditMappings={() => setPhase('matching')}
-          onCopyPreview={(text) => void handleCopyPreview(text)}
-        />
-      )}
+        {error && <ErrorBanner message={error} />}
+
+        {(phase === 'preparing' || phase === 'converting') && (
+          <div className={styles.card}>
+            <LoadingState
+              label={
+                phase === 'preparing'
+                  ? `Analyzing ${activeMeta.targetLabel} mappings…`
+                  : `Converting configuration to ${activeMeta.targetLabel}…`
+              }
+            />
+          </div>
+        )}
+
+        {phase === 'matching' && prepared && (
+          <>
+            <ScopeSummary
+              prepared={prepared}
+              showBreakdown={showScopeBreakdown}
+              onToggleBreakdown={() => setShowScopeBreakdown((v) => !v)}
+            />
+            <MappingEditor
+              activeMeta={activeMeta}
+              prepared={prepared}
+              globalFields={mappings.grouped.globalFields}
+              mappingColumns={mappings.grouped.mappingColumns}
+              mappingRows={mappings.grouped.mappingRows}
+              filteredRows={mappings.filteredRows}
+              hasScopeColumn={mappings.hasScopeColumn}
+              matchValues={matchValues}
+              initialAutoValues={initialAutoValues}
+              missingCount={mappings.missingCount}
+              editedCount={mappings.editedCount}
+              rowCounts={mappings.rowCounts}
+              searchQuery={mappings.searchQuery}
+              rowFilter={mappings.rowFilter}
+              onSearchChange={mappings.setSearchQuery}
+              onRowFilterChange={mappings.setRowFilter}
+              onFieldChange={(key, value) => setMatchValues((prev) => ({ ...prev, [key]: value }))}
+              onResetDefaults={mappings.handleResetDefaults}
+              onClearFilters={mappings.resetMappingFilters}
+              onConvertClick={() => void convertAndReset()}
+            />
+          </>
+        )}
+
+        {phase === 'done' && result && (
+          <ConversionResults
+            activePairId={activePairId}
+            activeMeta={activeMeta}
+            prepared={prepared}
+            result={result}
+            downloadingId={downloadingId}
+            copiedOutput={copiedOutput}
+            resultTab={results.resultTab}
+            convertedSections={results.convertedSections}
+            activeSection={results.activeSection}
+            filteredSectionRows={results.filteredSectionRows}
+            excludedItems={results.excludedItems}
+            excludedCategories={results.excludedCategories}
+            filteredExcludedItems={results.filteredExcludedItems}
+            resultSearch={results.resultSearch}
+            resultCategory={results.resultCategory}
+            onSwitchResultTab={results.switchResultTab}
+            onSelectSectionCategory={results.setSelectedSectionCategory}
+            onResultSearchChange={results.setResultSearch}
+            onResultCategoryChange={results.setResultCategory}
+            onDownload={(item) => void handleDownload(item)}
+            onDownloadHtmlReport={handleDownloadHtmlReport}
+            onEditMappings={() => setPhase('matching')}
+            onCopyPreview={(text) => void handleCopyPreview(text)}
+          />
+        )}
+      </StepWorkflowTemplate>
     </section>
   )
 }
