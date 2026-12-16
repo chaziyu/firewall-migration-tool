@@ -312,6 +312,24 @@
   height: 15px;
 }
 
+/* Primary workspace modes use a comfortable density; report navigation stays compact. */
+.fw-nav-list-modes {
+  gap: 4px;
+}
+
+.fw-nav-list-modes .fw-nav-btn {
+  min-height: 38px;
+  padding: 8px var(--space-3);
+  gap: 10px;
+  font-size: 13px;
+  line-height: 20px;
+}
+
+.fw-nav-list-modes .fw-nav-svg {
+  width: 16px;
+  height: 16px;
+}
+
 .fw-nav-step-num {
   display: inline-grid;
   place-items: center;

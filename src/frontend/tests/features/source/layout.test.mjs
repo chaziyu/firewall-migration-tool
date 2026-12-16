@@ -1,5 +1,6 @@
 import test, { before, after } from 'node:test'
 import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
 import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import * as jsxRuntime from 'react/jsx-runtime'
@@ -337,4 +338,22 @@ test('workspace color picker uses a closed native dialog and accessible actions'
   assert.match(html, /Reset palette/)
   assert.match(html, />Done<\/button>/)
   assert.doesNotMatch(html, /<details/)
+})
+
+
+test('workspace mode navigation uses comfortable spacing without changing report density', async () => {
+  const { Sidebar } = await vite.load('/src/components/layout/Sidebar.tsx')
+  const modes = renderToStaticMarkup(createElement(Sidebar, { onSelectMode() {} }))
+  assert.match(modes, /class="fw-nav-list fw-nav-list-modes"[^>]*aria-label="Workspace mode navigation"/)
+  const report = renderToStaticMarkup(createElement(Sidebar, {
+    onSelectMode() {},
+    workspaceMeta: { vendorLabel: 'FortiGate', filename: 'test.conf', reportSections: [{ label: 'Objects', count: 1 }] },
+  }))
+  assert.doesNotMatch(report, /fw-nav-list-modes/)
+  assert.match(report, /aria-label="Report sections navigation"/)
+  const css = readFileSync(new URL('../../../src/components/layout/AppShell.css', import.meta.url), 'utf8')
+  assert.match(css, /\.fw-nav-list-modes \{[^}]*gap: 4px/)
+  assert.match(css, /\.fw-nav-list-modes \.fw-nav-btn \{[^}]*min-height: 38px;[^}]*padding: 8px var\(--space-3\);[^}]*font-size: 13px/)
+  assert.match(css, /\.fw-nav-list-modes \.fw-nav-svg \{[^}]*width: 16px;[^}]*height: 16px/)
+  assert.match(css, /\.fw-nav-btn \{[^}]*min-height: var\(--control-height-compact\)/)
 })

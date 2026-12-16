@@ -186,7 +186,7 @@ function renderSidebarBody({
       ) : !collapsed && onSelectMode && (
         <div className="fw-nav-group fw-nav-group-sections">
           <div className="fw-nav-label">Workspace Mode</div>
-          <nav className="fw-nav-list" role="tablist" aria-orientation="vertical" aria-label="Workspace mode navigation">
+          <nav className="fw-nav-list fw-nav-list-modes" role="tablist" aria-orientation="vertical" aria-label="Workspace mode navigation">
             {WORKSPACE_MODES.map((item, index) => {
               const isActive = activeMode === item.id
               return (
