@@ -7,6 +7,11 @@ import ipaddress
 import os
 import signal
 import socket
+import threading
+import time
+import urllib.request
+import webbrowser
+from collections.abc import Callable
 from typing import Any
 
 import click
@@ -76,9 +81,6 @@ def build_lan_app_config(
 
     # Keep the lab allowlist explicit, independent of inherited public settings.
     allowed = [host.lower()]
-    local_hostname = (socket.gethostname() or "").strip().lower()
-    if local_hostname and local_hostname not in allowed:
-        allowed.append(local_hostname)
     if dns_hostname:
         cleaned_dns = dns_hostname.strip().lower()
         if cleaned_dns and cleaned_dns not in allowed:
@@ -98,7 +100,7 @@ def format_lan_banner(
 ) -> str:
     """Format the LAN Hosting Mode startup banner."""
     display_iface = (interface_name or "").strip() or host
-    display_hostname = (dns_hostname or "").strip() or (socket.gethostname() or "").strip()
+    display_hostname = (dns_hostname or "").strip()
     lines = [
         "LAN Hosting Mode",
         "====================================",
@@ -157,12 +159,29 @@ def _format_bind_error(host: str, port: int, exc: OSError) -> str:
     return f"Failed to bind {host}:{port}: {exc}"
 
 
+def open_when_ready(url: str, stop: threading.Event) -> None:
+    """Open the actual bound URL only after a successful app readiness request."""
+    deadline = time.monotonic() + 30
+    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+    while not stop.is_set() and time.monotonic() < deadline:
+        try:
+            with opener.open(url + "api/capabilities", timeout=1) as response:
+                if response.status == 200 and not stop.is_set():
+                    webbrowser.open(url)
+                    return
+        except OSError:
+            pass
+        stop.wait(0.2)
+
+
 def run_waitress_server(
     app: Any,
     *,
     host: str,
     port: int,
     threads: int = 4,
+    on_bound: Callable[[int], None] | None = None,
+    open_browser: bool = False,
 ) -> None:
     """Run the Flask WSGI app with Waitress, handling port conflicts and clean shutdown."""
     if not 1 <= threads <= 32:
@@ -200,11 +219,24 @@ def run_waitress_server(
         except ValueError:
             previous_sigterm = None
 
+    stop_browser = threading.Event()
     try:
+        if on_bound is not None or open_browser:
+            # Waitress exposes the real port after binding, including port=0.
+            bound_port = int(server.effective_port)
+            if on_bound is not None:
+                on_bound(bound_port)
+            if open_browser:
+                threading.Thread(
+                    target=open_when_ready,
+                    args=(f"http://{host}:{bound_port}/", stop_browser),
+                    daemon=True,
+                ).start()
         server.run()
     except KeyboardInterrupt:
         pass
     finally:
+        stop_browser.set()
         if previous_sigterm is not None and hasattr(signal, "SIGTERM"):
             try:
                 signal.signal(signal.SIGTERM, previous_sigterm)

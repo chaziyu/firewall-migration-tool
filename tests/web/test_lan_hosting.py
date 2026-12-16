@@ -40,6 +40,7 @@ def test_lan_mode_starts_without_password(monkeypatch):
 
     def fake_run(app, **kwargs):
         captured.update(kwargs)
+        kwargs["on_bound"](52341)
         assert app.test_client().get(
             "/api/vendors", base_url="http://192.168.56.10:5000"
         ).status_code == 200
@@ -48,6 +49,9 @@ def test_lan_mode_starts_without_password(monkeypatch):
     result = CliRunner().invoke(cli, ["serve", "--lan", "--host", "192.168.56.10"])
     assert result.exit_code == 0, result.output
     assert captured["host"] == "192.168.56.10"
+    assert captured["port"] == 0
+    assert "http://192.168.56.10:52341" in result.output
+    assert "Hostname URL" not in result.output
     assert "Authentication : Disabled" in result.output
 
 
@@ -82,7 +86,10 @@ def test_lan_mode_config_banner_and_waitress_invocation(monkeypatch):
     monkeypatch.setenv("FWMIGRATE_WEB_USERNAME", "engineer")
     captured: dict[str, object] = {}
 
-    def fake_run_waitress(app, *, host, port, threads=4):
+    def fake_run_waitress(app, *, host, port, threads=4, on_bound=None, open_browser=False):
+        if on_bound:
+            on_bound(port)
+        captured["open_browser"] = open_browser
         captured["app_config"] = dict(app.config)
         captured["host"] = host
         captured["port"] = port
@@ -278,3 +285,50 @@ def test_waitress_port_conflict_and_graceful_shutdown(monkeypatch):
     assert "close" in events
     assert "dispatcher_shutdown:5" in events
     assert "tsf_cleanup" in events
+
+
+def test_waitress_reports_assigned_port_and_opens_browser(monkeypatch):
+    app = create_app({"TESTING": True, "WEB_MODE": "public"})
+    events = []
+
+    class FakeServer:
+        effective_port = 54321
+        task_dispatcher = None
+
+        def run(self):
+            events.append("run")
+            raise KeyboardInterrupt
+
+        def close(self):
+            events.append("close")
+
+    def fake_create_server(app, **kwargs):
+        assert kwargs["port"] == 0
+        return FakeServer()
+
+    class FakeThread:
+        def __init__(self, *, target, args, daemon):
+            assert daemon is True
+            self.args = args
+
+        def start(self):
+            events.append(self.args[0])
+
+    monkeypatch.setattr("waitress.create_server", fake_create_server)
+    monkeypatch.setattr("fwmigrate.web_support.lan_server.threading.Thread", FakeThread)
+    run_waitress_server(app, host="192.168.56.10", port=0, open_browser=True,
+                        on_bound=lambda port: events.append(port))
+    assert events == [54321, "http://192.168.56.10:54321/", "run", "close"]
+
+
+def test_lan_launcher_does_not_prompt_for_port_or_dns(monkeypatch):
+    from scripts.web import launch_web
+
+    monkeypatch.setattr(launch_web, "eligible_lan_addresses",
+                        lambda: [{"ip": "192.168.56.10", "name": "Ethernet"}])
+
+    def unexpected_prompt(*args):
+        pytest.fail("Single-interface LAN launch should not prompt")
+
+    monkeypatch.setattr("builtins.input", unexpected_prompt)
+    assert launch_web.choose_lan() == ("192.168.56.10", "Ethernet")

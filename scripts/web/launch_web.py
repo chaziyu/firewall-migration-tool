@@ -8,9 +8,6 @@ import socket
 import subprocess
 import sys
 import threading
-import time
-import urllib.request
-import webbrowser
 
 
 def eligible_lan_addresses() -> list[dict[str, str]]:
@@ -51,7 +48,7 @@ ConvertTo-Json -InputObject $rows -Compress
     return eligible
 
 
-def choose_lan() -> tuple[str, str, int, str]:
+def choose_lan() -> tuple[str, str]:
     from fwmigrate.web_support.lan_server import validate_lan_host
 
     rows = eligible_lan_addresses()
@@ -70,11 +67,7 @@ def choose_lan() -> tuple[str, str, int, str]:
         host = input("Enter the private LAN IPv4 address to bind: ").strip()
         name = host
     validate_lan_host(host)
-    port = int(input("Port [5000]: ").strip() or "5000")
-    if not 1 <= port <= 65535:
-        raise ValueError("Port must be between 1 and 65535.")
-    dns = input("Optional internal DNS hostname (Enter to skip): ").strip()
-    return host, name, port, dns
+    return host, name
 
 
 def check_bind(host: str, port: int) -> None:
@@ -87,26 +80,13 @@ def check_bind(host: str, port: int) -> None:
             raise ValueError(f"Cannot bind {host}:{port}: {exc}") from exc
 
 
-def open_when_ready(url: str, stop: threading.Event) -> None:
-    deadline = time.monotonic() + 30
-    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
-    while not stop.is_set() and time.monotonic() < deadline:
-        try:
-            with opener.open(url + "api/capabilities", timeout=1) as response:
-                if response.status == 200 and not stop.is_set():
-                    webbrowser.open(url)
-                    return
-        except OSError:
-            pass
-        stop.wait(0.2)
-
-
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("mode", choices=("local", "lan"))
     mode = parser.parse_args().mode
     import click
     from fwmigrate.main import cli
+    from fwmigrate.web_support.lan_server import open_when_ready
 
     stop = threading.Event()
     try:
@@ -118,11 +98,10 @@ def main() -> int:
         else:
             print("LAB ONLY: LAN hosting has no authentication or transport encryption.")
             print("Use synthetic data on an isolated network. No internet exposure.")
-            host, name, port, dns = choose_lan()
-            check_bind(host, port)
-            args = ["serve", "--lan", "--host", host, "--port", str(port), "--threads", "4", "--interface-name", name]
-            if dns:
-                args.extend(["--dns-hostname", dns])
+            host, name = choose_lan()
+            # Waitress binds port 0 directly; the OS assigns a free port atomically.
+            args = ["serve", "--lan", "--host", host, "--port", "0", "--threads", "4",
+                    "--interface-name", name, "--open-browser"]
         cli.main(args=args, standalone_mode=False)
         return 0
     except click.ClickException as exc:

@@ -4,7 +4,7 @@
 
 - **Stack**: React/Vite (`src/frontend/` → `dist/`) + Flask (`src/fwmigrate/web.py`) + CLI (`src/fwmigrate/main.py`). Python 3.14 (`.python-version`), Node 24 (`.node-version`).
 - **Hosting & access**: Single-worker Gunicorn (`WEB_MODE=public` default); live collection requires `WEB_MODE=local` + loopback (`403` in `public`).
-- **Local & Desktop**: `Local Mode Web.bat` and `LAN Hosting Web.bat` share Python 3.14 runtime and source fingerprint checks; only missing/stale frontend builds invoke npm (`--rebuild` forces a rebuild). Local binds loopback; unauthenticated LAN lab mode binds a specific private IPv4 with Waitress, public-mode restrictions and no proxy trust. Synthetic isolated lab use only; normal public authentication is unchanged. `Start Local.bat` is a local-mode alias. Desktop builds use `Build Desktop App.bat [fast|production|release]` for the hybrid Nuitka hotspot + PyInstaller backend and Inno Setup 6 installer (`lzma2/fast`).
+- **Local & Desktop**: `Local Mode Web.bat` and `LAN Hosting Web.bat` share Python 3.14 runtime and source fingerprint checks; only missing/stale frontend builds invoke npm (`--rebuild` forces a rebuild). Local binds loopback; unauthenticated LAN lab mode binds a specific private IPv4 with Waitress on an OS-assigned port, opens the browser on readiness, and keeps public-mode restrictions and no proxy trust. Synthetic isolated lab use only; normal public authentication is unchanged. `Start Local.bat` is a local-mode alias. Desktop builds use `Build Desktop App.bat [fast|production|release]` for the hybrid Nuitka hotspot + PyInstaller backend and Inno Setup 6 installer (`lzma2/fast`).
 
 ## Architecture & Semantic Rules
 

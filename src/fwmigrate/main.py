@@ -172,8 +172,8 @@ def commit(host, port, username, password):
 
 
 @cli.command()
-@click.option('--port', default=5000, show_default=True, type=click.IntRange(1, 65535),
-              help='Port to run the web server on')
+@click.option('--port', default=None, type=click.IntRange(0, 65535),
+              help='Port (default: 5000 locally; 0 for OS-assigned LAN port).')
 @click.option('--host', default='127.0.0.1', show_default=True,
               help='Interface to bind. Live device access is available only on loopback.')
 @click.option('--lan', is_flag=True, default=False,
@@ -182,7 +182,8 @@ def commit(host, port, username, password):
               help='Waitress worker threads for LAN/public hosting.')
 @click.option('--interface-name', default=None, help='Interface label for the LAN startup banner.')
 @click.option('--dns-hostname', default=None, help='Optional internal DNS hostname to allow and display.')
-def serve(port, host, lan, threads, interface_name, dns_hostname):
+@click.option('--open-browser', is_flag=True, help='Open the LAN URL after the server is ready.')
+def serve(port, host, lan, threads, interface_name, dns_hostname, open_browser):
     """Start the migration web interface."""
     from fwmigrate.web import create_app
     from fwmigrate.web_support.lan_server import (
@@ -192,6 +193,12 @@ def serve(port, host, lan, threads, interface_name, dns_hostname):
         run_waitress_server,
     )
 
+    port = (0 if lan else 5000) if port is None else port
+    if port == 0 and not lan:
+        raise click.ClickException('Automatic port selection is available only in LAN mode.')
+    if open_browser and not lan:
+        raise click.ClickException('--open-browser requires --lan.')
+
     if is_loopback_host(host):
         if lan:
             raise click.ClickException("LAN hosting mode requires a non-loopback --host address.")
@@ -200,22 +207,26 @@ def serve(port, host, lan, threads, interface_name, dns_hostname):
         app.run(host=host, port=port, debug=False)
         return
 
-    config = build_lan_app_config(host=host, lan_mode=lan, dns_hostname=dns_hostname)
     try:
+        config = build_lan_app_config(host=host, lan_mode=lan, dns_hostname=dns_hostname)
         app = create_app(config)
     except (RuntimeError, ValueError) as exc:
         raise click.ClickException(str(exc)) from exc
 
     if lan:
-        click.echo(format_lan_banner(
-            host=host,
-            port=port,
-            interface_name=interface_name,
-            dns_hostname=dns_hostname,
-        ))
+        def report_bound_port(bound_port: int) -> None:
+            click.echo(format_lan_banner(
+                host=host,
+                port=bound_port,
+                interface_name=interface_name,
+                dns_hostname=dns_hostname,
+            ))
+
+        run_waitress_server(app, host=host, port=port, threads=threads,
+                            on_bound=report_bound_port, open_browser=open_browser)
     else:
         click.echo(f"Starting web server on http://{host}:{port}")
-    run_waitress_server(app, host=host, port=port, threads=threads)
+        run_waitress_server(app, host=host, port=port, threads=threads)
 
 
 if __name__ == '__main__':
