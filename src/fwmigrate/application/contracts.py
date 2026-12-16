@@ -33,7 +33,6 @@ class SourceInput:
     use_cache: bool = False
     max_bytes: int | None = None
     evidence_id: str | None = None
-    cache_only: bool = False
 
 
 @dataclass(frozen=True)
