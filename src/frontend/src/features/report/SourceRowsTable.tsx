@@ -28,7 +28,6 @@ function emptySubsectionMessage(subsection: string): string {
 }
 
 const SOURCE_ROW_HEIGHT = 30
-const SOURCE_WRAPPED_ROW_HEIGHT = 44
 
 export function SourceRowsTable({
   rows,
@@ -37,7 +36,7 @@ export function SourceRowsTable({
   hasSource,
   topology,
   subsection = '',
-  wrapRows = false,
+  wrapRows = true,
   sortCol = null,
   sortAsc = true,
   onSort,
@@ -171,7 +170,7 @@ export function SourceRowsTable({
       rows={rows}
       columns={tableColumns}
       rowKey={(row, rowIndex) => topology ? topologyRowIdentity(row, rowIndex) : `${row.name ?? row.policy_id ?? rowIndex}-${rowIndex}`}
-      rowHeight={wrapRows ? SOURCE_WRAPPED_ROW_HEIGHT : SOURCE_ROW_HEIGHT}
+      rowHeight={SOURCE_ROW_HEIGHT}
       wrapRows={wrapRows}
       resizable
       selectedRow={selected}

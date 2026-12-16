@@ -59,8 +59,6 @@ interface SectionContentProps {
   onToggleAllTopology: () => void
   collapsedTopologyIds: Set<string>
   onToggleTopology: (id: string) => void
-  wrapRows: boolean
-  onToggleWrapRows: () => void
   currentSelected: Finding | null
   selectedIndex: number
   selectedGroupTarget: { name: string; vdom: string; rows: Array<{ name: string; vdom: string }> } | null
@@ -114,8 +112,6 @@ export function SectionContent({
   onToggleAllTopology,
   collapsedTopologyIds,
   onToggleTopology,
-  wrapRows,
-  onToggleWrapRows,
   currentSelected,
   selectedIndex,
   selectedGroupTarget,
@@ -207,8 +203,6 @@ export function SectionContent({
           topologyParentsCount={topologyParentsCount}
           allTopologyCollapsed={allTopologyCollapsed}
           onToggleAllTopology={onToggleAllTopology}
-          wrapRows={wrapRows}
-          onToggleWrapRows={onToggleWrapRows}
         />
         {activeObjectSection === 'vpn_inspector' ? (
           <VpnInspectorView rows={filteredRows} vendor={data.vendor} />
@@ -223,7 +217,6 @@ export function SectionContent({
               hasSource={subsectionRows.length > 0}
               topology={activeObjectSection === 'interface_topology'}
               subsection={activeObjectSection}
-              wrapRows={wrapRows}
               sortCol={sortCol}
               sortAsc={sortAsc}
               onSort={onSort}

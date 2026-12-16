@@ -500,8 +500,6 @@ export function SourceReport({
             onToggleAllTopology={filters.toggleAllTopology}
             collapsedTopologyIds={filters.collapsedTopologyIds}
             onToggleTopology={filters.toggleTopology}
-            wrapRows={filters.wrapRows}
-            onToggleWrapRows={() => filters.setWrapRows((current) => !current)}
             currentSelected={currentSelected}
             selectedIndex={selectedIndex}
             selectedGroupTarget={selectedGroupTarget}

@@ -2,7 +2,9 @@ import type { SourcePreviewData } from '../../source/types'
 import { ObjectFilterBar } from '../objects/ObjectFilterBar'
 import { downloadCsvRows, fieldLabel } from '../presentation/columns'
 import { asRecord } from '../reportFormatting'
-import { tabKeyboard } from '../../../components/common/tabKeyboard'
+import { ScrollableStrip } from '../../../components/common/ScrollableStrip'
+import { FilterToolbar } from '../../../components/templates/FilterToolbar'
+import { ToolbarDisclosure } from '../../../components/templates/ToolbarDisclosure'
 import type { Finding, SectionViewState } from '../types'
 import { CertificateLifecycle } from '../identity/CertificateLifecycle'
 
@@ -33,8 +35,6 @@ interface ReportFiltersProps {
   topologyParentsCount: number
   allTopologyCollapsed: boolean
   onToggleAllTopology: () => void
-  wrapRows: boolean
-  onToggleWrapRows: () => void
 }
 
 export function ReportFilters({
@@ -64,8 +64,6 @@ export function ReportFilters({
   topologyParentsCount,
   allTopologyCollapsed,
   onToggleAllTopology,
-  wrapRows,
-  onToggleWrapRows,
 }: ReportFiltersProps) {
   const summary = asRecord(data.summary)
   const deferred = data.deferred_sections
@@ -82,46 +80,40 @@ export function ReportFilters({
         <CertificateLifecycle options={subtypeTabs} value={activeSubtype} onChange={onSelectSubtype} />
       )}
       {!isAddressSection && activeObjectSection !== 'certificates' && subtypeTabs.length > 0 && (
-        <nav className="fw-subtablist" role="tablist" aria-label="Object type filters" onKeyDown={tabKeyboard}>
+        <ScrollableStrip activeKey={activeSubtype} className="fw-subtablist" role="group" aria-label="Object type filters">
           {subtypeTabs.map((sub) => (
             <button
               key={sub.id}
               type="button"
-              role="tab"
-              aria-selected={activeSubtype === sub.id}
+              aria-pressed={activeSubtype === sub.id}
               className={`fw-subtab-btn${activeSubtype === sub.id ? ' active' : ''}`}
               onClick={() => onSelectSubtype(sub.id)}
             >
               {sub.label} ({sub.count.toLocaleString()})
             </button>
           ))}
-        </nav>
+        </ScrollableStrip>
       )}
       {!isSingletonGrid && (
-        <div className="report-toolbar fw-table-toolbar">
-          <label className="report-search-control"><span className="visually-hidden">Search report rows</span><input type="search" value={search} placeholder={unifiedInterfaces ? 'Filter topology rows...' : 'Filter rows...'} onChange={(event) => onSearchChange(event.target.value)} /></label>
-          <div className="report-filter-controls">
+        <FilterToolbar
+          query={search}
+          onQueryChange={onSearchChange}
+          placeholder={unifiedInterfaces ? 'Filter topology rows...' : 'Filter rows...'}
+          filters={<ToolbarDisclosure label={`Filters${effectiveScope || searchCol !== '__all__' ? ` (${Number(Boolean(effectiveScope)) + Number(searchCol !== '__all__')})` : ''}`}>
+            <label>Search column
             <select aria-label="Search column scope" className="fw-table-col-select" value={searchCol} onChange={(event) => onUpdateView({ searchCol: event.target.value })}>
               <option value="__all__">All columns</option>
               {columns.map((col) => <option key={col} value={col}>{fieldLabel(col)}</option>)}
-            </select>
-            {scopes.length > 0 && <select aria-label="Filter report scope" value={effectiveScope} onChange={(event) => onScopeChange(event.target.value)}><option value="">All scopes</option>{scopes.map((item) => <option key={item} value={item}>{item}</option>)}</select>}
+            </select></label>
+            {scopes.length > 0 && <label>Scope<select aria-label="Filter report scope" value={effectiveScope} onChange={(event) => onScopeChange(event.target.value)}><option value="">All scopes</option>{scopes.map((item) => <option key={item} value={item}>{item}</option>)}</select></label>}
             <button type="button" className="filter-clear" disabled={!search && !effectiveScope && !sortCol && searchCol === '__all__' && !activeAddressKinds.length && (activeObjectSection !== 'certificates' || activeSubtype === 'all')} onClick={() => {
               onClearFilters()
               if (activeObjectSection === 'certificates') onSelectSubtype('all')
             }}>Clear filters</button>
-          </div>
-          <div className="fw-table-toolbar-right">
+          </ToolbarDisclosure>}
+          actions={<>
             {unifiedInterfaces && topologyParentsCount > 0 && <button type="button" className="secondary-button button-compact" onClick={onToggleAllTopology}>{allTopologyCollapsed ? 'Expand All' : 'Collapse All'}</button>}
-            <button
-              type="button"
-              className={`secondary-button button-compact fw-wrap-toggle${wrapRows ? ' active' : ''}`}
-              aria-pressed={wrapRows}
-              onClick={onToggleWrapRows}
-              title="Toggle multi-line wrapping for long cell values"
-            >
-              Wrap
-            </button>
+            <ToolbarDisclosure label={`Columns (${columns.length})`} align="end">{allColumns.map((key, index) => <label key={key}><input type="checkbox" checked={columns.includes(key)} disabled={index === 0} onChange={(event) => onUpdateView({ columns: allColumns.filter((column) => column === allColumns[0] || (column === key ? event.target.checked : columns.includes(column))) })} />{fieldLabel(key)}</label>)}<button className="filter-clear" type="button" onClick={() => onUpdateView({ columns: undefined })}>Reset columns</button></ToolbarDisclosure>
             <button
               type="button"
               className="secondary-button button-compact fw-csv-btn"
@@ -134,11 +126,11 @@ export function ReportFilters({
               )}
               title="Export filtered rows to CSV"
             >
-              ⬇ CSV
+              CSV
             </button>
-            <details className="report-column-selector"><summary>Columns ({columns.length})</summary><div>{allColumns.map((key, index) => <label key={key}><input type="checkbox" checked={columns.includes(key)} disabled={index === 0} onChange={(event) => onUpdateView({ columns: allColumns.filter((column) => column === allColumns[0] || (column === key ? event.target.checked : columns.includes(column))) })} />{fieldLabel(key)}</label>)}<button className="filter-clear" type="button" onClick={() => onUpdateView({ columns: undefined })}>Reset columns</button></div></details>
-          </div>
-        </div>
+
+          </>}
+        />
       )}
     </>
   )

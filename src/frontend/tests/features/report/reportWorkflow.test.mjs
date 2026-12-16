@@ -768,7 +768,7 @@ test('FortiGate Interfaces & Network hides SD-WAN (0) behind toggle and shows SD
   assert.ok(html.includes('report-toolbar'))
   assert.ok(html.includes('report-table fw-table'))
   assert.ok(html.includes('Clear filters'))
-  assert.ok(html.includes('Wrap'))
+  assert.ok(!html.includes('Toggle multi-line wrapping'))
   assert.ok(html.includes('Columns ('))
   const emptyHtml = renderToStaticMarkup(createElement(SdwanView, { rows: [], scope: '' }))
   assert.ok(emptyHtml.includes('No SD-WAN configuration found.'))

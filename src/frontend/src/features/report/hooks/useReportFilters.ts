@@ -46,7 +46,6 @@ export function useReportFilters({
   const [views, setViews] = useState<Record<string, SectionViewState>>({})
   const [collapsedTopologyState, setCollapsedTopologyState] = useState<{ key: string; ids: Set<string> }>({ key: '', ids: new Set() })
   const [addressFilters, setAddressFilters] = useState<Record<string, string[]>>({})
-  const [wrapRows, setWrapRows] = useState(false)
   const userPreferences = useUserPreferences()
 
   const unifiedInterfaces = activeSection === 'Interfaces & Network' && activeObjectSection === 'interface_topology'
@@ -254,8 +253,6 @@ export function useReportFilters({
     setSearch,
     toggleSort,
     clearFilters,
-    wrapRows,
-    setWrapRows,
     filteredRows,
     resetObjectView,
     resetUserGroupView,

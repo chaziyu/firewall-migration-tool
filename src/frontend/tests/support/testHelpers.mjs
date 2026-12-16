@@ -173,6 +173,7 @@ export function createSourceReportMocks(hooks, overrides = {}) {
     react: hooks,
     'react/jsx-runtime': jsxRuntime,
     './objectTypes': objectTypes,
+    '../../../components/common/ScrollableStrip': { ScrollableStrip: 'div' },
     './ObjectExplorer.module.css': objectStyles,
   }).ObjectFilterBar
   const reportTypes = loadCjs('../src/features/report/types.ts', {})
@@ -184,7 +185,12 @@ export function createSourceReportMocks(hooks, overrides = {}) {
   }
   const categories = loadCjs('../src/features/report/securityProfiles/categories.ts', {})
   const identity = loadCjs('../src/features/report/identity/categories.ts', {})
+  const FilterToolbar = loadCjs('../src/components/templates/FilterToolbar.tsx', { 'react/jsx-runtime': jsxRuntime }).FilterToolbar
+  FilterToolbar.__reportExpandable = true
   const baseMocks = {
+    '../../../components/common/ScrollableStrip': { ScrollableStrip: 'div' },
+    '../../../components/templates/ToolbarDisclosure': { ToolbarDisclosure: 'details' },
+    '../../../components/templates/FilterToolbar': { FilterToolbar },
     './identity/categories': identity,
     '../identity/categories': identity,
     '../identity/CertificateLifecycle': { CertificateLifecycle: 'CertificateLifecycle' },

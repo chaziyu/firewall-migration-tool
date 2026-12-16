@@ -1,4 +1,6 @@
 import { useMemo, useState } from 'react'
+import { FilterToolbar } from '../../../components/templates/FilterToolbar'
+import { ToolbarDisclosure } from '../../../components/templates/ToolbarDisclosure'
 import { DataTable, type DataTableColumn } from '../../../components/common/DataTable'
 import { downloadCsvRows, estimateColumnWidthPx } from '../presentation/columns'
 import { cellBadgeVariant, columnWidth, isMonoColumn } from '../reportFormatting'
@@ -26,7 +28,6 @@ export function SdwanDataTable({
   const [searchCol, setSearchCol] = useState('__all__')
   const [sortCol, setSortCol] = useState<string | null>(null)
   const [sortAsc, setSortAsc] = useState(true)
-  const [wrapRows, setWrapRows] = useState(true)
   const [visibleColKeys, setVisibleColKeys] = useState<string[] | undefined>(undefined)
   const [selectedRow, setSelectedRow] = useState<SdwanTableRow | null>(null)
 
@@ -126,18 +127,14 @@ export function SdwanDataTable({
           ))}
         </div>
       )}
-      <div className="report-toolbar fw-table-toolbar">
-        <label className="report-search-control">
-          <span className="visually-hidden">Filter {title}</span>
-          <input
-            type="search"
-            value={search}
-            placeholder="Filter rows..."
-            aria-label={`Filter ${title}`}
-            onChange={(event) => { setSearch(event.target.value); setSelectedRow(null) }}
-          />
-        </label>
-        <div className="report-filter-controls">
+      <FilterToolbar
+        className="report-toolbar"
+        query={search}
+        onQueryChange={value => { setSearch(value); setSelectedRow(null) }}
+        placeholder={`Filter ${title}`}
+        filters={<ToolbarDisclosure label={searchCol === '__all__' ? 'Filters' : 'Filters (1)'}>
+          <label>Search column
+
           <select
             aria-label={`Search column for ${title}`}
             className="fw-table-col-select"
@@ -148,7 +145,7 @@ export function SdwanDataTable({
             {visibleColumns.map((col) => (
               <option key={col.key} value={col.key}>{col.label}</option>
             ))}
-          </select>
+          </select></label>
           <button
             type="button"
             className="filter-clear"
@@ -157,28 +154,17 @@ export function SdwanDataTable({
           >
             Clear filters
           </button>
-        </div>
-        <div className="fw-table-toolbar-right">
-          <button
-            type="button"
-            className={`secondary-button button-compact fw-wrap-toggle${wrapRows ? ' active' : ''}`}
-            aria-pressed={wrapRows}
-            onClick={() => setWrapRows((current) => !current)}
-            title="Toggle multi-line wrapping for long cell values"
-          >
-            Wrap
-          </button>
+        </ToolbarDisclosure>}
+        actions={<>
           <button
             type="button"
             className="secondary-button button-compact fw-csv-btn"
             onClick={() => downloadCsvRows(visibleColumns.map((c) => c.key), filtered, csvFilename)}
             title="Export filtered rows to CSV"
           >
-            ⬇ CSV
+            CSV
           </button>
-          <details className="report-column-selector">
-            <summary>Columns ({visibleColumns.length})</summary>
-            <div>
+          <ToolbarDisclosure label={`Columns (${visibleColumns.length})`} align="end">
               {columns.map((col, index) => (
                 <label key={col.key}>
                   <input
@@ -199,16 +185,15 @@ export function SdwanDataTable({
               >
                 Reset columns
               </button>
-            </div>
-          </details>
-        </div>
-      </div>
+          </ToolbarDisclosure>
+        </>}
+      />
       <DataTable
         rows={filtered}
         columns={tableColumns}
         rowKey={(row, idx) => `${row.id ?? row.seq ?? row.name ?? idx}-${idx}`}
-        rowHeight={wrapRows ? 64 : 38}
-        wrapRows={wrapRows}
+        rowHeight={30}
+        wrapRows
         resizable
         selectedRow={selectedRow}
         onRowClick={setSelectedRow}
