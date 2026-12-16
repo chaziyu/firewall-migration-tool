@@ -18,7 +18,7 @@ import sys
 from time import perf_counter
 
 # Always import the checkout being tested, not the runner's own checkout.
-ROOT = Path.cwd()
+ROOT = Path.cwd().resolve()
 sys.path[:0] = [str(ROOT / "src"), str(ROOT)]
 
 import fwmigrate
@@ -234,14 +234,35 @@ def main():
     parser.add_argument("--repeat", type=int, default=10)
     parser.add_argument("--warmup", type=int, default=1)
     parser.add_argument("--legacy", action="store_true")
-    parser.add_argument("--scenario", choices=("lifecycle", "pressure", "server"), default="lifecycle")
+    parser.add_argument("--scenario", choices=("preflight", "lifecycle", "pressure", "server"), default="lifecycle")
     parser.add_argument("--output", type=Path, required=True)
     args = parser.parse_args()
     module = Path(fwmigrate.__file__).resolve()
-    if not module.is_relative_to(ROOT / "src"):
-        raise RuntimeError("Wrong checkout imported")
-    result = (pressure() if args.scenario == "pressure" else server() if args.scenario == "server"
-              else lifecycle(args.vendor, args.size, args.repeat, args.warmup, args.legacy))
+    helper = Path(sys.modules[build_source.__module__].__file__).resolve()
+    expected_src = (ROOT / "src").resolve()
+    expected_scripts = (ROOT / "scripts").resolve()
+    print(f"Checkout: {ROOT}", flush=True)
+    print(f"Backend import: {module}", flush=True)
+    print(f"Benchmark helper import: {helper}", flush=True)
+    if not module.is_relative_to(expected_src) or not helper.is_relative_to(expected_scripts):
+        raise RuntimeError(
+            f"Wrong checkout imported: expected {expected_src} and {expected_scripts}; "
+            f"got {module} and {helper}"
+        )
+    if args.scenario == "preflight":
+        source, _ = build_source("fortigate", "small")
+        app = make_app()
+        client = app.test_client()
+        preview = require_ok(upload(client, "fortigate", source), "preflight upload")
+        rows = require_ok(section_call(client, preview, "fortigate", "addresses"), "preflight section")
+        result = {"scenario": "preflight", "checkout": str(ROOT),
+                  "backend_origin": str(module), "helper_origin": str(helper),
+                  "address_rows": len(rows["rows"])}
+        if not rows["rows"]:
+            raise RuntimeError("Preflight returned no address rows")
+    else:
+        result = (pressure() if args.scenario == "pressure" else server() if args.scenario == "server"
+                  else lifecycle(args.vendor, args.size, args.repeat, args.warmup, args.legacy))
     result["native_mode"] = os.environ.get("FWMIGRATE_NATIVE_MODE")
     args.output.write_text(json.dumps(result, indent=2, default=str), encoding="utf-8")
     print("Completed", args.scenario, args.vendor, args.size)
