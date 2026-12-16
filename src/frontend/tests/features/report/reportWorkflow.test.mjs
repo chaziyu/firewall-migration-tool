@@ -84,6 +84,80 @@ test('Overview starts one idle prefetch and reuses it when the section is select
   assert.equal(requests.length, 1)
 })
 
+test('failed speculative request retries as foreground without exposing a speculative error', async () => {
+  const harness = createHookHarness()
+  const requests = []
+  const { SourceReport } = loadSourceReport(harness.hooks, { overrides: {
+    '../source/sourceApi': {
+      fetchSecurityAudit: async () => null,
+      fetchPreviewSection: (_vendor, _source, section, options) =>
+        new Promise((resolve, reject) => requests.push({ section, prefetch: options?.prefetch, resolve, reject })),
+    },
+    '../../components/common/LoadingState': { LoadingState: 'LoadingState' },
+  } })
+  const data = {
+    vendor: 'palo_alto', source_evidence: { source_name: 'report.xml' },
+    deferred_sections: { addresses: 1, policies: 1 },
+    sections: { addresses: [], policies: [] },
+  }
+  function render(activeSection) {
+    harness.resetCursor()
+    const tree = nodes(SourceReport({ data, activeSection, exportStatus: '' }))
+    harness.flushEffects()
+    return tree
+  }
+  render('Overview')
+  await new Promise(resolve => setTimeout(resolve, 550))
+  assert.deepEqual(requests.map(({ section, prefetch }) => [section, prefetch]), [['addresses', true]])
+  render('Objects')
+  assert.equal(requests.length, 1)
+  requests[0].reject(new Error('Speculative request skipped'))
+  await Promise.resolve()
+  await Promise.resolve()
+  render('Objects')
+  assert.deepEqual(requests.map(({ section, prefetch }) => [section, prefetch]), [['addresses', true], ['addresses', false]])
+  requests[1].resolve({ rows: [{ name: 'host' }] })
+  await Promise.resolve()
+  await Promise.resolve()
+  assert.equal(render('Objects').find(node => node.type?.name === 'SourceRowsTable').props.rows[0].name, 'host')
+})
+
+test('overview prefetch waits for the preceding request before starting the next one', async () => {
+  const harness = createHookHarness()
+  const requests = []
+  const { SourceReport } = loadSourceReport(harness.hooks, { overrides: {
+    '../source/sourceApi': {
+      fetchSecurityAudit: async () => null,
+      fetchPreviewSection: (_vendor, _source, section, options) =>
+        new Promise(resolve => requests.push({ section, prefetch: options?.prefetch, resolve })),
+    },
+  } })
+  const data = {
+    vendor: 'palo_alto', source_evidence: { source_name: 'report.xml' },
+    deferred_sections: { addresses: 1, policies: 1 },
+    sections: { addresses: [], policies: [] },
+  }
+  function render() {
+    harness.resetCursor()
+    nodes(SourceReport({ data, activeSection: 'Overview', exportStatus: '' }))
+    harness.flushEffects()
+  }
+  render()
+  await new Promise(resolve => setTimeout(resolve, 550))
+  assert.deepEqual(requests.map(item => item.section), ['addresses'])
+  render()
+  await new Promise(resolve => setTimeout(resolve, 550))
+  assert.equal(requests.length, 1)
+  requests[0].resolve({ rows: [{ name: 'host' }] })
+  await Promise.resolve()
+  await Promise.resolve()
+  render()
+  await new Promise(resolve => setTimeout(resolve, 550))
+  assert.deepEqual(requests.map(item => item.section), ['addresses', 'policies'])
+  assert.ok(requests.every(item => item.prefetch === true))
+  requests[1].resolve({ rows: [{ name: 'rule' }] })
+})
+
 test('small loaded sections remain cached beyond the old five-section cap', async () => {
   const harness = createHookHarness()
   const requests = []
