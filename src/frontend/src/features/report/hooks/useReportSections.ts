@@ -27,6 +27,41 @@ const PREFETCH_QUEUE = ['addresses', 'policies', 'address_groups']
 
 // Estimate parsed JSON ownership once, without allocating a serialized copy.
 // This is an approximate cache budget, not a JavaScript heap limit.
+function scheduleIdlePrefetch(start: () => void): () => void {
+  let timer: ReturnType<typeof setTimeout> | undefined
+  let idle: number | undefined
+  let stopped = false
+  const browser = typeof window !== 'undefined' ? window : undefined
+  const page = typeof document !== 'undefined' ? document : undefined
+  const activity = ['pointerdown', 'keydown', 'wheel', 'touchstart', 'visibilitychange'] as const
+  const cancelPending = () => {
+    clearTimeout(timer)
+    if (idle !== undefined) browser?.cancelIdleCallback?.(idle)
+    idle = undefined
+  }
+  const cleanup = () => {
+    stopped = true
+    cancelPending()
+    for (const event of activity) page?.removeEventListener(event, schedule)
+  }
+  const run = () => {
+    if (stopped || page?.hidden) return
+    cleanup()
+    start()
+  }
+  function schedule() {
+    cancelPending()
+    if (stopped || page?.hidden) return
+    timer = setTimeout(() => {
+      if (browser?.requestIdleCallback) idle = browser.requestIdleCallback(run)
+      else run()
+    }, PREFETCH_DELAY_MS)
+  }
+  for (const event of activity) page?.addEventListener(event, schedule, { passive: true })
+  schedule()
+  return cleanup
+}
+
 export function estimateSectionBytes(rows: Finding[]): number {
   const pending: unknown[] = [rows]
   let bytes = 0
@@ -254,7 +289,7 @@ export function useDeferredSectionLoader(params: {
       sectionRequests.current.set(key, controller)
       if (priority) prioritySection.current = key
       else prefetchedSections.current.add(key)
-      void fetchPreviewSection(vendor, evidence, key, { signal: controller.signal }).then(
+      void fetchPreviewSection(vendor, evidence, key, { signal: controller.signal, prefetch: !priority }).then(
         ({ rows }) => {
           if (controller.signal.aborted) return
           const size = estimateSectionBytes(rows)
@@ -284,7 +319,9 @@ export function useDeferredSectionLoader(params: {
           })
         },
         (error: unknown) => {
-          if (controller.signal.aborted || (!priority && activeKey.current !== key)) return
+          // A skipped or failed speculative request must not become a foreground error.
+          // The next render can issue a normal request if the user opened that section.
+          if (controller.signal.aborted || !priority) return
           setSectionState((current) => current.sourceIdentity === sourceIdentity && current.vendor === vendor
             ? { ...current, results: { ...current.results, [key]: error instanceof Error ? error.message : 'Could not load report rows' } }
             : current)
@@ -309,11 +346,10 @@ export function useDeferredSectionLoader(params: {
       && deferred[item] > 0 && deferred[item] <= PREFETCH_ROW_LIMIT
       && sectionResults[item] === undefined && !prefetchedSections.current.has(item))
     if (!key) return
-    // Effects run after commit; the delay gives the initial overview an opportunity to paint.
-    const timer = setTimeout(() => {
+    // After the committed overview, wait for a quiet period and an idle browser slot.
+    return scheduleIdlePrefetch(() => {
       if (!sectionRequests.current.size) start(key, false)
-    }, PREFETCH_DELAY_MS)
-    return () => clearTimeout(timer)
+    })
   }, [activeObjectSection, activeSection, overviewTab, sourceIdentity, data.vendor, data.analysis_cached, deferred, sectionResults, sectionCacheBytes, setSectionState, requestRevision])
 
   useEffect(() => {
