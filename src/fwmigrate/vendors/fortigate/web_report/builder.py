@@ -15,7 +15,7 @@ from ..model.source import FGConfig
 from ..validation.index import ValidationIssueIndex
 from ..validation.models import ValidationResult
 from .network import build_network_sections
-from .objects import build_object_sections
+from .objects import build_address_group_rows, build_object_sections, build_service_rows
 from .policies import build_firewall_policy_rows, build_policy_sections, build_proxy_policy_rows
 from .sections import _address_rows, _interface_topology_rows
 from .shared import _source_evidence
@@ -58,6 +58,10 @@ def build_web_report(
                 fortigate_address_references(config, derived.references),
             )
         }
+    if detail_section == "address_groups":
+        return {"rows": build_address_group_rows(config, derived, issue_index)}
+    if detail_section == "services":
+        return {"rows": build_service_rows(derived, issue_index)}
     if detail_section == "policies":
         return {"rows": build_firewall_policy_rows(config, derived, issue_index)}
     if detail_section == "proxy_policies":
@@ -118,12 +122,14 @@ def build_web_report(
         {
             row["vdom"]
             for key, rows in combined_sections.items()
-            if key not in {"addresses", "policies"} and isinstance(rows, list)
+            if key not in {"addresses", "address_groups", "services", "policies"} and isinstance(rows, list)
             for row in rows
             if isinstance(row, dict) and row.get("vdom")
         }
         | {item.vdom for item in config.addresses if item.vdom}
         | {item.vdom for item in config.policies if item.vdom}
+        | {item.vdom for item in config.address_groups if item.vdom}
+        | {item.vdom for item in derived.services.services if item.vdom}
         | {item.vdom for key in (*DEFERRED_SYSTEM_SECTIONS, "proxy_policies")
            for item in getattr(config, key) if getattr(item, "vdom", None)}
     )
