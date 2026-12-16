@@ -309,15 +309,15 @@ export function haOverviewInfo(data: ReportRow): HaOverviewInfo | null {
   if (vendor === 'fortigate') {
     const ha = asRows(sections.ha_config)[0]
     const mode = ha ? firstStringFromRecord(ha, 'mode') : null
-    const enabled = Boolean(ha && mode && mode.toLowerCase() !== 'standalone')
+    const enabled = Boolean(ha && mode && ['a-p', 'a-a', 'active-passive', 'active-active'].includes(mode.toLowerCase()))
     if (!enabled || !ha) {
       return {
         enabled: false,
-        title: 'Standalone Mode',
-        subtitle: 'High Availability is not enabled in this FortiOS configuration.',
-        badgeText: 'Not Enabled',
+        title: mode?.toLowerCase() === 'standalone' ? 'Standalone' : 'Not reported',
+        subtitle: mode?.toLowerCase() === 'standalone' ? 'High Availability is disabled in the configuration.' : 'HA mode is not confirmed by the available configuration.',
+        badgeText: mode?.toLowerCase() === 'standalone' ? 'Not Enabled' : 'Unknown',
         badgeVariant: 'muted',
-        items: [],
+        items: [{ label: 'Mode', value: mode?.toLowerCase() === 'standalone' ? 'Standalone' : null }],
       }
     }
     const groupName = firstStringFromRecord(ha, 'group_name') ?? '—'
@@ -347,19 +347,19 @@ export function haOverviewInfo(data: ReportRow): HaOverviewInfo | null {
     if (!enabled || !ha) {
       return {
         enabled: false,
-        title: 'Standalone Mode',
-        subtitle: 'High Availability is not enabled in this PAN-OS configuration.',
-        badgeText: 'Not Enabled',
+        title: ['no', 'false', 'disable', '0'].includes(enabledFlag) ? 'Standalone' : 'Not reported',
+        subtitle: ['no', 'false', 'disable', '0'].includes(enabledFlag) ? 'High Availability is disabled in the configuration.' : 'HA enablement is not confirmed by the available configuration.',
+        badgeText: ['no', 'false', 'disable', '0'].includes(enabledFlag) ? 'Not Enabled' : 'Unknown',
         badgeVariant: 'muted',
-        items: [],
+        items: [{ label: 'Mode', value: ['no', 'false', 'disable', '0'].includes(enabledFlag) ? 'Standalone' : null }],
       }
     }
     const groupObj = asRecord(ha.group)
     const groupModeObj = asRecord(groupObj.mode)
     const topModeObj = asRecord(ha.mode)
     const modeObj = Object.keys(groupModeObj).length ? groupModeObj : topModeObj
-    const modeKey = Object.keys(modeObj)[0] ?? 'active-passive'
-    const modeLabel = modeKey === 'active-active' ? 'Active-Active' : 'Active-Passive'
+    const modeKey = Object.keys(modeObj)[0] ?? ''
+    const modeLabel = modeKey === 'active-active' ? 'Active-Active' : modeKey === 'active-passive' ? 'Active-Passive' : null
     const groupId = firstStringFromRecord(groupObj, 'group-id', 'group_id') ?? '—'
     const peerIp = firstStringFromRecord(groupObj, 'peer-ip', 'peer_ip') ?? '—'
     const ifaceObj = asRecord(ha.interface)
@@ -369,7 +369,7 @@ export function haOverviewInfo(data: ReportRow): HaOverviewInfo | null {
     const ha2Obj = asRecord(ifaceObj.ha2)
     const ha2Ip = firstStringFromRecord(ha2Obj, 'ip-address', 'ip_address')
     const items: SystemOverviewItem[] = [
-      { label: 'Local State', value: modeKey === 'active-active' ? 'Active-Primary' : 'Active' },
+      { label: 'Mode', value: modeLabel },
       { label: 'Peer IP', value: peerIp },
       { label: 'HA1 Interface', value: ha1Port },
       { label: 'HA1 IP', value: ha1Ip },
@@ -379,7 +379,7 @@ export function haOverviewInfo(data: ReportRow): HaOverviewInfo | null {
     }
     return {
       enabled: true,
-      title: `${modeLabel} Cluster`,
+      title: modeLabel ? `${modeLabel} Cluster` : 'HA Cluster',
       subtitle: `Group ID: ${groupId}`,
       badgeText: 'HA Enabled',
       badgeVariant: modeKey === 'active-active' ? 'info' : 'allow',

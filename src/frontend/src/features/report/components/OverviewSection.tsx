@@ -231,20 +231,19 @@ export function OverviewSection({
           <section className="fw-overview-panel" aria-labelledby="ha-overview-title">
             <div className="fw-overview-panel-head fw-overview-inline-heading">
               <h3 className="fw-overview-panel-title" id="ha-overview-title">High Availability</h3>
-              <span className={`fw-badge fw-badge-${haInfo.badgeVariant}`}>{haInfo.badgeText}</span>
+              {haInfo.enabled && <span className={`fw-badge fw-badge-${haInfo.badgeVariant}`}>{haInfo.badgeText}</span>}
             </div>
-            {haInfo.enabled ? (
               <KeyValueGrid bordered horizontal className="fw-overview-properties" items={[
-                ...(!haInfo.items.some(item => item.label === 'Mode') ? [{ label: 'Cluster', value: haInfo.title }] : []),
-                ...(!haInfo.items.some(item => item.label === 'Group Name' || item.label === 'Group ID') && haInfo.subtitle
+                ...(haInfo.enabled && !haInfo.items.some(item => item.label === 'Mode') ? [{ label: 'Cluster', value: haInfo.title }] : []),
+                ...(haInfo.enabled && !haInfo.items.some(item => item.label === 'Group Name' || item.label === 'Group ID') && haInfo.subtitle
                   ? [{ label: 'Group', value: haInfo.subtitle.replace(/^Group(?: ID)?:\s*/, '') }] : []),
                 ...haInfo.items.map(item => ({
                   label: item.label,
-                  value: item.value ?? '—',
+                  value: item.value ?? 'Not reported',
                   mono: /(?:\bIP\b|Heartbeat Interfaces|HA1 Interface)/i.test(item.label),
                 })),
               ]} />
-            ) : <p className="fw-overview-detail">{haInfo.title}</p>}
+
           </section>
         )}
 

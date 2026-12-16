@@ -1200,3 +1200,31 @@ test('FortiGate supplemental configurations have one functional owner with origi
   assert.equal(fieldLabel('fctems'), 'FortiClient EMS')
   assert.equal(fieldLabel('dhcp6_servers'), 'DHCPv6 Servers')
 })
+
+
+test('HA overview distinguishes confirmed standalone from unreported configuration', async () => {
+  const { SourceReport } = await vite.load('/src/features/report/SourceReport.tsx')
+  for (const [vendor, sections, expected] of [
+    ['fortigate', { ha_config: [{ mode: 'standalone' }] }, 'Standalone'],
+    ['palo_alto', { ha_configs: [{ enabled: 'no' }] }, 'Standalone'],
+    ['fortigate', {}, 'Not reported'],
+    ['palo_alto', { ha_configs: [{}] }, 'Not reported'],
+  ]) {
+    const data = { vendor, sections, summary: {} }
+    const info = haOverviewInfo(data)
+    assert.equal(info.enabled, false)
+    assert.equal(info.items[0].value ?? 'Not reported', expected)
+    const html = renderToStaticMarkup(createElement(SourceReport, {
+      data, excelProfile: 'fast', onExcelProfileChange() {}, exporting: false, exportStatus: '', onExport() {},
+    }))
+    const panel = html.match(/<section[^>]*aria-labelledby="ha-overview-title"[\s\S]*?<\/section>/)?.[0]
+    assert.ok(panel)
+    assert.ok(panel.includes('fw-overview-properties'))
+    assert.ok(panel.includes(expected))
+    assert.ok(!panel.includes('Not Enabled'))
+  }
+  const enabled = haOverviewInfo({ vendor: 'palo_alto', sections: { ha_configs: [{ enabled: 'yes' }] } })
+  assert.equal(enabled.enabled, true)
+  assert.equal(enabled.items.find(item => item.label === 'Mode').value, null)
+  assert.ok(!enabled.items.some(item => item.label === 'Local State'))
+})
