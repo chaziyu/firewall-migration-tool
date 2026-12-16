@@ -66,11 +66,18 @@
   --font-size-body: 14px;
   --font-size-title: clamp(18px, 1.8vw, 22px);
   --content-width: 100%;
-  --page-gutter: clamp(14px, 2vw, 24px);
+  --page-gutter: 12px;
   --panel-padding: clamp(14px, 1.5vw, 18px);
-  --panel-gap: 14px;
+  --panel-gap: 16px;
+  --workspace-header-height: 44px;
+  --sidebar-collapsed-width: 52px;
+  --subsection-height: 34px;
+  --category-height: 28px;
+  --table-row-height: 30px;
+  --table-header-height: 32px;
+  --section-heading-size: 14px;
 
-  --radius-sm: 7px;
+  --radius-sm: 6px;
   --radius-md: 10px;
   --radius-lg: 14px;
   --sidebar-width: 248px;

@@ -48,3 +48,18 @@ npm test
 npm run lint
 npm run build
 ```
+
+## 5. Compact Enterprise Workspace (target specification)
+
+One shared shell; two base layouts: Explorer and Flat Content. Use PatternFly for enterprise navigation/toolbars/drawers, Material Design 3 for semantic colours, typography and states, Carbon for dense structured data, and Google Modern Web Guidance for native HTML/CSS and responsive implementation. WCAG 2.2 AA remains an acceptance constraint. No additional UI library.
+
+- Borderless 44px workspace header, 248/52px sidebar, 34px navigation items, 12px page gutter, 4/8/12/16px spacing. Keep shell vertical divider.
+- Scrollable subsection 34px and optional category 28px, no wrapping; keep selected items visible and preserve semantic tabs versus filter buttons.
+- Toolbar: Search, Filters (scope and search field), Columns, CSV where applicable. 30px controls, 36px nominal toolbar. Preserve existing feature actions, state and export semantics.
+- Shared tables: minimum 30px rows; ordinary text limited to two lines (~42px), 13px body, 12px header and mono, sticky minimum 32px header, 3px 8px cells. Target fixed wrap without user toggle; validate virtual measurement before rollout. Preserve full-value access.
+- Flat content: vertical sections, 14px/600 headings, 16px section gaps, no default card borders/shadows. Adaptive property (180px min) and form grids (220px min); metrics 22px. Keep specialist split views for actual comparison or linked selection.
+- All dimensions nominal desktop CSS pixels; permit zoom/reflow and accessible target sizes. Keep browser/WebView2 parity.
+
+References: [PatternFly](https://www.patternfly.org/), [Material 3](https://m3.material.io/), [Carbon](https://carbondesignsystem.com/), [Modern Web Guidance](https://developer.chrome.com/docs/modern-web-guidance/), [WCAG 2.2](https://www.w3.org/TR/WCAG22/).
+
+Implementation status: staged rollout; specifications above are targets, not a claim that all existing feature views have migrated. Compare against baseline, run npm test/lint/build, then verify actual browser and WebView2, keyboard/zoom, themes and large tables before merging.
