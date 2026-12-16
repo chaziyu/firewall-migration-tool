@@ -1,5 +1,5 @@
 {
-  "updated_at": "2026-12-15",
+  "updated_at": "2026-12-16",
   "branches": {
     "8.0": {
       "release_date": "2026-04-21",
@@ -22,6 +22,10 @@
         "eos": {
           "source": "https://endoflife.date/api/v1/products/fortios/",
           "verification_status": "source_snapshot"
+        },
+        "latest": {
+          "verification_status": "unverified",
+          "note": "Existing snapshot value retained; current branch lifecycle API provides no latest release."
         }
       }
     },
@@ -46,6 +50,10 @@
         "eos": {
           "source": "https://endoflife.date/api/v1/products/fortios/",
           "verification_status": "source_snapshot"
+        },
+        "latest": {
+          "verification_status": "unverified",
+          "note": "Existing snapshot value retained; current branch lifecycle API provides no latest release."
         }
       }
     },
@@ -70,6 +78,10 @@
         "eos": {
           "source": "https://endoflife.date/api/v1/products/fortios/",
           "verification_status": "source_snapshot"
+        },
+        "latest": {
+          "verification_status": "unverified",
+          "note": "Existing snapshot value retained; current branch lifecycle API provides no latest release."
         }
       }
     },
@@ -94,6 +106,10 @@
         "eos": {
           "source": "https://endoflife.date/api/v1/products/fortios/",
           "verification_status": "source_snapshot"
+        },
+        "latest": {
+          "verification_status": "unverified",
+          "note": "Existing snapshot value retained; current branch lifecycle API provides no latest release."
         }
       }
     },
@@ -118,6 +134,10 @@
         "eos": {
           "source": "https://endoflife.date/api/v1/products/fortios/",
           "verification_status": "source_snapshot"
+        },
+        "latest": {
+          "verification_status": "unverified",
+          "note": "Existing snapshot value retained; current branch lifecycle API provides no latest release."
         }
       }
     },
@@ -142,6 +162,10 @@
         "eos": {
           "source": "https://endoflife.date/api/v1/products/fortios/",
           "verification_status": "source_snapshot"
+        },
+        "latest": {
+          "verification_status": "unverified",
+          "note": "Existing snapshot value retained; current branch lifecycle API provides no latest release."
         }
       }
     },
@@ -166,6 +190,10 @@
         "eos": {
           "source": "https://endoflife.date/api/v1/products/fortios/",
           "verification_status": "source_snapshot"
+        },
+        "latest": {
+          "verification_status": "unverified",
+          "note": "Existing snapshot value retained; current branch lifecycle API provides no latest release."
         }
       }
     },
@@ -190,6 +218,10 @@
         "eos": {
           "source": "https://endoflife.date/api/v1/products/fortios/",
           "verification_status": "source_snapshot"
+        },
+        "latest": {
+          "verification_status": "unverified",
+          "note": "Existing snapshot value retained; current branch lifecycle API provides no latest release."
         }
       }
     }

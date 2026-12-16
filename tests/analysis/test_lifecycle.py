@@ -14,10 +14,12 @@ from fwmigrate.source_reporting import lifecycle
 
 
 @pytest.fixture(autouse=True)
-def _reset_cache():
+def _reset_cache(monkeypatch):
+    monkeypatch.setattr(lifecycle_eval, "_persistent_cache_path", None)
     lifecycle_eval.clear_lifecycle_cache()
     yield
     lifecycle_eval.clear_lifecycle_cache()
+    lifecycle_eval.configure_persistent_lifecycle_cache(None)
 
 
 def test_fortigate_model_normalization_and_serial_derivation():
@@ -439,3 +441,25 @@ def test_paloalto_single_flight_refresh(monkeypatch):
         release.set()
         assert all(f.result(timeout=2) == data for f in futures)
     assert calls[0] == 1
+
+
+def test_panos_final_branch_keeps_standard_support():
+    result = lifecycle_eval.evaluate_paloalto_lifecycle("10.2.7", model_raw="PA-220", allow_online=False, today=date(2024, 1, 1))
+    assert result["software_status"] == "standard_support"
+
+
+def test_panos_secondary_feed_can_correct_unverified_version():
+    merged = lifecycle_eval._merge_pa_branches({"11.1": {"latest": "11.1.99"}}, {"11.1": {"latest": "11.1.16-h9", "latest_date": "2026-12-10"}})
+    assert merged["11.1"]["latest"] == "11.1.16-h9"
+
+
+def test_cache_rejects_cross_branch_version():
+    assert not lifecycle_eval._valid_cached_source_data("rss", {"7.4": "7.6.1"})
+    assert not lifecycle_eval._valid_cached_source_data(lifecycle_eval._PA_LIVE_SOURCE, {"11.1": {"latest": "11.2.1"}})
+
+
+def test_asa_unknown_support_and_interim_comparison(monkeypatch):
+    monkeypatch.setattr(lifecycle_eval, "_load_asa_catalog", lambda: {"branches": {"9.24": {"latest": "9.24(1)10"}}})
+    result = lifecycle_eval.evaluate_cisco_asa_lifecycle("9.24(1)2")
+    assert result["branch_status"] == "unknown"
+    assert result["patch_status"] == "update_available"

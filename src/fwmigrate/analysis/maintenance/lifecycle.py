@@ -35,7 +35,7 @@ _HTTP_TIMEOUT_SECONDS = 3.0
 _LIVE_CACHE_TTL_SECONDS = 86400
 _EOS_SOON_DAYS = 180
 _USER_AGENT = "FirewallMigrationTool"
-_CACHE_SCHEMA_VERSION = 1
+_CACHE_SCHEMA_VERSION = 2
 _MAX_PERSISTENT_CACHE_BYTES = 256 * 1024
 _persistent_cache_path: Path | None = None
 
@@ -74,6 +74,7 @@ class _SourceCacheState:
 _PA_LIVE_SOURCE = "panos_endoflife"
 
 _live_lock = Lock()
+_persist_lock = Lock()
 _live_cache = {
     "endoflife": _SourceCacheState(),
     "rss": _SourceCacheState(),
@@ -103,7 +104,8 @@ def configure_persistent_lifecycle_cache(storage_dir: str | Path | None) -> None
     if _persistent_cache_path is None:
         return
     try:
-        raw = _persistent_cache_path.read_bytes()
+        with _persistent_cache_path.open("rb") as stream:
+            raw = stream.read(_MAX_PERSISTENT_CACHE_BYTES + 1)
         if len(raw) > _MAX_PERSISTENT_CACHE_BYTES:
             return
         payload = json_loads(raw.decode("utf-8"))
@@ -123,7 +125,9 @@ def configure_persistent_lifecycle_cache(storage_dir: str | Path | None) -> None
             stamp = datetime.fromisoformat(record["last_success_at"])
             if stamp.tzinfo is None:
                 continue
-            age = max(0.0, (datetime.now(timezone.utc) - stamp.astimezone(timezone.utc)).total_seconds())
+            age = (datetime.now(timezone.utc) - stamp.astimezone(timezone.utc)).total_seconds()
+            if age < 0:
+                continue
             staged[name] = (data, stamp.astimezone(timezone.utc).isoformat(), age)
         with _live_lock:
             for name, (data, stamp, age) in staged.items():
@@ -139,7 +143,7 @@ def _valid_cached_source_data(name: str, data: Any) -> bool:
     if not isinstance(data, dict) or not data:
         return False
     if name == "rss":
-        return all(_BRANCH_RE.fullmatch(str(k)) and _parse_version_tuple(v) is not None for k, v in data.items())
+        return all(_BRANCH_RE.fullmatch(str(k)) and isinstance(v, str) and _VERSION_RE.fullmatch(v) and v.rsplit(".", 1)[0] == k for k, v in data.items())
     for branch, fields in data.items():
         if not _BRANCH_RE.fullmatch(str(branch)) or not isinstance(fields, dict):
             return False
@@ -148,8 +152,10 @@ def _valid_cached_source_data(name: str, data: Any) -> bool:
             if value is not None and _valid_iso_date(value) != value:
                 return False
         version_parser = _parse_panos_version_tuple if name == _PA_LIVE_SOURCE else _parse_version_tuple
-        if fields.get("latest") is not None and version_parser(fields["latest"]) is None:
-            return False
+        if fields.get("latest") is not None:
+            parsed = version_parser(fields["latest"])
+            if parsed is None or ".".join(map(str, parsed[:2])) != branch:
+                return False
         if name == _PA_LIVE_SOURCE and fields.get("latest_date") is not None:
             if _valid_iso_date(fields["latest_date"]) != fields["latest_date"]:
                 return False
@@ -157,6 +163,11 @@ def _valid_cached_source_data(name: str, data: Any) -> bool:
 
 
 def _persist_live_cache() -> None:
+    with _persist_lock:
+        _write_live_cache()
+
+
+def _write_live_cache() -> None:
     path = _persistent_cache_path
     if path is None:
         return
@@ -650,12 +661,12 @@ def evaluate_fortigate_lifecycle(
     latest_in_branch = branch_meta.get("latest") if branch_meta else None
     global_latest = max((meta.get("latest") for meta in branches.values() if meta.get("latest")), key=lambda x: _parse_version_tuple(x) or (), default=None)
     compat = (model_entry or {}).get("firmware_compatibility", {})
-    latest_compatible = latest_in_branch if compat.get(fw_branch) is True else None
+    latest_compatible = None  # Branch compatibility alone does not establish patch compatibility.
 
     eoes_date = _parse_iso_date(eoes_str)
     branch_eos_date = _parse_iso_date(branch_eos_str)
 
-    if not branch_meta:
+    if not branch_meta or (branch_eos_date is None and eoes_date is None):
         branch_status = "unknown"
     elif branch_eos_date is not None and branch_eos_date < ref_today:
         branch_status = "eos"
@@ -904,8 +915,7 @@ def _merge_pa_branches(
             live_latest = meta.get("latest")
             if live_latest:
                 live_t = _parse_panos_version_tuple(live_latest)
-                cur_t = _parse_panos_version_tuple(entry.get("latest"))
-                if live_t is not None and (cur_t is None or live_t >= cur_t):
+                if live_t is not None and ".".join(map(str, live_t[:2])) == branch and entry.get("field_verification", {}).get("latest") != "verified":
                     entry["latest"] = live_latest
                     # Keep release/version pairs together; never retain a stale date.
                     entry["latest_date"] = meta.get("latest_date")
@@ -1083,13 +1093,18 @@ def evaluate_paloalto_lifecycle(
     final_supported_os = (model_entry or {}).get("last_supported_os") if model_fields.get("last_supported_os") == "verified" else None
     final_supported_branch = final_supported_os if final_supported_os in branches else None
     hardware_specific_support_status = "not_applicable"
-    if final_supported_branch == panos_branch:
+    if final_supported_branch and final_supported_branch == panos_branch:
         if hardware_eol_date is None:
             hardware_specific_support_status = "unverified"
         elif ref_today <= hardware_eol_date:
-            hardware_specific_support_status = "extended_support"
-            software_status = "extended_support"
-            branch_status = "supported"
+            if branch_eos_date is not None and ref_today <= branch_eos_date:
+                hardware_specific_support_status = "standard_support"
+            elif branch_eos_date is not None:
+                hardware_specific_support_status = "extended_support"
+                software_status = "extended_support"
+                branch_status = "eos_soon" if (hardware_eol_date - ref_today).days <= _EOS_SOON_DAYS else "supported"
+            else:
+                hardware_specific_support_status = "unverified"
         else:
             hardware_specific_support_status = "eos"
             software_status = "eos"
@@ -1254,8 +1269,6 @@ def evaluate_cisco_asa_lifecycle(
             branch_status = "eos_soon"
         else:
             branch_status = "supported"
-    elif isinstance(branch_info, dict):
-        branch_status = "supported"
     else:
         branch_status = "unknown"
 
@@ -1263,7 +1276,7 @@ def evaluate_cisco_asa_lifecycle(
     if parsed_ver and latest_in_branch:
         _, latest_parsed = _parse_asa_version(latest_in_branch)
         if latest_parsed is not None:
-            patch_status = "up_to_date" if parsed_ver[:3] >= latest_parsed[:3] else "update_available"
+            patch_status = "up_to_date" if parsed_ver >= latest_parsed else "update_available"
 
     if branch_status == "eos":
         badge_text = "Branch EOL"

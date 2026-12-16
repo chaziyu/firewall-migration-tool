@@ -1,5 +1,5 @@
 {
-  "updated_at": "2026-11-24",
+  "updated_at": "2026-12-16",
   "branches": {
     "9.22": {
       "release_date": "2024-08-01",
@@ -90,6 +90,25 @@
       "eos": "2016-07-31",
       "latest": "8.4(7)",
       "latest_date": "2016-01-01"
+    },
+    "9.23": {
+      "release_date": null,
+      "eos": "2028-09-30",
+      "latest": null,
+      "latest_date": null,
+      "sources": [
+        "https://www.cisco.com/c/en/us/products/collateral/security/asa-firepower-services/asa-release-9-23-asav-asdm-release-7-23-eol.html",
+        "https://www.cisco.com/c/en/us/td/docs/security/asa/asa923/release/notes/asarn923.html"
+      ]
+    },
+    "9.24": {
+      "release_date": null,
+      "eos": null,
+      "latest": null,
+      "latest_date": null,
+      "sources": [
+        "https://www.cisco.com/c/en/us/td/docs/security/asa/asa924/release/notes/asarn924.html"
+      ]
     }
   }
 }
