@@ -53,14 +53,14 @@ let nextSourceEvidenceId = 1
 
 export function getEvidenceIdentity(evidence: SourceEvidence | null | undefined, digest?: string | null, evidenceId?: string | null): string {
   if (digest && evidenceId) return `${digest}:${evidenceId}`
-  if (digest) return digest
-  if (!evidence || typeof evidence !== 'object') return ''
+  if (digest && evidenceId !== null) return digest
+  if (!evidence || typeof evidence !== 'object') return digest ?? ''
   let id = sourceEvidenceIds.get(evidence)
   if (id === undefined) {
     id = nextSourceEvidenceId++
     sourceEvidenceIds.set(evidence, id)
   }
-  return `source-${id}`
+  return digest ? `${digest}:source-${id}` : `source-${id}`
 }
 
 function rememberReturnedDigest(source: SourceEvidence | null | undefined, result: unknown): void {
