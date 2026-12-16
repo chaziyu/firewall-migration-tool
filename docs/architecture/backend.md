@@ -39,3 +39,18 @@
 
 - Completed phases **S1.1–S1.5.5** (`secret_redaction`, `ip_match`, `lifecycle_data`, native extension ownership/centralized `load_extension()`/canonical manifest, scoped `pyproject.toml` discovery with `namespaces = false`, backend and script `__init__.py` markers, script invocation conventions, and architecture/packaging guards).
 - Phases **S1.6** and **S1.7** (further domain-level contract/utility consolidations and incremental cleanup of the remaining `98` cross-domain relative imports) are **deferred** rather than completed and remain outside this stable architectural baseline.
+
+## Backend Consolidation Standards (Phase A)
+
+See [backend_refactor_baseline.md](backend_refactor_baseline.md) for evidence and audit commands.
+
+- Keep the modular monolith, top-level packages and entry points. Do not add layers for symmetry.
+- Vendor reference layout: model/, extraction/, transform/, relationships/, validation/, export/, web_report/ as needed. Keep cohesive small modules as files; preserve CLI, XML and API ingestion differences.
+- Migration reference layout: pair-specific application/, design/, planning/, rendering/, target/, review/, models.py, options.py, planner.py and validation as needed. Do not create empty packages or force unlike semantics into common code.
+- Use snake_case modules/functions, PascalCase classes, UPPER_CASE constants, canonical vendor IDs (fortigate, palo_alto, cisco_asa, cisco_ftd, juniper_srx, checkpoint), and avoid redundant parent prefixes. Preserve existing public API names until reviewed.
+- Use responsibility prefixes: parse_ syntax; extract_ source state; resolve_ references; derive_ derived state; evaluate_ semantics; validate_ detection only; build_ views; plan_ migration; render_ target syntax; export_ files; collect_ acquisition; fetch_ remote; load_ local.
+- Review physical module LOC above 600 (800 for complex modules), function LOC above 100, estimated cyclomatic complexity above 15 and package depth above 5 relative to fwmigrate/. Declarative schemas, catalogs, grammars and generated code can be exempt with rationale.
+- Split by cohesive responsibility; avoid one-function packages, generic utility dumping grounds, forwarding wrappers and unnecessary abstractions. Share only proven equivalent behavior; preserve directional isolation.
+- Preserve existing layer rules and absolute cross-domain imports. No new circular dependencies or forbidden imports. Existing architecture tests remain authoritative; review static cycle candidates manually.
+- Run advisory Ruff I, N, C90, PLR0912, PLR0915 and B checks and the standard-library-only audit. Do not enable new repository-wide blocking checks before measuring debt.
+- Preserve public contracts, source immutability, ordering/provenance, secret handling, native/Python parity, lazy imports, deferred paths and cache/index ownership. Benchmark comparable workloads before and after behavior-sensitive changes.

@@ -32,6 +32,13 @@
 - **Frontend styling**: Follow `src/frontend/STYLE_GUIDE.md` (design tokens only; no new styles in `App.css`).
 - **Modern Web Guidance**: For HTML, CSS, and client-side behavior in `src/frontend/`, follow [the project skill](.agents/skills/modern-web-guidance/SKILL.md) from [GoogleChrome/modern-web-guidance](https://github.com/GoogleChrome/modern-web-guidance). Search and retrieve relevant guides before implementation. Use generic queries without project or customer data and pass `--telemetry=false`. Check browser and desktop WebView2 compatibility, including fallbacks, while preserving the styling and presentation-only rules above.
 
+## Backend Consolidation
+
+- Follow `docs/architecture/backend.md` for structure, naming and review thresholds.
+- Use `docs/architecture/backend_refactor_baseline.md` and `python -m scripts.audits.audit_backend_structure` before structural changes.
+- Split by responsibility, not length. Preserve vendor semantics, lazy imports, cache ownership and output contracts.
+- Record actual test and benchmark evidence before behavior-sensitive refactoring.
+
 ## Verification
 
 - Prefer DI hooks (e.g., `SOURCE_COLLECTOR_REGISTRY` on Flask `app.config`) over monkeypatching. Only report checks that actually ran:
