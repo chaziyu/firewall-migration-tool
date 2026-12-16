@@ -7,8 +7,11 @@ type RowRange = { startIndex: number; endIndex: number }
 
 function visibleRange(count: number, rowHeight: number, threshold: number, overscan: number, top: number, height: number): RowRange {
   if (count <= threshold) return { startIndex: 0, endIndex: count }
-  const first = Math.min(count, Math.max(0, Math.floor(top / rowHeight)))
-  const last = Math.min(count, Math.max(first, Math.floor((Math.max(0, top) + height) / rowHeight)))
+  // Clamp to the last complete viewport, even if the browser reports an
+  // overscrolled position or a transient offset beyond the current row extent.
+  const boundedTop = Math.min(Math.max(0, top), Math.max(0, count * rowHeight - height))
+  const first = Math.min(count, Math.floor(boundedTop / rowHeight))
+  const last = Math.min(count, Math.max(first, Math.floor((boundedTop + height) / rowHeight)))
   return { startIndex: Math.max(0, first - overscan), endIndex: Math.min(count, last + overscan + 1) }
 }
 

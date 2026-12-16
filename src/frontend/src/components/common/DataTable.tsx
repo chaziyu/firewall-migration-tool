@@ -95,7 +95,7 @@ export function DataTable<T>({
     return { effectiveWidths: widths, tableStyle: style, colWidths: resolvedColWidths }
   }, [columns, rawOverrides])
 
-  const { wrapRef, onScroll, startIndex, visibleRows, topSpacerHeight, bottomSpacerHeight } = useVirtualRows(
+  const { wrapRef, onScroll, virtualize, startIndex, visibleRows, topSpacerHeight, bottomSpacerHeight } = useVirtualRows(
     rows,
     ROW_HEIGHT,
     virtualThreshold,
@@ -164,6 +164,7 @@ export function DataTable<T>({
     <div
       ref={wrapRef}
       data-shared-table="true"
+      data-virtualized={virtualize ? "true" : undefined}
       className={[styles.wrap, wrapClassName].filter(Boolean).join(' ')}
       role="region"
       aria-label={ariaLabel}

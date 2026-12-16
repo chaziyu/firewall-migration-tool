@@ -287,3 +287,26 @@ test('DataTable identifies its module-owned table and scroll container', async (
   }))
   assert.equal((html.match(/data-shared-table="true"/g) ?? []).length, 2)
 })
+
+
+test('virtual rows keep a full final viewport and invariant extent during rapid bottom scrolling', () => {
+  const harness = createHookHarness()
+  const { useVirtualRows } = loadCjs('../src/components/common/useVirtualRows.ts', { react: harness.hooks })
+  const rows = Array.from({ length: 2645 }, (_, i) => i)
+  const totalHeight = rows.length * 42
+  const height = 600
+  harness.resetCursor()
+  let range = useVirtualRows(rows, 42, 50, 8, 'bottom')
+  for (const scrollTop of [totalHeight - height - 42, totalHeight - height, totalHeight - height + 32, totalHeight + 100]) {
+    range.onScroll({ currentTarget: { scrollTop, clientHeight: height } })
+    harness.resetCursor()
+    range = useVirtualRows(rows, 42, 50, 8, 'bottom')
+    assert.equal(range.visibleRows.at(-1), rows.length - 1)
+    assert.ok(range.visibleRows.length >= Math.ceil(height / 42))
+    assert.equal(range.topSpacerHeight + range.visibleRows.length * 42 + range.bottomSpacerHeight, totalHeight)
+    assert.equal(range.bottomSpacerHeight, 0)
+  }
+  harness.clearPending()
+  range.onScroll({ currentTarget: { scrollTop: totalHeight + 500, clientHeight: height } })
+  assert.equal(harness.isPending(), false)
+})

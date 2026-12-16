@@ -95,3 +95,6 @@ Use the standard Explorer layout: borderless workspace header, shared primary su
 ### Secondary controls and audit tables
 
 Compact TabBar categories and secondary views use a subtle 1px outline, 6px radius, 26px minimum height, 4px spacing and primary-colored border plus tonal background when selected. Primary subsections retain their underline. Audit tables specify field-based widths (unused objects: 160/280/100/360px), retain keyboard and pointer column resizing, and allow horizontal scrolling. Record identity links and row selection open full-value details through the shared inspector dialog infrastructure. PM Lookup retains its native prose-oriented table with explicit column widths.
+
+### Virtual scroll stability
+Virtualized DataTable regions opt out of browser scroll anchoring and vertical overscroll chaining; native short tables keep normal page scrolling. Spacer rows have no text line height, borders or padding. Range calculation clamps the offset to the last complete viewport, preserving constant logical body height and frame-batched updates. Do not add per-row measurements or smooth-scroll animation. Verify rapid wheel scrolling, scrollbar dragging and repeated bottom-edge scrolling in Browser and WebView2.
