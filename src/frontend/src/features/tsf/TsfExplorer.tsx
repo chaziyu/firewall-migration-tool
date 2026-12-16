@@ -1,4 +1,4 @@
-import { type ReactNode, useCallback, useEffect, useMemo } from 'react'
+import { type ReactNode, useCallback, useEffect, useMemo, useState, useDeferredValue } from 'react'
 import { Button } from '../../components/common/Button'
 import { ErrorBanner } from '../../components/common/ErrorBanner'
 import { TabBar } from '../../components/templates/TabBar'
@@ -14,7 +14,14 @@ import type {
   TsfStatusResponse,
   TsfTreeResponse,
 } from './types'
+import { fetchTsfFileList } from './tsfApi'
 import './TsfExplorer.css'
+
+function TreeIcon({ kind }: { kind: 'folder' | 'open' | 'file' | 'binary' }) {
+  return <svg className="tsf-tree-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+    {kind === 'folder' ? <path d="M3 7V5h7l3 3h8v12H3z" /> : kind === 'open' ? <path d="M3 19V5h7l3 3h8v4M3 19l4-7h15l-4 7z" /> : <><path d="M5 3h9l5 5v13H5zM14 3v6h5" />{kind === 'file' ? <path d="M8 13h8M8 17h6" /> : <path d="m10 13-2 2 2 2m4-4 2 2-2 2" />}</>}
+  </svg>
+}
 
 export function TsfExplorer({
   session,
@@ -64,6 +71,8 @@ export function TsfExplorer({
     jumpRowRef,
     openFile,
     toggleDir,
+    collapseTree,
+    expandLoadedTree,
     runSearch,
     handleJumpToExplorer,
     runInFileSearch,
@@ -71,6 +80,20 @@ export function TsfExplorer({
     clearInFileSearch,
     handleDownload,
   } = useTsfExplorer(session, initialRootTree, initialStatus)
+
+  const [treeQuery, setTreeQuery] = useState('')
+  const deferredTreeQuery = useDeferredValue(treeQuery.trim().toLowerCase())
+  const [filePaths, setFilePaths] = useState<string[] | null>(null)
+  const [filterError, setFilterError] = useState('')
+  const [filterLimit, setFilterLimit] = useState(100)
+  useEffect(() => {
+    if (!deferredTreeQuery || filePaths) return
+    const controller = new AbortController()
+    void fetchTsfFileList(session.sessionId, controller.signal).then(res => { if (!controller.signal.aborted) setFilePaths(res.files) }).catch(() => { if (!controller.signal.aborted) setFilterError('Unable to load archive paths. Clear the filter to browse.') })
+    return () => controller.abort()
+  }, [deferredTreeQuery, filePaths, session.sessionId])
+  const matchingPaths = useMemo(() => (filePaths ?? []).filter(path => path.toLowerCase().includes(deferredTreeQuery)), [filePaths, deferredTreeQuery])
+  const revealFile = useCallback((path: string) => { setTreeQuery(''); handleJumpToExplorer(path) }, [handleJumpToExplorer])
 
   const renderTreeBranch = useCallback(function renderBranch(dirPath: string, depth: number): ReactNode {
     const entry = dirCache[dirPath]
@@ -94,13 +117,16 @@ export function TsfExplorer({
                 type="button"
                 className="tsf-tree-node tsf-tree-dir"
                 style={{ paddingLeft: `${depth * 14 + 8}px` }}
+                title={subDir}
                 aria-expanded={isOpen}
+                onKeyDown={event => { if ((event.key === 'ArrowRight' && !isOpen) || (event.key === 'ArrowLeft' && isOpen)) { event.preventDefault(); toggleDir(subDir) } }}
                 onClick={() => toggleDir(subDir)}
               >
-                <span className="tsf-tree-caret" aria-hidden="true">{isOpen ? '▾' : '▸'}</span>
+                <span className="tsf-tree-caret" aria-hidden="true">{isOpen ? '⌄' : '›'}</span>
+                <TreeIcon kind={isOpen ? 'open' : 'folder'} />
                 <span className="tsf-tree-label">{name}</span>
               </button>
-              {isOpen && renderBranch(subDir, depth + 1)}
+              {isOpen && <div className="tsf-tree-branch" style={{ '--tree-guide-left': `${depth * 14 + 14}px` } as React.CSSProperties}>{renderBranch(subDir, depth + 1)}</div>}
             </div>
           )
         })}
@@ -113,8 +139,10 @@ export function TsfExplorer({
               className={`tsf-tree-node tsf-tree-file${selected ? ' selected' : ''}`}
               style={{ paddingLeft: `${depth * 14 + 22}px` }}
               title={file.rel_path}
-              onClick={() => void openFile(file.rel_path, 0, 0)}
+              aria-current={selected ? 'true' : undefined}
+              onClick={() => handleJumpToExplorer(file.rel_path)}
             >
+              <TreeIcon kind={file.is_text ? 'file' : 'binary'} />
               <span className="tsf-tree-label">{file.name}</span>
               <span className="tsf-tree-size">{file.size_human}</span>
             </button>
@@ -122,7 +150,7 @@ export function TsfExplorer({
         })}
       </>
     )
-  }, [dirCache, dirLoading, expandedDirs, openFile, selectedPath, toggleDir])
+  }, [dirCache, dirLoading, expandedDirs, handleJumpToExplorer, selectedPath, toggleDir])
 
   const totalFiles = status?.total_files ?? session.totalFiles
   const contentReady = status?.content_ready ?? false
@@ -136,13 +164,26 @@ export function TsfExplorer({
       <div className="tsf-pane-header">
         <span>Archive Tree</span>
         <span className="fw-badge fw-badge-muted">{totalFiles.toLocaleString()}</span>
+        <div className="tsf-tree-actions"><button type="button" title="Expand loaded folders" aria-label="Expand loaded folders" onClick={expandLoadedTree}>＋</button><button type="button" title="Collapse all folders" aria-label="Collapse all folders" onClick={collapseTree}>−</button></div>
       </div>
+      <div className="tsf-tree-filter"><input type="search" aria-label="Filter archive files" placeholder="Filter files…" value={treeQuery} onChange={event => { setTreeQuery(event.target.value); setFilterLimit(100); setFilterError('') }} /></div>
       {treeError && <ErrorBanner message={treeError} />}
-      <div className="tsf-tree-scroll">
-        <div className="tsf-tree-inner">{renderTreeBranch('', 0)}</div>
+      <div className="tsf-tree-scroll" onKeyDown={event => {
+        if (!['ArrowUp', 'ArrowDown', 'Home', 'End'].includes(event.key)) return
+        const buttons = Array.from(event.currentTarget.querySelectorAll<HTMLButtonElement>('.tsf-tree-node'))
+        const index = buttons.indexOf(event.target as HTMLButtonElement)
+        if (index < 0) return
+        event.preventDefault()
+        buttons[event.key === 'Home' ? 0 : event.key === 'End' ? buttons.length - 1 : Math.max(0, Math.min(buttons.length - 1, index + (event.key === 'ArrowDown' ? 1 : -1)))]?.focus()
+      }}>
+        <div className="tsf-tree-inner">{deferredTreeQuery ? <>
+          <p className="tsf-tree-empty">{filterError || (filePaths ? `${matchingPaths.length} matching files` : 'Loading archive paths…')}</p>
+          {matchingPaths.slice(0, filterLimit).map(path => <button type="button" key={path} className={`tsf-tree-node tsf-tree-match${selectedPath === path ? ' selected' : ''}`} title={path} onClick={() => revealFile(path)}><TreeIcon kind="file" /><span className="tsf-tree-match-copy"><span className="tsf-tree-label">{path.split('/').pop()}</span><small>{path.split('/').slice(0, -1).join('/') || '/'}</small></span></button>)}
+          {matchingPaths.length > filterLimit && <Button type="button" className="text-button" onClick={() => setFilterLimit(n => n + 100)}>Show more</Button>}
+        </> : renderTreeBranch('', 0)}</div>
       </div>
     </div>
-  ), [onSidebarSlotChange, renderTreeBranch, totalFiles, treeError])
+  ), [onSidebarSlotChange, renderTreeBranch, totalFiles, treeError, treeQuery, deferredTreeQuery, filePaths, matchingPaths, filterLimit, filterError, selectedPath, collapseTree, expandLoadedTree, revealFile])
 
   useEffect(() => {
     if (!onSidebarSlotChange) return
@@ -248,15 +289,7 @@ export function TsfExplorer({
           {status?.content_error && <ErrorBanner message={status.content_error} />}
 
           <div className={onSidebarSlotChange ? 'tsf-viewer-wrap' : 'tsf-split'}>
-            {!onSidebarSlotChange && (
-              <aside className="tsf-tree-pane" aria-label="TSF directory tree">
-                <div className="tsf-pane-header">Archive Tree</div>
-                {treeError && <ErrorBanner message={treeError} />}
-                <div className="tsf-tree-scroll">
-                  <div className="tsf-tree-inner">{renderTreeBranch('', 0)}</div>
-                </div>
-              </aside>
-            )}
+            {!onSidebarSlotChange && archiveTreePanel}
 
             <TsfFileViewer
               viewMode={viewMode}

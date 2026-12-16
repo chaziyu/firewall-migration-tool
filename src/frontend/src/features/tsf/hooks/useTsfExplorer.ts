@@ -333,6 +333,9 @@ export function useTsfExplorer(
     }
   }, [session.sessionId])
 
+  const collapseTree = useCallback(() => setExpandedDirs({}), [])
+  const expandLoadedTree = useCallback(() => setExpandedDirs(Object.fromEntries(Object.keys(dirCache).filter(Boolean).map(path => [path, true]))), [dirCache])
+
   return {
     searchMode,
     setSearchMode,
@@ -370,6 +373,8 @@ export function useTsfExplorer(
     jumpRowRef,
     openFile,
     toggleDir,
+    collapseTree,
+    expandLoadedTree,
     runSearch,
     handleJumpToExplorer,
     runInFileSearch,

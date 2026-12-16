@@ -118,3 +118,5 @@ Group typed report sections by operational purpose, not vendor CLI parent path. 
 Config Diff runs automatically when a valid comparison file is selected or replaced. Keep retry available only after an error; removing the file clears the comparison. Do not require a redundant submit action.
 
 TSF intake uses shared LinearProgress with a normalized 0–1 value, matching visual and accessible percentages, and independently loaded styles. TSF Health Check uses top-aligned responsive chart cards, shared lifecycle styles, and a contained evidence table. Preserve all observed metrics and source links.
+
+TSF archive tree uses compact 28px rows, neutral folder/file icons, hierarchy guides, a full-path filter, bounded visible search matches and loaded-folder expansion. Preserve lazy directory fetching and avoid animating tree geometry.
