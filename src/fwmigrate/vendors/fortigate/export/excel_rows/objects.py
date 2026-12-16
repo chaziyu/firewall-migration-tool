@@ -9,7 +9,7 @@ from typing import TYPE_CHECKING, Any, Iterator, Sequence
 from ...security.extraction import sanitize_source_attributes
 from ...report_values import address_value
 from ...address_semantics import classify_address
-from .....source_reporting.address_presentation import project_address, address_object_id
+from fwmigrate.source_reporting.address_presentation import project_address, address_object_id
 from ...relationships.references import (
     resolve_internet_service_name,
 )

@@ -8,10 +8,10 @@ import json
 from typing import Any, Iterator
 from fwmigrate.sanitization.secret_redaction import sanitize_source_attributes
 
-from ....source_reporting.excel_lifecycle import new_report_workbook, report_workbook, save_report_workbook
-from ....source_reporting.options import ExcelExportProfile
-from ....source_reporting.excel_style import append_report_row, excel_safe_value, finish_report_workbook, write_report_summary
-from ....source_reporting.collection_excel import collection_summary, write_collection_evidence
+from fwmigrate.source_reporting.excel_lifecycle import new_report_workbook, report_workbook, save_report_workbook
+from fwmigrate.source_reporting.options import ExcelExportProfile
+from fwmigrate.source_reporting.excel_style import append_report_row, excel_safe_value, finish_report_workbook, write_report_summary
+from fwmigrate.source_reporting.collection_excel import collection_summary, write_collection_evidence
 from ..fmc.resolution.report_views import build_fmc_resolved_views
 from .excel_schema import SHEET_HEADERS, SHEET_ORDER
 

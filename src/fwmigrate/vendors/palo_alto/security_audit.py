@@ -5,13 +5,13 @@ from __future__ import annotations
 from datetime import datetime, timezone
 from typing import Any
 
-from ...analysis.security.certificates import (
+from fwmigrate.analysis.security.certificates import (
     classify_expiry,
     parse_panos_cert_time,
     parse_pem_certificate,
     summarize_certificates,
 )
-from ...analysis.security.exposure import (
+from fwmigrate.analysis.security.exposure import (
     bare_ip,
     build_exposure_targets,
     clean_interface_name,

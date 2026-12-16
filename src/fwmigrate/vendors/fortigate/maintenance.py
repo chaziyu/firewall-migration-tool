@@ -5,10 +5,10 @@ from __future__ import annotations
 from datetime import date
 from typing import Any
 
-from ...analysis.maintenance.contracts import PM_LEGEND, PMChecklistRow
-from ...analysis.maintenance.lifecycle import evaluate_fortigate_lifecycle
-from ...analysis.maintenance.shared import is_disabled, make_pm_row, summarize_pm_rows
-from ...analysis.security.exposure import clean_interface_name
+from fwmigrate.analysis.maintenance.contracts import PM_LEGEND, PMChecklistRow
+from fwmigrate.analysis.maintenance.lifecycle import evaluate_fortigate_lifecycle
+from fwmigrate.analysis.maintenance.shared import is_disabled, make_pm_row, summarize_pm_rows
+from fwmigrate.analysis.security.exposure import clean_interface_name
 from .derived import DerivedViews
 from .extraction.source_metadata import FortiGateSourceMetadata
 from .model.source import FGConfig

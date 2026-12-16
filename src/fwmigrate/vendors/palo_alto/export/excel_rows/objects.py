@@ -6,7 +6,7 @@ from typing import Any, Iterator
 
 from ...identity import source_identity
 from ...address_semantics import classify_address
-from .....source_reporting.address_presentation import address_object_id, project_address
+from fwmigrate.source_reporting.address_presentation import address_object_id, project_address
 
 from .shared import (
     _PANExcelContext,

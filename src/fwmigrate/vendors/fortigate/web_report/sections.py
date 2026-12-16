@@ -8,7 +8,7 @@ from typing import Any
 
 from ..report_values import address_value
 from ..address_semantics import classify_address
-from ....source_reporting.address_presentation import address_object_id, project_address
+from fwmigrate.source_reporting.address_presentation import address_object_id, project_address
 from ..derived import DerivedViews
 from ..relationships.managed_switch_topology import port_identity
 from ..model.source import FGConfig

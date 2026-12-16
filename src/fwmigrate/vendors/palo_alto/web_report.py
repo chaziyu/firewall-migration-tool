@@ -9,13 +9,13 @@ from typing import Any
 
 from .source_model import PANScope, pan_scope_identity
 from .source_report import PaloAltoSourceResult
-from ...analysis.maintenance.lifecycle import evaluate_paloalto_lifecycle
-from ...source_reporting.lifecycle import build_paloalto_lifecycle_card
+from fwmigrate.analysis.maintenance.lifecycle import evaluate_paloalto_lifecycle
+from fwmigrate.source_reporting.lifecycle import build_paloalto_lifecycle_card
 from .vpn_inspector import build_paloalto_vpn_inspector
 from .relationships.address_interfaces import address_interface_associations
 from .address_semantics import classify_address
-from ...source_reporting.address_presentation import address_object_id, project_address
-from ...source_reporting.object_relationships import palo_alto_address_references, palo_alto_group_references
+from fwmigrate.source_reporting.address_presentation import address_object_id, project_address
+from fwmigrate.source_reporting.object_relationships import palo_alto_address_references, palo_alto_group_references
 from .relationships.topology import pan_topology_object_id
 
 

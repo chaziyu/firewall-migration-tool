@@ -6,8 +6,8 @@ from dataclasses import dataclass
 from time import perf_counter
 from typing import Any
 
-from ...source_reporting.options import ExcelExportProfile
-from ...source_reporting.metrics import SourceReportMetrics
+from fwmigrate.source_reporting.options import ExcelExportProfile
+from fwmigrate.source_reporting.metrics import SourceReportMetrics
 
 from .native import build_derived_views, validate_panos_config
 from .source_builder import build_panos_config

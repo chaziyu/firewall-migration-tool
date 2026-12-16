@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from ...source_reporting.options import ExcelExportProfile
+from fwmigrate.source_reporting.options import ExcelExportProfile
 
 from .source_analysis import FTDSourceResult, extract_cisco_ftd_source as _analyze_ftd_source
 

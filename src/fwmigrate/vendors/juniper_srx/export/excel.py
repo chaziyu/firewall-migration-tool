@@ -7,10 +7,10 @@ from typing import Any
 
 from fwmigrate.extraction.models import ExtractionStatus
 from fwmigrate.sanitization.secret_redaction import sanitize_raw_text
-from ....source_reporting.excel_lifecycle import new_report_workbook, report_workbook, save_report_workbook
-from ....source_reporting.options import ExcelExportProfile
-from ....source_reporting.excel_style import append_report_row, finish_report_workbook, write_report_summary
-from ....source_reporting.collection_excel import collection_summary, write_collection_evidence
+from fwmigrate.source_reporting.excel_lifecycle import new_report_workbook, report_workbook, save_report_workbook
+from fwmigrate.source_reporting.options import ExcelExportProfile
+from fwmigrate.source_reporting.excel_style import append_report_row, finish_report_workbook, write_report_summary
+from fwmigrate.source_reporting.collection_excel import collection_summary, write_collection_evidence
 
 from .excel_schema import SHEET_HEADERS, SHEET_ORDER
 

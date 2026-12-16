@@ -2,7 +2,7 @@
 
 from ipaddress import ip_address, ip_network
 
-from ...analysis.objects.semantics import (
+from fwmigrate.analysis.objects.semantics import (
     AddressKind,
     AddressSemantics,
     DefinitionStatus,

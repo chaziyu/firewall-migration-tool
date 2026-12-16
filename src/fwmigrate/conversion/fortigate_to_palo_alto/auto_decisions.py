@@ -6,7 +6,7 @@ from .decisions import PANDecisionReviewState, PANMigrationDecisionSet
 from .interface_candidates import candidate_evidence
 from .target.suggestions import _compatible, _device
 from .target.candidates import target_vsys_value
-from ...vendors.palo_alto.source_model import pan_scope_identity
+from fwmigrate.vendors.palo_alto.source_model import pan_scope_identity
 
 
 class AutoDecisionStatus(str, Enum):

@@ -5,9 +5,9 @@ from __future__ import annotations
 from datetime import date, timedelta
 from typing import Any
 
-from ...analysis.maintenance.contracts import PM_LEGEND, PMChecklistRow
-from ...analysis.maintenance.lifecycle import evaluate_paloalto_lifecycle
-from ...analysis.maintenance.shared import is_yes, make_pm_row, summarize_pm_rows
+from fwmigrate.analysis.maintenance.contracts import PM_LEGEND, PMChecklistRow
+from fwmigrate.analysis.maintenance.lifecycle import evaluate_paloalto_lifecycle
+from fwmigrate.analysis.maintenance.shared import is_yes, make_pm_row, summarize_pm_rows
 from .model.source import PANOSConfig
 from .security_audit import evaluate_paloalto_posture, find_paloalto_exposure
 from .source_model import PANOSDerivedViews

@@ -6,14 +6,14 @@ from collections import defaultdict
 from datetime import datetime
 from typing import Any
 
-from ...analysis.security.certificates import summarize_certificates
-from ...analysis.security.exposure import (
+from fwmigrate.analysis.security.certificates import summarize_certificates
+from fwmigrate.analysis.security.exposure import (
     bare_ip,
     build_exposure_targets,
     is_public_ip,
 )
 from fwmigrate.analysis.objects.ip_match import weak_crypto_findings
-from ...source_reporting.object_relationships import cisco_asa_address_references
+from fwmigrate.source_reporting.object_relationships import cisco_asa_address_references
 from .derived import ASADerivedViews
 from .model.source import CiscoASAConfig
 

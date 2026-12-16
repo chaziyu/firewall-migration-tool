@@ -73,7 +73,7 @@ def _summary(section, item):
 
 
 def _fg_edges(index, owners):
-    from ..vendors.fortigate.relationships.references import ReferenceKind, resolve_scoped_reference
+    from fwmigrate.vendors.fortigate.relationships.references import ReferenceKind, resolve_scoped_reference
 
     fields = [(field, section, ReferenceKind[field.upper()]) for field, section in FG_FIELDS.items()]
     for owner in owners:

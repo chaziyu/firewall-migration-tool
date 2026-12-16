@@ -28,7 +28,7 @@ def fortigate_owner_id(section, item, index):
 
 def fortigate_group_references(config, index) -> dict[tuple[str | None, str, str], list[dict]]:
     """Project VDOM-aware group edges using FortiGate's existing ReferenceIndex."""
-    from ..vendors.fortigate.relationships.references import ReferenceKind
+    from fwmigrate.vendors.fortigate.relationships.references import ReferenceKind
 
     duplicate_keys = index.duplicate_keys
     output: dict[tuple[str | None, str, str], list[dict]] = {}
@@ -83,7 +83,7 @@ def fortigate_group_references(config, index) -> dict[tuple[str | None, str, str
 
 def fortigate_address_references(config, index, *, evidence=None) -> dict[str, list[dict]]:
     """Project direct policy address references using the existing VDOM index."""
-    from ..vendors.fortigate.relationships.references import ReferenceKind
+    from fwmigrate.vendors.fortigate.relationships.references import ReferenceKind
 
     occurrences: dict[tuple[str | None, str, str], int] = {}
     target_ids: dict[int, str] = {}
@@ -233,13 +233,13 @@ def palo_alto_group_references(config, resolutions) -> dict[tuple[str, str], lis
 
 
 def source_identity_key(item) -> tuple:
-    from ..vendors.palo_alto.identity import source_identity
+    from fwmigrate.vendors.palo_alto.identity import source_identity
 
     return source_identity(item)
 
 
 def pan_scope_key(scope) -> str:
-    from ..vendors.palo_alto.source_model import pan_scope_identity
+    from fwmigrate.vendors.palo_alto.source_model import pan_scope_identity
 
     return pan_scope_identity(scope) if scope else "<unscoped>"
 
@@ -271,7 +271,7 @@ def _asa_target_registry(config) -> dict[int, tuple[str, str]]:
 
 def cisco_asa_group_references(config, index) -> dict[tuple[str | None, str], list[dict]]:
     """Project context-aware Cisco ASA network-group membership edges."""
-    from ..vendors.cisco_asa.relationships.references import ASAReferenceKind, ASAReferenceStatus
+    from fwmigrate.vendors.cisco_asa.relationships.references import ASAReferenceKind, ASAReferenceStatus
 
     targets = _asa_target_registry(config)
     output: dict[tuple[str | None, str], list[dict]] = {}
@@ -315,7 +315,7 @@ def cisco_asa_group_references(config, index) -> dict[tuple[str | None, str], li
 
 def cisco_asa_address_references(config, index) -> dict[str, list[dict]]:
     """Index incoming references onto ASA network/service objects, groups, and name aliases."""
-    from ..vendors.cisco_asa.relationships.references import ASAReferenceKind, ASAReferenceStatus
+    from fwmigrate.vendors.cisco_asa.relationships.references import ASAReferenceKind, ASAReferenceStatus
 
     targets = _asa_target_registry(config)
     output: dict[str, list[dict]] = {}

@@ -8,7 +8,7 @@ import json
 from typing import Any
 
 from fwmigrate.sanitization.secret_redaction import sanitize_raw_text
-from ...source_reporting.excel_style import excel_safe_value
+from fwmigrate.source_reporting.excel_style import excel_safe_value
 
 _SENSITIVE = ("password", "secret", "credential", "private", "token", "psk", "key")
 _PRIMITIVES = frozenset((int, float, bool))

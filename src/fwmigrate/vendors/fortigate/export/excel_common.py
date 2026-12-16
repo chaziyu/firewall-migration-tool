@@ -11,7 +11,7 @@ from enum import Enum
 from functools import lru_cache
 from typing import TYPE_CHECKING, Any, Iterable, Iterator, Mapping, Sequence
 
-from ....source_reporting.excel_style import excel_safe_value
+from fwmigrate.source_reporting.excel_style import excel_safe_value
 from ..security.extraction import sanitize_source_attributes, sanitize_source_value
 from .excel_schema import SHEET_HEADERS
 
