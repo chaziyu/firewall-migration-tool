@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { MetricGrid } from '../../../components/templates/MetricGrid'
 import { TabBar } from '../../../components/templates/TabBar'
 import { FilterToolbar } from '../../../components/templates/FilterToolbar'
 import { ToolbarDisclosure } from '../../../components/templates/ToolbarDisclosure'
@@ -49,27 +50,26 @@ function ExportButtons({ context, mode, query }: { context: Context; mode: Mode;
     }
   }
   return <div className={styles.controls}>
-    {(['csv', 'xlsx'] as const).map(format => <button key={format} type="button" className="secondary-button"
-      disabled={status === 'Exporting…'} onClick={() => void download(format)}>Export {format === 'csv' ? 'CSV' : 'Excel'}</button>)}
+    {(['csv', 'xlsx'] as const).map(format => <button key={format} type="button" className="secondary-button button-compact"
+      disabled={status === 'Exporting…'} onClick={() => void download(format)}>{format === 'csv' ? 'CSV' : 'Excel'}</button>)}
     <span role="status">{status}</span>
   </div>
 }
 
 function AnalysisSummary({ mode, summary }: { mode: Mode; summary: Record<string, number> }) {
-  return <div className={styles.summary}>{Object.entries(summaries[mode]).map(([key, label]) =>
-    <div key={key} title={notes[mode]}>{label}<strong>{(summary[key] ?? 0).toLocaleString()}</strong></div>)}</div>
+  return <MetricGrid columns={3} className={styles.summary} items={Object.entries(summaries[mode]).map(([id, label]) => ({ id, label, value: summary[id]?.toLocaleString() ?? '—' }))} />
 }
 
 function Field({ label, children }: { label: string; children: ReactNode }) {
   return <label className={styles.field}><span>{label}</span>{children}</label>
 }
 
-function AnalysisFilters({ mode, query, change, scopes }: {
-  mode: Mode; query: Query; change: (patch: Query) => void; scopes: string[]
+function AnalysisFilters({ mode, query, change, scopes, actions }: {
+  mode: Mode; query: Query; change: (patch: Query) => void; scopes: string[]; actions?: ReactNode
 }) {
   const count = Number(Boolean(query.scope)) + Number(Boolean(query.family)) + Number(Boolean(query.filter && query.filter !== (mode === 'overlaps' ? 'review' : ''))) + Number(Boolean(query.sort && query.sort !== 'name'))
   return <FilterToolbar query={query.search ?? ''} onQueryChange={search => change({ search })}
-    placeholder="Name or address" filters={<ToolbarDisclosure label={count ? `Filters (${count})` : 'Filters'}>
+    placeholder="Search names or addresses…" actions={actions} filters={<ToolbarDisclosure label={count ? `Filters (${count})` : 'Filters'}>
     <Field label="Finding type">
       <select name="filter" value={query.filter ?? ''} onChange={e => change({ filter: e.target.value })}>
         {mode !== 'overlaps' && <option value="">All findings</option>}
@@ -122,12 +122,10 @@ export function ObjectAnalysisPanel({ active, onBack, ...context }: Context & { 
   if (!active) return null
   const coverage = data?.coverage
   return <section aria-labelledby="object-analysis-title" className={styles.workspace}>
-    <div className="ui-section-header">
-      <div className="ui-section-heading-group">
-        <h2 id="object-analysis-title" className="ui-section-title">Object Analysis</h2>
-        <p className="ui-section-desc">Address duplicates, overlaps and reference usage across the configuration.</p>
-      </div>
-      <button type="button" className="secondary-button button-compact" onClick={onBack}>Back to Objects</button>
+    <div className={styles.contextBar}>
+      <h2 id="object-analysis-title">Address Analysis</h2>
+      <span title={notes[mode]}>Configuration-wide</span>
+      <button type="button" className="secondary-button button-compact" onClick={onBack}>× Close Analysis</button>
     </div>
     <TabBar
       compact
@@ -142,27 +140,26 @@ export function ObjectAnalysisPanel({ active, onBack, ...context }: Context & { 
       }))}
     />
     <section role="tabpanel" aria-labelledby={'analysis-' + mode} id={'results-' + mode} className={styles.workspace}>
-      <p className={styles.note}>{notes[mode]}</p>
       {data && <AnalysisSummary mode={mode} summary={data.summary} />}
-      <AnalysisFilters mode={mode} query={query} change={change} scopes={data?.scopes ?? (query.scope ? [query.scope] : [])} />
+      {coverage && <Coverage coverage={coverage} />}
+      <AnalysisFilters mode={mode} query={query} change={change} scopes={data?.scopes ?? (query.scope ? [query.scope] : [])}
+        actions={data && <ExportButtons context={context} mode={mode} query={query} />} />
       {error ? <div role="alert">{error} <button type="button" onClick={retry}>Retry</button></div>
         : !data || !coverage ? <span role="status">Analyzing addresses…</span>
         : <>
-          <Coverage coverage={coverage} />
           {mode === 'usage' && coverage.uncertain > 0 && <UncertainEvidence context={context} />}
           {!data.results.length ? <p role="status">No matching findings.{!coverage.complete && ' Reference evidence is incomplete.'}</p>
             : data.analysis_type === 'duplicates' ? <DuplicateAnalysisTable context={context} rows={data.results} />
             : data.analysis_type === 'usage' ? <UsageAnalysisTable context={context} rows={data.results} />
             : <OverlapAnalysisTable context={context} rows={data.results} query={query} />}
-          <div role="toolbar" aria-label="Results navigation and export" className={styles.footer}>
-            <span>{data.pagination.total?.toLocaleString()} results</span>
+          <div role="toolbar" aria-label="Results navigation" className={styles.footer}>
+            <span>{data.results.length ? data.pagination.offset + 1 : 0}–{data.pagination.offset + data.results.length}{data.pagination.total !== null ? ' of ' + data.pagination.total.toLocaleString() : ''} results</span>
             <Field label="Rows per page">
               <select name="limit" value={query.limit ?? 50} onChange={e => change({ limit: Number(e.target.value) })}>
                 {[25, 50, 100].map(n => <option key={n} value={n}>{n}</option>)}
               </select>
             </Field>
             <Pager {...data.pagination} more={data.pagination.has_more} change={offset => change({ offset })} />
-            <ExportButtons context={context} mode={mode} query={query} />
           </div>
         </>}
     </section>

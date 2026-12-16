@@ -395,7 +395,7 @@ export function SourceReport({
         </Suspense>
       ) : (
         <>
-          <div className="report-inventory-host" hidden={analysisOpen}>
+          <div className="report-inventory-host">
           <SectionNavigation
             categoryMapping={identityMapping}
             categoryChoices={identityMapping
@@ -408,7 +408,7 @@ export function SourceReport({
             legendItems={legendItems}
             tabRawCount={tabRawCount}
             tabLabel={tabLabel}
-            onSelectSubsection={(item) => setSourceSection(item)}
+            onSelectSubsection={(item) => { setAnalysisSource(null); setSourceSection(item) }}
             onToggleEmptyTabs={() => {
               if ((profileNavigation || identityMapping) && emptyTabsVisible && tabRawCount(activeObjectSection) === 0) {
                 setSourceSection(objectTabs.find(item => tabRawCount(item) !== 0) ?? '')
@@ -417,6 +417,7 @@ export function SourceReport({
             }}
           />
           {objectTabs.filter((item) => item !== activeObjectSection).map((item) => <div key={item} hidden role="tabpanel" id={`subsection-panel-${encodeURIComponent(item)}`} aria-labelledby={`subsection-tab-${encodeURIComponent(item)}`} />)}
+          <div className="report-inventory-body" hidden={analysisOpen}>
           <SectionContent
             onOpenObjectAnalysis={analysisAvailable ? () => { setSelectedRow(null); setAnalysisSource(sourceIdentity) } : undefined}
             data={data}
@@ -498,6 +499,7 @@ export function SourceReport({
           {analysisAvailable && data.source_evidence && (data.vendor === 'fortigate' || data.vendor === 'palo_alto') &&
             <ObjectAnalysisPanel key={sourceIdentity} active={analysisOpen} onBack={() => setAnalysisSource(null)}
               vendor={data.vendor} sourceEvidence={data.source_evidence} onNavigateObject={navigateToObject} />}
+          </div>
         </>
       )}
     </div>

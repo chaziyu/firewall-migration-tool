@@ -1,4 +1,6 @@
-import { useState } from 'react'
+import { useState, type ReactNode } from 'react'
+import { useInspectorDialog } from '../../../../components/common/useInspectorDialog'
+import drawerStyles from '../../../../components/common/InspectorDrawer.module.css'
 import { DataTable } from '../../../../components/common/DataTable'
 import { labels, type Address, type Context, type Duplicate, type Pair, type Query } from './types'
 import { useObjectAnalysis } from './useObjectAnalysis'
@@ -6,6 +8,16 @@ import { ObjectReferences } from '../ObjectReferences'
 import styles from './ObjectAnalysis.module.css'
 
 type Props = { context: Context }
+
+function AnalysisInspector({ title, onClose, children }: { title: string; onClose: () => void; children: ReactNode }) {
+  const { mobile, resizing, dialogProps, resizeHandleProps } = useInspectorDialog({ onClose, resetKey: title })
+  return <dialog {...dialogProps} className={`report-details fw-inspector-drawer${mobile ? ' report-details-mobile' : ''}${resizing ? ' ' + drawerStyles.resizing : ''}`} aria-label={title}>
+    {resizeHandleProps && <button {...resizeHandleProps} className={drawerStyles.resizeHandle} />}
+    <div className="finding-inspector-header"><div className="fw-drawer-title-block"><div className="fw-inspector-eyebrow">Address Analysis</div><h3>{title}</h3></div>
+      <button data-close type="button" className="fw-drawer-close-btn" onClick={onClose} aria-label="Close details">×</button></div>
+    <div className="finding-inspector-content" tabIndex={0}>{children}</div>
+  </dialog>
+}
 export function AddressLink({ context, row }: Props & { row: Address }) {
   return <div className={styles.object}>
     <button type="button" className={styles.link} onClick={() => context.onNavigateObject(row.object_id, 'addresses')}>{row.name}</button>
@@ -15,9 +27,9 @@ export function AddressLink({ context, row }: Props & { row: Address }) {
 
 export function Pager({ offset, limit, more, change }: { offset: number; limit: number; more: boolean; change: (value: number) => void }) {
   return <div className={styles.controls}>
-    <button type="button" className="secondary-button" disabled={!offset} onClick={() => change(Math.max(0, offset - limit))}>Previous</button>
+    <button type="button" className="secondary-button button-compact" disabled={!offset} onClick={() => change(Math.max(0, offset - limit))}>Previous</button>
     <span>Page {1 + Math.floor(offset / limit)}</span>
-    <button type="button" className="secondary-button" disabled={!more} onClick={() => change(offset + limit)}>Next</button>
+    <button type="button" className="secondary-button button-compact" disabled={!more} onClick={() => change(offset + limit)}>Next</button>
   </div>
 }
 
@@ -46,26 +58,24 @@ export function UncertainEvidence({ context }: Props) {
   </details>
 }
 
-function Count({ context, row, field }: Props & { row: Address; field: 'direct' | 'indirect' }) {
-  const [open, setOpen] = useState(false)
-  const count = field === 'direct' ? row.direct_count : row.indirect_count
-  if (!count) return row.usage_status === 'unverified' ? '—' : '0'
-  return <>
-    <button type="button" className={styles.link} aria-expanded={open} aria-label={row.name + ' ' + field + ' references ' + count}
-      title={field === 'direct' ? row.direct_reference_occurrences + ' occurrences' : 'Unique indirect owners'}
-      onClick={() => setOpen(!open)}>{count}</button>
-    {open && <Dependencies context={context} row={row} field={field} />}
-  </>
-}
-
 const common = { wrapClassName: styles.table, virtualThreshold: 101 }
+const addressValue = (row: Address) => row.normalized_value || row.address_kind
+function compactScope(scope: string) {
+  return scope.startsWith('vsys:') ? scope.split(':')[1] || scope : scope
+}
 export function UsageAnalysisTable({ context, rows }: Props & { rows: Address[] }) {
-  return <DataTable {...common} ariaLabel="Object Usage" rows={rows} rowKey={r => r.object_id} columns={[
-    { key: 'name', label: 'Object', renderCell: row => <AddressLink context={context} row={row} /> },
-    { key: 'direct_count', label: 'Direct', headerTitle: 'Unique direct owners. Select a number to see occurrences.', renderCell: row => <Count context={context} row={row} field="direct" /> },
-    { key: 'indirect_count', label: 'Indirect', renderCell: row => <Count context={context} row={row} field="indirect" /> },
-    { key: 'usage_status', label: 'Usage Status', renderCell: row => labels[row.usage_status] },
-  ]} />
+  const [selected, setSelected] = useState<{ row: Address; field: 'direct' | 'indirect' } | null>(null)
+  function count(row: Address, field: 'direct' | 'indirect') {
+    const value = field === 'direct' ? row.direct_count : row.indirect_count
+    return value ? <button type="button" className={styles.link} aria-label={row.name + ' ' + field + ' references ' + value} onClick={() => setSelected({ row, field })}>{value}</button> : row.usage_status === 'unverified' ? '—' : '0'
+  }
+  return <><DataTable {...common} ariaLabel="Object Usage" rows={rows} rowKey={r => r.object_id} columns={[
+    { key: 'name', label: 'Object', widthPx: 220, renderCell: row => <button className={styles.link} type="button" onClick={() => context.onNavigateObject(row.object_id, 'addresses')}>{row.name}</button> },
+    { key: 'normalized_value', label: 'Address / Value', widthPx: 180, mono: true, cellText: addressValue },
+    { key: 'usage_status', label: 'Usage Status', widthPx: 145, cellText: row => labels[row.usage_status] ?? row.usage_status },
+    { key: 'direct_count', label: 'Direct', widthPx: 85, renderCell: row => count(row, 'direct') },
+    { key: 'indirect_count', label: 'Indirect', widthPx: 85, renderCell: row => count(row, 'indirect') },
+  ]} />{selected && <AnalysisInspector title={selected.row.name + ' · ' + selected.field + ' references'} onClose={() => setSelected(null)}><Dependencies key={selected.row.object_id + selected.field} context={context} row={selected.row} field={selected.field} /></AnalysisInspector>}</>
 }
 
 function DuplicateMembers({ context, rows }: Props & { rows: Address[] }) {
@@ -80,12 +90,17 @@ function DuplicateMembers({ context, rows }: Props & { rows: Address[] }) {
 }
 
 export function DuplicateAnalysisTable({ context, rows }: Props & { rows: Duplicate[] }) {
-  return <DataTable {...common} ariaLabel="Potential Duplicates" rows={rows} rowKey={r => r.duplicate_kind + r.members[0].object_id} columns={[
-    { key: 'duplicate_kind', label: 'Finding', renderCell: r => labels[r.duplicate_kind] },
-    { key: 'members', cellText: r => r.members.length + ' objects', label: 'Objects and address values', renderCell: r => <DuplicateMembers context={context} rows={r.members} /> },
-    { key: 'scope_id', label: 'Scope' },
-    { key: 'count', label: 'Count', cellText: r => String(r.members.length) },
-  ]} />
+  const [selected, setSelected] = useState<Duplicate | null>(null)
+  return <><DataTable {...common} ariaLabel="Potential Duplicates" rows={rows} rowKey={r => r.duplicate_kind + r.members[0].object_id} columns={[
+    { key: 'duplicate_kind', label: 'Finding', widthPx: 190, cellText: r => labels[r.duplicate_kind] ?? r.duplicate_kind },
+    { key: 'members', label: 'Address / Value', widthPx: 240, mono: true, cellText: r => [...new Set(r.members.map(addressValue))].join(', ') },
+    { key: 'count', label: 'Objects', widthPx: 90, cellText: r => String(r.members.length), renderCell: r => <button type="button" className={styles.link} onClick={() => setSelected(r)}>{r.members.length} objects ›</button> },
+    { key: 'scope_id', label: 'Scope', widthPx: 170, cellText: r => compactScope(r.scope_id), cellTitle: r => r.scope_id },
+  ]} />{selected && <AnalysisInspector title={labels[selected.duplicate_kind] ?? selected.duplicate_kind} onClose={() => setSelected(null)}>
+    <p>{selected.scope_id} · {selected.members.length} objects</p>
+    <p className={styles.note}>Review references, interfaces and metadata before consolidating definitions.</p>
+    <DuplicateMembers key={selected.members[0].object_id} context={context} rows={selected.members} />
+  </AnalysisInspector>}</>
 }
 
 function Children({ context, query, parent }: Props & { query: Query; parent: string }) {
@@ -99,20 +114,15 @@ function Children({ context, query, parent }: Props & { query: Query; parent: st
   </div>
 }
 
-function ContainmentExplorer({ context, row, query }: Props & { row: Pair; query: Query }) {
-  const [open, setOpen] = useState(false)
-  return <details className="report-detail-group" onToggle={e => setOpen(e.currentTarget.open)}>
-    <summary>{row.left.name} · {row.left.normalized_value} · {row.left.scope_id} · {row.count} contained</summary>
-    {open && <><AddressLink context={context} row={row.left} /><Children context={context} parent={row.left.object_id} query={query} /></>}
-  </details>
-}
-
 export function OverlapAnalysisTable({ context, rows, query }: Props & { rows: Pair[]; query: Query }) {
-  if (query.filter === 'contains') return <div className={styles.table}>{rows.map(row =>
-    <ContainmentExplorer key={row.left.object_id} context={context} row={row} query={query} />)}</div>
-  return <DataTable {...common} ariaLabel="Address Overlaps" rows={rows} rowKey={r => r.left.object_id + r.right?.object_id} columns={[
-    { key: 'left', cellText: r => r.left.name, label: 'Object A', renderCell: row => <AddressLink context={context} row={row.left} /> },
-    { key: 'relation', label: 'Relationship', renderCell: row => labels[row.relation] },
-    { key: 'right', cellText: r => r.right?.name ?? '', label: 'Object B', renderCell: row => row.right && <AddressLink context={context} row={row.right} /> },
-  ]} />
+  const [selected, setSelected] = useState<Pair | null>(null)
+  return <><DataTable {...common} ariaLabel="Address Overlaps" rows={rows} rowKey={r => r.left.object_id + r.right?.object_id} columns={[
+    { key: 'relation', label: 'Relationship', widthPx: 150, cellText: row => labels[row.relation] ?? row.relation },
+    { key: 'left', label: 'Address A', widthPx: 230, cellText: r => addressValue(r.left), cellTitle: r => r.left.name + ' · ' + addressValue(r.left), renderCell: r => <button type="button" className={styles.link} onClick={() => setSelected(r)}>{addressValue(r.left)}</button> },
+    { key: 'right', label: query.filter === 'contains' ? 'Contained' : 'Address B', widthPx: 230, cellText: r => r.right ? addressValue(r.right) : String(r.count ?? 0), renderCell: r => <button type="button" className={styles.link} onClick={() => setSelected(r)}>{r.right ? addressValue(r.right) : (r.count ?? 0) + ' objects ›'}</button> },
+    { key: 'scope', label: 'Scope', widthPx: 140, cellText: r => compactScope(r.left.scope_id), cellTitle: r => r.left.scope_id + (r.right ? ' · ' + r.right.scope_id : '') },
+  ]} />{selected && <AnalysisInspector title={labels[selected.relation] ?? selected.relation} onClose={() => setSelected(null)}>
+    <AddressLink context={context} row={selected.left} />
+    {selected.right ? <AddressLink context={context} row={selected.right} /> : <Children context={context} parent={selected.left.object_id} query={query} />}
+  </AnalysisInspector>}</>
 }
