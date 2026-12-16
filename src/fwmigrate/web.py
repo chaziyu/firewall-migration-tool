@@ -265,6 +265,7 @@ def create_app(test_config=None):
         ttl_seconds=cache_ttl,
         max_concurrent_loads=max_concurrent_loads,
         max_estimate_objects=max_estimate_objects,
+        protect_active=is_local_mode,
     )
     app.extensions['sealed_source_store'] = SealedSourceStore(
         max_entries=cache_max,
