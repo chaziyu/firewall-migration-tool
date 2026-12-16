@@ -153,6 +153,14 @@ def test_reference_findings_keep_exact_owner_identity_in_normalized_preview():
     sections = preview["sections"]
     assert len(sections["unresolved_references"]) == 2
     assert all(isinstance(item, str) for item in sections["unresolved_references"])
+    analysis = reporter.analyze_source(source)
+    deferred = reporter.build_preview(analysis, defer_details=True)
+    assert deferred["summary"]["unresolved_references"] == len(sections["unresolved_references"])
+    assert deferred["unresolved_references"] == []
+    assert deferred["sections"]["unresolved_references"] == []
+    detail = reporter.build_preview(analysis, detail_section="unresolved_references")
+    assert detail["rows"] == sections["unresolved_references"]
+    assert detail["unresolved_references"] == preview["unresolved_references"]
     targets = {"policy": sections["policies"], "security-profile-group": sections["security_profile_groups"]}
     for finding in sections["validation"]:
         matches = [row for row in targets[finding["object_type"]]
