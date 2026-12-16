@@ -48,7 +48,7 @@ export function PageHeader({
         <div className="fw-crumb-wrap">
           {workspaceMeta ? (
             <div className="fw-workspace-crumb" aria-label="Active workspace">
-              <span className="fw-crumb-section">{workspaceMeta.activeSection || 'Overview'}</span>
+              <h1 className="fw-crumb-section">{workspaceMeta.activeSection || 'Overview'}</h1>
               {workspaceMeta.filename && (
                 <span className="fw-workspace-file" title={workspaceMeta.filename}>
                   {workspaceMeta.filename}

@@ -247,6 +247,7 @@ test('PageHeader renders AI Assistant topbar button and ConfigChatWidget hides f
       onExportExcel() { },
     },
   }))
+  assert.match(headerHtml, /<h1 class="fw-crumb-section">Overview<\/h1>/)
   assert.ok(headerHtml.includes('>AI<'))
 
   const chatHtml = renderToStaticMarkup(createElement(ConfigChatWidget, {

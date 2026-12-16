@@ -66,10 +66,14 @@
   --font-size-body: 14px;
   --font-size-title: clamp(18px, 1.8vw, 22px);
   --content-width: 100%;
-  --page-gutter: 12px;
+  --page-gutter: 16px;
   --panel-padding: clamp(14px, 1.5vw, 18px);
   --panel-gap: 16px;
-  --workspace-header-height: 44px;
+  --workspace-header-height: 48px;
+  --workspace-title-size: 18px;
+  --workspace-title-weight: 700;
+  --property-padding-block: 10px;
+  --property-padding-inline: var(--space-4);
   --sidebar-collapsed-width: 52px;
   --subsection-height: 34px;
   --category-height: 28px;

@@ -398,8 +398,8 @@
 
 .page-header.fw-workspace-bar {
   min-height: var(--workspace-header-height);
-  padding: 6px var(--page-gutter);
-  margin: 0 auto 4px;
+  padding: var(--space-2) var(--page-gutter);
+  margin: 0 auto var(--space-1);
   box-sizing: border-box;
   gap: 12px;
   align-items: center;
@@ -478,9 +478,8 @@
   display: flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: 4px;
-  font-size: 15px;
-  font-weight: 600;
+  gap: var(--space-2);
+  min-width: 0;
   color: var(--text-heading);
 }
 
@@ -493,8 +492,12 @@
   color: var(--color-primary);
 }
 
-.fw-crumb-section {
+.page-header.fw-workspace-bar .fw-crumb-section {
+  margin: 0;
   color: var(--text-heading);
+  font: var(--workspace-title-weight) var(--workspace-title-size)/1.25 var(--font-display);
+  letter-spacing: -0.01em;
+  overflow-wrap: anywhere;
 }
 
 .fw-crumb-subsection {
@@ -506,6 +509,7 @@
 .fw-workspace-file {
   font-family: var(--font-mono);
   font-size: 11px;
+  font-weight: 400;
   color: var(--text-muted);
   background: transparent;
   border: 0;
