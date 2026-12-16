@@ -119,12 +119,10 @@ def register_request_controls(app):
         raise ValueError('Request control limits must be positive')
     semaphore = threading.BoundedSemaphore(maximum)
     shutdown_gate = ApiShutdownGate()
-    prefetch_permit = threading.BoundedSemaphore(1)
     app.extensions['request_controls'] = {
         'rate_limiter': limiter,
         'semaphore': semaphore,
         'shutdown_gate': shutdown_gate,
-        'prefetch': prefetch_permit,
     }
     app.config.setdefault('MAX_EXPORT_ARTIFACT_BYTES', DEFAULT_MAX_EXPORT_ARTIFACT_BYTES)
     app.config.setdefault('MAX_EXPORT_ARTIFACT_STORAGE_BYTES', DEFAULT_MAX_EXPORT_ARTIFACT_STORAGE_BYTES)
