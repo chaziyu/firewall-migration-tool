@@ -20,6 +20,8 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
         ("scripts.acceptance.validate_desktop_acceptance_evidence", "scripts/acceptance/validate_desktop_acceptance_evidence.py"),
         ("scripts.audits.audit_fortigate_coverage", "scripts/audits/audit_fortigate_coverage.py"),
         ("scripts.audits.audit_juniper_coverage", "scripts/audits/audit_juniper_coverage.py"),
+        ("scripts.audits.audit_documentation", "scripts/audits/audit_documentation.py"),
+        ("scripts.audits.audit_backend_structure", "scripts/audits/audit_backend_structure.py"),
         ("scripts.benchmarks.benchmark_excel_exports", "scripts/benchmarks/benchmark_excel_exports.py"),
         ("scripts.benchmarks.benchmark_fortigate_topology_scaling", "scripts/benchmarks/benchmark_fortigate_topology_scaling.py"),
         ("scripts.benchmarks.benchmark_e2e", "scripts/benchmarks/benchmark_e2e.py"),

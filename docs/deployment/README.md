@@ -14,7 +14,7 @@ See [environment configuration](../../.env.example), [Dockerfile](../../Dockerfi
 Run [Start Local.bat](../../Start%20Local.bat) and select Local Mode (default). The local launcher selects local mode automatically and binds to loopback. Use [development setup](../development/README.md) for source prerequisites.
 
 ## LAN hosting (Windows, optional)
-Run [`Start Local.bat`](Start%20Local.bat) and select `[2] LAN Hosting Mode` (or press `Enter` for default Local Mode) to share the web workspace on a trusted internal network using **Waitress**:
+Run [`Start Local.bat`](../../Start%20Local.bat) and select `[2] LAN Hosting Mode` (or press `Enter` for default Local Mode) to share the web workspace on a trusted internal network using **Waitress**:
 
 - **Network & Host Allowlist**: Automatically detects active physical LAN IPv4 adapters (excluding VPN and virtual adapters by default), lets you choose an interface if multiple exist, optionally accepts an internal DNS hostname, and populates `FWMIGRATE_ALLOWED_HOSTS` with approved IPs/hostnames. Proxy header trust remains disabled (`FWMIGRATE_TRUSTED_PROXY_FOR=0`, `FWMIGRATE_TRUSTED_PROXY_PROTO=0`).
 - **Authentication (Fail-Closed)**: Shared LAN mode enforces HTTP Basic Authentication (`FWMIGRATE_REQUIRE_WEB_AUTH=1`) via `FWMIGRATE_WEB_USERNAME` and `FWMIGRATE_WEB_PASSWORD` and refuses to start if no password is configured.
