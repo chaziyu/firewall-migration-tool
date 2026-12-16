@@ -158,6 +158,61 @@ test('overview prefetch waits for the preceding request before starting the next
   requests[1].resolve({ rows: [{ name: 'rule' }] })
 })
 
+test('rapid navigation reuses pending section loads and invalidates them on evidence changes', async () => {
+  const harness = createHookHarness()
+  const requests = []
+  const hook = loadCjs('../src/features/report/hooks/useReportSections.ts', {
+    react: harness.hooks,
+    '../../source/types': {},
+    '../../source/sourceApi': {
+      getEvidenceIdentity: (_source, digest, evidenceId) => [digest, evidenceId].join(':'),
+      fetchPreviewSection: (_vendor, _source, section, options) =>
+        new Promise(resolve => requests.push({ section, signal: options.signal, evidenceId: options.evidenceId, resolve })),
+    },
+    '../presentation/sectionGrouping': presentation,
+    '../presentation/systemOverview': { isLifecycleCardData: () => false },
+    '../reportFormatting': presentation,
+    '../types': {
+      canFetchDeferredSection: () => true,
+      isDeferredVendor: () => true,
+    },
+  })
+  let data = {
+    vendor: 'fortigate', source_digest: 'digest', evidence_id: 'complete',
+    source_evidence: { source_name: 'fixture.conf' },
+    deferred_sections: { addresses: 1, policies: 1 }, sections: { addresses: [], policies: [] },
+  }
+  function render(key) {
+    harness.resetCursor()
+    const report = hook.useReportSections(data, 'Objects', 'summary')
+    hook.useDeferredSectionLoader({
+      data, sourceIdentity: report.sourceIdentity, activeSection: 'Objects',
+      activeObjectSection: key, sections: report.sections,
+      sectionResults: report.sectionResults, setSectionState: report.setSectionState,
+    })
+    harness.flushEffects()
+    return report
+  }
+  render('addresses')
+  render('policies')
+  render('addresses')
+  assert.deepEqual(requests.map(item => item.section), ['addresses', 'policies'])
+  assert.ok(requests.every(item => !item.signal.aborted))
+  data = { ...data, evidence_id: 'partial' }
+  render('addresses')
+  assert.ok(requests.slice(0, 2).every(item => item.signal.aborted))
+  assert.equal(requests[2].evidenceId, 'partial')
+  requests[0].resolve({ rows: [{ name: 'stale' }] })
+  requests[1].resolve({ rows: [{ name: 'stale policy' }] })
+  requests[2].resolve({ rows: [{ name: 'current' }] })
+  await Promise.resolve()
+  await Promise.resolve()
+  const result = render('addresses')
+  assert.equal(result.sectionResults.addresses[0].name, 'current')
+  assert.equal(result.sectionResults.addresses[0]['Source section'], 'addresses')
+  assert.equal(result.sectionResults.policies, undefined)
+})
+
 test('small loaded sections remain cached beyond the old five-section cap', async () => {
   const harness = createHookHarness()
   const requests = []
