@@ -29,10 +29,10 @@ from fwmigrate.conversion.fortigate_to_palo_alto.plan_dependencies import (
     item_key,
 )
 from fwmigrate.conversion.fortigate_to_palo_alto.planning.vpn import validate_vpn_parameters
-from fwmigrate.conversion.fortigate_to_palo_alto.target.target_object_reuse import (
+from fwmigrate.conversion.fortigate_to_palo_alto.target.object_reuse import (
     classify_target_object_reuse,
 )
-from fwmigrate.conversion.fortigate_to_palo_alto.target.target_plan_validation import (
+from fwmigrate.conversion.fortigate_to_palo_alto.target.plan_validation import (
     PANRenderDisposition,
     assess_target_plan,
     validate_target_plan,

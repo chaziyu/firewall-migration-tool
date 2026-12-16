@@ -1,8 +1,8 @@
 """Compare planned PAN-OS items with explicit target objects."""
 
 from fwmigrate.conversion.fortigate_to_palo_alto.models import PANMigrationPlan
-from fwmigrate.conversion.fortigate_to_palo_alto.target.target_candidates import PANTargetCandidateMatchClass, build_target_candidates
-from fwmigrate.conversion.fortigate_to_palo_alto.target.target_suggestions import _device
+from fwmigrate.conversion.fortigate_to_palo_alto.target.candidates import PANTargetCandidateMatchClass, build_target_candidates
+from fwmigrate.conversion.fortigate_to_palo_alto.target.suggestions import _device
 from fwmigrate.vendors.palo_alto.source_model import pan_scope_identity
 from ..rendering import cli_paths
 from dataclasses import replace

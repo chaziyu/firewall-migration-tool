@@ -118,7 +118,7 @@ class MigrationExecutionService:
             run_migration_pipeline,
         )
         from fwmigrate.conversion.fortigate_to_palo_alto.rendering.renderer import PANSetRenderer
-        from fwmigrate.conversion.fortigate_to_palo_alto.target.target_suggestions import target_devices
+        from fwmigrate.conversion.fortigate_to_palo_alto.target.suggestions import target_devices
 
         resolve_devices = target_devices_fn or target_devices
         execute_pipeline = run_pipeline_fn or run_migration_pipeline

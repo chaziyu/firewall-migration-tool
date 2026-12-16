@@ -4,7 +4,7 @@ from dataclasses import dataclass
 import re
 
 from fwmigrate.conversion.fortigate_to_palo_alto.decisions import PANDecisionMode, PANDecisionReviewState, PANMigrationDecisionSet
-from fwmigrate.conversion.fortigate_to_palo_alto.target.target_suggestions import _addresses, _compatible, _device
+from fwmigrate.conversion.fortigate_to_palo_alto.target.suggestions import _addresses, _compatible, _device
 from fwmigrate.vendors.palo_alto.source_model import pan_scope_identity
 
 

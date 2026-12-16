@@ -6,7 +6,7 @@ import click
 from fwmigrate.application.errors import ApplicationError
 from fwmigrate.conversion.builtin import register_builtin_migration_planners, register_builtin_migration_workflows
 from fwmigrate.conversion.fortigate_to_palo_alto import PANAutomationMode, run_migration_pipeline
-from fwmigrate.conversion.fortigate_to_palo_alto.target.target_suggestions import target_devices
+from fwmigrate.conversion.fortigate_to_palo_alto.target.suggestions import target_devices
 from fwmigrate.conversion.workflow_registry import migration_workflows
 from fwmigrate.source_reporting import source_reporters
 from fwmigrate.source_reporting.builtin import register_builtin_source_reporters

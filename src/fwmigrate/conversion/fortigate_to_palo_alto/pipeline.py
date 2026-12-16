@@ -28,12 +28,12 @@ from .recommendations.recommendation_engine import build_recommendations
 from .rendering.renderer import PANSetRenderer, RenderedMigration
 from .requirements import build_mapping_requirements
 from .recommendations.support_guidance import build_support_guidance
-from .target.target_evidence import reconcile_target_evidence
-from .target.target_intent import apply_target_intent
-from .target.target_object_reuse import classify_target_object_reuse
-from .target.target_plan_validation import assess_target_plan, validate_target_plan
-from .target.target_suggestions import suggest_from_target
-from .target.target_validation import validate_against_target
+from .target.evidence import reconcile_target_evidence
+from .target.intent import apply_target_intent
+from .target.object_reuse import classify_target_object_reuse
+from .target.plan_validation import assess_target_plan, validate_target_plan
+from .target.suggestions import suggest_from_target
+from .target.validation import validate_against_target
 from .validation import MigrationValidationResult, validate_plan
 
 
@@ -252,7 +252,7 @@ def run_migration_pipeline(
         plan, target_object_reuse, target_findings, current, dependencies
     )
     if approved_item_keys is not None:
-        from .target.target_plan_validation import PANRenderDisposition, _items
+        from .target.plan_validation import PANRenderDisposition, _items
         from .plan_dependencies import expand_plan_dependents
         unapproved = [item_key(item) for item in _items(plan) if item_key(item) not in approved_item_keys]
         for key in expand_plan_dependents(dependencies, unapproved):

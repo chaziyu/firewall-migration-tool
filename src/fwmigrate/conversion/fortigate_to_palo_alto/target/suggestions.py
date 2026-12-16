@@ -10,7 +10,7 @@ from fwmigrate.conversion.fortigate_to_palo_alto.interface_candidates import (
     candidate_evidence,
     viable_candidate,
 )
-from fwmigrate.conversion.fortigate_to_palo_alto.target.target_candidates import target_vsys_value
+from fwmigrate.conversion.fortigate_to_palo_alto.target.candidates import target_vsys_value
 from fwmigrate.vendors.palo_alto.source_model import pan_scope_identity
 
 
@@ -92,7 +92,7 @@ def _compatible(source, target):
 def discover_target_candidates(source, decisions: PANMigrationDecisionSet, target, device: str, *, evidence=None,
                               proposed_design=None, review_vsys=None, draft_values=None):
     """Return current target evidence, separate from the persisted decision document."""
-    from .target_validation import interface_assignment_index
+    from .validation import interface_assignment_index
 
     reservations = interface_assignment_index(decisions)
     records = [item for item in (*target.config.interfaces, *target.config.interface_units)
@@ -216,7 +216,7 @@ def discover_target_candidates(source, decisions: PANMigrationDecisionSet, targe
 
 def suggest_from_target(source, decisions: PANMigrationDecisionSet, target, device: str):
     """Return reviewed-only suggestions and warnings; never confirm a mapping."""
-    from .target_validation import interface_assignment_index
+    from .validation import interface_assignment_index
 
     reservations = interface_assignment_index(decisions)
     records = [item for item in (*target.config.interfaces, *target.config.interface_units)
