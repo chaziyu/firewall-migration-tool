@@ -158,6 +158,27 @@ def build_panos_preview(
             rows.append(row)
         return rows
 
+    def vulnerability_rows() -> list[dict[str, Any]]:
+        return [
+            {**source_row(item), "rules": len(item.rules or ()),
+             "exceptions": len(item.exceptions or ()),
+             "rule_details": [rule.model_dump(mode="json") for rule in item.rules or ()],
+             "exception_details": [rule.model_dump(mode="json") for rule in item.exceptions or ()]}
+            for item in config.vulnerability_profiles
+        ]
+
+    deferred_profile_sections = {
+        "security_profile_groups", "vulnerability_profiles", "antivirus_profiles", "anti_spyware_profiles",
+        "url_filtering_profiles", "wildfire_profiles", "file_blocking_profiles", "data_filtering_profiles",
+        "dos_protection_profiles", "decryption_profiles", "certificates",
+    }
+    deferred_rule_sections = {"default_security_rules", "decryption_rules", "dos_rules"}
+    if detail_section == "vulnerability_profiles":
+        return {"rows": vulnerability_rows()}
+    if detail_section in deferred_profile_sections:
+        return {"rows": [source_row(item) for item in getattr(config, detail_section)]}
+    if detail_section in deferred_rule_sections:
+        return {"rows": list(rule_rows(getattr(config, detail_section)))}
     if detail_section == "policies":
         return {"rows": build_policy_rows()}
 
@@ -549,36 +570,7 @@ def build_panos_preview(
             "routes": len(analysis.derived.static_routes),
             "virtual_routers": len(config.virtual_routers),
             "logical_routers": len(config.logical_routers),
-            "vulnerability_profiles": len(config.vulnerability_profiles),
-            "dhcp_servers": len(config.dhcp_servers),
-            "sdwan_rules": len(config.sdwan_rules),
-            "administrators": len(config.administrators),
-            "admin_roles": len(config.admin_roles),
-            "ike_gateways": len(config.ike_gateways),
-            "ike_crypto_profiles": len(config.ike_crypto_profiles),
-            "ipsec_crypto_profiles": len(config.ipsec_crypto_profiles),
-            "ipsec_tunnels": len(config.ipsec_tunnels),
-            "globalprotect_portals": len(config.globalprotect_portals),
-            "globalprotect_gateways": len(config.globalprotect_gateways),
-            "local_users": len(config.local_users),
-            "local_user_groups": len(config.local_user_groups),
-            "group_mappings": len(config.group_mappings),
-            "sdwan_interface_profiles": len(config.sdwan_interface_profiles),
-            "sdwan_path_quality_profiles": len(config.sdwan_path_quality_profiles),
-            "sdwan_traffic_distribution_profiles": len(config.sdwan_traffic_distribution_profiles),
-            "sdwan_saas_quality_profiles": len(config.sdwan_saas_quality_profiles),
-            "sdwan_error_correction_profiles": len(config.sdwan_error_correction_profiles),
-            "unresolved_references": len(analysis.derived.unresolved_references),
-            "relationship_issues": len(analysis.derived.relationship_issues),
-            "validation_errors": len(analysis.validation.errors),
-            "validation_warnings": len(analysis.validation.warnings),
-            "validation": {
-                "issue_count": len(analysis.validation.issues),
-                "severity_counts": {
-                    "error": len(analysis.validation.errors),
-                    "warning": len(analysis.validation.warnings),
-                },
-            },
+            "vulnerability_profiles": [] if defer_details else vulnerability_rows(),
         },
         "scopes": [scope.model_dump() for scope in config.scopes],
         "scope_hierarchy": {
@@ -605,7 +597,7 @@ def build_panos_preview(
         "validation": [_jsonable(issue) for issue in analysis.validation.issues],
         "sections": {
             "applications": [source_row(item) for item in config.custom_applications],
-            **{name: source_rows_with_relationships(name) for name in (
+            **{name: [] if defer_details and name in deferred_profile_sections else source_rows_with_relationships(name) for name in (
                 "tags", "schedules", "zones", "security_profile_groups", "admin_roles",
                 "dhcp_servers", "sdwan_rules", "administrators", "local_users", "local_user_groups",
                 "group_mappings", "ike_gateways", "ike_crypto_profiles", "ipsec_crypto_profiles",
@@ -636,12 +628,12 @@ def build_panos_preview(
             )},
             "qos_rules": list(rule_rows(config.qos_rules)),
             "pbf_rules": list(rule_rows(config.pbf_rules)),
-            "decryption_rules": list(rule_rows(config.decryption_rules)),
+            "decryption_rules": [] if defer_details else list(rule_rows(config.decryption_rules)),
             "tunnel_inspect_rules": list(rule_rows(config.tunnel_inspect_rules)),
             "app_override_rules": list(rule_rows(config.app_override_rules)),
             "authentication_rules": list(rule_rows(config.authentication_rules)),
-            "dos_rules": list(rule_rows(config.dos_rules)),
-            "default_security_rules": list(rule_rows(config.default_security_rules)),
+            "dos_rules": [] if defer_details else list(rule_rows(config.dos_rules)),
+            "default_security_rules": [] if defer_details else list(rule_rows(config.default_security_rules)),
             "extraction_coverage": coverage,
             "source_inventory": inventory_rows,
             "interfaces": interface_rows,
