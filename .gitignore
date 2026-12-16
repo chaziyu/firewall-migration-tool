@@ -29,6 +29,7 @@ installer/
 pip-wheel-metadata/
 !scripts/build/
 scripts/build/*
+!scripts/build/__init__.py
 !scripts/build/desktop_build_state.py
 !scripts/build/desktop.ps1
 !scripts/build/desktop-pipeline.cmd
