@@ -94,12 +94,16 @@
   font-weight: 600;
 }
 
-.stepActive::after {
+.step::after {
   content: '';
   position: absolute;
   inset: auto 0 0;
   border-block-end: 3px solid var(--color-primary);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity var(--duration-fast) var(--ease-standard);
 }
+.stepActive::after { opacity: 1; }
 
 .stepDone {
   color: var(--text-heading);

@@ -37,7 +37,8 @@
   background: var(--sidebar);
   color: var(--sidebar-text);
   border-right: 1px solid var(--sidebar-line);
-  transition: width 250ms ease, padding 250ms ease;
+  /* Width changes are immediate: avoid reflowing data tables every frame. */
+  transition: background-color var(--duration-fast) var(--ease-standard);
   overflow-y: auto;
   overflow-x: hidden;
 }
@@ -693,4 +694,13 @@
   .page-header-actions .new-workspace span {
     font-size: 18px;
   }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .sidebar-mobile-scrim { animation: fwContentFadeIn var(--duration-base) var(--ease-out); }
+  .sidebar-mobile-drawer { animation: fwMobileNavIn var(--duration-panel) var(--ease-out); }
+}
+@keyframes fwMobileNavIn {
+  from { opacity: 0; transform: translateX(calc(-1 * var(--motion-drawer-distance))); }
+  to { opacity: 1; transform: translateX(0); }
 }

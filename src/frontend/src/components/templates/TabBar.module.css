@@ -63,18 +63,22 @@
   font-weight: 600;
 }
 
-.tabActive::after {
+.tab::after {
   content: '';
   position: absolute;
   inset: auto 0 0;
   border-block-end: 2px solid var(--color-primary);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity var(--duration-fast) var(--ease-standard);
 }
+.tabActive::after { opacity: 1; }
 
 .compact .tabActive {
   border-color: var(--color-primary);
 }
 
-.compact .tabActive::after {
+.compact .tab::after {
   content: none;
 }
 

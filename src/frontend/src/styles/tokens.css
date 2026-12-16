@@ -87,9 +87,11 @@
   --radius-md: 10px;
   --radius-lg: 14px;
   --sidebar-width: 248px;
-  --duration-fast: 120ms;
-  --duration-base: 180ms;
-  --duration-panel: 220ms;
+  --duration-fast: 100ms;
+  --duration-base: 160ms;
+  --duration-panel: 200ms;
+  --motion-distance: 6px;
+  --motion-drawer-distance: 16px;
   --ease-standard: cubic-bezier(0.2, 0, 0, 1);
   --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
 

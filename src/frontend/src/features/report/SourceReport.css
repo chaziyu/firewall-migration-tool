@@ -182,7 +182,7 @@
   border: 1px solid var(--line);
   border-radius: 7px;
   padding: 8px 10px;
-  transition: border-color 0.15s, background 0.15s, transform 0.12s;
+  transition: border-color var(--duration-fast) var(--ease-standard), background-color var(--duration-fast) var(--ease-standard);
 }
 
 .source-report .configuration-summary tbody tr:has(button):hover {

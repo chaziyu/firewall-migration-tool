@@ -130,7 +130,7 @@
 @keyframes fwDrawerSlideIn {
   from {
     opacity: 0;
-    transform: translateX(18px);
+    transform: translateX(var(--motion-drawer-distance));
   }
   to {
     opacity: 1;
@@ -141,7 +141,7 @@
 @keyframes fwDialogFadeIn {
   from {
     opacity: 0;
-    transform: translateY(10px);
+    transform: translateY(var(--motion-distance));
   }
   to {
     opacity: 1;

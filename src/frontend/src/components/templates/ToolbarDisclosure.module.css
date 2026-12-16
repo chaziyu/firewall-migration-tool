@@ -15,7 +15,18 @@
   white-space: nowrap;
 }
 .disclosure > summary::-webkit-details-marker { display: none; }
-.disclosure > summary::after { content: "▾"; }
+.disclosure > summary::after {
+  content: "▾";
+  transition: transform var(--duration-fast) var(--ease-standard);
+}
+.disclosure[open] > summary::after { transform: rotate(180deg); }
+@media (prefers-reduced-motion: no-preference) {
+  /* Fade only: the panel's inline transform is reserved for collision placement. */
+  .disclosure[open] > .panel { animation: fwContentFadeIn var(--duration-fast) var(--ease-out); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .disclosure > summary::after { transition: none; }
+}
 .disclosure > summary:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
 .disclosure[open] > summary { background: var(--color-primary-subtle); }
 .panel {

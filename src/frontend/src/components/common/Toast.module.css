@@ -17,7 +17,6 @@
   font-family: var(--font-ui);
   font-size: var(--font-size-small);
   line-height: 1.45;
-  animation: toastSlideIn 0.18s ease-out;
 }
 
 .success {
@@ -78,10 +77,14 @@
   color: var(--text-heading);
 }
 
+@media (prefers-reduced-motion: no-preference) {
+  .toast { animation: toastSlideIn var(--duration-base) var(--ease-out); }
+}
+
 @keyframes toastSlideIn {
   from {
     opacity: 0;
-    transform: translateY(8px);
+    transform: translateY(var(--motion-distance));
   }
   to {
     opacity: 1;

@@ -252,3 +252,10 @@
   font-size: 11px;
   font-variant-numeric: tabular-nums;
 }
+
+/* Never animate table viewport, sticky header, row, spacer, or cell geometry. */
+.wrap, .table, .table :is(thead, tbody, tr, th, td), .table .cellFrame {
+  transition: none;
+  animation: none;
+}
+.table .resizeHandle { transition: none; }

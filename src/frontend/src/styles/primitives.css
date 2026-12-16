@@ -294,18 +294,7 @@
   color: var(--text-main);
 }
 
-/* Lightweight GPU-composited micro-interactions and transitions */
-:where(.primary-button, .secondary-button, .outline-button, .fw-topbar-btn) {
-  transition:
-    background-color var(--duration-fast) var(--ease-standard),
-    border-color var(--duration-fast) var(--ease-standard),
-    color var(--duration-fast) var(--ease-standard),
-    transform var(--duration-fast) var(--ease-standard);
-}
-
-:where(.primary-button, .secondary-button, .outline-button, .fw-topbar-btn):active:not(:disabled) {
-  transform: scale(0.98);
-}
+/* Control feedback is shared in index.css; never scale table controls. */
 
 /* Reusable enter/exit motion for native dialogs that use the top layer. */
 .fw-dialog-transition {
@@ -350,7 +339,7 @@
 
 @media (prefers-reduced-motion: no-preference) {
   .fw-dialog-transition {
-    --fw-dialog-enter-transform: translateY(0.5rem) scale(0.98);
+    --fw-dialog-enter-transform: translateY(var(--motion-distance));
   }
 }
 
@@ -375,12 +364,16 @@
   .fw-qs-modal {
     animation: fwModalPopIn var(--duration-base) var(--ease-out);
   }
+
+  .loading-state, .error-banner, .ui-alert {
+    animation: fwContentFadeIn var(--duration-fast) var(--ease-standard);
+  }
 }
 
 @keyframes fwPopoverDropIn {
   from {
     opacity: 0;
-    transform: translateY(-4px);
+    transform: translateY(calc(-1 * var(--motion-distance)));
   }
   to {
     opacity: 1;
@@ -400,11 +393,11 @@
 @keyframes fwModalPopIn {
   from {
     opacity: 0;
-    transform: translateY(-6px) scale(0.98);
+    transform: translateY(calc(-1 * var(--motion-distance)));
   }
   to {
     opacity: 1;
-    transform: translateY(0) scale(1);
+    transform: translateY(0);
   }
 }
 
@@ -563,12 +556,11 @@
 .fw-badge-link {
   cursor: pointer;
   font-family: inherit;
-  transition: filter 0.12s, transform 0.12s;
+  transition: background-color var(--duration-fast) var(--ease-standard), color var(--duration-fast) var(--ease-standard);
 }
 
 .fw-badge-link:hover {
-  filter: brightness(0.95);
-  transform: translateY(-1px);
+  background: var(--surface-hover);
 }
 
 .fw-legend {
@@ -660,34 +652,24 @@
   background: var(--fw-allow);
 }
 
-@keyframes fw-panel-enter {
-  from {
-    opacity: 0;
-    transform: translateY(8px);
+/* Entry only: no page-sized transforms, animated height or remounts.
+   Explorer panels containing tables appear immediately. */
+@media (prefers-reduced-motion: no-preference) {
+  .fw-panel-enter:not(:has([data-shared-table])) {
+    animation: fwContentFadeIn var(--duration-base) var(--ease-out);
   }
-  to {
-    opacity: 1;
-    transform: translateY(0);
-  }
-}
-
-.fw-panel-enter {
-  animation: fw-panel-enter 220ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 .vendor-card {
   transition:
-    background-color 150ms ease,
-    border-color 150ms ease,
-    color 150ms ease,
-    box-shadow 150ms ease,
-    transform 150ms ease;
+    background-color var(--duration-fast) var(--ease-standard),
+    border-color var(--duration-fast) var(--ease-standard),
+    box-shadow var(--duration-fast) var(--ease-standard);
 }
 
 .fw-collapse {
   display: grid;
   grid-template-rows: 0fr;
-  transition: grid-template-rows 180ms ease;
 }
 
 .fw-collapse[data-open='true'] {
