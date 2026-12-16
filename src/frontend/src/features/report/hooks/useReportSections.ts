@@ -161,6 +161,8 @@ export function useReportSections(
     sourceIdentity,
     deferred,
     sectionResults,
+    sectionCacheBytes: sectionState.sourceIdentity === sourceIdentity && sectionState.vendor === data.vendor
+      ? Object.values(sectionState.sizes ?? {}).reduce((sum, value) => sum + value, 0) : 0,
     setSectionState,
     sectionsData,
     sections,
@@ -191,6 +193,7 @@ export function useDeferredSectionLoader(params: {
   activeObjectSection: string
   sections: ReturnType<typeof reportSections>
   overviewTab?: 'summary' | 'packet_trace' | 'config_diff'
+  sectionCacheBytes?: number
   sectionResults: Record<string, Finding[] | string>
   setSectionState: Dispatch<SetStateAction<SectionState>>
 }) {
@@ -200,6 +203,7 @@ export function useDeferredSectionLoader(params: {
     activeSection,
     activeObjectSection,
     overviewTab = 'summary',
+    sectionCacheBytes = 0,
     sectionResults,
     setSectionState,
   } = params
@@ -300,7 +304,7 @@ export function useDeferredSectionLoader(params: {
     if (canFetchDeferredSection(data.vendor, activeObjectSection) && deferred[activeObjectSection] > 0 && sectionResults[activeObjectSection] === undefined) {
       start(activeObjectSection, true)
     }
-    if (data.analysis_cached === false || activeSection !== 'Overview' || overviewTab !== 'summary' || sectionRequests.current.size) return
+    if (data.analysis_cached === false || activeSection !== 'Overview' || overviewTab !== 'summary' || sectionRequests.current.size || sectionCacheBytes >= SECTION_CACHE_BYTES * 0.9) return
     const key = PREFETCH_QUEUE.find(item => canFetchDeferredSection(data.vendor, item)
       && deferred[item] > 0 && deferred[item] <= PREFETCH_ROW_LIMIT
       && sectionResults[item] === undefined && !prefetchedSections.current.has(item))
@@ -310,7 +314,7 @@ export function useDeferredSectionLoader(params: {
       if (!sectionRequests.current.size) start(key, false)
     }, PREFETCH_DELAY_MS)
     return () => clearTimeout(timer)
-  }, [activeObjectSection, activeSection, overviewTab, sourceIdentity, data.vendor, data.analysis_cached, deferred, sectionResults, setSectionState, requestRevision])
+  }, [activeObjectSection, activeSection, overviewTab, sourceIdentity, data.vendor, data.analysis_cached, deferred, sectionResults, sectionCacheBytes, setSectionState, requestRevision])
 
   useEffect(() => {
     setSectionState(current => {
