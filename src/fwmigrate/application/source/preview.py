@@ -157,6 +157,7 @@ class SourcePreviewService:
             **report,
             "source_evidence": entry.evidence,
             "source_digest": entry.source_digest,
+            "evidence_id": entry.evidence_id,
             "analysis_cached": bool(entry.analysis_cached),
         }
 
