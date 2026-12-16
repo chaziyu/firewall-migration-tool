@@ -247,3 +247,54 @@ def test_speculative_section_never_restores_evicted_core_or_crosses_sessions():
     assert normal.status_code == 200
     assert normal.get_json()["rows"][0]["name"] == "host"
     assert cache.has_valid("fortigate", digest)
+
+
+def test_preview_evidence_id_is_bound_to_the_registered_source():
+    app = create_app({"TESTING": True, "WEB_MODE": "local"})
+    client = app.test_client()
+    text = b"config firewall address\n edit host\n set subnet 10.0.0.1 255.255.255.255\n next\nend\n"
+
+    def upload(name):
+        response = client.post("/api/preview", data={
+            "source_vendor": "fortigate",
+            "file": (io.BytesIO(text), name),
+            "defer_details": "true",
+        })
+        assert response.status_code == 200
+        return response.get_json()
+
+    first = upload("first.conf")
+    second = upload("second.conf")
+    assert first["source_digest"] == second["source_digest"]
+    assert first["evidence_id"] != second["evidence_id"]
+    for preview in (first, second):
+        payload = {"source_vendor": "fortigate", "source_digest": preview["source_digest"],
+                   "evidence_id": preview["evidence_id"], "section": "addresses"}
+        assert client.post("/api/preview/section", json=payload).status_code == 200
+    payload["evidence_id"] = "unknown"
+    assert client.post("/api/preview/section", json=payload).status_code == 410
+    payload["evidence_id"] = []
+    assert client.post("/api/preview/section", json=payload).status_code == 400
+    assert app.extensions["analysis_cache"].stats()["entries"] == 1
+
+
+def test_speculative_section_releases_process_permit():
+    app = create_app({"TESTING": True, "WEB_MODE": "local"})
+    client = app.test_client()
+    preview = client.post("/api/preview", data={
+        "source_vendor": "fortigate",
+        "file": (io.BytesIO(b"config system global\nend\n"), "fg.conf"),
+        "defer_details": "true",
+    })
+    assert preview.status_code == 200
+    data = preview.get_json()
+    payload = {"source_vendor": "fortigate", "source_digest": data["source_digest"],
+               "evidence_id": data["evidence_id"], "section": "addresses", "prefetch": True}
+    permit = app.extensions["request_controls"]["prefetch"]
+    assert permit.acquire(blocking=False)
+    try:
+        assert client.post("/api/preview/section", json=payload).status_code == 409
+    finally:
+        permit.release()
+    assert client.post("/api/preview/section", json=payload).status_code == 200
+    assert client.post("/api/preview/section", json=payload).status_code == 200
