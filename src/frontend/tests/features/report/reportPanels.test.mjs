@@ -467,17 +467,14 @@ test('PublicExposureCard gates live exposure probe on liveDeviceAccess and Secur
   assert.ok(!auditHtml.includes('🩺'))
   assert.ok(!auditHtml.includes('📜'))
   assert.ok(!auditHtml.includes('🧹'))
-  assert.ok(auditHtml.includes('audit-summary-strip'))
-  assert.ok(auditHtml.includes('Quick Security &amp; Hygiene Audit (1)'))
+  assert.ok(!auditHtml.includes('audit-summary-strip'))
+  assert.ok(auditHtml.includes('Findings (1)'))
   assert.ok(auditHtml.includes('Certificates (2)'))
-  assert.ok(auditHtml.includes('Flagged (1)'))
-  assert.ok(auditHtml.includes('vpn.example.test'))
-  assert.ok(!auditHtml.includes('valid.example.test'), 'Flagged certificate view is active by default when flagged certs exist')
-  assert.ok(auditHtml.includes('Rule Hygiene &amp; Unused Objects'))
-  assert.ok(auditHtml.includes('audit-table-wrap'))
-  assert.ok(auditHtml.includes('aria-pressed="true"'))
-  assert.ok(auditHtml.includes('report-table fw-table report-static-table'))
-  assert.ok(auditHtml.includes('Showing 1 of 2 certificates'))
+  assert.ok(auditHtml.includes('Rule Hygiene'))
+  assert.ok(auditHtml.includes('R10 WAN'))
+  assert.ok(!auditHtml.includes('vpn.example.test'), 'Inactive certificate table is not mounted')
+  assert.equal((auditHtml.match(/<table /g) ?? []).length, 1)
+  assert.ok(auditHtml.includes('1 of 1 findings'))
 
   const populatedHygieneAudit = {
     ...SAMPLE_AUDIT,
@@ -493,20 +490,67 @@ test('PublicExposureCard gates live exposure probe on liveDeviceAccess and Secur
       cleanup_cli: 'config firewall address\n  delete "old_host"\nend',
     },
   }
-  const hygieneHtml = renderToStaticMarkup(createElement(SecurityAuditPanel, {
-    vendor: 'fortigate',
-    sourceEvidence: { vendor: 'fortigate', source_text: '' },
-    liveDeviceAccess: false,
-    initialAudit: populatedHygieneAudit,
-  }))
-  assert.ok(hygieneHtml.includes('ui-kv-grid ui-kv-grid-bordered audit-summary-strip'))
-  assert.match(hygieneHtml, /<section id="audit-rule-hygiene"/)
+  // Exercise real panel state changes with the existing hook harness, while
+  // rendering its shared controls via the normal Vite SSR modules.
+  const { hooks: auditHooks, resetCursor: resetAuditCursor } = createHookHarness()
+  const { SecurityAuditPanel: StatefulAuditPanel } = loadCjs('../src/features/report/SecurityAuditPanel.tsx', {
+    react: auditHooks,
+    'react/jsx-runtime': jsxRuntime,
+    '../source/sourceApi': {},
+    './presentation/columns': presentation,
+    './presentation/securityAudit': await vite.load('/src/features/report/presentation/securityAudit.ts'),
+    './components/PublicExposureCard': { PublicExposureCard },
+    '../../components/common/ErrorBanner': await vite.load('/src/components/common/ErrorBanner.tsx'),
+    '../../components/common/LoadingState': await vite.load('/src/components/common/LoadingState.tsx'),
+    '../../components/templates/TabBar': await vite.load('/src/components/templates/TabBar.tsx'),
+    '../../components/templates/FilterToolbar': await vite.load('/src/components/templates/FilterToolbar.tsx'),
+    '../../components/templates/ToolbarDisclosure': await vite.load('/src/components/templates/ToolbarDisclosure.tsx'),
+  })
+  const auditProps = { vendor: 'fortigate', sourceEvidence: { vendor: 'fortigate', source_text: '' }, initialAudit: populatedHygieneAudit }
+  function renderAuditTree() {
+    resetAuditCursor()
+    return StatefulAuditPanel(auditProps)
+  }
+  const control = (tree, ariaLabel) => nodes(tree).find(node => node.props?.ariaLabel === ariaLabel)
+  const search = (tree, placeholder) => nodes(tree).find(node => node.props?.placeholder === placeholder)
+  let auditTree = renderAuditTree()
+  control(auditTree, 'Security Audit subsections').props.onChange('certificates')
+  auditTree = renderAuditTree()
+  let certHtml = renderToStaticMarkup(auditTree)
+  assert.ok(certHtml.includes('Flagged (1)'))
+  assert.ok(certHtml.includes('vpn.example.test'))
+  assert.ok(!certHtml.includes('valid.example.test'))
+  assert.ok(certHtml.includes('Showing 1 of 2 certificates'))
+  assert.equal((certHtml.match(/<table /g) ?? []).length, 1)
+  control(auditTree, 'Certificate view').props.onChange('all')
+  auditTree = renderAuditTree()
+  search(auditTree, 'Filter certs by name, CN, SAN, or issuer…').props.onQueryChange('valid')
+  auditTree = renderAuditTree()
+  control(auditTree, 'Security Audit subsections').props.onChange('hygiene')
+  auditTree = renderAuditTree()
+  const hygieneHtml = renderToStaticMarkup(auditTree)
+  assert.ok(!hygieneHtml.includes('audit-summary-strip'))
   assert.ok(!hygieneHtml.includes('audit-collapsible'))
   assert.ok(hygieneHtml.includes('Allows all services'))
   assert.ok(hygieneHtml.includes('Hygiene Issues (1)'))
   assert.ok(hygieneHtml.includes('Unused Objects (2)'))
   assert.ok(hygieneHtml.includes('Cleanup CLI'))
   assert.ok(hygieneHtml.includes('Filter hygiene issues'))
+  assert.equal((hygieneHtml.match(/<table /g) ?? []).length, 1)
+  control(auditTree, 'Rule hygiene views').props.onChange('unused')
+  auditTree = renderAuditTree()
+  assert.ok(renderToStaticMarkup(auditTree).includes('old_host'))
+  control(auditTree, 'Rule hygiene views').props.onChange('cli')
+  auditTree = renderAuditTree()
+  const cliHtml = renderToStaticMarkup(auditTree)
+  assert.ok(cliHtml.includes('Draft FortiOS Cleanup CLI'))
+  assert.ok(cliHtml.includes('Copy CLI'))
+  assert.equal((cliHtml.match(/<table /g) ?? []).length, 0)
+  control(auditTree, 'Security Audit subsections').props.onChange('certificates')
+  auditTree = renderAuditTree()
+  certHtml = renderToStaticMarkup(auditTree)
+  assert.ok(certHtml.includes('valid.example.test'))
+  assert.ok(!certHtml.includes('vpn.example.test'), 'Certificate search state survives subsection switches')
 
   const fgHtml = renderToStaticMarkup(createElement(SourceReport, reportProps('fortigate')))
   const asaHtml = renderToStaticMarkup(createElement(SourceReport, reportProps('cisco_asa')))

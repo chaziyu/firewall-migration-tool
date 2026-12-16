@@ -7,6 +7,7 @@ import { downloadCsvRows } from './presentation/columns'
 import { ErrorBanner } from '../../components/common/ErrorBanner'
 import { LoadingState } from '../../components/common/LoadingState'
 import { TabBar } from '../../components/templates/TabBar'
+import { ToolbarDisclosure } from '../../components/templates/ToolbarDisclosure'
 import { FilterToolbar } from '../../components/templates/FilterToolbar'
 import { auditSeverityBadge, certStatusBadge, sortCertificates } from './presentation/securityAudit'
 export { PublicExposureCard } from './components/PublicExposureCard'
@@ -33,6 +34,8 @@ export function SecurityAuditPanel({
     data: SecurityAuditResponse | null
     error: string | null
   } | null>(null)
+  const [activeSection, setActiveSection] = useState<'findings' | 'certificates' | 'hygiene'>('findings')
+  const [findingsSearch, setFindingsSearch] = useState('')
   const [severityFilter, setSeverityFilter] = useState<'all' | 'High' | 'Medium' | 'Info'>('all')
   const [certView, setCertView] = useState<'flagged' | 'all' | null>(null)
   const [certFilter, setCertFilter] = useState('')
@@ -94,9 +97,12 @@ export function SecurityAuditPanel({
 
   const filteredFindings = useMemo(() => {
     const rows = audit?.quick_audit.findings ?? []
-    if (severityFilter === 'all') return rows
-    return rows.filter((row) => row.severity === severityFilter)
-  }, [audit?.quick_audit.findings, severityFilter])
+    const q = findingsSearch.trim().toLowerCase()
+    return rows.filter(row =>
+      (severityFilter === 'all' || row.severity === severityFilter) &&
+      (!q || [row.severity, row.category, row.count, row.details].some(value => String(value ?? '').toLowerCase().includes(q)))
+    )
+  }, [audit?.quick_audit.findings, severityFilter, findingsSearch])
 
   const unusedCategories = useMemo(() => {
     const counts = new Map<string, number>()
@@ -141,12 +147,6 @@ export function SecurityAuditPanel({
     }
   }
 
-  function jumpToSection(id: string) {
-    if (typeof document !== 'undefined') {
-      document.getElementById(id)?.scrollIntoView?.({ behavior: 'smooth', block: 'start' })
-    }
-  }
-
   if (loading) {
     return (
       <div className="security-audit-panel">
@@ -164,15 +164,10 @@ export function SecurityAuditPanel({
   if (!audit) return null
 
   const { high_count, med_count, info_count, findings } = audit.quick_audit
-  const actionableFindings = high_count + med_count
-  const auditTone = high_count > 0 ? 'deny' : med_count > 0 ? 'warn' : 'allow'
 
-  const { expired, expiring_soon, total } = audit.certificate_summary
-  const flaggedCount = expired + expiring_soon
-  const certTone = expired > 0 ? 'deny' : expiring_soon > 0 ? 'warn' : 'allow'
+  const { expired, expiring_soon, no_pem } = audit.certificate_summary
 
   const { unused, disabled, broad, extra } = audit.hygiene.counts
-  const hygieneTone = unused > 0 || broad > 0 ? 'warn' : 'allow'
 
   const hygieneIssuesCount = audit.hygiene.hygiene_issues.length
   const unusedObjectsCount = audit.hygiene.unused_objects.length
@@ -190,83 +185,49 @@ export function SecurityAuditPanel({
 
   return (
     <div className="security-audit-panel">
-      <div className="ui-kv-grid ui-kv-grid-bordered audit-summary-strip" role="navigation" aria-label="Security audit summary">
-        <button
-          type="button"
-          className={`ui-kv-item audit-summary-tile audit-summary-${auditTone}`}
-          onClick={() => jumpToSection('audit-quick-findings')}
-        >
-          <span className="audit-summary-label">Security Audit</span>
-          <strong className="audit-summary-value">
-            {actionableFindings > 0 ? `${actionableFindings} Actionable` : 'Clean'}
-          </strong>
-          <span className="audit-summary-sub">{high_count} High · {med_count} Med · {info_count} Info</span>
-        </button>
-
-        <button
-          type="button"
-          className={`ui-kv-item audit-summary-tile audit-summary-${certTone}`}
-          onClick={() => jumpToSection('audit-certificates')}
-        >
-          <span className="audit-summary-label">Certificates</span>
-          <strong className="audit-summary-value">
-            {flaggedCount > 0 ? `${flaggedCount} Flagged` : `${total} Valid`}
-          </strong>
-          <span className="audit-summary-sub">{expired} Expired · {expiring_soon} Expiring · {total} Total</span>
-        </button>
-
-        <button
-          type="button"
-          className={`ui-kv-item audit-summary-tile audit-summary-${hygieneTone}`}
-          onClick={() => jumpToSection('audit-rule-hygiene')}
-        >
-          <span className="audit-summary-label">Rule Hygiene</span>
-          <strong className="audit-summary-value">
-            {unused > 0 ? `${unused} Unused` : 'Clean'}
-          </strong>
-          <span className="audit-summary-sub">{disabled} Disabled · {broad} Broad · {extra} Extra</span>
-        </button>
-      </div>
+      <TabBar ariaLabel="Security Audit subsections"
+        tabs={[
+          { id: 'findings', label: `Findings (${findings.length})`, domId: 'audit-tab-findings', ariaControls: 'audit-quick-findings' },
+          { id: 'certificates', label: `Certificates (${audit.certificates.length})`, domId: 'audit-tab-certificates', ariaControls: 'audit-certificates' },
+          { id: 'hygiene', label: 'Rule Hygiene', domId: 'audit-tab-hygiene', ariaControls: 'audit-rule-hygiene' },
+        ]}
+        activeId={activeSection}
+        onChange={id => setActiveSection(id as 'findings' | 'certificates' | 'hygiene')}
+      />
 
       {error && <ErrorBanner message={error} />}
 
-      <section id="audit-quick-findings" className="audit-section" aria-label="Quick security and hygiene audit">
-        <div className="audit-section-header">
-          <h3 className="report-overview-heading fw-section-header">
-            Quick Security &amp; Hygiene Audit ({findings.length})
-          </h3>
-          <div className="audit-inline-actions">
-            {findings.length > 0 && (
-              <TabBar compact selectionMode="filter" ariaLabel="Filter findings by severity"
-                tabs={[
-                  { id: 'all', label: `All (${findings.length})` },
-                  { id: 'High', label: `High (${high_count})` },
-                  { id: 'Medium', label: `Medium (${med_count})` },
-                  { id: 'Info', label: `Info (${info_count})` },
-                ]}
-                activeId={severityFilter}
-                onChange={id => setSeverityFilter(id as 'all' | 'High' | 'Medium' | 'Info')}
-              />
-            )}
-            {filteredFindings.length > 0 && (
-              <button
-                type="button"
-                className="secondary-button button-compact"
-                onClick={() => downloadCsvRows(
-                  ['severity', 'category', 'count', 'details'],
-                  filteredFindings as Record<string, unknown>[],
-                  `${vendor}_quick_security_audit.csv`,
-                )}
-              >
-                CSV
-              </button>
-            )}
-          </div>
-        </div>
+      <section id="audit-quick-findings" className="audit-section" role="tabpanel" aria-labelledby="audit-tab-findings" hidden={activeSection !== 'findings'} tabIndex={0}>
+        {activeSection === 'findings' && <>
+          {findings.length > 0 && <>
+            <TabBar compact selectionMode="filter" ariaLabel="Filter findings by severity"
+              tabs={[
+                { id: 'all', label: `All (${findings.length})` },
+                { id: 'High', label: `High (${high_count})` },
+                { id: 'Medium', label: `Medium (${med_count})` },
+                { id: 'Info', label: `Info (${info_count})` },
+              ]}
+              activeId={severityFilter}
+              onChange={id => setSeverityFilter(id as 'all' | 'High' | 'Medium' | 'Info')}
+            />
+            <FilterToolbar
+              query={findingsSearch}
+              onQueryChange={setFindingsSearch}
+              placeholder="Search findings…"
+              actions={filteredFindings.length > 0 ? (
+                <button type="button" className="secondary-button button-compact"
+                  onClick={() => downloadCsvRows(
+                    ['severity', 'category', 'count', 'details'],
+                    filteredFindings as Record<string, unknown>[],
+                    `${vendor}_quick_security_audit.csv`,
+                  )}>CSV</button>
+              ) : undefined}
+            />
+          </>}
         {!findings.length ? (
           <p className="audit-ok">No risky ANY-ANY rules, unprotected allow rules, weak VPN crypto, or unused objects detected.</p>
         ) : !filteredFindings.length ? (
-          <p className="audit-card-sub">No findings match the selected severity filter.</p>
+          <p className="audit-card-sub">No findings match the current search or severity filter.</p>
         ) : (
           <div className="report-table-wrap audit-table-wrap" tabIndex={0} role="region" aria-label="Security findings">
             <table className="report-table fw-table report-static-table">
@@ -288,20 +249,15 @@ export function SecurityAuditPanel({
             </table>
           </div>
         )}
+          <div className="audit-table-footer" role="status">{filteredFindings.length} of {findings.length} findings</div>
+        </>}
       </section>
 
-      <section id="audit-certificates" className="audit-section" aria-label="Certificates">
-        <div className="audit-section-header">
-          <h3 className="report-overview-heading fw-section-header">
-            Certificates ({audit.certificates.length})
-          </h3>
-          <span className={`fw-badge fw-badge-${certTone}`}>
-            {flaggedCount > 0
-              ? `${expired > 0 ? `${expired} Expired` : ''}${expired > 0 && expiring_soon > 0 ? ' · ' : ''}${expiring_soon > 0 ? `${expiring_soon} Expiring` : ''}`
-              : 'All Valid'}
-          </span>
-        </div>
-
+      <section id="audit-certificates" className="audit-section" role="tabpanel" aria-labelledby="audit-tab-certificates" hidden={activeSection !== 'certificates'} tabIndex={0}>
+        {activeSection === 'certificates' && <>
+          {(expired > 0 || expiring_soon > 0 || no_pem > 0) && (
+            <p className="audit-card-sub">{expired} expired · {expiring_soon} expiring · {no_pem} without PEM</p>
+          )}
         {audit.certificates.length > 0 && (
           <div className="audit-toolbar-row">
             <TabBar compact selectionMode="filter" ariaLabel="Certificate view"
@@ -377,10 +333,12 @@ export function SecurityAuditPanel({
             </div>
           </>
         )}
+        </>}
       </section>
 
-      <section id="audit-rule-hygiene" className="audit-section" aria-labelledby="audit-rule-hygiene-title">
-        <h3 id="audit-rule-hygiene-title" className="report-overview-heading fw-section-header">Rule Hygiene &amp; Unused Objects</h3>
+      <section id="audit-rule-hygiene" className="audit-section" role="tabpanel" aria-labelledby="audit-tab-hygiene" hidden={activeSection !== 'hygiene'} tabIndex={0}>
+        {activeSection === 'hygiene' && <>
+          <p className="audit-card-sub">{unused} unused objects · {disabled} disabled rules · {broad} broad rules · {extra} expired schedules / unlogged</p>
           {!availableHygieneTabs.length ? (
             <p className="audit-ok">No rule hygiene issues or unused objects detected.</p>
           ) : (
@@ -388,19 +346,26 @@ export function SecurityAuditPanel({
               <TabBar
                 compact
                 ariaLabel="Rule hygiene views"
-                tabs={availableHygieneTabs}
+                tabs={availableHygieneTabs.map(tab => ({ ...tab, domId: `audit-hygiene-tab-${tab.id}`, ariaControls: `audit-hygiene-panel-${tab.id}` }))}
                 activeId={effectiveHygieneTab ?? ''}
                 onChange={id => setHygieneTab(id as 'issues' | 'unused' | 'cli')}
               />
 
-              {effectiveHygieneTab === 'issues' && (
-                <div className="audit-subtab-panel" role="tabpanel" aria-label="Hygiene Issues">
+              {availableHygieneTabs.some(tab => tab.id === 'issues') && (
+                <div className="audit-subtab-panel" id="audit-hygiene-panel-issues" role="tabpanel" aria-labelledby="audit-hygiene-tab-issues" hidden={effectiveHygieneTab !== 'issues'} tabIndex={0}>
+                  {effectiveHygieneTab === 'issues' && <>
                   <FilterToolbar
                     query={hygieneSearch}
                     onQueryChange={setHygieneSearch}
                     placeholder="Filter hygiene issues…"
-                    resultCount={filteredHygieneIssues.length}
-                    totalCount={hygieneIssuesCount}
+                    actions={filteredHygieneIssues.length > 0 ? (
+                      <button type="button" className="secondary-button button-compact"
+                        onClick={() => downloadCsvRows(
+                          ['severity', 'finding', 'target', 'details'],
+                          filteredHygieneIssues as Record<string, unknown>[],
+                          `${vendor}_hygiene_issues.csv`,
+                        )}>CSV</button>
+                    ) : undefined}
                   />
                   {!filteredHygieneIssues.length ? (
                     <p className="audit-card-sub">No hygiene issues match the current filter.</p>
@@ -423,26 +388,30 @@ export function SecurityAuditPanel({
                       </table>
                     </div>
                   )}
+                  <div className="audit-table-footer" role="status">{filteredHygieneIssues.length} of {hygieneIssuesCount} hygiene issues</div>
+                  </>}
                 </div>
               )}
 
-              {effectiveHygieneTab === 'unused' && (
-                <div className="audit-subtab-panel" role="tabpanel" aria-label="Unused Objects">
+              {availableHygieneTabs.some(tab => tab.id === 'unused') && (
+                <div className="audit-subtab-panel" id="audit-hygiene-panel-unused" role="tabpanel" aria-labelledby="audit-hygiene-tab-unused" hidden={effectiveHygieneTab !== 'unused'} tabIndex={0}>
+                  {effectiveHygieneTab === 'unused' && <>
                   <div className="audit-toolbar-row">
-                    {unusedCategories.length > 1 && (
-                      <TabBar compact selectionMode="filter" ariaLabel="Filter unused objects by category"
-                        tabs={[
-                          { id: 'all', label: `All (${unusedObjectsCount})` },
-                          ...unusedCategories.map(([cat, count]) => ({ id: cat, label: `${cat} (${count})` })),
-                        ]}
-                        activeId={unusedCategory}
-                        onChange={setUnusedCategory}
-                      />
-                    )}
                     <FilterToolbar
                       query={unusedSearch}
                       onQueryChange={setUnusedSearch}
                       placeholder="Filter unused objects by name, scope, or value…"
+                      filters={unusedCategories.length > 1 ? (
+                        <ToolbarDisclosure label={unusedCategory === 'all' ? 'Filters' : 'Filters (1)'}>
+                          <label>Category
+                            <select value={unusedCategory} onChange={event => setUnusedCategory(event.target.value)}>
+                              <option value="all">All ({unusedObjectsCount})</option>
+                              {unusedCategories.map(([category, count]) => <option key={category} value={category}>{category} ({count})</option>)}
+                            </select>
+                          </label>
+                          <button type="button" className="filter-clear" onClick={() => setUnusedCategory('all')}>Clear filters</button>
+                        </ToolbarDisclosure>
+                      ) : undefined}
                       actions={filteredUnusedObjects.length > 0 ? (
                         <button
                           type="button"
@@ -484,11 +453,13 @@ export function SecurityAuditPanel({
                       </div>
                     </>
                   )}
+                  </>}
                 </div>
               )}
 
-              {effectiveHygieneTab === 'cli' && (
-                <div className="audit-subtab-panel" role="tabpanel" aria-label="Cleanup CLI">
+              {availableHygieneTabs.some(tab => tab.id === 'cli') && (
+                <div className="audit-subtab-panel" id="audit-hygiene-panel-cli" role="tabpanel" aria-labelledby="audit-hygiene-tab-cli" hidden={effectiveHygieneTab !== 'cli'} tabIndex={0}>
+                  {effectiveHygieneTab === 'cli' && <>
                   <div className="audit-cli-wrap">
                     <div className="audit-cli-header">
                       <span className="audit-card-sub">
@@ -500,10 +471,12 @@ export function SecurityAuditPanel({
                     </div>
                     <pre className="audit-cli-pre">{audit.hygiene.cleanup_cli}</pre>
                   </div>
+                  </>}
                 </div>
               )}
             </>
           )}
+        </>}
       </section>
     </div>
   )

@@ -2,7 +2,6 @@ import { shortLabels } from './securityProfiles/categories'
 import { identityNavigation, identityTabLabels } from './identity/categories'
 import { lazy, Suspense, useMemo, useState } from 'react'
 import { fieldLabel, reportCounts, sectionLegend } from './presentation/columns'
-import { applianceHeroInfo } from './presentation/systemOverview'
 import { ObjectAnalysisPanel } from './objects/ObjectAnalysisPanel'
 import { groupObjectTabs } from './objects/objectTypes'
 import { LoadingState } from '../../components/common/LoadingState'
@@ -14,7 +13,7 @@ import { SectionContent } from './components/SectionContent'
 import { useReportFilters } from './hooks/useReportFilters'
 import { useDeferredSectionLoader, useReportSections } from './hooks/useReportSections'
 import { useActiveSubsectionState, useReportSelection, useWorkspaceReportSync } from './hooks/useReportSelection'
-import { EMPTY_ROWS, VENDOR_DISPLAY_NAMES, type SourceReportProps } from './types'
+import { EMPTY_ROWS, type SourceReportProps } from './types'
 
 const PmLookupPanel = lazy(() =>
   import('./PmLookupPanel').then((module) => ({ default: module.PmLookupPanel })),
@@ -320,11 +319,6 @@ export function SourceReport({
 
   const exposureWarnings = useMemo(() => validationRows.filter((row) => row.domain === 'interface' && row.field === 'allowaccess'), [validationRows])
   const legendItems = useMemo(() => sectionLegend(activeObjectSection, filters.subsectionRows), [activeObjectSection, filters.subsectionRows])
-  const vendorDisplayName = VENDOR_DISPLAY_NAMES[String(data.vendor ?? '')] || String(data.vendor || 'Configuration')
-  const securityHeroInfo = activeSection === 'Security Audit'
-    ? applianceHeroInfo(data, vendorDisplayName, activeLifecycle, auditData)
-    : null
-
   return <section className="source-report" aria-labelledby="report-title">
     <h2 id="report-title" className="visually-hidden">Source inventory</h2>
     {exportError && <ErrorBanner message={exportError} />}
@@ -349,24 +343,8 @@ export function SourceReport({
           changeSection={changeSection}
           setSourceSection={setSourceSection}
         />
-      ) : activeSection === 'Security Audit' && securityHeroInfo ? (
+      ) : activeSection === 'Security Audit' ? (
         <div key="Security Audit" className="fw-panel-enter">
-          <section className="fw-card-flex fw-audit-context" aria-label="Security audit summary">
-            <div className="fw-hero-heading">
-              <div className="fw-hero-title fw-mono">{securityHeroInfo.title}</div>
-              {securityHeroInfo.subtitle && <div className="fw-hero-sub">{securityHeroInfo.subtitle}</div>}
-            </div>
-            <div className="fw-hero-badges">
-              {!auditData && securityHeroInfo.badges
-                .filter((b) => b.targetSection === 'Security Audit')
-                .map((badge, idx) => (
-                  <span key={`${badge.text}-${idx}`} className={`fw-badge fw-badge-${badge.variant}`}>
-                    {badge.text}
-                  </span>
-                ))}
-            </div>
-          </section>
-
           {supportsSecurityAudit && data.source_evidence ? (
             <Suspense fallback={<LoadingState label="Loading security audit…" />}>
               <SecurityAuditPanel

@@ -2,67 +2,11 @@
   min-width: 0;
   display: flex;
   flex-direction: column;
-  gap: var(--space-4);
+  gap: var(--space-2);
 }
 
 .security-audit-panel .lifecycle-section {
   margin-bottom: 0;
-}
-
-.security-audit-panel .ui-kv-grid.audit-summary-strip {
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, max(220px, calc((100% - 2px) / 3))), 1fr));
-}
-
-.audit-summary-tile {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: var(--space-1);
-  border: 0;
-  border-radius: 0;
-  background: transparent;
-  text-align: start;
-  cursor: pointer;
-  font-family: inherit;
-}
-
-.audit-summary-tile:hover {
-  background: var(--surface-muted);
-}
-
-.audit-summary-tile:focus-visible {
-  outline: 2px solid var(--focus-ring);
-  outline-offset: -2px;
-}
-
-.audit-summary-deny .audit-summary-value {
-  color: var(--fw-deny, #f85149);
-}
-
-.audit-summary-warn .audit-summary-value {
-  color: var(--fw-warn, #d29922);
-}
-
-.audit-summary-allow .audit-summary-value {
-  color: var(--fw-allow, #3fb950);
-}
-
-.audit-summary-label {
-  font-size: 12px;
-  font-weight: 500;
-  color: var(--text-muted);
-}
-
-.audit-summary-value {
-  font-size: 22px;
-  font-weight: 600;
-  color: var(--text-heading);
-  line-height: 1.2;
-}
-
-.audit-summary-sub {
-  font-size: 12px;
-  color: var(--text-muted);
 }
 
 .security-audit-panel .audit-toolbar-row {
@@ -76,14 +20,6 @@
 .security-audit-panel .audit-toolbar-row > * {
   min-width: 0;
   max-width: 100%;
-}
-
-.audit-toolbar-badges,
-.audit-inline-actions {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  flex-wrap: wrap;
 }
 
 .audit-search-input {
@@ -116,20 +52,6 @@
   background: var(--surface);
 }
 
-.security-audit-panel .audit-section-header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  flex-wrap: wrap;
-}
-
-.security-audit-panel .fw-section-header {
-  border-bottom: 0;
-  padding: 0;
-  margin: 0;
-}
-
 .audit-posture-grid {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
@@ -156,7 +78,7 @@
 }
 
 .security-audit-panel .audit-table-wrap {
-  max-height: clamp(260px, 60vh, 640px);
+  max-height: clamp(240px, 75svh, 820px);
   overflow: auto;
   scrollbar-gutter: stable;
 }
@@ -168,6 +90,7 @@
 }
 
 .audit-table-footer {
+  min-height: 24px;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -178,8 +101,9 @@
 
 .audit-subtab-panel {
   display: flex;
+  min-width: 0;
   flex-direction: column;
-  gap: 10px;
+  gap: var(--space-2);
 }
 
 .audit-details {
@@ -228,7 +152,8 @@
   scrollbar-gutter: stable;
 }
 
-/* Keep all audit sections in document flow. Evidence remains fully readable. */
-.security-audit-panel #audit-quick-findings .audit-table-wrap { max-height: none; }
-.security-audit-panel .audit-inline-actions { min-width: 0; max-width: 100%; }
-.security-audit-panel .audit-inline-actions > * { min-width: 0; max-width: 100%; }
+/* Inactive tabpanels retain their accessible target, but mount no results. */
+.security-audit-panel .audit-section[hidden],
+.security-audit-panel .audit-subtab-panel[hidden] {
+  display: none;
+}

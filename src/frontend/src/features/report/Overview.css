@@ -672,7 +672,3 @@
 .fw-overview-content .lifecycle-section { margin: 0; }
 .fw-overview-content .lifecycle-card { gap: var(--space-2); }
 
-.fw-audit-context {
-  margin-bottom: var(--space-2);
-  padding: var(--space-1) 0;
-}
