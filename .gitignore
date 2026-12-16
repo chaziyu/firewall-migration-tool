@@ -120,3 +120,7 @@ dist-ssr
 # Generated benchmark build and staging outputs
 benchmarks/performance/*-build/
 benchmarks/performance/*-stage/
+
+# Local performance benchmark reports
+/Benchmark Results - *.txt
+/Benchmark Setup Error.txt
