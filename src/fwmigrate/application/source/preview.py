@@ -59,7 +59,7 @@ class SourcePreviewService:
 
     def _identity_data(self, entry, *, certificates=False):
         vendor = entry.source_vendor
-        key = "identity.certificates" if certificates else "identity.projection"
+        key = "identity.projection"
 
         def build():
             analysis = entry.analysis
@@ -69,7 +69,7 @@ class SourcePreviewService:
             version = analysis.extracted.source_metadata.fortios_version if vendor == "fortigate" else None
             return identity_projection(vendor, config, analysis.derived, version)
 
-        if entry.cache_key:
+        if entry.cache_key and not certificates:
             return self.deps.analysis_cache.get_or_build_derived(*entry.cache_key, key, build)
         return build()
 
