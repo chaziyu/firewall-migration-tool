@@ -96,7 +96,7 @@ test('each section is reachable once; inventory, topology, plural policies, and 
   assert.equal(interfaces.subsections[1].rows.length, 1)
   assert.equal(groups.some((group) => group.label === 'Topology'), false)
   assert.equal(groups.find((group) => group.label === 'VPN').rows.length, 1)
-  assert.equal(groups.find((group) => group.label === 'Additional sections').rows.length, 4)
+  assert.equal(groups.find((group) => group.label === 'Other Configurations').rows.length, 4)
   assert.equal(groups.find((group) => group.label === 'Interfaces & Network').rows[1].vdom, 'b')
   assert.deepEqual(reportSections({ 'Security Policies': [] })[0].label, 'Policies & NAT')
 })
@@ -915,7 +915,7 @@ test('SD-WAN groups under Interfaces & Network after interface_topology rather t
     sdwan: [{ vdom: 'root', status: 'enable', zones: [], members: [], health_checks: [], services: [] }],
     routes: [{ route_id: 1 }],
   })
-  assert.equal(groups.some((g) => g.label === 'Additional sections'), false)
+  assert.equal(groups.some((g) => g.label === 'Other Configurations'), false)
   const net = groups.find((g) => g.label === 'Interfaces & Network')
   assert.ok(net)
   assert.deepEqual(
@@ -1171,4 +1171,32 @@ test('singletonPropertyGroups and SingletonPropertyGrid group system_settings by
   assert.ok(html.includes('>Https</span><span class="fw-singleton-flag-value-on">Enabled</span>'))
   assert.ok(html.includes('fw-singleton-datatable-wrap'))
   assert.ok(!html.includes('fw-singleton-subtable'))
+})
+
+
+test('FortiGate supplemental configurations have one functional owner with original source keys', () => {
+  const expected = {
+    'WiFi & Switch': ['physical_switches', 'virtual_switches'],
+    'Interfaces & Network': ['dhcp6_servers', 'fortiextenders'],
+    'Security Profiles': ['webfilter_search_engines', 'icap_profiles', 'virtual_patch_profiles'],
+    VPN: ['system_ike'],
+    'Users & Auth': ['remote_group_matches', 'ssh_local_cas', 'ssh_local_keys'],
+    Objects: ['sdn_proxies'],
+    'System & Logs': ['fctems', 'ssh_settings', 'affinity_interrupts', 'serial_ports'],
+    'Diagnostics & Coverage': ['on_demand_sniffers'],
+  }
+  const input = Object.fromEntries(Object.values(expected).flat().map(key => [key, [{ name: key, vdom: 'root' }]]))
+  const before = structuredClone(input)
+  const groups = reportSections(input)
+  for (const [label, keys] of Object.entries(expected)) {
+    const group = groups.find(item => item.label === label)
+    assert.deepEqual(group.subsections.map(item => item.key).sort(), [...keys].sort())
+    for (const item of group.subsections) assert.equal(item.rows[0]['Source section'], item.key)
+  }
+  assert.equal(groups.some(item => item.label === 'Other Configurations'), false)
+  assert.deepEqual(input, before)
+  assert.equal(reportSections({ future_vendor_section: [{}] })[0].label, 'Other Configurations')
+  assert.equal(fieldLabel('system_ike'), 'IKE Settings')
+  assert.equal(fieldLabel('fctems'), 'FortiClient EMS')
+  assert.equal(fieldLabel('dhcp6_servers'), 'DHCPv6 Servers')
 })

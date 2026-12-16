@@ -110,3 +110,7 @@ Use CSS state transitions with the shared 100ms (controls), 160ms (feedback/moda
 ### Unified motion policy
 
 Use the existing motion tokens: 100ms micro-interaction feedback, 160ms content and dismissal transitions, 200ms drawer entrances. Prefer opacity and small transforms; no animated geometry, smooth-scroll overrides, or runtime animation dependencies for shared/virtualized tables, sorting, filtering, scroll restoration, sidebar width changes or inspector resizing. Native toolbar disclosures use feature-detected discrete content visibility transitions with instant-close fallback. Inspector close controls and Escape use the shared dismissal path; notifications fade before dismissal. Respect reduced-motion preferences; spatial motion and content fades are opt-in through `prefers-reduced-motion: no-preference`. Theme feedback is limited to shell surfaces and controls. Keep keyboard focus, semantic open state and single-scroll inspector layouts intact.
+
+### Configuration section ownership
+
+Group typed report sections by operational purpose, not vendor CLI parent path. Preserve backend section keys and source provenance. Use existing Security Profiles and Users & Auth category navigation for related configuration families. Other Configurations is a fallback for unmapped vendor keys and is hidden from the sidebar when it has no populated or deferred rows.

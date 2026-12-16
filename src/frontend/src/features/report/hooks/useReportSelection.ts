@@ -259,7 +259,7 @@ export function useWorkspaceReportSync(params: {
         ...(hasSection('WiFi & Switch') ? ['WiFi & Switch'] : []),
         ...(hasSection('System & Logs') ? ['System & Logs'] : []),
         ...(sections.some((item) => item.label === 'Diagnostics & Coverage' && item.subsections.some((part) => part.rows.length > 0)) || validationRowsLength > 0 ? ['Diagnostics & Coverage'] : []),
-        ...(hasSection('Additional sections') ? ['Additional sections'] : []),
+        ...(hasSection('Other Configurations') ? ['Other Configurations'] : []),
         ...(showPortableCliSection ? ['Portable CLI'] : []),
         ...(showConvertSection ? ['Convert / Migrate'] : []),
       ]

@@ -1,11 +1,11 @@
 export const identityCategories = {
   fortigate: {
-    'Users & Groups': ['local_users', 'guest_users', 'user_groups'],
+    'Users & Groups': ['local_users', 'guest_users', 'user_groups', 'remote_group_matches'],
     'Auth Servers': ['ldap_servers', 'radius_servers', 'tacacs_servers', 'saml_servers', 'kerberos_keytabs'],
     'Identity Connectors': ['fsso_servers', 'fsso_groups', 'fsso_pollings'],
     MFA: ['fortitokens'],
     Administrators: ['administrators', 'admin_profiles'],
-    Certificates: ['certificates'],
+    Certificates: ['certificates', 'ssh_local_cas', 'ssh_local_keys'],
     Settings: ['user_settings', 'password_policies'],
   },
   palo_alto: {

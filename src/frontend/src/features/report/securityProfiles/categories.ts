@@ -4,7 +4,7 @@ const categories: Record<string, string[]> = {
   Vulnerability: ['vulnerability_profiles'],
   Antivirus: ['antivirus_profiles', 'antivirus_settings'],
   'Anti-Spyware': ['anti_spyware_profiles'],
-  'Web Filter': ['webfilter_profiles', 'urlfilter_tables', 'webfilter_local_categories', 'webfilter_local_ratings', 'webfilter_overrides'],
+  'Web Filter': ['webfilter_profiles', 'urlfilter_tables', 'webfilter_local_categories', 'webfilter_local_ratings', 'webfilter_overrides', 'webfilter_search_engines'],
   'DNS Filter': ['dnsfilter_profiles', 'dns_domain_filter_tables'],
   'Application Control': ['application_lists'],
   'SSL/SSH': ['ssl_ssh_profiles'],
@@ -12,7 +12,7 @@ const categories: Record<string, string[]> = {
   'URL Filtering': ['url_filtering_profiles'],
   WildFire: ['wildfire_profiles'],
   Decryption: ['decryption_profiles'],
-  More: ['file_filter_profiles', 'emailfilter_profiles', 'voip_profiles', 'waf_profiles', 'file_blocking_profiles', 'data_filtering_profiles', 'dos_protection_profiles'],
+  More: ['file_filter_profiles', 'emailfilter_profiles', 'voip_profiles', 'waf_profiles', 'file_blocking_profiles', 'data_filtering_profiles', 'dos_protection_profiles', 'icap_profiles', 'virtual_patch_profiles'],
   Automation: ['automation_stitches', 'automation_triggers', 'automation_actions'],
 }
 
@@ -26,6 +26,7 @@ export const shortLabels: Record<string, string> = {
   waf_profiles: 'WAF', file_blocking_profiles: 'File Blocking', data_filtering_profiles: 'Data Filtering',
   dos_protection_profiles: 'DoS Protection', webfilter_local_categories: 'Local Categories',
   webfilter_local_ratings: 'Local Ratings', webfilter_overrides: 'Overrides',
+  webfilter_search_engines: 'Search Engines', icap_profiles: 'ICAP Profiles', virtual_patch_profiles: 'Virtual Patch Profiles',
 }
 
 export function categoryOf(key: string, mapping?: Record<string, string[]>) {

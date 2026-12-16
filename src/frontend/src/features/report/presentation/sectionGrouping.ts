@@ -30,22 +30,22 @@ const SECTION_KEYS: Record<string, string[]> = {
     'protocol_options', 'per_ip_shapers', 'traffic_shapers', 'virtual_servers', 'ldb_monitors',
     'applications', 'application_groups', 'regions', 'external_lists', 'custom_url_categories',
     'data_patterns', 'custom_threats', 'tags', 'device_objects', 'hip_objects', 'hip_profiles',
-    'session_ttl_ports', 'session_helpers', 'external_resources', 'firewall_regions', 'vendor_macs',
+    'session_ttl_ports', 'session_helpers', 'external_resources', 'firewall_regions', 'vendor_macs', 'sdn_proxies',
   ],
   'Interfaces & Network': [
     'interfaces', 'interface_topology', 'sdwan', 'system_netflow', 'system_ipam', 'interface_imports', 'zones', 'vlans', 'virtual_wires',
     'routes', 'static_routes', 'routing_instances', 'virtual_routers', 'logical_routers',
     'router_settings', 'router_bgp', 'router_ospf', 'router_ospf6', 'router_rip',
     'policy_routes', 'prefix_lists', 'route_maps', 'aspath_lists', 'community_lists', 'router_multicast', 'multicast_addresses', 'multicast_policies',
-    'dhcp_servers', 'dns_proxies', 'management_profiles', 'qos_interfaces', 'qos_profiles',
+    'dhcp_servers', 'dhcp6_servers', 'fortiextenders', 'dns_proxies', 'management_profiles', 'qos_interfaces', 'qos_profiles',
     'zone_protection_profiles', 'monitor_profiles', 'lldp_profiles', 'bfd_profiles',
   ],
   'Security Profiles': [
     'security_profile_groups', 'profile_groups', 'vulnerability_profiles', 'ips_sensors', 'ips_settings',
     'antivirus_profiles', 'antivirus_settings', 'anti_spyware_profiles', 'webfilter_profiles', 'urlfilter_tables',
-    'webfilter_local_categories', 'webfilter_local_ratings', 'webfilter_overrides',
+    'webfilter_local_categories', 'webfilter_local_ratings', 'webfilter_overrides', 'webfilter_search_engines',
     'dnsfilter_profiles', 'dns_domain_filter_tables', 'application_lists', 'ssl_ssh_profiles', 'dlp_profiles', 'dlp_dependencies',
-    'file_filter_profiles', 'emailfilter_profiles', 'voip_profiles', 'waf_profiles',
+    'file_filter_profiles', 'emailfilter_profiles', 'voip_profiles', 'waf_profiles', 'icap_profiles', 'virtual_patch_profiles',
     'url_filtering_profiles', 'wildfire_profiles', 'decryption_profiles', 'file_blocking_profiles',
     'data_filtering_profiles', 'dos_protection_profiles',
   ],
@@ -55,26 +55,28 @@ const SECTION_KEYS: Record<string, string[]> = {
     'ssl_vpn_clients', 'ssl_vpn_host_check_software',
     'ike_gateways', 'ike_crypto_profiles', 'ipsec_crypto_profiles', 'ipsec_tunnels', 'gre_tunnels',
     'globalprotect_portals', 'globalprotect_gateways', 'gp_clientless_apps', 'gp_clientless_app_groups', 'gp_mdms',
-    'kmip_servers',
+    'kmip_servers', 'system_ike',
   ],
   'Users & Auth': [
-    'local_users', 'guest_users', 'local_user_groups', 'user_groups', 'dynamic_user_groups', 'group_mappings',
+    'local_users', 'guest_users', 'local_user_groups', 'user_groups', 'remote_group_matches', 'dynamic_user_groups', 'group_mappings',
     'ldap_servers', 'radius_servers', 'tacacs_servers', 'fsso_servers', 'fsso_groups', 'fsso_pollings',
     'fortitokens', 'user_settings', 'password_policies',
     'radius_server_profiles', 'ldap_server_profiles', 'tacplus_server_profiles',
     'kerberos_server_profiles', 'saml_idp_server_profiles', 'mfa_server_profiles',
-    'authentication_profiles', 'authentication_sequences', 'certificates', 'ssl_tls_service_profiles',
+    'authentication_profiles', 'authentication_sequences', 'certificates', 'ssl_tls_service_profiles', 'ssh_local_cas', 'ssh_local_keys',
     'password_complexities', 'password_profiles', 'user_id_agents', 'user_id_settings',
     'administrators', 'admin_roles', 'admin_profiles', 'kerberos_keytabs', 'saml_servers',
   ],
   'WiFi & Switch': [
     ...FORTIGATE_CORE_WIFI_SWITCH_TABS,
+    'physical_switches', 'virtual_switches',
     'switch_8021x_policies', 'switch_local_access_policies',
     'switch_lldp_profiles', 'switch_qos_policies', 'switch_vlan_policies',
   ],
   'System & Logs': [
     'automation_stitches', 'automation_triggers', 'automation_actions',
     'system_global', 'system_dns', 'system_ntp', 'system_settings', 'device_setup_settings',
+    'fctems', 'ssh_settings', 'affinity_interrupts', 'serial_ports',
     'ha_config', 'ha_configs', 'system_password_policies', 'system_storages',
     'snmp_sysinfo', 'snmp_communities', 'snmp_users', 'fortiguard',
     'syslog_settings', 'fortianalyzer_settings', 'log_fortiguard_settings',
@@ -83,7 +85,7 @@ const SECTION_KEYS: Record<string, string[]> = {
     'syslog_server_profiles', 'email_server_profiles', 'snmptrap_server_profiles',
     'http_server_profiles', 'netflow_server_profiles', 'scp_server_profiles', 'ssh_server_profiles',
   ],
-  'Diagnostics & Coverage': ['unresolved_references', 'references', 'relationships', 'extraction_coverage', 'source_inventory'],
+  'Diagnostics & Coverage': ['unresolved_references', 'references', 'relationships', 'extraction_coverage', 'source_inventory', 'on_demand_sniffers'],
 }
 
 const SECTION_KEY_TO_GROUP = new Map(
@@ -232,7 +234,7 @@ export function reportSections(sections: ReportRow, canonical: Record<string, Re
   for (const [key, value] of Object.entries(sections)) {
     if (key === 'validation') continue
     const normalized = key.toLowerCase().replace(/[ -]/g, '_')
-    const label = SECTION_KEY_TO_GROUP.get(normalized) ?? 'Additional sections'
+    const label = SECTION_KEY_TO_GROUP.get(normalized) ?? 'Other Configurations'
     let group = groups.find((item) => item.label === label)
     if (!group) {
       let flattenedRows: ReportRow[] | undefined

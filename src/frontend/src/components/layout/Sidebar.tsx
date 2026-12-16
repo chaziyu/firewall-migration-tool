@@ -51,7 +51,7 @@ const SECTION_ICON_PATHS: Record<string, string> = {
   'System & Logs': 'M4 6h16v12H4zM8 10h8M8 14h5',
   'TSF Explorer': 'M3 7a2 2 0 0 1 2-2h5l2 2h7a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7Z',
   'Diagnostics & Coverage': 'M9 4h6M9 4a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2V6a2 2 0 0 0-2-2M9 10h6M9 14h4',
-  'Additional sections': 'M12 4v16M4 12h16',
+  'Other Configurations': 'M12 4v16M4 12h16',
   'Read Config': 'M6 4h9l4 4v12H6zM14 4v4h4M9 12h6M9 16h4',
   'Live Collect': 'M4 6h16v10H4zM8 20h8M12 16v4M8 11l2 2-2 2M12.5 14H16',
   'Convert Config': 'M7 7h11l-3-3m3 3-3 3M17 17H6l3 3m-3-3 3-3',

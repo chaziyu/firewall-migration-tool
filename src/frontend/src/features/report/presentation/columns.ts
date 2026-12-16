@@ -50,6 +50,11 @@ export function reportCounts(data: { summary?: ReportRow; sections?: ReportRow }
 export function fieldLabel(key: string) {
   if (identityFieldLabels[key]) return identityFieldLabels[key]
   const labels: Record<string, string> = {
+    physical_switches: 'Physical Switches', virtual_switches: 'Virtual Switches', system_ike: 'IKE Settings',
+    webfilter_search_engines: 'Web Filter Search Engines', icap_profiles: 'ICAP Profiles', virtual_patch_profiles: 'Virtual Patch Profiles',
+    fctems: 'FortiClient EMS', ssh_settings: 'SSH Settings', ssh_local_cas: 'SSH Local CAs', ssh_local_keys: 'SSH Local Keys',
+    dhcp6_servers: 'DHCPv6 Servers', remote_group_matches: 'Remote Group Matches', sdn_proxies: 'SDN Proxies',
+    fortiextenders: 'FortiExtender', on_demand_sniffers: 'On-demand Sniffers', affinity_interrupts: 'CPU Interrupt Affinity', serial_ports: 'Serial Ports',
     rule_count: 'Rules', policy_references: 'Policy References', rule_references: 'Rule References',
     category_rules: 'Category Rules', rule_entries: 'Rule Entries', assigned_profiles: 'Assigned Profiles',
     urlfilter_table: 'URL Filter', domain_filter_table: 'Domain Filter',
