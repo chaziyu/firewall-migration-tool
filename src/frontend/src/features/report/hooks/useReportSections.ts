@@ -7,7 +7,7 @@ import type {
   SslToIpsecResponse,
 } from '../../source/types'
 import { fetchPreviewSection, fetchSecurityAudit, getEvidenceIdentity } from '../../source/sourceApi'
-import { reportSections } from '../presentation/sectionGrouping'
+import { normalizeSectionRows, reportSections } from '../presentation/sectionGrouping'
 import { isLifecycleCardData } from '../presentation/systemOverview'
 import { asRecord, asRows } from '../reportFormatting'
 import { canFetchDeferredSection, isDeferredVendor, type Finding } from '../types'
@@ -87,7 +87,7 @@ export function useReportSections(
   activeSection: string,
   _overviewTab: 'summary' | 'packet_trace' | 'config_diff',
 ) {
-  const sourceIdentity = getEvidenceIdentity(data.source_evidence, data.source_digest)
+  const sourceIdentity = getEvidenceIdentity(data.source_evidence, data.source_digest, data.evidence_id)
   const [sectionState, setSectionState] = useState<SectionState>({ results: {} })
 
   const sectionResults = useMemo(
@@ -106,7 +106,7 @@ export function useReportSections(
     return merged
   }, [data.sections, sectionResults])
 
-  const sections = useMemo(() => reportSections(sectionsData), [sectionsData])
+  const sections = useMemo(() => reportSections(sectionsData, sectionResults), [sectionsData, sectionResults])
   const summary = asRecord(data.summary)
   const validationRows = useMemo(() => asRows(sectionsData.validation), [sectionsData.validation])
 
@@ -246,7 +246,6 @@ export function useDeferredSectionLoader(params: {
   const sourceRequest = useRef({ evidence: data.source_evidence, vendor: data.vendor })
   const sectionRequests = useRef(new Map<string, AbortController>())
   const prefetchedSections = useRef(new Set<string>())
-  const prioritySection = useRef<string | null>(null)
   const activeKey = useRef(activeObjectSection)
   const [requestRevision, setRequestRevision] = useState(0)
   const activeSectionResult = sectionResults[activeObjectSection]
@@ -262,7 +261,6 @@ export function useDeferredSectionLoader(params: {
     for (const controller of requests.values()) controller.abort()
     requests.clear()
     prefetchedSections.current.clear()
-    prioritySection.current = null
     setSectionState({ sourceIdentity, vendor: data.vendor, results: {}, sizes: {}, accessedAt: {} })
     return () => {
       for (const controller of requests.values()) controller.abort()
@@ -282,17 +280,17 @@ export function useDeferredSectionLoader(params: {
   useEffect(() => {
     if (!deferred || !sourceRequest.current.evidence || !isDeferredVendor(data.vendor)) return
     const start = (key: string, priority: boolean) => {
-      if (!canFetchDeferredSection(data.vendor, key) || sectionRequests.current.has(key) || sectionResults[key] !== undefined) return
+      if (sectionRequests.current.size >= 2 || !canFetchDeferredSection(data.vendor, key) || sectionRequests.current.has(key) || sectionResults[key] !== undefined) return
       const { evidence, vendor } = sourceRequest.current
       if (!evidence || !isDeferredVendor(vendor)) return
       const controller = new AbortController()
       sectionRequests.current.set(key, controller)
-      if (priority) prioritySection.current = key
-      else prefetchedSections.current.add(key)
-      void fetchPreviewSection(vendor, evidence, key, { signal: controller.signal, prefetch: !priority }).then(
+      if (!priority) prefetchedSections.current.add(key)
+      void fetchPreviewSection(vendor, evidence, key, { signal: controller.signal, prefetch: !priority, evidenceId: data.evidence_id }).then(
         ({ rows }) => {
           if (controller.signal.aborted) return
-          const size = estimateSectionBytes(rows)
+          const canonical = normalizeSectionRows(key, rows)
+          const size = estimateSectionBytes(canonical)
           setSectionState((current) => {
             if (current.sourceIdentity !== sourceIdentity || current.vendor !== vendor) return current
             const active = activeKey.current
@@ -312,7 +310,7 @@ export function useDeferredSectionLoader(params: {
             }
             // A large active section may be displayed transiently, not retained on navigation.
             if (active !== key && total + size > SECTION_CACHE_BYTES) return current
-            results[key] = rows
+            results[key] = canonical
             sizes[key] = size
             accessedAt[key] = Date.now()
             return { sourceIdentity, vendor, results, accessedAt, sizes }
@@ -329,14 +327,8 @@ export function useDeferredSectionLoader(params: {
       ).finally(() => {
         if (sectionRequests.current.get(key) !== controller) return
         sectionRequests.current.delete(key)
-        if (prioritySection.current === key) prioritySection.current = null
         if (!controller.signal.aborted) setRequestRevision(value => value + 1)
       })
-    }
-    if (prioritySection.current && prioritySection.current !== activeObjectSection) {
-      sectionRequests.current.get(prioritySection.current)?.abort()
-      sectionRequests.current.delete(prioritySection.current)
-      prioritySection.current = null
     }
     if (canFetchDeferredSection(data.vendor, activeObjectSection) && deferred[activeObjectSection] > 0 && sectionResults[activeObjectSection] === undefined) {
       start(activeObjectSection, true)
@@ -350,7 +342,7 @@ export function useDeferredSectionLoader(params: {
     return scheduleIdlePrefetch(() => {
       if (!sectionRequests.current.size) start(key, false)
     })
-  }, [activeObjectSection, activeSection, overviewTab, sourceIdentity, data.vendor, data.analysis_cached, deferred, sectionResults, sectionCacheBytes, setSectionState, requestRevision])
+  }, [activeObjectSection, activeSection, overviewTab, sourceIdentity, data.vendor, data.analysis_cached, data.evidence_id, deferred, sectionResults, sectionCacheBytes, setSectionState, requestRevision])
 
   useEffect(() => {
     setSectionState(current => {
