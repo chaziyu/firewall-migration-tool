@@ -25,8 +25,6 @@ const PREFETCH_DELAY_MS = 500
 const PREFETCH_ROW_LIMIT = 20_000
 const PREFETCH_QUEUE = ['addresses', 'policies', 'address_groups']
 
-// Estimate parsed JSON ownership once, without allocating a serialized copy.
-// This is an approximate cache budget, not a JavaScript heap limit.
 function scheduleIdlePrefetch(start: () => void): () => void {
   let timer: ReturnType<typeof setTimeout> | undefined
   let idle: number | undefined
@@ -62,6 +60,8 @@ function scheduleIdlePrefetch(start: () => void): () => void {
   return cleanup
 }
 
+// Estimate parsed JSON ownership once, without allocating a serialized copy.
+// This is an approximate cache budget, not a JavaScript heap limit.
 export function estimateSectionBytes(rows: Finding[]): number {
   const pending: unknown[] = [rows]
   let bytes = 0
