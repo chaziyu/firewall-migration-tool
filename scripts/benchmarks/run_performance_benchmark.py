@@ -248,9 +248,9 @@ def run_suite(args, report, temp, candidate_sha):
                 if native_ok["candidate"]:
                     report.run("Candidate native regression including parity", [py, "-m", "pytest", "-n", "2", "-q"],
                                candidate, clean_env(candidate, "required"))
-                    report.run("Candidate fallback runtime tests with native binaries present",
+                    report.run("Candidate native parity checks with native binaries present",
                                [py, "-m", "pytest", "tests/infrastructure/test_native_runtime.py",
-                                "tests/infrastructure/test_native_common_exts.py", "-n", "2", "-q"], candidate, env)
+                                "tests/infrastructure/test_native_common_exts.py", "-n", "2", "-q"], candidate, clean_env(candidate, "required"))
                 else:
                     report.note("Full candidate native regression skipped: native runtime unavailable.")
             npm = shutil.which("npm.cmd" if os.name == "nt" else "npm")
