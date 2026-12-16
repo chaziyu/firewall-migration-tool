@@ -46,11 +46,16 @@ export function useReportSelection({
   const [pendingUserGroupTarget, setPendingUserGroupTarget] = useState<{ name: string; vdom: string } | null>(null)
   const [pendingObjectTarget, setPendingObjectTarget] = useState<{ objectId: string; section: string; sourceIdentity: string } | null>(null)
 
-  const snapshot = data.source_digest || data.source_evidence || data.vendor
+  const snapshot = data.source_digest && data.evidence_id
+    ? `${data.source_digest}:${data.evidence_id}`
+    : data.source_evidence || data.source_digest || data.vendor
   const [previousSnapshot, setPreviousSnapshot] = useState(snapshot)
   if (snapshot !== previousSnapshot) {
     setPreviousSnapshot(snapshot)
     setSubsectionChoices({})
+    setSubtypeChoices({})
+    setScope('')
+    setPendingUserGroupTarget(null)
     setShowEmptyTabs({})
     setSelectedRow(null)
     setPendingObjectTarget(null)
