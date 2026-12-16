@@ -7,6 +7,7 @@ import { reportSectionRowCount } from '../presentation/sectionGrouping'
 import { applianceHeroInfo, extendedSystemOverviewItems, haOverviewInfo } from '../presentation/systemOverview'
 import { asRecord, safeValue, type ReportRow } from '../reportFormatting'
 import { TabBar } from '../../../components/templates/TabBar'
+import { KeyValueGrid } from '../../../components/common/KeyValueGrid'
 import { LoadingState } from '../../../components/common/LoadingState'
 import { VENDOR_DISPLAY_NAMES, type Finding, type OverviewMetric } from '../types'
 
@@ -150,7 +151,7 @@ export function OverviewSection({
             currentFilename={String(data.source_evidence.source_name || data.acquisition || 'Loaded source')}
           />
         </Suspense>
-      ) : <>
+      ) : <div className="fw-overview-content">
         {data.collection != null && (
           <div className="fw-overview-top-bar">
             <div className="fw-overview-meta">
@@ -162,10 +163,10 @@ export function OverviewSection({
           </div>
         )}
 
-        <section className="fw-card fw-card-flex fw-hero-card" aria-label="Appliance overview">
+        <section className="fw-overview-device" aria-label="Appliance overview">
           <div className="fw-hero-heading">
             <div className="fw-hero-eyebrow">{heroInfo.eyebrow}</div>
-            <div className="fw-hero-title fw-mono">{heroInfo.title}</div>
+            <div className="fw-hero-title">{heroInfo.title}</div>
             {(heroInfo.subtitle || scopeList) && (
               <div className="fw-hero-sub">
                 {heroInfo.subtitle}
@@ -205,69 +206,41 @@ export function OverviewSection({
           )}
         </section>
 
-        <div className={`fw-overview-bento${!activeLifecycle ? ' fw-overview-bento-single' : ''}`}>
-          <div className="fw-overview-main">
-            <section className="fw-card fw-overview-panel" aria-labelledby="system-overview-title">
-              <div className="fw-overview-panel-head">
-                <h3 className="fw-overview-panel-title" id="system-overview-title">System &amp; Network</h3>
-              </div>
-              <dl className="fw-spec-list" aria-labelledby="system-overview-title">
-                {displaySystemItems.map((item) => (
-                  <div key={item.label} className="fw-spec-row">
-                    <dt className="fw-spec-label">{item.label}</dt>
-                    <dd className="fw-spec-val-wrap">
-                      <span className={item.value == null ? 'fw-spec-val system-overview-missing' : 'fw-spec-val'}>
-                        {item.value ?? '—'}
-                      </span>
-                      {item.detail && <span className="fw-spec-detail">{item.detail}</span>}
-                    </dd>
-                  </div>
-                ))}
-              </dl>
-            </section>
+        <section className="fw-overview-panel" aria-labelledby="system-overview-title">
+          <h3 className="fw-overview-panel-title" id="system-overview-title">System &amp; Network</h3>
+          <KeyValueGrid className="fw-overview-properties" items={displaySystemItems.map(item => ({
+            label: item.label,
+            value: <>
+              <span className={item.value == null ? 'fw-overview-missing' : /(?:\\bIP\\b|DNS|Serial Number|Gateway|IPv6)/i.test(item.label) ? 'fw-overview-technical' : undefined}>
+                {item.value ?? '—'}
+              </span>
+              {item.detail && <span className="fw-overview-detail">{item.detail}</span>}
+            </>,
+          }))} />
+        </section>
 
-            {haInfo && (
-              haInfo.enabled ? (
-                <section className="fw-card fw-overview-panel fw-ha-panel" aria-labelledby="ha-overview-title">
-                  <div className="fw-overview-panel-head">
-                    <h3 className="fw-overview-panel-title" id="ha-overview-title">High Availability</h3>
-                    <span className={`fw-badge fw-badge-${haInfo.badgeVariant}`}>{haInfo.badgeText}</span>
-                  </div>
-                  <div className="fw-ha-summary">
-                    <div className="fw-ha-title">{haInfo.title}</div>
-                    <div className="fw-ha-sub">{haInfo.subtitle}</div>
-                  </div>
-                  {haInfo.items.length > 0 && (
-                    <dl className="fw-spec-list fw-spec-list-compact" aria-label="High Availability details">
-                      {haInfo.items.map((item) => (
-                        <div key={item.label} className="fw-spec-row">
-                          <dt className="fw-spec-label">{item.label}</dt>
-                          <dd className="fw-spec-val-wrap">
-                            <span className="fw-spec-val">{item.value ?? '—'}</span>
-                          </dd>
-                        </div>
-                      ))}
-                    </dl>
-                  )}
-                </section>
-              ) : (
-                <section className="fw-card fw-overview-panel fw-ha-panel fw-ha-panel-compact" aria-labelledby="ha-overview-title">
-                  <div className="fw-ha-compact-main">
-                    <h3 className="fw-overview-panel-title" id="ha-overview-title">High Availability</h3>
-                    <span className="fw-ha-compact-text">{haInfo.title}</span>
-                  </div>
-                  <span className={`fw-badge fw-badge-${haInfo.badgeVariant}`}>{haInfo.badgeText}</span>
-                </section>
-              )
-            )}
-          </div>
-
-          {activeLifecycle && (
-            <div className="fw-overview-aside">
-              <LifecycleCard lifecycle={activeLifecycle} onLifecycleResolved={onLifecycleResolved} overview />
+        {haInfo && (
+          <section className="fw-overview-panel" aria-labelledby="ha-overview-title">
+            <div className="fw-overview-panel-head fw-overview-inline-heading">
+              <h3 className="fw-overview-panel-title" id="ha-overview-title">High Availability</h3>
+              <span className={`fw-badge fw-badge-${haInfo.badgeVariant}`}>{haInfo.badgeText}</span>
             </div>
-          )}
-        </div>
+            {haInfo.enabled ? (
+              <KeyValueGrid className="fw-overview-properties" items={[
+                ...(!haInfo.items.some(item => item.label === 'Mode') ? [{ label: 'Cluster', value: haInfo.title }] : []),
+                ...(!haInfo.items.some(item => item.label === 'Group Name' || item.label === 'Group ID') && haInfo.subtitle
+                  ? [{ label: 'Group', value: haInfo.subtitle.replace(/^Group(?: ID)?:\\s*/, '') }] : []),
+                ...haInfo.items.map(item => ({
+                  label: item.label,
+                  value: item.value ?? '—',
+                  mono: /(?:\\bIP\\b|Heartbeat Interfaces|HA1 Interface)/i.test(item.label),
+                })),
+              ]} />
+            ) : <p className="fw-overview-detail">{haInfo.title}</p>}
+          </section>
+        )}
+
+        {activeLifecycle && <LifecycleCard lifecycle={activeLifecycle} onLifecycleResolved={onLifecycleResolved} overview />}
 
         <PublicExposureCard
           vendor={data.vendor ?? ''}
@@ -279,7 +252,7 @@ export function OverviewSection({
           onInspectValidation={() => { changeSection('Diagnostics & Coverage'); setSourceSection('config_warnings', 'Diagnostics & Coverage') }}
         />
 
-        <section className="fw-card fw-overview-panel fw-overview-summary-panel" aria-labelledby="configuration-summary-title">
+        <section className="fw-overview-panel fw-overview-summary-panel" aria-labelledby="configuration-summary-title">
           <div className="fw-overview-panel-head">
             <h3 className="fw-overview-panel-title" id="configuration-summary-title">Configuration summary</h3>
             {unsupportedCount !== null && sectionsData.unresolved_references != null && (
@@ -292,7 +265,7 @@ export function OverviewSection({
             {overviewMetrics.map(renderOverviewMetric)}
           </div>
         </section>
-      </>}
+      </div>}
     </div>
   )
 }

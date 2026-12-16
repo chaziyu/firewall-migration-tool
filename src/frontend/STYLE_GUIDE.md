@@ -77,3 +77,7 @@ Native HTML report tables (including PM and Security Audit) keep compact shared 
 ### Fixed-height table performance
 
 All shared DataTable consumers use a fixed 42px row height. CSS receives the same value from the React table. The two-line clamp remains; there is no row measurement, dynamic height map or prefix-offset array. Scrolling updates the rendered range only when its boundaries change. Native PM, audit and other full-prose evidence tables retain natural row heights and are not forced into fixed-height virtualization. Verify actual row geometry, text resizing, full-value access, and scrolling at 1k/10k/50k records in Browser and WebView2 before release.
+
+### Overview summary layout
+
+Overview uses one vertical content grid with 12px top padding and 16px section gaps. System and HA properties reuse KeyValueGrid with up to three columns (220px minimum). Lifecycle can use four columns for short values. Device badges remain adjacent to device context; HA and lifecycle status badges sit beside section headings. Show HA mode/group once, preserve vendor-specific fields, and reserve monospace for technical identifiers and addresses. No decorative card wrappers or stacked legacy margins.

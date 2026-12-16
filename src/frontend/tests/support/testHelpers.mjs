@@ -197,6 +197,7 @@ export function createSourceReportMocks(hooks, overrides = {}) {
   const categories = loadCjs('../src/features/report/securityProfiles/categories.ts', {})
   const identity = loadCjs('../src/features/report/identity/categories.ts', {})
   const baseMocks = {
+    '../../../components/common/KeyValueGrid': { KeyValueGrid },
     '../../../components/common/ScrollableStrip': { ScrollableStrip: 'div' },
     '../../../components/templates/TabBar': { TabBar },
     '../../../components/templates/ToolbarDisclosure': { ToolbarDisclosure: 'details' },

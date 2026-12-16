@@ -599,60 +599,119 @@
   }
 }
 
-/* Overview-only surfaces: preserve notices, links and data, remove decorative cards. */
-.source-report .fw-overview-flat .fw-overview-panel,
-.source-report .fw-overview-flat .fw-hero-card,
-.source-report .fw-overview-flat .lifecycle-card,
-.source-report .fw-overview-flat .fw-overview-exposure {
-  border: 0;
-  background: transparent;
-  box-shadow: none;
-  padding: 0;
-  margin-bottom: 0;
-}
-.source-report .fw-overview-flat .fw-spec-list,
-.source-report .fw-overview-flat .lifecycle-rows {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, max(180px, calc((100% - 3 * var(--space-3)) / 4))), 1fr));
-  gap: var(--space-2) var(--space-3);
-}
-.source-report .fw-overview-flat .fw-spec-row,
-.source-report .fw-overview-flat .lifecycle-row {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: var(--space-1);
-  min-height: 36px;
-  padding: 0;
-  border: 0;
-}
-.source-report .fw-overview-flat .lifecycle-row dd { text-align: start; }
-.source-report .fw-overview-flat .fw-spec-val { font-weight: 500; }
-.source-report .fw-overview-flat .fw-overview-panel-title { text-transform: none; }
-
-/* A section gap is owned by the containing layout, not by each old card. */
+/* Overview summary has one vertical layout and one owner for section spacing. */
 .fw-overview-flat {
   display: flex;
   flex-direction: column;
+  gap: 0;
+  min-width: 0;
+}
+
+.fw-overview-content {
+  display: grid;
+  gap: var(--space-4);
+  padding-block: var(--space-3);
+  min-width: 0;
+}
+
+.fw-overview-device {
+  display: grid;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.fw-overview-device .fw-hero-sub {
+  font-family: var(--font-ui);
+  font-size: 12px;
+}
+
+.fw-overview-device .fw-hero-badges {
   gap: var(--space-2);
 }
-.source-report .fw-overview-flat .fw-overview-bento {
-  margin-bottom: 0;
-}
-.source-report .fw-overview-flat .fw-overview-panel-head {
-  margin-bottom: var(--space-2);
-}
-.source-report .fw-overview-flat .fw-ha-panel .fw-spec-list-compact {
-  margin-top: var(--space-2);
-  padding-top: 0;
-  border-top: 0;
-}
-.source-report .fw-overview-flat .fw-ha-panel .fw-spec-list-compact .fw-spec-row {
+
+.source-report .fw-overview-content .fw-overview-panel,
+.source-report .fw-overview-content .lifecycle-card,
+.source-report .fw-overview-content .fw-overview-exposure {
+  min-width: 0;
   padding: 0;
+  margin: 0;
+  border: 0;
+  background: transparent;
+  box-shadow: none;
 }
-.source-report .fw-overview-flat .fw-spec-val {
+
+.fw-overview-content .fw-overview-panel,
+.fw-overview-content .fw-overview-exposure {
+  display: grid;
+  gap: var(--space-2);
+}
+
+.fw-overview-content .fw-overview-panel-head {
+  margin: 0;
+}
+
+.fw-overview-content .fw-overview-inline-heading,
+.fw-overview-content .lifecycle-card-header {
+  justify-content: flex-start;
+  align-items: center;
+  gap: var(--space-2);
+  flex-wrap: wrap;
+}
+
+.fw-overview-content .ui-kv-grid.fw-overview-properties {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, max(220px, calc((100% - 2 * var(--space-3)) / 3))), 1fr));
+  align-items: start;
+  gap: var(--space-2) var(--space-3);
+}
+
+.fw-overview-content .ui-kv-item dd {
+  font-family: var(--font-ui);
+  font-size: 13px;
+  font-weight: 400;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+
+.fw-overview-content .ui-kv-item dd.ui-kv-mono,
+.fw-overview-technical {
+  font-family: var(--font-mono);
+  font-size: 12px;
+}
+
+.fw-overview-detail {
+  display: block;
+  margin: 2px 0 0;
+  color: var(--text-muted);
+  font-family: var(--font-ui);
+  font-size: 12px;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+
+.fw-overview-missing { color: var(--text-muted); }
+
+.fw-overview-content .lifecycle-section { margin: 0; }
+.fw-overview-content .lifecycle-card { gap: var(--space-2); }
+.fw-overview-content .lifecycle-rows {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, max(180px, calc((100% - 3 * var(--space-3)) / 4))), 1fr));
+  padding: 0;
+  border: 0;
+  gap: var(--space-2) var(--space-3);
+}
+.fw-overview-content .lifecycle-row dt {
+  font-size: 12px;
   font-weight: 500;
 }
+.fw-overview-content .lifecycle-row dd {
+  font-family: var(--font-ui);
+  font-size: 13px;
+  font-weight: 400;
+  line-height: 1.35;
+}
+.fw-overview-content .fw-summary-tile-value {
+  font-family: var(--font-ui);
+}
+
 .fw-audit-context {
   margin-bottom: var(--space-2);
   padding: var(--space-1) 0;
