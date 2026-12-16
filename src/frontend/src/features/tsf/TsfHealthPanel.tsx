@@ -58,6 +58,9 @@ export function TsfHealthPanel({
   useEffect(() => {
     const controller = new AbortController()
     let active = true
+    setLoading(true)
+    setData(null)
+    setError(null)
     void fetchTsfHealth(sessionId, controller.signal)
       .then((res) => {
         if (active) setData(res)
@@ -66,6 +69,7 @@ export function TsfHealthPanel({
         if (!active || controller.signal.aborted) return
         setError(err instanceof Error ? err.message : 'Failed to analyze TSF health.')
       })
+      .finally(() => { if (active) setLoading(false) })
     return () => {
       active = false
       controller.abort()
@@ -73,19 +77,19 @@ export function TsfHealthPanel({
   }, [sessionId])
 
   const columns = useMemo<DataTableColumn<TsfHealthRow>[]>(() => [
-    { key: 'Metric', label: 'Metric', sortable: true, cellText: (row) => row.Metric || '—' },
+    { key: 'Metric', label: 'Metric', widthPx: 210, cellText: (row) => row.Metric || '—' },
     {
       key: 'Value',
       label: 'Value',
+      widthPx: 160,
       mono: true,
-      sortable: true,
       cellText: (row) => row.Value || '—',
       isMuted: (row) => !row.Value || row.Value === 'Unknown',
     },
     {
       key: 'Status',
       label: 'Status',
-      sortable: true,
+      widthPx: 100,
       cellText: (row) => row.Status || '—',
       renderCell: (row) => (
         <span className={`fw-badge fw-badge-${statusBadgeVariant(row.Status)}`}>{row.Status}</span>
@@ -94,6 +98,7 @@ export function TsfHealthPanel({
     {
       key: 'Source',
       label: 'Source',
+      widthPx: 240,
       mono: true,
       cellText: (row) => row.Source || '—',
       isMuted: (row) => !row.Source,
@@ -101,6 +106,7 @@ export function TsfHealthPanel({
     {
       key: 'Line',
       label: 'Line',
+      widthPx: 64,
       mono: true,
       widthKind: 'short',
       cellText: (row) => ((row.Line ?? 0) > 0 ? String(row.Line) : '—'),
@@ -109,6 +115,7 @@ export function TsfHealthPanel({
     {
       key: 'Evidence',
       label: 'Evidence',
+      widthPx: 320,
       mono: true,
       cellText: (row) => row.Evidence || '—',
       isMuted: (row) => !row.Evidence,
@@ -158,12 +165,12 @@ export function TsfHealthPanel({
   const unknownCount = rows.filter((r) => r.Status === 'Unknown').length
 
   return (
-    <div className="tsf-subpanel">
+    <div className="tsf-subpanel tsf-health-panel">
       <section className="tsf-section" aria-label="TSF Health Check">
-        <div className="fw-sim-header">
+        <div className="tsf-health-header">
           <div>
-            <h3 className="fw-sim-title">TSF Health Check</h3>
-            <p className="fw-sim-subtitle">
+            <h3 className="tsf-health-title">TSF Health Check</h3>
+            <p className="tsf-muted-note">
               Palo Alto diagnostic snapshot — not live monitoring. Missing evidence is marked Unknown.
             </p>
           </div>
@@ -178,10 +185,11 @@ export function TsfHealthPanel({
         {data && (
           <>
             <MetricGrid
+              className="tsf-health-metrics"
               columns={3}
               items={[
                 { id: 'scanned', label: 'Files inspected', value: data.scanned.toLocaleString() },
-                { id: 'findings', label: 'Review findings', value: findingsCount.toLocaleString() },
+                { id: 'findings', label: 'Review findings', value: findingsCount.toLocaleString(), tone: findingsCount ? 'warn' : 'default' },
                 { id: 'unknown', label: 'Unknown metrics', value: unknownCount.toLocaleString() },
               ]}
             />
@@ -200,7 +208,7 @@ export function TsfHealthPanel({
               <div className="tsf-bar-list">
                 {diskBars.map((b) => (
                   <div key={b.label} className="tsf-bar-row">
-                    <span className="tsf-bar-label fw-mono">{b.label}</span>
+                    <span className="tsf-bar-label fw-mono" title={b.label}>{b.label}</span>
                     <div className="tsf-bar-track">
                       <div
                         className={`tsf-bar-fill tsf-bar-${statusBadgeVariant(b.status)}`}
@@ -219,7 +227,7 @@ export function TsfHealthPanel({
               <div className="tsf-bar-list">
                 {dpCpuBars.map((b) => (
                   <div key={b.label} className="tsf-bar-row">
-                    <span className="tsf-bar-label fw-mono">{b.label}</span>
+                    <span className="tsf-bar-label fw-mono" title={b.label}>{b.label}</span>
                     <div className="tsf-bar-track">
                       <div
                         className={`tsf-bar-fill tsf-bar-${statusBadgeVariant(b.status)}`}
@@ -241,8 +249,8 @@ export function TsfHealthPanel({
 
       {data && (
         <section className="tsf-section" aria-label="Health findings table">
-          <div className="fw-sim-header" style={{ marginBottom: 8 }}>
-            <h4 className="tsf-card-subtitle" style={{ margin: 0 }}>Observed Metrics (click a row with Source to open in File Explorer)</h4>
+          <div className="tsf-health-header">
+            <div><h4 className="tsf-card-subtitle">Observed Metrics</h4><p className="tsf-muted-note">Select a row with source evidence to open it in File Explorer.</p></div>
             <Button
               type="button"
               variant="secondary"
@@ -255,6 +263,10 @@ export function TsfHealthPanel({
           <DataTable
             columns={columns}
             rows={rows}
+            ariaLabel="TSF observed health metrics"
+            wrapClassName="tsf-health-table"
+            resizable
+            totalCount={rows.length}
             rowKey={(row, idx) => `${row.Metric}:${row.Source}:${idx}`}
             rowClassName={rowToneClass}
             onRowClick={(row) => {

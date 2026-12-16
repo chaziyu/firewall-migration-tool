@@ -116,3 +116,5 @@ Use the existing motion tokens: 100ms micro-interaction feedback, 160ms content 
 Group typed report sections by operational purpose, not vendor CLI parent path. Preserve backend section keys and source provenance. Use existing Security Profiles and Users & Auth category navigation for related configuration families. Other Configurations is a fallback for unmapped vendor keys and is hidden from the sidebar when it has no populated or deferred rows.
 
 Config Diff runs automatically when a valid comparison file is selected or replaced. Keep retry available only after an error; removing the file clears the comparison. Do not require a redundant submit action.
+
+TSF intake uses shared LinearProgress with a normalized 0–1 value, matching visual and accessible percentages, and independently loaded styles. TSF Health Check uses top-aligned responsive chart cards, shared lifecycle styles, and a contained evidence table. Preserve all observed metrics and source links.

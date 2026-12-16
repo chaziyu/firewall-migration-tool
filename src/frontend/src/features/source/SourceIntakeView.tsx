@@ -1,6 +1,7 @@
 import { AlertBox } from '../../components/common/AlertBox'
 import { Button } from '../../components/common/Button'
 import { ErrorBanner } from '../../components/common/ErrorBanner'
+import { LinearProgress } from '../../components/common/LinearProgress'
 import { LoadingState } from '../../components/common/LoadingState'
 import type { WorkspaceMode } from '../../components/layout/Sidebar'
 import { UNIFIED_PAIR_CATALOG } from '../migration/adapters/contracts'
@@ -94,18 +95,7 @@ export function SourceIntakeView({
         >
           {loading ? (
             tsfProgress ? (
-              <div className="tsf-upload-progress" role="status" aria-live="polite">
-                <div className="tsf-progress-track">
-                  <div
-                    className="tsf-progress-fill"
-                    style={{ width: `${Math.round(Math.max(0.03, Math.min(1, tsfProgress.progress)) * 100)}%` }}
-                  />
-                </div>
-                <div className="tsf-progress-meta">
-                  <span>{tsfProgress.message}</span>
-                  <span>{Math.round(tsfProgress.progress * 100)}%</span>
-                </div>
-              </div>
+              <LinearProgress value={tsfProgress.progress} label="Archive processing" detail={tsfProgress.message} />
             ) : (
               <LoadingState label="Detecting vendor and preparing configuration inventory…" />
             )

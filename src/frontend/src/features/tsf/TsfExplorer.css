@@ -1,35 +1,5 @@
 /* ── Palo Alto TSF Explorer (Phase 5) ─────────────────────────────────────────── */
 
-.tsf-upload-progress {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  width: 100%;
-}
-
-.tsf-progress-track {
-  width: 100%;
-  height: 8px;
-  border-radius: 999px;
-  background: var(--surface-muted);
-  border: 1px solid var(--line);
-  overflow: hidden;
-}
-
-.tsf-progress-fill {
-  height: 100%;
-  background: var(--color-primary);
-  transition: none;
-}
-
-.tsf-progress-meta {
-  display: flex;
-  justify-content: space-between;
-  gap: 12px;
-  font-size: 12px;
-  color: var(--text-main);
-}
-
 .tsf-explorer {
   display: flex;
   flex-direction: column;
@@ -681,4 +651,69 @@
 
 .tsf-infile-hit:hover {
   background: var(--surface);
+}
+
+/* Health check uses its own layout, independent of the lazy source report. */
+.tsf-health-panel {
+  gap: var(--space-4);
+  container-type: inline-size;
+}
+.tsf-health-panel > .tsf-section,
+.tsf-health-panel .tsf-chart-grid > .tsf-section {
+  padding: var(--space-3);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+  background: var(--surface);
+  align-content: start;
+  gap: var(--space-3);
+  margin: 0;
+}
+.tsf-health-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+.tsf-health-header > div { min-width: 0; flex: 1 1 240px; }
+.tsf-health-title {
+  margin: 0 0 var(--space-1);
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--text-heading);
+}
+.tsf-health-metrics > div {
+  border-color: var(--line);
+  background: var(--surface-muted);
+  padding: var(--space-3);
+}
+.tsf-health-panel .tsf-chart-grid {
+  grid-template-columns: repeat(auto-fit, minmax(min(360px, 100%), 1fr));
+  align-items: start;
+  gap: var(--space-4);
+}
+.tsf-health-panel .tsf-bar-row {
+  grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr) 44px;
+  min-height: 24px;
+  gap: var(--space-2);
+}
+.tsf-health-panel .tsf-bar-label { white-space: normal; overflow-wrap: anywhere; }
+.tsf-health-panel .tsf-bar-val { font-variant-numeric: tabular-nums; }
+.tsf-health-panel .lifecycle-section { margin: 0; min-width: 0; }
+.tsf-health-panel .lifecycle-card { padding: var(--space-3); }
+.tsf-health-panel .lifecycle-rows {
+  grid-template-columns: repeat(auto-fit, minmax(min(200px, 100%), 1fr));
+  gap: var(--space-3);
+}
+.tsf-health-panel .lifecycle-row {
+  padding: var(--space-2);
+  border: 1px solid var(--line-divider);
+  border-radius: var(--radius-sm);
+}
+.tsf-health-panel .tsf-health-table { min-width: 0; max-width: 100%; }
+.tsf-health-panel .tsf-field input,
+.tsf-health-panel .tsf-field select { min-height: var(--control-height-compact); min-width: 0; }
+.tsf-health-panel .tsf-card-subtitle { margin: 0; }
+@container (max-width: 600px) {
+  .tsf-health-metrics { grid-template-columns: repeat(auto-fit, minmax(min(140px, 100%), 1fr)); }
 }

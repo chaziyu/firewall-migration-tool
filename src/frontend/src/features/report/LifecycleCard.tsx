@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { KeyValueGrid } from '../../components/common/KeyValueGrid'
 import type { LifecycleCardData } from '../source/types'
 import { fetchLifecycleStatus } from '../source/sourceApi'
+import './Overview.css'
 
 function isMutedLifecycleValue(value: string): boolean {
   return /^(unknown(\s+model)?|—|n\/a)$/i.test(value.trim())
