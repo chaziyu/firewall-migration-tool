@@ -2,12 +2,8 @@
 
 from pathlib import Path
 import click
-import yaml
 
-from fwmigrate.application.dependencies import build_application_dependencies
 from fwmigrate.application.errors import ApplicationError
-from fwmigrate.application.migration.design import MigrationDesignService
-from fwmigrate.application.migration.execution import MigrationExecutionService
 from fwmigrate.conversion.builtin import register_builtin_migration_planners, register_builtin_migration_workflows
 from fwmigrate.conversion.fortigate_to_palo_alto import PANAutomationMode, run_migration_pipeline
 from fwmigrate.conversion.fortigate_to_palo_alto.target.target_suggestions import target_devices
@@ -21,6 +17,8 @@ register_builtin_migration_workflows()
 
 
 def _cli_dependencies():
+    from fwmigrate.application.dependencies import build_application_dependencies
+
     return build_application_dependencies(
         source_reporters=source_reporters,
         migration_workflows=migration_workflows,
@@ -36,6 +34,8 @@ def cli():
 @cli.command()
 def vendors():
     """List all registered source-reporting vendor plugins."""
+    from fwmigrate.application.migration.design import MigrationDesignService
+
     click.echo("\n--- Supported Source Vendors ---")
     for s in source_reporters.list():
         click.echo(
@@ -72,6 +72,9 @@ def vendors():
 def migrate(ctx, input, output, source_vendor, target_vendor, zone_map, target_config,
             target_device, target_intent, automation_mode, format):
     """Plan and render a supported directional migration pair."""
+    import yaml
+    from fwmigrate.application.migration.execution import MigrationExecutionService
+
     deps = _cli_dependencies()
     exec_service = MigrationExecutionService(deps)
     pair = (source_vendor.casefold(), target_vendor.casefold())

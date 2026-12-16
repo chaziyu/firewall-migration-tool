@@ -35,7 +35,7 @@ cd firewall-migration-tool
 & '.\Local Mode Web.bat'
 ```
 
-The launcher prepares the isolated Python environment, installs backend dependencies, builds the frontend only when missing or stale (use --rebuild to force it), and opens the local workspace at http://127.0.0.1:5000. Start Local.bat remains a local-mode compatibility alias. See the [development guide](docs/development/README.md) for prerequisites and CLI/developer workflows.
+The launcher prepares the isolated Python environment, installs backend dependencies, builds the frontend only when missing or stale (use `--rebuild` to force it). Both web launchers accept `--fast` to reuse a prepared runtime and frontend without content fingerprint checks; use normal startup after source or dependency changes, and opens the local workspace at http://127.0.0.1:5000. Start Local.bat remains a local-mode compatibility alias. See the [development guide](docs/development/README.md) for prerequisites and CLI/developer workflows.
 
 ### LAN Hosting
 

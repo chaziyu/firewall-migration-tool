@@ -126,13 +126,40 @@ def dependency_fingerprint() -> str:
     return digest.hexdigest()
 
 
+def web_start_ready(*, fast: bool = False) -> bool:
+    """Check prepared web outputs in one interpreter; fast mode skips content hashing."""
+    if sys.version_info[:2] != (3, 14):
+        return False
+    runtime_stamp = ROOT / ".venv/web-runtime.fingerprint"
+    frontend_stamp = FRONTEND / "dist/.web-build.fingerprint"
+    try:
+        if not runtime_stamp.is_file() or not frontend_stamp.is_file():
+            return False
+        if not (FRONTEND / "dist/index.html").is_file() or not any((FRONTEND / "dist/assets").glob("*.js")):
+            return False
+        if fast:
+            return importlib.util.find_spec("fwmigrate") is not None and all(
+                importlib.util.find_spec(name) is not None for name in ("flask", "waitress")
+            )
+        return (
+            runtime_stamp.read_text(encoding="ascii").strip() == web_runtime_fingerprint()
+            and frontend_stamp.read_text(encoding="ascii").strip() == web_fingerprint()
+        )
+    except (OSError, ValueError, ImportError):
+        return False
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("action", choices=("check", "write", "dependencies-check", "dependencies-write",
                                                     "web-check", "web-write", "web-dependencies-check", "web-dependencies-write",
-                                                    "web-runtime-check", "web-runtime-write"))
-    parser.add_argument("--state", type=Path, required=True)
+                                                    "web-runtime-check", "web-runtime-write", "web-start-check", "web-start-fast"))
+    parser.add_argument("--state", type=Path)
     args = parser.parse_args()
+    if args.action in {"web-start-check", "web-start-fast"}:
+        return 0 if web_start_ready(fast=args.action == "web-start-fast") else 1
+    if args.state is None:
+        parser.error("--state is required for fingerprint actions")
     dependency_action = args.action.startswith("dependencies-")
     check_action = args.action.endswith("check")
     try:

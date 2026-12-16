@@ -59,3 +59,22 @@ def test_npm_dependency_fingerprint_tracks_lockfile(monkeypatch, tmp_path):
     assert state.web_dependencies_fingerprint() == before
     (frontend / "package-lock.json").write_text('{"lockfileVersion":3}', encoding="utf-8")
     assert state.web_dependencies_fingerprint() != before
+
+
+def test_prepared_web_start_modes(monkeypatch, tmp_path):
+    frontend = make_workspace(monkeypatch, tmp_path)
+    monkeypatch.setattr(state.sys, "version_info", (3, 14))
+    runtime = tmp_path / ".venv/web-runtime.fingerprint"
+    runtime.parent.mkdir()
+    runtime.write_text("runtime", encoding="ascii")
+    stamp = frontend / "dist/.web-build.fingerprint"
+    stamp.write_text(state.web_fingerprint(), encoding="ascii")
+    monkeypatch.setattr(state, "web_runtime_fingerprint", lambda: "runtime")
+    monkeypatch.setattr(state.importlib.util, "find_spec", lambda name: object())
+    assert state.web_start_ready()
+    assert state.web_start_ready(fast=True)
+    (frontend / "src/App.tsx").write_text("changed", encoding="utf-8")
+    assert not state.web_start_ready()
+    assert state.web_start_ready(fast=True)
+    (frontend / "dist/assets/index.js").unlink()
+    assert not state.web_start_ready(fast=True)

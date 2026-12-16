@@ -1,3 +1,4 @@
+import { lazy, Suspense } from 'react'
 import { AlertBox } from '../../components/common/AlertBox'
 import { Button } from '../../components/common/Button'
 import { ErrorBanner } from '../../components/common/ErrorBanner'
@@ -7,7 +8,7 @@ import type { WorkspaceMode } from '../../components/layout/Sidebar'
 import { UNIFIED_PAIR_CATALOG } from '../migration/adapters/contracts'
 import { detectUploadKind } from './autoDetect'
 import { FileUpload } from './FileUpload'
-import { LiveCollection, type CollectionResult } from './LiveCollection'
+import type { CollectionResult } from './LiveCollection'
 import type { SourceVendor, SourceVendorOption } from './types'
 import { VendorSelect } from './VendorSelect'
 import panOsLogo from '../../assets/vendors/pan-os.png'
@@ -15,6 +16,8 @@ import fortigateLogo from '../../assets/vendors/fortigate.png'
 import checkpointLogo from '../../assets/vendors/checkpoint.png'
 import ciscoAsaLogo from '../../assets/vendors/cisco-asa.png'
 import juniperLogo from '../../assets/vendors/juniper.png'
+
+const LiveCollection = lazy(() => import('./LiveCollection').then(module => ({ default: module.LiveCollection })))
 
 export type SourceIntakeViewProps = {
   view: 'report' | 'collect' | 'migration'
@@ -164,10 +167,9 @@ export function SourceIntakeView({
               onChange={onSelectCollectVendor}
               vendors={collectVendors}
             />
-            <LiveCollection
-              vendor={activeCollectVendor}
-              onCollected={onCollected}
-            />
+            <Suspense fallback={<LoadingState label="Loading collection tools…" />}>
+              <LiveCollection vendor={activeCollectVendor} onCollected={onCollected} />
+            </Suspense>
           </div>
         )}
       </section>
