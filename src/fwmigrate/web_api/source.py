@@ -180,13 +180,20 @@ def register_source_routes(app, collector_registry=None) -> None:
                             and isinstance(identity_id, str) and len(identity_id) == 41 and identity_id.startswith("identity-"))
         if (identity_id is not None and not identity_request) or (identity_id is None and not is_supported_preview_section(vendor, section)):
             return jsonify({"error": "Unsupported preview section"}), 400
+        speculative = payload.get("prefetch") is True
+        if speculative and (identity_request or payload.get("source") is not None or not payload.get("source_digest")):
+            return jsonify({"error": "Speculative requests require a cached source digest"}), 400
         try:
-            entry = analyze_request_source(payload, vendor, use_cache=True)
+            entry = analyze_request_source(payload, vendor, use_cache=True, cache_only=speculative)
             service = SourcePreviewService(_deps())
             if identity_request:
                 return jsonify(service.identity_references(entry, section, identity_id))
             return jsonify(service.build_section(entry, section))
-        except (SourceSizeError, SourceCacheExpiredError):
+        except SourceCacheExpiredError:
+            if speculative:
+                return jsonify({"error": "Speculative request skipped"}), 409
+            raise
+        except SourceSizeError:
             raise
         except (ConfigurationDecodeError, ValueError):
             return jsonify({"error": "Invalid source configuration"}), 400
