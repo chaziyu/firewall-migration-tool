@@ -127,11 +127,33 @@ export function topologyRowIdentity(row: ReportRow, index: number): string {
   return typeof row.topology_id === 'string' ? row.topology_id : `legacy:${index}`
 }
 
+export const COVERAGE_STATUS_LABELS: Record<string, string> = {
+  EXTRACTED: 'Extracted', TYPED: 'Typed', COMPLETE: 'Complete',
+  PARTIAL: 'Partial', SOURCE_ONLY: 'Source only', NOT_PRESENT: 'Not present',
+  TYPED_WITH_RAW_EXTRA: 'Typed with raw extra', MODEL_GAP: 'Model gap',
+  EMPTY_SECTION: 'Empty section', UNSUPPORTED: 'Unsupported', UNKNOWN: 'Unknown',
+  IGNORED: 'Ignored', PARSE_ERROR: 'Parse error',
+}
+
+export function coverageStatusId(row: ReportRow): string {
+  return String(row.status ?? row.extraction_status ?? 'UNKNOWN').trim().toUpperCase() || 'UNKNOWN'
+}
+
+export function coverageStatusLabel(value: unknown): string {
+  const key = String(value ?? 'UNKNOWN').trim().toUpperCase()
+  return COVERAGE_STATUS_LABELS[key] ?? (key ? key[0] + key.slice(1).toLowerCase().replaceAll('_', ' ') : 'Unknown')
+}
+
+export function isCoverageSection(subsection: string): boolean {
+  return subsection === 'extraction_coverage' || subsection === 'source_inventory'
+}
+
 export function cellBadgeVariant(key: string, value: unknown, subsection = ''): 'allow' | 'deny' | 'warn' | 'info' | 'purple' | 'muted' | null {
   if (value == null || typeof value === 'object') return null
   const col = key.toLowerCase()
   const val = String(value).trim().toLowerCase()
   if (!val) return null
+  if (isCoverageSection(subsection) && ['status', 'extraction_status'].includes(col)) return null
   if (col === 'account_status' || col === 'mfa_summary' || col === 'certificate_status'
     || (['local_users', 'guest_users', 'administrators'].includes(subsection) && (col === 'status' || col === 'disabled'))) {
     if (val === 'expired') return 'deny'
@@ -168,7 +190,7 @@ export function cellBadgeVariant(key: string, value: unknown, subsection = ''): 
 }
 
 export function rowSemanticClass(row: ReportRow, subsection = ''): string {
-  if (['local_users', 'guest_users', 'administrators'].includes(subsection)) return ''
+  if (isCoverageSection(subsection) || ['local_users', 'guest_users', 'administrators'].includes(subsection)) return ''
   const status = String(row.status ?? '').trim().toLowerCase()
   const admin = String(row.admin ?? '').trim().toLowerCase()
   const disabled = String(row.disabled ?? '').trim().toLowerCase()

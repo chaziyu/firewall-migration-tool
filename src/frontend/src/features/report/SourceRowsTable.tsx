@@ -3,6 +3,8 @@ import { DataTable, type DataTableColumn } from '../../components/common/DataTab
 import { estimateColumnWidthPx, fieldLabel, tableColumnLabel } from './presentation/columns'
 import {
   cellBadgeVariant,
+  coverageStatusLabel,
+  isCoverageSection,
   cellSummary,
   cellTooltip,
   columnWidth,
@@ -121,7 +123,7 @@ export function SourceRowsTable({
       customIdentityCell: topology && key === 'name',
       mono: isMonoColumn(key),
       sortable: hasSort,
-      cellText: (row) => cellSummary(topology && key === 'ip'
+      cellText: (row) => isCoverageSection(subsection) && ['status', 'extraction_status'].includes(key) ? coverageStatusLabel(row[key]) : isCoverageSection(subsection) && Array.isArray(row[key]) && row[key].length === 0 ? '—' : cellSummary(topology && key === 'ip'
         ? interfaceAddressDisplay(row[key])
         : topology && key === 'alias' && !String(row.alias ?? '').trim() ? row.description : row[key]),
       cellTitle: (row, summaryText) => cellTooltip(topology && key === 'ip'
@@ -130,6 +132,7 @@ export function SourceRowsTable({
       isMuted: (row) => {
         const value = topology && key === 'name' ? row.display_name ?? row.name
           : topology && key === 'alias' && !String(row.alias ?? '').trim() ? row.description : row[key]
+        if (isCoverageSection(subsection) && (Array.isArray(value) && !value.length || ['status', 'extraction_status'].includes(key) && ['NOT_PRESENT', 'EMPTY_SECTION', 'IGNORED'].includes(String(value).toUpperCase()))) return true
         if (value == null) return true
         if (typeof value === 'object' && !Array.isArray(value)) return Object.keys(value).length === 0
         return false
@@ -156,6 +159,12 @@ export function SourceRowsTable({
         }
         const shownText = topology && key === 'ip' ? cellSummary(interfaceAddressDisplay(value)) : summaryText
         if (topology && ['alias', 'description', 'security_zone', 'sdwan_zone', 'vdom', 'scope', 'role', 'vrf'].includes(key)) return <span className="topology-secondary-cell">{shownText}</span>
+        if (isCoverageSection(subsection) && ['status', 'extraction_status'].includes(key)) {
+          const status = String(value ?? '').toUpperCase()
+          const tone = status === 'PARSE_ERROR' ? 'danger' : ['PARTIAL', 'SOURCE_ONLY', 'MODEL_GAP', 'TYPED_WITH_RAW_EXTRA', 'UNSUPPORTED', 'UNKNOWN'].includes(status) ? 'warn' : ''
+          return tone ? <span className={'fw-coverage-status-' + tone}>{shownText}</span> : shownText
+        }
+        if (isCoverageSection(subsection) && typeof value === 'number') return <span className="fw-coverage-number">{shownText}</span>
         const badgeVariant = topology && key === 'status'
           ? (['disable', 'disabled'].includes(String(value ?? '').trim().toLowerCase()) ? 'deny' : ['enable', 'enabled'].includes(String(value ?? '').trim().toLowerCase()) ? 'allow' : null)
           : cellBadgeVariant(key, value, subsection)

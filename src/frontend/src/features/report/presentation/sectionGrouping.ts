@@ -1,3 +1,4 @@
+import { COVERAGE_STATUS_LABELS, coverageStatusId, coverageStatusLabel, isCoverageSection } from '../reportFormatting'
 import { asRecord, safeValue, type ReportRow } from '../reportFormatting.ts'
 import { addressKind } from '../objects/objectTypes.ts'
 
@@ -144,6 +145,7 @@ function serviceSubtype(row: ReportRow): string {
 }
 
 export function rowSubtypeId(subsectionKey: string, row: ReportRow): string {
+  if (isCoverageSection(subsectionKey)) return coverageStatusId(row)
   if (subsectionKey === 'certificates') {
     const status = String(row.certificate_status ?? '')
     return certificateStatuses.includes(status) ? status : 'Unverified'
@@ -156,6 +158,15 @@ export function rowSubtypeId(subsectionKey: string, row: ReportRow): string {
 
 export function subtypeFilterTabs(subsectionKey: string, rows: ReportRow[]): SubtypeFilter[] {
   if (!rows.length) return []
+  if (isCoverageSection(subsectionKey)) {
+    const counts = new Map<string, number>()
+    for (const row of rows) {
+      const id = coverageStatusId(row)
+      counts.set(id, (counts.get(id) ?? 0) + 1)
+    }
+    const order = ['EXTRACTED', 'TYPED', 'COMPLETE', 'PARTIAL', 'SOURCE_ONLY', 'NOT_PRESENT', ...Object.keys(COVERAGE_STATUS_LABELS), ...counts.keys()]
+    return [{ id: 'all', label: 'All', count: rows.length }, ...[...new Set(order)].filter(id => counts.has(id)).map(id => ({ id, label: coverageStatusLabel(id), count: counts.get(id) ?? 0 }))]
+  }
   if (subsectionKey === 'certificates' && rows.some(row => typeof row.certificate_status === 'string')) {
     const counts = new Map<string, number>()
     for (const row of rows) {

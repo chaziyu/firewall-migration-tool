@@ -730,3 +730,8 @@
     gap: var(--space-1);
   }
 }
+
+/* Coverage states emphasize exceptions, not successful extraction. */
+.fw-coverage-status-warn { color: var(--fw-warn); font-weight: 500; }
+.fw-coverage-status-danger { color: var(--fw-deny); font-weight: 500; }
+.fw-coverage-number { display: block; width: 100%; text-align: end; font-variant-numeric: tabular-nums; }

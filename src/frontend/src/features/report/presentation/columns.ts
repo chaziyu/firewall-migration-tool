@@ -231,12 +231,7 @@ export function sectionLegend(subsection: string, rows: ReportRow[]): Array<{ la
       { label: 'Deny / Drop / Disabled', variant: 'danger' },
     ]
   }
-  if (sub === 'source_inventory' || sub === 'extraction_coverage') {
-    return [
-      { label: 'Typed / Complete', variant: 'success' },
-      { label: 'Source-Only / Partial', variant: 'warn' },
-    ]
-  }
+  if (sub === 'source_inventory' || sub === 'extraction_coverage') return []
   if (sub === 'wireless_vaps') {
     return [
       { label: 'Enabled SSID', variant: 'default' },
@@ -336,6 +331,7 @@ const profileFields: Record<string, string[]> = {
 
 export function defaultColumns(rows: ReportRow[], subsection = '', vendor = '', precomputedColumns?: string[]) {
   const columns = precomputedColumns ?? rowColumns(rows, subsection, vendor)
+  if (subsection === 'extraction_coverage') return columns.filter(key => !['unknown_paths', 'semantic_unknowns'].includes(key)).slice(0, 8)
   const hideRootVdom = shouldHideRootOnlyVdom(rows)
   const filterVdom = (list: string[]) => (hideRootVdom ? list.filter((key) => key !== 'vdom') : list)
   const identity = identityDefaultColumns(subsection, vendor, rows.some(row => row.identity_reference_coverage != null))

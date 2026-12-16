@@ -1228,3 +1228,17 @@ test('HA overview distinguishes confirmed standalone from unreported configurati
   assert.equal(enabled.items.find(item => item.label === 'Mode').value, null)
   assert.ok(!enabled.items.some(item => item.label === 'Local State'))
 })
+
+
+test('coverage status filters preserve distinct vendor states and hide technical paths by default', () => {
+  const rows = ['EXTRACTED', 'PARTIAL', 'SOURCE_ONLY', 'NOT_PRESENT', 'TYPED', 'MODEL_GAP', 'PARSE_ERROR'].map(status => ({ domain: 'test', status, source_records: 1, typed_objects: 0, unknown_paths: [] }))
+  const tabs = presentation.subtypeFilterTabs('extraction_coverage', rows)
+  assert.equal(tabs[0].count, rows.length)
+  assert.equal(tabs.find(tab => tab.id === 'EXTRACTED').label, 'Extracted')
+  assert.equal(tabs.find(tab => tab.id === 'MODEL_GAP').count, 1)
+  assert.equal(presentation.rowSubtypeId('source_inventory', { extraction_status: 'TYPED' }), 'TYPED')
+  assert.equal(presentation.cellBadgeVariant('status', 'EXTRACTED', 'extraction_coverage'), null)
+  assert.equal(presentation.cellBadgeVariant('status', 'PARTIAL', 'extraction_coverage'), null)
+  assert.ok(!defaultColumns(rows, 'extraction_coverage', 'palo_alto').includes('unknown_paths'))
+  assert.ok(rowColumns(rows, 'extraction_coverage', 'palo_alto').includes('unknown_paths'))
+})

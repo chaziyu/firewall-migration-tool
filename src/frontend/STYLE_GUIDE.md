@@ -140,3 +140,5 @@ Object Analysis is an inline configuration-wide address view: retain primary Obj
 Route Lookup is an inline contextual tool for supported Interfaces & Network inventories. Keep primary subsection navigation and inventory state, expose the action in normal, deferred and SD-WAN views, and use Close Lookup to dismiss. Inputs remain vendor-specific; label results as configuration evidence and avoid inferring operational forwarding.
 
 High Availability uses the same bordered horizontal key-value grid as other Overview properties for enabled, explicitly standalone and unreported states. Do not duplicate standalone status in a badge or infer operational HA role from static configuration. Show unknown mode as Not reported.
+
+Diagnostics coverage and source inventory use counted status filters instead of combined legends. Preserve raw backend classifications and export values; display sentence-case labels, neutral successful states, muted absent states and semantic text for review or parse failures. Hide unknown path columns by default in extraction coverage, retaining column selection and details. Empty coverage lists render as a dash.
