@@ -44,7 +44,7 @@ test('Objects uses shared report tabs and compact multi-select address filters',
   assert.equal(render().find((node) => node.props.id === 'subsection-tab-services').props['aria-selected'], true)
 })
 
-test('Overview prefetches deferred sections while the active section remains available', async () => {
+test('Overview starts one idle prefetch and reuses it when the section is selected', async () => {
   const harness = createHookHarness()
   const requests = []
   const audits = []
@@ -58,8 +58,8 @@ test('Overview prefetches deferred sections while the active section remains ava
   } })
   const data = {
     vendor: 'palo_alto', source_evidence: { source_name: 'report.xml' },
-    deferred_sections: { addresses: 1, source_inventory: 1 },
-    sections: { addresses: [], source_inventory: [] },
+    deferred_sections: { addresses: 1, source_inventory: 1, policies: 1 },
+    sections: { addresses: [], source_inventory: [], policies: [] },
   }
   function render(activeSection) {
     harness.resetCursor()
@@ -69,19 +69,22 @@ test('Overview prefetches deferred sections while the active section remains ava
   }
 
   assert.equal(render('Overview').some((node) => node.type === 'LoadingState'), false)
-  assert.deepEqual(requests.map(({ section }) => section), ['addresses', 'source_inventory'])
+  assert.equal(requests.length, 0)
+  await new Promise(resolve => setTimeout(resolve, 550))
+  assert.deepEqual(requests.map(({ section }) => section), ['addresses'])
   assert.equal(audits.length, 0)
   assert.equal(render('Objects').some((node) => node.type === 'LoadingState'), true)
-  assert.equal(requests.length, 2)
+  assert.equal(requests.length, 1)
 
   requests[0].resolve({ rows: [{ name: 'address-1' }] })
   await Promise.resolve()
+  await Promise.resolve()
   const objects = render('Objects')
   assert.equal(objects.find((node) => node.type?.name === 'SourceRowsTable').props.rows[0].name, 'address-1')
-  assert.equal(requests.length, 2)
+  assert.equal(requests.length, 1)
 })
 
-test('large report loading keeps only five deferred sections and reloads an evicted section', async () => {
+test('small loaded sections remain cached beyond the old five-section cap', async () => {
   const harness = createHookHarness()
   const requests = []
   const sourceApi = {
@@ -135,39 +138,34 @@ test('large report loading keeps only five deferred sections and reloads an evic
     await Promise.resolve()
   }
 
-  assert.equal(render('inheritance').sectionResults.addresses, undefined)
+  assert.equal(render('inheritance').sectionResults.addresses[0].name, 'addresses')
   assert.equal(requests.length, keys.length)
   render('addresses')
-  assert.equal(requests.length, keys.length + 1)
+  assert.equal(requests.length, keys.length)
 })
 
-test('report prefetch falls from one background section to none as row count grows', () => {
-  function requestCount(rowCount) {
-    const harness = createHookHarness()
-    const requests = []
-    const { SourceReport } = loadSourceReport(harness.hooks, { overrides: {
-      '../source/sourceApi': {
-        fetchSecurityAudit: async () => null,
-        fetchPreviewSection: (_vendor, _source, section) => {
-          requests.push(section)
-          return new Promise(() => {})
-        },
-      },
-    } })
-    const data = {
-      vendor: 'palo_alto',
-      source_evidence: { source_name: 'sized-report.xml' },
-      deferred_sections: { addresses: 1, source_inventory: 1 },
-      sections: { policies: Array.from({ length: rowCount }, (_, index) => ({ name: `rule-${index}` })) },
-    }
-    harness.resetCursor()
-    nodes(SourceReport({ data, activeSection: 'Overview', exportStatus: '' }))
-    harness.flushEffects()
-    return requests.length
+test('idle prefetch excludes large and non-eligible sections and runs sequentially', async () => {
+  const harness = createHookHarness()
+  const requests = []
+  const { SourceReport } = loadSourceReport(harness.hooks, { overrides: {
+    '../source/sourceApi': {
+      fetchSecurityAudit: async () => null,
+      fetchPreviewSection: (_vendor, _source, section) =>
+        new Promise(resolve => requests.push({ section, resolve })),
+    },
+  } })
+  const data = {
+    vendor: 'palo_alto',
+    source_evidence: { source_name: 'sized-report.xml' },
+    deferred_sections: { addresses: 30_000, policies: 1, source_inventory: 1, certificates: 1 },
+    sections: { addresses: [], policies: [], source_inventory: [], certificates: [] },
   }
-
-  assert.equal(requestCount(6_000), 1)
-  assert.equal(requestCount(30_000), 0)
+  harness.resetCursor()
+  nodes(SourceReport({ data, activeSection: 'Overview', exportStatus: '' }))
+  harness.flushEffects()
+  assert.equal(requests.length, 0)
+  await new Promise(resolve => setTimeout(resolve, 550))
+  assert.deepEqual(requests.map(item => item.section), ['policies'])
 })
 
 test('topology CSV keeps identity and relationship columns when the user hides them', () => {
