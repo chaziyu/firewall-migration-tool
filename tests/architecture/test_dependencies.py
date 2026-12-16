@@ -285,12 +285,12 @@ def test_decomposed_module_owners_and_layout_are_preserved():
         docs_root / "architecture" / "frontend.md",
         docs_root / "architecture" / "desktop.md",
         docs_root / "architecture" / "session_cache.md",
-        docs_root / "architecture" / "migration_pipeline.md",
+        docs_root / "architecture" / "migration.md",
         docs_root / "development" / "README.md",
         docs_root / "deployment" / "README.md",
-        docs_root / "testing" / "README.md",
+        docs_root / "development" / "testing.md",
         docs_root / "references" / "semantic" / "address_semantics.md",
-        docs_root / "references" / "vendor" / "FortiGate Selected CLI References.md",
+        docs_root / "references" / "vendor" / "fortigate.md",
     )
     missing_docs = [str(p.relative_to(REPO_ROOT)) for p in expected_docs if not p.is_file()]
     assert not missing_docs, f"Missing organized docs: {missing_docs}"

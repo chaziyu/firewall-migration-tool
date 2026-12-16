@@ -58,7 +58,7 @@ Physical lines include comments and blanks; this is not an exhaustive LOC rankin
 - PAN-OS preview is a single module; FortiGate uses section-specific builders.
 - ASA-to-FortiGate and ASA-to-PAN-OS use converter.py and dedicated semantics/validation packages. Confirm responsibilities before renaming.
 - Target files sometimes repeat the directory prefix.
-- Existing backend.md records 98 legacy cross-domain relative imports across 39 files at S1.5.5; this is historical, not a fresh count.
+- The archived S1.5.5 closeout records 98 legacy cross-domain relative imports across 39 files at S1.5.5; this is historical, not a fresh count.
 - Current blocking Ruff checks are E9 and F; new quality checks remain advisory.
 
 ## Reproduce the baseline
@@ -96,4 +96,4 @@ Compare the original baseline commit and each refactor on the same machine, inte
 | Advisory lint, architecture tests, regression | Pending |
 | Runtime latency, RSS, cache, desktop packaging, parity | Pending |
 
-Do not start behavior-sensitive decomposition until applicable correctness and performance baselines are captured. Unexplained regressions block the affected refactor. Preserve output order, identities, source immutability, secret handling, native parity and cache ownership. Thresholds in backend.md are review triggers, not mandatory file-size limits.
+Do not start behavior-sensitive decomposition until applicable correctness and performance baselines are captured. Unexplained regressions block the affected refactor. Preserve output order, identities, source immutability, secret handling, native parity and cache ownership. Thresholds in [backend architecture](../architecture/backend.md) are review triggers, not mandatory file-size limits.
