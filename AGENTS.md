@@ -1,48 +1,76 @@
 # AGENTS.md
 
-Follow the [documentation index](docs/README.md). Runtime versions and dependencies are defined by the repository configuration files, not this document.
+## Project Context
 
-## Architecture & Semantic Rules
+- Firewall configuration analysis, reporting, live collection, diagnostics and directional offline migration.
+- React/Vite frontend, Flask backend, CLI, native Win32/WebView2 desktop launcher, and C++ native extensions with Python fallbacks.
+- Use the configured runtime versions and dependencies; do not duplicate or invent version requirements.
+- Start with the [documentation index](docs/README.md) and relevant domain guide.
 
-- **Pipeline**: `Vendor Source → Parser / Adapter → VendorConfig → Relationships / Transforms → DerivedViews → Validation → Preview / Excel`
-- **Hard boundaries**:
-  - `VendorConfig` is immutable after extraction—never mutate it, fill defaults, repair references, infer objects, or delete unsupported data (`raw_extra`).
-  - Keep semantics out of parsers, validation, web routes, Excel, and React (frontend is strictly presentation-only).
-  - Never expose or persist secrets (safe presence metadata like `Password Configured = Yes` is allowed).
-  - Do not modify implemented migration pairs without prior review.
+## Architecture Rules
 
-| Layer | Responsibility |
-|---|---|
-| `Tokenizer / Parser / Adapter` | Syntax & source structure only |
-| `Command Evaluator / Transforms` | Command & vendor semantics, genuine derivation |
-| `VendorConfig` | Authoritative explicit source state (immutable) |
-| `Relationships / DerivedViews` | References, topology, read-only derived state |
-| `Validation` | Detect and report only |
-| `Preview / Excel / React` | Presentation only |
-| `Collection / Conversion` | Acquisition / pair-specific planning & rendering only |
+- Pipeline: Vendor Source → Parser / Adapter → VendorConfig → Relationships / Transforms → DerivedViews → Validation → Preview / Excel.
+- VendorConfig is immutable after extraction. Never mutate it, fill defaults, repair references, infer objects into source state, or discard unsupported data (raw_extra).
+- Parsers/adapters handle syntax and explicit source structure only. Command evaluators/transforms own vendor semantics and genuine derivations.
+- Relationships and derived views are read-only. Validation detects and reports; it does not repair source state.
+- Web routes handle transport; application services orchestrate workflows. Excel, preview presentation and React must not introduce vendor semantics.
+- Collection acquires source evidence; conversion performs pair-specific planning and rendering. Keep reporting independent of conversion.
+- Do not modify implemented migration pairs without prior review. Preserve directional isolation and fail closed for unsupported or ambiguous conversions.
 
-## Vendor & Frontend Rules
+## Vendor Semantic Rules
 
-- **Semantic authority**: `docs/references/vendor/`.
-- **Source inputs**: FortiGate = `.conf`/`.cfg` only; PAN-OS = XML only (TSF Explorer = `.tgz`/`.zip`).
-- **Frontend styling**: Follow `src/frontend/STYLE_GUIDE.md` (design tokens only; no new styles in `App.css`).
-- **Modern Web Guidance**: For HTML, CSS, and client-side behavior in `src/frontend/`, follow [the project skill](.agents/skills/modern-web-guidance/SKILL.md) from [GoogleChrome/modern-web-guidance](https://github.com/GoogleChrome/modern-web-guidance). Search and retrieve relevant guides before implementation. Use generic queries without project or customer data and pass `--telemetry=false`. Check browser and desktop WebView2 compatibility, including fallbacks, while preserving the styling and presentation-only rules above.
+- Use [vendor and semantic references](docs/references/README.md) and official version-specific vendor documentation as semantic authority.
+- Do not invent defaults, target syntax, feature support or migration equivalence. Explicitly mark unsupported or unverified behavior.
+- Preserve source scope, ordering, provenance, duplicates, unresolved references and unknown syntax.
+- FortiGate accepts .conf/.cfg; PAN-OS accepts XML; PAN-OS TSF accepts .tgz/.zip. Do not silently broaden input contracts.
 
-## Backend Consolidation
+## Backend Standards
 
-- Follow [backend architecture](docs/architecture/backend.md) for structure, naming, import boundaries and review thresholds.
-- Use the [backend refactor baseline](docs/baselines/backend_refactor.md) and `python -m scripts.audits.audit_backend_structure` before structural changes.
-- Split by responsibility, not length. Preserve vendor semantics, lazy imports, cache ownership and output contracts.
-- Record actual correctness and performance evidence before behavior-sensitive refactoring.
+- Follow [backend architecture](docs/architecture/backend.md) for naming, layout, import direction, packaging and complexity review thresholds.
+- Preserve the existing modular monolith. Prefer existing cohesive modules and proven shared utilities; avoid unnecessary layers, generic abstractions and redundant wrappers.
+- Split by responsibility rather than LOC alone. Avoid circular dependencies and new cross-layer violations.
+- Load native extensions through the centralized native runtime loader. Preserve Python fallback and native parity.
+
+## Frontend Standards
+
+- Follow [frontend architecture](docs/architecture/frontend.md) and [STYLE_GUIDE.md](src/frontend/STYLE_GUIDE.md). Use existing design tokens and shared components; do not add styles to App.css.
+- For HTML, CSS and client-side behavior, follow the [Modern Web Guidance skill](.agents/skills/modern-web-guidance/SKILL.md) from [GoogleChrome/modern-web-guidance](https://github.com/GoogleChrome/modern-web-guidance).
+- Retrieve relevant guidance before implementation; use generic queries without project/customer data and pass --telemetry=false.
+- Preserve browser and desktop WebView2 compatibility, fallbacks, accessibility and presentation-only boundaries.
+
+## Performance Rules
+
+- Follow [session and cache architecture](docs/architecture/session_cache.md).
+- Reuse cached immutable analysis, derived data and reference indexes. Do not repeat extraction or full preview construction just to serve one deferred section.
+- Preserve lazy imports, deferred section fast paths, bounded cache ownership, eviction and session invalidation. Avoid unnecessary copying and eager computation.
+- Before behavior-sensitive structural changes, run the [backend baseline checks](docs/baselines/backend_refactor.md) and compare representative cold/warm analysis, preview, export, memory and startup measurements under equivalent conditions.
+
+## Security Rules
+
+- Never expose or persist passwords, hashes, tokens, private keys, PSKs or equivalent secrets. Safe presence metadata (e.g. Password Configured = Yes) is allowed.
+- Preserve sanitization, session authorization and provenance isolation, access controls, artifact integrity and fail-closed behavior.
+- Live collection is restricted to authorized local/desktop access. Do not bypass public-mode restrictions, trust checks or release signing.
+- Keep customer configurations, credentials and signing material out of repository files, logs and generated audit evidence.
+
+## Refactoring Rules
+
+- Inspect existing code, tests and relevant documentation before editing; keep changes scoped to the requested objective.
+- Keep structural refactors separate from functional or vendor-semantic changes where practical.
+- Preserve API contracts, source identities, output ordering, exported formats, and documented security boundaries.
+- Remove obsolete code only after verifying consumers and equivalent regression coverage. Do not add compatibility shims without a demonstrated need.
+- Update affected documentation and tests in the same change. Use the [documentation conventions](docs/README.md) rather than duplicating authoritative settings.
 
 ## Verification
 
-- Prefer DI hooks (e.g., SOURCE_COLLECTOR_REGISTRY on Flask app.config) over monkeypatching.
-- Follow the [testing guide](docs/development/testing.md); report only checks that actually ran.
-- For documentation changes, run `python -m scripts.audits.audit_documentation`.
+- Follow the [testing guide](docs/development/testing.md). Prefer DI hooks (e.g. SOURCE_COLLECTOR_REGISTRY on Flask app.config) over monkeypatching.
+- Backend: run relevant pytest suites, compileall and Ruff; include architecture checks for structural changes and native/fallback/parity checks when affected.
+- Frontend: run npm test, npm run lint and npm run build for frontend changes.
+- Documentation: run python -m scripts.audits.audit_documentation; for backend structure changes run python -m scripts.audits.audit_backend_structure.
+- Report only checks actually executed, their results, and remaining verification. Do not claim unmeasured performance gains or suppress failures to obtain a pass.
 
-## Desktop Release Constraints
+## Release Rules
 
-- Follow [desktop release procedure](docs/deployment/desktop_release.md) when explicitly asked to bump and push main or publish a desktop release.
-- Verify a unique version tag and clean local HEAD matching origin/main. Never bypass signed manifest, native acceptance or configured release gates.
-- Keep signing keys, certificates and passwords outside the repository and build caches. Stop publication if the required signing key is missing.
+- Publish a desktop release or bump/push main only when explicitly requested. Follow the [desktop release procedure](docs/deployment/desktop_release.md).
+- Verify a unique version tag and clean local HEAD matching origin/main.
+- Keep signing keys, certificates and passwords outside the repository and build caches; stop publication when the required signing key is missing.
+- Never bypass signed manifests, native acceptance or configured release gates.
