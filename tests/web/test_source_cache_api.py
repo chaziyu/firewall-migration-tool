@@ -298,3 +298,44 @@ def test_speculative_section_releases_process_permit():
         permit.release()
     assert client.post("/api/preview/section", json=payload).status_code == 200
     assert client.post("/api/preview/section", json=payload).status_code == 200
+
+
+def test_reset_during_analysis_does_not_remove_another_sessions_shared_core():
+    import threading
+    from concurrent.futures import ThreadPoolExecutor
+    from fwmigrate.application.source.session import SourceSessionCoordinator
+    from fwmigrate.infrastructure.cache import SourceSessionStore
+
+    cache = AnalysisCache()
+    sealed = SealedSourceStore()
+    sessions = SourceSessionStore()
+    coordinator = SourceSessionCoordinator(
+        analysis_cache=cache, sealed_source_store=sealed, source_session_store=sessions,
+    )
+    vendor, digest = "fortigate", "shared"
+    coordinator.store_source_bytes(vendor, digest, b"source", session_id="first")
+    coordinator.store_source_bytes(vendor, digest, b"source", session_id="second")
+    started = threading.Event()
+    release = threading.Event()
+    result = {"analysis": True}
+
+    def load():
+        started.set()
+        assert release.wait(timeout=5)
+        return result
+
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        pending = pool.submit(coordinator.get_or_load_analysis, vendor, digest, load, session_id="first")
+        try:
+            assert started.wait(timeout=5)
+            coordinator.reset_session("first")
+            assert not coordinator.authorize("first", vendor, digest)
+            assert coordinator.authorize("second", vendor, digest)
+        finally:
+            release.set()
+        assert pending.result(timeout=5)[0] is result
+    assert cache.get(vendor, digest) is result
+    assert sealed.get_text(vendor, digest) == "source"
+    coordinator.reset_session("second")
+    assert not cache.has_valid(vendor, digest)
+    assert sealed.get_text(vendor, digest) is None
