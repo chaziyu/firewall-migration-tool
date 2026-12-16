@@ -44,7 +44,7 @@ test('Objects uses shared report tabs and compact multi-select address filters',
   assert.equal(render().find((node) => node.props.id === 'subsection-tab-services').props['aria-selected'], true)
 })
 
-test('Overview starts one idle prefetch and reuses it when the section is selected', async () => {
+test('Overview stays idle and loads rows only when selected', async () => {
   const harness = createHookHarness()
   const requests = []
   const audits = []
@@ -71,7 +71,7 @@ test('Overview starts one idle prefetch and reuses it when the section is select
   assert.equal(render('Overview').some((node) => node.type === 'LoadingState'), false)
   assert.equal(requests.length, 0)
   await new Promise(resolve => setTimeout(resolve, 550))
-  assert.deepEqual(requests.map(({ section }) => section), ['addresses'])
+  assert.equal(requests.length, 0)
   assert.equal(audits.length, 0)
   assert.equal(render('Objects').some((node) => node.type === 'LoadingState'), true)
   assert.equal(requests.length, 1)
@@ -82,80 +82,6 @@ test('Overview starts one idle prefetch and reuses it when the section is select
   const objects = render('Objects')
   assert.equal(objects.find((node) => node.type?.name === 'SourceRowsTable').props.rows[0].name, 'address-1')
   assert.equal(requests.length, 1)
-})
-
-test('failed speculative request retries as foreground without exposing a speculative error', async () => {
-  const harness = createHookHarness()
-  const requests = []
-  const { SourceReport } = loadSourceReport(harness.hooks, { overrides: {
-    '../source/sourceApi': {
-      fetchSecurityAudit: async () => null,
-      fetchPreviewSection: (_vendor, _source, section, options) =>
-        new Promise((resolve, reject) => requests.push({ section, prefetch: options?.prefetch, resolve, reject })),
-    },
-    '../../components/common/LoadingState': { LoadingState: 'LoadingState' },
-  } })
-  const data = {
-    vendor: 'palo_alto', source_evidence: { source_name: 'report.xml' },
-    deferred_sections: { addresses: 1, policies: 1 },
-    sections: { addresses: [], policies: [] },
-  }
-  function render(activeSection) {
-    harness.resetCursor()
-    const tree = nodes(SourceReport({ data, activeSection, exportStatus: '' }))
-    harness.flushEffects()
-    return tree
-  }
-  render('Overview')
-  await new Promise(resolve => setTimeout(resolve, 550))
-  assert.deepEqual(requests.map(({ section, prefetch }) => [section, prefetch]), [['addresses', true]])
-  render('Objects')
-  assert.equal(requests.length, 1)
-  requests[0].reject(new Error('Speculative request skipped'))
-  await Promise.resolve()
-  await Promise.resolve()
-  render('Objects')
-  assert.deepEqual(requests.map(({ section, prefetch }) => [section, prefetch]), [['addresses', true], ['addresses', false]])
-  requests[1].resolve({ rows: [{ name: 'host' }] })
-  await Promise.resolve()
-  await Promise.resolve()
-  assert.equal(render('Objects').find(node => node.type?.name === 'SourceRowsTable').props.rows[0].name, 'host')
-})
-
-test('overview prefetch waits for the preceding request before starting the next one', async () => {
-  const harness = createHookHarness()
-  const requests = []
-  const { SourceReport } = loadSourceReport(harness.hooks, { overrides: {
-    '../source/sourceApi': {
-      fetchSecurityAudit: async () => null,
-      fetchPreviewSection: (_vendor, _source, section, options) =>
-        new Promise(resolve => requests.push({ section, prefetch: options?.prefetch, resolve })),
-    },
-  } })
-  const data = {
-    vendor: 'palo_alto', source_evidence: { source_name: 'report.xml' },
-    deferred_sections: { addresses: 1, policies: 1 },
-    sections: { addresses: [], policies: [] },
-  }
-  function render() {
-    harness.resetCursor()
-    nodes(SourceReport({ data, activeSection: 'Overview', exportStatus: '' }))
-    harness.flushEffects()
-  }
-  render()
-  await new Promise(resolve => setTimeout(resolve, 550))
-  assert.deepEqual(requests.map(item => item.section), ['addresses'])
-  render()
-  await new Promise(resolve => setTimeout(resolve, 550))
-  assert.equal(requests.length, 1)
-  requests[0].resolve({ rows: [{ name: 'host' }] })
-  await Promise.resolve()
-  await Promise.resolve()
-  render()
-  await new Promise(resolve => setTimeout(resolve, 550))
-  assert.deepEqual(requests.map(item => item.section), ['addresses', 'policies'])
-  assert.ok(requests.every(item => item.prefetch === true))
-  requests[1].resolve({ rows: [{ name: 'rule' }] })
 })
 
 test('rapid navigation reuses pending section loads and invalidates them on evidence changes', async () => {
@@ -184,7 +110,7 @@ test('rapid navigation reuses pending section loads and invalidates them on evid
   }
   function render(key) {
     harness.resetCursor()
-    const report = hook.useReportSections(data, 'Objects', 'summary')
+    const report = hook.useReportSections(data, 'Objects')
     hook.useDeferredSectionLoader({
       data, sourceIdentity: report.sourceIdentity, activeSection: 'Objects',
       activeObjectSection: key, sections: report.sections,
@@ -243,7 +169,7 @@ test('small loaded sections remain cached beyond the old five-section cap', asyn
   }
   function render(activeObjectSection) {
     harness.resetCursor()
-    const report = hook.useReportSections(data, 'Objects', 'summary')
+    const report = hook.useReportSections(data, 'Objects')
     hook.useDeferredSectionLoader({
       data,
       sourceIdentity: report.sourceIdentity,
@@ -271,30 +197,6 @@ test('small loaded sections remain cached beyond the old five-section cap', asyn
   assert.equal(requests.length, keys.length)
   render('addresses')
   assert.equal(requests.length, keys.length)
-})
-
-test('idle prefetch excludes large and non-eligible sections and runs sequentially', async () => {
-  const harness = createHookHarness()
-  const requests = []
-  const { SourceReport } = loadSourceReport(harness.hooks, { overrides: {
-    '../source/sourceApi': {
-      fetchSecurityAudit: async () => null,
-      fetchPreviewSection: (_vendor, _source, section) =>
-        new Promise(resolve => requests.push({ section, resolve })),
-    },
-  } })
-  const data = {
-    vendor: 'palo_alto',
-    source_evidence: { source_name: 'sized-report.xml' },
-    deferred_sections: { addresses: 30_000, policies: 1, source_inventory: 1, certificates: 1 },
-    sections: { addresses: [], policies: [], source_inventory: [], certificates: [] },
-  }
-  harness.resetCursor()
-  nodes(SourceReport({ data, activeSection: 'Overview', exportStatus: '' }))
-  harness.flushEffects()
-  assert.equal(requests.length, 0)
-  await new Promise(resolve => setTimeout(resolve, 550))
-  assert.deepEqual(requests.map(item => item.section), ['policies'])
 })
 
 test('topology CSV keeps identity and relationship columns when the user hides them', () => {
@@ -330,75 +232,7 @@ test('topology CSV keeps identity and relationship columns when the user hides t
   }
 })
 
-test('Overview loads static exposure after its first frame and shares the audit across tabs', async (t) => {
-  const harness = createHookHarness()
-  const requests = []
-  const frames = new Map()
-  let frameId = 0
-  globalThis.requestAnimationFrame = (callback) => { frames.set(++frameId, callback); return frameId }
-  globalThis.cancelAnimationFrame = (id) => frames.delete(id)
-  t.after(() => {
-    delete globalThis.requestAnimationFrame
-    delete globalThis.cancelAnimationFrame
-  })
-
-  const { SourceReport } = loadSourceReport(harness.hooks, { overrides: {
-    '../source/sourceApi': {
-      fetchSecurityAudit: (_vendor, source, { signal }) =>
-        new Promise((resolve) => requests.push({ source, signal, resolve })),
-    },
-    './SecurityAuditPanel': { PublicExposureCard: 'PublicExposureCard', SecurityAuditPanel: 'SecurityAuditPanel' },
-  } })
-  const data = { vendor: 'palo_alto', source_evidence: { source_name: 'first.xml' }, sections: {} }
-  const replacement = { ...data, source_evidence: { source_name: 'second.xml' } }
-  const audit = {
-    exposure: [{ interface: 'wan', severity: 'critical' }],
-    certificate_summary: { expired: 0, expiring_soon: 0 },
-    quick_audit: { high_count: 0, med_count: 0 },
-    posture: {},
-  }
-  function render(activeSection, report = data) {
-    harness.resetCursor()
-    const tree = nodes(SourceReport({ data: report, activeSection, exportStatus: '' }))
-    harness.flushEffects()
-    return tree
-  }
-
-  assert.equal(render('Overview').find((node) => node.type === 'PublicExposureCard').props.audit, null)
-  assert.equal(requests.length, 0)
-  assert.equal(frames.size, 1)
-  frames.get(frameId)()
-  assert.equal(requests.length, 0)
-  await new Promise((resolve) => setTimeout(resolve, 0))
-  assert.equal(requests.length, 1)
-
-  assert.equal(render('Security Audit').find((node) => node.type === 'SecurityAuditPanel').props.externalLoading, true)
-  assert.equal(requests.length, 1)
-  assert.equal(requests[0].signal.aborted, false)
-  requests[0].resolve(audit)
-  await Promise.resolve()
-  assert.equal(render('Overview').find((node) => node.type === 'PublicExposureCard').props.audit, audit)
-  assert.equal(render('Security Audit').find((node) => node.type === 'SecurityAuditPanel').props.initialAudit, audit)
-  assert.equal(requests.length, 1)
-
-  render('Overview', replacement)
-  assert.equal(frames.size, 1)
-  const panel = render('Security Audit', replacement).find((node) => node.type === 'SecurityAuditPanel')
-  assert.equal(frames.size, 0)
-  assert.equal(panel.props.initialAudit, null)
-  assert.equal(requests.length, 2)
-  assert.equal(requests[1].source, replacement.source_evidence)
-
-  render('Overview')
-  assert.equal(requests[1].signal.aborted, true)
-  requests[1].resolve({ ...audit })
-  await Promise.resolve()
-  assert.equal(render('Overview').find((node) => node.type === 'PublicExposureCard').props.audit, audit)
-  render('Objects')
-  assert.equal(frames.size, 0)
-})
-
-test('active deferred tabs get a priority slot and source changes abort stale requests', async () => {
+test('active deferred tab loads on demand and source changes abort stale requests', async () => {
   const harness = createHookHarness()
   const requests = []
   const { SourceReport } = loadSourceReport(harness.hooks, { overrides: {
@@ -418,15 +252,15 @@ test('active deferred tabs get a priority slot and source changes abort stale re
     return tree
   }
   render(initial)
-  assert.deepEqual(requests.map(({ section }) => section), ['addresses', 'source_inventory', 'policies'])
+  assert.deepEqual(requests.map(({ section }) => section), ['addresses'])
   render(replacement)
-  assert.equal(requests.slice(0, 3).every(({ signal }) => signal.aborted), true)
-  assert.deepEqual(requests.slice(3).map(({ section }) => section), ['addresses', 'source_inventory', 'policies'])
+  assert.equal(requests.slice(0, 1).every(({ signal }) => signal.aborted), true)
+  assert.deepEqual(requests.slice(1).map(({ section }) => section), ['addresses'])
   requests[0].resolve({ rows: [{ name: 'stale-address' }] })
   await Promise.resolve()
   const next = render(replacement)
   assert.notEqual(next.find((node) => node.type?.name === 'SourceRowsTable')?.props.rows[0]?.name, 'stale-address')
-  assert.equal(requests.length, 6)
+  assert.equal(requests.length, 2)
 })
 
 test('CSV export neutralizes formula prefixes and report helpers keep sensitive values out of search', async () => {
