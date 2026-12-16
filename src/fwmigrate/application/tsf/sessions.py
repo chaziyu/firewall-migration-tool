@@ -147,14 +147,14 @@ class TsfSessionManager:
         page: int = 0,
         jump_line: int = 0,
     ) -> dict[str, Any]:
-        from fwmigrate.tsf.file_preview import human_size, page_containing_line, preview_file, read_page
+        from fwmigrate.tsf.file_preview import human_size, page_containing_line, read_page
 
         idx = self.require_index(session_id)
         entry = idx.file_index.get(rel_path)
         if entry is None:
             raise NotFoundError("File not found in TSF archive.")
 
-        res = preview_file(entry.abs_path)
+        res = idx.preview(entry)
         if not res.success:
             return {
                 "success": False,

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections import OrderedDict
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from dataclasses import dataclass, field
 import os
@@ -9,7 +10,7 @@ from pathlib import Path
 import threading
 from typing import Iterator
 
-from .file_preview import BINARY_EXTENSIONS
+from .file_preview import BINARY_EXTENSIONS, PreviewResult, preview_file
 from fwmigrate.native_runtime import load_extension
 
 _tsf_native = load_extension("fwmigrate.tsf._tsf_native")
@@ -93,6 +94,23 @@ class IndexState:
     cancelled: bool = False
     _content_lines: dict[str, list[tuple[int, str]]] = field(default_factory=dict)
     _lock: threading.Lock = field(default_factory=threading.Lock)
+    _preview_cache: OrderedDict[str, PreviewResult] = field(default_factory=OrderedDict)
+
+    def preview(self, entry: FileEntry) -> PreviewResult:
+        # Extracted session files are immutable for the lifetime of the index.
+        with self._lock:
+            cached = self._preview_cache.get(entry.rel_path)
+            if cached is not None:
+                self._preview_cache.move_to_end(entry.rel_path)
+                return cached
+        result = preview_file(entry.abs_path)
+        if result.success:
+            with self._lock:
+                if not self.cancelled:
+                    self._preview_cache[entry.rel_path] = result
+                    while len(self._preview_cache) > 16:
+                        self._preview_cache.popitem(last=False)
+        return result
 
 
 _indexes: dict[str, IndexState] = {}

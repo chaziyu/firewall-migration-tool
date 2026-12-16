@@ -32,7 +32,7 @@ def search_tsf_file(
         return {"success": True, "rel_path": rel_path, "matches": []}
 
     bounded = max(1, min(500, int(max_matches)))
-    res = preview_file(entry.abs_path)
+    res = preview_file(entry.abs_path, index_pages=False)
     if not res.success:
         raise ValidationError(res.error or "File cannot be searched.")
 

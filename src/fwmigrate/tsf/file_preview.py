@@ -136,6 +136,7 @@ def _detect_encoding(sample: bytes) -> str:
 def preview_file(
     abs_path: Path,
     lines_per_page: int = LINES_PER_PAGE,
+    *, index_pages: bool = True,
 ) -> PreviewResult:
     """Index page byte offsets for abs_path without truncating large text files."""
     ext = abs_path.suffix.lower()
@@ -165,6 +166,8 @@ def preview_file(
 
             encoding = _detect_encoding(sample)
             lpp = max(1, lines_per_page)
+            if not index_pages:
+                return PreviewResult(success=True, file_path=abs_path, file_size_bytes=file_size, encoding=encoding, lines_per_page=lpp)
             if _tsf_native is not None:
                 total_lines, page_offsets = _tsf_native.index_preview_offsets(str(abs_path), file_size, lpp)
             else:

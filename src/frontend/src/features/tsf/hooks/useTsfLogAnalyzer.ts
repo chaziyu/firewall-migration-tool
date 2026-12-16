@@ -77,6 +77,11 @@ export function useTsfLogAnalyzer(sessionId: string) {
 
   useEffect(() => {
     if (!analysis) return
+    const unfiltered = !filterQuery.trim() && selectedCategories.length === analysis.categories.length && selectedLevels.length === analysis.levels.length && analysis.categories.every(c => selectedCategories.includes(c)) && analysis.levels.every(l => selectedLevels.includes(l))
+    if (unfiltered && activeTab !== 'timeline' && activeTab !== 'raw') {
+      setPagedData(null)
+      return
+    }
     let active = true
     const view = activeTab === 'raw' ? 'raw' : 'timeline'
     const page = activeTab === 'raw' ? rawPage : timelinePage

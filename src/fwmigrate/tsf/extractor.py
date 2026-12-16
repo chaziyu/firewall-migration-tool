@@ -37,6 +37,7 @@ DEFAULT_SESSIONS_ROOT = Path(
 MAX_DEPTH = 20
 MAX_EXTRACT_BYTES = 5 * 1024**3  # 5 GB total extracted size guard
 MAX_ZIP_MB = 500  # default maximum accepted ZIP upload in MB
+EXTRACT_CHUNK_BYTES = 256 * 1024
 MAX_SINGLE_FILE_MB = 200  # skip individual members larger than this
 
 _SESSION_ID_RE = re.compile(r"^[0-9a-f]{32}$")
@@ -118,6 +119,34 @@ def _clean_tar_member_name(name: str) -> str | None:
     return cleaned
 
 
+def _stream_member(stream, dest: Path, extracted_bytes: int) -> tuple[int, str]:
+    """Screen signatures and publish only fully extracted, bounded regular files."""
+    first = stream.read(16)
+    if any(first.lower().startswith(sig) for sig in _SKIP_SIGS):
+        return 0, "exec-sig"
+    single_limit = MAX_SINGLE_FILE_MB * 1024**2
+    written = 0
+    temporary = None
+    try:
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        with tempfile.NamedTemporaryFile(dir=dest.parent, prefix=".extract-", delete=False) as out:
+            temporary = Path(out.name)
+            chunk = first
+            while chunk:
+                if written + len(chunk) > single_limit:
+                    return 0, "file-too-large"
+                if extracted_bytes + written + len(chunk) > MAX_EXTRACT_BYTES:
+                    return 0, "total-size-exceeded"
+                out.write(chunk)
+                written += len(chunk)
+                chunk = stream.read(EXTRACT_CHUNK_BYTES)
+        temporary.replace(dest)
+        return written, ""
+    finally:
+        if temporary is not None:
+            temporary.unlink(missing_ok=True)
+
+
 def _extract_tar_archive(
     source: bytes | Path,
     byte_len: int,
@@ -142,7 +171,7 @@ def _extract_tar_archive(
 
     try:
         with raw_ctx as raw_fh:
-            with tarfile.open(fileobj=raw_fh, mode="r|*") as tar:
+            with tarfile.open(fileobj=raw_fh, mode="r|*", bufsize=EXTRACT_CHUNK_BYTES) as tar:
                 for member in tar:
                     member_count += 1
                     raw_name = member.name
@@ -196,42 +225,13 @@ def _extract_tar_archive(
                     if member_stream is None:
                         continue
 
-                    buf = bytearray()
-                    too_large_single = False
-                    too_large_total = False
                     with member_stream:
-                        while True:
-                            chunk = member_stream.read(65536)
-                            if not chunk:
-                                break
-                            if len(buf) + len(chunk) > max_single_bytes:
-                                too_large_single = True
-                                break
-                            if extracted_bytes + len(buf) + len(chunk) > MAX_EXTRACT_BYTES:
-                                too_large_total = True
-                                break
-                            buf.extend(chunk)
-
-                    if too_large_single:
-                        skipped.append(f"[file-too-large] {raw_name}")
+                        size, reason = _stream_member(member_stream, dest, extracted_bytes)
+                    if reason:
+                        skipped.append(f"[{reason}] {raw_name}")
                         continue
-                    if too_large_total:
-                        skipped.append(f"[total-size-exceeded] {raw_name}")
-                        continue
-
-                    data = bytes(buf)
-                    sig_sample = data[:16].lower()
-                    if any(sig_sample.startswith(sig) for sig in _SKIP_SIGS):
-                        skipped.append(f"[exec-sig] {raw_name}")
-                        continue
-
-                    dest.parent.mkdir(parents=True, exist_ok=True)
-                    try:
-                        dest.write_bytes(data)
-                        extracted_count += 1
-                        extracted_bytes += len(data)
-                    except OSError as exc:
-                        skipped.append(f"[write-error] {raw_name}: {exc}")
+                    extracted_count += 1
+                    extracted_bytes += size
     except (tarfile.TarError, gzip.BadGzipFile, EOFError, OSError):
         shutil.rmtree(session_path, ignore_errors=True)
         return ExtractionResult(
@@ -403,51 +403,20 @@ def validate_and_extract(
                 skipped.append(f"[traversal] {info.filename}")
                 continue
 
-            dest.parent.mkdir(parents=True, exist_ok=True)
-
-            max_single_bytes = MAX_SINGLE_FILE_MB * 1024**2
             try:
-                buf = bytearray()
-                too_large_single = False
-                too_large_total = False
                 with zf.open(info, "r") as member_stream:
-                    while True:
-                        chunk = member_stream.read(65536)
-                        if not chunk:
-                            break
-                        if len(buf) + len(chunk) > max_single_bytes:
-                            too_large_single = True
-                            break
-                        if extracted_bytes + len(buf) + len(chunk) > MAX_EXTRACT_BYTES:
-                            too_large_total = True
-                            break
-                        buf.extend(chunk)
+                    size, reason = _stream_member(member_stream, dest, extracted_bytes)
             except RuntimeError:
                 skipped.append(f"[encrypted] {info.filename}")
                 continue
             except Exception as exc:
                 skipped.append(f"[read-error] {info.filename}: {exc}")
                 continue
-
-            if too_large_single:
-                skipped.append(f"[file-too-large] {info.filename}")
+            if reason:
+                skipped.append(f"[{reason}] {info.filename}")
                 continue
-            if too_large_total:
-                skipped.append(f"[total-size-exceeded] {info.filename}")
-                continue
-            data = bytes(buf)
-
-            sig_sample = data[:16].lower()
-            if any(sig_sample.startswith(sig) for sig in _SKIP_SIGS):
-                skipped.append(f"[exec-sig] {info.filename}")
-                continue
-
-            try:
-                dest.write_bytes(data)
-                extracted_count += 1
-                extracted_bytes += len(data)
-            except OSError as exc:
-                skipped.append(f"[write-error] {info.filename}: {exc}")
+            extracted_count += 1
+            extracted_bytes += size
 
     if extracted_count == 0:
         shutil.rmtree(session_path, ignore_errors=True)
