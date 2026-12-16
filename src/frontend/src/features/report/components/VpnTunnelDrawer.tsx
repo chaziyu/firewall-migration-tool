@@ -1,5 +1,7 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo } from 'react'
 import type { VpnInspectorFinding, VpnInspectorRow } from '../../source/types'
+import { useInspectorDialog } from '../../../components/common/useInspectorDialog'
+import drawerStyles from '../../../components/common/InspectorDrawer.module.css'
 import { TabBar } from '../../../components/templates/TabBar'
 import { asRecord, asRows, cellSummary } from '../reportFormatting'
 import {
@@ -32,33 +34,11 @@ export function VpnTunnelDrawer({
   onNext?: () => void
   onClose: () => void
 }) {
-  const ref = useRef<HTMLDialogElement>(null)
-  const [mobile, setMobile] = useState(() =>
-    typeof window !== 'undefined' && typeof window.matchMedia === 'function'
-      ? window.matchMedia('(max-width: 760px)').matches
-      : false,
-  )
-
-  useEffect(() => {
-    if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return
-    const media = window.matchMedia('(max-width: 760px)')
-    const update = () => setMobile(media.matches)
-    media.addEventListener('change', update)
-    return () => media.removeEventListener('change', update)
-  }, [])
-
-  useEffect(() => {
-    const dialog = ref.current
-    if (!dialog) return
-    const trigger = typeof document !== 'undefined' ? (document.activeElement as HTMLElement | null) : null
-    if (mobile && typeof dialog.showModal === 'function') dialog.showModal()
-    else if (!mobile && typeof dialog.show === 'function') dialog.show()
-    dialog.querySelector<HTMLButtonElement>('[data-close]')?.focus()
-    return () => {
-      if (typeof dialog.close === 'function' && dialog.open) dialog.close()
-      if (trigger?.isConnected) trigger.focus()
-    }
-  }, [mobile])
+  const { mobile, resizing, dialogProps, resizeHandleProps } = useInspectorDialog({
+    onClose,
+    resetKey: tunnel.name,
+    contentSelector: '.finding-inspector-content',
+  })
 
   useEffect(() => {
     if (typeof document === 'undefined' || typeof document.addEventListener !== 'function') return
@@ -93,20 +73,11 @@ export function VpnTunnelDrawer({
 
   return (
     <dialog
-      ref={ref}
-      className={`report-details fw-inspector-drawer fw-vpn-drawer${mobile ? ' report-details-mobile' : ''}`}
+      {...dialogProps}
+      className={`report-details fw-inspector-drawer fw-vpn-drawer${mobile ? ' report-details-mobile' : ''}${resizing ? ` ${drawerStyles.resizing}` : ''}`}
       aria-label={`VPN Tunnel: ${tunnel.name}`}
-      onCancel={(event) => {
-        event.preventDefault()
-        onClose()
-      }}
-      onKeyDown={(event) => {
-        if (event.key === 'Escape') {
-          event.preventDefault()
-          onClose()
-        }
-      }}
     >
+      {resizeHandleProps && <button {...resizeHandleProps} className={drawerStyles.resizeHandle} />}
       <div className="finding-inspector-header">
         <div>
           <div className="fw-inspector-eyebrow">Site-to-Site VPN Inspector</div>
@@ -188,7 +159,7 @@ export function VpnTunnelDrawer({
 
         {activeTab === 'selectors' && (
           <div className="fw-vpn-drawer-section" role="tabpanel" aria-label="Phase 1 and 2 Selectors">
-            <section className="fw-card">
+            <section>
               {isPanos ? (
                 <>
                   <dl className="vpn-inspector-kv">
@@ -264,7 +235,7 @@ export function VpnTunnelDrawer({
 
         {activeTab === 'network' && (
           <div className="fw-vpn-drawer-section" role="tabpanel" aria-label="Interface and Routing">
-            <section className="fw-card">
+            <section>
               <dl className="vpn-inspector-kv">
                 <div><dt>Tunnel Interface</dt><dd className="fw-cell-mono">{cellSummary(binding.tunnel_interface)}</dd></div>
                 <div><dt>Tunnel IP</dt><dd className="fw-cell-mono">{cellSummary(binding.tunnel_ip)}</dd></div>

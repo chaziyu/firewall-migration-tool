@@ -1,5 +1,6 @@
 import { SecurityProfileDetails, SecurityProfileReferences } from './securityProfiles/SecurityProfileDetails'
-import { useEffect, useRef, useState } from 'react'
+import { useInspectorDialog } from '../../components/common/useInspectorDialog'
+import drawerStyles from '../../components/common/InspectorDrawer.module.css'
 import { detailGroups, fieldLabel } from './presentation/columns'
 import { cellBadgeVariant, compactValue, isMonoColumn, safeValue, type ReportRow } from './reportFormatting'
 import './ReportDetails.css'
@@ -47,30 +48,11 @@ export function ReportDetails({ sourceEvidence, row, subsection = '', vendor = '
   onReturn?: () => void
   onNavigateObject?: (objectId: string, section: string) => void
 }) {
-  const ref = useRef<HTMLDialogElement>(null)
-  const closeRequested = useRef(false)
-  const [mobile, setMobile] = useState(() => window.matchMedia('(max-width: 760px)').matches)
-  useEffect(() => {
-    const media = window.matchMedia('(max-width: 760px)')
-    const update = () => setMobile(media.matches)
-    media.addEventListener('change', update)
-    return () => media.removeEventListener('change', update)
-  }, [])
-  useEffect(() => {
-    const dialog = ref.current!
-    const trigger = document.activeElement as HTMLElement | null
-    if (mobile) dialog.showModal()
-    else dialog.show()
-    dialog.querySelector<HTMLButtonElement>('[data-close]')?.focus()
-    return () => { dialog.close(); if (trigger?.isConnected) trigger.focus() }
-  }, [mobile])
-  useEffect(() => {
-    closeRequested.current = false
-    const content = ref.current?.querySelector<HTMLElement>('.finding-inspector-content')
-    if (!content) return
-    content.scrollTop = 0
-    content.querySelectorAll<HTMLDetailsElement>('details[open]').forEach((details) => { details.open = false })
-  }, [row])
+  const { mobile, resizing, dialogProps, resizeHandleProps } = useInspectorDialog({
+    onClose,
+    resetKey: row,
+    contentSelector: '.finding-inspector-content',
+  })
   const scope = row.scope ?? row.vdom
   const identityKey = ['object_name', 'name', 'serial_number', 'user_id', 'policy_name', 'display_name', 'policy_id', 'route_id'].find((key) => row[key] != null && row[key] !== '')
   const identity = identityKey ? row[identityKey] : undefined
@@ -83,24 +65,11 @@ export function ReportDetails({ sourceEvidence, row, subsection = '', vendor = '
         const fields = <dl className="finding-details">{group.fields.map(([key, value]) => <div key={key} className="fw-kv-row"><dt className="fw-kv-row-label">{fieldLabel(key)}</dt><dd className="fw-kv-row-val"><ReportValue value={value} fieldKey={key} /></dd></div>)}</dl>
         if (group.title === 'Empty / not reported fields' || group.title === 'Advanced Configuration') return <details className="report-detail-group fw-expander" key={group.title}><summary>{group.title} ({group.fields.length})</summary><div className="fw-expander-body">{fields}</div></details>
         if (group.title === 'Identity' && duplicateIdentity) return <details className="report-detail-group identity-compact" key={group.title}><summary>Identity ({group.fields.length} fields)</summary>{fields}</details>
-        return <section className="report-detail-group fw-card" key={group.title}><h4>{group.title}</h4>{fields}</section>
+        return <section className="report-detail-group" key={group.title}><h4>{group.title}</h4>{fields}</section>
       })
   const duplicateIdentity = Boolean(identityKey && groups.some((group) => group.title === 'Identity' && group.fields.some(([key, value]) => key === identityKey && String(value) === displayIdentity)))
-  return <dialog ref={ref} className={`report-details fw-inspector-drawer${mobile ? ' report-details-mobile' : ''}`} aria-label={title} onCancel={(event) => {
-    event.preventDefault()
-    if (!closeRequested.current) { closeRequested.current = true; onClose() }
-  }} onKeyDown={(event) => {
-    if (event.key === 'Escape') {
-      event.preventDefault()
-      if (!closeRequested.current) { closeRequested.current = true; onClose() }
-      return
-    }
-    if (event.key !== 'Tab' || !mobile) return
-    const controls = [...event.currentTarget.querySelectorAll<HTMLElement>('button:not(:disabled), summary, [tabindex="0"]')].filter((element) => element.getClientRects().length)
-    const first = controls[0], last = controls.at(-1)
-    if (event.shiftKey && document.activeElement === first) { event.preventDefault(); last?.focus() }
-    else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first?.focus() }
-  }}>
+  return <dialog {...dialogProps} className={`report-details fw-inspector-drawer${mobile ? ' report-details-mobile' : ''}${resizing ? ` ${drawerStyles.resizing}` : ''}`} aria-label={title}>
+    {resizeHandleProps && <button {...resizeHandleProps} className={drawerStyles.resizeHandle} />}
     <div className="finding-inspector-header">
       <div className="fw-drawer-title-block">
         <div className="fw-inspector-eyebrow">{finding ? 'Validation Inspector' : fieldLabel(subsection) || 'Object Inspector'}</div>
@@ -139,7 +108,7 @@ export function ReportDetails({ sourceEvidence, row, subsection = '', vendor = '
           objectId={row.object_id} count={Number(row.identity_reference_count ?? 0)}
           occurrences={Number(row.identity_reference_occurrences ?? 0)} unresolved={Number(row.identity_unresolved_count ?? 0)}
           navigate={onNavigateObject} />}
-      {target && <section className="finding-object-target fw-card"><h4>{target.label} object</h4>{target.rows.length ? target.rows.map((value, index) => <ReportValue key={index} value={safeValue(value)} />) : <p>No matching object was included in this report.</p>}</section>}
+      {target && <section className="finding-object-target"><h4>{target.label} object</h4>{target.rows.length ? target.rows.map((value, index) => <ReportValue key={index} value={safeValue(value)} />) : <p>No matching object was included in this report.</p>}</section>}
     </div>
   </dialog>
 }

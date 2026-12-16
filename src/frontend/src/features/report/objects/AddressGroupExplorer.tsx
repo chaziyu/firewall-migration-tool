@@ -16,7 +16,7 @@ export function AddressGroupExplorer({ row, onNavigateObject }: {
     : []
   const exclusionsEnabled = row.exclusion_enabled === true
   const dynamic = row.membership_completeness === 'runtime_dependent'
-  return <section className="fw-card" aria-label="Address group membership">
+  return <section className="report-detail-group" aria-label="Address group membership">
     <h4>Direct membership</h4>
     {dynamic && <p>Effective membership depends on runtime tags and is unavailable from this configuration alone.</p>}
     <p>

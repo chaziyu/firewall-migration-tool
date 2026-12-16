@@ -13,7 +13,7 @@ export function ObjectAnalysisDetails({ id, ...context }: Context & { id: string
   const overlaps = useObjectAnalysis(context, 'overlaps', { focus: id, filter, offset, limit: 25 }, open)
   const row = usage.data?.results[0]
   const counts = overlaps.data?.summary
-  return <details className="report-detail-group fw-card" onToggle={e => setOpen(e.currentTarget.open)}>
+  return <details className="report-detail-group" onToggle={e => setOpen(e.currentTarget.open)}>
     <summary>Object Analysis</summary>
     {open && (usage.error || overlaps.error ? <button type="button" onClick={() => { usage.retry(); overlaps.retry() }}>Analysis failed. Retry</button>
       : !row ? <span role="status">{usage.data ? 'Object unavailable' : 'Loading references…'}</span>

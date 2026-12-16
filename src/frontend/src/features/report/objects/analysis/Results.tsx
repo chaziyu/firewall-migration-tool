@@ -101,7 +101,7 @@ function Children({ context, query, parent }: Props & { query: Query; parent: st
 
 function ContainmentExplorer({ context, row, query }: Props & { row: Pair; query: Query }) {
   const [open, setOpen] = useState(false)
-  return <details className="fw-card" onToggle={e => setOpen(e.currentTarget.open)}>
+  return <details className="report-detail-group" onToggle={e => setOpen(e.currentTarget.open)}>
     <summary>{row.left.name} · {row.left.normalized_value} · {row.left.scope_id} · {row.count} contained</summary>
     {open && <><AddressLink context={context} row={row.left} /><Children context={context} parent={row.left.object_id} query={query} /></>}
   </details>

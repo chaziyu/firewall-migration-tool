@@ -19,7 +19,7 @@ export function ObjectReferences({ row, onNavigateObject }: {
 }) {
   const references = Array.isArray(row.incoming_references) ? row.incoming_references as Reference[] : []
   if (!references.length) return null
-  return <section className="report-detail-group fw-card" aria-label="Where used">
+  return <section className="report-detail-group" aria-label="Where used">
     <h4>Where used <span className="fw-badge">{references.length}</span></h4>
     <ul className={styles.referenceList}>
       {references.map((edge, index) => <li key={`${edge.source_object_id ?? 'unknown'}-${index}`}>

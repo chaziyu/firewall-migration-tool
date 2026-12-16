@@ -7,9 +7,14 @@ import * as presentation from '../../../src/features/report/reportPresentation.t
 function loadDetails() {
   const harness = createHookHarness()
   const objectStyles = new Proxy({}, { get: (_target, property) => String(property) })
+  const useInspectorDialog = loadCjs('../src/components/common/useInspectorDialog.ts', {
+    react: harness.hooks,
+  }).useInspectorDialog
   const module = loadCjs('../src/features/report/ReportDetails.tsx', {
     react: harness.hooks,
     'react/jsx-runtime': jsxRuntime,
+    '../../components/common/useInspectorDialog': { useInspectorDialog },
+    '../../components/common/InspectorDrawer.module.css': objectStyles,
     './presentation/columns': presentation,
     './reportFormatting': presentation,
     './reportPresentation': presentation,

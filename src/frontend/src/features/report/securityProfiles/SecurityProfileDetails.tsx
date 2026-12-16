@@ -17,13 +17,13 @@ export function SecurityProfileReferences({ row, navigate }: { row: ReportRow; n
   const dependencies = row.profile_dependencies as Link[] | undefined
   const policies = row.referencing_policies as Link[] | undefined
   return <>
-    {!!dependencies?.length && <section className="report-detail-group fw-card"><h4>Assigned Profiles</h4>
+    {!!dependencies?.length && <section className="report-detail-group"><h4>Assigned Profiles</h4>
       {dependencies.map((link, index) => <div key={index} className="fw-kv-row">
         <span>{fieldLabel(link.section)}</span>
         <span><LinkName link={link} navigate={navigate} /> {!link.object_id && ' · ' + link.status}</span>
       </div>)}
     </section>}
-    {policies && <section className="report-detail-group fw-card">
+    {policies && <section className="report-detail-group">
       <h4>{row.rule_references != null ? 'Referencing Rules' : 'Referencing Policies'} · {String(row.policy_references ?? row.rule_references)}</h4>
       <p>{String(row.usage_status)} · {String(row.reference_coverage)}. Configured assignments only.</p>
       {!!policies.length && <div className={styles.scroll}><table>
@@ -43,7 +43,7 @@ function SecurityProfileRuleTable({ title, rows }: { title: string; rows: Report
     'action', 'status', 'log', 'av_scan', 'ports', 'threat_id', 'source_path']
     .filter(key => rows.some(row => row[key] != null && row[key] !== '' && (!Array.isArray(row[key]) || row[key].length)))
   if (!keys.length) return null
-  return <section className="report-detail-group fw-card">
+  return <section className="report-detail-group">
     <h4>{title} · {rows.length}</h4>
     <div className={styles.scroll}><table>
       <thead><tr><th>#</th>{keys.map(key => <th key={key}>{fieldLabel(key)}</th>)}</tr></thead>
@@ -68,7 +68,7 @@ export function SecurityProfileDetails({ row, subsection, vendor, navigate, adva
   const description = row.comment ?? row.description
   return <>
     {Boolean(description) && <p>{String(description)}</p>}
-    {!!keys.length && <section className="report-detail-group fw-card"><h4>Configuration Summary</h4>
+    {!!keys.length && <section className="report-detail-group"><h4>Configuration Summary</h4>
       {Array.from(new Set(keys)).map(key => <div className="fw-kv-row" key={key}><span>{fieldLabel(key)}</span>
         <strong>{cellSummary(safeValue(row[key], key))}</strong></div>)}
     </section>}

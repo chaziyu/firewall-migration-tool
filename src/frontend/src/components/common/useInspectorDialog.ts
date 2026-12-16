@@ -1,0 +1,197 @@
+import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent, type SyntheticEvent } from 'react'
+
+const DEFAULT_WIDTH = 400
+const MIN_WIDTH = 320
+const MAX_WIDTH = 600
+
+function clampInspectorWidth(width: number): number {
+  const viewportMax =
+    typeof window !== 'undefined' && typeof window.innerWidth === 'number'
+      ? Math.max(MIN_WIDTH, Math.min(MAX_WIDTH, window.innerWidth - 36))
+      : MAX_WIDTH
+  return Math.round(Math.min(viewportMax, Math.max(MIN_WIDTH, width)))
+}
+
+export function useInspectorDialog({
+  onClose,
+  resetKey,
+  contentSelector = '.finding-inspector-content',
+}: {
+  onClose: () => void
+  resetKey?: unknown
+  contentSelector?: string
+}) {
+  const dialogRef = useRef<HTMLDialogElement>(null)
+  const closeRequested = useRef(false)
+  const dragCleanupRef = useRef<(() => void) | null>(null)
+  const rafRef = useRef<number | null>(null)
+  const [width, setWidth] = useState(DEFAULT_WIDTH)
+  const [resizing, setResizing] = useState(false)
+  const [mobile, setMobile] = useState(() =>
+    typeof window !== 'undefined' && typeof window.matchMedia === 'function'
+      ? window.matchMedia('(max-width: 760px)').matches
+      : false,
+  )
+
+  useEffect(() => {
+    if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return
+    const media = window.matchMedia('(max-width: 760px)')
+    const update = () => setMobile(media.matches)
+    media.addEventListener('change', update)
+    return () => media.removeEventListener('change', update)
+  }, [])
+
+  useEffect(() => {
+    const dialog = dialogRef.current
+    if (!dialog) return
+    const trigger = typeof document !== 'undefined' ? (document.activeElement as HTMLElement | null) : null
+    if (mobile && typeof dialog.showModal === 'function') dialog.showModal()
+    else if (!mobile && typeof dialog.show === 'function') dialog.show()
+    dialog.querySelector<HTMLButtonElement>('[data-close]')?.focus()
+    return () => {
+      if (typeof dialog.close === 'function' && dialog.open) dialog.close()
+      if (trigger?.isConnected) trigger.focus()
+    }
+  }, [mobile])
+
+  useEffect(() => {
+    closeRequested.current = false
+    const content = dialogRef.current?.querySelector<HTMLElement>(contentSelector)
+    if (!content) return
+    content.scrollTop = 0
+    content.querySelectorAll<HTMLDetailsElement>('details[open]').forEach((details) => {
+      details.open = false
+    })
+  }, [resetKey, contentSelector])
+
+  useEffect(() => () => {
+    dragCleanupRef.current?.()
+    dragCleanupRef.current = null
+    if (rafRef.current !== null && typeof cancelAnimationFrame === 'function') {
+      cancelAnimationFrame(rafRef.current)
+      rafRef.current = null
+    }
+  }, [])
+
+  function requestClose() {
+    if (!closeRequested.current) {
+      closeRequested.current = true
+      onClose()
+    }
+  }
+
+  function startResize(event: PointerEvent<HTMLButtonElement>) {
+    if (event.button !== 0 || mobile) return
+    event.preventDefault()
+    event.stopPropagation()
+    dragCleanupRef.current?.()
+    const startX = event.clientX
+    const startWidth = width
+    const handle = event.currentTarget
+    const pointerId = event.pointerId
+    try { handle.setPointerCapture(pointerId) } catch { return }
+    setResizing(true)
+
+    const onPointerMove = (moveEvent: globalThis.PointerEvent) => {
+      if (moveEvent.pointerId !== pointerId) return
+      const nextWidth = clampInspectorWidth(startWidth + (startX - moveEvent.clientX))
+      if (typeof requestAnimationFrame === 'function') {
+        if (rafRef.current !== null) cancelAnimationFrame(rafRef.current)
+        rafRef.current = requestAnimationFrame(() => {
+          rafRef.current = null
+          setWidth(nextWidth)
+        })
+      } else {
+        setWidth(nextWidth)
+      }
+    }
+
+    const cleanup = () => {
+      setResizing(false)
+      handle.removeEventListener('pointermove', onPointerMove)
+      handle.removeEventListener('pointerup', cleanup)
+      handle.removeEventListener('pointercancel', cleanup)
+      handle.removeEventListener('lostpointercapture', cleanup)
+      try { if (handle.hasPointerCapture(pointerId)) handle.releasePointerCapture(pointerId) } catch { /* Already released. */ }
+      if (dragCleanupRef.current === cleanup) dragCleanupRef.current = null
+    }
+
+    dragCleanupRef.current = cleanup
+    handle.addEventListener('pointermove', onPointerMove)
+    handle.addEventListener('pointerup', cleanup)
+    handle.addEventListener('pointercancel', cleanup)
+    handle.addEventListener('lostpointercapture', cleanup)
+  }
+
+  function onResizeKeyDown(event: KeyboardEvent<HTMLButtonElement>) {
+    if (mobile) return
+    const step = event.shiftKey ? 32 : 8
+    if (event.key === 'ArrowLeft') {
+      event.preventDefault()
+      setWidth((prev) => clampInspectorWidth(prev + step))
+    } else if (event.key === 'ArrowRight') {
+      event.preventDefault()
+      setWidth((prev) => clampInspectorWidth(prev - step))
+    } else if (event.key === 'Home') {
+      event.preventDefault()
+      setWidth(clampInspectorWidth(MAX_WIDTH))
+    } else if (event.key === 'End') {
+      event.preventDefault()
+      setWidth(MIN_WIDTH)
+    }
+  }
+
+  const dialogProps = {
+    ref: dialogRef,
+    style: !mobile ? { width: `${clampInspectorWidth(width)}px` } : undefined,
+    onCancel: (event: SyntheticEvent<HTMLDialogElement>) => {
+      event.preventDefault()
+      requestClose()
+    },
+    onKeyDown: (event: KeyboardEvent<HTMLDialogElement>) => {
+      if (event.key === 'Escape') {
+        event.preventDefault()
+        requestClose()
+        return
+      }
+      if (event.key !== 'Tab' || !mobile) return
+      const controls = [...event.currentTarget.querySelectorAll<HTMLElement>('button:not(:disabled), summary, [tabindex="0"]')]
+        .filter((element) => element.getClientRects().length)
+      const first = controls[0]
+      const last = controls.at(-1)
+      if (event.shiftKey && document.activeElement === first) {
+        event.preventDefault()
+        last?.focus()
+      } else if (!event.shiftKey && document.activeElement === last) {
+        event.preventDefault()
+        first?.focus()
+      }
+    },
+  }
+
+  const resizeHandleProps = mobile
+    ? null
+    : {
+        type: 'button' as const,
+        role: 'separator' as const,
+        'aria-orientation': 'vertical' as const,
+        'aria-label': 'Resize inspector drawer',
+        'aria-valuemin': MIN_WIDTH,
+        'aria-valuemax': MAX_WIDTH,
+        'aria-valuenow': clampInspectorWidth(width),
+        'aria-valuetext': `${clampInspectorWidth(width)} pixels`,
+        title: 'Drag or use Left/Right arrows to resize. Double-click to reset.',
+        onPointerDown: startResize,
+        onKeyDown: onResizeKeyDown,
+        onDoubleClick: () => setWidth(DEFAULT_WIDTH),
+      }
+
+  return {
+    dialogRef,
+    mobile,
+    width: clampInspectorWidth(width),
+    resizing,
+    dialogProps,
+    resizeHandleProps,
+  }
+}
