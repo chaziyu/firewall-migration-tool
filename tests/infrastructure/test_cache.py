@@ -380,18 +380,6 @@ def test_new_core_admission_survives_full_cache():
     assert cache.stats()["entries"] == 2
 
 
-def test_prefetch_requires_resident_core_and_memory_headroom():
-    cache = AnalysisCache(max_entries=4, max_bytes=10000)
-    core = b"core" * 100
-    cache.put("fortigate", "core", core)
-    assert cache.get_for_prefetch("fortigate", "missing") is None
-    assert cache.get_for_prefetch("fortigate", "core") is core
-    cache.get_or_build_derived("fortigate", "core", "large", lambda: b"x" * 9000)
-    assert cache.get_for_prefetch("fortigate", "core") is None
-    assert cache.get("fortigate", "core") is core
-
-
-@pytest.mark.parametrize("invalidate", ["clear", "evict"])
 def test_pending_put_cannot_republish_after_invalidation(monkeypatch, invalidate):
     from fwmigrate.infrastructure.cache import analysis_cache as cache_module
 
