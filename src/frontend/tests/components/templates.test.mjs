@@ -227,3 +227,15 @@ test('StepWorkflowTemplate renders stepper states, current step, and step conten
   assert.match(html, /Mapping editor body/)
   assert.match(html, /Reset/)
 })
+
+
+test('DataTable defaults to two-line limited wrapping and keeps full text in its title', async () => {
+  const { DataTable } = await vite.load('/src/components/common/DataTable.tsx')
+  const html = renderToStaticMarkup(createElement(DataTable, {
+    rows: [{ name: 'A long value for configuration evidence' }],
+    columns: [{ key: 'name', label: 'Name' }],
+    rowKey: row => row.name,
+  }))
+  assert.match(html, /data-limited-wrap="true"/)
+  assert.match(html, /title="A long value for configuration evidence"/)
+})

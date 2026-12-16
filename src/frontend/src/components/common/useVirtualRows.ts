@@ -10,15 +10,20 @@ export function useVirtualRows<T>(
   overscan: number,
   resetKey: unknown,
   wrapRows: boolean,
+  widthKey = '',
 ) {
   const wrapRef = useRef<HTMLDivElement>(null)
   const rafRef = useRef<number | null>(null)
-  const [measuredRows, setMeasuredRows] = useState<{ rows: T[]; resetKey: unknown; heights: Map<number, number> }>({
+  const measureFrame = useRef<number | null>(null)
+  const pending = useRef<{ rows: T[]; key: unknown; widthKey: string; width: number; elements: Map<number, HTMLTableRowElement> } | null>(null)
+  const [measuredRows, setMeasuredRows] = useState<{ rows: T[]; resetKey: unknown; widthKey: string; width: number; heights: Map<number, number> }>({
     rows,
     resetKey,
+    widthKey,
+    width: 0,
     heights: new Map(),
   })
-  const [scrollState, setScrollState] = useState({ scrollTop: 0, viewportHeight: 0 })
+  const [scrollState, setScrollState] = useState({ scrollTop: 0, viewportHeight: 0, viewportWidth: 0 })
 
   useEffect(() => {
     const element = wrapRef.current
@@ -26,9 +31,9 @@ export function useVirtualRows<T>(
     if (element.scrollTop) element.scrollTop = 0
     const nextHeight = element.clientHeight ?? 0
     setScrollState((current) =>
-      current.scrollTop === 0 && current.viewportHeight === nextHeight
+      current.scrollTop === 0 && current.viewportHeight === nextHeight && current.viewportWidth === element.clientWidth
         ? current
-        : { scrollTop: 0, viewportHeight: nextHeight },
+        : { scrollTop: 0, viewportHeight: nextHeight, viewportWidth: element.clientWidth },
     )
   }, [rows, resetKey])
 
@@ -37,9 +42,10 @@ export function useVirtualRows<T>(
     if (!element || typeof ResizeObserver === 'undefined') return
     const observer = new ResizeObserver((entries) => {
       const nextHeight = Math.round(entries[0]?.contentRect.height ?? element.clientHeight)
-      setScrollState((current) => (current.viewportHeight === nextHeight
+      const nextWidth = element.clientWidth
+      setScrollState((current) => (current.viewportHeight === nextHeight && current.viewportWidth === nextWidth
         ? current
-        : { ...current, viewportHeight: nextHeight }))
+        : { ...current, viewportHeight: nextHeight, viewportWidth: nextWidth }))
     })
     observer.observe(element)
     return () => observer.disconnect()
@@ -49,18 +55,22 @@ export function useVirtualRows<T>(
     if (rafRef.current !== null && typeof cancelAnimationFrame === 'function') {
       cancelAnimationFrame(rafRef.current)
     }
+    if (measureFrame.current !== null && typeof cancelAnimationFrame === 'function') cancelAnimationFrame(measureFrame.current)
+    measureFrame.current = null
+    pending.current = null
   }, [])
 
   function onScroll(event: React.UIEvent<HTMLDivElement>) {
     const target = event.currentTarget
     const nextTop = target.scrollTop
     const nextHeight = target.clientHeight
+    const nextWidth = target.clientWidth
     const apply = () => {
       rafRef.current = null
       setScrollState((current) =>
-        current.scrollTop === nextTop && current.viewportHeight === nextHeight
+        current.scrollTop === nextTop && current.viewportHeight === nextHeight && current.viewportWidth === nextWidth
           ? current
-          : { scrollTop: nextTop, viewportHeight: nextHeight },
+          : { scrollTop: nextTop, viewportHeight: nextHeight, viewportWidth: nextWidth },
       )
     }
     if (typeof requestAnimationFrame === 'function') {
@@ -71,7 +81,8 @@ export function useVirtualRows<T>(
     }
   }
 
-  const rowHeights = measuredRows.rows === rows && Object.is(measuredRows.resetKey, resetKey) ? measuredRows.heights : null
+  const width = scrollState.viewportWidth
+  const rowHeights = measuredRows.rows === rows && Object.is(measuredRows.resetKey, resetKey) && measuredRows.widthKey === widthKey && measuredRows.width === width ? measuredRows.heights : null
   const offsets = useMemo(() => {
     const result = new Array<number>(rows.length + 1)
     result[0] = 0
@@ -96,16 +107,41 @@ export function useVirtualRows<T>(
   const endIndex = virtualize ? Math.min(rows.length, findIndexAtOffset(scrollTop + effectiveHeight) + overscan + 1) : rows.length
 
   function measureRow(index: number, element: HTMLTableRowElement | null) {
-    if (!wrapRows || !element) return
-    const height = Math.ceil(element.getBoundingClientRect().height)
-    if (!height) return
-    setMeasuredRows((current) => {
-      const currentHeights = current.rows === rows && Object.is(current.resetKey, resetKey) ? current.heights : new Map<number, number>()
-      if (currentHeights.get(index) === height) return current
-      const heights = new Map(currentHeights)
-      heights.set(index, height)
-      return { rows, resetKey, heights }
-    })
+    if (!wrapRows || !virtualize) return
+    if (!element) {
+      pending.current?.elements.delete(index)
+      return
+    }
+    const batch = pending.current
+    if (!batch || batch.rows !== rows || !Object.is(batch.key, resetKey) || batch.widthKey !== widthKey || batch.width !== width) {
+      pending.current = { rows, key: resetKey, widthKey, width, elements: new Map() }
+    }
+    pending.current!.elements.set(index, element)
+    if (measureFrame.current !== null) return
+
+    const flush = () => {
+      measureFrame.current = null
+      const currentBatch = pending.current
+      pending.current = null
+      if (!currentBatch) return
+      const measured = new Map<number, number>()
+      for (const [rowIndex, rowElement] of currentBatch.elements) {
+        if (!rowElement.isConnected) continue
+        const height = Math.ceil(rowElement.getBoundingClientRect().height)
+        if (height > 0) measured.set(rowIndex, height)
+      }
+      if (!measured.size) return
+      setMeasuredRows(current => {
+        const same = current.rows === currentBatch.rows && Object.is(current.resetKey, currentBatch.key) && current.widthKey === currentBatch.widthKey && current.width === currentBatch.width
+        const previous = same ? current.heights : new Map<number, number>()
+        if (same && [...measured].every(([i, h]) => previous.get(i) === h)) return current
+        const heights = new Map(previous)
+        for (const [i, h] of measured) heights.set(i, h)
+        return { rows: currentBatch.rows, resetKey: currentBatch.key, widthKey: currentBatch.widthKey, width: currentBatch.width, heights }
+      })
+    }
+    if (typeof requestAnimationFrame === 'function') measureFrame.current = requestAnimationFrame(flush)
+    else flush()
   }
 
   return {

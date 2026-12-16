@@ -28,7 +28,7 @@ export function DataTable<T>({
   rowHeight = DEFAULT_ROW_HEIGHT,
   virtualThreshold = DEFAULT_VIRTUAL_THRESHOLD,
   virtualOverscan = DEFAULT_VIRTUAL_OVERSCAN,
-  wrapRows = false,
+  wrapRows = true,
   resizable = false,
   selectedRow = null,
   onRowClick,
@@ -62,14 +62,6 @@ export function DataTable<T>({
   tableClassName?: string
   resetKey?: unknown
 }) {
-  const { wrapRef, onScroll, startIndex, visibleRows, measureRow, topSpacerHeight, bottomSpacerHeight } = useVirtualRows(
-    rows,
-    rowHeight,
-    virtualThreshold,
-    virtualOverscan,
-    resetKey,
-    wrapRows,
-  )
   const [rawOverrides, setWidthOverrides] = useState<Record<string, number>>({})
   const dragCleanupRef = useRef<(() => void) | null>(null)
 
@@ -103,6 +95,17 @@ export function DataTable<T>({
 
     return { effectiveWidths: widths, tableStyle: style, colWidths: resolvedColWidths }
   }, [columns, rawOverrides])
+
+  const widthKey = colWidths.join('|')
+  const { wrapRef, onScroll, startIndex, visibleRows, measureRow, topSpacerHeight, bottomSpacerHeight } = useVirtualRows(
+    rows,
+    rowHeight,
+    virtualThreshold,
+    virtualOverscan,
+    resetKey,
+    wrapRows,
+    widthKey,
+  )
 
   if (!rows.length) {
     return <p className={`report-empty ${styles.empty}`}>{emptyMessage}</p>
@@ -279,14 +282,14 @@ export function DataTable<T>({
                   ].filter(Boolean).join(' ')
 
                   if (colIndex === 0 && onRowClick && col.customIdentityCell) {
-                    return <td key={col.key} className={tdClasses || undefined}><span className={cellClasses} title={title}>{content}</span></td>
+                    return <td key={col.key} className={tdClasses || undefined}><span className={cellClasses} data-limited-wrap={wrapRows || undefined} title={title}>{content}</span></td>
                   }
                   if (colIndex === 0 && onRowClick) {
                     return (
                       <td key={col.key} className={tdClasses || undefined}>
                         <button
                           type="button"
-                          className={[styles.identityBtn, col.mono ? styles.mono : '', muted ? styles.mutedValue : ''].filter(Boolean).join(' ')}
+                          className={[styles.identityBtn, wrapRows ? styles.wrapCell : '', col.mono ? styles.mono : '', muted ? styles.mutedValue : ''].filter(Boolean).join(' ')}
                           title={title}
                           onClick={(event) => {
                             event?.stopPropagation?.()
