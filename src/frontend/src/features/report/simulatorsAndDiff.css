@@ -180,3 +180,41 @@
 .fw-diff-domain[open] > summary {
   margin-bottom: 8px;
 }
+
+.fw-diff-snapshots {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(280px, 100%), 1fr));
+  gap: var(--space-3);
+  align-items: stretch;
+}
+.fw-diff-baseline, .fw-diff-comparison {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  gap: var(--space-2);
+}
+.fw-diff-baseline {
+  padding: var(--space-4);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+  background: var(--surface);
+}
+.fw-diff-snapshot-label {
+  font-size: var(--font-size-small);
+  font-weight: 600;
+  color: var(--text-heading);
+}
+.fw-diff-comparison .dropzone {
+  width: 100%;
+  min-height: 160px;
+  padding: var(--space-3);
+}
+.fw-diff-comparison .drop-illustration {
+  height: 48px;
+  margin-bottom: 0;
+  transform: scale(.65);
+  transform-origin: top center;
+}
+.fw-diff-comparison .dropzone small {
+  margin-top: var(--space-1);
+}

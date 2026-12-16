@@ -4,28 +4,34 @@ const DEFAULT_WIDTH = 400
 const MIN_WIDTH = 320
 const MAX_WIDTH = 600
 
-function clampInspectorWidth(width: number): number {
+function clampInspectorWidth(width: number, minWidth = MIN_WIDTH, maxWidth = MAX_WIDTH): number {
   const viewportMax =
     typeof window !== 'undefined' && typeof window.innerWidth === 'number'
-      ? Math.max(MIN_WIDTH, Math.min(MAX_WIDTH, window.innerWidth - 36))
-      : MAX_WIDTH
-  return Math.round(Math.min(viewportMax, Math.max(MIN_WIDTH, width)))
+      ? Math.max(minWidth, Math.min(maxWidth, window.innerWidth - 36))
+      : maxWidth
+  return Math.round(Math.min(viewportMax, Math.max(minWidth, width)))
 }
 
 export function useInspectorDialog({
   onClose,
   resetKey,
   contentSelector = '.finding-inspector-content',
+  defaultWidth = DEFAULT_WIDTH,
+  minWidth = MIN_WIDTH,
+  maxWidth = MAX_WIDTH,
 }: {
   onClose: () => void
   resetKey?: unknown
   contentSelector?: string
+  defaultWidth?: number
+  minWidth?: number
+  maxWidth?: number
 }) {
   const dialogRef = useRef<HTMLDialogElement>(null)
   const closeRequested = useRef(false)
   const dragCleanupRef = useRef<(() => void) | null>(null)
   const rafRef = useRef<number | null>(null)
-  const [width, setWidth] = useState(DEFAULT_WIDTH)
+  const [width, setWidth] = useState(defaultWidth)
   const [resizing, setResizing] = useState(false)
   const [mobile, setMobile] = useState(() =>
     typeof window !== 'undefined' && typeof window.matchMedia === 'function'
@@ -94,7 +100,7 @@ export function useInspectorDialog({
 
     const onPointerMove = (moveEvent: globalThis.PointerEvent) => {
       if (moveEvent.pointerId !== pointerId) return
-      const nextWidth = clampInspectorWidth(startWidth + (startX - moveEvent.clientX))
+      const nextWidth = clampInspectorWidth(startWidth + (startX - moveEvent.clientX), minWidth, maxWidth)
       if (typeof requestAnimationFrame === 'function') {
         if (rafRef.current !== null) cancelAnimationFrame(rafRef.current)
         rafRef.current = requestAnimationFrame(() => {
@@ -128,22 +134,22 @@ export function useInspectorDialog({
     const step = event.shiftKey ? 32 : 8
     if (event.key === 'ArrowLeft') {
       event.preventDefault()
-      setWidth((prev) => clampInspectorWidth(prev + step))
+      setWidth((prev) => clampInspectorWidth(prev + step, minWidth, maxWidth))
     } else if (event.key === 'ArrowRight') {
       event.preventDefault()
-      setWidth((prev) => clampInspectorWidth(prev - step))
+      setWidth((prev) => clampInspectorWidth(prev - step, minWidth, maxWidth))
     } else if (event.key === 'Home') {
       event.preventDefault()
-      setWidth(clampInspectorWidth(MAX_WIDTH))
+      setWidth(clampInspectorWidth(maxWidth, minWidth, maxWidth))
     } else if (event.key === 'End') {
       event.preventDefault()
-      setWidth(MIN_WIDTH)
+      setWidth(minWidth)
     }
   }
 
   const dialogProps = {
     ref: dialogRef,
-    style: !mobile ? { width: `${clampInspectorWidth(width)}px` } : undefined,
+    style: !mobile ? { width: `${clampInspectorWidth(width, minWidth, maxWidth)}px` } : undefined,
     onCancel: (event: SyntheticEvent<HTMLDialogElement>) => {
       event.preventDefault()
       requestClose()
@@ -176,20 +182,20 @@ export function useInspectorDialog({
         role: 'separator' as const,
         'aria-orientation': 'vertical' as const,
         'aria-label': 'Resize inspector drawer',
-        'aria-valuemin': MIN_WIDTH,
-        'aria-valuemax': MAX_WIDTH,
-        'aria-valuenow': clampInspectorWidth(width),
-        'aria-valuetext': `${clampInspectorWidth(width)} pixels`,
+        'aria-valuemin': minWidth,
+        'aria-valuemax': maxWidth,
+        'aria-valuenow': clampInspectorWidth(width, minWidth, maxWidth),
+        'aria-valuetext': `${clampInspectorWidth(width, minWidth, maxWidth)} pixels`,
         title: 'Drag or use Left/Right arrows to resize. Double-click to reset.',
         onPointerDown: startResize,
         onKeyDown: onResizeKeyDown,
-        onDoubleClick: () => setWidth(DEFAULT_WIDTH),
+        onDoubleClick: () => setWidth(defaultWidth),
       }
 
   return {
     dialogRef,
     mobile,
-    width: clampInspectorWidth(width),
+    width: clampInspectorWidth(width, minWidth, maxWidth),
     resizing,
     dialogProps,
     resizeHandleProps,

@@ -2,6 +2,7 @@ import { useEffect, useMemo } from 'react'
 import type { VpnInspectorFinding, VpnInspectorRow } from '../../source/types'
 import { useInspectorDialog } from '../../../components/common/useInspectorDialog'
 import drawerStyles from '../../../components/common/InspectorDrawer.module.css'
+import { KeyValueGrid } from '../../../components/common/KeyValueGrid'
 import { TabBar } from '../../../components/templates/TabBar'
 import { asRecord, asRows, cellSummary } from '../reportFormatting'
 import {
@@ -36,14 +37,17 @@ export function VpnTunnelDrawer({
 }) {
   const { mobile, resizing, dialogProps, resizeHandleProps } = useInspectorDialog({
     onClose,
-    resetKey: tunnel.name,
+    resetKey: `${tunnel.vdom ?? tunnel.scope ?? ''}:${tunnel.name}:${activeTab}`,
+    defaultWidth: 1000,
+    minWidth: 620,
+    maxWidth: 1100,
     contentSelector: '.finding-inspector-content',
   })
 
   useEffect(() => {
     if (typeof document === 'undefined' || typeof document.addEventListener !== 'function') return
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.ctrlKey || event.metaKey || event.altKey) return
+      if (event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey) return
       const target = event.target as HTMLElement | null
       const tag = target?.tagName?.toLowerCase()
       if (tag === 'input' || tag === 'textarea' || tag === 'select' || target?.isContentEditable) return
@@ -81,7 +85,7 @@ export function VpnTunnelDrawer({
       <div className="finding-inspector-header">
         <div>
           <div className="fw-inspector-eyebrow">Site-to-Site VPN Inspector</div>
-          <h3 className="fw-mono">{tunnel.name}</h3>
+          <h3>{tunnel.name}</h3>
           <p className="vpn-inspector-detail-sub">
             {tunnel.vpn_mode ?? 'route-based'} · {tunnel.vdom ?? tunnel.scope ?? 'default'} · Peer: {tunnel.remote_gateway ?? '—'}
           </p>
@@ -99,12 +103,13 @@ export function VpnTunnelDrawer({
         <button type="button" className="secondary-button button-compact" disabled={!onNext} onClick={onNext}>
           Next →
         </button>
-        <span className="fw-vpn-drawer-counter">{index + 1} of {total}</span>
+        <span className="fw-vpn-drawer-counter">{index + 1} of {total} tunnels</span>
         <span className="fw-drawer-key-hint">↑ / ↓ step · Esc close</span>
       </div>
 
-      <div className="finding-inspector-content" tabIndex={0}>
-        <div className="fw-vpn-findings-box">
+      <details className="fw-vpn-findings-box" key={`${tunnel.vdom ?? tunnel.scope ?? ''}:${tunnel.name}`} open={findings.length > 0}>
+        <summary>Findings ({findings.length})</summary>
+        <div className="fw-vpn-findings-list">
           {!findings.length ? (
             <p className="vpn-inspector-ok">No misconfigurations detected across all 4 tunnel layers.</p>
           ) : (
@@ -116,21 +121,21 @@ export function VpnTunnelDrawer({
                     <span className={`fw-badge fw-badge-${findingBadgeVariant(finding.severity)}`}>
                       {finding.severity.toUpperCase()}
                     </span>
-                    <span className="fw-cell-mono">{finding.code}</span>
+                    <strong title={finding.code}>{finding.code.replaceAll('_', ' ').toLowerCase()}</strong>
                     <span>{finding.message}</span>
                   </div>
                 )
               }
               const summaryText = grp.code === 'ACCIDENTAL_NAT'
                 ? `Accidental NAT detected on ${grp.items.length} referencing policies`
-                : `${grp.code} detected (${grp.items.length} occurrences)`
+                : `${grp.items.length} occurrences detected`
               return (
                 <details key={grp.code} className="fw-vpn-finding-group">
                   <summary className="fw-vpn-finding-group-summary">
                     <span className={`fw-badge fw-badge-${findingBadgeVariant(grp.severity)}`}>
                       {grp.severity.toUpperCase()}
                     </span>
-                    <span className="fw-cell-mono">{grp.code}</span>
+                    <strong title={grp.code}>{grp.code.replaceAll('_', ' ').toLowerCase()}</strong>
                     <span>{summaryText}</span>
                     <span className="fw-vpn-finding-toggle-label">View</span>
                   </summary>
@@ -144,6 +149,7 @@ export function VpnTunnelDrawer({
             })
           )}
         </div>
+      </details>
 
         <TabBar
           className="fw-vpn-drawer-tabs"
@@ -151,23 +157,25 @@ export function VpnTunnelDrawer({
           activeId={activeTab}
           onChange={(id) => onTabChange(id as DrawerTab)}
           tabs={[
-            { id: 'selectors', label: `Phase 1 & 2 Selectors (${phase2Rows.length})` },
+            { id: 'selectors', label: `Phase 1 & 2 (${phase2Rows.length})` },
             { id: 'network', label: `Interface & Routing (${routeRows.length})` },
             { id: 'policies', label: `Firewall Policies (${policyRows.length})` },
           ]}
         />
 
+      <div className="finding-inspector-content" tabIndex={0}>
         {activeTab === 'selectors' && (
           <div className="fw-vpn-drawer-section" role="tabpanel" aria-label="Phase 1 and 2 Selectors">
-            <section>
+            <section className="fw-vpn-drawer-section">
+              <h4>{isPanos ? 'IKE and IPsec crypto configuration' : 'Phase 1 — IKE configuration'}</h4>
               {isPanos ? (
                 <>
-                  <dl className="vpn-inspector-kv">
-                    <div><dt>IPSec Crypto Profile</dt><dd>{cellSummary(phase1.ipsec_crypto_profile)}</dd></div>
-                    <div><dt>ESP Encryption</dt><dd>{cellSummary(phase1.ipsec_esp_encryption)}</dd></div>
-                    <div><dt>ESP Authentication</dt><dd>{cellSummary(phase1.ipsec_esp_authentication)}</dd></div>
-                    <div><dt>IPSec DH Group</dt><dd>{cellSummary(phase1.ipsec_dh_group)}</dd></div>
-                  </dl>
+                  <KeyValueGrid bordered items={[
+                    { label: "IPSec Crypto Profile", value: <>{cellSummary(phase1.ipsec_crypto_profile)}</> },
+                    { label: "ESP Encryption", value: <>{cellSummary(phase1.ipsec_esp_encryption)}</> },
+                    { label: "ESP Authentication", value: <>{cellSummary(phase1.ipsec_esp_authentication)}</> },
+                    { label: "IPSec DH Group", value: <>{cellSummary(phase1.ipsec_dh_group)}</> }
+                  ]} />
                   {gateways.length > 0 && (
                     <div className="fw-vpn-drawer-subtable-wrap">
                       <table className="vpn-inspector-subtable">
@@ -193,17 +201,18 @@ export function VpnTunnelDrawer({
                   )}
                 </>
               ) : (
-                <dl className="vpn-inspector-kv">
-                  <div><dt>IKE Version</dt><dd>{cellSummary(phase1.ike_version)}</dd></div>
-                  <div><dt>Remote Gateway</dt><dd className="fw-cell-mono">{cellSummary(phase1.remote_gateway)}</dd></div>
-                  <div><dt>Local Interface</dt><dd className="fw-cell-mono">{cellSummary(phase1.interface)}</dd></div>
-                  <div><dt>Phase 1 Proposal</dt><dd>{cellSummary(phase1.proposal)}</dd></div>
-                  <div><dt>Phase 1 DH Groups</dt><dd>{cellSummary(phase1.dh_groups)}</dd></div>
-                  <div><dt>DPD / NAT-T</dt><dd>{cellSummary(phase1.dpd)} / {cellSummary(phase1.nattraversal)}</dd></div>
-                </dl>
+                <KeyValueGrid bordered items={[
+                    { label: "IKE Version", value: <>{cellSummary(phase1.ike_version)}</> },
+                    { label: "Remote Gateway", value: <>{cellSummary(phase1.remote_gateway)}</>, mono: true },
+                    { label: "Local Interface", value: <>{cellSummary(phase1.interface)}</>, mono: true },
+                    { label: "Phase 1 Proposal", value: <>{cellSummary(phase1.proposal)}</> },
+                    { label: "Phase 1 DH Groups", value: <>{cellSummary(phase1.dh_groups)}</> },
+                    { label: "DPD / NAT-T", value: <>{cellSummary(phase1.dpd)} / {cellSummary(phase1.nattraversal)}</> }
+                  ]} />
               )}
             </section>
 
+            <h4>{isPanos ? 'Phase 2 — Proxy IDs' : 'Phase 2 — IPsec selectors'} ({phase2Rows.length})</h4>
             {phase2Rows.length > 0 ? (
               <div className="fw-vpn-drawer-subtable-wrap">
                 <table className="vpn-inspector-subtable">
@@ -235,17 +244,19 @@ export function VpnTunnelDrawer({
 
         {activeTab === 'network' && (
           <div className="fw-vpn-drawer-section" role="tabpanel" aria-label="Interface and Routing">
-            <section>
-              <dl className="vpn-inspector-kv">
-                <div><dt>Tunnel Interface</dt><dd className="fw-cell-mono">{cellSummary(binding.tunnel_interface)}</dd></div>
-                <div><dt>Tunnel IP</dt><dd className="fw-cell-mono">{cellSummary(binding.tunnel_ip)}</dd></div>
-                <div><dt>Zones</dt><dd>{Array.isArray(binding.zones) && binding.zones.length ? binding.zones.join(', ') : 'None bound'}</dd></div>
-                <div><dt>Virtual Router / VRF</dt><dd>{cellSummary(binding.virtual_router)}</dd></div>
-                {!isPanos && <div><dt>Underlying Port</dt><dd>{cellSummary(binding.underlying_interface)}</dd></div>}
-                {!isPanos && <div><dt>Interface Status</dt><dd>{cellSummary(binding.interface_status)}</dd></div>}
-              </dl>
+            <section className="fw-vpn-drawer-section">
+              <h4>Interface binding</h4>
+              <KeyValueGrid bordered items={[
+                    { label: "Tunnel Interface", value: <>{cellSummary(binding.tunnel_interface)}</>, mono: true },
+                    { label: "Tunnel IP", value: <>{cellSummary(binding.tunnel_ip)}</>, mono: true },
+                    { label: "Zones", value: <>{Array.isArray(binding.zones) && binding.zones.length ? binding.zones.join(', ') : 'None bound'}</> },
+                    { label: "Virtual Router / VRF", value: <>{cellSummary(binding.virtual_router)}</> },
+                    ...(!isPanos ? [{ label: "Underlying Port", value: <>{cellSummary(binding.underlying_interface)}</> }] : []),
+                    ...(!isPanos ? [{ label: "Interface Status", value: <>{cellSummary(binding.interface_status)}</> }] : [])
+                  ]} />
             </section>
 
+            <h4>Static routes ({routeRows.length})</h4>
             {routeRows.length > 0 ? (
               <div className="fw-vpn-drawer-subtable-wrap">
                 <table className="vpn-inspector-subtable">

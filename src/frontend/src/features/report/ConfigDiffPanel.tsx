@@ -1,9 +1,9 @@
-import { useState, type FormEvent, type MouseEvent } from 'react'
+import { useState, type FormEvent } from 'react'
 import { DataTable } from '../../components/common/DataTable'
 import { ToolRunnerTemplate } from '../../components/templates'
 import type { SourceEvidence } from '../../storage/workspaceTypes'
-import { getDesktopApi } from '../../platform/desktop/bridge'
-import { openFileWithDesktopApi } from '../../platform/desktop/files'
+import { FileUpload } from '../source/FileUpload'
+import '../source/SourceConfiguration.css'
 import { runConfigDiff } from '../source/sourceApi'
 import type { ConfigDiffResponse } from '../source/types'
 import { downloadCsvRows } from './presentation/columns'
@@ -47,6 +47,7 @@ export function ConfigDiffPanel({
     event.preventDefault()
     if (!compareFile) return
     setLoading(true)
+    setResult(null)
     setError(null)
     try {
       const res = await runConfigDiff(vendor, sourceEvidence, compareFile)
@@ -59,30 +60,26 @@ export function ConfigDiffPanel({
     }
   }
 
-  function handleCompareFileClick(event: MouseEvent<HTMLInputElement>) {
-    if (!getDesktopApi()?.open_file) return
-    event.preventDefault()
-    void openFileWithDesktopApi(acceptExt)
-      .then((file) => {
-        if (file) setCompareFile(file)
-      })
-      .catch((err: unknown) => {
-        setError(err instanceof Error ? err.message : 'Could not open file')
-      })
-  }
-
   const inputPanel = (
     <form className="fw-sim-form" aria-label="Firewall-aware structural config diff" onSubmit={(e) => void handleSubmit(e)}>
-      <div className="fw-diff-upload">
-        <label className="fw-sim-field fw-diff-file-field">
-          <span>Comparison Config File ({acceptExt})</span>
-          <input
-            type="file"
-            accept={acceptExt}
-            onClick={handleCompareFileClick}
-            onChange={(e) => setCompareFile(e.target.files?.[0] ?? null)}
-          />
-        </label>
+      <div className="fw-diff-snapshots">
+        <section className="fw-diff-baseline" aria-label="Baseline configuration">
+          <span className="fw-diff-snapshot-label">Baseline configuration</span>
+          <div className="selected-file-header">
+            <span className="selected-file-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7"><path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9Zm0 0v6h6M8 13h8M8 17h5" /></svg></span>
+            <span className="selected-file-details"><strong title={currentFilename}>{currentFilename}</strong><small>Current snapshot</small></span>
+          </div>
+        </section>
+        <section className="fw-diff-comparison" aria-label="Comparison configuration">
+          <span className="fw-diff-snapshot-label">Comparison configuration</span>
+          <FileUpload file={compareFile} disabled={loading} accept={acceptExt} title="Drop comparison config here" helpText={`Supported formats: ${acceptExt.split(',').join(', ')}`} onChange={(file) => {
+            setCompareFile(file)
+            setResult(null)
+            setError(null)
+          }} />
+        </section>
+      </div>
+      <div className="fw-sim-actions">
         <button type="submit" className="primary-button button-compact" disabled={loading || !compareFile}>
           {loading ? 'Comparing…' : 'Compare Configs'}
         </button>
@@ -194,7 +191,7 @@ export function ConfigDiffPanel({
         <>
           {isJuniper
             ? <>Compare typed configuration state from <strong className="fw-mono">{currentFilename}</strong> with a second Junos (.set/.txt/.conf) source. Unmodeled commands are excluded.</>
-            : <>Compare active snapshot <strong className="fw-mono">{currentFilename}</strong> against a second {isFortiGate ? 'FortiGate (.conf/.cfg)' : 'PAN-OS (.xml)'} snapshot across Policies, NAT, Routes, VPNs, and Interfaces.</>}
+            : <>Compare the current snapshot against a second {isFortiGate ? 'FortiGate' : isCiscoAsa ? 'Cisco ASA' : 'PAN-OS'} configuration across Policies, NAT, Routes, VPNs, and Interfaces.</>}
         </>
       }
       inputPanel={inputPanel}
