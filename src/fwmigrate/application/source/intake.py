@@ -365,6 +365,8 @@ class SourceIntakeService:
         vendor = source_input.vendor
         limit = self._limit(source_input)
         evidence = source_input.evidence
+        if source_input.cache_only and (evidence is not None or source_input.raw_bytes is not None or not source_input.source_digest):
+            raise ValidationError("Speculative requests require a cached source digest")
         if isinstance(evidence, str):
             try:
                 evidence = json.loads(evidence)
@@ -459,6 +461,7 @@ class SourceIntakeService:
                 digest,
                 _load_restored,
                 evidence_id=source_input.evidence_id,
+                cache_only=source_input.cache_only,
             )
             if metrics is not None:
                 if self._coordinator.analysis_cache is not None:
