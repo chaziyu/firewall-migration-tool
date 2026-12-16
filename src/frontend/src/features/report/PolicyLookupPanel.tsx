@@ -1,5 +1,6 @@
 import { useMemo, useState, type FormEvent } from 'react'
 import { DataTable, type DataTableColumn } from '../../components/common/DataTable'
+import { KeyValueGrid } from '../../components/common/KeyValueGrid'
 import { ToolRunnerTemplate } from '../../components/templates'
 import type { SourceEvidence } from '../../storage/workspaceTypes'
 import { runPolicyLookup } from '../source/sourceApi'
@@ -236,14 +237,7 @@ export function PolicyLookupPanel({
       </div>
 
       {matchEntries.length > 0 && (
-        <dl className="fw-sim-kv">
-          {matchEntries.map(([label, val]) => (
-            <div key={label} className="fw-sim-kv-item">
-              <dt>{label}</dt>
-              <dd className="fw-mono">{val}</dd>
-            </div>
-          ))}
-        </dl>
+        <KeyValueGrid bordered items={matchEntries.map(([label, val]) => ({ label, value: val, mono: true }))} />
       )}
 
       {shadowedRows.length > 0 && (

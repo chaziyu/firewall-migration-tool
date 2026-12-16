@@ -80,6 +80,10 @@ test('common design-system primitives render expected semantic markup and classe
   assert.equal(rows.length, 2)
   assert.equal(rows[0].props.children[1].props.className, undefined)
   assert.equal(rows[1].props.children[1].props.className, 'ui-kv-mono')
+  const bordered = KeyValueGrid({ bordered: true, items: [{ label: 'Evidence', value: 'Complete value', wide: true }] })
+  assert.equal(bordered.props.className, 'ui-kv-grid ui-kv-grid-bordered')
+  assert.equal(bordered.props.children[0].props.className, 'ui-kv-item ui-kv-item-wide')
+  assert.equal(bordered.props.children[0].props.children[1].props.children, 'Complete value')
 })
 
 async function collectSourceFiles(dir) {

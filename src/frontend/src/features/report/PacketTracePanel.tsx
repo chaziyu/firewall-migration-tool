@@ -1,5 +1,6 @@
 import { useMemo, useState, type FormEvent } from 'react'
 import { DataTable } from '../../components/common/DataTable'
+import { KeyValueGrid } from '../../components/common/KeyValueGrid'
 import { ToolRunnerTemplate } from '../../components/templates'
 import type { SourceEvidence } from '../../storage/workspaceTypes'
 import { runPacketTrace } from '../source/sourceApi'
@@ -166,15 +167,13 @@ export function PacketTracePanel({
         </span>
       </div>
 
-      <dl className="fw-sim-kv">
-        <div className="fw-sim-kv-item"><dt>Ingress</dt><dd className="fw-mono">{result.ingress ?? '-'}</dd></div>
-        <div className="fw-sim-kv-item"><dt>Egress</dt><dd className="fw-mono">{result.egress ?? '-'}</dd></div>
-        <div className="fw-sim-kv-item"><dt>Policy Decision</dt><dd className="fw-mono">{result.policy ?? '-'}</dd></div>
-        <div className="fw-sim-kv-item"><dt>NAT</dt><dd className="fw-mono">{result.nat ?? 'None'}</dd></div>
-        {result.return_path && (
-          <div className="fw-sim-kv-item"><dt>Return Path</dt><dd className="fw-mono">{result.return_path}</dd></div>
-        )}
-      </dl>
+      <KeyValueGrid bordered items={[
+        { label: 'Ingress', value: result.ingress ?? '-', mono: true },
+        { label: 'Egress', value: result.egress ?? '-', mono: true },
+        { label: 'Policy Decision', value: result.policy ?? '-' },
+        { label: 'NAT', value: result.nat ?? 'None' },
+        ...(result.return_path ? [{ label: 'Return Path', value: result.return_path }] : []),
+      ]} />
 
       {result.warnings && result.warnings.length > 0 && (
         <div className="fw-sim-note-warn" role="status">

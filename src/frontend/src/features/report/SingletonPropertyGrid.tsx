@@ -115,7 +115,7 @@ export function SingletonPropertyGrid({
                     })}
                   </div>
                 ) : (
-                  <KeyValueGrid
+                  <KeyValueGrid bordered
                     className={isWide ? 'fw-singleton-kv fw-singleton-kv-wide' : 'fw-singleton-kv'}
                     items={group.fields.map((field) => ({
                       label: field.label,
@@ -147,7 +147,7 @@ export function SingletonPropertyGrid({
             </span>
           </summary>
           <div className="ui-collapsible-body">
-            <KeyValueGrid
+            <KeyValueGrid bordered
               className="fw-singleton-kv fw-singleton-kv-wide"
               items={metadataFields.map((field) => ({
                 label: field.label,

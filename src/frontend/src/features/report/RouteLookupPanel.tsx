@@ -1,5 +1,6 @@
 import { useMemo, useState, type FormEvent } from 'react'
 import { DataTable, type DataTableColumn } from '../../components/common/DataTable'
+import { KeyValueGrid } from '../../components/common/KeyValueGrid'
 import { ToolRunnerTemplate } from '../../components/templates'
 import type { SourceEvidence } from '../../storage/workspaceTypes'
 import { runRouteLookup } from '../source/sourceApi'
@@ -155,21 +156,14 @@ export function RouteLookupPanel({
       </div>
 
       {winner && (
-        <dl className="fw-sim-kv">
-          {winner.virtual_router && (
-            <div className="fw-sim-kv-item"><dt>Router</dt><dd className="fw-mono">{winner.virtual_router}</dd></div>
-          )}
-          {winner.vdom && (
-            <div className="fw-sim-kv-item"><dt>VDOM</dt><dd className="fw-mono">{winner.vdom}</dd></div>
-          )}
-          <div className="fw-sim-kv-item"><dt>Destination</dt><dd className="fw-mono">{winner.destination}</dd></div>
-          <div className="fw-sim-kv-item"><dt>Interface</dt><dd className="fw-mono">{winner.interface}</dd></div>
-          <div className="fw-sim-kv-item"><dt>Next Hop / Gateway</dt><dd className="fw-mono">{winner.gateway ?? winner.next_hop ?? '-'}</dd></div>
-          <div className="fw-sim-kv-item">
-            <dt>{isFortiGate ? 'Distance / Priority' : 'AD / Metric'}</dt>
-            <dd className="fw-mono">{isFortiGate ? `${winner.distance ?? 0} / ${winner.priority ?? 0}` : `${winner.ad ?? 0} / ${winner.metric ?? 0}`}</dd>
-          </div>
-        </dl>
+        <KeyValueGrid bordered items={[
+          ...(winner.virtual_router ? [{ label: 'Router', value: winner.virtual_router, mono: true }] : []),
+          ...(winner.vdom ? [{ label: 'VDOM', value: winner.vdom, mono: true }] : []),
+          { label: 'Destination', value: winner.destination, mono: true },
+          { label: 'Interface', value: winner.interface, mono: true },
+          { label: 'Next Hop / Gateway', value: winner.gateway ?? winner.next_hop ?? '-', mono: true },
+          { label: isFortiGate ? 'Distance / Priority' : 'AD / Metric', value: isFortiGate ? `${winner.distance ?? 0} / ${winner.priority ?? 0}` : `${winner.ad ?? 0} / ${winner.metric ?? 0}` },
+        ]} />
       )}
 
       {candidates.length > 0 && (

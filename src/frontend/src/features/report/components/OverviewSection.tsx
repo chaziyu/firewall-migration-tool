@@ -208,7 +208,7 @@ export function OverviewSection({
 
         <section className="fw-overview-panel" aria-labelledby="system-overview-title">
           <h3 className="fw-overview-panel-title" id="system-overview-title">System &amp; Network</h3>
-          <KeyValueGrid className="fw-overview-properties" items={displaySystemItems.map(item => ({
+          <KeyValueGrid bordered className="fw-overview-properties" items={displaySystemItems.map(item => ({
             label: item.label,
             value: <>
               <span className={item.value == null ? 'fw-overview-missing' : /(?:\bIP\b|DNS|Serial Number|Gateway|IPv6)/i.test(item.label) ? 'fw-overview-technical' : undefined}>
@@ -226,7 +226,7 @@ export function OverviewSection({
               <span className={`fw-badge fw-badge-${haInfo.badgeVariant}`}>{haInfo.badgeText}</span>
             </div>
             {haInfo.enabled ? (
-              <KeyValueGrid className="fw-overview-properties" items={[
+              <KeyValueGrid bordered className="fw-overview-properties" items={[
                 ...(!haInfo.items.some(item => item.label === 'Mode') ? [{ label: 'Cluster', value: haInfo.title }] : []),
                 ...(!haInfo.items.some(item => item.label === 'Group Name' || item.label === 'Group ID') && haInfo.subtitle
                   ? [{ label: 'Group', value: haInfo.subtitle.replace(/^Group(?: ID)?:\s*/, '') }] : []),

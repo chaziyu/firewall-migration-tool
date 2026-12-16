@@ -659,9 +659,7 @@
 }
 
 .fw-overview-content .ui-kv-grid.fw-overview-properties {
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, max(220px, calc((100% - 2 * var(--space-3)) / 3))), 1fr));
-  align-items: start;
-  gap: var(--space-2) var(--space-3);
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, max(220px, calc((100% - 2px) / 3))), 1fr));
 }
 
 .fw-overview-content .ui-kv-item dd {
@@ -692,22 +690,6 @@
 
 .fw-overview-content .lifecycle-section { margin: 0; }
 .fw-overview-content .lifecycle-card { gap: var(--space-2); }
-.fw-overview-content .lifecycle-rows {
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, max(180px, calc((100% - 3 * var(--space-3)) / 4))), 1fr));
-  padding: 0;
-  border: 0;
-  gap: var(--space-2) var(--space-3);
-}
-.fw-overview-content .lifecycle-row dt {
-  font-size: 12px;
-  font-weight: 500;
-}
-.fw-overview-content .lifecycle-row dd {
-  font-family: var(--font-ui);
-  font-size: 13px;
-  font-weight: 400;
-  line-height: 1.35;
-}
 .fw-overview-content .fw-summary-tile-value {
   font-family: var(--font-ui);
 }

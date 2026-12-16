@@ -108,6 +108,33 @@
   font-size: 12px;
 }
 
+/* Continuous property grid: one-pixel rules, no individual card surfaces.
+   The 1px track gap is occupied by the adjacent cell outlines. */
+.ui-kv-grid.ui-kv-grid-bordered {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, max(220px, calc((100% - 3px) / 4))), 1fr));
+  gap: 1px;
+  align-items: stretch;
+  border: 1px solid var(--line-divider);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  overflow: hidden;
+}
+.ui-kv-grid-bordered > .ui-kv-item {
+  box-sizing: border-box;
+  min-height: 52px;
+  padding: var(--space-2) var(--space-3);
+  outline: 1px solid var(--line-divider);
+}
+.ui-kv-grid-bordered .ui-kv-item dd {
+  font-size: 13px;
+  font-weight: 400;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+.ui-kv-grid-bordered .ui-kv-item dd.ui-kv-mono {
+  font-size: 12px;
+}
+
 .ui-section {
   display: grid;
   gap: var(--space-2);
