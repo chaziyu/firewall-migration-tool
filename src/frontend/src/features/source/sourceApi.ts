@@ -182,23 +182,7 @@ export function previewSource(file: File, vendor: SourceVendor) {
   })
 }
 
-export async function fetchPreviewSection(vendor: SourceVendor, source: SourceEvidence, section: string, options?: { signal?: AbortSignal; prefetch?: boolean; evidenceId?: string | null }) {
-  if (options?.prefetch) {
-    const digest = getSourceDigest(source)
-    if (!digest) throw new Error('Speculative request skipped: no cached source digest')
-    const expectedEpoch = getSessionEpoch()
-    const evidenceId = options.evidenceId ?? sourceEvidenceKeys.get(source)
-    const result = await postJson<{ rows: Record<string, unknown>[] }>('/api/preview/section', {
-      source_vendor: vendor,
-      source_digest: digest,
-      ...(evidenceId ? { evidence_id: evidenceId } : {}),
-      ...(source.source_name ? { source_name: source.source_name } : {}),
-      section,
-      prefetch: true,
-    }, options.signal)
-    assertCurrentSession(expectedEpoch)
-    return result
-  }
+export async function fetchPreviewSection(vendor: SourceVendor, source: SourceEvidence, section: string, options?: { signal?: AbortSignal; evidenceId?: string | null }) {
   return postSourceJson<{ rows: Record<string, unknown>[] }>('/api/preview/section', vendor, source, { section }, options)
 }
 
