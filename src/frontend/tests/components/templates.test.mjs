@@ -239,3 +239,13 @@ test('DataTable defaults to two-line limited wrapping and keeps full text in its
   assert.match(html, /data-limited-wrap="true"/)
   assert.match(html, /title="A long value for configuration evidence"/)
 })
+
+
+test('DataTable renders a filtered count outside its scroll region', async () => {
+  const { DataTable } = await vite.load('/src/components/common/DataTable.tsx')
+  const html = renderToStaticMarkup(createElement(DataTable, {
+    rows: [{ name: 'LAN' }], columns: [{ key: 'name', label: 'Name' }],
+    rowKey: row => row.name, totalCount: 12,
+  }))
+  assert.match(html, /<\/table><\/div><div[^>]*role="status">1 of 12 rows/)
+})

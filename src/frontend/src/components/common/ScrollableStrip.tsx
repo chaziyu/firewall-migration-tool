@@ -1,9 +1,16 @@
 import { useEffect, useRef, useState, type HTMLAttributes } from 'react'
 import styles from './ScrollableStrip.module.css'
 
+function reveal(scroller: HTMLElement, item: HTMLElement) {
+  const bounds = scroller.getBoundingClientRect()
+  const target = item.getBoundingClientRect()
+  if (target.left < bounds.left) scroller.scrollBy({ left: target.left - bounds.left })
+  else if (target.right > bounds.right) scroller.scrollBy({ left: target.right - bounds.right })
+}
+
 type Props = HTMLAttributes<HTMLDivElement> & { activeKey?: string }
 
-export function ScrollableStrip({ activeKey, className, children, ...props }: Props) {
+export function ScrollableStrip({ activeKey, className, children, onFocus, ...props }: Props) {
   const outer = useRef<HTMLDivElement>(null)
   const viewport = useRef<HTMLDivElement>(null)
   const [edges, setEdges] = useState({ overflow: false, left: false, right: false })
@@ -36,10 +43,8 @@ export function ScrollableStrip({ activeKey, className, children, ...props }: Pr
     const scroller = viewport.current
     const selected = scroller?.querySelector<HTMLElement>('[aria-selected="true"], [aria-pressed="true"]')
     if (!scroller || !selected) return
-    const bounds = scroller.getBoundingClientRect()
-    const item = selected.getBoundingClientRect()
-    if (item.left < bounds.left) scroller.scrollBy({ left: item.left - bounds.left })
-    else if (item.right > bounds.right) scroller.scrollBy({ left: item.right - bounds.right })
+    const focused = scroller.ownerDocument.activeElement
+    reveal(scroller, focused instanceof HTMLElement && scroller.contains(focused) ? focused : selected)
   }, [activeKey, edges.overflow])
 
   function move(direction: number) {
@@ -50,7 +55,10 @@ export function ScrollableStrip({ activeKey, className, children, ...props }: Pr
   return (
     <div ref={outer} className={styles.strip}>
       {edges.overflow && <button type="button" className={styles.arrow} disabled={!edges.left} aria-label="Scroll navigation left" onClick={() => move(-1)}>‹</button>}
-      <div {...props} ref={viewport} className={[styles.viewport, className].filter(Boolean).join(' ')}>{children}</div>
+      <div {...props} ref={viewport} className={[styles.viewport, className].filter(Boolean).join(' ')} onFocus={event => {
+        if (event.target instanceof HTMLElement) reveal(event.currentTarget, event.target)
+        onFocus?.(event)
+      }}>{children}</div>
       {edges.overflow && <button type="button" className={styles.arrow} disabled={!edges.right} aria-label="Scroll navigation right" onClick={() => move(1)}>›</button>}
     </div>
   )

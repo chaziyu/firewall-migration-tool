@@ -41,6 +41,7 @@ export function DataTable<T>({
   wrapClassName = '',
   tableClassName = '',
   resetKey,
+  totalCount,
 }: {
   rows: T[]
   columns: DataTableColumn<T>[]
@@ -61,6 +62,7 @@ export function DataTable<T>({
   wrapClassName?: string
   tableClassName?: string
   resetKey?: unknown
+  totalCount?: number
 }) {
   const [rawOverrides, setWidthOverrides] = useState<Record<string, number>>({})
   const dragCleanupRef = useRef<(() => void) | null>(null)
@@ -107,8 +109,9 @@ export function DataTable<T>({
     widthKey,
   )
 
+  const footer = typeof totalCount === 'number' ? <div className={styles.footer} role="status">{rows.length.toLocaleString()} of {totalCount.toLocaleString()} rows</div> : null
   if (!rows.length) {
-    return <p className={`report-empty ${styles.empty}`}>{emptyMessage}</p>
+    return <><p className={`report-empty ${styles.empty}`}>{emptyMessage}</p>{footer}</>
   }
 
   function startResize(event: React.PointerEvent<HTMLButtonElement>, col: DataTableColumn<T>, currentWidth?: number) {
@@ -163,6 +166,7 @@ export function DataTable<T>({
   }
 
   return (
+    <>
     <div
       ref={wrapRef}
       className={[styles.wrap, wrapClassName].filter(Boolean).join(' ')}
@@ -321,5 +325,7 @@ export function DataTable<T>({
         </tbody>
       </table>
     </div>
+    {footer}
+    </>
   )
 }

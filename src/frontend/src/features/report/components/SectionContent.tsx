@@ -215,6 +215,7 @@ export function SectionContent({
               columns={columns}
               selected={currentSelected}
               hasSource={subsectionRows.length > 0}
+              totalCount={subsectionRows.length}
               topology={activeObjectSection === 'interface_topology'}
               subsection={activeObjectSection}
               sortCol={sortCol}

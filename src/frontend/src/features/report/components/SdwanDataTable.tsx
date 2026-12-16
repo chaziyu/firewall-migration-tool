@@ -156,14 +156,6 @@ export function SdwanDataTable({
           </button>
         </ToolbarDisclosure>}
         actions={<>
-          <button
-            type="button"
-            className="secondary-button button-compact fw-csv-btn"
-            onClick={() => downloadCsvRows(visibleColumns.map((c) => c.key), filtered, csvFilename)}
-            title="Export filtered rows to CSV"
-          >
-            CSV
-          </button>
           <ToolbarDisclosure label={`Columns (${visibleColumns.length})`} align="end">
               {columns.map((col, index) => (
                 <label key={col.key}>
@@ -186,10 +178,19 @@ export function SdwanDataTable({
                 Reset columns
               </button>
           </ToolbarDisclosure>
+          <button
+            type="button"
+            className="secondary-button button-compact fw-csv-btn"
+            onClick={() => downloadCsvRows(visibleColumns.map((c) => c.key), filtered, csvFilename)}
+            title="Export filtered rows to CSV"
+          >
+            CSV
+          </button>
         </>}
       />
       <DataTable
         rows={filtered}
+        totalCount={rows.length}
         columns={tableColumns}
         rowKey={(row, idx) => `${row.id ?? row.seq ?? row.name ?? idx}-${idx}`}
         rowHeight={30}

@@ -85,16 +85,19 @@ export function useVirtualRows<T>(
   const width = scrollState.viewportWidth
   const rowHeights = measuredRows.rows === rows && Object.is(measuredRows.resetKey, resetKey) && measuredRows.widthKey === widthKey && measuredRows.width === width ? measuredRows.heights : null
   const offsets = useMemo(() => {
+    if (!wrapRows || rows.length <= threshold) return null
     const result = new Array<number>(rows.length + 1)
     result[0] = 0
-    for (let i = 0; i < rows.length; i++) result[i + 1] = result[i] + (wrapRows ? rowHeights?.get(i) ?? rowHeight : rowHeight)
+    for (let i = 0; i < rows.length; i++) result[i + 1] = result[i] + (rowHeights?.get(i) ?? rowHeight)
     return result
-  }, [rows, rowHeight, wrapRows, rowHeights])
+  }, [rows, rowHeight, wrapRows, rowHeights, threshold])
   const virtualize = rows.length > threshold
   const effectiveHeight =
     (scrollState?.viewportHeight ?? 0) > 0 ? scrollState.viewportHeight : DEFAULT_VIRTUAL_VIEWPORT_HEIGHT
   const scrollTop = scrollState?.scrollTop ?? 0
+  const offsetAt = (index: number) => offsets?.[index] ?? index * rowHeight
   const findIndexAtOffset = (offset: number) => {
+    if (!offsets) return Math.min(rows.length, Math.max(0, Math.floor(offset / rowHeight)))
     let low = 0
     let high = rows.length
     while (low < high) {
@@ -152,7 +155,7 @@ export function useVirtualRows<T>(
     startIndex,
     visibleRows: virtualize ? rows.slice(startIndex, endIndex) : rows,
     measureRow,
-    topSpacerHeight: offsets[startIndex],
-    bottomSpacerHeight: offsets[rows.length] - offsets[endIndex],
+    topSpacerHeight: offsetAt(startIndex),
+    bottomSpacerHeight: offsetAt(rows.length) - offsetAt(endIndex),
   }
 }

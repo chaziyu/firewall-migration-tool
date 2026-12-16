@@ -223,3 +223,13 @@
   color: var(--text-muted);
   font-size: var(--font-size-small);
 }
+
+.footer {
+  display: flex;
+  align-items: center;
+  min-height: 24px;
+  padding-inline: var(--space-2);
+  color: var(--text-muted);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}

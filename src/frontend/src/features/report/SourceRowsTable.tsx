@@ -34,6 +34,7 @@ export function SourceRowsTable({
   columns,
   selected,
   hasSource,
+  totalCount,
   topology,
   subsection = '',
   wrapRows = true,
@@ -48,6 +49,7 @@ export function SourceRowsTable({
   columns: string[]
   selected: ReportRowRecord | null
   hasSource: boolean
+  totalCount?: number
   topology: boolean
   subsection?: string
   wrapRows?: boolean
@@ -168,6 +170,7 @@ export function SourceRowsTable({
   return (
     <DataTable
       rows={rows}
+      totalCount={totalCount}
       columns={tableColumns}
       rowKey={(row, rowIndex) => topology ? topologyRowIdentity(row, rowIndex) : `${row.name ?? row.policy_id ?? rowIndex}-${rowIndex}`}
       rowHeight={SOURCE_ROW_HEIGHT}
