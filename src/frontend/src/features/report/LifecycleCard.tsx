@@ -113,7 +113,7 @@ export function LifecycleCard({
             {card.badge.text}
           </span>
         </div>
-        {overview ? <KeyValueGrid bordered items={rows.map(row => ({
+        {overview ? <KeyValueGrid bordered horizontal items={rows.map(row => ({
           label: row.label,
           value: <><span className={isMutedLifecycleValue(row.value) ? 'fw-overview-missing' : undefined}>{row.value}</span>
             {row.detail && <span className="lifecycle-row-detail">{row.detail}</span>}</>,

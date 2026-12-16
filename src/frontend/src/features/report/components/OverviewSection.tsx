@@ -1,5 +1,5 @@
 import { lazy, Suspense } from 'react'
-import type { LifecycleCardData, SecurityAuditResponse, SourcePreviewData } from '../../source/types'
+import type { LifecycleCardData, OverviewAssessment, SecurityAuditResponse, SourcePreviewData } from '../../source/types'
 import { LifecycleCard } from '../LifecycleCard'
 import { PublicExposureCard } from './PublicExposureCard'
 import { reportCounts } from '../presentation/columns'
@@ -27,6 +27,10 @@ interface OverviewSectionProps {
   supportsDiagnosticTools: boolean
   supportsJuniperConfigDiff: boolean
   auditData: SecurityAuditResponse | null
+  overviewData?: OverviewAssessment | null
+  overviewLoading?: boolean
+  overviewError?: string | null
+  onRetryOverview?: () => void
   activeLifecycle: LifecycleCardData | null
   onLifecycleResolved: (lifecycle: LifecycleCardData) => void
   liveDeviceAccess: boolean
@@ -48,6 +52,10 @@ export function OverviewSection({
   supportsDiagnosticTools,
   supportsJuniperConfigDiff,
   auditData,
+  overviewData,
+  overviewLoading = false,
+  overviewError,
+  onRetryOverview,
   activeLifecycle,
   onLifecycleResolved,
   liveDeviceAccess,
@@ -60,12 +68,17 @@ export function OverviewSection({
   const summary = asRecord(data.summary)
   const counts = reportCounts(data)
   const vendorDisplayName = VENDOR_DISPLAY_NAMES[String(data.vendor ?? '')] || String(data.vendor || 'Configuration')
-  const systemItems = extendedSystemOverviewItems(data, auditData, activeLifecycle)
+  const assessment = overviewData ?? auditData
+  const exposure = assessment?.exposure ?? null
+  const systemItems = extendedSystemOverviewItems(data, assessment, activeLifecycle)
   const filteredSystemItems = systemItems.filter((item) => !HERO_DUPLICATE_LABELS.has(item.label))
   const displaySystemItems = filteredSystemItems.length > 0 ? filteredSystemItems : systemItems
   const scopeList = Array.isArray(summary.scopes) && summary.scopes.length > 0 ? summary.scopes.join(', ') : null
   const haInfo = haOverviewInfo(data)
-  const heroInfo = applianceHeroInfo(data, vendorDisplayName, activeLifecycle, auditData)
+  const heroInfo = applianceHeroInfo(data, vendorDisplayName, activeLifecycle)
+  const supportsAssessment = Boolean(data.source_evidence && ['fortigate', 'palo_alto', 'cisco_asa', 'juniper_srx'].includes(String(data.vendor)))
+  const auditFindings = auditData ? auditData.quick_audit.high_count + auditData.quick_audit.med_count : null
+  const warningTotal = errorCount + warningCount
 
   const overviewMetrics: OverviewMetric[] = [
     { label: 'Policies', value: counts.policies, section: 'Policies & NAT', objectSection: 'policies' },
@@ -165,60 +178,53 @@ export function OverviewSection({
 
         <section className="fw-overview-device" aria-label="Appliance overview">
           <div className="fw-hero-heading">
-            <div className="fw-hero-eyebrow">{heroInfo.eyebrow}</div>
-            <div className="fw-hero-title">{heroInfo.title}</div>
-            {(heroInfo.subtitle || scopeList) && (
-              <div className="fw-hero-sub">
-                {heroInfo.subtitle}
-                {scopeList ? `${heroInfo.subtitle ? ' · ' : ''}Scopes: ${scopeList}` : ''}
-              </div>
-            )}
-          </div>
-          {(heroInfo.badges.length > 0 || errorCount > 0 || warningCount > 0) && (
-            <div className="fw-hero-badges">
-              {heroInfo.badges.map((badge, idx) => (
-                badge.targetSection ? (
-                  <button
-                    key={`${badge.text}-${idx}`}
-                    type="button"
-                    id={badge.id}
-                    className={`fw-badge fw-badge-${badge.variant} fw-badge-link`}
-                    onClick={() => changeSection(badge.targetSection!)}
-                  >
-                    {badge.text}
-                  </button>
-                ) : (
-                  <span key={`${badge.text}-${idx}`} id={badge.id} className={`fw-badge fw-badge-${badge.variant}`}>
-                    {badge.text}
-                  </span>
-                )
-              ))}
-              {(errorCount > 0 || warningCount > 0) && (
-                <button
-                  type="button"
-                  className={`fw-badge fw-badge-${errorCount > 0 ? 'deny' : 'warn'} fw-badge-link`}
-                  onClick={() => { changeSection('Diagnostics & Coverage'); setSourceSection('config_warnings', 'Diagnostics & Coverage') }}
-                >
-                  Config Warnings: {(errorCount + warningCount).toLocaleString()}
-                </button>
-              )}
+            <h2 className="fw-hero-title">{heroInfo.title}</h2>
+            <div className="fw-hero-sub">
+              {heroInfo.subtitle === vendorDisplayName ? vendorDisplayName : `${vendorDisplayName} · ${heroInfo.subtitle}`}
+              {scopeList ? ` · Scopes: ${scopeList}` : ''}
             </div>
-          )}
+          </div>
         </section>
 
+        <section aria-label="Configuration assessment status" className="ui-kv-grid ui-kv-grid-bordered fw-overview-status">
+          <button type="button" className="ui-kv-item fw-summary-tile" disabled={!supportsAssessment && !exposure}
+            onClick={() => document.getElementById('overview-public-exposure')?.scrollIntoView({ block: 'nearest' })}>
+            <span className="fw-summary-tile-label">Public exposure</span>
+            <strong className={`fw-assessment-value${exposure?.some(item => item.severity === 'critical') ? ' is-danger' : exposure?.length ? ' is-warning' : ''}`}>
+              {exposure !== null ? exposure.length.toLocaleString() : overviewLoading ? 'Checking…' : overviewError ? 'Unavailable' : 'Not assessed'}
+            </strong>
+          </button>
+          <button type="button" className="ui-kv-item fw-summary-tile" disabled={!supportsAssessment}
+            onClick={() => changeSection('Security Audit')}>
+            <span className="fw-summary-tile-label">Audit findings (High / Medium)</span>
+            <strong className={`fw-assessment-value${auditData?.quick_audit.high_count ? ' is-danger' : auditFindings ? ' is-warning' : ''}`}>
+              {auditFindings !== null ? auditFindings.toLocaleString() : 'Not run'}
+            </strong>
+            {auditData && (auditData.certificate_summary.expired > 0 || auditData.certificate_summary.expiring_soon > 0) &&
+              <span className="fw-overview-detail">{auditData.certificate_summary.expired} expired · {auditData.certificate_summary.expiring_soon} expiring certificates</span>}
+          </button>
+          <button type="button" className="ui-kv-item fw-summary-tile"
+            onClick={() => { changeSection('Diagnostics & Coverage'); setSourceSection('config_warnings', 'Diagnostics & Coverage') }}>
+            <span className="fw-summary-tile-label">Config warnings / errors</span>
+            <strong className={`fw-assessment-value${errorCount ? ' is-danger' : warningTotal ? ' is-warning' : ''}`}>{warningTotal.toLocaleString()}</strong>
+          </button>
+        </section>
+
+        <div className="fw-overview-assessment-grid">
         <section className="fw-overview-panel" aria-labelledby="system-overview-title">
           <h3 className="fw-overview-panel-title" id="system-overview-title">System &amp; Network</h3>
-          <KeyValueGrid bordered className="fw-overview-properties" items={displaySystemItems.map(item => ({
+          <KeyValueGrid bordered horizontal className="fw-overview-properties" items={displaySystemItems.map(item => ({
             label: item.label,
             value: <>
               <span className={item.value == null ? 'fw-overview-missing' : /(?:\bIP\b|DNS|Serial Number|Gateway|IPv6)/i.test(item.label) ? 'fw-overview-technical' : undefined}>
-                {item.value ?? '—'}
+                {item.value ?? (['Internet Connectivity', 'Local Hard Disk'].includes(item.label) && supportsAssessment ? (overviewLoading ? 'Checking…' : overviewError ? 'Unavailable' : 'Not reported') : 'Not reported')}
               </span>
               {item.detail && <span className="fw-overview-detail">{item.detail}</span>}
             </>,
           }))} />
         </section>
 
+        <div className="fw-overview-supporting">
         {haInfo && (
           <section className="fw-overview-panel" aria-labelledby="ha-overview-title">
             <div className="fw-overview-panel-head fw-overview-inline-heading">
@@ -226,7 +232,7 @@ export function OverviewSection({
               <span className={`fw-badge fw-badge-${haInfo.badgeVariant}`}>{haInfo.badgeText}</span>
             </div>
             {haInfo.enabled ? (
-              <KeyValueGrid bordered className="fw-overview-properties" items={[
+              <KeyValueGrid bordered horizontal className="fw-overview-properties" items={[
                 ...(!haInfo.items.some(item => item.label === 'Mode') ? [{ label: 'Cluster', value: haInfo.title }] : []),
                 ...(!haInfo.items.some(item => item.label === 'Group Name' || item.label === 'Group ID') && haInfo.subtitle
                   ? [{ label: 'Group', value: haInfo.subtitle.replace(/^Group(?: ID)?:\s*/, '') }] : []),
@@ -241,14 +247,18 @@ export function OverviewSection({
         )}
 
         {activeLifecycle && <LifecycleCard lifecycle={activeLifecycle} onLifecycleResolved={onLifecycleResolved} overview />}
+        </div>
+        </div>
 
         <PublicExposureCard
           vendor={data.vendor ?? ''}
           sourceEvidence={data.source_evidence}
-          audit={auditData}
+          exposure={exposure}
+          loading={overviewLoading}
+          error={overviewError}
+          onRetry={onRetryOverview}
           liveDeviceAccess={liveDeviceAccess}
           exposureWarnings={exposureWarnings}
-          onInspectAudit={() => changeSection('Security Audit')}
           onInspectValidation={() => { changeSection('Diagnostics & Coverage'); setSourceSection('config_warnings', 'Diagnostics & Coverage') }}
         />
 

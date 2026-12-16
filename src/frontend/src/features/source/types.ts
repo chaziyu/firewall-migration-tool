@@ -232,6 +232,15 @@ export type QuickAuditSummary = {
   info_count: number
 }
 
+export type OverviewAssessment = {
+  success: boolean
+  vendor: string
+  source_digest: string
+  evidence_id?: string | null
+  exposure: ExposureFinding[]
+  posture: PostureInfo
+}
+
 export type SecurityAuditResponse = {
   success?: boolean
   vendor: string

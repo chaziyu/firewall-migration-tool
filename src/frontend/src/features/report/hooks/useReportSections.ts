@@ -1,12 +1,13 @@
 import { useEffect, useMemo, useRef, useState, type Dispatch, type SetStateAction } from 'react'
 import type {
   LifecycleCardData,
+  OverviewAssessment,
   PmChecklistResponse,
   SecurityAuditResponse,
   SourcePreviewData,
   SslToIpsecResponse,
 } from '../../source/types'
-import { fetchPreviewSection, fetchSecurityAudit, getEvidenceIdentity } from '../../source/sourceApi'
+import { fetchOverviewAssessment, fetchPreviewSection, fetchSecurityAudit, getEvidenceIdentity } from '../../source/sourceApi'
 import { normalizeSectionRows, reportSections } from '../presentation/sectionGrouping'
 import { isLifecycleCardData } from '../presentation/systemOverview'
 import { asRecord, asRows } from '../reportFormatting'
@@ -46,6 +47,7 @@ export function estimateSectionBytes(rows: Finding[]): number {
 export function useReportSections(
   data: SourcePreviewData,
   activeSection: string,
+  overviewTab: string = 'summary',
 ) {
   const sourceIdentity = getEvidenceIdentity(data.source_evidence, data.source_digest, data.evidence_id ?? null)
   const [sectionState, setSectionState] = useState<SectionState>({ results: {} })
@@ -75,6 +77,35 @@ export function useReportSections(
   const supportsPmLookup = supportsDiagnosticTools || (data.vendor === 'juniper_srx' && Boolean(data.source_evidence))
   const supportsJuniperRouteLookup = data.vendor === 'juniper_srx' && Boolean(data.source_evidence)
   const supportsJuniperConfigDiff = data.vendor === 'juniper_srx' && Boolean(data.source_evidence)
+
+  const [overviewRevision, setOverviewRevision] = useState(0)
+  const [overviewState, setOverviewState] = useState<{
+    identity: string
+    vendor: string
+    revision: number
+    data: OverviewAssessment | null
+    error: string | null
+  } | null>(null)
+  const matchingOverview = overviewState?.identity === sourceIdentity
+    && overviewState.vendor === data.vendor && overviewState.revision === overviewRevision
+    ? overviewState : null
+  const overviewActive = supportsSecurityAudit && activeSection === 'Overview' && overviewTab === 'summary'
+  useEffect(() => {
+    if (!overviewActive || matchingOverview || !data.vendor || !data.source_evidence) return
+    const vendor = data.vendor
+    const evidence = data.source_evidence
+    const controller = new AbortController()
+    void fetchOverviewAssessment(vendor, evidence, { signal: controller.signal, evidenceId: data.evidence_id }).then(
+      result => {
+        if (!controller.signal.aborted) setOverviewState({ identity: sourceIdentity, vendor, revision: overviewRevision, data: result, error: null })
+      },
+      (error: unknown) => {
+        if (!controller.signal.aborted) setOverviewState({ identity: sourceIdentity, vendor, revision: overviewRevision, data: null,
+          error: error instanceof Error ? error.message : 'Overview assessment failed' })
+      },
+    )
+    return () => controller.abort()
+  }, [overviewActive, matchingOverview, sourceIdentity, data.vendor, data.source_evidence, data.evidence_id, overviewRevision])
 
   const auditRequest = useRef<AbortController | null>(null)
   const [auditState, setAuditState] = useState<{
@@ -167,6 +198,10 @@ export function useReportSections(
     supportsPmLookup,
     supportsJuniperRouteLookup,
     supportsJuniperConfigDiff,
+    overviewData: matchingOverview?.data ?? null,
+    overviewLoading: overviewActive && !matchingOverview,
+    overviewError: matchingOverview?.error ?? null,
+    retryOverview: () => setOverviewRevision(n => n + 1),
     auditData,
     auditLoading,
     auditError,

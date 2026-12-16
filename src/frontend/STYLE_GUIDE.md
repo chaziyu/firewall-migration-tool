@@ -80,13 +80,13 @@ All shared DataTable consumers use a fixed 42px row height. CSS receives the sam
 
 ### Overview summary layout
 
-Overview uses one vertical content grid with 12px top padding and 16px section gaps. System and HA properties reuse KeyValueGrid with up to three columns (220px minimum). Lifecycle can use four columns for short values. Device badges remain adjacent to device context; HA and lifecycle status badges sit beside section headings. Show HA mode/group once, preserve vendor-specific fields, and reserve monospace for technical identifiers and addresses. No decorative card wrappers or stacked legacy margins.
+Overview uses an adaptive device assessment inside the flat-content layout: hostname and metadata, three compact assessment status tiles, System & Network beside HA and Lifecycle, then full-width exposure evidence and configuration summary. Use a single column below 800px of workspace width, two columns from 800px, and 60/40 from 1200px. Use shared horizontal KeyValueGrid rows (natural height, 36px minimum, 8px 12px padding) for system, HA and lifecycle, 20px section gaps and 16px column gaps. Preserve vendor evidence, status semantics, and navigation; no decorative cards or layout measurement. Exposure and posture load independently of full audit; never show zero before assessment completes.
 
 ### Bordered property grids
 
 Use the shared KeyValueGrid bordered presentation for Overview system/HA/lifecycle properties, singleton property groups and diagnostic result properties. One continuous surface with 1px subtle outer and internal borders, 6px radius, 220px minimum track width, adaptive one to four columns (up to three for longer Overview properties), 52px minimum cell height and 10px 16px cell padding. The 1px CSS grid gap is occupied by the separator, not decorative spacing. Labels are 12px/500, values 13px/400 (12px monospace for technical values). Preserve full values and wide fields; allow natural height growth. No individual cell cards, shadows or JavaScript measurement. Plain KeyValueGrid remains available where borders add no value.
 
-Configuration summary metrics reuse the same continuous bordered grid and cell spacing as property grids, with up to four adaptive columns. Retain 22px metric values, warning tones, accessible focus and navigation actions; non-interactive metrics use static cells. No separate metric cards.
+Configuration summary metrics reuse the same continuous bordered grid and cell spacing as property grids, with up to four adaptive columns. Use compact 18px metric values, warning tones, accessible focus and navigation actions; non-interactive metrics use static cells. No separate metric cards.
 
 ### Security Audit layout
 

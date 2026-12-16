@@ -135,6 +135,29 @@
   font-size: 12px;
 }
 
+/* Horizontal property lists: natural height, no vacant grid cells. */
+.ui-kv-grid.ui-kv-grid-horizontal {
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0;
+}
+.ui-kv-grid-horizontal > .ui-kv-item {
+  display: grid;
+  grid-template-columns: minmax(100px, 36%) minmax(0, 1fr);
+  align-items: baseline;
+  gap: var(--space-3);
+  min-height: 36px;
+  padding: var(--space-2) var(--space-3);
+  outline: none;
+}
+.ui-kv-grid-horizontal.ui-kv-grid-bordered > .ui-kv-item + .ui-kv-item {
+  border-top: 1px solid var(--line-divider);
+}
+.ui-kv-grid-horizontal > .ui-kv-item > :is(dt, dd) {
+  min-width: 0;
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
 .ui-section {
   display: grid;
   gap: var(--space-2);

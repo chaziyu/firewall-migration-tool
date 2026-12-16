@@ -39,6 +39,7 @@ import type {
   SanitizeRequestOptions,
   SanitizeResponse,
   SecurityAuditResponse,
+  OverviewAssessment,
   SourcePreviewData,
   SourceVendor,
   SourceVendorOption,
@@ -283,6 +284,14 @@ export function searchWhereUsed(
   query: string,
 ): Promise<WhereUsedResponse> {
   return postSourceJson<WhereUsedResponse>('/api/source/where-used', vendor, source, { query })
+}
+
+export function fetchOverviewAssessment(
+  vendor: SourceVendor,
+  source: SourceEvidence,
+  options?: { signal?: AbortSignal; evidenceId?: string | null },
+): Promise<OverviewAssessment> {
+  return postSourceJson<OverviewAssessment>('/api/source/overview', vendor, source, {}, options)
 }
 
 export function fetchSecurityAudit(

@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import type { SourceEvidence } from '../../../storage/workspaceTypes'
-import type { ExposureProbeResponse, SecurityAuditResponse } from '../../source/types'
+import type { ExposureFinding, ExposureProbeResponse, SecurityAuditResponse } from '../../source/types'
 import { probePublicExposure } from '../../source/sourceApi'
 import { ErrorBanner } from '../../../components/common/ErrorBanner'
 
@@ -8,14 +8,21 @@ export function PublicExposureCard({
   vendor,
   sourceEvidence,
   audit,
+  exposure: assessmentExposure,
+  loading = false,
+  error = null,
+  onRetry,
   liveDeviceAccess = false,
   exposureWarnings = [],
   onInspectValidation,
-  onInspectAudit,
 }: {
   vendor: string
   sourceEvidence?: SourceEvidence | null
-  audit?: SecurityAuditResponse | null
+  audit?: Pick<SecurityAuditResponse, 'exposure'> | null
+  exposure?: ExposureFinding[] | null
+  loading?: boolean
+  error?: string | null
+  onRetry?: () => void
   liveDeviceAccess?: boolean
   exposureWarnings?: Record<string, unknown>[]
   onInspectValidation?: () => void
@@ -55,38 +62,31 @@ export function PublicExposureCard({
     }
   }
 
-  const canInspectAudit = Boolean(onInspectAudit && sourceEvidence && ['fortigate', 'palo_alto', 'cisco_asa', 'juniper_srx'].includes(vendor))
-  if (!audit) {
-    if (!exposureWarnings.length) {
-      if (!canInspectAudit) return null
-      return (
-        <section id="overview-public-exposure" className="fw-card fw-overview-exposure" aria-label="Public management and VIP exposure">
-          <h3 className="fw-overview-panel-title">Public Management &amp; High-Risk VIP Exposure</h3>
-          <button type="button" className="secondary-button" onClick={onInspectAudit}>Run Security Audit</button>
-        </section>
-      )
-    }
+  const exposure = assessmentExposure ?? audit?.exposure ?? null
+  const supported = Boolean(sourceEvidence && ['fortigate', 'palo_alto', 'cisco_asa', 'juniper_srx'].includes(vendor))
+  if (exposure === null) {
+    if (!supported && !exposureWarnings.length) return null
     const names = exposureWarnings.map((row) => String(row.object_name ?? '')).filter(Boolean).join(', ')
     return (
-      <section id="overview-public-exposure" className="fw-card fw-overview-exposure" aria-label="Public management exposure">
-        <div className="report-exposure-warning" role="status">
-          <div>
-            <strong>Public management exposure ({exposureWarnings.length})</strong>
-            <p>{names} — HTTP/HTTPS/SSH/Telnet management access is enabled on a WAN or public-facing interface.</p>
-          </div>
-          {canInspectAudit && <button type="button" className="secondary-button" onClick={onInspectAudit}>Run Security Audit</button>}
-          {onInspectValidation && (
-            <button type="button" className="secondary-button" onClick={onInspectValidation}>
-              Inspect Config Warnings →
-            </button>
-          )}
-        </div>
+      <section id="overview-public-exposure" className="fw-card fw-overview-exposure" aria-label="Public management and VIP exposure">
+        <h3 className="fw-overview-panel-title">Public Management &amp; High-Risk VIP Exposure</h3>
+        {loading ? <p className="fw-overview-detail" role="status">Checking configuration exposure…</p>
+          : error ? <div className="fw-overview-assessment-error">
+              <ErrorBanner message={`Exposure assessment unavailable: ${error}`} />
+              {onRetry && <button type="button" className="secondary-button button-compact" onClick={onRetry}>Retry assessment</button>}
+            </div>
+          : <p className="fw-overview-detail">Full exposure assessment has not been completed.</p>}
+        {exposureWarnings.length > 0 && <div className="report-exposure-warning" role="status">
+          <div><strong>Preliminary configuration warnings ({exposureWarnings.length})</strong>
+            <p>{names} — management access is configured on a WAN or public-facing interface. These are not complete exposure findings.</p></div>
+          {onInspectValidation && <button type="button" className="secondary-button" onClick={onInspectValidation}>Inspect Config Warnings</button>}
+        </div>}
       </section>
     )
   }
 
-  const hasProbeTargets = audit.exposure.some((item) => (item.targets?.length ?? 0) > 0)
-  const isCompactClear = !audit.exposure.length && !probeError && !probeResult
+  const hasProbeTargets = exposure.some((item) => (item.targets?.length ?? 0) > 0)
+  const isCompactClear = !exposure.length && !probeError && !probeResult
 
   if (isCompactClear) {
     return (
@@ -109,7 +109,7 @@ export function PublicExposureCard({
     <section id="overview-public-exposure" className="fw-card fw-overview-exposure" aria-label="Public management and VIP exposure">
       <div className="audit-section-header">
         <h3 className="fw-overview-panel-title">
-          Public Management &amp; High-Risk VIP Exposure ({audit.exposure.length})
+          Public Management &amp; High-Risk VIP Exposure ({exposure.length})
         </h3>
         {hasProbeTargets && liveDeviceAccess && sourceEvidence && (
           <button
@@ -125,11 +125,11 @@ export function PublicExposureCard({
           <span className="audit-card-sub">Live TCP/TLS/SSH reachability probe is available in local/desktop mode only.</span>
         )}
       </div>
-      {audit.exposure.length > 0 && (
-        <p className="preview-status">Configuration findings alone do not confirm Internet reachability.</p>
+      {exposure.length > 0 && (
+        <p className="fw-overview-detail">Configuration findings alone do not confirm Internet reachability.</p>
       )}
       {probeError && <ErrorBanner message={probeError} />}
-      {!audit.exposure.length ? (
+      {!exposure.length ? (
         <p className="audit-ok">No active interfaces with public IPs exposing HTTP/HTTPS/SSH or high-risk public VIPs detected.</p>
       ) : (
         <div className="report-table-wrap">
@@ -138,7 +138,7 @@ export function PublicExposureCard({
               <tr><th scope="col">Severity</th><th scope="col">Interface / VIP</th><th scope="col">IP</th><th scope="col">Exposed Services</th><th scope="col">Restrictions &amp; Notes</th></tr>
             </thead>
             <tbody>
-              {audit.exposure.map((item, idx) => (
+              {exposure.map((item, idx) => (
                 <tr key={`${item.interface}-${item.ip}-${idx}`}>
                   <td className="fw-cell-nowrap">
                     <span className={`fw-badge fw-badge-${item.severity === 'critical' ? 'deny' : 'warn'}`}>

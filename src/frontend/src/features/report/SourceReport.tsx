@@ -80,7 +80,7 @@ export function SourceReport({
     changeSection,
   } = selection
 
-  const reportData = useReportSections(data, activeSection)
+  const reportData = useReportSections(data, activeSection, overviewTab)
   const {
     sourceIdentity,
     deferred,
@@ -95,6 +95,10 @@ export function SourceReport({
     supportsPmLookup,
     supportsJuniperRouteLookup,
     supportsJuniperConfigDiff,
+    overviewData,
+    overviewLoading,
+    overviewError,
+    retryOverview,
     auditData,
     auditLoading,
     auditError,
@@ -333,6 +337,10 @@ export function SourceReport({
           setOverviewTab={setOverviewTab}
           supportsDiagnosticTools={supportsDiagnosticTools}
           supportsJuniperConfigDiff={supportsJuniperConfigDiff}
+          overviewData={overviewData}
+          overviewLoading={overviewLoading}
+          overviewError={overviewError}
+          onRetryOverview={retryOverview}
           auditData={auditData}
           activeLifecycle={activeLifecycle}
           onLifecycleResolved={setResolvedLifecycle}

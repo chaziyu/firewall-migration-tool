@@ -392,13 +392,17 @@ export function haOverviewInfo(data: ReportRow): HaOverviewInfo | null {
 
 export function extendedSystemOverviewItems(
   data: ReportRow,
-  audit?: import('../../source/types').SecurityAuditResponse | null,
+  audit?: Pick<import('../../source/types').OverviewAssessment, 'posture'> | null,
   lifecycle?: import('../../source/types').LifecycleCardData | null,
 ): SystemOverviewItem[] {
   const vendor = String(data.vendor ?? '').toLowerCase()
   const base = systemOverviewItems(data)
   if (vendor !== 'fortigate' && vendor !== 'palo_alto') {
-    return base
+    if (vendor !== 'cisco_asa' && vendor !== 'juniper_srx') return base
+    return [...base,
+      { label: 'Internet Connectivity', value: audit?.posture?.internet ?? null, detail: audit?.posture?.internet_sub || null },
+      { label: 'Local Hard Disk', value: audit?.posture?.disk ?? null, detail: audit?.posture?.disk_sub || null },
+    ]
   }
 
   const summary = asRecord(data.summary)
