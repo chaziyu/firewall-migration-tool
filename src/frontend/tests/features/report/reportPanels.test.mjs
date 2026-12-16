@@ -474,7 +474,9 @@ test('PublicExposureCard gates live exposure probe on liveDeviceAccess and Secur
   assert.ok(auditHtml.includes('R10 WAN'))
   assert.ok(!auditHtml.includes('vpn.example.test'), 'Inactive certificate table is not mounted')
   assert.equal((auditHtml.match(/<table /g) ?? []).length, 1)
-  assert.ok(auditHtml.includes('1 of 1 findings'))
+  assert.ok(auditHtml.includes('1 of 1 rows'))
+  assert.ok(auditHtml.includes('Resize Finding column'))
+  assert.ok(auditHtml.includes('View details for Overly Permissive ANY-ANY Allow Rules'))
 
   const populatedHygieneAudit = {
     ...SAMPLE_AUDIT,
@@ -500,6 +502,7 @@ test('PublicExposureCard gates live exposure probe on liveDeviceAccess and Secur
     './presentation/columns': presentation,
     './presentation/securityAudit': await vite.load('/src/features/report/presentation/securityAudit.ts'),
     './components/PublicExposureCard': { PublicExposureCard },
+    './AuditRecordTable': await vite.load('/src/features/report/AuditRecordTable.tsx'),
     '../../components/common/ErrorBanner': await vite.load('/src/components/common/ErrorBanner.tsx'),
     '../../components/common/LoadingState': await vite.load('/src/components/common/LoadingState.tsx'),
     '../../components/templates/TabBar': await vite.load('/src/components/templates/TabBar.tsx'),
@@ -520,7 +523,8 @@ test('PublicExposureCard gates live exposure probe on liveDeviceAccess and Secur
   assert.ok(certHtml.includes('Flagged (1)'))
   assert.ok(certHtml.includes('vpn.example.test'))
   assert.ok(!certHtml.includes('valid.example.test'))
-  assert.ok(certHtml.includes('Showing 1 of 2 certificates'))
+  assert.ok(certHtml.includes('1 of 2 rows'))
+  assert.ok(certHtml.includes('Resize Name column'))
   assert.equal((certHtml.match(/<table /g) ?? []).length, 1)
   control(auditTree, 'Certificate view').props.onChange('all')
   auditTree = renderAuditTree()
@@ -532,6 +536,7 @@ test('PublicExposureCard gates live exposure probe on liveDeviceAccess and Secur
   assert.ok(!hygieneHtml.includes('audit-summary-strip'))
   assert.ok(!hygieneHtml.includes('audit-collapsible'))
   assert.ok(hygieneHtml.includes('Allows all services'))
+  assert.ok(hygieneHtml.includes('Resize Target column'))
   assert.ok(hygieneHtml.includes('Hygiene Issues (1)'))
   assert.ok(hygieneHtml.includes('Unused Objects (2)'))
   assert.ok(hygieneHtml.includes('Cleanup CLI'))
@@ -539,7 +544,11 @@ test('PublicExposureCard gates live exposure probe on liveDeviceAccess and Secur
   assert.equal((hygieneHtml.match(/<table /g) ?? []).length, 1)
   control(auditTree, 'Rule hygiene views').props.onChange('unused')
   auditTree = renderAuditTree()
-  assert.ok(renderToStaticMarkup(auditTree).includes('old_host'))
+  const unusedHtml = renderToStaticMarkup(auditTree)
+  assert.ok(unusedHtml.includes('old_host'))
+  for (const column of ['Category', 'Name', 'Scope', 'Value']) assert.ok(unusedHtml.includes(`Resize ${column} column`))
+  assert.ok(unusedHtml.includes('min-width:900px'))
+  assert.ok(unusedHtml.includes('2 of 2 rows'))
   control(auditTree, 'Rule hygiene views').props.onChange('cli')
   auditTree = renderAuditTree()
   const cliHtml = renderToStaticMarkup(auditTree)

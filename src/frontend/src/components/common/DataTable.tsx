@@ -114,7 +114,7 @@ export function DataTable<T>({
     event.stopPropagation()
     dragCleanupRef.current?.()
     const th = event.currentTarget.closest('th')
-    const startWidth = currentWidth ?? th?.getBoundingClientRect().width ?? 120
+    const startWidth = th?.getBoundingClientRect().width ?? currentWidth ?? 120
     const startX = event.clientX
     const handle = event.currentTarget
     const pointerId = event.pointerId

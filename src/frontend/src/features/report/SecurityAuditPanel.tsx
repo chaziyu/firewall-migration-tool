@@ -1,7 +1,9 @@
 import './SecurityAuditPanel.css'
 import { useEffect, useMemo, useState } from 'react'
 import type { SourceEvidence } from '../../storage/workspaceTypes'
-import type { SecurityAuditResponse } from '../source/types'
+import type { CertificateRow, HygieneIssue, QuickAuditFinding, SecurityAuditResponse, UnusedObjectRow } from '../source/types'
+import type { DataTableColumn } from '../../components/common/DataTable'
+import { AuditRecordTable } from './AuditRecordTable'
 import { fetchSecurityAudit } from '../source/sourceApi'
 import { downloadCsvRows } from './presentation/columns'
 import { ErrorBanner } from '../../components/common/ErrorBanner'
@@ -11,6 +13,38 @@ import { ToolbarDisclosure } from '../../components/templates/ToolbarDisclosure'
 import { FilterToolbar } from '../../components/templates/FilterToolbar'
 import { auditSeverityBadge, certStatusBadge, sortCertificates } from './presentation/securityAudit'
 export { PublicExposureCard } from './components/PublicExposureCard'
+
+const FINDING_COLUMNS: DataTableColumn<QuickAuditFinding>[] = [
+  { key: 'severity', label: 'Severity', widthPx: 100, renderCell: row => <span className={`fw-badge fw-badge-${auditSeverityBadge(row.severity)}`}>{row.severity}</span> },
+  { key: 'category', label: 'Finding', widthPx: 280 },
+  { key: 'count', label: 'Count', widthPx: 80, renderCell: row => <span className="audit-number">{row.count}</span> },
+  { key: 'details', label: 'Details', widthPx: 500 },
+]
+
+const CERTIFICATE_COLUMNS: DataTableColumn<CertificateRow>[] = [
+  { key: 'status', label: 'Status', widthPx: 115, renderCell: row => <span className={`fw-badge fw-badge-${certStatusBadge(row.status)}`}>{row.status}</span> },
+  { key: 'name', label: 'Name', widthPx: 190, mono: true },
+  { key: 'store', label: 'Store / Scope', widthPx: 120 },
+  { key: 'common_name', label: 'Common Name', widthPx: 200, mono: true },
+  { key: 'san', label: 'SAN / FQDN', widthPx: 260, mono: true },
+  { key: 'issuer', label: 'Issuer', widthPx: 180 },
+  { key: 'expires', label: 'Expires', widthPx: 120, mono: true },
+  { key: 'days_left', label: 'Days Left', widthPx: 85, renderCell: (_row, _index, text) => <span className="audit-number">{text}</span> },
+]
+
+const HYGIENE_COLUMNS: DataTableColumn<HygieneIssue>[] = [
+  { key: 'severity', label: 'Severity', widthPx: 100, renderCell: row => <span className={`fw-badge fw-badge-${row.tone === 'danger' ? 'deny' : 'warn'}`}>{row.severity}</span> },
+  { key: 'finding', label: 'Finding', widthPx: 240 },
+  { key: 'target', label: 'Target', widthPx: 280, mono: true },
+  { key: 'details', label: 'Details', widthPx: 360 },
+]
+
+const UNUSED_COLUMNS: DataTableColumn<UnusedObjectRow>[] = [
+  { key: 'category', label: 'Category', widthPx: 160 },
+  { key: 'name', label: 'Name', widthPx: 280, mono: true },
+  { key: 'scope', label: 'Scope', widthPx: 100 },
+  { key: 'value', label: 'Value', widthPx: 360, mono: true },
+]
 
 export function SecurityAuditPanel({
   vendor,
@@ -229,27 +263,9 @@ export function SecurityAuditPanel({
         ) : !filteredFindings.length ? (
           <p className="audit-card-sub">No findings match the current search or severity filter.</p>
         ) : (
-          <div className="report-table-wrap audit-table-wrap" tabIndex={0} role="region" aria-label="Security findings">
-            <table className="report-table fw-table report-static-table">
-              <thead>
-                <tr><th>Severity</th><th>Category</th><th className="fw-cell-num">Count</th><th>Details</th></tr>
-              </thead>
-              <tbody>
-                {filteredFindings.map((finding, idx) => (
-                  <tr key={`${finding.category}-${idx}`}>
-                    <td className="fw-cell-nowrap">
-                      <span className={`fw-badge fw-badge-${auditSeverityBadge(finding.severity)}`}>{finding.severity}</span>
-                    </td>
-                    <td className="audit-cell-primary">{finding.category}</td>
-                    <td className="fw-cell-num">{finding.count}</td>
-                    <td>{finding.details}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+          <AuditRecordTable rows={filteredFindings} columns={FINDING_COLUMNS} identityKey="category"
+            ariaLabel="Security findings" totalCount={findings.length} />
         )}
-          <div className="audit-table-footer" role="status">{filteredFindings.length} of {findings.length} findings</div>
         </>}
       </section>
 
@@ -305,32 +321,8 @@ export function SecurityAuditPanel({
           </p>
         ) : (
           <>
-            <div className="report-table-wrap audit-table-wrap" tabIndex={0} role="region" aria-label="Certificates">
-              <table className="report-table fw-table report-static-table">
-                <thead>
-                  <tr><th>Status</th><th>Name</th><th>Store / Scope</th><th>Common Name</th><th>SAN / FQDN</th><th>Issuer</th><th>Expires</th><th className="fw-cell-num">Days Left</th></tr>
-                </thead>
-                <tbody>
-                  {visibleCerts.map((cert, idx) => (
-                    <tr key={`${cert.store}-${cert.name}-${idx}`}>
-                      <td className="fw-cell-nowrap">
-                        <span className={`fw-badge fw-badge-${certStatusBadge(cert.status)}`}>{cert.status}</span>
-                      </td>
-                      <td className="fw-cell-mono">{cert.name}</td>
-                      <td>{cert.store}</td>
-                      <td className="fw-cell-mono">{cert.common_name}</td>
-                      <td className="fw-cell-mono">{cert.san}</td>
-                      <td>{cert.issuer}</td>
-                      <td className="fw-cell-mono fw-cell-nowrap">{cert.expires}</td>
-                      <td className="fw-cell-num">{cert.days_left}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-            <div className="audit-table-footer">
-              <span>Showing {visibleCerts.length} of {audit.certificates.length} certificates</span>
-            </div>
+            <AuditRecordTable rows={visibleCerts} columns={CERTIFICATE_COLUMNS} identityKey="name"
+              ariaLabel="Certificates" totalCount={audit.certificates.length} />
           </>
         )}
         </>}
@@ -370,25 +362,9 @@ export function SecurityAuditPanel({
                   {!filteredHygieneIssues.length ? (
                     <p className="audit-card-sub">No hygiene issues match the current filter.</p>
                   ) : (
-                    <div className="report-table-wrap audit-table-wrap" tabIndex={0} role="region" aria-label="Hygiene issues">
-                      <table className="report-table fw-table report-static-table">
-                        <thead>
-                          <tr><th>Severity</th><th>Finding</th><th>Target</th><th>Details</th></tr>
-                        </thead>
-                        <tbody>
-                          {filteredHygieneIssues.map((issue, idx) => (
-                            <tr key={`${issue.finding}-${issue.target}-${idx}`}>
-                              <td className="fw-cell-nowrap"><span className={`fw-badge fw-badge-${issue.tone === 'danger' ? 'deny' : 'warn'}`}>{issue.severity}</span></td>
-                              <td className="audit-cell-primary">{issue.finding}</td>
-                              <td className="fw-cell-mono">{issue.target}</td>
-                              <td>{issue.details}</td>
-                            </tr>
-                          ))}
-                        </tbody>
-                      </table>
-                    </div>
+                    <AuditRecordTable rows={filteredHygieneIssues} columns={HYGIENE_COLUMNS} identityKey="finding"
+                      ariaLabel="Hygiene issues" totalCount={hygieneIssuesCount} />
                   )}
-                  <div className="audit-table-footer" role="status">{filteredHygieneIssues.length} of {hygieneIssuesCount} hygiene issues</div>
                   </>}
                 </div>
               )}
@@ -431,26 +407,8 @@ export function SecurityAuditPanel({
                     <p className="audit-card-sub">No unused objects match the current filter.</p>
                   ) : (
                     <>
-                      <div className="report-table-wrap audit-table-wrap" tabIndex={0} role="region" aria-label="Unused objects">
-                        <table className="report-table fw-table report-static-table">
-                          <thead>
-                            <tr><th>Category</th><th>Name</th><th>Scope</th><th>Value</th></tr>
-                          </thead>
-                          <tbody>
-                            {filteredUnusedObjects.map((obj, idx) => (
-                              <tr key={`${obj.category}-${obj.scope}-${obj.name}-${idx}`}>
-                                <td>{obj.category}</td>
-                                <td className="fw-cell-mono">{obj.name}</td>
-                                <td>{obj.scope}</td>
-                                <td className="fw-cell-mono">{obj.value}</td>
-                              </tr>
-                            ))}
-                          </tbody>
-                        </table>
-                      </div>
-                      <div className="audit-table-footer">
-                        <span>Showing {filteredUnusedObjects.length} of {unusedObjectsCount} unused objects</span>
-                      </div>
+                      <AuditRecordTable rows={filteredUnusedObjects} columns={UNUSED_COLUMNS} identityKey="name"
+                        ariaLabel="Unused objects" totalCount={unusedObjectsCount} />
                     </>
                   )}
                   </>}
