@@ -4,7 +4,7 @@
 
 - `web.py` and `web_api/`: HTTP Flask routes, request parsing, access control, error translation, and response serialization.
 - `main.py`: CLI entry point delegating workflows to `application/`.
-- `application/`: Workflow orchestration (`dependencies.py`, `source/`, `migration/`, `tsf/`, `simulators.py`, `portable_cli.py`, `sanitization.py`, `live_collection.py`). Application services must not import `web_support/` or Flask request globals.
+- `application/`: Workflow orchestration (`dependencies.py`, `source/`, `migration/`, `tsf/`, `simulators.py`, `portable_cli.py`, `sanitizer.py`, `collection/`). Application services must not import `web_support/` or Flask request globals.
 - `vendors/`: Vendor-native parsers, extractors, models (`model/`), transforms (`transform/` / `transforms/`), derived views (`derived`), maintenance evaluators (`maintenance.py`), policy lookup evaluators (`policy_lookup.py`), and source Excel/web reporting (`export/`, `web_report`).
 - `analysis/`: Vendor-neutral analytical contracts, native IP/graph accelerators (`_ip_native`, `_reference_graph_native`), and dispatch (`traffic/`, `configuration/`, `objects/`, `security/`, `maintenance/`).
 - `conversion/`: Pair-specific directional planners, design/approval facades, validation, and renderers across 14 directional migration pairs.
@@ -12,6 +12,11 @@
 - `collection/`: Device acquisition collectors (Check Point, Cisco ASA, Cisco FTD, Juniper SRX).
 - `sanitization/`: Secret redaction, configuration anonymization, and native scanner/redactor (`_sanitize_native`).
 - `infrastructure/`: Session authorization store (`cache/session_store.py`) and shared immutable analysis cache (`cache/analysis_cache.py`).
+
+- `extraction/`: Shared extraction contracts.
+- `tsf/`: Technical support archive processing and diagnostics.
+- `web_support/`: Web-specific request, download and server helpers.
+- `native_runtime/`: Native extension loading and diagnostics.
 
 ## Native Extension Loading
 
@@ -33,9 +38,17 @@
 - **Cross-domain imports**: Use absolute `fwmigrate.*` imports when crossing architectural domains.
 - **Script imports**: Use absolute `scripts.*` imports between `scripts/` packages.
 - **Frozen desktop exception**: `scripts/desktop_launcher.py` and `scripts/desktop_server.py` retain `try: from desktop_runtime ... except ImportError: from scripts.desktop_runtime ...` (and `startup_trace` in `desktop_server.py`) for PyInstaller bundle compatibility.
-- **Deferred legacy inconsistencies**: `98` legacy cross-domain relative imports across `39` backend files (`vendors -> source_reporting`: 50, `vendors -> analysis`: 30, `analysis -> vendors`: 8, `source_reporting -> vendors`: 6, `conversion -> vendors`: 4) remain as stylistic debt only; all respect layer dependency direction rules and are left for incremental cleanup in later domain phases.
+## Backend Consolidation Standards
 
-## Structural Refinement Baseline (S1.5.5 Closeout)
+See [backend refactor baseline](../baselines/backend_refactor.md) for evidence and audit commands.
 
-- Completed phases **S1.1–S1.5.5** (`secret_redaction`, `ip_match`, `lifecycle_data`, native extension ownership/centralized `load_extension()`/canonical manifest, scoped `pyproject.toml` discovery with `namespaces = false`, backend and script `__init__.py` markers, script invocation conventions, and architecture/packaging guards).
-- Phases **S1.6** and **S1.7** (further domain-level contract/utility consolidations and incremental cleanup of the remaining `98` cross-domain relative imports) are **deferred** rather than completed and remain outside this stable architectural baseline.
+- Keep the modular monolith, top-level packages and entry points. Do not add layers for symmetry.
+- Vendor reference layout: model/, extraction/, transform/, relationships/, validation/, export/, web_report/ as needed. Keep cohesive small modules as files; preserve CLI, XML and API ingestion differences.
+- Migration reference layout: pair-specific application/, design/, planning/, rendering/, target/, review/, models.py, options.py, planner.py and validation as needed. Do not create empty packages or force unlike semantics into common code.
+- Use snake_case modules/functions, PascalCase classes, UPPER_CASE constants, canonical vendor IDs (fortigate, palo_alto, cisco_asa, cisco_ftd, juniper_srx, checkpoint), and avoid redundant parent prefixes. Preserve existing public API names until reviewed.
+- Use responsibility prefixes: parse_ syntax; extract_ source state; resolve_ references; derive_ derived state; evaluate_ semantics; validate_ detection only; build_ views; plan_ migration; render_ target syntax; export_ files; collect_ acquisition; fetch_ remote; load_ local.
+- Review physical module LOC above 600 (800 for complex modules), function LOC above 100, estimated cyclomatic complexity above 15 and package depth above 5 relative to fwmigrate/. Declarative schemas, catalogs, grammars and generated code can be exempt with rationale.
+- Split by cohesive responsibility; avoid one-function packages, generic utility dumping grounds, forwarding wrappers and unnecessary abstractions. Share only proven equivalent behavior; preserve directional isolation.
+- Preserve existing layer rules and absolute cross-domain imports. No new circular dependencies or forbidden imports. Existing architecture tests remain authoritative; review static cycle candidates manually.
+- Run advisory Ruff I, N, C90, PLR0912, PLR0915 and B checks and the standard-library-only audit. Do not enable new repository-wide blocking checks before measuring debt.
+- Preserve public contracts, source immutability, ordering/provenance, secret handling, native/Python parity, lazy imports, deferred paths and cache/index ownership. Benchmark comparable workloads before and after behavior-sensitive changes.

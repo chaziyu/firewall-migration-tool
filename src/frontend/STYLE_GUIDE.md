@@ -8,7 +8,7 @@ All CSS custom properties live in:
 - `src/styles/tokens.css` (palette, light theme defaults, spacing, radii, typography—Windows UI fonts prioritize `'Segoe UI Variable', 'Segoe UI'`)
 - `src/styles/themes.css` (`[data-theme='dark']` and `[data-theme='light']` overrides, including `color-scheme`)
 
-**Hard rule:** Never invent unverified `--*` variable names (such as `--text-body`, `--accent`, or `--status-warn-bg`). This is enforced by `tests/designSystem.test.mjs`.
+**Hard rule:** Never invent unverified `--*` variable names (such as `--text-body`, `--accent`, or `--status-warn-bg`). This is enforced by `tests/components/designSystem.test.mjs`.
 
 Core tokens to use:
 - **Surfaces:** `--canvas`, `--surface`, `--surface-muted`, `--surface-hover`, `--bg-input`, `--sidebar`, `--sidebar-hover`, `--sidebar-active`
@@ -30,7 +30,7 @@ Before adding custom CSS classes, check and reuse:
 
 Ownership hierarchy: `tokens.css` → `themes.css` → `primitives.css` → Component CSS Modules → Feature CSS exceptions.
 
-- **`src/App.css` is retired to `@import './styles/primitives.css';`.** Never add rules to `src/App.css` (`tests/designSystem.test.mjs` enforces a `<= 50`-line ratchet).
+- **`src/App.css` is retired to `@import './styles/primitives.css';`.** Never add rules to `src/App.css` (`tests/components/designSystem.test.mjs` enforces a `<= 50`-line ratchet).
 - **App-wide base & shell styles**:
   - `src/index.css`: document reset, thin scrollbars, `overscroll-behavior: none`, and `html[data-desktop='true']` native selection/cursor rules.
   - `src/components/layout/AppShell.css`: shared shell, sidebar, workspace header bar, and responsive layout.
@@ -59,7 +59,7 @@ Approved nominal desktop CSS px targets:
 
 ## 6. Desktop Behavior & Verification
 
-- **Desktop native selection**: `initDesktopRuntime()` (`src/utils/desktop.ts`) sets `data-desktop="true"` on `<html>` inside the `pywebview` desktop shell, disabling selection on chrome while keeping `user-select: text` on `input`, `textarea`, `code`, `pre`, `td`, `.fw-mono`, `.fw-chat-panel`, and alerts.
+- **Desktop native selection**: `initDesktopRuntime()` (`src/utils/desktop.ts`) sets `data-desktop="true"` on `<html>` inside the native Win32/WebView2 desktop shell, disabling selection on chrome while keeping `user-select: text` on `input`, `textarea`, `code`, `pre`, `td`, `.fw-mono`, `.fw-chat-panel`, and alerts. Do not put `user-select: none` on inspectable or copyable data cells.
 - **External References**: [PatternFly](https://www.patternfly.org/), [Material Design 3](https://m3.material.io/), [IBM Carbon](https://carbondesignsystem.com/), [Google Modern Web Guidance](https://developer.chrome.com/docs/modern-web-guidance/), [WCAG 2.2 AA](https://www.w3.org/TR/WCAG22/).
 - Verify all frontend changes before finishing (use `npm.cmd` in Windows PowerShell if `npm.ps1` is blocked):
 

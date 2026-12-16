@@ -59,6 +59,9 @@ target-version = "py314"
 [tool.ruff.lint]
 select = ["E9", "F"]
 
+[tool.ruff.lint.mccabe]
+max-complexity = 15
+
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 pythonpath = ["."]

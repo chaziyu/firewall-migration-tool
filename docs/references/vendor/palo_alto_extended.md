@@ -1,8 +1,8 @@
 # Palo Alto PAN-OS Extended Configuration References
 
-> **Purpose:** Supplemental PAN-OS source-extraction reference for high-value configuration areas identified during the 43-config Palo Alto corpus audit ([palo_alto_extraction_report.md](../../Config%20File/palo_alto_extraction_report.md)).
+> **Purpose:** Supplemental PAN-OS source-extraction reference for high-value configuration areas identified during the 43-config Palo Alto corpus audit (historical extraction report not present in this repository).
 >
-> **Baseline authority:** [Palo_Alto_Selected_CLI_References.md](./Palo_Alto_Selected_CLI_References.md) (PAN-OS CLI Quick Start — Version 11.1 & later) and official Palo Alto Networks PAN-OS documentation (`docs.paloaltonetworks.com`).
+> **Baseline authority:** [palo_alto.md](./palo_alto.md) (PAN-OS CLI Quick Start — Version 11.1 & later) and official Palo Alto Networks PAN-OS documentation (`docs.paloaltonetworks.com`).
 >
 > **Hard rules (from baseline & `AGENTS.md`):**
 > - Source input is PAN-OS / Panorama XML only; CLI `set` paths below are the semantic authority for hierarchy and naming.
