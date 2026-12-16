@@ -369,3 +369,27 @@ def test_repeated_put_of_same_core_does_not_repeat_estimation():
     cache.put("fortigate", "digest", core)
     assert cache.stats()["objects_visited"] == stats["objects_visited"]
     assert cache.get("fortigate", "digest") is core
+
+
+def test_new_core_admission_survives_when_all_existing_cores_are_active():
+    cache = AnalysisCache(max_entries=2, max_bytes=10000, protect_active=True)
+    for key in ("old", "recent"):
+        cache.put("fortigate", key, key.encode() * 100)
+        cache.activate(key, "fortigate", key)
+    new_core = b"new" * 100
+    assert cache.get_or_load("fortigate", "new", lambda: new_core) is new_core
+    assert cache.has_valid("fortigate", "new")
+    assert not cache.has_valid("fortigate", "old")
+    assert cache.has_valid("fortigate", "recent")
+    assert cache.stats()["entries"] == 2
+
+
+def test_prefetch_requires_resident_core_and_memory_headroom():
+    cache = AnalysisCache(max_entries=4, max_bytes=10000)
+    core = b"core" * 100
+    cache.put("fortigate", "core", core)
+    assert cache.get_for_prefetch("fortigate", "missing") is None
+    assert cache.get_for_prefetch("fortigate", "core") is core
+    cache.get_or_build_derived("fortigate", "core", "large", lambda: b"x" * 9000)
+    assert cache.get_for_prefetch("fortigate", "core") is None
+    assert cache.get("fortigate", "core") is core
