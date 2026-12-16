@@ -138,3 +138,10 @@ summary:active {
     scroll-behavior: auto !important;
   }
 }
+
+/* Limit theme feedback to large shell surfaces; never animate table geometry. */
+@media (prefers-reduced-motion: no-preference) {
+  body, .app-content, .sidebar, .sidebar-mobile-drawer, .page-header {
+    transition: background-color var(--duration-fast) var(--ease-standard), color var(--duration-fast) var(--ease-standard), border-color var(--duration-fast) var(--ease-standard);
+  }
+}

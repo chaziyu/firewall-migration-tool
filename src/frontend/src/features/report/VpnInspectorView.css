@@ -262,8 +262,12 @@
   outline-offset: -2px;
 }
 
-.fw-vpn-drawer-section {
-  transition: opacity var(--duration-fast) var(--ease-standard);
+@media (prefers-reduced-motion: no-preference) {
+  .fw-vpn-findings-box[open] > .fw-vpn-findings-list,
+  .fw-vpn-finding-group[open] > .fw-vpn-finding-group-list,
+  .fw-vpn-drawer-section[role='tabpanel'] {
+    animation: fwContentFadeIn var(--duration-fast) var(--ease-standard);
+  }
 }
 
 .fw-vpn-nat-status {

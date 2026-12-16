@@ -772,3 +772,7 @@
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
+
+@media (prefers-reduced-motion: no-preference) {
+  .file-upload > .selected-file { animation: fwContentFadeIn var(--duration-base) var(--ease-out); }
+}

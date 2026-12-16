@@ -19,11 +19,7 @@ export function ToolbarDisclosure({ label, children, align = 'start' }: { label:
   function syncPlacement() {
     const details = ref.current
     const panel = panelRef.current
-    if (!details?.open || !panel) {
-      setFlipBlock(false)
-      setShiftX(0)
-      return
-    }
+    if (!details?.open || !panel) return
     const rect = panel.getBoundingClientRect()
     const vw = window.innerWidth
     const vh = window.innerHeight

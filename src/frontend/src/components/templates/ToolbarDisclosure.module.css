@@ -58,3 +58,16 @@
 @media (max-width: 600px) {
   .panel { position: fixed; inset: auto var(--space-3) var(--space-3); width: auto; max-height: 60vh; }
 }
+
+/* Native disclosure remains instant on older engines; no delayed semantic state. */
+@supports selector(details::details-content) {
+  @media (prefers-reduced-motion: no-preference) {
+    .disclosure::details-content {
+      opacity: 0;
+      transition: opacity var(--duration-fast) var(--ease-standard), content-visibility var(--duration-fast) allow-discrete;
+    }
+    .disclosure[open]::details-content { opacity: 1; }
+    .disclosure[open] > .panel { animation: none; }
+    .disclosure:not([open]) > .panel { pointer-events: none; }
+  }
+}

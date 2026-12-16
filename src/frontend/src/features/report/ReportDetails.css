@@ -125,6 +125,17 @@
   .report-details.fw-inspector-drawer.report-details-mobile[open] {
     animation: fwDialogFadeIn var(--duration-base) var(--ease-out);
   }
+  .report-details.fw-inspector-drawer[open][data-closing]:not(.report-details-mobile) {
+    animation: fwDrawerSlideIn var(--duration-base) var(--ease-standard) reverse both;
+    pointer-events: none;
+  }
+  .report-details.fw-inspector-drawer.report-details-mobile[open][data-closing] {
+    animation: fwDialogFadeIn var(--duration-base) var(--ease-standard) reverse both;
+    pointer-events: none;
+  }
+  .report-details-mobile[data-closing]::backdrop {
+    animation: fwContentFadeIn var(--duration-base) var(--ease-standard) reverse both;
+  }
 }
 
 @keyframes fwDrawerSlideIn {

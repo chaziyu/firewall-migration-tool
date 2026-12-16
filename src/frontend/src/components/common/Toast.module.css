@@ -79,6 +79,8 @@
 
 @media (prefers-reduced-motion: no-preference) {
   .toast { animation: toastSlideIn var(--duration-base) var(--ease-out); }
+  .toast.closing { animation: toastSlideIn var(--duration-base) var(--ease-standard) reverse both; }
+
 }
 
 @keyframes toastSlideIn {
