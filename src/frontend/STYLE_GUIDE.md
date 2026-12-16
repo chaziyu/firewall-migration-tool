@@ -122,3 +122,7 @@ TSF intake uses shared LinearProgress with a normalized 0–1 value, matching vi
 TSF archive tree uses compact 28px rows, neutral folder/file icons, hierarchy guides, a full-path filter, bounded visible search matches and loaded-folder expansion. Preserve lazy directory fetching and avoid animating tree geometry.
 
 TSF File Explorer uses compact secondary viewer actions, fixed metadata and pagination around the scrollable log area, sticky line numbers, optional wrap, and direct line navigation. Keep paginated rendering; do not introduce a full editor dependency.
+
+### Dark theme palette
+
+Use neutral graphite canvas, sidebar, surface and editor roles. Accent text and filled primary buttons have separate accessible foreground/background pairs. Decorative dividers use `--line-divider`; required control outlines use `--line-strong`. Dark custom colors change accent and selection roles without tinting neutral surfaces. Preserve semantic status colors, native color-scheme, visible focus and forced-colors behavior. Light palette remains unchanged.

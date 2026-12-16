@@ -773,3 +773,5 @@
 .tsf-file-pager { flex-shrink: 0; flex-wrap: wrap; justify-content: flex-end; gap: 6px; padding: 6px 10px; }
 .tsf-pager-range { margin-right: auto; font-size: 12px; color: var(--text-muted); font-variant-numeric: tabular-nums; }
 @media (max-width: 900px) { .tsf-explorer-file-mode .tsf-split { height: auto; } .tsf-split .tsf-viewer-pane { min-height: 320px; height: max(320px, calc(100dvh - 190px)); } }
+
+:root[data-theme='dark'] .tsf-code-wrap, :root[data-theme='dark'] .tsf-code-line:not(.highlight) .tsf-line-no { background: var(--editor-surface); }

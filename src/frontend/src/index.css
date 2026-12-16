@@ -145,3 +145,11 @@ summary:active {
     transition: background-color var(--duration-fast) var(--ease-standard), color var(--duration-fast) var(--ease-standard), border-color var(--duration-fast) var(--ease-standard);
   }
 }
+
+@media (forced-colors: active) {
+  * { scrollbar-color: auto; }
+  :focus-visible { outline-color: Highlight; }
+  :is(.primary-button, .secondary-button, .outline-button) { border: 1px solid ButtonText; }
+  :is(.primary-button, .secondary-button, .outline-button):disabled { border-color: GrayText; color: GrayText; }
+  :is(.tsf-tree-node.selected, [aria-selected='true']) { outline: 1px solid Highlight; outline-offset: -1px; }
+}

@@ -76,7 +76,7 @@ export function ThemeColorPicker({ theme }: { theme: ThemeMode }) {
     <summary className="secondary-button color-picker-toggle"><span className="color-picker-swatch" style={{ background: hex }} aria-hidden="true" />Colors</summary>
     <div className="color-picker-panel" role="group" aria-label="Workspace colors">
       <div className="color-picker-heading"><h2>Workspace color</h2><button type="button" className="text-button" onClick={() => { if (details.current) details.current.open = false; details.current?.querySelector('summary')?.focus() }} aria-label="Close color picker">×</button></div>
-      <p className="color-picker-description">Pick a color to make the workspace yours. Your choice saves automatically.</p>
+      <p className="color-picker-description">{theme === 'dark' ? 'Choose an accent color. Dark surfaces stay neutral.' : 'Pick a color to make the workspace yours.'} Your choice saves automatically.</p>
       <div className="color-wheel" role="slider" tabIndex={0} aria-label="Color wheel hue" aria-valuemin={0} aria-valuemax={359} aria-valuenow={Math.round(selected.hue) % 360} aria-valuetext={`${Math.round(selected.hue) % 360} degrees`} aria-describedby="color-wheel-help"
         onPointerDown={(event) => { event.currentTarget.focus(); event.currentTarget.setPointerCapture(event.pointerId); chooseFromWheel(event) }}
         onPointerMove={(event) => { if (event.currentTarget.hasPointerCapture(event.pointerId)) chooseFromWheel(event) }}

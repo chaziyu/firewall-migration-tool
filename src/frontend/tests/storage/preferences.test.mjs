@@ -130,10 +130,18 @@ test('custom themes keep readable text and buttons for bright, dark, and saturat
       for (const bg of ['--color-primary', '--color-primary-hover']) {
         assert.ok(contrastRatio(theme['--color-on-primary'], theme[bg]) >= 4.5, `${seed}/${mode}: button on ${bg}`)
       }
-      if (mode === 'dark') for (const fg of ['--line', '--line-divider', '--line-strong']) {
+      if (mode === 'dark') for (const fg of ['--line-strong']) {
         for (const bg of ['--canvas', '--surface', '--surface-muted', '--surface-hover', '--bg-input', '--color-primary-subtle']) {
           assert.ok(contrastRatio(theme[fg], theme[bg]) >= 3, `${seed}/${mode}: ${fg} on ${bg}`)
         }
+      }
+      for (const bg of ['--button-primary-fill', '--button-primary-hover']) {
+        assert.ok(contrastRatio(theme['--button-primary-text'], theme[bg]) >= 4.5, `${seed}/${mode}: filled button on ${bg}`)
+      }
+      if (mode === 'dark') {
+        assert.equal(theme['--canvas'], '#161719')
+        assert.equal(theme['--surface'], '#202226')
+        assert.equal(theme['--bg-input'], '#1c1d20')
       }
       for (const semantic of ['--danger', '--warning', '--success', '--terminal-error', '--terminal-success']) assert.equal(theme[semantic], undefined)
     }
@@ -157,4 +165,22 @@ test('early theme bootstrap applies valid saved preference and falls back safely
   runInNewContext(script, { document: blocked.document, localStorage: { getItem() { throw new Error('blocked') } } })
   assert.equal(blocked.document.documentElement.dataset.theme, 'light')
   assert.equal(blocked.meta.content, 'light')
+})
+
+
+test('default graphite dark palette has accessible text, controls and action colors', () => {
+  const css = readFileSync(new URL('../../src/styles/themes.css', import.meta.url), 'utf8')
+  const tokens = Object.fromEntries([...css.matchAll(/(--[\w-]+):\s*(#[0-9a-f]{6});/gi)].map(match => [match[1], match[2]]))
+  for (const [fg, bg, minimum] of [
+    ['--text-main', '--editor-surface', 4.5],
+    ['--text-muted', '--surface-muted', 4.5],
+    ['--color-primary', '--color-primary-subtle', 4.5],
+    ['--color-on-primary', '--color-primary', 4.5],
+    ['--button-primary-text', '--button-primary-fill', 4.5],
+    ['--button-primary-text', '--button-primary-hover', 4.5],
+    ['--line-strong', '--surface-hover', 3],
+    ['--fw-allow', '--fw-allow-soft', 4.5],
+    ['--fw-warn', '--fw-warn-soft', 4.5],
+    ['--fw-deny', '--fw-deny-soft', 4.5],
+  ]) assert.ok(contrastRatio(tokens[fg], tokens[bg]) >= minimum, `${fg} on ${bg}`)
 })
