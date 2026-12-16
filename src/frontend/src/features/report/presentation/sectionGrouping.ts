@@ -94,7 +94,7 @@ const SECTION_ORDER_RANK = new Map(
 )
 const normalizedSectionCache = new WeakMap<unknown[], Map<string, ReportRow[]>>()
 
-function normalizeSectionRows(key: string, value: unknown): ReportRow[] {
+export function normalizeSectionRows(key: string, value: unknown): ReportRow[] {
   if (Array.isArray(value)) {
     let byKey = normalizedSectionCache.get(value)
     const cached = byKey?.get(key)
@@ -227,7 +227,7 @@ export function subtypeFilterTabs(subsectionKey: string, rows: ReportRow[]): Sub
   return [{ id: 'all', label: 'All', count: rows.length }, ...buckets]
 }
 
-export function reportSections(sections: ReportRow) {
+export function reportSections(sections: ReportRow, canonical: Record<string, ReportRow[] | string> = {}) {
   const groups: Array<{ label: string; subsections: Array<{ key: string; rows: ReportRow[] }>; totalRows: number; rows: ReportRow[] }> = []
   for (const [key, value] of Object.entries(sections)) {
     if (key === 'validation') continue
@@ -244,7 +244,7 @@ export function reportSections(sections: ReportRow) {
       }
       groups.push(group)
     }
-    const rows = normalizeSectionRows(key, value)
+    const rows = Array.isArray(canonical[key]) ? canonical[key] : normalizeSectionRows(key, value)
     group.subsections.push({ key, rows })
     group.totalRows += rows.length
   }
