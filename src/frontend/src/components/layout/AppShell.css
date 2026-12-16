@@ -115,8 +115,8 @@
 
 .brand-wordmark {
   color: var(--text-heading);
-  font: 600 17px/1.1 var(--font-display);
-  letter-spacing: -0.02em;
+  font: 600 var(--workspace-title-size)/1.25 var(--font-display);
+  letter-spacing: -0.01em;
 }
 
 
@@ -398,12 +398,6 @@
   align-items: center;
 }
 
-.page-header.fw-workspace-bar.fw-workspace-bar-empty {
-  min-height: 0;
-  padding: 0;
-  margin: 0;
-}
-
 .page-header-leading {
   display: flex;
   align-items: flex-start;
@@ -678,12 +672,6 @@
     align-items: flex-start;
     gap: 14px;
     padding: var(--space-5) var(--page-gutter);
-  }
-
-  .page-header.fw-workspace-bar.fw-workspace-bar-empty {
-    min-height: 56px;
-    padding: 10px var(--page-gutter);
-    margin: 0 auto 8px;
   }
 
   .page-header h1 {

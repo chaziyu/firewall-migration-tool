@@ -2,7 +2,7 @@ import { useRef, useState, type ReactNode } from 'react'
 import { Button } from '../common/Button'
 import { closeDialogWithTransition } from '../../utils/dialogTransitions'
 import { PageHeader, type WorkspaceTopbarActions } from './PageHeader'
-import { Sidebar, type SidebarWorkspaceMeta, type WorkspaceMode } from './Sidebar'
+import { Sidebar, WORKSPACE_MODES, type SidebarWorkspaceMeta, type WorkspaceMode } from './Sidebar'
 import styles from './AppLayout.module.css'
 
 export function AppLayout({
@@ -65,7 +65,7 @@ export function AppLayout({
       )}
       <main className="app-content fw-main">
         <PageHeader
-          page={page}
+          page={showSidebar && !workspaceMeta ? { ...page, title: WORKSPACE_MODES.find(mode => mode.id === (activeMode ?? 'report'))?.label ?? page.title } : page}
           hasSidebar={showSidebar}
           onMenuClick={showSidebar ? () => setMobileOpen(true) : undefined}
           workspaceMeta={workspaceMeta}

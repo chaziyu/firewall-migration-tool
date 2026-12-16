@@ -138,14 +138,15 @@ test('PageHeader renders slim topbar actions and omits ZoomControl and ThemeColo
   assert.ok(!html.includes('Collapse sidebar'))
 
   const landingHtml = renderToStaticMarkup(createElement(PageHeader, {
-    page: { title: 'Firewall Migration Tool', description: '' },
+    page: { title: 'Read Config', description: '' },
     hasSidebar: true,
     workspaceMeta: null,
     workspaceActions: null,
   }))
   assert.ok(!landingHtml.includes('color-picker-toggle'))
   assert.ok(!landingHtml.includes('theme-toggle'))
-  assert.ok(!landingHtml.includes('Firewall Migration Tool'))
+  assert.match(landingHtml, /<h1 class="fw-crumb-section">Read Config<\/h1>/)
+  assert.ok(!landingHtml.includes('fw-workspace-bar-empty'))
 })
 
 test('AppLayout renders a closed, labelled workspace confirmation with Cancel first', async () => {
@@ -300,4 +301,25 @@ test('Sidebar renders pre-upload Workspace Mode navigation when workspaceMeta is
   }))
   assert.ok(reportHtml.includes('Overview'))
   assert.ok(!reportHtml.includes('Portable CLI'))
+})
+
+
+test('AppLayout uses the sidebar mode labels as shared landing page headings', async () => {
+  const { AppLayout } = await vite.load('/src/components/layout/AppLayout.tsx')
+  for (const [activeMode, label] of [
+    ['report', 'Read Config'],
+    ['collect', 'Live Collect'],
+    ['migration', 'Convert Config'],
+    ['sanitize', 'Sanitize Config'],
+    ['portable_cli', 'Portable CLI'],
+  ]) {
+    const html = renderToStaticMarkup(createElement(AppLayout, {
+      page: { title: 'Firewall Migration Tool', description: '' },
+      theme: 'light', resetting: false, activeMode, workspaceMeta: null,
+      onNewWorkspace() {}, onToggleTheme() {}, onSelectMode() {},
+    }))
+    assert.ok(html.includes(`<h1 class="fw-crumb-section">${label}</h1>`))
+    assert.equal((html.match(/<h1\b/g) ?? []).length, 1)
+    assert.ok(!html.includes('fw-workspace-bar-empty'))
+  }
 })

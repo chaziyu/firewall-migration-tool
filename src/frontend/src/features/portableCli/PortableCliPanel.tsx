@@ -55,13 +55,9 @@ export function PortableCliPanel({
   return (
     <section id="portable-cli-panel" className={`source-configuration fw-landing-panel fw-panel-enter ${styles.panel}`} aria-label="FortiGate Portable CLI">
       <div className={styles.header}>
-        <div className="fw-landing-header">
-          <div className="fw-landing-eyebrow">Mode 5 · Portable CLI (FortiGate)</div>
-          <h2 className="fw-landing-title">Copy portable FortiGate CLI by part</h2>
-          <p className="fw-landing-desc">
-            Extract selected FortiOS sections in dependency order with passwords guarded and optional interface remapping so you can test settings on another FortiGate model.
-          </p>
-        </div>
+        <p className="fw-landing-desc">
+          Extract portable FortiGate CLI in dependency order, with guarded passwords and optional interface remapping for testing on another model.
+        </p>
         {onBack && (
           <Button type="button" variant="secondary" size="compact" onClick={onBack}>
             ← Back

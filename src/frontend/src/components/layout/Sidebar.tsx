@@ -58,7 +58,7 @@ const SECTION_ICON_PATHS: Record<string, string> = {
   'Portable CLI': 'M8 9l3 3-3 3m5 0h3M5 4h14a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2Z',
 }
 
-const WORKSPACE_MODES: Array<{ id: WorkspaceMode; label: string; badge?: string }> = [
+export const WORKSPACE_MODES: Array<{ id: WorkspaceMode; label: string; badge?: string }> = [
   { id: 'report', label: 'Read Config' },
   { id: 'collect', label: 'Live Collect' },
   { id: 'migration', label: 'Convert Config' },

@@ -17,8 +17,8 @@ test('PortableCliPanel renders Mode 5 controls for loaded FortiGate config', asy
       currentFilename: 'edge.conf',
     }),
   )
-  assert.ok(html.includes('Mode 5 · Portable CLI (FortiGate)'))
-  assert.ok(html.includes('Copy portable FortiGate CLI by part'))
+  assert.ok(!html.includes('fw-landing-eyebrow'))
+  assert.ok(html.includes('Extract portable FortiGate CLI'))
   assert.ok(html.includes('Use loaded FortiGate config (edge.conf)'))
   assert.ok(html.includes('Objects'))
   assert.ok(html.includes('Policies &amp; NAT'))
@@ -30,7 +30,7 @@ test('PortableCliPanel renders Mode 5 controls for loaded FortiGate config', asy
 test('PortableCliPanel renders standalone upload mode when no config is loaded', async () => {
   const { PortableCliPanel } = await vite.load('/src/features/portableCli/PortableCliPanel.tsx')
   const html = renderToStaticMarkup(createElement(PortableCliPanel, {}))
-  assert.ok(html.includes('Mode 5 · Portable CLI (FortiGate)'))
+  assert.ok(!html.includes('fw-landing-eyebrow'))
   assert.ok(html.includes('Drop a FortiGate configuration file here'))
   assert.ok(html.includes('Generate Portable CLI'))
 })

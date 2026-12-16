@@ -26,10 +26,8 @@ export function PageHeader({
   workspaceMeta?: SidebarWorkspaceMeta | null
   workspaceActions?: WorkspaceTopbarActions | null
 }) {
-  const isEmptyLandingHeader = hasSidebar && !workspaceMeta
-
   return (
-    <header className={`page-header fw-workspace-bar${isEmptyLandingHeader ? ' fw-workspace-bar-empty' : ''}`}>
+    <header className="page-header fw-workspace-bar">
       <div className="page-header-leading">
         {onMenuClick && (
           <Button
@@ -67,7 +65,9 @@ export function PageHeader({
               </span>
               <h1>{page.title}</h1>
             </div>
-          ) : null}
+          ) : (
+            <h1 className="fw-crumb-section">{page.title}</h1>
+          )}
         </div>
       </div>
 

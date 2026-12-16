@@ -66,13 +66,7 @@ export function SourceIntakeView({
   if (view === 'report') {
     return (
       <section key="report" id="source-configuration" className="source-configuration fw-landing-panel fw-panel-enter" aria-label="Source configuration">
-        <div className="fw-landing-header">
-          <div className="fw-landing-eyebrow">Mode 1 · Read Config</div>
-          <h2 className="fw-landing-title">Inspect firewall configurations</h2>
-          <p className="fw-landing-desc">
-            Audit policies, objects, interfaces, VPNs, and security posture from an exported config or TSF archive.
-          </p>
-        </div>
+        <p className="fw-landing-desc">Inspect and audit firewall configurations or TSF archives.</p>
 
         {backendStartupState !== 'ready' && (
           <AlertBox tone={backendStartupState === 'failed' ? 'warn' : 'info'} title={backendStartupState === 'failed' ? 'Backend unavailable' : 'Starting local backend'}>
@@ -141,13 +135,7 @@ export function SourceIntakeView({
   if (view === 'collect') {
     return (
       <section key="collect" id="live-collection-panel" className="source-configuration fw-landing-panel fw-panel-enter" aria-label="Live device collection">
-        <div className="fw-landing-header">
-          <div className="fw-landing-eyebrow">Mode 2 · Live Collect</div>
-          <h2 className="fw-landing-title">Collect configuration from a live firewall</h2>
-          <p className="fw-landing-desc">
-            Connect read-only to a supported firewall appliance to retrieve its running configuration, open the full analysis report, and save a reusable JSON snapshot.
-          </p>
-        </div>
+        <p className="fw-landing-desc">Connect read-only to a supported firewall to retrieve its running configuration, inspect it and save a reusable JSON snapshot.</p>
 
         {backendStartupState === 'starting' ? (
           <AlertBox tone="info" title="Starting local backend">
@@ -198,13 +186,7 @@ export function SourceIntakeView({
 
   return (
     <section key="migration" id="convert-config-panel" className="source-configuration fw-landing-panel fw-panel-enter" aria-label="Convert configuration">
-      <div className="fw-landing-header">
-        <div className="fw-landing-eyebrow">Mode 3 · Convert Config</div>
-        <h2 className="fw-landing-title">Convert firewall configurations</h2>
-        <p className="fw-landing-desc">
-          Upload a FortiGate, Palo Alto PAN-OS, or Cisco ASA configuration to jump straight into target platform selection, interface/zone mapping, and target CLI/JSON generation.
-        </p>
-      </div>
+      <p className="fw-landing-desc">Upload a source configuration to select a target platform, map interfaces and zones, and generate target CLI or JSON.</p>
 
       <div className="fw-migration-pairs-grid" aria-label="Supported migration pairs">
         <div className="vendor-card">

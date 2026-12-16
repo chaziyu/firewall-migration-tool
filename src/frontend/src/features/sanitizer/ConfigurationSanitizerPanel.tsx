@@ -378,8 +378,7 @@ export function ConfigurationSanitizerPanel({
     <section id="sanitize-config-panel" className="source-configuration fw-landing-panel fw-sanitizer-panel" aria-label="Configuration Sanitizer">
       {downloadStatus && <Toast message={downloadStatus} onDismiss={() => setDownloadStatus('')} />}
       <ToolRunnerTemplate
-        title="Sanitize firewall configurations"
-        description="In-memory Mode 1 (Secrets Only) or Mode 2 (Full Anonymization) export for FortiGate (.conf / .cfg / .txt) and Palo Alto (.xml)."
+        description={<span className="fw-landing-desc">Redact secrets or fully anonymize FortiGate (.conf / .cfg / .txt) and Palo Alto (.xml) configurations in memory.</span>}
         actions={onBack ? (
           <Button type="button" variant="secondary" size="compact" onClick={onBack}>
             ← Back to upload
