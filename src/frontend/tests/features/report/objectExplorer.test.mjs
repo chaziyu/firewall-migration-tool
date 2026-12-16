@@ -34,6 +34,8 @@ test('address sort keys compare IPv4 and IPv6 numerically', () => {
 test('address group inspector distinguishes active exclusions and navigates resolved members by stable ID', () => {
   const { AddressGroupExplorer } = loadCjs('../src/features/report/objects/AddressGroupExplorer.tsx', {
     'react/jsx-runtime': jsxRuntime,
+    '../relationships/RelationshipViewer': { RelationshipViewer: 'RelationshipViewer' },
+    '../relationships/model': { groupRelationships: () => ({}) },
   })
   let target = null
   const tree = nodes(AddressGroupExplorer({

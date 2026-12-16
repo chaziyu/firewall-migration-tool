@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { vpnRelationships, objectRelationships } from '../../../src/features/report/relationships/model.ts'
+import { vpnRelationships, objectRelationships, groupRelationships } from '../../../src/features/report/relationships/model.ts'
 
 test('VPN relationships use only reported evidence and keep empty groups', () => {
   const model = vpnRelationships({ name: 'HQ', health: 'healthy', vdom: 'root', phase1: { interface: 'wan1', psk: 'never-display' }, phase2: [{ name: 'P2', local_selector: '10.0.0.0/24', remote_selector: '10.1.0.0/24' }], binding: { tunnel_interface: 'HQ' }, routes: [], policies: [{ policy_id: 12, action: 'accept', nat: false }] }, false)
@@ -27,4 +27,17 @@ test('object dependencies retain occurrences and scope without inventing paths',
   assert.equal(model.groups[0].nodes[2].target, undefined)
   assert.match(model.groups[0].nodes[0].detail, /References: GROUP/)
   assert.match(model.note, /Intermediate paths are not provided/)
+})
+
+test('group graph preserves exclusions, unresolved names and stable navigation', () => {
+  const model = groupRelationships({ name: 'G', vdom: 'root', exclusion_enabled: false, relationship_members: [
+    { configured_name: 'NESTED', target_object_id: 'group-id', target_section: 'address_groups', resolution_status: 'resolved' },
+    { configured_name: 'MISSING', resolution_status: 'unresolved' },
+    { configured_name: 'EXCLUDED', reference_type: 'group_exclusion', resolution_status: 'unresolved' },
+  ] })
+  assert.deepEqual(model.groups[0].nodes[0].target, { id: 'group-id', section: 'address_groups' })
+  assert.equal(model.groups[0].nodes[1].target, undefined)
+  assert.equal(model.groups[1].label, 'Configured exclusions (not enabled)')
+  assert.equal(model.groups[1].nodes.length, 1)
+  assert.match(groupRelationships({ membership_completeness: 'runtime_dependent' }).note, /runtime tags/)
 })

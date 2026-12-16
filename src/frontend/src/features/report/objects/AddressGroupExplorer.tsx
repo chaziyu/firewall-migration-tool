@@ -1,3 +1,6 @@
+import { RelationshipViewer } from '../relationships/RelationshipViewer'
+import { groupRelationships } from '../relationships/model'
+
 type RelationshipMember = {
   target_object_id?: string | null
   target_section?: string | null
@@ -24,6 +27,7 @@ export function AddressGroupExplorer({ row, onNavigateObject }: {
       {Number(row.resolved_member_count ?? 0).toLocaleString()} resolved ·{' '}
       {Number(row.unresolved_member_count ?? 0).toLocaleString()} unresolved
     </p>
+    {relationships.length > 0 && <details className="fw-expander"><summary>Relationship diagram</summary><RelationshipViewer model={groupRelationships(row)} navigate={onNavigateObject} /></details>}
     {relationships.length ? <ul>
       {relationships.map((edge, index) => {
         const excluded = edge.reference_type === 'group_exclusion'

@@ -64,3 +64,30 @@ export function objectRelationships(row: Address, references: Reference[], field
       : 'Direct reference occurrences from the reference index. Multiple occurrences may belong to the same record. No references found does not establish safe deletion.',
   }
 }
+
+export function groupRelationships(row: Row): RelationshipModel {
+  const members = rows(row.relationship_members)
+  const member = (edge: Row): RelationshipNode => ({
+    label: text(edge.configured_name) || 'Member name not reported',
+    detail: join(edge.target_section, edge.reference_type, edge.resolution_reason),
+    status: text(edge.resolution_status) || 'unverified',
+    target: edge.resolution_status === 'resolved' && text(edge.target_object_id) && text(edge.target_section)
+      ? { id: text(edge.target_object_id), section: text(edge.target_section) } : undefined,
+  })
+  const groups: RelationshipGroup[] = [
+    { label: 'Configured members', relation: 'direct', nodes: members.filter(edge => edge.reference_type !== 'group_exclusion').map(member) },
+  ]
+  const excluded = members.filter(edge => edge.reference_type === 'group_exclusion')
+  if (excluded.length) groups.push({
+    label: row.exclusion_enabled === true ? 'Configured exclusions' : 'Configured exclusions (not enabled)',
+    relation: 'direct',
+    nodes: excluded.map(member),
+  })
+  return {
+    root: node(text(row.name ?? row.object_name) || 'Address group', join(row.scope ?? row.vdom, row.membership_completeness)),
+    groups,
+    note: row.membership_completeness === 'runtime_dependent'
+      ? 'Effective membership depends on runtime tags; only reported configuration references are shown.'
+      : 'Direct configured membership only. Open a resolved nested group to inspect its own members. Exclusions are shown separately.',
+  }
+}
