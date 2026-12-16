@@ -121,7 +121,7 @@ export function OverviewSection({
   }
 
   return (
-    <div key="Overview" className="fw-panel-enter">
+    <div key="Overview" className="fw-panel-enter fw-overview-flat">
       {(supportsDiagnosticTools || supportsJuniperConfigDiff) && (
         <nav className="report-object-tabs fw-tablist" role="tablist" aria-label="Overview subsections" onKeyDown={tabKeyboard}>
           <button

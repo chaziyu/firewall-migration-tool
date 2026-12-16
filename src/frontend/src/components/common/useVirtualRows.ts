@@ -37,6 +37,7 @@ export function useVirtualRows<T>(
     )
   }, [rows, resetKey])
 
+  const hasRows = rows.length > 0
   useEffect(() => {
     const element = wrapRef.current
     if (!element || typeof ResizeObserver === 'undefined') return
@@ -49,7 +50,7 @@ export function useVirtualRows<T>(
     })
     observer.observe(element)
     return () => observer.disconnect()
-  }, [])
+  }, [hasRows])
 
   useEffect(() => () => {
     if (rafRef.current !== null && typeof cancelAnimationFrame === 'function') {

@@ -1,7 +1,7 @@
 .toolRunner {
   display: flex;
   flex-direction: column;
-  gap: var(--space-3);
+  gap: var(--space-4);
   min-width: 0;
 }
 
@@ -21,7 +21,7 @@
 
 .title {
   margin: 0;
-  font-size: var(--font-size-title);
+  font-size: var(--section-heading-size);
   font-weight: 600;
   color: var(--text-heading);
 }
@@ -42,7 +42,7 @@
 .body {
   display: flex;
   flex-direction: column;
-  gap: var(--space-3);
+  gap: var(--space-4);
   min-width: 0;
 }
 
@@ -54,11 +54,8 @@
 
 .surface {
   min-width: 0;
-  padding: var(--space-4);
-  background: var(--surface);
-  border: 1px solid var(--line-divider);
-  border-radius: var(--radius-md);
-  box-shadow: var(--shadow-panel);
+  padding: 0;
+  background: transparent;
 }
 
 .empty {

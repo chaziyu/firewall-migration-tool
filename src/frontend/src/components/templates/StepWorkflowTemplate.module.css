@@ -1,7 +1,7 @@
 .workflow {
   display: flex;
   flex-direction: column;
-  gap: var(--space-3);
+  gap: var(--space-4);
   min-width: 0;
 }
 
@@ -21,7 +21,7 @@
 
 .title {
   margin: 0;
-  font-size: var(--font-size-title);
+  font-size: var(--section-heading-size);
   font-weight: 600;
   color: var(--text-heading);
 }
@@ -41,27 +41,29 @@
 
 .stepper {
   display: flex;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
   align-items: center;
-  gap: var(--space-2);
-  padding: var(--space-2);
-  background: var(--surface);
-  border: 1px solid var(--line-divider);
-  border-radius: var(--radius-md);
+  gap: var(--space-1);
+  min-width: 0;
+  min-height: 36px;
+  overflow-x: auto;
+  scrollbar-width: thin;
 }
 
 .step {
   display: inline-flex;
   align-items: center;
   gap: var(--space-2);
-  height: var(--control-height-compact);
+  min-height: 36px;
+  flex: none;
+  white-space: nowrap;
   padding: 0 var(--space-3);
   border: 1px solid transparent;
   border-radius: var(--radius-sm);
   background: transparent;
   color: var(--text-muted);
   font-family: var(--font-ui);
-  font-size: var(--font-size-small);
+  font-size: 12px;
   font-weight: 500;
   cursor: pointer;
   transition: background-color var(--duration-fast) var(--ease-standard),
@@ -86,7 +88,8 @@
 
 .stepActive {
   background: var(--color-primary-subtle);
-  border-color: var(--color-primary);
+  border-color: transparent;
+  box-shadow: inset 0 -3px var(--color-primary);
   color: var(--color-primary);
   font-weight: 600;
 }

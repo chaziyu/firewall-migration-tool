@@ -10,7 +10,7 @@
   width: 100%;
   max-height: calc(100dvh - 150px);
   margin: 0;
-  padding: 14px;
+  padding: var(--space-4);
   border: 1px solid var(--line);
   border-radius: var(--radius-sm);
   background: var(--surface);
@@ -72,17 +72,17 @@
 
 .report-details.fw-inspector-drawer:not(.report-details-mobile) {
   position: fixed;
-  top: 58px;
+  top: calc(var(--workspace-header-height) + 8px);
   right: 18px;
   bottom: 18px;
   left: auto;
   z-index: 35;
-  width: clamp(480px, 46vw, 720px);
+  width: clamp(320px, 400px, 600px);
   max-width: calc(100vw - 36px);
   max-height: calc(100dvh - 76px);
   background: var(--surface);
   border: 1px solid var(--line-strong);
-  border-radius: 10px;
+  border-radius: var(--radius-sm);
   box-shadow: var(--shadow-popover);
 }
 

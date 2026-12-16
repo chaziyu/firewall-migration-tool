@@ -13,7 +13,7 @@
 
 .title {
   margin: 0;
-  font-size: var(--font-size-title);
+  font-size: var(--section-heading-size);
   font-weight: 600;
   color: var(--text-heading);
 }
@@ -32,25 +32,19 @@
 }
 
 .workspaceWithDetail {
-  grid-template-columns: minmax(0, 1fr) minmax(300px, 380px);
+  grid-template-columns: minmax(0, 1fr) minmax(320px, 400px);
 }
 
 .tablePane {
   min-width: 0;
-  background: var(--surface);
-  border: 1px solid var(--line-divider);
-  border-radius: var(--radius-md);
-  box-shadow: var(--shadow-panel);
-  overflow: hidden;
+  overflow: visible;
 }
 
 .detailPane {
   min-width: 0;
   padding: var(--space-4);
   background: var(--surface);
-  border: 1px solid var(--line-divider);
-  border-radius: var(--radius-md);
-  box-shadow: var(--shadow-panel);
+  border-inline-start: 1px solid var(--line-divider);
 }
 
 @media (max-width: 960px) {

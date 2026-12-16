@@ -35,12 +35,16 @@ export function ScrollableStrip({ activeKey, className, children, ...props }: Pr
   useEffect(() => {
     const scroller = viewport.current
     const selected = scroller?.querySelector<HTMLElement>('[aria-selected="true"], [aria-pressed="true"]')
-    selected?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+    if (!scroller || !selected) return
+    const bounds = scroller.getBoundingClientRect()
+    const item = selected.getBoundingClientRect()
+    if (item.left < bounds.left) scroller.scrollBy({ left: item.left - bounds.left })
+    else if (item.right > bounds.right) scroller.scrollBy({ left: item.right - bounds.right })
   }, [activeKey, edges.overflow])
 
   function move(direction: number) {
     const scroller = viewport.current
-    if (scroller) scroller.scrollBy({ left: direction * Math.max(80, scroller.clientWidth * 0.65), behavior: 'instant' })
+    if (scroller) scroller.scrollBy({ left: direction * Math.max(80, scroller.clientWidth * 0.65), behavior: 'auto' })
   }
 
   return (
