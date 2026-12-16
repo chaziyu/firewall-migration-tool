@@ -301,6 +301,16 @@ def test_preview_reports_source_inventory_truncation_explicitly():
     assert len(preview["sections"]["source_inventory"]) == 205
     assert preview["sections"]["source_inventory"][-1]["name"] == "a-204"
 
+    analysis = reporter.analyze_source(source)
+    deferred = reporter.build_preview(analysis, defer_details=True)
+    assert deferred["records_total"] == 205
+    assert deferred["records_returned"] == 0
+    assert deferred["records_truncated"] is True
+    assert deferred["records"] == []
+    assert deferred["sections"]["source_inventory"] == []
+    assert reporter.build_preview(analysis, detail_section="source_inventory")["rows"] == preview["sections"]["source_inventory"]
+
+
 
 def test_vulnerability_preview_preserves_count_fields_and_adds_serializable_details():
     import json
