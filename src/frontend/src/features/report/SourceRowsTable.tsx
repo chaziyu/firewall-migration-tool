@@ -27,7 +27,6 @@ function emptySubsectionMessage(subsection: string): string {
   return messages[subsection] ?? 'No reported entries in this subsection.'
 }
 
-const SOURCE_ROW_HEIGHT = 30
 
 export function SourceRowsTable({
   rows,
@@ -171,7 +170,6 @@ export function SourceRowsTable({
       totalCount={totalCount}
       columns={tableColumns}
       rowKey={(row, rowIndex) => topology ? topologyRowIdentity(row, rowIndex) : `${row.name ?? row.policy_id ?? rowIndex}-${rowIndex}`}
-      rowHeight={SOURCE_ROW_HEIGHT}
       resizable
       selectedRow={selected}
       onRowClick={(row) => onSelect(row)}

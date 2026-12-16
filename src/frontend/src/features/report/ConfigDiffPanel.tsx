@@ -174,7 +174,6 @@ export function ConfigDiffPanel({
                   { key: 'details', label: 'Details', widthPx: 320, cellText: (row) => row.details },
                 ]}
                 rowKey={(row, rowIdx) => `${row.item}-${rowIdx}`}
-                rowHeight={30}
                 rowClassName={(row) => diffRowClass(row.change_type)}
                 ariaLabel={`${domain.name} diff`}
                 wrapClassName="report-table-wrap"

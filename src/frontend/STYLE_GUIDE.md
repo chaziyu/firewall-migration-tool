@@ -47,7 +47,7 @@ Approved nominal desktop CSS px targets:
 - **Shell**: 248px / 52px sidebar, 34px nav items, 44px borderless workspace header, 12px page gutter, 4/8/12/16px spacing.
 - **Navigation**: `TabBar` subsection 34px (13px font, 12px horizontal padding, 4px gap, 2px underline); category/filter strip 28px (12px font, 8px horizontal padding, 4px gap, tonal fill); horizontal overflow via `ScrollableStrip` with 24px arrow targets.
 - **Toolbar**: 36px nominal height, 30px controls, 12px font, 6px gap, 180–320px flexible search, 240–280px viewport-aware `ToolbarDisclosure` popovers.
-- **DataTable**: 30px minimum row, ~42px fixed two-line ordinary text wrap (`data-limited-wrap="true"`, no user wrap toggle), 32px min sticky header, 24px nominal footer, 13px body / 12px header & mono, 3px 8px cell padding.
+- **DataTable**: fixed 42px row height with two-line ordinary text wrap (`data-limited-wrap="true"`, no user wrap toggle), 32px min sticky header, 24px nominal footer, 13px body / 12px header & mono, 3px 8px cell padding.
 - **Content & Grids**: 14px/600 section headings (8px bottom gap, 16px section gap); adaptive 1–4 col `KeyValueGrid` (180px min, 36px min height, 12px/13px label/value); `MetricGrid` (22px/600 value, ~56px strip height); adaptive 1–3 col `FormGrid` (220px min, 30px input height, 12px gap, 4px label gap); `StructuredList` (30px min row).
 - **Inspector Drawer**: 400px default width, 320–600px pointer & keyboard resize (rAF-batched), 44px min header, 16px content padding, 12px section gap, modal/full-width on narrow workspaces (`<= 760px`).
 
@@ -55,7 +55,7 @@ Approved nominal desktop CSS px targets:
 
 - **Accessibility & Responsiveness**: Follow **WCAG 2.2 AA** (4.5:1 text contrast, 3:1 UI contrast, >= 24x24 targets, keyboard navigation, visible unobscured focus, native `<dialog>` / `<details>` / `role="tablist"` / `role="group"` semantics, status not colour-only, 200% text resize and reflow). Use CSS Grid, Flexbox, and Container Queries; keep Browser and desktop WebView2 implementations shared.
 - **Permitted Specialist Layout Exceptions**: Configuration Diff side-by-side comparison, TSF Explorer file tree & viewer split, topology tree/canvas, Detail Inspector drawer, raw/CLI/log viewers, and meaningful charts.
-- **Performance Constraints**: Virtualize large tables (`useVirtualRows`) using measured row heights and batched updates; batch inspector resize updates with `requestAnimationFrame`; introduce no additional UI frameworks or runtime dependencies.
+- **Performance Constraints**: Virtualize large tables (`useVirtualRows`) using constant-time fixed-height offsets and frame-batched visible-range updates; batch inspector resize updates with `requestAnimationFrame`; introduce no additional UI frameworks or runtime dependencies.
 
 ## 6. Desktop Behavior & Verification
 
@@ -73,3 +73,7 @@ npm run build
 ### Native evidence tables and inventory sizing
 
 Native HTML report tables (including PM and Security Audit) keep compact shared borders, typography and scroll containment in `SourceReport.css`. The `data-shared-table` marker excludes module-owned DataTable elements from these native rules. Evidence may wrap beyond two lines when full prose is needed; do not silently hide guidance. Only inventory sections with more than 50 source rows opt into the desktop workspace-height layout, and the scroll container shrinks to its contents for small filtered results. Keep native small tables content-height. Avoid stacking card margins with section gaps.
+
+### Fixed-height table performance
+
+All shared DataTable consumers use a fixed 42px row height. CSS receives the same value from the React table. The two-line clamp remains; there is no row measurement, dynamic height map or prefix-offset array. Scrolling updates the rendered range only when its boundaries change. Native PM, audit and other full-prose evidence tables retain natural row heights and are not forced into fixed-height virtualization. Verify actual row geometry, text resizing, full-value access, and scrolling at 1k/10k/50k records in Browser and WebView2 before release.

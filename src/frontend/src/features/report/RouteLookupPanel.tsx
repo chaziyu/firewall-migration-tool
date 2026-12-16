@@ -126,7 +126,6 @@ export function RouteLookupPanel({
                 { key: 'context', label: 'Context', widthPx: 110, mono: true, cellText: (cand) => String(cand.context ?? 'root') },
               ] satisfies DataTableColumn<(typeof candidates)[number]>[]}
               rowKey={(cand, idx) => `${cand.routing_instance}-${cand.destination}-${idx}`}
-              rowHeight={30}
               ariaLabel="Configured Junos route candidates"
               wrapClassName="report-table-wrap"
               tableClassName="report-table fw-table"
@@ -186,7 +185,6 @@ export function RouteLookupPanel({
             { key: 'metric', label: isFortiGate ? 'Dist / Prio' : 'AD / Metric', widthPx: 90, widthKind: 'short', mono: true, cellText: (cand) => (isFortiGate ? `${cand.distance ?? 0} / ${cand.priority ?? 0}` : `${cand.ad ?? 0} / ${cand.metric ?? 0}`) },
           ] satisfies DataTableColumn<(typeof candidates)[number]>[]}
           rowKey={(cand, idx) => `${cand.destination}-${cand.interface}-${idx}`}
-          rowHeight={30}
           rowClassName={(_cand, idx) => (idx === 0 ? 'row-success' : '')}
           ariaLabel="Matching route candidates"
           wrapClassName="report-table-wrap"

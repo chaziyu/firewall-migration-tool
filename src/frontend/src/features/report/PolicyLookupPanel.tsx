@@ -260,7 +260,6 @@ export function PolicyLookupPanel({
               cellText: (row) => String(row[col] ?? '-'),
             }))}
             rowKey={(_row, idx) => String(idx)}
-            rowHeight={30}
             ariaLabel="Shadowed rules"
             wrapClassName="report-table-wrap"
             tableClassName="report-table fw-table"

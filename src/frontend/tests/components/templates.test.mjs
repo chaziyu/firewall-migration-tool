@@ -237,6 +237,7 @@ test('DataTable defaults to two-line limited wrapping and keeps full text in its
     rowKey: row => row.name,
   }))
   assert.match(html, /data-limited-wrap="true"/)
+  assert.match(html, /--data-row-height:42px/)
   assert.match(html, /title="A long value for configuration evidence"/)
 })
 
@@ -251,23 +252,30 @@ test('DataTable renders a filtered count outside its scroll region', async () =>
 })
 
 
-test('fixed-height virtual rows retain correct spacers for large datasets', () => {
+test('fixed-height virtual rows retain correct spacers and skip unchanged ranges', () => {
   const harness = createHookHarness()
   const { useVirtualRows } = loadCjs('../src/components/common/useVirtualRows.ts', { react: harness.hooks })
   const rows = Array.from({ length: 50000 }, (_, i) => i)
   harness.resetCursor()
-  const initial = useVirtualRows(rows, 30, 50, 8, 'fixed', false)
+  const initial = useVirtualRows(rows, 42, 50, 8, 'fixed')
   assert.equal(initial.startIndex, 0)
   assert.equal(initial.topSpacerHeight, 0)
-  assert.equal(initial.visibleRows.length, 29)
-  assert.equal(initial.bottomSpacerHeight, (50000 - 29) * 30)
-  initial.onScroll({ currentTarget: { scrollTop: 3000, clientHeight: 600, clientWidth: 800 } })
+  assert.equal(initial.visibleRows.length, 23)
+  assert.equal(initial.bottomSpacerHeight, (50000 - 23) * 42)
+  harness.clearPending()
+  initial.onScroll({ currentTarget: { scrollTop: 1, clientHeight: 600 } })
+  assert.equal(harness.isPending(), false)
+  initial.onScroll({ currentTarget: { scrollTop: 4200, clientHeight: 600 } })
   harness.resetCursor()
-  const scrolled = useVirtualRows(rows, 30, 50, 8, 'fixed', false)
+  const scrolled = useVirtualRows(rows, 42, 50, 8, 'fixed')
   assert.equal(scrolled.startIndex, 92)
-  assert.equal(scrolled.topSpacerHeight, 2760)
-  assert.equal(scrolled.visibleRows.length, 37)
-  assert.equal(scrolled.bottomSpacerHeight, (50000 - 129) * 30)
+  assert.equal(scrolled.topSpacerHeight, 3864)
+  assert.equal(scrolled.visibleRows.length, 31)
+  assert.equal(scrolled.bottomSpacerHeight, (50000 - 123) * 42)
+  assert.equal(scrolled.topSpacerHeight + scrolled.visibleRows.length * 42 + scrolled.bottomSpacerHeight, 50000 * 42)
+  harness.clearPending()
+  scrolled.onScroll({ currentTarget: { scrollTop: 4201, clientHeight: 600 } })
+  assert.equal(harness.isPending(), false)
 })
 
 

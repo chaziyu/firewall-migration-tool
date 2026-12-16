@@ -2,7 +2,8 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import styles from './DataTable.module.css'
 import { useVirtualRows } from './useVirtualRows'
 
-const DEFAULT_ROW_HEIGHT = 30
+// Keep the virtualizer and CSS row geometry in sync through the table custom property.
+const ROW_HEIGHT = 42
 const DEFAULT_VIRTUAL_OVERSCAN = 8
 const DEFAULT_VIRTUAL_THRESHOLD = 50
 
@@ -25,7 +26,6 @@ export function DataTable<T>({
   rows,
   columns,
   rowKey,
-  rowHeight = DEFAULT_ROW_HEIGHT,
   virtualThreshold = DEFAULT_VIRTUAL_THRESHOLD,
   virtualOverscan = DEFAULT_VIRTUAL_OVERSCAN,
   resizable = false,
@@ -45,7 +45,6 @@ export function DataTable<T>({
   rows: T[]
   columns: DataTableColumn<T>[]
   rowKey: (row: T, index: number) => string | number
-  rowHeight?: number
   virtualThreshold?: number
   virtualOverscan?: number
   resizable?: boolean
@@ -96,15 +95,12 @@ export function DataTable<T>({
     return { effectiveWidths: widths, tableStyle: style, colWidths: resolvedColWidths }
   }, [columns, rawOverrides])
 
-  const widthKey = colWidths.join('|')
-  const { wrapRef, onScroll, startIndex, visibleRows, measureRow, topSpacerHeight, bottomSpacerHeight } = useVirtualRows(
+  const { wrapRef, onScroll, startIndex, visibleRows, topSpacerHeight, bottomSpacerHeight } = useVirtualRows(
     rows,
-    rowHeight,
+    ROW_HEIGHT,
     virtualThreshold,
     virtualOverscan,
     resetKey,
-    true,
-    widthKey,
   )
 
   const footer = typeof totalCount === 'number' ? <div className={styles.footer} role="status">{rows.length.toLocaleString()} of {totalCount.toLocaleString()} rows</div> : null
@@ -177,7 +173,7 @@ export function DataTable<T>({
       <table
         data-shared-table="true"
         className={[styles.table, tableClassName].filter(Boolean).join(' ')}
-        style={tableStyle}
+        style={{ ...tableStyle, '--data-row-height': `${ROW_HEIGHT}px` } as React.CSSProperties}
         aria-rowcount={rows.length + 1}
       >
         <colgroup>
@@ -257,7 +253,6 @@ export function DataTable<T>({
             return (
               <tr
                 key={rowKey(row, rowIndex)}
-                ref={(element) => measureRow(rowIndex, element)}
                 aria-rowindex={rowIndex + 2}
                 className={trClasses || undefined}
                 onClick={onRowClick ? () => onRowClick(row, rowIndex) : undefined}

@@ -134,7 +134,6 @@ export function VpnInspectorView({
         rows={tunnels}
         columns={columns}
         rowKey={tunnelRowKey}
-        rowHeight={30}
         resizable
         selectedRow={active}
         onRowClick={(_row, idx) => setSelectedIndex(idx)}
