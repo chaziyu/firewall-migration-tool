@@ -475,7 +475,7 @@ test('PublicExposureCard gates live exposure probe on liveDeviceAccess and Secur
   assert.ok(!auditHtml.includes('valid.example.test'), 'Flagged certificate view is active by default when flagged certs exist')
   assert.ok(auditHtml.includes('Rule Hygiene &amp; Unused Objects'))
   assert.ok(auditHtml.includes('audit-table-wrap'))
-  assert.ok(auditHtml.includes('report-filter-button active'))
+  assert.ok(auditHtml.includes('aria-pressed="true"'))
   assert.ok(auditHtml.includes('report-table fw-table report-static-table'))
   assert.ok(auditHtml.includes('Showing 1 of 2 certificates'))
 
@@ -499,7 +499,10 @@ test('PublicExposureCard gates live exposure probe on liveDeviceAccess and Secur
     liveDeviceAccess: false,
     initialAudit: populatedHygieneAudit,
   }))
-  assert.ok(hygieneHtml.includes('audit-kpi-grid'))
+  assert.ok(hygieneHtml.includes('ui-kv-grid ui-kv-grid-bordered audit-summary-strip'))
+  assert.match(hygieneHtml, /<section id="audit-rule-hygiene"/)
+  assert.ok(!hygieneHtml.includes('audit-collapsible'))
+  assert.ok(hygieneHtml.includes('Allows all services'))
   assert.ok(hygieneHtml.includes('Hygiene Issues (1)'))
   assert.ok(hygieneHtml.includes('Unused Objects (2)'))
   assert.ok(hygieneHtml.includes('Cleanup CLI'))

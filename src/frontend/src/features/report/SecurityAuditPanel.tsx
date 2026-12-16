@@ -6,6 +6,7 @@ import { fetchSecurityAudit } from '../source/sourceApi'
 import { downloadCsvRows } from './presentation/columns'
 import { ErrorBanner } from '../../components/common/ErrorBanner'
 import { LoadingState } from '../../components/common/LoadingState'
+import { TabBar } from '../../components/templates/TabBar'
 import { FilterToolbar } from '../../components/templates/FilterToolbar'
 import { auditSeverityBadge, certStatusBadge, sortCertificates } from './presentation/securityAudit'
 export { PublicExposureCard } from './components/PublicExposureCard'
@@ -35,7 +36,6 @@ export function SecurityAuditPanel({
   const [severityFilter, setSeverityFilter] = useState<'all' | 'High' | 'Medium' | 'Info'>('all')
   const [certView, setCertView] = useState<'flagged' | 'all' | null>(null)
   const [certFilter, setCertFilter] = useState('')
-  const [hygieneOpen, setHygieneOpen] = useState(false)
   const [hygieneTab, setHygieneTab] = useState<'issues' | 'unused' | 'cli' | null>(null)
   const [hygieneSearch, setHygieneSearch] = useState('')
   const [unusedCategory, setUnusedCategory] = useState('all')
@@ -141,8 +141,7 @@ export function SecurityAuditPanel({
     }
   }
 
-  function jumpToSection(id: string, openHygiene = false) {
-    if (openHygiene) setHygieneOpen(true)
+  function jumpToSection(id: string) {
     if (typeof document !== 'undefined') {
       document.getElementById(id)?.scrollIntoView?.({ behavior: 'smooth', block: 'start' })
     }
@@ -191,10 +190,10 @@ export function SecurityAuditPanel({
 
   return (
     <div className="security-audit-panel">
-      <div className="audit-summary-strip" role="navigation" aria-label="Security audit summary">
+      <div className="ui-kv-grid ui-kv-grid-bordered audit-summary-strip" role="navigation" aria-label="Security audit summary">
         <button
           type="button"
-          className={`audit-summary-tile audit-summary-${auditTone}`}
+          className={`ui-kv-item audit-summary-tile audit-summary-${auditTone}`}
           onClick={() => jumpToSection('audit-quick-findings')}
         >
           <span className="audit-summary-label">Security Audit</span>
@@ -206,7 +205,7 @@ export function SecurityAuditPanel({
 
         <button
           type="button"
-          className={`audit-summary-tile audit-summary-${certTone}`}
+          className={`ui-kv-item audit-summary-tile audit-summary-${certTone}`}
           onClick={() => jumpToSection('audit-certificates')}
         >
           <span className="audit-summary-label">Certificates</span>
@@ -218,8 +217,8 @@ export function SecurityAuditPanel({
 
         <button
           type="button"
-          className={`audit-summary-tile audit-summary-${hygieneTone}`}
-          onClick={() => jumpToSection('audit-rule-hygiene', true)}
+          className={`ui-kv-item audit-summary-tile audit-summary-${hygieneTone}`}
+          onClick={() => jumpToSection('audit-rule-hygiene')}
         >
           <span className="audit-summary-label">Rule Hygiene</span>
           <strong className="audit-summary-value">
@@ -234,31 +233,20 @@ export function SecurityAuditPanel({
       <section id="audit-quick-findings" className="audit-section" aria-label="Quick security and hygiene audit">
         <div className="audit-section-header">
           <h3 className="report-overview-heading fw-section-header">
-            <span className="dot" aria-hidden="true" />
             Quick Security &amp; Hygiene Audit ({findings.length})
           </h3>
           <div className="audit-inline-actions">
             {findings.length > 0 && (
-              <div className="report-filter-group" role="group" aria-label="Filter findings by severity">
-                {(
-                  [
-                    ['all', `All (${findings.length})`],
-                    ['High', `High (${high_count})`],
-                    ['Medium', `Medium (${med_count})`],
-                    ['Info', `Info (${info_count})`],
-                  ] as const
-                ).map(([key, label]) => (
-                  <button
-                    key={key}
-                    type="button"
-                    aria-pressed={severityFilter === key}
-                    className={`report-filter-button${severityFilter === key ? ' active' : ''}`}
-                    onClick={() => setSeverityFilter(key)}
-                  >
-                    {label}
-                  </button>
-                ))}
-              </div>
+              <TabBar compact selectionMode="filter" ariaLabel="Filter findings by severity"
+                tabs={[
+                  { id: 'all', label: `All (${findings.length})` },
+                  { id: 'High', label: `High (${high_count})` },
+                  { id: 'Medium', label: `Medium (${med_count})` },
+                  { id: 'Info', label: `Info (${info_count})` },
+                ]}
+                activeId={severityFilter}
+                onChange={id => setSeverityFilter(id as 'all' | 'High' | 'Medium' | 'Info')}
+              />
             )}
             {filteredFindings.length > 0 && (
               <button
@@ -270,7 +258,7 @@ export function SecurityAuditPanel({
                   `${vendor}_quick_security_audit.csv`,
                 )}
               >
-                ⬇ CSV
+                CSV
               </button>
             )}
           </div>
@@ -305,7 +293,6 @@ export function SecurityAuditPanel({
       <section id="audit-certificates" className="audit-section" aria-label="Certificates">
         <div className="audit-section-header">
           <h3 className="report-overview-heading fw-section-header">
-            <span className="dot" aria-hidden="true" />
             Certificates ({audit.certificates.length})
           </h3>
           <span className={`fw-badge fw-badge-${certTone}`}>
@@ -317,24 +304,14 @@ export function SecurityAuditPanel({
 
         {audit.certificates.length > 0 && (
           <div className="audit-toolbar-row">
-            <div className="report-filter-group" role="group" aria-label="Certificate view">
-              <button
-                type="button"
-                aria-pressed={effectiveCertView === 'flagged'}
-                className={`report-filter-button${effectiveCertView === 'flagged' ? ' active' : ''}`}
-                onClick={() => setCertView('flagged')}
-              >
-                Flagged ({flaggedCerts.length})
-              </button>
-              <button
-                type="button"
-                aria-pressed={effectiveCertView === 'all'}
-                className={`report-filter-button${effectiveCertView === 'all' ? ' active' : ''}`}
-                onClick={() => setCertView('all')}
-              >
-                All ({audit.certificates.length})
-              </button>
-            </div>
+            <TabBar compact selectionMode="filter" ariaLabel="Certificate view"
+              tabs={[
+                { id: 'flagged', label: `Flagged (${flaggedCerts.length})` },
+                { id: 'all', label: `All (${audit.certificates.length})` },
+              ]}
+              activeId={effectiveCertView}
+              onChange={id => setCertView(id as 'flagged' | 'all')}
+            />
             <FilterToolbar
               query={certFilter}
               onQueryChange={setCertFilter}
@@ -349,7 +326,7 @@ export function SecurityAuditPanel({
                     `${vendor}_certificates.csv`,
                   )}
                 >
-                  ⬇ CSV
+                  CSV
                 </button>
               ) : undefined}
             />
@@ -402,49 +379,19 @@ export function SecurityAuditPanel({
         )}
       </section>
 
-      <details
-        id="audit-rule-hygiene"
-        className="audit-section audit-collapsible"
-        open={hygieneOpen}
-        onToggle={(event) => setHygieneOpen(event.currentTarget.open)}
-      >
-        <summary className="audit-collapsible-summary">
-          <span className="report-overview-heading fw-section-header">
-            <span className="dot" aria-hidden="true" />
-            Rule Hygiene &amp; Unused Objects
-          </span>
-          <span className="audit-inline-actions">
-            <span className={`fw-badge fw-badge-${unused > 0 ? 'warn' : 'muted'}`}>{unused} Unused</span>
-            <span className={`fw-badge fw-badge-${disabled > 0 ? 'info' : 'muted'}`}>{disabled} Disabled</span>
-            <span className={`fw-badge fw-badge-${broad > 0 ? 'warn' : 'muted'}`}>{broad} Broad</span>
-          </span>
-        </summary>
-        <div className="audit-collapsible-body">
-          <div className="audit-kpi-grid fw-quick-kpi">
-            <div className="audit-card"><div className="audit-card-label">Unused Objects</div><div className="audit-card-value">{unused}</div></div>
-            <div className="audit-card"><div className="audit-card-label">Disabled Rules</div><div className="audit-card-value">{disabled}</div></div>
-            <div className="audit-card"><div className="audit-card-label">Broad Any/All Rules</div><div className="audit-card-value">{broad}</div></div>
-            <div className="audit-card"><div className="audit-card-label">Expired Schedules / Unlogged</div><div className="audit-card-value">{extra}</div></div>
-          </div>
-
+      <section id="audit-rule-hygiene" className="audit-section" aria-labelledby="audit-rule-hygiene-title">
+        <h3 id="audit-rule-hygiene-title" className="report-overview-heading fw-section-header">Rule Hygiene &amp; Unused Objects</h3>
           {!availableHygieneTabs.length ? (
             <p className="audit-ok">No rule hygiene issues or unused objects detected.</p>
           ) : (
             <>
-              <div className="audit-subtabs" role="tablist" aria-label="Rule hygiene views">
-                {availableHygieneTabs.map((tab) => (
-                  <button
-                    key={tab.id}
-                    type="button"
-                    role="tab"
-                    aria-selected={effectiveHygieneTab === tab.id}
-                    className={`audit-subtab${effectiveHygieneTab === tab.id ? ' active' : ''}`}
-                    onClick={() => setHygieneTab(tab.id)}
-                  >
-                    {tab.label}
-                  </button>
-                ))}
-              </div>
+              <TabBar
+                compact
+                ariaLabel="Rule hygiene views"
+                tabs={availableHygieneTabs}
+                activeId={effectiveHygieneTab ?? ''}
+                onChange={id => setHygieneTab(id as 'issues' | 'unused' | 'cli')}
+              />
 
               {effectiveHygieneTab === 'issues' && (
                 <div className="audit-subtab-panel" role="tabpanel" aria-label="Hygiene Issues">
@@ -483,27 +430,14 @@ export function SecurityAuditPanel({
                 <div className="audit-subtab-panel" role="tabpanel" aria-label="Unused Objects">
                   <div className="audit-toolbar-row">
                     {unusedCategories.length > 1 && (
-                      <div className="report-filter-group" role="group" aria-label="Filter unused objects by category">
-                        <button
-                          type="button"
-                          aria-pressed={unusedCategory === 'all'}
-                          className={`report-filter-button${unusedCategory === 'all' ? ' active' : ''}`}
-                          onClick={() => setUnusedCategory('all')}
-                        >
-                          All ({unusedObjectsCount})
-                        </button>
-                        {unusedCategories.map(([cat, count]) => (
-                          <button
-                            key={cat}
-                            type="button"
-                            aria-pressed={unusedCategory === cat}
-                            className={`report-filter-button${unusedCategory === cat ? ' active' : ''}`}
-                            onClick={() => setUnusedCategory(cat)}
-                          >
-                            {cat} ({count})
-                          </button>
-                        ))}
-                      </div>
+                      <TabBar compact selectionMode="filter" ariaLabel="Filter unused objects by category"
+                        tabs={[
+                          { id: 'all', label: `All (${unusedObjectsCount})` },
+                          ...unusedCategories.map(([cat, count]) => ({ id: cat, label: `${cat} (${count})` })),
+                        ]}
+                        activeId={unusedCategory}
+                        onChange={setUnusedCategory}
+                      />
                     )}
                     <FilterToolbar
                       query={unusedSearch}
@@ -519,7 +453,7 @@ export function SecurityAuditPanel({
                             `${vendor}_unused_objects.csv`,
                           )}
                         >
-                          ⬇ Unused Objects CSV
+                          CSV
                         </button>
                       ) : undefined}
                     />
@@ -570,8 +504,7 @@ export function SecurityAuditPanel({
               )}
             </>
           )}
-        </div>
-      </details>
+      </section>
     </div>
   )
 }
