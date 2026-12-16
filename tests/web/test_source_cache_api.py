@@ -217,3 +217,33 @@ def test_preview_exposes_analysis_cached_and_phase6_stage_metrics():
     )
     assert uncached_resp.status_code == 200
     assert uncached_resp.get_json()["analysis_cached"] is False
+
+
+def test_speculative_section_never_restores_evicted_core_or_crosses_sessions():
+    app = create_app({"TESTING": True, "WEB_MODE": "local"})
+    client = app.test_client()
+    preview = client.post(
+        "/api/preview",
+        data={
+            "source_vendor": "fortigate",
+            "file": (io.BytesIO(b"config firewall address\n edit host\n set subnet 10.0.0.1 255.255.255.255\n next\nend\n"), "fg.conf"),
+            "defer_details": "true",
+        },
+    )
+    assert preview.status_code == 200
+    digest = preview.get_json()["source_digest"]
+    payload = {"source_vendor": "fortigate", "source_digest": digest, "section": "addresses"}
+    speculative = {**payload, "prefetch": True}
+    assert app.test_client().post("/api/preview/section", json=speculative).status_code == 409
+    assert client.post("/api/preview/section", json=speculative).status_code == 200
+    cache = app.extensions["analysis_cache"]
+    cache.evict("fortigate", digest)
+    assert app.extensions["sealed_source_store"].get_text("fortigate", digest) is not None
+    before = cache.stats()["loads"]
+    assert client.post("/api/preview/section", json=speculative).status_code == 409
+    assert cache.stats()["loads"] == before
+    assert not cache.has_valid("fortigate", digest)
+    normal = client.post("/api/preview/section", json=payload)
+    assert normal.status_code == 200
+    assert normal.get_json()["rows"][0]["name"] == "host"
+    assert cache.has_valid("fortigate", digest)
