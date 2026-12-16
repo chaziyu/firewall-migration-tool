@@ -19,6 +19,7 @@ function loadTsfExplorer(hooks, desktopMock, tsfApiMock) {
     '../../../components/common/ErrorBanner': { ErrorBanner: 'ErrorBanner' },
     '../../components/common/Toast': { Toast: 'Toast' },
     '../../../components/common/Toast': { Toast: 'Toast' },
+    '../../components/common/ScrollableStrip': { ScrollableStrip: 'div' },
     '../../components/common/tabKeyboard': { tabKeyboard: () => {} },
     './TsfEvidencePanel': { TsfEvidencePanel: 'TsfEvidencePanel' },
     './TsfHealthPanel': { TsfHealthPanel: 'TsfHealthPanel' },

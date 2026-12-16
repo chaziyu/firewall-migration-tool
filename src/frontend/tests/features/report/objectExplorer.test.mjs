@@ -105,6 +105,9 @@ test('analysis distinguishes loading, error, empty results and incomplete covera
   let response = {}
   const { ObjectAnalysisPanel } = loadCjs('../src/features/report/objects/ObjectAnalysisPanel.tsx', {
     react: harness.hooks, 'react/jsx-runtime': jsxRuntime,
+    '../../../components/common/ScrollableStrip': { ScrollableStrip: 'div' },
+    '../../../components/templates/FilterToolbar': { FilterToolbar: 'div' },
+    '../../../components/templates/ToolbarDisclosure': { ToolbarDisclosure: 'details' },
     '../../../components/common/tabKeyboard': {}, '../../../platform/desktop/files': {},
     '../../../platform/desktop/transfers': {}, '../../source/sourceApi': {},
     './analysis/types': loadCjs('../src/features/report/objects/analysis/types.ts', {}),

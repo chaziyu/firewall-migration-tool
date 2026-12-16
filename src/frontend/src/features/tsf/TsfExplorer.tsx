@@ -1,6 +1,7 @@
 import { type ReactNode, useCallback, useEffect, useMemo } from 'react'
 import { Button } from '../../components/common/Button'
 import { ErrorBanner } from '../../components/common/ErrorBanner'
+import { ScrollableStrip } from '../../components/common/ScrollableStrip'
 import { tabKeyboard } from '../../components/common/tabKeyboard'
 import { TsfFileViewer } from './components/TsfFileViewer'
 import { useTsfExplorer } from './hooks/useTsfExplorer'
@@ -161,7 +162,7 @@ export function TsfExplorer({
 
   return (
     <section className="tsf-explorer" aria-label="Palo Alto TSF Explorer">
-      <nav className="report-object-tabs fw-tablist" role="tablist" aria-label="TSF Workbench sections" onKeyDown={tabKeyboard}>
+      <ScrollableStrip activeKey={workbenchTab} className="report-object-tabs fw-tablist" role="tablist" aria-label="TSF Workbench sections" onKeyDown={tabKeyboard}>
         {([
           ['explorer', 'File Explorer'],
           ['smart_search', 'Smart Search'],
@@ -180,7 +181,7 @@ export function TsfExplorer({
             {label}
           </button>
         ))}
-      </nav>
+      </ScrollableStrip>
 
       {workbenchTab === 'smart_search' ? (
         <TsfSmartSearchPanel sessionId={session.sessionId} onOpenInExplorer={handleJumpToExplorer} />

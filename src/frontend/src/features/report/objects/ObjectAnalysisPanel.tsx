@@ -1,4 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { ScrollableStrip } from '../../../components/common/ScrollableStrip'
+import { FilterToolbar } from '../../../components/templates/FilterToolbar'
+import { ToolbarDisclosure } from '../../../components/templates/ToolbarDisclosure'
 import { tabKeyboard } from '../../../components/common/tabKeyboard'
 import { saveBlobWithFallback } from '../../../platform/desktop/files'
 import { discardTransfer } from '../../../platform/desktop/transfers'
@@ -65,10 +68,9 @@ function Field({ label, children }: { label: string; children: ReactNode }) {
 function AnalysisFilters({ mode, query, change, scopes }: {
   mode: Mode; query: Query; change: (patch: Query) => void; scopes: string[]
 }) {
-  return <search className={styles.filters} aria-label="Filter results">
-    <Field label="Search">
-      <input type="search" name="search" placeholder="Name or address" value={query.search ?? ''} onChange={e => change({ search: e.target.value })} />
-    </Field>
+  const count = Number(Boolean(query.scope)) + Number(Boolean(query.family)) + Number(Boolean(query.filter && query.filter !== (mode === 'overlaps' ? 'review' : ''))) + Number(Boolean(query.sort && query.sort !== 'name'))
+  return <FilterToolbar query={query.search ?? ''} onQueryChange={search => change({ search })}
+    placeholder="Name or address" filters={<ToolbarDisclosure label={count ? `Filters (${count})` : 'Filters'}>
     <Field label="Finding type">
       <select name="filter" value={query.filter ?? ''} onChange={e => change({ filter: e.target.value })}>
         {mode !== 'overlaps' && <option value="">All findings</option>}
@@ -92,7 +94,8 @@ function AnalysisFilters({ mode, query, change, scopes }: {
       {mode !== 'overlaps' && <option value="-count">{mode === 'usage' ? 'Most direct references' : 'Largest groups'}</option>}
     </select>
     </Field>
-  </search>
+    <button type="button" className="filter-clear" onClick={() => change({ search: '', scope: '', family: '', filter: mode === 'overlaps' ? 'review' : '', sort: 'name' })}>Clear filters</button>
+    </ToolbarDisclosure>} />
 }
 
 function Coverage({ coverage }: { coverage: Coverage }) {
@@ -120,11 +123,11 @@ export function ObjectAnalysisPanel({ active, ...context }: Context & { active: 
   if (!active) return null
   const coverage = data?.coverage
   return <div role="tabpanel" id="subsection-panel-object_analysis" aria-labelledby="subsection-tab-object_analysis" className={styles.workspace}>
-    <nav className="fw-subtablist" aria-label="Address analysis" role="tablist" onKeyDown={tabKeyboard}>
+    <ScrollableStrip activeKey={mode} className="fw-subtablist" aria-label="Address analysis" role="tablist" onKeyDown={tabKeyboard}>
       {(Object.keys(modes) as Mode[]).map(key => <button key={key} className={'fw-subtab-btn' + (mode === key ? ' active' : '')}
         role="tab" type="button" aria-selected={mode === key} tabIndex={mode === key ? 0 : -1} id={'analysis-' + key}
         aria-controls={'results-' + key} onClick={() => setMode(key)}>{modes[key]}</button>)}
-    </nav>
+    </ScrollableStrip>
     <section role="tabpanel" aria-labelledby={'analysis-' + mode} id={'results-' + mode} className={styles.workspace}>
       <p className={styles.note}>{notes[mode]}</p>
       {data && <AnalysisSummary mode={mode} summary={data.summary} />}

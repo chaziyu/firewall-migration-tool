@@ -14,10 +14,8 @@
 .table :global(.report-cell) { display: block; overflow: visible; -webkit-line-clamp: unset; }
 .table table { min-width: 36rem; }
 .note { margin: 0; max-width: 70ch; }
-.filters { display: flex; flex-wrap: wrap; align-items: end; gap: var(--space-2); padding: 0; }
 .field { display: grid; gap: var(--space-1); color: var(--text-muted); font-size: var(--font-size-small); }
 .field :is(input, select) { color: var(--text-main); background: var(--bg-input); border: 1px solid var(--line-strong); border-radius: var(--radius-sm); min-height: var(--control-height-compact); max-width: 100%; padding-inline: var(--space-2); font: inherit; }
-.field input[type='search'] { min-width: min(16rem, 100%); }
 .coverage { padding: var(--space-2) var(--space-3); border: 1px solid var(--line); border-radius: var(--radius-md); color: var(--text-muted); font-size: var(--font-size-small); }
 .coverage[data-warn] { border-color: var(--warning); color: var(--text-main); }
 .coverage ul { margin: var(--space-2) 0; padding-inline-start: var(--space-4, 1.25rem); }

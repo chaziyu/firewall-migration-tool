@@ -1,7 +1,7 @@
 .security-audit-panel {
   display: flex;
   flex-direction: column;
-  gap: 14px;
+  gap: var(--space-4);
 }
 
 .security-audit-panel .lifecycle-section {
@@ -19,11 +19,12 @@
   flex-direction: column;
   align-items: flex-start;
   gap: 4px;
-  padding: 12px 14px;
-  border: 1px solid var(--line);
-  border-top: 3px solid var(--line);
-  border-radius: var(--radius-md);
-  background: var(--surface);
+  min-height: 56px;
+  padding: var(--space-1) var(--space-2);
+  border: 1px solid transparent;
+  border-top: 3px solid transparent;
+  border-radius: var(--radius-sm);
+  background: transparent;
   text-align: left;
   cursor: pointer;
   font-family: inherit;
@@ -32,7 +33,6 @@
 
 .audit-summary-tile:hover {
   background: var(--surface-muted, var(--surface));
-  transform: translateY(-1px);
 }
 
 .audit-summary-deny {
@@ -48,16 +48,14 @@
 }
 
 .audit-summary-label {
-  font-size: 11px;
-  font-weight: 700;
-  text-transform: uppercase;
-  letter-spacing: 0.05em;
+  font-size: 12px;
+  font-weight: 500;
   color: var(--text-muted);
 }
 
 .audit-summary-value {
-  font-size: 16px;
-  font-weight: 700;
+  font-size: 22px;
+  font-weight: 600;
   color: var(--text-heading);
   line-height: 1.2;
 }
@@ -99,10 +97,9 @@
   display: flex;
   flex-direction: column;
   gap: 10px;
-  padding: 16px 18px;
-  border: 1px solid var(--line);
-  border-radius: var(--radius-md);
-  background: var(--surface);
+  padding: 0;
+  border: 0;
+  background: transparent;
 }
 
 .audit-collapsible {
@@ -115,7 +112,7 @@
   justify-content: space-between;
   gap: 12px;
   flex-wrap: wrap;
-  padding: 14px 18px;
+  padding: var(--space-2) 0;
   cursor: pointer;
   list-style: none;
   user-select: none;
@@ -147,7 +144,7 @@
   display: flex;
   flex-direction: column;
   gap: 10px;
-  padding: 12px 18px 16px;
+  padding: var(--space-2) 0;
   border-top: 1px solid var(--line-divider);
 }
 
@@ -200,10 +197,8 @@
 }
 
 .audit-card {
-  padding: 10px 12px;
-  border: 1px solid var(--line);
-  border-radius: var(--radius-sm);
-  background: var(--surface-muted, var(--surface));
+  padding: var(--space-1) 0;
+  min-height: 56px;
 }
 
 .audit-card-label {
@@ -214,7 +209,7 @@
 
 .audit-card-value {
   margin-top: 2px;
-  font-size: 18px;
+  font-size: 22px;
   font-weight: 600;
   font-variant-numeric: tabular-nums;
   color: var(--text-heading);
@@ -262,10 +257,10 @@
 .audit-subtabs {
   display: flex;
   align-items: center;
-  gap: 6px;
-  border-bottom: 1px solid var(--line);
-  padding-bottom: 8px;
-  flex-wrap: wrap;
+  gap: var(--space-1);
+  overflow-x: auto;
+  flex-wrap: nowrap;
+  scrollbar-width: thin;
 }
 
 .audit-subtab {
@@ -273,9 +268,10 @@
   background: transparent;
   color: var(--text-muted);
   font-family: inherit;
-  font-size: 12.5px;
+  font-size: 12px;
   font-weight: 600;
-  padding: 6px 12px;
+  min-height: var(--category-height);
+  padding: 0 var(--space-2);
   border-radius: var(--radius-sm);
   cursor: pointer;
   white-space: nowrap;
