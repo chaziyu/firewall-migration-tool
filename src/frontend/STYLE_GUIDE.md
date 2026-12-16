@@ -98,3 +98,7 @@ Compact TabBar categories and secondary views use a subtle 1px outline, 6px radi
 
 ### Virtual scroll stability
 Virtualized DataTable regions opt out of browser scroll anchoring and vertical overscroll chaining; native short tables keep normal page scrolling. Spacer rows have no text line height, borders or padding. Range calculation clamps the offset to the last complete viewport, preserving constant logical body height and frame-batched updates. Do not add per-row measurements or smooth-scroll animation. Verify rapid wheel scrolling, scrollbar dragging and repeated bottom-edge scrolling in Browser and WebView2.
+
+
+### Fixed-cell geometry at application zoom
+The shared DataTable uses a fixed-size 35px inner cell frame with size containment. Cell padding and bottom separator are included inside the frame, not added to the table row. A table row's CSS height alone is a minimum and can expand when borders or line boxes round at fractional zoom. Keep the frame height synchronized with the virtualizer, preserve the two-line text clamp and inspector access, and give virtual spacer rows stable keys. Verify invariant scroll height at 70–150% application zoom, narrow columns, custom cell renderers, and rapid bottom-edge scrolling. Native evidence tables remain unchanged.

@@ -238,7 +238,7 @@ export function DataTable<T>({
         </thead>
         <tbody>
           {topSpacerHeight > 0 && (
-            <tr aria-hidden="true" className={`report-virtual-spacer ${styles.spacer}`}>
+            <tr key="virtual-spacer-top" aria-hidden="true" className={`report-virtual-spacer ${styles.spacer}`}>
               <td colSpan={columns.length} style={{ height: `${topSpacerHeight}px` }} />
             </tr>
           )}
@@ -281,11 +281,12 @@ export function DataTable<T>({
                   ].filter(Boolean).join(' ')
 
                   if (colIndex === 0 && onRowClick && col.customIdentityCell) {
-                    return <td key={col.key} className={tdClasses || undefined}><span className={cellClasses} data-limited-wrap="true" title={title}>{content}</span></td>
+                    return <td key={col.key} className={tdClasses || undefined}><div className={styles.cellFrame} data-cell-frame="true"><div className={cellClasses} data-limited-wrap="true" title={title}>{content}</div></div></td>
                   }
                   if (colIndex === 0 && onRowClick) {
                     return (
                       <td key={col.key} className={tdClasses || undefined}>
+                        <div className={styles.cellFrame} data-cell-frame="true">
                         <button
                           type="button"
                           className={[styles.identityBtn, styles.wrapCell, col.mono ? styles.mono : '', muted ? styles.mutedValue : ''].filter(Boolean).join(' ')}
@@ -298,15 +299,18 @@ export function DataTable<T>({
                         >
                           {content}
                         </button>
+                        </div>
                       </td>
                     )
                   }
 
                   return (
                     <td key={col.key} className={tdClasses || undefined}>
-                      <span className={cellClasses} data-limited-wrap="true" title={title}>
-                        {content}
-                      </span>
+                      <div className={styles.cellFrame} data-cell-frame="true">
+                        <div className={cellClasses} data-limited-wrap="true" title={title}>
+                          {content}
+                        </div>
+                      </div>
                     </td>
                   )
                 })}
@@ -314,7 +318,7 @@ export function DataTable<T>({
             )
           })}
           {bottomSpacerHeight > 0 && (
-            <tr aria-hidden="true" className={`report-virtual-spacer ${styles.spacer}`}>
+            <tr key="virtual-spacer-bottom" aria-hidden="true" className={`report-virtual-spacer ${styles.spacer}`}>
               <td colSpan={columns.length} style={{ height: `${bottomSpacerHeight}px` }} />
             </tr>
           )}

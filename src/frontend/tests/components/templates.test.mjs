@@ -238,6 +238,7 @@ test('DataTable defaults to two-line limited wrapping and keeps full text in its
   }))
   assert.match(html, /data-limited-wrap="true"/)
   assert.match(html, /--data-row-height:35px/)
+  assert.match(html, /data-cell-frame="true"/)
   assert.match(html, /title="A long value for configuration evidence"/)
 })
 
@@ -309,4 +310,25 @@ test('virtual rows keep a full final viewport and invariant extent during rapid 
   harness.clearPending()
   range.onScroll({ currentTarget: { scrollTop: totalHeight + 500, clientHeight: height } })
   assert.equal(harness.isPending(), false)
+})
+
+
+test('DataTable bounds every data cell, including interactive and custom identity renderers', async () => {
+  const { DataTable } = await vite.load('/src/components/common/DataTable.tsx')
+  for (const customIdentityCell of [false, true]) {
+    const html = renderToStaticMarkup(createElement(DataTable, {
+      rows: [{ name: 'LAN', status: 'disabled' }, { name: 'WAN', status: 'enabled' }],
+      columns: [
+        { key: 'name', label: 'Name', customIdentityCell,
+          ...(customIdentityCell ? { renderCell: row => createElement('div', null, row.name) } : {}) },
+        { key: 'status', label: 'Status', renderCell: row => createElement('span', { className: 'fw-badge' }, row.status) },
+      ],
+      rowKey: row => row.name,
+      onRowClick() {},
+    }))
+    assert.equal((html.match(/data-cell-frame="true"/g) ?? []).length, 4)
+    assert.equal((html.match(/data-limited-wrap="true"/g) ?? []).length, 4)
+    assert.ok(html.includes('LAN'))
+    assert.ok(html.includes('disabled'))
+  }
 })

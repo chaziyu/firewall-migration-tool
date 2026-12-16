@@ -932,6 +932,11 @@ body:has(.finding-inspector[open]) {
   min-height: 44px;
 }
 
+.source-report .report-table[data-shared-table] .topology-name-cell.wrapped {
+  min-height: 0;
+  height: calc(var(--data-row-height, 35px) - 3px);
+}
+
 .source-report .report-table button:has(.topology-name-cell) {
   overflow: visible;
 }
