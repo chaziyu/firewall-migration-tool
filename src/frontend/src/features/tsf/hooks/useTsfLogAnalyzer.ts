@@ -26,7 +26,11 @@ export function useTsfLogAnalyzer(sessionId: string) {
 
   const [timelinePage, setTimelinePage] = useState(1)
   const [rawPage, setRawPage] = useState(1)
-  const [pagedData, setPagedData] = useState<TsfLogRowsResponse | null>(null)
+  const [pageResult, setPageResult] = useState<{ key: string; data: TsfLogRowsResponse } | null>(null)
+  const unfiltered = Boolean(analysis && !filterQuery.trim() && selectedCategories.length === analysis.categories.length && selectedLevels.length === analysis.levels.length && analysis.categories.every(c => selectedCategories.includes(c)) && analysis.levels.every(l => selectedLevels.includes(l)))
+  const pageKey = JSON.stringify([analysis?.scan_id, activeTab, timelinePage, rawPage, selectedCategories, selectedLevels, filterQuery])
+  const needsPage = Boolean(analysis && (!unfiltered || activeTab === 'timeline' || activeTab === 'raw'))
+  const pagedData = needsPage && pageResult?.key === pageKey ? pageResult.data : null
   const [selectedConversationIdx, setSelectedConversationIdx] = useState(0)
   const [selectedTraceIdx, setSelectedTraceIdx] = useState(0)
 
@@ -53,7 +57,7 @@ export function useTsfLogAnalyzer(sessionId: string) {
     }
     setLoading(true)
     setAnalysis(null)
-    setPagedData(null)
+    setPageResult(null)
     try {
       const res = file
         ? await analyzeUploadedDiagnosticFile(file, sessionId)
@@ -64,7 +68,7 @@ export function useTsfLogAnalyzer(sessionId: string) {
       setFilterQuery('')
       setTimelinePage(1)
       setRawPage(1)
-      setPagedData(null)
+      setPageResult(null)
       setSelectedConversationIdx(0)
       setSelectedTraceIdx(0)
       setActiveTab('overview')
@@ -76,12 +80,7 @@ export function useTsfLogAnalyzer(sessionId: string) {
   }
 
   useEffect(() => {
-    if (!analysis) return
-    const unfiltered = !filterQuery.trim() && selectedCategories.length === analysis.categories.length && selectedLevels.length === analysis.levels.length && analysis.categories.every(c => selectedCategories.includes(c)) && analysis.levels.every(l => selectedLevels.includes(l))
-    if (unfiltered && activeTab !== 'timeline' && activeTab !== 'raw') {
-      setPagedData(null)
-      return
-    }
+    if (!analysis || !needsPage) return
     let active = true
     const view = activeTab === 'raw' ? 'raw' : 'timeline'
     const page = activeTab === 'raw' ? rawPage : timelinePage
@@ -93,13 +92,13 @@ export function useTsfLogAnalyzer(sessionId: string) {
       query: filterQuery,
     })
       .then((res) => {
-        if (active) setPagedData(res)
+        if (active) setPageResult({ key: pageKey, data: res })
       })
       .catch((err: unknown) => {
         if (active) setError(err instanceof Error ? err.message : 'Failed to load filtered log rows.')
       })
     return () => { active = false }
-  }, [analysis, activeTab, timelinePage, rawPage, selectedCategories, selectedLevels, filterQuery])
+  }, [analysis, activeTab, timelinePage, rawPage, selectedCategories, selectedLevels, filterQuery, needsPage, pageKey])
 
   async function handleExportReport() {
     if (!analysis) return
@@ -181,7 +180,7 @@ export function useTsfLogAnalyzer(sessionId: string) {
     dlStatus,
     setDlStatus,
     handleAnalyze,
-    clearAnalysis: () => { setAnalysis(null); setPagedData(null); setError(null) },
+    clearAnalysis: () => { setAnalysis(null); setPageResult(null); setError(null) },
     handleExportReport,
     effectiveFindings,
     effectiveGrouped,

@@ -40,7 +40,16 @@ export function useVirtualRows<T>(
       element.scrollTop = 0
       viewportHeight.current = element.clientHeight || DEFAULT_VIRTUAL_VIEWPORT_HEIGHT
     }
-    updateRange(0, viewportHeight.current)
+    const reset = () => {
+      frame.current = null
+      updateRange(0, viewportHeight.current)
+    }
+    if (typeof requestAnimationFrame === 'function') frame.current = requestAnimationFrame(reset)
+    else {
+      let active = true
+      queueMicrotask(() => { if (active) reset() })
+      return () => { active = false }
+    }
     return () => {
       if (frame.current !== null && typeof cancelAnimationFrame === 'function') cancelAnimationFrame(frame.current)
       frame.current = null

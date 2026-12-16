@@ -1,4 +1,5 @@
 .wrap {
+  --data-row-height: 35px;
   height: auto;
   max-height: clamp(320px, 75svh, 820px);
   max-width: 100%;

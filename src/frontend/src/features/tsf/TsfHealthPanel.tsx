@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { Button } from '../../components/common/Button'
 import { DataTable, type DataTableColumn } from '../../components/common/DataTable'
 import { ErrorBanner } from '../../components/common/ErrorBanner'
@@ -34,47 +34,28 @@ export function TsfHealthPanel({
   sessionId: string
   onOpenInExplorer: (relPath: string, lineNo: number) => void
 }) {
-  const [data, setData] = useState<TsfHealthResponse | null>(null)
-  const [loading, setLoading] = useState(false)
-  const [error, setError] = useState<string | null>(null)
+  const [revision, setRevision] = useState(0)
+  const [result, setResult] = useState<{ session: string; revision: number; data: TsfHealthResponse | null; error: string | null } | null>(null)
+  const current = result?.session === sessionId && result.revision === revision ? result : null
+  const data = current?.data ?? null
+  const loading = current === null
+  const [exportError, setExportError] = useState<string | null>(null)
+  const error = current?.error ?? exportError
   const [customer, setCustomer] = useState('')
   const [format, setFormat] = useState<'excel' | 'word' | 'pdf'>('excel')
   const [exporting, setExporting] = useState(false)
   const [exportStatus, setExportStatus] = useState('')
 
-  const loadHealth = useCallback(async () => {
-    setLoading(true)
-    setError(null)
-    try {
-      const res = await fetchTsfHealth(sessionId)
-      setData(res)
-    } catch (err: unknown) {
-      setError(err instanceof Error ? err.message : 'Failed to analyze TSF health.')
-    } finally {
-      setLoading(false)
-    }
-  }, [sessionId])
-
   useEffect(() => {
     const controller = new AbortController()
     let active = true
-    setLoading(true)
-    setData(null)
-    setError(null)
     void fetchTsfHealth(sessionId, controller.signal)
-      .then((res) => {
-        if (active) setData(res)
-      })
+      .then(data => { if (active) setResult({ session: sessionId, revision, data, error: null }) })
       .catch((err: unknown) => {
-        if (!active || controller.signal.aborted) return
-        setError(err instanceof Error ? err.message : 'Failed to analyze TSF health.')
+        if (active && !controller.signal.aborted) setResult({ session: sessionId, revision, data: null, error: err instanceof Error ? err.message : 'Failed to analyze TSF health.' })
       })
-      .finally(() => { if (active) setLoading(false) })
-    return () => {
-      active = false
-      controller.abort()
-    }
-  }, [sessionId])
+    return () => { active = false; controller.abort() }
+  }, [sessionId, revision])
 
   const columns = useMemo<DataTableColumn<TsfHealthRow>[]>(() => [
     { key: 'Metric', label: 'Metric', widthPx: 210, cellText: (row) => row.Metric || '—' },
@@ -139,7 +120,7 @@ export function TsfHealthPanel({
   async function handleExportReport() {
     setExporting(true)
     setExportStatus('')
-    setError(null)
+    setExportError(null)
     try {
       const blob = await exportTsfHealthReport(sessionId, format, customer)
       const ext = format === 'excel' ? 'xlsx' : format === 'word' ? 'docx' : 'pdf'
@@ -150,7 +131,7 @@ export function TsfHealthPanel({
         setExportStatus(`Download started: ${saved.filename}`)
       }
     } catch (err: unknown) {
-      setError(err instanceof Error ? err.message : 'Health report export failed.')
+      setExportError(err instanceof Error ? err.message : 'Health report export failed.')
     } finally {
       setExporting(false)
     }
@@ -174,7 +155,7 @@ export function TsfHealthPanel({
               Palo Alto diagnostic snapshot — not live monitoring. Missing evidence is marked Unknown.
             </p>
           </div>
-          <Button type="button" variant="secondary" className="button-compact" disabled={loading} onClick={() => void loadHealth()}>
+          <Button type="button" variant="secondary" className="button-compact" disabled={loading} onClick={() => { setExportError(null); setRevision(n => n + 1) }}>
             {loading ? 'Refreshing…' : '↻ Re-run'}
           </Button>
         </div>

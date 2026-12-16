@@ -94,6 +94,9 @@ export function createHookHarness() {
     useId() {
       return hooks.useMemo(() => 'test-id', [])
     },
+    useLayoutEffect(fn, dependencies) {
+      hooks.useEffect(fn, dependencies)
+    },
     useEffect(fn, dependencies) {
       const index = cursor++
       const previous = slots[index]
@@ -341,7 +344,7 @@ export function createSharedVite() {
   let server
   return {
     async beforeHook() {
-      server = await createServer({ server: { middlewareMode: true, hmr: false }, appType: 'custom' })
+      server = await createServer({ server: { middlewareMode: true, hmr: false, ws: false }, appType: 'custom' })
     },
     async afterHook() {
       await server?.close()

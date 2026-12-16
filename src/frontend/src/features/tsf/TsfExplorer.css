@@ -744,6 +744,7 @@
 .tsf-tree-node.selected { background: var(--color-primary-subtle); color: var(--color-primary); }
 .tsf-tree-node.selected .tsf-tree-icon { color: var(--color-primary); }
 .tsf-tree-branch { position: relative; }
+.tsf-tree-branch { --tree-guide-left: 0px; }
 .tsf-tree-branch::before { content: ''; position: absolute; inset-block: 0; left: var(--tree-guide-left); width: 1px; background: var(--line-divider); pointer-events: none; }
 .tsf-tree-match-copy { display: flex; flex-direction: column; min-width: 0; gap: 2px; }
 .tsf-tree-match-copy small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-muted); font-size: 11px; }
