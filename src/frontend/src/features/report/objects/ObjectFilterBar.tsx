@@ -14,7 +14,6 @@ export function ObjectFilterBar({ rows, selectedKinds, onSelectedKindsChange, to
     counts.set(kind, (counts.get(kind) ?? 0) + 1)
   }
   const kinds = Object.keys(ADDRESS_KIND_LABELS).filter((kind) => (counts.get(kind) ?? 0) > 0)
-  const filteredCount = rows.filter((row) => !selectedKinds.length || selectedKinds.includes(addressKind(row))).length
   const hasLegacyRows = rows.some(hasLegacyAddressSemantics)
   const toggle = (kind: string) => onSelectedKindsChange(
     selectedKinds.includes(kind) ? selectedKinds.filter((item) => item !== kind) : [...selectedKinds, kind],
@@ -35,9 +34,7 @@ export function ObjectFilterBar({ rows, selectedKinds, onSelectedKindsChange, to
         {ADDRESS_KIND_LABELS[kind]} <span>({(counts.get(kind) ?? 0).toLocaleString()})</span>
       </button>)}
     </ScrollableStrip>
-    <div className={styles.filterSummary}>
-      <span>Showing {filteredCount.toLocaleString()} of {totalCount.toLocaleString()} addresses{hasLegacyRows ? ' · Some rows use legacy type classification' : ''}</span>
-      {!!selectedKinds.length && <button type="button" className="filter-clear" onClick={() => onSelectedKindsChange([])}>Reset types</button>}
-    </div>
+    {hasLegacyRows && <div className={styles.filterSummary}>Some rows use legacy type classification.</div>}
+    {rows.length < totalCount && <div className={styles.filterSummary}>{rows.length.toLocaleString()} of {totalCount.toLocaleString()} addresses loaded.</div>}
   </section>
 }

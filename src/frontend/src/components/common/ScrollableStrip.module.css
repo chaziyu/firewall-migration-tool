@@ -13,6 +13,7 @@
   flex-wrap: nowrap;
   overflow-x: auto;
   scrollbar-width: thin;
+  overscroll-behavior-inline: contain;
   scroll-padding-inline: var(--space-1);
 }
 

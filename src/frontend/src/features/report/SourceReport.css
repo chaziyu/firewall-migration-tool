@@ -1191,3 +1191,56 @@ button.topology-secondary-cell:hover {
     grid-column: 1 / -1;
   }
 }
+
+/* Ordinary inventory fills the remaining desktop workspace. Keep specialist
+   panels and narrow/short windows in natural document flow. */
+.source-report .report-inventory {
+  gap: 0;
+}
+
+@media (min-width: 761px) and (min-height: 480px) {
+  .app-content:has(.report-inventory) {
+    display: flex;
+    flex-direction: column;
+    box-sizing: border-box;
+    height: calc(100dvh / var(--app-zoom, 1));
+    overflow-y: auto;
+  }
+
+  .app-content:has(.report-inventory) > .page-header {
+    flex: 0 0 auto;
+    width: 100%;
+  }
+
+  .feature-content:has(.report-inventory),
+  .workflow-panel:has(.report-inventory),
+  .source-report:has(.report-inventory),
+  .source-report > [role="tabpanel"]:has(.report-inventory),
+  .source-report .fw-panel-enter:has(> .report-inventory) {
+    display: flex;
+    flex-direction: column;
+    flex: 1 1 auto;
+    min-width: 0;
+    min-height: 0;
+  }
+
+  .feature-content:has(.report-inventory) {
+    padding-bottom: var(--space-3);
+    gap: var(--space-2);
+  }
+
+  .source-report .report-inventory {
+    display: flex;
+    flex-direction: column;
+    flex: 1 1 auto;
+    align-items: stretch;
+    min-height: 180px;
+    min-width: 0;
+  }
+
+  .source-report .report-inventory > .report-table-wrap {
+    flex: 1 1 0;
+    min-height: 0;
+    max-height: none;
+  }
+}

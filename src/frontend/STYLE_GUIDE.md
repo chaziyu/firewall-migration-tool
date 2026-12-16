@@ -63,3 +63,7 @@ One shared shell; two base layouts: Explorer and Flat Content. Use PatternFly fo
 References: [PatternFly](https://www.patternfly.org/), [Material 3](https://m3.material.io/), [Carbon](https://carbondesignsystem.com/), [Modern Web Guidance](https://developer.chrome.com/docs/modern-web-guidance/), [WCAG 2.2](https://www.w3.org/TR/WCAG22/).
 
 Implementation status: staged rollout; specifications above are targets, not a claim that all existing feature views have migrated. Compare against baseline, run npm test/lint/build, then verify actual browser and WebView2, keyboard/zoom, themes and large tables before merging.
+
+### Refinement rollout
+
+Ordinary report inventory uses remaining desktop workspace height and a shared 24px nominal result footer. Short or narrow windows retain natural document flow. Embedded diagnostic tables retain their own natural/capped height. Certificate status categories and address types use filter buttons; actual independent views remain tabs. Analysis-specific evidence cells and exports retain their existing semantics. Fixed-height virtual tables use direct index arithmetic; dynamic tables retain measured offsets. These changes require browser/WebView2 validation before release, including resize, zoom, overflow, scroll stability, and comparison at 1k/10k/50k rows.

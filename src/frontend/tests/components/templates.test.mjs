@@ -249,3 +249,23 @@ test('DataTable renders a filtered count outside its scroll region', async () =>
   }))
   assert.match(html, /<\/table><\/div><div[^>]*role="status">1 of 12 rows/)
 })
+
+
+test('fixed-height virtual rows retain correct spacers for large datasets', () => {
+  const harness = createHookHarness()
+  const { useVirtualRows } = loadCjs('../src/components/common/useVirtualRows.ts', { react: harness.hooks })
+  const rows = Array.from({ length: 50000 }, (_, i) => i)
+  harness.resetCursor()
+  const initial = useVirtualRows(rows, 30, 50, 8, 'fixed', false)
+  assert.equal(initial.startIndex, 0)
+  assert.equal(initial.topSpacerHeight, 0)
+  assert.equal(initial.visibleRows.length, 29)
+  assert.equal(initial.bottomSpacerHeight, (50000 - 29) * 30)
+  initial.onScroll({ currentTarget: { scrollTop: 3000, clientHeight: 600, clientWidth: 800 } })
+  harness.resetCursor()
+  const scrolled = useVirtualRows(rows, 30, 50, 8, 'fixed', false)
+  assert.equal(scrolled.startIndex, 92)
+  assert.equal(scrolled.topSpacerHeight, 2760)
+  assert.equal(scrolled.visibleRows.length, 37)
+  assert.equal(scrolled.bottomSpacerHeight, (50000 - 129) * 30)
+})
