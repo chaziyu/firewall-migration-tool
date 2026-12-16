@@ -34,7 +34,7 @@ export function SectionNavigation({
   const secondary = current && current.items.length > 1 ? current.items : []
   const tabs = groups ? secondary : visibleObjectTabs
   return (
-    <>
+    <div className="report-navigation-stack">
       {groups && groups.length > 0 && (
         <TabBar
           ariaLabel="Categories"
@@ -107,7 +107,7 @@ export function SectionNavigation({
           )}
         </div>
       )}
-    </>
+    </div>
   )
 }
 

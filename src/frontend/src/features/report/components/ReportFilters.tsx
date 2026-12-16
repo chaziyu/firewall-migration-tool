@@ -69,7 +69,7 @@ export function ReportFilters({
   const deferred = data.deferred_sections
 
   return (
-    <>
+    <div className="report-filter-stack">
       {isAddressSection && <ObjectFilterBar
         rows={subsectionRows}
         selectedKinds={activeAddressKinds}
@@ -130,7 +130,7 @@ export function ReportFilters({
           </>}
         />
       )}
-    </>
+    </div>
   )
 }
 

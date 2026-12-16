@@ -3,7 +3,7 @@ import styles from './DataTable.module.css'
 import { useVirtualRows } from './useVirtualRows'
 
 // Keep the virtualizer and CSS row geometry in sync through the table custom property.
-const ROW_HEIGHT = 42
+const ROW_HEIGHT = 35
 const DEFAULT_VIRTUAL_OVERSCAN = 8
 const DEFAULT_VIRTUAL_THRESHOLD = 50
 

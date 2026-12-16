@@ -1110,6 +1110,25 @@ button.topology-secondary-cell:hover {
   }
 }
 
+/* Separate navigation levels, filters and results without changing control density.
+   Stack owners provide spacing, rather than accumulating per-control margins. */
+.source-report .report-navigation-stack,
+.source-report .report-filter-stack {
+  display: flex;
+  flex-direction: column;
+  flex: 0 0 auto;
+  min-width: 0;
+  gap: var(--navigation-level-gap);
+  margin-block-end: var(--navigation-level-gap);
+}
+.source-report .report-navigation-stack:empty,
+.source-report .report-filter-stack:empty {
+  display: none;
+}
+.source-report .report-navigation-stack [role="tablist"] {
+  margin-block-end: 0;
+}
+
 /* Ordinary inventory fills the remaining desktop workspace. Keep specialist
    panels and narrow/short windows in natural document flow. */
 .source-report .report-inventory {
