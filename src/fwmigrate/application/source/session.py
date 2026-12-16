@@ -474,8 +474,11 @@ class SourceSessionCoordinator:
                       if cache_only else self.analysis_cache.get(key_vendor, key_digest))
             if cached is not None:
                 with self._lock:
-                    if self._generation == start_gen and self._session_generation_locked(session_id) == start_sess_gen:
-                        self._activate_analysis(session_id, key_vendor, key_digest)
+                    if (self._generation != start_gen
+                            or self._session_generation_locked(session_id) != start_sess_gen
+                            or not self._has_active_session_authorization(session_id, vendor, digest)):
+                        raise SourceCacheExpired("Cached source expired; please re-send configuration.")
+                    self._activate_analysis(session_id, key_vendor, key_digest)
                 return cached, None, provenance, True, False
 
         if cache_only:
