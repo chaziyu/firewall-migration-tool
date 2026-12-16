@@ -258,12 +258,12 @@
 .fw-nav-btn {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--space-2);
   width: 100%;
   text-align: left;
-  padding: 4px 9px;
-  min-height: 34px;
-  font-size: 13px;
+  padding: 2px var(--space-2);
+  min-height: var(--control-height-compact);
+  font-size: 12px;
   font-weight: 500;
   border-radius: 7px;
   border: 1px solid transparent;
@@ -297,6 +297,19 @@
 .fw-nav-svg {
   display: block;
   flex-shrink: 0;
+  width: 14px;
+  height: 14px;
+}
+
+.sidebar-mobile-drawer .fw-nav-btn {
+  min-height: 34px;
+  padding: var(--space-1) 9px;
+  font-size: var(--font-size-small);
+}
+
+.sidebar-mobile-drawer .fw-nav-svg {
+  width: 15px;
+  height: 15px;
 }
 
 .fw-nav-step-num {
