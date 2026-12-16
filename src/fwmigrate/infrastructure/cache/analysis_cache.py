@@ -256,6 +256,7 @@ class AnalysisCache:
     def _remove_locked(self, key: tuple[str, str]) -> _CacheEntry | None:
         entry = self._entries.pop(key, None)
         if entry is not None:
+            self._invalidate_derived_flights_locked(key)
             self._current_bytes -= entry.size_bytes
             self._derived_cache_bytes -= entry.derived_bytes
             for derived_key in entry.derived:
