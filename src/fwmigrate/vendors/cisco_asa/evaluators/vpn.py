@@ -8,9 +8,9 @@ from typing import List
 
 class VPNEvaluator:
 
-    def _parse_crypto_map_line(self, line: str, line_number: int) -> None:
+    def _parse_crypto_map_line(self, line: str, line_number: int, dynamic: bool = False) -> None:
         from .vpn_handlers.ike_ipsec import _parse_crypto_map_line
-        return _parse_crypto_map_line(self, line, line_number)
+        return _parse_crypto_map_line(self, line, line_number, dynamic)
 
     def _parse_ike_child(self, kind: str, lines: List[str], index: int) -> None:
         from .vpn_handlers.ike_ipsec import _parse_ike_child
