@@ -136,6 +136,7 @@ export function SourceReport({
     activeSection,
     activeObjectSection,
     sections,
+    overviewTab,
     sectionResults,
     setSectionState,
   })
