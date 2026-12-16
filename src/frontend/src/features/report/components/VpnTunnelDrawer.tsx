@@ -13,6 +13,8 @@ import {
   type DrawerTab,
 } from '../presentation/vpnInspector'
 import { VpnHealthCell } from './VpnHealthCell'
+import { RelationshipViewer } from '../relationships/RelationshipViewer'
+import { vpnRelationships } from '../relationships/model'
 
 export function VpnTunnelDrawer({
   tunnel,
@@ -162,9 +164,16 @@ export function VpnTunnelDrawer({
             { id: 'selectors', label: `Phase 1 & 2 (${phase2Rows.length})` },
             { id: 'network', label: `Interface & Routing (${routeRows.length})` },
             { id: 'policies', label: `Firewall Policies (${policyRows.length})` },
+            { id: 'relationships', label: 'Relationships' },
           ]}
         />
         </div>
+
+        {activeTab === 'relationships' && (
+          <div role="tabpanel" aria-label="VPN relationships" className="fw-vpn-drawer-section">
+            <RelationshipViewer key={JSON.stringify([tunnel.vdom, tunnel.scope, tunnel.name, index])} model={vpnRelationships(tunnel, isPanos)} />
+          </div>
+        )}
 
         {activeTab === 'selectors' && (
           <div className="fw-vpn-drawer-section" role="tabpanel" aria-label="Phase 1 and 2 Selectors">

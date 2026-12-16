@@ -5,6 +5,8 @@ import { DataTable } from '../../../../components/common/DataTable'
 import { labels, type Address, type Context, type Duplicate, type Pair, type Query } from './types'
 import { useObjectAnalysis } from './useObjectAnalysis'
 import { ObjectReferences } from '../ObjectReferences'
+import { RelationshipViewer } from '../../relationships/RelationshipViewer'
+import { objectRelationships } from '../../relationships/model'
 import styles from './ObjectAnalysis.module.css'
 
 type Props = { context: Context }
@@ -35,6 +37,7 @@ export function Pager({ offset, limit, more, change }: { offset: number; limit: 
 
 export function Dependencies({ context, row, field }: Props & { row?: Address; field: 'direct' | 'indirect' | 'uncertain' }) {
   const [offset, setOffset] = useState(0)
+  const [view, setView] = useState<'diagram' | 'list'>('diagram')
   const { data, error, retry } = useObjectAnalysis(context, 'usage', {
     focus: row?.object_id, reference_offset: offset, uncertain: field === 'uncertain', limit: 1,
   })
@@ -44,8 +47,15 @@ export function Dependencies({ context, row, field }: Props & { row?: Address; f
   const references = field === 'uncertain' ? data.coverage.evidence : item?.[field]
   const total = field === 'uncertain' ? data.coverage.uncertain : field === 'direct' ? item?.direct_reference_occurrences : item?.indirect_reference_occurrences
   if (!references?.length) return <small>No confirmed dependencies in this view.</small>
-  return <div className={styles.scroll}>
-    <ObjectReferences row={{ incoming_references: references }} onNavigateObject={context.onNavigateObject} />
+  return <div>
+    {row && field !== 'uncertain' && <div className={styles.controls} role="group" aria-label="Reference view">
+      <button type="button" className="secondary-button button-compact" aria-pressed={view === 'diagram'} onClick={() => setView('diagram')}>Diagram</button>
+      <button type="button" className="secondary-button button-compact" aria-pressed={view === 'list'} onClick={() => setView('list')}>List</button>
+    </div>}
+    {row && field !== 'uncertain' && view === 'diagram'
+      ? <RelationshipViewer key={row.object_id + field + offset} model={objectRelationships(row, references, field)} navigate={context.onNavigateObject} />
+      : <div className={styles.scroll}><ObjectReferences row={{ incoming_references: references }} onNavigateObject={context.onNavigateObject} /></div>}
+    {!data.coverage.complete && <p className={styles.note}>Reference coverage is incomplete.</p>}
     {total && total > 50 && <Pager offset={offset} limit={50} more={offset + 50 < total} change={setOffset} />}
   </div>
 }

@@ -1,0 +1,30 @@
+import assert from 'node:assert/strict'
+import test from 'node:test'
+import { vpnRelationships, objectRelationships } from '../../../src/features/report/relationships/model.ts'
+
+test('VPN relationships use only reported evidence and keep empty groups', () => {
+  const model = vpnRelationships({ name: 'HQ', health: 'healthy', vdom: 'root', phase1: { interface: 'wan1', psk: 'never-display' }, phase2: [{ name: 'P2', local_selector: '10.0.0.0/24', remote_selector: '10.1.0.0/24' }], binding: { tunnel_interface: 'HQ' }, routes: [], policies: [{ policy_id: 12, action: 'accept', nat: false }] }, false)
+  assert.equal(model.root.label, 'HQ')
+  assert.equal(model.groups[0].nodes[0].detail, 'wan1')
+  assert.equal(model.groups[1].nodes.length, 1)
+  assert.equal(model.groups[3].nodes.length, 0)
+  assert.equal(model.groups[4].nodes[0].label, '12')
+  assert.ok(!JSON.stringify(model).includes('never-display'))
+  assert.match(model.note, /not packet-processing order/)
+})
+test('PAN-OS gateway and proxy ID evidence is preserved', () => {
+  const model = vpnRelationships({ name: 'T', health: 'unknown', phase1: { ike_gateways: [{ name: 'GW', local_interface: 'ethernet1/1' }] }, phase2: [{ name: 'proxy-id' }] }, true)
+  assert.equal(model.groups[0].nodes[0].label, 'GW')
+  assert.equal(model.groups[1].nodes[0].label, 'proxy-id')
+})
+test('object dependencies retain occurrences and scope without inventing paths', () => {
+  const row = { name: 'SERVER', scope_id: 'root', normalized_value: '192.0.2.1/32' }
+  const edge = { source_object_id: 'policy-1', source_section: 'policies', source_name: 'policy', scope_id: 'root', reference_field: 'srcaddr', configured_name: 'GROUP', resolution_status: 'resolved' }
+  const model = objectRelationships(row, [edge, { ...edge, reference_field: 'dstaddr' }, { ...edge, resolution_status: 'unresolved' }], 'indirect')
+  assert.equal(model.groups[0].relation, 'indirect')
+  assert.equal(model.groups[0].nodes.length, 3)
+  assert.deepEqual(model.groups[0].nodes[0].target, { id: 'policy-1', section: 'policies' })
+  assert.equal(model.groups[0].nodes[2].target, undefined)
+  assert.match(model.groups[0].nodes[0].detail, /References: GROUP/)
+  assert.match(model.note, /Intermediate paths are not provided/)
+})

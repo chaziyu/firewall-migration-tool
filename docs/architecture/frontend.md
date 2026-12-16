@@ -17,3 +17,7 @@ The React/Vite frontend under `src/frontend/` is strictly presentation-only.
 - Reuse shared templates in src/components/templates/ and primitives in src/components/common/. Keep CSS ownership in tokens, themes, primitives and component modules; feature CSS is reserved for domain-specific exceptions.
 - Large shared tables use fixed 35px rows and frame-batched virtualization; native prose/evidence tables retain natural height. Keep row geometry, sorting, filtering and scrolling immediate; use the shared motion policy only for non-table interactions.
 - See the [frontend styling guide](../../src/frontend/STYLE_GUIDE.md) for current visual parameters, accessibility, layout exceptions and Browser/WebView2 verification.
+
+## Relationship visualization
+
+The VPN tunnel inspector includes a Relationships tab based on its existing configuration evidence. Address Object Usage and the object inspector expose a shared dependency diagram and existing list view for direct and indirect references. The viewer uses bounded pages, native buttons, existing theme tokens and stable navigation IDs. Indirect references are grouped rather than inventing intermediate paths; configuration associations are not runtime or traffic-flow evidence. No new backend API or runtime frontend dependency is required.

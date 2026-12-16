@@ -1,0 +1,66 @@
+import type { VpnInspectorRow } from '../../source/types'
+import type { Address, Reference } from '../objects/analysis/types'
+
+export type RelationshipNode = {
+  label: string
+  detail: string
+  status?: string
+  target?: { id: string; section: string }
+}
+export type RelationshipGroup = { label: string; relation: 'associated' | 'direct' | 'indirect'; nodes: RelationshipNode[]; empty?: string }
+export type RelationshipModel = { root: RelationshipNode; groups: RelationshipGroup[]; note: string }
+
+type Row = Record<string, unknown>
+const record = (value: unknown): Row => value && typeof value === 'object' && !Array.isArray(value) ? value as Row : {}
+const rows = (value: unknown): Row[] => Array.isArray(value) ? value.filter((item): item is Row => !!item && typeof item === 'object' && !Array.isArray(item)) : []
+function text(value: unknown): string {
+  if (Array.isArray(value)) return value.map(text).filter(Boolean).join(', ')
+  return typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean' ? String(value) : ''
+}
+const join = (...values: unknown[]) => values.map(text).filter(Boolean).join(' · ')
+const node = (label: string, detail: string): RelationshipNode => ({ label, detail })
+function fields(row: Row, definitions: [string, string][]): RelationshipNode[] {
+  return definitions.flatMap(([label, key]) => {
+    const value = text(row[key])
+    return value ? [node(label, value)] : []
+  })
+}
+export function vpnRelationships(tunnel: VpnInspectorRow, isPanos: boolean): RelationshipModel {
+  const phase1 = record(tunnel.phase1)
+  const binding = record(tunnel.binding)
+  const ike = isPanos
+    ? rows(phase1.ike_gateways).map(gw => node(text(gw.name) || 'IKE gateway', join(gw.ike_version, gw.peer_address, gw.local_interface, gw.ike_crypto_profile)))
+    : fields(phase1, [['IKE version', 'ike_version'], ['Remote gateway', 'remote_gateway'], ['Local interface', 'interface'], ['Proposal', 'proposal'], ['DH groups', 'dh_groups']])
+  const selectors = rows(tunnel.phase2).map(p => node(text(p.name) || 'Selector', join(text(p.local_selector) || 'Local not reported', text(p.remote_selector) || 'Remote not reported', p.proposal, p.protocol)))
+  const interfaces = fields(binding, [['Tunnel interface', 'tunnel_interface'], ['Tunnel IP', 'tunnel_ip'], ['Underlying interface', 'underlying_interface'], ['Zones', 'zones'], ['Virtual router / VRF', 'virtual_router']])
+  if (!text(binding.tunnel_interface) && text(tunnel.tunnel_interface)) interfaces.unshift(node('Tunnel interface', text(tunnel.tunnel_interface)))
+  return {
+    root: node(tunnel.name, join(tunnel.vdom ?? tunnel.scope, tunnel.vpn_mode, tunnel.remote_gateway)),
+    groups: [
+      { label: 'IKE / Phase 1', relation: 'associated', nodes: ike },
+      { label: isPanos ? 'IPsec / Proxy IDs' : 'IPsec / Phase 2', relation: 'associated', nodes: selectors },
+      { label: 'Interface & zones', relation: 'associated', nodes: interfaces },
+      { label: 'Static routes', relation: 'associated', nodes: rows(tunnel.routes).map(r => node(text(r.destination) || text(r.route_id) || 'Route', join(r.route_id, r.device, r.gateway))) },
+      { label: 'Firewall policies', relation: 'associated', nodes: rows(tunnel.policies).map(p => node(text(p.name ?? p.policy_id) || 'Policy', join(p.from_zones ?? p.srcintf, p.to_zones ?? p.dstintf, p.action, p.nat == null ? '' : 'NAT: ' + text(p.nat)))) },
+    ],
+    note: 'Configuration associations from the VPN inspector, not packet-processing order or observed tunnel status. Missing evidence does not establish a fault.',
+  }
+}
+export function objectRelationships(row: Address, references: Reference[], field: 'direct' | 'indirect'): RelationshipModel {
+  return {
+    root: node(row.name, join(row.normalized_value || row.address_kind, row.scope_id)),
+    groups: [{
+      label: field === 'direct' ? 'Direct referencing records' : 'Indirect referencing records',
+      relation: field,
+      nodes: references.map(edge => ({
+        label: edge.source_name || edge.source_object_id || 'Reference owner not reported',
+        detail: join(edge.source_section, edge.scope_id, edge.reference_field, edge.configured_name ? 'References: ' + edge.configured_name : '', edge.resolution_reason),
+        status: edge.resolution_status || 'unverified',
+        target: edge.source_object_id && edge.source_section && edge.resolution_status === 'resolved' ? { id: edge.source_object_id, section: edge.source_section } : undefined,
+      })),
+    }],
+    note: field === 'indirect'
+      ? 'Indirect dependencies are reported by the reference index. Intermediate paths are not provided by this response; no direct edge is inferred. Reference coverage may be incomplete.'
+      : 'Direct reference occurrences from the reference index. Multiple occurrences may belong to the same record. No references found does not establish safe deletion.',
+  }
+}
