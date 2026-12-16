@@ -62,7 +62,10 @@ def preview(source, vendor="fortigate", defer=False):
     assert response.status_code == 200
     data = response.get_json()
     if defer:
-        for key in ("ips_sensors", "profile_groups", "policies"):
+        keys = ("ips_sensors", "profile_groups", "policies") if vendor == "fortigate" else (
+            "security_profile_groups", "vulnerability_profiles", "policies",
+        )
+        for key in keys:
             assert not data["sections"][key]
             result = client.post("/api/preview/section", json={
                 "source_vendor": vendor, "source_digest": data["source_digest"], "section": key,
