@@ -75,3 +75,5 @@
 - Verify a unique version tag and clean local HEAD matching origin/main.
 - Keep signing keys, certificates and passwords outside the repository and build caches; stop publication when the required signing key is missing.
 - Never bypass signed manifests, native acceptance or configured release gates.
+
+- Use `Run Local CI.bat --scope full` for local source regression verification; use targeted scopes for smaller changes. Inspect the generated report and do not claim unexecuted checks passed.

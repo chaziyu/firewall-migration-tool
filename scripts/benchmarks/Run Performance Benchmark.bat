@@ -1,6 +1,6 @@
 @echo off
 setlocal EnableExtensions
-pushd "%~dp0"
+pushd "%~dp0..\.."
 if errorlevel 1 exit /b 1
 
 rem Fast local benchmark only. Reuse installed dependencies and native binaries.

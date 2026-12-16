@@ -32,3 +32,7 @@
 ## Standards and verification
 
 Follow [backend architecture](../architecture/backend.md), [frontend architecture](../architecture/frontend.md), the [frontend styling guide](../../src/frontend/STYLE_GUIDE.md), and [testing](testing.md).
+
+## Local CI
+
+`Run Local CI.bat` runs Windows-local checks with live output and a timestamped TXT report. Use `--scope quick`, `--scope full`, `--scope backend`, `--scope frontend`, `--scope native`, `--scope desktop`, `--scope docker`, `--scope performance` or `--scope all`. Full includes native-required backend, parity, fallback and frontend build; all adds desktop, Docker and the quick performance benchmark. Desktop requires MSVC, WebView2 and installer prerequisites; Docker requires a working Docker engine. Windows results do not replace Linux CI. The runner never publishes a release or pushes changes. The original quick benchmark is available at `scripts/benchmarks/Run Performance Benchmark.bat`.

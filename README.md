@@ -82,3 +82,7 @@ All 14 directional migration pairs produce reviewed offline exports only. Suppor
 | Hosting and releases | [Deployment](docs/deployment/README.md) · [Desktop release](docs/deployment/desktop_release.md) |
 | Contributor and agent rules | [AGENTS.md](AGENTS.md) |
 | Environment settings | [.env.example](.env.example) |
+
+### Local CI
+
+Run `Run Local CI.bat` before pushing changes. Choose quick, full regression or an individual scope; use `--scope full` for noninteractive execution. Reports (`Local CI Results - *.txt`) contain command output and failure summaries. Desktop, Docker and performance scopes are optional; `all` includes them. See the [development guide](docs/development/README.md).
