@@ -393,6 +393,14 @@ class AnalysisCache:
 
     def put(self, vendor_id: str, source_digest: str, value: Any) -> None:
         key = (vendor_id, source_digest)
+        with self._lock:
+            now = self._clock()
+            self._prune_locked(now)
+            entry = self._entries.get(key)
+            if entry is not None and entry.value is value:
+                entry.expires_at = now + self._ttl_seconds
+                self._entries.move_to_end(key)
+                return
         size_bytes, rejection_reason, objects_visited, elapsed_ms = _estimate_size_with_stats(
             value,
             self._max_bytes,
