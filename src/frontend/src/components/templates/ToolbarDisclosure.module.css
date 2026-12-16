@@ -22,8 +22,9 @@
   position: absolute;
   inset-inline-start: 0;
   top: calc(100% + 4px);
-  z-index: 10;
-  width: min(260px, calc(100vw - 32px));
+  z-index: 20;
+  width: min(260px, calc(100vw - 24px));
+  min-width: min(240px, calc(100vw - 24px));
   max-height: 55vh;
   box-sizing: border-box;
   overflow: auto;
@@ -34,6 +35,10 @@
   border-radius: var(--radius-sm);
   background: var(--surface);
   box-shadow: var(--shadow-popover);
+}
+.flipBlock .panel {
+  top: auto;
+  bottom: calc(100% + 4px);
 }
 .end .panel { inset-inline-start: auto; inset-inline-end: 0; }
 .panel label { display: flex; align-items: center; gap: var(--space-2); flex-wrap: wrap; }

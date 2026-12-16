@@ -4,6 +4,8 @@ import type { SourcePreviewData } from '../source/types'
 import { fieldLabel, findingGroupKey, findingGroups, matchingSourceRows } from './presentation/columns'
 import { asRecord, asRows, compactValue, reportSearchText, safeValue } from './reportFormatting'
 import { validationTarget } from './validationTargets'
+import { FilterToolbar } from '../../components/templates/FilterToolbar'
+import { ToolbarDisclosure } from '../../components/templates/ToolbarDisclosure'
 import { ReportDetails } from './ReportDetails'
 
 type Finding = Record<string, unknown>
@@ -126,13 +128,41 @@ function ValidationFilters({ rows, search, scope, severity, activeGroup, onSearc
     () => [...new Set(rows.map((row) => String(row.scope || row.vdom || '')).filter(Boolean))].sort(),
     [rows],
   )
+  const activeFilterCount = Number(Boolean(severity)) + Number(Boolean(scope)) + Number(Boolean(activeGroup))
   return (
-    <div className="validation-filters" aria-label="Validation filters">
-      <label>Search findings<input value={search} onChange={(event) => onSearch(event.target.value)} placeholder="Search findings" /></label>
-      <label>Severity<select value={severity} onChange={(event) => onSeverity(event.target.value)}><option value="">All severities</option>{[...new Set(['error', 'warning', ...rows.map((row) => String(row.severity ?? '').toLowerCase()).filter(Boolean)])].map((item) => <option key={item} value={item}>{fieldLabel(item)}</option>)}</select></label>
-      <label>Scope<select value={scope} onChange={(event) => onScope(event.target.value)}><option value="">All scopes</option>{scopes.map((item) => <option key={item} value={item}>{item}</option>)}</select></label>
-      <button type="button" className="filter-clear" disabled={!search && !scope && !severity && !activeGroup} onClick={onClear}>Clear filters</button>
-    </div>
+    <FilterToolbar
+      query={search}
+      onQueryChange={onSearch}
+      placeholder="Search findings"
+      filters={
+        <ToolbarDisclosure label={activeFilterCount ? `Filters (${activeFilterCount})` : 'Filters'}>
+          <label>
+            Severity
+            <select value={severity} onChange={(event) => onSeverity(event.target.value)}>
+              <option value="">All severities</option>
+              {[...new Set(['error', 'warning', ...rows.map((row) => String(row.severity ?? '').toLowerCase()).filter(Boolean)])].map((item) => (
+                <option key={item} value={item}>{fieldLabel(item)}</option>
+              ))}
+            </select>
+          </label>
+          <label>
+            Scope
+            <select value={scope} onChange={(event) => onScope(event.target.value)}>
+              <option value="">All scopes</option>
+              {scopes.map((item) => <option key={item} value={item}>{item}</option>)}
+            </select>
+          </label>
+          <button
+            type="button"
+            className="filter-clear"
+            disabled={!search && !scope && !severity && !activeGroup}
+            onClick={onClear}
+          >
+            Clear filters
+          </button>
+        </ToolbarDisclosure>
+      }
+    />
   )
 }
 

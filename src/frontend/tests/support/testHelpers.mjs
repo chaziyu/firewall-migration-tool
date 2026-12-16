@@ -149,9 +149,13 @@ export function createSourceReportMocks(hooks, overrides = {}) {
     './reportFormatting': presentation,
     './reportPresentation': presentation,
   }).SingletonPropertyGrid
+  const FilterToolbar = loadCjs('../src/components/templates/FilterToolbar.tsx', { 'react/jsx-runtime': jsxRuntime }).FilterToolbar
+  FilterToolbar.__reportExpandable = true
   const validationModule = loadCjs('../src/features/report/ValidationFindingsView.tsx', {
     react: hooks,
     'react/jsx-runtime': jsxRuntime,
+    '../../components/templates/FilterToolbar': { FilterToolbar },
+    '../../components/templates/ToolbarDisclosure': { ToolbarDisclosure: 'details' },
     './presentation/columns': presentation,
     './reportFormatting': presentation,
     '../source/sourceApi': overrides['../source/sourceApi'] ?? {},
@@ -192,8 +196,6 @@ export function createSourceReportMocks(hooks, overrides = {}) {
   }
   const categories = loadCjs('../src/features/report/securityProfiles/categories.ts', {})
   const identity = loadCjs('../src/features/report/identity/categories.ts', {})
-  const FilterToolbar = loadCjs('../src/components/templates/FilterToolbar.tsx', { 'react/jsx-runtime': jsxRuntime }).FilterToolbar
-  FilterToolbar.__reportExpandable = true
   const baseMocks = {
     '../../../components/common/ScrollableStrip': { ScrollableStrip: 'div' },
     '../../../components/templates/TabBar': { TabBar },

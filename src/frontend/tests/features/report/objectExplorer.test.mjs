@@ -103,9 +103,16 @@ test('analysis cancels replaced requests and ignores stale results', async () =>
 test('analysis distinguishes loading, error, empty results and incomplete coverage', () => {
   const harness = createHookHarness()
   let response = {}
+  const TabBar = loadCjs('../src/components/templates/TabBar.tsx', {
+    'react/jsx-runtime': jsxRuntime,
+    '../common/ScrollableStrip': { ScrollableStrip: 'div' },
+    '../common/tabKeyboard': {},
+    './TabBar.module.css': {},
+  }).TabBar
+  TabBar.__reportExpandable = true
   const { ObjectAnalysisPanel } = loadCjs('../src/features/report/objects/ObjectAnalysisPanel.tsx', {
     react: harness.hooks, 'react/jsx-runtime': jsxRuntime,
-    '../../../components/common/ScrollableStrip': { ScrollableStrip: 'div' },
+    '../../../components/templates/TabBar': { TabBar },
     '../../../components/templates/FilterToolbar': { FilterToolbar: 'div' },
     '../../../components/templates/ToolbarDisclosure': { ToolbarDisclosure: 'details' },
     '../../../components/common/tabKeyboard': {}, '../../../platform/desktop/files': {},
