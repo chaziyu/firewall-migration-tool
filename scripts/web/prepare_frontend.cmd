@@ -49,7 +49,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -Command "$ErrorActionPreference='
 if errorlevel 1 (
     if exist "%NODE_ZIP%" del /f /q "%NODE_ZIP%" >nul 2>&1
     echo Failed to download or extract isolated Node.js v%NODE_VERSION%.
-    echo Install Node.js ^>= %NODE_VERSION% or provide a prebuilt src\frontend\dist folder, then retry.
+    echo Install Node.js ^>= %NODE_VERSION% then retry.
     exit /b 1
 )
 if not exist "%NODE_DIR%\node.exe" (
@@ -63,7 +63,6 @@ if not exist "%NODE_DIR%\npm.cmd" (
 set "PATH=%NODE_DIR%;%PATH%"
 
 :node_ready
-
 
 "%PYTHON%" scripts\build\desktop_build_state.py web-dependencies-check --state "%DEPS_STATE%" >nul 2>&1
 if not errorlevel 1 goto :build

@@ -16,6 +16,7 @@ import webbrowser
 def eligible_lan_addresses() -> list[dict[str, str]]:
     # One PowerShell invocation; no temporary files or shell interpolation of input.
     command = r"""
+[Console]::OutputEncoding = [System.Text.Encoding]::UTF8
 $exclude = 'Virtual|Hyper-V|VMware|VirtualBox|vEthernet|WSL|TAP|TUN|WireGuard|OpenVPN|AnyConnect|GlobalProtect|Fortinet|VPN|Bluetooth|Docker|Loopback'
 $rows = @(foreach ($a in (Get-NetAdapter -ErrorAction Stop | Where-Object { $_.Status -eq 'Up' -and -not $_.Virtual -and $_.InterfaceDescription -notmatch $exclude -and $_.Name -notmatch $exclude })) {
     foreach ($ip in (Get-NetIPAddress -InterfaceIndex $a.ifIndex -AddressFamily IPv4 -ErrorAction SilentlyContinue)) {
@@ -27,9 +28,11 @@ ConvertTo-Json -InputObject $rows -Compress
     try:
         result = subprocess.run(
             ["powershell", "-NoProfile", "-Command", command],
-            capture_output=True, text=True, check=True,
+            capture_output=True, text=True, encoding="utf-8", check=True,
         )
         rows = json.loads(result.stdout)
+        if not isinstance(rows, list):
+            return []
     except (OSError, subprocess.CalledProcessError, ValueError):
         return []
     from fwmigrate.web_support.lan_server import validate_lan_host
@@ -38,6 +41,8 @@ ConvertTo-Json -InputObject $rows -Compress
 
     eligible = []
     for row in rows:
+        if not isinstance(row, dict) or not isinstance(row.get("ip"), str) or not isinstance(row.get("name"), str):
+            continue
         try:
             validate_lan_host(row["ip"])
         except (click.ClickException, KeyError):

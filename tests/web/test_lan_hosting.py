@@ -33,11 +33,42 @@ def _make_tsf_zip_bytes() -> bytes:
     return buf.getvalue()
 
 
-def test_lan_mode_fails_closed_without_password(monkeypatch):
+def test_lan_mode_starts_without_password(monkeypatch):
     monkeypatch.delenv("FWMIGRATE_WEB_PASSWORD", raising=False)
-    result = CliRunner().invoke(cli, ["serve", "--lan", "--host", "192.0.2.10"])
-    assert result.exit_code != 0
-    assert "FWMIGRATE_WEB_PASSWORD" in result.output
+    monkeypatch.setenv("FWMIGRATE_REQUIRE_WEB_AUTH", "1")
+    captured = {}
+
+    def fake_run(app, **kwargs):
+        captured.update(kwargs)
+        assert app.test_client().get(
+            "/api/vendors", base_url="http://192.168.56.10:5000"
+        ).status_code == 200
+
+    monkeypatch.setattr("fwmigrate.web_support.lan_server.run_waitress_server", fake_run)
+    result = CliRunner().invoke(cli, ["serve", "--lan", "--host", "192.168.56.10"])
+    assert result.exit_code == 0, result.output
+    assert captured["host"] == "192.168.56.10"
+    assert "Authentication : Disabled" in result.output
+
+
+@pytest.mark.parametrize("host", ["0.0.0.0", "::", "8.8.8.8", "169.254.1.2", "224.0.0.1"])
+def test_lan_mode_rejects_unsafe_bind_addresses(host):
+    with pytest.raises(click.ClickException, match="private IPv4"):
+        build_lan_app_config(host=host, lan_mode=True)
+
+
+def test_regular_public_authentication_still_fails_closed(monkeypatch):
+    monkeypatch.setenv("FWMIGRATE_REQUIRE_WEB_AUTH", "1")
+    monkeypatch.delenv("FWMIGRATE_WEB_PASSWORD", raising=False)
+    with pytest.raises(RuntimeError, match="FWMIGRATE_WEB_PASSWORD"):
+        create_app({"WEB_MODE": "public"})
+
+    monkeypatch.setenv("FWMIGRATE_WEB_USERNAME", "analyst")
+    monkeypatch.setenv("FWMIGRATE_WEB_PASSWORD", "public-test-secret")
+    app = create_app({"WEB_MODE": "public", "TESTING": True})
+    client = app.test_client()
+    assert client.get("/api/vendors").status_code == 401
+    assert client.get("/api/vendors", headers=_basic_auth("analyst", "public-test-secret")).status_code == 200
 
 
 def test_lan_mode_rejects_loopback_host():
@@ -64,7 +95,7 @@ def test_lan_mode_config_banner_and_waitress_invocation(monkeypatch):
             "serve",
             "--lan",
             "--host",
-            "192.0.2.10",
+            "192.168.56.10",
             "--port",
             "5050",
             "--interface-name",
@@ -77,17 +108,18 @@ def test_lan_mode_config_banner_and_waitress_invocation(monkeypatch):
     assert "Server : Waitress" in result.output
     assert "Interface : Ethernet" in result.output
     assert "Port : 5050" in result.output
-    assert "http://192.0.2.10:5050" in result.output
+    assert "http://192.168.56.10:5050" in result.output
     assert "http://fw.corp.local:5050" in result.output
     assert "Live Collection : Disabled" in result.output
 
-    assert captured["host"] == "192.0.2.10"
+    assert captured["host"] == "192.168.56.10"
     assert captured["port"] == 5050
     assert captured["threads"] == 4
     cfg = captured["app_config"]
     assert isinstance(cfg, dict)
     assert cfg["WEB_MODE"] == "public"
-    assert cfg["REQUIRE_WEB_AUTH"] is True
+    assert cfg["REQUIRE_WEB_AUTH"] is False
+    assert cfg["LAN_LAB_MODE"] is True
     assert cfg["TRUSTED_PROXY_FOR"] == 0
     assert cfg["TRUSTED_PROXY_PROTO"] == 0
     assert cfg["MAX_CONCURRENT_REQUESTS"] == 2
@@ -96,50 +128,40 @@ def test_lan_mode_config_banner_and_waitress_invocation(monkeypatch):
     assert cfg["ANALYSIS_CACHE_MAX_ENTRIES"] == 4
     assert cfg["ANALYSIS_CACHE_MAX_BYTES"] == 256 * 1024 * 1024
     assert cfg["ANALYSIS_CACHE_TTL_SECONDS"] == 1800
-    assert "192.0.2.10" in cfg["ALLOWED_HOSTS"]
+    assert "192.168.56.10" in cfg["ALLOWED_HOSTS"]
     assert "fw.corp.local" in cfg["ALLOWED_HOSTS"]
 
 
-def test_lan_auth_host_allowlist_and_live_collection_blocked(monkeypatch):
+def test_lan_no_login_host_allowlist_and_live_collection_blocked(monkeypatch):
     monkeypatch.setenv("FWMIGRATE_WEB_USERNAME", "analyst")
     monkeypatch.setenv("FWMIGRATE_WEB_PASSWORD", "lan-pass-123")
-    cfg = build_lan_app_config(host="192.0.2.10", lan_mode=True, dns_hostname="fw.corp.local")
+    cfg = build_lan_app_config(host="192.168.56.10", lan_mode=True, dns_hostname="fw.corp.local")
     cfg["TESTING"] = True
     app = create_app(cfg)
     client = app.test_client()
 
-    # Unauthorized request is rejected with 401 Basic challenge.
-    unauth = client.get("/api/vendors", base_url="http://192.0.2.10:5050")
-    assert unauth.status_code == 401
-    assert "Basic" in unauth.headers.get("WWW-Authenticate", "")
+    # Explicit lab mode does not register a Basic Auth challenge, even with
+    # credentials inherited from a hosted deployment.
+    unauth = client.get("/api/vendors", base_url="http://192.168.56.10:5050")
+    assert unauth.status_code == 200
+    assert "WWW-Authenticate" not in unauth.headers
 
-    # Wrong password is rejected.
-    bad_auth = client.get(
-        "/api/vendors",
-        base_url="http://192.0.2.10:5050",
-        headers=_basic_auth("analyst", "wrong"),
-    )
-    assert bad_auth.status_code == 401
-
-    # Invalid Host header is rejected even with valid auth.
+    # Invalid Host header remains rejected.
     bad_host = client.get(
         "/api/vendors",
         base_url="http://attacker.example:5050",
-        headers=_basic_auth("analyst", "lan-pass-123"),
     )
     assert bad_host.status_code == 400
 
     # Valid IP and DNS hostname are accepted.
     ok_ip = client.get(
         "/api/vendors",
-        base_url="http://192.0.2.10:5050",
-        headers=_basic_auth("analyst", "lan-pass-123"),
+        base_url="http://192.168.56.10:5050",
     )
     assert ok_ip.status_code == 200
     ok_dns = client.get(
         "/api/capabilities",
         base_url="http://fw.corp.local:5050",
-        headers=_basic_auth("analyst", "lan-pass-123"),
     )
     assert ok_dns.status_code == 200
     assert ok_dns.json["live_device_access"] is False
@@ -148,9 +170,9 @@ def test_lan_auth_host_allowlist_and_live_collection_blocked(monkeypatch):
     for route in ("/api/collection/test", "/api/collection/collect", "/api/session/reset"):
         resp = client.post(
             route,
-            base_url="http://192.0.2.10:5050",
+            base_url="http://192.168.56.10:5050",
             json={},
-            headers={**_basic_auth("analyst", "lan-pass-123"), "X-Forwarded-For": "127.0.0.1"},
+            headers={"X-Forwarded-For": "127.0.0.1"},
         )
         assert resp.status_code == 403
 
@@ -158,14 +180,13 @@ def test_lan_auth_host_allowlist_and_live_collection_blocked(monkeypatch):
 def test_tsf_session_ownership_and_concurrency_limit(monkeypatch, tmp_path):
     monkeypatch.setenv("FWMIGRATE_WEB_USERNAME", "analyst")
     monkeypatch.setenv("FWMIGRATE_WEB_PASSWORD", "lan-pass-123")
-    cfg = build_lan_app_config(host="192.0.2.10", lan_mode=True)
+    cfg = build_lan_app_config(host="192.168.56.10", lan_mode=True)
     cfg["TESTING"] = True
     cfg["TSF_SESSIONS_DIR"] = str(tmp_path / "tsf_sessions")
     app = create_app(cfg)
 
     client_a = app.test_client()
     client_b = app.test_client()
-    auth = _basic_auth("analyst", "lan-pass-123")
     zip_bytes = _make_tsf_zip_bytes()
 
     # Block background extraction briefly so we can verify MAX_CONCURRENT_TSF_JOBS=1.
@@ -181,8 +202,7 @@ def test_tsf_session_ownership_and_concurrency_limit(monkeypatch, tmp_path):
 
     resp_a = client_a.post(
         "/api/tsf/upload",
-        base_url="http://192.0.2.10:5000",
-        headers=auth,
+        base_url="http://192.168.56.10:5000",
         data={"file": (io.BytesIO(zip_bytes), "techsupport.zip")},
     )
     assert resp_a.status_code == 202
@@ -192,8 +212,7 @@ def test_tsf_session_ownership_and_concurrency_limit(monkeypatch, tmp_path):
     # Second concurrent TSF upload is rejected with 429 tsf_busy.
     resp_b = client_b.post(
         "/api/tsf/upload",
-        base_url="http://192.0.2.10:5000",
-        headers=auth,
+        base_url="http://192.168.56.10:5000",
         data={"file": (io.BytesIO(zip_bytes), "techsupport2.zip")},
     )
     assert resp_b.status_code == 429
@@ -202,16 +221,14 @@ def test_tsf_session_ownership_and_concurrency_limit(monkeypatch, tmp_path):
     # Client B cannot inspect Client A's TSF job.
     cross_prog = client_b.get(
         f"/api/tsf/progress/{job_id}",
-        base_url="http://192.0.2.10:5000",
-        headers=auth,
+        base_url="http://192.168.56.10:5000",
     )
     assert cross_prog.status_code == 403
 
     # Client A can inspect its own TSF job.
     own_prog = client_a.get(
         f"/api/tsf/progress/{job_id}",
-        base_url="http://192.0.2.10:5000",
-        headers=auth,
+        base_url="http://192.168.56.10:5000",
     )
     assert own_prog.status_code == 200
 
@@ -226,7 +243,7 @@ def test_waitress_port_conflict_and_graceful_shutdown(monkeypatch):
 
     monkeypatch.setattr("waitress.create_server", raise_in_use)
     with pytest.raises(click.ClickException, match="already in use"):
-        run_waitress_server(app, host="192.0.2.10", port=5000, threads=4)
+        run_waitress_server(app, host="192.168.56.10", port=5000, threads=4)
 
     events: list[str] = []
 
@@ -253,7 +270,7 @@ def test_waitress_port_conflict_and_graceful_shutdown(monkeypatch):
     app.extensions["tsf_cleanup_all"] = lambda: events.append("tsf_cleanup")
     monkeypatch.setattr("waitress.create_server", fake_create_server)
 
-    run_waitress_server(app, host="192.0.2.10", port=5000, threads=4)
+    run_waitress_server(app, host="192.168.56.10", port=5000, threads=4)
     assert "threads=4" in events
     assert "trusted_proxy=None" in events
     assert f"max_body={resolve_waitress_max_request_body_size(app)}" in events

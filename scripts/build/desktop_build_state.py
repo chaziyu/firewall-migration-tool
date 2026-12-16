@@ -1,4 +1,4 @@
-"""Fingerprint frontend build inputs for safe desktop fast builds."""
+"""Fingerprint build inputs for safe desktop and web fast startup."""
 
 from __future__ import annotations
 
@@ -164,7 +164,9 @@ def main() -> int:
         print("Build output or dependencies are incomplete; state not saved.", file=sys.stderr)
         return 1
     args.state.parent.mkdir(parents=True, exist_ok=True)
-    args.state.write_text(expected + "\n", encoding="ascii")
+    temporary = args.state.with_name(args.state.name + ".tmp")
+    temporary.write_text(expected + "\n", encoding="ascii")
+    temporary.replace(args.state)
     return 0
 
 
