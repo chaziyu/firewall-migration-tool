@@ -281,8 +281,7 @@ class SourceSessionCoordinator:
             if self.source_session_store is not None and self.has_backing_stores:
                 if session_id and hasattr(self.source_session_store, "is_authorized"):
                     if not self.source_session_store.is_authorized(session_id, vendor, digest):
-                        with self._lock:
-                            self._drop_session_source_provenance_locked(session_id, vendor, digest)
+                        self._drop_session_source_provenance_locked(session_id, vendor, digest)
                 self.source_session_store.register(session_id, vendor, digest)
             return self._record_provenance(
                 vendor,
@@ -300,8 +299,7 @@ class SourceSessionCoordinator:
                 return False
             authorized = bool(self.source_session_store.authorize(session_id, vendor, digest))
             if not authorized and session_id:
-                with self._lock:
-                    self._drop_session_source_provenance_locked(session_id, vendor, digest)
+                self._drop_session_source_provenance_locked(session_id, vendor, digest)
             return authorized
 
     def store_source_bytes(
@@ -403,14 +401,16 @@ class SourceSessionCoordinator:
         with self._lock:
             start_gen = self._generation
             start_sess_gen = self._session_generation_locked(session_id)
-            if (
+            authorized = not (
                 session_id is not None
                 and self.source_session_store is not None
                 and self.has_backing_stores
                 and not self._has_active_session_authorization(session_id, vendor, digest)
-            ):
-                return loader(), False
-            self._track_variant_key_locked(vendor, digest, key_vendor, key_digest)
+            )
+            if authorized:
+                self._track_variant_key_locked(vendor, digest, key_vendor, key_digest)
+        if not authorized:
+            return loader(), False
         loaded = False
 
         def _wrapped() -> Any:
