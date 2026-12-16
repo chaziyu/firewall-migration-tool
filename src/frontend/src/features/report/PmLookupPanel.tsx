@@ -188,9 +188,7 @@ export function PmLookupPanel({
 
   return (
     <div className="fw-pm-panel">
-      <p className="fw-pm-note">
-        Evaluated {summary.total} backup-config verifiable Preventive Maintenance checks (live-only metrics such as CPU, memory, uptime, PSU, and license expiry are omitted).
-      </p>
+
 
       <TabBar compact selectionMode="filter"
         ariaLabel="Filter PM checks by status"

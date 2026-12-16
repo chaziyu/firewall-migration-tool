@@ -154,6 +154,7 @@ test('PmLookupPanel renders triage sorting and neutral accent rows without top h
     sourceEvidence: { vendor: 'fortigate', source_text: '' },
     initialData: SAMPLE_PM,
   }))
+  assert.ok(!html.includes('backup-config verifiable Preventive Maintenance checks'))
   assert.ok(!html.includes('fw-hero-card'))
   assert.ok(html.includes('report-filter-button active'))
   assert.ok(html.includes('report-table fw-table report-static-table'))
