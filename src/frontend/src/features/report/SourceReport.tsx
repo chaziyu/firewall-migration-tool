@@ -342,6 +342,7 @@ export function SourceReport({
           overviewError={overviewError}
           onRetryOverview={retryOverview}
           auditData={auditData}
+          auditError={auditError}
           activeLifecycle={activeLifecycle}
           onLifecycleResolved={setResolvedLifecycle}
           liveDeviceAccess={liveDeviceAccess}

@@ -27,6 +27,7 @@ interface OverviewSectionProps {
   supportsDiagnosticTools: boolean
   supportsJuniperConfigDiff: boolean
   auditData: SecurityAuditResponse | null
+  auditError?: string | null
   overviewData?: OverviewAssessment | null
   overviewLoading?: boolean
   overviewError?: string | null
@@ -52,6 +53,7 @@ export function OverviewSection({
   supportsDiagnosticTools,
   supportsJuniperConfigDiff,
   auditData,
+  auditError,
   overviewData,
   overviewLoading = false,
   overviewError,
@@ -198,7 +200,7 @@ export function OverviewSection({
             onClick={() => changeSection('Security Audit')}>
             <span className="fw-summary-tile-label">Audit findings (High / Medium)</span>
             <strong className={`fw-assessment-value${auditData?.quick_audit.high_count ? ' is-danger' : auditFindings ? ' is-warning' : ''}`}>
-              {auditFindings !== null ? auditFindings.toLocaleString() : 'Not run'}
+              {auditFindings !== null ? auditFindings.toLocaleString() : auditError ? 'Unavailable' : 'Not run'}
             </strong>
             {auditData && (auditData.certificate_summary.expired > 0 || auditData.certificate_summary.expiring_soon > 0) &&
               <span className="fw-overview-detail">{auditData.certificate_summary.expired} expired · {auditData.certificate_summary.expiring_soon} expiring certificates</span>}

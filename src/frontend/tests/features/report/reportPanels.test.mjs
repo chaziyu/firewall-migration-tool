@@ -842,3 +842,67 @@ test('AuditRecordTable opens an inspector with full untruncated evidence', async
   assert.ok(html.includes('Close details'))
   assert.ok(html.includes(evidence))
 })
+
+
+test('public exposure independently distinguishes pending, failure, and completed zero findings', async () => {
+  const { PublicExposureCard } = await vite.load('/src/features/report/components/PublicExposureCard.tsx')
+  const props = { vendor: 'fortigate', sourceEvidence: { vendor: 'fortigate', source_text: '' } }
+  const pending = renderToStaticMarkup(createElement(PublicExposureCard, { ...props, loading: true }))
+  assert.ok(pending.includes('Checking configuration exposure'))
+  assert.ok(!pending.includes('Exposure (0)'))
+  assert.ok(!pending.includes('Run Security Audit'))
+  const failed = renderToStaticMarkup(createElement(PublicExposureCard, { ...props, error: 'Request failed', onRetry() {} }))
+  assert.ok(failed.includes('Exposure assessment unavailable'))
+  assert.ok(failed.includes('Retry assessment'))
+  assert.ok(!failed.includes('Exposure (0)'))
+  const clear = renderToStaticMarkup(createElement(PublicExposureCard, { ...props, exposure: [] }))
+  assert.ok(clear.includes('Exposure (0)'))
+  const findings = renderToStaticMarkup(createElement(PublicExposureCard, { ...props, exposure: SAMPLE_AUDIT.exposure }))
+  assert.ok(findings.includes('Exposure (1)'))
+  assert.ok(findings.includes('do not confirm Internet reachability'))
+})
+
+test('overview summary requests assessment without running the full security audit', async () => {
+  const harness = createHookHarness()
+  let overviewCalls = 0
+  let auditCalls = 0
+  const assessment = { exposure: SAMPLE_AUDIT.exposure, posture: SAMPLE_AUDIT.posture }
+  const { useReportSections } = loadCjs('../src/features/report/hooks/useReportSections.ts', {
+    react: harness.hooks,
+    '../../source/sourceApi': {
+      getEvidenceIdentity: () => 'source-1',
+      fetchOverviewAssessment: async () => { overviewCalls++; return assessment },
+      fetchSecurityAudit: async () => { auditCalls++; return SAMPLE_AUDIT },
+    },
+    '../presentation/sectionGrouping': { reportSections: () => [], normalizeSectionRows: (_key, rows) => rows },
+    '../presentation/systemOverview': { isLifecycleCardData: () => false },
+    '../reportFormatting': { asRecord: x => x ?? {}, asRows: x => Array.isArray(x) ? x : [] },
+    '../types': {},
+  })
+  const data = { vendor: 'fortigate', source_digest: 'digest', source_evidence: { vendor: 'fortigate', source_text: '' }, sections: {}, summary: {} }
+  const render = (section = 'Overview', tab = 'summary') => {
+    harness.resetCursor()
+    return useReportSections(data, section, tab)
+  }
+  assert.equal(render('Overview', 'packet_trace').overviewLoading, false)
+  harness.flushEffects()
+  assert.equal(overviewCalls, 0)
+  assert.equal(render().overviewLoading, true)
+  harness.flushEffects()
+  await Promise.resolve()
+  let result = render()
+  assert.deepEqual(result.overviewData, assessment)
+  assert.equal(result.overviewLoading, false)
+  assert.equal(overviewCalls, 1)
+  assert.equal(auditCalls, 0)
+  harness.flushEffects()
+  render('Security Audit')
+  harness.flushEffects()
+  await Promise.resolve()
+  result = render('Security Audit')
+  assert.equal(auditCalls, 1)
+  assert.deepEqual(result.auditData, SAMPLE_AUDIT)
+  render()
+  harness.flushEffects()
+  assert.equal(overviewCalls, 1)
+})

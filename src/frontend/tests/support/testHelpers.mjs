@@ -279,12 +279,14 @@ export function createSourceReportMocks(hooks, overrides = {}) {
       getEvidenceIdentity,
       fetchObjectAnalysis: async () => ({ results: [] }),
       fetchSecurityAudit: async () => null,
+      fetchOverviewAssessment: async () => ({ exposure: [], posture: { internet: 'Unknown', internet_sub: '', disk: 'Unknown', disk_sub: '' } }),
       ...overrides['../source/sourceApi'],
     },
     '../../source/sourceApi': {
       getEvidenceIdentity,
       fetchObjectAnalysis: async () => ({ results: [] }),
       fetchSecurityAudit: async () => null,
+      fetchOverviewAssessment: async () => ({ exposure: [], posture: { internet: 'Unknown', internet_sub: '', disk: 'Unknown', disk_sub: '' } }),
       ...overrides['../source/sourceApi'],
     },
   }
