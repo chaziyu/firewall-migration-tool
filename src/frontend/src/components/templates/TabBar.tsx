@@ -11,6 +11,7 @@ export type TabBarItem = {
   domId?: string
   ariaControls?: string
   empty?: boolean
+  icon?: 'table' | 'diagram' | 'list'
 }
 
 export type TabBarProps = {
@@ -22,6 +23,7 @@ export type TabBarProps = {
   compact?: boolean
   selectionMode?: 'tab' | 'filter'
   className?: string
+  variant?: 'segmented'
 }
 
 export function TabBar({
@@ -33,9 +35,24 @@ export function TabBar({
   compact = false,
   selectionMode = 'tab',
   className = '',
+  variant,
 }: TabBarProps) {
   const rootClass = [styles.tabBar, compact ? styles.compact : '', className].filter(Boolean).join(' ')
   const isFilter = selectionMode === 'filter'
+
+  if (variant === 'segmented') return (
+    <div role="group" aria-label={ariaLabel} className={[styles.segmented, className].filter(Boolean).join(' ')}>
+      {tabs.map(tab => {
+        const selected = activeIds ? activeIds.includes(tab.id) : tab.id === activeId
+        return <button key={tab.id} type="button" aria-pressed={selected} disabled={tab.disabled}
+          className={styles.segment} onClick={() => onChange(tab.id)}>
+          {tab.icon && <ViewIcon kind={tab.icon} />}
+          <span>{tab.label}</span>
+          <svg aria-hidden="true" className={styles.segmentCheck} viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.8"><path d="m3 8 3 3 7-7" /></svg>
+        </button>
+      })}
+    </div>
+  )
 
   return (
     <ScrollableStrip
@@ -81,4 +98,12 @@ export function TabBar({
       })}
     </ScrollableStrip>
   )
+}
+
+function ViewIcon({ kind }: { kind: 'table' | 'diagram' | 'list' }) {
+  return <svg aria-hidden="true" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
+    {kind === 'table' ? <><rect x="3" y="4" width="14" height="12" rx="1.5" /><path d="M3 8h14M3 12h14M9 8v8" /></>
+      : kind === 'diagram' ? <><rect x="7" y="2" width="6" height="5" rx="1" /><rect x="2" y="13" width="6" height="5" rx="1" /><rect x="12" y="13" width="6" height="5" rx="1" /><path d="M10 7v3H5v3m5-3h5v3" /></>
+      : <><path d="M7 5h10M7 10h10M7 15h10" /><path d="M3 5h1M3 10h1M3 15h1" /></>}
+  </svg>
 }
