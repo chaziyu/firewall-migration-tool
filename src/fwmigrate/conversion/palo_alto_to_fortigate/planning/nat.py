@@ -5,7 +5,7 @@ import re
 
 from ..models import digest
 from .context import unsupported_fields
-from .match_overlap import OverlapResult, nat_affects_policy, nat_rules_overlap
+from .match_overlap import OverlapResult, nat_affects_policy, nat_rules_overlap, resolve_address_set
 from .source_scope import identity, in_scope
 
 
@@ -445,6 +445,15 @@ def _mapped_host_in_egress_zone(ctx, policy_rule, dnat_rule, mapped_ip: str) -> 
         return False
 
 
+def _same_single_host(ctx, left, right):
+    """Accept aliases only if both resolve to the same explicit IPv4 host."""
+    a, b = resolve_address_set(ctx, left), resolve_address_set(ctx, right)
+    if a is None or b is None:
+        return False
+    return (len(set(a)) == len(set(b)) == 1 and a[0].prefixlen == b[0].prefixlen == 32
+            and a[0] == b[0])
+
+
 def link_nat_and_policies(ctx, nat_items, policies):
     """Attach overlap-scoped NAT dependencies and rewrite exclusively matched DNAT policies."""
     nat_rules = {identity(r, "nat"): r for r in ctx.source.nat_rules if in_scope(r, ctx.scope) and r.disabled != "yes"}
@@ -481,7 +490,7 @@ def link_nat_and_policies(ctx, nat_items, policies):
             dnat_rule, vip_item, dnat_host = affecting_dnats[0]
             exclusive = (
                 dnat_host is not None
-                and pol_rule.destination == dnat_rule.destination
+                and _same_single_host(ctx, pol_rule.destination, dnat_rule.destination)
                 and pol_rule.from_zones == dnat_rule.from_zones
                 and pol_rule.negate_destination == "no"
                 and pol_rule.negate_source == "no"
@@ -490,8 +499,16 @@ def link_nat_and_policies(ctx, nat_items, policies):
             )
             if exclusive:
                 mapped_ip = dict(vip_item.settings).get("mappedip", ("",))[0] if vip_item else ""
-                if mapped_ip and not _mapped_host_in_egress_zone(ctx, pol_rule, dnat_rule, mapped_ip):
+                if not mapped_ip or not _mapped_host_in_egress_zone(ctx, pol_rule, dnat_rule, mapped_ip):
                     reasons.append("Mapped host must have one verified connected post-NAT zone, separate from ingress.")
+                # Another VIP into the same mapped host could also match match-vip-only.
+                # Do not treat that target predicate as unique without explicit proof.
+                if any(other.key != vip_item.key and other.section == "firewall vip"
+                       and dict(other.settings).get("mappedip") == (mapped_ip,)
+                       for other in nat_items) if vip_item else True:
+                    reasons.append("Multiple VIPs share the mapped host; exclusive post-NAT matching is unverified.")
+                if vip_item and dict(vip_item.settings).get("portforward") == ("enable",) and dict(vip_item.settings).get("extport") != dict(vip_item.settings).get("mappedport"):
+                    reasons.append("Translated destination port policy matching requires explicit post-NAT service reconciliation.")
                 settings["dstaddr"] = (dnat_host.target_name,)
                 settings["match-vip-only"] = ("enable",)
             else:

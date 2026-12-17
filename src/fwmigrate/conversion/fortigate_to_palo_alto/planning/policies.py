@@ -13,6 +13,7 @@ from fwmigrate.vendors.fortigate.fortios.predefined_services import (
 from fwmigrate.vendors.fortigate.transform.effective_values import effective_value
 from .addresses import address_references, explicit_all_vdoms, vip_group_addresses
 from .vips import vip_port_translation, vip_service_name
+from .snat_precedence import SourceAddressProof
 from ..target.name_validation import object_description_issue
 
 
@@ -54,6 +55,7 @@ def snat_precedence_warnings(source, options, derived=None):
     """Keep earlier non-SNAT policy matches out of later PAN-OS SNAT rules."""
     earlier = {}
     result = {}
+    source_proof = SourceAddressProof(source)
     zone_names = {(item.vdom or 'root', item.name) for item in getattr(source, 'zones', ())}
     for policy in getattr(source, 'policies', ()):
         action = getattr(policy, 'action', None)
@@ -70,10 +72,13 @@ def snat_precedence_warnings(source, options, derived=None):
         if getattr(policy, 'nat', None) != 'enable':
             earlier.setdefault(vdom, []).append((policy, zones))
             continue
-        # shortcut: separation is proven only by complete mapped zones; add address/service partitioning after packet matching is verified.
+        # A different zone or exactly disjoint static IPv4 source domains is sufficient.
+        # Other dimensions remain conservative, especially VIP destination lookup.
         for predecessor, previous in earlier.get(vdom, ()):
             if any(left and right and 'any' not in (*left, *right) and set(left).isdisjoint(right)
                    for left, right in zip(zones, previous)):
+                continue
+            if source_proof.disjoint(predecessor, policy):
                 continue
             result[(vdom, policy.policy_id)] = (
                 f'Preceding active policy {vdom} / {predecessor.name or predecessor.policy_id} '
