@@ -1191,6 +1191,15 @@ button.topology-secondary-cell:hover {
     flex: 1 1 0;
     min-height: 0;
     max-height: none;
+    /* Both virtualized and ordinary tables own their vertical scroll. */
+    overscroll-behavior-y: contain;
+  }
+
+  /* Preserve the viewport layout even when a filter matches no rows.
+     Leave the empty message at the top and the row count at the bottom. */
+  .source-report .report-inventory-fill > .report-empty {
+    flex: 1 1 auto;
+    min-height: 0;
   }
 
   /* Keep the navigation, filters and result count outside the shrinking table. */

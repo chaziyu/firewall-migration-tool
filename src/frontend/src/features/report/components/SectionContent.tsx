@@ -209,7 +209,7 @@ export function SectionContent({
                 vendor={data.vendor} section={activeObjectSection} row={filteredRows[0]} sourceEvidence={data.source_evidence} navigate={onNavigateObject} />}
           </>
         ) : (
-          <div className={`validation-workspace report-inventory${subsectionRows.length > 50 ? ' report-inventory-fill' : ''}${currentSelected ? ' has-details' : ''}${unifiedInterfaces ? ' report-topology-view' : ''}`}>
+          <div className={`validation-workspace report-inventory report-inventory-fill${currentSelected ? ' has-details' : ''}${unifiedInterfaces ? ' report-topology-view' : ''}`}>
             <SourceRowsTable
               rows={filteredRows}
               columns={columns}

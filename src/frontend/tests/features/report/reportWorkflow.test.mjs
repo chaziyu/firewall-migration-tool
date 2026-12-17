@@ -878,3 +878,26 @@ test('FortiGate enables deferred policies fetch while keeping Overview NAT and p
   const policiesView = render('Policies & NAT')
   assert.equal(policiesView.find((node) => node.type?.name === 'SourceRowsTable').props.rows[0].name, 'allow-web')
 })
+
+
+test('ordinary inventory uses the same remaining-height layout regardless of row count', () => {
+  for (const count of [1, 11, 50, 51, 122]) {
+    const harness = createHookHarness()
+    const { SourceReport } = loadSourceReport(harness.hooks)
+    const data = {
+      vendor: 'fortigate',
+      source_evidence: { source_name: 'synthetic.conf' },
+      sections: {
+        addresses: Array.from({ length: count }, (_, i) => ({
+          name: 'host-' + i, address_kind: 'ip_host',
+        })),
+      },
+    }
+    harness.resetCursor()
+    const tree = nodes(SourceReport({ data, activeSection: 'Objects', exportStatus: '' }))
+    const inventory = tree.find(node => node.props?.className?.split(' ').includes('report-inventory'))
+    assert.ok(inventory, 'inventory for ' + count + ' rows')
+    assert.ok(inventory.props.className.split(' ').includes('report-inventory-fill'), 'fixed layout for ' + count + ' rows')
+    assert.equal(tree.find(node => node.type?.name === 'SourceRowsTable').props.rows.length, count)
+  }
+})
