@@ -82,10 +82,19 @@ def evaluate_traffic_scope(config, derived, view, access_rules, nat_rules, in_do
             or any(getattr(layer, "applications_and_url_filtering", None) is True for layer in layers)
             or len(getattr(package, "access_layers", ()) or ()) != len(layers)):
         reasons.append("EFFECTIVE_SINGLE_DROP_LAYER_UNVERIFIED")
-    if multi and (any(getattr(layer, "firewall", None) is not True
+    if multi and (not getattr(getattr(view, "completeness", None), "complete", False)
+                  or any(getattr(layer, "firewall", None) is not True
                       or getattr(layer, "applications_and_url_filtering", None) is not False for layer in layers)
                   or any(row.enabled is not False for row in nat_rules)):
         reasons.append("ORDERED_LAYER_NETWORK_ONLY_NO_NAT_REQUIRED")
+    if multi:
+        declared = tuple(getattr(package, "access_layers", ()) or ())
+        if len(declared) != len(layers) or any(
+                not layer.uid or not _matches(ref, layer) for ref, layer in zip(declared, layers)):
+            reasons.append("ORDERED_LAYER_PACKAGE_ORDER_UNVERIFIED")
+        if any(not layer.uid or sum(cleanup.layer_uid == layer.uid for cleanup in cleanups) != 1
+               for layer in layers):
+            reasons.append("ORDERED_LAYER_CLEANUP_IDENTITY_UNVERIFIED")
     if any(getattr(row, "inline_layer", None) or getattr(row, "parent_rule_uid", None)
            for row in access_rules if row.enabled is not False):
         reasons.append("INLINE_LAYER_REQUIRES_EFFECTIVE_EVALUATION")

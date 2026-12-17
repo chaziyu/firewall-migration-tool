@@ -8,6 +8,7 @@ from dataclasses import dataclass
 from types import SimpleNamespace
 
 from .checkpoint_static_match import resolve_index, special_any
+from .checkpoint_address_sets import StaticAddressSets, StaticAddressError, merge_intervals, subtract_intervals
 
 ALL_PACKAGE_LAYERS = "All package layers"
 MAX_RULES = 512
@@ -31,15 +32,17 @@ class Operand:
     # None means explicitly verified Any, not an absent field.
     keys: frozenset | None
     refs: tuple
+    intervals: tuple | None = None
 
 
 ANY = Operand(None, ("Any",))
 
 
-def resolve_operand(refs, index):
+def resolve_operand(refs, index, static_sets=None):
     if not refs or len(refs) > 128:
         raise LayerProofError("LAYER_MATCH_MISSING_OR_LIMIT")
     resolved = {}
+    intervals = ()
     for ref in refs:
         uid, name = ref_identity(ref)
         if special_any(index, uid, name):
@@ -53,7 +56,14 @@ def resolve_operand(refs, index):
         if uid and name and getattr(item, "source_name", None) != name:
             raise LayerProofError("LAYER_MATCH_REFERENCE_UNRESOLVED")
         resolved[item.key] = ref
-    return Operand(frozenset(resolved), tuple(resolved.values()))
+        if static_sets is not None:
+            try:
+                part = static_sets.resolve(static_sets._reference(ref))
+                static_sets._spend(len(intervals) + len(part))
+                intervals = merge_intervals((*intervals, *part))
+            except StaticAddressError as exc:
+                raise LayerProofError("LAYER_STATIC_IPV4_MATCH_UNVERIFIED") from exc
+    return Operand(frozenset(resolved), tuple(resolved.values()), intervals if static_sets is not None else None)
 
 
 def intersect(left, right):
@@ -65,6 +75,18 @@ def intersect(left, right):
         return left
     if right.keys <= left.keys:
         return right
+    if left.intervals is not None and right.intervals is not None:
+        # Compare exact IPv4 unions; retain an existing operand only if its
+        # domain is contained by the other. Do not generate arbitrary ranges.
+        try:
+            if not any(a <= d and c <= b for a,b in left.intervals for c,d in right.intervals):
+                return None
+            if not subtract_intervals(left.intervals, right.intervals):
+                return left
+            if not subtract_intervals(right.intervals, left.intervals):
+                return right
+        except StaticAddressError as exc:
+            raise LayerProofError("LAYER_PARTIAL_INTERSECTION_REQUIRES_EXACT_SET_PROOF") from exc
     # Distinct names do NOT prove disjoint packet domains. No guessing.
     raise LayerProofError("LAYER_PARTIAL_INTERSECTION_REQUIRES_EXACT_SET_PROOF")
 
@@ -103,6 +125,9 @@ def flatten_ordered_layers(scoped, objects, services):
     """
     if scoped.traffic_blockers or any(row.enabled is not False for row in scoped.nat_rules):
         raise LayerProofError("LAYER_SCOPE_OR_NAT_UNVERIFIED")
+    if not special_any(objects, None, "Any") or not special_any(services, None, "Any"):
+        raise LayerProofError("LAYER_CLEANUP_ANY_AMBIGUOUS")
+    static_sets = StaticAddressSets(scoped)
     layers = scoped.access_layers
     if not 2 <= len(layers) <= 3 or any(not layer.uid for layer in layers):
         raise LayerProofError("LAYER_COUNT_OR_IDENTITY_UNSUPPORTED")
@@ -126,8 +151,9 @@ def flatten_ordered_layers(scoped, objects, services):
         order = [row.rule_number for row in table]
         if not table or any(type(n) is not int or n <= 0 for n in order) or len(set(order)) != len(order):
             raise LayerProofError("LAYER_RULE_ORDER_UNVERIFIED")
-        compiled.append(tuple((row, tuple(resolve_operand(getattr(row, field), index)
-            for field, index in (("source", objects), ("destination", objects), ("service", services))))
+        compiled.append(tuple((row, tuple(resolve_operand(getattr(row, field), index, sets)
+            for field, index, sets in (("source", objects, static_sets), ("destination", objects, static_sets),
+                                      ("service", services, None))))
             for row in sorted(table, key=lambda row: row.rule_number)))
     result = []
     work = 0
@@ -147,7 +173,20 @@ def flatten_ordered_layers(scoped, objects, services):
             work += 1
             if work > MAX_WORK:
                 raise LayerProofError("LAYER_EXPANSION_WORK_LIMIT")
-            narrowed = tuple(intersect(a, b) for a, b in zip(prefix, match))
+            # Check inexpensive/disjoint predicates first; charge worst-case
+            # interval comparisons so large groups cannot exhaust the planner.
+            narrowed = []
+            for a, b in zip(prefix, match):
+                work += max(1, len(a.intervals or ()) * len(b.intervals or ()))
+                if work > MAX_WORK:
+                    raise LayerProofError("LAYER_EXPANSION_WORK_LIMIT")
+                part = intersect(a, b)
+                if part is None:
+                    break
+                narrowed.append(part)
+            if len(narrowed) != 3:
+                continue
+            narrowed = tuple(narrowed)
             trail = (*provenance, row.uid)
             if _action(row) == "drop":
                 emit(narrowed, "Drop", trail)

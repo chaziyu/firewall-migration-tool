@@ -19,6 +19,7 @@ def build_coverage(plan, source_inventory=(), *, approved_items=None):
     return {
         "source_records": len(source_inventory) if source_inventory else len(plan.items),
         "plan_items": len(plan.items),
+        "generated_ordered_layer_branches": sum(row.source_kind == "CPOrderedLayerBranch" for row in plan.items),
         "generated_exclusion_members": sum(row.source_kind == "CPGroupWithExclusionMember" for row in plan.items),
         **{k: counts[k] for k in ("planned_records", "manual_records", "unapproved_records")},
     }

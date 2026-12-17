@@ -15,7 +15,8 @@ def scenario():
              row("d","l2",2,["Any"],["Any"],["Any"],"Accept")]
     def index(*names):
         return N(by_uid={}, by_name={name:N(key=name,source_name=name,blockers=()) for name in names}, ambiguous_names=set())
-    return N(access_layers=layers, access_rules=rules, nat_rules=(), traffic_blockers=()), index("client","server"), index("https")
+    hosts = [N(uid="client",name="client",ipv4_address="10.0.0.1"), N(uid="server",name="server",ipv4_address="10.0.0.2")]
+    return N(access_layers=layers, access_rules=rules, nat_rules=(), traffic_blockers=(), hosts=hosts), index("client","server"), index("https")
 
 
 def test_flatten_retains_first_match_and_cleanup():
@@ -42,9 +43,16 @@ def test_flatten_retains_first_match_and_cleanup():
 def test_unsupported_intersection_logging_and_nat():
     scoped, objects, services = scenario()
     scoped.access_rules[2].source = ["server"]
+    # Distinct static hosts are disjoint and therefore safely skipped.
+    assert flatten_ordered_layers(scoped, objects, services)
+    scoped.access_rules[0].service = ["https"]
+    scoped.access_rules[2].source = ["Any"]
+    scoped.access_rules[2].service = ["ssh"]
+    services.by_name["ssh"] = N(key="ssh", source_name="ssh", blockers=())
     with pytest.raises(LayerProofError, match="INTERSECTION"):
         flatten_ordered_layers(scoped, objects, services)
-    scoped.access_rules[2].source = ["Any"]
+    scoped.access_rules[0].service = ["Any"]
+    scoped.access_rules[2].service = ["https"]
     scoped.access_rules[0].track = "Log"
     with pytest.raises(LayerProofError, match="SEMANTICS"):
         flatten_ordered_layers(scoped, objects, services)
@@ -62,3 +70,14 @@ def test_atomic_layer_approval(pair):
     with pytest.raises(ValueError, match="atomic"):
         dep.require_atomic_layer_selection(plan, {"a"})
     dep.require_atomic_layer_selection(plan, {"a","b"})
+
+
+def test_static_containment_and_cleanup_any_collision():
+    scoped, objects, services = scenario()
+    scoped.networks = [N(uid="net",name="net",subnet4="10.0.0.0",mask_length4=24)]
+    objects.by_name["net"] = N(key="net",source_name="net",blockers=())
+    scoped.access_rules[2].source = ["net"]
+    assert any(row.source == ["client"] and row.action == "Drop" for row in flatten_ordered_layers(scoped, objects, services))
+    objects.by_name["any"] = N(key="custom",source_name="Any",blockers=())
+    with pytest.raises(LayerProofError, match="CLEANUP_ANY"):
+        flatten_ordered_layers(scoped, objects, services)
