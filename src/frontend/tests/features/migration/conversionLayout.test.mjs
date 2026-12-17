@@ -15,8 +15,8 @@ test('compact summary hides category breakdown by default', async () => {
   const { ScopeSummary } = await vite.load('/src/features/migration/components/ScopeSummary.tsx')
   const html = renderToStaticMarkup(createElement(ScopeSummary, { prepared, compact: true, showBreakdown: true, onToggleBreakdown() {} }))
   assert.ok(html.includes('Conversion summary'))
-  assert.ok(html.includes('Ready in plan'))
-  assert.ok(html.includes('Manual / unsupported'))
+  assert.ok(html.includes('Ready'))
+  assert.ok(html.includes('Manual') && html.includes('Reference only'))
   assert.ok(!html.includes('<table'))
   assert.ok(!html.includes('Addresses'))
 })
@@ -45,7 +45,7 @@ test('result config view keeps exact preview and secondary exports accessible', 
     resultSearch: '', resultCategory: '', onSwitchResultTab() {}, onSelectSectionCategory() {}, onResultSearchChange() {}, onResultCategoryChange() {},
     onDownload() {}, onDownloadHtmlReport() {}, onDownloadReviewPackage() {}, onDownloadManualTasks() {}, onEditMappings() {}, onCopyPreview() {},
   }))
-  for (const value of ['Generated config', 'More exports', 'Download SET', 'HTML report', 'Review package', 'Manual tasks', 'Find next', result.commandPreview]) assert.ok(html.includes(value), value)
+  for (const value of ['Generated config', 'More exports', 'Download SET', 'HTML report', 'Review package', 'Review records', 'Find next', result.commandPreview]) assert.ok(html.includes(value), value)
   assert.ok(!html.includes('Conversion metrics'))
 })
 
@@ -55,12 +55,13 @@ test('planned review shares table and toolbar, keeps scope selection separate', 
   const items = [
     { sourceName: 'ready-address', targetName: 'target', category: 'Addresses', family: 'address', disposition: 'CREATE', detail: '' },
     { sourceName: 'blocked-address', targetName: 'target', category: 'Addresses', family: 'address', disposition: 'NEEDS_INPUT', detail: 'Review target', attributes: { dependencies: ['interface-a'] } },
+    { sourceName: 'source-hardware', targetName: '—', category: 'System', family: 'source_section', disposition: 'UNSUPPORTED', reviewClassification: 'Reference only', detail: 'Platform-specific hardware' },
   ]
   const props = { items, reviewCurrent: true, selectiveAvailable: true, onSelectCategories() {} }
   const review = renderToStaticMarkup(createElement(MigrationPlanReview, { ...props, section: 'items' }))
   assert.ok(review.includes('data-shared-table="true"'))
-  assert.ok(review.includes('blocked-address') && !review.includes('ready-address'))
-  assert.ok(review.includes('Needs attention') && review.includes('All categories'))
+  assert.ok(review.includes('blocked-address') && !review.includes('ready-address') && !review.includes('source-hardware'))
+  assert.ok(review.includes('Action required') && review.includes('All categories'))
   assert.ok(!review.includes('Settings / dependencies') && !review.includes('Previous'))
   const scope = renderToStaticMarkup(createElement(MigrationPlanReview, { ...props, section: 'scope', selectedCategories: [] }))
   assert.ok(scope.includes('Conversion scope') && scope.includes('Select categories') && scope.includes('Addresses (1)'))

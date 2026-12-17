@@ -22,12 +22,16 @@ export type ResultSectionTable = {
 
 const SECTION_ORDER = [
   'Interfaces & Zones',
-  'Addresses & Groups',
-  'Services & Groups',
-  'Security Policies',
-  'NAT Rules',
+  'Objects',
+  'Services',
+  'Policies',
+  'NAT',
   'Routing',
-  'VPN & Schedules',
+  'VPN',
+  'Schedules',
+  'Security Profiles',
+  'Authentication',
+  'System',
 ]
 
 const IGNORED_SUMMARY_KEYS = new Set([
@@ -259,7 +263,7 @@ function sectionSchema(category: string): {
       mapRow: buildInterfacesRow,
     }
   }
-  if (category === 'Addresses & Groups') {
+  if (category === 'Objects') {
     return {
       columns: [
         { key: 'target', label: 'Target Name', mono: true },
@@ -271,7 +275,7 @@ function sectionSchema(category: string): {
       mapRow: buildAddressesRow,
     }
   }
-  if (category === 'Services & Groups') {
+  if (category === 'Services') {
     return {
       columns: [
         { key: 'target', label: 'Target Name', mono: true },
@@ -283,7 +287,7 @@ function sectionSchema(category: string): {
       mapRow: buildServicesRow,
     }
   }
-  if (category === 'Security Policies') {
+  if (category === 'Policies') {
     return {
       columns: [
         { key: 'rule', label: 'Rule Name', mono: true },
@@ -298,7 +302,7 @@ function sectionSchema(category: string): {
       mapRow: buildSecurityPolicyRow,
     }
   }
-  if (category === 'NAT Rules') {
+  if (category === 'NAT') {
     return {
       columns: [
         { key: 'rule', label: 'Rule Name', mono: true },

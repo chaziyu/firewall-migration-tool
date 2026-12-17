@@ -654,3 +654,35 @@ def test_aes192_profile_validation_and_vpn_review_never_emit_credentials():
     rendered = PANSetRenderer().render(PANMigrationPlan(ike_gateways=gateways, ipsec_tunnels=tunnels))
     assert not rendered.commands
     assert rendered.report["items"][0]["configuration"]["credential_present"] is True
+
+
+def test_review_inventory_annotations_do_not_infer_unused_or_change_renderability():
+    from types import SimpleNamespace
+    from fwmigrate.conversion.fortigate_review_coverage import (
+        inventory_review_annotation, known_consumers, source_review_annotation,
+        explicitly_disabled_ssl_vpn_scopes,
+    )
+    source = SimpleNamespace(
+        policies=[SimpleNamespace(vdom="root", policy_id=7, srcaddr=["domain"], dstaddr=["vip"],
+                                  waf_profile="default", groups=["staff"])],
+        ssl_vpn_portals=[SimpleNamespace(vdom="root", name="portal", host_check="custom",
+                                        host_check_policy=["software"], split_tunneling_routing_address=[])],
+        ssl_vpn_settings=[SimpleNamespace(vdom="root", status="disable", explicit_fields={"status"}, raw_extra={})],
+    )
+    refs = known_consumers(source)
+    assert source_review_annotation("wildcard_fqdn", "root", "domain", refs)["review_usage"] == "REFERENCED"
+    unknown = source_review_annotation("wildcard_fqdn", "root", "other", refs)
+    assert unknown["review_usage"] == "UNKNOWN"
+    assert unknown.get("review_classification") != "REFERENCE_ONLY"
+    assert source_review_annotation("ssl_vpn_host_check_software", "root", "software", refs)["review_usage"] == "REFERENCED"
+    assert source_review_annotation("service_category", "root", "Email", refs)["review_classification"] == "REFERENCE_ONLY"
+    assert inventory_review_annotation("system np6xlite")["review_classification"] == "REFERENCE_ONLY"
+    assert not inventory_review_annotation("system email-server")
+    assert inventory_review_annotation("waf profile constraint line-length", ["default"])["review_group"]["name"] == "default"
+    assert not explicitly_disabled_ssl_vpn_scopes(source, None)
+    native = [SimpleNamespace(vdom="root", source_path="vpn ssl settings")]
+    disabled = explicitly_disabled_ssl_vpn_scopes(source, native)
+    assert disabled == {"root"}
+    assert source_review_annotation("ssl_vpn_host_check_software", "root", "software", refs,
+                                    disabled_ssl_vpn_scopes=disabled)["review_classification"] == "REFERENCE_ONLY"
+    assert not explicitly_disabled_ssl_vpn_scopes(source, native + native)

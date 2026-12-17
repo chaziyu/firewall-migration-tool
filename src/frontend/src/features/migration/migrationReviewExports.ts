@@ -1,3 +1,4 @@
+import { reviewClassification } from './adapters/normalization'
 import type { UnifiedResultItem } from './adapters/contracts'
 
 function csvCell(value: unknown): string {
@@ -17,10 +18,10 @@ function manualAction(detail: string): string {
 }
 
 export function buildManualTasksCsv(items: UnifiedResultItem[]): string {
-  const rows = [['Category', 'Source', 'Scope', 'Target', 'Disposition', 'Reasons', 'Dependencies', 'Suggested next action']]
+  const rows = [['Category', 'Source', 'Scope', 'Target', 'Status', 'Technical disposition', 'Reasons', 'Dependencies', 'Suggested next action', 'Technical evidence']]
   for (const item of items) {
-    rows.push([item.category, item.sourceName, item.scope ?? '', item.targetName, item.disposition, item.detail,
-      Array.isArray(item.attributes?.dependencies) ? item.attributes.dependencies.join('; ') : '', manualAction(item.detail)])
+    rows.push([item.category, item.sourceName, item.scope ?? '', item.targetName, reviewClassification(item), item.disposition, item.detail,
+      Array.isArray(item.attributes?.dependencies) ? item.attributes.dependencies.join('; ') : '', reviewClassification(item) === 'Reference only' ? 'Retain source evidence; review optional target customization if applicable.' : manualAction(item.detail), JSON.stringify(item.attributes ?? {})])
   }
   return '\uFEFF' + rows.map((row) => row.map(csvCell).join(',')).join('\r\n') + '\r\n'
 }

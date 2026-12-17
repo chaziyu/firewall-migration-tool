@@ -2,6 +2,7 @@ import { postMigrationJson } from '../../../api/client'
 import type { MigrationAdapter, UnifiedMatchField } from '../adapters/contracts'
 import {
   detectFieldRole,
+  coverageReviewRows,
   isMappingField,
   matchesSelectedCategory,
   resolveSimpleStatus,
@@ -96,7 +97,7 @@ export const fortigateToPaloAltoAdapter: MigrationAdapter = {
         configByItemKey.set(row.item_key, row.configuration)
       }
     }
-    const summary = summarizePlanItems((artifact.report.items ?? []) as Parameters<typeof summarizePlanItems>[0], configByItemKey)
+    const summary = summarizePlanItems([...((artifact.report.items ?? []) as Parameters<typeof summarizePlanItems>[0]), ...coverageReviewRows(artifact.report.coverage as { unplanned?: Parameters<typeof summarizePlanItems>[0] } | undefined)], configByItemKey)
     const status = resolveSimpleStatus(artifact.plan_status, summary.convertedTotal, summary.excludedCount)
     const partialSuffix = status === 'PARTIAL' ? '_PARTIAL' : ''
     return {

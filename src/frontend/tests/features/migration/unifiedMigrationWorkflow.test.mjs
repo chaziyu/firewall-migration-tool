@@ -179,12 +179,12 @@ test('fortigate_to_palo_alto minimizes user matching and auto-converts when all 
   assert.equal(prepared.manualCount, 1)
   assert.equal(prepared.scopeFamilies.length, 3)
   assert.deepEqual(
-    prepared.scopeFamilies.find((f) => f.label === 'Addresses & Groups'),
-    { family: 'Addresses & Groups', label: 'Addresses & Groups', ready: 1, needsMapping: 0, manual: 0, total: 1 },
+    prepared.scopeFamilies.find((f) => f.label === 'Objects'),
+    { family: 'Objects', label: 'Objects', ready: 1, needsMapping: 0, manual: 0, total: 1 },
   )
   assert.deepEqual(
-    prepared.scopeFamilies.find((f) => f.label === 'VPN & Schedules'),
-    { family: 'VPN & Schedules', label: 'VPN & Schedules', ready: 0, needsMapping: 0, manual: 1, total: 1 },
+    prepared.scopeFamilies.find((f) => f.label === 'VPN'),
+    { family: 'VPN', label: 'VPN', ready: 0, needsMapping: 0, manual: 1, total: 1 },
   )
 
   const result = await adapter.executeUnifiedConversion('fortigate_to_palo_alto', { source_text: 'config' }, prepared, {})
@@ -194,7 +194,7 @@ test('fortigate_to_palo_alto minimizes user matching and auto-converts when all 
   assert.equal(result.convertedItems.length, 2)
   assert.equal(result.convertedItems[0].sourceName, 'net1')
   assert.equal(result.convertedItems[0].targetName, 'net1_pan')
-  assert.equal(result.convertedItems[0].category, 'Addresses & Groups')
+  assert.equal(result.convertedItems[0].category, 'Objects')
   assert.equal(result.convertedItems[0].disposition, 'CREATE')
   assert.equal(result.convertedItems[0].detail, 'Scope: vsys1')
   assert.equal(result.convertedItems[0].attributes.value, '10.0.0.0/24')
@@ -415,10 +415,10 @@ test('buildMigrationHtmlReport renders self-contained comparison HTML and escape
       targetLabel: 'Palo Alto PAN-OS',
       status: 'PARTIAL',
       statusLabel: 'Partial candidate — review exclusions',
-      convertedFamilies: [{ family: 'Addresses & Groups', label: 'Addresses & Groups', count: 1 }],
+      convertedFamilies: [{ family: 'Objects', label: 'Objects', count: 1 }],
       convertedItems: [
         {
-          category: 'Addresses & Groups',
+          category: 'Objects',
           family: 'address',
           sourceName: 'net_<script>1',
           targetName: 'net_pan_1',
@@ -428,7 +428,7 @@ test('buildMigrationHtmlReport renders self-contained comparison HTML and escape
           attributes: { address_type: 'ip-netmask', value: '10.0.0.1/32', target_vsys: 'vsys1' },
         },
         {
-          category: 'Security Policies',
+          category: 'Policies',
           family: 'security_rule',
           sourceName: 'allow1',
           targetName: 'allow1',
@@ -440,10 +440,10 @@ test('buildMigrationHtmlReport renders self-contained comparison HTML and escape
       ],
       convertedTotal: 2,
       excludedCount: 1,
-      excludedReasons: [{ label: 'VPN & Schedules', count: 1, reason: 'SSL-VPN requires manual IPSec setup' }],
+      excludedReasons: [{ label: 'VPN', count: 1, reason: 'SSL-VPN requires manual IPSec setup' }],
       excludedItems: [
         {
-          category: 'VPN & Schedules',
+          category: 'VPN',
           family: 'vpn',
           sourceName: 'sslvpn',
           targetName: '—',
@@ -495,7 +495,7 @@ test('buildConvertedSectionTables formats firewall sections and omits empty cate
   const tableMod = loadModuleGraph('src/features/migration/migrationResultTables.ts')
   const sections = tableMod.buildConvertedSectionTables([
     {
-      category: 'Security Policies',
+      category: 'Policies',
       family: 'security_rule',
       sourceName: '10',
       targetName: 'Allow_Web',
@@ -526,7 +526,7 @@ test('buildConvertedSectionTables formats firewall sections and omits empty cate
       },
     },
     {
-      category: 'Addresses & Groups',
+      category: 'Objects',
       family: 'address',
       sourceName: 'LAN_Net',
       targetName: 'LAN_Net',
@@ -535,7 +535,7 @@ test('buildConvertedSectionTables formats firewall sections and omits empty cate
       attributes: { address_type: 'ip-netmask', value: '192.168.1.0/24', target_vsys: 'vsys1' },
     },
     {
-      category: 'Services & Groups',
+      category: 'Services',
       family: 'service',
       sourceName: 'HTTPS',
       targetName: 'HTTPS',
@@ -544,7 +544,7 @@ test('buildConvertedSectionTables formats firewall sections and omits empty cate
       attributes: { protocol: 'tcp', destination_port: '443', target_vsys: 'vsys1' },
     },
     {
-      category: 'NAT Rules',
+      category: 'NAT',
       family: 'nat_rule',
       sourceName: 'nat_out',
       targetName: 'Outbound_NAT',
@@ -577,7 +577,7 @@ test('buildConvertedSectionTables formats firewall sections and omits empty cate
 
   assert.deepEqual(
     sections.map((s) => s.category),
-    ['Interfaces & Zones', 'Addresses & Groups', 'Services & Groups', 'Security Policies', 'NAT Rules', 'Routing'],
+    ['Interfaces & Zones', 'Objects', 'Services', 'Policies', 'NAT', 'Routing'],
   )
 
   const ifSec = sections[0]
@@ -1145,9 +1145,9 @@ test('selective scope expands dependencies and entire approval groups without ac
     { key:'n', family:'nat', dependencies:['a'], render_disposition:'CREATE', approval_group:'traffic' },
     { key:'s', family:'service', dependencies:[], render_disposition:'CREATE' },
   ]
-  assert.deepEqual(expandGenericDispositionSelection(rows, ['Security Policies']), ['a','p','n'])
+  assert.deepEqual(expandGenericDispositionSelection(rows, ['Policies']), ['a','p','n'])
   assert.deepEqual(expandGenericDispositionSelection(rows.map(row => row.key === 'n' ? {...row, blockers:['unproven']} : row)), ['a','s'])
-  assert.throws(() => expandGenericDispositionSelection(rows.map(row => row.key === 'n' ? {...row, blockers:['unproven']} : row), ['Security Policies']))
+  assert.throws(() => expandGenericDispositionSelection(rows.map(row => row.key === 'n' ? {...row, blockers:['unproven']} : row), ['Policies']))
 })
 
 test('mapping proposals are pair-bound, allowlisted and cannot import approvals or unknown keys', () => {
@@ -1190,4 +1190,37 @@ test('PAN conversion results surface concrete render blockers and skip disabled 
   assert.equal(summary.convertedTotal, 1)
   assert.match(summary.excludedItems[0].detail, /Blocked prerequisite: address A/)
   assert.equal(summary.excludedItems[1].disposition, 'SKIP')
+})
+
+
+test('review classification separates source evidence without changing approval', () => {
+  const { summarizePlanItems, groupReviewItems, reviewSummary, coverageReviewRows, friendlyFamilyLabel, expandGenericDispositionSelection } = loadModuleGraph('src/features/migration/adapters/normalization.ts')
+  const rows = [
+    { key:'a', family:'address', render_disposition:'CREATE', source_name:'server', dependencies:[] },
+    { key:'b', family:'interface', status:'NEEDS_INPUT', source_name:'wan', dependencies:[] },
+    { key:'c', family:'ssl_vpn_host_check_software', status:'UNSUPPORTED', source_name:'endpoint', review_usage:'UNKNOWN', dependencies:[] },
+    { key:'d', family:'source_sections', status:'UNSUPPORTED', source_name:'hardware', review_classification:'REFERENCE_ONLY', review_reason:'Platform-specific', dependencies:[] },
+    { key:'e', family:'source_sections', status:'UNSUPPORTED', source_name:'constraint1', review_group:{family:'waf_profile',name:'default'}, source_vdom:'root', dependencies:[] },
+    { key:'f', family:'source_sections', status:'UNSUPPORTED', source_name:'constraint2', review_group:{family:'waf_profile',name:'default'}, source_vdom:'root', dependencies:[] },
+  ]
+  const result = summarizePlanItems(rows)
+  const review = [...result.convertedItems, ...result.excludedItems]
+  assert.equal(review[0].reviewClassification, 'Ready')
+  assert.equal(review[1].reviewClassification, 'Needs input')
+  assert.equal(review[2].reviewClassification, 'Manual')
+  assert.equal(review[3].reviewClassification, 'Reference only')
+  assert.equal(review[2].category, 'Authentication')
+  assert.equal(friendlyFamilyLabel('wildcard_fqdns'), 'Objects')
+  assert.equal(friendlyFamilyLabel('vip_groups'), 'NAT')
+  const grouped = groupReviewItems(review)
+  assert.equal(grouped.length, 5)
+  assert.equal(grouped.at(-1).attributes.records.length, 2)
+  assert.equal(reviewSummary(grouped).reduce((n, row) => n + row.total, 0), 6)
+  assert.deepEqual(expandGenericDispositionSelection(rows.map(row => ({...row, render_disposition: row.render_disposition || 'BLOCK'})), ['Objects']), ['a'])
+  const inventory = coverageReviewRows({records: [
+    {source_path:'system np6xlite', source_name:'np6xlite_0', plan_item_keys:[], review_classification:'REFERENCE_ONLY'},
+    {source_path:'firewall address', source_name:'server', plan_item_keys:['a']},
+  ]})
+  assert.equal(inventory.length, 1)
+  assert.equal(summarizePlanItems(inventory).excludedItems[0].reviewClassification, 'Reference only')
 })

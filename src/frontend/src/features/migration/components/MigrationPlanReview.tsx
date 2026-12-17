@@ -4,18 +4,17 @@ import { Badge } from '../../../components/common/Badge'
 import { FilterToolbar } from '../../../components/templates/FilterToolbar'
 import { useInspectorDialog } from '../../../components/common/useInspectorDialog'
 import drawerStyles from '../../../components/common/InspectorDrawer.module.css'
+import { groupReviewItems, reviewClassification } from '../adapters/normalization'
 import type { UnifiedResultItem } from '../adapters/contracts'
 import styles from '../UnifiedMigrationWorkflow.module.css'
 
-const READY = new Set(['CREATE', 'CONFIGURE', 'REUSE', 'READY'])
-const label = (value: string) => value.toLowerCase().replaceAll('_', ' ').replace(/^./, char => char.toUpperCase())
-type PlanFilter = 'attention' | 'all' | 'ready'
+type PlanFilter = 'attention' | 'all' | 'ready' | 'reference'
 
 const columns: DataTableColumn<UnifiedResultItem>[] = [
   { key: 'sourceName', label: 'Source', widthPx: 260, mono: true, cellText: item => item.sourceName + (item.scope ? ' (' + item.scope + ')' : '') },
   { key: 'targetName', label: 'Target', widthPx: 200, mono: true },
   { key: 'category', label: 'Category', widthPx: 150 },
-  { key: 'disposition', label: 'Status', widthPx: 125, cellText: item => label(item.disposition), renderCell: (item, _, text) => <Badge variant={READY.has(item.disposition) ? 'info' : 'warn'}>{text}</Badge> },
+  { key: 'disposition', label: 'Status', widthPx: 125, cellText: reviewClassification, renderCell: (item, _, text) => <Badge variant={reviewClassification(item) === 'Ready' ? 'allow' : reviewClassification(item) === 'Reference only' ? 'muted' : reviewClassification(item) === 'Needs input' ? 'warn' : 'deny'}>{text}</Badge> },
   { key: 'detail', label: 'Reason', widthKind: 'content', cellText: item => item.detail || '—' },
 ]
 
@@ -33,7 +32,8 @@ function PlanItemDetails({ item, onClose }: { item: UnifiedResultItem; onClose: 
         <h4>Conversion decision</h4>
         <dl className="finding-details">
           <div className="fw-kv-row"><dt>Target</dt><dd>{item.targetName || '—'}</dd></div>
-          <div className="fw-kv-row"><dt>Status</dt><dd>{item.disposition}</dd></div>
+          <div className="fw-kv-row"><dt>Status</dt><dd>{reviewClassification(item)}</dd></div>
+          <div className="fw-kv-row"><dt>Technical disposition</dt><dd>{item.disposition}</dd></div>
           <div className="fw-kv-row"><dt>Reason</dt><dd>{item.detail || '—'}</dd></div>
         </dl>
       </section>
@@ -51,9 +51,12 @@ export function MigrationPlanReview({ section, items, reviewCurrent, selectiveAv
   const categories = useMemo(() => [...new Set(items.map(item => item.category))].sort(), [items])
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase()
-    return items.filter(item => (filter === 'all' || (filter === 'ready' ? READY.has(item.disposition) : !READY.has(item.disposition)))
-      && (!category || item.category === category)
-      && (!q || [item.category, item.sourceName, item.targetName, item.scope, item.disposition, label(item.disposition), item.detail].some(v => v?.toLowerCase().includes(q))))
+    return groupReviewItems(items.filter(item => {
+      const status = reviewClassification(item)
+      return (filter === 'all' || (filter === 'ready' ? status === 'Ready' : filter === 'reference' ? status === 'Reference only' : status === 'Needs input' || status === 'Manual'))
+        && (!category || item.category === category)
+        && (!q || [item.category, item.sourceName, item.targetName, item.scope, item.disposition, status, item.detail, item.reviewGroup?.name].some(v => v?.toLowerCase().includes(q)))
+    }))
   }, [items, query, filter, category])
   const readyCategories = useMemo(() => {
     const counts = new Map<string, number>()
@@ -79,15 +82,16 @@ export function MigrationPlanReview({ section, items, reviewCurrent, selectiveAv
       </>}
       {section !== 'scope' && <>
         {!reviewCurrent && section === undefined && <p className={styles.reviewText}>Revalidate changed inputs before generating.</p>}
-        <FilterToolbar query={query} onQueryChange={setQuery} placeholder="Filter planned items…" resultCount={filtered.length} totalCount={items.length}
+        <FilterToolbar query={query} onQueryChange={setQuery} placeholder="Filter planned items…" resultCount={filtered.reduce((n, row) => n + (row.sourceRecordCount ?? 1), 0)} totalCount={items.length}
           filters={<>
             <select className={styles.categorySelect} aria-label="Plan status" value={filter} onChange={e => setFilter(e.target.value as PlanFilter)}>
-              <option value="attention">Needs attention</option><option value="all">All statuses</option><option value="ready">Ready</option>
+              <option value="attention">Action required</option><option value="ready">Ready</option><option value="reference">Reference only</option><option value="all">All statuses</option>
             </select>
             <select className={styles.categorySelect} aria-label="Plan category" value={category} onChange={e => setCategory(e.target.value)}>
               <option value="">All categories</option>{categories.map(name => <option key={name} value={name}>{name}</option>)}
             </select>
           </>} />
+        {filtered.some(item => (item.sourceRecordCount ?? 1) > 1) && <p className={styles.muted}>Related source records are grouped; totals count original records. Select a row to inspect its evidence.</p>}
         <DataTable rows={filtered} columns={columns} rowKey={(_, index) => index} ariaLabel="Planned conversion items" resizable
           resetKey={JSON.stringify([query, filter, category])} selectedRow={selectedItem} onRowClick={setSelected} emptyMessage="No planned items match the current filter." />
         {selectedItem && <PlanItemDetails item={selectedItem} onClose={() => setSelected(null)} />}

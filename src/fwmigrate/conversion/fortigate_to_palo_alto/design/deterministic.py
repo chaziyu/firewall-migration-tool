@@ -468,8 +468,10 @@ def build_deterministic_draft(config, derived, decisions, *, source_digest, targ
             "source_name": gap["source_name"], "family": gap["family"],
             "target_name": None, "target_scope": None, "operation": None,
             "status": "NEEDS_INPUT" if pending else "UNSUPPORTED",
+            **{key: value for key, value in gap.items() if key.startswith("review_") or key in {"source_path", "source_line", "parent_objects", "source_scope", "extraction_status"}},
             "dependencies": [mapping_key] if pending and mapping_key in rows else [],
-            "blocking_reasons": [gap["reason"], "Review target placement; approving supported groups leaves a partial migration." if pending
+            "blocking_reasons": [gap.get("review_reason", gap["reason"]), "Review target placement; approving supported groups leaves a partial migration." if pending
+                                 else "Preserved for reference; approval and completeness checks remain unchanged." if gap.get("review_classification") == "REFERENCE_ONLY"
                                  else "Manual implementation required; approving supported groups leaves a partial migration."]})
     findings.extend({"code": row.code, "message": row.message} for row in validation.issues)
     findings.extend({'code': 'SCOPE_SUGGESTION', 'message': row['reason'], 'identity': row['identity']} for row in interface_scope_suggestions(config))

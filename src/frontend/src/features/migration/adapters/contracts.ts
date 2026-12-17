@@ -43,10 +43,16 @@ export type UnifiedScopeFamily = {
   ready: number
   needsMapping: number
   manual: number
+  referenceOnly?: number
   total: number
 }
 
+export type ReviewClassification = 'Ready' | 'Needs input' | 'Manual' | 'Reference only'
+
 export type UnifiedResultItem = {
+  reviewClassification?: ReviewClassification
+  reviewGroup?: { family: string; name: string }
+  sourceRecordCount?: number
   category: string
   family: string
   sourceName: string
@@ -166,12 +172,16 @@ export const UNIFIED_PAIR_CATALOG: UnifiedPairMeta[] = [
 
 export const FAMILY_LABELS: Array<[string, string[]]> = [
   ['Interfaces & Zones', ['interface', 'zone', 'vlan', 'virtual_router', 'vsys', 'vdom', 'management_interface', 'loopback', 'aggregate']],
-  ['Addresses & Groups', ['address', 'address_group', 'network_object', 'network_group']],
-  ['Services & Groups', ['service', 'service_group']],
-  ['Security Policies', ['security_rule', 'security_policy', 'policy', 'access_rule', 'acl']],
-  ['NAT Rules', ['nat_rule', 'nat_policy', 'nat']],
-  ['Routing', ['static_route', 'route', 'routing']],
-  ['VPN & Schedules', ['ipsec', 'vpn', 'ike', 'schedule']],
+  ['Objects', ['address', 'address_group', 'network_object', 'network_group', 'wildcard_fqdn', 'wildcard_fqdns', 'fqdn']],
+  ['Services', ['service', 'service_group', 'service_category', 'service_categories', 'application', 'application_group']],
+  ['Policies', ['security_rule', 'security_policy', 'policy', 'access_rule', 'acl', 'access_policy']],
+  ['NAT', ['nat_rule', 'nat_policy', 'nat', 'vip', 'vip_group', 'ip_pool', 'central_snat', 'source_nat', 'destination_nat']],
+  ['Routing', ['static_route', 'route', 'routing', 'sdwan', 'policy_route', 'router_settings']],
+  ['VPN', ['ipsec', 'vpn', 'ike', 'ssl_vpn', 'ike_gateway', 'ipsec_tunnel']],
+  ['Schedules', ['schedule', 'schedule_group']],
+  ['Security Profiles', ['ips_settings', 'protocol_options', 'waf_profile', 'security_profile', 'antivirus', 'webfilter', 'dnsfilter', 'profile_group', 'session_helper']],
+  ['Authentication', ['user', 'users/admin', 'user_group', 'admin', 'ssl_vpn_host_check_software', 'ldap', 'radius', 'tacacs', 'saml', 'auth', 'identity']],
+  ['System', ['system', 'source_section', 'source_sections', 'metadata', 'hardware', 'management_profile']],
 ]
 
 export type PlanItemLike = {
@@ -197,6 +207,17 @@ export type PlanItemLike = {
   blockers?: string[]
   blocking_reasons?: string[]
   render_blockers?: string[]
+  readiness?: string
+  review_classification?: string
+  review_reason?: string
+  review_usage?: string
+  review_consumers?: string[]
+  review_group?: { family: string; name: string }
+  source_path?: string
+  source_line?: number
+  parent_objects?: string[]
+  extraction_status?: string
+  plan_item_keys?: string[]
   reasons?: string[]
   warnings?: string[]
   export_category?: string

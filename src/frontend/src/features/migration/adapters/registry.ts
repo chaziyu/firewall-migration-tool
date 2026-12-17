@@ -4,7 +4,7 @@ import type { MigrationPairOption } from '../../source/types'
 import type { DestinationEvidence } from '../types'
 import { destinationProfile } from '../destinationProfiles'
 import { normalizeAsaPlanItems } from './vendorSuggestions'
-import { summarizePlanItems } from './normalization'
+import { coverageReviewRows, summarizePlanItems } from './normalization'
 import type { AsaMigrationPlanItem } from '../ciscoAsaToFortigate/migrationApi'
 import { checkpointToFortigateAdapter } from '../checkpointToFortigate/adapter'
 import { checkpointToPaloAltoAdapter } from '../checkpointToPaloAlto/adapter'
@@ -69,11 +69,11 @@ export function availableMigrationPairs(pairs: MigrationPairOption[], vendor?: s
 }
 
 function previewReviewItems(pairId: string, raw: unknown) {
-  const review = raw as { draft?: { configuration?: PlanItemLike[] }; report?: { items?: PlanItemLike[] }; plan?: { items?: AsaMigrationPlanItem[] } } | null
+  const review = raw as { draft?: { configuration?: PlanItemLike[] }; report?: { items?: PlanItemLike[]; coverage?: { records?: PlanItemLike[]; unplanned?: PlanItemLike[] } }; plan?: { items?: AsaMigrationPlanItem[] } } | null
   const items = (pairId === 'cisco_asa_to_fortigate' || pairId === 'cisco_asa_to_palo_alto') && review?.plan?.items
     ? normalizeAsaPlanItems(review.plan.items)
     : review?.draft?.configuration ?? review?.report?.items ?? []
-  const summary = summarizePlanItems(items)
+  const summary = summarizePlanItems([...items, ...(pairId.startsWith('fortigate_to_') && pairId !== 'fortigate_to_palo_alto' ? coverageReviewRows(review?.report?.coverage) : [])])
   return [...summary.convertedItems, ...summary.excludedItems]
 }
 

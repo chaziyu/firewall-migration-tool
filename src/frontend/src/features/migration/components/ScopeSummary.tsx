@@ -1,3 +1,5 @@
+import { useMemo } from 'react'
+import { reviewSummary } from '../adapters/normalization'
 import { Button } from '../../../components/common/Button'
 import { DataTable, type DataTableColumn } from '../../../components/common/DataTable'
 import type { UnifiedScopeFamily } from '../adapters/contracts'
@@ -7,8 +9,9 @@ import styles from '../UnifiedMigrationWorkflow.module.css'
 const categoryColumns: DataTableColumn<UnifiedScopeFamily>[] = [
   { key: 'label', label: 'Category', widthKind: 'identity' },
   { key: 'ready', label: 'Ready', widthPx: 100 },
-  { key: 'needsMapping', label: 'Needs review', widthPx: 125 },
-  { key: 'manual', label: 'Manual / unsupported', widthPx: 165 },
+  { key: 'needsMapping', label: 'Needs input', widthPx: 125 },
+  { key: 'manual', label: 'Manual', widthPx: 110 },
+  { key: 'referenceOnly', label: 'Reference only', widthPx: 130, cellText: row => String(row.referenceOnly ?? 0) },
   { key: 'total', label: 'Total', widthPx: 100 },
 ]
 
@@ -25,21 +28,23 @@ export function ScopeSummary({
   showBreakdown,
   onToggleBreakdown,
 }: ScopeSummaryProps) {
-  if (prepared.totalCount <= 0) return null
+  const families = useMemo(() => prepared.reviewItems ? reviewSummary(prepared.reviewItems) : prepared.scopeFamilies, [prepared.reviewItems, prepared.scopeFamilies])
+  const counts = families.reduce((acc, row) => ({ ready: acc.ready + row.ready, needs: acc.needs + row.needsMapping, manual: acc.manual + row.manual, reference: acc.reference + (row.referenceOnly ?? 0), total: acc.total + row.total }), { ready: 0, needs: 0, manual: 0, reference: 0, total: 0 })
+  if (!counts.total) return null
 
   return (
     <div className={styles.scopeCard}>
       <div className={styles.cardHeader}>
         <div className={styles.scopePills} aria-label="Conversion summary">
-          <span>{prepared.totalCount.toLocaleString()} total</span>
-          <span className={styles.readyText}>{prepared.readyCount.toLocaleString()} Ready in plan</span>
-          <span className={styles.reviewText}>{prepared.blockedCount.toLocaleString()} Blocked / needs review</span>
-          <span>{prepared.manualCount.toLocaleString()} Manual / unsupported</span>
+          <span className={styles.readyText}>{counts.ready.toLocaleString()} Ready</span>
+          <span className={styles.reviewText}>{counts.needs.toLocaleString()} Needs input</span>
+          <span>{counts.manual.toLocaleString()} Manual</span>
+          <span className={styles.muted}>{counts.reference.toLocaleString()} Reference only</span>
         </div>
-        {!compact && prepared.scopeFamilies.length > 0 && <Button type="button" variant="secondary" size="compact" onClick={onToggleBreakdown}>{showBreakdown ? 'Hide category totals' : 'Category totals'}</Button>}
+        {!compact && families.length > 0 && <Button type="button" variant="secondary" size="compact" onClick={onToggleBreakdown}>{showBreakdown ? 'Hide category totals' : 'Category totals'}</Button>}
       </div>
-      {!compact && showBreakdown && prepared.scopeFamilies.length > 0 && (
-        <DataTable rows={prepared.scopeFamilies} columns={categoryColumns} rowKey={row => row.family} ariaLabel="Conversion category totals" resizable />
+      {!compact && showBreakdown && families.length > 0 && (
+        <DataTable rows={families} columns={categoryColumns} rowKey={row => row.family} ariaLabel="Conversion category totals" resizable />
       )}
     </div>
   )

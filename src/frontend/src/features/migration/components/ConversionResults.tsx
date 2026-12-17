@@ -1,4 +1,5 @@
 import { useMemo, useRef, useState } from 'react'
+import { reviewClassification } from '../adapters/normalization'
 import { Badge } from '../../../components/common/Badge'
 import { Button } from '../../../components/common/Button'
 import { ToolbarDisclosure } from '../../../components/templates/ToolbarDisclosure'
@@ -70,6 +71,9 @@ export function ConversionResults({
   onCopyPreview,
 }: ConversionResultsProps) {
   const primaryDownload = result.downloads.find(item => item.primary) ?? result.downloads[0]
+  const [excludedFilter, setExcludedFilter] = useState<'attention' | 'reference' | 'all'>('attention')
+  const shownExcluded = useMemo(() => filteredExcludedItems.filter(item => excludedFilter === 'all' || (excludedFilter === 'reference' ? reviewClassification(item) === 'Reference only' : reviewClassification(item) !== 'Reference only')), [filteredExcludedItems, excludedFilter])
+  const referenceCount = result.excludedItems.filter(item => reviewClassification(item) === 'Reference only').length
   const [findQuery, setFindQuery] = useState('')
   const [findStatus, setFindStatus] = useState('')
   const previewRef = useRef<HTMLTextAreaElement>(null)
@@ -126,8 +130,8 @@ export function ConversionResults({
       key: 'disposition',
       label: 'Status',
       widthKind: 'short',
-      cellText: (item) => item.disposition,
-      renderCell: (_item, _idx, text) => <Badge variant="warn">{text}</Badge>,
+      cellText: reviewClassification,
+      renderCell: (item, _idx, text) => <Badge variant={reviewClassification(item) === 'Reference only' ? 'muted' : reviewClassification(item) === 'Needs input' ? 'warn' : 'deny'}>{text}</Badge>,
     },
     {
       key: 'detail',
@@ -159,7 +163,7 @@ export function ConversionResults({
               {result.downloads.filter(item => item.id !== primaryDownload?.id).map(item => <Button key={item.id} type="button" size="compact" variant="secondary" disabled={downloadingId !== null} onClick={() => onDownload(item)}>{downloadingId === item.id ? 'Downloading…' : item.label}</Button>)}
               <Button type="button" variant="secondary" size="compact" disabled={downloadingId !== null} onClick={onDownloadHtmlReport}>HTML report (.html)</Button>
               <Button type="button" variant="secondary" size="compact" disabled={downloadingId !== null || !prepared} onClick={onDownloadReviewPackage}>Review package (.zip)</Button>
-              {result.excludedItems.length > 0 && <Button type="button" variant="secondary" size="compact" disabled={downloadingId !== null} onClick={onDownloadManualTasks}>Manual tasks (.csv)</Button>}
+              {result.excludedItems.length > 0 && <Button type="button" variant="secondary" size="compact" disabled={downloadingId !== null} onClick={onDownloadManualTasks}>Review records (.csv)</Button>}
             </div>
           </ToolbarDisclosure>
         </div>
@@ -175,7 +179,7 @@ export function ConversionResults({
       <TabBar ariaLabel="Conversion result details" activeId={resultTab} onChange={id => onSwitchResultTab(id as ResultTab)} tabs={[
         { id: 'config', label: 'Generated config' },
         { id: 'converted', label: 'Included items', count: result.convertedItems.length },
-        { id: 'excluded', label: 'Manual / excluded', count: result.excludedItems.length },
+        { id: 'excluded', label: 'Review records', count: result.excludedItems.length },
       ]} />
       {resultTab === 'converted' && (
         convertedSections.length === 0 || !activeSection ? (
@@ -266,6 +270,9 @@ export function ConversionResults({
           )}
 
           <div className={styles.resultToolbar}>
+            <select className={styles.categorySelect} aria-label="Review status" value={excludedFilter} onChange={e => setExcludedFilter(e.target.value as typeof excludedFilter)}>
+              <option value="attention">Action required</option><option value="reference">Reference only</option><option value="all">All records</option>
+            </select>
             <input
               type="search"
               className={styles.resultSearchInput}
@@ -286,20 +293,20 @@ export function ConversionResults({
               ))}
             </select>
             <span className={styles.resultCount}>
-              {filteredExcludedItems.length === excludedItems.length
+              {shownExcluded.length === excludedItems.length
                 ? `${excludedItems.length} items`
-                : `${filteredExcludedItems.length} of ${excludedItems.length} items`}
+                : `${shownExcluded.length} of ${excludedItems.length} items`}
             </span>
           </div>
 
-          {filteredExcludedItems.length === 0 ? (
+          {shownExcluded.length === 0 ? (
             <div className={styles.emptyState}>
               <p className={styles.muted}>
                 {excludedItems.length === 0
-                  ? 'No excluded or manual items.'
-                  : 'No items match the current search or category filter.'}
+                  ? 'No review records.'
+                  : 'No items match the current review filters.'}
               </p>
-              {(resultSearch || resultCategory) && (
+              {(resultSearch || resultCategory || excludedFilter !== 'all') && (
                 <Button
                   type="button"
                   variant="secondary"
@@ -307,6 +314,7 @@ export function ConversionResults({
                   onClick={() => {
                     onResultSearchChange('')
                     onResultCategoryChange('')
+                    setExcludedFilter('all')
                   }}
                 >
                   Clear filters
@@ -315,11 +323,11 @@ export function ConversionResults({
             </div>
           ) : (
             <DataTable
-              rows={filteredExcludedItems}
+              rows={shownExcluded}
               columns={excludedColumns}
               rowKey={(item, idx) => `${item.family}-${item.sourceName}-${idx}`}
               resizable
-              resetKey={`${activePairId}:excluded:${resultCategory}:${resultSearch}`}
+              resetKey={`${activePairId}:excluded:${excludedFilter}:${resultCategory}:${resultSearch}`}
               ariaLabel="Manual or excluded items"
               wrapClassName={styles.resultTable}
             />
@@ -353,7 +361,7 @@ export function ConversionResults({
           />
         </div>
       )}
-      <footer className={styles.resultFooter}>{result.convertedTotal.toLocaleString()} included · {result.excludedCount.toLocaleString()} excluded / manual · {result.commandCount.toLocaleString()} commands / files</footer>
+      <footer className={styles.resultFooter}>{result.convertedTotal.toLocaleString()} included · {Math.max(0, result.excludedCount - referenceCount).toLocaleString()} action required · {referenceCount.toLocaleString()} reference only · {result.commandCount.toLocaleString()} commands / files</footer>
     </div>
   )
 }

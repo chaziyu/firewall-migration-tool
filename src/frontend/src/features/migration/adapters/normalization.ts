@@ -2,6 +2,7 @@ import {
   FAMILY_LABELS,
   type GenericRequirementInput,
   type PlanItemLike,
+  type ReviewClassification,
   type UnifiedConversionResult,
   type UnifiedFieldRole,
   type UnifiedMappingColumn,
@@ -12,10 +13,88 @@ import {
 } from './contracts'
 
 export function friendlyFamilyLabel(family: string): string {
-  const normalized = family.toLowerCase()
-  for (const [label, keys] of FAMILY_LABELS) if (keys.includes(normalized)) return label
-  for (const [label, keys] of FAMILY_LABELS) if (keys.some((key) => normalized.includes(key))) return label
-  return family.replaceAll('_', ' ')
+  const normalized = family.toLowerCase().replaceAll('-', '_')
+  for (const [label, keys] of FAMILY_LABELS) if (keys.includes(normalized) || label.toLowerCase() === normalized) return label
+  // Prefer specific semantics to generic substrings such as policy, service or VPN.
+  if (/host_check|endpoint|authentication|user_group|users\/admin|admin_profile/.test(normalized)) return 'Authentication'
+  if (/waf|ips_|antivirus|webfilter|dnsfilter|protocol_options|session_helper|security_profile|profile_group|ssl_ssh|dlp_|file_filter/.test(normalized)) return 'Security Profiles'
+  if (/vip|ip_pool|(?:^|_)nat(?:_|$)/.test(normalized)) return 'NAT'
+  if (/route|routing|sdwan|sd_wan/.test(normalized)) return 'Routing'
+  if (/schedule/.test(normalized)) return 'Schedules'
+  if (/ipsec|vpn|ike/.test(normalized)) return 'VPN'
+  if (/wildcard_fqdn|address|network_object|network_group/.test(normalized)) return 'Objects'
+  if (/service|application/.test(normalized)) return 'Services'
+  if (/interface|zone|vlan|vsys|vdom|aggregate/.test(normalized)) return 'Interfaces & Zones'
+  if (/policy|rule|acl/.test(normalized)) return 'Policies'
+  if (/user|admin|identity|auth|ldap|radius/.test(normalized)) return 'Authentication'
+  return 'System'
+}
+
+export function reviewClassification(item: UnifiedResultItem): ReviewClassification {
+  if (item.reviewClassification) return item.reviewClassification
+  if (['CREATE', 'CONFIGURE', 'REUSE', 'READY'].includes(item.disposition)) return 'Ready'
+  if (['NEEDS_INPUT', 'CONFLICT', 'NEEDS_MAPPING', 'PENDING'].includes(item.disposition)) return 'Needs input'
+  return 'Manual'
+}
+
+function classifyPlanItem(item: PlanItemLike, included: boolean): ReviewClassification {
+  if (included) return 'Ready'
+  if (item.review_classification === 'REFERENCE_ONLY' || item.export_category === 'DISABLED_SOURCE') return 'Reference only'
+  const state = item.render_disposition || item.status || ''
+  if (['NEEDS_INPUT', 'NEEDS_MAPPING', 'CONFLICT', 'PENDING'].includes(state) || item.readiness === 'PENDING') return 'Needs input'
+  return 'Manual'
+}
+
+/** Project coverage-only records without changing raw approval keys, dispositions or signed artifacts. */
+export function coverageReviewRows(coverage: { unplanned?: PlanItemLike[]; records?: PlanItemLike[] } | undefined): PlanItemLike[] {
+  const gaps = coverage?.unplanned ?? (coverage?.records ?? []).filter(row => !row.plan_item_keys?.length)
+  return gaps.map(row => ({
+    ...row,
+    family: row.review_group?.family || row.family || row.source_kind || (row.source_path?.startsWith('waf profile') ? 'waf_profile' :
+      row.source_path?.startsWith('vpn ssl') ? 'ssl_vpn' : row.source_path?.startsWith('firewall wildcard-fqdn') ? 'wildcard_fqdn' :
+      row.source_path === 'firewall service category' ? 'service_category' : 'source_section'),
+    render_disposition: 'BLOCK',
+    status: row.status,
+    source_name: row.source_name || row.source_path || 'Source record',
+    reason: row.review_reason || row.reason || ('Preserved source section: ' + (row.source_path || 'unplanned configuration') + '; no executable planner coverage.'),
+  }))
+}
+
+/** Keep every source row in exports; collapse only presentation of nested profile records. */
+export function groupReviewItems(items: UnifiedResultItem[]): UnifiedResultItem[] {
+  const groups = new Map<string, UnifiedResultItem[]>()
+  const result: UnifiedResultItem[] = []
+  for (const item of items) {
+    if (!item.reviewGroup) { result.push(item); continue }
+    const key = JSON.stringify([item.scope, item.reviewGroup.family, item.reviewGroup.name, reviewClassification(item)])
+    const group = groups.get(key)
+    if (group) group.push(item)
+    else { const rows = [item]; groups.set(key, rows); result.push(item) }
+  }
+  return result.map(item => {
+    if (!item.reviewGroup) return item
+    const rows = groups.get(JSON.stringify([item.scope, item.reviewGroup.family, item.reviewGroup.name, reviewClassification(item)]))!
+    const title = item.reviewGroup.family === 'waf_profile' ? 'WAF profile: ' + item.reviewGroup.name : item.reviewGroup.name
+    return { ...item, sourceName: title, sourceRecordCount: rows.length,
+      detail: rows.length + ' source records; ' + (reviewClassification(item) === 'Reference only' ? 'retained for reference.' : 'review underlying evidence and consumers.'),
+      attributes: { records: rows.map(row => ({ source: row.sourceName, reason: row.detail, technical_disposition: row.disposition, ...row.attributes })) } }
+  })
+}
+
+export function reviewSummary(items: UnifiedResultItem[]): UnifiedScopeFamily[] {
+  const groups = new Map<string, UnifiedScopeFamily>()
+  for (const item of items) {
+    const entry = groups.get(item.category) ?? { family: item.category, label: item.category, ready: 0, needsMapping: 0, manual: 0, referenceOnly: 0, total: 0 }
+    const n = item.sourceRecordCount ?? 1
+    const status = reviewClassification(item)
+    entry.total += n
+    if (status === 'Ready') entry.ready += n
+    else if (status === 'Needs input') entry.needsMapping += n
+    else if (status === 'Reference only') entry.referenceOnly = (entry.referenceOnly ?? 0) + n
+    else entry.manual += n
+    groups.set(item.category, entry)
+  }
+  return [...groups.values()].sort((a,b) => b.total - a.total || a.label.localeCompare(b.label))
 }
 
 export function matchesSelectedCategory(item: PlanItemLike, categories?: string[]): boolean {
@@ -45,7 +124,7 @@ export function normalizeItemSettings(raw: unknown): Record<string, unknown> {
 }
 
 export function itemFamilyKey(item: PlanItemLike): string {
-  return item.family || item.source_object_type || item.source_kind || 'other'
+  return item.review_group?.family || item.family || item.source_object_type || item.source_kind || 'other'
 }
 
 export function summarizePreparedScope(items: PlanItemLike[]): UnifiedScopeFamily[] {
@@ -91,8 +170,8 @@ export function summarizePlanItems(items: PlanItemLike[], configByItemKey?: Map<
   for (const item of items) {
     const disp = item.render_disposition ?? ''
     const status = item.status ?? ''
-    const hasBlockers = Boolean(item.blockers?.length || item.blocking_reasons?.length)
-    const isIncluded = !hasBlockers && (disp ? ['CREATE', 'CONFIGURE', 'REUSE'].includes(disp) : status === 'READY')
+    const hasBlockers = Boolean(item.blockers?.length || item.blocking_reasons?.length || item.render_blockers?.length)
+    const isIncluded = item.review_classification !== 'REFERENCE_ONLY' && !hasBlockers && (disp ? ['CREATE', 'CONFIGURE', 'REUSE'].includes(disp) : status === 'READY')
     const familyKey = itemFamilyKey(item)
     const label = friendlyFamilyLabel(familyKey)
     const scope = item.source_vdom || item.source_scope || undefined
@@ -116,6 +195,7 @@ export function summarizePlanItems(items: PlanItemLike[], configByItemKey?: Map<
         targetName: item.target_name || item.source_name || '—',
         scope,
         disposition: disp || item.operation || 'CREATE',
+        reviewClassification: 'Ready',
         detail: targetScope ? `Scope: ${targetScope}` : '',
         attributes: Object.keys(mergedAttributes).length > 0 ? mergedAttributes : undefined,
         commands: Array.isArray(item.commands) ? item.commands : undefined,
@@ -123,13 +203,13 @@ export function summarizePlanItems(items: PlanItemLike[], configByItemKey?: Map<
     } else {
       excludedCount += 1
       const reasons = [...new Set([
-        ...(item.blockers ?? []), ...(item.blocking_reasons ?? []),
-        ...(!item.blocking_reasons?.length ? item.render_blockers ?? item.warnings ?? [] : []), ...(item.reasons ?? []), item.reason,
+        ...(item.blockers ?? []), ...(item.blocking_reasons ?? []), ...(item.render_blockers ?? []),
+        ...(!item.blocking_reasons?.length && !item.render_blockers?.length ? item.warnings ?? [] : []), ...(item.reasons ?? []), item.reason,
       ].filter((reason): reason is string => Boolean(reason)))]
       const disabledSource = item.export_category === 'DISABLED_SOURCE'
-      const reasonText = disabledSource ? 'Disabled source route — intentionally omitted; not activated on target' : disp === 'NOT_APPROVED' && !reasons.length ? 'Not selected for this export' : reasons.join('; ')
+      const reasonText = item.review_reason || (disabledSource ? 'Disabled source route — intentionally omitted; not activated on target' : disp === 'NOT_APPROVED' && !reasons.length ? 'Not selected for this export' : reasons.join('; ')
         || (item.export_category ? item.export_category.toLowerCase().replaceAll('_', ' ') : '')
-        || (disp === 'BLOCK' ? 'Unsupported or blocked dependency' : 'Requires manual configuration')
+        || (disp === 'BLOCK' ? 'Unsupported or blocked dependency' : 'Requires manual configuration'))
       const existing = excludedMap.get(label)
       if (existing) {
         existing.count += 1
@@ -143,7 +223,12 @@ export function summarizePlanItems(items: PlanItemLike[], configByItemKey?: Map<
         scope,
         disposition: disabledSource ? 'SKIP' : hasBlockers && ['CREATE', 'CONFIGURE', 'REUSE'].includes(disp) ? 'BLOCK' : disp || status || 'MANUAL',
         detail: reasonText,
-        attributes: Object.keys({ ...normalizeItemSettings(item.configuration), ...(item.dependencies?.length ? { dependencies: item.dependencies } : {}) }).length ? { ...normalizeItemSettings(item.configuration), ...(item.dependencies?.length ? { dependencies: item.dependencies } : {}) } : undefined,
+        reviewClassification: classifyPlanItem(item, false),
+        reviewGroup: item.review_group,
+        attributes: { ...normalizeItemSettings(item.configuration), ...(item.dependencies?.length ? { dependencies: item.dependencies } : {}),
+          ...(item.review_usage ? { usage: item.review_usage, known_consumers: item.review_consumers ?? [] } : {}),
+          ...(item.source_path ? { source_path: item.source_path, source_line: item.source_line, parent_objects: item.parent_objects, extraction_status: item.extraction_status } : {}),
+          ...(reasons.length ? { technical_reasons: reasons } : {}) },
       })
     }
   }
@@ -466,11 +551,11 @@ export function decisionRequirementsToGeneric(
 export function buildFileBundleConversionResult(
   pairId: string,
   targetLabel: string,
-  report: { items?: PlanItemLike[]; plan_status?: string } | undefined,
+  report: { items?: PlanItemLike[]; plan_status?: string; coverage?: { unplanned?: PlanItemLike[]; records?: PlanItemLike[] } } | undefined,
   files: Record<string, { content: string }> | undefined,
   downloads: UnifiedConversionResult['downloads'],
 ): UnifiedConversionResult {
-  const summary = summarizePlanItems(report?.items ?? [])
+  const summary = summarizePlanItems([...(report?.items ?? []), ...(pairId.startsWith('fortigate_to_') ? coverageReviewRows(report?.coverage) : [])])
   const status = resolveSimpleStatus(report?.plan_status, summary.convertedTotal, summary.excludedCount)
   const fileEntries = Object.entries(files ?? {})
   const previewText = fileEntries.map(([name, file]) => `# === ${name} ===\n${file.content}`).join('\n\n')
@@ -489,12 +574,12 @@ export function buildFileBundleConversionResult(
 export function buildCommandTextConversionResult(
   pairId: string,
   targetLabel: string,
-  report: { items?: PlanItemLike[]; plan_status?: string } | undefined,
+  report: { items?: PlanItemLike[]; plan_status?: string; coverage?: { unplanned?: PlanItemLike[]; records?: PlanItemLike[] } } | undefined,
   commandCount: number,
   commandPreview: string,
   downloads: UnifiedConversionResult['downloads'],
 ): UnifiedConversionResult {
-  const summary = summarizePlanItems(report?.items ?? [])
+  const summary = summarizePlanItems([...(report?.items ?? []), ...(pairId.startsWith('fortigate_to_') ? coverageReviewRows(report?.coverage) : [])])
   const status = resolveSimpleStatus(report?.plan_status, summary.convertedTotal, summary.excludedCount)
   return {
     pairId,

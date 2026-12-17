@@ -3,6 +3,7 @@ import { Button } from '../../components/common/Button'
 import { TabBar } from '../../components/templates/TabBar'
 import { MappingTransfer } from './components/MappingTransfer'
 import { buildMappingDocument } from './migrationMappingDocument'
+import { reviewClassification } from './adapters/normalization'
 import { buildManualTasksCsv, buildReviewPackage } from './migrationReviewExports'
 import { MigrationPlanReview } from './components/MigrationPlanReview'
 import { ErrorBanner } from '../../components/common/ErrorBanner'
@@ -215,7 +216,9 @@ export function UnifiedMigrationWorkflow({
     void handleDownload({ id: 'review-package', label: 'Review package', filename: `migration_${activePairId}_review.zip`, download: async () => buildReviewPackage({
       'README.txt': ['OFFLINE REVIEW PACKAGE — NOT A DEVICE CONFIGURATION', 'Download the separate native vendor bundle from Convert Config. Preserve its original files and ordering.', result.statusLabel, 'Device validation and activation remain manual.', ...steps.map((step, index) => `${index + 1}. ${step}`)].join('\n') + '\n',
       'manifest.json': JSON.stringify(manifest, null, 2), 'mapping.json': buildMappingDocument(activePairId, prepared.fields, matchValues),
-      'manual_tasks.csv': buildManualTasksCsv(result.excludedItems), 'migration_report.html': currentHtmlReport(),
+      'manual_tasks.csv': buildManualTasksCsv(result.excludedItems.filter(item => reviewClassification(item) !== 'Reference only')),
+      'reference_inventory.csv': buildManualTasksCsv(result.excludedItems.filter(item => reviewClassification(item) === 'Reference only')),
+      'migration_report.html': currentHtmlReport(),
     }) })
   }
 
@@ -335,7 +338,7 @@ export function UnifiedMigrationWorkflow({
             onDownload={(item) => void handleDownload(item)}
             onDownloadHtmlReport={handleDownloadHtmlReport}
             onDownloadReviewPackage={handleDownloadReviewPackage}
-            onDownloadManualTasks={() => void handleDownload({ id: 'manual-tasks', label: 'Manual tasks', filename: `migration_${activePairId}_manual_tasks.csv`, download: async () => new Blob([buildManualTasksCsv(result.excludedItems)], { type: 'text/csv;charset=utf-8' }) })}
+            onDownloadManualTasks={() => void handleDownload({ id: 'manual-tasks', label: 'Review records', filename: `migration_${activePairId}_review_records.csv`, download: async () => new Blob([buildManualTasksCsv(result.excludedItems)], { type: 'text/csv;charset=utf-8' }) })}
             onEditMappings={() => { showReview('summary'); setPhase('matching') }}
             onCopyPreview={(text) => void handleCopyPreview(text)}
           />

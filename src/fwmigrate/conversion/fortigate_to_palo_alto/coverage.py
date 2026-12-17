@@ -3,6 +3,8 @@
 from collections import Counter
 import json
 
+from ..fortigate_review_coverage import inventory_review_annotation, known_consumers, source_review_annotation, explicitly_disabled_ssl_vpn_scopes
+
 
 # FortiGate source families that are extracted and preserved but are not currently
 # represented by PANMigrationPlan or by the recommendation engine. Their presence
@@ -84,11 +86,16 @@ def build_migration_coverage(source, recommendations=(), *, planned_vpn_sources=
     vendor-neutral model and it does not infer target configuration.
     """
     unplanned = []
+    consumers = known_consumers(source)
+    # The same inventory is consumed by several independent coverage checks.
+    if source_inventory is not None and not isinstance(source_inventory, (tuple, list)):
+        source_inventory = tuple(source_inventory)
+    disabled_ssl_vpn = explicitly_disabled_ssl_vpn_scopes(source, source_inventory)
     if plan is not None:
         unplanned.extend(_unplanned_interfaces(source, plan, options))
         unplanned.extend(_unplanned_zones(source, plan, options))
     unplanned.extend(_unplanned_ip_pools(source, plan))
-    unplanned.extend(_unmodeled_source_records(source, source_inventory))
+    unplanned.extend(_unmodeled_source_records(source, source_inventory, consumers))
 
     for recommendation in recommendations:
         if recommendation.family == 'VPN' and (recommendation.source_vdom or 'root', recommendation.source_kind, recommendation.source_name) in planned_vpn_sources:
@@ -102,6 +109,7 @@ def build_migration_coverage(source, recommendations=(), *, planned_vpn_sources=
             "target_object_type": recommendation.target_object_type,
             "readiness": recommendation.readiness.value,
             "reason": f"{recommendation.family} source configuration is represented as review guidance but is not emitted by PANMigrationPlan.",
+            **source_review_annotation(recommendation.source_kind, recommendation.source_vdom, recommendation.source_name, consumers, disabled_ssl_vpn_scopes=disabled_ssl_vpn),
         })
 
     central_rows = {(item.source_vdom or "root", item.source_policy_id)
@@ -135,6 +143,7 @@ def build_migration_coverage(source, recommendations=(), *, planned_vpn_sources=
                 "target_object_type": None,
                 "readiness": "UNSUPPORTED",
                 "reason": reason,
+                **source_review_annotation(source_kind, vdom, name, consumers, disabled_ssl_vpn_scopes=disabled_ssl_vpn),
             })
 
     unplanned.sort(key=lambda item: (
@@ -148,6 +157,7 @@ def build_migration_coverage(source, recommendations=(), *, planned_vpn_sources=
         "inventory_available": source_inventory is not None,
         "complete": not unplanned,
         "unplanned_count": len(unplanned),
+        "reference_only_count": sum(row.get("review_classification") == "REFERENCE_ONLY" for row in unplanned),
         "counts": {
             "RECOMMENDATION_ONLY": counts["RECOMMENDATION_ONLY"],
             "SOURCE_ONLY": counts["SOURCE_ONLY"],
@@ -156,7 +166,7 @@ def build_migration_coverage(source, recommendations=(), *, planned_vpn_sources=
     }
 
 
-def _unmodeled_source_records(source, inventory):
+def _unmodeled_source_records(source, inventory, consumers=None):
     """Account for native extraction evidence without exporting its values."""
     if inventory is None:
         return
@@ -178,12 +188,20 @@ def _unmodeled_source_records(source, inventory):
         # different sections/parents must remain separate review objects.
         name = json.dumps((record.cli_scope, record.source_path, *record.parent_objects, record.object_name),
                           ensure_ascii=False)
+        annotation = inventory_review_annotation(record.source_path, record.parent_objects)
+        if annotation.get('review_group', {}).get('family') == 'waf_profile':
+            profile = annotation['review_group']['name']
+            found = sorted((consumers or {}).get('waf_profile', {}).get((record.vdom, profile), ()))
+            annotation['review_usage'] = 'REFERENCED' if found else 'UNKNOWN'
+            annotation['review_consumers'] = found
+            annotation['review_reason'] += (' Known direct references: ' + '; '.join(found[:8]) + '.') if found else ' Usage is unverified.'
         yield {'status': 'SOURCE_ONLY', 'source_vdom': record.vdom,
                'source_kind': 'source_section', 'source_name': name, 'family': 'source_sections',
                'target_object_type': None, 'readiness': 'UNSUPPORTED',
                'source_scope': record.cli_scope, 'source_path': record.source_path,
                'parent_objects': list(record.parent_objects), 'source_line': record.start_line_number,
                'extraction_status': status,
+               **annotation,
                'reason': f'Preserved FortiGate section {record.source_path!r} ({record.cli_scope} scope) '
                          'is outside supported migration source coverage. Review or explicitly retire '
                          'this configuration; no target commands are emitted for this record.'}
