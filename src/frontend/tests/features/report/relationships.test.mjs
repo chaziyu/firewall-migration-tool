@@ -83,3 +83,22 @@ test('relationship status display preserves meaning across vendor casing', () =>
   assert.equal(relationshipPageTotal({ total: 2, nodes: [] }, 120), 2)
   assert.equal(relationshipPageTotal({ total: 0, nodes: [] }, 120), 0)
 })
+
+test('switching to a shorter dependency category resets the server offset', () => {
+  const harness = createHookHarness()
+  const { RelationshipViewer } = loadCjs('../src/features/report/relationships/RelationshipViewer.tsx', {
+    react: harness.hooks, 'react/jsx-runtime': jsxRuntime,
+    '../../../components/templates/TabBar': { TabBar: 'TabBar' },
+    './model': { relationshipStatusLabel, relationshipStatusTone, relationshipPageTotal },
+  })
+  const model = combinedObjectRelationships({ name: 'SERVER', direct_reference_occurrences: 3, indirect_reference_occurrences: 120, direct: [], indirect: [] })
+  let requested = null
+  const props = { model, initialGroup: 1, serverPage: { offset: 100, total: 120, loading: false, change: n => { requested = n } } }
+  const render = () => { harness.resetCursor(); return nodes(RelationshipViewer(props)) }
+  let tree = render()
+  tree.find(n => n.type === 'button' && Array.isArray(n.props.children) && n.props.children[0]?.props?.children === 'Direct referencing records').props.onClick()
+  assert.equal(requested, 0)
+  props.serverPage.offset = 0
+  tree = render()
+  assert.equal(tree.filter(n => n.type === 'button' && n.props.children === 'Next').length, 0)
+})
