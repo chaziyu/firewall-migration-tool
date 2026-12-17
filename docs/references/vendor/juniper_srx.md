@@ -2439,3 +2439,18 @@ and [zone system-services reference](https://www.juniper.net/documentation/us/en
 NAT and policy type tabs filter existing rows without changing rule order.
 The inheritance detail endpoint presents statements, candidates, activation
 hierarchies and issues as separate records and counts actual rows.
+
+
+### Reference identity versus firmware compatibility
+
+A unique legacy zone-local address candidate is displayed as
+`RESOLVED_IN_SOURCE` in Reference Compatibility, using the native hierarchy.
+The dependency remains UNVERIFIED with no bound effective target; migration
+and packet evaluation must not treat it as proven effective. The
+[Security Director compatibility note](https://www.juniper.net/documentation/us/en/software/nm-apps23.1/junos-space-security-director/topics/concept/junos-space-nat-global-address-book-overview.html)
+documents removal in Junos 12.1. Unknown or older recorded releases remain
+unverified; the recorded version is not a live firmware observation.
+The partial catalog recognizes documented junos-mail and junos-dhcp-client
+identities only. Unknown predefined-looking applications are unverified, not
+missing custom applications; junos-rdp and junos-tcp-any still require evidence.
+Per-reference validation evidence remains available for review and export.

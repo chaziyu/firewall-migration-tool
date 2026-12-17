@@ -1,5 +1,7 @@
 // Junos presentation only; retain common report section IDs.
 export const JUNIPER_COLUMNS: Record<string, string[]> = {
+  "unresolved_references": ["scope", "object_name", "field", "reference", "resolution_status", "severity"],
+  "juniper_reference_compatibility": ["scope", "object_name", "field", "reference", "resolved_target", "version_compatibility"],
   "group_inheritance": ["record_type", "target_path", "status", "origin", "source_group", "scope"],
   "inheritance": ["record_type", "target_path", "status", "origin", "source_group", "scope"],
   "effective_objects": ["name", "object_type", "owner", "source_presence", "scope"],
@@ -375,6 +377,7 @@ export const JUNIPER_SECTION_GROUPS: Record<string, string[]> = {
     "juniper_redundancy_groups"
   ],
   "Diagnostics & Coverage": [
+    "juniper_reference_compatibility",
     "effective_objects",
     "inheritance",
     "group_inheritance",
@@ -383,6 +386,8 @@ export const JUNIPER_SECTION_GROUPS: Record<string, string[]> = {
 }
 
 export const JUNIPER_SECTION_LABELS: Record<string, string> = {
+  "juniper_reference_compatibility": "Reference Compatibility",
+  "unresolved_references": "Reference Findings",
   "group_inheritance": "Configuration Inheritance",
   "inheritance": "Effective Statements",
   "effective_objects": "Effective Objects",

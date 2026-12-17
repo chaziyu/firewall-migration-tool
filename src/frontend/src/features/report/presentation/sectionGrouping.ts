@@ -147,6 +147,8 @@ function serviceSubtype(row: ReportRow): string {
 
 export function rowSubtypeId(subsectionKey: string, row: ReportRow, vendor?: string): string {
   if (vendor === 'juniper_srx') {
+    if (subsectionKey === 'unresolved_references') return String(row.resolution_status ?? 'unknown')
+    if (subsectionKey === 'juniper_reference_compatibility') return String(row.version_compatibility ?? 'unknown')
     if (subsectionKey === 'nat') return String(row.translation_type ?? 'unknown')
     if (subsectionKey === 'policies') return String(row.policy_scope ?? 'unknown')
     if (subsectionKey === 'group_inheritance' || subsectionKey === 'inheritance') return String(row.record_type ?? 'unknown')
@@ -167,6 +169,8 @@ export function subtypeFilterTabs(subsectionKey: string, rows: ReportRow[], vend
   if (!rows.length) return []
   if (vendor === 'juniper_srx') {
     const juniperLabels: Record<string, Record<string, string>> = {
+      unresolved_references: { UNRESOLVED: 'Missing', AMBIGUOUS: 'Ambiguous', UNVERIFIED: 'Unverified', VERSION_UNSUPPORTED: 'Unsupported version' },
+      juniper_reference_compatibility: { UNKNOWN: 'Release unverified', UNSUPPORTED: 'Unsupported syntax' },
       nat: { source: 'Source NAT', destination: 'Destination NAT', static: 'Static NAT' },
       policies: { zone: 'Zone policies', global: 'Global policies' },
       group_inheritance: { statement: 'Statements', candidate: 'Candidates', activation: 'Inactive hierarchies', issue: 'Resolution issues' },

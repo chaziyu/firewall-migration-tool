@@ -413,9 +413,11 @@ def build_juniper_preview(result: Any, *, defer_details: bool = False,
                                 "provenance": _project(getattr(item, "provenance", None))})
     validation_rows = [{"severity": issue.severity, "domain": issue.category,
                         "object_name": issue.object_name, "field": issue.field,
-                        "message": issue.message, "scope": issue.context,
+                        "message": issue.message, "scope": issue.context or "root",
                         "reference": issue.reference, "expected_type": issue.expected_type,
                         "status": issue.code, "resolution_status": issue.resolution_status,
+                        "source_resolution": issue.source_resolution, "version_compatibility": issue.version_compatibility,
+                        "resolved_target": issue.candidate_target_paths[0] if issue.source_resolution == "RESOLVED_IN_SOURCE" else None,
                         "candidate_target_paths": list(issue.candidate_target_paths)}
                        for issue in result.validation.issues]
     sections = {"interfaces": interfaces, "interface_topology": result.derived.interface_topology,
@@ -428,7 +430,8 @@ def build_juniper_preview(result: Any, *, defer_details: bool = False,
                 "idp_policies": idp_policies, "idp_rules": idp_rules,
                 "utm_policies": utm_policies, "utm_profiles": utm_profiles,
                 "validation": validation_rows,
-                "unresolved_references": [row for row in validation_rows if row.get("reference")]}
+                "unresolved_references": [row for row in validation_rows if row.get("reference") and row["domain"] != "compatibility"],
+                "juniper_reference_compatibility": [row for row in validation_rows if row["domain"] == "compatibility"]}
     sections.update(extra_sections)
     address_count = sum(len(book.addresses) for context in config.iter_contexts() for book in context.address_books.values())
     address_group_count = sum(len(book.address_sets) for context in config.iter_contexts() for book in context.address_books.values())
@@ -445,6 +448,8 @@ def build_juniper_preview(result: Any, *, defer_details: bool = False,
                      "source_only_sections": sum(item.status.value == "SOURCE_ONLY" for item in result.source_sections),
                      "unsupported_sections": sum(item.status.value == "UNSUPPORTED" for item in result.source_sections),
                      "parse_error_sections": sum(item.status.value == "PARSE_ERROR" for item in result.source_sections),
+                     "reference_compatibility_count": len(sections["juniper_reference_compatibility"]),
+                     "unresolved_references": len(sections["unresolved_references"]),
                      "validation_errors": len(result.validation.errors),
                      "validation_warnings": len(result.validation.warnings),
                      "interfaces": len(result.derived.interface_topology),

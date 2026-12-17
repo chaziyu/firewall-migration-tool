@@ -251,11 +251,15 @@ def build_policy_dependencies(context, effective_lookup=None) -> list[Dependency
                                                              else None),
                                                 candidate_target_paths=result.candidate_target_paths))
         for reference in policy.applications:
+            resolved = resolver.resolve_application(reference)[2] is not None
+            unverified = not resolved and resolver.is_unverified_application(reference)
             dependencies.append(_dependency(context, "security policies", policy.name, "application", reference,
-                                            "application/application-set",
-                                            resolver.resolve_application(reference)[2] is not None,
+                                            "application/application-set", resolved,
                                             resolver.policy_reference_is_effective(policy, "application", reference),
-                                            target_path=_application_target_path(context, resolver, reference)))
+                                            resolution_status="UNVERIFIED" if unverified else None,
+                                            reason=("Predefined application identity is not verified by the partial Junos catalog; "
+                                                    "version-matched device evidence is required.") if unverified else None,
+                                            target_path=_application_target_path(context, resolver, reference) if resolved else None))
         for profile_type, references in policy.security_profile_references.items():
             for reference in references:
                 dependencies.append(_dependency(context, "security policies", policy.name, profile_type,
