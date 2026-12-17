@@ -192,6 +192,7 @@ test('Sidebar renders unified monochrome section navigation and hides zero-recor
     },
   }))
   assert.ok(html.includes('aria-label="Firewall Tool home"'))
+  assert.match(html, /class="brand" href="\/" aria-label="Firewall Tool home"/)
   assert.ok(html.includes('>Firewall Tool</span>'))
   assert.ok(!html.includes('>MIGRATION TOOL<'))
   assert.ok(html.includes('Load new config'))

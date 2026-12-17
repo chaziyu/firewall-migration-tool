@@ -143,7 +143,7 @@ function renderSidebarBody({
   return (
     <>
       <div className={styles.sidebarHeader}>
-        <a className="brand" href="/" aria-label="Firewall Tool home" title="Firewall Tool">
+        <a className="brand" href={import.meta.env.BASE_URL} aria-label="Firewall Tool home" title="Firewall Tool">
           <span className="brand-mark" aria-hidden="true">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round">
               <path d="M4 7h16m-4-4 4 4-4 4M20 17H4m4 4-4-4 4-4" />

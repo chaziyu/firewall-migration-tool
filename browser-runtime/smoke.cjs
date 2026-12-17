@@ -48,6 +48,17 @@ const assert = require('node:assert/strict');
     assert.equal(result.denied, 403);
     assert.deepEqual(forbidden, []);
     await page.locator('#root').waitFor({state: 'visible'});
-    console.log('Browser-local capabilities, vendors, FortiGate preview and Excel smoke passed.');
+    // The brand link must stay inside the project site, not navigate to the host root.
+    const home = page.getByRole('link', {name: 'Firewall Tool home'});
+    await home.waitFor({state: 'visible'});
+    const projectUrl = 'http://127.0.0.1:8765/firewall-migration-tool/';
+    assert.equal(await home.evaluate(link => link.href), projectUrl);
+    const navigation = page.waitForNavigation({waitUntil: 'domcontentloaded'});
+    await home.click();
+    const homeResponse = await navigation;
+    assert.equal(homeResponse?.status(), 200);
+    assert.equal(page.url(), projectUrl);
+    assert.deepEqual(forbidden, []);
+    console.log('Browser-local capabilities, vendors, FortiGate preview, Excel and project home navigation smoke passed.');
   } finally { await browser.close(); }
 })().catch(error => { console.error(error); process.exitCode = 1; });
