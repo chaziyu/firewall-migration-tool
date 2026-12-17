@@ -1,4 +1,7 @@
 import { type ReactNode, useEffect } from 'react'
+import { Button } from '../../components/common/Button'
+import { buildManualTasksCsv } from './migrationReviewExports'
+import { MigrationPlanReview } from './components/MigrationPlanReview'
 import { ErrorBanner } from '../../components/common/ErrorBanner'
 import { LoadingState } from '../../components/common/LoadingState'
 import { StepWorkflowTemplate } from '../../components/templates/StepWorkflowTemplate'
@@ -65,6 +68,7 @@ export function UnifiedMigrationWorkflow({
     handleConvertClick,
     handleDownload,
     handleCopyPreview,
+    catalogLoading, catalogError, retryCatalog, reviewCurrent, targetSource, handleTargetSource,
   } = workflow
 
   useToolChatSnapshot('migration', {
@@ -156,12 +160,15 @@ export function UnifiedMigrationWorkflow({
     return () => onSidebarSlotChange(null)
   }, [onSidebarSlotChange])
 
+  if (catalogLoading) return <LoadingState label="Loading conversion capabilities…" />
+  if (catalogError) return <section className={styles.card}><ErrorBanner message={catalogError} /><Button type="button" onClick={retryCatalog}>Retry</Button></section>
+
   if (!availablePairs.length || !activeMeta) {
     return (
       <section className={styles.card} aria-label="Migration">
         <h3 className={styles.cardTitle}>Migration</h3>
         <p className={styles.muted}>
-          Automated target conversion is currently available for FortiGate, Palo Alto PAN-OS, and Cisco ASA source configurations.
+          No offline conversion target is registered for this source. Configuration inspection remains available.
         </p>
       </section>
     )
@@ -201,6 +208,7 @@ export function UnifiedMigrationWorkflow({
       >
         {(!onSidebarSlotChange || phase !== 'done') && (
           <PairSelection
+            key={sourceKey + ':' + activePairId}
             availablePairs={availablePairs}
             activePairId={activePairId}
             activeMeta={activeMeta}
@@ -210,10 +218,14 @@ export function UnifiedMigrationWorkflow({
             missingCount={mappings.missingCount}
             onSelectPair={selectPairAndReset}
             onConvertClick={() => void convertAndReset()}
+            reviewCurrent={reviewCurrent}
+            targetSource={targetSource}
+            onTargetSource={handleTargetSource}
           />
         )}
 
         {error && <ErrorBanner message={error} />}
+        {error && !prepared && phase === 'matching' && <Button type="button" onClick={() => void convertAndReset()}>Retry preparation</Button>}
 
         {(phase === 'preparing' || phase === 'converting') && (
           <div className={styles.card}>
@@ -235,7 +247,6 @@ export function UnifiedMigrationWorkflow({
               onToggleBreakdown={() => setShowScopeBreakdown((v) => !v)}
             />
             <MappingEditor
-              activeMeta={activeMeta}
               prepared={prepared}
               globalFields={mappings.grouped.globalFields}
               mappingColumns={mappings.grouped.mappingColumns}
@@ -254,8 +265,8 @@ export function UnifiedMigrationWorkflow({
               onFieldChange={(key, value) => setMatchValues((prev) => ({ ...prev, [key]: value }))}
               onResetDefaults={mappings.handleResetDefaults}
               onClearFilters={mappings.resetMappingFilters}
-              onConvertClick={() => void convertAndReset()}
             />
+            <MigrationPlanReview key={sourceKey + ':' + activePairId} items={prepared.reviewItems ?? []} reviewCurrent={reviewCurrent} />
           </>
         )}
 
@@ -282,6 +293,7 @@ export function UnifiedMigrationWorkflow({
             onResultCategoryChange={results.setResultCategory}
             onDownload={(item) => void handleDownload(item)}
             onDownloadHtmlReport={handleDownloadHtmlReport}
+            onDownloadManualTasks={() => void handleDownload({ id: 'manual-tasks', label: 'Manual tasks', filename: `migration_${activePairId}_manual_tasks.csv`, download: async () => new Blob([buildManualTasksCsv(result.excludedItems)], { type: 'text/csv;charset=utf-8' }) })}
             onEditMappings={() => setPhase('matching')}
             onCopyPreview={(text) => void handleCopyPreview(text)}
           />

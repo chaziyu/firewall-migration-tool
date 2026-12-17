@@ -22,7 +22,7 @@ export function ScopeSummary({
         <div>
           <h4 className={styles.cardTitle}>Conversion Scope Preview</h4>
           <p className={styles.muted}>
-            Estimated conversion readiness before running ({prepared.totalCount} total items).
+            Prepared candidate scope ({prepared.totalCount} total items).
           </p>
         </div>
         {prepared.scopeFamilies.length > 0 && (
@@ -40,7 +40,7 @@ export function ScopeSummary({
       <div className={styles.scopePills}>
         <Badge variant="allow">Ready: {prepared.readyCount}</Badge>
         <Badge variant={prepared.blockedCount > 0 ? 'info' : 'muted'}>
-          Needs mapping: {prepared.blockedCount}
+          Blocked / needs review: {prepared.blockedCount}
         </Badge>
         <Badge variant={prepared.manualCount > 0 ? 'warn' : 'muted'}>
           Manual / Unsupported: {prepared.manualCount}
@@ -66,7 +66,7 @@ export function ScopeSummary({
               <tr>
                 <th scope="col">Category</th>
                 <th scope="col">Ready</th>
-                <th scope="col">Needs Mapping</th>
+                <th scope="col">Blocked / needs review</th>
                 <th scope="col">Manual / Unsupported</th>
                 <th scope="col">Total</th>
               </tr>

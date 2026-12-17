@@ -13,9 +13,9 @@ import {
 import * as paFgApi from './migrationApi'
 
 export const paloAltoToFortigateAdapter: MigrationAdapter = {
-  async prepare({ pairId, meta, source, matchValues }) {
+  async prepare({ pairId, meta, source, matchValues, targetSource }) {
     const baseOptions = buildOptionsFromValues(PA_FG_DEFAULT_OPTIONS, matchValues)
-    const result = await paFgApi.prepare(source, baseOptions)
+    const result = await paFgApi.prepare(source, baseOptions, targetSource)
     const fields: UnifiedMatchField[] = (result.requirements.decisions ?? [])
       .filter((req) => req.mode !== 'AUTO' && (req.value === null || req.value === undefined || String(req.value).trim() === '') && !matchValues[req.key]?.trim())
       .map((req) => {
@@ -47,7 +47,7 @@ export const paloAltoToFortigateAdapter: MigrationAdapter = {
     }
   },
 
-  async execute({ pairId, meta, source, prepared, matchValues }) {
+  async execute({ pairId, meta, source, prepared, matchValues, targetSource }) {
     const review = prepared.raw as Awaited<ReturnType<typeof paFgApi.prepare>>
     const options = buildOptionsFromValues(PA_FG_DEFAULT_OPTIONS, matchValues) as Parameters<typeof paFgApi.approve>[1]
     const eligibleKeys = review.draft.configuration
@@ -68,8 +68,8 @@ export const paloAltoToFortigateAdapter: MigrationAdapter = {
       }
     }
     const eligible = paFgApi.approvalSelection(review.draft.configuration, eligibleKeys)
-    const { approval } = await paFgApi.approve(source, options, null, review.draft, eligible)
-    const { artifact } = await paFgApi.build(source, options, null, approval)
+    const { approval } = await paFgApi.approve(source, options, targetSource ?? null, review.draft, eligible)
+    const { artifact } = await paFgApi.build(source, options, targetSource ?? null, approval)
     return buildCommandTextConversionResult(
       pairId,
       meta.targetLabel,

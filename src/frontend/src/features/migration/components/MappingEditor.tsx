@@ -5,13 +5,11 @@ import type {
   UnifiedMappingColumn,
   UnifiedMappingRow,
   UnifiedMatchField,
-  UnifiedPairMeta,
   UnifiedPreparedState,
 } from '../adapters/contracts'
 import styles from '../UnifiedMigrationWorkflow.module.css'
 
 interface MappingEditorProps {
-  activeMeta: UnifiedPairMeta
   prepared: UnifiedPreparedState
   globalFields: UnifiedMatchField[]
   mappingColumns: UnifiedMappingColumn[]
@@ -30,11 +28,9 @@ interface MappingEditorProps {
   onFieldChange: (key: string, value: string) => void
   onResetDefaults: () => void
   onClearFilters: () => void
-  onConvertClick: () => void
 }
 
 export function MappingEditor({
-  activeMeta,
   prepared,
   globalFields,
   mappingColumns,
@@ -53,7 +49,6 @@ export function MappingEditor({
   onFieldChange,
   onResetDefaults,
   onClearFilters,
-  onConvertClick,
 }: MappingEditorProps) {
   const missingRequired = missingCount > 0
 
@@ -70,6 +65,7 @@ export function MappingEditor({
     if (field.choices?.length) {
       return (
         <select
+          title={field.suggestionReason ?? (field.autoFilled ? 'Suggested value — verify against the target' : undefined)}
           className={inputClass}
           aria-label={field.label}
           value={value}
@@ -85,6 +81,7 @@ export function MappingEditor({
 
     return (
       <input
+        title={field.suggestionReason ?? (field.autoFilled ? 'Suggested value — verify against the target' : undefined)}
         className={inputClass}
         type="text"
         aria-label={field.label}
@@ -128,11 +125,11 @@ export function MappingEditor({
                 {globalFields.length > 0 ? '2. ' : ''}Interface &amp; Zone Mappings ({mappingRows.length})
               </h4>
               <p className={styles.muted}>
-                Each source interface is grouped into one row with vendor-conventional defaults pre-filled.
+                Each source interface is grouped into one row. Suggested names are not proof of hardware or traffic compatibility.
               </p>
             </div>
             <Badge variant={missingRequired ? 'warn' : 'info'}>
-              {missingRequired ? `${rowCounts.missing} rows need input` : 'Auto-filled · Editable'}
+              {missingRequired ? `${rowCounts.missing} rows need input` : 'Review suggestions'}
             </Badge>
           </div>
 
@@ -223,7 +220,7 @@ export function MappingEditor({
                         })}
                         <td className={styles.statusCell}>
                           <Badge variant={rowMissing ? 'warn' : rowEdited ? 'info' : 'allow'}>
-                            {rowMissing ? 'Missing' : rowEdited ? 'Edited' : 'Auto'}
+                            {rowMissing ? 'Missing' : rowEdited ? 'Edited' : 'Suggested'}
                           </Badge>
                         </td>
                       </tr>
@@ -238,13 +235,6 @@ export function MappingEditor({
             <span className={styles.muted}>
               {prepared.fields.length} total fields · {editedCount} edited
             </span>
-            <Button
-              type="button"
-              disabled={missingRequired}
-              onClick={onConvertClick}
-            >
-              Convert to {activeMeta.targetLabel}
-            </Button>
           </div>
         </div>
       )}
@@ -252,10 +242,7 @@ export function MappingEditor({
       {globalFields.length === 0 && mappingRows.length === 0 && (
         <div className={styles.card}>
           <div className={styles.footerRow}>
-            <span className={styles.muted}>All required target mappings were resolved automatically.</span>
-            <Button type="button" onClick={onConvertClick}>
-              Convert to {activeMeta.targetLabel}
-            </Button>
+            <span className={styles.muted}>No additional mapping inputs. Review the prepared configuration before approving the export.</span>
           </div>
         </div>
       )}

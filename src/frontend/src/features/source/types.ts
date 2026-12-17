@@ -16,6 +16,7 @@ export type MigrationPairOption = {
   display_name: string
   api_prefix: string
   supported_formats: string[]
+  supported_target_versions?: string[]
   export_available: boolean
   destination_aware_available: boolean
   deployment_available: boolean

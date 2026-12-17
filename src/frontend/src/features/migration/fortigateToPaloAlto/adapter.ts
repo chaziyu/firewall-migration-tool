@@ -14,16 +14,17 @@ import type { DecisionDocument, ReviewData } from '../reviewTypes'
 import type { DraftRow, MigrationDraft } from '../types'
 
 export const fortigateToPaloAltoAdapter: MigrationAdapter = {
-  async prepare({ pairId, meta, source, matchValues }) {
+  async prepare({ pairId, meta, source, matchValues, targetSource }) {
     const overrides = Object.fromEntries(
       Object.entries(matchValues)
         .filter(([, value]) => value.trim())
         .map(([key, value]) => [key, value.trim()]),
     )
     const result = await postMigrationJson<ReviewData & { draft: MigrationDraft }>('/api/migration/design/prepare', source, {
-      workflow_mode: 'OFFLINE_EXPORT',
+      workflow_mode: targetSource ? 'DESTINATION_AWARE' : 'OFFLINE_EXPORT',
+      ...(targetSource ? { reference_role: 'DESTINATION' } : {}),
       ...(Object.keys(overrides).length ? { draft_overrides: overrides } : {}),
-    })
+    }, { targetSource })
     const draftByDecisionKey = new Map(
       result.draft.decisions
         .filter((row) => row.decision_key)
@@ -68,7 +69,7 @@ export const fortigateToPaloAltoAdapter: MigrationAdapter = {
     }
   },
 
-  async execute({ pairId, meta, source, prepared }) {
+  async execute({ pairId, meta, source, prepared, targetSource }) {
     const review = prepared.raw as ReviewData & { draft: MigrationDraft }
     const rows: DraftRow[] = [...review.draft.decisions, ...review.draft.configuration]
     const selectedGroups = draftDependencies(
@@ -86,8 +87,8 @@ export const fortigateToPaloAltoAdapter: MigrationAdapter = {
       selected_groups: selectedGroups,
       service_name_overrides: review.draft.context.service_names ?? {},
       conversion_settings: review.draft.context.conversion_settings ?? {},
-    })
-    const artifact = await buildPlan(source, approved.decision_document, null, undefined, 'offline')
+    }, { targetSource })
+    const artifact = await buildPlan(source, approved.decision_document, targetSource, undefined, targetSource ? 'destination' : 'offline')
     const configByItemKey = new Map<string, Record<string, unknown>>()
     for (const row of review.draft.configuration) {
       if (row.item_key && row.configuration) {

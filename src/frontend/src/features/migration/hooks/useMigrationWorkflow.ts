@@ -1,13 +1,10 @@
 import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { SourceEvidence } from '../../../storage/workspaceTypes'
 import { saveBlobWithFallback } from '../../../platform/desktop/files'
-import type { SourcePreviewData } from '../../source/types'
-import {
-  UNIFIED_PAIR_CATALOG,
-  type UnifiedConversionResult,
-  type UnifiedPreparedState,
-} from '../adapters/contracts'
-import { executeUnifiedConversion, prepareUnifiedMigration } from '../adapters/registry'
+import type { MigrationPairOption, SourcePreviewData } from '../../source/types'
+import type { UnifiedConversionResult, UnifiedMatchField, UnifiedPreparedState } from '../adapters/contracts'
+import { availableMigrationPairs, executeUnifiedConversion, prepareUnifiedMigration } from '../adapters/registry'
+import { loadMigrationPairs } from '../pairApi'
 
 interface UseMigrationWorkflowParams {
   preview: SourcePreviewData
@@ -18,152 +15,177 @@ interface UseMigrationWorkflowParams {
   onResetResults?: () => void
 }
 
+/** Compare exactly the nonempty values submitted to the planner, independent of key order. */
+export function migrationValuesKey(values: Record<string, string>): string {
+  return JSON.stringify(Object.entries(values).map(([key, value]) => [key, value.trim()])
+    .filter(([, value]) => value).sort(([a], [b]) => a.localeCompare(b)))
+}
+
 export function useMigrationWorkflow({
-  preview,
-  sourceEvidence,
-  sourceKey,
-  onResetFilters,
-  onResetResults,
+  preview, sourceEvidence, sourceKey, onResetFilters, onResetResults,
 }: UseMigrationWorkflowParams) {
-  const availablePairs = useMemo(
-    () => UNIFIED_PAIR_CATALOG.filter((item) => item.sourceVendor === preview.vendor),
-    [preview.vendor],
-  )
-  const [selectedPairId, setSelectedPairId] = useState<string>(() => availablePairs[0]?.id ?? '')
-  const activePairId = availablePairs.some((item) => item.id === selectedPairId)
-    ? selectedPairId
-    : (availablePairs[0]?.id ?? '')
+  const [serverPairs, setServerPairs] = useState<MigrationPairOption[] | null>(null)
+  const [catalogError, setCatalogError] = useState<string | null>(null)
+  const [catalogAttempt, setCatalogAttempt] = useState(0)
+  useEffect(() => {
+    let active = true
+    setCatalogError(null)
+    void loadMigrationPairs().then((pairs) => {
+      if (active) setServerPairs(pairs)
+    }).catch((cause: unknown) => {
+      if (active) setCatalogError(cause instanceof Error ? cause.message : 'Could not load migration targets')
+    })
+    return () => { active = false }
+  }, [catalogAttempt])
+  const availablePairs = useMemo(() => availableMigrationPairs(serverPairs ?? [], preview.vendor), [serverPairs, preview.vendor])
+  const [selectedPairId, setSelectedPairId] = useState('')
+  const activePairId = availablePairs.some((item) => item.id === selectedPairId) ? selectedPairId : (availablePairs[0]?.id ?? '')
   const activeMeta = availablePairs.find((item) => item.id === activePairId) ?? null
 
   const [matchValues, setMatchValues] = useState<Record<string, string>>({})
   const [initialAutoValues, setInitialAutoValues] = useState<Record<string, string>>({})
   const [prepared, setPrepared] = useState<UnifiedPreparedState | null>(null)
+  const [preparedInputKey, setPreparedInputKey] = useState<string | null>(null)
   const [result, setResult] = useState<UnifiedConversionResult | null>(null)
   const [phase, setPhase] = useState<'idle' | 'preparing' | 'matching' | 'converting' | 'done'>('idle')
   const [error, setError] = useState<string | null>(null)
   const [downloadingId, setDownloadingId] = useState<string | null>(null)
   const [showScopeBreakdown, setShowScopeBreakdown] = useState(false)
   const [copiedOutput, setCopiedOutput] = useState(false)
-
+  const [destination, setDestination] = useState<{ pairId: string; sourceKey: string; source: SourceEvidence } | null>(null)
+  const targetSource = destination?.pairId === activePairId && destination.sourceKey === sourceKey ? destination.source : null
   const requestSeq = useRef(0)
+  const reviewCurrent = prepared?.pairId === activePairId && preparedInputKey !== null && preparedInputKey === migrationValuesKey(matchValues)
+  const busy = phase === 'preparing' || phase === 'converting'
 
   const handleSelectPair = useCallback((pairId: string) => {
     if (pairId === activePairId) return
+    ++requestSeq.current
     setSelectedPairId(pairId)
-    setMatchValues({})
-    setInitialAutoValues({})
+    setDestination(null)
     setPrepared(null)
+    setPreparedInputKey(null)
     setResult(null)
-    setShowScopeBreakdown(false)
+    setPhase('preparing')
     onResetFilters?.()
   }, [activePairId, onResetFilters])
 
-  const runPrepareAndMaybeConvert = useCallback(async (
-    pairId: string,
-    values: Record<string, string>,
-    forceConvert = false,
+  function handleTargetSource(source: SourceEvidence | null) {
+    ++requestSeq.current
+    setDestination(source ? { pairId: activePairId, sourceKey, source } : null)
+    setPrepared(null)
+    setPreparedInputKey(null)
+    setResult(null)
+    setPhase('preparing')
+  }
+
+  const runPrepare = useCallback(async (
+    pairId: string, values: Record<string, string>, retainedFields: UnifiedMatchField[] = [],
   ) => {
     const seq = ++requestSeq.current
     setError(null)
     setResult(null)
+    setPreparedInputKey(null)
     setCopiedOutput(false)
     onResetResults?.()
     setPhase('preparing')
     try {
-      const nextPrepared = await prepareUnifiedMigration(pairId, sourceEvidence, values)
-      if (seq !== requestSeq.current) return
-      setPrepared(nextPrepared)
-
-      const mergedValues: Record<string, string> = { ...values }
-      const baselineValues: Record<string, string> = {}
-      for (const field of nextPrepared.fields) {
-        if (!mergedValues[field.key]?.trim() && field.value.trim()) {
-          mergedValues[field.key] = field.value
-        }
-        baselineValues[field.key] = field.value.trim()
-      }
-      setMatchValues(mergedValues)
-      if (!forceConvert) {
-        setInitialAutoValues(baselineValues)
-      }
-
-      if (nextPrepared.fields.length === 0 || forceConvert) {
-        if (nextPrepared.fields.some((field) => !mergedValues[field.key]?.trim())) {
-          setPhase('matching')
-          return
-        }
-        setPhase('converting')
-        const converted = await executeUnifiedConversion(pairId, sourceEvidence, nextPrepared, mergedValues)
+      let input = { ...values }
+      const fieldsByKey = new Map(retainedFields.map((field) => [field.key, field]))
+      // Incorporate suggested defaults into the actual backend draft before approval.
+      // Bound retries when new dependent requirements appear.
+      for (let attempt = 0; attempt < 3; attempt += 1) {
+        const draft = await prepareUnifiedMigration(pairId, sourceEvidence, input, targetSource)
         if (seq !== requestSeq.current) return
-        setResult(converted)
-        setPhase('done')
-      } else {
+        const merged = { ...input }
+        for (const field of draft.fields) {
+          fieldsByKey.set(field.key, field)
+          if (!merged[field.key]?.trim() && field.value.trim()) merged[field.key] = field.value
+        }
+        const sameInputs = migrationValuesKey(merged) === migrationValuesKey(input)
+        if (!sameInputs && attempt < 2) { input = merged; continue }
+        const currentKeys = new Set(draft.fields.map((field) => field.key))
+        const fields = [...fieldsByKey.values()].filter((field) => currentKeys.has(field.key) || Boolean(merged[field.key]?.trim()))
+        setPrepared({ ...draft, fields })
+        setPreparedInputKey(migrationValuesKey(input))
+        setMatchValues(merged)
+        setInitialAutoValues((previous) => ({ ...Object.fromEntries(fields.map((f) => [f.key, f.value.trim()])), ...previous }))
         setPhase('matching')
+        return
       }
     } catch (cause) {
       if (seq !== requestSeq.current) return
       setError(cause instanceof Error ? cause.message : 'Conversion preparation failed')
-      setPhase(prepared ? 'matching' : 'idle')
+      setPhase('matching')
     }
-  }, [sourceEvidence, prepared, onResetResults])
+  }, [sourceEvidence, targetSource, onResetResults])
 
   useEffect(() => {
     if (!activePairId) return
     let active = true
-    queueMicrotask(() => {
-      if (active) void runPrepareAndMaybeConvert(activePairId, {})
-    })
-    return () => { active = false }
+    setMatchValues({})
+    setInitialAutoValues({})
+    setPrepared(null)
+    setPreparedInputKey(null)
+    setResult(null)
+    setShowScopeBreakdown(false)
+    queueMicrotask(() => { if (active) void runPrepare(activePairId, {}) })
+    return () => { active = false; ++requestSeq.current }
+    // Source, pair and target evidence are the identity of a migration session.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [activePairId, sourceKey])
+  }, [activePairId, sourceKey, targetSource])
 
   async function handleConvertClick() {
-    if (!activePairId) return
-    await runPrepareAndMaybeConvert(activePairId, matchValues, true)
+    if (!activePairId || busy) return
+    if (!prepared || !reviewCurrent) {
+      await runPrepare(activePairId, matchValues, prepared?.fields)
+      return
+    }
+    if (prepared.fields.some((field) => !matchValues[field.key]?.trim())) return
+    const seq = ++requestSeq.current
+    setPhase('converting')
+    setError(null)
+    setResult(null)
+    try {
+      const converted = await executeUnifiedConversion(activePairId, sourceEvidence, prepared, matchValues, targetSource)
+      if (seq !== requestSeq.current) return
+      setResult(converted)
+      setPhase('done')
+    } catch (cause) {
+      if (seq !== requestSeq.current) return
+      setError(cause instanceof Error ? cause.message : 'Conversion export failed')
+      setPhase('matching')
+    }
   }
 
   async function handleDownload(item: UnifiedConversionResult['downloads'][number]) {
+    const seq = requestSeq.current
     setDownloadingId(item.id)
     setError(null)
     try {
       const blob = await item.download()
+      // Downloads are explicit user actions; finish saving even if the workspace changes.
       await saveBlobWithFallback(blob, item.filename)
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : 'Download failed')
-    } finally {
-      setDownloadingId(null)
-    }
+      if (seq === requestSeq.current) setError(cause instanceof Error ? cause.message : 'Download failed')
+    } finally { setDownloadingId(null) }
   }
 
   async function handleCopyPreview(text: string) {
     try {
-      await navigator.clipboard?.writeText(text)
+      if (!navigator.clipboard) return
+      await navigator.clipboard.writeText(text)
       setCopiedOutput(true)
       window.setTimeout(() => setCopiedOutput(false), 2000)
-    } catch {
-      // Clipboard API may be unavailable in restricted contexts.
-    }
+    } catch { /* Clipboard may be unavailable in restricted contexts. */ }
   }
 
   return {
-    availablePairs,
-    activePairId,
-    activeMeta,
-    matchValues,
-    setMatchValues,
-    initialAutoValues,
-    prepared,
-    result,
-    phase,
-    setPhase,
-    error,
-    downloadingId,
-    showScopeBreakdown,
-    setShowScopeBreakdown,
-    copiedOutput,
-    handleSelectPair,
-    handleConvertClick,
-    handleDownload,
-    handleCopyPreview,
+    availablePairs, activePairId, activeMeta, matchValues, setMatchValues, initialAutoValues,
+    prepared, result, phase, setPhase, error, downloadingId, showScopeBreakdown, setShowScopeBreakdown,
+    copiedOutput, handleSelectPair, handleConvertClick, handleDownload, handleCopyPreview,
+    catalogLoading: serverPairs === null && !catalogError, catalogError,
+    retryCatalog: () => setCatalogAttempt((n) => n + 1),
+    reviewCurrent, targetSource, handleTargetSource,
   }
 }

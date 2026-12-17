@@ -183,7 +183,7 @@ export function buildMigrationHtmlReport(params: MigrationHtmlReportParams): str
       <div class="table-wrap summary-gap">
         <table>
           <thead>
-            <tr><th>Category</th><th>Count</th><th>Primary Reason</th></tr>
+            <tr><th>Category</th><th>Count</th><th>Reasons</th></tr>
           </thead>
           <tbody>
             ${result.excludedReasons.map((item) => `

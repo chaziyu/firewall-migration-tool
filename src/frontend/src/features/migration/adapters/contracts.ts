@@ -15,6 +15,7 @@ export type UnifiedMatchField = {
   scope?: string
   value: string
   autoFilled?: boolean
+  suggestionReason?: string
   placeholder?: string
   choices?: string[]
   /** 'global' = top-level target settings (VDOM/VR/mode), 'mapping' = per-interface/zone row */
@@ -86,6 +87,7 @@ export type UnifiedPreparedState = {
   manualCount: number
   totalCount: number
   raw: unknown
+  reviewItems?: UnifiedResultItem[]
 }
 
 export type UnifiedConversionResult = {
@@ -109,6 +111,7 @@ export type MigrationPrepareRequest = {
   meta: UnifiedPairMeta
   source: SourceEvidence
   matchValues: Record<string, string>
+  targetSource?: SourceEvidence | null
 }
 
 export type MigrationExecuteRequest = {
@@ -117,6 +120,7 @@ export type MigrationExecuteRequest = {
   source: SourceEvidence
   prepared: UnifiedPreparedState
   matchValues: Record<string, string>
+  targetSource?: SourceEvidence | null
 }
 
 export interface MigrationAdapter {
@@ -131,6 +135,10 @@ export type UnifiedPairMeta = {
   targetLabel: string
   baseline: string
   format: string
+  destinationComparison?: string | null
+  executionMode?: string | null
+  activationSteps?: string[]
+  targetUploadAvailable?: boolean
 }
 
 export const UNIFIED_PAIR_CATALOG: UnifiedPairMeta[] = [
@@ -162,6 +170,8 @@ export const FAMILY_LABELS: Array<[string, string[]]> = [
 
 export type PlanItemLike = {
   item_key?: string
+  key?: string
+  dependencies?: string[]
   family?: string
   source_object_type?: string
   source_kind?: string

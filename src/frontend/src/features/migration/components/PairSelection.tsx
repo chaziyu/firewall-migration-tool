@@ -1,3 +1,5 @@
+import { useEffect, useRef, useState } from 'react'
+import type { SourceEvidence } from '../../../storage/workspaceTypes'
 import { Badge } from '../../../components/common/Badge'
 import { Button } from '../../../components/common/Button'
 import type { UnifiedPairMeta, UnifiedPreparedState } from '../adapters/contracts'
@@ -13,6 +15,9 @@ interface PairSelectionProps {
   missingCount: number
   onSelectPair: (pairId: string) => void
   onConvertClick: () => void
+  reviewCurrent: boolean
+  targetSource: SourceEvidence | null
+  onTargetSource: (source: SourceEvidence | null) => void
 }
 
 export function PairSelection({
@@ -25,8 +30,29 @@ export function PairSelection({
   missingCount,
   onSelectPair,
   onConvertClick,
+  reviewCurrent,
+  targetSource,
+  onTargetSource,
 }: PairSelectionProps) {
   const missingRequired = missingCount > 0
+  const fileInput = useRef<HTMLInputElement>(null)
+  const [fileError, setFileError] = useState('')
+  const [reading, setReading] = useState(false)
+  const alive = useRef(true)
+  useEffect(() => { alive.current = true; return () => { alive.current = false } }, [])
+  const busy = phase === 'preparing' || phase === 'converting'
+
+  async function loadTarget(file: File) {
+    setFileError('')
+    setReading(true)
+    try {
+      if (file.size > 32 * 1024 * 1024) throw new Error('Target configuration exceeds 32 MiB')
+      const text = await file.text()
+      if (!text.trim()) throw new Error('Target configuration is empty')
+      if (alive.current) onTargetSource({ vendor: activeMeta.targetVendor, source_text: text, source_name: file.name })
+    } catch (cause) { if (alive.current) setFileError(cause instanceof Error ? cause.message : 'Could not read target configuration') }
+    finally { if (alive.current) setReading(false) }
+  }
 
   return (
     <div className={styles.targetBar}>
@@ -59,17 +85,37 @@ export function PairSelection({
         </div>
       )}
 
+      {activeMeta.targetUploadAvailable && (
+        <div className={styles.headerActions}>
+          <input ref={fileInput} type="file" hidden accept=".conf,.cfg,.txt,.xml" disabled={busy || reading}
+            onChange={(event) => { const file = event.currentTarget.files?.[0]; event.currentTarget.value = ''; if (file) void loadTarget(file) }} />
+          <span className={styles.muted}>{targetSource?.source_name ? `Existing target: ${targetSource.source_name}` : 'New / unverified target'}</span>
+          <Button type="button" size="compact" variant="secondary" disabled={busy || reading} onClick={() => fileInput.current?.click()}>
+            {reading ? 'Reading…' : targetSource ? 'Replace target' : 'Upload existing target'}
+          </Button>
+          {targetSource && <Button type="button" size="compact" variant="secondary" disabled={busy || reading} onClick={() => onTargetSource(null)}>Remove</Button>}
+          {fileError && <span role="alert">{fileError}</span>}
+        </div>
+      )}
+      {activeMeta.destinationComparison && (
+        <details className={styles.muted}>
+          <summary>Compatibility &amp; target comparison</summary>
+          <p>{activeMeta.destinationComparison}</p>
+          <p>{activeMeta.executionMode}</p>
+          {!activeMeta.targetUploadAvailable && <p>Existing-target upload is not yet exposed for this pair in this workspace.</p>}
+        </details>
+      )}
       {phase === 'matching' && prepared && (
         <div className={styles.headerActions}>
-          <Badge variant={missingRequired ? 'warn' : 'allow'}>
-            {missingRequired ? `Missing ${missingCount}` : 'Ready · Auto-filled'}
+          <Badge variant={missingRequired || !reviewCurrent ? 'warn' : 'info'}>
+            {missingRequired ? `Missing ${missingCount}` : reviewCurrent ? 'Plan prepared' : 'Review changed mappings'}
           </Badge>
           <Button
             type="button"
-            disabled={missingRequired}
+            disabled={(reviewCurrent && missingRequired) || reading}
             onClick={onConvertClick}
           >
-            Convert to {activeMeta.targetLabel}
+            {reviewCurrent ? 'Approve & generate export' : 'Validate mappings'}
           </Button>
         </div>
       )}

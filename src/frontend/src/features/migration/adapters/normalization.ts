@@ -88,7 +88,8 @@ export function summarizePlanItems(items: PlanItemLike[], configByItemKey?: Map<
   for (const item of items) {
     const disp = item.render_disposition ?? ''
     const status = item.status ?? ''
-    const isIncluded = disp ? ['CREATE', 'CONFIGURE', 'REUSE'].includes(disp) : status === 'READY'
+    const hasBlockers = Boolean(item.blockers?.length || item.blocking_reasons?.length)
+    const isIncluded = !hasBlockers && (disp ? ['CREATE', 'CONFIGURE', 'REUSE'].includes(disp) : status === 'READY')
     const familyKey = itemFamilyKey(item)
     const label = friendlyFamilyLabel(familyKey)
     const scope = item.source_vdom || item.source_scope || undefined
@@ -97,9 +98,10 @@ export function summarizePlanItems(items: PlanItemLike[], configByItemKey?: Map<
       convertedTotal += 1
       convertedMap.set(label, (convertedMap.get(label) ?? 0) + 1)
       const mergedAttributes: Record<string, unknown> = {
-        ...normalizeItemSettings(item.item_key ? configByItemKey?.get(item.item_key) : undefined),
+        ...normalizeItemSettings((item.item_key || item.key) ? configByItemKey?.get((item.item_key || item.key)!) : undefined),
         ...normalizeItemSettings(item.configuration),
         ...normalizeItemSettings(item.settings),
+        ...(item.dependencies?.length ? { dependencies: item.dependencies } : {}),
       }
       if (targetScope && mergedAttributes.target_scope === undefined && mergedAttributes.target_vsys === undefined && mergedAttributes.target_vdom === undefined) {
         mergedAttributes.target_scope = targetScope
@@ -117,25 +119,27 @@ export function summarizePlanItems(items: PlanItemLike[], configByItemKey?: Map<
       })
     } else {
       excludedCount += 1
-      const reasonText =
-        item.blockers?.[0]
-        || item.blocking_reasons?.[0]
-        || item.reasons?.[0]
-        || item.warnings?.[0]
-        || item.reason
+      const reasons = [...new Set([
+        ...(item.blockers ?? []), ...(item.blocking_reasons ?? []),
+        ...(item.reasons ?? []), ...(item.warnings ?? []), item.reason,
+      ].filter((reason): reason is string => Boolean(reason)))]
+      const reasonText = reasons.join('; ')
         || (item.export_category ? item.export_category.toLowerCase().replaceAll('_', ' ') : '')
         || (disp === 'BLOCK' ? 'Unsupported or blocked dependency' : 'Requires manual configuration')
       const existing = excludedMap.get(label)
-      if (existing) existing.count += 1
-      else excludedMap.set(label, { count: 1, reason: reasonText })
+      if (existing) {
+        existing.count += 1
+        if (existing.reason !== reasonText) existing.reason = 'Multiple reasons — see item details'
+      } else excludedMap.set(label, { count: 1, reason: reasonText })
       excludedItems.push({
         category: label,
         family: familyKey,
         sourceName: item.source_name || '—',
         targetName: item.target_name || '—',
         scope,
-        disposition: disp || status || 'MANUAL',
+        disposition: hasBlockers && ['CREATE', 'CONFIGURE', 'REUSE'].includes(disp) ? 'BLOCK' : disp || status || 'MANUAL',
         detail: reasonText,
+        attributes: item.dependencies?.length ? { dependencies: item.dependencies } : undefined,
       })
     }
   }
@@ -151,15 +155,15 @@ export function summarizePlanItems(items: PlanItemLike[], configByItemKey?: Map<
 }
 
 export function resolveSimpleStatus(planStatus: string | undefined, convertedTotal: number, excludedCount: number): UnifiedConversionResult['status'] {
-  if (planStatus === 'READY_NO_CHANGES' || (convertedTotal === 0 && excludedCount === 0)) return 'NO_CHANGES'
   if (excludedCount > 0 || (planStatus && !['READY', 'READY_NO_CHANGES'].includes(planStatus))) return 'PARTIAL'
+  if (planStatus === 'READY_NO_CHANGES' || convertedTotal === 0) return 'NO_CHANGES'
   return 'READY'
 }
 
 export function statusLabelFor(status: UnifiedConversionResult['status']): string {
-  if (status === 'NO_CHANGES') return 'No changes needed'
-  if (status === 'PARTIAL') return 'Converted (partial — manual items excluded)'
-  return 'Converted successfully'
+  if (status === 'NO_CHANGES') return 'No exportable changes'
+  if (status === 'PARTIAL') return 'Partial candidate — review exclusions'
+  return 'Candidate generated — device validation pending'
 }
 
 function applyNestedOption(target: Record<string, unknown>, path: string, value: string) {
@@ -389,9 +393,9 @@ export function buildStandardPreparedState(
   },
 ) {
   const isReady = options?.isReady ?? ((item: PlanItemLike) =>
-    ['CREATE', 'REUSE'].includes(item.render_disposition ?? '') && !(item.blockers?.length ?? 0))
+    ['CREATE', 'CONFIGURE', 'REUSE'].includes(item.render_disposition ?? '') && !(item.blockers?.length ?? 0) && !(item.blocking_reasons?.length ?? 0))
   const readyCount = items.filter(isReady).length
-  const manualCount = options?.manualCountOverride ?? items.filter((item) => ['MANUAL', 'UNSUPPORTED'].includes(item.render_disposition ?? '')).length
+  const manualCount = options?.manualCountOverride ?? items.filter((item) => ['MANUAL', 'UNSUPPORTED', 'SKIP'].includes(item.render_disposition ?? '')).length
   return {
     pairId,
     targetLabel,

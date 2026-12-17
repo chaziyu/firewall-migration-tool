@@ -34,6 +34,7 @@ interface ConversionResultsProps {
   onResultCategoryChange: (value: string) => void
   onDownload: (item: UnifiedConversionResult['downloads'][number]) => void
   onDownloadHtmlReport: () => void
+  onDownloadManualTasks: () => void
   onEditMappings: () => void
   onCopyPreview: (text: string) => void
 }
@@ -60,6 +61,7 @@ export function ConversionResults({
   onResultCategoryChange,
   onDownload,
   onDownloadHtmlReport,
+  onDownloadManualTasks,
   onEditMappings,
   onCopyPreview,
 }: ConversionResultsProps) {
@@ -110,7 +112,7 @@ export function ConversionResults({
       key: 'detail',
       label: 'Reason',
       widthKind: 'content',
-      cellText: (item) => item.detail || '—',
+      cellText: (item) => [item.detail, item.attributes?.dependencies && Array.isArray(item.attributes.dependencies) ? 'Dependencies: ' + item.attributes.dependencies.join(', ') : ''].filter(Boolean).join('; ') || '—',
     },
   ], [])
 
@@ -121,12 +123,13 @@ export function ConversionResults({
           <div className={styles.resultTitleRow}>
             <h4 className={styles.cardTitle}>{activeMeta.targetLabel}</h4>
             <Badge variant={result.status === 'READY' ? 'allow' : result.status === 'PARTIAL' ? 'warn' : 'info'}>
-              {result.status === 'READY' ? 'Ready' : result.status === 'PARTIAL' ? 'Partial' : 'No changes'}
+              {result.status === 'READY' ? 'Candidate' : result.status === 'PARTIAL' ? 'Partial' : 'No changes'}
             </Badge>
           </div>
           <p className={styles.muted}>
             Baseline: {activeMeta.baseline} · {activeMeta.format} · {result.statusLabel}
           </p>
+          <p className={styles.muted}>Offline export only. Validate on the target before applying or activating any changes.</p>
         </div>
         <div className={styles.headerActions}>
           {result.downloads.map((item) => (
@@ -150,14 +153,15 @@ export function ConversionResults({
           >
             HTML report (.html)
           </Button>
-          {(prepared?.fields.length ?? 0) > 0 && (
+          {result.excludedItems.length > 0 && <Button type="button" variant="secondary" size="compact" disabled={downloadingId !== null} onClick={onDownloadManualTasks}>Manual tasks (.csv)</Button>}
+          {prepared && (
             <Button
               type="button"
               variant="secondary"
               size="compact"
               onClick={onEditMappings}
             >
-              Edit mappings
+              Review / edit
             </Button>
           )}
         </div>
@@ -169,8 +173,9 @@ export function ConversionResults({
           className={`${styles.kpiTile} ${resultTab === 'converted' ? styles.kpiTileActive : ''}`}
           onClick={() => onSwitchResultTab('converted')}
         >
-          <span className={styles.kpiLabel}>Converted</span>
+          <span className={styles.kpiLabel}>Included items</span>
           <span className={styles.kpiValue}>{result.convertedTotal}</span>
+          <span className={styles.muted}>{result.convertedItems.filter((item) => item.disposition === 'REUSE').length} reused</span>
         </button>
         <button
           type="button"
@@ -198,7 +203,7 @@ export function ConversionResults({
           className={`${styles.tabButton} ${resultTab === 'converted' ? styles.tabButtonActive : ''}`}
           onClick={() => onSwitchResultTab('converted')}
         >
-          <span>Converted Items</span>
+          <span>Included Items</span>
           <span className={styles.tabCount}>{result.convertedItems.length}</span>
         </button>
         <button
@@ -222,6 +227,8 @@ export function ConversionResults({
           <span className={styles.tabCount}>{result.commandCount}</span>
         </button>
       </div>
+
+      {activeMeta.activationSteps?.length ? <details className={styles.muted}><summary>Manual activation checklist</summary><ol>{activeMeta.activationSteps.map((step) => <li key={step}>{step}</li>)}</ol></details> : null}
 
       {resultTab === 'converted' && (
         convertedSections.length === 0 || !activeSection ? (

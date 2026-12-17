@@ -414,7 +414,7 @@ test('buildMigrationHtmlReport renders self-contained comparison HTML and escape
       pairId: 'fortigate_to_palo_alto',
       targetLabel: 'Palo Alto PAN-OS',
       status: 'PARTIAL',
-      statusLabel: 'Converted (partial — manual items excluded)',
+      statusLabel: 'Partial candidate — review exclusions',
       convertedFamilies: [{ family: 'Addresses & Groups', label: 'Addresses & Groups', count: 1 }],
       convertedItems: [
         {
@@ -728,7 +728,7 @@ test('cisco_asa_to_fortigate and cisco_asa_to_palo_alto prepare, preserve dotted
   assert.equal(fgRes.convertedTotal, 1)
   assert.equal(fgRes.excludedCount, 1)
   assert.equal(fgRes.status, 'PARTIAL')
-  assert.equal(fgRes.downloads[0].filename, 'candidate_config.conf')
+  assert.equal(fgRes.downloads[0].filename, 'candidate_config_PARTIAL.conf')
   const fgReviewCall = calls.at(-1)
   assert.equal(fgReviewCall.url, '/api/migration/cisco_asa_to_fortigate/review')
   assert.equal(fgReviewCall.body.options.source_context, 'ctx_a')
@@ -1092,4 +1092,34 @@ test('palo_alto_to_checkpoint and palo_alto_to_cisco_ftd prepare, approve, build
     await result.downloads[0].download()
     assert.equal(calls.length, 4)
   }
+})
+
+test('backend catalog filters unsupported pairs and preserves destination limits', () => {
+  const { availableMigrationPairs, partialExportFilename } = loadModuleGraph('src/features/migration/adapters/registry.ts')
+  const pair = { pair_id: 'palo_alto_to_fortigate', source_vendor: 'palo_alto', target_vendor: 'fortigate', export_available: true, destination_aware_available: true, supported_target_versions: ['7.4.6'] }
+  assert.equal(availableMigrationPairs([pair], 'palo_alto').length, 1)
+  assert.equal(availableMigrationPairs([pair], 'palo_alto')[0].targetUploadAvailable, true)
+  assert.equal(availableMigrationPairs([{ ...pair, export_available: false }], 'palo_alto').length, 0)
+  assert.equal(availableMigrationPairs([pair], 'checkpoint').length, 0)
+  assert.equal(partialExportFilename('candidate.conf'), 'candidate_PARTIAL.conf')
+  assert.equal(partialExportFilename('candidate_PARTIAL.conf'), 'candidate_PARTIAL.conf')
+})
+
+test('blocked items retain every reason and cannot be counted as generated', () => {
+  const { summarizePlanItems, resolveSimpleStatus } = loadModuleGraph('src/features/migration/adapters/normalization.ts')
+  const summary = summarizePlanItems([{ family: 'policy', render_disposition: 'CREATE', blockers: ['missing zone', 'missing route'], dependencies: ['route1'] }])
+  assert.equal(summary.convertedTotal, 0)
+  assert.equal(summary.excludedCount, 1)
+  assert.match(summary.excludedItems[0].detail, /missing zone; missing route/)
+  assert.equal(summary.excludedItems[0].disposition, 'BLOCK')
+  assert.equal(resolveSimpleStatus('BLOCKED', 0, 0), 'PARTIAL')
+})
+
+test('manual task CSV escapes spreadsheet formulas and retains reason codes', () => {
+  const { buildManualTasksCsv } = loadModuleGraph('src/features/migration/migrationReviewExports.ts')
+  const csv = buildManualTasksCsv([{ category: 'VPN', sourceName: '=SUM(1,2)', targetName: 'peer', disposition: 'BLOCK', detail: 'MANUAL_PSK_REQUIRED', attributes: { dependencies: ['route1'] } }])
+  assert.ok(csv.includes("'=SUM(1,2)"))
+  assert.ok(csv.includes('MANUAL_PSK_REQUIRED'))
+  assert.ok(csv.includes('route1'))
+  assert.ok(csv.includes('Supply the approved pre-shared key'))
 })
