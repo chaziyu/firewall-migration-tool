@@ -43,16 +43,6 @@ if /i "%FWMIGRATE_ACCEPTANCE_BUILD%"=="1" (
     set "INSTALLER_BASE=FirewallMigrationTool-Acceptance-Setup"
     echo Building isolated desktop acceptance package.
 )
-set "PRIVATE_CTC_DEFINE="
-if not "%~2"=="" if /i not "%~2"=="--private-ctc" goto :failed
-if /i "%~2"=="--private-ctc" (
-    if defined CI goto :failed
-    if defined GITHUB_ACTIONS goto :failed
-    if /i "%FWMIGRATE_ACCEPTANCE_BUILD%"=="1" goto :failed
-    set "INSTALLER_ROOT=%ROOT%\installer\ctc-private"
-    set "INSTALLER_BASE=FirewallMigrationTool-CTC-Private-Setup"
-    echo Building private CTC installer. Do not publish this artifact.
-)
 set "INSTALLER_BUILD=%INSTALLER_ROOT%\build"
 set "UV_BIN="
 
@@ -282,28 +272,23 @@ if defined FWMIGRATE_SIGNING_CERT_PATH (
     signtool.exe sign /f "%FWMIGRATE_SIGNING_CERT_PATH%" /p "%FWMIGRATE_SIGNING_CERT_PASSWORD%" /fd SHA256 /tr http://timestamp.digicert.com /td SHA256 "%STAGE_DIR%\FirewallMigrationToolUpdater.exe"
     if errorlevel 1 goto :failed
 )
-if /i "%~2"=="--private-ctc" (
-    "%PYTHON%" scripts\build\prepare_ctc_provider.py --output "%INSTALLER_BUILD%\provider.json"
-    if errorlevel 1 goto :failed
-    set "PRIVATE_CTC_DEFINE=/DPrivateCtc=1"
-)
 echo Building Windows installer ^(Compression=lzma2/fast^)...
 "%PYTHON%" scripts\desktop_version.py --verify "%STAGE_DIR%\FirewallMigrationTool.exe"
 if errorlevel 1 goto :failed
 
 if "%PROD_VALIDATION%"=="1" (
     if /i not "%FWMIGRATE_ACCEPTANCE_BUILD%"=="1" (
-        del /q "%INSTALLER_ROOT%\%INSTALLER_BASE%-*.exe" 2>nul
+        del /q "%INSTALLER_ROOT%\FirewallMigrationTool-Setup-*.exe" 2>nul
         del /q "%INSTALLER_ROOT%\SHA256SUMS.txt" 2>nul
         del /q "%INSTALLER_ROOT%\SHA256SUMS.txt.sig" 2>nul
     )
 )
 
-"%ISCC%" /DAppVersion=%APP_VERSION% %ACCEPTANCE_INNO_DEFINE% %PRIVATE_CTC_DEFINE% /DStageDir="%STAGE_DIR%" /DOutputDirPath="%INSTALLER_ROOT%" "%ROOT%\scripts\installer\FirewallMigrationTool.iss"
+"%ISCC%" /DAppVersion=%APP_VERSION% %ACCEPTANCE_INNO_DEFINE% /DStageDir="%STAGE_DIR%" /DOutputDirPath="%INSTALLER_ROOT%" "%ROOT%\scripts\installer\FirewallMigrationTool.iss"
 if errorlevel 1 goto :failed
 
 if "%PROD_VALIDATION%"=="1" (
-    if /i not "%FWMIGRATE_ACCEPTANCE_BUILD%"=="1" if /i not "%~2"=="--private-ctc" (
+    if /i not "%FWMIGRATE_ACCEPTANCE_BUILD%"=="1" (
         "%PYTHON%" scripts\release\check_version.py --tag "v%APP_VERSION%" --installer "%INSTALLER_ROOT%\%INSTALLER_BASE%-%APP_VERSION%.exe"
         if errorlevel 1 goto :failed
     )

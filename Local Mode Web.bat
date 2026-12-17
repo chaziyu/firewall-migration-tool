@@ -2,9 +2,8 @@
 setlocal EnableExtensions DisableDelayedExpansion
 cd /d "%~dp0"
 title Firewall Tool - Local Mode Web
-if /i "%~1"=="--configure-ctc" goto :configure_ctc
 if not "%~1"=="" if /i not "%~1"=="--rebuild" if /i not "%~1"=="--fast" (
-    echo Usage: "%~nx0" [--rebuild ^| --fast ^| --configure-ctc]
+    echo Usage: "%~nx0" [--rebuild ^| --fast]
     goto :failed
 )
 if /i "%~1"=="--rebuild" goto :prepare
@@ -27,13 +26,6 @@ if errorlevel 1 goto :failed
 :launch
 ".venv\Scripts\python.exe" scripts\web\launch_web.py local
 if errorlevel 1 goto :failed
-exit /b 0
-
-:configure_ctc
-call scripts\web\prepare_runtime.cmd
-if errorlevel 1 goto :failed
-".venv\Scripts\python.exe" scripts\web\configure_ctc.py
-if errorlevel 1 exit /b 1
 exit /b 0
 
 :failed

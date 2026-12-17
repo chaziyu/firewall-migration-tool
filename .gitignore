@@ -33,7 +33,6 @@ scripts/build/*
 !scripts/build/desktop_build_state.py
 !scripts/build/desktop.ps1
 !scripts/build/desktop-pipeline.cmd
-!scripts/build/prepare_ctc_provider.py
 !scripts/build/desktop-requirements.txt
 !scripts/build/native_launcher_sources.rsp
 !scripts/build/native_updater_sources.rsp
@@ -43,6 +42,8 @@ scripts/build/*
 .env.*
 !.env.example
 provider.json
+CTC-AI-Provider*.json
+ctc-ai-provider*.json
 credentials.dat
 *.conf
 *.xlsx

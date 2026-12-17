@@ -118,33 +118,3 @@ def test_native_updater_embeds_and_draws_shared_application_icon() -> None:
     assert 'ScaleDpi(32, dpi)' in window
     assert 'RebuildIcons(hwnd, g_state.window_dpi);' in window
     assert 'ReleaseIcon(g_state.brand_icon);' in window
-
-
-def test_private_ctc_installer_stays_separate_from_public_release() -> None:
-    root = INSTALLER_SCRIPT.parents[2]
-    iss = INSTALLER_SCRIPT.read_text(encoding="utf-8")
-    pipeline = (root / "scripts/build/desktop-pipeline.cmd").read_text(encoding="utf-8")
-    assert 'OutputBaseFilename=FirewallMigrationTool-CTC-Private-Setup-{#AppVersion}' in iss
-    assert 'OutputBaseFilename=FirewallMigrationTool-Setup-{#AppVersion}' in iss
-    assert 'installer\\ctc-private' in pipeline
-    assert 'if defined GITHUB_ACTIONS goto :failed' in pipeline
-    assert 'if defined CI goto :failed' in pipeline
-    assert 'Flags: onlyifdoesntexist uninsneveruninstall' in iss
-    assert 'prepare_ctc_provider.py' in pipeline
-
-
-def test_private_ctc_packaging_rejects_secret_fields(tmp_path, monkeypatch) -> None:
-    import json
-    from scripts.build.prepare_ctc_provider import prepare_provider
-
-    monkeypatch.setenv("LOCALAPPDATA", str(tmp_path))
-    path = tmp_path / "FirewallMigrationTool" / "ai" / "provider.json"
-    path.parent.mkdir(parents=True)
-    metadata = {"enabled": 1, "base_url": "https://inference.example.invalid/api", "model": "synthetic"}
-    path.write_text(json.dumps(metadata), encoding="utf-8")
-    output = tmp_path / "build" / "provider.json"
-    prepare_provider(output)
-    assert json.loads(output.read_text(encoding="utf-8")) == {**metadata, "timeout": 300, "allow_http": 0}
-    path.write_text(json.dumps({**metadata, "api_key": "synthetic-secret"}), encoding="utf-8")
-    with pytest.raises(ValueError):
-        prepare_provider(output)

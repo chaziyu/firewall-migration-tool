@@ -44,12 +44,34 @@ Download the signed installer from [GitHub Releases](https://github.com/chaziyu/
 
 ## AI Chat providers
 
-Google Gemini remains the default. CTC Internal AI uses an approved OpenAI-compatible endpoint, with HTTPS preferred and required by default. It is disabled by default and is available only to loopback local web and authenticated desktop requests. Public and unauthenticated LAN lab hosting cannot activate it; a production intranet deployment would need separate authentication and authorization controls.
+Google Gemini remains the default. CTC Internal AI is an optional OpenAI-compatible inference provider for authenticated desktop and Local Mode Web on Windows. Public and unauthenticated LAN lab deployments cannot import or use it.
 
-Run `Local Mode Web.bat --configure-ctc` once to enter the approved endpoint and model without editing JSON or rebuilding frontend assets. This command does not collect credentials or start a server. It writes the same configuration used by the EXE, and explicitly asks before replacing an existing file. Alternatively, for both Local Mode Web and the desktop EXE, IT can create `%LOCALAPPDATA%\FirewallMigrationTool\ai\provider.json` with the following private non-secret settings (environment variables in [the example](../../.env.example) take precedence):
+### Department provisioning (recommended)
+
+Keep one complete provisioning JSON in an approved department-restricted company location. Use a dedicated, revocable inference-only token approved for distribution. This is a synthetic example, not a live configuration:
 
 ```json
-{"enabled": 1, "base_url": "https://approved-inference.example.invalid/api", "model": "approved-model-id", "timeout": 300}
+{
+  "schema_version": 1,
+  "provider": "ctc",
+  "enabled": 1,
+  "base_url": "https://10.0.0.5/api",
+  "model": "approved-model-id",
+  "api_key": "REPLACE_WITH_APPROVED_DEDICATED_TOKEN",
+  "timeout": 300,
+  "allow_http": 0
+}
 ```
 
-The file is read by local mode only; public/LAN hosting cannot enable CTC by placing it there. Do not put any credential fields in this file. The backend verifies HTTPS certificates and rejects redirects. Do not put actual corporate endpoints in GitHub or the public installer; only approved private installer builds may include deployment metadata. Do not include credentials or customer data in any installer. For temporary authorized testing only, set `FWMIGRATE_AI_CTC_ALLOW_HTTP=1` in the local web or desktop process environment, or add `"allow_http": 1` to the shared local provider.json. HTTP is then allowed only for literal RFC1918 IPv4 destinations (10/8, 172.16/12, 192.168/16); no HTTP hostnames, public addresses or redirects are permitted. The UI warns that credentials and prompts are unencrypted in transit. Use only an approved test credential and non-sensitive synthetic data. Restore the setting to `0` when HTTPS is available. Public and LAN modes remain blocked even with this setting. Enter an authorized dedicated credential in AI Chat settings, test with a synthetic prompt, then save. On authenticated Windows desktop only, opt in to Remember on this device. Current-user DPAPI protects the credentials and selected provider in `%LOCALAPPDATA%\FirewallMigrationTool\ai\credentials.dat`; application updates do not replace this directory. Web credentials remain in bounded server session memory. Clearing a saved credential removes it from local storage. A remembered CTC credential is bound to its configured endpoint and model. There is no automatic fallback to Gemini. Structured summaries are redacted using the existing sanitizer, but review corporate data-sharing policy; arbitrary object names/comments may still contain confidential material.
+1. Launch the standard desktop EXE or open the browser automatically launched by Local Mode Web.bat. No separate private installer is needed.
+2. Open AI Chat settings, select CTC Internal AI and import the JSON (maximum 16 KiB). Confirm the displayed destination and model; never import a file from an untrusted source.
+3. Test connection using the synthetic prompt, then use only data permitted by corporate policy. The imported configuration and token are automatically stored in one atomic current-user DPAPI-encrypted record at `%LOCALAPPDATA%\FirewallMigrationTool\ai\credentials.dat`. Neither the original JSON nor plaintext token is written by the application. The downloaded file remains outside the application's control; delete local plaintext copies in accordance with company policy.
+4. Reopen the EXE or restart Local Mode Web to restore the profile under the same Windows account. Import a replacement for token rotation or endpoint changes; use Remove provider to delete the imported profile and token. Existing legacy provider.json metadata may remain; remove it manually if no longer needed.
+
+The browser launched by Local Mode Web receives a fresh process-bound capability in the URL fragment, removes it from the address bar and keeps it in tab session storage. AI endpoints require that capability (or native desktop authentication); ordinary loopback access is insufficient to unlock DPAPI credentials. Refreshing the launched tab is supported. Opening a separate tab manually, or navigating directly to the API, may require restarting the BAT to obtain a fresh authorized tab. The raw loopback CLI without the launcher does not support persistent credentials/import.
+
+### Transport and overrides
+
+Imports permit only literal RFC1918 IPv4 endpoints; hostname-based imports require a future managed allowlist or signature policy. HTTPS certificate verification is mandatory unless `allow_http: 1` explicitly enables temporary private-network HTTP testing. No redirects or inherited proxies are accepted. HTTP exposes tokens and prompts in transit; use only approved test credentials and non-sensitive synthetic data. Department sharing access does not revoke downloaded copies or tokens; revoke tokens at the inference service.
+
+Legacy non-secret `%LOCALAPPDATA%\FirewallMigrationTool\ai\provider.json` is still supported as a fallback. Environment variables from [the example](../../.env.example) are optional explicit overrides, not automatically loaded from .env. Conflicting overrides reject import; saved tokens are bound to endpoint and model. No automatic Gemini fallback. Structured summaries use existing redaction but arbitrary names/comments may still be confidential. Never commit real provisioning JSON, credentials or customer data to GitHub or include them in an installer.
