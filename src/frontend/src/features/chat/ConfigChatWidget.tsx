@@ -19,6 +19,8 @@ type Provider = 'gemini' | 'ctc'
 type Settings = {
   provider?: Provider
   ctc_available?: boolean
+  ctc_import_allowed?: boolean
+  ctc_imported?: boolean
   ctc_insecure_http?: boolean
   can_remember?: boolean
   key_status?: KeyStatus
@@ -29,6 +31,17 @@ type Settings = {
 }
 
 type ChatSize = 'compact' | 'expanded' | 'overlay'
+
+function chatFetch(path: string, init: RequestInit = {}) {
+  const headers = new Headers(init.headers)
+  try {
+    const token = sessionStorage.getItem('fw-local-ai')
+    if (token && /^[A-Za-z0-9_-]{43}$/.test(token)) headers.set('X-FWMigrate-Local-AI', token)
+  } catch {
+    // Desktop uses its existing native authentication instead.
+  }
+  return fetch(path, { ...init, headers })
+}
 
 const SUGGESTED_QUESTIONS = [
   'Summarize interfaces, zones, and routing setup',
@@ -68,6 +81,8 @@ export function ConfigChatWidget({
   const [keyInput, setKeyInput] = useState('')
   const [provider, setProvider] = useState<Provider>('gemini')
   const [ctcAvailable, setCtcAvailable] = useState(false)
+  const [ctcImportAllowed, setCtcImportAllowed] = useState(false)
+  const [ctcImported, setCtcImported] = useState(false)
   const [ctcInsecureHttp, setCtcInsecureHttp] = useState(false)
   const [canRemember, setCanRemember] = useState(false)
   const [remember, setRemember] = useState(false)
@@ -83,6 +98,8 @@ export function ConfigChatWidget({
   function applySettings(data: Settings) {
     if (data.provider) setProvider(data.provider)
     if (data.ctc_available !== undefined) setCtcAvailable(data.ctc_available)
+    if (data.ctc_import_allowed !== undefined) setCtcImportAllowed(data.ctc_import_allowed)
+    if (data.ctc_imported !== undefined) setCtcImported(data.ctc_imported)
     if (data.ctc_insecure_http !== undefined) setCtcInsecureHttp(data.ctc_insecure_http)
     if (data.can_remember !== undefined) setCanRemember(data.can_remember)
     if (data.key_status) {
@@ -97,9 +114,12 @@ export function ConfigChatWidget({
     if (!isOpen) return
     let active = true
     setSettingsReady(false)
-    fetch('/api/chat')
+    chatFetch('/api/chat')
       .then(async (res) => {
-        if (!res.ok) throw new Error('Could not load AI settings.')
+        if (!res.ok) {
+          const error = await res.json().catch(() => ({})) as Settings
+          throw new Error(error.error || 'Could not load AI settings.')
+        }
         const data = (await res.json()) as {
           history?: ChatMessage[]
           vendor_mismatch?: string | null
@@ -109,9 +129,9 @@ export function ConfigChatWidget({
         setSettingsReady(true)
         if (!data.key_status?.configured) setKeyDrawerOpen(true)
       })
-      .catch(() => {
+      .catch((error: unknown) => {
         if (active) {
-          setSettingsMessage('Could not load AI settings. Retry.')
+          setSettingsMessage(error instanceof Error ? error.message : 'Could not load AI settings. Retry.')
           setKeyDrawerOpen(true)
         }
       })
@@ -138,7 +158,7 @@ export function ConfigChatWidget({
     setSettingsBusy(true)
     setSettingsMessage('')
     try {
-      const res = await fetch('/api/chat/settings', {
+      const res = await chatFetch('/api/chat/settings', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ provider: nextProvider, api_key: value, remember: value ? remember : false }),
@@ -162,13 +182,100 @@ export function ConfigChatWidget({
     }
   }
 
+  function selectProvider(next: Provider) {
+    setKeyInput('')
+    setSettingsMessage('')
+    if (next === 'ctc' && !ctcAvailable && ctcImportAllowed) {
+      // Show setup before a server-side provider can be selected.
+      setProvider('ctc')
+      setKeyStatus({ configured: false, source: null, masked: null })
+      return
+    }
+    void saveApiKey(undefined, next)
+  }
+
+  async function importProvider(file: File) {
+    if (!ctcImportAllowed || settingsInFlight.current || sending || !settingsReady) return
+    settingsInFlight.current = true
+    setSettingsBusy(true)
+    setSettingsMessage('')
+    try {
+      if (!file.name.toLowerCase().endsWith('.json') || file.size < 1 || file.size > 16384) {
+        setSettingsMessage('Select a JSON provisioning file up to 16 KB.')
+        return
+      }
+      const payload: unknown = JSON.parse((await file.text()).replace(/^\uFEFF/, ''))
+      if (!payload || typeof payload !== 'object' || Array.isArray(payload)) {
+        setSettingsMessage('Invalid provider JSON.')
+        return
+      }
+      const profile = payload as { base_url?: unknown; model?: unknown }
+      if (typeof profile.base_url !== 'string' || typeof profile.model !== 'string' ||
+          profile.base_url.length > 2048 || profile.model.length > 256) {
+        setSettingsMessage('Invalid endpoint or model in provider JSON.')
+        return
+      }
+      const warning = profile.base_url.toLowerCase().startsWith('http://')
+        ? '\nHTTP is unencrypted. Use approved synthetic test data only.' : ''
+      if (!window.confirm('Import or replace CTC provider settings for this Windows account?\nEndpoint: ' +
+          profile.base_url + '\nModel: ' + profile.model + warning +
+          '\nOnly import a file supplied by your department.')) return
+      const res = await chatFetch('/api/chat/provisioning', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      })
+      const data = (await res.json()) as Settings
+      if (!res.ok || !data.ok) {
+        setSettingsMessage(data.error || 'Provider import failed.')
+        return
+      }
+      applySettings(data)
+      setKeyInput('')
+      setMessages([])
+      setVendorMismatch(null)
+      setSettingsMessage('Provider imported and protected on this device. Test connection before sending data.')
+    } catch {
+      // Never echo file contents or parsing exceptions: the document contains a token.
+      setSettingsMessage('Provider import failed. Check the approved JSON file.')
+    } finally {
+      settingsInFlight.current = false
+      setSettingsBusy(false)
+    }
+  }
+
+  async function removeProvider() {
+    if (!ctcImported || settingsInFlight.current || sending || !settingsReady ||
+        !window.confirm('Remove the imported CTC settings and saved token from this Windows account?')) return
+    settingsInFlight.current = true
+    setSettingsBusy(true)
+    try {
+      const res = await chatFetch('/api/chat/provisioning', { method: 'DELETE' })
+      const data = (await res.json()) as Settings
+      if (!res.ok || !data.ok) {
+        setSettingsMessage(data.error || 'Could not remove provider.')
+        return
+      }
+      applySettings(data)
+      setKeyInput('')
+      setMessages([])
+      setVendorMismatch(null)
+      setSettingsMessage('Imported provider and credential removed.')
+    } catch {
+      setSettingsMessage('Could not remove provider.')
+    } finally {
+      settingsInFlight.current = false
+      setSettingsBusy(false)
+    }
+  }
+
   async function testConnection() {
     if (settingsInFlight.current || sending) return
     settingsInFlight.current = true
     setSettingsBusy(true)
     setSettingsMessage('')
     try {
-      const res = await fetch('/api/chat/test', {
+      const res = await chatFetch('/api/chat/test', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ provider, api_key: keyInput.trim() || undefined }),
@@ -185,7 +292,7 @@ export function ConfigChatWidget({
 
   async function clearConversation() {
     try {
-      await fetch('/api/chat', { method: 'DELETE' })
+      await chatFetch('/api/chat', { method: 'DELETE' })
     } catch {
       // Clear local state regardless.
     }
@@ -204,7 +311,7 @@ export function ConfigChatWidget({
     setMessages((prev) => [...prev, { role: 'user', content: trimmed }])
 
     try {
-      const res = await fetch('/api/chat', {
+      const res = await chatFetch('/api/chat', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -344,11 +451,28 @@ export function ConfigChatWidget({
                 className="fw-chat-input"
                 value={provider}
                 disabled={sending || settingsBusy || !settingsReady}
-                onChange={(e) => void saveApiKey(undefined, e.target.value as Provider)}
+                onChange={(e) => selectProvider(e.target.value as Provider)}
               >
                 <option value="gemini">Google Gemini</option>
-                <option value="ctc" disabled={!ctcAvailable}>CTC Internal AI{ctcAvailable ? '' : ' (Unavailable)'}</option>
+                <option value="ctc" disabled={!ctcAvailable && !ctcImportAllowed}>CTC Internal AI{ctcAvailable ? '' : ctcImportAllowed ? ' (Setup required)' : ' (Unavailable)'}</option>
               </select>
+              {provider === 'ctc' && ctcImportAllowed && (
+                <>
+                  {!ctcAvailable && <div className="fw-chat-key-hint">Import the JSON provided by your department to configure CTC AI.</div>}
+                  <div className="fw-chat-key-row">
+                    <label className="fw-chat-key-label" htmlFor="fw-chat-provider-file">{ctcAvailable ? 'Replace provider JSON' : 'Import provider JSON'}</label>
+                    {ctcImported && <button type="button" className="fw-chat-btn-secondary" disabled={sending || settingsBusy || !settingsReady}
+                      onClick={() => void removeProvider()}>Remove provider</button>}
+                  </div>
+                  <input id="fw-chat-provider-file" type="file" accept=".json,application/json" className="fw-chat-input"
+                    disabled={sending || settingsBusy || !settingsReady}
+                    onChange={(e) => {
+                      const file = e.currentTarget.files?.[0]
+                      e.currentTarget.value = ''
+                      if (file) void importProvider(file)
+                    }} />
+                </>
+              )}
               {provider === 'ctc' && ctcInsecureHttp && (
                 <div className="fw-chat-key-hint" role="alert">
                   HTTP compatibility enabled. The token and prompts travel without encryption. Use only approved test data on the trusted network.
@@ -392,7 +516,7 @@ export function ConfigChatWidget({
                   type="button"
                   className="fw-chat-btn-secondary"
                   title="Remove saved and session credential"
-                  disabled={sending || settingsBusy || !settingsReady}
+                  disabled={sending || settingsBusy || !settingsReady || (provider === 'ctc' && !ctcAvailable)}
                   onClick={() => void saveApiKey('')}
                 >
                   Clear
