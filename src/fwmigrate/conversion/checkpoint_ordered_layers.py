@@ -200,3 +200,11 @@ def flatten_ordered_layers(scoped, objects, services):
 
     visit(0, (ANY, ANY, ANY), ())
     return tuple(result)
+
+
+def bind_ipv4_wildcard(rules, uid):
+    """Replace only synthetic IPv4 address wildcards, not service Any."""
+    for rule in rules:
+        for field in ("source", "destination"):
+            if getattr(rule, field) == ["Any"]:
+                setattr(rule, field, [{"uid": uid}])

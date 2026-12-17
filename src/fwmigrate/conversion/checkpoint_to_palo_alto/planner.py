@@ -14,7 +14,7 @@ from .planning.services import plan_services
 from .planning.source_scope import resolve_source_scope
 from .planning.topology import plan_topology
 from .requirements import build_mapping_requirements
-from ..checkpoint_ordered_layers import flatten_ordered_layers, LayerProofError
+from ..checkpoint_ordered_layers import flatten_ordered_layers, LayerProofError, bind_ipv4_wildcard
 
 
 class CheckPointToPaloAltoPlanner:
@@ -46,6 +46,22 @@ class CheckPointToPaloAltoPlanner:
         if len(scoped.access_layers) > 1 and not scoped.traffic_blockers:
             try:
                 effective = flatten_ordered_layers(scoped, objects, services)
+                # Any in the proved model is IPv4 only; do not generate an
+                # unrestricted IPv6 allow as a side effect of flattening.
+                uid = "cp-generated-layer-ipv4-wildcard"
+                if uid in objects.by_uid:
+                    raise LayerProofError("LAYER_GENERATED_WILDCARD_IDENTITY_CONFLICT")
+                key = item_key(scoped.scope_label, "generated_layer_address", uid)
+                name = naming.allocate("address", uid, "cp-layer-ipv4-any", fallback="addr")
+                wildcard = CPPANPlanItem(key=key, family="address", section="address",
+                    source_scope=scoped.scope_label, source_name="Generated IPv4 wildcard",
+                    target_name=name, target_vsys=parsed.target_vsys,
+                    settings=(("ip-netmask", "0.0.0.0/0"),),
+                    set_paths=(("address", name, "ip-netmask", "0.0.0.0/0"),),
+                    source_path="ordered-layers/ipv4-domain", source_kind="CPOrderedLayerAddress")
+                bind_ipv4_wildcard(effective, uid)
+                objects.items.append(wildcard)
+                objects.by_uid[uid] = wildcard
                 policy_scope = replace(scoped, access_rules=effective)
                 flattened = True
             except LayerProofError as exc:
@@ -53,7 +69,10 @@ class CheckPointToPaloAltoPlanner:
                 policy_scope = scoped
         policies = plan_policies(policy_scope, naming, objects, services, parsed.target_vsys)
         if flattened:
-            policies = [replace(row, source_kind="CPOrderedLayerBranch") for row in policies]
+            policies = [replace(row, source_kind="CPOrderedLayerBranch",
+                set_paths=(*row.set_paths, ("security-rule", row.target_name, "log-start", "no"),
+                           ("security-rule", row.target_name, "log-end", "no")) if not row.blockers else row.set_paths)
+                for row in policies]
         nat_items = plan_nat(scoped, naming, objects, parsed.target_vsys)
 
         # Do not emit traffic whose behavior depends on a partially translated NAT table.

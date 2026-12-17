@@ -3,10 +3,10 @@
 from dataclasses import replace
 
 from .design.proposals import propose_target_options
-from .models import CPFGFinding, CPFGMigrationPlan
+from .models import CPFGFinding, CPFGMigrationPlan, CPFGPlanItem
 from .options import CPFGMigrationOptions
 from .plan_dependencies import validate_plan
-from .planning.naming import DeterministicNamingRegistry
+from .planning.naming import DeterministicNamingRegistry, item_key
 from .planning.nat import plan_nat
 from .planning.objects import plan_objects
 from .planning.policies import plan_policies
@@ -14,7 +14,7 @@ from .planning.services import plan_services
 from .planning.source_scope import resolve_source_scope
 from .planning.topology import plan_topology
 from .requirements import build_mapping_requirements
-from ..checkpoint_ordered_layers import flatten_ordered_layers, LayerProofError
+from ..checkpoint_ordered_layers import flatten_ordered_layers, LayerProofError, bind_ipv4_wildcard
 
 
 class CheckPointToFortiGatePlanner:
@@ -46,6 +46,21 @@ class CheckPointToFortiGatePlanner:
         if len(scoped.access_layers) > 1 and not scoped.traffic_blockers:
             try:
                 effective = flatten_ordered_layers(scoped, objects, services)
+                # Any in the proved model is IPv4 only; do not generate an
+                # unrestricted IPv6 allow as a side effect of flattening.
+                uid = "cp-generated-layer-ipv4-wildcard"
+                if uid in objects.by_uid:
+                    raise LayerProofError("LAYER_GENERATED_WILDCARD_IDENTITY_CONFLICT")
+                key = item_key(scoped.scope_label, "generated_layer_address", uid)
+                name = naming.allocate("address", uid, "cp-layer-ipv4-any", fallback="addr")
+                wildcard = CPFGPlanItem(key=key, family="address", section="firewall address",
+                    source_scope=scoped.scope_label, source_name="Generated IPv4 wildcard",
+                    target_name=name, target_vdom=parsed.target_vdom,
+                    settings=(("type", ("ipmask",)), ("subnet", ("0.0.0.0", "0.0.0.0"))),
+                    source_path="ordered-layers/ipv4-domain", source_kind="CPOrderedLayerAddress")
+                bind_ipv4_wildcard(effective, uid)
+                objects.items.append(wildcard)
+                objects.by_uid[uid] = wildcard
                 policy_scope = replace(scoped, access_rules=effective)
                 flattened = True
             except LayerProofError as exc:
