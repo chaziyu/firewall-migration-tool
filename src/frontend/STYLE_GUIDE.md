@@ -142,3 +142,7 @@ Route Lookup is an inline contextual tool for supported Interfaces & Network inv
 High Availability uses the same bordered horizontal key-value grid as other Overview properties for enabled, explicitly standalone and unreported states. Do not duplicate standalone status in a badge or infer operational HA role from static configuration. Show unknown mode as Not reported.
 
 Diagnostics coverage and source inventory use counted status filters instead of combined legends. Preserve raw backend classifications and export values; display sentence-case labels, neutral successful states, muted absent states and semantic text for review or parse failures. Hide unknown path columns by default in extraction coverage, retaining column selection and details. Empty coverage lists render as a dash.
+
+### Sanitization workspace
+
+Reuse the shared file upload, form, metric, subsection, filter and fixed-height table components. Collapse setup after a successful run; Edit settings clears the old result before another run. Keep desktop result panes bounded with the same flex/min-height chain as report inventory, using natural scrolling for constrained viewports. Use theme-aware code surfaces and wrap long lines. Hide raw removed lines and original diff context in the UI; original redaction mappings and map exports require explicit opt-in. Full anonymization exports use a neutral filename. This is presentation-level confidentiality, not an API authorization or leak-scan guarantee; preserve sanitizer processing and API contracts.

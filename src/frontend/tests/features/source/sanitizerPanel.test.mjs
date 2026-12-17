@@ -8,7 +8,7 @@ const vite = createSharedVite()
 test.before(vite.beforeHook)
 test.after(vite.afterHook)
 
-test('ConfigurationSanitizerPanel renders Mode 1 and Mode 2 options for loaded config', async () => {
+test('ConfigurationSanitizerPanel renders Secrets only and Full anonymization options for loaded config', async () => {
   const { ConfigurationSanitizerPanel } = await vite.load(
     '/src/features/sanitizer/ConfigurationSanitizerPanel.tsx',
   )
@@ -20,8 +20,8 @@ test('ConfigurationSanitizerPanel renders Mode 1 and Mode 2 options for loaded c
     }),
   )
   assert.ok(html.includes('Configuration Sanitizer'))
-  assert.ok(html.includes('Mode 1'))
-  assert.ok(html.includes('Mode 2'))
+  assert.ok(html.includes('Secrets only'))
+  assert.ok(html.includes('Full anonymization'))
   assert.ok(html.includes('fw.conf'))
 })
 
@@ -35,8 +35,8 @@ test('ConfigurationSanitizerPanel renders standalone upload mode when no sourceE
   assert.ok(!html.includes('Sanitize firewall configurations'))
   assert.ok(!html.includes('Sanitize firewall configurations'))
   assert.ok(html.includes('Drop a configuration file here'))
-  assert.ok(html.includes('Mode 1'))
-  assert.ok(html.includes('Mode 2'))
+  assert.ok(html.includes('Secrets only'))
+  assert.ok(html.includes('Full anonymization'))
 })
 
 test('DataTable renders RedactionRow category, original, and replacement values via cellText', async () => {
@@ -55,4 +55,23 @@ test('DataTable renders RedactionRow category, original, and replacement values 
   assert.ok(html.includes('Public Ips'))
   assert.ok(html.includes('203.0.113.10'))
   assert.ok(html.includes('198.51.100.1'))
+})
+
+test('sanitizer preview hides raw original and unchanged lines, filenames and hunk context', async () => {
+  const { safeDiffLine } = await vite.load('/src/features/sanitizer/sanitizerPresentation.ts')
+  assert.equal(safeDiffLine('--- customer.conf'), '--- Original configuration')
+  assert.equal(safeDiffLine('+++ customer_sanitized.conf'), '+++ Sanitized configuration')
+  assert.equal(safeDiffLine('- set passphrase ENC example-secret'), '− [Original line hidden]')
+  assert.equal(safeDiffLine(' unchanged original identifier'), '  [Context hidden]')
+  assert.equal(safeDiffLine('@@ -1,2 +1,2 @@ customer-name'), '@@ -1,2 +1,2 @@')
+  assert.equal(safeDiffLine('+ set hostname "FW-SANITIZED-01"'), '+ set hostname "FW-SANITIZED-01"')
+})
+
+test('full anonymization exports use neutral names while secrets-only names remain unchanged', async () => {
+  const { exportFilename } = await vite.load('/src/features/sanitizer/sanitizerPresentation.ts')
+  for (const [vendor, ext] of [['fortigate', '.conf'], ['cisco_asa', '.cfg'], ['palo_alto', '.xml']]) {
+    const result = { vendor, mode: 'full_anonymize', output_filename: 'customer_sanitized' + ext }
+    assert.equal(exportFilename(result), 'config_sanitized' + ext)
+    assert.equal(exportFilename({ ...result, mode: 'secrets_only' }), result.output_filename)
+  }
 })
