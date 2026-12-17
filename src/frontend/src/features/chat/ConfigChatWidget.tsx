@@ -19,6 +19,7 @@ type Provider = 'gemini' | 'ctc'
 type Settings = {
   provider?: Provider
   ctc_available?: boolean
+  ctc_insecure_http?: boolean
   can_remember?: boolean
   key_status?: KeyStatus
   providers?: Record<Provider, KeyStatus>
@@ -67,6 +68,7 @@ export function ConfigChatWidget({
   const [keyInput, setKeyInput] = useState('')
   const [provider, setProvider] = useState<Provider>('gemini')
   const [ctcAvailable, setCtcAvailable] = useState(false)
+  const [ctcInsecureHttp, setCtcInsecureHttp] = useState(false)
   const [canRemember, setCanRemember] = useState(false)
   const [remember, setRemember] = useState(false)
   const [settingsBusy, setSettingsBusy] = useState(false)
@@ -81,6 +83,7 @@ export function ConfigChatWidget({
   function applySettings(data: Settings) {
     if (data.provider) setProvider(data.provider)
     if (data.ctc_available !== undefined) setCtcAvailable(data.ctc_available)
+    if (data.ctc_insecure_http !== undefined) setCtcInsecureHttp(data.ctc_insecure_http)
     if (data.can_remember !== undefined) setCanRemember(data.can_remember)
     if (data.key_status) {
       setKeyStatus(data.key_status)
@@ -346,6 +349,11 @@ export function ConfigChatWidget({
                 <option value="gemini">Google Gemini</option>
                 <option value="ctc" disabled={!ctcAvailable}>CTC Internal AI{ctcAvailable ? '' : ' (Unavailable)'}</option>
               </select>
+              {provider === 'ctc' && ctcInsecureHttp && (
+                <div className="fw-chat-key-hint" role="alert">
+                  HTTP compatibility enabled. The token and prompts travel without encryption. Use only approved test data on the trusted network.
+                </div>
+              )}
               <div className="fw-chat-key-row">
                 <span className="fw-chat-key-label">
                   {provider === 'ctc' ? 'CTC API token' : 'Gemini API key'}
@@ -419,7 +427,9 @@ export function ConfigChatWidget({
           )}
 
           <div className="fw-chat-privacy-notice" role="note">
-            Queries send a structured configuration summary to {providerLabel}. Review data-sharing policy before sending.
+            {provider === 'ctc' && ctcInsecureHttp
+              ? 'CTC HTTP test mode: token and configuration summary are unencrypted in transit. Use only approved non-sensitive test data.'
+              : <>Queries send a structured configuration summary to {providerLabel}. Review data-sharing policy before sending.</>}
           </div>
 
           <div className="fw-chat-messages">

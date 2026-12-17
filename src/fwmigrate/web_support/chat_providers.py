@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import ipaddress
 import json
 import os
 import urllib.error
@@ -18,12 +19,29 @@ class CtcProvider:
     timeout: float
 
     @property
+    def insecure_http(self) -> bool:
+        return urllib.parse.urlsplit(self.base_url).scheme == "http"
+
+    @property
     def identity(self) -> str:
         return self.base_url + "|" + self.model
 
 
+_HTTP_PRIVATE_NETWORKS = tuple(ipaddress.IPv4Network(value) for value in (
+    "10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16",
+))
+
+
+def _private_ipv4_literal(host: str) -> bool:
+    try:
+        address = ipaddress.IPv4Address(host)
+    except ValueError:
+        return False
+    return any(address in network for network in _HTTP_PRIVATE_NETWORKS)
+
+
 def ctc_provider(*, desktop: bool = False) -> CtcProvider | None:
-    """Enable only an explicitly provisioned HTTPS endpoint (verified TLS)."""
+    """Prefer verified HTTPS; allow explicit private IPv4 HTTP compatibility."""
     config = {}
     if desktop and os.environ.get("LOCALAPPDATA"):
         try:
@@ -38,13 +56,16 @@ def ctc_provider(*, desktop: bool = False) -> CtcProvider | None:
         return None
     url = os.environ.get("FWMIGRATE_AI_CTC_BASE_URL", str(config.get("base_url", ""))).strip().rstrip("/")
     model = os.environ.get("FWMIGRATE_AI_CTC_MODEL", str(config.get("model", ""))).strip()
+    allow_http = os.environ.get("FWMIGRATE_AI_CTC_ALLOW_HTTP", str(config.get("allow_http", 0))) == "1"
     try:
         parsed = urllib.parse.urlsplit(url)
         if (
-            parsed.scheme != "https" or not parsed.hostname or parsed.username or parsed.password
+            parsed.scheme not in {"https", "http"} or not parsed.hostname or parsed.username or parsed.password
             or parsed.query or parsed.fragment or not model
             or any(c.isspace() for c in url) or parsed.port == 0
         ):
+            return None
+        if parsed.scheme == "http" and (not allow_http or not _private_ipv4_literal(parsed.hostname)):
             return None
         timeout = float(os.environ.get("FWMIGRATE_AI_CTC_TIMEOUT", str(config.get("timeout", 300))))
         if not 1 <= timeout <= 300:

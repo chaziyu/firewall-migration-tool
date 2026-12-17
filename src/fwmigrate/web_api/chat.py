@@ -66,7 +66,8 @@ def register_chat_routes(app) -> None:
             value["remembered"] = bool(identity and isinstance(entry, dict) and entry.get("identity") == identity
                                        and entry.get("key") == getattr(sess, name + "_api_key"))
         return {"provider": sess.provider, "providers": {"gemini": gemini, "ctc": ctc_status},
-                "ctc_available": ctc is not None, "can_remember": remember,
+                "ctc_available": ctc is not None, "ctc_insecure_http": bool(ctc and ctc.insecure_http),
+                "can_remember": remember,
                 "key_status": gemini if sess.provider == "gemini" else ctc_status}
 
     def respond(sess, created, data, code=200):

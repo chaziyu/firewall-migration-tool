@@ -19,6 +19,7 @@ LOCAL = "http://127.0.0.1:5000"
 @pytest.fixture
 def provisioned(monkeypatch):
     monkeypatch.setenv("FWMIGRATE_AI_CTC_ENABLED", "1")
+    monkeypatch.setenv("FWMIGRATE_AI_CTC_ALLOW_HTTP", "0")
     monkeypatch.setenv("FWMIGRATE_AI_CTC_BASE_URL", "https://inference.example.invalid/api")
     monkeypatch.setenv("FWMIGRATE_AI_CTC_MODEL", "synthetic-model")
     chat_service.chat_store.clear_all()
@@ -144,3 +145,53 @@ def test_real_dpapi_roundtrip(tmp_path, monkeypatch):
     chat_credentials.save("ctc", None, "synthetic-provider")
     assert "ctc" not in chat_credentials.load()
     assert chat_credentials.load()["gemini"]["key"] == "synthetic-gemini"
+
+
+@pytest.mark.parametrize("url,allowed", [
+    ("http://10.0.0.5:8000/api", True),
+    ("http://172.16.0.5/api", True),
+    ("http://192.168.0.5/api", True),
+    ("http://172.32.0.5/api", False),
+    ("http://8.8.8.8/api", False),
+    ("http://localhost/api", False),
+    ("http://127.0.0.1/api", False),
+    ("http://inference.example.invalid/api", False),
+    ("http://169.254.169.254/api", False),
+    ("http://user:pass@10.0.0.5/api", False),
+    ("http://10.0.0.5/api?secret=value", False),
+])
+def test_temporary_http_requires_opt_in_and_private_ipv4(provisioned, monkeypatch, url, allowed):
+    monkeypatch.setenv("FWMIGRATE_AI_CTC_BASE_URL", url)
+    assert chat_providers.ctc_provider() is None
+    monkeypatch.setenv("FWMIGRATE_AI_CTC_ALLOW_HTTP", "1")
+    provider = chat_providers.ctc_provider()
+    assert (provider is not None) == allowed
+    if provider:
+        assert provider.insecure_http
+
+
+def test_http_compatibility_remains_local_and_reports_warning(provisioned, monkeypatch):
+    monkeypatch.setenv("FWMIGRATE_AI_CTC_BASE_URL", "http://10.0.0.5:8000/api")
+    monkeypatch.setenv("FWMIGRATE_AI_CTC_ALLOW_HTTP", "1")
+    local = create_app({"TESTING": True, "WEB_MODE": "local"}).test_client()
+    local_state = local.get("/api/chat", base_url=LOCAL).get_json()
+    assert local_state["ctc_available"] and local_state["ctc_insecure_http"]
+    public = create_app({"TESTING": True, "WEB_MODE": "public"}).test_client()
+    public_state = public.get("/api/chat").get_json()
+    assert not public_state["ctc_available"] and not public_state["ctc_insecure_http"]
+    assert public.post("/api/chat/settings", json={"provider": "ctc", "api_key": "synthetic"}).status_code == 403
+
+
+def test_desktop_http_provisioning_and_environment_override(tmp_path, monkeypatch):
+    for name in ("ENABLED", "BASE_URL", "MODEL", "TIMEOUT", "ALLOW_HTTP"):
+        monkeypatch.delenv("FWMIGRATE_AI_CTC_" + name, raising=False)
+    monkeypatch.setenv("LOCALAPPDATA", str(tmp_path))
+    path = tmp_path / "FirewallMigrationTool" / "ai" / "provider.json"
+    path.parent.mkdir(parents=True)
+    path.write_text(json.dumps({
+        "enabled": 1, "base_url": "http://10.0.0.5/api", "model": "synthetic-model", "allow_http": 1,
+    }), encoding="utf-8")
+    assert chat_providers.ctc_provider(desktop=True).insecure_http
+    assert chat_providers.ctc_provider() is None
+    monkeypatch.setenv("FWMIGRATE_AI_CTC_ALLOW_HTTP", "0")
+    assert chat_providers.ctc_provider(desktop=True) is None
