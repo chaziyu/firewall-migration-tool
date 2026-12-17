@@ -227,8 +227,8 @@ def run_waitress_server(
                 on_bound(bound_port)
             if open_browser:
                 url = f"http://{host}:{bound_port}/"
-                token = app.config.get("LAN_CTC_TEST_TOKEN") if app.config.get("LAN_CTC_TEST_MODE") is True else None
-                kwargs = {"browser_url": url + "#fw-lan-ctc=" + token} if token else {}
+                token = app.config.get("LAN_CTC_HOST_TOKEN") if app.config.get("LAN_CTC_TEST_MODE") is True else None
+                kwargs = {"browser_url": url + "#fw-lan-ctc-host=" + token} if token else {}
                 threading.Thread(
                     target=open_when_ready,
                     args=(url, stop_browser),

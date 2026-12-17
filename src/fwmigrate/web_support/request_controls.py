@@ -118,6 +118,9 @@ def register_request_controls(app):
     if maximum < 1:
         raise ValueError('Request control limits must be positive')
     semaphore = threading.BoundedSemaphore(maximum)
+    lan_ctc = (app.config.get('WEB_MODE') == 'public' and app.config.get('LAN_LAB_MODE') is True
+               and app.config.get('LAN_CTC_TEST_MODE') is True)
+    ai_semaphore = threading.BoundedSemaphore(int(app.config.get('MAX_CONCURRENT_AI_REQUESTS', 3))) if lan_ctc else None
     shutdown_gate = ApiShutdownGate()
     app.extensions['request_controls'] = {
         'rate_limiter': limiter,
@@ -193,15 +196,20 @@ def register_request_controls(app):
         retry_after = limiter.retry_after(request.remote_addr or '')
         if retry_after:
             return rejected('rate_limit_exceeded', 'API request rate limit exceeded', retry_after)
-        if not semaphore.acquire(blocking=False):
-            return rejected('server_busy', 'Server is busy; retry later', 1)
-        g.api_processing_permit = True
+        # Long-running chat requests have a separate bounded budget only in LAN CTC test mode.
+        is_ai = ai_semaphore is not None and request.path in {'/api/chat', '/api/chat/test'}
+        permit = ai_semaphore if is_ai else semaphore
+        if not permit.acquire(blocking=False):
+            return rejected('ai_busy' if is_ai else 'server_busy',
+                            'AI requests are busy; retry later' if is_ai else 'Server is busy; retry later', 1)
+        g.api_processing_permit = permit
         return None
 
     @app.teardown_request
     def release_api_processing(_error):
-        if g.pop('api_processing_permit', False):
-            semaphore.release()
+        permit = g.pop('api_processing_permit', None)
+        if permit is not None:
+            permit.release()
 
 
 def limit_export_response(view):

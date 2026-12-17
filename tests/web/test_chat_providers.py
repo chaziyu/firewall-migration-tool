@@ -374,7 +374,10 @@ def test_lan_ctc_test_is_opt_in_session_only_and_does_not_access_dpapi(imported_
     assert not normal.get("/api/chat", base_url=url, headers=auth).json["ctc_import_allowed"]
     assert normal.post("/api/chat/provisioning", base_url=url, headers=auth, json=imported_profile).status_code == 403
 
-    app = create_app({"TESTING": True, **cfg, "LAN_CTC_TEST_MODE": True, "LAN_CTC_TEST_TOKEN": token})
+    host_token = "H" * 43
+    host_auth = {"X-FWMigrate-LAN-CTC-Host": host_token}
+    app = create_app({"TESTING": True, **cfg, "LAN_CTC_TEST_MODE": True, "LAN_CTC_TEST_TOKEN": token,
+                      "LAN_CTC_HOST_TOKEN": host_token})
     first, second = app.test_client(), app.test_client()
 
     def forbidden(*args, **kwargs):
@@ -389,14 +392,21 @@ def test_lan_ctc_test_is_opt_in_session_only_and_does_not_access_dpapi(imported_
     assert first.get("/api/chat", base_url=url, headers={"X-FWMigrate-Local-AI": token}).status_code == 403
     assert first.get("/api/capabilities", base_url=url).json["live_device_access"] is False
     assert first.post("/api/collection/test", base_url=url, headers=auth, json={}).status_code == 403
-    initial = first.get("/api/chat", base_url=url, headers=auth).json
+    initial = first.get("/api/chat", base_url=url, headers=host_auth).json
     assert initial["lan_ctc_test"] and initial["ctc_import_allowed"] and not initial["can_remember"]
     assert not initial["ctc_available"]
-    imported = first.post("/api/chat/provisioning", base_url=url, headers=auth, json=imported_profile)
+    assert not second.get("/api/chat", base_url=url, headers=auth).json["ctc_import_allowed"]
+    assert second.post("/api/chat/provisioning", base_url=url, headers=auth, json=imported_profile).status_code == 403
+    imported = first.post("/api/chat/provisioning", base_url=url, headers=host_auth, json=imported_profile)
     assert imported.status_code == 200
     assert imported.json["ctc_available"] and imported.json["ctc_imported"]
     assert imported_profile["api_key"] not in imported.get_data(as_text=True)
-    assert not second.get("/api/chat", base_url=url, headers=auth).json["ctc_available"]
+    peer = second.get("/api/chat", base_url=url, headers=auth).json
+    assert peer["ctc_available"] and peer["provider"] == "ctc" and peer["key_status"]["configured"]
+    assert not peer["ctc_import_allowed"] and peer["history"] == []
+    assert second.delete("/api/chat/provisioning", base_url=url, headers=auth).status_code == 403
+    assert second.post("/api/chat/settings", base_url=url, headers=auth,
+                       json={"provider": "ctc", "api_key": "override"}).status_code == 403
     assert first.post("/api/chat/settings", base_url=url, headers=auth,
                       json={"provider": "ctc", "remember": True}).status_code == 403
     calls = []
@@ -406,9 +416,18 @@ def test_lan_ctc_test_is_opt_in_session_only_and_does_not_access_dpapi(imported_
                         json={"provider": "ctc", "question": "Explain policies", "vendor": "fortigate",
                               "filename": "synthetic.conf", "preview": {"sections": {"policies": [{"name": "test"}]}}})
     assert answer.status_code == 200 and answer.json["ok"]
-    assert len(calls) == 2 and all(call["api_key"] == imported_profile["api_key"] for call in calls)
-    assert first.delete("/api/chat/provisioning", base_url=url, headers=auth).json["ctc_available"] is False
-    assert first.get("/api/chat", base_url=url, headers=auth).json["provider"] == "gemini"
+    assert second.get("/api/chat", base_url=url, headers=auth).json["history"] == []
+    assert second.post("/api/chat/test", base_url=url, headers=auth,
+                       json={"provider": "ctc", "api_key": "override"}).status_code == 403
+    peer_answer = second.post("/api/chat", base_url=url, headers=auth,
+                              json={"provider": "ctc", "question": "Peer question", "vendor": "fortigate",
+                                    "filename": "peer.conf", "preview": {"sections": {"policies": [{"name": "peer"}]}}})
+    assert peer_answer.json["ok"]
+    assert "Peer question" not in str(first.get("/api/chat", base_url=url, headers=host_auth).json["history"])
+    assert len(calls) == 3 and all(call["api_key"] == imported_profile["api_key"] for call in calls)
+    assert first.delete("/api/chat/provisioning", base_url=url, headers=host_auth).json["ctc_available"] is False
+    assert not second.get("/api/chat", base_url=url, headers=auth).json["ctc_available"]
+    assert second.get("/api/chat", base_url=url, headers=auth).json["history"] == []
 
     public = create_app({"TESTING": True, "WEB_MODE": "public", "LAN_CTC_TEST_MODE": True,
                          "LAN_CTC_TEST_TOKEN": token}).test_client()

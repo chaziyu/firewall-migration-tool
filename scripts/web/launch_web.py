@@ -111,9 +111,10 @@ def main() -> int:
             host, name = choose_lan()
             if options.ctc_test:
                 context["lan_ctc_test_token"] = secrets.token_urlsafe(32)
+                context["lan_ctc_host_token"] = secrets.token_urlsafe(32)
                 print("CTC TEST: approved test tokens and synthetic data only; LAN HTTP is unencrypted.")
             # Waitress binds port 0 directly; the OS assigns a free port atomically.
-            args = ["serve", "--lan", "--host", host, "--port", "0", "--threads", "4",
+            args = ["serve", "--lan", "--host", host, "--port", "0", "--threads", "8" if options.ctc_test else "4",
                     "--interface-name", name, "--open-browser"]
         cli.main(args=args, standalone_mode=False, obj=context)
         return 0
