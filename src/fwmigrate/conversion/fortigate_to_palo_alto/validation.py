@@ -6,7 +6,7 @@ from ipaddress import IPv4Address, IPv4Interface, IPv4Network, ip_network
 import re
 
 from .models import MigrationIssue, MigrationSourceRef, PANMigrationPlan, PANMigrationStatus
-from .plan_dependencies import item_key, policy_order_predecessors, target_identity
+from .plan_dependencies import item_key, policy_order_predecessors, policy_fragment_groups, target_identity
 from .planning.services import PAN_BUILTIN_SERVICES
 from .planning.schedules import WEEKDAYS, valid_time_range
 from .target.name_validation import object_description_issue, zone_name_issue
@@ -345,6 +345,7 @@ def validate_plan(plan: PANMigrationPlan) -> MigrationValidationResult:
     # Resolve each dependency in the owner's target VSYS. Repeating this pass
     # propagates failures through arbitrarily nested groups and rules.
     predecessors = policy_order_predecessors(plan)
+    fragment_groups = policy_fragment_groups(plan)
     changed = True
     while changed:
         changed = False
@@ -433,6 +434,14 @@ def validate_plan(plan: PANMigrationPlan) -> MigrationValidationResult:
             if before and _key(server) in errors:
                 renderable.remove(_key(server))
                 changed = True
+
+        for group in fragment_groups:
+            if any(_key(fragment) not in renderable for fragment in group):
+                for fragment in group:
+                    if _key(fragment) in renderable:
+                        add("policy_fragment_not_renderable", "Another fragment of the original policy is blocked", fragment)
+                        renderable.remove(_key(fragment))
+                        changed = True
 
         for rule in plan.security_rules:
             if _key(rule) not in renderable:

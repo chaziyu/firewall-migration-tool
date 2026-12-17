@@ -654,7 +654,7 @@ end
 # ---------------------------------------------------------------------------
 
 
-def test_port_forwarded_vip_security_rule_narrows_all_service_and_warns_when_mixed():
+def test_port_forwarded_vip_security_rule_partitions_disjoint_mixed_destinations():
     conf = """
 config system interface
     edit "port1"
@@ -698,6 +698,8 @@ config firewall policy
     next
     edit 2
         set name "VIP_MIXED"
+        set status enable
+        set nat disable
         set srcintf "port2"
         set dstintf "port1"
         set srcaddr "all"
@@ -721,8 +723,25 @@ end
     by_name = {rule.source_name: rule for rule in plan.security_rules}
     assert by_name["VIP_ONLY"].status is PANMigrationStatus.SUPPORTED
     assert by_name["VIP_ONLY"].services == ("FG-VIP-VIP_WEB-tcp-8443",)
-    assert by_name["VIP_MIXED"].status is PANMigrationStatus.PARTIAL
-    assert any("mixes port-forwarded VIPs" in w for w in by_name["VIP_MIXED"].warnings)
+    fragments = [row for row in plan.security_rules if row.source_name == "VIP_MIXED"]
+    assert len(fragments) == 2
+    assert all(row.status is PANMigrationStatus.SUPPORTED for row in fragments)
+    assert fragments[0].destinations == ("VIP_WEB",)
+    assert fragments[0].services == ("FG-VIP-VIP_WEB-tcp-8443",)
+    assert fragments[1].destinations == ("OTHER_HOST",)
+    assert fragments[1].services == ("any",)
+    assert fragments[0].source_policy_id == fragments[1].source_policy_id == 2
+    from fwmigrate.conversion.fortigate_to_palo_alto.plan_dependencies import build_plan_dependency_index, item_key
+    from types import SimpleNamespace
+    index = build_plan_dependency_index(plan, SimpleNamespace(decisions=()))
+    assert item_key(fragments[0]) in index.dependents_by_item[item_key(fragments[1])]
+    assert item_key(fragments[1]) in index.dependents_by_item[item_key(fragments[0])]
+    # An ordinary destination overlapping a VIP's public address is not a safe partition.
+    src, drv = _analyze_fgt(conf.replace("10.0.0.50 255.255.255.255", "198.51.100.10 255.255.255.255"))
+    blocked = FortiGateToPaloAltoPlanner().plan(src, drv, opts, include_interface_zones=True)
+    mixed = [row for row in blocked.security_rules if row.source_name == "VIP_MIXED"]
+    assert len(mixed) == 1 and mixed[0].status is PANMigrationStatus.PARTIAL
+    assert any("partition is unverified" in warning for warning in mixed[0].warnings)
 
 
 # ---------------------------------------------------------------------------
