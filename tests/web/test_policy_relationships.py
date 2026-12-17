@@ -95,3 +95,49 @@ def test_rejects_invalid_identity_and_speculative_loading():
                "relationship_object_id": row["object_id"]}
     assert client.post("/api/preview/section", json={**payload, "relationship_object_id": "invalid"}).status_code == 400
     assert client.post("/api/preview/section", json={**payload, "prefetch": True}).status_code == 409
+
+
+def test_sdwan_zone_consumers_use_scoped_reference_evidence():
+    from fwmigrate.source_reporting.object_relationships import fortigate_owner_id
+    from fwmigrate.source_reporting.policy_relationships import fortigate_sdwan_consumers
+    from fwmigrate.vendors.fortigate.model.policy import FGPolicy
+    from fwmigrate.vendors.fortigate.model.route_static import FGStaticRoute
+    from fwmigrate.vendors.fortigate.model.sdwan import FGSDWAN, FGSDWANZone
+    from fwmigrate.vendors.fortigate.model.source import FGConfig
+    from fwmigrate.vendors.fortigate.relationships.references import build_reference_index
+
+    owner = FGSDWAN(vdom="a", zones=[FGSDWANZone(name="internet")])
+    config = FGConfig(
+        sdwans=[owner, FGSDWAN(vdom="b", zones=[FGSDWANZone(name="internet")])],
+        policies=[
+            FGPolicy(policy_id=1, vdom="a", name="local", dstintf=["internet"]),
+            FGPolicy(policy_id=1, vdom="b", name="other", dstintf=["internet"]),
+        ],
+        static_routes=[
+            FGStaticRoute(seq_num=1, vdom="a", dst="0.0.0.0/0", sdwan_zone=["internet"]),
+            FGStaticRoute(seq_num=2, vdom="b", dst="0.0.0.0/0", sdwan_zone=["internet"]),
+        ],
+    )
+    owner_id = fortigate_owner_id("sdwan", config.sdwans[0], 0)
+    edges = fortigate_sdwan_consumers(config, build_reference_index(config), owner_id)
+    assert [(edge["category"], edge["scope"], edge["zone"]) for edge in edges] == [
+        ("Policy consumers", "a", "internet"), ("Route consumers", "a", "internet"),
+    ]
+    assert all(edge["target_id"] == owner_id and edge["direction"] == "incoming" for edge in edges)
+    assert all(edge["status"] == "resolved" for edge in edges)
+
+
+def test_sdwan_duplicate_zones_do_not_assert_consumer_links():
+    from fwmigrate.source_reporting.object_relationships import fortigate_owner_id
+    from fwmigrate.source_reporting.policy_relationships import fortigate_sdwan_consumers
+    from fwmigrate.vendors.fortigate.model.policy import FGPolicy
+    from fwmigrate.vendors.fortigate.model.sdwan import FGSDWAN, FGSDWANZone
+    from fwmigrate.vendors.fortigate.model.source import FGConfig
+    from fwmigrate.vendors.fortigate.relationships.references import build_reference_index
+
+    config = FGConfig(
+        sdwans=[FGSDWAN(vdom="root", zones=[FGSDWANZone(name="internet"), FGSDWANZone(name="internet")])],
+        policies=[FGPolicy(policy_id=1, vdom="root", dstintf=["internet"])],
+    )
+    owner_id = fortigate_owner_id("sdwan", config.sdwans[0], 0)
+    assert fortigate_sdwan_consumers(config, build_reference_index(config), owner_id) == []
