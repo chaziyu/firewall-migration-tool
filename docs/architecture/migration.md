@@ -27,3 +27,4 @@
 - ASA → FortiGate: preserve inactive outbound symmetry, reject unparsed PAT options, and detect public ownership collisions even when original private addresses are disjoint.
 - PAN-OS → FortiGate: bounded explicit no-NAT rules map to central SNAT with NAT disabled, retaining ordered dependencies and blocking overlapping VIP or bidirectional translation. No-NAT is restricted to active IPv4 local rules, explicit unrestricted service, mapped zones and empty target baseline.
 - Complex simultaneous source/destination translation, target policy insertion and deployment remain manual.
+- FortiGate → PAN-OS: unknown or interface-dependent external VIP addresses participate in precedence review instead of being isolated into unrelated textual-address buckets. Distinct verified literal public hosts remain independently reviewable.

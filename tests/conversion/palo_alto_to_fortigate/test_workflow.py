@@ -535,3 +535,76 @@ def test_multiple_dnat_vips_with_port_forwarding_and_mixed_destination_blocker()
     assert dict(by_name[("policy", "allow-api-vip")]["settings"])["match-vip-only"] == ("enable",)
     assert by_name[("policy", "allow-mixed-any")]["render_disposition"] == "BLOCK"
     assert any("overlaps multiple destination NAT rules" in m for m in by_name[("policy", "allow-mixed-any")]["blocking_reasons"])
+
+
+def test_explicit_no_nat_precedes_overlapping_snat():
+    xml = """\
+<config version="11.1.0">
+  <devices>
+    <entry name="fw1">
+      <network><interface><ethernet>
+        <entry name="ethernet1/1"><layer3><ip><entry name="10.0.0.1/24"/></ip></layer3></entry>
+        <entry name="ethernet1/2"><layer3><ip><entry name="198.51.100.1/24"/></ip></layer3></entry>
+      </ethernet></interface></network>
+      <vsys><entry name="vsys1">
+        <import><network><interface><member>ethernet1/1</member><member>ethernet1/2</member></interface></network></import>
+        <address>
+          <entry name="net_a"><ip-netmask>10.1.0.0/24</ip-netmask></entry>
+          <entry name="net_b"><ip-netmask>10.2.0.0/24</ip-netmask></entry>
+          <entry name="snat_pool_obj"><ip-netmask>198.51.100.50/32</ip-netmask></entry>
+        </address>
+        <zone>
+          <entry name="trust"><network><layer3><member>ethernet1/1</member></layer3></network></entry>
+          <entry name="untrust"><network><layer3><member>ethernet1/2</member></layer3></network></entry>
+        </zone>
+        <rulebase>
+          <nat><rules>
+            <entry name="no-nat-a">
+              <from><member>trust</member></from><to><member>untrust</member></to>
+              <source><member>net_a</member></source><destination><member>any</member></destination>
+              <service>any</service><disabled>no</disabled>
+            </entry>
+            <entry name="good-snat-b">
+              <from><member>trust</member></from><to><member>untrust</member></to>
+              <source><member>any</member></source><destination><member>any</member></destination>
+              <service>any</service><disabled>no</disabled>
+              <source-translation><dynamic-ip-and-port><translated-address><member>snat_pool_obj</member></translated-address></dynamic-ip-and-port></source-translation>
+            </entry>
+          </rules></nat>
+          <security><rules>
+            <entry name="allow-a">
+              <from><member>trust</member></from><to><member>untrust</member></to>
+              <source><member>net_a</member></source><destination><member>any</member></destination>
+              <source-user><member>any</member></source-user><application><member>any</member></application>
+              <service><member>any</member></service><category><member>any</member></category>
+              <action>allow</action><rule-type>universal</rule-type>
+              <negate-source>no</negate-source><negate-destination>no</negate-destination>
+              <disabled>no</disabled><log-start>no</log-start><log-end>yes</log-end>
+            </entry>
+            <entry name="allow-b">
+              <from><member>trust</member></from><to><member>untrust</member></to>
+              <source><member>net_b</member></source><destination><member>any</member></destination>
+              <source-user><member>any</member></source-user><application><member>any</member></application>
+              <service><member>any</member></service><category><member>any</member></category>
+              <action>allow</action><rule-type>universal</rule-type>
+              <negate-source>no</negate-source><negate-destination>no</negate-destination>
+              <disabled>no</disabled><log-start>no</log-start><log-end>yes</log-end>
+            </entry>
+          </rules></security>
+        </rulebase>
+      </entry></vsys>
+    </entry>
+  </devices>
+</config>"""
+    analysis = _analyze(xml)
+    opts = _base_options(analysis, profile={"pool_return_routing": "confirmed", "traffic_baseline": "empty"})
+    _, rendered, _ = run_migration_pipeline(analysis, opts)
+    by_name = {(r["family"], r["source_name"]): r for r in rendered.report["items"]}
+
+    exemption = by_name[("nat", "no-nat-a")]
+    snat = by_name[("nat", "good-snat-b")]
+    assert exemption["render_disposition"] == "CREATE"
+    assert snat["render_disposition"] == "CREATE"
+    assert exemption["key"] in snat["dependencies"]
+    assert 'set nat "disable"' in rendered.text
+    assert rendered.text.index('set nat "disable"') < rendered.text.index('set nat "enable"')

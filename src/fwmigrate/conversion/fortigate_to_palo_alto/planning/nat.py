@@ -186,6 +186,17 @@ def _central_nat_review_scopes(source, source_inventory):
     return scopes
 
 
+def _vip_external_host(rule):
+    """Return the verified literal public host used for grouping VIP precedence."""
+    if len(rule.destination_addresses) != 1:
+        return None
+    try:
+        host = IPv4Address(rule.destination_addresses[0])
+        return str(host) if int(host) else None
+    except (ValueError, TypeError):
+        return None
+
+
 def plan_nat(source: Any, derived: Any, options: Any, *, explicit_all=None, source_inventory=None):
     if explicit_all is None:
         explicit_all = explicit_all_vdoms(source)
@@ -386,9 +397,16 @@ def plan_nat(source: Any, derived: Any, options: Any, *, explicit_all=None, sour
             if second.source_kind == 'vip' and first.target_vsys == second.target_vsys and not independent(first, second):
                 mixed.update((first_index, second_index))
     external_matches = {}
+    unknown_external = {}
+    all_vips = {}
     for rule in result:
         if rule.source_kind == "vip":
-            external_matches.setdefault((rule.target_vsys, rule.destination_addresses), []).append(rule)
+            host = _vip_external_host(rule)
+            all_vips.setdefault(rule.target_vsys, []).append(rule)
+            if host is None:
+                unknown_external.setdefault(rule.target_vsys, []).append(rule)
+            else:
+                external_matches.setdefault((rule.target_vsys, host), []).append(rule)
     for index, rule in enumerate(result):
         warning = None
         if index in mixed:
@@ -396,7 +414,8 @@ def plan_nat(source: Any, derived: Any, options: Any, *, explicit_all=None, sour
         elif rule.source_kind == "vip" and any(
                 (other.source_vdom, other.source_name) != (rule.source_vdom, rule.source_name)
                 and not independent(rule, other)
-                for other in external_matches[(rule.target_vsys, rule.destination_addresses)]):
+                for other in (all_vips[rule.target_vsys] if _vip_external_host(rule) is None else
+                    (*external_matches[(rule.target_vsys, _vip_external_host(rule))], *unknown_external.get(rule.target_vsys, ())))):
             warning = "overlapping VIP external addresses require explicit NAT precedence"
         if warning:
             result[index] = replace(rule, status=PANMigrationStatus.MANUAL_REVIEW, warnings=(*rule.warnings, warning))

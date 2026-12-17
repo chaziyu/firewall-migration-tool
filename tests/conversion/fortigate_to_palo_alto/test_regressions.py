@@ -792,3 +792,11 @@ def test_crypto_lifetime_exact_minutes_and_aes192_proposal():
     assert crypto_lifetime(66000) == ("minutes", 1100)
     assert crypto_lifetime(66001) is None
     assert PROPOSALS["aes192-sha256"] == ("aes-192-cbc", "sha256")
+
+
+def test_vip_external_host_normalizes_literal_and_preserves_unknown():
+    from types import SimpleNamespace
+    from fwmigrate.conversion.fortigate_to_palo_alto.planning.nat import _vip_external_host
+    assert _vip_external_host(SimpleNamespace(destination_addresses=("198.51.100.1",))) == "198.51.100.1"
+    for addresses in ((), ("0.0.0.0",), ("198.51.100.1-198.51.100.20",), ("unresolved-object",)):
+        assert _vip_external_host(SimpleNamespace(destination_addresses=addresses)) is None

@@ -55,6 +55,8 @@ def _resolve_port(tok: str | None, svc_plan: ServicePlanResult, ctx: str | None)
     s = tok.strip()
     if s.isdigit():
         p = int(s)
+        if not 1 <= p <= 65535:
+            return None, None, f"Invalid NAT port '{s}'"
         return None, PortRange(p, p), None
     if s.lower() in ASA_NAMED_PORTS:
         p = ASA_NAMED_PORTS[s.lower()]
@@ -365,10 +367,12 @@ def plan_nat(
             if has_svc:
                 pstr = (rule.service_protocol or "tcp").lower()
                 proto_num = 6 if pstr == "tcp" else 17 if pstr == "udp" else None
-                _, real_pr, r_err = _resolve_port(rule.original_service, services, ctx)
-                _, ext_pr, e_err = _resolve_port(rule.translated_service, services, ctx)
+                real_proto, real_pr, r_err = _resolve_port(rule.original_service, services, ctx)
+                ext_proto, ext_pr, e_err = _resolve_port(rule.translated_service, services, ctx)
                 if (proto_num is None or r_err or e_err or real_pr is None or ext_pr is None
-                        or real_pr.start != real_pr.end or ext_pr.start != ext_pr.end):
+                        or real_pr.start != real_pr.end or ext_pr.start != ext_pr.end
+                        or not 1 <= real_pr.start <= 65535 or not 1 <= ext_pr.start <= 65535
+                        or real_proto not in {None, proto_num} or ext_proto not in {None, proto_num}):
                     reason = r_err or e_err or f"Static PAT '{rname}' service cannot be represented."
                     result.items.append(
                         PlannedItem(

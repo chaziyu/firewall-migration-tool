@@ -195,10 +195,7 @@ def _plan_ace_item(
             nat_item.planning_status is not PlanningStatus.SUPPORTED
             or nat_item.validation_status in {ValidationStatus.BLOCKED, ValidationStatus.CONFLICT, ValidationStatus.DEPENDENCY_BLOCKED, ValidationStatus.SEMANTIC_BLOCKED}
         ):
-            # Unknown blocked entries deliberately use any zones and unknown spaces.
-            if ((src_b is None or t_entry.ingress_zone in {"any", src_b.target_zone})
-                    and dst_sp.overlaps(t_entry.translated_destination) is not TriState.FALSE
-                    and src_sp.overlaps(t_entry.original_source) is not TriState.FALSE):
+            if dst_sp.overlaps(t_entry.translated_destination) is not TriState.FALSE or src_sp.overlaps(t_entry.original_source) is not TriState.FALSE:
                 sem_deps.append(t_entry.item_id)
             continue
 
