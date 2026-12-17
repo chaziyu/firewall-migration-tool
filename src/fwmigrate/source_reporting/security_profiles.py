@@ -152,6 +152,19 @@ def profile_projection(vendor, config, derived, *, complete=True):
             incomplete.add(section)
         patch.setdefault("profile_dependencies", []).append(edge)
 
+    # Reverse group membership is a direct configuration edge, independent
+    # of whether any policy currently references the group.
+    group_incoming = defaultdict(dict)
+    for owner in owners:
+        section, item, patch, scope = nodes[id(owner)]
+        if section != groups:
+            continue
+        for member in links.get(id(owner), ()):
+            group_incoming[member][id(owner)] = {
+                "name": item.name, "scope": scope, "section": section,
+                "object_id": patch["object_id"], "status": "Resolved",
+            }
+
     incoming = defaultdict(dict)
     for owner in owners:
         section, _, patch, scope = nodes[id(owner)]
@@ -180,6 +193,7 @@ def profile_projection(vendor, config, derived, *, complete=True):
         verified = (complete and groups not in incomplete and section not in incomplete
                     and section != "voip_profiles" and (not fg or item.vdom is not None))
         patch["referencing_policies"] = refs
+        patch["referencing_profile_groups"] = list(group_incoming[key].values())
         patch["reference_coverage"] = "Supported policy fields" if verified else "Partial"
         patch["usage_status"] = "Referenced" if refs else "No References Found" if verified else "Unverified"
         field = "rule_references" if section in ("decryption_profiles", "dos_protection_profiles") else "policy_references"

@@ -252,7 +252,7 @@ export function rowColumns(rows: ReportRow[], subsection = '', vendor = '') {
     for (const key of Object.keys(row)) {
       if (
         seen.has(key)
-        || key === 'summary_fields' || key === 'profile_dependencies' || key === 'referencing_policies'
+        || key === 'summary_fields' || key === 'profile_dependencies' || key === 'referencing_policies' || key === 'referencing_profile_groups'
         || key === 'identity_dependencies' || key === 'identity_consumers' || key === 'identity_reference_coverage'
         || (key === 'object_id' && typeof row.object_id === 'string' && row.object_id.startsWith('identity-'))
         || key === 'Source section'
@@ -394,7 +394,7 @@ export function detailGroups(row: ReportRow, subsection = '', vendor = '') {
   const empty: Array<[string, unknown]> = []
   const groups = definitions.map(([title, keys]) => ({
     title, fields: keys.flatMap((key): Array<[string, unknown]> => {
-      if ((row.identity_reference_coverage && (key === 'object_id' || key.startsWith('identity_'))) || key === 'summary_fields' || key === 'profile_dependencies' || key === 'referencing_policies' || used.has(key) || !Object.hasOwn(row, key) || sensitiveKey(key, row[key]) || (subsection === 'interface_topology' && ['topology_id', 'topology_parent_id', 'topology_child_count', 'topology_depth', 'hierarchy_parent_index'].includes(key)) || (vendor === 'palo_alto' && key === 'policy_id')) return []
+      if ((row.identity_reference_coverage && (key === 'object_id' || key.startsWith('identity_'))) || key === 'summary_fields' || key === 'profile_dependencies' || key === 'referencing_policies' || key === 'referencing_profile_groups' || used.has(key) || !Object.hasOwn(row, key) || sensitiveKey(key, row[key]) || (subsection === 'interface_topology' && ['topology_id', 'topology_parent_id', 'topology_child_count', 'topology_depth', 'hierarchy_parent_index'].includes(key)) || (vendor === 'palo_alto' && key === 'policy_id')) return []
       used.add(key)
       const value = safeValue(row[key], key)
       if (value == null || value === '' || (typeof value === 'object' && Object.keys(value).length === 0)) { empty.push([key, value]); return [] }

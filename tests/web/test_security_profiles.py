@@ -91,6 +91,7 @@ def test_fortigate_profile_links_and_deferred_parity():
     assert second["object_id"] == sections["policies"][1]["object_id"]
     group = sections["profile_groups"][0]
     assert group["profile_dependencies"][0]["object_id"] == sensor["object_id"]
+    assert sensor["referencing_profile_groups"] == [{"name": group["name"], "scope": group["vdom"], "section": "profile_groups", "object_id": group["object_id"], "status": "Resolved"}]
     assert sections["policies"][1]["profile_dependencies"][0]["object_id"] == group["object_id"]
     assert unused["policy_references"] == 0
     assert unused["usage_status"] == "No References Found"
@@ -108,6 +109,9 @@ def test_pan_shared_profile_via_group():
     assert rows["shared-profile"]["rules"] == 1
     policy, = rows["shared-profile"]["referencing_policies"]
     assert policy["assignments"] == ["Profile Group"]
+    group, = rows["shared-profile"]["referencing_profile_groups"]
+    assert group["section"] == "security_profile_groups"
+    assert group["object_id"] == sections["security_profile_groups"][0]["object_id"]
     assert policy["status"] == "Disabled"
     assert policy["object_id"] == sections["policies"][0]["object_id"]
     assert rows["local-only"]["policy_references"] == 0
