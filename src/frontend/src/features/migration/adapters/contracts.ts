@@ -15,6 +15,10 @@ export type UnifiedMatchField = {
   label: string
   scope?: string
   value: string
+  /** False allows unrelated dependency-complete items to be exported. */
+  required?: boolean
+  /** False prevents generic defaults for explicit engineer evidence. */
+  autoSuggest?: boolean
   autoFilled?: boolean
   suggestionReason?: string
   placeholder?: string

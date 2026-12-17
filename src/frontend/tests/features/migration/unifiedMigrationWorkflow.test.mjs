@@ -1224,3 +1224,60 @@ test('review classification separates source evidence without changing approval'
   assert.equal(inventory.length, 1)
   assert.equal(summarizePlanItems(inventory).excludedItems[0].reviewClassification, 'Reference only')
 })
+
+
+test('FortiGate real decision IDs become typed option paths without losing dotted names', () => {
+  const { fortigateTargetFields, buildFortigateTargetOptions } = loadModuleGraph('src/features/migration/adapters/fortigateTargetOptions.ts')
+  const req = (scope, kind, name, field) => ({ key: JSON.stringify([scope, kind, name, field]), source_vdom: scope, source_kind: kind, source_name: name, target_field: field, label: field })
+  const base = { source_vdom: 'root', interfaces: {}, nat_evidence: {} }
+  const fields = fortigateTargetFields('asa', [
+    req('root', 'interface', 'vlan.10', 'asa_interface'), req('other', 'interface', 'port2', 'asa_interface'),
+    { ...req('root', 'nat', '42', 'nat_return_routing'), key: '["root","nat","42"]' },
+  ], {}, base)
+  assert.equal(fields.length, 4)
+  assert.ok(fields.every(f => f.required === false && f.autoSuggest === false))
+  const values = Object.fromEntries(fields.map(f => [f.key, ({ target_interface: 'GigabitEthernet0/1.10', nameif: 'inside', security_level: '100', value: 'false' })[f.fieldRole]]))
+  assert.deepEqual(buildFortigateTargetOptions('asa', base, values), {
+    source_vdom: 'root', interfaces: { root: { 'vlan.10': { interface: 'GigabitEthernet0/1.10', nameif: 'inside', security_level: 100 } } },
+    nat_evidence: { '["root","nat","42"]': { return_routing_confirmed: false } },
+  })
+  delete values[fields.find(f => f.fieldRole === 'security_level').key]
+  assert.deepEqual(buildFortigateTargetOptions('asa', base, values).interfaces, { root: {} })
+  const srxBase = { source_vdom: 'root', interfaces: {}, zones: {}, interface_zones: {} }
+  const srxFields = fortigateTargetFields('srx', [
+    req('root', 'interface', 'port.10', 'target_interface'), req('root', 'interface', 'port.10', 'target_zone'), req('root', 'zone', 'LAN', 'target_zone'), req('other', 'interface', 'port2', 'target_interface'),
+  ], {}, srxBase)
+  assert.equal(srxFields.length, 4)
+  const srxValues = Object.fromEntries(srxFields.map(f => [f.key, f.fieldRole === 'target_interface' ? 'ge-0/0/1' : f.fieldRole === 'unit' ? '10' : f.sourceName === 'LAN' ? 'lan' : 'inside']))
+  assert.deepEqual(buildFortigateTargetOptions('srx', srxBase, srxValues), {
+    source_vdom: 'root', interfaces: { root: { 'port.10': { target_interface: 'ge-0/0/1', unit: 10 } } }, zones: { root: { LAN: 'lan' } }, interface_zones: { root: { 'port.10': 'inside' } },
+  })
+  const cpFields = fortigateTargetFields('checkpoint', ['source_vdom', 'install_on'].map(field => ({ key: 'checkpoint:' + field, source_kind: 'target', target_field: field, label: field })), {}, {})
+  assert.deepEqual(cpFields.map(f => f.key), ['source_vdom', 'install_on'])
+  assert.deepEqual(buildFortigateTargetOptions('checkpoint', { target_mode: 'existing', install_on: [] }, { source_vdom: 'root', install_on: 'gw1, gw2' }), { target_mode: 'existing', source_vdom: 'root', install_on: ['gw1', 'gw2'] })
+})
+
+test('FortiGate ASA/SRX/Check Point approve and build using normalized prepared options and exclude blockers', async () => {
+  for (const [pair, expected] of [
+    ['fortigate_to_cisco_asa', { source_vdom: 'root', interfaces: { root: { 'port.10': { interface: 'GigabitEthernet0/1.10', nameif: 'inside', security_level: 100 } } } }],
+    ['fortigate_to_juniper_srx', { source_vdom: 'root', interfaces: { root: { 'port.10': { target_interface: 'ge-0/0/1', unit: 10 } } } }],
+    ['fortigate_to_checkpoint', { source_vdom: 'root', target_mode: 'new', management_api_version: '1.8.1', policy_package: 'fg-root' }],
+  ]) {
+    const items = [
+      { key: 'address', family: 'address', source_name: 'host', target_name: 'host', settings: {}, dependencies: [], blockers: [], render_disposition: 'CREATE' },
+      { key: 'blocked', family: 'interface', source_name: 'port2', target_name: '', settings: {}, dependencies: [], blockers: ['MISSING_MAPPING'], render_disposition: 'BLOCK' },
+    ]
+    const adapter = loadAdapter(async (_method, url, body) => {
+      if (url.endsWith('/design/prepare')) return { options: expected, draft: { digest: 'draft' }, requirements: [], report: { items, plan_status: 'PARTIAL', findings: [] } }
+      if (url.endsWith('/design/approve')) { assert.deepEqual(body.options, expected); assert.deepEqual(body.selected_items, ['address']); return { approval: { digest: 'approved' } } }
+      if (url.endsWith('/build')) { assert.deepEqual(body.options, expected); return { artifact: { command_count: 1, report: { items, plan_status: 'PARTIAL', findings: [] } } } }
+      if (url.endsWith('/command-preview')) return { text: 'candidate' }
+      if (url.endsWith('/artifact-preview')) return { files: { 'gaia_config.clish': { text: 'candidate' } } }
+      throw new Error('Unexpected URL ' + url)
+    })
+    const prepared = await adapter.prepareUnifiedMigration(pair, { source_text: 'config' }, {})
+    const result = await adapter.executeUnifiedConversion(pair, { source_text: 'config' }, prepared, {})
+    assert.equal(result.status, 'PARTIAL')
+    assert.ok(result.downloads.length)
+  }
+})

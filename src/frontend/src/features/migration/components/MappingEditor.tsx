@@ -43,7 +43,6 @@ export function MappingEditor({
   hasScopeColumn,
   matchValues,
   initialAutoValues,
-  missingCount,
   editedCount,
   rowCounts,
   searchQuery,
@@ -54,7 +53,6 @@ export function MappingEditor({
   onResetDefaults,
   onClearFilters,
 }: MappingEditorProps) {
-  const missingRequired = missingCount > 0
 
   function renderFieldControl(field: UnifiedMatchField, compact = false) {
     const value = matchValues[field.key] ?? ''
@@ -141,10 +139,10 @@ export function MappingEditor({
               <h4 className={styles.cardTitle}>
                 Interface &amp; Zone Mappings ({mappingRows.length})
               </h4>
-              <p className={styles.muted}>Verify suggested mappings against the target.</p>
+              <p className={styles.muted}>Verify mappings against the target. Unmapped dependencies remain excluded from partial exports.</p>
             </div>
-            <Badge variant={missingRequired ? 'warn' : 'info'}>
-              {missingRequired ? `${rowCounts.missing} rows need input` : 'Review suggestions'}
+            <Badge variant={rowCounts.missing > 0 ? 'warn' : 'info'}>
+              {rowCounts.missing ? `${rowCounts.missing} rows need input` : 'Review suggestions'}
             </Badge>
           </div>
 

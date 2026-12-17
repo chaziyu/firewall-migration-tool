@@ -109,7 +109,7 @@ export function useMigrationWorkflow({
         const sameInputs = migrationValuesKey(merged) === migrationValuesKey(input)
         if (!sameInputs && attempt < 2) { input = merged; continue }
         const currentKeys = new Set(draft.fields.map((field) => field.key))
-        const fields = [...fieldsByKey.values()].filter((field) => currentKeys.has(field.key) || Boolean(merged[field.key]?.trim()))
+        const fields = [...fieldsByKey.values()].filter((field) => currentKeys.has(field.key) || (Boolean(merged[field.key]?.trim()) && (field.autoSuggest !== false || field.key === 'source_vdom')))
         setPrepared({ ...draft, fields })
         setSelectedCategories((previous) => previous?.filter((category) => draft.reviewItems?.some((item) => item.category === category && ['CREATE', 'CONFIGURE', 'REUSE'].includes(item.disposition))))
         setPreparedInputKey(migrationValuesKey(input))
@@ -148,7 +148,7 @@ export function useMigrationWorkflow({
       await runPrepare(activePairId, matchValues, prepared?.fields)
       return
     }
-    if (prepared.fields.some((field) => !matchValues[field.key]?.trim()) || selectedCategories?.length === 0) return
+    if (prepared.fields.some((field) => field.required !== false && !matchValues[field.key]?.trim()) || selectedCategories?.length === 0) return
     const seq = ++requestSeq.current
     setPhase('converting')
     setError(null)
