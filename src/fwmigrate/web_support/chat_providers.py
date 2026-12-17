@@ -60,11 +60,11 @@ def read_provider_config(path: Path) -> dict:
     return config
 
 
-def ctc_provider() -> CtcProvider | None:
+def ctc_provider(imported_config: dict | None = None) -> CtcProvider | None:
     """Load local deployment settings. Caller must enforce local-only access."""
-    config = {}
+    config = dict(imported_config) if imported_config is not None else {}
     path = provider_config_path()
-    if path is not None:
+    if imported_config is None and path is not None:
         try:
             config = read_provider_config(path)
         except (OSError, ValueError):
@@ -99,6 +99,38 @@ def parse_provider_config(config: dict) -> CtcProvider | None:
     except ValueError:
         return None
     return CtcProvider(url, model, timeout)
+
+
+def parse_provisioning(payload: object) -> tuple[dict, CtcProvider, str]:
+    """Validate a complete, versioned local CTC provisioning document."""
+    allowed = _PROVIDER_FIELDS | {"schema_version", "provider", "api_key"}
+    if not isinstance(payload, dict) or payload.keys() - allowed:
+        raise ValueError("Unsupported provisioning fields.")
+    if type(payload.get("schema_version")) is not int or payload["schema_version"] != 1 or payload.get("provider") != "ctc":
+        raise ValueError("Unsupported provider or schema version.")
+    config = {field: payload[field] for field in _PROVIDER_FIELDS if field in payload}
+    if any(type(value) not in (str, int, float) for value in config.values()):
+        raise ValueError("Invalid provider settings.")
+    if type(config.get("base_url")) is not str or type(config.get("model")) is not str:
+        raise ValueError("Endpoint and model are required.")
+    if len(config["base_url"]) > 2048 or len(config["model"]) > 256:
+        raise ValueError("Endpoint or model is too long.")
+    provider = parse_provider_config(config)
+    if provider is None:
+        raise ValueError("Invalid or disabled provider configuration.")
+    parsed = urllib.parse.urlsplit(provider.base_url)
+    # Imports can initiate authenticated outbound requests. Restrict to literal
+    # private IPv4 addresses, preventing DNS rebinding and public destinations.
+    if not _private_ipv4_literal(parsed.hostname or ""):
+        raise ValueError("Imported endpoint must use an approved private IPv4 address.")
+    if not parsed.path or any(c in provider.base_url for c in "\\\\%") or parsed.path.endswith("/chat/completions"):
+        raise ValueError("Use the API base URL, without the chat/completions suffix.")
+    key = payload.get("api_key")
+    if not isinstance(key, str) or not 1 <= len(key) <= 4096 or not key.isascii() or any(c.isspace() or ord(c) < 33 or ord(c) == 127 for c in key):
+        raise ValueError("Invalid or missing API token.")
+    metadata = {"enabled": 1, "base_url": provider.base_url, "model": provider.model,
+                "timeout": provider.timeout, "allow_http": int(provider.insecure_http)}
+    return metadata, provider, key
 
 
 class _NoRedirect(urllib.request.HTTPRedirectHandler):

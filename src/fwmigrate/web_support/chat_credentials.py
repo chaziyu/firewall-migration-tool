@@ -8,6 +8,7 @@ import os
 import sys
 import tempfile
 import threading
+import uuid
 from ctypes import wintypes
 from pathlib import Path
 
@@ -78,6 +79,27 @@ def save(provider: str, key: str | None, identity: str) -> None:
         else:
             state.pop(provider, None)
             state["selected"] = provider
+        _write(state)
+
+
+def save_provisioning(metadata: dict, key: str, identity: str) -> None:
+    """Commit the complete profile and credential in one DPAPI-protected record."""
+    with _lock:
+        state = load()
+        state["ctc_config"] = metadata
+        state["ctc_revision"] = uuid.uuid4().hex
+        state["ctc"] = {"key": key, "identity": identity}
+        state["selected"] = "ctc"
+        _write(state)
+
+
+def remove_provisioning() -> None:
+    with _lock:
+        state = load()
+        state.pop("ctc_config", None)
+        state.pop("ctc", None)
+        state["ctc_revision"] = uuid.uuid4().hex
+        state["selected"] = "gemini"
         _write(state)
 
 

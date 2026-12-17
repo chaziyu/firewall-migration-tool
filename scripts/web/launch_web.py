@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import json
 import socket
+import secrets
 import subprocess
 import sys
 import threading
@@ -89,12 +90,17 @@ def main() -> int:
     from fwmigrate.web_support.lan_server import open_when_ready
 
     stop = threading.Event()
+    context = {}
     try:
         if mode == "local":
             host, port = "127.0.0.1", 5000
             check_bind(host, port)
             args = ["serve", "--host", host, "--port", str(port)]
-            threading.Thread(target=open_when_ready, args=(f"http://{host}:{port}/", stop), daemon=True).start()
+            token = secrets.token_urlsafe(32)
+            context["local_ai_token"] = token
+            url = f"http://{host}:{port}/"
+            threading.Thread(target=open_when_ready, args=(url, stop),
+                             kwargs={"browser_url": url + "#fw-local-ai=" + token}, daemon=True).start()
         else:
             print("LAB ONLY: LAN hosting has no authentication or transport encryption.")
             print("Use synthetic data on an isolated network. No internet exposure.")
@@ -102,7 +108,7 @@ def main() -> int:
             # Waitress binds port 0 directly; the OS assigns a free port atomically.
             args = ["serve", "--lan", "--host", host, "--port", "0", "--threads", "4",
                     "--interface-name", name, "--open-browser"]
-        cli.main(args=args, standalone_mode=False)
+        cli.main(args=args, standalone_mode=False, obj=context)
         return 0
     except click.ClickException as exc:
         exc.show()

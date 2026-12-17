@@ -158,7 +158,7 @@ def _format_bind_error(host: str, port: int, exc: OSError) -> str:
     return f"Failed to bind {host}:{port}: {exc}"
 
 
-def open_when_ready(url: str, stop: threading.Event) -> None:
+def open_when_ready(url: str, stop: threading.Event, *, browser_url: str | None = None) -> None:
     """Open the actual bound URL only after a successful app readiness request."""
     deadline = time.monotonic() + 30
     opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
@@ -166,7 +166,7 @@ def open_when_ready(url: str, stop: threading.Event) -> None:
         try:
             with opener.open(url + "api/capabilities", timeout=1) as response:
                 if response.status == 200 and not stop.is_set():
-                    webbrowser.open(url)
+                    webbrowser.open(browser_url or url)
                     return
         except OSError:
             pass

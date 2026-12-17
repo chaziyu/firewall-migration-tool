@@ -205,7 +205,8 @@ def serve(port, host, lan, threads, interface_name, dns_hostname, open_browser):
     if is_loopback_host(host):
         if lan:
             raise click.ClickException("LAN hosting mode requires a non-loopback --host address.")
-        app = create_app({'WEB_MODE': 'local'})
+        context = click.get_current_context().obj or {}
+        app = create_app({'WEB_MODE': 'local', 'LOCAL_AI_TOKEN': context.get('local_ai_token')})
         click.echo(f"Starting web server on http://{host}:{port}")
         app.run(host=host, port=port, debug=False)
         return

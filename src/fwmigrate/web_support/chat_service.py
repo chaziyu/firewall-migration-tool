@@ -36,6 +36,8 @@ class ChatSession:
     ctc_identity: str = ""
     provider: str = "gemini"
     hydrated: bool = False
+    trusted_credentials: bool = False
+    ctc_saved_stamp: str = ""
     lock: Any = field(default_factory=threading.RLock, repr=False)
     chat_history: list[dict[str, str]] = field(default_factory=list)
     config_summary: str | None = None
