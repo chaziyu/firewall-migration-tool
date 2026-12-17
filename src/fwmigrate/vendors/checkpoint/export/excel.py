@@ -130,13 +130,26 @@ def _derived_rows(result: Any, sheet: str):
     if sheet == "NAT Migration Views":
         return [(v.source_kind, v.owner_name or v.source_name, v.translation_method,
                  _plain_value(v.original_source), _plain_value(v.original_destination), _plain_value(v.translated_source),
-                 "; ".join(i.message for i in v.issues)) for v in result.derived.nat.views]
+                 "; ".join(i.message for i in v.issues), v.domain, v.package_name, v.rule_order, v.enabled,
+                 _plain_value(v.original_service), _plain_value(v.translated_destination),
+                 _plain_value(v.translated_service), _plain_value(v.install_on), v.reconciled_owner_uid,
+                 _plain_value(v.reconciled_rule_uids), v.effective_precedence) for v in result.derived.nat.views]
     if sheet == "Policy Traversal":
         return [(e.package_name, e.layer_name, e.section_name, e.rule_name, e.rule_order, e.traversal_position,
-                 e.parent_rule_uid, e.inline_depth, "; ".join(i.message for i in e.issues)) for e in result.derived.policy_traversal.entries]
+                 e.parent_rule_uid, e.inline_depth, "; ".join(i.message for i in e.issues),
+                 e.domain, e.rule_uid, e.source_rule.enabled, _plain_value(e.source_rule.vpn),
+                 _plain_value(e.source_rule.track), _plain_value(e.source_rule.time),
+                 _plain_value(e.source_rule.install_on), e.source_rule.source_negate,
+                 e.source_rule.destination_negate, e.source_rule.service_negate,
+                 e.source_rule.content_negate) for e in result.derived.policy_traversal.entries]
     if sheet == "Interface Views":
         return [(v.device_name, v.device_kind, v.interface_name, v.resolved_zone_name, v.zone_assignment_source,
-                 v.management_source_present, v.gaia_source_present, "; ".join(i.message for i in v.issues)) for v in result.derived.interface_views.views]
+                 v.management_source_present, v.gaia_source_present, "; ".join(i.message for i in v.issues),
+                 v.explicit_ipv4, v.explicit_ipv6, getattr(v.gaia_source, "state", None),
+                 getattr(v.gaia_source, "parent_interface", None), getattr(v.gaia_source, "vlan_id", None),
+                 _plain_value(getattr(v.gaia_source, "bond_members", None)),
+                 getattr(v.gaia_source, "bond_mode", None),
+                 getattr(v.management_source, "anti_spoofing", None)) for v in result.derived.interface_views.views]
     if sheet == "VPN Views":
         return [(v.community_name, v.community_type, _plain_value(v.member_gateways), _plain_value(v.member_clusters),
                  _plain_value(v.member_interoperable_devices), _plain_value(v.center_members), _plain_value(v.satellite_members),

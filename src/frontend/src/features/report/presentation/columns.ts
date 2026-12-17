@@ -52,6 +52,10 @@ export function fieldLabel(key: string) {
   if (identityFieldLabels[key]) return identityFieldLabels[key]
   const labels: Record<string, string> = {
     host_inbound_origin: 'Host-inbound source', management_access: 'Configured host-inbound services',
+    vpn_communities: 'VPN communities', vpn_domains: 'VPN domains', vtis: 'Virtual tunnel interfaces',
+    threat_profiles: 'Threat Prevention profiles', threat_rules: 'Threat Prevention rules',
+    threat_exceptions: 'Threat Prevention exceptions', collection_coverage: 'Collection coverage',
+    management_users: 'Management users', management_administrators: 'Management administrators',
     physical_switches: 'Physical Switches', virtual_switches: 'Virtual Switches', system_ike: 'IKE Settings',
     webfilter_search_engines: 'Web Filter Search Engines', icap_profiles: 'ICAP Profiles', virtual_patch_profiles: 'Virtual Patch Profiles',
     fctems: 'FortiClient EMS', ssh_settings: 'SSH Settings', ssh_local_cas: 'SSH Local CAs', ssh_local_keys: 'SSH Local Keys',

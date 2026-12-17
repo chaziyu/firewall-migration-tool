@@ -338,7 +338,7 @@ def build_checkpoint_preview(
                     "ipv4_mask_length": item.mask_length4, "ipv4_range_end": item.ipv4_address_last,
                     "ipv6_mask_length": item.mask_length6,
                     "address_family": address_family,
-                    "scope": item.domain, "uid": item.uid, "domain_uid": item.domain_uid,
+                    "scope": item.domain_uid or item.domain, "domain": item.domain, "uid": item.uid, "domain_uid": item.domain_uid,
                     "object_type": item.object_type, "comments": item.comments,
                     "tags": item.tags, "nat_settings": _project(item.nat_settings),
                     "is_sub_domain": getattr(item, "is_sub_domain", None),
@@ -347,20 +347,23 @@ def build_checkpoint_preview(
 
     def build_address_groups_rows():
         address_groups = [{"name": item.name, "members": ref_names(item.members), "exclude_members": [],
-                           "scope": item.domain} for item in config.groups]
+                           "scope": item.domain_uid or item.domain, "uid": item.uid, "domain": item.domain} for item in config.groups]
         address_groups.extend({"name": item.name, "members": ref_names((item.include,)),
-                               "exclude_members": ref_names((item.except_,)), "scope": item.domain}
+                               "exclude_members": ref_names((item.except_,)), "scope": item.domain_uid or item.domain,
+                               "uid": item.uid, "domain": item.domain}
                               for item in config.groups_with_exclusion)
         return address_groups
 
     def build_services_rows():
         services = [{"name": item.name, "protocol": item.protocol or item.ip_protocol,
-                     "port": item.port, "source_port": item.source_port, "scope": item.domain}
+                     "port": item.port, "source_port": item.source_port, "scope": item.domain_uid or item.domain,
+                     "uid": item.uid, "domain": item.domain}
                     for item in config.services]
         return services
 
     def build_service_groups_rows():
-        service_groups = [{"name": item.name, "members": ref_names(item.members), "scope": item.domain}
+        service_groups = [{"name": item.name, "members": ref_names(item.members), "scope": item.domain_uid or item.domain,
+                           "uid": item.uid, "domain": item.domain}
                           for item in config.service_groups]
         return service_groups
 
@@ -441,7 +444,11 @@ def build_checkpoint_preview(
                    "topology": v.topology,
                    "ipv4_mask_length": getattr(v.gaia_source, "mask_length", None),
                    "management_ipv4_mask_length": getattr(v.management_source, "ipv4_mask_length", None),
-                   "scope": getattr(v.management_source or v.gaia_source, "domain", None), "device": v.device_name,
+                   "scope": (getattr(v.management_source or v.gaia_source, "domain_uid", None)
+                             or getattr(v.management_source or v.gaia_source, "domain", None)),
+                   "device": v.device_name or getattr(v.gaia_source, "gateway", None),
+                   "gateway_uid": getattr(v.gaia_source, "gateway_uid", None),
+                   "cluster_member": getattr(v.gaia_source, "cluster_member", None),
                    "zone_assignment_source": v.zone_assignment_source,
                    "management_source_present": v.management_source_present,
                    "gaia_source_present": v.gaia_source_present, "review": [_project(i) for i in v.issues]}
@@ -451,18 +458,36 @@ def build_checkpoint_preview(
     topology_rows = []
     topology_keys = {}
     for index, row in enumerate(interfaces):
-        owner = (row.get("scope"), row.get("device_uid") or row.get("device"))
+        owner = (row.get("scope"), row.get("device_uid") or row.get("gateway_uid") or row.get("device"),
+                 row.get("cluster_member"))
         key = (*owner, row.get("name"))
         topology_keys.setdefault(key, []).append(index)
         topology_rows.append({**row, "topology_id": f"checkpoint-interface:{index}",
                               "topology_parent_id": None})
     for index, row in enumerate(topology_rows):
-        owner = (row.get("scope"), row.get("device_uid") or row.get("device"))
+        owner = (row.get("scope"), row.get("device_uid") or row.get("gateway_uid") or row.get("device"),
+                 row.get("cluster_member"))
         if not owner[1] or not row.get("parent"):
             continue
         candidates = topology_keys.get((*owner, row["parent"]), [])
         if len(candidates) == 1 and candidates[0] != index:
             row["topology_parent_id"] = topology_rows[candidates[0]]["topology_id"]
+    # Bond membership is a separate explicit relationship. Only assign a parent
+    # when the member has exactly one candidate bond and no existing parent.
+    bond_parents = {}
+    for index, row in enumerate(topology_rows):
+        owner = (row.get("scope"), row.get("device_uid") or row.get("gateway_uid") or row.get("device"),
+                 row.get("cluster_member"))
+        if not owner[1]:
+            continue
+        for member in row.get("aggregate_members") or ():
+            candidates = topology_keys.get((*owner, member), [])
+            if len(candidates) == 1 and candidates[0] != index:
+                bond_parents.setdefault(candidates[0], set()).add(row["topology_id"])
+    for index, parents in bond_parents.items():
+        row = topology_rows[index]
+        if len(parents) == 1 and not row["topology_parent_id"] and not row.get("parent"):
+            row["topology_parent_id"] = next(iter(parents))
     by_id = {row["topology_id"]: row for row in topology_rows}
     for row in topology_rows:
         seen = {row["topology_id"]}
@@ -480,6 +505,12 @@ def build_checkpoint_preview(
             child_counts[parent_id] = child_counts.get(parent_id, 0) + 1
     for row in topology_rows:
         row["topology_child_count"] = child_counts.get(row["topology_id"], 0)
+        depth = 0
+        parent_id = row["topology_parent_id"]
+        while parent_id:
+            depth += 1
+            parent_id = by_id[parent_id]["topology_parent_id"]
+        row["topology_depth"] = depth
     addresses = [] if defer_details else build_addresses_rows()
     address_groups = [] if defer_details else build_address_groups_rows()
     services = [] if defer_details else build_services_rows()
@@ -542,7 +573,15 @@ def build_checkpoint_preview(
     ):
         records = getattr(config, field)
         if records:
-            sections[key] = [{**_project(item), "scope": item.domain} for item in records]
+            sections[key] = [{**_project(item), "scope": item.domain_uid or item.domain} for item in records]
+    if result.collection:
+        sections["collection_coverage"] = [{
+            "command": item.command, "source_plane": item.source_plane,
+            "scope": item.domain_uid or item.domain, "package": item.package,
+            "layer": item.layer, "gateway": item.gateway,
+            "status": item.status.value, "complete": item.complete,
+            "error": item.error, "error_code": item.error_code,
+        } for item in result.collection]
     for key, rows in _build_gaia_sections(config, result.source_inventory, ref_names).items():
         if rows:
             sections[key] = rows

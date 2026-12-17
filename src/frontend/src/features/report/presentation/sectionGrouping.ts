@@ -99,6 +99,7 @@ const CHECKPOINT_SECTION_GROUPS: Record<string, string> = {
   threat_exceptions: 'Security Profiles', threat_layers: 'Security Profiles',
   management_users: 'Users & Auth', access_roles: 'Users & Auth',
   management_administrators: 'Users & Auth', permission_profiles: 'Users & Auth',
+  collection_coverage: 'Diagnostics & Coverage',
 }
 
 const SECTION_KEY_TO_GROUP = new Map(
@@ -180,7 +181,7 @@ export function rowSubtypeId(subsectionKey: string, row: ReportRow, vendor?: str
 export function subtypeFilterTabs(subsectionKey: string, rows: ReportRow[], vendor?: string): SubtypeFilter[] {
   if (!rows.length) return []
   if (vendor === 'checkpoint' && subsectionKey === 'nat') {
-    const labels: Record<string, string> = { manual_rule: 'Manual NAT', auto_generated_rule: 'Generated NAT', auto_object: 'Automatic object NAT', unknown: 'Unknown' }
+    const labels: Record<string, string> = { manual_rule: 'Manual NAT', auto_generated_rule: 'Generated NAT', automatic_object_settings: 'Automatic object NAT', unknown: 'Unknown' }
     const counts = new Map<string, number>()
     for (const row of rows) {
       const id = rowSubtypeId(subsectionKey, row, vendor)
