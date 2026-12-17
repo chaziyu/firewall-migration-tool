@@ -40,23 +40,49 @@ def _private_ipv4_literal(host: str) -> bool:
     return any(address in network for network in _HTTP_PRIVATE_NETWORKS)
 
 
-def ctc_provider(*, desktop: bool = False) -> CtcProvider | None:
-    """Prefer verified HTTPS; allow explicit private IPv4 HTTP compatibility."""
+_PROVIDER_FIELDS = frozenset({"enabled", "base_url", "model", "timeout", "allow_http"})
+
+
+def provider_config_path() -> Path | None:
+    root = os.environ.get("LOCALAPPDATA")
+    return Path(root) / "FirewallMigrationTool" / "ai" / "provider.json" if root else None
+
+
+def read_provider_config(path: Path) -> dict:
+    """Read non-secret deployment metadata; reject unknown fields."""
+    if path.stat().st_size > 16384:
+        raise ValueError("Provider configuration is too large")
+    config = json.loads(path.read_text(encoding="utf-8-sig"))
+    if not isinstance(config, dict) or config.keys() - _PROVIDER_FIELDS:
+        raise ValueError("Provider configuration must contain only supported non-secret fields")
+    if any(type(value) not in (str, int, float) for value in config.values()):
+        raise ValueError("Invalid provider configuration value")
+    return config
+
+
+def ctc_provider() -> CtcProvider | None:
+    """Load local deployment settings. Caller must enforce local-only access."""
     config = {}
-    if desktop and os.environ.get("LOCALAPPDATA"):
+    path = provider_config_path()
+    if path is not None:
         try:
-            path = Path(os.environ["LOCALAPPDATA"]) / "FirewallMigrationTool" / "ai" / "provider.json"
-            config = json.loads(path.read_text(encoding="utf-8"))
-            if not isinstance(config, dict):
-                config = {}
+            config = read_provider_config(path)
         except (OSError, ValueError):
             pass
-    enabled = os.environ.get("FWMIGRATE_AI_CTC_ENABLED", str(config.get("enabled", 0)))
-    if enabled != "1":
+    for field in _PROVIDER_FIELDS:
+        value = os.environ.get("FWMIGRATE_AI_CTC_" + field.upper())
+        if value is not None:
+            config[field] = value
+    return parse_provider_config(config)
+
+
+def parse_provider_config(config: dict) -> CtcProvider | None:
+    """Validate deployment metadata independently of runtime environment overrides."""
+    if str(config.get("enabled", 0)) != "1":
         return None
-    url = os.environ.get("FWMIGRATE_AI_CTC_BASE_URL", str(config.get("base_url", ""))).strip().rstrip("/")
-    model = os.environ.get("FWMIGRATE_AI_CTC_MODEL", str(config.get("model", ""))).strip()
-    allow_http = os.environ.get("FWMIGRATE_AI_CTC_ALLOW_HTTP", str(config.get("allow_http", 0))) == "1"
+    url = str(config.get("base_url", "")).strip().rstrip("/")
+    model = str(config.get("model", "")).strip()
+    allow_http = str(config.get("allow_http", 0)) == "1"
     try:
         parsed = urllib.parse.urlsplit(url)
         if (
@@ -67,7 +93,7 @@ def ctc_provider(*, desktop: bool = False) -> CtcProvider | None:
             return None
         if parsed.scheme == "http" and (not allow_http or not _private_ipv4_literal(parsed.hostname)):
             return None
-        timeout = float(os.environ.get("FWMIGRATE_AI_CTC_TIMEOUT", str(config.get("timeout", 300))))
+        timeout = float(config.get("timeout", 300))
         if not 1 <= timeout <= 300:
             return None
     except ValueError:

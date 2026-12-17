@@ -32,7 +32,7 @@ def register_chat_routes(app) -> None:
         local = live_device_access_allowed(app)
         desktop = local and request.environ.get("fwmigrate.authenticated_desktop") is True
         remember = desktop and chat_credentials.available()
-        ctc = chat_providers.ctc_provider(desktop=desktop) if local else None
+        ctc = chat_providers.ctc_provider() if local else None
         sess, created = chat_service.chat_store.get_or_create(request.cookies.get(_SESSION_COOKIE))
         return sess, created, local, remember, ctc
 

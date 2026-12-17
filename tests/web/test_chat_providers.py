@@ -182,7 +182,7 @@ def test_http_compatibility_remains_local_and_reports_warning(provisioned, monke
     assert public.post("/api/chat/settings", json={"provider": "ctc", "api_key": "synthetic"}).status_code == 403
 
 
-def test_desktop_http_provisioning_and_environment_override(tmp_path, monkeypatch):
+def test_shared_local_http_provisioning_and_environment_override(tmp_path, monkeypatch):
     for name in ("ENABLED", "BASE_URL", "MODEL", "TIMEOUT", "ALLOW_HTTP"):
         monkeypatch.delenv("FWMIGRATE_AI_CTC_" + name, raising=False)
     monkeypatch.setenv("LOCALAPPDATA", str(tmp_path))
@@ -191,7 +191,28 @@ def test_desktop_http_provisioning_and_environment_override(tmp_path, monkeypatc
     path.write_text(json.dumps({
         "enabled": 1, "base_url": "http://10.0.0.5/api", "model": "synthetic-model", "allow_http": 1,
     }), encoding="utf-8")
-    assert chat_providers.ctc_provider(desktop=True).insecure_http
-    assert chat_providers.ctc_provider() is None
+    assert chat_providers.ctc_provider().insecure_http
+    local = create_app({"TESTING": True, "WEB_MODE": "local"}).test_client()
+    state = local.get("/api/chat", base_url=LOCAL).get_json()
+    assert state["ctc_available"] and not state["can_remember"]
+    desktop = local.get("/api/chat", base_url=LOCAL, environ_overrides={"fwmigrate.authenticated_desktop": True}).get_json()
+    assert desktop["ctc_available"]
+    public = create_app({"TESTING": True, "WEB_MODE": "public"}).test_client()
+    assert not public.get("/api/chat").get_json()["ctc_available"]
     monkeypatch.setenv("FWMIGRATE_AI_CTC_ALLOW_HTTP", "0")
-    assert chat_providers.ctc_provider(desktop=True) is None
+    assert chat_providers.ctc_provider() is None
+
+
+def test_provider_json_rejects_credential_fields_and_accepts_bom(tmp_path, monkeypatch):
+    for name in ("ENABLED", "BASE_URL", "MODEL", "TIMEOUT", "ALLOW_HTTP"):
+        monkeypatch.delenv("FWMIGRATE_AI_CTC_" + name, raising=False)
+    monkeypatch.setenv("LOCALAPPDATA", str(tmp_path))
+    path = chat_providers.provider_config_path()
+    path.parent.mkdir(parents=True)
+    config = {"enabled": 1, "base_url": "https://inference.example.invalid/api", "model": "synthetic"}
+    path.write_text(json.dumps(config), encoding="utf-8-sig")
+    assert chat_providers.ctc_provider() is not None
+    path.write_text(json.dumps({**config, "api_key": "synthetic-secret"}), encoding="utf-8")
+    with pytest.raises(ValueError):
+        chat_providers.read_provider_config(path)
+    assert chat_providers.ctc_provider() is None
