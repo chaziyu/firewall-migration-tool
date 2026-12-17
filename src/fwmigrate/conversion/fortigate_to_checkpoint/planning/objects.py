@@ -174,8 +174,8 @@ def plan_services(source, derived, vdom, context_blockers):
 
 
 def address_leaves(source, derived, vdom, name, path=()):
-    if name in path:
-        raise ValueError("ADDRESS_GROUP_CYCLE")
+    if name in path or len(path) >= 64:
+        raise ValueError("ADDRESS_GROUP_CYCLE_OR_DEPTH_LIMIT")
     address = derived.references.get(ReferenceKind.ADDRESS, vdom=vdom, name=name)
     if any(row.kind is ReferenceKind.ADDRESS and row.vdom == vdom and row.name == name
            for row in derived.references.duplicates):
@@ -197,17 +197,21 @@ def address_leaves(source, derived, vdom, name, path=()):
     if any(row.kind is ReferenceKind.ADDRESS_GROUP and row.vdom == vdom and row.name == name
            for row in derived.references.duplicates):
         raise ValueError("DUPLICATE_SOURCE_ADDRESS_GROUP")
-    if group.address_family != "ipv4" or group.exclude or group.exclude_members or not group.members:
+    if (group.address_family != "ipv4" or group.exclude not in {None, "disable"} or group.exclude_members or not group.members
+            or group.raw_extra or group.type not in {None, "default"} or group.category not in {None, "default"}
+            or group.tagging or group.allow_routing not in {None, "disable"}):
         raise ValueError("ADDRESS_GROUP_SEMANTICS_UNSUPPORTED")
     result = []
     for member in group.members:
         result.extend(address_leaves(source, derived, vdom, member, (*path, name)))
+        if len(result) > 4096:
+            raise ValueError("ADDRESS_GROUP_EXPANSION_LIMIT")
     return result
 
 
 def service_leaves(source, derived, vdom, name, by_source, by_normalized, path=()):
-    if name in path:
-        raise ValueError("SERVICE_GROUP_CYCLE")
+    if name in path or len(path) >= 64:
+        raise ValueError("SERVICE_GROUP_CYCLE_OR_DEPTH_LIMIT")
     service = derived.references.get(ReferenceKind.SERVICE, vdom=vdom, name=name)
     if any(row.kind is ReferenceKind.SERVICE and row.vdom == vdom and row.name == name
            for row in derived.references.duplicates):
@@ -225,6 +229,8 @@ def service_leaves(source, derived, vdom, name, by_source, by_normalized, path=(
         result = []
         for member in generated.members or ():
             result.extend(service_leaves(source, derived, vdom, member, by_source, by_normalized, (*path, name)))
+            if len(result) > 4096:
+                raise ValueError("SERVICE_GROUP_EXPANSION_LIMIT")
         return result
     normalized = by_normalized.get(name)
     if normalized:
@@ -241,10 +247,52 @@ def service_leaves(source, derived, vdom, name, by_source, by_normalized, path=(
     if any(row.kind is ReferenceKind.SERVICE_GROUP and row.vdom == vdom and row.name == name
            for row in derived.references.duplicates):
         raise ValueError("DUPLICATE_SOURCE_SERVICE_GROUP")
-    if not group.members:
-        raise ValueError("SERVICE_GROUP_MEMBERSHIP_UNKNOWN")
+    if not group.members or group.raw_extra or group.proxy not in {None, "disable"}:
+        raise ValueError("SERVICE_GROUP_MEMBERSHIP_OR_SEMANTICS_UNSUPPORTED")
     result = []
     for member in group.members:
         result.extend(service_leaves(source, derived, vdom, member, by_source, by_normalized, (*path, name)))
+        if len(result) > 4096:
+            raise ValueError("SERVICE_GROUP_EXPANSION_LIMIT")
     return result
 
+
+def plan_native_groups(source, derived, vdom, context_blockers, address_items, service_items, by_source, by_normalized):
+    """Create static native groups over verified leaves; flatten nested membership without widening it."""
+    rows, references = [], {}
+    known = {item.key for item in (*address_items, *service_items)}
+    for family, groups, endpoint in (
+        ("address_group", source.address_groups, "/web_api/add-group"),
+        ("service_group", source.service_groups, "/web_api/add-service-group"),
+    ):
+        selected = [group for group in groups if (group.vdom or "root") == vdom
+                    and (family != "address_group" or group.address_family == "ipv4")]
+        counts = {}
+        for group in selected:
+            counts[group.name] = counts.get(group.name, 0) + 1
+        for order, group in enumerate(selected):
+            blockers = list(context_blockers)
+            name = target_name(family, vdom, group.name)
+            duplicate = counts[group.name] != 1
+            key = item_key(vdom, family, f"{group.name}#duplicate:{order}" if duplicate else group.name)
+            deps, settings = (), ()
+            try:
+                if duplicate:
+                    raise ValueError("DUPLICATE_SOURCE_GROUP")
+                leaves = (address_leaves(source, derived, vdom, group.name) if family == "address_group"
+                          else service_leaves(source, derived, vdom, group.name, by_source, by_normalized))
+                if not leaves or any(dep is None or dep not in known for _, dep in leaves):
+                    raise ValueError("GROUP_MEMBER_NOT_VERIFIED_NATIVE_OBJECT")
+                deps = tuple(dict.fromkeys(dep for _, dep in leaves))
+                settings = (("management_operation", {
+                    "path": endpoint,
+                    "request_body_template": {"name": name, "members": [{"$response_binding": f"{dep}.uid"} for dep in deps]},
+                    "response_binding": {"binding_id": f"{key}.uid", "json_pointer": "/uid", "value_type": "object_uid"},
+                }),)
+            except (ValueError, RecursionError) as exc:
+                blockers.append(str(exc) or "GROUP_MEMBERSHIP_UNSUPPORTED")
+            rows.append(CPMigrationItem(key, family, vdom, group.name, name, settings,
+                                       deps, tuple(dict.fromkeys(blockers)), order))
+            if not duplicate:
+                references[(family, group.name)] = (name, key)
+    return rows, references

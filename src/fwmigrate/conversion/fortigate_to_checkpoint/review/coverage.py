@@ -9,6 +9,8 @@ _SECTION_FAMILIES = {
     "firewall address": ("address",),
     "firewall address6": ("address6",),
     "firewall service custom": ("service",),
+    "firewall addrgrp": ("address_group",),
+    "firewall service group": ("service_group",),
     "firewall policy": ("policy",),
     "router static": ("static_route",),
 }
