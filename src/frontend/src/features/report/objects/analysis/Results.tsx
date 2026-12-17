@@ -35,10 +35,10 @@ export function Pager({ offset, limit, more, change }: { offset: number; limit: 
   </div>
 }
 
-export function Dependencies({ context, row, field }: Props & { row?: Address; field: 'direct' | 'indirect' | 'uncertain' }) {
+export function Dependencies({ context, row, focus, field }: Props & { row?: Address; focus?: string; field: 'direct' | 'indirect' | 'uncertain' }) {
   const [offset, setOffset] = useState(0)
   const { data, error, retry } = useObjectAnalysis(context, 'usage', {
-    focus: row?.object_id, reference_offset: offset, uncertain: field === 'uncertain', limit: 1,
+    focus: row?.object_id ?? focus, reference_offset: offset, uncertain: field === 'uncertain', limit: 1,
   })
   if (error) return <button type="button" onClick={retry}>{error} Retry</button>
   const uncertain = field === 'uncertain'

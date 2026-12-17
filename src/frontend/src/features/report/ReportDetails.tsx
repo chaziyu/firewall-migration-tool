@@ -45,7 +45,7 @@ function ReportValue({ value, fieldKey = '' }: { value: unknown; fieldKey?: stri
 }
 
 type FieldGroups = ReturnType<typeof detailGroups>
-function FieldSections({ groups }: { groups: FieldGroups }) {
+function renderFieldSections(groups: FieldGroups) {
   return <>{groups.map(group => <section className="report-detail-group inspector-flat-section" key={group.title}>
     <h4>{group.title}</h4>
     <dl className="finding-details">{group.fields.map(([key, value]) => <div key={key} className="fw-kv-row">
@@ -61,7 +61,7 @@ function AllFields({ groups }: { groups: FieldGroups }) {
   const [source, setSource] = useState(false)
   const matches = useMemo(() => {
     const q = query.trim().toLowerCase()
-    return groups.flatMap(group => group.title === 'Empty / not reported fields' && !showEmpty && !q ? [] : [{
+    return groups.flatMap(group => group.title === 'Empty / not reported fields' && !showEmpty ? [] : [{
       title: group.title, fields: group.fields.filter(([key, value]) => !q || [key, fieldLabel(key), JSON.stringify(value) ?? ''].some(text => text.toLowerCase().includes(q))),
     }]).filter(group => group.fields.length)
   }, [groups, query, showEmpty])
@@ -78,10 +78,10 @@ function AllFields({ groups }: { groups: FieldGroups }) {
     <div className="inspector-field-tools">
       <input type="search" aria-label="Find configuration field" placeholder="Find field or value…" value={query} onChange={e => { setQuery(e.target.value); setPage(0) }} />
       <label><input type="checkbox" checked={showEmpty} onChange={e => { setShowEmpty(e.target.checked); setPage(0) }} /> Show empty fields</label>
-      <button type="button" className="text-button" aria-pressed={source} onClick={() => setSource(v => !v)}>{source ? 'View fields' : 'View sanitized source'}</button>
+      <button type="button" className="text-button" aria-pressed={source} onClick={() => setSource(v => !v)}>{source ? 'View fields' : 'View report JSON'}</button>
     </div>
     <p className="inspector-caption" role="status">{count.toLocaleString()} matching fields · Sanitized report data</p>
-    {!count ? <p>No matching fields.</p> : source ? <pre className="inspector-source">{JSON.stringify(Object.fromEntries(visible.flatMap(g => g.fields)), null, 2)}</pre> : <FieldSections groups={visible} />}
+    {!count ? <p>No matching fields.</p> : source ? <pre className="inspector-source">{JSON.stringify(Object.fromEntries(visible.flatMap(g => g.fields)), null, 2)}</pre> : renderFieldSections(visible)}
     {count > size && <div className="inspector-field-tools"><button type="button" className="secondary-button button-compact" disabled={!offset} onClick={() => setPage(offset / size - 1)}>Previous</button><span>{offset + 1}–{Math.min(offset + size, count)} of {count}</span><button type="button" className="secondary-button button-compact" disabled={offset + size >= count} onClick={() => setPage(offset / size + 1)}>Next</button></div>}
   </section>
 }
@@ -157,7 +157,7 @@ export function ReportDetails({ sourceEvidence, row, subsection = '', vendor = '
       {(finding || activeTab === 'details') && <>
         {target && <button type="button" className="finding-object-link" onClick={onNavigate}>View {target.label.toLowerCase()} object →</button>}
         {profile ? <SecurityProfileDetails row={row} vendor={vendor} subsection={subsection} onRelationships={() => changeTab('relationships')} />
-          : <FieldSections groups={finding ? groups : mainGroups.length ? mainGroups : groups.filter(g => g.title !== 'Empty / not reported fields')} />}
+          : renderFieldSections(finding ? groups : mainGroups.length ? mainGroups : groups.filter(g => g.title !== 'Empty / not reported fields'))}
         {target && <section className="finding-object-target"><h4>{target.label} object</h4>{target.rows.length ? target.rows.map((value, index) => <ReportValue key={index} value={safeValue(value)} />) : <p>No matching object was included in this report.</p>}</section>}
       </>}
       {!finding && activeTab === 'relationships' && <div className="inspector-relationship-content" key={key}>
@@ -165,7 +165,7 @@ export function ReportDetails({ sourceEvidence, row, subsection = '', vendor = '
         {subsection === 'address_groups' && <AddressGroupExplorer row={row} onNavigateObject={onNavigateObject} />}
         {addressAnalysis && supportedVendor && typeof row.object_id === 'string' && sourceEvidence && onNavigateObject &&
           <ObjectAnalysisDetails mode="references" id={row.object_id} vendor={vendor} sourceEvidence={sourceEvidence} onNavigateObject={onNavigateObject} />}
-        {subsection === 'addresses' && !addressAnalysis && <ObjectReferences row={row} onNavigateObject={onNavigateObject} />}
+        {subsection === 'addresses' && !addressAnalysis && (Array.isArray(row.incoming_references) && row.incoming_references.length ? <ObjectReferences row={row} onNavigateObject={onNavigateObject} /> : <p className="inspector-caption">No reference evidence reported.</p>)}
         {profileRelationships && <SecurityProfileReferences inline row={row} subsection={subsection} navigate={onNavigateObject} />}
         {identityRelationships && supportedVendor && typeof row.object_id === 'string' && <IdentityReferences inline vendor={vendor} source={sourceEvidence} subsection={subsection}
           objectId={row.object_id} name={displayIdentity} scope={scope == null ? undefined : String(scope)} count={Number(row.identity_reference_count ?? 0)}
@@ -175,6 +175,7 @@ export function ReportDetails({ sourceEvidence, row, subsection = '', vendor = '
         <ObjectAnalysisDetails key={key} mode="overlaps" id={row.object_id} vendor={vendor} sourceEvidence={sourceEvidence} onNavigateObject={onNavigateObject} />}
       {!finding && activeTab === 'fields' && <AllFields key={key} groups={groups} />}
     </div>
+    {!finding && tabs.filter(t => t.id !== activeTab).map(t => <div key={t.id} hidden role="tabpanel" id={t.ariaControls} aria-labelledby={t.domId} />)}
   </dialog>
 }
 

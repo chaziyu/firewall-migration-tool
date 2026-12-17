@@ -9,11 +9,11 @@ export function ObjectAnalysisDetails({ id, mode, ...context }: Context & { id: 
   const [expanded, setExpanded] = useState(false)
   const [filter, setFilter] = useState('equal')
   const [offset, setOffset] = useState(0)
-  const usage = useObjectAnalysis(context, 'usage', { focus: id }, (open || mode === 'references') && mode !== 'overlaps')
+  const usage = useObjectAnalysis(context, 'usage', { focus: id }, open && !mode)
   const overlaps = useObjectAnalysis(context, 'overlaps', { focus: id, filter, offset, limit: 25 }, (open || mode === 'overlaps') && mode !== 'references')
   const row = usage.data?.results[0]
   const counts = overlaps.data?.summary
-  if (mode === 'references') return usage.error ? <button type="button" className="text-button" onClick={usage.retry}>Could not load references. Retry</button> : row ? <Dependencies context={context} row={row} field="direct" /> : <p role="status">{usage.data ? 'Object unavailable' : 'Loading references…'}</p>
+  if (mode === 'references') return <Dependencies context={context} focus={id} field="direct" />
   if (mode === 'overlaps') return <section className="report-detail-group">
     <h4>Address overlap analysis</h4>
     <div className={styles.controls}>{Object.entries({ equal: 'Equivalent objects', containing: 'Containing networks', contained: 'Contained objects', partial_overlap: 'Partial overlaps' }).map(([key, label]) => <button type="button" className="secondary-button button-compact" key={key} aria-pressed={filter === key} onClick={() => { setFilter(key); setOffset(0) }}>{label} · {counts?.[key] ?? '…'}</button>)}</div>

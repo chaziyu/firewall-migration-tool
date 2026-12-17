@@ -188,7 +188,7 @@ export function useInspectorDialog({
       }
       if (closeRequested.current) { event.preventDefault(); event.stopPropagation(); return }
       if (event.key !== 'Tab' || !mobile) return
-      const controls = [...event.currentTarget.querySelectorAll<HTMLElement>('button:not(:disabled), summary, [tabindex="0"]')]
+      const controls = [...event.currentTarget.querySelectorAll<HTMLElement>('button:not(:disabled), input:not(:disabled), select:not(:disabled), textarea:not(:disabled), a[href], summary, [tabindex="0"]')]
         .filter((element) => element.getClientRects().length)
       const first = controls[0]
       const last = controls.at(-1)

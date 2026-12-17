@@ -32,7 +32,7 @@ export function RelationshipViewer({ model, navigate, serverPage, initialGroup =
   const detailsId = useId()
   const groups = model.groups.filter(g => (g.total ?? g.nodes.length) > 0 || g.nodes.length > 0)
   const group = groups.find(g => g.label === groupLabel) ?? groups[0]
-  const groupTotal = relationshipPageTotal(group, serverPage?.total ?? 0)
+  const groupTotal = relationshipPageTotal(group, group?.nodes.length ?? 0)
   const selected = selectedIndex === null ? undefined : group?.nodes[selectedIndex]
   const matches = useMemo(() => {
     const q = query.trim().toLowerCase()
@@ -61,11 +61,11 @@ export function RelationshipViewer({ model, navigate, serverPage, initialGroup =
   }
   function content(inModal = false) {
     return <div className={styles.content} data-layout={model.layout ?? 'dependency'}>
-      <div className={styles.toolbar}>
+      {groups.length > 0 && <div className={styles.toolbar}>
         <TabBar variant="segmented" selectionMode="filter" ariaLabel="Relationship view" activeId={view}
           onChange={id => { setView(id as 'diagram' | 'list'); setSelectedIndex(null); setQuery(''); setPage(0) }} tabs={[{ id: 'list', label: 'List', icon: 'list' }, { id: 'diagram', label: 'Diagram', icon: 'diagram' }]} />
         {!inModal && <button ref={trigger} type="button" className="secondary-button button-compact" aria-haspopup="dialog" onClick={openExpanded}>{view === 'diagram' ? 'Expand diagram' : 'Expand list'}</button>}
-      </div>
+      </div>}
       {!groups.length && !serverPage?.loading && <p className={styles.note} role="status">No relationship evidence reported. Coverage may be incomplete.</p>}
       {serverPage?.loading && !groups.length && <p role="status">Loading reference occurrences…</p>}
       {groups.length > 0 && <>
@@ -76,7 +76,7 @@ export function RelationshipViewer({ model, navigate, serverPage, initialGroup =
       <div className={styles.workspace} data-view={view}>
         <div className={styles.canvas} data-view={view}>
           {view === 'diagram' && <div className={styles.overview} data-view={view}>
-          <button type="button" className={styles.root} aria-pressed={false} onClick={() => setSelectedIndex(null)}>
+          <button type="button" className={styles.root} aria-pressed={selectedIndex === null} onClick={() => setSelectedIndex(null)}>
             <small>Selected configuration</small><strong>{model.root.label}</strong>
           </button>
           <div className={styles.branches} data-view={view} role="group" aria-label="Relationship categories">

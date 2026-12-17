@@ -40,7 +40,7 @@ function SecurityProfileRuleTable({ title, rows }: { title: string; rows: Report
 export function SecurityProfileDetails({ row, subsection, vendor, onRelationships }: {
   row: ReportRow; subsection: string; vendor: string; onRelationships?: () => void
 }) {
-  const keys = [...defaultColumns([row], subsection, vendor), 'signature_filters', 'scan_botnet_connections', 'extended_log',
+  const keys = [...defaultColumns([row], subsection, vendor), 'signature_filters', 'scan_botnet_connections', 'block_malicious_url', 'extended_log',
     'domain_filter_table_resolution', 'domain_filter_table_name']
     .filter(key => !['name', 'scope', 'vdom', 'comment', 'description', 'policy_references', 'rule_references', 'assigned_profiles'].includes(key) && row[key] != null)
   const collections = { entries: 'Configured Rules', rules: 'Configured Rules', rule_details: 'Configured Rules',
