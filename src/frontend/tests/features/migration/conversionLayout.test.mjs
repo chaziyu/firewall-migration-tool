@@ -48,3 +48,35 @@ test('result config view keeps exact preview and secondary exports accessible', 
   for (const value of ['Generated config', 'More exports', 'Download SET', 'HTML report', 'Review package', 'Manual tasks', 'Find next', result.commandPreview]) assert.ok(html.includes(value), value)
   assert.ok(!html.includes('Conversion metrics'))
 })
+
+
+test('planned review shares table and toolbar, keeps scope selection separate', async () => {
+  const { MigrationPlanReview } = await vite.load('/src/features/migration/components/MigrationPlanReview.tsx')
+  const items = [
+    { sourceName: 'ready-address', targetName: 'target', category: 'Addresses', family: 'address', disposition: 'CREATE', detail: '' },
+    { sourceName: 'blocked-address', targetName: 'target', category: 'Addresses', family: 'address', disposition: 'NEEDS_INPUT', detail: 'Review target', attributes: { dependencies: ['interface-a'] } },
+  ]
+  const props = { items, reviewCurrent: true, selectiveAvailable: true, onSelectCategories() {} }
+  const review = renderToStaticMarkup(createElement(MigrationPlanReview, { ...props, section: 'items' }))
+  assert.ok(review.includes('data-shared-table="true"'))
+  assert.ok(review.includes('blocked-address') && !review.includes('ready-address'))
+  assert.ok(review.includes('Needs attention') && review.includes('All categories'))
+  assert.ok(!review.includes('Settings / dependencies') && !review.includes('Previous'))
+  const scope = renderToStaticMarkup(createElement(MigrationPlanReview, { ...props, section: 'scope', selectedCategories: [] }))
+  assert.ok(scope.includes('Conversion scope') && scope.includes('Select categories') && scope.includes('Addresses (1)'))
+  assert.ok(!scope.includes('data-shared-table'))
+})
+
+test('mapping editor shares table while retaining controlled inputs', async () => {
+  const { MappingEditor } = await vite.load('/src/features/migration/components/MappingEditor.tsx')
+  const field = { key: 'if1', label: 'Target interface', value: 'ethernet1/1', groupKind: 'mapping', fieldRole: 'target_interface' }
+  const row = { id: 'row1', sourceName: 'port1', fields: { target_interface: field } }
+  const html = renderToStaticMarkup(createElement(MappingEditor, {
+    section: 'mappings', prepared: { ...prepared, fields: [field] }, globalFields: [], mappingColumns: [{ role: 'target_interface', label: 'Target interface' }],
+    mappingRows: [row], filteredRows: [row], hasScopeColumn: false, matchValues: { if1: field.value }, initialAutoValues: { if1: field.value },
+    missingCount: 0, editedCount: 0, rowCounts: { total: 1, missing: 0, edited: 0 }, searchQuery: '', rowFilter: 'all',
+    onSearchChange() {}, onRowFilterChange() {}, onFieldChange() {}, onResetDefaults() {}, onClearFilters() {},
+  }))
+  assert.ok(html.includes('data-shared-table="true"') && html.includes('value="ethernet1/1"'))
+  assert.ok(html.includes('aria-label="Mapping status"'))
+})

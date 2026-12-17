@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { Button } from '../../../components/common/Button'
+import { FileUpload } from '../../source/FileUpload'
 import type { SourceEvidence } from '../../../storage/workspaceTypes'
 import type { DestinationEvidence } from '../types'
 import type { UnifiedPairMeta } from '../adapters/contracts'
@@ -47,13 +48,20 @@ export function DestinationUpload({ meta, target, onChange, busy }: { meta: Unif
   }
 
   return <div className={styles.card}>
-    <div className={styles.headerActions}>
+    {!target && !pending && <div className={styles.targetUpload}>
+      <FileUpload file={null} onChange={file => { if (file) void read(file) }} disabled={busy || reading} maxBytes={32 * 1024 * 1024}
+        title={reading ? 'Reading target…' : 'Upload existing target (optional)'}
+        helpText={(profile?.managed ? 'Native management JSON export' : 'Native configuration file') + ' · Maximum 32 MiB'}
+        accept={profile?.managed ? '.json,.txt' : '.conf,.cfg,.txt,.xml,.set'} />
+      <p className={styles.muted}>New / unverified target</p>
+    </div>}
+    {target && <div className={styles.headerActions}>
       <input ref={fileInput} type="file" hidden accept={profile?.managed ? '.json,.txt' : '.conf,.cfg,.txt,.xml,.set'} disabled={busy || reading}
         onChange={(event) => { const file = event.currentTarget.files?.[0]; event.currentTarget.value = ''; if (file) void read(file) }} />
       <span className={styles.muted}>{target?.source_name ? `Existing target: ${target.source_name}` : 'New / unverified target'}</span>
       <Button type="button" size="compact" variant="secondary" disabled={busy || reading} onClick={() => fileInput.current?.click()}>{reading ? 'Reading…' : target ? 'Replace target' : 'Upload existing target'}</Button>
       {target && <Button type="button" size="compact" variant="secondary" disabled={busy || reading} onClick={() => { setPending(null); onChange(null) }}>Remove</Button>}
-    </div>
+    </div>}
     {pending && profile && <div className={styles.card}>
       <h4 className={styles.cardTitle}>Destination evidence: {pending.source_name}</h4>
       <p className={styles.muted}>Declare only configuration families known to be completely collected. Unchecked families cannot establish target absence. Native parser and planner validation still apply.</p>

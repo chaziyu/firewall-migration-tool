@@ -1,5 +1,7 @@
 import { Badge } from '../../../components/common/Badge'
 import { Button } from '../../../components/common/Button'
+import { DataTable, type DataTableColumn } from '../../../components/common/DataTable'
+import { FilterToolbar } from '../../../components/templates/FilterToolbar'
 import { isFieldEdited, rowFields, type RowFilter } from '../presentation/workflowHelpers'
 import type {
   UnifiedMappingColumn,
@@ -94,6 +96,21 @@ export function MappingEditor({
     )
   }
 
+  const tableColumns: DataTableColumn<UnifiedMappingRow>[] = [
+    { key: 'sourceName', label: 'Source', widthPx: 180, mono: true },
+    ...(hasScopeColumn ? [{ key: 'scope', label: 'Scope', widthPx: 100 }] : []),
+    ...mappingColumns.map(col => ({ key: col.role, label: col.label, widthPx: 190,
+      cellText: (row: UnifiedMappingRow) => { const field = row.fields[col.role]; return field ? matchValues[field.key] ?? '' : '—' },
+      renderCell: (row: UnifiedMappingRow) => { const field = row.fields[col.role]; return field ? renderFieldControl(field, true) : '—' },
+    })),
+    { key: 'status', label: 'Status', widthPx: 110, renderCell: row => {
+      const fields = rowFields(row)
+      const missing = fields.some(field => !(matchValues[field.key] ?? '').trim())
+      const edited = fields.some(field => isFieldEdited(field, matchValues, initialAutoValues))
+      return <Badge variant={missing ? 'warn' : edited ? 'info' : 'muted'}>{missing ? 'Missing' : edited ? 'Edited' : 'Suggested'}</Badge>
+    } },
+  ]
+
   return (
     <>
       {section !== 'mappings' && globalFields.length > 0 && (
@@ -101,9 +118,7 @@ export function MappingEditor({
           <div className={styles.cardHeader}>
             <div>
               <h4 className={styles.cardTitle}>Target settings</h4>
-              <p className={styles.muted}>
-                Global target context and baseline settings applied to the converted configuration.
-              </p>
+
             </div>
             {section === 'settings' ? <Button type="button" variant="secondary" size="compact" disabled={editedCount === 0} onClick={onResetDefaults}>Reset all defaults</Button> : <Badge variant="info">{globalFields.length} settings</Badge>}
           </div>
@@ -126,112 +141,26 @@ export function MappingEditor({
               <h4 className={styles.cardTitle}>
                 Interface &amp; Zone Mappings ({mappingRows.length})
               </h4>
-              <p className={styles.muted}>
-                Each source interface is grouped into one row. Suggested names are not proof of hardware or traffic compatibility.
-              </p>
+              <p className={styles.muted}>Verify suggested mappings against the target.</p>
             </div>
             <Badge variant={missingRequired ? 'warn' : 'info'}>
               {missingRequired ? `${rowCounts.missing} rows need input` : 'Review suggestions'}
             </Badge>
           </div>
 
-          <div className={styles.toolbar}>
-            <input
-              type="search"
-              className={styles.searchInput}
-              aria-label="Filter mappings"
-              placeholder="Filter by source, target, or scope…"
-              value={searchQuery}
-              onChange={(e) => onSearchChange(e.target.value)}
-            />
-            <div className={styles.filterGroup} role="group" aria-label="Mapping filter">
-              <button
-                type="button"
-                className={`${styles.filterPill} ${rowFilter === 'all' ? styles.filterPillActive : ''}`}
-                onClick={() => onRowFilterChange('all')}
-              >
-                All ({rowCounts.total})
-              </button>
-              <button
-                type="button"
-                className={`${styles.filterPill} ${rowFilter === 'missing' ? styles.filterPillActive : ''}`}
-                onClick={() => onRowFilterChange('missing')}
-              >
-                Missing ({rowCounts.missing})
-              </button>
-              <button
-                type="button"
-                className={`${styles.filterPill} ${rowFilter === 'edited' ? styles.filterPillActive : ''}`}
-                onClick={() => onRowFilterChange('edited')}
-              >
-                Edited ({rowCounts.edited})
-              </button>
-            </div>
-            <Button
-              type="button"
-              variant="secondary"
-              size="compact"
-              disabled={editedCount === 0}
-              onClick={onResetDefaults}
-            >
-              Reset all defaults
-            </Button>
-          </div>
-
-          {filteredRows.length === 0 ? (
-            <div className={styles.emptyState}>
-              <p className={styles.muted}>No mappings match the current filter.</p>
-              <Button
-                type="button"
-                variant="secondary"
-                size="compact"
-                onClick={onClearFilters}
-              >
-                Clear filters
-              </Button>
-            </div>
-          ) : (
-            <div className={styles.tableScroll}>
-              <table className={styles.mappingTable}>
-                <thead>
-                  <tr>
-                    <th scope="col">Source</th>
-                    {hasScopeColumn && <th scope="col">Scope</th>}
-                    {mappingColumns.map((col) => (
-                      <th key={col.role} scope="col">{col.label}</th>
-                    ))}
-                    <th scope="col">Status</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {filteredRows.map((row) => {
-                    const fields = rowFields(row)
-                    const rowMissing = fields.some((field) => !(matchValues[field.key] ?? '').trim())
-                    const rowEdited = fields.some((field) => isFieldEdited(field, matchValues, initialAutoValues))
-                    return (
-                      <tr key={row.id}>
-                        <td className={styles.sourceCell}>{row.sourceName}</td>
-                        {hasScopeColumn && <td className={styles.scopeCell}>{row.scope ?? '—'}</td>}
-                        {mappingColumns.map((col) => {
-                          const field = row.fields[col.role]
-                          return (
-                            <td key={col.role} className={styles.controlCell}>
-                              {field ? renderFieldControl(field, true) : <span className={styles.muted}>—</span>}
-                            </td>
-                          )
-                        })}
-                        <td className={styles.statusCell}>
-                          <Badge variant={rowMissing ? 'warn' : rowEdited ? 'info' : 'muted'}>
-                            {rowMissing ? 'Missing' : rowEdited ? 'Edited' : 'Suggested'}
-                          </Badge>
-                        </td>
-                      </tr>
-                    )
-                  })}
-                </tbody>
-              </table>
-            </div>
-          )}
+          <FilterToolbar query={searchQuery} onQueryChange={onSearchChange} placeholder="Filter mappings…" resultCount={filteredRows.length} totalCount={mappingRows.length}
+            filters={<select className={styles.categorySelect} aria-label="Mapping status" value={rowFilter} onChange={e => onRowFilterChange(e.target.value as RowFilter)}>
+              <option value="all">All ({rowCounts.total})</option>
+              <option value="missing">Missing ({rowCounts.missing})</option>
+              <option value="edited">Edited ({rowCounts.edited})</option>
+            </select>}
+            actions={<>
+              <Button type="button" size="compact" variant="secondary" disabled={editedCount === 0} onClick={onResetDefaults}>Reset all defaults</Button>
+              {filteredRows.length === 0 && <Button type="button" size="compact" variant="secondary" onClick={onClearFilters}>Clear filters</Button>}
+            </>} />
+          <DataTable rows={filteredRows} columns={tableColumns} rowKey={row => row.id} ariaLabel="Interface and zone mappings"
+            resizable virtualThreshold={Number.POSITIVE_INFINITY} tableClassName={styles.editableTable} resetKey={JSON.stringify([searchQuery, rowFilter])}
+            emptyMessage="No mappings match the current filter." />
 
           <div className={styles.footerRow}>
             <span className={styles.muted}>
@@ -241,7 +170,7 @@ export function MappingEditor({
         </div>
       )}
 
-      {globalFields.length === 0 && mappingRows.length === 0 && (
+      {((section === 'mappings' && mappingRows.length === 0) || (section === undefined && globalFields.length === 0 && mappingRows.length === 0)) && (
         <div className={styles.card}>
           <div className={styles.footerRow}>
             <span className={styles.muted}>No additional mapping inputs. Review the prepared configuration before generating the export.</span>

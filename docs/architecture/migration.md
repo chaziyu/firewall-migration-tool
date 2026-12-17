@@ -8,6 +8,8 @@
 
 ## Unified workspace review and export
 
+The conversion review uses three flat subsections (Review, Mappings, Target & settings). The review opens directly on planned items requiring attention, with category/status filters and an optional category-total breakdown. Mapping and plan tables reuse the report DataTable and filter toolbar; editable rows deliberately avoid virtualization to keep keyboard focus stable. Item attributes and dependencies appear in an inspector, not expanded table rows. Target evidence, mapping transfer and selective category controls retain their existing validation and approval gates. The Generate/Revalidate action remains available across review subsections.
+
 - The backend pair registry determines which locally implemented adapters are exposed; unsupported sources remain inspectable.
 - Proposed mappings are incorporated into the actual prepared draft before approval. Changing mapping inputs invalidates that review; validating changes does not generate artifacts. The engineer must explicitly approve the prepared candidate, including when no mapping fields are required.
 - Native target upload is exposed across all registered pairs with local adapters. The ten specialized evidence contracts explicitly require context/version/mode and user-declared complete families where applicable; completeness is never inferred from upload. Management/FMC comparisons require native JSON and explicit Management server/domain or FMC domain UUID. Pair-owned validation is authoritative.

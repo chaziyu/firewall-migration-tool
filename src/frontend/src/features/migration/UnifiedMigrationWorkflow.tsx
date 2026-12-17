@@ -1,5 +1,6 @@
 import { type ReactNode, useEffect, useState } from 'react'
 import { Button } from '../../components/common/Button'
+import { TabBar } from '../../components/templates/TabBar'
 import { MappingTransfer } from './components/MappingTransfer'
 import { buildMappingDocument } from './migrationMappingDocument'
 import { buildManualTasksCsv, buildReviewPackage } from './migrationReviewExports'
@@ -29,7 +30,7 @@ type Props = {
   onSwitchToReadConfig?: () => void
 }
 
-type ReviewView = 'summary' | 'mappings' | 'target' | 'items' | 'advanced'
+type ReviewView = 'summary' | 'mappings' | 'target'
 
 /** Shared review and offline export workflow across supported migration pairs. */
 export function UnifiedMigrationWorkflow({
@@ -222,7 +223,7 @@ export function UnifiedMigrationWorkflow({
   const busy = phase === 'preparing' || phase === 'converting'
 
   return (
-    <section className={styles.container + ' fw-convert-workspace' + (phase === 'done' && result ? ' fw-convert-result' : phase === 'matching' && prepared && reviewView !== 'summary' ? ' fw-convert-detail' : '')} aria-label="Convert configuration">
+    <section className={styles.container + ' fw-convert-workspace' + (phase === 'done' && result ? ' fw-convert-result' : phase === 'matching' && prepared ? ' fw-convert-detail' : '')} aria-label="Convert configuration">
         {(!onSidebarSlotChange || phase !== 'done') && (
           <PairSelection
             key={sourceKey + ':' + activePairId}
@@ -238,7 +239,7 @@ export function UnifiedMigrationWorkflow({
             reviewCurrent={reviewCurrent}
             selectedCategories={selectedCategories}
             sourceLabel={sourceLabel}
-            showAction={reviewView === 'summary'}
+            showAction
           />
         )}
 
@@ -259,47 +260,32 @@ export function UnifiedMigrationWorkflow({
 
         {phase === 'matching' && prepared && (
           <>
-            {reviewView === 'summary' ? <>
-              <ScopeSummary prepared={prepared} showBreakdown={false} onToggleBreakdown={() => showReview('items')} compact />
-              {!reviewCurrent && <p className={styles.reviewText} role="status">Mappings changed. Counts reflect the previous plan; revalidate before generating.</p>}
-              {selectedCategories?.length === 0 && <p className={styles.reviewText} role="status">Select at least one category in Advanced settings.</p>}
-              <div className={styles.reviewRows} aria-label="Conversion review">
-                {mappings.grouped.mappingRows.length > 0 && <div className={styles.reviewRow}>
-                  <div><h4 className={styles.cardTitle}>Interface &amp; zone mappings</h4><p className={styles.muted}>{mappings.rowCounts.total} mappings · {mappings.rowCounts.missing} rows missing input · Suggested values are unverified</p></div>
-                  <Button type="button" variant="secondary" size="compact" onClick={() => showReview('mappings')}>Review mappings</Button>
-                </div>}
-                <div className={styles.reviewRow}>
-                  <div><h4 className={styles.cardTitle}>Target configuration</h4><p className={styles.muted}>{targetSource ? 'Snapshot supplied: ' + (targetSource.source_name || 'Existing target') : 'No existing target supplied · Compatibility not verified'}</p></div>
-                  <Button type="button" variant="secondary" size="compact" onClick={() => showReview('target')}>{activeMeta.targetUploadAvailable && !targetSource ? 'Upload target' : 'Review target'}</Button>
-                </div>
-                <div className={styles.reviewRow}>
-                  <div><h4 className={styles.cardTitle}>Items requiring attention</h4><p className={styles.muted}>{prepared.blockedCount.toLocaleString()} blocked / needs review · {prepared.manualCount.toLocaleString()} manual / unsupported</p></div>
-                  <Button type="button" variant="secondary" size="compact" onClick={() => showReview('items')}>Review items</Button>
-                </div>
-                <div className={styles.reviewRow}>
-                  <div><h4 className={styles.cardTitle}>Advanced settings</h4><p className={styles.muted}>{mappings.grouped.globalFields.length} target settings · {selectedCategories === undefined ? 'All eligible items' : selectedCategories.length + ' selected categories'}{mappings.missingCount > 0 ? ' · ' + mappings.missingCount + ' missing fields overall' : ''}</p></div>
-                  <Button type="button" variant="secondary" size="compact" onClick={() => showReview('advanced')}>Open settings</Button>
-                </div>
-              </div>
-              <p className={styles.muted}>Generates offline configuration files only. Review mappings and excluded items; validate the target before deployment.</p>
-            </> : <>
-              <div className={styles.detailHeader}>
-                <Button type="button" variant="secondary" size="compact" onClick={() => showReview('summary')}>← Back to review</Button>
-                <h3 className={styles.cardTitle}>{reviewView === 'mappings' ? 'Mappings' : reviewView === 'target' ? 'Target configuration' : reviewView === 'items' ? 'Planned items' : 'Advanced settings'}</h3>
-                {!reviewCurrent && <span className={styles.reviewText}>Changes require revalidation</span>}
-              </div>
+            <TabBar ariaLabel="Conversion review sections" activeId={reviewView}
+              onChange={id => showReview(id as ReviewView)} tabs={[
+                { id: 'summary', label: 'Review', domId: 'convert-tab-summary', ariaControls: 'convert-review-panel' },
+                { id: 'mappings', label: 'Mappings', domId: 'convert-tab-mappings', ariaControls: 'convert-review-panel', badge: mappings.rowCounts.missing ? String(mappings.rowCounts.missing) + ' missing' : undefined },
+                { id: 'target', label: 'Target & settings', domId: 'convert-tab-target', ariaControls: 'convert-review-panel' },
+              ]} />
+            {!reviewCurrent && <p className={styles.reviewText} role="status">Inputs changed. Revalidate before generating; counts reflect the previous plan.</p>}
+            {selectedCategories?.length === 0 && <p className={styles.reviewText} role="status">Select at least one category in Target &amp; settings.</p>}
+            <div id="convert-review-panel" role="tabpanel" aria-labelledby={'convert-tab-' + reviewView} className={styles.reviewPanel}>
+              {reviewView === 'summary' && <>
+                <ScopeSummary prepared={prepared} showBreakdown={showScopeBreakdown} onToggleBreakdown={() => setShowScopeBreakdown(v => !v)} />
+                <p className={styles.muted}>Offline candidate only. Review exclusions and validate policies, NAT, routing and VPN on the target before applying.</p>
+                <MigrationPlanReview key={reviewKey + ':items'} section="items" items={prepared.reviewItems ?? []} reviewCurrent={reviewCurrent} selectiveAvailable={Boolean(activeMeta.selectiveAvailable)} selectedCategories={selectedCategories} onSelectCategories={setSelectedCategories} />
+              </>}
               {reviewView === 'target' && <div className={styles.card}>
+                <h4 className={styles.cardTitle}>Existing target configuration</h4>
                 {activeMeta.targetUploadAvailable ? <DestinationUpload meta={activeMeta} target={targetSource} busy={busy} onChange={handleTargetSource} /> : <p className={styles.muted}>Existing-target upload is not available for this conversion pair.</p>}
                 {activeMeta.destinationComparison && <p className={styles.muted}>{activeMeta.destinationComparison}</p>}
-                {activeMeta.executionMode && <p className={styles.muted}>{activeMeta.executionMode}</p>}
-                <p className={styles.muted}>A supplied snapshot does not verify live hardware, traffic or deployment compatibility.</p>
+                <details className={styles.targetNotes}>
+                  <summary>Validation limits</summary>
+                  {activeMeta.executionMode && <p className={styles.muted}>{activeMeta.executionMode}</p>}
+                  <p className={styles.muted}>A supplied snapshot does not verify live hardware, traffic or deployment compatibility.</p>
+                </details>
               </div>}
-              {reviewView === 'items' && <ScopeSummary
-              prepared={prepared}
-              showBreakdown={showScopeBreakdown}
-              onToggleBreakdown={() => setShowScopeBreakdown((v) => !v)}
-            />}
-            {(reviewView === 'mappings' || reviewView === 'advanced') && <MappingEditor
+              {reviewView === 'mappings' && prepared.fields.some(field => field.groupKind === 'mapping') && <MappingTransfer key={reviewKey} pairId={activePairId} fields={prepared.fields} values={matchValues} onImport={values => setMatchValues(old => ({ ...old, ...values }))} />}
+            {(reviewView === 'mappings' || reviewView === 'target') && <MappingEditor
               section={reviewView === 'mappings' ? 'mappings' : 'settings'}
               prepared={prepared}
               globalFields={mappings.grouped.globalFields}
@@ -320,9 +306,8 @@ export function UnifiedMigrationWorkflow({
               onResetDefaults={mappings.handleResetDefaults}
               onClearFilters={mappings.resetMappingFilters}
             />}
-            {reviewView === 'advanced' && prepared.fields.some((field) => field.groupKind === 'mapping') && <MappingTransfer key={sourceKey + ':' + activePairId} pairId={activePairId} fields={prepared.fields} values={matchValues} onImport={(values) => setMatchValues((old) => ({ ...old, ...values }))} />}
-            {(reviewView === 'items' || reviewView === 'advanced') && <MigrationPlanReview key={reviewKey + ':' + reviewView} section={reviewView === 'items' ? 'items' : 'scope'} items={prepared.reviewItems ?? []} reviewCurrent={reviewCurrent} selectiveAvailable={Boolean(activeMeta.selectiveAvailable)} selectedCategories={selectedCategories} onSelectCategories={setSelectedCategories} />}
-            </>}
+              {reviewView === 'target' && <MigrationPlanReview key={reviewKey + ':scope'} section="scope" items={prepared.reviewItems ?? []} reviewCurrent={reviewCurrent} selectiveAvailable={Boolean(activeMeta.selectiveAvailable)} selectedCategories={selectedCategories} onSelectCategories={setSelectedCategories} />}
+            </div>
           </>
         )}
 

@@ -1,6 +1,16 @@
 import { Button } from '../../../components/common/Button'
+import { DataTable, type DataTableColumn } from '../../../components/common/DataTable'
+import type { UnifiedScopeFamily } from '../adapters/contracts'
 import type { UnifiedPreparedState } from '../adapters/contracts'
 import styles from '../UnifiedMigrationWorkflow.module.css'
+
+const categoryColumns: DataTableColumn<UnifiedScopeFamily>[] = [
+  { key: 'label', label: 'Category', widthKind: 'identity' },
+  { key: 'ready', label: 'Ready', widthPx: 100 },
+  { key: 'needsMapping', label: 'Needs review', widthPx: 125 },
+  { key: 'manual', label: 'Manual / unsupported', widthPx: 165 },
+  { key: 'total', label: 'Total', widthPx: 100 },
+]
 
 interface ScopeSummaryProps {
   compact?: boolean
@@ -20,54 +30,16 @@ export function ScopeSummary({
   return (
     <div className={styles.scopeCard}>
       <div className={styles.cardHeader}>
-        <div>
-          <h4 className={styles.cardTitle}>Conversion summary</h4>
-          <p className={styles.muted}>
-            {prepared.totalCount.toLocaleString()} candidate items
-          </p>
+        <div className={styles.scopePills} aria-label="Conversion summary">
+          <span>{prepared.totalCount.toLocaleString()} total</span>
+          <span className={styles.readyText}>{prepared.readyCount.toLocaleString()} Ready in plan</span>
+          <span className={styles.reviewText}>{prepared.blockedCount.toLocaleString()} Blocked / needs review</span>
+          <span>{prepared.manualCount.toLocaleString()} Manual / unsupported</span>
         </div>
-        {!compact && prepared.scopeFamilies.length > 0 && (
-          <Button
-            type="button"
-            variant="secondary"
-            size="compact"
-            onClick={onToggleBreakdown}
-          >
-            {showBreakdown ? 'Hide breakdown' : 'Show breakdown'}
-          </Button>
-        )}
-      </div>
-
-      <div className={styles.scopePills} aria-label="Conversion readiness">
-        <span className={styles.readyText}>{prepared.readyCount.toLocaleString()} Ready in plan</span>
-        <span className={styles.reviewText}>{prepared.blockedCount.toLocaleString()} Blocked / needs review</span>
-        <span>{prepared.manualCount.toLocaleString()} Manual / unsupported</span>
+        {!compact && prepared.scopeFamilies.length > 0 && <Button type="button" variant="secondary" size="compact" onClick={onToggleBreakdown}>{showBreakdown ? 'Hide category totals' : 'Category totals'}</Button>}
       </div>
       {!compact && showBreakdown && prepared.scopeFamilies.length > 0 && (
-        <div className={styles.tableScroll}>
-          <table className={styles.scopeTable}>
-            <thead>
-              <tr>
-                <th scope="col">Category</th>
-                <th scope="col">Ready</th>
-                <th scope="col">Blocked / needs review</th>
-                <th scope="col">Manual / Unsupported</th>
-                <th scope="col">Total</th>
-              </tr>
-            </thead>
-            <tbody>
-              {prepared.scopeFamilies.map((fam) => (
-                <tr key={fam.family}>
-                  <td>{fam.label}</td>
-                  <td className={styles.monoCell}>{fam.ready}</td>
-                  <td className={styles.monoCell}>{fam.needsMapping}</td>
-                  <td className={styles.monoCell}>{fam.manual}</td>
-                  <td className={styles.monoCell}>{fam.total}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+        <DataTable rows={prepared.scopeFamilies} columns={categoryColumns} rowKey={row => row.family} ariaLabel="Conversion category totals" resizable />
       )}
     </div>
   )

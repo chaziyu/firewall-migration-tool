@@ -611,3 +611,13 @@
   .previewBox { resize:none; }
   :global(.fw-convert-detail) .tableScroll { max-height:calc(100dvh / var(--app-zoom,1) - 250px); min-height:100px; overscroll-behavior:contain; }
 }
+
+/* Flat conversion review; shared tables own their geometry and scroll behavior. */
+.reviewPanel { display:flex; flex-direction:column; gap:var(--space-4); min-width:0; }
+.reviewPanel > .card + .card { border-top:1px solid var(--line-divider); padding-top:var(--space-3); }
+.targetUpload { max-width:560px; display:flex; flex-direction:column; gap:var(--space-2); }
+.targetUpload :global(.dropzone) { min-height:120px; padding:var(--space-3); }
+.targetNotes { font-size:var(--font-size-small); color:var(--text-muted); }
+.targetNotes > p { margin-block-start:var(--space-2); }
+.editableTable .inputCompact { height:26px; max-width:100%; min-width:0; }
+.planAttributes { white-space:pre-wrap; overflow-wrap:anywhere; font-family:var(--font-mono); font-size:var(--font-size-small); margin:0; }

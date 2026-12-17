@@ -1,62 +1,97 @@
 import { useMemo, useState } from 'react'
+import { DataTable, type DataTableColumn } from '../../../components/common/DataTable'
+import { Badge } from '../../../components/common/Badge'
+import { FilterToolbar } from '../../../components/templates/FilterToolbar'
+import { useInspectorDialog } from '../../../components/common/useInspectorDialog'
+import drawerStyles from '../../../components/common/InspectorDrawer.module.css'
 import type { UnifiedResultItem } from '../adapters/contracts'
 import styles from '../UnifiedMigrationWorkflow.module.css'
 
-const PAGE_SIZE = 50
+const READY = new Set(['CREATE', 'CONFIGURE', 'REUSE', 'READY'])
+const label = (value: string) => value.toLowerCase().replaceAll('_', ' ').replace(/^./, char => char.toUpperCase())
+type PlanFilter = 'attention' | 'all' | 'ready'
+
+const columns: DataTableColumn<UnifiedResultItem>[] = [
+  { key: 'sourceName', label: 'Source', widthPx: 260, mono: true, cellText: item => item.sourceName + (item.scope ? ' (' + item.scope + ')' : '') },
+  { key: 'targetName', label: 'Target', widthPx: 200, mono: true },
+  { key: 'category', label: 'Category', widthPx: 150 },
+  { key: 'disposition', label: 'Status', widthPx: 125, cellText: item => label(item.disposition), renderCell: (item, _, text) => <Badge variant={READY.has(item.disposition) ? 'info' : 'warn'}>{text}</Badge> },
+  { key: 'detail', label: 'Reason', widthKind: 'content', cellText: item => item.detail || '—' },
+]
+
+function PlanItemDetails({ item, onClose }: { item: UnifiedResultItem; onClose: () => void }) {
+  const { dialogProps, resizeHandleProps, mobile, resizing } = useInspectorDialog({ onClose, resetKey: item })
+  return <dialog {...dialogProps} aria-label={'Planned item: ' + item.sourceName}
+    className={'report-details fw-inspector-drawer' + (mobile ? ' report-details-mobile' : '') + (resizing ? ' ' + drawerStyles.resizing : '')}>
+    {resizeHandleProps && <button {...resizeHandleProps} className={drawerStyles.resizeHandle} />}
+    <div className="finding-inspector-header">
+      <div><div className="fw-inspector-eyebrow">Planned item</div><h3>{item.sourceName}</h3><p>{item.category}{item.scope ? ' · ' + item.scope : ''}</p></div>
+      <button type="button" data-close onClick={onClose} aria-label="Close planned item">×</button>
+    </div>
+    <div className="finding-inspector-content" tabIndex={0}>
+      <section className="inspector-flat-section">
+        <h4>Conversion decision</h4>
+        <dl className="finding-details">
+          <div className="fw-kv-row"><dt>Target</dt><dd>{item.targetName || '—'}</dd></div>
+          <div className="fw-kv-row"><dt>Status</dt><dd>{item.disposition}</dd></div>
+          <div className="fw-kv-row"><dt>Reason</dt><dd>{item.detail || '—'}</dd></div>
+        </dl>
+      </section>
+      {item.attributes && <section className="inspector-flat-section"><h4>Settings &amp; dependencies</h4><pre className={styles.planAttributes}>{JSON.stringify(item.attributes, null, 2)}</pre></section>}
+      {!!item.commands?.length && <section className="inspector-flat-section"><h4>Candidate commands</h4><pre className={styles.planAttributes}>{item.commands.join('\n')}</pre></section>}
+    </div>
+  </dialog>
+}
+
 export function MigrationPlanReview({ section, items, reviewCurrent, selectiveAvailable, selectedCategories, onSelectCategories }: { section?: 'scope' | 'items'; items: UnifiedResultItem[]; reviewCurrent: boolean; selectiveAvailable: boolean; selectedCategories?: string[]; onSelectCategories: (categories: string[] | undefined) => void }) {
   const [query, setQuery] = useState('')
-  const [onlyExcluded, setOnlyExcluded] = useState(section === 'items')
-  const [page, setPage] = useState(0)
+  const [filter, setFilter] = useState<PlanFilter>(section === 'items' ? 'attention' : 'all')
+  const [category, setCategory] = useState('')
+  const [selected, setSelected] = useState<UnifiedResultItem | null>(null)
+  const categories = useMemo(() => [...new Set(items.map(item => item.category))].sort(), [items])
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase()
-    return items.filter((item) => (!onlyExcluded || !['CREATE', 'CONFIGURE', 'REUSE', 'READY'].includes(item.disposition))
-      && (!q || [item.category, item.sourceName, item.targetName, item.scope, item.disposition, item.detail].some((v) => v?.toLowerCase().includes(q))))
-  }, [items, query, onlyExcluded])
+    return items.filter(item => (filter === 'all' || (filter === 'ready' ? READY.has(item.disposition) : !READY.has(item.disposition)))
+      && (!category || item.category === category)
+      && (!q || [item.category, item.sourceName, item.targetName, item.scope, item.disposition, label(item.disposition), item.detail].some(v => v?.toLowerCase().includes(q))))
+  }, [items, query, filter, category])
   const readyCategories = useMemo(() => {
     const counts = new Map<string, number>()
+    // Preserve the existing selective-approval eligibility semantics.
     for (const item of items) if (['CREATE', 'CONFIGURE', 'REUSE'].includes(item.disposition)) counts.set(item.category, (counts.get(item.category) ?? 0) + 1)
     return [...counts.entries()]
   }, [items])
-  const currentPage = Math.min(page, Math.max(0, Math.ceil(filtered.length / PAGE_SIZE) - 1))
+  const selectedItem = selected && filtered.includes(selected) ? selected : null
   return (
-    <section className={styles.card} aria-label="Prepared migration review">
-      <h4 className={styles.cardTitle}>Review planned changes</h4>
-      <p className={styles.muted}>{reviewCurrent ? 'Generation produces offline artifacts only. Verify policies, NAT, routing and VPN behavior before applying.' : 'Mappings changed. Validate them to refresh this candidate before generating.'}</p>
-      {section !== 'items' && selectiveAvailable && readyCategories.length > 0 && <details open={selectedCategories !== undefined}>
-        <summary>Conversion scope — {selectedCategories === undefined ? 'All eligible items' : selectedCategories.length + ' selected categories'}</summary>
-        <div className={styles.toolbar}>
-          <label><input type="radio" name="migration-scope" checked={selectedCategories === undefined} onChange={() => onSelectCategories(undefined)} /> All eligible</label>
-          <label><input type="radio" name="migration-scope" checked={selectedCategories !== undefined} onChange={() => onSelectCategories([])} /> Select categories</label>
-        </div>
-        {selectedCategories !== undefined && <>
-          <p className={styles.muted}>Required dependencies and atomic approval groups may add items outside the selected categories. This is a partial candidate, not a replacement firewall configuration.</p>
-          <div className={styles.globalGrid}>{readyCategories.map(([category, count]) => <label key={category}><input type="checkbox" checked={selectedCategories.includes(category)} onChange={(e) => onSelectCategories(e.target.checked ? [...selectedCategories, category] : selectedCategories.filter((value) => value !== category))} /> {category} ({count})</label>)}</div>
-        </>}
-      </details>}
-      {section !== 'items' && !selectiveAvailable && <p className={styles.muted}>This pair exports the full candidate; selective approval is not available.</p>}
-      {section !== 'scope' && <details open={section === 'items' ? true : undefined}>
-        <summary>View planned items ({items.length})</summary>
-        <div className={styles.toolbar}>
-          <input type="search" className={styles.searchInput} aria-label="Filter planned items" placeholder="Filter planned items…" value={query} onChange={(e) => { setQuery(e.target.value); setPage(0) }} />
-          <label><input type="checkbox" checked={onlyExcluded} onChange={(e) => { setOnlyExcluded(e.target.checked); setPage(0) }} /> Blocked / manual only</label>
-        </div>
-        <div className={styles.tableScroll}>
-          <table className={styles.scopeTable}>
-            <thead><tr><th>Category</th><th>Source</th><th>Target</th><th>Disposition</th><th>Details</th></tr></thead>
-            <tbody>{filtered.slice(currentPage * PAGE_SIZE, (currentPage + 1) * PAGE_SIZE).map((item, index) => (
-              <tr key={currentPage * PAGE_SIZE + index}>
-                <td>{item.category}</td><td>{item.sourceName}{item.scope ? ` (${item.scope})` : ''}</td>
-                <td>{item.targetName}</td><td>{item.disposition}</td><td>{item.detail || '—'}{item.attributes && <details><summary>Settings / dependencies</summary><pre style={{whiteSpace:'pre-wrap',overflowWrap:'anywhere'}}>{JSON.stringify(item.attributes, null, 2)}</pre></details>}</td>
-              </tr>
-            ))}</tbody>
-          </table>
-        </div>
-        <div className={styles.footerRow}>
-          <span>{filtered.length ? currentPage * PAGE_SIZE + 1 : 0}–{Math.min(filtered.length, (currentPage + 1) * PAGE_SIZE)} of {filtered.length}</span>
-          <button type="button" disabled={currentPage === 0} onClick={() => setPage(currentPage - 1)}>Previous</button>
-          <button type="button" disabled={(currentPage + 1) * PAGE_SIZE >= filtered.length} onClick={() => setPage(currentPage + 1)}>Next</button>
-        </div>
-      </details>}
+    <section className={styles.card} aria-label={section === 'scope' ? 'Conversion scope' : 'Planned items'}>
+      {section !== 'items' && <>
+        <h4 className={styles.cardTitle}>Conversion scope</h4>
+        {selectiveAvailable && readyCategories.length > 0 ? <>
+          <div className={styles.toolbar}>
+            <label><input type="radio" name="migration-scope" checked={selectedCategories === undefined} onChange={() => onSelectCategories(undefined)} /> All eligible</label>
+            <label><input type="radio" name="migration-scope" checked={selectedCategories !== undefined} onChange={() => onSelectCategories([])} /> Select categories</label>
+          </div>
+          {selectedCategories !== undefined && <>
+            <div className={styles.globalGrid}>{readyCategories.map(([name, count]) => <label key={name}><input type="checkbox" checked={selectedCategories.includes(name)} onChange={e => onSelectCategories(e.target.checked ? [...selectedCategories, name] : selectedCategories.filter(value => value !== name))} /> {name} ({count})</label>)}</div>
+            <p className={styles.muted}>Required dependencies and atomic approval groups may add items. Selected output is a partial candidate, not a replacement firewall configuration.</p>
+          </>}
+        </> : <p className={styles.muted}>{selectiveAvailable ? 'No eligible categories in this plan.' : 'This pair exports the full candidate; selective approval is not available.'}</p>}
+      </>}
+      {section !== 'scope' && <>
+        {!reviewCurrent && section === undefined && <p className={styles.reviewText}>Revalidate changed inputs before generating.</p>}
+        <FilterToolbar query={query} onQueryChange={setQuery} placeholder="Filter planned items…" resultCount={filtered.length} totalCount={items.length}
+          filters={<>
+            <select className={styles.categorySelect} aria-label="Plan status" value={filter} onChange={e => setFilter(e.target.value as PlanFilter)}>
+              <option value="attention">Needs attention</option><option value="all">All statuses</option><option value="ready">Ready</option>
+            </select>
+            <select className={styles.categorySelect} aria-label="Plan category" value={category} onChange={e => setCategory(e.target.value)}>
+              <option value="">All categories</option>{categories.map(name => <option key={name} value={name}>{name}</option>)}
+            </select>
+          </>} />
+        <DataTable rows={filtered} columns={columns} rowKey={(_, index) => index} ariaLabel="Planned conversion items" resizable
+          resetKey={JSON.stringify([query, filter, category])} selectedRow={selectedItem} onRowClick={setSelected} emptyMessage="No planned items match the current filter." />
+        {selectedItem && <PlanItemDetails item={selectedItem} onClose={() => setSelected(null)} />}
+      </>}
     </section>
   )
 }
