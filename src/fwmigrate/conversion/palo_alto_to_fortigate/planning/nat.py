@@ -323,6 +323,8 @@ def plan_nat(ctx):
         if obj.destination_translation is not None or obj.dynamic_destination_translation is not None:
             reasons.append("DNAT remains manual until exact-version commands and packet-flow equivalence are verified.")
         if no_nat:
+            if {"source_translation", "destination_translation", "dynamic_destination_translation"} & set(obj.explicit_fields):
+                reasons.append("Explicit but unresolved translation must not be interpreted as no-NAT.")
             if ctx.options.profile.get("traffic_baseline") != "empty" or obj.disabled != "no":
                 reasons.append("No-NAT requires an explicit active rule and empty target traffic baseline.")
             # FortiOS separates VIP and central-SNAT lookups. A no-NAT rule cannot

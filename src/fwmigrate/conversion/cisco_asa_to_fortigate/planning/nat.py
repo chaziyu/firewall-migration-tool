@@ -930,7 +930,7 @@ def plan_nat(
             if is_obj_static and not rule.unidirectional and not has_service_constraint and ext_start == ext_end:
                 pool_item_id = stable_id("ippool", ctx, "static", rule_name, ext_start)
                 pool_settings = (("type", ("one-to-one",)), ("startip", (ext_start,)), ("endip", (ext_start,)))
-                if rule.no_proxy_arp:
+                if rule.no_proxy_arp or rule.inactive:
                     pool_settings = (*pool_settings, ("arp-reply", ("disable",)))
                 pool_fp = canonical_semantic_fingerprint("firewall ippool", dict(pool_settings))
                 pool_alloc = naming.allocate(
