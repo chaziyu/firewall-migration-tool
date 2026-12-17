@@ -32,6 +32,13 @@ DEFERRED_PREVIEW_SECTIONS_BY_VENDOR: dict[str, tuple[str, ...]] = {
     "fortigate": ("addresses", "address_groups", "services", "source_inventory", "policies", "certificates", *PROFILE_SECTIONS["fortigate"]),
     "palo_alto": ("addresses", "source_inventory", "policies", "unresolved_references", "certificates", *PROFILE_SECTIONS["palo_alto"]),
     "juniper_srx": (
+        "services",
+        "service_groups",
+        "idp_rules",
+        "utm_profiles",
+        "juniper_firewall_filters",
+        "juniper_nat_pools",
+        "juniper_dhcp_pools",
         "addresses",
         "address_groups",
         "source_inventory",

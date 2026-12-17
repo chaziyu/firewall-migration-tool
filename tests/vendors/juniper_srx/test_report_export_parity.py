@@ -109,3 +109,41 @@ def test_host_inbound_symbolic_exclusions_and_scope():
     index = HostInboundIndex(objects, {})
     assert index.for_interface("root", "ge-0/0/1.0")["management_access"] == ["all except ssh"]
     assert index.for_interface("logical-system other", "ge-0/0/1.0")["management_access"] is None
+
+
+def test_juniper_extended_deferred_sections_match_full_preview():
+    reporter = JuniperSRXSourceReporter()
+    analysis = reporter.analyze_source(FIXTURE.read_text(encoding="utf-8"))
+    full = reporter.build_preview(analysis)
+    deferred = reporter.build_preview(analysis, defer_details=True)
+    for section in ("services", "service_groups", "idp_rules", "utm_profiles",
+                    "juniper_firewall_filters", "juniper_nat_pools", "juniper_dhcp_pools"):
+        rows = reporter.build_preview(analysis, detail_section=section)["rows"]
+        assert rows == full["sections"].get(section, [])
+        assert deferred["sections"][section] == []
+        assert deferred["deferred_sections"][section] == len(rows)
+    assert "inventory" not in deferred
+
+
+def test_juniper_dependency_prefix_index_preserves_old_count_semantics():
+    from types import SimpleNamespace
+    from fwmigrate.vendors.juniper_srx.source_analysis import (
+        _account_unresolved_dependencies, _dependency_belongs_to_section,
+    )
+
+    dependencies = [
+        SimpleNamespace(result="UNRESOLVED", source_context=None, source_path="security policies"),
+        SimpleNamespace(result="UNVERIFIED", source_context=None, source_path="security policies"),
+        SimpleNamespace(result="AMBIGUOUS", source_context="logical-system a", source_path="security policies"),
+        SimpleNamespace(result="RESOLVED", source_context=None, source_path="security policies"),
+        SimpleNamespace(result="UNRESOLVED", source_context=None, source_path="security policies-extra"),
+    ]
+    sections = [
+        SimpleNamespace(path="security", source_context=None),
+        SimpleNamespace(path="security policies", source_context=None),
+        SimpleNamespace(path="logical-systems a security policies", source_context="logical-system a"),
+    ]
+    expected = [sum(_dependency_belongs_to_section(dep, section) for dep in dependencies)
+                for section in sections]
+    _account_unresolved_dependencies(sections, dependencies)
+    assert [section.unresolved_dependencies for section in sections] == expected

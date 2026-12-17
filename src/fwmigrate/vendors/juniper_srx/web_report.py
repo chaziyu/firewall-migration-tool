@@ -10,7 +10,7 @@ from typing import Any
 
 from .extraction import is_sensitive_key, sanitize_tokens
 from .validation import JuniperValidationIssueIndex
-from .engineer_report import build_engineer_sections
+from .engineer_report import DEFERRED_ENGINEER_SECTIONS, build_engineer_sections, engineer_section_counts
 from .transform.host_inbound import HostInboundIndex
 from .vpn_inspector import build_juniper_vpn_inspector
 from .transform.effective_state import EffectivePathStateIndex
@@ -206,8 +206,74 @@ def _effective_inventory_rows(result: Any) -> list[dict[str, Any]]:
                      for item in result.derived.effective_objects])
 
 
+_DEFERRED_DETAIL_SECTIONS = frozenset({"services", "service_groups", "idp_rules", "utm_profiles"})
+
+
+def _build_detail_rows(result: Any, section: str, state_index=None) -> list[dict[str, Any]]:
+    """Project one detail collection from the existing typed analysis."""
+    rows: list[dict[str, Any]] = []
+    if state_index is None and section in {"services", "service_groups"}:
+        state_index = EffectivePathStateIndex(result.derived.inheritance_view)
+    for context in result.config.iter_contexts():
+        scope = context.name if context.context_type == "root" else f"{context.context_type} {context.name}"
+        if section == "services":
+            for item in context.applications.values():
+                settings = item.terms or (item.top_level,)
+                for term in settings:
+                    rows.append({"name": item.name, "protocol": term.protocol,
+                                     "port": term.destination_ports, "source_port": term.source_ports,
+                                     "protocol_number": term.protocol_number, "icmp_type": term.icmp_type,
+                                     "icmp_code": term.icmp_code, "application_protocol": term.application_protocol,
+                                     "inactivity_timeout": term.inactivity_timeout, "description": item.description,
+                                     "scope": scope, "term": getattr(term, "name", None),
+                                     "effective_state": state_index.state(
+                                         scope,
+                                         ("applications", "application", item.name)),
+                                     "provenance": _project(getattr(item, "provenance", None))})
+        if section == "service_groups":
+            for item in context.application_sets.values():
+                rows.append({"name": item.name, "members": item.applications, "scope": scope,
+                                       "effective_state": state_index.state(
+                                           scope,
+                                           ("applications", "application-set", item.name)),
+                                       "provenance": _project(getattr(item, "provenance", None))})
+        if section == "utm_profiles":
+            for profile_type, profiles in (("anti-virus", context.antivirus_profiles),
+                                           ("web-filtering", context.web_filtering_profiles),
+                                           ("content-filtering", context.content_filtering_profiles),
+                                           ("anti-spam", context.anti_spam_profiles)):
+                rows.extend({"context": scope, "profile_type": profile_type, "name": item.name,
+                                     "settings": item.model_dump(mode="python", exclude={"name", "source_attributes"}),
+                                     "source_attributes": item.source_attributes} for item in profiles.values())
+        if section == "idp_rules":
+            for item in context.idp_policies.values():
+                for rulebase, rules in item.rulebase.items():
+                    for order, rule in enumerate(rules):
+                        rows.append({"context": scope, "policy": item.name, "rulebase": rulebase,
+                                          "name": rule.name, "order": order, "match": rule.match,
+                                          "exceptions": rule.exceptions, "action": rule.action,
+                                          "severity": rule.severity, "source_attributes": rule.source_attributes})
+    return rows
+
+
+def _detail_counts(config: Any) -> dict[str, int]:
+    counts = dict.fromkeys(_DEFERRED_DETAIL_SECTIONS, 0)
+    for context in config.iter_contexts():
+        counts["services"] += sum(len(item.terms) or 1 for item in context.applications.values())
+        counts["service_groups"] += len(context.application_sets)
+        counts["idp_rules"] += sum(len(rules) for item in context.idp_policies.values() for rules in item.rulebase.values())
+        counts["utm_profiles"] += sum(len(items) for items in (
+            context.antivirus_profiles, context.web_filtering_profiles,
+            context.content_filtering_profiles, context.anti_spam_profiles))
+    return counts
+
+
 def _deferred_rows(result: Any, section: str) -> list[dict[str, Any]]:
     config = result.config
+    if section in _DEFERRED_DETAIL_SECTIONS:
+        return _build_detail_rows(result, section)
+    if section in DEFERRED_ENGINEER_SECTIONS:
+        return build_engineer_sections(config, _project, only=section).get(section, [])
     if section == "source_inventory":
         return _project(result.inventory_items)
     if section == "effective_objects":
@@ -258,7 +324,13 @@ def build_juniper_preview(result: Any, *, defer_details: bool = False,
                      for item in config.login_classes.values()]
     idp_policies, idp_rules, utm_policies, utm_profiles = [], [], [], []
     state_index = EffectivePathStateIndex(result.derived.inheritance_view)
-    extra_sections = build_engineer_sections(config, _project)
+    extra_sections = build_engineer_sections(config, _project, defer_details=defer_details)
+    detail_counts = _detail_counts(config) if defer_details else {}
+    if not defer_details:
+        services = _build_detail_rows(result, "services", state_index)
+        service_groups = _build_detail_rows(result, "service_groups", state_index)
+        idp_rules = _build_detail_rows(result, "idp_rules", state_index)
+        utm_profiles = _build_detail_rows(result, "utm_profiles", state_index)
     host_inbound = HostInboundIndex(result.derived.effective_objects, result.derived.inheritance_view)
     for context in config.iter_contexts():
         scope = context.name if context.context_type == "root" else f"{context.context_type} {context.name}"
@@ -306,25 +378,6 @@ def build_juniper_preview(result: Any, *, defer_details: bool = False,
                     addresses.append(_address_row(item, scope, book.name, state_index))
                 for item in book.address_sets.values():
                     address_groups.append(_address_group_row(item, scope, book.name, state_index))
-        for item in context.applications.values():
-            settings = item.terms or (item.top_level,)
-            for term in settings:
-                services.append({"name": item.name, "protocol": term.protocol,
-                                 "port": term.destination_ports, "source_port": term.source_ports,
-                                 "protocol_number": term.protocol_number, "icmp_type": term.icmp_type,
-                                 "icmp_code": term.icmp_code, "application_protocol": term.application_protocol,
-                                 "inactivity_timeout": term.inactivity_timeout, "description": item.description,
-                                 "scope": scope, "term": getattr(term, "name", None),
-                                 "effective_state": state_index.state(
-                                     scope,
-                                     ("applications", "application", item.name)),
-                                 "provenance": _project(getattr(item, "provenance", None))})
-        for item in context.application_sets.values():
-            service_groups.append({"name": item.name, "members": item.applications, "scope": scope,
-                                   "effective_state": state_index.state(
-                                       scope,
-                                       ("applications", "application-set", item.name)),
-                                   "provenance": _project(getattr(item, "provenance", None))})
         schedules.extend({"name": item.name, "start_date": item.start_date, "stop_date": item.stop_date,
                           "daily": item.daily, "weekdays": item.weekdays, "exclusions": item.exclusions,
                           "scope": scope, "effective_state": state_index.state(
@@ -336,21 +389,8 @@ def build_juniper_preview(result: Any, *, defer_details: bool = False,
         for item in context.idp_policies.values():
             idp_policies.append({"context": scope, "name": item.name, "rulebases": list(item.rulebase),
                                  "source_attributes": item.source_attributes})
-            for rulebase, rules in item.rulebase.items():
-                for order, rule in enumerate(rules):
-                    idp_rules.append({"context": scope, "policy": item.name, "rulebase": rulebase,
-                                      "name": rule.name, "order": order, "match": rule.match,
-                                      "exceptions": rule.exceptions, "action": rule.action,
-                                      "severity": rule.severity, "source_attributes": rule.source_attributes})
         utm_policies.extend({"context": scope, "name": item.name, "settings": item.settings}
                             for item in context.utm_policies.values())
-        for profile_type, profiles in (("anti-virus", context.antivirus_profiles),
-                                       ("web-filtering", context.web_filtering_profiles),
-                                       ("content-filtering", context.content_filtering_profiles),
-                                       ("anti-spam", context.anti_spam_profiles)):
-            utm_profiles.extend({"context": scope, "profile_type": profile_type, "name": item.name,
-                                 "settings": item.model_dump(mode="python", exclude={"name", "source_attributes"}),
-                                 "source_attributes": item.source_attributes} for item in profiles.values())
         for sets in (context.nat.source_rule_sets, context.nat.destination_rule_sets, context.nat.static_rule_sets):
             for rule_set in sets.values():
                 for order, item in enumerate(rule_set.rules, 1):
@@ -436,6 +476,8 @@ def build_juniper_preview(result: Any, *, defer_details: bool = False,
     address_count = sum(len(book.addresses) for context in config.iter_contexts() for book in context.address_books.values())
     address_group_count = sum(len(book.address_sets) for context in config.iter_contexts() for book in context.address_books.values())
     policy_count = sum(len(context.policies) + len(context.global_policies) for context in config.iter_contexts())
+    source_sections = _project(result.source_sections)
+    review_required = _project(result.review_required)
     report = {
         "vendor": "juniper_srx",
         "hostname": config.hostname,
@@ -457,8 +499,8 @@ def build_juniper_preview(result: Any, *, defer_details: bool = False,
                      "dhcp_objects": len(result.derived.dhcp), "apbr_objects": len(result.derived.apbr),
                      "remote_access_objects": len(result.derived.remote_access),
                      "objects": {"interfaces": len(interfaces), "addresses": address_count if defer_details else len(addresses),
-                                 "address_groups": address_group_count if defer_details else len(address_groups), "services": len(services),
-                                 "service_groups": len(service_groups), "policies": policy_count if defer_details else len(policies),
+                                 "address_groups": address_group_count if defer_details else len(address_groups), "services": detail_counts.get("services", len(services)),
+                                 "service_groups": detail_counts.get("service_groups", len(service_groups)), "policies": policy_count if defer_details else len(policies),
                                  "nat": len(nat), "routes": len(routes)},
                      "validation": {"issue_count": len(validation_rows),
                                     "severity_counts": {"error": sum(row["severity"] == "error" for row in validation_rows),
@@ -466,11 +508,11 @@ def build_juniper_preview(result: Any, *, defer_details: bool = False,
                      "scopes": scopes},
         "contexts": [{"name": item.name, "type": item.context_type} for item in config.iter_contexts()],
         "source": {"hostname": config.hostname, "version": config.version, "time_zone": config.time_zone},
-        "source_sections": _project(result.source_sections),
-        "inventory": _project(result.inventory_items),
+        "source_sections": source_sections,
+        **({} if defer_details else {"inventory": _project(result.inventory_items)}),
         "unsupported": _project(result.unsupported_items),
-        "review_required": _project(result.review_required),
-        "extraction_coverage": _project(result.source_sections),
+        "review_required": review_required,
+        "extraction_coverage": source_sections,
         "relationships": _project({"interfaces": result.derived.interface_topology,
                            "zones": result.derived.zone_memberships,
                            "routing_instances": result.derived.routing_instances,
@@ -499,7 +541,7 @@ def build_juniper_preview(result: Any, *, defer_details: bool = False,
         "validation": _project(result.validation.issues),
         "semantic_validation": _project(tuple(issue for issue in result.validation.issues
                                                if issue.category != "extraction-coverage")),
-        "extraction_review": _project(result.review_required),
+        "extraction_review": review_required,
         "validation_summary": {"errors": len(result.validation.errors),
                                "warnings": len(result.validation.warnings)},
         "validation_by_context": {context: _project(issues)
@@ -509,6 +551,8 @@ def build_juniper_preview(result: Any, *, defer_details: bool = False,
     if defer_details:
         sections.update({"source_inventory": [], "effective_objects": [], "inheritance": [], "group_inheritance": [], "detailed_provenance": []})
         report["deferred_sections"] = {
+            **detail_counts,
+            **engineer_section_counts(config),
             "addresses": address_count,
             "address_groups": address_group_count,
             "policies": policy_count,
@@ -518,7 +562,6 @@ def build_juniper_preview(result: Any, *, defer_details: bool = False,
             "group_inheritance": _inheritance_count(result.derived.inheritance_view),
             "detailed_provenance": _candidate_count(config),
         }
-        report.pop("inventory", None)
     else:
         for key in ("effective_objects", "inheritance", "group_inheritance", "detailed_provenance"):
             sections[key] = _deferred_rows(result, key)

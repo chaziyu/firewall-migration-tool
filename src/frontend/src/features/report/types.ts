@@ -58,6 +58,13 @@ const DEFERRED_SECTIONS_BY_VENDOR: Record<string, ReadonlySet<string>> = {
   cisco_ftd: new Set(['policies']),
   checkpoint: new Set(['policies']),
   juniper_srx: new Set([
+    'services',
+    'service_groups',
+    'idp_rules',
+    'utm_profiles',
+    'juniper_firewall_filters',
+    'juniper_nat_pools',
+    'juniper_dhcp_pools',
     'addresses',
     'address_groups',
     'source_inventory',

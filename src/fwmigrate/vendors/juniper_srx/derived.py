@@ -56,17 +56,20 @@ def build_juniper_derived_views(config: Any, source_commands=()) -> JuniperDeriv
                                    "origin": "activation"}
                                   for item in inheritance_view.get("inactive_hierarchies", ()))
     effective_lookup = EffectiveJunosLookup((*inheritance_view["effective_statements"], *activation_statements))
-    compatibility = build_compatibility_views(config, effective_lookup)
+    policy_views_by_scope = {}
     nat_usage, nat_pool_usage, policy_views, vpn_graph, secure_connect, apbr_graph = [], [], [], [], [], []
     for context in config.iter_contexts():
         scope = context.name if context.context_type == "root" else f"{context.context_type} {context.name}"
         nat_view = build_nat_usage(context, scope, effective_lookup)
         nat_usage.extend(nat_view["rules"])
         nat_pool_usage.extend(nat_view["pool_usage"])
-        policy_views.append({"context": scope, **build_policy_relationships(context, scope, effective_lookup)})
+        policy_view = build_policy_relationships(context, scope, effective_lookup)
+        policy_views_by_scope[scope] = policy_view
+        policy_views.append({"context": scope, **policy_view})
         vpn_graph.extend(build_vpn_graph(context, scope, config.pki.certificates, effective_lookup))
         secure_connect.extend(build_secure_connect_graph(context, scope, config.pki.certificates, effective_lookup))
         apbr_graph.extend(build_apbr_graph(context, scope, effective_lookup))
+    compatibility = build_compatibility_views(config, effective_lookup, policy_views=policy_views_by_scope)
     inheritance = {"effective_commands": tuple(item for item in inheritance_view["effective_statements"]
                                                 if item["origin"] == "inherited-group"),
                    "candidates": inheritance_view["candidates"]}

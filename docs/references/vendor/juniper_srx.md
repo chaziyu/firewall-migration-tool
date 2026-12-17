@@ -2454,3 +2454,17 @@ The partial catalog recognizes documented junos-mail and junos-dhcp-client
 identities only. Unknown predefined-looking applications are unverified, not
 missing custom applications; junos-rdp and junos-tcp-any still require evidence.
 Per-reference validation evidence remains available for review and export.
+
+
+### Preview performance (JP1–JP4)
+
+Deferred initial previews skip source-inventory projection and share identical
+source-section and review projections. Policy relationship construction runs
+once per context, with the compatibility view reusing its result. Selected
+application, IDP, UTM, firewall-filter, NAT-pool and DHCP-pool tables use
+dedicated section builders with typed-model counts; main NAT rules, routes and
+VPN inspector remain eager to preserve current consumers. The dependency
+accounting index retains duplicate occurrences and exact context/path boundaries.
+Full previews and Excel continue to use the same typed source analysis.
+Benchmark the candidate against the parent on the same source before accepting
+performance claims; no timing target is asserted by these changes.
