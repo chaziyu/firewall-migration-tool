@@ -63,7 +63,7 @@ def classify_target_reuse(plan, evidence):
             blockers.append('TARGET_OBJECT_NAMESPACE_CONFLICT')
         elif row.family == "address" and name_key in addr_by_name:
             existing = addr_by_name[name_key]
-            if row.source_kind == "CPGroupWithExclusionMember" and (getattr(existing, "raw_extra", None)
+            if row.source_kind in {"CPGroupWithExclusionMember", "CPOrderedLayerAddress"} and (getattr(existing, "raw_extra", None)
                     or sum(bool(getattr(existing, field, None)) for field in ("ip_netmask", "ip_range", "fqdn", "ip_wildcard")) != 1):
                 blockers.append("TARGET_OBJECT_CONFLICT")
             elif _match_address(existing, settings):
