@@ -43,6 +43,10 @@ export function interfaceTopologyRows(inventory: ReportRow[], topology: ReportRo
       'topology_relation_type', 'topology_issues', 'topology_relationships',
     ])
     for (const key in match) {
+      // Name-only fallback is useful for display but is not proof of a
+      // navigable identity. Preserve any identity already carried by topology.
+      if (key === 'object_id' && !(rowIdentity && Array.isArray(match.source_identity)) &&
+          (rowScope == null || (match.vdom ?? match.scope) == null)) continue
       if (Object.hasOwn(match, key) && key !== 'Source section' && !topologyFields.has(key)) merged[key] = match[key]
     }
     merged['Source section'] = row['Source section']

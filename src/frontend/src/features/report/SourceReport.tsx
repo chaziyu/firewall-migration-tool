@@ -220,6 +220,7 @@ export function SourceReport({
       const topology = network?.subsections.find(part => part.key === 'interface_topology')
       const inventory = network?.subsections.find(part => part.key === 'interfaces')
       const candidates = interfaceTopologyRows(inventory?.rows ?? [], topology?.rows ?? []).filter(row => row.object_id === objectId)
+      if (candidates.length > 1) return
       if (candidates.length === 1) {
         const target = candidates[0]
         setAnalysisSource(null)
@@ -238,9 +239,12 @@ export function SourceReport({
     if (!owner) return
     setAnalysisSource(null)
     setRouteSource(null)
-    const target = owner.subsections
+    const targets = owner.subsections
       .find((item) => item.key === section)?.rows
-      .find((row) => row.object_id === objectId)
+      .filter((row) => row.object_id === objectId) ?? []
+    // Do not silently select the first of duplicate record identities.
+    if (targets.length > 1) { setPendingObjectTarget(null); return }
+    const target = targets[0]
     if (activeSection !== owner.label) changeSection(owner.label)
     filters.resetObjectView(section)
     setSubtypeChoices((current) => ({ ...current, [section]: 'all' }))

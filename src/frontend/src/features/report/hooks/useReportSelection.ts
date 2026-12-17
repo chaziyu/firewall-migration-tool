@@ -266,9 +266,11 @@ export function useWorkspaceReportSync(params: {
 
   useEffect(() => {
     if (!pendingObjectTarget || pendingObjectTarget.sourceIdentity !== sourceIdentity) return
-    const target = sections.flatMap((section) => section.subsections)
+    const targets = sections.flatMap((section) => section.subsections)
       .find((item) => item.key === pendingObjectTarget.section)?.rows
-      .find((row) => row.object_id === pendingObjectTarget.objectId)
+      .filter((row) => row.object_id === pendingObjectTarget.objectId) ?? []
+    if (targets.length > 1) { setPendingObjectTarget(null); return }
+    const target = targets[0]
     if (target) {
       // Apply the queued navigation after the deferred section data arrives.
       setSelectedRow(target)

@@ -95,6 +95,7 @@ export function ReportDetails({ sourceEvidence, row, subsection = '', vendor = '
     <div className="finding-inspector-content" tabIndex={0}>
       {target && <button type="button" className="finding-object-link" onClick={onNavigate}>View {target.label.toLowerCase()} object →</button>}
       {!finding && (vendor === 'fortigate' || vendor === 'palo_alto') && supportsPolicyRelationships(vendor, subsection) &&
+        !(subsection === 'interface_topology' && row.object_family != null && row.object_family !== 'interface') &&
         <RelationshipInspector key={String(row.object_id ?? row.topology_id ?? row.policy_id ?? row.name ?? row.group_name ?? '') + ':' + String(row.scope ?? row.vdom ?? '') + ':' + subsection}
           vendor={vendor} section={subsection} row={row} sourceEvidence={sourceEvidence} navigate={onNavigateObject} />}
       {!finding && subsection === 'address_groups' && <AddressGroupExplorer row={row} onNavigateObject={onNavigateObject} />}
