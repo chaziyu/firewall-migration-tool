@@ -26,7 +26,7 @@ export const RULE_COLUMNS: SdwanColumn[] = [
   { key: 'source', label: 'Source' },
   { key: 'destination', label: 'Destination' },
   { key: 'criteria', label: 'Criteria' },
-  { key: 'members', label: 'Members' },
+  { key: 'members', label: 'Members / zones' },
   { key: 'sla', label: 'Performance SLA' },
   { key: 'port', label: 'Port' },
   { key: 'protocol', label: 'Protocol' },
@@ -40,7 +40,7 @@ export const SLA_COLUMNS: SdwanColumn[] = [
   { key: 'interval', label: 'Interval (ms)' },
   { key: 'probe_timeout', label: 'Probe timeout (ms)' },
   { key: 'recoverytime', label: 'Recovery Threshold' },
-  { key: 'members', label: 'Members' },
+  { key: 'members', label: 'Monitored interfaces' },
   { key: 'latency', label: 'Latency (ms)' },
   { key: 'jitter', label: 'Jitter (ms)' },
   { key: 'packetloss', label: 'Pkt Loss (%)' },
@@ -148,11 +148,34 @@ export function buildZoneMemberRows(entry: Record<string, unknown>): SdwanTableR
   return rows
 }
 
+// Resolve labels only within the owning SD-WAN entry, retaining source order.
+function memberLabeler(entry: Record<string, unknown>) {
+  const byId = new Map<string, Record<string, unknown>[]>()
+  for (const member of asRows(entry.members)) {
+    if (member.seq_num == null || member.seq_num === '') continue
+    const id = String(member.seq_num)
+    const matches = byId.get(id) ?? []
+    matches.push(member)
+    byId.set(id, matches)
+  }
+  return (value: unknown): string => {
+    if (!Array.isArray(value)) return ''
+    return value.map(raw => {
+      const id = String(raw)
+      const matches = byId.get(id) ?? []
+      if (matches.length > 1) return `#${id} (ambiguous)`
+      const name = matches[0]?.interface
+      return typeof name === 'string' && name.trim()
+        ? `${name} (#${id})`
+        : `#${id} (unresolved)`
+    }).join(', ')
+  }
+}
+
 export function buildRuleRows(entry: Record<string, unknown>): SdwanTableRow[] {
+  const labelMembers = memberLabeler(entry)
   return asRows(entry.services).map((rule) => {
-    const priorityMembers = Array.isArray(rule.priority_members)
-      ? rule.priority_members.map(String).filter(Boolean).join(' ')
-      : ''
+    const priorityMembers = labelMembers(rule.priority_members)
     const priorityZones = Array.isArray(rule.priority_zone)
       ? rule.priority_zone.map(String).filter(Boolean).join(', ')
       : ''
@@ -163,7 +186,7 @@ export function buildRuleRows(entry: Record<string, unknown>): SdwanTableRow[] {
       source: strOrDash(rule.src),
       destination: strOrDash(rule.dst),
       criteria: formatCriteria(rule),
-      members: priorityMembers || priorityZones || '—',
+      members: [priorityMembers, priorityZones ? `Zones: ${priorityZones}` : ''].filter(Boolean).join(' | ') || '—',
       sla: slaTargets.length
         ? slaTargets.map((item) => `${strOrDash(item.health_check)} #${strOrDash(item.id)}: ${strOrDash(item.resolution_status)}`).join('; ')
         : strOrDash(rule.health_check),
@@ -177,15 +200,19 @@ export function buildRuleRows(entry: Record<string, unknown>): SdwanTableRow[] {
 
 export function buildSlaRows(entry: Record<string, unknown>): SdwanTableRow[] {
   const rules = asRows(entry.services)
+  const labelMembers = memberLabeler(entry)
   return asRows(entry.health_checks).map((hc) => {
     const slaList = asRows(hc.sla)
     const firstSla = slaList[0] ?? {}
     const sysDns = String(hc.system_dns ?? '').trim().toLowerCase() === 'enable'
     const server = sysDns ? 'System DNS' : strOrDash(hc.server)
     const protocol = hc.protocol ? String(hc.protocol).toUpperCase() : 'PING'
-    const members = Array.isArray(hc.members) && hc.members.length
-      ? hc.members.map(String).join(' ')
-      : 'All'
+    // FortiOS Performance SLA uses member selector 0 for all participants.
+    // Preserve the existing omitted-list display; never expand to live links.
+    const members = !Array.isArray(hc.members) || !hc.members.length
+      || (hc.members.length === 1 && String(hc.members[0]) === '0')
+      ? 'All'
+      : labelMembers(hc.members)
     const latency = hc.latency_threshold ?? firstSla.latency_threshold
     const jitter = hc.jitter_threshold ?? firstSla.jitter_threshold
     const packetloss = hc.packetloss_threshold ?? firstSla.packetloss_threshold

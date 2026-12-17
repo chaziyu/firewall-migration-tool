@@ -921,3 +921,46 @@ test('SD-WAN topology and table preserve unspecified, ambiguous and missing memb
   assert.equal(buildZoneMemberRows(defaults)[0].zone,'virtual-wan-link')
   assert.equal(defaults.members[0].zone,undefined)
 })
+
+test('SD-WAN SLA and rule labels resolve member IDs within their owning scope without changing source order', async () => {
+  const { buildRuleRows, buildSlaRows } = await vite.load('/src/features/report/presentation/sdwan.ts')
+  const entry = {
+    vdom: 'root',
+    members: [
+      {seq_num:1, interface:'wan2'}, {seq_num:2, interface:'pppoe'},
+      {seq_num:3, interface:'tunnel-a'}, {seq_num:4, interface:'tunnel-b'},
+      {seq_num:5, interface:'duplicate-a'}, {seq_num:5, interface:'duplicate-b'},
+      {seq_num:6},
+    ],
+    health_checks: [
+      {name:'DNS', members:[2,1]}, {name:'Overlay', members:[4,3]},
+      {name:'All'}, {name:'All explicit', members:[0]},
+      {name:'Broken', members:[9,5,6]},
+    ],
+    services: [
+      {id:1, priority_members:[2,1]}, {id:2, priority_zone:['overlay']},
+      {id:3, priority_members:[4,3], priority_zone:['overlay']},
+      {id:4}, {id:5, priority_members:[9,5]},
+    ],
+  }
+  const before = structuredClone(entry)
+  const sla = buildSlaRows(entry)
+  assert.deepEqual(sla.map(r => r.members), [
+    'pppoe (#2), wan2 (#1)', 'tunnel-b (#4), tunnel-a (#3)',
+    'All', 'All', '#9 (unresolved), #5 (ambiguous), #6 (unresolved)',
+  ])
+  assert.deepEqual(sla[0].detailRow.members, [2,1])
+  assert.deepEqual(sla[3].detailRow.members, [0])
+  const rules = buildRuleRows(entry)
+  assert.deepEqual(rules.map(r => r.members), [
+    'pppoe (#2), wan2 (#1)', 'Zones: overlay',
+    'tunnel-b (#4), tunnel-a (#3) | Zones: overlay', '—',
+    '#9 (unresolved), #5 (ambiguous)',
+  ])
+  assert.deepEqual(rules[0].detailRow.priority_members, [2,1])
+  assert.deepEqual(entry, before)
+  assert.equal(buildSlaRows({
+    vdom:'branch', members:[{seq_num:1, interface:'branch-wan'}],
+    health_checks:[{members:[1,2]}],
+  })[0].members, 'branch-wan (#1), #2 (unresolved)')
+})
