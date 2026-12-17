@@ -14,9 +14,9 @@ def build_mapping_requirements(source, options):
         fields.append(("policy_package", "New policy package", options.policy_package, ()))
     active = [row for row in getattr(source, "nat_rules", ()) if row.disabled != "yes" and row.scope and
               (row.scope.kind == "shared" or pan_scope_identity(row.scope) == options.source_scope)]
-    hide_candidate = (len(active) == 1 and active[0].from_zones == ["any"] and active[0].to_zones == ["any"]
-                      and getattr(active[0].source_translation, "translation_type", None) == "dynamic-ip-and-port"
-                      and len(getattr(active[0].source_translation, "translated_addresses", ()) or ()) == 1)
+    hide_candidate = bool(active) and all(row.from_zones == ["any"] and row.to_zones == ["any"]
+                      and getattr(row.source_translation, "translation_type", None) == "dynamic-ip-and-port"
+                      and len(getattr(row.source_translation, "translated_addresses", ()) or ()) == 1 for row in active)
     if options.target_mode == "new" and hide_candidate:
         fields.extend((("management_target", "Management server", options.management_target, ()),
                        ("management_domain", "Management Domain", options.management_domain, ()),

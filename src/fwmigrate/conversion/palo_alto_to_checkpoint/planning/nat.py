@@ -1,4 +1,5 @@
-"""Bounded single-host Hide NAT in a new Check Point Management package."""
+"""Bounded ordered fixed-host Hide NAT in a new Check Point Management package."""
+from dataclasses import replace
 from ipaddress import IPv4Address, IPv4Network
 from .objects import item, operation, binding
 from .package import package_keys
@@ -19,9 +20,11 @@ def _object(names, objects):
 
 
 def plan_nat(source, selected, options, objects, context):
-    rules = [row for row in source.nat_rules if in_scope(row, selected)]
+    rules = sorted((row for row in source.nat_rules if in_scope(row, selected)),
+                   key=lambda row: row.source_order if row.source_order is not None else 10**9)
     active = [row for row in rules if row.disabled != "yes"]
-    result = []
+    order_known = all(row.source_order is not None for row in active) and len({row.source_order for row in active}) == len(active)
+    result, previous = [], None
     for order, rule in enumerate(rules):
         if rule.disabled == "yes":
             result.append(item(rule, "inactive_nat", blockers=("SOURCE_ITEM_EXPLICITLY_DISABLED_NOT_RENDERED",), order=order))
@@ -29,10 +32,10 @@ def plan_nat(source, selected, options, objects, context):
         blockers, deps, settings = list(context), [], ()
         row = item(rule, "nat", order=order)
         try:
-            if (options.target_mode != "new" or len(active) != 1 or not options.policy_package
+            if (options.target_mode != "new" or not order_known or not options.policy_package
                     or not options.management_target or not options.management_domain
                     or len(options.install_on) != 1 or options.install_on[0].casefold() in {"any", "policy targets"}):
-                raise ValueError("NAT_REQUIRES_NEW_PACKAGE_ONE_ACTIVE_RULE_AND_EXPLICIT_GATEWAY")
+                raise ValueError("NAT_REQUIRES_NEW_PACKAGE_KNOWN_ORDER_AND_EXPLICIT_GATEWAY")
             if (rule.disabled != "no" or rule.rulebase_position not in {None, "local"}
                     or rule.nat_type not in {None, "ipv4"} or rule.raw_extra
                     or rule.from_zones != ["any"] or rule.to_zones != ["any"] or rule.service != "any"
@@ -62,14 +65,21 @@ def plan_nat(source, selected, options, objects, context):
                 destination = binding(dst.key)
                 deps.append(dst.key)
             deps.extend((*package_keys(options.source_scope), src.key, translated.key))
-            body = {"package": options.policy_package, "position": 1, "enabled": True,
+            if previous:
+                deps.append(previous)
+            position = {"below": binding(previous)} if previous else 1
+            body = {"package": options.policy_package, "name": row.target_name, "position": position, "enabled": True,
                     "original-source": binding(src.key), "original-destination": destination,
                     "original-service": "Any", "translated-source": binding(translated.key),
                     "translated-destination": "Original", "translated-service": "Original",
                     "method": "hide", "install-on": list(options.install_on),
-                    "comments": "Migrated single PAN-OS source NAT; verify gateway and return routing before installation."}
+                    "comments": "Migrated PAN-OS source NAT; verify gateway and return routing before installation."}
             settings = (operation(row.key, "add-nat-rule", body, "rule_uid"),)
         except (ValueError, KeyError, TypeError, AttributeError) as exc:
             blockers.append(str(exc) or "ACTIVE_OR_UNKNOWN_NAT_UNSUPPORTED")
         result.append(item(rule, "nat", settings=settings, dependencies=deps, blockers=blockers, order=order))
+        previous = row.key
+    if any(row.family == "nat" and row.blockers for row in result):
+        result = [replace(row, blockers=tuple(dict.fromkeys((*row.blockers, "ACTIVE_OR_UNKNOWN_NAT_BLOCKS_ORDERED_EXPORT"))))
+                  if row.family == "nat" else row for row in result]
     return result

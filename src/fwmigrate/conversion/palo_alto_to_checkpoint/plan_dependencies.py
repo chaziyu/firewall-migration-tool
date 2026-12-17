@@ -73,10 +73,16 @@ def validate_plan(plan):
             if operation.get("path") == "/web_api/add-nat-rule":
                 body = operation.get("request_body_template", {})
                 packages = [row for row in plan.items if row.family == "package" and row.key in item.dependencies]
+                earlier = sorted((row for row in plan.items if row.family == "nat"
+                                  and row.source_order < item.source_order), key=lambda row: row.source_order)
+                expected_position = {"below": {"$response_binding": earlier[-1].key + ".uid"}} if earlier else 1
                 if (plan.options.get("target_mode") != "new" or item.family != "nat" or len(packages) != 1
-                        or body.get("package") != packages[0].target_name or body.get("position") != 1
+                        or body.get("package") != packages[0].target_name or body.get("name") != item.target_name
+                        or body.get("position") != expected_position
+                        or (earlier and earlier[-1].key not in item.dependencies)
                         or body.get("method") != "hide"):
-                    raise ValueError("NAT must refer only to the newly created package and supported Hide NAT subset")
+                    if item.key not in blocked:
+                        raise ValueError("NAT must refer only to the newly created package and ordered Hide NAT subset")
             binding = operation.get("response_binding", {}).get("binding_id")
             if binding:
                 if binding in bindings:

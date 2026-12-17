@@ -21,7 +21,7 @@ def test_fmc_nat_reference_is_type_and_id_bound():
     with pytest.raises(ValueError):
         _ref(["net"], [row], "zone")
 
-def test_checkpoint_single_hide_nat_and_second_active_rule_blocking():
+def test_checkpoint_ordered_hide_nat_and_unsupported_rule_blocking():
     from fwmigrate.vendors.palo_alto.source_model import PANScope, pan_scope_identity
     from fwmigrate.vendors.palo_alto.model.nat import PANNATRule, PANDynamicIPAndPortTranslation
     from fwmigrate.conversion.palo_alto_to_checkpoint.options import CPMigrationOptions
@@ -43,6 +43,11 @@ def test_checkpoint_single_hide_nat_and_second_active_rule_blocking():
     assert not rows[0].blockers
     assert dict(rows[0].settings)["management_operation"]["request_body_template"]["method"] == "hide"
     other = rule.model_copy(update={"name":"other", "source_order":2, "source_path":"nat/other"})
+    rows = plan_nat(SimpleNamespace(nat_rules=[other,rule]), scope, options, objects, [])
+    assert all(not row.blockers for row in rows)
+    assert rows[0].key in rows[1].dependencies
+    assert dict(rows[1].settings)["management_operation"]["request_body_template"]["position"] == {"below": {"$response_binding": rows[0].key + ".uid"}}
+    other = other.model_copy(update={"service": "tcp-443"})
     assert all(row.blockers for row in plan_nat(SimpleNamespace(nat_rules=[rule,other]), scope, options, objects, []))
 
 def test_fmc_new_nat_policy_id_binding_and_multiple_rule_blocking():

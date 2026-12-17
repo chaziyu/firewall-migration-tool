@@ -44,3 +44,5 @@
 ### C4.5 — routed single-host source NAT for SRX
 
 PAN-OS → SRX supports an explicit named /32 dynamic-IP-and-port translation pool only after an engineer confirms exclusive ownership and upstream return routing. The pool must be outside all mapped connected networks; on-link pools need manual proxy ARP review. The native pool declaration is emitted with its rule, not as an independently selected operation. Unknown NAT order or unsupported active NAT remains blocked. The frontend default is the root standalone context. No DNAT, pool ranges or device validation is added.
+
+PAN-OS → Check Point additionally supports multiple ordered fixed-host Hide NAT rules in the new-package subset. The first rule uses position 1 and each following rule is positioned below the preceding returned rule UID. Unknown or duplicate source order and any unsupported active rule block the ordered NAT export. Existing-package insertion remains blocked; automatic NAT, gateway ownership and device acceptance still require manual review.
