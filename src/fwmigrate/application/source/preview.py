@@ -98,7 +98,10 @@ class SourcePreviewService:
             raise ValidationError("Unsupported relationship section")
         analysis = entry.analysis
         if vendor == "fortigate":
-            edges = fortigate_relationships(analysis.extracted.config, analysis.derived.references, section, object_id)
+            edges = fortigate_relationships(
+                analysis.extracted.config, analysis.derived.references, section, object_id,
+                services=analysis.derived.services,
+            )
         else:
             edges = palo_alto_relationships(analysis.config, analysis.derived.reference_resolutions, section, object_id)
         return {"edges": edges, "coverage": "available configured references", "source_digest": entry.source_digest}

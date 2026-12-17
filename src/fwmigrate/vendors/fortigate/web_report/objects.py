@@ -5,7 +5,7 @@ from __future__ import annotations
 from typing import Any
 
 from fwmigrate.source_reporting.address_presentation import address_object_id
-from fwmigrate.source_reporting.object_relationships import fortigate_address_references, fortigate_group_references
+from fwmigrate.source_reporting.object_relationships import fortigate_address_references, fortigate_group_references, fortigate_owner_id
 from ..derived import DerivedViews
 from ..model.source import FGConfig
 from ..validation.index import ValidationIssueIndex
@@ -71,6 +71,7 @@ def build_service_rows(derived: DerivedViews, issue_index: ValidationIssueIndex)
         {
             "name": item.name,
             "source_name": item.source_name,
+            "object_id": fortigate_owner_id("services", item, i),
             "vdom": item.vdom,
             "protocol": item.protocol,
             "port": item.port,
@@ -89,7 +90,7 @@ def build_service_rows(derived: DerivedViews, issue_index: ValidationIssueIndex)
                 )
             ),
         }
-        for item in derived.services.services
+        for i, item in enumerate(derived.services.services)
     ]
 
 
@@ -121,6 +122,7 @@ def build_object_sections(
             "name": item.name,
             "vdom": item.vdom,
             "members": list(item.members) if item.members is not None else None,
+            "object_id": fortigate_owner_id("service_groups", item, i),
             "generated": item.generated,
             "comment": item.comment,
             "review": _review(
@@ -132,7 +134,7 @@ def build_object_sections(
                 )
             ),
         }
-        for item in derived.services.groups
+        for i, item in enumerate(derived.services.groups)
     ]
 
     schedules = [
@@ -170,6 +172,11 @@ def build_object_sections(
         }
         for item in config.schedule_groups
     ]
+
+    for i, (item, row) in enumerate(zip((*config.one_time_schedules, *config.recurring_schedules), schedules)):
+        row["object_id"] = fortigate_owner_id("schedules", item, i)
+    for i, (item, row) in enumerate(zip(config.schedule_groups, schedule_groups)):
+        row["object_id"] = fortigate_owner_id("schedule_groups", item, i)
 
     return {
         "addresses": addresses,

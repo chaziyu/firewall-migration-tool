@@ -55,6 +55,7 @@ def build_network_sections(
                 **source,
                 **extra_projected,
                 "name": item.name,
+                "object_id": fortigate_owner_id("interfaces", item, interface_index),
                 "vdom": item.vdom,
                 "ip": item.ip,
                 "ipv6_address": item.ipv6.ip6_address if item.ipv6 else None,
@@ -177,7 +178,12 @@ def build_network_sections(
     return {
         "interfaces": interfaces,
         "routes": routes,
-        "zones": _source_rows(config.zones, ("name", "vdom", "members", "description", "intrazone")),
+        "zones": [
+            {**row, "object_id": fortigate_owner_id("zones", item, i)}
+            for i, (item, row) in enumerate(zip(
+                config.zones, _source_rows(config.zones, ("name", "vdom", "members", "description", "intrazone"))
+            ))
+        ],
         "sdwan": sdwan_rows,
         "vips": vip_rows,
         "ip_pools": pool_rows,

@@ -1,0 +1,97 @@
+"""Selected-record relationship requests use scoped source evidence."""
+
+import io
+
+from fwmigrate.web import create_app
+
+FG = b"""config firewall address
+    edit "LAN"
+        set subnet 192.0.2.0 255.255.255.0
+    next
+end
+config firewall vip
+    edit "WEB"
+        set extip 203.0.113.10
+        set mappedip "192.0.2.10"
+        set extintf "any"
+    next
+end
+config firewall policy
+    edit 7
+        set name "allow-web"
+        set srcaddr "LAN"
+        set dstaddr "WEB" "MISSING"
+        set service "HTTPS"
+        set action accept
+    next
+end
+"""
+
+PAN = b"""<config version="11.1.0"><shared><address>
+<entry name="SERVER"><ip-netmask>192.0.2.10/32</ip-netmask></entry>
+<entry name="POOL"><ip-netmask>203.0.113.20/32</ip-netmask></entry>
+</address><rulebase><security><rules><entry name="allow-server">
+<source><member>SERVER</member></source><destination><member>any</member></destination>
+<action>allow</action></entry></rules></security><nat><rules><entry name="combined">
+<source><member>SERVER</member></source><destination><member>any</member></destination>
+<source-translation><dynamic-ip-and-port><translated-address><member>POOL</member></translated-address>
+</dynamic-ip-and-port></source-translation>
+<destination-translation><translated-address>SERVER</translated-address><translated-port>8443</translated-port></destination-translation>
+</entry></rules></nat></rulebase></shared></config>"""
+
+
+def preview(source, vendor):
+    client = create_app({"TESTING": True}).test_client()
+    response = client.post("/api/preview", data={
+        "source_vendor": vendor, "file": (io.BytesIO(source), "sample.conf" if vendor == "fortigate" else "sample.xml"),
+    })
+    assert response.status_code == 200
+    return client, response.get_json()
+
+
+def request_edges(client, data, vendor, section, row):
+    response = client.post("/api/preview/section", json={
+        "source_vendor": vendor, "source_digest": data["source_digest"],
+        "section": section, "relationship_object_id": row["object_id"],
+    })
+    assert response.status_code == 200
+    return response.get_json()["edges"]
+
+
+def test_fortigate_policy_and_vip_reverse_reference():
+    client, data = preview(FG, "fortigate")
+    sections = data["sections"]
+    policy, = sections["policies"]
+    vip, = sections["vips"]
+    address, = sections["addresses"]
+    edges = request_edges(client, data, "fortigate", "policies", policy)
+    by_name = {edge["name"]: edge for edge in edges}
+    assert by_name["LAN"]["target"] == {"id": address["object_id"], "section": "addresses"}
+    assert by_name["WEB"]["target"] == {"id": vip["object_id"], "section": "vips"}
+    assert by_name["MISSING"]["target"] is None
+    reverse = request_edges(client, data, "fortigate", "vips", vip)
+    edge = next(item for item in reverse if item["direction"] == "incoming")
+    assert edge["target"] == {"id": policy["object_id"], "section": "policies"}
+    assert edge["target_id"] == vip["object_id"]
+
+
+def test_pan_nat_translation_references_and_policy_scope():
+    client, data = preview(PAN, "palo_alto")
+    sections = data["sections"]
+    policy, = sections["policies"]
+    addresses = {row["name"]: row["object_id"] for row in sections["addresses"]}
+    policy_edges = request_edges(client, data, "palo_alto", "policies", policy)
+    assert any(edge["name"] == "SERVER" and edge["target_id"] == addresses["SERVER"] for edge in policy_edges)
+    nat, = sections["nat"]
+    edges = request_edges(client, data, "palo_alto", "nat", nat)
+    assert any(edge["field"].startswith("source_translation.") and edge["target_id"] == addresses["POOL"] for edge in edges)
+    assert any(edge["field"].startswith("destination_translation.") and edge["target_id"] == addresses["SERVER"] for edge in edges)
+
+
+def test_rejects_invalid_identity_and_speculative_loading():
+    client, data = preview(FG, "fortigate")
+    row, = data["sections"]["policies"]
+    payload = {"source_vendor": "fortigate", "source_digest": data["source_digest"], "section": "policies",
+               "relationship_object_id": row["object_id"]}
+    assert client.post("/api/preview/section", json={**payload, "relationship_object_id": "invalid"}).status_code == 400
+    assert client.post("/api/preview/section", json={**payload, "prefetch": True}).status_code == 409

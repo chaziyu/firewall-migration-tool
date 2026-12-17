@@ -89,12 +89,14 @@ def _fg_resolve(index, owner, name, kinds):
     return "resolved", hit.target, None
 
 
-def _edge(source_id, category, field, name, status, target=None, reason=None, scope=None):
-    return dict(source_id=source_id, category=category, field=field, name=name,
-                status=status, target=target, reason=reason, scope=scope)
+def _edge(source_id, category, field, name, status, target=None, reason=None, scope=None, *, incoming_to=None):
+    return dict(source_id=source_id, target_id=incoming_to or (target["id"] if target else None),
+                direction="incoming" if incoming_to else "outgoing",
+                category=category, field=field, name=name, status=status,
+                target=target, reason=reason, scope=scope)
 
 
-def fortigate_relationships(config, index, section, object_id):
+def fortigate_relationships(config, index, section, object_id, *, services=None):
     inventory = _fg_inventory(config)
     candidates = [item for i, item in enumerate(inventory[section]) if _fg_id(section, item, i) == object_id]
     if len(candidates) != 1:
@@ -108,6 +110,29 @@ def fortigate_relationships(config, index, section, object_id):
         for item in items:
             path = ("firewall addrgrp" if group else "firewall address") + ("6" if item.address_family == "ipv6" else "")
             targets[id(item)] = dict(id=fortigate_identity(item, path), section="address_groups" if group else "addresses")
+    for name, items in (("interfaces", config.interfaces), ("zones", config.zones),
+                        ("schedules", (*config.one_time_schedules, *config.recurring_schedules)),
+                        ("schedule_groups", config.schedule_groups)):
+        for i, item in enumerate(items):
+            targets[id(item)] = dict(id=fortigate_owner_id(name, item, i), section=name)
+    # Normalized services may split into several generated records. Only link a
+    # unique report record (including the generated group representing a split).
+    if services is not None:
+        service_targets = defaultdict(list)
+        group_targets = defaultdict(list)
+        for i, item in enumerate(services.services):
+            if not item.generated:
+                service_targets[item.vdom, item.source_name].append(
+                    dict(id=fortigate_owner_id("services", item, i), section="services")
+                )
+        for i, item in enumerate(services.groups):
+            destination = dict(id=fortigate_owner_id("service_groups", item, i), section="service_groups")
+            (service_targets if item.generated else group_targets)[item.vdom, item.name].append(destination)
+        for items, lookup in ((config.services, service_targets), (config.service_groups, group_targets)):
+            for item in items:
+                matches = lookup.get((item.vdom, item.name), ())
+                if len(matches) == 1:
+                    targets[id(item)] = matches[0]
     for name in FG_FIELDS.values():
         for i, item in enumerate(getattr(config, name, ())):
             targets[id(item)] = dict(id=address_object_id(("fortigate", item.vdom, name, item.name, i)), section=name)
@@ -134,7 +159,7 @@ def fortigate_relationships(config, index, section, object_id):
                         edges.append(_edge(identity, "Referencing configuration", field,
                                            getattr(consumer, "name", None) or str(getattr(consumer, "policy_id", "")),
                                            "resolved", targets[id(consumer)] if unique else None,
-                                           "Explicit reference to selected object", consumer.vdom))
+                                           "Explicit reference to selected object", consumer.vdom, incoming_to=object_id))
     return edges
 
 
@@ -162,7 +187,12 @@ def palo_alto_relationships(config, resolutions, section, object_id):
         raise ValueError("Relationship owner is unavailable or ambiguous")
     identity = source_identity_key(owners[0])
     targets = defaultdict(list)
-    for name, objects in (("addresses", config.addresses), ("address_groups", config.address_groups)):
+    for name, objects in (
+        ("addresses", config.addresses), ("address_groups", config.address_groups),
+        ("services", config.services), ("service_groups", config.service_groups),
+        ("zones", config.zones), ("schedules", config.schedules),
+        ("applications", config.custom_applications), ("application_groups", config.application_groups),
+    ):
         for item in objects:
             targets[item.source_path, pan_scope_key(item.scope), item.name].append(
                 dict(id=address_object_id(("palo_alto", *source_identity_key(item))), section=name)
@@ -180,6 +210,8 @@ def palo_alto_relationships(config, resolutions, section, object_id):
         scope = pan_scope_key(ref.resolved_target_scope)
         matches = targets.get((ref.target_source_path, scope, ref.reference_name), ())
         status, reason = ref.status.lower(), ref.resolution_reason
+        if status == "resolved" and reason in ("PAN-OS special value", "PAN-OS address literal"):
+            status = "predefined" if reason == "PAN-OS special value" else "literal"
         if len(matches) > 1 and status == "resolved":
             status, reason = "ambiguous", "Multiple report inventory identities"
         edges.append(_edge(object_id, _pan_category(ref.owner_field), ref.owner_field,

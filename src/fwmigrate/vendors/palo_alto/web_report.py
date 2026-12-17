@@ -259,6 +259,7 @@ def build_panos_preview(
     for item in config.services:
         protocol = item.tcp or item.udp
         row = source_row(item)
+        row["object_id"] = address_object_id(("palo_alto", *row["source_identity"]))
         row["protocol"] = "tcp" if item.tcp else "udp" if item.udp else None
         row["port"] = protocol.port if protocol else None
         row["source_port"] = protocol.source_port if protocol else None
@@ -268,6 +269,7 @@ def build_panos_preview(
     for item in config.service_groups:
         row = source_row(item)
         row["generated"] = False
+        row["object_id"] = address_object_id(("palo_alto", *row["source_identity"]))
         service_groups.append(row)
     policies = [] if defer_details else build_policy_rows()
     nat_rows = []
@@ -437,6 +439,8 @@ def build_panos_preview(
         result = []
         for item in getattr(config, section_name):
             row = source_row(item)
+            if section_name in ("zones", "schedules", "application_groups"):
+                row["object_id"] = address_object_id(("palo_alto", *row["source_identity"]))
             if family:
                 object_id = pan_topology_object_id(family, item)
                 edges = relationships_by_id.get(object_id, ())
@@ -635,7 +639,8 @@ def build_panos_preview(
         "unresolved_references": [] if defer_details else [_jsonable(item) for item in analysis.derived.reference_resolutions if item.status != "RESOLVED"],
         "validation": [_jsonable(issue) for issue in analysis.validation.issues],
         "sections": {
-            "applications": [source_row(item) for item in config.custom_applications],
+            "applications": [{**source_row(item), "object_id": address_object_id(("palo_alto", *source_identity(item)))}
+                             for item in config.custom_applications],
             **{name: [] if defer_details and name in deferred_profile_sections else source_rows_with_relationships(name) for name in (
                 "tags", "schedules", "zones", "security_profile_groups", "admin_roles",
                 "dhcp_servers", "sdwan_rules", "administrators", "local_users", "local_user_groups",
