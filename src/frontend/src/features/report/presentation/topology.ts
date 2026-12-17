@@ -17,6 +17,9 @@ export function interfaceTopologyRows(inventory: ReportRow[], topology: ReportRo
     list.push(item)
   }
   return topology.map((row) => {
+    // A Phase 1 definition and its tunnel interface may have the same scoped name.
+    // They are distinct source records; never copy interface fields/identity into the VPN row.
+    if (row.kind === 'vpn' || (typeof row.topology_id === 'string' && row.topology_id.startsWith('vpn:'))) return row
     if (row.name == null || (row.object_family != null && row.object_family !== 'interface')) return row
     const candidates = inventoryByName.get(row.name)
     if (!candidates?.length) return row

@@ -100,3 +100,24 @@ export function topologyGroupPage(group: TopologyGroup, requestedPage: number) {
   const slice = items.slice(page * TOPOLOGY_PAGE_SIZE, (page + 1) * TOPOLOGY_PAGE_SIZE)
   return { nodes: hierarchy ? [group.nodes[0], ...slice] : slice, page, pages }
 }
+
+/** Distinguish source record families without changing the broad type filter. */
+export function topologyRecordLabel(node: TopologyNode) {
+  if (node.row.kind === 'vpn' || networkText(node.row.topology_id).startsWith('vpn:')) return 'IPsec Phase 1'
+  if (topologyKind(node) === 'VPN / tunnel') return node.row.object_family === 'ipsec-tunnel' ? 'IPsec tunnel definition' : 'Tunnel interface'
+  return topologyKind(node)
+}
+
+/** Display-only normalization of valid IPv4 address/netmask pairs. */
+export function topologyAddress(value: unknown): string {
+  if (Array.isArray(value)) return value.map(topologyAddress).filter(Boolean).join(', ')
+  const raw = networkText(value)
+  const match = /^(\d{1,3}(?:\.\d{1,3}){3})\s+(\d{1,3}(?:\.\d{1,3}){3})$/.exec(raw.trim())
+  if (!match) return raw
+  const octets = (ip: string) => ip.split('.').map(Number)
+  const address = octets(match[1]), mask = octets(match[2])
+  if ([...address, ...mask].some(n => n < 0 || n > 255)) return raw
+  const bits = mask.map(n => n.toString(2).padStart(8, '0')).join('')
+  if (!/^1*0*$/.test(bits)) return raw
+  return match[1] + '/' + bits.replace(/0/g, '').length
+}

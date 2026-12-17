@@ -1,9 +1,9 @@
-import { useDeferredValue, useMemo, useRef, useState, type ReactNode } from 'react'
+import { useDeferredValue, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { FilterToolbar } from '../../../components/templates/FilterToolbar'
 import type { ReportRow } from '../reportFormatting'
 import { networkText, topologyModel, topologyNodes, type TopologyNode } from './networkModel'
 import { relationshipStatusLabel, type RelationshipGroup } from './model'
-import { buildTopologyOverview, topologyGroupPage, topologyKind, topologyScope, TOPOLOGY_PAGE_SIZE, type OverviewNode, type TopologyGroup } from './topologyOverview'
+import { buildTopologyOverview, topologyGroupPage, topologyRecordLabel, topologyAddress, topologyScope, TOPOLOGY_PAGE_SIZE, type OverviewNode, type TopologyGroup } from './topologyOverview'
 import styles from './TopologyOverview.module.css'
 
 const GROUP_PAGE = 6
@@ -12,21 +12,20 @@ function kindTone(kind: string) {
   return kind === 'Aggregate' || kind === 'Switch' ? 'aggregate' : kind === 'VLAN / sub-interface' || kind === 'VPN / tunnel' ? 'logical' : kind === 'Zone' ? 'zone' : 'physical'
 }
 
-function DiagramNode({ node, selected, related, onSelect }: { node: OverviewNode; selected: boolean; related: boolean; onSelect: (id: string) => void }) {
-  const address = compactText(node.row.ip ?? node.row.ipv4_addresses ?? node.row.ipv6_address)
+function DiagramNode({ node, selected, related, onSelect }: { node: OverviewNode; selected: boolean; related: boolean; onSelect: (id: string, trigger: HTMLButtonElement) => void }) {
+  const address = topologyAddress(node.row.ip ?? node.row.ipv4_addresses ?? node.row.ipv6_address)
   const disabled = ['disable', 'disabled'].includes(compactText(node.row.status).toLowerCase()) || node.row.disabled === true || node.row.disabled === 'yes'
   const issue = !!compactText(node.row.topology_issues) || !!compactText(node.row.issues)
   return <button type="button" className={styles.node} data-kind={kindTone(node.kind)} data-related={related} data-disabled={disabled} data-issue={issue}
-    aria-pressed={selected} onClick={() => onSelect(node.id)} title={node.detail || node.label}>
-    <small>{node.kind}{disabled ? ' · Disabled' : ''}{issue ? ' · Topology issue' : ''}</small>
-    <strong>{node.label}</strong>
+    aria-pressed={selected} onClick={event => onSelect(node.id, event.currentTarget)} title={node.detail || node.label}>
+    <span className={styles.nodeTitle}><strong>{node.label}</strong><small>{topologyRecordLabel(node)}{disabled ? ' · Disabled' : ''}{issue ? ' · Topology issue' : ''}</small></span>
     {address && <small className={styles.address}>{address}</small>}
   </button>
 }
 
 function GroupDiagram({ group, page, collapsed, selected, related, onSelect, onToggle, onPage }: {
   group: TopologyGroup; page: number; collapsed: boolean; selected: string; related: Set<string>
-  onSelect: (id: string) => void; onToggle: () => void; onPage: (page: number) => void
+  onSelect: (id: string, trigger: HTMLButtonElement) => void; onToggle: () => void; onPage: (page: number) => void
 }) {
   const visible = topologyGroupPage(group, page)
   const visibleIds = new Set(visible.nodes.map(n => n.id))
@@ -51,7 +50,7 @@ function GroupDiagram({ group, page, collapsed, selected, related, onSelect, onT
   return <section className={styles.group} data-hierarchy={group.kind === 'hierarchy'}>
     <button type="button" className={styles.groupHeader} aria-expanded={!collapsed} onClick={onToggle}>
       <span className={styles.chevron} aria-hidden="true">{collapsed ? '›' : '⌄'}</span>
-      <span className={styles.groupTitle}><strong>{group.label}</strong><small>{group.scope || 'Scope not reported'} · {group.kind === 'hierarchy' ? 'Configured hierarchy' : 'No hierarchy drawn'}</small></span>
+      <span className={styles.groupTitle}><strong>{group.kind === 'hierarchy' && !collapsed ? 'Configured hierarchy' : group.label}</strong><small>{group.scope || 'Scope not reported'}</small></span>
       <span className={styles.count}>{group.nodes.length}</span>
     </button>
     {!collapsed && <div className={styles.groupBody}>
@@ -82,6 +81,22 @@ function EvidenceGroup({ group, onRelated }: { group: RelationshipGroup; onRelat
   </section>
 }
 
+/** A non-modal top-layer inspector: opening it never changes canvas width.
+ *  Manual popover also works inside the expanded native dialog.
+ */
+function TopologyDetailsOverlay({ children, onClose }: { children: ReactNode; onClose: () => void }) {
+  const ref = useRef<HTMLElement>(null)
+  useEffect(() => {
+    const panel = ref.current
+    if (panel && typeof panel.showPopover === 'function' && !panel.matches(':popover-open')) panel.showPopover()
+    return () => { if (panel && typeof panel.hidePopover === 'function' && panel.matches(':popover-open')) panel.hidePopover() }
+  }, [])
+  return <aside ref={ref} popover="manual" className={styles.inspector} aria-label="Selected interface details"
+    onKeyDown={event => { if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); onClose() } }}>
+    {children}
+  </aside>
+}
+
 export function TopologyDiagram({ rows, scope, scopes, onScopeChange, onOpen, viewControl, onOpenRouteLookup }: {
   rows: ReportRow[]; scope: string; scopes: string[]; onScopeChange: (scope: string) => void; onOpen: (row: ReportRow) => void
   viewControl?: ReactNode; onOpenRouteLookup?: () => void
@@ -98,6 +113,7 @@ export function TopologyDiagram({ rows, scope, scopes, onScopeChange, onOpen, vi
   const dialog = useRef<HTMLDialogElement>(null)
   const expandButton = useRef<HTMLButtonElement>(null)
   const openingConfig = useRef(false)
+  const selectionTrigger = useRef<HTMLButtonElement | null>(null)
   const nodes = useMemo(() => topologyNodes(rows), [rows])
   const overview = useMemo(() => buildTopologyOverview(nodes, scope, deferred, kind), [nodes, scope, deferred, kind])
   const scopeOptions = useMemo(() => [...new Set([...scopes, ...nodes.map(topologyScope).filter(Boolean)])].sort(), [scopes, nodes])
@@ -127,7 +143,16 @@ export function TopologyDiagram({ rows, scope, scopes, onScopeChange, onOpen, vi
     setCollapsed(new Set())
     if (nextScope !== scope) onScopeChange(nextScope)
   }
+  function clearSelection() {
+    setSelectedId('')
+    if (selectionTrigger.current?.isConnected) selectionTrigger.current.focus({ preventScroll: true })
+  }
+  function selectNode(id: string, trigger: HTMLButtonElement) {
+    selectionTrigger.current = trigger
+    setSelectedId(current => current === id ? '' : id)
+  }
   function openConfig(node: TopologyNode) {
+    setSelectedId('')
     if (dialog.current?.open) { openingConfig.current = true; dialog.current.close() }
     onOpen(node.row)
   }
@@ -151,35 +176,34 @@ export function TopologyDiagram({ rows, scope, scopes, onScopeChange, onOpen, vi
     return <>
       <div className={styles.overviewHeader}><div><h3>Logical network topology</h3>
         <p>{overview.visible} of {overview.total} records · {overview.links} hierarchy links · {overview.groups.length} groups{(query || kind) && ' · includes matching context'}</p></div>
-        {overview.groups.length > 0 && <button type="button" className="secondary-button button-compact" onClick={() => setCollapsed(collapsed.size === overview.groups.length ? new Set() : new Set(overview.groups.map(g => g.id)))}>{collapsed.size === overview.groups.length ? 'Expand groups' : 'Collapse groups'}</button>}
       </div>
-      <div className={styles.workspace} data-selected={!!selected}>
+      <div className={styles.workspace}>
         <div className={styles.canvas}>
           {pagesCount > 1 && <div className={styles.pager}><button type="button" className="secondary-button button-compact" disabled={!currentPage} onClick={() => setGroupPage(currentPage - 1)}>Previous groups</button><small>Groups {currentPage * GROUP_PAGE + 1}–{Math.min((currentPage + 1) * GROUP_PAGE, overview.groups.length)} of {overview.groups.length}</small><button type="button" className="secondary-button button-compact" disabled={currentPage + 1 >= pagesCount} onClick={() => setGroupPage(currentPage + 1)}>Next groups</button></div>}
           {overview.cyclic > 0 && <p role="status" className={styles.note}>{overview.cyclic} records have cyclic hierarchy links; those links are withheld.</p>}
           {!shown.length ? <p role="status" className={styles.empty}>No matching topology records.</p> : <div className={styles.groups} style={{ zoom: zoom / 100 }}>
             {shown.map(group => <GroupDiagram key={group.id} group={group} page={pages[group.id] ?? 0} collapsed={collapsed.has(group.id)} selected={selectedId} related={related}
-              onSelect={id => setSelectedId(current => current === id ? '' : id)} onToggle={() => setCollapsed(current => {
+              onSelect={selectNode} onToggle={() => setCollapsed(current => {
                 const next = new Set(current); if (next.has(group.id)) next.delete(group.id); else next.add(group.id); return next
               })} onPage={page => setPages(current => ({ ...current, [group.id]: page }))} />)}
           </div>}
         </div>
-        {selected && <aside className={styles.inspector} aria-label="Selected interface details">
-          <div className={styles.inspectorHeader}><div><h3>{selected.label}</h3><small>{topologyKind(selected)} · {topologyScope(selected) || 'Scope not reported'}</small></div><button type="button" className="secondary-button button-compact" onClick={() => setSelectedId('')} aria-label="Clear interface selection">×</button></div>
-          <dl>{[['IP address / endpoint', selected.row.ip ?? selected.row.ipv4_addresses], ['IPv6', selected.row.ipv6_address ?? selected.row.ipv6_addresses], ['Role', selected.row.role], ['VLAN ID', selected.row.vlanid ?? selected.row.vlan_id ?? selected.row.tag], ['Management access', selected.row.allowaccess ?? selected.row.management_access ?? selected.row.management_profile]].map(([label, value]) => compactText(value) && <div key={String(label)}><dt>{String(label)}</dt><dd>{compactText(value)}</dd></div>)}</dl>
+        {selected && <TopologyDetailsOverlay onClose={clearSelection}>
+          <div className={styles.inspectorHeader}><div><h3>{selected.label}</h3><small>{topologyRecordLabel(selected)} · {topologyScope(selected) || 'Scope not reported'}</small></div><button type="button" className="secondary-button button-compact" onClick={clearSelection} aria-label="Clear interface selection">×</button></div>
+          <dl>{[['IP address / endpoint', topologyAddress(selected.row.ip ?? selected.row.ipv4_addresses)], ['IPv6', selected.row.ipv6_address ?? selected.row.ipv6_addresses], ['Role', selected.row.role], ['VLAN ID', selected.row.vlanid ?? selected.row.vlan_id ?? selected.row.tag], ['Management access', selected.row.allowaccess ?? selected.row.management_access ?? selected.row.management_profile]].map(([label, value]) => compactText(value) && <div key={String(label)}><dt>{String(label)}</dt><dd>{compactText(value)}</dd></div>)}</dl>
           {parent && <section className={styles.evidence}><h4>Parent / attachment</h4><button type="button" className="text-button" onClick={() => focusRelated(parent.id)}>{parent.label}</button></section>}
-          {children.length > 0 && <EvidenceGroup key={selected.id + ':children'} group={{ label: 'Child / member interfaces in view', relation: 'associated', nodes: children.map(n => ({ label: n.label, detail: n.kind, target: { id: n.id, section: 'topology-local' } })) }} onRelated={focusRelated} />}
+          {children.length > 0 && <EvidenceGroup key={selected.id + ':children'} group={{ label: 'Child / member interfaces in view', relation: 'associated', nodes: children.map(n => ({ label: n.label, detail: topologyRecordLabel(n), target: { id: n.id, section: 'topology-local' } })) }} onRelated={focusRelated} />}
           {evidence.map(group => <EvidenceGroup key={selected.id + ':' + group.label} group={group} onRelated={focusRelated} />)}
           {!parent && !children.length && !evidence.length && <p className={styles.note}>No additional relationships reported in this view.</p>}
           <button type="button" className="secondary-button button-compact" onClick={() => openConfig(selected)}>Open configuration</button>
-        </aside>}
+        </TopologyDetailsOverlay>}
       </div>
       <p className={styles.note}>Lines represent reported logical parent/member relationships, not physical cabling or live connectivity. Select a node for details.</p>
     </>
   }
   return <section className={styles.explorer} aria-label="Logical interface topology">
     {toolbar()}
-    {!expanded && overviewContent()}
+    <div hidden={expanded}>{!expanded && overviewContent()}</div>
     <dialog ref={dialog} className={styles.expanded} aria-label="Expanded logical network topology" onKeyDown={e => e.stopPropagation()} onCancel={e => e.stopPropagation()} onClose={() => { setExpanded(false); if (!openingConfig.current) expandButton.current?.focus(); openingConfig.current = false }}>
       <header className={styles.modalHeader}><strong>Logical network topology</strong><button type="button" className="secondary-button button-compact" onClick={() => dialog.current?.close()}>Close</button></header>
       {expanded && <div className={styles.explorer}>{toolbar(true)}{overviewContent()}</div>}
