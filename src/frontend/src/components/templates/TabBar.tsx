@@ -46,9 +46,9 @@ export function TabBar({
         const selected = activeIds ? activeIds.includes(tab.id) : tab.id === activeId
         return <button key={tab.id} type="button" aria-pressed={selected} disabled={tab.disabled}
           className={styles.segment} onClick={() => onChange(tab.id)}>
-          {tab.icon && <ViewIcon kind={tab.icon} />}
+          {selected ? <svg aria-hidden="true" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.8"><path d="m3 8 3 3 7-7" /></svg>
+            : tab.icon && <ViewIcon kind={tab.icon} />}
           <span>{tab.label}</span>
-          <svg aria-hidden="true" className={styles.segmentCheck} viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.8"><path d="m3 8 3 3 7-7" /></svg>
         </button>
       })}
     </div>
