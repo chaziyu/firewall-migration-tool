@@ -157,6 +157,7 @@ function serviceSubtype(row: ReportRow): string {
 }
 
 export function rowSubtypeId(subsectionKey: string, row: ReportRow, vendor?: string): string {
+  if (vendor === 'checkpoint' && subsectionKey === 'nat') return String(row.source_kind ?? 'unknown')
   if (vendor === 'juniper_srx') {
     if (subsectionKey === 'unresolved_references') return String(row.resolution_status ?? 'unknown')
     if (subsectionKey === 'juniper_reference_compatibility') return String(row.version_compatibility ?? 'unknown')
@@ -178,6 +179,15 @@ export function rowSubtypeId(subsectionKey: string, row: ReportRow, vendor?: str
 
 export function subtypeFilterTabs(subsectionKey: string, rows: ReportRow[], vendor?: string): SubtypeFilter[] {
   if (!rows.length) return []
+  if (vendor === 'checkpoint' && subsectionKey === 'nat') {
+    const labels: Record<string, string> = { manual_rule: 'Manual NAT', auto_generated_rule: 'Generated NAT', auto_object: 'Automatic object NAT', unknown: 'Unknown' }
+    const counts = new Map<string, number>()
+    for (const row of rows) {
+      const id = rowSubtypeId(subsectionKey, row, vendor)
+      counts.set(id, (counts.get(id) ?? 0) + 1)
+    }
+    return [{ id: 'all', label: 'All', count: rows.length }, ...[...counts].map(([id, count]) => ({ id, label: labels[id] ?? id, count }))]
+  }
   if (vendor === 'juniper_srx') {
     const juniperLabels: Record<string, Record<string, string>> = {
       unresolved_references: { UNRESOLVED: 'Missing', AMBIGUOUS: 'Ambiguous', UNVERIFIED: 'Unverified', VERSION_UNSUPPORTED: 'Unsupported version' },

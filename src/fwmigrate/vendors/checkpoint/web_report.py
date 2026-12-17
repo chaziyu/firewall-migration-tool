@@ -320,27 +320,92 @@ def build_checkpoint_preview(
             }))
         return rows
 
-    if detail_section == "policies":
-        return {"rows": build_policy_rows()}
+    def build_addresses_rows():
+        addresses = []
+        address_kinds = {"hosts": "ip_host", "networks": "ip_subnet", "address_ranges": "ip_range",
+                         "dns_domains": "fqdn", "wildcard_addresses": "ip_wildcard",
+                         "dynamic_addresses": "dynamic", "updatable_objects": "vendor_specific"}
+        for field in ("hosts", "networks", "address_ranges", "dns_domains", "wildcard_addresses", "dynamic_addresses", "updatable_objects"):
+            for item in getattr(config, field):
+                ipv4 = next((getattr(item, key, None) for key in
+                             ("ip_address", "ipv4_address", "network", "subnet4", "ipv4_address_first") if getattr(item, key, None) is not None), None)
+                ipv6 = next((getattr(item, key, None) for key in ("ipv6_address", "subnet6") if getattr(item, key, None) is not None), None)
+                other = next((getattr(item, key, None) for key in
+                              ("ipv4_address_first", "fqdn", "domain_name", "wildcard") if getattr(item, key, None) is not None), None)
+                address_family = "Dual Stack" if ipv4 is not None and ipv6 is not None else "IPv6" if ipv6 is not None else "IPv4" if ipv4 is not None else None
+                addresses.append({"name": item.name, "value": ipv4 or ipv6 or other,
+                    "ipv4_value": ipv4, "ipv6_value": ipv6, "type": field, "address_kind": address_kinds[field],
+                    "ipv4_mask_length": item.mask_length4, "ipv4_range_end": item.ipv4_address_last,
+                    "ipv6_mask_length": item.mask_length6,
+                    "address_family": address_family,
+                    "scope": item.domain, "uid": item.uid, "domain_uid": item.domain_uid,
+                    "object_type": item.object_type, "comments": item.comments,
+                    "tags": item.tags, "nat_settings": _project(item.nat_settings),
+                    "is_sub_domain": getattr(item, "is_sub_domain", None),
+                    "review": []})
+        return addresses
 
-    source = {field: [_project(item) for item in getattr(config, field)] for field in SOURCE_SHEETS.values()}
+    def build_address_groups_rows():
+        address_groups = [{"name": item.name, "members": ref_names(item.members), "exclude_members": [],
+                           "scope": item.domain} for item in config.groups]
+        address_groups.extend({"name": item.name, "members": ref_names((item.include,)),
+                               "exclude_members": ref_names((item.except_,)), "scope": item.domain}
+                              for item in config.groups_with_exclusion)
+        return address_groups
 
-    nat = [{"source_kind": v.source_kind, "source_owner": v.owner_name or v.source_name,
-            "translation_classification": v.translation_method, "original_source": _refs(v.original_source),
-            "original_destination": _refs(v.original_destination), "translated_source": _refs(v.translated_source),
-            "translated_destination": _refs(v.translated_destination),
-            "original_service": _refs(v.original_service),
-            "translated_service": _refs(v.translated_service) if v.translated_service is not None else None,
-            "rule_order": v.rule_order, "enabled": v.enabled, "scope": v.domain,
-            "package": v.package_name, "package_uid": v.package_uid,
-            "source_uid": v.source_uid, "owner_uid": v.owner_uid,
-            "install_on": _refs(v.install_on), "auto_generated": v.auto_generated,
-            "effective_precedence": v.effective_precedence,
-            "reconciled_owner_uid": v.reconciled_owner_uid,
-            "reconciled_rule_uids": list(v.reconciled_rule_uids),
-            "issues": [_project(i) for i in v.issues]}
-           for v in derived.nat.views]
-    traversal = [{"package": e.package_name, "layer": e.layer_name, "section": e.section_name,
+    def build_services_rows():
+        services = [{"name": item.name, "protocol": item.protocol or item.ip_protocol,
+                     "port": item.port, "source_port": item.source_port, "scope": item.domain}
+                    for item in config.services]
+        return services
+
+    def build_service_groups_rows():
+        service_groups = [{"name": item.name, "members": ref_names(item.members), "scope": item.domain}
+                          for item in config.service_groups]
+        return service_groups
+
+    def build_nat_rows():
+        nat = [{"source_kind": v.source_kind, "source_owner": v.owner_name or v.source_name,
+                "translation_classification": v.translation_method, "original_source": _refs(v.original_source),
+                "original_destination": _refs(v.original_destination), "translated_source": _refs(v.translated_source),
+                "translated_destination": _refs(v.translated_destination),
+                "original_service": _refs(v.original_service),
+                "translated_service": _refs(v.translated_service) if v.translated_service is not None else None,
+                "rule_order": v.rule_order, "enabled": v.enabled, "scope": v.domain,
+                "package": v.package_name, "package_uid": v.package_uid,
+                "source_uid": v.source_uid, "owner_uid": v.owner_uid,
+                "install_on": _refs(v.install_on), "auto_generated": v.auto_generated,
+                "effective_precedence": v.effective_precedence,
+                "reconciled_owner_uid": v.reconciled_owner_uid,
+                "reconciled_rule_uids": list(v.reconciled_rule_uids),
+                "issues": [_project(i) for i in v.issues]}
+               for v in derived.nat.views]
+        return nat
+
+    builders = {
+        "policies": build_policy_rows, "addresses": build_addresses_rows,
+        "address_groups": build_address_groups_rows, "services": build_services_rows,
+        "service_groups": build_service_groups_rows, "nat": build_nat_rows,
+    }
+    if detail_section in builders:
+        return {"rows": _project(builders[detail_section]())}
+
+    address_fields = ("hosts", "networks", "address_ranges", "dns_domains",
+                      "wildcard_addresses", "dynamic_addresses", "updatable_objects")
+    deferred_source_fields = {*address_fields, "groups", "groups_with_exclusion",
+                              "services", "service_groups", "access_rules", "nat_rules"}
+    source = {field: ([] if defer_details and field in deferred_source_fields
+                      else [_project(item) for item in getattr(config, field)])
+              for field in SOURCE_SHEETS.values()}
+    section_counts = {
+        "addresses": sum(len(getattr(config, field)) for field in address_fields),
+        "address_groups": len(config.groups) + len(config.groups_with_exclusion),
+        "services": len(config.services), "service_groups": len(config.service_groups),
+        "policies": len(derived.policy_traversal.entries), "nat": len(derived.nat.views),
+    }
+
+    nat = [] if defer_details else build_nat_rows()
+    traversal = [] if defer_details else [{"package": e.package_name, "layer": e.layer_name, "section": e.section_name,
                   "rule": e.rule_name, "source_rule_order": e.rule_order,
                   "derived_traversal_position": e.traversal_position, "parent_rule": e.parent_rule_uid,
                   "inline_depth": e.inline_depth, "issues": [_project(i) for i in e.issues]}
@@ -415,39 +480,13 @@ def build_checkpoint_preview(
             child_counts[parent_id] = child_counts.get(parent_id, 0) + 1
     for row in topology_rows:
         row["topology_child_count"] = child_counts.get(row["topology_id"], 0)
-    addresses = []
-    for field in ("hosts", "networks", "address_ranges", "dns_domains", "wildcard_addresses", "dynamic_addresses", "updatable_objects"):
-        for item in getattr(config, field):
-            ipv4 = next((getattr(item, key, None) for key in
-                         ("ip_address", "ipv4_address", "network", "subnet4", "ipv4_address_first") if getattr(item, key, None) is not None), None)
-            ipv6 = next((getattr(item, key, None) for key in ("ipv6_address", "subnet6") if getattr(item, key, None) is not None), None)
-            other = next((getattr(item, key, None) for key in
-                          ("ipv4_address_first", "fqdn", "domain_name", "wildcard") if getattr(item, key, None) is not None), None)
-            address_family = "Dual Stack" if ipv4 is not None and ipv6 is not None else "IPv6" if ipv6 is not None else "IPv4" if ipv4 is not None else None
-            addresses.append({"name": item.name, "value": ipv4 or ipv6 or other,
-                "ipv4_value": ipv4, "ipv6_value": ipv6, "type": field,
-                "ipv4_mask_length": item.mask_length4, "ipv4_range_end": item.ipv4_address_last,
-                "ipv6_mask_length": item.mask_length6,
-                "address_family": address_family,
-                "scope": item.domain, "uid": item.uid, "domain_uid": item.domain_uid,
-                "object_type": item.object_type, "comments": item.comments,
-                "tags": item.tags, "nat_settings": _project(item.nat_settings),
-                "is_sub_domain": getattr(item, "is_sub_domain", None),
-                "review": []})
-    address_groups = [{"name": item.name, "members": ref_names(item.members), "exclude_members": [],
-                       "scope": item.domain} for item in config.groups]
-    address_groups.extend({"name": item.name, "members": ref_names((item.include,)),
-                           "exclude_members": ref_names((item.except_,)), "scope": item.domain}
-                          for item in config.groups_with_exclusion)
-    services = [{"name": item.name, "protocol": item.protocol or item.ip_protocol,
-                 "port": item.port, "source_port": item.source_port, "scope": item.domain}
-                for item in config.services]
-    service_groups = [{"name": item.name, "members": ref_names(item.members), "scope": item.domain}
-                      for item in config.service_groups]
+    addresses = [] if defer_details else build_addresses_rows()
+    address_groups = [] if defer_details else build_address_groups_rows()
+    services = [] if defer_details else build_services_rows()
+    service_groups = [] if defer_details else build_service_groups_rows()
     schedules = [{"name": item.name, "value": _project(item), "scope": item.domain}
                  for item in (*config.times, *config.time_groups)]
     policies = [] if defer_details else build_policy_rows()
-    policy_count = len(derived.policy_traversal.entries)
     routes = []
     for route in config.gaia_static_routes:
         for hop in route.next_hops or (None,):
@@ -509,9 +548,10 @@ def build_checkpoint_preview(
             sections[key] = rows
     return {
         "vendor": "checkpoint",
+        "deferred_sections": section_counts if defer_details else {},
         "summary": {
             "source_objects": sum(len(getattr(config, field)) for field in SOURCE_SHEETS.values()),
-            "derived_views": len(nat) + len(traversal) + len(interfaces) + len(vpn),
+            "derived_views": section_counts["nat"] + section_counts["policies"] + len(interfaces) + len(vpn),
             "validation_findings": len(result.validation.issues),
             "incomplete_collections": len(derived.collection_incomplete),
             "source_inventory_evidence": len(result.source_inventory),
@@ -532,12 +572,7 @@ def build_checkpoint_preview(
             },
             "objects": {
                 "interfaces": len(interfaces),
-                "addresses": len(addresses),
-                "address_groups": len(address_groups),
-                "services": len(services),
-                "service_groups": len(service_groups),
-                "policies": policy_count,
-                "nat": len(nat),
+                **section_counts,
                 "routes": len(routes),
             },
             "validation": {

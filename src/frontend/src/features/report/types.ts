@@ -56,7 +56,7 @@ const DEFERRED_SECTIONS_BY_VENDOR: Record<string, ReadonlySet<string>> = {
     'security_profile_groups', 'vulnerability_profiles', 'antivirus_profiles', 'anti_spyware_profiles', 'url_filtering_profiles', 'wildfire_profiles', 'file_blocking_profiles', 'data_filtering_profiles', 'dos_protection_profiles', 'decryption_profiles', 'default_security_rules', 'decryption_rules', 'dos_rules']),
   cisco_asa: new Set(['addresses', 'source_inventory', 'policies']),
   cisco_ftd: new Set(['policies']),
-  checkpoint: new Set(['policies']),
+  checkpoint: new Set(['policies', 'addresses', 'address_groups', 'services', 'service_groups', 'nat']),
   juniper_srx: new Set([
     'services',
     'service_groups',

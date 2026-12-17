@@ -634,3 +634,22 @@ def test_indexed_reconciliation_preserves_order_and_conflicts():
     assert indexed == scan
     assert len(indexed) == 4
     assert indexed[0].comments == "description"
+
+
+def test_checkpoint_deferred_sections_match_full_preview():
+    from fwmigrate.vendors.checkpoint.web_report import build_checkpoint_preview
+
+    source = _bundle([{
+        "command": "show-hosts", "data": {"objects": [
+            {"uid": "host-1", "name": "Host", "type": "host", "ipv4-address": "192.0.2.1"},
+        ]},
+    }])
+    result = CheckPointSourceReporter().analyze_source(source)
+    full = build_checkpoint_preview(result)
+    initial = build_checkpoint_preview(result, defer_details=True)
+    for key, count in initial["deferred_sections"].items():
+        assert initial["sections"][key] == []
+        assert count == len(full["sections"][key])
+        assert build_checkpoint_preview(result, detail_section=key)["rows"] == full["sections"][key]
+    assert initial["source"]["hosts"] == []
+    assert full["sections"]["addresses"][0]["address_kind"] == "ip_host"

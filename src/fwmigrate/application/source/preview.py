@@ -50,7 +50,7 @@ DEFERRED_PREVIEW_SECTIONS_BY_VENDOR: dict[str, tuple[str, ...]] = {
     ),
     "cisco_asa": ("addresses", "source_inventory", "policies"),
     "cisco_ftd": ("policies",),
-    "checkpoint": ("policies",),
+    "checkpoint": ("policies", "addresses", "address_groups", "services", "service_groups", "nat"),
 }
 
 
@@ -172,7 +172,7 @@ class SourcePreviewService:
             metrics.add("web_preview_construction", (perf_counter() - started) * 1000)
 
         if use_defer:
-            if vendor == "juniper_srx":
+            if vendor in {"juniper_srx", "checkpoint"}:
                 report["deferred_sections"] = report.pop("deferred_sections", {})
             else:
                 summary = report["summary"]
