@@ -47,8 +47,8 @@ export const checkpointToPaloAltoAdapter: MigrationAdapter = {
       artifact.command_count,
       artifact.command_text,
       [
-        { id: 'commands', label: 'Download .set', filename: 'palo_alto_config.set', primary: true, download: () => cpPaApi.download(source, artifact, 'commands') },
-        { id: 'bundle', label: 'Download bundle (.zip)', filename: 'migration_checkpoint_to_palo_alto.zip', download: () => cpPaApi.download(source, artifact, 'bundle') },
+        { id: 'commands', label: 'Download .set', filename: 'palo_alto_config.set', primary: true, download: (asBlob) => cpPaApi.download(source, artifact, 'commands', asBlob) },
+        { id: 'bundle', label: 'Download bundle (.zip)', filename: 'migration_checkpoint_to_palo_alto.zip', download: (asBlob) => cpPaApi.download(source, artifact, 'bundle', asBlob) },
       ],
     )
   },

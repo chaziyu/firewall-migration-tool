@@ -1,5 +1,6 @@
 import { useMemo, useRef, useState } from 'react'
 import { reviewClassification } from '../adapters/normalization'
+import { configurationExport } from '../migrationWorkbook'
 import { Badge } from '../../../components/common/Badge'
 import { Button } from '../../../components/common/Button'
 import { ToolbarDisclosure } from '../../../components/templates/ToolbarDisclosure'
@@ -35,10 +36,7 @@ interface ConversionResultsProps {
   onSelectSectionCategory: (category: string) => void
   onResultSearchChange: (value: string) => void
   onResultCategoryChange: (value: string) => void
-  onDownload: (item: UnifiedConversionResult['downloads'][number]) => void
-  onDownloadHtmlReport: () => void
-  onDownloadReviewPackage: () => void
-  onDownloadManualTasks: () => void
+  onExport: (kind: 'configuration' | 'report' | 'package') => void
   onEditMappings: () => void
   onCopyPreview: (text: string) => void
 }
@@ -63,14 +61,11 @@ export function ConversionResults({
   onSelectSectionCategory,
   onResultSearchChange,
   onResultCategoryChange,
-  onDownload,
-  onDownloadHtmlReport,
-  onDownloadReviewPackage,
-  onDownloadManualTasks,
+  onExport,
   onEditMappings,
   onCopyPreview,
 }: ConversionResultsProps) {
-  const primaryDownload = result.downloads.find(item => item.primary) ?? result.downloads[0]
+  const configuration = configurationExport(result)
   const [excludedFilter, setExcludedFilter] = useState<'attention' | 'reference' | 'all'>('attention')
   const shownExcluded = useMemo(() => filteredExcludedItems.filter(item => excludedFilter === 'all' || (excludedFilter === 'reference' ? reviewClassification(item) === 'Reference only' : reviewClassification(item) !== 'Reference only')), [filteredExcludedItems, excludedFilter])
   const referenceCount = result.excludedItems.filter(item => reviewClassification(item) === 'Reference only').length
@@ -155,15 +150,12 @@ export function ConversionResults({
         </div>
         <div className={styles.headerActions}>
           {prepared && <Button type="button" variant="secondary" size="compact" onClick={onEditMappings}>Edit settings</Button>}
-          {primaryDownload && <Button type="button" variant="primary" size="compact" disabled={downloadingId !== null} onClick={() => onDownload(primaryDownload)}>
-            {downloadingId === primaryDownload.id ? 'Downloading…' : primaryDownload.label}
-          </Button>}
-          <ToolbarDisclosure label="More exports" align="end">
+          <ToolbarDisclosure label={downloadingId ? 'Exporting…' : 'Export'} align="end">
             <div className={styles.exportMenu}>
-              {result.downloads.filter(item => item.id !== primaryDownload?.id).map(item => <Button key={item.id} type="button" size="compact" variant="secondary" disabled={downloadingId !== null} onClick={() => onDownload(item)}>{downloadingId === item.id ? 'Downloading…' : item.label}</Button>)}
-              <Button type="button" variant="secondary" size="compact" disabled={downloadingId !== null} onClick={onDownloadHtmlReport}>HTML report (.html)</Button>
-              <Button type="button" variant="secondary" size="compact" disabled={downloadingId !== null || !prepared} onClick={onDownloadReviewPackage}>Review package (.zip)</Button>
-              {result.excludedItems.length > 0 && <Button type="button" variant="secondary" size="compact" disabled={downloadingId !== null} onClick={onDownloadManualTasks}>Review records (.csv)</Button>}
+              <Button type="button" variant="secondary" size="compact" disabled={downloadingId !== null || !configuration} onClick={() => onExport('configuration')}>Configuration{configuration ? ' (' + configuration.filename.slice(configuration.filename.lastIndexOf('.')) + ')' : ''}</Button>
+              <Button type="button" variant="secondary" size="compact" disabled={downloadingId !== null} onClick={() => onExport('report')}>Migration Report (.xlsx)</Button>
+              <Button type="button" variant="secondary" size="compact" disabled={downloadingId !== null || !configuration} onClick={() => onExport('package')}>Migration Package (.zip)</Button>
+              {!configuration && <p className={styles.muted}>No generated configuration. Export the report to review remaining tasks.</p>}
             </div>
           </ToolbarDisclosure>
         </div>

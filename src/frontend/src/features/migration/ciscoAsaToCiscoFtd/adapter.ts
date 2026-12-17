@@ -46,7 +46,7 @@ export const ciscoAsaToCiscoFtdAdapter: MigrationAdapter = {
       artifact.report,
       artifact.files,
       [
-        { id: 'bundle', label: 'Download bundle (.zip)', filename: 'migration_cisco_asa_to_cisco_ftd.zip', primary: true, download: () => asaFtdApi.download(source, artifact, 'bundle') },
+        { id: 'bundle', label: 'Download bundle (.zip)', filename: 'migration_cisco_asa_to_cisco_ftd.zip', primary: true, download: (asBlob) => asaFtdApi.download(source, artifact, 'bundle', asBlob) },
       ],
     )
   },

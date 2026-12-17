@@ -48,8 +48,8 @@ export const paloAltoToCiscoAsaAdapter: MigrationAdapter = {
       artifact.command_count,
       artifact.command_text,
       [
-        { id: 'commands', label: 'Download .cfg', filename: 'asa_config.cfg', primary: true, download: () => paAsaApi.download(source, artifact, 'commands') },
-        { id: 'bundle', label: 'Download bundle (.zip)', filename: 'migration_palo_alto_to_cisco_asa.zip', download: () => paAsaApi.download(source, artifact, 'bundle') },
+        { id: 'commands', label: 'Download .cfg', filename: 'asa_config.cfg', primary: true, download: (asBlob) => paAsaApi.download(source, artifact, 'commands', asBlob) },
+        { id: 'bundle', label: 'Download bundle (.zip)', filename: 'migration_palo_alto_to_cisco_asa.zip', download: (asBlob) => paAsaApi.download(source, artifact, 'bundle', asBlob) },
       ],
     )
   },

@@ -2,9 +2,7 @@ import { type ReactNode, useEffect, useState } from 'react'
 import { Button } from '../../components/common/Button'
 import { TabBar } from '../../components/templates/TabBar'
 import { MappingTransfer } from './components/MappingTransfer'
-import { buildMappingDocument } from './migrationMappingDocument'
-import { reviewClassification } from './adapters/normalization'
-import { buildManualTasksCsv, buildReviewPackage } from './migrationReviewExports'
+import { buildMigrationWorkbook, buildMigrationPackage, configurationExport, migrationExportStem, type MigrationExportContext } from './migrationWorkbook'
 import { MigrationPlanReview } from './components/MigrationPlanReview'
 import { ErrorBanner } from '../../components/common/ErrorBanner'
 import { LoadingState } from '../../components/common/LoadingState'
@@ -12,7 +10,6 @@ import { DestinationUpload } from './components/DestinationUpload'
 import { VENDOR_DISPLAY_NAMES } from '../report/types'
 import type { SourceEvidence } from '../../storage/workspaceTypes'
 import type { SourcePreviewData } from '../source/types'
-import { buildMigrationHtmlReport, downloadHtmlReport } from './migrationHtmlReport'
 import { ConversionResults } from './components/ConversionResults'
 import { MappingEditor } from './components/MappingEditor'
 import { PairSelection } from './components/PairSelection'
@@ -188,38 +185,29 @@ export function UnifiedMigrationWorkflow({
     )
   }
 
-  function currentHtmlReport() {
-    if (!result || !activeMeta) return ''
-    return buildMigrationHtmlReport({
-      sourceVendor: preview.vendor ?? activeMeta.sourceVendor,
-      targetLabel: activeMeta.targetLabel,
-      baseline: activeMeta.baseline,
-      format: activeMeta.format,
-      result,
-      mappingColumns: mappings.grouped.mappingColumns,
-      mappingRows: mappings.grouped.mappingRows,
-      globalFields: mappings.grouped.globalFields,
-      matchValues,
-    })
+  function exportContext(): MigrationExportContext | undefined {
+    if (!result || !activeMeta) return undefined
+    return {
+      result, meta: activeMeta,
+      sourceLabel: VENDOR_DISPLAY_NAMES[preview.vendor ?? ''] || activeMeta.sourceVendor,
+      sourceName: sourceEvidence.source_name ?? '',
+      targetSnapshotSupplied: Boolean(targetSource),
+      fields: prepared?.fields ?? [], values: matchValues,
+    }
   }
 
-  function handleDownloadHtmlReport() {
-    if (result && activeMeta) downloadHtmlReport(currentHtmlReport(), `migration_${activeMeta.id}_report.html`)
-  }
-
-  function handleDownloadReviewPackage() {
-    if (!result || !activeMeta || !prepared) return
-    const steps = activeMeta.activationSteps ?? []
-    const manifest = { format: 'fwmigrate-review-package', version: 1, pair_id: activePairId, baseline: activeMeta.baseline,
-      status: result.status, selected_categories: result.selectedCategories ?? null, target_snapshot_supplied: Boolean(targetSource),
-      included_items: result.convertedTotal, excluded_items: result.excludedCount, native_exports: result.downloads.map((item) => item.filename), deployment_available: false }
-    void handleDownload({ id: 'review-package', label: 'Review package', filename: `migration_${activePairId}_review.zip`, download: async () => buildReviewPackage({
-      'README.txt': ['OFFLINE REVIEW PACKAGE — NOT A DEVICE CONFIGURATION', 'Download the separate native vendor bundle from Convert Config. Preserve its original files and ordering.', result.statusLabel, 'Device validation and activation remain manual.', ...steps.map((step, index) => `${index + 1}. ${step}`)].join('\n') + '\n',
-      'manifest.json': JSON.stringify(manifest, null, 2), 'mapping.json': buildMappingDocument(activePairId, prepared.fields, matchValues),
-      'manual_tasks.csv': buildManualTasksCsv(result.excludedItems.filter(item => reviewClassification(item) !== 'Reference only')),
-      'reference_inventory.csv': buildManualTasksCsv(result.excludedItems.filter(item => reviewClassification(item) === 'Reference only')),
-      'migration_report.html': currentHtmlReport(),
-    }) })
+  function handleExport(kind: 'configuration' | 'report' | 'package') {
+    const context = exportContext()
+    if (!context) return
+    const stem = migrationExportStem(context.result)
+    if (kind === 'configuration') {
+      const download = configurationExport(context.result)
+      if (download) void handleDownload(download)
+    } else if (kind === 'report') {
+      void handleDownload({ id: 'report', label: 'Migration Report', filename: stem + '_report.xlsx', download: async () => buildMigrationWorkbook(context) })
+    } else if (configurationExport(context.result)) {
+      void handleDownload({ id: 'package', label: 'Migration Package', filename: stem + '.zip', download: () => buildMigrationPackage(context) })
+    }
   }
 
   const sourceLabel = VENDOR_DISPLAY_NAMES[preview.vendor ?? ''] || activeMeta.sourceVendor
@@ -335,10 +323,7 @@ export function UnifiedMigrationWorkflow({
             onSelectSectionCategory={results.setSelectedSectionCategory}
             onResultSearchChange={results.setResultSearch}
             onResultCategoryChange={results.setResultCategory}
-            onDownload={(item) => void handleDownload(item)}
-            onDownloadHtmlReport={handleDownloadHtmlReport}
-            onDownloadReviewPackage={handleDownloadReviewPackage}
-            onDownloadManualTasks={() => void handleDownload({ id: 'manual-tasks', label: 'Review records', filename: `migration_${activePairId}_review_records.csv`, download: async () => new Blob([buildManualTasksCsv(result.excludedItems)], { type: 'text/csv;charset=utf-8' }) })}
+            onExport={handleExport}
             onEditMappings={() => { showReview('summary'); setPhase('matching') }}
             onCopyPreview={(text) => void handleCopyPreview(text)}
           />

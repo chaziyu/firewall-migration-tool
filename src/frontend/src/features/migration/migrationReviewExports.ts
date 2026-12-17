@@ -8,7 +8,7 @@ function csvCell(value: unknown): string {
   return '"' + text.replaceAll('"', '""') + '"'
 }
 
-function manualAction(detail: string): string {
+export function manualAction(detail: string): string {
   if (detail.includes('MANUAL_PSK_REQUIRED')) return 'Supply the approved pre-shared key securely on the target; verify both peers.'
   if (detail.includes('ACTIVE_OR_UNKNOWN_NAT_UNSUPPORTED')) return 'Review NAT translation, order and dependent policies; recreate and validate before activation.'
   if (detail.includes('EXISTING_TARGET_POLICY_INSERTION_NOT_PROVEN')) return 'Review destination policy order and insertion point; do not enable until proven.'
@@ -26,8 +26,8 @@ export function buildManualTasksCsv(items: UnifiedResultItem[]): string {
   return '\uFEFF' + rows.map((row) => row.map(csvCell).join(',')).join('\r\n') + '\r\n'
 }
 
-/** Stored ZIP for the portable review sidecar. Native signed vendor bundles remain untouched. */
-export function buildReviewPackage(files: Record<string, string>): Blob {
+/** Bounded stored ZIP for report and package composition. Native bundle bytes remain untouched. */
+export function buildReviewPackage(files: Record<string, string | ArrayBuffer>, mimetype = 'application/zip'): Blob {
   const encoder = new TextEncoder()
   const chunks: ArrayBuffer[] = []
   const directory: ArrayBuffer[] = []
@@ -47,9 +47,9 @@ export function buildReviewPackage(files: Record<string, string>): Blob {
   const entries = Object.entries(files)
   if (!entries.length || entries.length > 32) throw new Error('Invalid review package file count')
   for (const [name, content] of entries) {
-    if (!/^[a-zA-Z0-9_.-]+$/.test(name) || name === '.' || name === '..') throw new Error('Invalid review package filename')
+    if (name.split('/').some(segment => !/^[a-zA-Z0-9_ .\-\[\]]+$/.test(segment) || segment === '.' || segment === '..' || !segment.trim())) throw new Error('Invalid review package filename')
     const path = encoder.encode(name)
-    const data = encoder.encode(content)
+    const data = typeof content === 'string' ? encoder.encode(content) : new Uint8Array(content)
     if (offset + data.byteLength > 64 * 1024 * 1024) throw new Error('Review package exceeds 64 MiB; download the reports separately')
     const crc = crc32(data)
     const local = new ArrayBuffer(30 + path.length)
@@ -74,5 +74,5 @@ export function buildReviewPackage(files: Record<string, string>): Blob {
   const ev = new DataView(end)
   ev.setUint32(0, 0x06054b50, true); ev.setUint16(8, entries.length, true); ev.setUint16(10, entries.length, true)
   ev.setUint32(12, directorySize, true); ev.setUint32(16, offset, true)
-  return new Blob([...chunks, ...directory, end], { type: 'application/zip' })
+  return new Blob([...chunks, ...directory, end], { type: mimetype })
 }

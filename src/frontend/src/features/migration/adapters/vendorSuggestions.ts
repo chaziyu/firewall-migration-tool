@@ -181,8 +181,8 @@ export function createAsaReviewAdapter(
         commandCount: commands.length,
         commandPreview: commands.join('\n'),
         downloads: [
-          { id: 'commands', label: `Download .${ext}`, filename: primaryFilename, primary: true, download: () => api.download(source, options, 'commands', targetSource) },
-          { id: 'bundle', label: 'Download bundle (.zip)', filename: `migration_${pairId}.zip`, download: () => api.download(source, options, 'bundle', targetSource) },
+          { id: 'commands', label: `Download .${ext}`, filename: primaryFilename, primary: true, download: (asBlob) => api.download(source, options, 'commands', targetSource, asBlob) },
+          { id: 'bundle', label: 'Download bundle (.zip)', filename: `migration_${pairId}.zip`, download: (asBlob) => api.download(source, options, 'bundle', targetSource, asBlob) },
         ],
       }
     },

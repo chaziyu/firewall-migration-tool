@@ -81,7 +81,7 @@ export type UnifiedDownloadItem = {
   label: string
   filename: string
   primary?: boolean
-  download: () => Promise<ExportDownload>
+  download: (asBlob?: boolean) => Promise<ExportDownload>
 }
 
 export type UnifiedPreparedState = {

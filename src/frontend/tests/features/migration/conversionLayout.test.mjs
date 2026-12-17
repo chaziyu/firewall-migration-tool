@@ -36,16 +36,17 @@ test('conversion primary action preserves revalidation and missing-input gates',
 
 test('result config view keeps exact preview and secondary exports accessible', async () => {
   const { ConversionResults } = await vite.load('/src/features/migration/components/ConversionResults.tsx')
-  const result = { status: 'PARTIAL', statusLabel: 'Partial candidate', convertedTotal: 2, excludedCount: 1, commandCount: 1,
+  const result = { pairId: meta.id, status: 'PARTIAL', statusLabel: 'Partial candidate', convertedTotal: 2, excludedCount: 1, commandCount: 1,
     convertedItems: [], excludedItems: [{ category: 'VPN', family: 'vpn', sourceName: 'example', disposition: 'MANUAL', detail: 'Review' }],
     excludedReasons: [], commandPreview: 'set address example ip-netmask 192.0.2.1', downloads: [{ id: 'native', label: 'Download SET', primary: true, filename: 'example.set' }] }
   const html = renderToStaticMarkup(createElement(ConversionResults, {
     activePairId: meta.id, activeMeta: meta, prepared, result, downloadingId: null, copiedOutput: false, resultTab: 'config',
     convertedSections: [], activeSection: null, filteredSectionRows: [], excludedItems: result.excludedItems, excludedCategories: [], filteredExcludedItems: [],
     resultSearch: '', resultCategory: '', onSwitchResultTab() {}, onSelectSectionCategory() {}, onResultSearchChange() {}, onResultCategoryChange() {},
-    onDownload() {}, onDownloadHtmlReport() {}, onDownloadReviewPackage() {}, onDownloadManualTasks() {}, onEditMappings() {}, onCopyPreview() {},
+    onExport() {}, onEditMappings() {}, onCopyPreview() {},
   }))
-  for (const value of ['Generated config', 'More exports', 'Download SET', 'HTML report', 'Review package', 'Review records', 'Find next', result.commandPreview]) assert.ok(html.includes(value), value)
+  for (const value of ['Generated config', 'Export', 'Configuration (.set)', 'Migration Report (.xlsx)', 'Migration Package (.zip)', 'Find next', result.commandPreview]) assert.ok(html.includes(value), value)
+  for (const value of ['More exports', 'HTML report', 'Review package', 'Review records (.csv)']) assert.ok(!html.includes(value), value)
   assert.ok(!html.includes('Conversion metrics'))
 })
 

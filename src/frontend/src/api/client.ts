@@ -136,7 +136,7 @@ export function postJsonDeduplicated<T>(
 export async function postBlob(path: string, payload: unknown, options: PostBlobOptions = {}): Promise<ExportDownload> {
   options.signal?.throwIfAborted()
   const epoch = sessionEpoch
-  const direct = Boolean(getDesktopApi()?.save_transfer)
+  const direct = options.desktopTransfer !== false && Boolean(getDesktopApi()?.save_transfer)
   const response = await apiFetch(path, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', ...(direct && { 'X-Desktop-Transfer': '1' }) },

@@ -48,7 +48,7 @@ export const paloAltoToCheckPointAdapter: MigrationAdapter = {
       artifact.report,
       artifact.files,
       [
-        { id: 'bundle', label: 'Download bundle (.zip)', filename: 'migration_palo_alto_to_checkpoint.zip', primary: true, download: () => paCpApi.download(source, artifact, 'bundle') },
+        { id: 'bundle', label: 'Download bundle (.zip)', filename: 'migration_palo_alto_to_checkpoint.zip', primary: true, download: (asBlob) => paCpApi.download(source, artifact, 'bundle', asBlob) },
       ],
     )
   },

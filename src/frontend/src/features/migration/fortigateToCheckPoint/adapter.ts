@@ -49,9 +49,9 @@ export const fortigateToCheckPointAdapter: MigrationAdapter = {
       previewEntries.length,
       previewText,
       [
-        { id: 'bundle', label: 'Download bundle (.zip)', filename: 'migration_fortigate_to_checkpoint.zip', primary: true, download: () => fgCpApi.download(source, artifact, 'bundle') },
-        { id: 'gaia', label: 'Download Gaia (.clish)', filename: 'gaia_config.clish', download: () => fgCpApi.download(source, artifact, 'gaia-config') },
-        { id: 'mgmt', label: 'Download Management (.sh)', filename: 'checkpoint_management.sh', download: () => fgCpApi.download(source, artifact, 'management-commands') },
+        { id: 'bundle', label: 'Download bundle (.zip)', filename: 'migration_fortigate_to_checkpoint.zip', primary: true, download: (asBlob) => fgCpApi.download(source, artifact, 'bundle', asBlob) },
+        { id: 'gaia', label: 'Download Gaia (.clish)', filename: 'gaia_config.clish', download: (asBlob) => fgCpApi.download(source, artifact, 'gaia-config', asBlob) },
+        { id: 'mgmt', label: 'Download Management (.sh)', filename: 'checkpoint_management.sh', download: (asBlob) => fgCpApi.download(source, artifact, 'management-commands', asBlob) },
       ],
     )
   },

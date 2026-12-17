@@ -79,8 +79,8 @@ export const paloAltoToFortigateAdapter: MigrationAdapter = {
       artifact.command_count,
       artifact.commands.join('\n'),
       [
-        { id: 'commands', label: 'Download .conf', filename: 'fortigate_config.conf', primary: true, download: () => paFgApi.download(source, artifact, 'commands') },
-        { id: 'bundle', label: 'Download bundle (.zip)', filename: 'migration_palo_alto_to_fortigate.zip', download: () => paFgApi.download(source, artifact, 'bundle') },
+        { id: 'commands', label: 'Download .conf', filename: 'fortigate_config.conf', primary: true, download: (asBlob) => paFgApi.download(source, artifact, 'commands', asBlob) },
+        { id: 'bundle', label: 'Download bundle (.zip)', filename: 'migration_palo_alto_to_fortigate.zip', download: (asBlob) => paFgApi.download(source, artifact, 'bundle', asBlob) },
       ],
     )
   },

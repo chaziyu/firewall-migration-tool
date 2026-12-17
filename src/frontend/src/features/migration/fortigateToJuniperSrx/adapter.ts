@@ -47,8 +47,8 @@ export const fortigateToJuniperSrxAdapter: MigrationAdapter = {
       artifact.command_count,
       preview.text,
       [
-        { id: 'commands', label: 'Download .set', filename: 'srx_config.set', primary: true, download: () => fgSrxApi.download(source, artifact, 'commands') },
-        { id: 'bundle', label: 'Download bundle (.zip)', filename: 'migration_fortigate_to_juniper_srx.zip', download: () => fgSrxApi.download(source, artifact, 'bundle') },
+        { id: 'commands', label: 'Download .set', filename: 'srx_config.set', primary: true, download: (asBlob) => fgSrxApi.download(source, artifact, 'commands', asBlob) },
+        { id: 'bundle', label: 'Download bundle (.zip)', filename: 'migration_fortigate_to_juniper_srx.zip', download: (asBlob) => fgSrxApi.download(source, artifact, 'bundle', asBlob) },
       ],
     )
   },

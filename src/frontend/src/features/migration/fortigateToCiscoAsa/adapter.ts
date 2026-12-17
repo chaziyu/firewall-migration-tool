@@ -41,8 +41,8 @@ export const fortigateToCiscoAsaAdapter: MigrationAdapter = {
       artifact.command_count,
       preview.text,
       [
-        { id: 'commands', label: 'Download .cfg', filename: 'asa_config.cfg', primary: true, download: () => fgAsaApi.download(source, artifact, 'commands') },
-        { id: 'bundle', label: 'Download bundle (.zip)', filename: 'migration_fortigate_to_cisco_asa.zip', download: () => fgAsaApi.download(source, artifact, 'bundle') },
+        { id: 'commands', label: 'Download .cfg', filename: 'asa_config.cfg', primary: true, download: (asBlob) => fgAsaApi.download(source, artifact, 'commands', asBlob) },
+        { id: 'bundle', label: 'Download bundle (.zip)', filename: 'migration_fortigate_to_cisco_asa.zip', download: (asBlob) => fgAsaApi.download(source, artifact, 'bundle', asBlob) },
       ],
     )
   },
