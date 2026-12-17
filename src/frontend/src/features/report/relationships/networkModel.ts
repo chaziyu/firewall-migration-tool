@@ -91,7 +91,7 @@ export function sdwanNodes(entry: ReportRow): SdwanNode[] {
 export function sdwanModel(entry: ReportRow, nodes: SdwanNode[], selected: SdwanNode, consumers: (ReferenceEdge & { zone?: string })[] = []): RelationshipModel {
   const groups = new Map<string, RelationshipGroup>()
   function add(label: string, item: RelationshipNode, relation: RelationshipGroup['relation'] = 'direct') {
-    const group = groups.get(label) ?? { label, relation, nodes: [] }
+    const group: RelationshipGroup = groups.get(label) ?? { label, relation, nodes: [] }
     group.nodes.push(item); groups.set(label, group)
   }
   const node = (n: SdwanNode, field: string): RelationshipNode => ({ label: n.label, detail: join(field, n.detail), status: 'resolved', target: { id: n.id, section: 'sdwan-local' } })

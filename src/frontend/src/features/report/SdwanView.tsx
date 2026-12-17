@@ -27,6 +27,7 @@ export function SdwanView({
   onNavigateObject?: (id: string, section: string) => void
 }) {
   const [view, setView] = useState<'table' | 'diagram'>('table')
+  const [entryChoice, setEntryChoice] = useState('')
   const entries = useMemo(() => {
     const clean = rows.map(asRecord)
     if (!scope) return clean
@@ -41,10 +42,15 @@ export function SdwanView({
     )
   }
 
+  const entryKey = (entry: Record<string, unknown>, i: number) => String(entry.object_id ?? `${entry.vdom ?? 'unknown'}:${i}`)
+  const selectedEntry = entries.findIndex((entry, i) => entryKey(entry, i) === entryChoice)
+  const activeEntry = selectedEntry < 0 ? 0 : selectedEntry
   return (
     <div className="sdwan-view">
       <TabBar compact selectionMode="filter" ariaLabel="SD-WAN view" activeId={view} onChange={id => setView(id === 'diagram' ? 'diagram' : 'table')} tabs={[{ id: 'table', label: 'Table' }, { id: 'diagram', label: 'Diagram' }]} />
+      {view === 'diagram' && entries.length > 1 && <label>SD-WAN configuration <select aria-label="SD-WAN configuration" value={entryKey(entries[activeEntry], activeEntry)} onChange={e => setEntryChoice(e.target.value)}>{entries.map((entry, i) => <option key={entryKey(entry, i)} value={entryKey(entry, i)}>{String(entry.vdom ?? 'Scope not reported')} · {i + 1}</option>)}</select></label>}
       {entries.map((entry, idx) => {
+        if (view === 'diagram' && idx !== activeEntry) return null
         const vdom = String(entry.vdom ?? 'root')
         const rawStatus = String(entry.status ?? '').trim()
         const statusLabel = rawStatus ? titleStatus(rawStatus) : 'Not reported'
@@ -59,7 +65,7 @@ export function SdwanView({
         const slaRows = view === 'table' ? buildSlaRows(entry) : []
 
         return (
-          <div key={`${vdom}-${idx}`} className="sdwan-vdom-group">
+          <div key={entryKey(entry, idx)} className="sdwan-vdom-group">
             <div className="sdwan-status-card">
               <div className="sdwan-status-left">
                 <h3 className="sdwan-status-title">SD-WAN Status</h3>

@@ -11,6 +11,7 @@ export function TopologyDiagram({ rows, scope, scopes, onScopeChange, onOpen }: 
   const [query, setQuery] = useState('')
   const [selectedId, setSelectedId] = useState('')
   const [childPage, setChildPage] = useState(0)
+  const [showEvidence, setShowEvidence] = useState(false)
   const nodes = useMemo(() => topologyNodes(rows), [rows])
   const scoped = useMemo(() => nodes.filter(n => !scope || networkText(n.row.scope ?? n.row.vdom) === scope), [nodes, scope])
   const matching = useMemo(() => scoped.filter(n => (n.label + ' ' + n.detail).toLowerCase().includes(query.trim().toLowerCase())), [scoped, query])
@@ -38,16 +39,16 @@ export function TopologyDiagram({ rows, scope, scopes, onScopeChange, onOpen }: 
     {matching.length > 200 && <p className={styles.note}>Showing first 200 matching choices; narrow the search to locate other records.</p>}
     {selected ? <>
       <div className={styles.heading}><h3>{selected.label}</h3><button type="button" className="secondary-button button-compact" onClick={() => onOpen(selected.row)}>Open configuration</button></div>
-      <div className={styles.canvas}>
+      <div className={styles.canvas} data-wide-branch={children.length > 0 && children.length <= 3}>
         {parent && <><button type="button" className={styles.node} onClick={() => focus(parent)}><small>Parent / attachment</small><strong>{parent.label}</strong><small>{parent.detail}</small></button><div className={styles.connector} aria-hidden="true" /></>}
         <div className={styles.selected}><small>Focused configuration</small><strong>{selected.label}</strong><small>{selected.detail}</small></div>
-        {children.length > 0 && <><div className={styles.connector} aria-hidden="true" /><div className={styles.children} role="group" aria-label="Child and member interfaces">
+        {children.length > 0 && <><div className={styles.childrenConnector} aria-hidden="true" /><div className={styles.children} role="group" aria-label="Child and member interfaces">
           {children.slice(offset, offset + LIMIT).map(n => <div className={styles.child} key={n.id}><button type="button" className={styles.node} onClick={() => focus(n)}><small>{networkText(n.row.topology_relation_type ?? n.row.relationship_type) || 'Child / member'}</small><strong>{n.label}</strong><small>{n.detail}</small></button></div>)}
         </div></>}
         {children.length > LIMIT && <div className={styles.heading}><button type="button" className="secondary-button button-compact" disabled={!offset} onClick={() => setChildPage(offset / LIMIT - 1)}>Previous</button><small>{offset + 1}–{Math.min(offset + LIMIT, children.length)} of {children.length}</small><button type="button" className="secondary-button button-compact" disabled={offset + LIMIT >= children.length} onClick={() => setChildPage(offset / LIMIT + 1)}>Next</button></div>}
         {!parent && !children.length && <p className={styles.note}>No resolved hierarchy connections reported.</p>}
       </div>
-      <details className="fw-expander"><summary>Relationship evidence and findings</summary><RelationshipViewer key={selected.id} model={topologyModel(nodes, selected)} navigate={openRelated} /></details>
+      <details className="fw-expander" onToggle={e => setShowEvidence(e.currentTarget.open)}><summary>Relationship evidence and findings</summary>{showEvidence && <RelationshipViewer key={selected.id} model={topologyModel(nodes, selected)} navigate={openRelated} />}</details>
     </> : <p role="status">No matching topology records.</p>}
     <p className={styles.note}>Diagram has its own focus and search. Table filters and collapsed rows do not hide relationship evidence. Links represent logical configuration, not physical cabling.</p>
   </section>
