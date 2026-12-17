@@ -35,3 +35,23 @@ def test_scope_excludes_other_gateway_and_blocks_automatic_nat():
     assert "AUTOMATIC_OBJECT_NAT_REQUIRES_RECONCILIATION" in scope.blockers
     view.ordered_layers = (N(), N())
     assert "EFFECTIVE_SINGLE_DROP_LAYER_UNVERIFIED" in evaluate_traffic_scope(config, derived, view, (good, excluded), (), lambda row: True).blockers
+
+
+def test_inline_scope_requires_verified_parent_and_cleanup():
+    from fwmigrate.conversion.checkpoint_source_evidence import _inline_links
+    root = N(uid="root",name="root",firewall=True,applications_and_url_filtering=False)
+    child = N(uid="child",name="child",firewall=True,applications_and_url_filtering=False)
+    parent = N(uid="parent",enabled=True,inline_layer="child")
+    leaf = N(uid="leaf",enabled=True,layer_uid="child",layer="child")
+    a = N(source_rule=parent,issues=(),inline_depth=0,layer_uid="root")
+    b = N(source_rule=leaf,issues=(),inline_depth=1,layer_uid="child",parent_rule_uid="parent",parent_layer_uid="root")
+    config = N(access_layers=[root,child])
+    view = N(ordered_layers=(root,),package=N(access_layers=["root"]),completeness=N(complete=True),
+             applicable_traversal_entries=(a,b),excluded_traversal_entries=(),unresolved_install_on_entries=(),
+             layer_cleanups=(N(layer_uid="root",status="explicit",action="drop"),N(layer_uid="child",status="explicit",action="drop")))
+    assert _inline_links(config,view,[parent,leaf],lambda row:True) == (("parent","child"),)
+    b.parent_rule_uid = "different"
+    assert _inline_links(config,view,[parent,leaf],lambda row:True) is None
+    b.parent_rule_uid = "parent"
+    view.layer_cleanups[1].action = "accept"
+    assert _inline_links(config,view,[parent,leaf],lambda row:True) is None

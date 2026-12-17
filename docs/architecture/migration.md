@@ -100,3 +100,7 @@ The destination planners bind generated address Any operands to a dedicated 0.0.
 ### CP2.2 — bounded inline access layers
 
 The two Check Point target pairs can compile a single network-only ordered root with distinct one-level inline children. Verified traversal ownership, complete collection, explicit Drop cleanup for every layer, no active NAT and no-log Accept/Drop child rules are required. A matching inline parent evaluates child rules within its restricted match domain; a child cleanup terminates that branch and cannot fall through to a later parent rule. A nonmatching parent proceeds normally. Nested/shared inline layers, mixed ordered/inline packages and unresolved applicability stay blocked. Existing atomic selection, IPv4 wildcard and work limits apply. See the R81 guide Ordered Layers and Inline Layers. Device-level behavior remains unverified.
+
+### CP2.3a — explicit transport-service intersections
+
+Layer compilation can also prove disjointness or containment across differently named explicit TCP/UDP service leaves, including source-port restrictions. Proof uses finite protocol/source-port/destination-port rectangles; a contained existing operand is reused. Non-contained partial overlaps, dynamic or complex service definitions and unresolved service groups remain manual. Rectangle work is charged against the existing compiler limit. No generated service or address intersection objects are introduced by this increment.

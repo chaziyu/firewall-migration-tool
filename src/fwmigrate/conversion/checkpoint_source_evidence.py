@@ -71,6 +71,9 @@ def _inline_links(config, view, access_rules, in_domain):
                                                 for entry in view.excluded_traversal_entries):
         return None
     root = roots[0]
+    declared = getattr(view.package, "access_layers", ()) or ()
+    if len(declared) != 1 or not _matches(declared[0], root):
+        return None
     active = [entry for entry in entries if entry.source_rule.enabled is not False]
     if any(entry.issues or entry.inline_depth not in {0, 1} for entry in active):
         return None
@@ -96,7 +99,9 @@ def _inline_links(config, view, access_rules, in_domain):
         children[child.uid] = child
         members = [entry for entry in active if entry.layer_uid == child.uid]
         if not members or any(entry.inline_depth != 1 or entry.parent_rule_uid != row.uid
-                              or entry.parent_layer_uid != root.uid for entry in members):
+                              or entry.parent_layer_uid != root.uid or
+                              getattr(entry.source_rule, "layer_uid", None) != child.uid or
+                              getattr(entry.source_rule, "layer", None) not in {None, child.name} for entry in members):
             return None
     all_layers = (root, *children.values())
     if any(getattr(layer, "firewall", None) is not True or

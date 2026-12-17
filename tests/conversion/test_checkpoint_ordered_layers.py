@@ -106,3 +106,25 @@ def test_inline_parent_cleanup_does_not_fall_through():
     flat = flatten_ordered_layers(scoped, objects, services)
     assert decision("client", "other") == "Accept"
     assert decision("client", "https") == "Drop"
+
+
+def test_explicit_service_domains_can_prove_containment_and_disjointness():
+    scoped, objects, services = scenario()
+    scoped.services = [
+        N(uid="https", name="https", object_type="service-tcp", port="443"),
+        N(uid="web", name="web", object_type="service-tcp", port="80,443"),
+        N(uid="dns", name="dns", object_type="service-udp", port="53"),
+        N(uid="partial", name="partial", object_type="service-tcp", port="443,8443"),
+    ]
+    for row in scoped.services:
+        services.by_name[row.name] = N(key=row.uid,source_name=row.name,blockers=())
+    scoped.access_rules[0].service = ["web"]
+    scoped.access_rules[2].service = ["https"]
+    flat = flatten_ordered_layers(scoped, objects, services)
+    assert any(row.source == ["client"] and row.service == ["https"] and row.action == "Drop" for row in flat)
+    scoped.access_rules[2].service = ["dns"]
+    flat = flatten_ordered_layers(scoped, objects, services)
+    assert not any(row.source == ["client"] and row.service == ["dns"] for row in flat)
+    scoped.access_rules[2].service = ["partial"]
+    with pytest.raises(LayerProofError, match="INTERSECTION"):
+        flatten_ordered_layers(scoped, objects, services)
