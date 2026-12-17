@@ -157,7 +157,7 @@ def _cp_bundle(*, multi_domain=False):
                         "uid": "nat-dnat",
                         "rule-number": 2,
                         "name": "DNAT_Web",
-                        "enabled": True,
+                        "enabled": False,
                         "method": "static",
                         "original-source": [{"name": "Any"}],
                         "original-destination": [{"uid": "h-pub", "name": "Pub_Web"}],
@@ -240,9 +240,7 @@ def test_checkpoint_to_fortigate_end_to_end_conf_generation():
     assert "config firewall policy" in text
     assert "config firewall ippool" in text
     assert 'set type "overload"' in text
-    assert "config firewall vip" in text
-    assert 'set extip "198.51.100.10"' in text
-    assert 'set mappedip "10.0.0.10"' in text
+    assert "config firewall vip" not in text
     assert "config firewall central-snat-map" in text
     assert "Disabled_Rule" not in text
 
@@ -400,3 +398,33 @@ def test_checkpoint_to_fortigate_cli_migrate(tmp_path):
     content = out_file.read_text(encoding="utf-8")
     assert "config firewall address" in content
     assert "config firewall policy" in content
+
+
+def test_active_dnat_blocks_incomplete_nat_and_dependent_policy_export():
+    from fwmigrate.conversion.checkpoint_to_fortigate.plan_dependencies import dispositions
+
+    bundle = _cp_bundle()
+    for response in bundle["responses"]:
+        if response["command"] == "show-nat-rulebase":
+            response["data"]["rulebase"][1]["enabled"] = True
+    analysis = _analyze(bundle)
+    plan = CheckPointToFortiGatePlanner().plan(analysis.config, analysis.derived, CPFGMigrationOptions())
+    states = dispositions(plan)
+    nat_rows = [row for row in plan.items if row.family in {"nat", "vip"}]
+    assert nat_rows and all(states[row.key] == "BLOCK" for row in nat_rows)
+    assert any("DNAT_POLICY_AND_INGRESS_EQUIVALENCE_UNVERIFIED" in row.blockers for row in nat_rows)
+    assert all(states[row.key] == "BLOCK" for row in plan.items if row.family == "policy")
+
+
+def test_unknown_nat_method_blocks_instead_of_assuming_static():
+    from fwmigrate.conversion.checkpoint_to_fortigate.plan_dependencies import dispositions
+
+    bundle = _cp_bundle()
+    for response in bundle["responses"]:
+        if response["command"] == "show-nat-rulebase":
+            response["data"]["rulebase"][0]["method"] = "unknown"
+    analysis = _analyze(bundle)
+    plan = CheckPointToFortiGatePlanner().plan(analysis.config, analysis.derived, CPFGMigrationOptions())
+    states = dispositions(plan)
+    assert any("NAT_METHOD_UNSUPPORTED" in row.blockers for row in plan.items)
+    assert all(states[row.key] == "BLOCK" for row in plan.items if row.family == "policy")

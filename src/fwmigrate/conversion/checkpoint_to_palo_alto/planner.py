@@ -43,6 +43,15 @@ class CheckPointToPaloAltoPlanner:
         policies = plan_policies(scoped, naming, objects, services, parsed.target_vsys)
         nat_items = plan_nat(scoped, naming, objects, parsed.target_vsys)
 
+        # Do not emit traffic whose behavior depends on a partially translated NAT table.
+        # DNAT remains blocked until the pair proves original/translated policy addresses and ingress.
+        active_nat = [row for row in nat_items if row.family in {"nat", "vip"}]
+        if any(row.blockers for row in active_nat):
+            nat_items = [replace(row, blockers=tuple(dict.fromkeys((*row.blockers, "NAT_RULEBASE_EQUIVALENCE_UNVERIFIED"))))
+                         if row.family in {"nat", "vip", "ip_pool"} else row for row in nat_items]
+        nat_keys = tuple(row.key for row in active_nat)
+        policies = [replace(row, dependencies=tuple(dict.fromkeys((*row.dependencies, *nat_keys))))
+                    if row.family == "policy" else row for row in policies]
         rows = [*topology.items, *objects.items, *services.items, *nat_items, *policies]
         findings: list[CPPANFinding] = [
             CPPANFinding(

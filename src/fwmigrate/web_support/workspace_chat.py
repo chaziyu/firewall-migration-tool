@@ -29,7 +29,10 @@ BUDGETS = {"general": 0, "collect": 4000, "migration": 20000, "sanitize": 5000, 
 MODE_GUIDANCE = {
     "general": "Provide general firewall engineering guidance. No device evidence is available.",
     "collect": "Explain collection stages and troubleshooting checks. A collection failure does not establish a device failure. Never request credentials.",
-    "migration": "Explain conversion coverage and target validation. Counts do not prove functional equivalence.",
+    "migration": ("Explain conversion coverage, mapping choices and target validation from the permitted summary. "
+                  "Offer troubleshooting and validation steps, not approved configuration or equivalence claims. "
+                  "Do not infer rule contents from counts, request raw configurations or credentials, "
+                  "or suggest bypassing blocked dependencies. The deterministic planner and engineer approval remain authoritative."),
     "sanitize": "Explain redaction counts and parser validation. Neither proves confidentiality. Never request the original configuration or reversible map.",
     "portable_cli": "Explain guarded secrets, category selection and dependency or compatibility checks. Generation does not establish target compatibility.",
 }
