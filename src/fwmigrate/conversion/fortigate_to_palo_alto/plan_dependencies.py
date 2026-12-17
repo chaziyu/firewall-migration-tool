@@ -93,6 +93,21 @@ def policy_fragment_groups(plan):
     return tuple(tuple(rows) for rows in groups.values() if len(rows) > 1)
 
 
+def central_nat_groups(plan):
+    groups = {}
+    for rule in plan.nat_rules:
+        if rule.source_kind == "central_snat":
+            groups.setdefault((rule.source_vdom or "root", rule.target_vsys), []).append(rule)
+    return groups
+
+
+def central_nat_policy_dependencies(plan):
+    groups = central_nat_groups(plan)
+    return {item_key(rule): tuple(groups[(rule.source_vdom or "root", rule.target_vsys)])
+            for rule in plan.security_rules
+            if (rule.source_vdom or "root", rule.target_vsys) in groups and not rule.disabled}
+
+
 def build_plan_dependency_index(plan: PANMigrationPlan, decisions) -> PANPlanDependencyIndex:
     items = tuple(_items(plan))
     keys = {id(item): item_key(item) for item in items}
@@ -114,6 +129,15 @@ def build_plan_dependency_index(plan: PANMigrationPlan, decisions) -> PANPlanDep
         for first, second in zip(group, group[1:]):
             dependents[item_key(first)].append(item_key(second))
             dependents[item_key(second)].append(item_key(first))
+    # All central rules form an atomic group. Any active security rule in
+    # that scope depends on the complete ordered translation table.
+    for group in central_nat_groups(plan).values():
+        for first, second in zip(group, group[1:]):
+            dependents[item_key(first)].append(item_key(second))
+            dependents[item_key(second)].append(item_key(first))
+    for child, parents in central_nat_policy_dependencies(plan).items():
+        # The atomic group closure propagates through its first member.
+        dependents[item_key(parents[0])].append(child)
     direct_decisions = {keys[id(item)]: [] for item in items}
     items_by_decision = {}
     for item in items:

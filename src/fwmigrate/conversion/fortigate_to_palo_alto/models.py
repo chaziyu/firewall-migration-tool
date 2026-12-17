@@ -160,6 +160,7 @@ class PlannedNATRule(PlannedPANItem):
     service: str | None = None
     to_interface: str | None = None
     translation_interface: str | None = None
+    no_source_translation: bool = False
 
     @property
     def source_translation(self) -> str | None:

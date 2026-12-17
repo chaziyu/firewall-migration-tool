@@ -8,7 +8,9 @@ from dataclasses import asdict, dataclass
 from pathlib import Path
 
 from . import cli_paths
-from ..plan_dependencies import target_identity, policy_fragment_groups, policy_order_predecessors
+from ..plan_dependencies import (target_identity, policy_fragment_groups, policy_order_predecessors,
+                                central_nat_groups, central_nat_policy_dependencies, build_plan_dependency_index,
+                                expand_plan_dependents)
 from fwmigrate.conversion.fortigate_to_palo_alto.models import PANMigrationPlan, PANMigrationStatus
 from fwmigrate.conversion.fortigate_to_palo_alto.target.plan_validation import PANRenderDisposition, item_key
 from fwmigrate.conversion.fortigate_to_palo_alto.validation import MigrationValidationResult, validate_plan
@@ -44,6 +46,15 @@ class PANSetRenderer:
         # Low-level callers can supply dispositions independently of the
         # approval pipeline. Never emit half of a partition in that case.
         groups = policy_fragment_groups(plan)
+        if central_nat_groups(plan):
+            index = build_plan_dependency_index(plan, None)
+            blocked = [key for key, value in dispositions.items() if value == PANRenderDisposition.BLOCK]
+            for group in central_nat_groups(plan).values():
+                blocked.extend(item_key(row) for row in group if _key(row) not in allowed or
+                               dispositions.get(item_key(row)) in {PANRenderDisposition.REUSE, PANRenderDisposition.CONFIGURE})
+            for key in expand_plan_dependents(index, blocked):
+                dispositions[key] = PANRenderDisposition.BLOCK
+                render_blockers.setdefault(key, []).append('CENTRAL_NAT_DEPENDENCY_BLOCKED')
         predecessors = policy_order_predecessors(plan)
         if groups:
             changed = True

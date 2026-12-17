@@ -10,6 +10,7 @@ from .policies import ipv6_match_warnings, snat_precedence_warnings
 from .services import service_target
 from .addresses import address_references, explicit_all_vdoms
 from .vips import vip_policy_consumers, vip_translation, vip_port_translation, vip_service_name
+from .central_snat import explicit_central_mode, plan_central_snat
 
 
 def _service_matches(names, vdom, views):
@@ -201,6 +202,12 @@ def plan_nat(source: Any, derived: Any, options: Any, *, explicit_all=None, sour
     if explicit_all is None:
         explicit_all = explicit_all_vdoms(source)
     central_review = _central_nat_review_scopes(source, source_inventory)
+    if None in central_review:
+        central_review.update((row.vdom or 'root') for row in (*source.policies, *getattr(source, 'central_snat', ()), *source.vips))
+        central_review.discard(None)
+    central_review = {scope for scope in central_review if not (explicit_central_mode(source_inventory, scope) == 'disable'
+                      and not any((row.vdom or 'root') == scope for row in getattr(source, 'central_snat', ())))}
+    central_enabled = {scope for scope in central_review if explicit_central_mode(source_inventory, scope) == 'enable'}
     central_warning = ('Central NAT configuration requires manual verification of source mode and ordered '
                        'translation semantics before policy NAT or VIP conversion')
     external_zones = getattr(options, 'conversion_settings', {}).get('vip_external_zones', {})
@@ -215,9 +222,12 @@ def plan_nat(source: Any, derived: Any, options: Any, *, explicit_all=None, sour
     policies = {(item.vdom or "root", item.policy_id): item for item in getattr(source, "policies", ())}
     zone_names = {(item.vdom or "root", item.name) for item in getattr(source, "zones", ())}
     precedence = snat_precedence_warnings(source, options, derived)
-    result = []
+    result = plan_central_snat(source, options, source_inventory, central_review, explicit_all)
     for item in getattr(derived, "nat", ()):
         vdom = item.vdom or "root"
+        if vdom in central_enabled:
+            # FortiOS ignores policy NAT when central mode is active.
+            continue
         policy = policies.get((vdom, item.policy_id))
         matches = _service_matches(policy.service, vdom, service_views) if policy else None
         egress_is_zone = len(item.egress_interfaces) == 1 and (vdom, item.egress_interfaces[0]) in zone_names

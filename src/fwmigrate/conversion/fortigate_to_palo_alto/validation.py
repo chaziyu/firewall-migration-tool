@@ -6,7 +6,8 @@ from ipaddress import IPv4Address, IPv4Interface, IPv4Network, ip_network
 import re
 
 from .models import MigrationIssue, MigrationSourceRef, PANMigrationPlan, PANMigrationStatus
-from .plan_dependencies import item_key, policy_order_predecessors, policy_fragment_groups, target_identity
+from .plan_dependencies import (item_key, policy_order_predecessors, policy_fragment_groups, target_identity,
+                                central_nat_groups, central_nat_policy_dependencies)
 from .planning.services import PAN_BUILTIN_SERVICES
 from .planning.schedules import WEEKDAYS, valid_time_range
 from .target.name_validation import object_description_issue, zone_name_issue
@@ -290,14 +291,17 @@ def validate_plan(plan: PANMigrationPlan) -> MigrationValidationResult:
                 add("missing_nat_interface", "interface-address NAT requires an explicit mapped interface", item)
             if not item.from_zones or not item.to_zones:
                 add("missing_nat_zone", "NAT rule is missing a required from or to zone", item)
-            if item.source_kind == "source_nat":
+            if item.source_kind in {"source_nat", "central_snat"}:
                 if not item.source_addresses or not item.destination_addresses:
                     add("missing_nat_address", "NAT rule is missing source or destination match", item)
                 if not item.service:
                     add("missing_nat_service", "NAT rule has no explicit service match", item)
                 if item.source_interface_address and not item.to_interface:
                     add("missing_nat_interface", "NAT rule has no mapped target interface", item)
-                if not item.source_translation_type or (
+                if item.source_kind == "central_snat" and item.no_source_translation:
+                    if item.source_translation_type or item.source_interface_address or item.translated_addresses or item.destination_translated_address:
+                        add("invalid_no_nat", "No-translation rule must not contain a translation", item)
+                elif not item.source_translation_type or (
                     not item.source_interface_address and not item.translated_addresses
                 ):
                     add("missing_snat_translation", "SNAT translation is missing", item)
@@ -346,6 +350,8 @@ def validate_plan(plan: PANMigrationPlan) -> MigrationValidationResult:
     # propagates failures through arbitrarily nested groups and rules.
     predecessors = policy_order_predecessors(plan)
     fragment_groups = policy_fragment_groups(plan)
+    central_groups = tuple(central_nat_groups(plan).values())
+    central_dependencies = central_nat_policy_dependencies(plan)
     changed = True
     while changed:
         changed = False
@@ -443,10 +449,20 @@ def validate_plan(plan: PANMigrationPlan) -> MigrationValidationResult:
                         renderable.remove(_key(fragment))
                         changed = True
 
+        for group in central_groups:
+            if any(_key(row) not in renderable for row in group):
+                for row in group:
+                    if _key(row) in renderable:
+                        add("central_nat_group_blocked", "Another active Central SNAT rule is not renderable", row)
+                        renderable.remove(_key(row))
+                        changed = True
+
         for rule in plan.security_rules:
             if _key(rule) not in renderable:
                 continue
             before = _key(rule) in renderable
+            if any(_key(parent) not in renderable for parent in central_dependencies.get(item_key(rule), ())):
+                add("central_nat_dependency_blocked", "Complete ordered Central SNAT table is not renderable", rule)
             for predecessor in predecessors.get(item_key(rule), ()):
                 if _key(predecessor) not in renderable:
                     add("policy_predecessor_not_renderable",
@@ -485,13 +501,13 @@ def validate_plan(plan: PANMigrationPlan) -> MigrationValidationResult:
             before = _key(rule) in renderable
             if rule.translation_interface and plan.interfaces:
                 require_reference(rule, rule.translation_interface, ('interfaces',), code='missing_interface')
-            if rule.source_kind in {"source_nat", "vip"}:
+            if rule.source_kind in {"source_nat", "central_snat", "vip"}:
                 for field, values in (("from_zones", rule.from_zones), ("to_zones", rule.to_zones)):
                     if not values:
                         add("missing_nat_zone", f"NAT rule missing {field}", rule)
                     for value in values:
                         require_reference(rule, value, ("zones",))
-            if rule.source_kind == "source_nat":
+            if rule.source_kind in {"source_nat", "central_snat"}:
                 if not rule.source_addresses or not rule.destination_addresses:
                     add("missing_nat_address", "NAT rule is missing source or destination match", rule)
                 for value in (*rule.source_addresses, *rule.destination_addresses):
@@ -500,7 +516,7 @@ def validate_plan(plan: PANMigrationPlan) -> MigrationValidationResult:
                     add("missing_nat_service", "NAT rule has no explicit service match", rule)
                 else:
                     require_reference(rule, rule.service, ("services", "service_groups"))
-                if rule.source_interface_address and not rule.to_interface:
+                if (rule.source_interface_address or rule.source_kind == "central_snat") and not rule.to_interface:
                     add("missing_nat_interface", "NAT rule has no mapped target interface", rule)
                 elif rule.to_interface and plan.interfaces:
                     require_reference(rule, rule.to_interface, ("interfaces",), code="missing_interface")
@@ -509,9 +525,9 @@ def validate_plan(plan: PANMigrationPlan) -> MigrationValidationResult:
                     require_reference(rule, value, ("addresses", "address_groups"))
                 if rule.service:
                     require_reference(rule, rule.service, ("services", "service_groups"))
-            if rule.source_kind != "source_nat" and rule.source_translation_type and not (rule.source_interface_address or rule.translated_addresses):
+            if rule.source_kind not in {"source_nat", "central_snat"} and rule.source_translation_type and not (rule.source_interface_address or rule.translated_addresses):
                 add("missing_snat_translation", "SNAT translation is missing", rule)
-            if rule.source_kind != "source_nat" and not rule.source_translation_type and not rule.destination_translated_address:
+            if rule.source_kind not in {"source_nat", "central_snat"} and not rule.source_translation_type and not rule.destination_translated_address:
                 add("missing_dnat_translation", "DNAT translated address is missing", rule)
             if before and _key(rule) in errors:
                 renderable.remove(_key(rule))
