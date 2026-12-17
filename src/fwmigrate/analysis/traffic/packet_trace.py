@@ -157,6 +157,7 @@ def trace_fortigate_packet(
     protocol: str = "tcp",
     vdom: str | None = None,
     check_return: bool = True,
+    ingress_interface: str | None = None,
 ) -> dict[str, Any]:
     """Simulate end-to-end packet flow through a FortiGate configuration."""
     s_ip, err = _validate_ipv4(src_ip, "Source")
@@ -181,7 +182,17 @@ def trace_fortigate_packet(
     # Step 1: Ingress & RPF
     ing_res = lookup_fortigate_route(config, s_ip, vdom=vdom)
     ing_winner = ing_res.get("winner")
-    src_iface = str(ing_winner.get("interface", "-")) if ing_winner else "-"
+    reverse_iface = str(ing_winner.get("interface", "-")) if ing_winner else "-"
+    src_iface = str(ingress_interface or "").strip() or reverse_iface
+    aliases = _fg_interface_aliases(config, vdom)
+    if ingress_interface and not any(
+        i.name == src_iface and (not vdom or vdom.lower() == "all" or (i.vdom or "root").lower() == vdom.lower())
+        and (i.type or "").lower() != "zone"
+        for i in config.interfaces
+    ):
+        return {"valid": False, "vendor": "fortigate", "error": "Unknown ingress interface in selected VDOM."}
+    if ingress_interface and reverse_iface != src_iface:
+        warnings.append(f"Selected ingress {src_iface} differs from reverse LPM {reverse_iface}; verify live RPF/SD-WAN routing.")
     if src_iface == "-":
         warnings.append(f"No route back to Source IP {s_ip} — Strict RPF would drop return/ingress packets.")
         steps.append({
@@ -196,7 +207,8 @@ def trace_fortigate_packet(
             "step": "1",
             "stage": "Ingress & RPF Check",
             "outcome": src_iface,
-            "details": f"Source {s_ip} arrives via {src_iface} (matched {ing_winner.get('destination', '-')}, {ing_winner.get('type', '-')}).",
+            "details": (f"Selected ingress {src_iface}; reverse LPM: {reverse_iface}." if ingress_interface else
+                        f"Inferred ingress {src_iface} from reverse LPM for {s_ip} (not observed traffic)."),
             "tone": "info",
         })
 
@@ -211,8 +223,14 @@ def trace_fortigate_packet(
             continue
         if _bare_ip(vip.extip) != d_ip:
             continue
-        if (vip.portforward or "").lower() == "enable" and vip.extport and port_clean and vip.extport != port_clean:
+        # extintf binds policy context; use the selected/inferred ingress and its zones.
+        if (vip.extintf or "any").lower() != "any" and vip.extintf not in aliases.get(src_iface, [src_iface]):
             continue
+        if (vip.portforward or "").lower() == "enable":
+            if proto_clean != (vip.protocol or "tcp").lower():
+                continue
+            if not port_clean or vip.extport != port_clean:
+                continue
         vip_name = vip.name
         if vip.mappedip:
             post_dst_ip = _bare_ip(vip.mappedip[0]) or d_ip
@@ -317,27 +335,26 @@ def trace_fortigate_packet(
         warnings.append(f"Ingress and egress both resolve to '{src_iface}' (hairpin / potential asymmetric path).")
 
     # Step 4: Firewall Policy
-    aliases = _fg_interface_aliases(config, vdom)
     src_candidates = aliases.get(src_iface, [src_iface]) if src_iface != "-" else ["any"]
     dst_candidates = aliases.get(dst_iface, [dst_iface])
-    dst_lookup_addr = vip_name or d_ip
-
-    best_match: dict[str, Any] | None = None
-    best_shadowed: list[dict[str, Any]] = []
-    for s_cand in src_candidates:
-        for d_cand in dst_candidates:
-            res = evaluate_fortigate_policy_lookup(
-                config,
-                vdom=vdom,
-                src_iface=s_cand,
-                dst_iface=d_cand,
-                src_addr=s_ip,
-                dst_addr=dst_lookup_addr,
-                protocol=svc_query,
-            )
-            if res.get("match") is not None and best_match is None:
-                best_match = res["match"]
-                best_shadowed = res.get("shadowed") or []
+    if vip_name and proto_clean not in ("icmp", "any") and post_dst_port:
+        svc_query = f"{proto_clean}/{post_dst_port}"
+    # Carry the selected VIP identity separately from the packet address.
+    # No DNAT means no VIP-only destination can match this packet.
+    res = evaluate_fortigate_policy_lookup(
+        config,
+        vdom=vdom,
+        src_iface=src_candidates[0],
+        dst_iface=dst_candidates[0],
+        src_iface_aliases=tuple(src_candidates[1:]),
+        dst_iface_aliases=tuple(dst_candidates[1:]),
+        src_addr=s_ip,
+        dst_addr=post_dst_ip,
+        protocol=svc_query,
+        trace_vips=(vip_name,) if vip_name else (),
+    )
+    best_match = res.get("match")
+    best_shadowed = res.get("shadowed") or []
 
     if best_match is None:
         same_connected = (
@@ -349,7 +366,7 @@ def trace_fortigate_packet(
             and src_iface == dst_iface
             and ing_winner.get("destination") == eg_winner.get("destination")
         )
-        if same_connected:
+        if same_connected and not vip_name and not ingress_interface:
             steps.append({
                 "step": "4",
                 "stage": "Firewall Policy",
@@ -438,7 +455,11 @@ def trace_fortigate_packet(
         })
 
     ret_summary: str | None = None
-    if check_return:
+    if check_return and ingress_interface and reverse_iface != src_iface:
+        ret_summary = f"Unverified / asymmetric (reverse LPM: {reverse_iface})"
+        steps.append({"step": "6", "stage": "Return Path & Symmetry Check", "outcome": ret_summary,
+                      "details": "Selected ingress differs from configured reverse route; live routing and session state are required.", "tone": "warn"})
+    elif check_return:
         ret_summary, ret_step, ret_warn = _build_return_path_step(
             "fortigate",
             s_ip,

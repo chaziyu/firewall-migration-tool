@@ -151,6 +151,7 @@ class SimulatorsService:
                 dst_port=str(params.get("dst_port") or "443"),
                 protocol=str(params.get("protocol") or "tcp"),
                 vdom=params.get("vdom"),
+                ingress_interface=params.get("ingress_interface"),
                 check_return=check_return_flag,
             )
         elif vendor == "cisco_asa":

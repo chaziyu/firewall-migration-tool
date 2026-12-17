@@ -156,3 +156,45 @@ def test_paloalto_packet_trace_allow_local_in_l2_and_drop():
 
     deny = trace_paloalto_packet(cfg, src_ip="10.10.0.50", dst_ip="8.8.8.8", dst_port="80", protocol="tcp")
     assert deny["verdict"] == "DENY"
+
+
+def test_fortigate_trace_vip_requires_dnat_identity():
+    cfg = extract_fortigate_config(parse_fortigate_config(_FG_TRACE_CONF)).config
+    direct = trace_fortigate_packet(cfg, src_ip="198.51.100.5", dst_ip="172.16.10.50",
+                                    protocol="tcp", dst_port="443")
+    assert direct["verdict"] == "DENY"
+    assert direct["steps"][1]["outcome"] == "No DNAT"
+    public = trace_fortigate_packet(cfg, src_ip="203.0.113.5", dst_ip="198.51.100.5",
+                                    protocol="tcp", dst_port="443", ingress_interface="wan1")
+    assert public["verdict"] == "ALLOW"
+    assert public["policy"].startswith("#20 ")
+    assert "DNAT (VIP_DMZ)" in public["nat"]
+
+
+def test_fortigate_trace_vip_port_translation_and_protocol():
+    source = _FG_TRACE_CONF.replace('set mappedip "172.16.10.50"', '''set mappedip "172.16.10.50"
+        set portforward enable
+        set protocol tcp
+        set extport 8443
+        set mappedport 443''')
+    cfg = extract_fortigate_config(parse_fortigate_config(source)).config
+    result = trace_fortigate_packet(cfg, src_ip="203.0.113.5", dst_ip="198.51.100.5",
+                                    protocol="tcp", dst_port="8443", ingress_interface="wan1")
+    assert result["verdict"] == "ALLOW"
+    assert "172.16.10.50:443" in result["steps"][1]["details"]
+    wrong = trace_fortigate_packet(cfg, src_ip="203.0.113.5", dst_ip="198.51.100.5",
+                                   protocol="udp", dst_port="8443", ingress_interface="wan1")
+    assert wrong["steps"][1]["outcome"] == "No DNAT"
+    assert wrong["verdict"] != "ALLOW"
+
+
+def test_fortigate_trace_explicit_ingress_does_not_claim_symmetric():
+    cfg = extract_fortigate_config(parse_fortigate_config(_FG_TRACE_CONF)).config
+    result = trace_fortigate_packet(cfg, src_ip="203.0.113.5", dst_ip="8.8.8.8",
+                                    protocol="tcp", dst_port="443", ingress_interface="internal")
+    assert result["ingress"] == "internal"
+    assert "asymmetric" in result["return_path"]
+    assert any("reverse LPM" in w for w in result["warnings"])
+    invalid = trace_fortigate_packet(cfg, src_ip="203.0.113.5", dst_ip="8.8.8.8",
+                                     ingress_interface="nonexistent")
+    assert invalid["valid"] is False

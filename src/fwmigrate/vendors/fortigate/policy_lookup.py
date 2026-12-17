@@ -81,12 +81,16 @@ def _fg_addr_matches(
     vips: dict[str, Any] | None,
     vip_groups: dict[str, list[str]] | None,
     visited: set[str] | None = None,
+    trace_vips: tuple[str, ...] | None = None,
 ) -> bool:
     name = (obj_name or "").strip()
     low = name.lower()
     if low in ("all", "any", ""):
         return True
     q_clean = query.strip()
+    # Packet simulation requires actual DNAT identity, unlike object-search lookup.
+    if trace_vips is not None and vips and name in vips:
+        return name in trace_vips
     if q_clean.lower() == low:
         return True
 
@@ -97,7 +101,7 @@ def _fg_addr_matches(
 
     if vip_groups and name in vip_groups:
         for member in vip_groups[name]:
-            if _fg_addr_matches(q_clean, member, addr_by_name, iface_subnets, groups, vips, vip_groups, seen):
+            if _fg_addr_matches(q_clean, member, addr_by_name, iface_subnets, groups, vips, vip_groups, seen, trace_vips):
                 return True
 
     if vips and name in vips:
@@ -112,10 +116,10 @@ def _fg_addr_matches(
         grp = groups[name]
         if (grp.exclude or "").lower() == "enable":
             for ex in grp.exclude_members or []:
-                if _fg_addr_matches(q_clean, ex, addr_by_name, iface_subnets, groups, vips, vip_groups, set(seen)):
+                if _fg_addr_matches(q_clean, ex, addr_by_name, iface_subnets, groups, vips, vip_groups, set(seen), trace_vips):
                     return False
         for member in grp.members or []:
-            if _fg_addr_matches(q_clean, member, addr_by_name, iface_subnets, groups, vips, vip_groups, seen):
+            if _fg_addr_matches(q_clean, member, addr_by_name, iface_subnets, groups, vips, vip_groups, seen, trace_vips):
                 return True
 
     for addr in addr_by_name.get(name, []):
@@ -264,6 +268,9 @@ def evaluate_fortigate_policy_lookup(
     src_addr: str = "",
     dst_addr: str = "",
     protocol: str = "any",
+    trace_vips: tuple[str, ...] | None = None,
+    src_iface_aliases: tuple[str, ...] = (),
+    dst_iface_aliases: tuple[str, ...] = (),
 ) -> dict[str, Any]:
     """Evaluate FortiGate firewall policies top-to-bottom for a 5-tuple query."""
     bundle = _fg_build_lookup_bundle(config, vdom)
@@ -281,6 +288,8 @@ def evaluate_fortigate_policy_lookup(
     src_q = (src_addr or "").strip()
     dst_q = (dst_addr or "").strip()
     proto_q = (protocol or "any").strip()
+    src_ifaces = {src_i_q, *(x.lower() for x in src_iface_aliases)}
+    dst_ifaces = {dst_i_q, *(x.lower() for x in dst_iface_aliases)}
 
     src_candidates = (
         _fg_candidate_names(
@@ -301,7 +310,7 @@ def evaluate_fortigate_policy_lookup(
             bundle["group_graph"],
             bundle["always_candidate_names"],
         )
-        if dst_q and dst_q.lower() not in ("any", "all")
+        if trace_vips is None and dst_q and dst_q.lower() not in ("any", "all")
         else None
     )
 
@@ -313,11 +322,11 @@ def evaluate_fortigate_policy_lookup(
             continue
 
         pol_src_intfs = [x.strip().lower() for x in (pol.srcintf or ["any"])]
-        if src_i_q not in ("", "any") and "any" not in pol_src_intfs and src_i_q not in pol_src_intfs:
+        if src_i_q not in ("", "any") and "any" not in pol_src_intfs and not src_ifaces.intersection(pol_src_intfs):
             continue
 
         pol_dst_intfs = [x.strip().lower() for x in (pol.dstintf or ["any"])]
-        if dst_i_q not in ("", "any") and "any" not in pol_dst_intfs and dst_i_q not in pol_dst_intfs:
+        if dst_i_q not in ("", "any") and "any" not in pol_dst_intfs and not dst_ifaces.intersection(pol_dst_intfs):
             continue
 
         if src_q and src_q.lower() not in ("any", "all"):
@@ -340,6 +349,9 @@ def evaluate_fortigate_policy_lookup(
             if not src_hit:
                 continue
 
+        if trace_vips == () and (pol.match_vip_only or "").lower() == "enable":
+            continue
+
         if dst_q and dst_q.lower() not in ("any", "all"):
             dst_names = pol.dstaddr or pol.dstaddr6 or ["all"]
             if (
@@ -352,7 +364,7 @@ def evaluate_fortigate_policy_lookup(
             ):
                 continue
             dst_hit = any(
-                _fg_addr_matches(dst_q, n, addr_by_name, iface_subnets, groups, vips, vip_groups)
+                _fg_addr_matches(dst_q, n, addr_by_name, iface_subnets, groups, vips, vip_groups, trace_vips=trace_vips)
                 for n in dst_names
             )
             if (pol.dstaddr_negate or "").lower() == "enable":

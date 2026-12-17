@@ -366,6 +366,7 @@ export type RouteLookupResponse = {
 }
 
 export type PacketTraceRequest = {
+  ingress_interface?: string
   src_ip: string
   dst_ip: string
   dst_port?: string
