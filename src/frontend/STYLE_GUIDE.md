@@ -172,3 +172,5 @@ Lazy-mount the AI controller on first open and retain it in memory while its dia
 ### SD-WAN workspace
 
 SD-WAN uses one flat navigation row (Overview, Members, Rules, Performance SLA, References). Show one selected scoped configuration at a time; the Overview displays only configured zone/member links and explicitly separates unresolved or omitted membership. Policy/route consumers belong in a searchable shared DataTable with on-demand evidence retrieval. Do not nest generic list/diagram controls or render consumers as cards. Use one bounded scrolling content area on desktop with natural flow in smaller windows; never infer live health or default membership from omitted fields.
+
+Compare Config intake uses an unboxed compact baseline row, one full-width shared FileUpload, and a short scope note. Replace file reopens intake with a return-to-results option; cancellation retains existing results. After upload, use the existing compact comparison header and place CSV alongside search and filters. Show Impact/Security navigation only when real backend evidence is available.

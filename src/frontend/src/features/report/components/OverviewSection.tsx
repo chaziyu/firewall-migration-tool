@@ -159,7 +159,7 @@ export function OverviewSection({
           />
         </Suspense>
       ) : (supportsDiagnosticTools || supportsJuniperConfigDiff) && data.source_evidence && overviewTab === 'config_diff' ? (
-        <Suspense fallback={<LoadingState label="Loading configuration diff…" />}>
+        <Suspense fallback={<LoadingState label="Loading comparison…" />}>
           <ConfigDiffPanel
             key={data.evidence_id ?? data.source_digest ?? String(data.source_evidence.source_name)}
             vendor={data.vendor ?? ''}

@@ -320,7 +320,11 @@ test('Phase 3 panels render forms and results cleanly for FortiGate and Palo Alt
     sourceEvidence: { vendor: 'palo_alto', source_text: '' },
     currentFilename: 'fw-baseline.xml',
   }))
-  assert.ok(diffHtml.includes('Firewall-Aware Structural Config Diff'))
+  assert.ok(diffHtml.includes('fw-compare-baseline-row'))
+  assert.ok(diffHtml.includes('fw-compare-upload'))
+  assert.ok(diffHtml.includes('Drop comparison configuration here'))
+  assert.ok(!diffHtml.includes('fw-diff-snapshots'))
+  assert.ok(!diffHtml.includes('Firewall-Aware Structural Config Diff'))
   assert.ok(diffHtml.includes('fw-baseline.xml'))
   assert.ok(!diffHtml.includes('Compare Configs'))
   assert.ok(diffHtml.includes('Automatically compares on selection'))
@@ -331,9 +335,10 @@ test('Phase 3 panels render forms and results cleanly for FortiGate and Palo Alt
     sourceEvidence: { vendor: 'juniper_srx', source_text: '' },
     currentFilename: 'fw-baseline.set',
   }))
-  assert.ok(juniperDiffHtml.includes('Typed Junos Configuration Diff'))
+  assert.ok(juniperDiffHtml.includes('fw-compare-baseline-row'))
+  assert.ok(!juniperDiffHtml.includes('Typed Junos Configuration Diff'))
   assert.ok(juniperDiffHtml.includes('.set,.txt,.conf'))
-  assert.ok(juniperDiffHtml.includes('Unmodeled commands are excluded'))
+  assert.ok(juniperDiffHtml.includes('coverage is limited to supported configuration evidence'))
 })
 
 test('SourceReport wires Overview sub-tabs, Policy Lookup tab, and Route Lookup tab for FG/PA', () => {
@@ -361,7 +366,7 @@ test('SourceReport wires Overview sub-tabs, Policy Lookup tab, and Route Lookup 
 
   let tree = render()
   const traceTab = tree.find((n) => n.props?.role === 'tab' && n.props?.children === 'Trace Packet')
-  const diffTab = tree.find((n) => n.props?.role === 'tab' && n.props?.children === 'Config Diff')
+  const diffTab = tree.find((n) => n.props?.role === 'tab' && n.props?.children === 'Compare Config')
   assert.ok(traceTab && diffTab)
 
   traceTab.props.onClick()
@@ -411,9 +416,9 @@ test('SourceReport exposes Juniper Config Diff and configuration-only Route Look
   }
 
   let tree = render()
-  assert.ok(tree.some((node) => node.props?.role === 'tab' && node.props?.children === 'Config Diff'))
+  assert.ok(tree.some((node) => node.props?.role === 'tab' && node.props?.children === 'Compare Config'))
   assert.ok(!tree.some((node) => node.props?.role === 'tab' && node.props?.children === 'Trace Packet'))
-  const diffTab = tree.find((node) => node.props?.role === 'tab' && node.props?.children === 'Config Diff')
+  const diffTab = tree.find((node) => node.props?.role === 'tab' && node.props?.children === 'Compare Config')
   diffTab.props.onClick()
   tree = render()
   assert.ok(tree.some((node) => node.type === 'ConfigDiffPanel'))

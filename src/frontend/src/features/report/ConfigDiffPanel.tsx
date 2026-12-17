@@ -10,6 +10,7 @@ import { FileUpload } from '../source/FileUpload'
 import { runConfigDiff } from '../source/sourceApi'
 import type { ConfigDiffResponse, ConfigDiffRow } from '../source/types'
 import { downloadCsvRows } from './presentation/columns'
+import { VENDOR_DISPLAY_NAMES } from './types'
 import './simulatorsAndDiff.css'
 
 type ChangeRow = ConfigDiffRow & { rowId: string; domain: string }
@@ -23,6 +24,7 @@ export function ConfigDiffPanel({ vendor, sourceEvidence, currentFilename }: {
   currentFilename: string
 }) {
   const acceptExt = vendor === 'fortigate' || vendor === 'cisco_asa' ? '.conf,.cfg,.txt' : vendor === 'juniper_srx' ? '.set,.txt,.conf' : '.xml'
+  const vendorLabel = VENDOR_DISPLAY_NAMES[vendor] || vendor || 'Current vendor'
   const [compareFile, setCompareFile] = useState<File | null>(null)
   const [filter, setFilter] = useState('all')
   const [category, setCategory] = useState('')
@@ -92,19 +94,22 @@ export function ConfigDiffPanel({ vendor, sourceEvidence, currentFilename }: {
   return (
     <section className={'fw-compare-panel' + (result && !editing ? ' fw-compare-complete' : '')} aria-label="Compare Config">
       {!result || editing ? <>
-        <p className="fw-compare-note">Compare two snapshots of the same vendor. Only supported configuration evidence is compared; runtime state and original credentials are excluded.</p>
-        <div className="fw-diff-snapshots">
-          <section className="fw-diff-baseline" aria-label="Baseline configuration">
-            <span className="fw-diff-snapshot-label">Baseline</span>
+        <div className="fw-compare-baseline-row" aria-label="Baseline configuration">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9zm0 0v6h6M8 15l2 2 4-4"/></svg>
+          <div className="fw-compare-baseline-text">
+            <span className="fw-compare-note">Baseline configuration</span>
             <strong className="fw-compare-filename" title={currentFilename}>{currentFilename}</strong>
-            <span className="fw-compare-note">Loaded configuration</span>
-          </section>
-          <section className="fw-diff-comparison" aria-label="Comparison configuration">
-            <span className="fw-diff-snapshot-label">Comparison</span>
-            <FileUpload file={compareFile} disabled={loading} accept={acceptExt} title="Drop comparison config here" helpText="Automatically compares on selection" onChange={file => void compare(file)} />
-          </section>
+          </div>
+          <span className="fw-compare-note">{vendorLabel}</span>
+          {editing && <Button type="button" variant="secondary" size="compact" onClick={() => setEditing(false)}>Return to results</Button>}
         </div>
-        {editing && <Button type="button" variant="secondary" size="compact" onClick={() => setEditing(false)}>Return to results</Button>}
+        <div className="fw-compare-upload" aria-label="Comparison configuration">
+          <FileUpload file={editing ? null : compareFile} disabled={loading} accept={acceptExt}
+            title="Drop comparison configuration here"
+            helpText={acceptExt.split(',').join(', ') + ' · Automatically compares on selection'}
+            onChange={file => void compare(file)} />
+        </div>
+        <p className="fw-compare-note">Compare snapshots from the same vendor. Changes are relative to the loaded baseline; coverage is limited to supported configuration evidence, not runtime state.</p>
         {loading && <LoadingState label="Comparing configurations…" />}
         {error && <><ErrorBanner message={error} />{compareFile && <Button type="button" variant="secondary" size="compact" onClick={() => void compare(compareFile)}>Retry comparison</Button>}</>}
       </> : <>
@@ -114,7 +119,7 @@ export function ConfigDiffPanel({ vendor, sourceEvidence, currentFilename }: {
             <span aria-hidden="true">→</span>
             <span className="fw-compare-note">Comparison</span><strong className="fw-compare-filename" title={result.after_name}>{result.after_name}</strong>
           </div>
-          <Button type="button" variant="secondary" size="compact" onClick={() => setEditing(true)}>Replace</Button>
+          <Button type="button" variant="secondary" size="compact" onClick={() => setEditing(true)}>Replace file</Button>
         </div>
         <div className="fw-compare-toolbar">
           <div className="fw-compare-counts" aria-label="Change totals">
@@ -122,15 +127,15 @@ export function ConfigDiffPanel({ vendor, sourceEvidence, currentFilename }: {
               <span key={type} className={'fw-compare-' + type}>{(result.summary[type] ?? 0).toLocaleString()} {label(type)}</span>)}
           </div>
           <ToolbarDisclosure label={result.truncated ? 'Coverage · Results truncated' : 'Comparison coverage'}>
+            <p className="fw-compare-note">Added and removed records are relative to the baseline configuration.</p>
             <p className="fw-compare-note">{result.warning || 'Only supported typed fields were compared. No changes does not prove full configuration equivalence.'}</p>
             {!!result.coverage?.length && <p className="fw-compare-note">Compared categories: {result.coverage.join(', ')}</p>}
             {result.truncated && <p className="fw-compare-note">CSV exports the available filtered rows only.</p>}
           </ToolbarDisclosure>
-          <Button type="button" variant="secondary" size="compact" disabled={!filtered.length} onClick={exportRows}>Export CSV</Button>
         </div>
         {result.truncated && <p className="fw-compare-note" role="status">Partial result: {rows.length.toLocaleString()} of {result.summary.total.toLocaleString()} changes available.</p>}
         {!result.has_diff ? <p className="fw-compare-note" role="status">No differences detected in the compared evidence. This is not proof of complete configuration equivalence.</p> : <>
-          <FilterToolbar query={query} onQueryChange={setQuery} placeholder="Search changes…" filters={<>
+          <FilterToolbar query={query} onQueryChange={value => { setQuery(value); setSelected(null) }} placeholder="Search changes…" filters={<>
             <select aria-label="Category" value={category} onChange={e => { setCategory(e.target.value); setSelected(null) }}>
               <option value="">All categories</option>{result.domains.map(domain => <option key={domain.name}>{domain.name}</option>)}
             </select>
@@ -140,7 +145,7 @@ export function ConfigDiffPanel({ vendor, sourceEvidence, currentFilename }: {
             {scopes.length > 0 && <select aria-label="Scope" value={scope} onChange={e => { setScope(e.target.value); setSelected(null) }}>
               <option value="">All scopes</option>{scopes.map(value => <option key={value}>{value}</option>)}
             </select>}
-          </>} />
+          </>} actions={<Button type="button" variant="secondary" size="compact" disabled={!filtered.length} onClick={exportRows}>Export CSV</Button>} />
           <div className="fw-compare-table">
             <DataTable rows={filtered} columns={columns} rowKey={row => row.rowId} resizable
               resetKey={[filter, category, scope, deferredQuery].join(':')} ariaLabel="Configuration changes"
