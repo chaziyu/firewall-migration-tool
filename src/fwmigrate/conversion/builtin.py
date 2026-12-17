@@ -168,7 +168,7 @@ _BUILTIN_WORKFLOWS = (
         display_name="Palo Alto PAN-OS to Check Point", api_prefix="/api/migration/palo_alto_to_checkpoint",
         supported_formats=("json",), supported_target_versions=("Management API 1.8.1",),
         export_available=True, destination_aware_available=True, deployment_available=False,
-        mapping_workflow="Review one PAN-OS VSYS and a separate fresh policy package; existing mode supports object comparison only. Single fixed-host Hide NAT requires a new package and explicit gateway.",
+        mapping_workflow="Review one PAN-OS VSYS and a separate fresh policy package; existing mode supports object comparison only. Ordered fixed-host Hide NAT requires a new package and explicit gateway.",
         destination_comparison="Optional scoped native Management snapshots support exact address/group UID reuse. Existing policy insertion and Gaia stay blocked.",
         execution_mode="Offline API request specification, response UID bindings and fresh-package commands; no live execution.",
         activation_steps=("Review exact operations and dependencies", "Approve and download offline files", "Validate and apply manually", "Publish and install policy explicitly outside this tool"),
@@ -223,7 +223,7 @@ _BUILTIN_WORKFLOWS = (
     ),
     MigrationWorkflowRegistration(
         pair_id="palo_alto_to_juniper_srx",
-        mapping_workflow="Choose one standalone PAN-OS VSYS and review Junos interface/zone placement and bounded interface source NAT.",
+        mapping_workflow="Choose one standalone PAN-OS VSYS and review Junos interface/zone placement and bounded interface and confirmed routed-host source NAT.",
         destination_comparison="Optional Junos 25.2R1 root standalone snapshots support family-complete exact reuse checks; source NAT requires empty NAT/policy context and unambiguous routing.",
         execution_mode="Offline Junos set export only; live execution unavailable.",
         activation_steps=("Review and approve the export", "Load and run commit check manually", "Commit explicitly on the device"),
