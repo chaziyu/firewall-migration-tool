@@ -47,8 +47,7 @@
 .fw-chat-panel::backdrop {
   background: rgb(0 0 0 / .38);
 }
-.fw-chat-header, .fw-chat-provider-bar, .fw-chat-compose-actions,
-.fw-chat-key-row, .fw-chat-settings-actions {
+.fw-chat-header, .fw-chat-key-row, .fw-chat-settings-actions {
   display: flex;
   align-items: center;
   gap: var(--space-2);
@@ -56,23 +55,18 @@
 }
 .fw-chat-header {
   justify-content: space-between;
-  padding: var(--space-3) var(--space-4);
+  padding: var(--space-2) var(--space-3);
   border-bottom: 1px solid var(--line);
   flex: 0 0 auto;
 }
 .fw-chat-heading { min-width: 0; flex: 1 1 200px; }
-.fw-chat-header-title { margin: 0; font-size: 18px; font-weight: 700; color: var(--text-heading); }
+.fw-chat-header-title { margin: 0; font-size: 16px; font-weight: 700; color: var(--text-heading); }
 .fw-chat-header-sub { font-size: var(--font-size-small); color: var(--text-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .fw-chat-controls { display: flex; gap: var(--space-2); align-items: center; }
-.fw-chat-provider-bar {
-  flex: 0 0 auto;
-  padding: var(--space-2) var(--space-4);
-  border-bottom: 1px solid var(--line);
-  font-size: var(--font-size-body);
-}
-.fw-chat-provider-bar select { flex: 0 1 240px; max-width: 100%; }
-.fw-chat-status { font-size: var(--font-size-small); color: var(--text-muted); }
-.fw-chat-status.is-configured { color: var(--success); font-weight: 600; }
+.fw-chat-provider-select { flex: 0 1 auto; max-width: 210px; }
+.fw-chat-controls { flex-wrap: wrap; }
+.fw-chat-progress, .fw-chat-timing { color: var(--text-muted); font-size: var(--font-size-small); }
+.fw-chat-timing { align-self: flex-end; }
 .fw-chat-key-drawer {
   flex: 0 1 auto;
   min-height: 0;
@@ -103,7 +97,7 @@
   background: var(--surface-muted);
   border-inline-start: 3px solid var(--warning);
 }
-.fw-chat-privacy-notice { border-bottom: 1px solid var(--line); }
+.fw-chat-privacy-notice { border-bottom: 1px solid var(--line); padding: var(--space-1) var(--space-3); }
 .fw-chat-messages {
   flex: 1 1 0;
   min-height: 0;
@@ -157,7 +151,6 @@
 .fw-chat-msg-assistant {
   align-self: stretch;
   color: var(--text-main);
-  border-bottom: 1px solid var(--line-divider);
 }
 .fw-chat-msg-error { border-inline-start: 3px solid var(--danger); }
 .fw-chat-msg-assistant p { margin: 0 0 var(--space-2); }
@@ -170,12 +163,12 @@
 .fw-chat-input-bar {
   flex: 0 0 auto;
   display: flex;
-  flex-direction: column;
+  flex-direction: row;
+  align-items: flex-end;
   gap: var(--space-2);
-  padding: var(--space-3) var(--space-4);
+  padding: var(--space-2) var(--space-3);
   border-top: 1px solid var(--line);
 }
-.fw-chat-compose-actions { justify-content: space-between; }
 .fw-chat-input {
   flex: 1 1 auto;
   min-width: 0;
@@ -187,7 +180,8 @@
   font: inherit;
   font-size: var(--font-size-body);
 }
-.fw-chat-input-bar textarea { width: 100%; box-sizing: border-box; resize: vertical; min-height: 52px; max-height: 100px; }
+.fw-chat-input-bar textarea { width: 100%; box-sizing: border-box; resize: none; min-height: 34px; max-height: 96px; line-height: 20px; }
+.fw-chat-send { display: inline-flex; align-items: center; justify-content: center; flex: 0 0 34px; width: 34px; height: 34px; padding: 0; }
 .fw-chat-btn-primary, .fw-chat-btn-secondary, .fw-chat-icon-btn, .fw-chat-file-button {
   box-sizing: border-box;
   min-height: var(--control-height-compact);
@@ -232,6 +226,12 @@
     height: calc(100dvh / var(--app-zoom, 1) - 16px);
     max-height: none;
   }
-  .fw-chat-header, .fw-chat-provider-bar, .fw-chat-messages, .fw-chat-input-bar { padding: var(--space-2); }
+  .fw-chat-header, .fw-chat-messages, .fw-chat-input-bar { padding: var(--space-2); }
   .fw-chat-key-hint { overflow-wrap: anywhere; }
 }
+
+.fw-chat-msg-assistant :is(h3, h4, h5) { color: var(--text-heading); margin: var(--space-3) 0 var(--space-2); line-height: 1.35; }
+.fw-chat-msg-assistant h3 { font-size: 16px; }
+.fw-chat-msg-assistant :is(h4, h5) { font-size: 14px; }
+.fw-chat-msg-assistant hr { border: 0; border-top: 1px solid var(--line); margin-block: var(--space-3); }
+.fw-chat-msg-assistant li > :is(ul, ol) { margin-block: var(--space-1); }

@@ -72,6 +72,8 @@ export function ConfigChatWidget({
   const [messages, setMessages] = useState<ChatMessage[]>([])
   const [question, setQuestion] = useState('')
   const [sending, setSending] = useState(false)
+  const [elapsed, setElapsed] = useState(0)
+  const [timing, setTiming] = useState<{ context_ms: number; inference_ms: number; total_ms: number; context_chars: number; context_cache_hit: boolean } | null>(null)
   const [vendorMismatch, setVendorMismatch] = useState<string | null>(null)
   const [keyStatus, setKeyStatus] = useState<KeyStatus>({ configured: false, source: null, masked: null })
   const [settingsOpen, setSettingsOpen] = useState(false)
@@ -88,7 +90,7 @@ export function ConfigChatWidget({
   const [settingsLoadAttempt, setSettingsLoadAttempt] = useState(0)
   const [settingsMessage, setSettingsMessage] = useState('')
   const settingsInFlight = useRef(false)
-  const sourceIdentity = preview.source_digest ?? preview.source_evidence?.source_text ?? ''
+  const sourceIdentity = (preview.source_digest ?? preview.source_evidence?.source_text ?? '') + ':' + (preview.evidence_id ?? '')
   const activeSource = useRef({ vendor, filename, sourceIdentity })
   const providerLabel = provider === 'ctc' ? 'CTC Internal AI' : 'Google Gemini'
 
@@ -162,8 +164,24 @@ export function ConfigChatWidget({
   useEffect(() => {
     activeSource.current = { vendor, filename, sourceIdentity }
     setMessages([])
+    setTiming(null)
     setVendorMismatch(null)
   }, [vendor, filename, sourceIdentity])
+
+  useEffect(() => {
+    if (!sending) return
+    const start = performance.now()
+    setElapsed(0)
+    const timer = setInterval(() => setElapsed(Math.floor((performance.now() - start) / 1000)), 1000)
+    return () => clearInterval(timer)
+  }, [sending])
+
+  useEffect(() => {
+    const input = inputRef.current
+    if (!input) return
+    input.style.height = 'auto'
+    input.style.height = Math.min(input.scrollHeight + 2, 96) + 'px'
+  }, [question, isOpen, readyToChat])
 
   async function saveApiKey(value: string | undefined, nextProvider: Provider = provider) {
     if (!settingsReady || settingsInFlight.current || sending) return
@@ -184,6 +202,7 @@ export function ConfigChatWidget({
       applySettings(data)
       setKeyInput('')
       setMessages([])
+    setTiming(null)
       setVendorMismatch(null)
       setSettingsMessage(value === '' ? 'Saved credential removed.' : 'Settings saved.')
       setSettingsOpen(false)
@@ -203,6 +222,7 @@ export function ConfigChatWidget({
       setProvider('ctc')
       setSettingsOpen(false)
       setMessages([])
+    setTiming(null)
       setVendorMismatch(null)
       setKeyStatus({ configured: false, source: null, masked: null })
       return
@@ -249,6 +269,7 @@ export function ConfigChatWidget({
       applySettings(data)
       setKeyInput('')
       setMessages([])
+    setTiming(null)
       setVendorMismatch(null)
       setSettingsOpen(false)
       setSettingsMessage('Provider imported and saved on this device. Test connection before sending data.')
@@ -276,6 +297,7 @@ export function ConfigChatWidget({
       applySettings(data)
       setKeyInput('')
       setMessages([])
+    setTiming(null)
       setVendorMismatch(null)
       setSettingsOpen(false)
       setSettingsMessage('Imported provider and credential removed.')
@@ -316,6 +338,7 @@ export function ConfigChatWidget({
       const res = await chatFetch('/api/chat', { method: 'DELETE' })
       if (!res.ok) throw new Error()
       setMessages([])
+    setTiming(null)
       setQuestion('')
       setVendorMismatch(null)
       setSettingsMessage('')
@@ -335,22 +358,35 @@ export function ConfigChatWidget({
       return
     }
     setQuestion('')
+    setTiming(null)
+    setElapsed(0)
     setSending(true)
     setMessages((prev) => [...prev, { role: 'user', content: trimmed }])
 
     try {
-      const res = await chatFetch('/api/chat', {
+      const base = {
+        question: trimmed,
+        provider,
+        vendor: preview.vendor || vendor || 'firewall',
+        filename: filename || preview.source_evidence?.source_name || 'config',
+      }
+      const post = (context: Record<string, unknown>) => chatFetch('/api/chat', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          question: trimmed,
-          provider,
-          vendor: vendor || preview.vendor || 'firewall',
-          filename: filename || preview.source_evidence?.source_name || 'config',
-          source_text: preview.source_evidence?.source_text,
-          preview,
-        }),
+        body: JSON.stringify({ ...base, ...context }),
       })
+      // Normal path uses the session-authorized source identity. Only restore
+      // evidence once if that cache expires before inference begins.
+      let res = await post(preview.source_digest ? {
+        source_digest: preview.source_digest,
+        evidence_id: preview.evidence_id ?? undefined,
+        source_name: preview.source_evidence?.source_name ?? undefined,
+      } : preview.source_evidence ? { source: preview.source_evidence } : { preview })
+      if (res.status === 410 && preview.source_evidence) {
+        const failure = await res.json() as { code?: string }
+        if (failure.code === 'chat_source_expired') res = await post({ source: preview.source_evidence })
+        else throw new Error('Source evidence expired. Reload the configuration.')
+      }
       const data = (await res.json()) as {
         ok?: boolean
         reply?: string
@@ -358,10 +394,12 @@ export function ConfigChatWidget({
         history?: ChatMessage[]
         vendor_mismatch?: string | null
         key_status?: KeyStatus
+        timing?: NonNullable<typeof timing>
       }
       if (activeSource.current.vendor !== vendor || activeSource.current.filename !== filename || activeSource.current.sourceIdentity !== sourceIdentity) return
       // Never silently switch to a different provider after an expired session.
       if (res.ok) applySettings(data)
+      if (data.timing) setTiming(data.timing)
       if (res.status === 409) {
         setSettingsMessage(data.error || 'AI session expired. Reload provider settings before retrying.')
         setSettingsReady(false)
@@ -449,26 +487,24 @@ export function ConfigChatWidget({
               <div className="fw-chat-header-sub" title={filename}>{vendor || 'firewall'} · {filename || 'Loaded config'}</div>
             </div>
             <div className="fw-chat-controls">
-              <button type="button" id="fw-chat-clear" className="fw-chat-btn-secondary" disabled={busy || !readyToChat}
-                onClick={() => void clearConversation()}>New chat</button>
-              <button type="button" id="fw-chat-key-toggle" className="fw-chat-btn-secondary" disabled={busy || !readyToChat}
-                aria-expanded={settingsOpen && readyToChat} aria-controls="fw-chat-key-drawer"
-                onClick={() => { setSettingsMessage(''); setSettingsOpen((current) => !current) }}>Settings</button>
+              <select id="fw-chat-provider" className="fw-chat-input fw-chat-provider-select" aria-label="AI provider" value={provider}
+                disabled={busy || !settingsReady} onChange={(e) => selectProvider(e.target.value as Provider)}>
+                <option value="gemini">Google Gemini</option>
+                <option value="ctc" disabled={!ctcAvailable && !ctcImportAllowed}>CTC Internal AI{ctcAvailable ? '' : ctcImportAllowed ? ' (Setup required)' : ' (Unavailable)'}</option>
+              </select>
+              <button type="button" id="fw-chat-clear" className="fw-chat-icon-btn" aria-label="New chat" title="New chat"
+                disabled={busy || !readyToChat} onClick={() => void clearConversation()}>
+                <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
+              </button>
+              <button type="button" id="fw-chat-key-toggle" className="fw-chat-icon-btn" aria-label="Provider settings" title="Provider settings"
+                disabled={busy || !readyToChat} aria-expanded={settingsOpen && readyToChat} aria-controls="fw-chat-key-drawer"
+                onClick={() => { setSettingsMessage(''); setSettingsOpen((current) => !current) }}>
+                <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"/><circle cx="8" cy="6" r="2" fill="var(--surface)"/><circle cx="15" cy="12" r="2" fill="var(--surface)"/><circle cx="10" cy="18" r="2" fill="var(--surface)"/></svg>
+              </button>
               <button type="button" id="fw-chat-close" className="fw-chat-icon-btn" aria-label="Close chat assistant"
                 title="Close (Esc)" onClick={() => setIsOpen(false)}>✕</button>
             </div>
           </header>
-          <div className="fw-chat-provider-bar">
-            <label htmlFor="fw-chat-provider">AI provider</label>
-            <select id="fw-chat-provider" className="fw-chat-input" value={provider}
-              disabled={busy || !settingsReady} onChange={(e) => selectProvider(e.target.value as Provider)}>
-              <option value="gemini">Google Gemini</option>
-              <option value="ctc" disabled={!ctcAvailable && !ctcImportAllowed}>CTC Internal AI{ctcAvailable ? '' : ctcImportAllowed ? ' (Setup required)' : ' (Unavailable)'}</option>
-            </select>
-            <span className={readyToChat ? 'fw-chat-status is-configured' : 'fw-chat-status'}>
-              {!settingsReady ? (settingsMessage ? 'Settings unavailable' : 'Loading…') : readyToChat ? 'Configured' : 'Setup required'}
-            </span>
-          </div>
           {settingsOpen && readyToChat && (
             <div id="fw-chat-key-drawer" className="fw-chat-key-drawer">
               <div className="fw-chat-key-row"><strong>{providerLabel}</strong><span className="fw-chat-key-hint">{keyStatus.remembered ? 'Saved on this device' : 'Current session only'}</span></div>
@@ -491,8 +527,8 @@ export function ConfigChatWidget({
           {vendorMismatch && <div className="fw-chat-mismatch">{vendorMismatch}</div>}
           <div className="fw-chat-privacy-notice" role={provider === 'ctc' && ctcInsecureHttp ? 'alert' : 'note'}>
             {provider === 'ctc' && ctcInsecureHttp
-              ? 'CTC HTTP test mode: token and configuration summary are unencrypted in transit. Use only approved non-sensitive test data.'
-              : <>Configuration summaries are sent to {providerLabel}. Review data-sharing policy before sending.</>}
+              ? 'HTTP test mode · Token and config summary unencrypted. Use approved non-sensitive test data.'
+              : <>Config summaries sent to {providerLabel} · Review data-sharing policy.</>}
           </div>
           <div className="fw-chat-messages" aria-label="Conversation">
             {!settingsReady ? (
@@ -531,12 +567,13 @@ export function ConfigChatWidget({
                 </div>
               ))
             )}
-            {sending && <div className="fw-chat-msg fw-chat-msg-assistant" role="status">Thinking…</div>}
+            {sending && <div className="fw-chat-progress" role="status">Processing request… {elapsed}s</div>}
+            {timing && !sending && <div className="fw-chat-timing" title={`Context: ${timing.context_ms} ms · Provider: ${timing.inference_ms} ms · ${timing.context_chars.toLocaleString()} characters · Context cache: ${timing.context_cache_hit ? "hit" : "miss"}`}>Completed in {(timing.total_ms / 1000).toFixed(1)}s</div>}
             <div ref={messagesEndRef} />
           </div>
           {readyToChat && <form className="fw-chat-input-bar" onSubmit={(e) => { e.preventDefault(); void sendQuestion(question) }}>
             <textarea ref={inputRef} className="fw-chat-input" placeholder="Ask about this configuration..." aria-label="Question"
-              rows={2} autoComplete="off" disabled={busy} value={question}
+              rows={1} title="Enter to send · Shift+Enter for new line" autoComplete="off" disabled={busy} value={question}
               onChange={(e) => setQuestion(e.target.value)}
               onKeyDown={(e) => {
                 if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing && e.nativeEvent.keyCode !== 229) {
@@ -544,10 +581,9 @@ export function ConfigChatWidget({
                   void sendQuestion(question)
                 }
               }} />
-            <div className="fw-chat-compose-actions">
-              <span className="fw-chat-key-hint">Enter to send · Shift+Enter for new line</span>
-              <button type="submit" className="fw-chat-btn-primary" disabled={busy || !question.trim()}>Send</button>
-            </div>
+            <button type="submit" className="fw-chat-btn-primary fw-chat-send" aria-label="Send question" title="Send (Enter)" disabled={busy || !question.trim()}>
+              <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M12 19V5m-6 6 6-6 6 6"/></svg>
+            </button>
           </form>}
         </dialog>
       )}
