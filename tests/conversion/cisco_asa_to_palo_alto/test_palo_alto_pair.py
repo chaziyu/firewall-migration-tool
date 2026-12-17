@@ -379,3 +379,16 @@ access-group GLOBAL_ACL global
         i for i in res.plan.items if i.family == "security_rule" and any("GLOBAL_ACL@outside:" in r for r in i.source_references)
     )
     assert global_outside_allow.validation_status is ValidationStatus.VERIFIED
+
+
+def test_crypto_acl_rejects_deny_and_protocol_specific_selectors():
+    from types import SimpleNamespace
+    from fwmigrate.conversion.cisco_asa_to_palo_alto.planning.vpn import _crypto_acl_blocker
+
+    permit = SimpleNamespace(action="permit", protocol="ip")
+    inactive = SimpleNamespace(action="deny", protocol="ip", inactive=True)
+    assert _crypto_acl_blocker([permit, inactive]) is None
+    assert _crypto_acl_blocker([inactive])
+    assert _crypto_acl_blocker([SimpleNamespace(action="deny", protocol="ip"), permit])
+    assert _crypto_acl_blocker([SimpleNamespace(action="permit", protocol="tcp")])
+    assert _crypto_acl_blocker([SimpleNamespace(action="permit", protocol="ip", time_range="BusinessHours")])
