@@ -9,7 +9,7 @@ import type { SourceEvidence } from '../../storage/workspaceTypes'
 import { ObjectAnalysisDetails } from './objects/analysis/ObjectAnalysisDetails'
 import { ObjectReferences } from './objects/ObjectReferences'
 import { IdentityReferences } from './identity/IdentityReferences'
-import { PolicyRelationships } from './relationships/PolicyRelationships'
+import { RelationshipInspector } from './relationships/RelationshipInspector'
 import { supportsPolicyRelationships } from './relationships/policyModel'
 
 function ReportValue({ value, fieldKey = '' }: { value: unknown; fieldKey?: string }) {
@@ -95,7 +95,7 @@ export function ReportDetails({ sourceEvidence, row, subsection = '', vendor = '
     <div className="finding-inspector-content" tabIndex={0}>
       {target && <button type="button" className="finding-object-link" onClick={onNavigate}>View {target.label.toLowerCase()} object →</button>}
       {!finding && (vendor === 'fortigate' || vendor === 'palo_alto') && supportsPolicyRelationships(vendor, subsection) &&
-        <PolicyRelationships key={String(row.object_id ?? row.topology_id ?? row.policy_id ?? row.name ?? row.group_name ?? '') + ':' + String(row.scope ?? row.vdom ?? '') + ':' + subsection}
+        <RelationshipInspector key={String(row.object_id ?? row.topology_id ?? row.policy_id ?? row.name ?? row.group_name ?? '') + ':' + String(row.scope ?? row.vdom ?? '') + ':' + subsection}
           vendor={vendor} section={subsection} row={row} sourceEvidence={sourceEvidence} navigate={onNavigateObject} />}
       {!finding && subsection === 'address_groups' && <AddressGroupExplorer row={row} onNavigateObject={onNavigateObject} />}
       {!finding && subsection === 'addresses' && typeof row.object_id === 'string' && sourceEvidence && onNavigateObject &&
