@@ -18,6 +18,11 @@ test('renderMarkdownBlocks formats markdown cleanly and escapes text without dan
   assert.ok(html.includes('<code>port1</code>'))
   assert.ok(html.includes('<ul><li>rule <code>allow-web</code></li></ul>'))
   assert.ok(html.includes('<pre><code>set status enable</code></pre>'))
+  const structured = renderToStaticMarkup(createElement('div', null, renderMarkdownBlocks('\\\\### Findings\n- Parent\n  - Child\n---\n<script>unsafe</script>')))
+  assert.ok(structured.includes('<h4>Findings</h4>'))
+  assert.ok(structured.includes('<ul><li>Parent<ul><li>Child</li></ul></li></ul>'))
+  assert.ok(structured.includes('<hr/>'))
+  assert.ok(structured.includes('&lt;script&gt;unsafe&lt;/script&gt;'))
 
   const fabHtml = renderToStaticMarkup(createElement(ConfigChatWidget, {
     vendor: 'FortiGate',
@@ -39,7 +44,7 @@ test('ConfigChatWidget toggles panel, saves session key, and sends chat prompt',
     return nodes(modExports.ConfigChatWidget({
       vendor: 'FortiGate',
       filename: 'edge.conf',
-      preview: { vendor: 'fortigate', source_evidence: { source_name: 'edge.conf', source_text: 'config system global\nend' } },
+      preview: { vendor: 'fortigate', source_digest: 'synthetic-digest', evidence_id: 'synthetic-evidence', source_evidence: { source_name: 'edge.conf', source_text: 'config system global\nend' } },
     }))
   }
 
@@ -91,6 +96,11 @@ test('ConfigChatWidget toggles panel, saves session key, and sends chat prompt',
     await chip.props.onClick()
     tree = render()
     assert.ok(calls.some((c) => c.url === '/api/chat' && c.method === 'POST'))
+    const ask = JSON.parse(calls.find(c => c.url === '/api/chat' && c.method === 'POST').body)
+    assert.equal(ask.vendor, 'fortigate')
+    assert.equal(ask.source_digest, 'synthetic-digest')
+    assert.equal(ask.evidence_id, 'synthetic-evidence')
+    assert.ok(!('preview' in ask) && !('source_text' in ask) && !('source' in ask))
   } finally {
     globalThis.fetch = origFetch
   }

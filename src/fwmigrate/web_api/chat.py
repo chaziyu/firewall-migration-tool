@@ -327,8 +327,9 @@ def register_chat_routes(app) -> None:
                 else:
                     service = SourcePreviewService(build_app_dependencies(use_cache=True))
                     report = service.build_preview(entry, defer_details=True)
-                    sections = report.get("sections", {})
-                    deferred = report.get("deferred_sections", {})
+                    sections = report.get("sections") or {}
+                    deferred = report.get("deferred_sections") or {}
+                    report["sections"], report["deferred_sections"] = sections, deferred
                     loaded = 0
                     for key in chat_service.context_sections(question):
                         if loaded >= 4:

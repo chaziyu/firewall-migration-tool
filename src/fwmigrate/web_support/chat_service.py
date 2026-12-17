@@ -195,13 +195,16 @@ _CONTEXT_GROUPS = (
      ("vpn_tunnels", "vpn_phase2", "ipsec_tunnels", "ike_gateways", "ssl_vpn_settings", "globalprotect_portals",
       "globalprotect_gateways", "interfaces", "routes", "policies", "security_rules")),
     (r"\b(policy|policies|rule[s]?|security|inspection|allow|deny|nat|snat|dnat|vip[s]?)\b",
-     ("policies", "security_rules", "nat", "nat_rules", "central_snat", "vips", "ip_pools", "addresses",
-      "address_groups", "services", "profile_groups", "security_profile_groups", "validation")),
+     ("policies", "security_rules", "validation", "nat", "nat_rules", "central_snat", "vips", "ip_pools", "addresses",
+      "address_groups", "services", "profile_groups", "security_profile_groups", "ips_sensors", "vulnerability_profiles", "idp_rules")),
     (r"\b(route[s]?|routing|interface[s]?|zone[s]?|sd.?wan|bgp|ospf|vrf|topology)\b",
      ("interfaces", "interface_topology", "zones", "routes", "sdwan", "virtual_routers", "logical_routers",
       "router_bgp", "router_ospf", "policy_routes", "validation")),
     (r"\b(object[s]?|address(?:es)?|service[s]?|group[s]?)\b",
      ("addresses", "address_groups", "services", "service_groups", "unresolved_references", "policies")),
+    (r"\b(ips|antivirus|web\s*filter|dns\s*filter|security\s*profile[s]?|inspection|utm|idp)\b",
+     ("profile_groups", "security_profile_groups", "ips_sensors", "vulnerability_profiles", "idp_rules",
+      "utm_profiles", "antivirus_profiles", "webfilter_profiles", "url_filtering_profiles", "dnsfilter_profiles", "policies")),
     (r"\b(user[s]?|auth|ldap|radius|certificate[s]?|administrator[s]?)\b",
      ("administrators", "local_users", "user_groups", "ldap_servers", "radius_servers", "certificates", "validation")),
     (r"\b(migrat\w*|convert|compatib\w*|unsupported)\b",
@@ -289,15 +292,15 @@ def build_config_summary(
         unresolved = (preview or {}).get("unresolved_references")
         if isinstance(unresolved, list) and "unresolved_references" not in sections:
             sections["unresolved_references"] = unresolved
-        selected = [key for key in context_sections(question) if key in sections or key in deferred]
+        selected = [key for key in context_sections(question) if sections.get(key) or deferred.get(key)]
         # Unrecognized question/legacy reporter: select available typed sections,
         # not raw source inventory. Keep counts separate from row samples.
         if not selected:
-            selected = [key for key in sections if key not in {"source_inventory", "extraction_coverage"}][:8]
+            selected = [key for key in sections if sections.get(key) and key not in {"source_inventory", "extraction_coverage"}][:8]
         selected = selected[:16]
         counts = [f"{key}={len(value)}" for key, value in sections.items() if isinstance(value, list) and value]
         out.append("Available section counts (not all rows included): " + ", ".join(counts)[:4000])
-        remaining = max(0, MAX_SUMMARY_CHARS - len("\n".join(out)) - 1000)
+        remaining = max(0, MAX_SUMMARY_CHARS - len("\n".join(out)) - 3000)
         for index, key in enumerate(selected):
             value = sections.get(key)
             if not value and isinstance(deferred, dict) and deferred.get(key):
@@ -306,7 +309,8 @@ def build_config_summary(
             if not isinstance(value, (list, dict)) or not value:
                 continue
             rows = value if isinstance(value, list) else [value]
-            section_budget = min(16000, remaining // max(1, len(selected) - index))
+            share = remaining // max(1, len(selected) - index)
+            section_budget = min(16000, share * (2 if key in ("validation", "unresolved_references") else 1), remaining)
             if section_budget < 200:
                 out.append(f"\n[{key}] — {len(rows)} entries; omitted due to context budget.")
                 continue
@@ -339,7 +343,8 @@ def build_config_summary(
 
     joined = sanitize_raw_text("\n".join(out))
     if len(joined) > MAX_SUMMARY_CHARS:
-        joined = joined[:MAX_SUMMARY_CHARS] + "\n... [summary truncated to fit context budget]"
+        suffix = "\n... [summary truncated to fit context budget]"
+        joined = joined[:MAX_SUMMARY_CHARS - len(suffix)] + suffix
     return joined
 
 

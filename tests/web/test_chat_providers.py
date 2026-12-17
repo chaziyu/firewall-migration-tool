@@ -304,3 +304,59 @@ def test_invalid_provisioning_cannot_replace_existing_record(imported_profile, c
     assert response.status_code == 400
     assert imported_profile["api_key"] not in response.get_data(as_text=True)
     assert chat_credentials._path().read_bytes() == before
+
+
+def test_focused_context_prioritizes_findings_and_reports_omissions():
+    preview = {"sections": {
+        "addresses": [{"name": "address-" + str(i), "comment": "x" * 1000} for i in range(3000)],
+        "validation": [
+            {"severity": "warning", "object_name": "warning-only"},
+            {"severity": "critical", "object_name": "critical-first", "message": "Disabled; verify intent"},
+        ],
+        "unresolved_references": [{"name": "missing-reference", "password": "synthetic-secret"}],
+    }, "deferred_sections": {"policies": 2000}}
+    summary = chat_service.build_config_summary(vendor="fortigate", filename="synthetic.conf",
+                                               preview=preview, question="List validation errors and unresolved references")
+    assert len(summary) <= chat_service.MAX_SUMMARY_CHARS == 50_000
+    assert summary.index("critical-first") < summary.index("warning-only")
+    assert "missing-reference" in summary
+    assert "synthetic-secret" not in summary
+    assert "address-2999" not in summary
+    assert "policies=2000" in summary
+    assert chat_service.output_token_budget("Summarize routes") == 1024
+    assert chat_service.output_token_budget("Detailed analysis") == 2048
+    history = [{"role": "user", "content": "x" * 4000} for _ in range(10)]
+    assert len(chat_service.bounded_history(history)) == 3
+
+
+def test_chat_uses_authorized_source_digest_and_reuses_focused_context(monkeypatch):
+    chat_service.chat_store.clear_all()
+    monkeypatch.setenv("GEMINI_API_KEY", "synthetic-gemini-test")
+    prompts = []
+    monkeypatch.setattr(chat_service, "_call_gemini", lambda **kwargs: prompts.append(kwargs) or "OK")
+    app = create_app({"TESTING": True, "WEB_MODE": "local"})
+    client = app.test_client()
+    upload = client.post("/api/preview", base_url=LOCAL, data={
+        "file": (io.BytesIO(b"config system global\n    set hostname FG-SYNTHETIC\nend\n"), "synthetic.conf"),
+        "source_vendor": "fortigate", "defer_details": "true",
+    }).get_json()
+    assert upload["success"]
+    payload = {"vendor": "fortigate", "filename": "synthetic.conf", "provider": "gemini",
+               "source_digest": upload["source_digest"], "evidence_id": upload.get("evidence_id"),
+               "question": "Summarize validation findings"}
+    first = client.post("/api/chat", base_url=LOCAL, json=payload)
+    assert first.status_code == 200 and first.get_json()["ok"]
+    assert not first.get_json()["timing"]["context_cache_hit"]
+    second = client.post("/api/chat", base_url=LOCAL, json=payload).get_json()
+    assert second["timing"]["context_cache_hit"]
+    assert second["timing"]["context_chars"] <= 50_000
+    assert len(second["history"]) == 4
+    third = client.post("/api/chat", base_url=LOCAL, json={**payload, "question": "Summarize routing"}).get_json()
+    assert third["ok"] and len(third["history"]) == 6
+    assert not third["timing"]["context_cache_hit"]
+    assert len(prompts) == 3
+    outsider = app.test_client()
+    denied = outsider.post("/api/chat", base_url=LOCAL, json=payload)
+    assert denied.status_code == 410
+    assert len(prompts) == 3
+    chat_service.chat_store.clear_all()
