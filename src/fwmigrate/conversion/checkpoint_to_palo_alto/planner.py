@@ -43,7 +43,7 @@ class CheckPointToPaloAltoPlanner:
         services = plan_services(scoped, naming, parsed.target_vsys)
         policy_scope = scoped
         flattened = False
-        if len(scoped.access_layers) > 1 and not scoped.traffic_blockers:
+        if (len(scoped.access_layers) > 1 or scoped.inline_links) and not scoped.traffic_blockers:
             try:
                 effective = flatten_ordered_layers(scoped, objects, services)
                 # Any in the proved model is IPv4 only; do not generate an
@@ -109,7 +109,7 @@ class CheckPointToPaloAltoPlanner:
 
         if flattened:
             findings.append(CPPANFinding("ORDERED_LAYER_FLATTENED", "info",
-                f"{len(scoped.access_layers)} ordered layers compiled into {len(policies)} flat policy entries. "
+                f"{len(scoped.access_layers)} ordered and {len(scoped.inline_links)} inline layers compiled into {len(policies)} flat policy entries. "
                 "Layer match/cleanup behavior is preserved within the restricted model; validate device behavior.",
                 blocking=False))
         if scoped.traffic_blockers:

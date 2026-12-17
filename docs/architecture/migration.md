@@ -96,3 +96,7 @@ Select All package layers in either Check Point destination workflow. Two or thr
 CP2.1 also proves disjointness and containment of verified static IPv4 address unions; a disjoint branch is omitted and a contained existing operand is retained. Partial overlaps requiring new address ranges and different non-contained service identities remain blocked. Generated cleanup requires an unambiguous built-in Any operand, and package layer order and per-layer cleanup identities must match the collected evidence.
 
 The destination planners bind generated address Any operands to a dedicated 0.0.0.0/0 object instead of a dual-stack wildcard. The PAN-OS generated branches explicitly disable start/end logs for the no-log subset. IPv6 behavior is not claimed equivalent.
+
+### CP2.2 — bounded inline access layers
+
+The two Check Point target pairs can compile a single network-only ordered root with distinct one-level inline children. Verified traversal ownership, complete collection, explicit Drop cleanup for every layer, no active NAT and no-log Accept/Drop child rules are required. A matching inline parent evaluates child rules within its restricted match domain; a child cleanup terminates that branch and cannot fall through to a later parent rule. A nonmatching parent proceeds normally. Nested/shared inline layers, mixed ordered/inline packages and unresolved applicability stay blocked. Existing atomic selection, IPv4 wildcard and work limits apply. See the R81 guide Ordered Layers and Inline Layers. Device-level behavior remains unverified.

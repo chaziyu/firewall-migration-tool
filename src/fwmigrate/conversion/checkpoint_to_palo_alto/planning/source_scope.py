@@ -67,6 +67,7 @@ class ScopedCheckPointConfig:
     selected_gateway: str | None = None
     traffic_blockers: tuple[str, ...] = ()
     excluded_rules: int = 0
+    inline_links: tuple[tuple[str, str], ...] = ()
     unsupported_families: tuple[tuple[str, int], ...] = ()
 
 
@@ -201,11 +202,16 @@ def resolve_source_scope(
 
     allow_unscoped_package = selected_pkg is None or len(pkg_names) == 1
     allow_unscoped_layer = selected_layer is None or len(layer_names) == 1
+    # Include collected descendants of the selected package root. The evidence
+    # gate independently verifies exact parent ownership and complete traversal.
+    inline_descendants = set()
+    if scope_view and len(scope_view.ordered_layers) == 1 and (not selected_layer or selected_layer in {scope_view.ordered_layers[0].uid, scope_view.ordered_layers[0].name}):
+        inline_descendants = {id(entry.source_rule) for entry in (*scope_view.applicable_traversal_entries, *scope_view.excluded_traversal_entries, *(entry for entry, _ in scope_view.unresolved_install_on_entries)) if entry.inline_depth > 0}
     access_rules = tuple(
         r
         for r in _keep(getattr(config, "access_rules", ()))
         if (selected_pkg is None or getattr(r, "package", None) == selected_pkg or (getattr(r, "package", None) is None and allow_unscoped_package))
-        and (selected_layer is None or getattr(r, "layer", None) == selected_layer or (getattr(r, "layer", None) is None and allow_unscoped_layer))
+        and (id(r) in inline_descendants or selected_layer is None or getattr(r, "layer", None) == selected_layer or (getattr(r, "layer", None) is None and allow_unscoped_layer))
     )
     nat_rules = tuple(
         r
@@ -240,6 +246,7 @@ def resolve_source_scope(
             nat_rules=evidence.nat_rules,
             traffic_blockers=evidence.blockers,
             excluded_rules=evidence.excluded,
+            inline_links=evidence.inline_links,
             unsupported_families=unimplemented_families(config, _in_domain),
             gaia_interfaces=(scope_view.gaia_interfaces if scope_view else tuple(getattr(config, "gaia_interfaces", ()) or ())),
             gaia_static_routes=(scope_view.gaia_static_routes if scope_view else tuple(getattr(config, "gaia_static_routes", ()) or ())),

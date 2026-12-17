@@ -81,3 +81,28 @@ def test_static_containment_and_cleanup_any_collision():
     objects.by_name["any"] = N(key="custom",source_name="Any",blockers=())
     with pytest.raises(LayerProofError, match="CLEANUP_ANY"):
         flatten_ordered_layers(scoped, objects, services)
+
+
+def test_inline_parent_cleanup_does_not_fall_through():
+    scoped, objects, services = scenario()
+    root, child = scoped.access_layers
+    parent, later, child_drop, child_accept = scoped.access_rules
+    scoped.access_layers = (root,)
+    scoped.inline_links = ((parent.uid, child.uid),)
+    parent.action = "Inline Layer"
+    parent.inline_layer = child.uid
+    child_drop.destination = ["Any"]
+    child_drop.service = ["https"]
+    scoped.access_rules = [parent, later, child_drop]
+    flat = flatten_ordered_layers(scoped, objects, services)
+    def decision(src, svc):
+        return next(row.action for row in flat if
+                    (row.source == ["Any"] or src in row.source)
+                    and (row.service == ["Any"] or svc in row.service))
+    assert decision("client", "https") == "Drop"
+    assert decision("client", "other") == "Drop"
+    assert decision("other", "https") == "Accept"
+    scoped.access_rules.append(child_accept)
+    flat = flatten_ordered_layers(scoped, objects, services)
+    assert decision("client", "other") == "Accept"
+    assert decision("client", "https") == "Drop"

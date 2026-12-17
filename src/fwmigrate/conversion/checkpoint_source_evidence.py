@@ -57,6 +57,63 @@ class TrafficScope:
     nat_rules: tuple
     blockers: tuple[str, ...]
     excluded: int = 0
+    inline_links: tuple[tuple[str, str], ...] = ()
+
+
+def _inline_links(config, view, access_rules, in_domain):
+    """Require a single root with distinct, one-level, explicitly owned children."""
+    roots = view.ordered_layers
+    entries = (*view.applicable_traversal_entries, *view.excluded_traversal_entries,
+               *(entry for entry, _ in view.unresolved_install_on_entries))
+    if len(roots) != 1 or not roots[0].uid or not view.completeness.complete:
+        return None
+    if view.unresolved_install_on_entries or any(entry.source_rule.enabled is not False
+                                                for entry in view.excluded_traversal_entries):
+        return None
+    root = roots[0]
+    active = [entry for entry in entries if entry.source_rule.enabled is not False]
+    if any(entry.issues or entry.inline_depth not in {0, 1} for entry in active):
+        return None
+    if len({id(entry.source_rule) for entry in active}) != len(active):
+        return None
+    parents = [entry for entry in active if getattr(entry.source_rule, "inline_layer", None)]
+    if not parents or len(parents) > 16:
+        return None
+    links = {}
+    children = {}
+    for parent in parents:
+        row = parent.source_rule
+        if parent.inline_depth != 0 or parent.layer_uid != root.uid or not row.uid:
+            return None
+        matches = [layer for layer in getattr(config, "access_layers", ()) if in_domain(layer)
+                   and _matches(row.inline_layer, layer)]
+        if len(matches) != 1 or not matches[0].uid or matches[0].uid == root.uid:
+            return None
+        child = matches[0]
+        if child.uid in children or row.uid in links:
+            return None
+        links[row.uid] = child.uid
+        children[child.uid] = child
+        members = [entry for entry in active if entry.layer_uid == child.uid]
+        if not members or any(entry.inline_depth != 1 or entry.parent_rule_uid != row.uid
+                              or entry.parent_layer_uid != root.uid for entry in members):
+            return None
+    all_layers = (root, *children.values())
+    if any(getattr(layer, "firewall", None) is not True or
+           getattr(layer, "applications_and_url_filtering", None) is not False for layer in all_layers):
+        return None
+    cleanups = view.layer_cleanups
+    if (len(cleanups) != len(all_layers) or any(
+            sum(c.layer_uid == layer.uid and c.status == "explicit" and c.action == "drop" for c in cleanups) != 1
+            for layer in all_layers)):
+        return None
+    if any(entry.layer_uid not in {layer.uid for layer in all_layers}
+           or entry.inline_depth == 0 and entry.layer_uid != root.uid
+           or entry.inline_depth == 1 and entry.layer_uid not in children for entry in active):
+        return None
+    if {id(entry.source_rule) for entry in active} != {id(row) for row in access_rules if row.enabled is not False}:
+        return None
+    return tuple(links.items())
 
 
 def evaluate_traffic_scope(config, derived, view, access_rules, nat_rules, in_domain):
@@ -77,7 +134,12 @@ def evaluate_traffic_scope(config, derived, view, access_rules, nat_rules, in_do
     layers = getattr(view, "ordered_layers", ())
     cleanups = getattr(view, "layer_cleanups", ())
     multi = len(layers) > 1
-    if (not 1 <= len(layers) <= 3 or len(cleanups) != len(layers)
+    inline = any(getattr(row, 'inline_layer', None) or getattr(row, 'parent_rule_uid', None)
+                 for row in access_rules if row.enabled is not False)
+    links = _inline_links(config, view, access_rules, in_domain) if inline and view is not None else None
+    if inline and (not links or any(row.enabled is not False for row in nat_rules)):
+        reasons.append('INLINE_LAYER_SCOPE_OR_NAT_UNVERIFIED')
+    if (not 1 <= len(layers) <= 3 or not links and len(cleanups) != len(layers)
             or any(cleanup.status != "explicit" or cleanup.action != "drop" for cleanup in cleanups)
             or any(getattr(layer, "applications_and_url_filtering", None) is True for layer in layers)
             or len(getattr(package, "access_layers", ()) or ()) != len(layers)):
@@ -95,8 +157,7 @@ def evaluate_traffic_scope(config, derived, view, access_rules, nat_rules, in_do
         if any(not layer.uid or sum(cleanup.layer_uid == layer.uid for cleanup in cleanups) != 1
                for layer in layers):
             reasons.append("ORDERED_LAYER_CLEANUP_IDENTITY_UNVERIFIED")
-    if any(getattr(row, "inline_layer", None) or getattr(row, "parent_rule_uid", None)
-           for row in access_rules if row.enabled is not False):
+    if inline and not links:
         reasons.append("INLINE_LAYER_REQUIRES_EFFECTIVE_EVALUATION")
     if view is not None:
         missing = getattr(view.completeness, "missing_evidence", ())
@@ -106,7 +167,7 @@ def evaluate_traffic_scope(config, derived, view, access_rules, nat_rules, in_do
                    *(entry for entry, _ in view.unresolved_install_on_entries))
         expected = {id(entry.source_rule) for entry in entries if entry.source_rule.enabled is not False}
         actual = {id(row) for row in access_rules if row.enabled is not False}
-        if expected != actual or any(entry.issues or entry.inline_depth for entry in entries
+        if expected != actual or any(entry.issues or (entry.inline_depth and not links) for entry in entries
                                      if entry.source_rule.enabled is not False):
             reasons.append("EFFECTIVE_LAYER_RULE_COVERAGE_UNVERIFIED")
     for family in ("policy", "nat"):
@@ -147,7 +208,9 @@ def evaluate_traffic_scope(config, derived, view, access_rules, nat_rules, in_do
 
     access = filter_rules(access_rules)
     nat = filter_rules(nat_rules)
-    return TrafficScope(access, nat, tuple(dict.fromkeys(reasons)), excluded)
+    if links and excluded:
+        reasons.append('INLINE_LAYER_INSTALLATION_SCOPE_UNVERIFIED')
+    return TrafficScope(access, nat, tuple(dict.fromkeys(reasons)), excluded, links or ())
 
 
 def unimplemented_families(source, in_domain):
