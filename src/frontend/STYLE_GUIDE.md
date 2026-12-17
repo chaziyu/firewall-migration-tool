@@ -168,3 +168,7 @@ Keep comparison under Overview with automatic same-vendor upload. Collapse intak
 ### AI panel lifecycle
 
 Lazy-mount the AI controller on first open and retain it in memory while its dialog is hidden. Preserve the pending request, elapsed time, current conversation and draft on close/reopen. Show processing/unread status in Ask AI; allow drafting but not concurrent sends. Explicit source/workspace resets and result identity changes invalidate old contexts. Read-only state recovery may retry a busy session without replaying questions. Do not persist message content to browser storage or change provider credential policies.
+
+### SD-WAN workspace
+
+SD-WAN uses one flat navigation row (Overview, Members, Rules, Performance SLA, References). Show one selected scoped configuration at a time; the Overview displays only configured zone/member links and explicitly separates unresolved or omitted membership. Policy/route consumers belong in a searchable shared DataTable with on-demand evidence retrieval. Do not nest generic list/diagram controls or render consumers as cards. Use one bounded scrolling content area on desktop with natural flow in smaller windows; never infer live health or default membership from omitted fields.

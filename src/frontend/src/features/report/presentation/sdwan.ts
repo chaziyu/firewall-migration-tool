@@ -16,7 +16,8 @@ export const ZONE_COLUMNS: SdwanColumn[] = [
   { key: 'gateway', label: 'Gateway' },
   { key: 'cost', label: 'Cost' },
   { key: 'priority', label: 'Priority' },
-  { key: 'status', label: 'Status' },
+  { key: 'status', label: 'Configured status' },
+  { key: 'membership', label: 'Zone resolution' },
 ]
 
 export const RULE_COLUMNS: SdwanColumn[] = [
@@ -97,73 +98,49 @@ function formatCriteria(rule: Record<string, unknown>): string {
   return parts.length ? parts.join(' | ') : 'Best Quality'
 }
 
-export function buildZoneMemberRows(entry: Record<string, unknown>): SdwanTableRow[] {
+// Match only unique, explicitly reported zone names. Omitted/default membership
+// cannot be inferred from a single zone or from the legacy virtual-wan-link name.
+export function resolveSdwanMembership(entry: Record<string, unknown>) {
   const zones = asRows(entry.zones)
   const members = asRows(entry.members)
-  const rows: SdwanTableRow[] = []
-  const matchedMemberIndexes = new Set<number>()
+  const byName = new Map<string, number[]>()
+  zones.forEach((zone, index) => {
+    const name = typeof zone.name === 'string' ? zone.name : ''
+    if (name) byName.set(name, [...(byName.get(name) ?? []), index])
+  })
+  const memberships = members.map(member => {
+    const name = typeof member.zone === 'string' ? member.zone : ''
+    const matches = byName.get(name) ?? []
+    const status = !name ? 'Not reported' : matches.length === 1 ? 'Resolved' : matches.length ? 'Ambiguous' : 'Unresolved'
+    return { member, name, status, zoneIndex: matches.length === 1 ? matches[0] : null }
+  })
+  return { zones, memberships }
+}
 
-  for (const zone of zones) {
-    const zoneName = String(zone.name ?? '').trim() || '—'
-    const zoneMembers: Array<{ member: Record<string, unknown>; index: number }> = []
-    members.forEach((member, index) => {
-      const mZone = String(member.zone ?? '').trim() || (zones.length === 1 ? zoneName : '')
-      if (mZone === zoneName) {
-        zoneMembers.push({ member, index })
-        matchedMemberIndexes.add(index)
-      }
-    })
-    if (zoneMembers.length > 0) {
-      for (const { member } of zoneMembers) {
-        rows.push({
-          zone: zoneName,
-          seq: member.seq_num != null ? Number(member.seq_num) : '—',
-          interface: strOrDash(member.interface),
-          gateway: strOrDash(member.gateway),
-          cost: member.cost != null ? Number(member.cost) : '—',
-          priority: member.priority != null ? Number(member.priority) : '—',
-          status: titleStatus(member.status, 'Enable'),
-          detailRow: {
-            ...member,
-            vdom: entry.vdom,
-            display_name: `${zoneName} · ${strOrDash(member.interface)}`,
-            resolved_zone: zoneName,
-          },
-        })
-      }
-    } else {
-      rows.push({
-        zone: zoneName,
-        seq: '—',
-        interface: '(no members)',
-        gateway: '—',
-        cost: '—',
-        priority: '—',
-        status: '—',
-        detailRow: { ...zone, vdom: entry.vdom },
-      })
+export function buildZoneMemberRows(entry: Record<string, unknown>): SdwanTableRow[] {
+  const { zones, memberships } = resolveSdwanMembership(entry)
+  const rows: SdwanTableRow[] = []
+  for (const [index, zone] of zones.entries()) {
+    if (!memberships.some(item => item.zoneIndex === index)) {
+      rows.push({ zone: strOrDash(zone.name), seq: '—', interface: '(no resolved members)', gateway: '—',
+        cost: '—', priority: '—', status: '—', membership: 'No resolved members',
+        detailRow: { ...zone, vdom: entry.vdom } })
     }
   }
-
-  members.forEach((member, index) => {
-    if (matchedMemberIndexes.has(index)) return
+  for (const { member, name, status, zoneIndex } of memberships) {
     rows.push({
-      zone: String(member.zone ?? '').trim() || 'virtual-wan-link',
+      zone: name || 'Not reported',
       seq: member.seq_num != null ? Number(member.seq_num) : '—',
       interface: strOrDash(member.interface),
       gateway: strOrDash(member.gateway),
       cost: member.cost != null ? Number(member.cost) : '—',
       priority: member.priority != null ? Number(member.priority) : '—',
-      status: titleStatus(member.status, 'Enable'),
-      detailRow: {
-        ...member,
-        vdom: entry.vdom,
-        display_name: strOrDash(member.interface),
-        resolved_zone: String(member.zone ?? '').trim() || 'virtual-wan-link',
-      },
+      status: titleStatus(member.status),
+      membership: status,
+      detailRow: { ...member, vdom: entry.vdom, display_name: strOrDash(member.interface),
+        membership_status: status, ...(zoneIndex !== null ? { resolved_zone: name } : {}) },
     })
-  })
-
+  }
   return rows
 }
 
