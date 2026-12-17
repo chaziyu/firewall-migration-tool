@@ -52,7 +52,7 @@ export function fieldLabel(key: string) {
   if (identityFieldLabels[key]) return identityFieldLabels[key]
   const labels: Record<string, string> = {
     host_inbound_origin: 'Host-inbound source', management_access: 'Configured host-inbound services',
-    vpn_communities: 'VPN communities', vpn_domains: 'VPN domains', vtis: 'Virtual tunnel interfaces',
+    checkpoint_vpn_inspector: 'VPN community inspector', vpn_communities: 'VPN communities', vpn_domains: 'VPN domains', vtis: 'Virtual tunnel interfaces',
     threat_profiles: 'Threat Prevention profiles', threat_rules: 'Threat Prevention rules',
     threat_exceptions: 'Threat Prevention exceptions', collection_coverage: 'Collection coverage',
     management_users: 'Management users', management_administrators: 'Management administrators',

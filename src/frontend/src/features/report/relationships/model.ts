@@ -132,3 +132,24 @@ export function relationshipStatusTone(value: string) {
 export function relationshipPageTotal(group: RelationshipGroup | undefined, fallback: number) {
   return Math.max(0, group?.total ?? fallback)
 }
+
+
+export function checkpointVpnRelationships(row: Row): RelationshipModel {
+  const group = (label: string, key: string): RelationshipGroup => ({
+    label, relation: 'associated',
+    nodes: Array.isArray(row[key]) ? (row[key] as unknown[]).map(value => node(text(value), label)).filter(item => item.label) : [],
+  })
+  return {
+    layout: 'vpn',
+    root: node(text(row.name) || 'VPN configuration', join(row.scope, row.community_type)),
+    groups: [
+      group('Center gateways', 'centers'), group('Satellite gateways', 'satellites'),
+      group('Participating gateways', 'gateways'), group('Clusters', 'clusters'),
+      group('Interoperable devices', 'interoperable_devices'), group('VPN domains', 'vpn_domains'),
+      group('Virtual tunnel interfaces', 'vtis'),
+      { label: 'Referencing rules', relation: 'direct', nodes: rows(row.incoming_references).map(edge =>
+        node(text(edge.source_name) || 'Rule', join(edge.scope_id, edge.reference_field, edge.configured_name))) },
+    ],
+    note: 'Configured community associations and resolved direct references only. Operational tunnel state and uncollected relationships are not inferred.',
+  }
+}

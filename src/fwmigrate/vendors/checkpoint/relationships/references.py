@@ -192,8 +192,8 @@ def build_memberships(config: CheckPointConfig, index: CPReferenceIndex) -> tupl
     return tuple(result)
 
 
-def collect_broken_references(config: CheckPointConfig, index: CPReferenceIndex | None = None) -> tuple[CPBrokenReference, ...]:
-    index = index or build_reference_index(config); broken = []
+def iter_rule_references(config: CheckPointConfig, index: CPReferenceIndex):
+    """Yield the same scoped rule-reference resolutions used by validation."""
     rule_fields = {
         "source": (CPReferenceKind.HOST, CPReferenceKind.NETWORK, CPReferenceKind.ADDRESS_RANGE, CPReferenceKind.ADDRESS, CPReferenceKind.GROUP, CPReferenceKind.GROUP_WITH_EXCLUSION, CPReferenceKind.SECURITY_ZONE, CPReferenceKind.ACCESS_ROLE),
         "destination": (CPReferenceKind.HOST, CPReferenceKind.NETWORK, CPReferenceKind.ADDRESS_RANGE, CPReferenceKind.ADDRESS, CPReferenceKind.GROUP, CPReferenceKind.GROUP_WITH_EXCLUSION, CPReferenceKind.SECURITY_ZONE, CPReferenceKind.ACCESS_ROLE),
@@ -209,7 +209,12 @@ def collect_broken_references(config: CheckPointConfig, index: CPReferenceIndex 
         for field, expected in rule_fields.items():
             for value in getattr(owner, field, ()) or ():
                 item = index.resolve(value, owner=owner, expected_kinds=expected, source_field=field)
-                if isinstance(item, CPBrokenReference): broken.append(item)
+                yield owner, field, item
+
+
+def collect_broken_references(config: CheckPointConfig, index: CPReferenceIndex | None = None) -> tuple[CPBrokenReference, ...]:
+    index = index or build_reference_index(config)
+    broken = [item for _, _, item in iter_rule_references(config, index) if isinstance(item, CPBrokenReference)]
     specs = [
         *((item, "access_layers", item.access_layers, (CPReferenceKind.ACCESS_LAYER,)) for item in config.policy_packages),
         *((item, "permission_profiles", item.permission_profiles, (CPReferenceKind.PERMISSION_PROFILE,)) for item in config.administrators),

@@ -13,6 +13,8 @@ import { ObjectReferences } from './objects/ObjectReferences'
 import { IdentityReferences } from './identity/IdentityReferences'
 import { RelationshipInspector } from './relationships/RelationshipInspector'
 import { supportsPolicyRelationships } from './relationships/policyModel'
+import { RelationshipViewer } from './relationships/RelationshipViewer'
+import { checkpointVpnRelationships } from './relationships/model'
 
 function ReportValue({ value, fieldKey = '' }: { value: unknown; fieldKey?: string }) {
   if (Array.isArray(value) && value.length && value.every((item) => item === null || typeof item !== 'object')) {
@@ -114,7 +116,9 @@ export function ReportDetails({ sourceEvidence, row, subsection = '', vendor = '
   const addressAnalysis = !finding && subsection === 'addresses' && supportedVendor && typeof row.object_id === 'string' && !!sourceEvidence && !!onNavigateObject
   const identityRelationships = !finding && Boolean(row.identity_reference_coverage) && typeof row.object_id === 'string' && supportedVendor
   const profileRelationships = !finding && ['profile_dependencies', 'referencing_policies', 'referencing_profile_groups'].some(k => Array.isArray(row[k]))
-  const hasRelationships = !finding && (genericRelationships || addressAnalysis || identityRelationships || profileRelationships || subsection === 'address_groups' || (subsection === 'addresses' && Array.isArray(row.incoming_references)))
+  const checkpointVpn = vendor === 'checkpoint' && subsection === 'checkpoint_vpn_inspector'
+  const checkpointReferences = vendor === 'checkpoint' && Array.isArray(row.incoming_references) && !checkpointVpn
+  const hasRelationships = !finding && (checkpointVpn || checkpointReferences || genericRelationships || addressAnalysis || identityRelationships || profileRelationships || subsection === 'address_groups' || (subsection === 'addresses' && Array.isArray(row.incoming_references)))
   const [requestedTab, setTab] = useState('details')
   const tabId = useId()
   const scrollRef = useRef<HTMLDivElement>(null)
@@ -162,10 +166,15 @@ export function ReportDetails({ sourceEvidence, row, subsection = '', vendor = '
       </>}
       {!finding && activeTab === 'relationships' && <div className="inspector-relationship-content" key={key}>
         {genericRelationships && supportedVendor && <RelationshipInspector inline vendor={vendor} section={subsection} row={row} sourceEvidence={sourceEvidence} navigate={onNavigateObject} />}
+        {checkpointVpn && <RelationshipViewer key={key} model={checkpointVpnRelationships(row)} />}
+        {checkpointReferences && subsection !== 'addresses' && <>
+          <ObjectReferences row={row} />
+          <p className="inspector-caption">Direct resolved references in collected configuration only; no references found does not establish safe deletion.</p>
+        </>}
         {subsection === 'address_groups' && <AddressGroupExplorer row={row} onNavigateObject={onNavigateObject} />}
         {addressAnalysis && supportedVendor && typeof row.object_id === 'string' && sourceEvidence && onNavigateObject &&
           <ObjectAnalysisDetails mode="references" id={row.object_id} vendor={vendor} sourceEvidence={sourceEvidence} onNavigateObject={onNavigateObject} />}
-        {subsection === 'addresses' && !addressAnalysis && (Array.isArray(row.incoming_references) && row.incoming_references.length ? <ObjectReferences row={row} onNavigateObject={onNavigateObject} /> : <p className="inspector-caption">No reference evidence reported.</p>)}
+        {subsection === 'addresses' && !addressAnalysis && (Array.isArray(row.incoming_references) && row.incoming_references.length ? <ObjectReferences row={row} onNavigateObject={onNavigateObject} /> : <p className="inspector-caption">No reference evidence reported. Coverage may be incomplete.</p>)}
         {profileRelationships && <SecurityProfileReferences inline row={row} subsection={subsection} navigate={onNavigateObject} />}
         {identityRelationships && supportedVendor && typeof row.object_id === 'string' && <IdentityReferences inline vendor={vendor} source={sourceEvidence} subsection={subsection}
           objectId={row.object_id} name={displayIdentity} scope={scope == null ? undefined : String(scope)} count={Number(row.identity_reference_count ?? 0)}

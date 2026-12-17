@@ -94,7 +94,7 @@ const CHECKPOINT_SECTION_GROUPS: Record<string, string> = {
   policy_packages: 'Policies & NAT', access_layers: 'Policies & NAT',
   https_inspection_rules: 'Policies & NAT',
   gateways: 'Interfaces & Network', clusters: 'Interfaces & Network',
-  vpn_communities: 'VPN', vpn_domains: 'VPN', vtis: 'VPN',
+  vpn_communities: 'VPN', vpn_domains: 'VPN', vtis: 'VPN', checkpoint_vpn_inspector: 'VPN',
   threat_profiles: 'Security Profiles', threat_rules: 'Security Profiles',
   threat_exceptions: 'Security Profiles', threat_layers: 'Security Profiles',
   management_users: 'Users & Auth', access_roles: 'Users & Auth',

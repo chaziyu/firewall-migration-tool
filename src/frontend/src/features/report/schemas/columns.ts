@@ -109,6 +109,7 @@ export const FORTIGATE_COLUMNS: Record<string, string[]> = {
 }
 
 export const CHECKPOINT_COLUMNS: Record<string, string[]> = {
+  checkpoint_vpn_inspector: ['name', 'community_type', 'scope', 'gateways', 'clusters', 'centers', 'satellites', 'vpn_domains', 'vtis', 'encryption_method'],
   policies: ['policy_id', 'name', 'package', 'layer', 'source_addresses', 'destination_addresses', 'services', 'action', 'enabled', 'track', 'vpn', 'install_on', 'time'],
   nat: ['rule_order', 'source_owner', 'original_source', 'original_destination', 'original_service', 'translated_source', 'translated_destination', 'translated_service', 'translation_classification', 'enabled', 'source_kind', 'package'],
   interfaces: ['name', 'device', 'kind', 'ip', 'zone', 'status', 'anti_spoofing', 'parent', 'tag', 'aggregate_members'],

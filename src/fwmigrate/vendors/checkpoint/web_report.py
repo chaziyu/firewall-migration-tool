@@ -15,6 +15,7 @@ from fwmigrate.sanitization.secret_redaction import (
     sanitize_raw_text,
 )
 from .export.excel_schema import SOURCE_SHEETS
+from .relationships.references import CPResolvedReference, iter_rule_references
 
 if TYPE_CHECKING:
     from .source_report import CheckPointSourceResult
@@ -277,6 +278,36 @@ def build_checkpoint_preview(
         return [label for value in values or () if (label :=
                 (value if isinstance(value, str) else getattr(value, "name", None) or getattr(value, "uid", None)))]
 
+    # Build direct reference occurrences once per report request, and only
+    # when a section needs them. Never infer references by matching names.
+    incoming = None
+
+    def incoming_for(item):
+        nonlocal incoming
+        if incoming is None:
+            incoming = {}
+            def add(owner, field, target, reference):
+                if target is None:
+                    return
+                edge = {"source_name": owner.name or owner.uid,
+                        "scope_id": owner.domain_uid or owner.domain,
+                        "reference_field": field, "configured_name": reference,
+                        "reference_type": owner.object_type or type(owner).__name__,
+                        "resolution_status": "resolved"}
+                incoming.setdefault(id(target), []).append(edge)
+            for owner, field, resolution in iter_rule_references(config, derived.references):
+                if isinstance(resolution, CPResolvedReference):
+                    add(owner, field, resolution.target, resolution.reference)
+            for edge in derived.references.memberships:
+                if edge.status == "resolved":
+                    add(edge.owner, edge.source_field, edge.resolved_target, edge.member_reference)
+        return incoming.get(id(item), [])
+
+    def reference_fields(item):
+        references = incoming_for(item)
+        return {"incoming_references": references, "reference_count": len(references),
+                "reference_coverage": "collected direct references only"}
+
     def build_policy_rows() -> list[dict[str, Any]]:
         rows: list[dict[str, Any]] = []
         for entry in derived.policy_traversal.entries:
@@ -342,28 +373,29 @@ def build_checkpoint_preview(
                     "object_type": item.object_type, "comments": item.comments,
                     "tags": item.tags, "nat_settings": _project(item.nat_settings),
                     "is_sub_domain": getattr(item, "is_sub_domain", None),
-                    "review": []})
+                    **reference_fields(item), "review": []})
         return addresses
 
     def build_address_groups_rows():
         address_groups = [{"name": item.name, "members": ref_names(item.members), "exclude_members": [],
-                           "scope": item.domain_uid or item.domain, "uid": item.uid, "domain": item.domain} for item in config.groups]
+                           "scope": item.domain_uid or item.domain, "uid": item.uid, "domain": item.domain,
+                           **reference_fields(item)} for item in config.groups]
         address_groups.extend({"name": item.name, "members": ref_names((item.include,)),
                                "exclude_members": ref_names((item.except_,)), "scope": item.domain_uid or item.domain,
-                               "uid": item.uid, "domain": item.domain}
+                               "uid": item.uid, "domain": item.domain, **reference_fields(item)}
                               for item in config.groups_with_exclusion)
         return address_groups
 
     def build_services_rows():
         services = [{"name": item.name, "protocol": item.protocol or item.ip_protocol,
                      "port": item.port, "source_port": item.source_port, "scope": item.domain_uid or item.domain,
-                     "uid": item.uid, "domain": item.domain}
+                     "uid": item.uid, "domain": item.domain, **reference_fields(item)}
                     for item in config.services]
         return services
 
     def build_service_groups_rows():
         service_groups = [{"name": item.name, "members": ref_names(item.members), "scope": item.domain_uid or item.domain,
-                           "uid": item.uid, "domain": item.domain}
+                           "uid": item.uid, "domain": item.domain, **reference_fields(item)}
                           for item in config.service_groups]
         return service_groups
 
@@ -429,6 +461,32 @@ def build_checkpoint_preview(
             "ipsec_properties": _project(v.ipsec_properties),
             "issues": [_project(i) for i in v.issues]}
            for v in derived.vpn_views.views]
+    # Community inspector is a configured association view, not an IPsec
+    # tunnel health report. Keep unresolved or standalone VTIs visible.
+    vpn_inspector = []
+    for view in derived.vpn_views.views:
+        community = view.community_source
+        vpn_inspector.append({
+            "name": view.community_name or (view.vtis[0].name if view.vtis else None),
+            "scope": (community.domain_uid or community.domain) if community else
+                     ((view.vtis[0].domain_uid or view.vtis[0].domain) if view.vtis else None),
+            "community_type": view.community_type,
+            "community_uid": view.community_uid,
+            "gateways": ref_names(view.member_gateways),
+            "clusters": ref_names(view.member_clusters),
+            "interoperable_devices": ref_names(view.member_interoperable_devices),
+            "centers": ref_names(view.center_members),
+            "satellites": ref_names(view.satellite_members),
+            "vpn_domains": ref_names(view.vpn_domains),
+            "vtis": ref_names(view.vtis),
+            "encryption_method": getattr(community, "encryption_method", None),
+            "ike_properties": _project(view.ike_properties),
+            "ipsec_properties": _project(view.ipsec_properties),
+            "route_based": view.route_based,
+            "operational_status": "Not collected",
+            "issues": [_project(issue) for issue in view.issues],
+            **(reference_fields(community) if community else {}),
+        })
     interfaces = [{"name": v.interface_name, "display_name": v.interface_name,
                    "kind": getattr(v.management_source, "interface_type", None) or v.device_kind,
                    "device_kind": v.device_kind,
@@ -553,6 +611,7 @@ def build_checkpoint_preview(
                 "services": services, "service_groups": service_groups,
                 "schedules": schedules, "policies": policies, "nat": nat,
                 "routes": routes, "vpn_tunnels": vpn, "vpn_phase2": [],
+                "checkpoint_vpn_inspector": vpn_inspector,
                 "validation": [{"severity": row.get("severity"), "domain": row.get("category"),
                                 "object_name": row.get("object_name"), "field": row.get("field"),
                                 "message": row.get("message"), "scope": row.get("scope")}
