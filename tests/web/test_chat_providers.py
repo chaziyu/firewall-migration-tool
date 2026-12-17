@@ -218,22 +218,89 @@ def test_provider_json_rejects_credential_fields_and_accepts_bom(tmp_path, monke
     assert chat_providers.ctc_provider() is None
 
 
-def test_one_time_local_setup_writes_only_provider_metadata(tmp_path, monkeypatch):
-    from scripts.web.configure_ctc import save_configuration
-
+@pytest.fixture
+def imported_profile(tmp_path, monkeypatch):
+    """Exercise the real persistence path with a synthetic reversible DPAPI stand-in."""
     for name in ("ENABLED", "BASE_URL", "MODEL", "TIMEOUT", "ALLOW_HTTP"):
         monkeypatch.delenv("FWMIGRATE_AI_CTC_" + name, raising=False)
     monkeypatch.setenv("LOCALAPPDATA", str(tmp_path))
-    path = chat_providers.provider_config_path()
-    save_configuration(path, base_url="https://inference.example.invalid/api/", model="synthetic")
-    assert chat_providers.read_provider_config(path) == {
-        "enabled": 1, "base_url": "https://inference.example.invalid/api", "model": "synthetic",
-        "allow_http": 0, "timeout": 300,
+    monkeypatch.setattr(chat_credentials, "available", lambda: True)
+    monkeypatch.setattr(chat_credentials, "_crypt", lambda data, *, decrypt: bytes(b ^ 0xA5 for b in data))
+    chat_service.chat_store.clear_all()
+    yield {
+        "schema_version": 1, "provider": "ctc", "enabled": 1,
+        "base_url": "http://10.0.0.5/api", "model": "synthetic-model",
+        "api_key": "synthetic-provisioning-token", "timeout": 300, "allow_http": 1,
     }
-    original = path.read_bytes()
-    with pytest.raises(ValueError):
-        save_configuration(path, base_url="http://10.0.0.5/api", model="synthetic")
-    assert path.read_bytes() == original
-    save_configuration(path, base_url="http://10.0.0.5/api", model="synthetic", allow_http=True)
-    assert chat_providers.ctc_provider().insecure_http
-    assert not path.with_name("credentials.dat").exists()
+    chat_service.chat_store.clear_all()
+
+
+def test_local_import_restores_in_desktop_and_replaces_existing_sessions(imported_profile, monkeypatch):
+    auth = {"X-FWMigrate-Local-AI": "synthetic-launch-capability"}
+    desktop = {"fwmigrate.authenticated_desktop": True}
+    app = create_app({"TESTING": True, "WEB_MODE": "local", "LOCAL_AI_TOKEN": auth["X-FWMigrate-Local-AI"]})
+    browser = app.test_client()
+    assert browser.get("/api/chat", base_url=LOCAL, headers=auth).get_json()["ctc_import_allowed"]
+    response = browser.post("/api/chat/provisioning", base_url=LOCAL, headers=auth, json=imported_profile)
+    assert response.status_code == 200
+    result = response.get_json()
+    assert result["provider"] == "ctc" and result["ctc_imported"] and result["ctc_insecure_http"]
+    assert result["key_status"]["remembered"]
+    assert imported_profile["api_key"] not in response.get_data(as_text=True)
+    assert not chat_providers.provider_config_path().exists()
+    assert imported_profile["api_key"].encode() not in chat_credentials._path().read_bytes()
+
+    # Same cookie without the launch capability must not unlock the stored token.
+    assert browser.get("/api/chat", base_url=LOCAL).status_code == 403
+    assert browser.post("/api/chat/test", base_url=LOCAL, json={"provider": "ctc"}).status_code == 403
+    assert browser.delete("/api/chat/provisioning", base_url=LOCAL).status_code == 403
+    assert browser.post("/api/chat/provisioning", base_url=LOCAL,
+                        headers={**auth, "Origin": "http://untrusted.invalid"}, json=imported_profile).status_code == 403
+
+    # New sessions on either trusted surface restore the same protected record.
+    chat_service.chat_store.clear_all()
+    exe = create_app({"TESTING": True, "WEB_MODE": "local"}).test_client()
+    assert exe.get("/api/chat", base_url=LOCAL, environ_overrides=desktop).get_json()["key_status"]["remembered"]
+    assert browser.get("/api/chat", base_url=LOCAL, headers=auth).get_json()["key_status"]["remembered"]
+    sent = []
+    monkeypatch.setattr(chat_providers, "call_ctc", lambda **kwargs: sent.append(kwargs) or "OK")
+    replacement = {**imported_profile, "api_key": "synthetic-rotated-token"}
+    assert browser.post("/api/chat/provisioning", base_url=LOCAL, headers=auth, json=replacement).status_code == 200
+    assert exe.post("/api/chat/test", base_url=LOCAL, environ_overrides=desktop, json={"provider": "ctc"}).get_json()["ok"]
+    assert sent[-1]["api_key"] == replacement["api_key"]
+    assert browser.delete("/api/chat/provisioning", base_url=LOCAL, headers=auth).status_code == 200
+    restored = exe.get("/api/chat", base_url=LOCAL, environ_overrides=desktop).get_json()
+    assert not restored["ctc_imported"] and not restored["providers"]["ctc"]["configured"]
+
+
+def test_import_rejects_public_lan_plain_local_and_conflicting_overrides(imported_profile, monkeypatch):
+    for config in ({"WEB_MODE": "public"}, {"WEB_MODE": "local"}):
+        client = create_app({"TESTING": True, **config}).test_client()
+        assert client.post("/api/chat/provisioning", base_url=LOCAL, json=imported_profile).status_code == 403
+        assert client.delete("/api/chat/provisioning", base_url=LOCAL).status_code == 403
+    client = create_app({"TESTING": True, "WEB_MODE": "local"}).test_client()
+    desktop = {"fwmigrate.authenticated_desktop": True}
+    monkeypatch.setenv("FWMIGRATE_AI_CTC_BASE_URL", "https://10.0.0.6/api")
+    response = client.post("/api/chat/provisioning", base_url=LOCAL, environ_overrides=desktop, json=imported_profile)
+    assert response.status_code == 400
+    assert not chat_credentials._path().exists()
+
+
+@pytest.mark.parametrize("change", [
+    {"schema_version": 2}, {"provider": "gemini"}, {"api_key": ""}, {"api_key": "x\nheader"},
+    {"base_url": "http://127.0.0.1/api"}, {"base_url": "http://169.254.169.254/api"},
+    {"base_url": "https://example.invalid/api"}, {"base_url": "https://8.8.8.8/api"},
+    {"base_url": "http://10.0.0.5/api/chat/completions"}, {"allow_http": 0},
+    {"base_url": "http://user:pass@10.0.0.5/api"}, {"extra": "unsupported"},
+])
+def test_invalid_provisioning_cannot_replace_existing_record(imported_profile, change):
+    metadata, provider, key = chat_providers.parse_provisioning(imported_profile)
+    chat_credentials.save_provisioning(metadata, key, provider.identity)
+    before = chat_credentials._path().read_bytes()
+    client = create_app({"TESTING": True, "WEB_MODE": "local"}).test_client()
+    response = client.post("/api/chat/provisioning", base_url=LOCAL,
+                           environ_overrides={"fwmigrate.authenticated_desktop": True},
+                           json={**imported_profile, **change})
+    assert response.status_code == 400
+    assert imported_profile["api_key"] not in response.get_data(as_text=True)
+    assert chat_credentials._path().read_bytes() == before
