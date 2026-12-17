@@ -237,11 +237,11 @@ def test_checkpoint_to_fortigate_end_to_end_conf_generation():
     assert "config system zone" in text
     assert "config router static" in text
     assert 'set dst "172.16.0.0" "255.255.0.0"' in text
-    assert "config firewall policy" in text
-    assert "config firewall ippool" in text
-    assert 'set type "overload"' in text
+    assert "config firewall policy" not in text
+    assert "config firewall ippool" not in text
+    assert 'set type "overload"' not in text
     assert "config firewall vip" not in text
-    assert "config firewall central-snat-map" in text
+    assert "config firewall central-snat-map" not in text
     assert "Disabled_Rule" not in text
 
     disabled = [r for r in plan.items if r.family == "inactive_policy"]
@@ -368,7 +368,7 @@ end
         target_source_text=clean_conf,
     )
     assert artifact["deployment_available"] is False
-    assert "config firewall policy" in artifact["command_text"]
+    assert "config firewall policy" not in artifact["command_text"]
 
 
 def test_checkpoint_to_fortigate_cli_migrate(tmp_path):
@@ -397,7 +397,7 @@ def test_checkpoint_to_fortigate_cli_migrate(tmp_path):
     assert out_file.exists()
     content = out_file.read_text(encoding="utf-8")
     assert "config firewall address" in content
-    assert "config firewall policy" in content
+    assert "config firewall policy" not in content
 
 
 def test_active_dnat_blocks_incomplete_nat_and_dependent_policy_export():

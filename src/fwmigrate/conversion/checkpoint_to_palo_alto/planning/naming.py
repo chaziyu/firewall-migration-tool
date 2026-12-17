@@ -31,10 +31,14 @@ class DeterministicNamingRegistry:
         max_length: int = 63,
         fallback: str = "object",
     ) -> str:
-        bucket = self._used.setdefault(family, {})
+        namespace = {'address_group': 'address', 'vip': 'address', 'service_group': 'service'}.get(family, family)
+        bucket = self._used.setdefault(namespace, {})
+        source_key = f'{family}:{source_key}'
         if source_key in bucket:
             return bucket[source_key]
         base = sanitize_pan_name(raw_name, max_length=max_length, fallback=fallback)
+        if base.casefold() in {"any", "all", "application-default", "intrazone-default", "interzone-default"}:
+            base = ("cp_" + base)[:max_length]
         used_lower = {v.casefold() for v in bucket.values()}
         candidate = base
         if candidate.casefold() in used_lower:

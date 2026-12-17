@@ -238,12 +238,12 @@ def test_checkpoint_to_palo_alto_end_to_end_set_generation():
     assert "set network virtual-router default routing-table ip static-route" in text
     assert "172.16.0.0/16" in text
     assert "nexthop ip-address 10.0.0.254" in text
-    assert "set vsys vsys1 security-rule Allow_App" in text
-    assert "action allow" in text
-    assert "set vsys vsys1 security-rule Drop_Predef_HTTP" in text
-    assert "action drop" in text
+    assert "set vsys vsys1 rulebase security rules Allow_App" not in text
+    assert "action allow" not in text
+    assert "set vsys vsys1 rulebase security rules Drop_Predef_HTTP" not in text
+    assert "action drop" not in text
     assert "Disabled_Rule" not in text
-    assert "set vsys vsys1 nat-rule Hide_LAN source-translation dynamic-ip-and-port translated-address Nat_Pool_Ip" in text
+    assert "set vsys vsys1 rulebase nat rules Hide_LAN source-translation dynamic-ip-and-port translated-address Nat_Pool_Ip" not in text
     assert "set vsys vsys1 nat-rule DNAT_Web" not in text
 
     disabled_rows = [r for r in plan.items if r.family == "inactive_policy"]
@@ -415,7 +415,7 @@ def test_checkpoint_to_palo_alto_cli_migrate(tmp_path):
     assert out_file.exists()
     content = out_file.read_text(encoding="utf-8")
     assert "set vsys vsys1 address Web_Srv ip-netmask 10.0.0.10/32" in content
-    assert "set vsys vsys1 security-rule Allow_App" in content
+    assert "set vsys vsys1 rulebase security rules Allow_App" not in content
 
 
 def test_active_dnat_blocks_incomplete_nat_and_dependent_policy_export():

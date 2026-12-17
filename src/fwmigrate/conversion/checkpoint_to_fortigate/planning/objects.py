@@ -10,6 +10,7 @@ from typing import Any
 from ..models import CPFGPlanItem
 from .naming import DeterministicNamingRegistry, item_key
 from .source_scope import ScopedCheckPointConfig
+from ...checkpoint_static_match import ambiguous_names, resolve_index, normalize_ports
 
 
 def ref_uid_name(ref: Any) -> tuple[str | None, str | None]:
@@ -25,6 +26,7 @@ class ObjectPlanResult:
     items: list[CPFGPlanItem] = field(default_factory=list)
     by_uid: dict[str, CPFGPlanItem] = field(default_factory=dict)
     by_name: dict[str, CPFGPlanItem] = field(default_factory=dict)
+    ambiguous_names: set[str] = field(default_factory=set)
     single_host_ip: dict[str, str] = field(default_factory=dict)
     ip_range_bounds: dict[str, tuple[str, str]] = field(default_factory=dict)
 
@@ -40,7 +42,8 @@ class ObjectPlanResult:
         self.items.append(row)
         if uid:
             self.by_uid[uid] = row
-        self.by_name[name.casefold()] = row
+        if name.casefold() not in self.ambiguous_names:
+            self.by_name[name.casefold()] = row
         if host_ip:
             self.single_host_ip[row.key] = host_ip
         if bounds:
@@ -114,7 +117,8 @@ def plan_objects(
     naming: DeterministicNamingRegistry,
     target_vdom: str,
 ) -> ObjectPlanResult:
-    result = ObjectPlanResult()
+    result = ObjectPlanResult(ambiguous_names=ambiguous_names((*scoped.hosts, *scoped.networks, *scoped.address_ranges, *scoped.dns_domains,
+        *scoped.wildcard_addresses, *scoped.dynamic_addresses, *scoped.updatable_objects, *scoped.groups_with_exclusion, *scoped.groups)))
     scope_label = scoped.scope_label
     order_counter = 0
 
@@ -177,20 +181,20 @@ def plan_objects(
             order_counter += 1
 
     by_uid_raw = {getattr(g, "uid", None): g for g in scoped.groups if getattr(g, "uid", None)}
-    by_name_raw = {(getattr(g, "name", "") or "").casefold(): g for g in scoped.groups if getattr(g, "name", None)}
+    by_name_raw = {(getattr(g, "name", "") or "").casefold(): g for g in scoped.groups if getattr(g, "name", None) and g.name.casefold() not in result.ambiguous_names}
     visiting: set[str] = set()
 
     def _resolve_group(grp: Any) -> CPFGPlanItem:
         name = getattr(grp, "name", None) or "(unnamed)"
         uid = getattr(grp, "uid", None)
         id_token = uid or name.casefold()
-        existing = (result.by_uid.get(uid) if uid else None) or result.by_name.get(name.casefold())
+        existing = resolve_index(result, uid, name)
         if existing is not None:
             return existing
 
         key = item_key(scope_label, "address_group", uid or name)
         target_name = naming.allocate("address_group", uid or f"grp:{name}", name, fallback="addrgrp")
-        if id_token in visiting:
+        if id_token in visiting or len(visiting) >= 64:
             row = CPFGPlanItem(
                 key=key,
                 family="address_group",
@@ -204,7 +208,6 @@ def plan_objects(
                 source_path=f"group/{name}",
                 source_kind="CPGroup",
             )
-            result.register(row, uid, name)
             return row
 
         visiting.add(id_token)
@@ -218,17 +221,17 @@ def plan_objects(
         for m in members:
             m_uid, m_name = ref_uid_name(m)
             uid_key = m_uid or m_name
-            dep_item = (result.by_uid.get(uid_key) if uid_key else None) or (
-                result.by_name.get(m_name.casefold()) if m_name else None
-            )
+            dep_item = resolve_index(result, m_uid, m_name)
             if dep_item is None:
-                nested_raw = (by_uid_raw.get(uid_key) if uid_key else None) or (
-                    by_name_raw.get(m_name.casefold()) if m_name else None
+                nested_raw = by_uid_raw.get(m_uid) if m_uid else (
+                    by_uid_raw.get(m_name) or by_name_raw.get(m_name.casefold()) if m_name and m_name.casefold() not in result.ambiguous_names else None
                 )
                 if nested_raw is not None:
                     dep_item = _resolve_group(nested_raw)
             if dep_item is None:
                 blockers.append("GROUP_MEMBER_UNRESOLVED")
+            elif dep_item.blockers:
+                blockers.append("GROUP_MEMBER_BLOCKED")
             else:
                 deps.append(dep_item.key)
                 member_names.append(dep_item.target_name)

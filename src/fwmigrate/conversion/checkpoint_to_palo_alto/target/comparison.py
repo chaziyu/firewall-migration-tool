@@ -28,7 +28,10 @@ def _match_service(existing, settings: dict) -> bool:
     branch = getattr(existing, proto, None) if proto in {"tcp", "udp"} else None
     if branch is None:
         return False
-    return str(getattr(branch, "port", "") or "").strip() == str(port or "").strip()
+    if getattr(existing, "raw_extra", None) or getattr(branch, "raw_extra", None):
+        return False
+    return (str(getattr(branch, "port", "") or "").strip() == str(port or "").strip()
+            and str(getattr(branch, "source_port", "") or "").strip() == str(settings.get("source-port") or "").strip())
 
 
 def classify_target_reuse(plan, evidence):
