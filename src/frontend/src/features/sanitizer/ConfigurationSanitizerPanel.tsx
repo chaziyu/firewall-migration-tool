@@ -5,7 +5,9 @@ import { Button } from '../../components/common/Button'
 import { DataTable, type DataTableColumn } from '../../components/common/DataTable'
 import { FormGrid } from '../../components/common/FormGrid'
 import { Toast } from '../../components/common/Toast'
-import { FilterToolbar, MetricGrid, TabBar } from '../../components/templates'
+import { ToolResultHeader } from '../../components/layout/ToolResultHeader'
+import { ToolbarDisclosure } from '../../components/templates/ToolbarDisclosure'
+import { FilterToolbar, TabBar } from '../../components/templates'
 import type { SourceEvidence } from '../../storage/workspaceTypes'
 import { saveBlobWithFallback } from '../../platform/desktop/files'
 import { FileUpload } from '../source/FileUpload'
@@ -258,50 +260,18 @@ export function ConfigurationSanitizerPanel({
 
   const resultPanel = result ? (
     <div className="fw-sanitizer-results" aria-label="Sanitization results">
-      <div className="fw-sanitizer-result-header">
-        <div className="fw-sanitizer-file">
-          <strong title={result.filename}>{result.filename || 'Loaded configuration'}</strong>
-          <small>{vendorLabel} · {modeLabel(result.mode)}</small>
-        </div>
-        <Button type="button" variant="secondary" size="compact" onClick={editSettings}>Edit settings</Button>
-        {onBack && <Button type="button" variant="text" size="compact" onClick={onBack}>Back to Read Config</Button>}
-      </div>
+      <ToolResultHeader filename={result.filename || 'Loaded configuration'} description={`${vendorLabel} · ${modeLabel(result.mode)}`} onEdit={editSettings} onBack={onBack} />
       <div className="fw-sanitizer-actions fw-sanitizer-result-toolbar">
-        <div role="status" className="fw-sanitizer-status">
-          <strong className={result.parser_valid && !result.warnings.length ? 'fw-sanitizer-ok' : 'fw-sanitizer-warn'}>
-            {result.parser_valid && !result.warnings.length ? '✓ Validation passed' : 'Review warnings'}
-          </strong>
-          <small>Parser structure: {result.parser_valid ? 'verified' : 'not verified'} · {result.warnings.length ? 'Warnings reported' : 'No warnings reported'}</small>
+        <div className={`fw-sanitizer-status ${result.parser_valid && !result.warnings.length ? 'fw-sanitizer-status-ok' : 'fw-sanitizer-status-warn'}`}>
+          <ToolbarDisclosure label={result.parser_valid && !result.warnings.length ? 'Validation passed · Review before sharing' : `Review validation${result.warnings.length ? ` (${result.warnings.length} warnings)` : ''}`}>
+            <p className="fw-sanitizer-note">Parser structure: {result.parser_valid ? 'verified' : 'not verified'} · {result.warnings.length ? 'Warnings reported' : 'No warnings reported'}</p>
+            {!!result.warnings.length && <ul className="fw-sanitizer-warnings">{result.warnings.map((warning, index) => <li key={index}>{warning}</li>)}</ul>}
+            <p className="fw-sanitizer-note">Review output before sharing. Automated checks do not guarantee removal of every identifier.</p>
+          </ToolbarDisclosure>
         </div>
         <Button type="button" variant="primary" size="compact" onClick={() => void handleDownloadConfig()}>Export Sanitized Config</Button>
         {onOpenSanitized && <Button type="button" variant="secondary" size="compact" onClick={handleOpenInInspector}>Open in Inspector</Button>}
       </div>
-      {!!result.warnings.length && (
-        <details className="fw-sanitizer-advanced">
-          <summary>{result.warnings.length} warning(s) · Review before sharing</summary>
-          <ul>{result.warnings.map((warning, index) => <li key={index}>{warning}</li>)}</ul>
-        </details>
-      )}
-      <p className="fw-sanitizer-note">Review output before sharing. Automated checks do not guarantee removal of every identifier.</p>
-
-      <MetricGrid className="fw-sanitizer-metrics"
-        items={[
-          { id: 'secrets', label: 'Secrets Redacted', value: result.counts.secrets.toLocaleString() },
-          { id: 'certs', label: 'Certs / Keys', value: result.counts.certificates.toLocaleString() },
-          { id: 'ips', label: 'Public IPs Mapped', value: result.counts.public_ips.toLocaleString() },
-          {
-            id: 'hosts',
-            label: 'Device / Domain IDs',
-            value: (result.counts.hostnames + result.counts.domains + result.counts.serials).toLocaleString(),
-          },
-          {
-            id: 'comments',
-            label: 'Comments / Keywords',
-            value: (result.counts.comments + result.counts.keywords).toLocaleString(),
-          },
-        ]}
-      />
-
       <TabBar
         ariaLabel="Sanitizer output view"
         activeId={activeTab}
@@ -357,6 +327,14 @@ export function ConfigurationSanitizerPanel({
           </>
         )}
       </div>
+      <footer className="fw-sanitizer-footer" aria-label="Sanitization summary">
+        <span>{vendorLabel} · {modeLabel(result.mode)}</span>
+        <span>{result.counts.secrets.toLocaleString()} secrets redacted</span>
+        <span>{result.counts.certificates.toLocaleString()} certs / keys</span>
+        <span>{result.counts.public_ips.toLocaleString()} public IPs mapped</span>
+        <span>{(result.counts.hostnames + result.counts.domains + result.counts.serials).toLocaleString()} device / domain IDs</span>
+        <span>{(result.counts.comments + result.counts.keywords).toLocaleString()} comments / keywords</span>
+      </footer>
     </div>
   ) : null
 

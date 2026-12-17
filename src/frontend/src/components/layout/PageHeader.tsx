@@ -1,3 +1,4 @@
+import type { Ref } from 'react'
 import { Button } from '../common/Button'
 import type { SidebarWorkspaceMeta } from './Sidebar'
 import styles from './Sidebar.module.css'
@@ -19,12 +20,14 @@ export function PageHeader({
   onMenuClick,
   workspaceMeta,
   workspaceActions,
+  toolHeaderRef,
 }: {
   page: { title: string; description: string }
   hasSidebar?: boolean
   onMenuClick?: () => void
   workspaceMeta?: SidebarWorkspaceMeta | null
   workspaceActions?: WorkspaceTopbarActions | null
+  toolHeaderRef?: Ref<HTMLDivElement>
 }) {
   return (
     <header className="page-header fw-workspace-bar">
@@ -72,6 +75,7 @@ export function PageHeader({
       </div>
 
       <div className="page-header-actions fw-topbar-actions">
+        {toolHeaderRef && <div className="fw-tool-header-slot" ref={toolHeaderRef} />}
         {workspaceMeta && workspaceActions && (
           <>
             {workspaceActions.canSearch && (

@@ -1,8 +1,8 @@
-import { useEffect, useId, useMemo, useRef, useState } from 'react'
+import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react'
 import { Button } from '../../../components/common/Button'
-import { CollapsibleSection } from '../../../components/common/CollapsibleSection'
+import { ToolbarDisclosure } from '../../../components/templates/ToolbarDisclosure'
 import { DataTable, type DataTableColumn } from '../../../components/common/DataTable'
-import { FilterToolbar, MetricGrid, TabBar } from '../../../components/templates'
+import { FilterToolbar, TabBar } from '../../../components/templates'
 import type { PortableCliResponse, PortableCliSkippedSecret } from '../../source/types'
 import { riskBadgeProps, type OutputTab } from '../hooks/usePortableCli'
 import styles from '../PortableCliPanel.module.css'
@@ -22,7 +22,7 @@ interface PortableCliResultsProps {
   onDownload: () => void
 }
 
-function CliPreview({ cli, label, onCopy }: { cli: string; label: string; onCopy: () => void }) {
+function CliPreview({ cli, label, onCopy, info }: { cli: string; label: string; onCopy: () => void; info?: ReactNode }) {
   const [query, setQuery] = useState('')
   const [selectedMatch, setSelectedMatch] = useState(0)
   const hitRef = useRef<HTMLElement>(null)
@@ -40,7 +40,7 @@ function CliPreview({ cli, label, onCopy }: { cli: string; label: string; onCopy
 
   return (
     <>
-      <FilterToolbar query={query} onQueryChange={(value) => { setQuery(value); setSelectedMatch(0) }} placeholder="Find in CLI…"
+      <FilterToolbar query={query} onQueryChange={(value) => { setQuery(value); setSelectedMatch(0) }} placeholder="Find in CLI…" filters={info}
         actions={<>
           {query.trim() && <>
             <span className={styles.note} role="status">{hits.length ? `${selectedMatch + 1} / ${hits.length} matching lines` : 'No matching lines'}</span>
@@ -74,25 +74,18 @@ export function PortableCliResults({ result, activeTab, onTabChange, onCopy, onD
 
   return (
     <section className={styles.results} aria-label="Portable CLI output">
-      <div className={styles.actionsRow}>
-        <div className={styles.selectionSummary} role="status">
-          <strong className={result.warnings.length ? styles.warn : styles.allow}>{result.warnings.length ? 'CLI generated · Review warnings' : 'CLI generated'}</strong>
-          <small>Verify target interfaces, dependencies and firmware before applying.</small>
+      <div className={styles.resultToolbar}>
+        <div className={styles.compatibility}>
+          {result.warnings.length > 0 ? (
+            <ToolbarDisclosure label={`Review ${result.warnings.length} compatibility warning(s)`}>
+              <p className={styles.note}>Verify target interfaces, dependencies and firmware before applying.</p>
+              <ul className={styles.warnings}>{result.warnings.map((warning, index) => <li key={index}>{warning}</li>)}</ul>
+            </ToolbarDisclosure>
+          ) : <span className={styles.note}>Verify target compatibility before applying.</span>}
         </div>
         <Button type="button" variant="primary" size="compact" disabled={!result.combined_cli} onClick={() => onCopy('All CLI', result.combined_cli)}>Copy All CLI</Button>
         <Button type="button" variant="secondary" size="compact" disabled={!result.combined_cli} onClick={onDownload}>Download CLI</Button>
       </div>
-      {result.warnings.length > 0 && (
-        <CollapsibleSection title="Review target compatibility before applying" meta={`${result.warnings.length} warning(s)`}>
-          <ul className={styles.warnings}>{result.warnings.map((warning, index) => <li key={index}>{warning}</li>)}</ul>
-        </CollapsibleSection>
-      )}
-      <MetricGrid columns={4} items={[
-        { id: 'categories', label: 'Categories', value: result.blocks.length },
-        { id: 'entries', label: 'Entries', value: result.blocks.reduce((sum, item) => sum + item.entry_count, 0).toLocaleString() },
-        { id: 'lines', label: 'CLI lines', value: result.combined_line_count.toLocaleString() },
-        { id: 'secrets', label: 'Guarded secrets', value: result.skipped_secrets.length.toLocaleString() },
-      ]} />
       <TabBar ariaLabel="Portable CLI views" activeId={activeTab} onChange={(value) => onTabChange(value as OutputTab)} tabs={[
         { id: 'parts', label: 'By Category', count: result.blocks.length, domId: `${id}-parts`, ariaControls: `${id}-output` },
         { id: 'combined', label: 'Combined CLI', domId: `${id}-combined`, ariaControls: `${id}-output` },
@@ -102,17 +95,13 @@ export function PortableCliResults({ result, activeTab, onTabChange, onCopy, onD
         {activeTab === 'parts' ? block ? (
           <>
             <TabBar compact selectionMode="filter" ariaLabel="Generated categories" activeId={block.id} onChange={setCategoryId} tabs={result.blocks.map((item) => ({ id: item.id, label: item.label }))} />
-            <div className={styles.actionsRow}>
-              <span className={styles.note}>{block.entry_count.toLocaleString()} entries · {block.line_count.toLocaleString()} lines{block.secret_count > 0 ? ` · ${block.secret_count} secret(s) guarded` : ''}</span>
-              {risk && <span className={styles[risk.variant]}>{risk.text}</span>}
-            </div>
-            <CliPreview key={block.id} cli={block.cli_text} label="category" onCopy={() => onCopy(block.label, block.cli_text)} />
+            <CliPreview key={block.id} cli={block.cli_text} label="category" onCopy={() => onCopy(block.label, block.cli_text)}
+              info={<span className={styles.categoryInfo}>{block.entry_count.toLocaleString()} entries · {block.line_count.toLocaleString()} lines{block.secret_count > 0 ? ` · ${block.secret_count} guarded` : ''}{risk && <> · <span className={styles[risk.variant]}>{risk.text}</span></>}</span>} />
           </>
         ) : <p className={styles.note}>No matching configuration blocks found for the selected categories.</p>
         : activeTab === 'combined' ? result.combined_cli ? (
           <>
-            <p className={styles.note}>Combined output in generation dependency order.</p>
-            <CliPreview key="combined" cli={result.combined_cli} label="combined CLI" onCopy={() => onCopy('All CLI', result.combined_cli)} />
+            <CliPreview key="combined" cli={result.combined_cli} label="combined CLI" onCopy={() => onCopy('All CLI', result.combined_cli)} info={<span className={styles.categoryInfo}>Dependency order</span>} />
           </>
         ) : <p className={styles.note}>No CLI commands generated for the selected categories.</p>
         : result.skipped_secrets.length === 0 ? (
@@ -127,6 +116,12 @@ export function PortableCliResults({ result, activeTab, onTabChange, onCopy, onD
           </>
         )}
       </div>
+      <footer className={styles.resultFooter} aria-label="CLI generation summary">
+        <span>{result.blocks.length.toLocaleString()} categories</span>
+        <span>{result.blocks.reduce((sum, item) => sum + item.entry_count, 0).toLocaleString()} entries</span>
+        <span>{result.combined_line_count.toLocaleString()} total lines</span>
+        <span>{result.skipped_secrets.length.toLocaleString()} guarded secrets</span>
+      </footer>
     </section>
   )
 }

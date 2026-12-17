@@ -3,6 +3,7 @@ import { Button } from '../../components/common/Button'
 import { CollapsibleSection } from '../../components/common/CollapsibleSection'
 import { ErrorBanner } from '../../components/common/ErrorBanner'
 import { Toast } from '../../components/common/Toast'
+import { ToolResultHeader } from '../../components/layout/ToolResultHeader'
 import type { SourceEvidence } from '../../storage/workspaceTypes'
 import { FileUpload } from '../source/FileUpload'
 import type { PortableCliSecretMode, SourceVendor } from '../source/types'
@@ -49,14 +50,7 @@ export function PortableCliPanel({
       {statusMessage && <Toast message={statusMessage} onDismiss={() => setStatusMessage('')} />}
       {complete ? (
         <>
-          <div className={styles.resultHeader}>
-            <div className={styles.fileDetails}>
-              <strong title={String(sourceName || result.filename)}>{String(sourceName || result.filename || 'Loaded configuration')}</strong>
-              <small>FortiGate · {result.blocks.length} generated categories</small>
-            </div>
-            <Button type="button" variant="secondary" size="compact" onClick={editSettings}>Edit settings</Button>
-            {onBack && <Button type="button" variant="text" size="compact" onClick={onBack}>Back to Read Config</Button>}
-          </div>
+          <ToolResultHeader filename={String(sourceName || result.filename || 'Loaded configuration')} description="FortiGate" onEdit={editSettings} onBack={onBack} />
           {error && <ErrorBanner message={error} />}
           <PortableCliResults
             result={result}

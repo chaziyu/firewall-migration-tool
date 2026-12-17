@@ -12,7 +12,7 @@
   min-inline-size: 0;
 }
 
-.header, .actionsRow, .sourceToggle, .controlsRow, .resultHeader {
+.header, .actionsRow, .sourceToggle, .controlsRow {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -92,7 +92,7 @@
 .categoryLabel small { display: block; font-size: 12px; color: var(--text-muted); }
 .categoryLabel input { flex: 0 0 auto; }
 
-.fieldGroup, .fileDetails, .selectionSummary {
+.fieldGroup, .selectionSummary {
   display: flex;
   flex-direction: column;
   gap: var(--space-1);
@@ -118,10 +118,8 @@
 .ifaceRow { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: center; gap: var(--space-2); }
 .ifaceSource { overflow-wrap: anywhere; font-family: var(--font-mono); font-size: var(--font-size-small); }
 
-.selectionSummary, .fileDetails { flex: 1 1 180px; }
-.fileDetails strong { overflow-wrap: anywhere; }
-.selectionSummary small, .fileDetails small, .note { margin: 0; font-size: var(--font-size-small); color: var(--text-muted); }
-.resultHeader { border: 1px solid var(--line); border-radius: var(--radius-sm); background: var(--surface); padding: var(--space-2) var(--space-3); }
+.selectionSummary { flex: 1 1 180px; }
+.selectionSummary small, .note { margin: 0; font-size: var(--font-size-small); color: var(--text-muted); }
 .allow { color: var(--text-main); }
 .warn { color: var(--fw-warn); }
 .info { color: var(--text-main); }
@@ -197,3 +195,24 @@
     overscroll-behavior: contain;
   }
 }
+
+/* Editor-first result density; leave setup spacing unchanged. */
+.panel:global(.portable-cli-complete), .results, .output { gap: var(--space-2); }
+.resultToolbar, .resultFooter {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+.compatibility { flex: 1 1 auto; min-width: 0; }
+.compatibility > details > summary { color: var(--fw-warn); }
+.categoryInfo { font-size: var(--font-size-small); color: var(--text-muted); }
+.resultFooter {
+  min-height: 24px;
+  border-top: 1px solid var(--line-divider);
+  padding-top: var(--space-1);
+  font-size: 12px;
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+}
+.resultFooter > span + span::before { content: '·'; margin-inline-end: var(--space-2); }
