@@ -216,3 +216,24 @@ def test_provider_json_rejects_credential_fields_and_accepts_bom(tmp_path, monke
     with pytest.raises(ValueError):
         chat_providers.read_provider_config(path)
     assert chat_providers.ctc_provider() is None
+
+
+def test_one_time_local_setup_writes_only_provider_metadata(tmp_path, monkeypatch):
+    from scripts.web.configure_ctc import save_configuration
+
+    for name in ("ENABLED", "BASE_URL", "MODEL", "TIMEOUT", "ALLOW_HTTP"):
+        monkeypatch.delenv("FWMIGRATE_AI_CTC_" + name, raising=False)
+    monkeypatch.setenv("LOCALAPPDATA", str(tmp_path))
+    path = chat_providers.provider_config_path()
+    save_configuration(path, base_url="https://inference.example.invalid/api/", model="synthetic")
+    assert chat_providers.read_provider_config(path) == {
+        "enabled": 1, "base_url": "https://inference.example.invalid/api", "model": "synthetic",
+        "allow_http": 0, "timeout": 300,
+    }
+    original = path.read_bytes()
+    with pytest.raises(ValueError):
+        save_configuration(path, base_url="http://10.0.0.5/api", model="synthetic")
+    assert path.read_bytes() == original
+    save_configuration(path, base_url="http://10.0.0.5/api", model="synthetic", allow_http=True)
+    assert chat_providers.ctc_provider().insecure_http
+    assert not path.with_name("credentials.dat").exists()
