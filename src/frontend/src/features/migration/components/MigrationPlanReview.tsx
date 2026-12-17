@@ -3,9 +3,9 @@ import type { UnifiedResultItem } from '../adapters/contracts'
 import styles from '../UnifiedMigrationWorkflow.module.css'
 
 const PAGE_SIZE = 50
-export function MigrationPlanReview({ items, reviewCurrent, selectiveAvailable, selectedCategories, onSelectCategories }: { items: UnifiedResultItem[]; reviewCurrent: boolean; selectiveAvailable: boolean; selectedCategories?: string[]; onSelectCategories: (categories: string[] | undefined) => void }) {
+export function MigrationPlanReview({ section, items, reviewCurrent, selectiveAvailable, selectedCategories, onSelectCategories }: { section?: 'scope' | 'items'; items: UnifiedResultItem[]; reviewCurrent: boolean; selectiveAvailable: boolean; selectedCategories?: string[]; onSelectCategories: (categories: string[] | undefined) => void }) {
   const [query, setQuery] = useState('')
-  const [onlyExcluded, setOnlyExcluded] = useState(false)
+  const [onlyExcluded, setOnlyExcluded] = useState(section === 'items')
   const [page, setPage] = useState(0)
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase()
@@ -20,9 +20,9 @@ export function MigrationPlanReview({ items, reviewCurrent, selectiveAvailable, 
   const currentPage = Math.min(page, Math.max(0, Math.ceil(filtered.length / PAGE_SIZE) - 1))
   return (
     <section className={styles.card} aria-label="Prepared migration review">
-      <h4 className={styles.cardTitle}>Review candidate operations</h4>
-      <p className={styles.muted}>{reviewCurrent ? 'Approval generates offline artifacts only. Verify policies, NAT, routing and VPN behavior before applying.' : 'Mappings changed. Validate them to refresh this candidate before approval.'}</p>
-      {selectiveAvailable && readyCategories.length > 0 && <details open={selectedCategories !== undefined}>
+      <h4 className={styles.cardTitle}>Review planned changes</h4>
+      <p className={styles.muted}>{reviewCurrent ? 'Generation produces offline artifacts only. Verify policies, NAT, routing and VPN behavior before applying.' : 'Mappings changed. Validate them to refresh this candidate before generating.'}</p>
+      {section !== 'items' && selectiveAvailable && readyCategories.length > 0 && <details open={selectedCategories !== undefined}>
         <summary>Conversion scope — {selectedCategories === undefined ? 'All eligible items' : selectedCategories.length + ' selected categories'}</summary>
         <div className={styles.toolbar}>
           <label><input type="radio" name="migration-scope" checked={selectedCategories === undefined} onChange={() => onSelectCategories(undefined)} /> All eligible</label>
@@ -33,9 +33,9 @@ export function MigrationPlanReview({ items, reviewCurrent, selectiveAvailable, 
           <div className={styles.globalGrid}>{readyCategories.map(([category, count]) => <label key={category}><input type="checkbox" checked={selectedCategories.includes(category)} onChange={(e) => onSelectCategories(e.target.checked ? [...selectedCategories, category] : selectedCategories.filter((value) => value !== category))} /> {category} ({count})</label>)}</div>
         </>}
       </details>}
-      {!selectiveAvailable && <p className={styles.muted}>This pair exports the full candidate; selective approval is not available.</p>}
-      <details>
-        <summary>Inspect planned items ({items.length})</summary>
+      {section !== 'items' && !selectiveAvailable && <p className={styles.muted}>This pair exports the full candidate; selective approval is not available.</p>}
+      {section !== 'scope' && <details open={section === 'items' ? true : undefined}>
+        <summary>View planned items ({items.length})</summary>
         <div className={styles.toolbar}>
           <input type="search" className={styles.searchInput} aria-label="Filter planned items" placeholder="Filter planned items…" value={query} onChange={(e) => { setQuery(e.target.value); setPage(0) }} />
           <label><input type="checkbox" checked={onlyExcluded} onChange={(e) => { setOnlyExcluded(e.target.checked); setPage(0) }} /> Blocked / manual only</label>
@@ -56,7 +56,7 @@ export function MigrationPlanReview({ items, reviewCurrent, selectiveAvailable, 
           <button type="button" disabled={currentPage === 0} onClick={() => setPage(currentPage - 1)}>Previous</button>
           <button type="button" disabled={(currentPage + 1) * PAGE_SIZE >= filtered.length} onClick={() => setPage(currentPage + 1)}>Next</button>
         </div>
-      </details>
+      </details>}
     </section>
   )
 }

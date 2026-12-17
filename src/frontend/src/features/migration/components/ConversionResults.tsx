@@ -1,6 +1,8 @@
-import { useMemo } from 'react'
+import { useMemo, useRef, useState } from 'react'
 import { Badge } from '../../../components/common/Badge'
 import { Button } from '../../../components/common/Button'
+import { ToolbarDisclosure } from '../../../components/templates/ToolbarDisclosure'
+import { TabBar } from '../../../components/templates/TabBar'
 import { DataTable, type DataTableColumn } from '../../../components/common/DataTable'
 import type { ResultSectionTable, ResultTableRow } from '../migrationResultTables'
 import { actionBadgeVariant, type ResultTab } from '../presentation/workflowHelpers'
@@ -67,6 +69,23 @@ export function ConversionResults({
   onEditMappings,
   onCopyPreview,
 }: ConversionResultsProps) {
+  const primaryDownload = result.downloads.find(item => item.primary) ?? result.downloads[0]
+  const [findQuery, setFindQuery] = useState('')
+  const [findStatus, setFindStatus] = useState('')
+  const previewRef = useRef<HTMLTextAreaElement>(null)
+  function findNext() {
+    const viewer = previewRef.current
+    if (!viewer || !findQuery) return
+    const text = viewer.value
+    const query = findQuery
+    const offset = viewer.selectionEnd
+    let index = text.indexOf(query, offset)
+    if (index < 0) index = text.indexOf(query)
+    if (index < 0) { setFindStatus('No match'); return }
+    viewer.focus()
+    viewer.setSelectionRange(index, index + query.length)
+    setFindStatus('Match at character ' + (index + 1).toLocaleString())
+  }
   const convertedColumns = useMemo<DataTableColumn<ResultTableRow>[]>(() => {
     if (!activeSection) return []
     const shortKeys = new Set(['type', 'action', 'log', 'metric', 'vr', 'protocol', 'ports'])
@@ -119,121 +138,45 @@ export function ConversionResults({
   ], [])
 
   return (
-    <div className={styles.card}>
+    <div className={styles.card + ' ' + styles.resultWorkspace}>
       <div className={styles.cardHeader}>
         <div>
           <div className={styles.resultTitleRow}>
             <h4 className={styles.cardTitle}>{activeMeta.targetLabel}</h4>
-            <Badge variant={result.status === 'READY' ? 'allow' : result.status === 'PARTIAL' ? 'warn' : 'info'}>
-              {result.status === 'READY' ? 'Candidate' : result.status === 'PARTIAL' ? 'Partial' : 'No changes'}
+            <Badge variant={result.status === 'PARTIAL' ? 'warn' : 'muted'}>
+              {result.status === 'READY' ? 'Offline candidate' : result.status === 'PARTIAL' ? 'Partial candidate' : 'No changes'}
             </Badge>
           </div>
-          <p className={styles.muted}>
-            Baseline: {activeMeta.baseline} · {activeMeta.format} · {result.statusLabel}
-          </p>
-          {result.selectedCategories && <p className={styles.muted}>Selected: {result.selectedCategories.join(', ')}. Required dependencies may also be included.</p>}
-          <p className={styles.muted}>Offline export only. Validate on the target before applying or activating any changes.</p>
+          <p className={styles.muted}>{activeMeta.baseline} · {activeMeta.format} · {result.statusLabel}</p>
         </div>
         <div className={styles.headerActions}>
-          {result.downloads.map((item) => (
-            <Button
-              key={item.id}
-              type="button"
-              size="compact"
-              variant={item.primary ? 'primary' : 'secondary'}
-              disabled={downloadingId !== null}
-              onClick={() => onDownload(item)}
-            >
-              {downloadingId === item.id ? 'Downloading…' : item.label}
-            </Button>
-          ))}
-          <Button
-            type="button"
-            variant="secondary"
-            size="compact"
-            disabled={downloadingId !== null}
-            onClick={onDownloadHtmlReport}
-          >
-            HTML report (.html)
-          </Button>
-          <Button type="button" variant="secondary" size="compact" disabled={downloadingId !== null} onClick={onDownloadReviewPackage}>Review package (.zip)</Button>
-          {result.excludedItems.length > 0 && <Button type="button" variant="secondary" size="compact" disabled={downloadingId !== null} onClick={onDownloadManualTasks}>Manual tasks (.csv)</Button>}
-          {prepared && (
-            <Button
-              type="button"
-              variant="secondary"
-              size="compact"
-              onClick={onEditMappings}
-            >
-              Review / edit
-            </Button>
-          )}
+          {prepared && <Button type="button" variant="secondary" size="compact" onClick={onEditMappings}>Edit settings</Button>}
+          {primaryDownload && <Button type="button" variant="primary" size="compact" disabled={downloadingId !== null} onClick={() => onDownload(primaryDownload)}>
+            {downloadingId === primaryDownload.id ? 'Downloading…' : primaryDownload.label}
+          </Button>}
+          <ToolbarDisclosure label="More exports" align="end">
+            <div className={styles.exportMenu}>
+              {result.downloads.filter(item => item.id !== primaryDownload?.id).map(item => <Button key={item.id} type="button" size="compact" variant="secondary" disabled={downloadingId !== null} onClick={() => onDownload(item)}>{downloadingId === item.id ? 'Downloading…' : item.label}</Button>)}
+              <Button type="button" variant="secondary" size="compact" disabled={downloadingId !== null} onClick={onDownloadHtmlReport}>HTML report (.html)</Button>
+              <Button type="button" variant="secondary" size="compact" disabled={downloadingId !== null || !prepared} onClick={onDownloadReviewPackage}>Review package (.zip)</Button>
+              {result.excludedItems.length > 0 && <Button type="button" variant="secondary" size="compact" disabled={downloadingId !== null} onClick={onDownloadManualTasks}>Manual tasks (.csv)</Button>}
+            </div>
+          </ToolbarDisclosure>
         </div>
       </div>
-
-      <div className={styles.kpiStrip} aria-label="Conversion metrics">
-        <button
-          type="button"
-          className={`${styles.kpiTile} ${resultTab === 'converted' ? styles.kpiTileActive : ''}`}
-          onClick={() => onSwitchResultTab('converted')}
-        >
-          <span className={styles.kpiLabel}>Included items</span>
-          <span className={styles.kpiValue}>{result.convertedTotal}</span>
-          <span className={styles.muted}>{result.convertedItems.filter((item) => item.disposition === 'REUSE').length} reused</span>
-        </button>
-        <button
-          type="button"
-          className={`${styles.kpiTile} ${resultTab === 'excluded' ? styles.kpiTileActive : ''}`}
-          onClick={() => onSwitchResultTab('excluded')}
-        >
-          <span className={styles.kpiLabel}>Excluded / Manual</span>
-          <span className={styles.kpiValue}>{result.excludedCount}</span>
-        </button>
-        <button
-          type="button"
-          className={`${styles.kpiTile} ${resultTab === 'config' ? styles.kpiTileActive : ''}`}
-          onClick={() => onSwitchResultTab('config')}
-        >
-          <span className={styles.kpiLabel}>Commands / Files</span>
-          <span className={styles.kpiValue}>{result.commandCount}</span>
-        </button>
+      <div className={styles.headerActions}>
+        <p className={styles.muted}>Offline export only. Validate on the target before applying.</p>
+        <ToolbarDisclosure label="Export details">
+          {result.selectedCategories && <p className={styles.muted}>Selected: {result.selectedCategories.join(', ')}. Required dependencies may also be included.</p>}
+          <p className={styles.muted}>{result.statusLabel}</p>
+          {activeMeta.activationSteps?.length ? <><strong>Manual activation checklist</strong><ol>{activeMeta.activationSteps.map(step => <li key={step}>{step}</li>)}</ol></> : null}
+        </ToolbarDisclosure>
       </div>
-
-      <div className={styles.tabBar} role="tablist" aria-label="Conversion result details">
-        <button
-          type="button"
-          role="tab"
-          aria-selected={resultTab === 'converted'}
-          className={`${styles.tabButton} ${resultTab === 'converted' ? styles.tabButtonActive : ''}`}
-          onClick={() => onSwitchResultTab('converted')}
-        >
-          <span>Included Items</span>
-          <span className={styles.tabCount}>{result.convertedItems.length}</span>
-        </button>
-        <button
-          type="button"
-          role="tab"
-          aria-selected={resultTab === 'excluded'}
-          className={`${styles.tabButton} ${resultTab === 'excluded' ? styles.tabButtonActive : ''}`}
-          onClick={() => onSwitchResultTab('excluded')}
-        >
-          <span>Manual / Excluded</span>
-          <span className={styles.tabCount}>{result.excludedItems.length}</span>
-        </button>
-        <button
-          type="button"
-          role="tab"
-          aria-selected={resultTab === 'config'}
-          className={`${styles.tabButton} ${resultTab === 'config' ? styles.tabButtonActive : ''}`}
-          onClick={() => onSwitchResultTab('config')}
-        >
-          <span>Generated Config</span>
-          <span className={styles.tabCount}>{result.commandCount}</span>
-        </button>
-      </div>
-
-      {activeMeta.activationSteps?.length ? <details className={styles.muted}><summary>Manual activation checklist</summary><ol>{activeMeta.activationSteps.map((step) => <li key={step}>{step}</li>)}</ol></details> : null}
-
+      <TabBar ariaLabel="Conversion result details" activeId={resultTab} onChange={id => onSwitchResultTab(id as ResultTab)} tabs={[
+        { id: 'config', label: 'Generated config' },
+        { id: 'converted', label: 'Included items', count: result.convertedItems.length },
+        { id: 'excluded', label: 'Manual / excluded', count: result.excludedItems.length },
+      ]} />
       {resultTab === 'converted' && (
         convertedSections.length === 0 || !activeSection ? (
           <div className={styles.emptyState}>
@@ -241,7 +184,7 @@ export function ConversionResults({
           </div>
         ) : (
           <>
-            <div className={styles.sectionSubTabs} role="tablist" aria-label="Converted firewall sections">
+            <div className={styles.sectionSubTabs} role="group" aria-label="Converted firewall sections">
               {convertedSections.map((section) => {
                 const active = section.category === activeSection.category
                 return (
@@ -301,6 +244,7 @@ export function ConversionResults({
                 resizable
                 resetKey={`${activePairId}:${activeSection.category}:${resultSearch}`}
                 ariaLabel={activeSection.category}
+                wrapClassName={styles.resultTable}
               />
             )}
           </>
@@ -310,6 +254,7 @@ export function ConversionResults({
       {resultTab === 'excluded' && (
         <>
           {result.excludedReasons.length > 0 && (
+            <ToolbarDisclosure label="Exclusion reasons">
             <div className={styles.excludedSummary}>
               {result.excludedReasons.map((item) => (
                 <div key={item.label} className={styles.excludedChip}>
@@ -317,6 +262,7 @@ export function ConversionResults({
                 </div>
               ))}
             </div>
+            </ToolbarDisclosure>
           )}
 
           <div className={styles.resultToolbar}>
@@ -375,6 +321,7 @@ export function ConversionResults({
               resizable
               resetKey={`${activePairId}:excluded:${resultCategory}:${resultSearch}`}
               ariaLabel="Manual or excluded items"
+              wrapClassName={styles.resultTable}
             />
           )}
         </>
@@ -383,9 +330,9 @@ export function ConversionResults({
       {resultTab === 'config' && (
         <div className={styles.previewWrap}>
           <div className={styles.previewToolbar}>
-            <span className={styles.muted}>
-              Generated target output ({result.commandCount} commands/files)
-            </span>
+            <input type="search" className={styles.resultSearchInput} aria-label="Find in generated config" placeholder="Find in config (case sensitive)…" value={findQuery} onChange={e => {setFindQuery(e.target.value); setFindStatus('')}} onKeyDown={e => {if (e.key === 'Enter') {e.preventDefault(); findNext()}}} />
+            <Button type="button" variant="secondary" size="compact" disabled={!findQuery || !result.commandPreview} onClick={findNext}>Find next</Button>
+            <span className={styles.muted} role="status">{findStatus}</span>
             <Button
               type="button"
               variant="secondary"
@@ -397,6 +344,7 @@ export function ConversionResults({
             </Button>
           </div>
           <textarea
+            ref={previewRef}
             className={styles.previewBox}
             readOnly
             rows={14}
@@ -405,6 +353,7 @@ export function ConversionResults({
           />
         </div>
       )}
+      <footer className={styles.resultFooter}>{result.convertedTotal.toLocaleString()} included · {result.excludedCount.toLocaleString()} excluded / manual · {result.commandCount.toLocaleString()} commands / files</footer>
     </div>
   )
 }

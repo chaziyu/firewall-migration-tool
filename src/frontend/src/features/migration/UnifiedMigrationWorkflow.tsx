@@ -1,4 +1,4 @@
-import { type ReactNode, useEffect } from 'react'
+import { type ReactNode, useEffect, useState } from 'react'
 import { Button } from '../../components/common/Button'
 import { MappingTransfer } from './components/MappingTransfer'
 import { buildMappingDocument } from './migrationMappingDocument'
@@ -6,7 +6,8 @@ import { buildManualTasksCsv, buildReviewPackage } from './migrationReviewExport
 import { MigrationPlanReview } from './components/MigrationPlanReview'
 import { ErrorBanner } from '../../components/common/ErrorBanner'
 import { LoadingState } from '../../components/common/LoadingState'
-import { StepWorkflowTemplate } from '../../components/templates/StepWorkflowTemplate'
+import { DestinationUpload } from './components/DestinationUpload'
+import { VENDOR_DISPLAY_NAMES } from '../report/types'
 import type { SourceEvidence } from '../../storage/workspaceTypes'
 import type { SourcePreviewData } from '../source/types'
 import { buildMigrationHtmlReport, downloadHtmlReport } from './migrationHtmlReport'
@@ -28,7 +29,9 @@ type Props = {
   onSwitchToReadConfig?: () => void
 }
 
-/** Unified, linear 3-step conversion workflow across all 14 supported migration pairs. */
+type ReviewView = 'summary' | 'mappings' | 'target' | 'items' | 'advanced'
+
+/** Shared review and offline export workflow across supported migration pairs. */
 export function UnifiedMigrationWorkflow({
   preview,
   sourceEvidence,
@@ -49,6 +52,7 @@ export function UnifiedMigrationWorkflow({
     workflow.initialAutoValues,
   )
   const results = useMigrationResults(workflow.result)
+  const [detail, setDetail] = useState<{ key: string; view: ReviewView }>({ key: '', view: 'summary' })
 
   const {
     availablePairs,
@@ -73,6 +77,10 @@ export function UnifiedMigrationWorkflow({
     catalogLoading, catalogError, retryCatalog, reviewCurrent, targetSource, handleTargetSource, selectedCategories, setSelectedCategories,
   } = workflow
 
+  const reviewKey = sourceKey + ':' + activePairId
+  const reviewView = detail.key === reviewKey ? detail.view : 'summary'
+  const showReview = (view: ReviewView) => setDetail({ key: reviewKey, view })
+
   useToolChatSnapshot('migration', {
     stage: error ? 'failed' : phase,
     vendor: preview.vendor ?? null,
@@ -88,6 +96,7 @@ export function UnifiedMigrationWorkflow({
 
   function selectPairAndReset(pairId: string) {
     handleSelectPair(pairId)
+    setDetail({ key: '', view: 'summary' })
     mappings.resetMappingFilters()
     results.resetResultState()
   }
@@ -119,6 +128,7 @@ export function UnifiedMigrationWorkflow({
                   className={`fw-nav-btn${active ? ' active' : ''}`}
                   onClick={() => {
                     handleSelectPair(pair.id)
+                    setDetail({ key: '', view: 'summary' })
                     mappings.resetMappingFilters()
                     results.resetResultState()
                   }}
@@ -208,22 +218,11 @@ export function UnifiedMigrationWorkflow({
     }) })
   }
 
-  const activeStepId = phase === 'done'
-    ? 'done'
-    : phase === 'matching' || phase === 'converting'
-      ? 'matching'
-      : 'target'
+  const sourceLabel = VENDOR_DISPLAY_NAMES[preview.vendor ?? ''] || activeMeta.sourceVendor
+  const busy = phase === 'preparing' || phase === 'converting'
 
   return (
-    <section className={styles.container} aria-label="Convert configuration">
-      <StepWorkflowTemplate
-        activeStepId={activeStepId}
-        steps={[
-          { id: 'target', label: 'Target', status: activeStepId === 'target' ? 'active' : 'done' },
-          { id: 'matching', label: 'Review & Map', status: activeStepId === 'matching' ? 'active' : activeStepId === 'done' ? 'done' : 'pending' },
-          { id: 'done', label: 'Result', status: activeStepId === 'done' ? 'active' : 'pending' },
-        ]}
-      >
+    <section className={styles.container + ' fw-convert-workspace' + (phase === 'done' && result ? ' fw-convert-result' : phase === 'matching' && prepared && reviewView !== 'summary' ? ' fw-convert-detail' : '')} aria-label="Convert configuration">
         {(!onSidebarSlotChange || phase !== 'done') && (
           <PairSelection
             key={sourceKey + ':' + activePairId}
@@ -238,8 +237,8 @@ export function UnifiedMigrationWorkflow({
             onConvertClick={() => void convertAndReset()}
             reviewCurrent={reviewCurrent}
             selectedCategories={selectedCategories}
-            targetSource={targetSource}
-            onTargetSource={handleTargetSource}
+            sourceLabel={sourceLabel}
+            showAction={reviewView === 'summary'}
           />
         )}
 
@@ -260,12 +259,48 @@ export function UnifiedMigrationWorkflow({
 
         {phase === 'matching' && prepared && (
           <>
-            <ScopeSummary
+            {reviewView === 'summary' ? <>
+              <ScopeSummary prepared={prepared} showBreakdown={false} onToggleBreakdown={() => showReview('items')} compact />
+              {!reviewCurrent && <p className={styles.reviewText} role="status">Mappings changed. Counts reflect the previous plan; revalidate before generating.</p>}
+              {selectedCategories?.length === 0 && <p className={styles.reviewText} role="status">Select at least one category in Advanced settings.</p>}
+              <div className={styles.reviewRows} aria-label="Conversion review">
+                {mappings.grouped.mappingRows.length > 0 && <div className={styles.reviewRow}>
+                  <div><h4 className={styles.cardTitle}>Interface &amp; zone mappings</h4><p className={styles.muted}>{mappings.rowCounts.total} mappings · {mappings.rowCounts.missing} rows missing input · Suggested values are unverified</p></div>
+                  <Button type="button" variant="secondary" size="compact" onClick={() => showReview('mappings')}>Review mappings</Button>
+                </div>}
+                <div className={styles.reviewRow}>
+                  <div><h4 className={styles.cardTitle}>Target configuration</h4><p className={styles.muted}>{targetSource ? 'Snapshot supplied: ' + (targetSource.source_name || 'Existing target') : 'No existing target supplied · Compatibility not verified'}</p></div>
+                  <Button type="button" variant="secondary" size="compact" onClick={() => showReview('target')}>{activeMeta.targetUploadAvailable && !targetSource ? 'Upload target' : 'Review target'}</Button>
+                </div>
+                <div className={styles.reviewRow}>
+                  <div><h4 className={styles.cardTitle}>Items requiring attention</h4><p className={styles.muted}>{prepared.blockedCount.toLocaleString()} blocked / needs review · {prepared.manualCount.toLocaleString()} manual / unsupported</p></div>
+                  <Button type="button" variant="secondary" size="compact" onClick={() => showReview('items')}>Review items</Button>
+                </div>
+                <div className={styles.reviewRow}>
+                  <div><h4 className={styles.cardTitle}>Advanced settings</h4><p className={styles.muted}>{mappings.grouped.globalFields.length} target settings · {selectedCategories === undefined ? 'All eligible items' : selectedCategories.length + ' selected categories'}{mappings.missingCount > 0 ? ' · ' + mappings.missingCount + ' missing fields overall' : ''}</p></div>
+                  <Button type="button" variant="secondary" size="compact" onClick={() => showReview('advanced')}>Open settings</Button>
+                </div>
+              </div>
+              <p className={styles.muted}>Generates offline configuration files only. Review mappings and excluded items; validate the target before deployment.</p>
+            </> : <>
+              <div className={styles.detailHeader}>
+                <Button type="button" variant="secondary" size="compact" onClick={() => showReview('summary')}>← Back to review</Button>
+                <h3 className={styles.cardTitle}>{reviewView === 'mappings' ? 'Mappings' : reviewView === 'target' ? 'Target configuration' : reviewView === 'items' ? 'Planned items' : 'Advanced settings'}</h3>
+                {!reviewCurrent && <span className={styles.reviewText}>Changes require revalidation</span>}
+              </div>
+              {reviewView === 'target' && <div className={styles.card}>
+                {activeMeta.targetUploadAvailable ? <DestinationUpload meta={activeMeta} target={targetSource} busy={busy} onChange={handleTargetSource} /> : <p className={styles.muted}>Existing-target upload is not available for this conversion pair.</p>}
+                {activeMeta.destinationComparison && <p className={styles.muted}>{activeMeta.destinationComparison}</p>}
+                {activeMeta.executionMode && <p className={styles.muted}>{activeMeta.executionMode}</p>}
+                <p className={styles.muted}>A supplied snapshot does not verify live hardware, traffic or deployment compatibility.</p>
+              </div>}
+              {reviewView === 'items' && <ScopeSummary
               prepared={prepared}
               showBreakdown={showScopeBreakdown}
               onToggleBreakdown={() => setShowScopeBreakdown((v) => !v)}
-            />
-            <MappingEditor
+            />}
+            {(reviewView === 'mappings' || reviewView === 'advanced') && <MappingEditor
+              section={reviewView === 'mappings' ? 'mappings' : 'settings'}
               prepared={prepared}
               globalFields={mappings.grouped.globalFields}
               mappingColumns={mappings.grouped.mappingColumns}
@@ -284,9 +319,10 @@ export function UnifiedMigrationWorkflow({
               onFieldChange={(key, value) => setMatchValues((prev) => ({ ...prev, [key]: value }))}
               onResetDefaults={mappings.handleResetDefaults}
               onClearFilters={mappings.resetMappingFilters}
-            />
-            {prepared.fields.some((field) => field.groupKind === 'mapping') && <MappingTransfer key={sourceKey + ':' + activePairId} pairId={activePairId} fields={prepared.fields} values={matchValues} onImport={(values) => setMatchValues((old) => ({ ...old, ...values }))} />}
-            <MigrationPlanReview key={sourceKey + ':' + activePairId} items={prepared.reviewItems ?? []} reviewCurrent={reviewCurrent} selectiveAvailable={Boolean(activeMeta.selectiveAvailable)} selectedCategories={selectedCategories} onSelectCategories={setSelectedCategories} />
+            />}
+            {reviewView === 'advanced' && prepared.fields.some((field) => field.groupKind === 'mapping') && <MappingTransfer key={sourceKey + ':' + activePairId} pairId={activePairId} fields={prepared.fields} values={matchValues} onImport={(values) => setMatchValues((old) => ({ ...old, ...values }))} />}
+            {(reviewView === 'items' || reviewView === 'advanced') && <MigrationPlanReview key={reviewKey + ':' + reviewView} section={reviewView === 'items' ? 'items' : 'scope'} items={prepared.reviewItems ?? []} reviewCurrent={reviewCurrent} selectiveAvailable={Boolean(activeMeta.selectiveAvailable)} selectedCategories={selectedCategories} onSelectCategories={setSelectedCategories} />}
+            </>}
           </>
         )}
 
@@ -315,11 +351,10 @@ export function UnifiedMigrationWorkflow({
             onDownloadHtmlReport={handleDownloadHtmlReport}
             onDownloadReviewPackage={handleDownloadReviewPackage}
             onDownloadManualTasks={() => void handleDownload({ id: 'manual-tasks', label: 'Manual tasks', filename: `migration_${activePairId}_manual_tasks.csv`, download: async () => new Blob([buildManualTasksCsv(result.excludedItems)], { type: 'text/csv;charset=utf-8' }) })}
-            onEditMappings={() => setPhase('matching')}
+            onEditMappings={() => { showReview('summary'); setPhase('matching') }}
             onCopyPreview={(text) => void handleCopyPreview(text)}
           />
         )}
-      </StepWorkflowTemplate>
     </section>
   )
 }

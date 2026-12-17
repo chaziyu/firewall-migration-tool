@@ -1,5 +1,3 @@
-import { DestinationUpload, type TargetChange } from './DestinationUpload'
-import type { SourceEvidence } from '../../../storage/workspaceTypes'
 import { Badge } from '../../../components/common/Badge'
 import { Button } from '../../../components/common/Button'
 import type { UnifiedPairMeta, UnifiedPreparedState } from '../adapters/contracts'
@@ -17,8 +15,8 @@ interface PairSelectionProps {
   onConvertClick: () => void
   reviewCurrent: boolean
   selectedCategories?: string[]
-  targetSource: SourceEvidence | null
-  onTargetSource: TargetChange
+  sourceLabel: string
+  showAction?: boolean
 }
 
 export function PairSelection({
@@ -33,20 +31,19 @@ export function PairSelection({
   onConvertClick,
   reviewCurrent,
   selectedCategories,
-  targetSource,
-  onTargetSource,
+  sourceLabel,
+  showAction = true,
 }: PairSelectionProps) {
   const missingRequired = missingCount > 0
-  const busy = phase === 'preparing' || phase === 'converting'
 
   return (
     <div className={styles.targetBar}>
       <div className={styles.targetMeta}>
         <h3 className={styles.cardTitle}>
-          {hasSidebarSlot ? `Target: ${activeMeta.targetLabel}` : 'Target Platform'}
+          {sourceLabel} → {activeMeta.targetLabel}
         </h3>
         <p className={styles.muted}>
-          Baseline: {activeMeta.baseline} · Output: {activeMeta.format}
+          {activeMeta.baseline} · {activeMeta.format}
         </p>
       </div>
 
@@ -70,26 +67,17 @@ export function PairSelection({
         </div>
       )}
 
-      {activeMeta.targetUploadAvailable && <DestinationUpload meta={activeMeta} target={targetSource} busy={busy} onChange={onTargetSource} />}
-      {activeMeta.destinationComparison && (
-        <details className={styles.muted}>
-          <summary>Compatibility &amp; target comparison</summary>
-          <p>{activeMeta.destinationComparison}</p>
-          <p>{activeMeta.executionMode}</p>
-          {!activeMeta.targetUploadAvailable && <p>Existing-target upload is not yet exposed for this pair in this workspace.</p>}
-        </details>
-      )}
-      {phase === 'matching' && prepared && (
+      {showAction && phase === 'matching' && prepared && (
         <div className={styles.headerActions}>
           <Badge variant={missingRequired || !reviewCurrent ? 'warn' : 'info'}>
-            {missingRequired ? `Missing ${missingCount}` : reviewCurrent ? 'Plan prepared' : 'Review changed mappings'}
+            {missingRequired ? `${missingCount} missing fields` : reviewCurrent ? 'Ready for review' : 'Mappings changed'}
           </Badge>
           <Button
             type="button"
             disabled={reviewCurrent && (missingRequired || selectedCategories?.length === 0)}
             onClick={onConvertClick}
           >
-            {reviewCurrent ? selectedCategories === undefined ? 'Approve & generate export' : 'Approve selective export' : 'Validate mappings'}
+            {reviewCurrent ? selectedCategories === undefined ? 'Generate config' : 'Generate selected config' : 'Revalidate mappings'}
           </Button>
         </div>
       )}

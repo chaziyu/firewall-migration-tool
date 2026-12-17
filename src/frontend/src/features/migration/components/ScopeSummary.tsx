@@ -1,15 +1,16 @@
-import { Badge } from '../../../components/common/Badge'
 import { Button } from '../../../components/common/Button'
 import type { UnifiedPreparedState } from '../adapters/contracts'
 import styles from '../UnifiedMigrationWorkflow.module.css'
 
 interface ScopeSummaryProps {
+  compact?: boolean
   prepared: UnifiedPreparedState
   showBreakdown: boolean
   onToggleBreakdown: () => void
 }
 
 export function ScopeSummary({
+  compact = false,
   prepared,
   showBreakdown,
   onToggleBreakdown,
@@ -20,12 +21,12 @@ export function ScopeSummary({
     <div className={styles.scopeCard}>
       <div className={styles.cardHeader}>
         <div>
-          <h4 className={styles.cardTitle}>Conversion Scope Preview</h4>
+          <h4 className={styles.cardTitle}>Conversion summary</h4>
           <p className={styles.muted}>
-            Prepared candidate scope ({prepared.totalCount} total items).
+            {prepared.totalCount.toLocaleString()} candidate items
           </p>
         </div>
-        {prepared.scopeFamilies.length > 0 && (
+        {!compact && prepared.scopeFamilies.length > 0 && (
           <Button
             type="button"
             variant="secondary"
@@ -37,29 +38,12 @@ export function ScopeSummary({
         )}
       </div>
 
-      <div className={styles.scopePills}>
-        <Badge variant="allow">Ready: {prepared.readyCount}</Badge>
-        <Badge variant={prepared.blockedCount > 0 ? 'info' : 'muted'}>
-          Blocked / needs review: {prepared.blockedCount}
-        </Badge>
-        <Badge variant={prepared.manualCount > 0 ? 'warn' : 'muted'}>
-          Manual / Unsupported: {prepared.manualCount}
-        </Badge>
+      <div className={styles.scopePills} aria-label="Conversion readiness">
+        <span className={styles.readyText}>{prepared.readyCount.toLocaleString()} Ready in plan</span>
+        <span className={styles.reviewText}>{prepared.blockedCount.toLocaleString()} Blocked / needs review</span>
+        <span>{prepared.manualCount.toLocaleString()} Manual / unsupported</span>
       </div>
-
-      {prepared.scopeFamilies.length > 0 && (
-        <div className={styles.scopeChips} aria-label="Scope by category">
-          {prepared.scopeFamilies.map((fam) => (
-            <span key={fam.family} className={styles.scopeChip}>
-              <span>{fam.label}:</span>
-              <strong>{fam.ready + fam.needsMapping}</strong>
-              {fam.needsMapping > 0 && <span className={styles.scopeMarker}>*</span>}
-            </span>
-          ))}
-        </div>
-      )}
-
-      {showBreakdown && prepared.scopeFamilies.length > 0 && (
+      {!compact && showBreakdown && prepared.scopeFamilies.length > 0 && (
         <div className={styles.tableScroll}>
           <table className={styles.scopeTable}>
             <thead>

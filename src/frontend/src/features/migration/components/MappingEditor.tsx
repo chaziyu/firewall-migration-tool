@@ -10,6 +10,7 @@ import type {
 import styles from '../UnifiedMigrationWorkflow.module.css'
 
 interface MappingEditorProps {
+  section?: 'mappings' | 'settings'
   prepared: UnifiedPreparedState
   globalFields: UnifiedMatchField[]
   mappingColumns: UnifiedMappingColumn[]
@@ -31,6 +32,7 @@ interface MappingEditorProps {
 }
 
 export function MappingEditor({
+  section,
   prepared,
   globalFields,
   mappingColumns,
@@ -94,16 +96,16 @@ export function MappingEditor({
 
   return (
     <>
-      {globalFields.length > 0 && (
+      {section !== 'mappings' && globalFields.length > 0 && (
         <div className={styles.card}>
           <div className={styles.cardHeader}>
             <div>
-              <h4 className={styles.cardTitle}>1. Target Environment</h4>
+              <h4 className={styles.cardTitle}>Target settings</h4>
               <p className={styles.muted}>
                 Global target context and baseline settings applied to the converted configuration.
               </p>
             </div>
-            <Badge variant="info">{globalFields.length} settings</Badge>
+            {section === 'settings' ? <Button type="button" variant="secondary" size="compact" disabled={editedCount === 0} onClick={onResetDefaults}>Reset all defaults</Button> : <Badge variant="info">{globalFields.length} settings</Badge>}
           </div>
           <div className={styles.globalGrid}>
             {globalFields.map((field) => (
@@ -117,12 +119,12 @@ export function MappingEditor({
         </div>
       )}
 
-      {mappingRows.length > 0 && (
+      {section !== 'settings' && mappingRows.length > 0 && (
         <div className={styles.card}>
           <div className={styles.cardHeader}>
             <div>
               <h4 className={styles.cardTitle}>
-                {globalFields.length > 0 ? '2. ' : ''}Interface &amp; Zone Mappings ({mappingRows.length})
+                Interface &amp; Zone Mappings ({mappingRows.length})
               </h4>
               <p className={styles.muted}>
                 Each source interface is grouped into one row. Suggested names are not proof of hardware or traffic compatibility.
@@ -172,7 +174,7 @@ export function MappingEditor({
               disabled={editedCount === 0}
               onClick={onResetDefaults}
             >
-              Reset defaults
+              Reset all defaults
             </Button>
           </div>
 
@@ -219,7 +221,7 @@ export function MappingEditor({
                           )
                         })}
                         <td className={styles.statusCell}>
-                          <Badge variant={rowMissing ? 'warn' : rowEdited ? 'info' : 'allow'}>
+                          <Badge variant={rowMissing ? 'warn' : rowEdited ? 'info' : 'muted'}>
                             {rowMissing ? 'Missing' : rowEdited ? 'Edited' : 'Suggested'}
                           </Badge>
                         </td>
@@ -242,7 +244,7 @@ export function MappingEditor({
       {globalFields.length === 0 && mappingRows.length === 0 && (
         <div className={styles.card}>
           <div className={styles.footerRow}>
-            <span className={styles.muted}>No additional mapping inputs. Review the prepared configuration before approving the export.</span>
+            <span className={styles.muted}>No additional mapping inputs. Review the prepared configuration before generating the export.</span>
           </div>
         </div>
       )}

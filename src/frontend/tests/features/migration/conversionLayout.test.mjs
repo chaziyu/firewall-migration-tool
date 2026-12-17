@@ -1,0 +1,50 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { createElement } from 'react'
+import { renderToStaticMarkup } from 'react-dom/server'
+import { createSharedVite } from '../../support/testHelpers.mjs'
+
+const vite = createSharedVite()
+test.before(vite.beforeHook)
+test.after(vite.afterHook)
+
+const meta = { id: 'fortigate_to_palo_alto', sourceVendor: 'fortigate', targetVendor: 'palo_alto', targetLabel: 'Palo Alto PAN-OS', baseline: '11.1', format: '.set' }
+const prepared = { pairId: meta.id, targetLabel: meta.targetLabel, fields: [], scopeFamilies: [{ family: 'address', label: 'Addresses', ready: 2, needsMapping: 1, manual: 3, total: 6 }], readyCount: 2, blockedCount: 1, manualCount: 3, totalCount: 6, raw: null }
+
+test('compact summary hides category breakdown by default', async () => {
+  const { ScopeSummary } = await vite.load('/src/features/migration/components/ScopeSummary.tsx')
+  const html = renderToStaticMarkup(createElement(ScopeSummary, { prepared, compact: true, showBreakdown: true, onToggleBreakdown() {} }))
+  assert.ok(html.includes('Conversion summary'))
+  assert.ok(html.includes('Ready in plan'))
+  assert.ok(html.includes('Manual / unsupported'))
+  assert.ok(!html.includes('<table'))
+  assert.ok(!html.includes('Addresses'))
+})
+
+test('conversion primary action preserves revalidation and missing-input gates', async () => {
+  const { PairSelection } = await vite.load('/src/features/migration/components/PairSelection.tsx')
+  const render = overrides => renderToStaticMarkup(createElement(PairSelection, {
+    activeMeta: meta, activePairId: meta.id, sourceLabel: 'FortiGate', availablePairs: [meta], hasSidebarSlot: true,
+    phase: 'matching', prepared, missingCount: 0, reviewCurrent: true, onSelectPair() {}, onConvertClick() {}, ...overrides,
+  }))
+  assert.ok(render({}).includes('Generate config'))
+  assert.ok(render({ missingCount: 1 }).includes('disabled=""'))
+  assert.ok(render({ selectedCategories: [] }).includes('disabled=""'))
+  assert.ok(render({ reviewCurrent: false }).includes('Revalidate mappings'))
+  assert.ok(!render({ showAction: false }).includes('Generate config'))
+})
+
+test('result config view keeps exact preview and secondary exports accessible', async () => {
+  const { ConversionResults } = await vite.load('/src/features/migration/components/ConversionResults.tsx')
+  const result = { status: 'PARTIAL', statusLabel: 'Partial candidate', convertedTotal: 2, excludedCount: 1, commandCount: 1,
+    convertedItems: [], excludedItems: [{ category: 'VPN', family: 'vpn', sourceName: 'example', disposition: 'MANUAL', detail: 'Review' }],
+    excludedReasons: [], commandPreview: 'set address example ip-netmask 192.0.2.1', downloads: [{ id: 'native', label: 'Download SET', primary: true, filename: 'example.set' }] }
+  const html = renderToStaticMarkup(createElement(ConversionResults, {
+    activePairId: meta.id, activeMeta: meta, prepared, result, downloadingId: null, copiedOutput: false, resultTab: 'config',
+    convertedSections: [], activeSection: null, filteredSectionRows: [], excludedItems: result.excludedItems, excludedCategories: [], filteredExcludedItems: [],
+    resultSearch: '', resultCategory: '', onSwitchResultTab() {}, onSelectSectionCategory() {}, onResultSearchChange() {}, onResultCategoryChange() {},
+    onDownload() {}, onDownloadHtmlReport() {}, onDownloadReviewPackage() {}, onDownloadManualTasks() {}, onEditMappings() {}, onCopyPreview() {},
+  }))
+  for (const value of ['Generated config', 'More exports', 'Download SET', 'HTML report', 'Review package', 'Manual tasks', 'Find next', result.commandPreview]) assert.ok(html.includes(value), value)
+  assert.ok(!html.includes('Conversion metrics'))
+})
