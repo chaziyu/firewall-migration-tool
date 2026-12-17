@@ -15,6 +15,7 @@ _MANAGEMENT_PATHS = {
     "/web_api/add-service-tcp",
     "/web_api/add-service-udp",
     "/web_api/add-access-rule",
+    "/web_api/add-nat-rule",
 }
 
 
@@ -69,6 +70,13 @@ def validate_plan(plan):
                 if (plan.options.get("target_mode") != "new" or item.family != "layer" or len(packages) != 1
                         or body.get("uid") != {"$response_binding": packages[0].key + ".layer_uid"}):
                     raise ValueError("Layer configuration must refer only to this plan's newly created package layer")
+            if operation.get("path") == "/web_api/add-nat-rule":
+                body = operation.get("request_body_template", {})
+                packages = [row for row in plan.items if row.family == "package" and row.key in item.dependencies]
+                if (plan.options.get("target_mode") != "new" or item.family != "nat" or len(packages) != 1
+                        or body.get("package") != packages[0].target_name or body.get("position") != 1
+                        or body.get("method") != "hide"):
+                    raise ValueError("NAT must refer only to the newly created package and supported Hide NAT subset")
             binding = operation.get("response_binding", {}).get("binding_id")
             if binding:
                 if binding in bindings:

@@ -33,3 +33,10 @@
 
 - FortiGate → Check Point: native IPv4 address and transport service groups are created with member UID response bindings. Nested static memberships are flattened into verified native leaf objects; cycles, excluded/dynamic groups, unresolved members and existing name collisions remain blocked. Group reuse is not assumed.
 - PAN-OS → Juniper SRX: explicit local IPv4 source NAT and no-NAT are limited to single mapped zone pairs, unrestricted services, explicit prefix objects and interface PAT where the translated IPv4 address equals the sole egress interface address. Ordered dependencies preserve the preceding rule; unsupported active NAT blocks the entire NAT set and dependent policies. Existing populated NAT/policy/routing contexts remain blocked. DNAT, pool PAT, combined translation, service-specific translation and live validation are deferred.
+
+### C4 — bounded ASA, Check Point and FMC source NAT
+
+- PAN-OS → ASA: source PAT uses Section 1 manual NAT for one named IPv4 prefix per source and destination, single mapped ingress/egress interfaces, explicit translated interface IP and proven destination egress. The full traffic unit includes NAT; untranslated-only rulebases require no NAT commands. Mixed exemptions and PAT remain manual until reverse-flow equivalence is proven.
+- PAN-OS → Check Point: a new package can include one explicit zone-unrestricted fixed-host Hide NAT rule, bound to one explicit gateway and native address objects. Existing placement, multiple NAT rules, zone-constrained NAT, DNAT and interface PAT remain manual. Verify automatic NAT interactions, proxy ARP and return routing on the target.
+- PAN-OS → FMC: a new NAT policy can include one explicit interface PAT rule with source/egress zone and object response bindings. Device assignment, exact interface addresses and forwarding must be checked manually. Existing policy insertion, multiple NAT rules and combined translation remain blocked.
+- All exports remain offline candidates; no device assignment, publish/install or deployment is added.
