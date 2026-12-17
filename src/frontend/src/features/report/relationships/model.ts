@@ -9,7 +9,7 @@ export type RelationshipNode = {
   target?: { id: string; section: string }
 }
 export type RelationshipGroup = { label: string; relation: 'associated' | 'direct' | 'indirect'; nodes: RelationshipNode[]; empty?: string; total?: number }
-export type RelationshipModel = { root: RelationshipNode; groups: RelationshipGroup[]; note: string; layout?: 'vpn' | 'dependency' | 'policy' | 'nat' }
+export type RelationshipModel = { root: RelationshipNode; groups: RelationshipGroup[]; note: string; layout?: 'vpn' | 'dependency' | 'policy' | 'nat' | 'network' }
 
 type Row = Record<string, unknown>
 const record = (value: unknown): Row => value && typeof value === 'object' && !Array.isArray(value) ? value as Row : {}
