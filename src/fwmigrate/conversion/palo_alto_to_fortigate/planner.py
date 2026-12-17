@@ -68,6 +68,7 @@ class PaloAltoToFortiGatePlanner:
         policies = link_nat_and_policies(ctx, nat, plan_policies(ctx))
         items.extend((*nat, *policies))
         items.extend(ctx.predefined_services.values())
+        items.extend(ctx.dnat_services.values())
         if policies:
             if options.profile.get("intrazone_fallback") == "generate":
                 items.extend(plan_default_policies(ctx, zones, policies, start_index=len(policies) + 1))

@@ -530,13 +530,28 @@ def test_multiple_dnat_vips_with_port_forwarding_and_mixed_destination_blocker()
     assert web_vip["mappedport"] == ("443",)
 
     assert by_name[("nat", "dnat-api")]["render_disposition"] == "CREATE"
-    assert by_name[("policy", "allow-web-vip")]["render_disposition"] == "BLOCK"
-    assert any("Translated destination port policy matching" in message
-               for message in by_name[("policy", "allow-web-vip")]["blocking_reasons"])
+    web_policy = by_name[("policy", "allow-web-vip")]
+    assert web_policy["render_disposition"] == "CREATE"
+    web_settings = dict(web_policy["settings"])
+    assert web_settings["match-vip-only"] == ("enable",)
+    translated = next(row for row in rendered.report["items"]
+                      if row["family"] == "service" and row["target_name"] == web_settings["service"][0])
+    assert dict(translated["settings"])["tcp-portrange"] == ("443", "8443")
+    assert translated["key"] in web_policy["dependencies"]
     assert by_name[("policy", "allow-api-vip")]["render_disposition"] == "CREATE"
     assert dict(by_name[("policy", "allow-api-vip")]["settings"])["match-vip-only"] == ("enable",)
     assert by_name[("policy", "allow-mixed-any")]["render_disposition"] == "BLOCK"
     assert any("overlaps multiple destination NAT rules" in m for m in by_name[("policy", "allow-mixed-any")]["blocking_reasons"])
+
+    # A policy intended for direct access to the private host must not also
+    # become an unintended allow rule for the translated external VIP.
+    direct_xml = xml.replace('<member>pub_api_alias</member></destination>', '<member>10.20.20.10</member></destination>')
+    analysis = _analyze(direct_xml)
+    _, candidate, _ = run_migration_pipeline(analysis, opts)
+    direct = next(row for row in candidate.report["items"]
+                  if row["family"] == "policy" and row["source_name"] == "allow-api-vip")
+    assert direct["render_disposition"] == "BLOCK"
+    assert any("translated VIP host" in reason for reason in direct["blocking_reasons"])
 
 
 def test_explicit_no_nat_precedes_overlapping_snat():
