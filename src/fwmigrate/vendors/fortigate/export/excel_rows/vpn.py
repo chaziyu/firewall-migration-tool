@@ -262,6 +262,7 @@ def _ssl_settings_rows(context: _ExcelContext, headers: Sequence[str]) -> Iterat
     for row, observation in zip(rows, analysis, strict=True):
         row.update({"Configuration Readiness": observation["configuration_readiness"],
                     "Authentication Rule Count": observation["authentication_rule_count"],
+                    "Portal Count": observation["portal_count"],
                     "SSL Ingress Policy Count": observation["direct_ssl_policy_count"],
                     "SSL Ingress Policy IDs": observation["direct_ssl_policy_ids"],
                     "Resolved IPv4 Pools": observation["resolved_ip_pools"],

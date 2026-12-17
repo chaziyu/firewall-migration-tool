@@ -4,6 +4,7 @@
 
 - Architecture: [backend](architecture/backend.md), [frontend](architecture/frontend.md), [desktop](architecture/desktop.md), [migration](architecture/migration.md), [session and cache](architecture/session_cache.md).
 - Development: [setup and scripts](development/README.md), [testing and CI](development/testing.md).
+- FortiGate SSL VPN: [reporting and configuration observations](development/ssl_vpn_reporting.md).
 - Reporting: [engineer Excel workbooks](development/engineer_excel.md).
 - Deployment: [web, LAN and desktop](deployment/README.md), [desktop release](deployment/desktop_release.md).
 - Technical references: [vendor and semantic evidence](references/README.md).

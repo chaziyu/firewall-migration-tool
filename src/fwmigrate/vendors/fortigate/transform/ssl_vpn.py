@@ -54,6 +54,8 @@ def _pools(addresses, scope, names, family):
 
 def build_ssl_vpn_observations(config, version=None):
     """Read-only projections aligned with source order, not live reachability."""
+    if not config.ssl_vpn_settings and not config.ssl_vpn_portals:
+        return [], []
     addresses = _index(config.addresses)
     portals = _index(config.ssl_vpn_portals)
     interfaces = _index(config.interfaces)
@@ -86,6 +88,8 @@ def build_ssl_vpn_observations(config, version=None):
             observations.append("No authentication rules reported")
         if not candidates:
             observations.append("No native SSL VPN ingress policy identified; sanitized references require review")
+        elif not any(p.status != "disable" and p.action == "accept" for p in candidates):
+            observations.append("No candidate ingress policy with explicit accept action and no reported disable state")
         if not settings.default_portal:
             observations.append("No default portal reported")
         elif len(portals.get((scope, settings.default_portal), ())) != 1:
@@ -99,6 +103,8 @@ def build_ssl_vpn_observations(config, version=None):
                              "group_resolution": [f"{name}: {'Resolved' if len(groups.get((scope, name), ())) == 1 else 'Unresolved or ambiguous'}" for name in rule.groups]})
         if any(binding["portal_resolution"] != "Resolved" for binding in bindings):
             observations.append("Authentication portal reference requires review")
+        if any(any(not group.endswith(": Resolved") for group in binding["group_resolution"]) for binding in bindings):
+            observations.append("Authentication group reference requires review")
         readiness = ("Explicitly disabled" if settings.status == "disable" else
                      "Configuration requires review" if observations else
                      "Configuration evidence present; live status unknown")
@@ -157,4 +163,14 @@ def build_ssl_vpn_observations(config, version=None):
             "split_tunneling_effective": display, "split_route_mode": route_mode,
             "default_reference": reference,
         })
+    portal_summaries = defaultdict(list)
+    for portal, observation in zip(config.ssl_vpn_portals, portal_rows, strict=True):
+        portal_summaries[_scope(portal)].append({
+            "name": portal.name, "tunnel_mode": _reported(portal.tunnel_mode),
+            "web_mode": _reported(portal.web_mode), "resolved_ip_pools": observation["resolved_ip_pools"],
+            "split_tunneling_effective": observation["split_tunneling_effective"],
+        })
+    for settings, observation in zip(config.ssl_vpn_settings, settings_rows, strict=True):
+        observation["portal_summary"] = portal_summaries[_scope(settings)]
+        observation["portal_count"] = len(observation["portal_summary"])
     return settings_rows, portal_rows

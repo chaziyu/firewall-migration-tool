@@ -319,10 +319,10 @@ export function SourceReport({
     && activeObjectSection !== 'fctems'
     && !activeObjectSection.startsWith('automation_')
     && activeObjectSection !== 'config_warnings'
-    && filters.subsectionRows.length === 1
+    && (activeObjectSection === 'ssl_vpn_settings' || filters.subsectionRows.length === 1)
     && filters.filteredRows.length === 1
     && !filters.search
-    && !filters.effectiveScope
+    && (activeObjectSection === 'ssl_vpn_settings' || !filters.effectiveScope)
     && filters.activeSubtype === 'all'
   const tabLabel = (item: string) => {
     if (item === 'policy_lookup') return 'Policy Lookup'

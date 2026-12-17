@@ -18,6 +18,8 @@ def test_minimal_settings_do_not_imply_active_ssl_vpn():
     assert settings[0]["configuration_readiness"] == "Configuration requires review"
     assert settings[0]["reported_listener_port"] == 443
     assert settings[0]["direct_ssl_policy_count"] == 0
+    assert settings[0]["portal_count"] == 1
+    assert settings[0]["portal_summary"][0]["name"] == "full-access"
     assert portals[0]["resolved_ip_pools"] == ["pool: 192.0.2.200–192.0.2.210 (11 addresses)"]
     assert portals[0]["split_tunneling_effective"] == "enable (FortiOS 7.2.11 default)"
     assert config.model_dump() == before
