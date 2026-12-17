@@ -9,6 +9,7 @@ from .naming import DeterministicNamingRegistry, item_key
 from .objects import ObjectPlanResult, ref_uid_name
 from .services import ServicePlanResult, ensure_predefined_service
 from .source_scope import ScopedCheckPointConfig
+from ...checkpoint_static_match import resolve_index, special_any
 
 
 def _action_to_fg(action_ref: Any) -> str | None:
@@ -30,9 +31,9 @@ def _resolve_addr_refs(refs: list[Any] | None, objects: ObjectPlanResult) -> tup
     deps: list[str] = []
     for ref in refs:
         uid, name = ref_uid_name(ref)
-        if (name or "").strip().lower() == "any":
+        if special_any(objects, uid, name):
             return ["all"], [], None
-        item = objects.by_uid.get(uid) if uid else (objects.by_name.get(name.casefold()) if name else None)
+        item = resolve_index(objects, uid, name)
         if item is None:
             return [], [], "POLICY_ADDRESS_UNRESOLVED"
         deps.append(item.key)
@@ -54,10 +55,10 @@ def _resolve_service_refs(
     deps: list[str] = []
     for ref in refs:
         uid, name = ref_uid_name(ref)
-        if (name or "").strip().lower() == "any":
+        if special_any(services, uid, name):
             return ["ALL"], [], None
-        item = services.by_uid.get(uid) if uid else (services.by_name.get(name.casefold()) if name else None)
-        if item is None and name and not uid:
+        item = resolve_index(services, uid, name)
+        if item is None and name and not uid and name.casefold() not in services.ambiguous_names and name.casefold() != 'any':
             item = ensure_predefined_service(
                 services, naming, scope_label=scope_label, target_vdom=target_vdom, name=name
             )
@@ -123,8 +124,7 @@ def plan_policies(
             blockers.append("POLICY_SOURCE_STATE_UNKNOWN")
         if not order_known:
             blockers.append("POLICY_SOURCE_ORDER_UNKNOWN")
-        if getattr(rule, "install_on", None):
-            blockers.append("POLICY_GATEWAY_APPLICABILITY_UNVERIFIED")
+        blockers.extend(scoped.traffic_blockers)
         if getattr(rule, "action_settings", None):
             blockers.append("POLICY_ACTION_SETTINGS_UNVERIFIED")
 

@@ -28,7 +28,10 @@ def _match_service(existing, settings: dict) -> bool:
     branch = getattr(existing, proto, None) if proto in {"tcp", "udp"} else None
     if branch is None:
         return False
-    return str(getattr(branch, "port", "") or "").strip() == str(port or "").strip()
+    if getattr(existing, "raw_extra", None) or getattr(branch, "raw_extra", None):
+        return False
+    return (str(getattr(branch, "port", "") or "").strip() == str(port or "").strip()
+            and str(getattr(branch, "source_port", "") or "").strip() == str(settings.get("source-port") or "").strip())
 
 
 def classify_target_reuse(plan, evidence):
@@ -47,7 +50,10 @@ def classify_target_reuse(plan, evidence):
         disposition = row.target_disposition
         name_key = row.target_name.casefold()
 
-        if row.family == "address" and name_key in addr_by_name:
+        if (row.family == 'address' and name_key in grp_by_name or row.family == 'address_group' and name_key in addr_by_name
+                or row.family == 'service' and name_key in svcgrp_by_name or row.family == 'service_group' and name_key in svc_by_name):
+            blockers.append('TARGET_OBJECT_NAMESPACE_CONFLICT')
+        elif row.family == "address" and name_key in addr_by_name:
             if _match_address(addr_by_name[name_key], settings):
                 disposition = "REUSE"
             else:
@@ -69,10 +75,11 @@ def classify_target_reuse(plan, evidence):
                 disposition = "REUSE"
             else:
                 blockers.append("TARGET_OBJECT_CONFLICT")
-        elif row.family == "policy" and has_existing_rules:
-            blockers.append("TARGET_SECURITY_RULEBASE_NOT_EMPTY")
-        elif row.family == "nat" and has_existing_nat:
-            blockers.append("TARGET_NAT_RULEBASE_NOT_EMPTY")
+        elif row.family in {"policy", "nat"}:
+            if has_existing_rules:
+                blockers.append("TARGET_SECURITY_RULEBASE_NOT_EMPTY")
+            if has_existing_nat:
+                blockers.append("TARGET_NAT_RULEBASE_NOT_EMPTY")
 
         completed[row.key] = replace(
             row,

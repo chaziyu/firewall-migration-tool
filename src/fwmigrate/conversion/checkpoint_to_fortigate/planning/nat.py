@@ -8,6 +8,7 @@ from ..models import CPFGPlanItem
 from .naming import DeterministicNamingRegistry, item_key
 from .objects import ObjectPlanResult, ref_uid_name
 from .source_scope import ScopedCheckPointConfig
+from ...checkpoint_static_match import resolve_index, special_any
 
 
 def _resolve_single_addr(refs: list[Any] | None, objects: ObjectPlanResult) -> tuple[CPFGPlanItem | None, str | None]:
@@ -16,9 +17,9 @@ def _resolve_single_addr(refs: list[Any] | None, objects: ObjectPlanResult) -> t
     if len(refs) != 1:
         return None, "NAT_MULTI_ADDRESS_UNSUPPORTED"
     uid, name = ref_uid_name(refs[0])
-    if (name or "").strip().lower() == "any":
+    if special_any(objects, uid, name):
         return None, None
-    item = objects.by_uid.get(uid) if uid else (objects.by_name.get(name.casefold()) if name else None)
+    item = resolve_index(objects, uid, name)
     if item is None:
         return None, "NAT_ADDRESS_UNRESOLVED"
     return item, None
@@ -28,9 +29,9 @@ def _special_operand(refs, expected):
     if not refs or len(refs) != 1:
         return False
     ref = refs[0]
-    _, name = ref_uid_name(ref)
+    uid, name = ref_uid_name(ref)
     kind = ref.get("type") if isinstance(ref, dict) else getattr(ref, "object_type", None)
-    return bool(name and name.casefold() == expected and kind in {None, expected, "CpmiAnyObject", "CpmiOriginal"})
+    return bool(name and name.casefold() == expected and (not uid and kind in {None, expected} or kind == ("CpmiAnyObject" if expected == "any" else "CpmiOriginal")))
 
 
 
@@ -89,8 +90,7 @@ def plan_nat(
             blockers.append("NAT_METHOD_UNSUPPORTED")
         if not rule.original_source or not rule.original_destination:
             blockers.append("NAT_ORIGINAL_MATCH_UNRESOLVED")
-        if getattr(rule, "install_on", None):
-            blockers.append("NAT_GATEWAY_APPLICABILITY_UNVERIFIED")
+        blockers.extend(scoped.traffic_blockers)
         if getattr(rule, "translation_metadata", None):
             blockers.append("NAT_TRANSLATION_METADATA_UNVERIFIED")
         deps: list[str] = []

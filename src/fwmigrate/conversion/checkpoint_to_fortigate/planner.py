@@ -52,6 +52,7 @@ class CheckPointToFortiGatePlanner:
         nat_keys = tuple(row.key for row in active_nat)
         policies = [replace(row, dependencies=tuple(dict.fromkeys((*row.dependencies, *nat_keys))))
                     if row.family == "policy" else row for row in policies]
+        # Keep omitted source families visible; traffic prerequisites are explicit.
         rows = [*topology.items, *objects.items, *services.items, *nat_items, *policies]
         findings: list[CPFGFinding] = [
             CPFGFinding(
@@ -61,6 +62,18 @@ class CheckPointToFortiGatePlanner:
                 blocking=False,
             )
         ]
+
+        if scoped.traffic_blockers:
+            findings.append(CPFGFinding("EFFECTIVE_TRAFFIC_SCOPE_BLOCKED", "error",
+                "; ".join(scoped.traffic_blockers), blocking=True))
+        if scoped.excluded_rules:
+            findings.append(CPFGFinding("GATEWAY_RULES_EXCLUDED", "info",
+                f"{scoped.excluded_rules} rules verified not applicable to the selected gateway.",
+                blocking=False))
+        for family, count in scoped.unsupported_families:
+            findings.append(CPFGFinding("SOURCE_FAMILY_MANUAL_REVIEW", "warning",
+                f"{family}: {count} source records have no executable conversion coverage in this pair.",
+                source_path=family, blocking=False))
 
         if any(not diag.complete for diag in getattr(derived, "collection_incomplete", ()) or ()):
             rows = [replace(row, blockers=tuple(dict.fromkeys((*row.blockers, "SOURCE_COLLECTION_INCOMPLETE")))) for row in rows]

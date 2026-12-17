@@ -8,6 +8,7 @@ from typing import Any
 from ..models import CPFGFinding
 from ..options import CPFGMigrationOptions
 from fwmigrate.vendors.checkpoint.transform import build_scoped_view
+from ...checkpoint_source_evidence import evaluate_traffic_scope, unimplemented_families
 
 
 def _obj_domain(obj: Any) -> str | None:
@@ -63,6 +64,9 @@ class ScopedCheckPointConfig:
     gaia_interfaces: tuple[Any, ...]
     gaia_static_routes: tuple[Any, ...]
     selected_gateway: str | None = None
+    traffic_blockers: tuple[str, ...] = ()
+    excluded_rules: int = 0
+    unsupported_families: tuple[tuple[str, int], ...] = ()
 
 
 def resolve_source_scope(
@@ -162,7 +166,7 @@ def resolve_source_scope(
                 code="SOURCE_GATEWAY_REQUIRED" if not options.source_gateway else "SOURCE_GATEWAY_UNKNOWN",
                 severity="error", message=" ".join(gateway_issues), source_path="gateways", blocking=True,
             )
-        if selected_layer and scope_view.package and not any(
+        if selected_layer and scope_view.package and scope_view.ordered_layers and not any(
             selected_layer in {layer.uid, layer.name} for layer in scope_view.ordered_layers
         ):
             return None, CPFGFinding(
@@ -173,6 +177,26 @@ def resolve_source_scope(
 
     def _keep(items: Any) -> tuple[Any, ...]:
         return tuple(item for item in (items or ()) if _in_domain(item))
+
+    # Duplicate UID or duplicate unnamed identities cannot be allocated safely.
+    # Reject the scope explicitly rather than crashing on duplicate plan keys.
+    collections = ("hosts", "networks", "address_ranges", "dns_domains", "wildcard_addresses",
+                   "dynamic_addresses", "updatable_objects", "groups", "groups_with_exclusion",
+                   "services", "service_groups", "access_rules", "nat_rules")
+    seen_uids = set()
+    for family in collections:
+        unnamed = set()
+        for obj in _keep(getattr(config, family, ())):
+            uid = getattr(obj, "uid", None)
+            name = getattr(obj, "name", None)
+            if uid and uid in seen_uids or not uid and name in unnamed:
+                return None, CPFGFinding("SOURCE_OBJECT_IDENTITY_AMBIGUOUS", "error",
+                    "Duplicate source identity requires unambiguous collection evidence.",
+                    source_path=family, blocking=True)
+            if uid:
+                seen_uids.add(uid)
+            else:
+                unnamed.add(name)
 
     allow_unscoped_package = selected_pkg is None or len(pkg_names) == 1
     allow_unscoped_layer = selected_layer is None or len(layer_names) == 1
@@ -188,6 +212,7 @@ def resolve_source_scope(
         if (selected_pkg is None or getattr(r, "package", None) == selected_pkg or (getattr(r, "package", None) is None and allow_unscoped_package))
     )
 
+    evidence = evaluate_traffic_scope(config, derived, scope_view, access_rules, nat_rules, _in_domain)
     scope_label = selected_domain or "default"
     return (
         ScopedCheckPointConfig(
@@ -210,8 +235,11 @@ def resolve_source_scope(
             time_groups=_keep(getattr(config, "time_groups", ())),
             security_zones=_keep(getattr(config, "security_zones", ())),
             access_layers=tuple(scope_view.ordered_layers) if scope_view else tuple(layers),
-            access_rules=access_rules,
-            nat_rules=nat_rules,
+            access_rules=evidence.access_rules,
+            nat_rules=evidence.nat_rules,
+            traffic_blockers=evidence.blockers,
+            excluded_rules=evidence.excluded,
+            unsupported_families=unimplemented_families(config, _in_domain),
             gaia_interfaces=(scope_view.gaia_interfaces if scope_view else tuple(getattr(config, "gaia_interfaces", ()) or ())),
             gaia_static_routes=(scope_view.gaia_static_routes if scope_view else tuple(getattr(config, "gaia_static_routes", ()) or ())),
             selected_gateway=scope_view.scope.gateway_name if scope_view else options.source_gateway,

@@ -3,13 +3,13 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-import re
 from typing import Any
 
 from ..models import CPFGPlanItem
 from .naming import DeterministicNamingRegistry, item_key
 from .objects import ref_uid_name
 from .source_scope import ScopedCheckPointConfig
+from ...checkpoint_static_match import ambiguous_names, resolve_index, normalize_ports
 
 
 _PREDEFINED_SERVICES: dict[str, tuple[str, str]] = {
@@ -39,35 +39,31 @@ class ServicePlanResult:
     items: list[CPFGPlanItem] = field(default_factory=list)
     by_uid: dict[str, CPFGPlanItem] = field(default_factory=dict)
     by_name: dict[str, CPFGPlanItem] = field(default_factory=dict)
+    ambiguous_names: set[str] = field(default_factory=set)
 
     def register(self, row: CPFGPlanItem, uid: str | None, name: str) -> None:
         self.items.append(row)
         if uid:
             self.by_uid[uid] = row
-        self.by_name[name.casefold()] = row
+        if name.casefold() not in self.ambiguous_names:
+            self.by_name[name.casefold()] = row
 
 
 def _normalize_port(raw_port: Any) -> str | None:
-    if raw_port is None:
-        return None
-    text = str(raw_port).strip()
-    if re.fullmatch(r"\d+", text):
-        num = int(text)
-        return str(num) if 1 <= num <= 65535 else None
-    m = re.fullmatch(r"(\d+)\s*-\s*(\d+)", text)
-    if m:
-        lo, hi = int(m.group(1)), int(m.group(2))
-        if 1 <= lo <= hi <= 65535:
-            return str(lo) if lo == hi else f"{lo}-{hi}"
-    return None
+    return normalize_ports(raw_port)
 
 
 def _extract_service(obj: Any) -> tuple[str | None, str | None, str | None]:
     otype = (getattr(obj, "object_type", None) or getattr(obj, "type", None) or "").strip().lower()
     if getattr(obj, "source_port", None) is not None:
         return None, None, "SERVICE_SOURCE_PORT_UNSUPPORTED"
+    if getattr(obj, "match", None) or getattr(obj, "session_timeout", None) is not None or getattr(obj, "members", None):
+        return None, None, "SERVICE_MATCH_OR_TIMEOUT_UNSUPPORTED"
     if otype in {"service-icmp", "service-icmp6", "service-rpc", "service-dce-rpc", "service-other", "service-gtp", "service-sctp"}:
         return None, None, "SERVICE_PROTOCOL_UNSUPPORTED"
+    raw = getattr(obj, "raw_extra", {}) or {}
+    if any(raw.get(key) not in (None, False, "", "none") for key in ("protocol-signature", "protocol-type", "match", "match-for-any", "use-default-session-timeout", "aggressive-aging-enable")):
+        return None, None, "SERVICE_INSPECTION_OR_BEHAVIOR_UNSUPPORTED"
     proto: str | None = None
     cmd = (getattr(obj, "command", None) or "").strip().lower()
     if otype == "service-tcp" or (not otype and cmd == "show-services-tcp"):
@@ -91,7 +87,7 @@ def plan_services(
     naming: DeterministicNamingRegistry,
     target_vdom: str,
 ) -> ServicePlanResult:
-    result = ServicePlanResult()
+    result = ServicePlanResult(ambiguous_names=ambiguous_names((*scoped.services, *scoped.service_groups)))
     scope_label = scoped.scope_label
     order_counter = 0
 
@@ -106,7 +102,7 @@ def plan_services(
         if proto and port_val:
             port_field = "tcp-portrange" if proto == "tcp" else "udp-portrange"
             settings.append(("protocol", ("TCP/UDP/SCTP",)))
-            settings.append((port_field, (port_val,)))
+            settings.append((port_field, tuple(port_val.split(","))))
             if getattr(obj, "comments", None):
                 settings.append(("comment", (str(obj.comments)[:255],)))
         row = CPFGPlanItem(
@@ -127,20 +123,20 @@ def plan_services(
         order_counter += 1
 
     by_uid_raw = {getattr(g, "uid", None): g for g in scoped.service_groups if getattr(g, "uid", None)}
-    by_name_raw = {(getattr(g, "name", "") or "").casefold(): g for g in scoped.service_groups if getattr(g, "name", None)}
+    by_name_raw = {(getattr(g, "name", "") or "").casefold(): g for g in scoped.service_groups if getattr(g, "name", None) and g.name.casefold() not in result.ambiguous_names}
     visiting: set[str] = set()
 
     def _resolve_group(grp: Any) -> CPFGPlanItem:
         name = getattr(grp, "name", None) or "(unnamed)"
         uid = getattr(grp, "uid", None)
         id_token = uid or name.casefold()
-        existing = (result.by_uid.get(uid) if uid else None) or result.by_name.get(name.casefold())
+        existing = resolve_index(result, uid, name)
         if existing is not None:
             return existing
 
         key = item_key(scope_label, "service_group", uid or name)
         target_name = naming.allocate("service_group", uid or f"svcgrp:{name}", name, fallback="svcgrp")
-        if id_token in visiting:
+        if id_token in visiting or len(visiting) >= 64:
             row = CPFGPlanItem(
                 key=key,
                 family="service_group",
@@ -154,7 +150,6 @@ def plan_services(
                 source_path=f"service-group/{name}",
                 source_kind="CPServiceGroup",
             )
-            result.register(row, uid, name)
             return row
 
         visiting.add(id_token)
@@ -167,22 +162,21 @@ def plan_services(
 
         for m in members:
             m_uid, m_name = ref_uid_name(m)
-            uid_key = m_uid or m_name
-            dep_item = (result.by_uid.get(uid_key) if uid_key else None) or (
-                result.by_name.get(m_name.casefold()) if m_name else None
-            )
-            if dep_item is None and m_name and m_name.casefold() in _PREDEFINED_SERVICES:
+            dep_item = resolve_index(result, m_uid, m_name)
+            if dep_item is None and not m_uid and m_name and m_name.casefold() not in result.ambiguous_names and m_name.casefold() not in by_name_raw and m_name.casefold() in _PREDEFINED_SERVICES:
                 dep_item = ensure_predefined_service(
                     result, naming, scope_label=scope_label, target_vdom=target_vdom, name=m_name
                 )
             if dep_item is None:
-                nested_raw = (by_uid_raw.get(uid_key) if uid_key else None) or (
-                    by_name_raw.get(m_name.casefold()) if m_name else None
+                nested_raw = by_uid_raw.get(m_uid) if m_uid else (
+                    by_uid_raw.get(m_name) or by_name_raw.get(m_name.casefold()) if m_name and m_name.casefold() not in result.ambiguous_names else None
                 )
                 if nested_raw is not None:
                     dep_item = _resolve_group(nested_raw)
             if dep_item is None:
                 blockers.append("GROUP_MEMBER_UNRESOLVED")
+            elif dep_item.blockers:
+                blockers.append("GROUP_MEMBER_BLOCKED")
             else:
                 deps.append(dep_item.key)
                 member_names.append(dep_item.target_name)
@@ -223,6 +217,8 @@ def ensure_predefined_service(
     name: str,
 ) -> CPFGPlanItem | None:
     lower = name.casefold()
+    if lower in services.ambiguous_names:
+        return None
     existing = services.by_name.get(lower)
     if existing is not None:
         return existing

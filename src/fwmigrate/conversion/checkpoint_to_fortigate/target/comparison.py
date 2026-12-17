@@ -24,10 +24,15 @@ def classify_target_reuse(plan, evidence, options):
     if evidence["validation_errors"]:
         profile_errors.append("Destination FortiGate snapshot contains validation errors.")
 
+    traffic_present = any(r.object_name is not None and (r.vdom == vdom or r.cli_scope == "global")
+                          and r.source_path in {"firewall policy", "firewall central-snat-map", "firewall vip"}
+                          for r in records)
     completed = {}
     for row in ordered_items(plan):
         blockers = list(row.blockers)
         blockers.extend(profile_errors)
+        if traffic_present and row.family in {'policy', 'nat', 'vip', 'ip_pool'}:
+            blockers.append('TARGET_TRAFFIC_TABLE_NOT_EMPTY')
         disposition = row.target_disposition
         relevant = [
             r
