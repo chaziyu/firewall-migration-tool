@@ -8,7 +8,7 @@ const vite = createSharedVite()
 test.before(vite.beforeHook)
 test.after(vite.afterHook)
 
-test('ConfigurationSanitizerPanel renders Secrets only and Full anonymization options for loaded config', async () => {
+test('ConfigurationSanitizerPanel renders all three compact presets for loaded config', async () => {
   const { ConfigurationSanitizerPanel } = await vite.load(
     '/src/features/sanitizer/ConfigurationSanitizerPanel.tsx',
   )
@@ -20,8 +20,9 @@ test('ConfigurationSanitizerPanel renders Secrets only and Full anonymization op
     }),
   )
   assert.ok(html.includes('Configuration Sanitizer'))
-  assert.ok(html.includes('Secrets only'))
-  assert.ok(html.includes('Full anonymization'))
+  for (const label of ['Secrets', 'Identity', 'Full']) assert.ok(html.includes('>' + label + '<'))
+  assert.ok(!html.includes('Advanced options'))
+  assert.ok(!html.includes('Additional keywords'))
   assert.ok(html.includes('fw.conf'))
 })
 
@@ -35,8 +36,9 @@ test('ConfigurationSanitizerPanel renders standalone upload mode when no sourceE
   assert.ok(!html.includes('Sanitize firewall configurations'))
   assert.ok(!html.includes('Sanitize firewall configurations'))
   assert.ok(html.includes('Drop a configuration file here'))
-  assert.ok(html.includes('Secrets only'))
-  assert.ok(html.includes('Full anonymization'))
+  for (const label of ['Secrets', 'Identity', 'Full']) assert.ok(html.includes('>' + label + '<'))
+  assert.ok(!html.includes('Advanced options'))
+  assert.ok(!html.includes('Additional keywords'))
 })
 
 test('DataTable renders RedactionRow category, original, and replacement values via cellText', async () => {
@@ -67,11 +69,21 @@ test('sanitizer preview hides raw original and unchanged lines, filenames and hu
   assert.equal(safeDiffLine('+ set hostname "FW-SANITIZED-01"'), '+ set hostname "FW-SANITIZED-01"')
 })
 
-test('full anonymization exports use neutral names while secrets-only names remain unchanged', async () => {
+test('identity and full exports use neutral names while secrets names remain unchanged', async () => {
   const { exportFilename } = await vite.load('/src/features/sanitizer/sanitizerPresentation.ts')
   for (const [vendor, ext] of [['fortigate', '.conf'], ['cisco_asa', '.cfg'], ['palo_alto', '.xml']]) {
     const result = { vendor, mode: 'full_anonymize', output_filename: 'customer_sanitized' + ext }
     assert.equal(exportFilename(result), 'config_sanitized' + ext)
+    assert.equal(exportFilename({ ...result, mode: 'identifiers_only' }), 'config_sanitized' + ext)
     assert.equal(exportFilename({ ...result, mode: 'secrets_only' }), result.output_filename)
   }
+})
+
+test('three modes submit fixed cumulative coverage options', async () => {
+  const { SANITIZE_MODES, sanitizePresetOptions, sanitizeModeLabel } = await vite.load('/src/features/sanitizer/sanitizerPresentation.ts')
+  assert.deepEqual(SANITIZE_MODES.map(item => item.label), ['Secrets', 'Identity', 'Full'])
+  assert.deepEqual(sanitizePresetOptions('secrets_only', 'Acme'), { mode: 'secrets_only', shift_private_ips: false, mask_comments: false, custom_keywords: '' })
+  assert.deepEqual(sanitizePresetOptions('identifiers_only', 'Acme'), { mode: 'identifiers_only', shift_private_ips: false, mask_comments: true, custom_keywords: 'Acme' })
+  assert.deepEqual(sanitizePresetOptions('full_anonymize', 'Acme'), { mode: 'full_anonymize', shift_private_ips: true, mask_comments: true, custom_keywords: 'Acme' })
+  assert.equal(sanitizeModeLabel('identifiers_only'), 'Identity')
 })

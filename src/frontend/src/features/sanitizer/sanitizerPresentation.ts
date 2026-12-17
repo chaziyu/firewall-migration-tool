@@ -1,4 +1,23 @@
-import type { SanitizeResponse } from '../source/types'
+import type { SanitizeMode, SanitizeRequestOptions, SanitizeResponse } from '../source/types'
+
+export const SANITIZE_MODES = [
+  { id: 'secrets_only', label: 'Secrets', description: 'Credentials & keys' },
+  { id: 'identifiers_only', label: 'Identity', description: 'Secrets, names & comments' },
+  { id: 'full_anonymize', label: 'Full', description: 'Identity & IPv4 remapping' },
+] as const satisfies readonly { id: SanitizeMode; label: string; description: string }[]
+
+export function sanitizeModeLabel(mode: SanitizeMode): string {
+  return SANITIZE_MODES.find(item => item.id === mode)?.label ?? mode
+}
+
+export function sanitizePresetOptions(mode: SanitizeMode, keywords: string): SanitizeRequestOptions {
+  return {
+    mode,
+    shift_private_ips: mode === 'full_anonymize',
+    mask_comments: mode !== 'secrets_only',
+    custom_keywords: mode === 'secrets_only' ? '' : keywords,
+  }
+}
 
 export function safeDiffLine(line: string): string {
   if (line.startsWith('--- ')) return '--- Original configuration'
@@ -12,7 +31,7 @@ export function safeDiffLine(line: string): string {
 }
 
 export function exportFilename(result: Pick<SanitizeResponse, 'mode' | 'vendor' | 'output_filename'>): string {
-  if (result.mode !== 'full_anonymize') return result.output_filename
+  if (result.mode === 'secrets_only') return result.output_filename
   const ext = result.vendor === 'palo_alto' ? '.xml' : result.vendor === 'cisco_asa' ? '.cfg' : '.conf'
   return `config_sanitized${ext}`
 }

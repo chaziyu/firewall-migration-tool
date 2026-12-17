@@ -506,7 +506,7 @@ export type SslToIpsecResponse = {
   cutover_rows?: SslToIpsecCutoverRow[]
 }
 
-export type SanitizeMode = 'secrets_only' | 'full_anonymize'
+export type SanitizeMode = 'secrets_only' | 'identifiers_only' | 'full_anonymize'
 
 export type SanitizeCounts = {
   secrets: number

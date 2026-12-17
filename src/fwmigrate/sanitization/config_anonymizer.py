@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 import difflib
 import ipaddress
 import re
@@ -120,7 +120,7 @@ _REDACTED_VALUES = frozenset({"[REDACTED]", "<REDACTED>"})
 class SanitizeOptions:
     """User-selected sanitization mode and options."""
 
-    mode: str = "secrets_only"  # "secrets_only" | "full_anonymize"
+    mode: str = "secrets_only"  # secrets_only | identifiers_only | full_anonymize
     shift_private_ips: bool = False
     mask_comments: bool = True
     custom_keywords: tuple[str, ...] = ()
@@ -268,7 +268,23 @@ class _DeterministicMapper:
         for kw in self._sorted_keywords:
             repl = self.mapping["keywords"][kw]
             pattern = re.compile(re.escape(kw), re.IGNORECASE)
-            out, n = pattern.subn(repl, out)
+            if self.options.mode == "identifiers_only":
+                # Do not let a numeric customer/site keyword rewrite IPv4
+                # literals or their CIDR lengths in the IP-preserving preset.
+                parts = []
+                cursor = 0
+                n = 0
+                for match in _IPV4_RE.finditer(out):
+                    segment, hits = pattern.subn(repl, out[cursor:match.start()])
+                    parts.extend((segment, match.group(0)))
+                    n += hits
+                    cursor = match.end()
+                segment, hits = pattern.subn(repl, out[cursor:])
+                parts.append(segment)
+                n += hits
+                out = "".join(parts)
+            else:
+                out, n = pattern.subn(repl, out)
             self.counts["keywords"] += n
         return out
 
@@ -293,7 +309,8 @@ class _DeterministicMapper:
         return self._priv_prefix_map[prefix_key]
 
     def map_ipv4_text(self, text: str) -> str:
-        if not text:
+        # Identity mode uses the same vendor walkers but never invokes IP remapping.
+        if self.options.mode != "full_anonymize" or not text:
             return text
 
         if _sanitize_native is not None:
@@ -477,7 +494,7 @@ def _is_fortigate_secret_key(key_name: str, raw_val: str) -> bool:
 
 
 def _sanitize_fortigate(text: str, options: SanitizeOptions, mapper: _DeterministicMapper) -> str:
-    full = options.mode == "full_anonymize"
+    full = options.mode != "secrets_only"
     lines = text.splitlines()
     had_trailing_nl = text.endswith("\n")
 
@@ -675,7 +692,7 @@ def _sanitize_fortigate(text: str, options: SanitizeOptions, mapper: _Determinis
 
 def _sanitize_paloalto(text: str, options: SanitizeOptions, mapper: _DeterministicMapper) -> str:
     reject_unsafe_xml_declarations(text)
-    full = options.mode == "full_anonymize"
+    full = options.mode != "secrets_only"
     root = ET.fromstring(text)
 
     admin_user_entries: set[int] = set()
@@ -824,7 +841,7 @@ def _sanitize_cisco_asa(text: str, options: SanitizeOptions, mapper: _Determinis
     if options.mode == "secrets_only":
         return stage1
 
-    # Full Anonymization
+    # Identifier anonymization; IPv4 mapping is enabled only in Full mode.
     anon_lines: list[str] = []
     for raw_line in stage1.splitlines(keepends=True):
         body = raw_line.rstrip("\r\n")
@@ -886,7 +903,7 @@ def _post_verify(
     if re.search(r"\bENC\s+[A-Za-z0-9+/=]{16,}", sanitized_text):
         warnings.append("Unredacted FortiGate ENC secret blob detected in sanitized output.")
 
-    if options.mode == "full_anonymize":
+    if options.mode != "secrets_only":
         for kw in mapper._sorted_keywords:
             if re.search(re.escape(kw), sanitized_text, re.IGNORECASE):
                 warnings.append(f"Custom keyword '{kw}' still appears in sanitized output.")
@@ -944,8 +961,12 @@ def sanitize_config(
     vendor: str | None = None,
 ) -> SanitizeResult:
     """Sanitize a FortiGate CLI or Palo Alto XML configuration in memory."""
-    if options.mode not in ("secrets_only", "full_anonymize"):
+    if options.mode not in ("secrets_only", "identifiers_only", "full_anonymize"):
         raise ValueError(f"Unsupported sanitize mode: {options.mode}")
+    if options.mode == "identifiers_only":
+        # This preset always masks supported comments and preserves IPs, even if
+        # an older caller supplies contradictory legacy Full-mode switches.
+        options = replace(options, shift_private_ips=False, mask_comments=True)
 
     normalized_vendor = normalize_sanitizer_vendor(vendor) if vendor else None
     detected_vendor = normalized_vendor or detect_config_vendor(text, filename)

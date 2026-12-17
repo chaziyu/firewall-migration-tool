@@ -14,7 +14,7 @@ import { FileUpload } from '../source/FileUpload'
 import { downloadCsvRows } from '../report/presentation/columns'
 import { sanitizeLoadedConfig, sanitizeUploadedConfig } from '../source/sourceApi'
 import type { SanitizeMode, SanitizeResponse, SourceVendor } from '../source/types'
-import { exportFilename, safeDiffLine } from './sanitizerPresentation'
+import { exportFilename, safeDiffLine, SANITIZE_MODES, sanitizeModeLabel, sanitizePresetOptions } from './sanitizerPresentation'
 import { useToolChatSnapshot } from '../chat/workspaceChatContext'
 import './ConfigurationSanitizerPanel.css'
 
@@ -55,8 +55,6 @@ export function ConfigurationSanitizerPanel({
   const [sourceChoice, setSourceChoice] = useState<'loaded' | 'upload'>(hasLoaded ? 'loaded' : 'upload')
   const [uploadFile, setUploadFile] = useState<File | null>(null)
   const [mode, setMode] = useState<SanitizeMode>('secrets_only')
-  const [shiftPrivateIps, setShiftPrivateIps] = useState(false)
-  const [maskComments, setMaskComments] = useState(true)
   const [customKeywords, setCustomKeywords] = useState('')
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -94,12 +92,7 @@ export function ConfigurationSanitizerPanel({
   async function handleRun() {
     setError(null)
     setDownloadStatus('')
-    const options = {
-      mode,
-      shift_private_ips: mode === 'full_anonymize' ? shiftPrivateIps : false,
-      mask_comments: mode === 'full_anonymize' ? maskComments : false,
-      custom_keywords: mode === 'full_anonymize' ? customKeywords : '',
-    }
+    const options = sanitizePresetOptions(mode, customKeywords)
 
     if (effectiveSourceChoice === 'upload' && !uploadFile) {
       setError('Choose a FortiGate (.conf, .txt), Cisco ASA (.cfg, .conf, .txt), or Palo Alto (.xml) configuration file first.')
@@ -179,7 +172,6 @@ export function ConfigurationSanitizerPanel({
       (!needle || [row.category, row.replacement, ...(revealOriginals ? [row.original] : [])].some((value) => value.toLowerCase().includes(needle))))
   }, [mapRows, category, query, revealOriginals])
   const visibleDiff = useMemo(() => result?.diff_lines.map(safeDiffLine) ?? [], [result])
-  const modeLabel = (value: SanitizeMode) => value === 'full_anonymize' ? 'Full anonymization' : 'Secrets only'
   const vendorLabel = result?.vendor === 'palo_alto' ? 'Palo Alto PAN-OS' : result?.vendor === 'cisco_asa' ? 'Cisco ASA' : result?.vendor === 'fortigate' ? 'FortiGate' : result?.vendor
 
   const inputPanel = (
@@ -221,43 +213,28 @@ export function ConfigurationSanitizerPanel({
 
       <fieldset className="fw-sanitizer-modes">
         <legend>Sanitization mode</legend>
-        {(['secrets_only', 'full_anonymize'] as const).map((value) => (
-          <label key={value} className={`fw-sanitizer-mode${mode === value ? ' active' : ''}`}>
-            <input type="radio" name={`${controlId}-mode`} checked={mode === value} onChange={() => setMode(value)} />
-            <span>
-              <strong>{modeLabel(value)}</strong>
-              <small>{value === 'secrets_only'
-                ? 'Internal troubleshooting · Remove supported credentials; keep network and device identifiers.'
-                : 'Preparing to share · Remove supported credentials and anonymize identifiers and public IPs.'}</small>
-            </span>
+        {SANITIZE_MODES.map(({ id, label, description }) => (
+          <label key={id} className={`fw-sanitizer-mode${mode === id ? ' active' : ''}`}>
+            <input type="radio" name={`${controlId}-mode`} checked={mode === id} onChange={() => setMode(id)} />
+            <span><strong>{label}</strong><small>{description}</small></span>
           </label>
         ))}
       </fieldset>
 
-      {mode === 'full_anonymize' && (
-        <div className="fw-sanitizer-options">
-          <FormGrid>
-            <label htmlFor={`${controlId}-keywords`}>
-              Customer / site keywords (optional, comma-separated)
-              <input id={`${controlId}-keywords`} type="text" placeholder="e.g. Acme, KL-HQ" value={customKeywords} onChange={(e) => setCustomKeywords(e.target.value)} />
-            </label>
-          </FormGrid>
-          <details className="fw-sanitizer-advanced">
-            <summary>Advanced options · Private IPs {shiftPrivateIps ? 'mapped' : 'preserved'} · Comments {maskComments ? 'redacted' : 'preserved'}</summary>
-            <div className="fw-sanitizer-checks">
-              <label className="fw-sanitizer-radio"><input type="checkbox" checked={shiftPrivateIps} onChange={(e) => setShiftPrivateIps(e.target.checked)} /> Anonymize private IPs (RFC 1918)</label>
-              <label className="fw-sanitizer-radio"><input type="checkbox" checked={maskComments} onChange={(e) => setMaskComments(e.target.checked)} /> Redact comments and descriptions</label>
-            </div>
-          </details>
-        </div>
+      {mode !== 'secrets_only' && (
+        <FormGrid>
+          <label htmlFor={`${controlId}-keywords`}>
+            Additional keywords (optional, comma-separated)
+            <input id={`${controlId}-keywords`} type="text" placeholder="Customer name, site name, abbreviation…" value={customKeywords} onChange={(e) => setCustomKeywords(e.target.value)} />
+          </label>
+        </FormGrid>
       )}
 
       <div className="fw-sanitizer-actions">
-        {effectiveSourceChoice === 'loaded' && (
-          <p className="fw-sanitizer-note">
-            Loaded configurations already have upload-time secret redaction. Secrets only checks supported export redactions; full anonymization also maps identifiers and IPs.
-          </p>
-        )}
+        <p className="fw-sanitizer-note fw-sanitizer-coverage">
+          {mode === 'secrets_only' ? 'Supported secrets redacted; names and IPs preserved.' : mode === 'identifiers_only' ? 'Supported identifiers detected automatically; IP remapping disabled.' : 'Supported identifiers and public/private IPv4 addresses remapped.'}
+          {effectiveSourceChoice === 'loaded' && ' Loaded configurations already have upload-time secret redaction.'}
+        </p>
         <Button
           type="button"
           variant="primary"
@@ -273,7 +250,7 @@ export function ConfigurationSanitizerPanel({
 
   const resultPanel = result ? (
     <div className="fw-sanitizer-results" aria-label="Sanitization results">
-      <ToolResultHeader filename={result.filename || 'Loaded configuration'} description={`${vendorLabel} · ${modeLabel(result.mode)}`} onEdit={editSettings} onBack={onBack} />
+      <ToolResultHeader filename={result.filename || 'Loaded configuration'} description={`${vendorLabel} · ${sanitizeModeLabel(result.mode)}`} onEdit={editSettings} onBack={onBack} />
       <div className="fw-sanitizer-actions fw-sanitizer-result-toolbar">
         <div className={`fw-sanitizer-status ${result.parser_valid && !result.warnings.length ? 'fw-sanitizer-status-ok' : 'fw-sanitizer-status-warn'}`}>
           <ToolbarDisclosure label={result.parser_valid && !result.warnings.length ? 'Validation passed · Review before sharing' : `Review validation${result.warnings.length ? ` (${result.warnings.length} warnings)` : ''}`}>
@@ -341,10 +318,13 @@ export function ConfigurationSanitizerPanel({
         )}
       </div>
       <footer className="fw-sanitizer-footer" aria-label="Sanitization summary">
-        <span>{vendorLabel} · {modeLabel(result.mode)}</span>
+        <span>{vendorLabel} · {sanitizeModeLabel(result.mode)}</span>
         <span>{result.counts.secrets.toLocaleString()} secrets redacted</span>
         <span>{result.counts.certificates.toLocaleString()} certs / keys</span>
-        <span>{result.counts.public_ips.toLocaleString()} public IPs mapped</span>
+        {result.mode === 'full_anonymize' && <>
+          <span>{result.counts.public_ips.toLocaleString()} public IPv4 mapped</span>
+          <span>{result.counts.private_ips.toLocaleString()} private IPv4 mapped</span>
+        </>}
         <span>{(result.counts.hostnames + result.counts.domains + result.counts.serials).toLocaleString()} device / domain IDs</span>
         <span>{(result.counts.comments + result.counts.keywords).toLocaleString()} comments / keywords</span>
       </footer>

@@ -12,7 +12,7 @@ Available as a web application, Windows desktop application, and CLI.
 - **Live Collection** — Collect sanitized snapshots from supported devices and managers over SSH or HTTPS in local or desktop mode.
 - **Convert Configurations** — Select source and target, review mappings and conversion decisions, approve the plan, and download offline migration artifacts.
 - **Palo Alto TSF Explorer** — Browse PAN-OS technical support archives, search logs, and inspect health and diagnostic findings.
-- **Config Sanitizer** — Redact credentials and anonymize supported configuration data before sharing.
+- **Config Sanitizer** — Three presets: Secrets (credentials/keys), Identity (supported names, identifiers and comments; no IP remapping), and Full (Identity plus supported public/private IPv4 remapping). Optional customer/site keywords are available for Identity and Full. Review output before sharing; IPv6 and arbitrary object names are not comprehensively anonymized. Existing API Full-mode options remain compatible.
 - **AI Config Assistant** — Ask configuration questions and review findings using your own Gemini API key.
 
 ## Quick Start
