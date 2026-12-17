@@ -1,4 +1,4 @@
-import { lazy, Suspense, type ReactNode } from 'react'
+import { lazy, Suspense, useCallback, type ReactNode } from 'react'
 import type { ToolChatSnapshot } from '../chat/workspaceChatContext'
 import { AlertBox } from '../../components/common/AlertBox'
 import { Button } from '../../components/common/Button'
@@ -86,6 +86,9 @@ export function WorkspaceRouter({
   onOpenSanitized,
   onSidebarSlotChange,
 }: WorkspaceRouterProps) {
+  // The migration workspace publishes sidebar content in an effect. Keep the
+  // navigation callback stable when that effect updates the parent context.
+  const switchToReadConfig = useCallback(() => onViewChange('report'), [onViewChange])
   return (
     <>
       {!preview && !tsfSession && view === 'sanitize' && (
@@ -126,7 +129,7 @@ export function WorkspaceRouter({
                 sourceEvidence={preview.source_evidence}
                 sourceKey={preview.source_digest || String(preview.source_evidence.source_name || preview.vendor)}
                 onSidebarSlotChange={onSidebarSlotChange}
-                onSwitchToReadConfig={() => onViewChange('report')}
+                onSwitchToReadConfig={switchToReadConfig}
               />
             </Suspense>
           ) : (

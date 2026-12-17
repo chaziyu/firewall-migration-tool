@@ -59,6 +59,36 @@ const assert = require('node:assert/strict');
     assert.equal(homeResponse?.status(), 200);
     assert.equal(page.url(), projectUrl);
     assert.deepEqual(forbidden, []);
-    console.log('Browser-local capabilities, vendors, FortiGate preview, Excel and project home navigation smoke passed.');
+    // Exercise the real React migration mount, not just the Python HTTP adapter.
+    const errors = [];
+    page.on('pageerror', error => errors.push(error.message));
+    page.on('crash', () => errors.push('Browser page crashed'));
+    page.on('console', message => {
+      if (/Maximum update depth exceeded|Too many re-renders/i.test(message.text())) errors.push(message.text());
+    });
+    await page.getByRole('tab', {name: /Convert Config/}).click();
+    const upload = page.locator('#convert-config-panel input[type=file]');
+    await page.waitForFunction(() => {
+      const input = document.querySelector('#convert-config-panel input[type=file]');
+      return input && !input.disabled;
+    }, null, {timeout: 180000});
+    await upload.setInputFiles({
+      name: 'synthetic-migration.conf', mimeType: 'text/plain',
+      buffer: Buffer.from('#config-version=FGT60F-7.2.0-FW-build1157-220331:opmode=0:vdom=0\n' +
+        'config system global\n set hostname "wasm-smoke"\nend\n' +
+        'config firewall address\n edit "wasm-test"\n set subnet 192.0.2.1 255.255.255.255\n next\nend\n'),
+    });
+    const target = page.getByRole('radiogroup', {name: 'Target platform'});
+    await target.waitFor({state: 'visible', timeout: 120000});
+    await page.getByRole('tab', {name: 'Review', exact: true}).waitFor({state: 'visible', timeout: 120000});
+    // The former feedback loop repeatedly recreated the sidebar DOM. Changing
+    // review tabs and returning to Read Config must remain responsive.
+    await page.getByRole('tab', {name: 'Mappings', exact: true}).click();
+    await page.getByRole('tab', {name: 'Review', exact: true}).click();
+    await page.getByRole('button', {name: 'Inspect in Read Config'}).click();
+    await target.waitFor({state: 'detached'});
+    assert.deepEqual(errors, []);
+    assert.deepEqual(forbidden, []);
+    console.log('Browser-local preview, Excel, home navigation and migration workspace smoke passed.');
   } finally { await browser.close(); }
 })().catch(error => { console.error(error); process.exitCode = 1; });

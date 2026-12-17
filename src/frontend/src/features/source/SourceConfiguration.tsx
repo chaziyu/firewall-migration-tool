@@ -41,6 +41,7 @@ export function SourceConfiguration({
   const tsfMaxZipMb = tsfMaxZipMbProp ?? workspace?.tsfMaxZipMb ?? 500
   const maxUploadMb = maxUploadMbProp ?? workspace?.maxUploadMb ?? 500
   const handleViewChange = onViewChange ?? workspace?.setActiveMode
+  const changeView = useCallback((nextView: WorkflowView) => handleViewChange?.(nextView), [handleViewChange])
   const handleActionsChange = onWorkspaceActionsChange ?? workspace?.setWorkspaceActions
   const handleSidebarSlotChange = onSidebarSlotChange ?? workspace?.setSidebarSlot
 
@@ -232,7 +233,7 @@ export function SourceConfiguration({
         onDismissExportStatus={() => setExportStatus('')}
         exportError={exportError}
         onExport={() => void exportWorkbook()}
-        onViewChange={(nextView) => handleViewChange?.(nextView)}
+        onViewChange={changeView}
         onOpenSanitized={(nextFile) => {
           handleViewChange?.('report')
           intake.updateFile(nextFile, false)
