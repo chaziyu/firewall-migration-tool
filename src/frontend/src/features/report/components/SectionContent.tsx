@@ -148,20 +148,8 @@ export function SectionContent({
           onLoaded={onSslToIpsecLoaded}
         />
       ) : activeObjectSection === 'sdwan' && data.vendor === 'fortigate' ? (
-        <>
-          {(scopes.length > 0 || onOpenRouteLookup) && (
-            <div className="report-toolbar fw-table-toolbar sdwan-scope-bar">
-              {scopes.length > 0 && <div className="report-filter-controls">
-                <select aria-label="Filter report scope" value={effectiveScope} onChange={(event) => onScopeChange(event.target.value)}>
-                  <option value="">All scopes</option>
-                  {scopes.map((item) => <option key={item} value={item}>{item}</option>)}
-                </select>
-              </div>}
-              {onOpenRouteLookup && <button type="button" className="secondary-button button-compact" onClick={onOpenRouteLookup}>Route Lookup</button>}
-            </div>
-          )}
-          <SdwanView key={data.source_digest} rows={subsectionRows} scope={effectiveScope} sourceEvidence={data.source_evidence} onNavigateObject={onNavigateObject} />
-        </>
+        <SdwanView key={data.source_digest} rows={subsectionRows} scope={effectiveScope} scopes={scopes} onScopeChange={onScopeChange}
+          onOpenRouteLookup={onOpenRouteLookup} sourceEvidence={data.source_evidence} onNavigateObject={onNavigateObject} />
       ) : awaitingSection ? (
         <>
         {onOpenRouteLookup && <div className="report-toolbar"><button type="button" className="secondary-button button-compact" onClick={onOpenRouteLookup}>Route Lookup</button></div>}

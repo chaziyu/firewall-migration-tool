@@ -20,9 +20,15 @@ export function SdwanView({
   scope,
   sourceEvidence,
   onNavigateObject,
+  scopes = [],
+  onScopeChange,
+  onOpenRouteLookup,
 }: {
   rows: Record<string, unknown>[]
   scope?: string
+  scopes?: string[]
+  onScopeChange?: (value: string) => void
+  onOpenRouteLookup?: () => void
   sourceEvidence?: SourceEvidence | null
   onNavigateObject?: (id: string, section: string) => void
 }) {
@@ -34,20 +40,17 @@ export function SdwanView({
     return clean.filter((entry) => String(entry.vdom ?? entry.scope ?? '') === scope)
   }, [rows, scope])
 
-  if (!entries.length) {
-    return (
-      <div className="sdwan-empty">
-        <p>No SD-WAN configuration found.</p>
-      </div>
-    )
-  }
-
   const entryKey = (entry: Record<string, unknown>, i: number) => String(entry.object_id ?? `${entry.vdom ?? 'unknown'}:${i}`)
   const selectedEntry = entries.findIndex((entry, i) => entryKey(entry, i) === entryChoice)
   const activeEntry = selectedEntry < 0 ? 0 : selectedEntry
   return (
     <div className="sdwan-view">
-      <TabBar compact selectionMode="filter" ariaLabel="SD-WAN view" activeId={view} onChange={id => setView(id === 'diagram' ? 'diagram' : 'table')} tabs={[{ id: 'table', label: 'Table' }, { id: 'diagram', label: 'Diagram' }]} />
+      <div className="sdwan-view-toolbar">
+        <TabBar variant="segmented" selectionMode="filter" ariaLabel="SD-WAN view" activeId={view} onChange={id => setView(id === 'diagram' ? 'diagram' : 'table')} tabs={[{ id: 'table', label: 'Table', icon: 'table' }, { id: 'diagram', label: 'Diagram', icon: 'diagram' }]} />
+        {scopes.length > 0 && onScopeChange && <select aria-label="Filter report scope" value={scope ?? ''} onChange={e => onScopeChange(e.target.value)}><option value="">All scopes</option>{scopes.map(item => <option key={item}>{item}</option>)}</select>}
+        {onOpenRouteLookup && <button type="button" className="secondary-button button-compact" onClick={onOpenRouteLookup}>Route Lookup</button>}
+      </div>
+      {!entries.length && <div className="sdwan-empty"><p>No SD-WAN configuration found.</p></div>}
       {view === 'diagram' && entries.length > 1 && <label>SD-WAN configuration <select aria-label="SD-WAN configuration" value={entryKey(entries[activeEntry], activeEntry)} onChange={e => setEntryChoice(e.target.value)}>{entries.map((entry, i) => <option key={entryKey(entry, i)} value={entryKey(entry, i)}>{String(entry.vdom ?? 'Scope not reported')} · {i + 1}</option>)}</select></label>}
       {entries.map((entry, idx) => {
         if (view === 'diagram' && idx !== activeEntry) return null
