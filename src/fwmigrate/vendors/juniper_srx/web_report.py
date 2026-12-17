@@ -10,6 +10,7 @@ from typing import Any
 
 from .extraction import is_sensitive_key, sanitize_tokens
 from .validation import JuniperValidationIssueIndex
+from .engineer_report import build_engineer_sections
 from .vpn_inspector import build_juniper_vpn_inspector
 from .transform.effective_state import EffectivePathStateIndex
 
@@ -92,6 +93,21 @@ def _policy_row(
         "source_addresses": item.source_addresses,
         "destination_addresses": item.destination_addresses,
         "services": [*item.applications, *item.dynamic_applications],
+        "applications": item.applications,
+        "dynamic_applications": item.dynamic_applications,
+        "source_address_excluded": item.source_address_excluded,
+        "destination_address_excluded": item.destination_address_excluded,
+        "source_identities": item.source_identities,
+        "log_session_init": item.log_session_init,
+        "log_session_close": item.log_session_close,
+        "count": item.count,
+        "description": item.description,
+        "application_services": item.application_services,
+        "security_profile_references": _project(item.security_profile_references),
+        "vpn_action": item.vpn_action,
+        "vpn_reference": item.vpn_reference,
+        "unknown_match_conditions": _project(item.unknown_match_conditions),
+        "unknown_then_options": _project(item.unknown_then_options),
         "schedule": item.scheduler_name,
         "action": item.action,
         "policy_scope": item.policy_scope,
@@ -101,21 +117,30 @@ def _policy_row(
     }
 
 
+def _policy_rows(context: Any, scope: str, state_index: EffectivePathStateIndex):
+    positions: dict[tuple, int] = {}
+    for index, item in enumerate(chain(context.policies, context.global_policies), 1):
+        key = (item.policy_scope, item.from_zone, item.to_zone) if item.policy_scope == "zone" else (item.policy_scope,)
+        positions[key] = positions.get(key, 0) + 1
+        yield {**_policy_row(index, item, scope, state_index), "rule_order": positions[key]}
+
+
 def _address_row(
     item: Any, scope: str, book_name: str, state_index: EffectivePathStateIndex,
 ) -> dict[str, Any]:
     prefix = item.prefix
     return {
         "name": item.name,
-        "value": prefix or item.fqdn or item.range_start or item.wildcard,
+        "value": prefix or item.fqdn or (f"{item.range_start} - {item.range_end}" if item.range_start and item.range_end else item.range_start) or item.wildcard,
         "type": item.type,
         "prefix": prefix,
         "fqdn": item.fqdn,
         "range_start": item.range_start,
         "range_end": item.range_end,
         "wildcard": item.wildcard,
-        "address_family": "IPv6" if ":" in (prefix or "") else "IPv4" if prefix else None,
-        "associated_interface": item.zone,
+        "address_family": "IPv6" if ":" in (prefix or item.range_start or item.wildcard or "") else "IPv4" if (prefix or item.range_start or item.wildcard) else None,
+        "zone": item.zone,
+        "description": item.description,
         "scope": scope,
         "address_book": book_name,
         "effective_state": state_index.state(
@@ -131,6 +156,8 @@ def _address_group_row(
     return {
         "name": item.name,
         "members": [member.name for member in item.members],
+        "member_types": [{"name": member.name, "type": member.member_type} for member in item.members],
+        "description": item.description,
         "address_family": None,
         "exclude_members": [],
         "scope": scope,
@@ -172,8 +199,7 @@ def _deferred_rows(result: Any, section: str) -> list[dict[str, Any]]:
     elif section == "policies":
         for context in config.iter_contexts():
             scope = context.name if context.context_type == "root" else f"{context.context_type} {context.name}"
-            for index, item in enumerate(chain(context.policies, context.global_policies), 1):
-                rows.append(_policy_row(index, item, scope, state_index))
+            rows.extend(_policy_rows(context, scope, state_index))
     else:
         raise ValueError(f"Unsupported Juniper preview section: {section}")
     return rows
@@ -195,18 +221,37 @@ def build_juniper_preview(result: Any, *, defer_details: bool = False,
                      for item in config.login_classes.values()]
     idp_policies, idp_rules, utm_policies, utm_profiles = [], [], [], []
     state_index = EffectivePathStateIndex(result.derived.inheritance_view)
+    extra_sections = build_engineer_sections(config, _project)
     for context in config.iter_contexts():
         scope = context.name if context.context_type == "root" else f"{context.context_type} {context.name}"
-        zone_by_interface = {name: zone.name for zone in context.zones.values() for name in zone.interfaces}
+        zones_by_interface: dict[str, list[Any]] = {}
+        for zone in context.zones.values():
+            for name in zone.interfaces:
+                zones_by_interface.setdefault(name, []).append(zone)
+        instances_by_interface: dict[str, list[str]] = {}
+        for instance in context.routing_instances.values():
+            for name in instance.interfaces:
+                instances_by_interface.setdefault(name, []).append(instance.name)
         for interface in context.interfaces.values():
             unit_rows = [None, *interface.units.values()]
             for unit in unit_rows:
                 name = interface.name if unit is None else f"{interface.name}.{unit.unit}"
                 addresses_for_unit = list(getattr(unit, "addresses", ())) if unit else []
                 interface_path = ("interfaces", interface.name, "unit", str(unit.unit)) if unit else ("interfaces", interface.name)
+                zones = zones_by_interface.get(name, [])
                 interfaces.append({"name": name, "display_name": name, "kind": "logical" if unit else "physical",
+                                   "description": unit.description if unit else interface.description,
+                                   "vlanid": unit.vlan_id if unit else None,
+                                   "mtu": unit.mtu if unit else interface.mtu,
+                                   "encapsulation": unit.encapsulation if unit else interface.encapsulation,
+                                   "routing_instances": instances_by_interface.get(name, []),
+                                   "zone_host_inbound_services": {z.name: z.host_inbound_system_services for z in zones},
+                                   "interface_host_inbound": _project({z.name: z.interface_host_inbound.get(name, {}) for z in zones}),
+                                   "filters": _project(unit.filters) if unit else [],
+                                   "vrrp": _project(unit.vrrp) if unit else [],
+                                   "redundancy_group": interface.redundancy_group,
                                    "ip": [item.address for item in addresses_for_unit],
-                                   "zone": [zone_by_interface[name]] if name in zone_by_interface else [],
+                                   "zone": [zone.name for zone in zones],
                                    "parent": interface.name if unit else interface.redundant_parent,
                                    "aggregate": interface.aggregate_parent, "physical_interfaces": [],
                                    "status": ("INACTIVE" if getattr(unit, "disabled", None) is True else
@@ -227,6 +272,9 @@ def build_juniper_preview(result: Any, *, defer_details: bool = False,
             for term in settings:
                 services.append({"name": item.name, "protocol": term.protocol,
                                  "port": term.destination_ports, "source_port": term.source_ports,
+                                 "protocol_number": term.protocol_number, "icmp_type": term.icmp_type,
+                                 "icmp_code": term.icmp_code, "application_protocol": term.application_protocol,
+                                 "inactivity_timeout": term.inactivity_timeout, "description": item.description,
                                  "scope": scope, "term": getattr(term, "name", None),
                                  "effective_state": state_index.state(
                                      scope,
@@ -245,8 +293,7 @@ def build_juniper_preview(result: Any, *, defer_details: bool = False,
                           "provenance": _project(getattr(item, "provenance", None))}
                          for item in context.schedulers.values())
         if not defer_details:
-            for index, item in enumerate(chain(context.policies, context.global_policies), 1):
-                policies.append(_policy_row(index, item, scope, state_index))
+            policies.extend(_policy_rows(context, scope, state_index))
         for item in context.idp_policies.values():
             idp_policies.append({"context": scope, "name": item.name, "rulebases": list(item.rulebase),
                                  "source_attributes": item.source_attributes})
@@ -267,11 +314,20 @@ def build_juniper_preview(result: Any, *, defer_details: bool = False,
                                  "source_attributes": item.source_attributes} for item in profiles.values())
         for sets in (context.nat.source_rule_sets, context.nat.destination_rule_sets, context.nat.static_rule_sets):
             for rule_set in sets.values():
-                for item in rule_set.rules:
+                for order, item in enumerate(rule_set.rules, 1):
                     nat_path = ("security", "nat", item.nat_type, "rule-set", rule_set.name, "rule", item.name)
                     nat.append({"policy_name": item.name, "translation_type": item.nat_type,
                                 "translated_addresses": _translated_addresses(item.action),
                                 "translation": _project(item.action),
+                                "rule_order": order, "translation_method": item.action.get("type"),
+                                "pool_name": item.action.get("pool_name"),
+                                "source_address_names": item.match.source_address_names,
+                                "destination_address_names": item.match.destination_address_names,
+                                "source_ports": item.match.source_ports,
+                                "destination_ports": item.match.destination_ports,
+                                "protocols": item.match.protocols, "applications": item.match.applications,
+                                "unknown_match_conditions": item.match.unknown_match_conditions,
+                                "description": item.description, "disabled": item.disabled,
                                 "source_addresses": item.match.source_addresses,
                                 "destination_addresses": item.match.destination_addresses,
                                 "from_interfaces": list(rule_set.from_context.interfaces),
@@ -295,6 +351,11 @@ def build_juniper_preview(result: Any, *, defer_details: bool = False,
                 routes.append({"route_id": item.destination, "destination": item.destination,
                                "gateway": hop.value if hop else item.next_table,
                                "device": None, "distance": item.preference,
+                               "next_hop": hop.value if hop else None, "next_table": item.next_table,
+                               "qualified": hop.qualified if hop else None,
+                               "preference": item.preference, "next_hop_preference": hop.preference if hop else None,
+                               "metric": item.metric, "next_hop_metric": hop.metric if hop else None,
+                               "route_action": item.action, "rib": item.rib, "tag": item.tag,
                                "status": "INACTIVE" if item.disabled is True else "ACTIVE" if item.disabled is False else None,
                                "routing_instance": item.routing_instance, "scope": scope,
                                "effective_state": state_index.state(scope, route_path),
@@ -302,6 +363,7 @@ def build_juniper_preview(result: Any, *, defer_details: bool = False,
         for item in context.vpn.ipsec_vpns.values():
             vpn_tunnels.append({"kind": "IPsec VPN", "name": item.name,
                                 "attachment": item.bind_interface, "peer": item.ike_gateway,
+                                "ike_gateway": item.ike_gateway, "ipsec_policy": item.ipsec_policy,
                                 "crypto": item.ipsec_policy,
                                 "topology": {"traffic_selectors": _project(item.traffic_selectors),
                                              "establish_tunnels": item.establish_tunnels},
@@ -328,6 +390,7 @@ def build_juniper_preview(result: Any, *, defer_details: bool = False,
                 "utm_policies": utm_policies, "utm_profiles": utm_profiles,
                 "validation": validation_rows,
                 "unresolved_references": [row for row in validation_rows if row.get("reference")]}
+    sections.update(extra_sections)
     address_count = sum(len(book.addresses) for context in config.iter_contexts() for book in context.address_books.values())
     address_group_count = sum(len(book.address_sets) for context in config.iter_contexts() for book in context.address_books.values())
     policy_count = sum(len(context.policies) + len(context.global_policies) for context in config.iter_contexts())

@@ -68,7 +68,7 @@ export function useReportSections(
     return merged
   }, [data.sections, sectionResults])
 
-  const sections = useMemo(() => reportSections(sectionsData, sectionResults), [sectionsData, sectionResults])
+  const sections = useMemo(() => reportSections(sectionsData, sectionResults, data.vendor), [sectionsData, sectionResults, data.vendor])
   const summary = asRecord(data.summary)
   const validationRows = useMemo(() => asRows(sectionsData.validation), [sectionsData.validation])
 

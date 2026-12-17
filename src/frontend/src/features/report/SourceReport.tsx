@@ -5,6 +5,7 @@ import { lazy, Suspense, useMemo, useState } from 'react'
 import { fieldLabel, reportCounts, sectionLegend } from './presentation/columns'
 import { RouteLookupPanel } from './RouteLookupPanel'
 import { ObjectAnalysisPanel } from './objects/ObjectAnalysisPanel'
+import { JUNIPER_SECTION_LABELS } from './schemas/juniper'
 import { groupObjectTabs } from './objects/objectTypes'
 import { LoadingState } from '../../components/common/LoadingState'
 import { ErrorBanner } from '../../components/common/ErrorBanner'
@@ -329,7 +330,7 @@ export function SourceReport({
     if (item === 'config_warnings') return `Config Warnings (${(errorCount + warningCount).toLocaleString()})`
     if (item === 'sdwan') return `SD-WAN (${tabRawCount(item) ?? 0})`
     const count = activeObjectSection === item && (!deferred?.[item] || sectionResults[item]) ? subsectionCount : (tabRawCount(item) ?? 0)
-    const label = (identityMapping && identityTabLabels[item]) || shortLabels[item] || COMPACT_TAB_LABELS[item] || subsectionLabel(item)
+    const label = (data.vendor === 'juniper_srx' && JUNIPER_SECTION_LABELS[item]) || (identityMapping && identityTabLabels[item]) || shortLabels[item] || COMPACT_TAB_LABELS[item] || subsectionLabel(item)
     return `${label} (${count})`
   }
 

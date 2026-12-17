@@ -58,3 +58,15 @@ def test_vpn_and_administration_secrets_stay_redacted_in_web_and_full_excel():
 
     for secret in ("JUNIPER_TEST_PSK", "JUNIPER_TEST_PASSWORD", "JUNIPER_TEST_RADIUS_SECRET"):
         assert secret not in output
+
+
+def test_juniper_engineer_preview_keeps_native_scope_and_deferred_policy_parity():
+    reporter = JuniperSRXSourceReporter()
+    analysis = reporter.analyze_source(FIXTURE.read_text(encoding="utf-8"))
+    sections = reporter.build_preview(analysis)["sections"]
+    assert sections["policies"][0]["rule_order"] == 1
+    assert reporter.build_preview(analysis, detail_section="policies")["rows"] == sections["policies"]
+    assert "address_book" in sections["addresses"][0]
+    assert "associated_interface" not in sections["addresses"][0]
+    assert "applications" in sections["policies"][0]
+    assert "log_session_close" in sections["policies"][0]

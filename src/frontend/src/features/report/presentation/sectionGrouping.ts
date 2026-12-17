@@ -1,5 +1,6 @@
 import { COVERAGE_STATUS_LABELS, coverageStatusId, coverageStatusLabel, isCoverageSection } from '../reportFormatting'
 import { asRecord, safeValue, type ReportRow } from '../reportFormatting.ts'
+import { JUNIPER_SECTION_GROUPS } from '../schemas/juniper.ts'
 import { addressKind } from '../objects/objectTypes.ts'
 
 export const FORTIGATE_CORE_WIFI_SWITCH_TABS = [
@@ -240,12 +241,13 @@ export function subtypeFilterTabs(subsectionKey: string, rows: ReportRow[]): Sub
   return [{ id: 'all', label: 'All', count: rows.length }, ...buckets]
 }
 
-export function reportSections(sections: ReportRow, canonical: Record<string, ReportRow[] | string> = {}) {
+export function reportSections(sections: ReportRow, canonical: Record<string, ReportRow[] | string> = {}, vendor?: string) {
+  const juniper = vendor === 'juniper_srx' ? JUNIPER_SECTION_GROUPS : undefined
   const groups: Array<{ label: string; subsections: Array<{ key: string; rows: ReportRow[] }>; totalRows: number; rows: ReportRow[] }> = []
   for (const [key, value] of Object.entries(sections)) {
     if (key === 'validation') continue
     const normalized = key.toLowerCase().replace(/[ -]/g, '_')
-    const label = SECTION_KEY_TO_GROUP.get(normalized) ?? 'Other Configurations'
+    const label = (juniper && Object.keys(juniper).find(group => juniper[group].includes(normalized))) ?? SECTION_KEY_TO_GROUP.get(normalized) ?? 'Other Configurations'
     let group = groups.find((item) => item.label === label)
     if (!group) {
       let flattenedRows: ReportRow[] | undefined

@@ -8,6 +8,7 @@ import {
   sensitiveKey,
   type ReportRow,
 } from '../reportFormatting.ts'
+import { JUNIPER_COLUMNS, JUNIPER_DETAILS } from '../schemas/juniper.ts'
 import { writeCsvRows } from '../reportCsv.ts'
 import { identityDefaultColumns, identityFieldLabels } from '../identity/columns.ts'
 import {
@@ -277,6 +278,7 @@ export function rowColumns(rows: ReportRow[], subsection = '', vendor = '') {
       || (vendor === 'fortigate' && FORTIGATE_COLUMNS[subsection])
       || (vendor === 'cisco_ftd' && CISCO_FTD_COLUMNS[subsection])
       || (vendor === 'checkpoint' && CHECKPOINT_COLUMNS[subsection])
+      || (vendor === 'juniper_srx' && JUNIPER_COLUMNS[subsection])
       || ['name', 'policy_id', 'rule_id', 'route_id', 'display_name', 'policy_name', 'domain_id', 'device_name', 'device_id', 'vdom', 'scope']
   return [...identity.filter((key) => keys.includes(key)), ...keys.filter((key) => !identity.includes(key))]
 }
@@ -332,6 +334,9 @@ const profileFields: Record<string, string[]> = {
 export function defaultColumns(rows: ReportRow[], subsection = '', vendor = '', precomputedColumns?: string[]) {
   const columns = precomputedColumns ?? rowColumns(rows, subsection, vendor)
   if (subsection === 'extraction_coverage') return columns.filter(key => !['unknown_paths', 'semantic_unknowns'].includes(key)).slice(0, 8)
+  if (vendor === 'juniper_srx' && JUNIPER_COLUMNS[subsection]) {
+    return JUNIPER_COLUMNS[subsection].filter(key => columns.includes(key))
+  }
   const hideRootVdom = shouldHideRootOnlyVdom(rows)
   const filterVdom = (list: string[]) => (hideRootVdom ? list.filter((key) => key !== 'vdom') : list)
   const identity = identityDefaultColumns(subsection, vendor, rows.some(row => row.identity_reference_coverage != null))
@@ -386,7 +391,7 @@ export function detailGroups(row: ReportRow, subsection = '', vendor = '') {
     ['Identity', ['name', 'policy_id', 'rule_id', 'rule_uuid', 'rule_order', 'source_order', 'source_id', 'route_id', 'policy_name', 'display_name', 'object_name', 'source_name', 'vdom', 'scope', 'Source section']],
     ...(vendor === 'cisco_ftd' ? [['Source scope', ['source_context', 'domain_id', 'device_id', 'device_name',
       'virtual_router_id', 'virtual_router_name', 'parent_policy_id', 'parent_policy_name']]] as Array<[string, string[]]> : []),
-    ...(identity ?? (vendor === 'fortigate' ? FORTIGATE_DETAILS[subsection] : vendor === 'palo_alto' ? PANOS_DETAILS[subsection] : undefined)
+    ...(identity ?? (vendor === 'fortigate' ? FORTIGATE_DETAILS[subsection] : vendor === 'palo_alto' ? PANOS_DETAILS[subsection] : vendor === 'juniper_srx' ? JUNIPER_DETAILS[subsection] : undefined)
       ?? [['Reported fields', defaultColumns([row], subsection, vendor)]]),
     [identity ? 'Advanced Configuration' : 'Additional fields', Object.keys(row)],
   ]
