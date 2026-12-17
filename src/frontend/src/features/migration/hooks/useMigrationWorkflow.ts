@@ -90,6 +90,9 @@ export function useMigrationWorkflow({
     setError(null)
     setResult(null)
     setPreparedInputKey(null)
+    // A stale raw draft is not reusable for approval. Release it before the
+    // next browser-local preparation, while retaining editable mapping inputs.
+    if (import.meta.env.VITE_BROWSER_RUNTIME === '1') setPrepared(null)
     setCopiedOutput(false)
     onResetResults?.()
     setPhase('preparing')
@@ -111,7 +114,8 @@ export function useMigrationWorkflow({
         const currentKeys = new Set(draft.fields.map((field) => field.key))
         const fields = [...fieldsByKey.values()].filter((field) => currentKeys.has(field.key) || (Boolean(merged[field.key]?.trim()) && (field.autoSuggest !== false || field.key === 'source_vdom')))
         setPrepared({ ...draft, fields })
-        setSelectedCategories((previous) => previous?.filter((category) => draft.reviewItems?.some((item) => item.category === category && ['CREATE', 'CONFIGURE', 'REUSE'].includes(item.disposition))))
+        const selectable = new Set(draft.reviewItems?.filter((item) => ['CREATE', 'CONFIGURE', 'REUSE'].includes(item.disposition)).map((item) => item.category))
+        setSelectedCategories((previous) => previous?.filter((category) => selectable.has(category)))
         setPreparedInputKey(migrationValuesKey(input))
         setMatchValues(merged)
         setInitialAutoValues((previous) => ({ ...Object.fromEntries(fields.map((f) => [f.key, f.value.trim()])), ...previous }))

@@ -2,6 +2,7 @@
 from pathlib import Path
 import hashlib
 import json
+import os
 import shutil
 import subprocess
 import sys
@@ -34,7 +35,8 @@ def download(name, dest, digest=None):
 def main():
     frontend = ROOT / "src/frontend"
     subprocess.run(["npm", "ci"], cwd=frontend, check=True)
-    subprocess.run(["npm", "run", "build", "--", "--base=./"], cwd=frontend, check=True)
+    subprocess.run(["npm", "run", "build", "--", "--base=./"], cwd=frontend, check=True,
+                   env={**os.environ, "VITE_BROWSER_RUNTIME": "1"})
     if OUT.exists():
         shutil.rmtree(OUT)
     shutil.copytree(frontend / "dist", OUT)

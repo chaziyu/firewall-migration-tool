@@ -5,6 +5,38 @@
   const originalFetch = globalThis.fetch.bind(globalThis);
   const pending = new Map();
   let sequence = 0;
+  const markerKey = 'fwmigrate-browser-operation-v1';
+  const stages = new Set(['startup', 'preview', 'migration', 'export', 'analysis']);
+  const operations = new Map();
+  const timings = [];
+  let startupInProgress = true;
+  const readMarker = () => { try { return sessionStorage.getItem(markerKey); } catch { return null; } };
+  const writeMarker = () => {
+    try {
+      const stage = startupInProgress ? 'startup' : [...operations.values()].at(-1);
+      if (stage) sessionStorage.setItem(markerKey, stage);
+      else sessionStorage.removeItem(markerKey);
+    } catch { /* Storage is optional; do not block the runtime. */ }
+  };
+  const clearMarker = () => { try { sessionStorage.removeItem(markerKey); } catch {} };
+  const previousStage = readMarker();
+  const navigation = performance.getEntriesByType('navigation')[0];
+  if (stages.has(previousStage) && navigation?.type !== 'back_forward') {
+    const show = () => {
+      const notice = document.createElement('p');
+      notice.setAttribute('role', 'status');
+      notice.dataset.browserRecovery = 'true';
+      notice.textContent = 'The previous local operation (' + previousStage + ') was interrupted. The browser may have reloaded or run out of memory. Re-select your file, or use the desktop app for large configurations.';
+      document.body.prepend(notice);
+    };
+    if (document.body) show(); else document.addEventListener('DOMContentLoaded', show, {once: true});
+  }
+  // Only fixed stage names and numeric timings; no paths, filenames, configs,
+  // credentials or response bodies are retained or transmitted.
+  const stageOf = path => path.startsWith('/api/migration') || path === '/api/migrate' ? 'migration' :
+    path.startsWith('/api/preview') ? 'preview' : path.startsWith('/api/extract') ? 'export' : 'analysis';
+  Object.defineProperty(globalThis, 'fwmigrateBrowserDiagnostics', {value: () => timings.map(row => ({...row}))});
+  writeMarker();
   let worker;
   let failed = false;
   let resolveReady, rejectReady;
@@ -14,6 +46,9 @@
     if (failed) return;
     failed = true;
     worker?.terminate();
+    startupInProgress = false;
+    operations.clear();
+    writeMarker();
     const error = new Error('Local Python runtime unavailable. Reload the page to retry.');
     rejectReady(error);
     for (const item of pending.values()) item.reject(error);
@@ -47,6 +82,7 @@
     if (failed) return responseError('Local Python runtime is unavailable.');
     const body = await request.arrayBuffer();
     request.signal.throwIfAborted();
+    if (body.byteLength > 64 * 1024 * 1024) return responseError('Browser request exceeds 64 MiB. Use the desktop application.', 413);
     const id = ++sequence;
     return new Promise((resolve, reject) => {
       const cleanup = () => request.signal.removeEventListener('abort', abort);
@@ -58,9 +94,12 @@
       request.signal.addEventListener('abort', abort, {once: true});
       if (request.signal.aborted) { abort(); return; }
       try {
+        operations.set(id, stageOf(url.pathname));
+        writeMarker();
         worker.postMessage({id, path: url.pathname + url.search, method: request.method,
           headers: [...request.headers], body}, [body]);
       } catch (error) {
+        operations.delete(id); writeMarker();
         pending.delete(id); cleanup(); reject(error);
       }
     });
@@ -70,8 +109,15 @@
     worker.addEventListener('error', failure);
     worker.addEventListener('messageerror', failure);
     worker.addEventListener('message', ({data}) => {
-      if (data.type === 'ready') { resolveReady(); return; }
+      if (data.type === 'ready') { startupInProgress = false; writeMarker(); resolveReady(); return; }
       if (data.type === 'failed') { failure(); return; }
+      const stage = operations.get(data.id);
+      operations.delete(data.id);
+      writeMarker();
+      if (stage && data.metrics) {
+        timings.push({stage, ...data.metrics, status: data.status});
+        if (timings.length > 40) timings.shift();
+      }
       const item = pending.get(data.id);
       if (!item) return;
       pending.delete(data.id);
@@ -85,6 +131,10 @@
     setTimeout(() => { if (!failed) ready.then(() => {}, failure); }, 0);
     const timeout = setTimeout(failure, 180000);
     ready.then(() => clearTimeout(timeout), () => clearTimeout(timeout));
-    addEventListener('pagehide', event => { if (!event.persisted) worker.terminate(); });
+    addEventListener('pagehide', event => {
+      clearMarker();
+      if (!event.persisted) worker.terminate();
+    });
+    addEventListener('pageshow', event => { if (event.persisted) writeMarker(); });
   } catch { failure(); }
 })();

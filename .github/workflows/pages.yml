@@ -35,10 +35,10 @@ jobs:
       - uses: actions/configure-pages@v5
       - name: Package static browser application
         run: python browser-runtime/build.py
-      - name: Install Chromium smoke-test tooling
+      - name: Install Chromium and WebKit smoke-test tooling
         run: |
           npm install --prefix "$RUNNER_TEMP/pages-test" playwright
-          "$RUNNER_TEMP/pages-test/node_modules/.bin/playwright" install --with-deps chromium
+          "$RUNNER_TEMP/pages-test/node_modules/.bin/playwright" install --with-deps chromium webkit
       - name: Test local processing before publication
         env:
           NODE_PATH: ${{ runner.temp }}/pages-test/node_modules
@@ -52,7 +52,8 @@ jobs:
             if curl -fsS http://127.0.0.1:8765/firewall-migration-tool/ > /dev/null; then break; fi
             sleep 1
           done
-          node browser-runtime/smoke.cjs
+          BROWSER_ENGINE=chromium SMOKE_ADDRESS_COUNT=1000 node browser-runtime/smoke.cjs
+          BROWSER_ENGINE=webkit SMOKE_ADDRESS_COUNT=1000 node browser-runtime/smoke.cjs
       - uses: actions/upload-pages-artifact@v3
         with:
           path: dist-web

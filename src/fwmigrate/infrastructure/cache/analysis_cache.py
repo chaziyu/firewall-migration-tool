@@ -284,6 +284,14 @@ class AnalysisCache:
         self._derived_cache_bytes -= size
         self._derived_evictions += 1
 
+    def release_derived(self) -> int:
+        """Reclaim retained derived cache values without invalidating core analyses."""
+        with self._lock:
+            count = len(self._derived_lru)
+            while self._derived_lru:
+                self._evict_oldest_derived_locked()
+            return count
+
     def _make_derived_room_locked(self, incoming: int) -> bool:
         """Reclaim independently cached derived values, never core analyses."""
         core_bytes = self._current_bytes - self._derived_cache_bytes

@@ -1,16 +1,18 @@
 # Experimental browser runtime
 
 This directory is an additional packaging target, not a replacement for the
-native desktop or Docker runtime. The existing Flask, Python, React and C++
-sources are unchanged. The generated site runs Pyodide 314.0.8 (Python 3.14)
+native desktop or Docker runtime. Shared parsers, planner semantics and C++
+are unchanged; browser-only runtime limits and draft retention differ. The generated site runs Pyodide 314.0.8 (Python 3.14)
 in a dedicated worker, with native acceleration disabled and WSGI requests
 handled by a tab-local Werkzeug client. Build assets and dependencies are
 served from the same origin; no API fetch is forwarded to a server.
 
 The branch-only Pages workflow builds the existing frontend at a relative
 base and packages Python source and JSON resources. The generated artifact
-is published only after a real Chromium smoke test of the local capabilities,
-vendor registry, synthetic FortiGate preview, Excel export and network guards.
+is published only after Chromium and WebKit smoke tests of local capabilities,
+vendor registry, synthetic FortiGate preview, Excel export, migration review
+with 1,000 synthetic addresses, navigation and network guards. Linux WebKit
+is not an iOS device memory test.
 This is experimental, not a validated replacement for all vendors or workloads.
 
 ## Deployment
@@ -37,3 +39,22 @@ credentials or customer configuration samples. Test using synthetic data.
 Local build: with the repository's configured Python and Node versions,
 run python browser-runtime/build.py from the repository root on Linux.
 Serve dist-web using an ordinary static HTTP server (not file://).
+
+## Browser memory and recovery
+
+The browser build retains at most four analysis entries within an estimated
+128 MiB cache and 32 MiB of sealed sources. Source upload is limited to 16 MiB,
+request bodies to 64 MiB and returned API bodies to 48 MiB. These are conservative
+experimental limits, not guarantees of peak browser memory: parsing and JSON
+serialization can allocate more before a limit is reached. Oversize requests or
+responses fail explicitly; use native desktop mode for larger workloads.
+Before migration preparation, recomputable derived cache entries are released
+without revoking core models or source/session identities. Stale browser drafts
+are released on revalidation; signed approval semantics remain unchanged.
+The response transport transfers the already-copied JS byte buffer directly
+when ownership and bounds permit. A bounded in-memory diagnostics function,
+`fwmigrateBrowserDiagnostics()`, reports fixed operation classes, numeric timing,
+response bytes and optional WASM linear-memory capacity. No payloads or filenames
+are stored or transmitted. A tab-local sessionStorage marker contains only a
+fixed operation class and may indicate an interrupted operation on reload; this
+is not proof of a crash. No customer configuration is persisted for recovery.

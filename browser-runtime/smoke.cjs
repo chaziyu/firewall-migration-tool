@@ -1,9 +1,11 @@
 // Runs against the actual generated Pages artifact at a project subpath.
-const { chromium } = require('playwright');
+const { chromium, webkit } = require('playwright');
+const engine = process.env.BROWSER_ENGINE === 'webkit' ? webkit : chromium;
+const addressCount = Number(process.env.SMOKE_ADDRESS_COUNT || 1000);
 const assert = require('node:assert/strict');
 
 (async () => {
-  const browser = await chromium.launch({headless: true});
+  const browser = await engine.launch({headless: true});
   try {
     const page = await browser.newPage();
     const forbidden = [];
@@ -43,6 +45,7 @@ const assert = require('node:assert/strict');
     });
     assert.equal(result.capabilities.live_device_access, false);
     assert.equal(result.capabilities.tsf_enabled, false);
+    assert.equal(result.capabilities.max_upload_mb, 16);
     assert.ok(result.vendors > 0);
     assert.deepEqual(result.excel, [80, 75, 3, 4]);
     assert.equal(result.denied, 403);
@@ -72,21 +75,29 @@ const assert = require('node:assert/strict');
       const input = document.querySelector('#convert-config-panel input[type=file]');
       return input && !input.disabled;
     }, null, {timeout: 180000});
+    const addresses = Array.from({length: addressCount}, (_, i) =>
+      ' edit "wasm-host-' + i + '"\n set subnet 10.50.' + Math.floor(i / 256) + '.' + (i % 256) + ' 255.255.255.255\n next\n').join('');
     await upload.setInputFiles({
       name: 'synthetic-migration.conf', mimeType: 'text/plain',
       buffer: Buffer.from('#config-version=FGT60F-7.2.0-FW-build1157-220331:opmode=0:vdom=0\n' +
         'config system global\n set hostname "wasm-smoke"\nend\n' +
-        'config firewall address\n edit "wasm-test"\n set subnet 192.0.2.1 255.255.255.255\n next\nend\n'),
+        'config firewall address\n' + addresses + 'end\n'),
     });
     const target = page.getByRole('radiogroup', {name: 'Target platform'});
     await target.waitFor({state: 'visible', timeout: 120000});
-    await page.getByRole('tab', {name: 'Review', exact: true}).waitFor({state: 'visible', timeout: 120000});
+    await page.getByRole('tab', {name: 'Review', exact: true}).waitFor({state: 'visible', timeout: 180000});
+    const metrics = await page.evaluate(() => globalThis.fwmigrateBrowserDiagnostics());
+    assert.ok(metrics.some(row => row.stage === 'migration' && row.status === 200 && row.responseBytes > 0));
+    assert.ok(metrics.every(row => typeof row.elapsedMs === 'number'));
+    console.log(JSON.stringify({engine: process.env.BROWSER_ENGINE || 'chromium', addressCount, metrics}));
     // The former feedback loop repeatedly recreated the sidebar DOM. Changing
     // review tabs and returning to Read Config must remain responsive.
     await page.getByRole('tab', {name: 'Mappings', exact: true}).click();
     await page.getByRole('tab', {name: 'Review', exact: true}).click();
     await page.getByRole('button', {name: 'Inspect in Read Config'}).click();
     await target.waitFor({state: 'detached'});
+    assert.equal(page.url(), projectUrl);
+    assert.equal(await page.locator('[data-browser-recovery]').count(), 0);
     assert.deepEqual(errors, []);
     assert.deepEqual(forbidden, []);
     console.log('Browser-local preview, Excel, home navigation and migration workspace smoke passed.');

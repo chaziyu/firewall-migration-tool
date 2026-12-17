@@ -1,10 +1,17 @@
 """In-memory WSGI transport for one browser tab; never opens a listening socket."""
+import gc
 import json
 import os
 from urllib.parse import urlsplit
 
 _client = None
 _origin = None
+
+# Browser-only conservative retention budgets, not a process memory limit.
+MIB = 1024 * 1024
+MAX_SOURCE_BYTES = 16 * MIB
+MAX_REQUEST_BYTES = 64 * MIB
+MAX_RESPONSE_BYTES = 48 * MIB
 
 
 def initialize(origin):
@@ -21,6 +28,13 @@ def initialize(origin):
         "MAX_CONCURRENT_REQUESTS": 1,
         "MAX_CONCURRENT_EXPORTS": 1,
         "TSF_MAX_ZIP_MB": 1,
+        "MAX_UPLOAD_MB": 16,
+        "MAX_SOURCE_BYTES": MAX_SOURCE_BYTES,
+        "MAX_CONTENT_LENGTH": MAX_REQUEST_BYTES,
+        "ANALYSIS_CACHE_MAX_ENTRIES": 4,
+        "ANALYSIS_CACHE_MAX_BYTES": 128 * MIB,
+        "SEALED_SOURCE_MAX_BYTES": 32 * MIB,
+        "ANALYSIS_CACHE_MAX_CONCURRENT_LOADS": 1,
     })
     # Cookie jar is private to this Python worker, not exposed to the browser.
     _client = app.test_client(use_cookies=True)
@@ -45,8 +59,15 @@ def dispatch(metadata, body):
                          "/api/collection/discover", "/api/collection/collect"}):
         return reply(403, {"success": False, "ok": False,
                            "error": "This function requires the desktop or server runtime."})
-    if len(body) > 105 * 1024 * 1024:
-        return reply(413, {"success": False, "error": "Local upload exceeds the limit."})
+    if len(body) > MAX_REQUEST_BYTES:
+        return reply(413, {"success": False, "error": "Browser request exceeds 64 MiB. Use the desktop application for this configuration."})
+    if request["method"] == "POST" and route.endswith("/prepare"):
+        # Drop only recomputable presentation/index caches, not source evidence,
+        # core models, session authorization, or signed migration state.
+        cache = _client.application.extensions.get("analysis_cache")
+        if cache is not None:
+            cache.release_derived()
+        gc.collect()
     headers = [(key, value) for key, value in request["headers"]
                if key.lower() not in {"host", "cookie", "content-length", "authorization"}]
     response = _client.open(path, method=request["method"], data=body, headers=headers,
@@ -54,6 +75,8 @@ def dispatch(metadata, body):
                             buffered=True)
     try:
         payload = response.get_data()
+        if len(payload) > MAX_RESPONSE_BYTES:
+            return reply(413, {"success": False, "error": "Local response exceeds 48 MiB. Use the desktop application for this configuration."})
         outgoing = [(key, value) for key, value in response.headers
                     if key.lower() not in {"set-cookie", "content-length", "content-encoding",
                                            "transfer-encoding", "connection"}]
