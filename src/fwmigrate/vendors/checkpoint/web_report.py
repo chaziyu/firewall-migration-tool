@@ -311,6 +311,11 @@ def build_checkpoint_preview(
                 "reference_coverage": "collected direct references only"}
 
     def build_policy_rows() -> list[dict[str, Any]]:
+        positions = {id(rule): position for position, rule in enumerate(config.access_rules)}
+        occurrences = {}
+        for entry in derived.policy_traversal.entries:
+            key = id(entry.source_rule)
+            occurrences[key] = occurrences.get(key, 0) + 1
         rows: list[dict[str, Any]] = []
         for entry in derived.policy_traversal.entries:
             rule = entry.source_rule
@@ -318,6 +323,8 @@ def build_checkpoint_preview(
             inline_list = ref_names((rule.inline_layer,)) if rule.inline_layer is not None else ()
             rows.append(_project_dict({
                 "policy_id": entry.rule_order,
+                "object_id": (object_id("access_rules", rule, positions[id(rule)])
+                              if occurrences[id(rule)] == 1 and id(rule) in positions else None),
                 "name": entry.rule_name,
                 "source_addresses": ref_names(rule.source),
                 "destination_addresses": ref_names(rule.destination),

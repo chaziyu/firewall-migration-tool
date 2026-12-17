@@ -138,13 +138,14 @@ export function RouteLookupPanel({
               rows={candidates}
               columns={[
                 { key: 'routing_instance', label: isCheckpoint ? 'Gateway / member' : 'Routing Instance', widthPx: 130, mono: true, cellText: (cand) => String(isCheckpoint ? cand.context ?? '-' : cand.routing_instance ?? '-') },
+                ...(isCheckpoint ? [{ key: 'type', label: 'Route Type', widthPx: 120, cellText: (cand: (typeof candidates)[number]) => cand.type }] : []),
                 { key: 'destination', label: 'Configured Destination', widthPx: 145, mono: true, cellText: (cand) => cand.destination },
                 { key: 'prefix_len', label: 'Prefix', widthPx: 60, widthKind: 'short', mono: true, cellText: (cand) => `/${cand.prefix_len}` },
                 { key: 'next_hop', label: 'Configured Next Hop / Table', widthPx: 150, mono: true, cellText: (cand) => String(cand.next_hop ?? '-') },
                 { key: 'preference', label: isCheckpoint ? 'Priority' : 'Preference', widthPx: 85, widthKind: 'short', mono: true, cellText: (cand) => String((isCheckpoint ? cand.configured_priority : cand.preference) ?? 'unspecified') },
                 { key: 'metric', label: isCheckpoint ? 'Interface' : 'Metric', widthPx: 70, widthKind: 'short', mono: true, cellText: (cand) => String((isCheckpoint ? cand.interface : cand.metric) ?? 'unspecified') },
                 { key: 'effective_state', label: 'Source State', widthPx: 95, widthKind: 'short', cellText: (cand) => String(cand.effective_state ?? 'CONFIGURED') },
-                { key: 'context', label: 'Context', widthPx: 110, mono: true, cellText: (cand) => String(isCheckpoint ? cand.scope ?? 'Not reported' : cand.context ?? 'root') },
+                { key: 'context', label: isCheckpoint ? 'Domain' : 'Context', widthPx: 110, mono: true, cellText: (cand) => String(isCheckpoint ? cand.scope ?? 'Not reported' : cand.context ?? 'root') },
               ] satisfies DataTableColumn<(typeof candidates)[number]>[]}
               rowKey={(cand, idx) => `${cand.routing_instance}-${cand.destination}-${idx}`}
               ariaLabel="Configured route candidates"

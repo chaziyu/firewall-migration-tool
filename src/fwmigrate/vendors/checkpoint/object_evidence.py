@@ -52,13 +52,23 @@ def address_rows(config):
                    "address_kind": kind, "normalized_value": normalized, "value": raw}
 
 
-def reference_edges(config, index):
+def reference_edges(config, index, traversal=None):
     registry = {}
     for field in (*ADDRESS_FIELDS, *GROUP_FIELDS, *OWNER_FIELDS):
         for position, item in enumerate(getattr(config, field)):
             section = ("addresses" if field in ADDRESS_FIELDS else
                        "address_groups" if field in GROUP_FIELDS else None)
             registry[id(item)] = (object_id(field, item, position), section)
+    if traversal is not None:
+        counts = {}
+        for entry in traversal.entries:
+            key = id(entry.source_rule)
+            counts[key] = counts.get(key, 0) + 1
+        for rule in config.access_rules:
+            key = id(rule)
+            if counts.get(key) == 1:
+                registry[key] = (registry[key][0], "policies")
+
     def edge(owner, field, target, reference, status):
         source = registry.get(id(owner))
         if source is None:

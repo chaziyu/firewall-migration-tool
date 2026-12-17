@@ -71,6 +71,12 @@ Gaia Clish / appliance operating-system configuration
 
 Do not flatten management objects and Gaia configuration into one synthetic Check Point source object.
 
+## Configuration-only report analysis
+
+The shared Route Lookup lists matching Gaia static and explicitly prefixed connected networks, retaining source gateway/member scope, next-hop priority and configured state. It does not determine live route installation or a forwarding winner. Management-only interfaces do not establish a Gaia connected route. Dynamic routing and ClusterXL forwarding remain outside the modeled lookup.
+
+The shared address analysis uses scoped source-record identities, explicit static address definitions, and the existing Check Point reference resolver. Dual-stack objects, incomplete static definitions and dynamic/updatable objects are excluded from single-interval comparisons. Group membership and exclusion references represent dependencies, not effective IP membership. Absence of a reference is unverified because collection and supported-reference coverage may be incomplete. Rule navigation is available only when a source rule has a unique traversal occurrence.
+
 ## 1.3 Preserve Management Domain / policy-package ownership
 
 For every Management API object or rule, preserve its owning management Domain when applicable.

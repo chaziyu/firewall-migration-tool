@@ -168,7 +168,7 @@ def build_usage(entry):
     if entry.source_vendor == "checkpoint":
         from fwmigrate.vendors.checkpoint.object_evidence import reference_edges
 
-        edges = reference_edges(analysis.config, analysis.derived.references)
+        edges = reference_edges(analysis.config, analysis.derived.references, analysis.derived.policy_traversal)
         # Unsupported reference families and partial collections prevent a definitive unused claim.
         complete = False
     elif entry.source_vendor == "fortigate":
