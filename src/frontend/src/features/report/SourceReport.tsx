@@ -518,9 +518,6 @@ export function SourceReport({
             onSort={filters.toggleSort}
             onUpdateView={filters.updateView}
             onClearFilters={filters.clearFilters}
-            topologyParentsCount={filters.topologyParents.length}
-            allTopologyCollapsed={filters.allTopologyCollapsed}
-            onToggleAllTopology={filters.toggleAllTopology}
             collapsedTopologyIds={filters.collapsedTopologyIds}
             onToggleTopology={filters.toggleTopology}
             currentSelected={currentSelected}

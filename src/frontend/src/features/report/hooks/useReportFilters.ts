@@ -3,7 +3,7 @@ import type { SourcePreviewData } from '../../source/types'
 import { defaultColumns, restoreColumnSelection, rowColumns } from '../presentation/columns'
 import { rowSubtypeId, subtypeFilterTabs } from '../presentation/sectionGrouping'
 import { interfaceTopologyRows, interfaceTopologyViewRows } from '../presentation/topology'
-import { cellSummary, reportSearchText, topologyRowIdentity } from '../reportFormatting'
+import { cellSummary, reportSearchText } from '../reportFormatting'
 import { numericAddressKey } from '../objects/objectTypes'
 import {
   EMPTY_ADDRESS_KINDS,
@@ -185,19 +185,6 @@ export function useReportFilters({
     return rows
   }, [subsectionRows, effectiveScope, activeObjectSection, activeSection, activeSubtype, activeAddressKinds, isAddressSection, deferredSearch, searchCol, sortCol, sortAsc, columns, unifiedInterfaces, pendingUserGroupTarget, collapsedTopologyIds])
 
-  const { topologyParents, topologyParentIds, allTopologyCollapsed } = useMemo(() => {
-    const parents: Finding[] = []
-    const ids: string[] = []
-    subsectionRows.forEach((row, index) => {
-      if (Number(row.topology_child_count ?? 0) > 0) {
-        parents.push(row)
-        ids.push(topologyRowIdentity(row, index))
-      }
-    })
-    const allCollapsed = ids.length > 0 && ids.every((id) => collapsedTopologyIds.has(id))
-    return { topologyParents: parents, topologyParentIds: ids, allTopologyCollapsed: allCollapsed }
-  }, [subsectionRows, collapsedTopologyIds])
-
   function toggleTopology(id: string) {
     setCollapsedTopologyState((state) => {
       const current = state.key === topologyStateKey ? state.ids : EMPTY_TOPOLOGY_IDS
@@ -205,13 +192,6 @@ export function useReportFilters({
       if (next.has(id)) next.delete(id)
       else next.add(id)
       return { key: topologyStateKey, ids: next }
-    })
-  }
-
-  function toggleAllTopology() {
-    setCollapsedTopologyState({
-      key: topologyStateKey,
-      ids: allTopologyCollapsed ? new Set() : new Set(topologyParentIds),
     })
   }
 
@@ -231,10 +211,7 @@ export function useReportFilters({
     unifiedRows,
     subsectionRows,
     collapsedTopologyIds,
-    topologyParents,
-    allTopologyCollapsed,
     toggleTopology,
-    toggleAllTopology,
     subtypeTabs,
     activeSubtype,
     isAddressSection,

@@ -36,9 +36,6 @@ interface ReportFiltersProps {
   sortCol: string | null
   onUpdateView: (change: Partial<SectionViewState>) => void
   onClearFilters: () => void
-  topologyParentsCount: number
-  allTopologyCollapsed: boolean
-  onToggleAllTopology: () => void
 }
 
 export function ReportFilters({
@@ -68,9 +65,6 @@ export function ReportFilters({
   sortCol,
   onUpdateView,
   onClearFilters,
-  topologyParentsCount,
-  allTopologyCollapsed,
-  onToggleAllTopology,
 }: ReportFiltersProps) {
   const summary = asRecord(data.summary)
   const deferred = data.deferred_sections
@@ -120,7 +114,6 @@ export function ReportFilters({
             {viewControl}
             {onOpenRouteLookup && <button type="button" className="secondary-button button-compact" onClick={onOpenRouteLookup}>Route Lookup</button>}
             {onOpenObjectAnalysis && <button type="button" className="secondary-button button-compact" onClick={onOpenObjectAnalysis}>Object Analysis</button>}
-            {unifiedInterfaces && topologyParentsCount > 0 && <button type="button" className="secondary-button button-compact" onClick={onToggleAllTopology}>{allTopologyCollapsed ? 'Expand All' : 'Collapse All'}</button>}
             <ToolbarDisclosure label={`Columns (${columns.length})`} align="end">{allColumns.map((key, index) => <label key={key}><input type="checkbox" checked={columns.includes(key)} disabled={index === 0} onChange={(event) => onUpdateView({ columns: allColumns.filter((column) => column === allColumns[0] || (column === key ? event.target.checked : columns.includes(column))) })} />{fieldLabel(key)}</label>)}<button className="filter-clear" type="button" onClick={() => onUpdateView({ columns: undefined })}>Reset columns</button></ToolbarDisclosure>
             <button
               type="button"

@@ -60,9 +60,6 @@ interface SectionContentProps {
   onSort: (col: string) => void
   onUpdateView: (change: Partial<import('../types').SectionViewState>) => void
   onClearFilters: () => void
-  topologyParentsCount: number
-  allTopologyCollapsed: boolean
-  onToggleAllTopology: () => void
   collapsedTopologyIds: Set<string>
   onToggleTopology: (id: string) => void
   currentSelected: Finding | null
@@ -114,9 +111,6 @@ export function SectionContent({
   onSort,
   onUpdateView,
   onClearFilters,
-  topologyParentsCount,
-  allTopologyCollapsed,
-  onToggleAllTopology,
   collapsedTopologyIds,
   onToggleTopology,
   currentSelected,
@@ -201,9 +195,6 @@ export function SectionContent({
           sortCol={sortCol}
           onUpdateView={onUpdateView}
           onClearFilters={onClearFilters}
-          topologyParentsCount={topologyParentsCount}
-          allTopologyCollapsed={allTopologyCollapsed}
-          onToggleAllTopology={onToggleAllTopology}
         />}
         {diagram ? <>
           <TopologyDiagram key={data.source_digest} rows={subsectionRows} scope={effectiveScope} scopes={scopes} onScopeChange={onScopeChange} onOpen={onSelectRow} viewControl={viewControl} onOpenRouteLookup={onOpenRouteLookup} />

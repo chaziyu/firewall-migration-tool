@@ -419,7 +419,7 @@ test('topology rows render without load-more truncation, reset on filters, and k
   assert.deepEqual(data, beforeData)
 })
 
-test('PAN-OS topology uses shared connector and expand-all controls', () => {
+test('PAN-OS topology retains individual hierarchy controls without bulk action', () => {
   const harness = createHookHarness()
   const app = loadSourceReport(harness.hooks, { overrides: { './ReportDetails': { ReportDetails: 'ReportDetails' } } })
   const data = { vendor: 'palo_alto', sections: { interface_topology: [
@@ -442,14 +442,11 @@ test('PAN-OS topology uses shared connector and expand-all controls', () => {
   assert.equal(table().props.topology, true)
   assert.deepEqual(table().props.rows.map((row) => row.topology_id), ['ae1', 'port1'])
   assert.ok(table().props.rows.every((row) => Number.isInteger(row.topology_depth)))
-  const collapseAll = tree.find((node) => node.props.children === 'Collapse All')
-  assert.ok(collapseAll)
-  collapseAll.props.onClick()
+  assert.equal(tree.some(node => ['Collapse All', 'Expand All'].includes(node.props.children)), false)
+  table().props.onToggleTopology('ae1')
   tree = render()
   assert.deepEqual(table().props.rows.map((row) => row.topology_id), ['ae1'])
-  const expandAll = tree.find((node) => node.props.children === 'Expand All')
-  assert.ok(expandAll)
-  expandAll.props.onClick()
+  table().props.onToggleTopology('ae1')
   tree = render()
   assert.deepEqual(table().props.rows.map((row) => row.topology_id), ['ae1', 'port1'])
 })
