@@ -499,6 +499,8 @@ def validate_plan(plan: PANMigrationPlan) -> MigrationValidationResult:
             if _key(rule) not in renderable:
                 continue
             before = _key(rule) in renderable
+            if any(_key(parent) not in renderable for parent in central_dependencies.get(item_key(rule), ())):
+                add("central_nat_dependency_blocked", "Complete ordered Central SNAT table is not renderable", rule)
             if rule.translation_interface and plan.interfaces:
                 require_reference(rule, rule.translation_interface, ('interfaces',), code='missing_interface')
             if rule.source_kind in {"source_nat", "central_snat", "vip"}:

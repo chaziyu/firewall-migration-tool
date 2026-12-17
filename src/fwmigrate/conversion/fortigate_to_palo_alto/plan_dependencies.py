@@ -103,9 +103,16 @@ def central_nat_groups(plan):
 
 def central_nat_policy_dependencies(plan):
     groups = central_nat_groups(plan)
-    return {item_key(rule): tuple(groups[(rule.source_vdom or "root", rule.target_vsys)])
-            for rule in plan.security_rules
-            if (rule.source_vdom or "root", rule.target_vsys) in groups and not rule.disabled}
+    result = {}
+    for rule in (*plan.security_rules, *plan.nat_rules):
+        if rule.source_kind == "central_snat" or getattr(rule, "disabled", False):
+            continue
+        parents = tuple(parent for (vdom, vsys), group in groups.items()
+                        if vdom == (rule.source_vdom or "root") or vsys is not None and vsys == rule.target_vsys
+                        for parent in group)
+        if parents:
+            result[item_key(rule)] = parents
+    return result
 
 
 def build_plan_dependency_index(plan: PANMigrationPlan, decisions) -> PANPlanDependencyIndex:
@@ -136,8 +143,8 @@ def build_plan_dependency_index(plan: PANMigrationPlan, decisions) -> PANPlanDep
             dependents[item_key(first)].append(item_key(second))
             dependents[item_key(second)].append(item_key(first))
     for child, parents in central_nat_policy_dependencies(plan).items():
-        # The atomic group closure propagates through its first member.
-        dependents[item_key(parents[0])].append(child)
+        for parent in parents:
+            dependents[item_key(parent)].append(child)
     direct_decisions = {keys[id(item)]: [] for item in items}
     items_by_decision = {}
     for item in items:

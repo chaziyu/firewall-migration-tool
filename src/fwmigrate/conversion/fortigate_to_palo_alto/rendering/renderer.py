@@ -9,7 +9,7 @@ from pathlib import Path
 
 from . import cli_paths
 from ..plan_dependencies import (target_identity, policy_fragment_groups, policy_order_predecessors,
-                                central_nat_groups, central_nat_policy_dependencies, build_plan_dependency_index,
+                                central_nat_groups, build_plan_dependency_index,
                                 expand_plan_dependents)
 from fwmigrate.conversion.fortigate_to_palo_alto.models import PANMigrationPlan, PANMigrationStatus
 from fwmigrate.conversion.fortigate_to_palo_alto.target.plan_validation import PANRenderDisposition, item_key

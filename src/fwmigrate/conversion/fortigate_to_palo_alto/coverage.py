@@ -104,8 +104,14 @@ def build_migration_coverage(source, recommendations=(), *, planned_vpn_sources=
             "reason": f"{recommendation.family} source configuration is represented as review guidance but is not emitted by PANMigrationPlan.",
         })
 
+    central_rows = {(item.source_vdom or "root", item.source_policy_id)
+                    for item in getattr(plan, "nat_rules", ()) if item.source_kind == "central_snat"
+                    and item.source_policy_id is not None}
     for attribute, source_kind in _SOURCE_ONLY_FAMILIES:
         for index, item in enumerate(getattr(source, attribute, ()) or ()):
+            if attribute == "central_snat" and (item.vdom or "root", item.policy_id) in central_rows:
+                # Planned rows (including blocked ones) already appear in the review.
+                continue
             vdom, name = _identity(item, index, attribute)
             represented_group = attribute == 'vip_groups' and (vdom, name) in planned_vip_groups
             group_comment = attribute == 'vip_groups' and item.comments is not None

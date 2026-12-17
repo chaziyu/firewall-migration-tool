@@ -52,6 +52,8 @@ def _ordered_inventory(rows, inventory, vdom):
 
 
 def plan_central_snat(source, options, inventory, scopes, explicit_all):
+    if not scopes:
+        return []
     result = []
     proof = SourceAddressProof(source)
     planned_interfaces = plan_interfaces(source, options)
@@ -67,11 +69,13 @@ def plan_central_snat(source, options, inventory, scopes, explicit_all):
             context.append("Central SNAT source inventory order or completeness is unverified.")
         if not vsys or vdoms_by_target[vsys] != 1:
             context.append("Central SNAT requires distinct mapped target VSYS ownership.")
-        if any((r.vdom or "root") == vdom for family in ("vips", "vip_groups", "vip6s", "vip6_groups")
+        if any((r.vdom or "root") == vdom for family in ("vips", "vip_groups", "vips6", "vip_groups6")
                for r in getattr(source, family, ())):
             context.append("Central DNAT/VIP and combined translation require joint lookup verification.")
         # For this first subset, direct L3 interfaces must each map to their own
         # target zone, with no explicit FortiGate zone membership or collapse.
+        if any((r.vdom or "root") == vdom for r in getattr(source, "security_policies", ())):
+            context.append("Alternative security policy rulebase requires manual traffic proof.")
         if any((r.vdom or "root") == vdom for r in getattr(source, "zones", ())):
             context.append("Central SNAT with source zone membership requires interface-domain equivalence.")
         mappings = options.interfaces.get(vdom, {})
@@ -107,7 +111,7 @@ def plan_central_snat(source, options, inventory, scopes, explicit_all):
                         or zone_counts[mapping.target_zone] != 1 or interface_counts[mapping.target_interface] != 1
                         or len(matches) != 1 or matches[0].status is not PANMigrationStatus.SUPPORTED
                         or matches[0].target_name != mapping.target_interface
-                        or len(matches[0].ipv4_addresses) != 1):
+                        or matches[0].interface_family != "ethernet" or len(matches[0].ipv4_addresses) != 1):
                     reasons.append("Central SNAT interface ownership, zone separation or static address is unverified.")
                     continue
                 try:

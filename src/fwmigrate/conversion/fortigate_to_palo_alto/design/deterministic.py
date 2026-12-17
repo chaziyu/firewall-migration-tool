@@ -404,6 +404,8 @@ def build_deterministic_draft(config, derived, decisions, *, source_digest, targ
         name = policy.name or str(policy.policy_id)
         for kind in ("policy", "source_nat"):
             source_refs[(policy.vdom or "root", kind, name)] = names
+    for nat in getattr(config, "central_snat", ()):
+        source_refs[(nat.vdom or "root", "central_snat", f"Central SNAT {nat.policy_id}")] = tuple(nat.srcintf or ()) + tuple(nat.dstintf or ())
     for vip in config.vips:
         names = [vip.extintf] + [name for policy in config.policies
             if (policy.vdom or "root") == (vip.vdom or "root") and vip.name in (policy.dstaddr or ())
