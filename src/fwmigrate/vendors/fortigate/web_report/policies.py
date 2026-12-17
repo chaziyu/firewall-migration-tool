@@ -274,5 +274,5 @@ def build_policy_sections(
             }
             for item in config.multicast_policies
         ],
-        "local_in_policies": [_source_details(item) for item in config.local_in_policies],
+        "local_in_policies": [{**_source_details(item), "object_id": fortigate_owner_id("local_in_policies", item, i)} for i, item in enumerate(config.local_in_policies)],
     }

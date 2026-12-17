@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from fwmigrate.source_reporting.object_relationships import fortigate_owner_id
 from ..derived import DerivedViews
 from ..model.source import FGConfig
 from ..relationships.references import index_dns_domain_filter_tables, resolve_auth_schemes
@@ -185,7 +186,7 @@ def build_system_sections(
         "system_settings": [_source_details(item) for item in config.system_settings],
         "system_dns": [_source_details(item) for item in config.system_dns],
         "system_ntp": [_source_details(item) for item in config.system_ntp],
-        "ha_config": [_source_details(item) for item in config.ha_config],
+        "ha_config": [{**_source_details(item), "object_id": fortigate_owner_id("ha_config", item, i)} for i, item in enumerate(config.ha_config)],
         "snmp_sysinfo": [_source_details(item) for item in config.snmp_sysinfo],
         "snmp_communities": [_source_details(item) for item in config.snmp_communities],
         "snmp_users": [_source_details(item) for item in config.snmp_users],

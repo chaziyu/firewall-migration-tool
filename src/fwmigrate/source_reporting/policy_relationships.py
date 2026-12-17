@@ -7,8 +7,8 @@ from .object_relationships import fortigate_identity, fortigate_owner_id, pan_sc
 from .security_profiles import FG_FIELDS, PAN_FAMILIES
 
 SECTIONS = {
-    "fortigate": ("policies", "central_snat", "vips", "vip_groups", "ip_pools", "sdwan", "routes"),
-    "palo_alto": ("policies", "nat", "routes"),
+    "fortigate": ("policies", "central_snat", "vips", "vip_groups", "ip_pools", "sdwan", "routes", "ha_config", "interfaces", "interface_topology"),
+    "palo_alto": ("policies", "nat", "routes", "interfaces", "interface_topology", "management_profiles"),
 }
 
 

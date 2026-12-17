@@ -97,7 +97,13 @@ class SourcePreviewService:
         if not supported_relationship_section(vendor, section):
             raise ValidationError("Unsupported relationship section")
         analysis = entry.analysis
-        if section == "routes":
+        if section in ("ha_config", "interfaces", "interface_topology", "management_profiles"):
+            from fwmigrate.source_reporting.system_relationships import fortigate_system_relationships, palo_alto_management_relationships
+            if vendor == "fortigate":
+                edges = fortigate_system_relationships(analysis.extracted.config, analysis.derived.references, section, object_id)
+            else:
+                edges = palo_alto_management_relationships(analysis.config, analysis.derived.reference_index, section, object_id)
+        elif section == "routes":
             from fwmigrate.source_reporting.route_relationships import fortigate_route_relationships, palo_alto_route_relationships
             if vendor == "fortigate":
                 edges = fortigate_route_relationships(analysis.extracted.config, analysis.derived.references, object_id)

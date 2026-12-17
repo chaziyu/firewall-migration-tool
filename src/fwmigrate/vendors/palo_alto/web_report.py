@@ -18,6 +18,7 @@ from fwmigrate.source_reporting.address_presentation import address_object_id, p
 from fwmigrate.source_reporting.object_relationships import palo_alto_address_references, palo_alto_group_references
 from .relationships.topology import pan_topology_object_id
 from fwmigrate.source_reporting.route_relationships import pan_route_id, pan_router_id, pan_interface_id
+from fwmigrate.source_reporting.system_relationships import pan_management_id
 
 
 _PREVIEW_RECORD_LIMIT = 200
@@ -442,6 +443,8 @@ def build_panos_preview(
         result = []
         for i, item in enumerate(getattr(config, section_name)):
             row = source_row(item)
+            if section_name == "management_profiles":
+                row["object_id"] = pan_management_id(item)
             if section_name in ("virtual_routers", "logical_routers"):
                 row["object_id"] = pan_router_id(item, section_name, i)
             if section_name in ("zones", "schedules", "application_groups"):
