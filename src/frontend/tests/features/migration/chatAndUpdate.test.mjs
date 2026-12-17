@@ -108,7 +108,7 @@ test('ConfigChatWidget toggles panel, saves session key, and sends chat prompt',
     await new Promise((resolve) => setImmediate(resolve))
     tree = render()
     assert.ok(calls.some(c => c.method === 'GET' && c.url.includes('scope=source') && c.url.includes('evidence_id=synthetic-evidence')))
-    assert.ok(tree.some(n => n.props?.children === 'Summary ready.'))
+    assert.ok(tree.some(n => n.props?.className === 'fw-chat-msg fw-chat-msg-assistant' && n.props?.children?.includes('Summary ready.')))
     const keyToggle = tree.find((n) => n.props?.id === 'fw-chat-key-toggle')
     keyToggle.props.onClick()
     tree = render()
@@ -147,7 +147,7 @@ test('ConfigChatWidget toggles panel, saves session key, and sends chat prompt',
     flushEffects()
     await new Promise(resolve => setImmediate(resolve))
     tree = render()
-    assert.ok(tree.some(n => n.props?.children === 'Summary ready.'))
+    assert.ok(tree.some(n => n.props?.className === 'fw-chat-msg fw-chat-msg-assistant' && n.props?.children?.includes('Summary ready.')))
   } finally {
     globalThis.fetch = origFetch
   }
@@ -156,6 +156,7 @@ test('ConfigChatWidget toggles panel, saves session key, and sends chat prompt',
 test('CTC setup exposes JSON import before provisioning and restores without manual credential controls', async () => {
   const harness = createHookHarness()
   const { ConfigChatWidget } = loadCjs('../src/features/chat/ConfigChatWidget.tsx', {
+    './chatApi': loadCjs('../src/features/chat/chatApi.ts', {}),
     react: harness.hooks,
     'react/jsx-runtime': jsxRuntime,
     './markdown': { renderMarkdownBlocks: (s) => [s] },
@@ -249,6 +250,7 @@ test('CTC setup exposes JSON import before provisioning and restores without man
     // A fresh component restores the provider from the backend without setup.
     const fresh = createHookHarness()
     const freshWidget = loadCjs('../src/features/chat/ConfigChatWidget.tsx', {
+      './chatApi': loadCjs('../src/features/chat/chatApi.ts', {}),
       react: fresh.hooks, 'react/jsx-runtime': jsxRuntime, './markdown': { renderMarkdownBlocks: s => [s] },
     }).ConfigChatWidget
     fresh.resetCursor()
@@ -272,6 +274,7 @@ test('CTC setup exposes JSON import before provisioning and restores without man
     status = { ...status, ctc_import_allowed: false, can_remember: false }
     const publicHarness = createHookHarness()
     const publicWidget = loadCjs('../src/features/chat/ConfigChatWidget.tsx', {
+      './chatApi': loadCjs('../src/features/chat/chatApi.ts', {}),
       react: publicHarness.hooks, 'react/jsx-runtime': jsxRuntime, './markdown': { renderMarkdownBlocks: s => [s] },
     }).ConfigChatWidget
     publicHarness.resetCursor()

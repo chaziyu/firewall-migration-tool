@@ -160,6 +160,7 @@ export function useSourceIntake(params: {
     if (!preview) return
     onClearExternal()
     analysisRequest.current++
+    setLoading(false)
     const resolvedVendor = result.vendor_id || preview.vendor || collectVendorId || 'fortigate'
     const evidence = result.snapshot
     if (typeof rememberSourceDigest === 'function') {

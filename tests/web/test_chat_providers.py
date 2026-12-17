@@ -444,3 +444,41 @@ def test_lan_ctc_test_is_opt_in_session_only_and_does_not_access_dpapi(imported_
     public = create_app({"TESTING": True, "WEB_MODE": "public", "LAN_CTC_TEST_MODE": True,
                          "LAN_CTC_TEST_TOKEN": token}).test_client()
     assert public.post("/api/chat/provisioning", headers=auth, json=imported_profile).status_code == 403
+
+
+def test_workspace_reset_discards_inflight_chat_without_losing_credentials(monkeypatch):
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Event
+
+    chat_service.chat_store.clear_all()
+    monkeypatch.setenv("GEMINI_API_KEY", "synthetic-gemini-test")
+    entered, release = Event(), Event()
+
+    def fake_gemini(**kwargs):
+        entered.set()
+        assert release.wait(5)
+        return "Discarded answer"
+
+    monkeypatch.setattr(chat_service, "_call_gemini", fake_gemini)
+    app = create_app({"TESTING": True, "WEB_MODE": "local"})
+    client = app.test_client()
+    client.get("/api/chat", base_url=LOCAL)
+    sid = client.get_cookie("fwmigrate_chat_sid", domain="127.0.0.1").value
+    other = app.test_client()
+    other.set_cookie("fwmigrate_chat_sid", sid, domain="127.0.0.1")
+    payload = {"vendor": "fortigate", "filename": "synthetic.conf", "provider": "gemini",
+               "question": "Explain policies", "preview": {"sections": {"policies": [{"name": "test"}]}}}
+    try:
+        with ThreadPoolExecutor(max_workers=1) as pool:
+            future = pool.submit(client.post, "/api/chat", base_url=LOCAL, json=payload)
+            try:
+                assert entered.wait(5)
+                assert other.delete("/api/chat?workspace_reset=1", base_url=LOCAL).status_code == 202
+            finally:
+                release.set()
+            assert future.result(timeout=5).status_code == 409
+        state = other.get("/api/chat", base_url=LOCAL).json
+        assert state["history"] == [] and state["context_digest"] is None
+        assert state["key_status"]["configured"]
+    finally:
+        chat_service.chat_store.clear_all()
