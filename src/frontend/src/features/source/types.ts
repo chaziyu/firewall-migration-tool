@@ -400,7 +400,15 @@ export type PacketTraceResponse = {
   error?: string
 }
 
+export type ConfigDiffField = { field: string; before: string | null; after: string | null }
+
 export type ConfigDiffRow = {
+  id?: string
+  category?: string
+  scope?: string
+  object_type?: string
+  fields?: ConfigDiffField[]
+  ambiguous_identity?: boolean
   change: 'Added' | 'Modified' | 'Removed' | string
   item: string
   details: string
@@ -423,9 +431,12 @@ export type ConfigDiffResponse = {
     added: number
     modified: number
     removed: number
+    moved?: number
+    review?: number
     total: number
   }
   domains: ConfigDiffDomain[]
+  coverage?: string[]
   mode?: string
   warning?: string
   truncated?: boolean

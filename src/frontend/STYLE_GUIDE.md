@@ -160,3 +160,7 @@ Portable CLI and Sanitize Config use a shared tool-result header slot in the wor
 ### Workspace-wide AI
 
 Ask AI is a shared topbar action, independent of a loaded configuration or Excel export. The same lazy chat panel uses source-scoped evidence for Read Config and bounded, primitive metadata snapshots for other modes. Show the active mode and disclose whether result context is available. Mode changes reset conversation; source/result revision changes invalidate prior history. Never publish full sanitizer results, mapping originals, raw CLI, migration commands, or live collection connection fields. Provider credentials, authentication and deployment policy remain shared and unchanged.
+
+### Compare Config
+
+Keep comparison under Overview with automatic same-vendor upload. Collapse intake after comparison into a compact baseline/comparison header, counts, coverage disclosure and one searchable, resizable virtualized table. Use structured before/after fields when available, retain legacy details for Junos, and disclose partial coverage and truncation. Added/removed/modified/moved are change records rather than unique-object counts; ambiguous identities require review. CSV exports available filtered rows only. Do not present an empty diff as full configuration equivalence.

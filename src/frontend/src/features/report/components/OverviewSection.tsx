@@ -146,7 +146,7 @@ export function OverviewSection({
           tabs={[
             { id: 'summary', label: 'Summary' },
             ...(supportsDiagnosticTools ? [{ id: 'packet_trace', label: 'Trace Packet' }] : []),
-            { id: 'config_diff', label: 'Config Diff' },
+            { id: 'config_diff', label: 'Compare Config' },
           ]}
         />
       )}
@@ -161,6 +161,7 @@ export function OverviewSection({
       ) : (supportsDiagnosticTools || supportsJuniperConfigDiff) && data.source_evidence && overviewTab === 'config_diff' ? (
         <Suspense fallback={<LoadingState label="Loading configuration diff…" />}>
           <ConfigDiffPanel
+            key={data.evidence_id ?? data.source_digest ?? String(data.source_evidence.source_name)}
             vendor={data.vendor ?? ''}
             sourceEvidence={data.source_evidence}
             currentFilename={String(data.source_evidence.source_name || data.acquisition || 'Loaded source')}

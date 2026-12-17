@@ -227,3 +227,28 @@
 .fw-route-context button { margin-inline-start: auto; }
 .fw-route-candidates-title { margin: 0; font-size: 13px; color: var(--text-heading); }
 .fw-route-evidence-note { margin: 0; }
+
+.fw-compare-panel, .fw-compare-table { display:flex; flex-direction:column; gap:var(--space-2); min-width:0; }
+.fw-compare-toolbar, .fw-compare-files, .fw-compare-counts { display:flex; flex-wrap:wrap; align-items:center; gap:var(--space-2); }
+.fw-compare-toolbar { justify-content:space-between; }
+.fw-compare-files, .fw-compare-counts { flex:1 1 auto; min-width:0; }
+.fw-compare-note { margin:0; font-size:var(--font-size-small); color:var(--text-muted); }
+.fw-compare-filename { overflow-wrap:anywhere; font-size:var(--font-size-small); }
+.fw-compare-counts { font-size:var(--font-size-small); font-variant-numeric:tabular-nums; }
+.fw-compare-added { color:var(--fw-allow); }
+.fw-compare-removed { color:var(--fw-deny); }
+.fw-compare-modified, .fw-compare-moved, .fw-compare-review { color:var(--fw-warn); }
+.fw-compare-item { border:0; background:none; color:var(--color-primary); padding:0; text-align:start; font:inherit; cursor:pointer; overflow-wrap:anywhere; }
+.fw-compare-item:hover { text-decoration:underline; }
+.fw-compare-details { flex:0 0 auto; max-height:min(32vh,280px); overflow:auto; padding:var(--space-2); border:1px solid var(--line); border-radius:var(--radius-sm); font-size:var(--font-size-small); overflow-wrap:anywhere; }
+.fw-compare-details dl { margin:var(--space-2) 0 0; }
+.fw-compare-details dl > div { display:grid; grid-template-columns:minmax(100px,1fr) repeat(2,minmax(0,2fr)); gap:var(--space-2); border-top:1px solid var(--line); padding-block:var(--space-1); }
+.fw-compare-details dt { font-weight:600; }
+.fw-compare-details dd { margin:0; white-space:pre-wrap; }
+@media (min-width:761px) and (min-height:600px) {
+ .app-content:has(.fw-compare-complete) { display:flex; flex-direction:column; box-sizing:border-box; height:calc(100dvh / var(--app-zoom,1)); overflow-y:auto; }
+ .app-content:has(.fw-compare-complete) > .page-header { flex:0 0 auto; width:100%; }
+ .feature-content:has(.fw-compare-complete), .workflow-panel:has(.fw-compare-complete), .source-report:has(.fw-compare-complete), .source-report > [role="tabpanel"]:has(.fw-compare-complete), .fw-overview-flat:has(.fw-compare-complete), .fw-compare-complete, .fw-compare-complete .fw-compare-table { display:flex; flex-direction:column; flex:1 1 auto; min-height:0; min-width:0; }
+ .fw-compare-complete > :not(.fw-compare-table) { flex:0 0 auto; }
+ .fw-compare-table > .fw-compare-table-scroll { flex:1 1 0; min-height:100px; max-height:none; overflow:auto; scrollbar-gutter:stable; overscroll-behavior:contain; }
+}
