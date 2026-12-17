@@ -41,3 +41,15 @@ Run [`LAN Hosting Web.bat`](../../LAN%20Hosting%20Web.bat) for temporary, isolat
 ## Desktop
 
 Download the signed installer from [GitHub Releases](https://github.com/chaziyu/firewall-migration-tool/releases/latest). See [desktop architecture](../architecture/desktop.md) and [desktop release procedure](desktop_release.md) for building and publishing.
+
+## AI Chat providers
+
+Google Gemini remains the default. CTC Internal AI uses an approved OpenAI-compatible HTTPS endpoint. It is disabled by default and is available only to loopback local web and authenticated desktop requests. Public and unauthenticated LAN lab hosting cannot activate it; a production intranet deployment would need separate authentication and authorization controls.
+
+For local web, provision the environment variables in [the example](../../.env.example) in the server process before launch. For the desktop installer, IT can instead create `%LOCALAPPDATA%\FirewallMigrationTool\ai\provider.json` with the following private non-secret settings (environment variables take precedence):
+
+```json
+{"enabled": 1, "base_url": "https://approved-inference.example.invalid/api", "model": "approved-model-id", "timeout": 300}
+```
+
+The backend requires HTTPS with normal certificate verification and rejects redirects. Do not put actual corporate endpoints, credentials or customer data in GitHub or the installer. The known HTTP endpoint is not supported until secure transport is provisioned. Enter an authorized dedicated credential in AI Chat settings, test with a synthetic prompt, then save. On authenticated Windows desktop only, opt in to Remember on this device. Current-user DPAPI protects the credentials and selected provider in `%LOCALAPPDATA%\FirewallMigrationTool\ai\credentials.dat`; application updates do not replace this directory. Web credentials remain in bounded server session memory. Clearing a saved credential removes it from local storage. A remembered CTC credential is bound to its configured endpoint and model. There is no automatic fallback to Gemini. Structured summaries are redacted using the existing sanitizer, but review corporate data-sharing policy; arbitrary object names/comments may still contain confidential material.

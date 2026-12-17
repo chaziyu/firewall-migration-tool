@@ -79,21 +79,34 @@ def save(provider: str, key: str | None, identity: str) -> None:
             state.pop(provider, None)
             if state.get("selected") == provider:
                 state.pop("selected", None)
-        path = _path()
-        if not any(p in state for p in ("gemini", "ctc")):
-            path.unlink(missing_ok=True)
-            return
-        path.parent.mkdir(parents=True, exist_ok=True)
-        encrypted = _crypt(json.dumps(state).encode("utf-8"), decrypt=False)
-        with tempfile.NamedTemporaryFile(dir=path.parent, delete=False) as temp:
-            tmp = Path(temp.name)
-            try:
-                temp.write(encrypted)
-            except BaseException:
-                temp.close()
-                tmp.unlink(missing_ok=True)
-                raise
+        _write(state)
+
+
+def select(provider: str) -> None:
+    if provider not in {"gemini", "ctc"}:
+        raise ValueError("Unknown provider")
+    with _lock:
+        state = load()
+        state["selected"] = provider
+        _write(state)
+
+
+def _write(state: dict) -> None:
+    path = _path()
+    if not state:
+        path.unlink(missing_ok=True)
+        return
+    path.parent.mkdir(parents=True, exist_ok=True)
+    encrypted = _crypt(json.dumps(state).encode("utf-8"), decrypt=False)
+    with tempfile.NamedTemporaryFile(dir=path.parent, delete=False) as temp:
+        tmp = Path(temp.name)
         try:
-            os.replace(tmp, path)
-        finally:
+            temp.write(encrypted)
+        except BaseException:
+            temp.close()
             tmp.unlink(missing_ok=True)
+            raise
+    try:
+        os.replace(tmp, path)
+    finally:
+        tmp.unlink(missing_ok=True)
