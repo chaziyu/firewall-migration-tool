@@ -63,7 +63,7 @@ export function systemRelationshipModel(vendor: string, section: string, row: Re
   }
   for (const edge of edges) {
     const associated = edge.category === 'Administrator scope associations' || edge.status === 'reported'
-    const target = edge.status === 'resolved' && edge.target ? edge.target : undefined
+    const target = (edge.status === 'resolved' || (edge.category === 'Administrator scope associations' && edge.status === 'reported')) && edge.target ? edge.target : undefined
     add(edge.category, [{ label: edge.name, detail: join(human(edge.field), edge.scope, edge.reason), status: edge.status,
       evidence: associated ? undefined : { sourceId: edge.source_id, targetId: edge.target_id ?? undefined, field: edge.field, direction: edge.direction ?? 'outgoing' }, target }],
       associated ? 'associated' : 'direct')

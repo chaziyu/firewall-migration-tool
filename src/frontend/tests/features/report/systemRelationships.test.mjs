@@ -22,7 +22,8 @@ test('FortiGate management separates primary, IPv6 and secondary access', () => 
   ])
   assert.deepEqual(model.groups.slice(0, 3).map(g => g.nodes[0].label), ['ping', 'https', 'ssh'])
   assert.equal(model.groups[3].relation, 'associated')
-  assert.equal(model.groups[3].nodes[0].target, undefined)
+  assert.equal(model.groups[3].nodes[0].target.id, 'a')
+  assert.equal(model.groups[3].nodes[0].evidence, undefined)
 })
 test('PAN profile preserves explicit disabled values and permitted IPs only', () => {
   const model = systemRelationshipModel('palo_alto', 'management_profiles', { protocols: { https: 'no', http: 'yes', secret: 'never' }, permitted_ips: ['192.0.2.0/24'] }, [

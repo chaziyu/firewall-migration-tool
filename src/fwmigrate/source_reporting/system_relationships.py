@@ -2,6 +2,9 @@
 
 from collections import defaultdict
 from hashlib import sha256
+from shlex import split
+
+from .identity import _trusted_hosts
 
 from .address_presentation import address_object_id
 from .object_relationships import fortigate_owner_id, pan_scope_key, source_identity_key
@@ -15,9 +18,21 @@ def pan_management_id(profile):
 
 def heartbeat_pairs(value):
     """FortiOS hbdev is a sequence of interface/priority pairs."""
-    tokens = (value or "").split()
-    return [(tokens[i], tokens[i + 1] if i + 1 < len(tokens) and tokens[i + 1].isdigit() else None)
-            for i in range(0, len(tokens), 2)]
+    try:
+        tokens = split(value or "")
+    except ValueError:
+        return []
+    pairs = []
+    i = 0
+    while i < len(tokens):
+        name = tokens[i]
+        i += 1
+        priority = None
+        if i < len(tokens) and tokens[i].isdigit():
+            priority = tokens[i]
+            i += 1
+        pairs.append((name, priority))
+    return pairs
 
 
 def _one(items, identity, object_id):
@@ -81,11 +96,14 @@ def fortigate_system_relationships(config, index, section, object_id):
         if owner.vdom not in admin.vdoms:
             continue
         identity = "identity-" + sha256(f"administrators:{i}".encode()).hexdigest()[:32]
+        host_summary, hosts = _trusted_hosts(admin)
+        reason = "Explicit administrator VDOM assignment; not an interface access grant"
+        reason += " · Trusted hosts: " + host_summary
+        if hosts:
+            reason += " (" + ", ".join(hosts) + ")"
         edges.append(_edge(identity, "Administrator scope associations", "vdoms", admin.name, "reported",
-                           reason="Explicit administrator VDOM assignment; not an interface access grant",
-                           scope=owner.vdom, incoming_to=object_id))
-        # Stable identity is available for this configured association.
-        edges[-1]["target"] = dict(id=identity, section="administrators")
+                           dict(id=identity, section="administrators"), reason,
+                           owner.vdom, incoming_to=object_id))
     return edges
 
 

@@ -1,6 +1,6 @@
 import type { RelationshipGroup, RelationshipModel, RelationshipNode } from './model'
 import type { ReportRow } from '../reportFormatting'
-import { isSystemRelationshipSection, systemNeedsEvidence } from './systemModel'
+import { isSystemRelationshipSection, systemNeedsEvidence } from './systemModel.ts'
 
 export type ReferenceEdge = {
   source_id: string; category: string; field: string; name: string; status: string
