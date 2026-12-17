@@ -36,6 +36,7 @@ class ChatSession:
     gemini_api_key: str | None = field(default=None, repr=False)
     ctc_api_key: str | None = field(default=None, repr=False)
     ctc_identity: str = ""
+    ctc_test_provider: Any = field(default=None, repr=False)
     provider: str = "gemini"
     hydrated: bool = False
     trusted_credentials: bool = False

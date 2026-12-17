@@ -226,10 +226,14 @@ def run_waitress_server(
             if on_bound is not None:
                 on_bound(bound_port)
             if open_browser:
+                url = f"http://{host}:{bound_port}/"
+                token = app.config.get("LAN_CTC_TEST_TOKEN") if app.config.get("LAN_CTC_TEST_MODE") is True else None
+                kwargs = {"browser_url": url + "#fw-lan-ctc=" + token} if token else {}
                 threading.Thread(
                     target=open_when_ready,
-                    args=(f"http://{host}:{bound_port}/", stop_browser),
+                    args=(url, stop_browser),
                     daemon=True,
+                    **({"kwargs": kwargs} if kwargs else {}),
                 ).start()
         server.run()
     except KeyboardInterrupt:

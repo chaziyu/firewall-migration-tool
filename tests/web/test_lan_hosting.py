@@ -332,3 +332,21 @@ def test_lan_launcher_does_not_prompt_for_port_or_dns(monkeypatch):
 
     monkeypatch.setattr("builtins.input", unexpected_prompt)
     assert launch_web.choose_lan() == ("192.168.56.10", "Ethernet")
+
+
+
+def test_lan_ctc_launcher_context_keeps_public_restrictions(monkeypatch):
+    captured = {}
+    def fake_run(app, **kwargs):
+        captured.update(app.config)
+        kwargs["on_bound"](54321)
+    monkeypatch.setattr("fwmigrate.web_support.lan_server.run_waitress_server", fake_run)
+    token = "B" * 43
+    result = CliRunner().invoke(cli, ["serve", "--lan", "--host", "192.168.56.10"],
+                               obj={"lan_ctc_test_token": token})
+    assert result.exit_code == 0, result.output
+    assert captured["WEB_MODE"] == "public"
+    assert captured["LAN_LAB_MODE"] is True
+    assert captured["LAN_CTC_TEST_MODE"] is True
+    assert captured["LAN_CTC_TEST_TOKEN"] == token
+    assert "#fw-lan-ctc=" + token in result.output

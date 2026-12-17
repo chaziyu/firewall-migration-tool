@@ -10,10 +10,10 @@ import './components/layout/UpdateChecker.css'
 
 // The loopback launcher supplies a fresh capability via a URL fragment, never
 // in a query string or server log. Keep it only in this browser tab.
-const localAiMatch = /^#fw-local-ai=([A-Za-z0-9_-]{43})$/.exec(window.location.hash)
+const localAiMatch = /^#(fw-local-ai|fw-lan-ctc)=([A-Za-z0-9_-]{43})$/.exec(window.location.hash)
 if (localAiMatch) {
   try {
-    sessionStorage.setItem('fw-local-ai', localAiMatch[1])
+    sessionStorage.setItem(localAiMatch[1], localAiMatch[2])
   } catch {
     // AI persistence remains unavailable if browser storage is blocked.
   } finally {

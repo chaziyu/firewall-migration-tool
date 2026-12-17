@@ -28,6 +28,22 @@ def _mismatch_message(sess) -> str | None:
 
 
 def register_chat_routes(app) -> None:
+    lan_test_mode = (app.config.get("WEB_MODE") == "public"
+                     and app.config.get("LAN_LAB_MODE") is True
+                     and app.config.get("LAN_CTC_TEST_MODE") is True)
+    # Separate store prevents a cookie from unlocking a local/desktop chat session.
+    if lan_test_mode:
+        from fwmigrate.web_support.chat_service import ChatSessionStore
+        lan_store = ChatSessionStore()
+    else:
+        lan_store = None
+
+    def trusted_lan_test():
+        expected = app.config.get("LAN_CTC_TEST_TOKEN")
+        supplied = request.headers.get("X-FWMigrate-LAN-CTC", "")
+        return bool(lan_test_mode and isinstance(expected, str) and len(expected) == 43
+                    and supplied.isascii() and secrets.compare_digest(supplied, expected))
+
     # The native launcher authenticates desktop requests before Flask. Local
     # browser persistence requires the separate ephemeral launch capability.
     def trusted_local():
@@ -41,7 +57,13 @@ def register_chat_routes(app) -> None:
 
     @app.before_request
     def protect_local_chat():
-        if (request.path == "/api/chat" or request.path.startswith("/api/chat/")) and live_device_access_allowed(app):
+        if not (request.path == "/api/chat" or request.path.startswith("/api/chat/")):
+            return None
+        if lan_test_mode and not trusted_lan_test():
+            response = jsonify({"ok": False, "error": "Open the authorized LAN CTC test link to access AI."})
+            response.headers["Cache-Control"] = "no-store"
+            return response, 403
+        if live_device_access_allowed(app):
             if app.config.get("LOCAL_AI_TOKEN") and not trusted_local():
                 return jsonify({"ok": False, "error": "Open the browser launched by Local Mode Web.bat to access AI settings."}), 403
         return None
@@ -60,10 +82,14 @@ def register_chat_routes(app) -> None:
         saved = chat_credentials.load() if remember else {}
         imported = saved.get("ctc_config")
         ctc = chat_providers.ctc_provider(imported if isinstance(imported, dict) else None) if local else None
-        sess, created = chat_service.chat_store.get_or_create(request.cookies.get(_SESSION_COOKIE))
+        store = lan_store if trusted_lan_test() else chat_service.chat_store
+        sess, created = store.get_or_create(request.cookies.get(_SESSION_COOKIE))
         if not created and sess.trusted_credentials != trusted:
-            sess, created = chat_service.chat_store.get_or_create(None)
+            sess, created = store.get_or_create(None)
         sess.trusted_credentials = trusted
+        if trusted_lan_test():
+            # Never read local provider files or inherit environment overrides.
+            ctc = sess.ctc_test_provider
         return sess, created, local, remember, ctc
 
     def hydrate(sess, remember, ctc):
@@ -116,8 +142,9 @@ def register_chat_routes(app) -> None:
                                        and entry.get("key") == getattr(sess, name + "_api_key"))
         return {"provider": sess.provider, "providers": {"gemini": gemini, "ctc": ctc_status},
                 "ctc_available": ctc is not None, "ctc_insecure_http": bool(ctc and ctc.insecure_http),
-                "can_remember": remember, "ctc_import_allowed": remember,
-                "ctc_imported": isinstance(saved.get("ctc_config"), dict),
+                "can_remember": remember, "ctc_import_allowed": remember or trusted_lan_test(),
+                "ctc_imported": isinstance(saved.get("ctc_config"), dict) or (trusted_lan_test() and ctc is not None),
+                "lan_ctc_test": trusted_lan_test(),
                 "key_status": gemini if sess.provider == "gemini" else ctc_status}
 
     def respond(sess, created, data, code=200):
@@ -197,41 +224,52 @@ def register_chat_routes(app) -> None:
         from fwmigrate.web_support import chat_credentials, chat_providers
 
         sess, created, local, remember, ctc = context()
-        if not remember:
-            return respond(sess, created, {"ok": False, "error": "Provider import requires authenticated local Windows access."}, 403)
+        temporary = trusted_lan_test()
+        if not remember and not temporary:
+            return respond(sess, created, {"ok": False, "error": "Provider import requires authenticated local Windows access or authorized LAN test mode."}, 403)
         if not sess.lock.acquire(blocking=False):
             return busy(sess, created)
         try:
             hydrate(sess, remember, ctc)
             if request.method == "DELETE":
-                try:
-                    chat_credentials.remove_provisioning()
-                except OSError:
-                    return respond(sess, created, {"ok": False, "error": "Could not remove local provider settings."}, 500)
+                if temporary:
+                    sess.ctc_test_provider = None
+                else:
+                    try:
+                        chat_credentials.remove_provisioning()
+                    except OSError:
+                        return respond(sess, created, {"ok": False, "error": "Could not remove local provider settings."}, 500)
                 sess.provider = "gemini"
                 sess.ctc_api_key = None
                 sess.ctc_identity = ""
-                ctc = chat_providers.ctc_provider()
+                ctc = None if temporary else chat_providers.ctc_provider()
             else:
                 if not request.is_json or not request.content_length or request.content_length > 16384:
                     return respond(sess, created, {"ok": False, "error": "Select a JSON provisioning file up to 16 KB."}, 400)
                 try:
                     metadata, imported, key = chat_providers.parse_provisioning(request.get_json(silent=True))
-                    effective = chat_providers.ctc_provider(metadata)
+                    effective = imported if temporary else chat_providers.ctc_provider(metadata)
                     if effective != imported:
                         raise ValueError("Remove conflicting CTC environment overrides before importing.")
                 except ValueError as exc:
                     return respond(sess, created, {"ok": False, "error": str(exc)}, 400)
-                try:
-                    chat_credentials.save_provisioning(metadata, key, imported.identity)
-                except OSError:
-                    return respond(sess, created, {"ok": False, "error": "Could not protect provider settings using Windows DPAPI."}, 500)
+                if temporary:
+                    sess.ctc_test_provider = imported
+                else:
+                    try:
+                        chat_credentials.save_provisioning(metadata, key, imported.identity)
+                    except OSError:
+                        return respond(sess, created, {"ok": False, "error": "Could not protect provider settings using Windows DPAPI."}, 500)
                 ctc = imported
                 sess.provider = "ctc"
                 sess.ctc_api_key = key
                 sess.ctc_identity = imported.identity
-            sess.ctc_saved_stamp = saved_stamp(chat_credentials.load())
+            if remember:
+                sess.ctc_saved_stamp = saved_stamp(chat_credentials.load())
             sess.chat_history = []
+            sess.context_cache.clear()
+            sess.config_summary = None
+            sess.config_digest = None
             return respond(sess, created, {"ok": True, **status(sess, local, remember, ctc)})
         finally:
             sess.lock.release()

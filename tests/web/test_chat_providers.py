@@ -360,3 +360,56 @@ def test_chat_uses_authorized_source_digest_and_reuses_focused_context(monkeypat
     assert denied.status_code == 410
     assert len(prompts) == 3
     chat_service.chat_store.clear_all()
+
+
+
+def test_lan_ctc_test_is_opt_in_session_only_and_does_not_access_dpapi(imported_profile, monkeypatch):
+    from fwmigrate.web_support.lan_server import build_lan_app_config
+
+    url = "http://192.168.56.10:5050"
+    token = "A" * 43
+    auth = {"X-FWMigrate-LAN-CTC": token}
+    cfg = build_lan_app_config(host="192.168.56.10", lan_mode=True)
+    normal = create_app({"TESTING": True, **cfg}).test_client()
+    assert not normal.get("/api/chat", base_url=url, headers=auth).json["ctc_import_allowed"]
+    assert normal.post("/api/chat/provisioning", base_url=url, headers=auth, json=imported_profile).status_code == 403
+
+    app = create_app({"TESTING": True, **cfg, "LAN_CTC_TEST_MODE": True, "LAN_CTC_TEST_TOKEN": token})
+    first, second = app.test_client(), app.test_client()
+
+    def forbidden(*args, **kwargs):
+        pytest.fail("LAN CTC test must not access persistent credentials or local provider settings")
+
+    for name in ("available", "load", "save", "save_provisioning", "remove_provisioning", "select"):
+        monkeypatch.setattr(chat_credentials, name, forbidden)
+    monkeypatch.setattr(chat_providers, "ctc_provider", forbidden)
+    for method, path in (("get", "/api/chat"), ("post", "/api/chat/provisioning"),
+                         ("post", "/api/chat/test"), ("post", "/api/chat"), ("delete", "/api/chat")):
+        assert getattr(first, method)(path, base_url=url).status_code == 403
+    assert first.get("/api/chat", base_url=url, headers={"X-FWMigrate-Local-AI": token}).status_code == 403
+    assert first.get("/api/capabilities", base_url=url).json["live_device_access"] is False
+    assert first.post("/api/collection/test", base_url=url, headers=auth, json={}).status_code == 403
+    initial = first.get("/api/chat", base_url=url, headers=auth).json
+    assert initial["lan_ctc_test"] and initial["ctc_import_allowed"] and not initial["can_remember"]
+    assert not initial["ctc_available"]
+    imported = first.post("/api/chat/provisioning", base_url=url, headers=auth, json=imported_profile)
+    assert imported.status_code == 200
+    assert imported.json["ctc_available"] and imported.json["ctc_imported"]
+    assert imported_profile["api_key"] not in imported.get_data(as_text=True)
+    assert not second.get("/api/chat", base_url=url, headers=auth).json["ctc_available"]
+    assert first.post("/api/chat/settings", base_url=url, headers=auth,
+                      json={"provider": "ctc", "remember": True}).status_code == 403
+    calls = []
+    monkeypatch.setattr(chat_providers, "call_ctc", lambda **kwargs: calls.append(kwargs) or "OK")
+    assert first.post("/api/chat/test", base_url=url, headers=auth, json={"provider": "ctc"}).json["ok"]
+    answer = first.post("/api/chat", base_url=url, headers=auth,
+                        json={"provider": "ctc", "question": "Explain policies", "vendor": "fortigate",
+                              "filename": "synthetic.conf", "preview": {"sections": {"policies": [{"name": "test"}]}}})
+    assert answer.status_code == 200 and answer.json["ok"]
+    assert len(calls) == 2 and all(call["api_key"] == imported_profile["api_key"] for call in calls)
+    assert first.delete("/api/chat/provisioning", base_url=url, headers=auth).json["ctc_available"] is False
+    assert first.get("/api/chat", base_url=url, headers=auth).json["provider"] == "gemini"
+
+    public = create_app({"TESTING": True, "WEB_MODE": "public", "LAN_CTC_TEST_MODE": True,
+                         "LAN_CTC_TEST_TOKEN": token}).test_client()
+    assert public.post("/api/chat/provisioning", headers=auth, json=imported_profile).status_code == 403

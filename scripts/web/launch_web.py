@@ -84,7 +84,11 @@ def check_bind(host: str, port: int) -> None:
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("mode", choices=("local", "lan"))
-    mode = parser.parse_args().mode
+    parser.add_argument("--ctc-test", action="store_true", help="Enable temporary authorized CTC AI in LAN lab mode.")
+    options = parser.parse_args()
+    mode = options.mode
+    if options.ctc_test and mode != "lan":
+        parser.error("--ctc-test requires LAN mode")
     import click
     from fwmigrate.main import cli
     from fwmigrate.web_support.lan_server import open_when_ready
@@ -105,6 +109,9 @@ def main() -> int:
             print("LAB ONLY: LAN hosting has no authentication or transport encryption.")
             print("Use synthetic data on an isolated network. No internet exposure.")
             host, name = choose_lan()
+            if options.ctc_test:
+                context["lan_ctc_test_token"] = secrets.token_urlsafe(32)
+                print("CTC TEST: approved test tokens and synthetic data only; LAN HTTP is unencrypted.")
             # Waitress binds port 0 directly; the OS assigns a free port atomically.
             args = ["serve", "--lan", "--host", host, "--port", "0", "--threads", "4",
                     "--interface-name", name, "--open-browser"]

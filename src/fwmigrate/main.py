@@ -213,6 +213,12 @@ def serve(port, host, lan, threads, interface_name, dns_hostname, open_browser):
 
     try:
         config = build_lan_app_config(host=host, lan_mode=lan, dns_hostname=dns_hostname)
+        token = (click.get_current_context().obj or {}).get('lan_ctc_test_token')
+        if lan and token:
+            from ipaddress import IPv4Address, IPv4Network
+            if not any(IPv4Address(host) in IPv4Network(net) for net in ('10.0.0.0/8', '172.16.0.0/12', '192.168.0.0/16')):
+                raise click.ClickException('CTC test mode requires an RFC1918 LAN address.')
+            config.update(LAN_CTC_TEST_MODE=True, LAN_CTC_TEST_TOKEN=token)
         app = create_app(config)
     except (RuntimeError, ValueError) as exc:
         raise click.ClickException(str(exc)) from exc
@@ -225,6 +231,10 @@ def serve(port, host, lan, threads, interface_name, dns_hostname, open_browser):
                 interface_name=interface_name,
                 dns_hostname=dns_hostname,
             ))
+            if config.get('LAN_CTC_TEST_MODE'):
+                click.echo('CTC AI : Temporary authorized test sessions only (no saved credentials).')
+                click.echo('Private AI test link (bearer capability; share only with approved testers, never log or forward externally):')
+                click.echo(f'http://{host}:{bound_port}/#fw-lan-ctc={token}')
 
         run_waitress_server(app, host=host, port=port, threads=threads,
                             on_bound=report_bound_port, open_browser=open_browser)

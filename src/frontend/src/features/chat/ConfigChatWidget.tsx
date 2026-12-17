@@ -23,6 +23,7 @@ type Settings = {
   ctc_imported?: boolean
   ctc_insecure_http?: boolean
   can_remember?: boolean
+  lan_ctc_test?: boolean
   key_status?: KeyStatus
   providers?: Record<Provider, KeyStatus>
   ok?: boolean
@@ -33,6 +34,8 @@ type Settings = {
 function chatFetch(path: string, init: RequestInit = {}) {
   const headers = new Headers(init.headers)
   try {
+    const lanToken = sessionStorage.getItem('fw-lan-ctc')
+    if (lanToken && /^[A-Za-z0-9_-]{43}$/.test(lanToken)) headers.set('X-FWMigrate-LAN-CTC', lanToken)
     const token = sessionStorage.getItem('fw-local-ai')
     if (token && /^[A-Za-z0-9_-]{43}$/.test(token)) headers.set('X-FWMigrate-Local-AI', token)
   } catch {
@@ -84,6 +87,7 @@ export function ConfigChatWidget({
   const [ctcImported, setCtcImported] = useState(false)
   const [ctcInsecureHttp, setCtcInsecureHttp] = useState(false)
   const [canRemember, setCanRemember] = useState(false)
+  const [lanCtcTest, setLanCtcTest] = useState(false)
   const [remember, setRemember] = useState(false)
   const [settingsBusy, setSettingsBusy] = useState(false)
   const [settingsReady, setSettingsReady] = useState(false)
@@ -101,6 +105,7 @@ export function ConfigChatWidget({
     if (data.ctc_imported !== undefined) setCtcImported(data.ctc_imported)
     if (data.ctc_insecure_http !== undefined) setCtcInsecureHttp(data.ctc_insecure_http)
     if (data.can_remember !== undefined) setCanRemember(data.can_remember)
+    if (data.lan_ctc_test !== undefined) setLanCtcTest(data.lan_ctc_test)
     if (data.key_status) {
       setKeyStatus(data.key_status)
       setRemember(data.key_status.remembered || (!data.key_status.configured && data.can_remember === true))
@@ -253,7 +258,7 @@ export function ConfigChatWidget({
       }
       const warning = profile.base_url.toLowerCase().startsWith('http://')
         ? '\nHTTP is unencrypted. Use approved synthetic test data only.' : ''
-      if (!window.confirm('Import or replace CTC provider settings for this Windows account?\nEndpoint: ' +
+      if (!window.confirm((lanCtcTest ? 'Import temporary CTC test settings for this session? LAN HTTP is unencrypted.' : 'Import or replace CTC provider settings for this Windows account?') + '\nEndpoint: ' +
           profile.base_url + '\nModel: ' + profile.model + warning +
           '\nOnly import a file supplied by your department.')) return
       const res = await chatFetch('/api/chat/provisioning', {
@@ -272,7 +277,7 @@ export function ConfigChatWidget({
       setTiming(null)
       setVendorMismatch(null)
       setSettingsOpen(false)
-      setSettingsMessage('Provider imported and saved on this device. Test connection before sending data.')
+      setSettingsMessage(lanCtcTest ? 'Temporary provider imported for this session. Test connection before sending data.' : 'Provider imported and saved on this device. Test connection before sending data.')
     } catch {
       // Never echo file contents or parsing exceptions: the document contains a token.
       setSettingsMessage('Provider import failed. Check the approved JSON file.')
@@ -284,7 +289,7 @@ export function ConfigChatWidget({
 
   async function removeProvider() {
     if (!ctcImported || settingsInFlight.current || sending || !settingsReady ||
-        !window.confirm('Remove the imported CTC settings and saved token from this Windows account?')) return
+        !window.confirm(lanCtcTest ? 'Remove temporary CTC settings and token from this session?' : 'Remove the imported CTC settings and saved token from this Windows account?')) return
     settingsInFlight.current = true
     setSettingsBusy(true)
     try {
@@ -525,8 +530,8 @@ export function ConfigChatWidget({
           )}
           {settingsMessage && <div className="fw-chat-settings-message" role="status">{settingsMessage}</div>}
           {vendorMismatch && <div className="fw-chat-mismatch">{vendorMismatch}</div>}
-          <div className="fw-chat-privacy-notice" role={provider === 'ctc' && ctcInsecureHttp ? 'alert' : 'note'}>
-            {provider === 'ctc' && ctcInsecureHttp
+          <div className="fw-chat-privacy-notice" role={lanCtcTest || (provider === 'ctc' && ctcInsecureHttp) ? 'alert' : 'note'}>
+            {lanCtcTest ? 'LAN AI test mode · Unencrypted browser connection. Temporary test credentials and synthetic data only.' : provider === 'ctc' && ctcInsecureHttp
               ? 'HTTP test mode · Token and config summary unencrypted. Use approved non-sensitive test data.'
               : <>Config summaries sent to {providerLabel} · Review data-sharing policy.</>}
           </div>
@@ -541,9 +546,9 @@ export function ConfigChatWidget({
               <div className="fw-chat-setup">
                 <h3>Configure {providerLabel}</h3>
                 {provider === 'ctc' && ctcImportAllowed ? <>
-                  <p>Import the JSON supplied by your department. The profile and token are protected on this device.</p>
+                  <p>{lanCtcTest ? 'Import approved test provider JSON. Settings and token remain in server memory for this session only.' : 'Import the JSON supplied by your department. The profile and token are protected on this device.'}</p>
                   {importControl(false)}
-                  <span className="fw-chat-key-hint">JSON only · Maximum 16 KB · Windows DPAPI</span>
+                  <span className="fw-chat-key-hint">JSON only · Maximum 16 KB · {lanCtcTest ? 'Session only' : 'Windows DPAPI'}</span>
                 </> : showManualKey ? <>
                   <p>Enter your authorized API credential to start chatting.</p>
                   {manualKeyControl}

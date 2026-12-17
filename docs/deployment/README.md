@@ -44,7 +44,11 @@ Download the signed installer from [GitHub Releases](https://github.com/chaziyu/
 
 ## AI Chat providers
 
-Google Gemini remains the default. CTC Internal AI is an optional OpenAI-compatible inference provider for authenticated desktop and Local Mode Web on Windows. Public and unauthenticated LAN lab deployments cannot import or use it.
+Google Gemini remains the default. CTC Internal AI is an optional OpenAI-compatible inference provider for authenticated desktop and Local Mode Web on Windows. Public and ordinary unauthenticated LAN lab deployments cannot import or use it. An explicit LAN CTC test launch is available for isolated development only.
+
+### Temporary LAN CTC testing
+
+Run `"LAN Hosting Web.bat" --fast --ctc-test` (or use `--rebuild` instead of `--fast`). The launcher opens an authorized browser and prints a private test link containing a process-bound bearer capability in the URL fragment. Share that link only with approved testers; do not put it in logs or tickets. All chat endpoints in this mode require the capability; ordinary workspace access remains unchanged. Each browser session imports its own approved test JSON into RAM, without reading Windows DPAPI credentials, local provider files or provider environment overrides. Removing the provider clears its session credential; restarting the server invalidates the test link and sessions. The existing private IPv4 endpoint validation, HTTPS verification, and explicit upstream HTTP opt-in still apply. The browser-to-LAN-server HTTP connection is unencrypted regardless of upstream HTTPS. Never use production tokens or customer configurations, and never expose the server outside an isolated approved lab. Normal LAN hosting, public hosting, local web and desktop behaviour are unchanged. Live collection and global reset remain blocked.
 
 ### Department provisioning (recommended)
 
