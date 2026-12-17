@@ -34,6 +34,7 @@ interface ConversionResultsProps {
   onResultCategoryChange: (value: string) => void
   onDownload: (item: UnifiedConversionResult['downloads'][number]) => void
   onDownloadHtmlReport: () => void
+  onDownloadReviewPackage: () => void
   onDownloadManualTasks: () => void
   onEditMappings: () => void
   onCopyPreview: (text: string) => void
@@ -61,6 +62,7 @@ export function ConversionResults({
   onResultCategoryChange,
   onDownload,
   onDownloadHtmlReport,
+  onDownloadReviewPackage,
   onDownloadManualTasks,
   onEditMappings,
   onCopyPreview,
@@ -129,6 +131,7 @@ export function ConversionResults({
           <p className={styles.muted}>
             Baseline: {activeMeta.baseline} · {activeMeta.format} · {result.statusLabel}
           </p>
+          {result.selectedCategories && <p className={styles.muted}>Selected: {result.selectedCategories.join(', ')}. Required dependencies may also be included.</p>}
           <p className={styles.muted}>Offline export only. Validate on the target before applying or activating any changes.</p>
         </div>
         <div className={styles.headerActions}>
@@ -153,6 +156,7 @@ export function ConversionResults({
           >
             HTML report (.html)
           </Button>
+          <Button type="button" variant="secondary" size="compact" disabled={downloadingId !== null} onClick={onDownloadReviewPackage}>Review package (.zip)</Button>
           {result.excludedItems.length > 0 && <Button type="button" variant="secondary" size="compact" disabled={downloadingId !== null} onClick={onDownloadManualTasks}>Manual tasks (.csv)</Button>}
           {prepared && (
             <Button

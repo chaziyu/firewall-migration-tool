@@ -24,3 +24,54 @@ export function buildManualTasksCsv(items: UnifiedResultItem[]): string {
   }
   return '\uFEFF' + rows.map((row) => row.map(csvCell).join(',')).join('\r\n') + '\r\n'
 }
+
+/** Stored ZIP for the portable review sidecar. Native signed vendor bundles remain untouched. */
+export function buildReviewPackage(files: Record<string, string>): Blob {
+  const encoder = new TextEncoder()
+  const chunks: ArrayBuffer[] = []
+  const directory: ArrayBuffer[] = []
+  let offset = 0
+  let directorySize = 0
+  const table = new Uint32Array(256)
+  for (let i = 0; i < 256; i++) {
+    let crc = i
+    for (let bit = 0; bit < 8; bit++) crc = (crc & 1) ? (0xedb88320 ^ (crc >>> 1)) : (crc >>> 1)
+    table[i] = crc >>> 0
+  }
+  const crc32 = (data: Uint8Array) => {
+    let crc = 0xffffffff
+    for (const byte of data) crc = table[(crc ^ byte) & 255] ^ (crc >>> 8)
+    return (crc ^ 0xffffffff) >>> 0
+  }
+  const entries = Object.entries(files)
+  if (!entries.length || entries.length > 32) throw new Error('Invalid review package file count')
+  for (const [name, content] of entries) {
+    if (!/^[a-zA-Z0-9_.-]+$/.test(name) || name === '.' || name === '..') throw new Error('Invalid review package filename')
+    const path = encoder.encode(name)
+    const data = encoder.encode(content)
+    if (offset + data.byteLength > 64 * 1024 * 1024) throw new Error('Review package exceeds 64 MiB; download the reports separately')
+    const crc = crc32(data)
+    const local = new ArrayBuffer(30 + path.length)
+    const view = new DataView(local)
+    view.setUint32(0, 0x04034b50, true); view.setUint16(4, 20, true); view.setUint16(6, 0x0800, true)
+    view.setUint16(12, 33, true); view.setUint32(14, crc, true)
+    view.setUint32(18, data.length, true); view.setUint32(22, data.length, true); view.setUint16(26, path.length, true)
+    new Uint8Array(local, 30).set(path)
+    const central = new ArrayBuffer(46 + path.length)
+    const cv = new DataView(central)
+    cv.setUint32(0, 0x02014b50, true); cv.setUint16(4, 20, true); cv.setUint16(6, 20, true); cv.setUint16(8, 0x0800, true)
+    cv.setUint16(14, 33, true); cv.setUint32(16, crc, true)
+    cv.setUint32(20, data.length, true); cv.setUint32(24, data.length, true); cv.setUint16(28, path.length, true)
+    cv.setUint32(42, offset, true)
+    new Uint8Array(central, 46).set(path)
+    const body = new ArrayBuffer(data.length)
+    new Uint8Array(body).set(data)
+    chunks.push(local, body); directory.push(central)
+    offset += local.byteLength + body.byteLength; directorySize += central.byteLength
+  }
+  const end = new ArrayBuffer(22)
+  const ev = new DataView(end)
+  ev.setUint32(0, 0x06054b50, true); ev.setUint16(8, entries.length, true); ev.setUint16(10, entries.length, true)
+  ev.setUint32(12, directorySize, true); ev.setUint32(16, offset, true)
+  return new Blob([...chunks, ...directory, end], { type: 'application/zip' })
+}

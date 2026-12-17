@@ -16,6 +16,7 @@ interface PairSelectionProps {
   onSelectPair: (pairId: string) => void
   onConvertClick: () => void
   reviewCurrent: boolean
+  selectedCategories?: string[]
   targetSource: SourceEvidence | null
   onTargetSource: TargetChange
 }
@@ -31,6 +32,7 @@ export function PairSelection({
   onSelectPair,
   onConvertClick,
   reviewCurrent,
+  selectedCategories,
   targetSource,
   onTargetSource,
 }: PairSelectionProps) {
@@ -84,10 +86,10 @@ export function PairSelection({
           </Badge>
           <Button
             type="button"
-            disabled={reviewCurrent && missingRequired}
+            disabled={reviewCurrent && (missingRequired || selectedCategories?.length === 0)}
             onClick={onConvertClick}
           >
-            {reviewCurrent ? 'Approve & generate export' : 'Validate mappings'}
+            {reviewCurrent ? selectedCategories === undefined ? 'Approve & generate export' : 'Approve selective export' : 'Validate mappings'}
           </Button>
         </div>
       )}

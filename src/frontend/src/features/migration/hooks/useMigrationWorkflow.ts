@@ -45,6 +45,7 @@ export function useMigrationWorkflow({
 
   const [matchValues, setMatchValues] = useState<Record<string, string>>({})
   const [initialAutoValues, setInitialAutoValues] = useState<Record<string, string>>({})
+  const [selectedCategories, setSelectedCategories] = useState<string[] | undefined>(undefined)
   const [prepared, setPrepared] = useState<UnifiedPreparedState | null>(null)
   const [preparedInputKey, setPreparedInputKey] = useState<string | null>(null)
   const [result, setResult] = useState<UnifiedConversionResult | null>(null)
@@ -110,6 +111,7 @@ export function useMigrationWorkflow({
         const currentKeys = new Set(draft.fields.map((field) => field.key))
         const fields = [...fieldsByKey.values()].filter((field) => currentKeys.has(field.key) || Boolean(merged[field.key]?.trim()))
         setPrepared({ ...draft, fields })
+        setSelectedCategories((previous) => previous?.filter((category) => draft.reviewItems?.some((item) => item.category === category && ['CREATE', 'CONFIGURE', 'REUSE'].includes(item.disposition))))
         setPreparedInputKey(migrationValuesKey(input))
         setMatchValues(merged)
         setInitialAutoValues((previous) => ({ ...Object.fromEntries(fields.map((f) => [f.key, f.value.trim()])), ...previous }))
@@ -133,6 +135,7 @@ export function useMigrationWorkflow({
     setPreparedInputKey(null)
     setResult(null)
     setShowScopeBreakdown(false)
+    setSelectedCategories(undefined)
     queueMicrotask(() => { if (active) void runPrepare(activePairId, seed) })
     return () => { active = false; ++requestSeq.current }
     // Source, pair and target evidence are the identity of a migration session.
@@ -145,13 +148,13 @@ export function useMigrationWorkflow({
       await runPrepare(activePairId, matchValues, prepared?.fields)
       return
     }
-    if (prepared.fields.some((field) => !matchValues[field.key]?.trim())) return
+    if (prepared.fields.some((field) => !matchValues[field.key]?.trim()) || selectedCategories?.length === 0) return
     const seq = ++requestSeq.current
     setPhase('converting')
     setError(null)
     setResult(null)
     try {
-      const converted = await executeUnifiedConversion(activePairId, sourceEvidence, prepared, matchValues, targetSource, targetMetadata)
+      const converted = await executeUnifiedConversion(activePairId, sourceEvidence, prepared, matchValues, targetSource, targetMetadata, selectedCategories)
       if (seq !== requestSeq.current) return
       setResult(converted)
       setPhase('done')
@@ -190,6 +193,6 @@ export function useMigrationWorkflow({
     copiedOutput, handleSelectPair, handleConvertClick, handleDownload, handleCopyPreview,
     catalogLoading: serverPairs === null && !catalogError, catalogError,
     retryCatalog: () => setCatalogAttempt((n) => n + 1),
-    reviewCurrent, targetSource, handleTargetSource,
+    reviewCurrent, targetSource, handleTargetSource, selectedCategories, setSelectedCategories,
   }
 }

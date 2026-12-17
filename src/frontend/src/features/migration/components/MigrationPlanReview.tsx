@@ -3,7 +3,7 @@ import type { UnifiedResultItem } from '../adapters/contracts'
 import styles from '../UnifiedMigrationWorkflow.module.css'
 
 const PAGE_SIZE = 50
-export function MigrationPlanReview({ items, reviewCurrent }: { items: UnifiedResultItem[]; reviewCurrent: boolean }) {
+export function MigrationPlanReview({ items, reviewCurrent, selectiveAvailable, selectedCategories, onSelectCategories }: { items: UnifiedResultItem[]; reviewCurrent: boolean; selectiveAvailable: boolean; selectedCategories?: string[]; onSelectCategories: (categories: string[] | undefined) => void }) {
   const [query, setQuery] = useState('')
   const [onlyExcluded, setOnlyExcluded] = useState(false)
   const [page, setPage] = useState(0)
@@ -12,11 +12,28 @@ export function MigrationPlanReview({ items, reviewCurrent }: { items: UnifiedRe
     return items.filter((item) => (!onlyExcluded || !['CREATE', 'CONFIGURE', 'REUSE', 'READY'].includes(item.disposition))
       && (!q || [item.category, item.sourceName, item.targetName, item.scope, item.disposition, item.detail].some((v) => v?.toLowerCase().includes(q))))
   }, [items, query, onlyExcluded])
+  const readyCategories = useMemo(() => {
+    const counts = new Map<string, number>()
+    for (const item of items) if (['CREATE', 'CONFIGURE', 'REUSE'].includes(item.disposition)) counts.set(item.category, (counts.get(item.category) ?? 0) + 1)
+    return [...counts.entries()]
+  }, [items])
   const currentPage = Math.min(page, Math.max(0, Math.ceil(filtered.length / PAGE_SIZE) - 1))
   return (
     <section className={styles.card} aria-label="Prepared migration review">
       <h4 className={styles.cardTitle}>Review candidate operations</h4>
       <p className={styles.muted}>{reviewCurrent ? 'Approval generates offline artifacts only. Verify policies, NAT, routing and VPN behavior before applying.' : 'Mappings changed. Validate them to refresh this candidate before approval.'}</p>
+      {selectiveAvailable && readyCategories.length > 0 && <details open={selectedCategories !== undefined}>
+        <summary>Conversion scope — {selectedCategories === undefined ? 'All eligible items' : selectedCategories.length + ' selected categories'}</summary>
+        <div className={styles.toolbar}>
+          <label><input type="radio" name="migration-scope" checked={selectedCategories === undefined} onChange={() => onSelectCategories(undefined)} /> All eligible</label>
+          <label><input type="radio" name="migration-scope" checked={selectedCategories !== undefined} onChange={() => onSelectCategories([])} /> Select categories</label>
+        </div>
+        {selectedCategories !== undefined && <>
+          <p className={styles.muted}>Required dependencies and atomic approval groups may add items outside the selected categories. This is a partial candidate, not a replacement firewall configuration.</p>
+          <div className={styles.globalGrid}>{readyCategories.map(([category, count]) => <label key={category}><input type="checkbox" checked={selectedCategories.includes(category)} onChange={(e) => onSelectCategories(e.target.checked ? [...selectedCategories, category] : selectedCategories.filter((value) => value !== category))} /> {category} ({count})</label>)}</div>
+        </>}
+      </details>}
+      {!selectiveAvailable && <p className={styles.muted}>This pair exports the full candidate; selective approval is not available.</p>}
       <details>
         <summary>Inspect planned items ({items.length})</summary>
         <div className={styles.toolbar}>

@@ -1123,3 +1123,55 @@ test('manual task CSV escapes spreadsheet formulas and retains reason codes', ()
   assert.ok(csv.includes('route1'))
   assert.ok(csv.includes('Supply the approved pre-shared key'))
 })
+
+test('destination contracts require explicit completeness and keep management scopes distinct', () => {
+  const { destinationSettings, destinationProfile } = loadModuleGraph('src/features/migration/destinationProfiles.ts')
+  const srx = destinationSettings('palo_alto_to_juniper_srx', 'root', [], '', '')
+  assert.deepEqual(srx.metadata.complete_families, [])
+  assert.equal(srx.values.target_context, 'root')
+  assert.throws(() => destinationSettings('palo_alto_to_juniper_srx', 'root', ['schedules'], '', ''))
+  assert.ok(destinationProfile('fortigate_to_juniper_srx').families.includes('schedules'))
+  assert.throws(() => destinationSettings('palo_alto_to_cisco_ftd', 'Global', [], 'manager', 'invalid'))
+  const cp = destinationSettings('fortigate_to_checkpoint', 'Domain-A', ['objects'], 'manager', '')
+  assert.equal(cp.values.target_mode, 'existing')
+  assert.equal(cp.values.management_domain, 'Domain-A')
+})
+
+test('selective scope expands dependencies and entire approval groups without accepting blocked siblings', () => {
+  const { expandGenericDispositionSelection } = loadModuleGraph('src/features/migration/adapters/normalization.ts')
+  const rows = [
+    { key:'a', family:'address', dependencies:[], render_disposition:'CREATE' },
+    { key:'p', family:'policy', dependencies:['a'], render_disposition:'CREATE', approval_group:'traffic' },
+    { key:'n', family:'nat', dependencies:['a'], render_disposition:'CREATE', approval_group:'traffic' },
+    { key:'s', family:'service', dependencies:[], render_disposition:'CREATE' },
+  ]
+  assert.deepEqual(expandGenericDispositionSelection(rows, ['Security Policies']), ['a','p','n'])
+  assert.deepEqual(expandGenericDispositionSelection(rows.map(row => row.key === 'n' ? {...row, blockers:['unproven']} : row)), ['a','s'])
+  assert.throws(() => expandGenericDispositionSelection(rows.map(row => row.key === 'n' ? {...row, blockers:['unproven']} : row), ['Security Policies']))
+})
+
+test('mapping proposals are pair-bound, allowlisted and cannot import approvals or unknown keys', () => {
+  const { buildMappingDocument, importMappingDocument } = loadModuleGraph('src/features/migration/migrationMappingDocument.ts')
+  const fields = [{key:'interfaces.wan1',groupKind:'mapping',fieldRole:'target_interface'},{key:'secret',groupKind:'mapping',fieldRole:'target_interface'},{key:'source_scope',groupKind:'global',fieldRole:'value'}]
+  const file = buildMappingDocument('palo_alto_to_fortigate', fields, {'interfaces.wan1':'port2',secret:'hidden',source_scope:'vsys1'})
+  assert.ok(!file.includes('hidden'))
+  assert.deepEqual(importMappingDocument(file, 'palo_alto_to_fortigate', fields).values, {'interfaces.wan1':'port2'})
+  assert.throws(() => importMappingDocument(file, 'fortigate_to_palo_alto', fields))
+  const injected = JSON.stringify({...JSON.parse(file), mappings:{'interfaces.wan1':'port3','__proto__.polluted':'yes','source_scope':'other'}})
+  const imported = importMappingDocument(injected, 'palo_alto_to_fortigate', fields)
+  assert.deepEqual(imported.values, {'interfaces.wan1':'port3'})
+  assert.equal(imported.ignored, 2)
+})
+
+test('review package stores native ZIP headers, file data and directory without modifying artifacts', async () => {
+  const { buildReviewPackage } = loadModuleGraph('src/features/migration/migrationReviewExports.ts')
+  const blob = buildReviewPackage({'README.txt':'123456789','manifest.json':'{}'})
+  const data = new DataView(await blob.arrayBuffer())
+  assert.equal(data.getUint32(0,true), 0x04034b50)
+  assert.equal(data.getUint32(14,true), 0xcbf43926)
+  const end = data.byteLength - 22
+  assert.equal(data.getUint32(end,true), 0x06054b50)
+  assert.equal(data.getUint16(end+10,true), 2)
+  assert.equal(data.getUint32(data.getUint32(end+16,true),true),0x02014b50)
+  assert.throws(() => buildReviewPackage({'../escape':'bad'}))
+})

@@ -1,6 +1,8 @@
 import { type ReactNode, useEffect } from 'react'
 import { Button } from '../../components/common/Button'
-import { buildManualTasksCsv } from './migrationReviewExports'
+import { MappingTransfer } from './components/MappingTransfer'
+import { buildMappingDocument } from './migrationMappingDocument'
+import { buildManualTasksCsv, buildReviewPackage } from './migrationReviewExports'
 import { MigrationPlanReview } from './components/MigrationPlanReview'
 import { ErrorBanner } from '../../components/common/ErrorBanner'
 import { LoadingState } from '../../components/common/LoadingState'
@@ -68,7 +70,7 @@ export function UnifiedMigrationWorkflow({
     handleConvertClick,
     handleDownload,
     handleCopyPreview,
-    catalogLoading, catalogError, retryCatalog, reviewCurrent, targetSource, handleTargetSource,
+    catalogLoading, catalogError, retryCatalog, reviewCurrent, targetSource, handleTargetSource, selectedCategories, setSelectedCategories,
   } = workflow
 
   useToolChatSnapshot('migration', {
@@ -174,9 +176,9 @@ export function UnifiedMigrationWorkflow({
     )
   }
 
-  function handleDownloadHtmlReport() {
-    if (!result || !activeMeta) return
-    const html = buildMigrationHtmlReport({
+  function currentHtmlReport() {
+    if (!result || !activeMeta) return ''
+    return buildMigrationHtmlReport({
       sourceVendor: preview.vendor ?? activeMeta.sourceVendor,
       targetLabel: activeMeta.targetLabel,
       baseline: activeMeta.baseline,
@@ -187,7 +189,23 @@ export function UnifiedMigrationWorkflow({
       globalFields: mappings.grouped.globalFields,
       matchValues,
     })
-    downloadHtmlReport(html, `migration_${activeMeta.id}_report.html`)
+  }
+
+  function handleDownloadHtmlReport() {
+    if (result && activeMeta) downloadHtmlReport(currentHtmlReport(), `migration_${activeMeta.id}_report.html`)
+  }
+
+  function handleDownloadReviewPackage() {
+    if (!result || !activeMeta || !prepared) return
+    const steps = activeMeta.activationSteps ?? []
+    const manifest = { format: 'fwmigrate-review-package', version: 1, pair_id: activePairId, baseline: activeMeta.baseline,
+      status: result.status, selected_categories: result.selectedCategories ?? null, target_snapshot_supplied: Boolean(targetSource),
+      included_items: result.convertedTotal, excluded_items: result.excludedCount, native_exports: result.downloads.map((item) => item.filename), deployment_available: false }
+    void handleDownload({ id: 'review-package', label: 'Review package', filename: `migration_${activePairId}_review.zip`, download: async () => buildReviewPackage({
+      'README.txt': ['OFFLINE REVIEW PACKAGE — NOT A DEVICE CONFIGURATION', 'Download the separate native vendor bundle from Convert Config. Preserve its original files and ordering.', result.statusLabel, 'Device validation and activation remain manual.', ...steps.map((step, index) => `${index + 1}. ${step}`)].join('\n') + '\n',
+      'manifest.json': JSON.stringify(manifest, null, 2), 'mapping.json': buildMappingDocument(activePairId, prepared.fields, matchValues),
+      'manual_tasks.csv': buildManualTasksCsv(result.excludedItems), 'migration_report.html': currentHtmlReport(),
+    }) })
   }
 
   const activeStepId = phase === 'done'
@@ -219,6 +237,7 @@ export function UnifiedMigrationWorkflow({
             onSelectPair={selectPairAndReset}
             onConvertClick={() => void convertAndReset()}
             reviewCurrent={reviewCurrent}
+            selectedCategories={selectedCategories}
             targetSource={targetSource}
             onTargetSource={handleTargetSource}
           />
@@ -266,7 +285,8 @@ export function UnifiedMigrationWorkflow({
               onResetDefaults={mappings.handleResetDefaults}
               onClearFilters={mappings.resetMappingFilters}
             />
-            <MigrationPlanReview key={sourceKey + ':' + activePairId} items={prepared.reviewItems ?? []} reviewCurrent={reviewCurrent} />
+            {prepared.fields.some((field) => field.groupKind === 'mapping') && <MappingTransfer key={sourceKey + ':' + activePairId} pairId={activePairId} fields={prepared.fields} values={matchValues} onImport={(values) => setMatchValues((old) => ({ ...old, ...values }))} />}
+            <MigrationPlanReview key={sourceKey + ':' + activePairId} items={prepared.reviewItems ?? []} reviewCurrent={reviewCurrent} selectiveAvailable={Boolean(activeMeta.selectiveAvailable)} selectedCategories={selectedCategories} onSelectCategories={setSelectedCategories} />
           </>
         )}
 
@@ -293,6 +313,7 @@ export function UnifiedMigrationWorkflow({
             onResultCategoryChange={results.setResultCategory}
             onDownload={(item) => void handleDownload(item)}
             onDownloadHtmlReport={handleDownloadHtmlReport}
+            onDownloadReviewPackage={handleDownloadReviewPackage}
             onDownloadManualTasks={() => void handleDownload({ id: 'manual-tasks', label: 'Manual tasks', filename: `migration_${activePairId}_manual_tasks.csv`, download: async () => new Blob([buildManualTasksCsv(result.excludedItems)], { type: 'text/csv;charset=utf-8' }) })}
             onEditMappings={() => setPhase('matching')}
             onCopyPreview={(text) => void handleCopyPreview(text)}
