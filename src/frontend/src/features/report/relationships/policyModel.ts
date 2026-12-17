@@ -1,5 +1,6 @@
 import type { RelationshipGroup, RelationshipModel, RelationshipNode } from './model'
 import type { ReportRow } from '../reportFormatting'
+import { isSystemRelationshipSection, systemNeedsEvidence } from './systemModel'
 
 export type ReferenceEdge = {
   source_id: string; category: string; field: string; name: string; status: string
@@ -10,9 +11,10 @@ export type ReferenceEdge = {
 export type NatMapping = { label: string; original: string; translated: string; detail: string }
 const supported = { fortigate: ['policies', 'nat', 'central_snat', 'vips', 'vip_groups', 'ip_pools', 'routes'], palo_alto: ['policies', 'nat', 'routes'] }
 export function supportsPolicyRelationships(vendor: string, section: string) {
-  return (vendor === 'fortigate' || vendor === 'palo_alto') && supported[vendor].includes(section)
+  return isSystemRelationshipSection(vendor, section) || ((vendor === 'fortigate' || vendor === 'palo_alto') && supported[vendor].includes(section))
 }
 export function needsReferenceEvidence(vendor: string, section: string) {
+  if (isSystemRelationshipSection(vendor, section)) return systemNeedsEvidence(vendor, section)
   return supportsPolicyRelationships(vendor, section) && !(vendor === 'fortigate' && section === 'nat')
 }
 const record = (v: unknown): ReportRow => v && typeof v === 'object' && !Array.isArray(v) ? v as ReportRow : {}
