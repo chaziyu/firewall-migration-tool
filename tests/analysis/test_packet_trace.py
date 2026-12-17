@@ -198,3 +198,31 @@ def test_fortigate_trace_explicit_ingress_does_not_claim_symmetric():
     invalid = trace_fortigate_packet(cfg, src_ip="203.0.113.5", dst_ip="8.8.8.8",
                                      ingress_interface="nonexistent")
     assert invalid["valid"] is False
+
+
+def test_fortigate_trace_vip_group_requires_selected_member():
+    source = _FG_TRACE_CONF.replace('config firewall policy', '''config firewall vipgrp
+    edit "VIP_GROUP"
+        set interface "wan1"
+        set member "VIP_DMZ"
+    next
+end
+config firewall policy''').replace('set dstaddr "VIP_DMZ"', 'set dstaddr "VIP_GROUP"')
+    cfg = extract_fortigate_config(parse_fortigate_config(source)).config
+    assert trace_fortigate_packet(cfg, src_ip="203.0.113.5", dst_ip="172.16.10.50",
+                                  ingress_interface="wan1")["verdict"] == "DENY"
+    assert trace_fortigate_packet(cfg, src_ip="203.0.113.5", dst_ip="198.51.100.5",
+                                  ingress_interface="wan1")["verdict"] == "ALLOW"
+
+
+def test_fortigate_trace_port_range_translates_offset():
+    source = _FG_TRACE_CONF.replace('set mappedip "172.16.10.50"', '''set mappedip "172.16.10.50"
+        set portforward enable
+        set protocol tcp
+        set extport 8442-8444
+        set mappedport 442-444''')
+    cfg = extract_fortigate_config(parse_fortigate_config(source)).config
+    result = trace_fortigate_packet(cfg, src_ip="203.0.113.5", dst_ip="198.51.100.5",
+                                    dst_port="8443", ingress_interface="wan1")
+    assert result["verdict"] == "ALLOW"
+    assert "172.16.10.50:443" in result["steps"][1]["details"]

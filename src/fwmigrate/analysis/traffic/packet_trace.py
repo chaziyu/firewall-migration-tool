@@ -229,13 +229,27 @@ def trace_fortigate_packet(
         if (vip.portforward or "").lower() == "enable":
             if proto_clean != (vip.protocol or "tcp").lower():
                 continue
-            if not port_clean or vip.extport != port_clean:
+            # For the supported static one-to-one port mappings, map offset
+            # within the external range to the same offset in the mapped range.
+            try:
+                ext_lo, _, ext_hi = str(vip.extport or "").partition("-")
+                map_lo, _, map_hi = str(vip.mappedport or "").partition("-")
+                start, end = int(ext_lo), int(ext_hi or ext_lo)
+                mapped_start, mapped_end = int(map_lo), int(map_hi or map_lo)
+                incoming = int(port_clean)
+            except ValueError:
                 continue
+            if not (1 <= start <= incoming <= end <= 65535):
+                continue
+            if not (1 <= mapped_start <= mapped_end <= 65535 and end - start == mapped_end - mapped_start):
+                warnings.append(f"VIP {vip.name}: unsupported port mapping; trace cannot establish a verdict.")
+                return {"valid": True, "vendor": "fortigate", "verdict": "INDETERMINATE",
+                        "src": s_ip, "dst": f"{d_ip}:{port_clean}", "ingress": src_iface,
+                        "policy": "Unsupported VIP port mapping", "steps": steps, "warnings": warnings}
+            post_dst_port = str(mapped_start + incoming - start)
         vip_name = vip.name
         if vip.mappedip:
             post_dst_ip = _bare_ip(vip.mappedip[0]) or d_ip
-        if (vip.portforward or "").lower() == "enable" and vip.mappedport:
-            post_dst_port = vip.mappedport
         break
 
     if vip_name:
@@ -366,7 +380,7 @@ def trace_fortigate_packet(
             and src_iface == dst_iface
             and ing_winner.get("destination") == eg_winner.get("destination")
         )
-        if same_connected and not vip_name and not ingress_interface:
+        if same_connected and not vip_name and src_iface == reverse_iface:
             steps.append({
                 "step": "4",
                 "stage": "Firewall Policy",
