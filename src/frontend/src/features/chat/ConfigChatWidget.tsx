@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import type { SourcePreviewData } from '../source/types'
 import { renderMarkdownBlocks } from './markdown'
+import { chatFetch, chatStatePath } from './chatApi'
 
 export interface ChatMessage {
   role: 'user' | 'assistant'
@@ -30,21 +31,6 @@ type Settings = {
   ok?: boolean
   error?: string
   message?: string
-}
-
-function chatFetch(path: string, init: RequestInit = {}) {
-  const headers = new Headers(init.headers)
-  try {
-    const hostToken = sessionStorage.getItem('fw-lan-ctc-host')
-    if (hostToken && /^[A-Za-z0-9_-]{43}$/.test(hostToken)) headers.set('X-FWMigrate-LAN-CTC-Host', hostToken)
-    const lanToken = sessionStorage.getItem('fw-lan-ctc')
-    if (lanToken && /^[A-Za-z0-9_-]{43}$/.test(lanToken)) headers.set('X-FWMigrate-LAN-CTC', lanToken)
-    const token = sessionStorage.getItem('fw-local-ai')
-    if (token && /^[A-Za-z0-9_-]{43}$/.test(token)) headers.set('X-FWMigrate-Local-AI', token)
-  } catch {
-    // Desktop uses its existing native authentication instead.
-  }
-  return fetch(path, { ...init, headers })
 }
 
 const SUGGESTED_QUESTIONS = [
@@ -100,6 +86,9 @@ export function ConfigChatWidget({
   const settingsInFlight = useRef(false)
   const sourceIdentity = (preview.source_digest ?? preview.source_evidence?.source_text ?? '') + ':' + (preview.evidence_id ?? '')
   const activeSource = useRef({ vendor, filename, sourceIdentity })
+  const chatVendor = preview.vendor || vendor || 'firewall'
+  const chatFilename = filename || preview.source_evidence?.source_name || 'config'
+  const statePath = chatStatePath(chatVendor, chatFilename, preview.source_digest, preview.evidence_id)
   const providerLabel = provider === 'ctc' ? 'CTC Internal AI' : 'Google Gemini'
 
   function applySettings(data: Settings) {
@@ -129,7 +118,7 @@ export function ConfigChatWidget({
     setSettingsReady(false)
     setSettingsOpen(false)
     setSettingsMessage('')
-    chatFetch('/api/chat')
+    chatFetch(statePath)
       .then(async (res) => {
         if (!res.ok) {
           const error = await res.json().catch(() => ({})) as Settings
@@ -141,6 +130,8 @@ export function ConfigChatWidget({
         } & Settings
         if (!active) return
         applySettings(data)
+        setMessages(Array.isArray(data.history) ? data.history : [])
+        setVendorMismatch(data.vendor_mismatch ?? null)
         setSettingsReady(true)
       })
       .catch((error: unknown) => {
@@ -149,7 +140,7 @@ export function ConfigChatWidget({
         }
       })
     return () => { active = false }
-  }, [isOpen, settingsLoadAttempt])
+  }, [isOpen, settingsLoadAttempt, statePath])
 
   useEffect(() => {
     messagesEndRef.current?.scrollIntoView({ block: 'end' })
@@ -174,6 +165,7 @@ export function ConfigChatWidget({
   useEffect(() => {
     activeSource.current = { vendor, filename, sourceIdentity }
     setMessages([])
+    setQuestion('')
     setTiming(null)
     setVendorMismatch(null)
   }, [vendor, filename, sourceIdentity])
@@ -377,8 +369,8 @@ export function ConfigChatWidget({
       const base = {
         question: trimmed,
         provider,
-        vendor: preview.vendor || vendor || 'firewall',
-        filename: filename || preview.source_evidence?.source_name || 'config',
+        vendor: chatVendor,
+        filename: chatFilename,
       }
       const post = (context: Record<string, unknown>) => chatFetch('/api/chat', {
         method: 'POST',

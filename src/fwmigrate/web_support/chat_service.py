@@ -43,6 +43,7 @@ class ChatSession:
     ctc_saved_stamp: str = ""
     lock: Any = field(default_factory=threading.RLock, repr=False)
     chat_history: list[dict[str, str]] = field(default_factory=list)
+    reset_requested: threading.Event = field(default_factory=threading.Event, repr=False)
     config_summary: str | None = None
     config_digest: str | None = None
     context_cache: OrderedDict[str, str] = field(default_factory=OrderedDict, repr=False)

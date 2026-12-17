@@ -158,6 +158,8 @@ export function useSourceIntake(params: {
   function handleCollected(result: CollectionResult) {
     const preview = result.preview
     if (!preview) return
+    onClearExternal()
+    analysisRequest.current++
     const resolvedVendor = result.vendor_id || preview.vendor || collectVendorId || 'fortigate'
     const evidence = result.snapshot
     if (typeof rememberSourceDigest === 'function') {

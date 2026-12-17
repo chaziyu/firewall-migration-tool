@@ -355,10 +355,22 @@ def test_chat_uses_authorized_source_digest_and_reuses_focused_context(monkeypat
     assert third["ok"] and len(third["history"]) == 6
     assert not third["timing"]["context_cache_hit"]
     assert len(prompts) == 3
+    scope = {key: payload[key] for key in ("vendor", "filename", "source_digest", "evidence_id")}
+    scope["scope"] = "source"
+    restored = client.get("/api/chat", base_url=LOCAL, query_string=scope).json
+    assert restored["history"] == third["history"]
+    assert client.get("/api/chat", base_url=LOCAL, query_string={**scope, "source_digest": "different"}).json["history"] == []
+    assert client.get("/api/chat", base_url=LOCAL, query_string={**scope, "evidence_id": "different"}).json["history"] == []
+    assert client.get("/api/chat", base_url=LOCAL, query_string=scope).json["history"] == third["history"]
     outsider = app.test_client()
+    assert outsider.get("/api/chat", base_url=LOCAL, query_string=scope).json["history"] == []
     denied = outsider.post("/api/chat", base_url=LOCAL, json=payload)
     assert denied.status_code == 410
     assert len(prompts) == 3
+    assert client.delete("/api/chat?workspace_reset=1", base_url=LOCAL).status_code == 200
+    cleared = client.get("/api/chat", base_url=LOCAL, query_string=scope).json
+    assert cleared["history"] == [] and cleared["context_digest"] is None
+    assert cleared["key_status"]["configured"]
     chat_service.chat_store.clear_all()
 
 

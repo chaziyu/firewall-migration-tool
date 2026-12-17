@@ -126,7 +126,22 @@ def register_chat_routes(app) -> None:
         sess.trusted_credentials = trusted
         return sess, created, local, remember, ctc
 
+    def clear_context(sess):
+        sess.reset_requested.clear()
+        sess.chat_history = []
+        sess.config_summary = None
+        sess.config_digest = None
+        sess.context_cache.clear()
+        sess.vendor = None
+        sess.filename = None
+        sess.vendor_mismatch = None
+
+    def source_identity(vendor, digest, evidence_id, filename):
+        return sha256(json.dumps([vendor, digest, evidence_id, filename]).encode()).hexdigest()
+
     def hydrate(sess, remember, ctc):
+        if sess.reset_requested.is_set():
+            clear_context(sess)
         from fwmigrate.web_support import chat_credentials
 
         if trusted_lan_test():
@@ -199,8 +214,19 @@ def register_chat_routes(app) -> None:
             return busy(sess, created)
         try:
             ctc = hydrate(sess, remember, ctc)
-            return respond(sess, created, {"history": sess.chat_history, "vendor_mismatch": _mismatch_message(sess),
-                                          "context_digest": sess.config_digest,
+            # UI restores only the conversation for its exact active source. The
+            # cookie is the session boundary; this fingerprint only scopes history.
+            matches = True
+            if request.args.get("scope") == "source":
+                vendor = request.args.get("vendor")
+                filename = request.args.get("filename")
+                digest = request.args.get("source_digest")
+                evidence_id = request.args.get("evidence_id")
+                matches = bool(vendor and filename and digest and evidence_id and
+                               sess.config_digest == source_identity(vendor, digest, evidence_id, filename))
+            return respond(sess, created, {"history": sess.chat_history if matches else [],
+                                          "vendor_mismatch": _mismatch_message(sess) if matches else None,
+                                          "context_digest": sess.config_digest if matches else None,
                                           **status(sess, local, remember, ctc)})
         finally:
             sess.lock.release()
@@ -399,7 +425,7 @@ def register_chat_routes(app) -> None:
                 except (ValueError, ValidationError, KeyError):
                     return respond(sess, created, {"ok": False, "error": "Could not resolve active source evidence."}, 400)
                 # Resolve and authorize on every request, even when the chat summary is cached.
-                identity = sha256(json.dumps([vendor, entry.source_digest, entry.evidence_id, filename]).encode()).hexdigest()
+                identity = source_identity(vendor, entry.source_digest, entry.evidence_id, filename)
                 if identity != sess.config_digest:
                     sess.chat_history = []
                     sess.context_cache.clear()
@@ -479,6 +505,9 @@ def register_chat_routes(app) -> None:
                 sess.chat_history.extend([{"role": "user", "content": question},
                                           {"role": "assistant", "content": reply}])
                 sess.chat_history = sess.chat_history[-20:]
+            if sess.reset_requested.is_set():
+                clear_context(sess)
+                return respond(sess, created, {"ok": False, "error": "Configuration changed; start a new conversation."}, 409)
             return respond(sess, created, {"ok": ok, "reply": reply, "history": sess.chat_history,
                                           "vendor_mismatch": _mismatch_message(sess),
                                           "timing": {"context_ms": round(context_ms), "inference_ms": round(inference_ms),
@@ -490,14 +519,19 @@ def register_chat_routes(app) -> None:
 
     @app.route("/api/chat", methods=["DELETE"])
     def chat_clear():
+        workspace_reset = request.args.get("workspace_reset") == "1"
+        if workspace_reset and not request.cookies.get(_SESSION_COOKIE):
+            return jsonify({"ok": True})
         sess, created, local, remember, ctc = context()
         if not sess.lock.acquire(blocking=False):
+            if workspace_reset:
+                # Do not block file upload on long-running inference. The active
+                # request or next locked chat operation discards the old context.
+                sess.reset_requested.set()
+                return respond(sess, created, {"ok": True}, 202)
             return busy(sess, created)
         try:
-            sess.chat_history = []
-            sess.config_summary = None
-            sess.config_digest = None
-            sess.context_cache.clear()
+            clear_context(sess)
             return respond(sess, created, {"ok": True})
         finally:
             sess.lock.release()

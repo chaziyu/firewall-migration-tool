@@ -44,6 +44,8 @@ Download the signed installer from [GitHub Releases](https://github.com/chaziyu/
 
 ## AI Chat providers
 
+Chat history is bounded to 20 recent messages in server memory. Closing and reopening Config Assistant or refreshing a restored workspace retrieves history only for the same source digest, evidence identity, vendor and filename. Explicit workspace reset, new upload/live collection, New chat, or provider changes clear the conversation without deleting provider credentials. Browser shutdown cannot reliably notify the server; inactive sessions expire after 30 minutes, and desktop/server shutdown discards in-memory history. Legacy previews without a stable source identity do not restore history on reopening. No conversation is persisted to disk.
+
 Google Gemini remains the default. CTC Internal AI is an optional OpenAI-compatible inference provider for authenticated desktop and Local Mode Web on Windows. Public and ordinary unauthenticated LAN lab deployments cannot import or use it. An explicit LAN CTC test launch is available for isolated development only.
 
 ### Temporary LAN CTC testing

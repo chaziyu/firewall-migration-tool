@@ -66,7 +66,9 @@ test('chat Markdown renders tables with alignment, inline formatting and safe te
 
 test('ConfigChatWidget toggles panel, saves session key, and sends chat prompt', async () => {
   const { hooks, resetCursor, flushEffects } = createHookHarness()
+  const chatApi = loadCjs('../src/features/chat/chatApi.ts', {})
   const modExports = loadCjs('../src/features/chat/ConfigChatWidget.tsx', {
+    './chatApi': chatApi,
     react: hooks,
     'react/jsx-runtime': jsxRuntime,
     './markdown': { renderMarkdownBlocks: (s) => [s] },
@@ -105,6 +107,8 @@ test('ConfigChatWidget toggles panel, saves session key, and sends chat prompt',
     flushEffects()
     await new Promise((resolve) => setImmediate(resolve))
     tree = render()
+    assert.ok(calls.some(c => c.method === 'GET' && c.url.includes('scope=source') && c.url.includes('evidence_id=synthetic-evidence')))
+    assert.ok(tree.some(n => n.props?.children === 'Summary ready.'))
     const keyToggle = tree.find((n) => n.props?.id === 'fw-chat-key-toggle')
     keyToggle.props.onClick()
     tree = render()
@@ -133,6 +137,17 @@ test('ConfigChatWidget toggles panel, saves session key, and sends chat prompt',
     assert.equal(ask.source_digest, 'synthetic-digest')
     assert.equal(ask.evidence_id, 'synthetic-evidence')
     assert.ok(!('preview' in ask) && !('source_text' in ask) && !('source' in ask))
+    // Close/reopen (the production router remounts the lazy widget). The
+    // returned, source-scoped server history is the source of truth.
+    tree.find(n => n.props?.id === 'fw-chat-close').props.onClick()
+    tree = render()
+    flushEffects()
+    tree.find(n => n.props?.id === 'fw-chat-fab').props.onClick()
+    tree = render()
+    flushEffects()
+    await new Promise(resolve => setImmediate(resolve))
+    tree = render()
+    assert.ok(tree.some(n => n.props?.children === 'Summary ready.'))
   } finally {
     globalThis.fetch = origFetch
   }

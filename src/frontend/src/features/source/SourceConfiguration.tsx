@@ -5,6 +5,7 @@ import type { WorkspaceTopbarActions } from '../../components/layout/PageHeader'
 import type { WorkspaceMode } from '../../components/layout/Sidebar'
 import { useWorkspaceOptional } from '../../context/useWorkspace'
 import { getEvidenceIdentity } from './sourceApi'
+import { resetWorkspaceChat } from '../chat/chatApi'
 import { SourceIntakeView } from './SourceIntakeView'
 import { WorkspaceRouter } from './WorkspaceRouter'
 import { useSourceIntake } from './hooks/useSourceIntake'
@@ -98,6 +99,7 @@ export function SourceConfiguration({
       cancelExport()
       setSearchOpen(false)
       setChatOpen(false)
+      void resetWorkspaceChat()
       handleSidebarSlotChange?.(null)
       lifecycle.clearPersistedDrafts()
     }

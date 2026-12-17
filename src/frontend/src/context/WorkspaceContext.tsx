@@ -18,6 +18,7 @@ import {
 import type { WorkspaceTopbarActions } from '../components/layout/PageHeader'
 import type { SidebarWorkspaceMeta, WorkspaceMode } from '../components/layout/Sidebar'
 import { clearWorkspace, workspaceExpired } from '../storage/workspaceStore'
+import { resetWorkspaceChat } from '../features/chat/chatApi'
 import { preferences, updatePreferences } from '../storage/preferencesStore'
 import { useUserPreferences } from '../storage/useUserPreferences'
 import {
@@ -156,6 +157,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
     setActiveMode('report')
     try {
       await clearWorkspace()
+      void resetWorkspaceChat()
       void apiFetch('/api/session/reset', { method: 'POST', keepalive: true }).catch(() => {
         /* Ignore if public mode or offline. */
       })
