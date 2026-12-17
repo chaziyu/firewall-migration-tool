@@ -39,12 +39,15 @@ def _resolve_snat_pool_range(ctx, spec: str) -> tuple[str, str] | None:
 
 
 def _resolve_dnat_mapped_host(ctx, spec: str) -> str | None:
-    try:
-        return str(IPv4Address(spec))
-    except (ValueError, TypeError):
-        pass
-    matches = [obj for obj in ctx.source.addresses if in_scope(obj, ctx.scope) and obj.name == spec and not obj.raw_extra]
-    if len(matches) == 1 and matches[0].ip_netmask is not None:
+    matches = [obj for obj in ctx.source.addresses if in_scope(obj, ctx.scope) and obj.name == spec]
+    if any(obj.name == spec and in_scope(obj, ctx.scope) for obj in ctx.source.address_groups):
+        return None
+    if not matches:
+        try:
+            return str(IPv4Address(spec))
+        except (ValueError, TypeError):
+            return None
+    if len(matches) == 1 and not matches[0].raw_extra and matches[0].ip_netmask is not None and matches[0].ip_range is None:
         try:
             net = IPv4Network(matches[0].ip_netmask, strict=False)
             if net.prefixlen == 32:
@@ -469,7 +472,7 @@ def _translated_service_ports(vip_settings):
     return protocol[0], tuple(str(port) for port in sorted({int(external[0]), int(mapped[0])}))
 
 
-def _plan_translated_service(ctx, rule, vip, active_rules):
+def _plan_translated_service(ctx, rule, policy, vip, active_rules, nat_by_key):
     """Build a dedicated service only when the VIP gates the entire original port domain.
 
     A service union alone would widen access. The caller must restrict policy to
@@ -488,14 +491,23 @@ def _plan_translated_service(ctx, rule, vip, active_rules):
             or nat_rules_overlap(ctx, rule, other) != OverlapResult.DISJOINT)
             for other in active_rules):
         return None, "Translated destination port policy matching requires disjoint destination-only NAT rules."
+    for other in active_rules:
+        if other is rule:
+            continue
+        other_vip = nat_by_key.get(identity(other, "nat"))
+        if (other_vip is None or other_vip.section != "firewall vip" or other_vip.reasons
+                or not dict(other_vip.settings).get("mappedip")
+                or dict(other_vip.settings).get("mappedip") == settings.get("mappedip")):
+            return None, "Translated destination port policy matching requires verified unique VIP mapped hosts."
     if any(other.source_order is None for other in active_rules) or len({other.source_order for other in active_rules}) != len(active_rules):
         return None, "Translated destination port policy matching requires known unique NAT order."
     if rule.service in ctx.predefined_ports or any(
             obj.name == rule.service and in_scope(obj, ctx.scope) for obj in ctx.source.service_groups):
         return None, "Translated destination port policy matching has an ambiguous service reference."
     _, service_deps, errors = ctx.resolve(rule, "service", [rule.service], ("service", "service_group"))
-    if errors or len(service_deps) != 1:
-        return None, "Translated destination port policy matching requires a resolved native service."
+    _, policy_deps, policy_errors = ctx.resolve(policy, "service", policy.service, ("service", "service_group"))
+    if errors or policy_errors or len(service_deps) != 1 or service_deps != policy_deps:
+        return None, "Translated destination port policy matching requires the same resolved native service for NAT and security policy."
     protocol, values = ports
     name = "dnat_svc_" + digest((vip.key, protocol, values))[:16]
     if name in ctx.names.values() or name in ctx.predefined_ports:
@@ -511,12 +523,16 @@ def _plan_translated_service(ctx, rule, vip, active_rules):
 
 
 def _may_match_mapped_host(ctx, policy, nat_rule, mapped):
-    if not mapped or zones_overlap(policy.from_zones, nat_rule.from_zones) == OverlapResult.DISJOINT:
+    if zones_overlap(policy.from_zones, nat_rule.from_zones) == OverlapResult.DISJOINT:
         return False
-    if policy.negate_destination != "no":
+    if not mapped or policy.negate_destination != "no":
+        return True
+    try:
+        host = IPv4Network(mapped + "/32")
+    except (TypeError, ValueError):
         return True
     return address_sets_overlap(resolve_address_set(ctx, policy.destination),
-                                (IPv4Network(mapped + "/32"),)) != OverlapResult.DISJOINT
+                                (host,)) != OverlapResult.DISJOINT
 
 
 def link_nat_and_policies(ctx, nat_items, policies):
@@ -586,7 +602,7 @@ def link_nat_and_policies(ctx, nat_items, policies):
                     reasons.append("Multiple VIPs share the mapped host; exclusive post-NAT matching is unverified.")
                 if vip_item and dict(vip_item.settings).get("portforward") == ("enable",) and dict(vip_item.settings).get("extport") != dict(vip_item.settings).get("mappedport"):
                     if not reasons and pol_rule.service == [dnat_rule.service]:
-                        service, error = _plan_translated_service(ctx, dnat_rule, vip_item, active_rules)
+                        service, error = _plan_translated_service(ctx, dnat_rule, pol_rule, vip_item, active_rules, nat_by_key)
                         if error:
                             reasons.append(error)
                         else:

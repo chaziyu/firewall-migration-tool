@@ -553,6 +553,15 @@ def test_multiple_dnat_vips_with_port_forwarding_and_mixed_destination_blocker()
     assert direct["render_disposition"] == "BLOCK"
     assert any("translated VIP host" in reason for reason in direct["blocking_reasons"])
 
+    shared_host = xml.replace("<translated-address>10.20.20.11</translated-address>",
+                              "<translated-address>10.20.20.10</translated-address>")
+    analysis = _analyze(shared_host)
+    _, candidate, _ = run_migration_pipeline(analysis, opts)
+    web_policy = next(row for row in candidate.report["items"]
+                      if row["family"] == "policy" and row["source_name"] == "allow-web-vip")
+    assert web_policy["render_disposition"] == "BLOCK"
+    assert any("Multiple VIPs share the mapped host" in reason for reason in web_policy["blocking_reasons"])
+
 
 def test_explicit_no_nat_precedes_overlapping_snat():
     xml = """\
