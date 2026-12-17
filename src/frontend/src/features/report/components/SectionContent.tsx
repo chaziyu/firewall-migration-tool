@@ -166,7 +166,7 @@ export function SectionContent({
       ) : <>
         {activeObjectSection === 'ssl_vpn_settings' && supportsSecurityAudit && data.vendor === 'fortigate' && (
           <div className="fw-ssl-ipsec-callout" role="note">
-            <span>Planning a migration from SSL-VPN to Dial-up IPSec (IKEv2)?</span>
+            <span>SSL VPN configuration only; live sessions and reachability are not verified.</span>
             <button
               type="button"
               className="secondary-button button-compact"

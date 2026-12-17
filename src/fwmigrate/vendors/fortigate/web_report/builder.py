@@ -107,7 +107,7 @@ def build_web_report(
     )
     policy_sections = build_policy_sections(config, derived, issue_index, defer_details=defer_details)
     network_sections = build_network_sections(config, derived, issue_index)
-    vpn_sections = build_vpn_sections(config, derived, issue_index)
+    vpn_sections = build_vpn_sections(config, derived, issue_index, version=version)
     system_sections = build_system_sections(config, derived, issue_index, defer_details=defer_details)
 
     combined_sections = {

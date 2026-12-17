@@ -258,6 +258,13 @@ export function singletonPropertyGroups(
     applyGroupedScalars(SYSTEM_GLOBAL_GROUPS, 'Logging & Management')
   } else if (subsection === 'system_settings') {
     applyGroupedScalars(SYSTEM_SETTINGS_GROUPS, 'Other System Settings')
+  } else if (subsection === 'ssl_vpn_settings') {
+    applyGroupedScalars([
+      ['Configuration readiness', ['configuration_readiness', 'authentication_rule_count', 'direct_ssl_policy_count', 'configuration_observations']],
+      ['Connection settings', ['reported_listener_port', 'reported_listener_interfaces', 'reported_certificate', 'reported_default_portal', 'status']],
+      ['Security settings', ['ssl_min_proto_ver', 'ssl_max_proto_ver', 'reqclientcert', 'banned_cipher', 'login_attempt_limit', 'login_timeout', 'login_block_time', 'auth_timeout', 'idle_timeout', 'documented_defaults']],
+      ['Client network', ['tunnel_ip_pools', 'resolved_ip_pools', 'resolved_ipv6_pools', 'dns_server1', 'dns_server2', 'direct_ssl_policy_ids']],
+    ], 'Other reported settings')
   } else if (scalarKeys.length) {
     groups.push(
       withBooleanGroupFlag(

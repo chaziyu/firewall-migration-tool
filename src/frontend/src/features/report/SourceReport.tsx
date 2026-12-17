@@ -315,7 +315,7 @@ export function SourceReport({
   const visibleTabs = objectTabs.filter((item) => emptyTabsVisible || tabRawCount(item) !== 0 || item === explicitChoice)
   const visibleObjectTabs = activeSection === 'Objects' ? groupObjectTabs(visibleTabs) : visibleTabs
   const isSingletonGrid =
-    activeSection === 'System & Logs'
+    (activeSection === 'System & Logs' || activeObjectSection === 'ssl_vpn_settings')
     && activeObjectSection !== 'fctems'
     && !activeObjectSection.startsWith('automation_')
     && activeObjectSection !== 'config_warnings'

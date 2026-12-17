@@ -9,6 +9,7 @@ from ..derived import DerivedViews
 from ..model.source import FGConfig
 from ..validation.index import ValidationIssueIndex
 from ..vpn_inspector import build_fortigate_vpn_inspector
+from ..transform.ssl_vpn import build_ssl_vpn_observations
 from .shared import _messages, _review, _source_details, _source_rows
 
 
@@ -16,6 +17,7 @@ def build_vpn_sections(
     config: FGConfig,
     derived: DerivedViews,
     issue_index: ValidationIssueIndex,
+    *, version: str | None = None,
 ) -> dict[str, Any]:
     """Build IPsec, policy-based VPN, SSL-VPN, and VPN inspector sections."""
     vpn_topology = {(item.vdom, item.name): item for item in derived.topology.vpns}
@@ -164,7 +166,8 @@ def build_vpn_sections(
         for bookmark in owner.bookmarks
     ]
 
-    return {
+    settings_analysis, portal_analysis = build_ssl_vpn_observations(config, version)
+    sections = {
         "system_ike": [_source_details(item) for item in config.system_ike],
         "vpn_inspector": build_fortigate_vpn_inspector(config, derived),
         "vpn_tunnels": vpn_tunnels,
@@ -205,3 +208,8 @@ def build_vpn_sections(
             ("name", "vdom", "os_type", "type", "version", "guid", "check_items"),
         ),
     }
+
+    for rows, analysis in ((sections["ssl_vpn_settings"], settings_analysis), (sections["ssl_vpn_portals"], portal_analysis)):
+        for row, observation in zip(rows, analysis, strict=True):
+            row.update(observation)
+    return sections
