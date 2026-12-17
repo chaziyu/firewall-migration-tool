@@ -481,6 +481,8 @@ def link_nat_and_policies(ctx, nat_items, policies):
             nat_item = nat_by_key.get(nat_key)
             if nat_item is not None:
                 deps.append(nat_item.key)
+            else:
+                reasons.append("Potentially applicable source NAT has no planned target item.")
             if nat_rule.destination_translation is not None:
                 dnat_host = dnat_host_by_nat_key.get(nat_key)
                 if dnat_host is not None:
@@ -503,9 +505,10 @@ def link_nat_and_policies(ctx, nat_items, policies):
                     reasons.append("Mapped host must have one verified connected post-NAT zone, separate from ingress.")
                 # Another VIP into the same mapped host could also match match-vip-only.
                 # Do not treat that target predicate as unique without explicit proof.
-                if any(other.key != vip_item.key and other.section == "firewall vip"
-                       and dict(other.settings).get("mappedip") == (mapped_ip,)
-                       for other in nat_items) if vip_item else True:
+                if vip_item is None or any(
+                        other.key != vip_item.key and other.section == "firewall vip"
+                        and dict(other.settings).get("mappedip") == (mapped_ip,)
+                        for other in nat_items):
                     reasons.append("Multiple VIPs share the mapped host; exclusive post-NAT matching is unverified.")
                 if vip_item and dict(vip_item.settings).get("portforward") == ("enable",) and dict(vip_item.settings).get("extport") != dict(vip_item.settings).get("mappedport"):
                     reasons.append("Translated destination port policy matching requires explicit post-NAT service reconciliation.")

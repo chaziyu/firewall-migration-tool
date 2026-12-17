@@ -13,6 +13,8 @@ class SourceAddressProof:
     def __init__(self, source):
         self.objects = {}
         self.cache = {}
+        self.proofs = {}
+        self.remaining_proofs = 256
         for family in ("addresses", "address_groups", "vips", "vip_groups", "wildcard_fqdns"):
             for item in getattr(source, family, ()) or ():
                 if getattr(item, "address_family", "ipv4") != "ipv4":
@@ -89,6 +91,14 @@ class SourceAddressProof:
         left, right = self._policy_source(first), self._policy_source(second)
         if not left or not right or (first.vdom or "root") != (second.vdom or "root"):
             return False
+        key = (tuple(sorted(set(left))), tuple(sorted(set(right))))
+        if key in self.proofs:
+            return self.proofs[key]
+        # Bound total work in addition to the per-comparison limit. Exhaustion
+        # leaves the existing manual-review restriction in place.
+        if not self.remaining_proofs:
+            return False
+        self.remaining_proofs -= 1
         # Exchanging two different labels preserves first-match behavior iff
         # the two represented unions do not intersect.
         a = tuple(((interval,), "first") for interval in left)
@@ -96,4 +106,5 @@ class SourceAddressProof:
         proof = compare_ordered(((0, (1 << 32) - 1),), a + b, b + a,
                                 left_default="outside", right_default="outside", complete=True,
                                 max_regions=1024, max_operations=20000)
-        return proof.status == "equivalent"
+        self.proofs[key] = proof.status == "equivalent"
+        return self.proofs[key]

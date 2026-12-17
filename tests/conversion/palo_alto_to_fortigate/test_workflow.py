@@ -455,6 +455,7 @@ def test_multiple_dnat_vips_with_port_forwarding_and_mixed_destination_blocker()
         <address>
           <entry name="pub_web"><ip-netmask>198.51.100.10/32</ip-netmask></entry>
           <entry name="pub_api"><ip-netmask>198.51.100.11/32</ip-netmask></entry>
+          <entry name="pub_api_alias"><ip-netmask>198.51.100.11/32</ip-netmask></entry>
         </address>
         <service>
           <entry name="svc_8443"><protocol><tcp><port>8443</port></tcp></protocol></entry>
@@ -490,7 +491,7 @@ def test_multiple_dnat_vips_with_port_forwarding_and_mixed_destination_blocker()
             </entry>
             <entry name="allow-api-vip">
               <from><member>untrust</member></from><to><member>dmz</member></to>
-              <source><member>any</member></source><destination><member>pub_api</member></destination>
+              <source><member>any</member></source><destination><member>pub_api_alias</member></destination>
               <source-user><member>any</member></source-user><application><member>any</member></application>
               <service><member>any</member></service><category><member>any</member></category>
               <action>allow</action><rule-type>universal</rule-type>
@@ -529,8 +530,9 @@ def test_multiple_dnat_vips_with_port_forwarding_and_mixed_destination_blocker()
     assert web_vip["mappedport"] == ("443",)
 
     assert by_name[("nat", "dnat-api")]["render_disposition"] == "CREATE"
-    assert by_name[("policy", "allow-web-vip")]["render_disposition"] == "CREATE"
-    assert dict(by_name[("policy", "allow-web-vip")]["settings"])["match-vip-only"] == ("enable",)
+    assert by_name[("policy", "allow-web-vip")]["render_disposition"] == "BLOCK"
+    assert any("Translated destination port policy matching" in message
+               for message in by_name[("policy", "allow-web-vip")]["blocking_reasons"])
     assert by_name[("policy", "allow-api-vip")]["render_disposition"] == "CREATE"
     assert dict(by_name[("policy", "allow-api-vip")]["settings"])["match-vip-only"] == ("enable",)
     assert by_name[("policy", "allow-mixed-any")]["render_disposition"] == "BLOCK"
