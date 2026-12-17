@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-import re
 from typing import Any
 
 from ..models import CPFGPlanItem
@@ -163,7 +162,6 @@ def plan_services(
 
         for m in members:
             m_uid, m_name = ref_uid_name(m)
-            uid_key = m_uid or m_name
             dep_item = resolve_index(result, m_uid, m_name)
             if dep_item is None and not m_uid and m_name and m_name.casefold() not in result.ambiguous_names and m_name.casefold() not in by_name_raw and m_name.casefold() in _PREDEFINED_SERVICES:
                 dep_item = ensure_predefined_service(

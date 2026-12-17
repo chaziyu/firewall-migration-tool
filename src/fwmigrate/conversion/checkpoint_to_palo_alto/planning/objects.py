@@ -10,7 +10,7 @@ from typing import Any
 from ..models import CPPANPlanItem
 from .naming import DeterministicNamingRegistry, item_key
 from .source_scope import ScopedCheckPointConfig
-from ...checkpoint_static_match import ambiguous_names, resolve_index, normalize_ports
+from ...checkpoint_static_match import ambiguous_names, resolve_index
 
 
 def ref_uid_name(ref: Any) -> tuple[str | None, str | None]:
@@ -219,7 +219,6 @@ def plan_objects(
 
         for m in members:
             m_uid, m_name = ref_uid_name(m)
-            uid_key = m_uid or m_name
             dep_item = resolve_index(result, m_uid, m_name)
             if dep_item is None:
                 nested_raw = by_uid_raw.get(m_uid) if m_uid else (

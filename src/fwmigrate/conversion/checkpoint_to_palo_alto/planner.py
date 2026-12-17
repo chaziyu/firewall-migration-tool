@@ -55,7 +55,7 @@ class CheckPointToPaloAltoPlanner:
         # Keep omitted source families visible; traffic prerequisites are explicit.
         # PAN-OS permits intrazone traffic by default. Explicitly preserve
         # verified source Drop cleanup; bind it to all active security rules.
-        if policies and not scoped.traffic_blockers:
+        if not scoped.traffic_blockers:
             cleanup_key = item_key(scoped.scope_label, "policy", "verified-drop-cleanup")
             cleanup = CPPANPlanItem(cleanup_key, "policy", "security-rule", scoped.scope_label,
                 "Verified implicit Drop cleanup", "intrazone-default", parsed.target_vsys,

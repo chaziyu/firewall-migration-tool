@@ -178,6 +178,26 @@ def resolve_source_scope(
     def _keep(items: Any) -> tuple[Any, ...]:
         return tuple(item for item in (items or ()) if _in_domain(item))
 
+    # Duplicate UID or duplicate unnamed identities cannot be allocated safely.
+    # Reject the scope explicitly rather than crashing on duplicate plan keys.
+    collections = ("hosts", "networks", "address_ranges", "dns_domains", "wildcard_addresses",
+                   "dynamic_addresses", "updatable_objects", "groups", "groups_with_exclusion",
+                   "services", "service_groups", "access_rules", "nat_rules")
+    seen_uids = set()
+    for family in collections:
+        unnamed = set()
+        for obj in _keep(getattr(config, family, ())):
+            uid = getattr(obj, "uid", None)
+            name = getattr(obj, "name", None)
+            if uid and uid in seen_uids or not uid and name in unnamed:
+                return None, CPFGFinding("SOURCE_OBJECT_IDENTITY_AMBIGUOUS", "error",
+                    "Duplicate source identity requires unambiguous collection evidence.",
+                    source_path=family, blocking=True)
+            if uid:
+                seen_uids.add(uid)
+            else:
+                unnamed.add(name)
+
     allow_unscoped_package = selected_pkg is None or len(pkg_names) == 1
     allow_unscoped_layer = selected_layer is None or len(layer_names) == 1
     access_rules = tuple(
