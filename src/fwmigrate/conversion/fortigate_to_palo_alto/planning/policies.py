@@ -96,14 +96,18 @@ def _vip_policy_fragments(source, policy, destinations, derived, proof):
     addresses, policy SNAT, or negation can be decomposed in this way.
     """
     vdom = policy.vdom or "root"
-    if (policy.policy_id is None or policy.action != "accept" or policy.nat != "disable"
-            or policy.status != "enable" or policy.schedule != "always"
+    nat = policy.nat if policy.nat is not None else effective_value(derived, policy.vdom, "policy", policy.policy_id, "nat")
+    state = policy.status if policy.status is not None else effective_value(derived, policy.vdom, "policy", policy.policy_id, "status")
+    if (policy.policy_id is None or policy.action != "accept" or nat != "disable"
+            or state != "enable" or policy.schedule != "always"
             or policy.dstaddr_negate not in {None, "disable"}
             or policy.srcaddr_negate not in {None, "disable"}
             or policy.service_negate not in {None, "disable"}
             or not 2 <= len(destinations) <= 32):
         return None
     scoped_vips = [vip for vip in source.vips if (vip.vdom or "root") == vdom]
+    if len(scoped_vips) > 512:
+        return None
     by_name, owned = {}, set()
     for vip in scoped_vips:
         public, mapped, warnings = vip_translation(vip, derived)
@@ -202,6 +206,10 @@ def plan_policies(source: Any, options: Any, derived: Any = None, *, explicit_al
                 ))
             else:
                 fragments = _vip_policy_fragments(source, policy, destinations, derived, split_proof)
+                # An explicit source service with a synthesized VIP service name
+                # must not capture the generated reference.
+                if fragments and any(service in service_names for _, service in fragments if service):
+                    fragments = None
                 if fragments is None:
                     warnings.append("policy mixes port-forwarded VIPs or their services under ALL; destination partition is unverified")
         from_zones = _zones(policy.srcintf or (), policy.vdom, options, warnings, zone_names)

@@ -8,7 +8,7 @@ from dataclasses import asdict, dataclass
 from pathlib import Path
 
 from . import cli_paths
-from ..plan_dependencies import target_identity
+from ..plan_dependencies import target_identity, policy_fragment_groups, policy_order_predecessors
 from fwmigrate.conversion.fortigate_to_palo_alto.models import PANMigrationPlan, PANMigrationStatus
 from fwmigrate.conversion.fortigate_to_palo_alto.target.plan_validation import PANRenderDisposition, item_key
 from fwmigrate.conversion.fortigate_to_palo_alto.validation import MigrationValidationResult, validate_plan
@@ -39,8 +39,33 @@ class PANSetRenderer:
             raise ValueError("validation result does not match this migration plan")
         validation = actual_validation
         allowed = validation.renderable_item_keys
-        dispositions = dispositions or {}
-        render_blockers = render_blockers or {}
+        dispositions = dict(dispositions or {})
+        render_blockers = {key: list(values) for key, values in (render_blockers or {}).items()}
+        # Low-level callers can supply dispositions independently of the
+        # approval pipeline. Never emit half of a partition in that case.
+        groups = policy_fragment_groups(plan)
+        predecessors = policy_order_predecessors(plan)
+        if groups:
+            changed = True
+            while changed:
+                changed = False
+                for group in groups:
+                    if any(dispositions.get(item_key(row)) == PANRenderDisposition.BLOCK or _key(row) not in allowed for row in group):
+                        for row in group:
+                            key = item_key(row)
+                            if dispositions.get(key) != PANRenderDisposition.BLOCK:
+                                dispositions[key] = PANRenderDisposition.BLOCK
+                                render_blockers.setdefault(key, []).append("POLICY_FRAGMENT_GROUP_BLOCKED")
+                                changed = True
+                # A later overlapping rule must not survive a removed predecessor.
+                for row in plan.security_rules:
+                    key = item_key(row)
+                    if dispositions.get(key) != PANRenderDisposition.BLOCK and any(
+                            dispositions.get(item_key(parent)) == PANRenderDisposition.BLOCK
+                            for parent in predecessors.get(key, ())):
+                        dispositions[key] = PANRenderDisposition.BLOCK
+                        render_blockers.setdefault(key, []).append("POLICY_PREDECESSOR_BLOCKED")
+                        changed = True
         decision_keys = decision_keys or {}
         disposition = lambda item: dispositions.get(item_key(item), PANRenderDisposition.CREATE
             if item.status is PANMigrationStatus.SUPPORTED else PANRenderDisposition.BLOCK)

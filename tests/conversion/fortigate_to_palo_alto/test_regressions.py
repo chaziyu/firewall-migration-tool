@@ -743,6 +743,38 @@ end
     assert len(mixed) == 1 and mixed[0].status is PANMigrationStatus.PARTIAL
     assert any("partition is unverified" in warning for warning in mixed[0].warnings)
 
+    # Each external host keeps its own port; no address/service cross product.
+    second_vip = """
+    edit "VIP_API"
+        set extip 198.51.100.11
+        set mappedip 10.0.0.11
+        set extintf "port2"
+        set portforward enable
+        set protocol tcp
+        set extport 9443
+        set mappedport 443
+    next
+"""
+    two_vip_conf = conf.replace('end\nconfig firewall policy', second_vip + 'end\nconfig firewall policy')
+    two_vip_conf = two_vip_conf.replace('set dstaddr "VIP_WEB" "OTHER_HOST"', 'set dstaddr "VIP_WEB" "VIP_API"')
+    src, drv = _analyze_fgt(two_vip_conf)
+    two_vip_plan = FortiGateToPaloAltoPlanner().plan(src, drv, opts, include_interface_zones=True)
+    fragments = [row for row in two_vip_plan.security_rules if row.source_name == "VIP_MIXED"]
+    assert [(row.destinations, row.services) for row in fragments] == [
+        (("VIP_WEB",), ("FG-VIP-VIP_WEB-tcp-8443",)),
+        (("VIP_API",), ("FG-VIP-VIP_API-tcp-9443",)),
+    ]
+    from fwmigrate.conversion.fortigate_to_palo_alto.plan_dependencies import expand_plan_dependents
+    index = build_plan_dependency_index(two_vip_plan, SimpleNamespace(decisions=()))
+    assert item_key(fragments[1]) in expand_plan_dependents(index, [item_key(fragments[0])])
+
+    # The low-level renderer must also reject a partially blocked group.
+    from fwmigrate.conversion.fortigate_to_palo_alto.rendering.renderer import PANSetRenderer
+    from fwmigrate.conversion.fortigate_to_palo_alto.target.plan_validation import PANRenderDisposition
+    rendered = PANSetRenderer().render(two_vip_plan, dispositions={item_key(fragments[0]): PANRenderDisposition.BLOCK})
+    assert all(row["render_disposition"] == "BLOCK" for row in rendered.report["items"]
+               if row["source_object_type"] == "security_rule" and row["source_name"] == "VIP_MIXED")
+
 
 # ---------------------------------------------------------------------------
 # 8c. FortiGate action deny -> PAN-OS action drop (Option A)
