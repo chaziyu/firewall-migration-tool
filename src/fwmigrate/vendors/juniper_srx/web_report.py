@@ -11,6 +11,7 @@ from typing import Any
 from .extraction import is_sensitive_key, sanitize_tokens
 from .validation import JuniperValidationIssueIndex
 from .engineer_report import build_engineer_sections
+from .transform.host_inbound import HostInboundIndex
 from .vpn_inspector import build_juniper_vpn_inspector
 from .transform.effective_state import EffectivePathStateIndex
 
@@ -170,16 +171,52 @@ def _address_group_row(
     }
 
 
+def _inheritance_rows(view: dict[str, Any]) -> list[dict[str, Any]]:
+    rows = [{"record_type": "statement", "scope": item.get("context"), **item}
+            for item in view.get("effective_statements", ())]
+    for item in view.get("candidates", ()):
+        provenance = item.get("provenance") or {}
+        source_context = provenance.get("source_context") or {}
+        kind = source_context.get("context_type") or "root"
+        name = source_context.get("name")
+        scope = f"{kind} {name}" if kind != "root" and name else kind
+        rows.append({"record_type": "candidate", "scope": scope,
+                     "origin": provenance.get("provenance_kind"),
+                     "source_group": provenance.get("source_group_name"),
+                     "target_path": item.get("target_path") or provenance.get("target_path"),
+                     "source_path": provenance.get("source_path"),
+                     "status": item.get("status"), "value": item.get("value"),
+                     "source_order": item.get("source_order"),
+                     "effective": item.get("effective")})
+    rows.extend({"record_type": "issue", "scope": item.get("context"), **item}
+                for item in view.get("issues", ()))
+    rows.extend({"record_type": "activation", "scope": item.get("context"),
+                 "target_path": item.get("path"), "status": "INACTIVE"}
+                for item in view.get("inactive_hierarchies", ()))
+    return _project(rows)
+
+
+def _inheritance_count(view: dict[str, Any]) -> int:
+    return sum(len(view.get(key, ())) for key in
+               ("effective_statements", "candidates", "issues", "inactive_hierarchies"))
+
+
+def _effective_inventory_rows(result: Any) -> list[dict[str, Any]]:
+    return _project([{"scope": item.get("context"), **item}
+                     for item in result.derived.effective_objects])
+
+
 def _deferred_rows(result: Any, section: str) -> list[dict[str, Any]]:
     config = result.config
     if section == "source_inventory":
         return _project(result.inventory_items)
     if section == "effective_objects":
-        return _project(result.derived.effective_objects)
+        return _effective_inventory_rows(result)
     if section == "inheritance":
-        return _project(result.derived.inheritance)
+        return _inheritance_rows({"effective_statements": result.derived.inheritance.get("effective_commands", ()),
+                                  "candidates": result.derived.inheritance.get("candidates", ())})
     if section == "group_inheritance":
-        return _project(result.derived.inheritance_view)
+        return _inheritance_rows(result.derived.inheritance_view)
     if section == "detailed_provenance":
         return _detailed_provenance_rows(config)
     state_index = EffectivePathStateIndex(result.derived.inheritance_view)
@@ -222,6 +259,7 @@ def build_juniper_preview(result: Any, *, defer_details: bool = False,
     idp_policies, idp_rules, utm_policies, utm_profiles = [], [], [], []
     state_index = EffectivePathStateIndex(result.derived.inheritance_view)
     extra_sections = build_engineer_sections(config, _project)
+    host_inbound = HostInboundIndex(result.derived.effective_objects, result.derived.inheritance_view)
     for context in config.iter_contexts():
         scope = context.name if context.context_type == "root" else f"{context.context_type} {context.name}"
         zones_by_interface: dict[str, list[Any]] = {}
@@ -245,8 +283,9 @@ def build_juniper_preview(result: Any, *, defer_details: bool = False,
                                    "mtu": unit.mtu if unit else interface.mtu,
                                    "encapsulation": unit.encapsulation if unit else interface.encapsulation,
                                    "routing_instances": instances_by_interface.get(name, []),
-                                   "zone_host_inbound_services": {z.name: z.host_inbound_system_services for z in zones},
-                                   "interface_host_inbound": _project({z.name: z.interface_host_inbound.get(name, {}) for z in zones}),
+                                   **host_inbound.for_interface(scope, name),
+                                   "zone_host_inbound_services": [{"zone": z.name, "services": z.host_inbound_system_services} for z in zones],
+                                   "interface_host_inbound": _project([{"zone": z.name, "settings": z.interface_host_inbound.get(name, {})} for z in zones]),
                                    "filters": _project(unit.filters) if unit else [],
                                    "vrrp": _project(unit.vrrp) if unit else [],
                                    "redundancy_group": interface.redundancy_group,
@@ -463,18 +502,21 @@ def build_juniper_preview(result: Any, *, defer_details: bool = False,
         "sections": sections,
     }
     if defer_details:
-        sections.update({"effective_objects": [], "inheritance": [], "group_inheritance": [], "detailed_provenance": []})
+        sections.update({"source_inventory": [], "effective_objects": [], "inheritance": [], "group_inheritance": [], "detailed_provenance": []})
         report["deferred_sections"] = {
             "addresses": address_count,
             "address_groups": address_group_count,
             "policies": policy_count,
             "source_inventory": len(result.inventory_items),
             "effective_objects": len(result.derived.effective_objects),
-            "inheritance": len(result.derived.inheritance),
-            "group_inheritance": len(result.derived.inheritance_view),
+            "inheritance": sum(len(result.derived.inheritance.get(key, ())) for key in ("effective_commands", "candidates")),
+            "group_inheritance": _inheritance_count(result.derived.inheritance_view),
             "detailed_provenance": _candidate_count(config),
         }
         report.pop("inventory", None)
+    else:
+        for key in ("effective_objects", "inheritance", "group_inheritance", "detailed_provenance"):
+            sections[key] = _deferred_rows(result, key)
     return report
 
 

@@ -61,7 +61,7 @@ export function useReportFilters({
   }, [sections, activeSection])
 
   const subsectionRows = unifiedInterfaces ? unifiedRows : subsectionRowsRaw
-  const subtypeTabs = useMemo(() => subtypeFilterTabs(activeObjectSection, subsectionRows), [activeObjectSection, subsectionRows])
+  const subtypeTabs = useMemo(() => subtypeFilterTabs(activeObjectSection, subsectionRows, data.vendor), [activeObjectSection, subsectionRows, data.vendor])
   const activeSubtype = subtypeTabs.some((item) => item.id === subtypeChoices[activeObjectSection]) ? subtypeChoices[activeObjectSection] : 'all'
   const isAddressSection = activeObjectSection === 'addresses' || activeObjectSection === 'addresses_ipv6'
   const addressFilterKey = `${sourceIdentity}:${activeObjectSection}`
@@ -142,8 +142,8 @@ export function useReportFilters({
         && row.name === pendingUserGroupTarget.name && row.vdom === pendingUserGroupTarget.vdom) return true
       if (effectiveScope && String(row.scope ?? row.vdom ?? '') !== effectiveScope) return false
       if (!unifiedInterfaces && activeObjectSection && row['Source section'] !== activeObjectSection) return false
-      if (isAddressSection && activeAddressKinds.length && !activeAddressKinds.includes(rowSubtypeId(activeObjectSection, row))) return false
-      if (!isAddressSection && !unifiedInterfaces && activeSubtype !== 'all' && rowSubtypeId(activeObjectSection, row) !== activeSubtype) return false
+      if (isAddressSection && activeAddressKinds.length && !activeAddressKinds.includes(rowSubtypeId(activeObjectSection, row, data.vendor))) return false
+      if (!isAddressSection && !unifiedInterfaces && activeSubtype !== 'all' && rowSubtypeId(activeObjectSection, row, data.vendor) !== activeSubtype) return false
       return unifiedInterfaces || matchesSearch(row)
     })
     const sortKeys = new Map<Finding, { value: string; number: number; ip: ReturnType<typeof numericAddressKey> | null }>()
@@ -172,7 +172,7 @@ export function useReportFilters({
         : SORT_COLLATOR.compare(a.value, b.value) * direction
     }
     if (unifiedInterfaces) {
-      const matchingRows = rows.filter((row) => (activeSubtype === 'all' || rowSubtypeId(activeObjectSection, row) === activeSubtype) && matchesSearch(row))
+      const matchingRows = rows.filter((row) => (activeSubtype === 'all' || rowSubtypeId(activeObjectSection, row, data.vendor) === activeSubtype) && matchesSearch(row))
       rows = interfaceTopologyViewRows(rows, matchingRows, {
         searching: Boolean(query),
         collapsedIds: collapsedTopologyIds,
@@ -183,7 +183,7 @@ export function useReportFilters({
       rows.sort(compareRows)
     }
     return rows
-  }, [subsectionRows, effectiveScope, activeObjectSection, activeSection, activeSubtype, activeAddressKinds, isAddressSection, deferredSearch, searchCol, sortCol, sortAsc, columns, unifiedInterfaces, pendingUserGroupTarget, collapsedTopologyIds])
+  }, [subsectionRows, effectiveScope, activeObjectSection, activeSection, data.vendor, activeSubtype, activeAddressKinds, isAddressSection, deferredSearch, searchCol, sortCol, sortAsc, columns, unifiedInterfaces, pendingUserGroupTarget, collapsedTopologyIds])
 
   function toggleTopology(id: string) {
     setCollapsedTopologyState((state) => {

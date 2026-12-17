@@ -70,3 +70,42 @@ def test_juniper_engineer_preview_keeps_native_scope_and_deferred_policy_parity(
     assert "associated_interface" not in sections["addresses"][0]
     assert "applications" in sections["policies"][0]
     assert "log_session_close" in sections["policies"][0]
+
+
+def test_juniper_topology_and_inheritance_preview_contract():
+    reporter = JuniperSRXSourceReporter()
+    source = """set interfaces ge-0/0/1 unit 0 family inet address 192.0.2.1/24
+set security zones security-zone trust interfaces ge-0/0/1.0
+set security zones security-zone trust host-inbound-traffic system-services ssh
+set security zones security-zone trust interfaces ge-0/0/1.0 host-inbound-traffic system-services ping
+"""
+    analysis = reporter.analyze_source(source)
+    preview = reporter.build_preview(analysis, defer_details=True)
+    topology = preview["sections"]["interface_topology"]
+    parent = next(row for row in topology if row["name"] == "ge-0/0/1")
+    child = next(row for row in topology if row["name"] == "ge-0/0/1.0")
+    assert child["scope"] == parent["scope"] == "root"
+    assert child["topology_parent_id"] == parent["topology_id"]
+    assert parent["topology_child_count"] == 1
+    interface = next(row for row in preview["sections"]["interfaces"] if row["name"] == child["name"])
+    assert interface["management_access"] == ["ping"]
+    for section in ("group_inheritance", "inheritance", "effective_objects"):
+        rows = reporter.build_preview(analysis, detail_section=section)["rows"]
+        assert isinstance(rows, list)
+        assert len(rows) == preview["deferred_sections"][section]
+
+
+def test_host_inbound_symbolic_exclusions_and_scope():
+    from fwmigrate.vendors.juniper_srx.transform.host_inbound import HostInboundIndex
+
+    objects = [
+        {"context": "root", "object_type": "interface", "name": "ge-0/0/1",
+         "attributes": {"units": {"0": {}}}},
+        {"context": "root", "object_type": "security-zone", "name": "trust",
+         "attributes": {"interfaces": ["ge-0/0/1.0"],
+                        "host_inbound_system_services": ["all"],
+                        "host_inbound_system_services_exclusions": ["ssh"]}},
+    ]
+    index = HostInboundIndex(objects, {})
+    assert index.for_interface("root", "ge-0/0/1.0")["management_access"] == ["all except ssh"]
+    assert index.for_interface("logical-system other", "ge-0/0/1.0")["management_access"] is None

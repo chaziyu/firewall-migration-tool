@@ -1,5 +1,8 @@
 // Junos presentation only; retain common report section IDs.
 export const JUNIPER_COLUMNS: Record<string, string[]> = {
+  "group_inheritance": ["record_type", "target_path", "status", "origin", "source_group", "scope"],
+  "inheritance": ["record_type", "target_path", "status", "origin", "source_group", "scope"],
+  "effective_objects": ["name", "object_type", "owner", "source_presence", "scope"],
   "policies": [
     "rule_order",
     "name",
@@ -36,8 +39,7 @@ export const JUNIPER_COLUMNS: Record<string, string[]> = {
     "ip",
     "zone",
     "vlanid",
-    "zone_host_inbound_services",
-    "interface_host_inbound",
+    "management_access",
     "routing_instances",
     "effective_state",
     "scope"
@@ -48,8 +50,7 @@ export const JUNIPER_COLUMNS: Record<string, string[]> = {
     "ip",
     "zone",
     "vlanid",
-    "zone_host_inbound_services",
-    "interface_host_inbound",
+    "management_access",
     "routing_instances",
     "effective_state",
     "scope"
@@ -382,6 +383,10 @@ export const JUNIPER_SECTION_GROUPS: Record<string, string[]> = {
 }
 
 export const JUNIPER_SECTION_LABELS: Record<string, string> = {
+  "group_inheritance": "Configuration Inheritance",
+  "inheritance": "Effective Statements",
+  "effective_objects": "Effective Objects",
+  "detailed_provenance": "Detailed Provenance",
   "addresses": "Addresses",
   "address_groups": "Address Sets",
   "services": "Applications",

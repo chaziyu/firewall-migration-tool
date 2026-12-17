@@ -51,6 +51,7 @@ export function reportCounts(data: { summary?: ReportRow; sections?: ReportRow }
 export function fieldLabel(key: string) {
   if (identityFieldLabels[key]) return identityFieldLabels[key]
   const labels: Record<string, string> = {
+    host_inbound_origin: 'Host-inbound source', management_access: 'Configured host-inbound services',
     physical_switches: 'Physical Switches', virtual_switches: 'Virtual Switches', system_ike: 'IKE Settings',
     webfilter_search_engines: 'Web Filter Search Engines', icap_profiles: 'ICAP Profiles', virtual_patch_profiles: 'Virtual Patch Profiles',
     fctems: 'FortiClient EMS', ssh_settings: 'SSH Settings', ssh_local_cas: 'SSH Local CAs', ssh_local_keys: 'SSH Local Keys',
@@ -262,7 +263,7 @@ export function rowColumns(rows: ReportRow[], subsection = '', vendor = '') {
         || (subsection === 'interface_topology' && key === 'display_name')
         || (subsection === 'interface_topology' && ['topology_id', 'topology_parent_id', 'topology_child_count', 'topology_depth'].includes(key))
         || key === 'hierarchy_parent_index'
-        || (vendor === 'palo_alto' && key === 'policy_id')
+        || ((vendor === 'palo_alto' || vendor === 'juniper_srx') && key === 'policy_id')
         || (subsection !== 'source_inventory' && (key === 'cli_vdom' || key === 'cli_scope'))
         || sensitiveKey(key, row[key])
       ) continue
@@ -399,7 +400,7 @@ export function detailGroups(row: ReportRow, subsection = '', vendor = '') {
   const empty: Array<[string, unknown]> = []
   const groups = definitions.map(([title, keys]) => ({
     title, fields: keys.flatMap((key): Array<[string, unknown]> => {
-      if ((row.identity_reference_coverage && (key === 'object_id' || key.startsWith('identity_'))) || key === 'summary_fields' || key === 'profile_dependencies' || key === 'referencing_policies' || key === 'referencing_profile_groups' || used.has(key) || !Object.hasOwn(row, key) || sensitiveKey(key, row[key]) || (subsection === 'interface_topology' && ['topology_id', 'topology_parent_id', 'topology_child_count', 'topology_depth', 'hierarchy_parent_index'].includes(key)) || (vendor === 'palo_alto' && key === 'policy_id')) return []
+      if ((row.identity_reference_coverage && (key === 'object_id' || key.startsWith('identity_'))) || key === 'summary_fields' || key === 'profile_dependencies' || key === 'referencing_policies' || key === 'referencing_profile_groups' || used.has(key) || !Object.hasOwn(row, key) || sensitiveKey(key, row[key]) || (subsection === 'interface_topology' && ['topology_id', 'topology_parent_id', 'topology_child_count', 'topology_depth', 'hierarchy_parent_index'].includes(key)) || ((vendor === 'palo_alto' || vendor === 'juniper_srx') && key === 'policy_id')) return []
       used.add(key)
       const value = safeValue(row[key], key)
       if (value == null || value === '' || (typeof value === 'object' && Object.keys(value).length === 0)) { empty.push([key, value]); return [] }

@@ -145,7 +145,13 @@ function serviceSubtype(row: ReportRow): string {
   return 'other'
 }
 
-export function rowSubtypeId(subsectionKey: string, row: ReportRow): string {
+export function rowSubtypeId(subsectionKey: string, row: ReportRow, vendor?: string): string {
+  if (vendor === 'juniper_srx') {
+    if (subsectionKey === 'nat') return String(row.translation_type ?? 'unknown')
+    if (subsectionKey === 'policies') return String(row.policy_scope ?? 'unknown')
+    if (subsectionKey === 'group_inheritance' || subsectionKey === 'inheritance') return String(row.record_type ?? 'unknown')
+    if (subsectionKey === 'effective_objects') return String(row.source_presence ?? 'unknown')
+  }
   if (isCoverageSection(subsectionKey)) return coverageStatusId(row)
   if (subsectionKey === 'certificates') {
     const status = String(row.certificate_status ?? '')
@@ -157,8 +163,27 @@ export function rowSubtypeId(subsectionKey: string, row: ReportRow): string {
   return 'all'
 }
 
-export function subtypeFilterTabs(subsectionKey: string, rows: ReportRow[]): SubtypeFilter[] {
+export function subtypeFilterTabs(subsectionKey: string, rows: ReportRow[], vendor?: string): SubtypeFilter[] {
   if (!rows.length) return []
+  if (vendor === 'juniper_srx') {
+    const juniperLabels: Record<string, Record<string, string>> = {
+      nat: { source: 'Source NAT', destination: 'Destination NAT', static: 'Static NAT' },
+      policies: { zone: 'Zone policies', global: 'Global policies' },
+      group_inheritance: { statement: 'Statements', candidate: 'Candidates', activation: 'Inactive hierarchies', issue: 'Resolution issues' },
+      inheritance: { statement: 'Statements', candidate: 'Candidates' },
+      effective_objects: { EXPLICIT: 'Explicit origin', INHERITED_ONLY: 'Inherited only' },
+    }
+    const labels = juniperLabels[subsectionKey]
+    if (labels) {
+      const counts = new Map<string, number>()
+      for (const row of rows) {
+        const id = rowSubtypeId(subsectionKey, row, vendor)
+        counts.set(id, (counts.get(id) ?? 0) + 1)
+      }
+      const ids = [...new Set([...Object.keys(labels), ...counts.keys()])].filter(id => counts.has(id))
+      return [{ id: 'all', label: 'All', count: rows.length }, ...ids.map(id => ({ id, label: labels[id] ?? id, count: counts.get(id) ?? 0 }))]
+    }
+  }
   if (isCoverageSection(subsectionKey)) {
     const counts = new Map<string, number>()
     for (const row of rows) {

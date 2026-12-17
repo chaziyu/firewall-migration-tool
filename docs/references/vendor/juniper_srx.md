@@ -2423,3 +2423,19 @@ correctness
 -> traceability
 -> maintainability
 ```
+
+
+### Engineer-facing preview semantics
+
+The Juniper report keeps scoped source objects and cached effective-object
+inventory separate. Interface topology identifiers include the logical-system
+or tenant scope. The configured host-inbound service column uses resolved
+zone data and interface overrides; symbolic `all` and exclusions are retained.
+This is not proof of service availability or reachability. Ambiguous zone
+membership, unresolved groups and unsupported wildcard membership remain
+unverified. See the official Juniper
+[management access guide](https://supportportal.juniper.net/s/article/SRX-Getting-Started-Configure-Management-Access)
+and [zone system-services reference](https://www.juniper.net/documentation/us/en/software/junos/cli-reference/topics/ref/statement/security-edit-system-service-zone-host-inbound-traffic.html).
+NAT and policy type tabs filter existing rows without changing rule order.
+The inheritance detail endpoint presents statements, candidates, activation
+hierarchies and issues as separate records and counts actual rows.
