@@ -96,6 +96,8 @@ def register_chat_routes(app) -> None:
         from fwmigrate.web_support import chat_credentials
 
         payload = request.get_json(silent=True)
+        if payload is None and request.method == "DELETE":
+            payload = {}
         if not isinstance(payload, dict):
             return jsonify({"ok": False, "error": "Request body must be a JSON object."}), 400
         sess, created, local, remember, ctc = context()
@@ -104,7 +106,8 @@ def register_chat_routes(app) -> None:
         try:
             hydrate(sess, remember, ctc)
             provider = payload.get("provider", "gemini" if request.path.endswith("/key") else sess.provider)
-            if provider not in ("gemini", "ctc") or (provider == "ctc" and not ctc and not (request.method == "DELETE" or payload.get("api_key") == "" or payload.get("clear") is True)):
+            clearing = request.method == "DELETE" or payload.get("api_key") == "" or payload.get("clear") is True
+            if provider not in ("gemini", "ctc") or (provider == "ctc" and not ctc and not clearing):
                 return respond(sess, created, {"ok": False, "error": "AI provider is unavailable in this deployment."}, 403)
             raw = payload.get("api_key")
             if raw is not None and (not isinstance(raw, str) or len(raw) > 4096 or any(c in raw for c in "\r\n")):
@@ -112,7 +115,7 @@ def register_chat_routes(app) -> None:
             persist = payload.get("remember") is True
             if persist and not remember:
                 return respond(sess, created, {"ok": False, "error": "Persistent credentials are desktop-only."}, 403)
-            clear = request.method == "DELETE" or payload.get("clear") is True or raw == ""
+            clear = clearing
             attr = provider + "_api_key"
             old = getattr(sess, attr)
             identity = (ctc.identity if ctc else "") if provider == "ctc" else "gemini"

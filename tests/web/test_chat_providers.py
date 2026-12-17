@@ -80,11 +80,11 @@ def test_local_web_ctc_isolation_and_no_fallback(provisioned, monkeypatch):
     payload = {"provider": "ctc", "question": "What is configured?", "vendor": "fortigate",
                "filename": "synthetic.conf", "source_text": "password raw-only-test",
                "preview": {"source_digest": "a", "sections": {"policies": [
-                   {"policy_id": 1, "password": "hidden-test", "nested": {"api_key": "nested-test"}}
+                   {"policy_id": 1, "password": "hidden-test", "nested": {"api_key": "nested-test", "raw_extra": {"raw_text": "untyped-test"}}}
                ]}}}
     assert first.post("/api/chat", base_url=LOCAL, json=payload).get_json()["ok"]
     prompt = calls[-1]["messages"][0]["content"]
-    assert all(value not in prompt for value in ("hidden-test", "nested-test", "raw-only-test"))
+    assert all(value not in prompt for value in ("hidden-test", "nested-test", "raw-only-test", "untyped-test"))
     payload["preview"]["source_digest"] = "b"
     assert first.post("/api/chat", base_url=LOCAL, json=payload).get_json()["ok"]
     assert len(calls[-1]["messages"]) == 2
@@ -126,8 +126,8 @@ def test_desktop_remembered_credentials_restore_and_clear(provisioned, monkeypat
     browser = app.test_client().get("/api/chat", base_url=LOCAL).get_json()
     assert browser["can_remember"] is False
     assert browser["providers"]["ctc"]["configured"] is False
-    client.post("/api/chat/settings", base_url=LOCAL, environ_overrides=desktop,
-                json={"provider": "ctc", "api_key": ""})
+    assert client.delete("/api/chat/settings", base_url=LOCAL, environ_overrides=desktop,
+                         json={"provider": "ctc"}).status_code == 200
     assert "ctc" not in saved
 
 

@@ -74,9 +74,8 @@ export function ConfigChatWidget({
   const [settingsLoadAttempt, setSettingsLoadAttempt] = useState(0)
   const [settingsMessage, setSettingsMessage] = useState('')
   const settingsInFlight = useRef(false)
-  const sourceIdentity = JSON.stringify([vendor, filename, preview.source_digest ?? preview.source_evidence?.source_text ?? ''])
-  const activeSource = useRef(sourceIdentity)
-  activeSource.current = sourceIdentity
+  const sourceIdentity = preview.source_digest ?? preview.source_evidence?.source_text ?? ''
+  const activeSource = useRef({ vendor, filename, sourceIdentity })
   const providerLabel = provider === 'ctc' ? 'CTC Internal AI' : 'Google Gemini'
 
   function applySettings(data: Settings) {
@@ -125,9 +124,10 @@ export function ConfigChatWidget({
   }, [isOpen])
 
   useEffect(() => {
+    activeSource.current = { vendor, filename, sourceIdentity }
     setMessages([])
     setVendorMismatch(null)
-  }, [sourceIdentity])
+  }, [vendor, filename, sourceIdentity])
 
   async function saveApiKey(value: string | undefined, nextProvider: Provider = provider) {
     if (!settingsReady || settingsInFlight.current || sending) return
@@ -149,7 +149,7 @@ export function ConfigChatWidget({
       setKeyInput('')
       setMessages([])
       setVendorMismatch(null)
-      setSettingsMessage(value === '' ? 'Credential removed.' : 'Settings saved.')
+      setSettingsMessage(value === '' ? 'Saved credential removed.' : 'Settings saved.')
       if (value) setKeyDrawerOpen(false)
     } catch {
       setSettingsMessage('Could not save AI settings.')
@@ -221,7 +221,7 @@ export function ConfigChatWidget({
         vendor_mismatch?: string | null
         key_status?: KeyStatus
       }
-      if (activeSource.current !== sourceIdentity) return
+      if (activeSource.current.vendor !== vendor || activeSource.current.filename !== filename || activeSource.current.sourceIdentity !== sourceIdentity) return
       // Never silently switch to a different provider after an expired session.
       if (res.ok) applySettings(data)
       if (res.status === 409) {
@@ -241,7 +241,7 @@ export function ConfigChatWidget({
         setMessages((prev) => [...prev, { role: 'assistant', content: data.reply! }])
       }
     } catch (err) {
-      if (activeSource.current !== sourceIdentity) return
+      if (activeSource.current.vendor !== vendor || activeSource.current.filename !== filename || activeSource.current.sourceIdentity !== sourceIdentity) return
       setMessages((prev) => [
         ...prev,
         { role: 'assistant', content: `⚠️ Network error: ${err instanceof Error ? err.message : 'Request failed'}`, error: true },
