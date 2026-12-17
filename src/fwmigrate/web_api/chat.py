@@ -224,6 +224,13 @@ def register_chat_routes(app) -> None:
                 evidence_id = request.args.get("evidence_id")
                 matches = bool(vendor and filename and digest and evidence_id and
                                sess.config_digest == source_identity(vendor, digest, evidence_id, filename))
+            elif request.args.get("scope") == "workspace":
+                from fwmigrate.web_support.workspace_chat import workspace_identity
+                try:
+                    matches = sess.config_digest == workspace_identity(request.args.get("workspace_mode"),
+                                                                        request.args.get("context_revision"))
+                except ValueError:
+                    return respond(sess, created, {"ok": False, "error": "Invalid AI workspace scope."}, 400)
             return respond(sess, created, {"history": sess.chat_history if matches else [],
                                           "vendor_mismatch": _mismatch_message(sess) if matches else None,
                                           "context_digest": sess.config_digest if matches else None,
@@ -412,7 +419,28 @@ def register_chat_routes(app) -> None:
                                               **status(sess, local, remember, ctc)}, 409)
             started = perf_counter()
             context_hit = False
-            if payload.get("source_digest") or isinstance(payload.get("source"), dict):
+            workspace_mode = payload.get("workspace_mode")
+            if workspace_mode is not None:
+                from fwmigrate.web_support.workspace_chat import workspace_identity, workspace_summary
+                if request.content_length and request.content_length > 32768:
+                    return respond(sess, created, {"ok": False, "error": "AI workspace request too large."}, 413)
+                # Non-report modes never resolve or accept source evidence, raw CLI, or previews.
+                if any(key in payload for key in ("source", "source_digest", "evidence_id", "source_text", "preview")):
+                    return respond(sess, created, {"ok": False, "error": "Source evidence is not allowed for this AI workspace."}, 400)
+                try:
+                    identity = workspace_identity(workspace_mode, payload.get("context_revision"))
+                    summary = workspace_summary(workspace_mode, payload.get("context", {}))
+                except ValueError as exc:
+                    return respond(sess, created, {"ok": False, "error": str(exc)}, 400)
+                if identity != sess.config_digest or summary != sess.config_summary:
+                    sess.chat_history = []
+                    sess.context_cache.clear()
+                    sess.vendor_mismatch = None
+                sess.config_digest = identity
+                sess.config_summary = summary
+                sess.vendor, sess.filename = "firewall", "workspace"
+                vendor, filename = "firewall", "workspace"
+            elif payload.get("source_digest") or isinstance(payload.get("source"), dict):
                 from fwmigrate.application.errors import SourceCacheExpired, ValidationError
                 from fwmigrate.application.source.preview import SourcePreviewService, is_supported_preview_section
                 from fwmigrate.web_support.request_source import analyze_request_source, build_app_dependencies
@@ -488,6 +516,8 @@ def register_chat_routes(app) -> None:
             inference_started = perf_counter()
             args = dict(question=question, config_summary=sess.config_summary, vendor=vendor, filename=filename,
                         chat_history=sess.chat_history, vendor_mismatch=sess.vendor_mismatch)
+            if workspace_mode is not None:
+                args["workspace_mode"] = workspace_mode
             if sess.provider == "ctc":
                 if not ctc or sess.ctc_identity != ctc.identity:
                     return respond(sess, created, {"ok": False, "error": "CTC AI is unavailable or its configuration changed."}, 403)

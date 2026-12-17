@@ -12,6 +12,7 @@ import { ScopeSummary } from './components/ScopeSummary'
 import { useMigrationMappings } from './hooks/useMigrationMappings'
 import { useMigrationResults } from './hooks/useMigrationResults'
 import { useMigrationWorkflow } from './hooks/useMigrationWorkflow'
+import { useToolChatSnapshot } from '../chat/workspaceChatContext'
 import styles from './UnifiedMigrationWorkflow.module.css'
 
 type Props = {
@@ -65,6 +66,19 @@ export function UnifiedMigrationWorkflow({
     handleDownload,
     handleCopyPreview,
   } = workflow
+
+  useToolChatSnapshot('migration', {
+    stage: error ? 'failed' : phase,
+    vendor: preview.vendor,
+    target_vendor: activeMeta?.targetVendor ?? null,
+    ready: prepared?.readyCount ?? null,
+    blocked: prepared?.blockedCount ?? null,
+    manual: prepared?.manualCount ?? null,
+    converted: phase === 'done' ? result?.convertedTotal ?? null : null,
+    excluded: phase === 'done' ? result?.excludedCount ?? null : null,
+    commands: phase === 'done' ? result?.commandCount ?? null : null,
+    conversion_status: phase === 'done' ? result?.status ?? null : null,
+  }, phase === 'done' ? result : prepared)
 
   function selectPairAndReset(pairId: string) {
     handleSelectPair(pairId)

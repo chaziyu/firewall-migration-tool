@@ -39,3 +39,7 @@ export function chatStatePath(vendor: string, filename: string, digest?: string,
   if (evidenceId) params.set('evidence_id', evidenceId)
   return '/api/chat?' + params.toString()
 }
+
+export function workspaceChatStatePath(mode: string, revision: string) {
+  return '/api/chat?' + new URLSearchParams({ scope: 'workspace', workspace_mode: mode, context_revision: revision }).toString()
+}

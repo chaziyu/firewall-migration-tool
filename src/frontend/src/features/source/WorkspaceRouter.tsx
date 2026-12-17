@@ -1,4 +1,5 @@
 import { lazy, Suspense, type ReactNode } from 'react'
+import type { ToolChatSnapshot } from '../chat/workspaceChatContext'
 import { AlertBox } from '../../components/common/AlertBox'
 import { Button } from '../../components/common/Button'
 import { LoadingState } from '../../components/common/LoadingState'
@@ -41,6 +42,7 @@ export type WorkspaceRouterProps = {
   searchOpen: boolean
   onCloseSearch: () => void
   chatOpen: boolean
+  toolChatSnapshot?: ToolChatSnapshot | null
   onChatOpenChange: (open: boolean) => void
   excelProfile: 'fast' | 'full'
   onExcelProfileChange: (profile: 'fast' | 'full') => void
@@ -67,6 +69,7 @@ export function WorkspaceRouter({
   searchOpen,
   onCloseSearch,
   chatOpen,
+  toolChatSnapshot,
   onChatOpenChange,
   excelProfile,
   onExcelProfileChange,
@@ -201,12 +204,15 @@ export function WorkspaceRouter({
         </Suspense>
       )}
 
-      {preview && chatOpen && (
+      {chatOpen && (
         <Suspense fallback={null}>
           <ConfigChatWidget
-            vendor={vendorDisplay}
-            filename={filename}
-            preview={preview}
+            key={view + ':' + (view === 'report' ? previewId : toolChatSnapshot?.revision ?? 'empty')}
+            vendor={view === 'report' && preview ? vendorDisplay : 'firewall'}
+            filename={view === 'report' && preview ? filename : ''}
+            preview={view === 'report' ? preview ?? undefined : undefined}
+            mode={view === 'report' && !preview ? 'general' : view}
+            snapshot={toolChatSnapshot ?? undefined}
             open={chatOpen}
             onOpenChange={onChatOpenChange}
             hideFloatingTrigger

@@ -254,7 +254,7 @@ test('PageHeader renders AI Assistant topbar button and ConfigChatWidget hides f
     },
   }))
   assert.match(headerHtml, /<h1 class="fw-crumb-section">Overview<\/h1>/)
-  assert.ok(headerHtml.includes('>AI<'))
+  assert.ok(headerHtml.includes('>Ask AI<'))
 
   const chatHtml = renderToStaticMarkup(createElement(ConfigChatWidget, {
     vendor: 'FortiGate',
@@ -356,4 +356,15 @@ test('workspace mode navigation uses comfortable spacing without changing report
   assert.match(css, /\.fw-nav-list-modes \.fw-nav-btn \{[^}]*min-height: 38px;[^}]*padding: 8px var\(--space-3\);[^}]*font-size: 13px/)
   assert.match(css, /\.fw-nav-list-modes \.fw-nav-svg \{[^}]*width: 16px;[^}]*height: 16px/)
   assert.match(css, /\.fw-nav-btn \{[^}]*min-height: var\(--control-height-compact\)/)
+})
+
+test('PageHeader exposes Ask AI without source metadata or Excel actions', async () => {
+  const { PageHeader } = await vite.load('/src/components/layout/PageHeader.tsx')
+  const html = renderToStaticMarkup(createElement(PageHeader, {
+    page: { title: 'Portable CLI', description: '' }, hasSidebar: true,
+    workspaceActions: { canSearch: false, canExport: false, excelProfile: 'fast', exporting: false,
+      onToggleChat() {}, onOpenSearch() {}, onExcelProfileChange() {}, onExportExcel() {} },
+  }))
+  assert.ok(html.includes('>Ask AI<'))
+  assert.ok(!html.includes('Excel export profile'))
 })

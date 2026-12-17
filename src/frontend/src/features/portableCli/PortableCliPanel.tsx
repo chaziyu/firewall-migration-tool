@@ -10,6 +10,7 @@ import type { PortableCliSecretMode, SourceVendor } from '../source/types'
 import { PortableCliResults } from './components/PortableCliResults'
 import { riskBadgeProps, usePortableCli } from './hooks/usePortableCli'
 import { DEFAULT_CATEGORY_IDS, FORTIGATE_PORTABLE_CATEGORIES } from './portableCliCategories'
+import { useToolChatSnapshot } from '../chat/workspaceChatContext'
 import styles from './PortableCliPanel.module.css'
 
 const PRESETS = [
@@ -44,6 +45,17 @@ export function PortableCliPanel({
   const selectedEntries = selectedCategories.reduce((sum, id) => sum + (categoryCountsById.get(id)?.entry_count ?? 0), 0)
   const sourceName = effectiveSourceChoice === 'upload' ? uploadFile?.name : currentFilename || sourceEvidence?.source_name
   const complete = showResults && result
+  useToolChatSnapshot('portable_cli', {
+    stage: loading ? 'running' : complete ? 'done' : error ? 'failed' : 'setup',
+    vendor: 'fortigate', secret_mode: complete ? result.secret_mode : secretMode,
+    categories: complete ? result.blocks.length : selectedCategories.length,
+    entries: complete ? result.blocks.reduce((sum, block) => sum + block.entry_count, 0) : null,
+    total_lines: complete ? result.combined_line_count : null,
+    guarded_secrets: complete ? result.skipped_secrets.length : null,
+    warnings: complete ? result.warnings.length : null,
+    vdom_count: complete ? result.vdoms.length : null,
+    interface_count: complete ? result.discovered_interfaces.length : null,
+  }, complete || uploadFile)
 
   return (
     <section id="portable-cli-panel" className={`source-configuration fw-landing-panel fw-panel-enter ${styles.panel}${complete ? ' portable-cli-complete' : ''}`} aria-label="FortiGate Portable CLI">

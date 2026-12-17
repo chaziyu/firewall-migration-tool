@@ -6,6 +6,7 @@ import type { WorkspaceMode } from '../../components/layout/Sidebar'
 import { useWorkspaceOptional } from '../../context/useWorkspace'
 import { getEvidenceIdentity } from './sourceApi'
 import { resetWorkspaceChat } from '../chat/chatApi'
+import { ToolChatContext, type ToolChatSnapshot } from '../chat/workspaceChatContext'
 import { SourceIntakeView } from './SourceIntakeView'
 import { WorkspaceRouter } from './WorkspaceRouter'
 import { useSourceIntake } from './hooks/useSourceIntake'
@@ -46,6 +47,15 @@ export function SourceConfiguration({
   const maxConfigUploadBytes = maxUploadMb * 1024 * 1024
   const [searchOpen, setSearchOpen] = useState(false)
   const [chatOpen, setChatOpen] = useState(false)
+  const [toolChatSnapshot, setToolChatSnapshot] = useState<ToolChatSnapshot | null>(null)
+  const previousChatMode = useRef(view)
+  useEffect(() => {
+    if (previousChatMode.current !== view) {
+      previousChatMode.current = view
+      setChatOpen(false)
+      void resetWorkspaceChat()
+    }
+  }, [view])
   const clearExternalRef = useRef<() => void>(() => undefined)
 
   const intake = useSourceIntake({
@@ -127,12 +137,9 @@ export function SourceConfiguration({
 
   useEffect(() => {
     if (!handleActionsChange) return
-    if (!intake.preview) {
-      handleActionsChange(null)
-      return
-    }
     handleActionsChange({
       canSearch,
+      canExport: Boolean(intake.preview),
       excelProfile,
       exporting,
       chatOpen,
@@ -162,6 +169,7 @@ export function SourceConfiguration({
   const showIntake = !intake.preview && !intake.tsfSession && (view === 'report' || view === 'collect' || view === 'migration')
 
   return (
+    <ToolChatContext.Provider value={setToolChatSnapshot}>
     <main className="feature-content">
       {showIntake && (
         <SourceIntakeView
@@ -200,6 +208,7 @@ export function SourceConfiguration({
         searchOpen={searchOpen}
         onCloseSearch={() => setSearchOpen(false)}
         chatOpen={chatOpen}
+        toolChatSnapshot={toolChatSnapshot?.mode === view ? toolChatSnapshot : null}
         onChatOpenChange={setChatOpen}
         excelProfile={excelProfile}
         onExcelProfileChange={setExcelProfile}
@@ -218,5 +227,6 @@ export function SourceConfiguration({
 
       {intake.error && intake.preview && <ErrorBanner message={intake.error} />}
     </main>
+    </ToolChatContext.Provider>
   )
 }

@@ -156,3 +156,7 @@ Align the expanded sidebar logo with the left gutter, center the wordmark indepe
 ### Editor-first tool results
 
 Portable CLI and Sanitize Config use a shared tool-result header slot in the workspace PageHeader (with an inline fallback), a compact warning/action toolbar with expandable details, and a textual summary footer in place of large metric grids. Retain shared navigation, merge active category metadata into the search toolbar, and let the active viewer/table fill remaining height. Warnings remain accessible; never treat generation success as target compatibility or guarantee anonymization. Preserve exact copy/export and mapping consent behavior.
+
+### Workspace-wide AI
+
+Ask AI is a shared topbar action, independent of a loaded configuration or Excel export. The same lazy chat panel uses source-scoped evidence for Read Config and bounded, primitive metadata snapshots for other modes. Show the active mode and disclose whether result context is available. Mode changes reset conversation; source/result revision changes invalidate prior history. Never publish full sanitizer results, mapping originals, raw CLI, migration commands, or live collection connection fields. Provider credentials, authentication and deployment policy remain shared and unchanged.

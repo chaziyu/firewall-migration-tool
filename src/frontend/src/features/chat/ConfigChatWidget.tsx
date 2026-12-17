@@ -1,7 +1,9 @@
 import { useEffect, useRef, useState } from 'react'
 import type { SourcePreviewData } from '../source/types'
 import { renderMarkdownBlocks } from './markdown'
-import { chatFetch, chatStatePath } from './chatApi'
+import { chatFetch, chatStatePath, workspaceChatStatePath } from './chatApi'
+import { CHAT_LABELS, CHAT_QUESTIONS } from './chatModes'
+import type { ChatMode, ToolChatSnapshot } from './workspaceChatContext'
 
 export interface ChatMessage {
   role: 'user' | 'assistant'
@@ -33,23 +35,21 @@ type Settings = {
   message?: string
 }
 
-const SUGGESTED_QUESTIONS = [
-  'Summarize interfaces, zones, and routing setup',
-  'Highlight top validation errors and unresolved references',
-  'Which policies permit wide/any traffic or lack inspection profiles?',
-]
-
 export function ConfigChatWidget({
   vendor,
   filename,
   preview,
+  mode = preview ? 'report' : 'general',
+  snapshot,
   open,
   onOpenChange,
   hideFloatingTrigger = false,
 }: {
   vendor: string
   filename: string
-  preview: SourcePreviewData
+  preview?: SourcePreviewData
+  mode?: ChatMode
+  snapshot?: ToolChatSnapshot
   open?: boolean
   onOpenChange?: (open: boolean) => void
   hideFloatingTrigger?: boolean
@@ -84,11 +84,13 @@ export function ConfigChatWidget({
   const [settingsLoadAttempt, setSettingsLoadAttempt] = useState(0)
   const [settingsMessage, setSettingsMessage] = useState('')
   const settingsInFlight = useRef(false)
-  const sourceIdentity = (preview.source_digest ?? preview.source_evidence?.source_text ?? '') + ':' + (preview.evidence_id ?? '')
+  const sourcePreview = mode === 'report' ? preview : undefined
+  const revision = snapshot?.mode === mode ? snapshot.revision : 'empty'
+  const sourceIdentity = mode + ':' + (sourcePreview ? (sourcePreview.source_digest ?? sourcePreview.source_evidence?.source_text ?? '') + ':' + (sourcePreview.evidence_id ?? '') : revision)
   const activeSource = useRef({ vendor, filename, sourceIdentity })
-  const chatVendor = preview.vendor || vendor || 'firewall'
-  const chatFilename = filename || preview.source_evidence?.source_name || 'config'
-  const statePath = chatStatePath(chatVendor, chatFilename, preview.source_digest, preview.evidence_id)
+  const chatVendor = sourcePreview?.vendor || vendor || 'firewall'
+  const chatFilename = filename || sourcePreview?.source_evidence?.source_name || 'config'
+  const statePath = sourcePreview ? chatStatePath(chatVendor, chatFilename, sourcePreview.source_digest, sourcePreview.evidence_id) : workspaceChatStatePath(mode, revision)
   const providerLabel = provider === 'ctc' ? 'CTC Internal AI' : 'Google Gemini'
 
   function applySettings(data: Settings) {
@@ -371,6 +373,7 @@ export function ConfigChatWidget({
         provider,
         vendor: chatVendor,
         filename: chatFilename,
+        ...(sourcePreview ? {} : { workspace_mode: mode, context_revision: revision, context: snapshot?.mode === mode ? snapshot.fields : {} }),
       }
       const post = (context: Record<string, unknown>) => chatFetch('/api/chat', {
         method: 'POST',
@@ -379,14 +382,14 @@ export function ConfigChatWidget({
       })
       // Normal path uses the session-authorized source identity. Only restore
       // evidence once if that cache expires before inference begins.
-      let res = await post(preview.source_digest ? {
-        source_digest: preview.source_digest,
-        evidence_id: preview.evidence_id ?? undefined,
-        source_name: preview.source_evidence?.source_name ?? undefined,
-      } : preview.source_evidence ? { source: preview.source_evidence } : { preview })
-      if (res.status === 410 && preview.source_evidence) {
+      let res = await post(!sourcePreview ? {} : sourcePreview.source_digest ? {
+        source_digest: sourcePreview.source_digest,
+        evidence_id: sourcePreview.evidence_id ?? undefined,
+        source_name: sourcePreview.source_evidence?.source_name ?? undefined,
+      } : sourcePreview.source_evidence ? { source: sourcePreview.source_evidence } : { preview: sourcePreview })
+      if (res.status === 410 && sourcePreview?.source_evidence) {
         const failure = await res.json() as { code?: string }
-        if (failure.code === 'chat_source_expired') res = await post({ source: preview.source_evidence })
+        if (failure.code === 'chat_source_expired') res = await post({ source: sourcePreview.source_evidence })
         else throw new Error('Source evidence expired. Reload the configuration.')
       }
       const data = (await res.json()) as {
@@ -473,7 +476,7 @@ export function ConfigChatWidget({
     <>
       {!hideFloatingTrigger && (
         <button type="button" id="fw-chat-fab" className="fw-chat-fab" aria-expanded={isOpen}
-          aria-label="Ask AI about this firewall config" title="Ask AI about this firewall config"
+          aria-label="Ask AI about this workspace" title="Ask AI about this workspace"
           onClick={() => setIsOpen((current) => !current)}>
           <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
             <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" />
@@ -485,8 +488,8 @@ export function ConfigChatWidget({
           onCancel={(e) => { e.preventDefault(); setIsOpen(false) }}>
           <header className="fw-chat-header">
             <div className="fw-chat-heading">
-              <h2 id="fw-chat-title" className="fw-chat-header-title">Config Assistant</h2>
-              <div className="fw-chat-header-sub" title={filename}>{vendor || 'firewall'} · {filename || 'Loaded config'}</div>
+              <h2 id="fw-chat-title" className="fw-chat-header-title">Firewall Assistant</h2>
+              <div className="fw-chat-header-sub" title={filename}>{CHAT_LABELS[mode]}{sourcePreview ? ` · ${chatFilename}` : snapshot?.mode === mode ? ' · Summary only' : ' · No result context'}</div>
             </div>
             <div className="fw-chat-controls">
               <select id="fw-chat-provider" className="fw-chat-input fw-chat-provider-select" aria-label="AI provider" value={provider}
@@ -530,7 +533,7 @@ export function ConfigChatWidget({
           <div className="fw-chat-privacy-notice" role={lanCtcTest || (provider === 'ctc' && ctcInsecureHttp) ? 'alert' : 'note'}>
             {lanCtcTest ? 'LAN AI test mode · Unencrypted browser connection. Temporary test credentials and synthetic data only.' : provider === 'ctc' && ctcInsecureHttp
               ? 'HTTP test mode · Token and config summary unencrypted. Use approved non-sensitive test data.'
-              : <>Config summaries sent to {providerLabel} · Review data-sharing policy.</>}
+              : <>Questions and {sourcePreview ? 'redacted configuration summaries' : 'limited workspace metadata'} sent to {providerLabel} · Do not paste secrets.</>}
           </div>
           <div className="fw-chat-messages" aria-label="Conversation">
             {!settingsReady ? (
@@ -556,10 +559,10 @@ export function ConfigChatWidget({
               </div>
             ) : messages.length === 0 && !sending ? (
               <div className="fw-chat-empty">
-                <h3>How can I help with this config?</h3>
-                <p>Analyze firewall policies, routing, VPNs and configuration issues.</p>
+                <h3>How can I help?</h3>
+                <p>{sourcePreview ? 'Analyze the loaded configuration using extracted evidence.' : 'Ask for engineering guidance. Results are limited to available workspace metadata.'}</p>
                 <div className="fw-chat-suggestions">
-                  {SUGGESTED_QUESTIONS.map((suggestion) => (
+                  {CHAT_QUESTIONS[mode].map((suggestion) => (
                     <button key={suggestion} type="button" className="fw-chat-suggestion-chip" disabled={busy}
                       onClick={() => void sendQuestion(suggestion)}>{suggestion}</button>
                   ))}
@@ -577,7 +580,7 @@ export function ConfigChatWidget({
             <div ref={messagesEndRef} />
           </div>
           {readyToChat && <form className="fw-chat-input-bar" onSubmit={(e) => { e.preventDefault(); void sendQuestion(question) }}>
-            <textarea ref={inputRef} className="fw-chat-input" placeholder="Ask about this configuration..." aria-label="Question"
+            <textarea ref={inputRef} className="fw-chat-input" placeholder="Ask about this workspace..." aria-label="Question"
               rows={1} title="Enter to send · Shift+Enter for new line" autoComplete="off" disabled={busy} value={question}
               onChange={(e) => setQuestion(e.target.value)}
               onKeyDown={(e) => {

@@ -69,6 +69,7 @@ test('ConfigChatWidget toggles panel, saves session key, and sends chat prompt',
   const chatApi = loadCjs('../src/features/chat/chatApi.ts', {})
   const modExports = loadCjs('../src/features/chat/ConfigChatWidget.tsx', {
     './chatApi': chatApi,
+    './chatModes': loadCjs('../src/features/chat/chatModes.ts', {}),
     react: hooks,
     'react/jsx-runtime': jsxRuntime,
     './markdown': { renderMarkdownBlocks: (s) => [s] },
@@ -157,6 +158,7 @@ test('CTC setup exposes JSON import before provisioning and restores without man
   const harness = createHookHarness()
   const { ConfigChatWidget } = loadCjs('../src/features/chat/ConfigChatWidget.tsx', {
     './chatApi': loadCjs('../src/features/chat/chatApi.ts', {}),
+      './chatModes': loadCjs('../src/features/chat/chatModes.ts', {}),
     react: harness.hooks,
     'react/jsx-runtime': jsxRuntime,
     './markdown': { renderMarkdownBlocks: (s) => [s] },
@@ -251,6 +253,7 @@ test('CTC setup exposes JSON import before provisioning and restores without man
     const fresh = createHookHarness()
     const freshWidget = loadCjs('../src/features/chat/ConfigChatWidget.tsx', {
       './chatApi': loadCjs('../src/features/chat/chatApi.ts', {}),
+      './chatModes': loadCjs('../src/features/chat/chatModes.ts', {}),
       react: fresh.hooks, 'react/jsx-runtime': jsxRuntime, './markdown': { renderMarkdownBlocks: s => [s] },
     }).ConfigChatWidget
     fresh.resetCursor()
@@ -275,6 +278,7 @@ test('CTC setup exposes JSON import before provisioning and restores without man
     const publicHarness = createHookHarness()
     const publicWidget = loadCjs('../src/features/chat/ConfigChatWidget.tsx', {
       './chatApi': loadCjs('../src/features/chat/chatApi.ts', {}),
+      './chatModes': loadCjs('../src/features/chat/chatModes.ts', {}),
       react: publicHarness.hooks, 'react/jsx-runtime': jsxRuntime, './markdown': { renderMarkdownBlocks: s => [s] },
     }).ConfigChatWidget
     publicHarness.resetCursor()
@@ -621,4 +625,15 @@ test('apiFetch retries 429 and sourceApi sends source_digest with 410 fallback',
   } finally {
     globalThis.fetch = origFetch
   }
+})
+
+test('workspace chat supports general and tool modes without source preview', async () => {
+  const { ConfigChatWidget } = await vite.load('/src/features/chat/ConfigChatWidget.tsx')
+  for (const mode of ['general', 'collect', 'migration', 'sanitize', 'portable_cli']) {
+    const html = renderToStaticMarkup(createElement(ConfigChatWidget, { mode, vendor: 'firewall', filename: '', open: true }))
+    assert.ok(html.includes('Firewall Assistant'))
+    assert.ok(html.includes('No result context'))
+  }
+  const api = loadCjs('../src/features/chat/chatApi.ts', {})
+  assert.equal(api.workspaceChatStatePath('sanitize', 'revision-1'), '/api/chat?scope=workspace&workspace_mode=sanitize&context_revision=revision-1')
 })

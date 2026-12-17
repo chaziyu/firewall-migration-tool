@@ -15,6 +15,7 @@ import { downloadCsvRows } from '../report/presentation/columns'
 import { sanitizeLoadedConfig, sanitizeUploadedConfig } from '../source/sourceApi'
 import type { SanitizeMode, SanitizeResponse, SourceVendor } from '../source/types'
 import { exportFilename, safeDiffLine } from './sanitizerPresentation'
+import { useToolChatSnapshot } from '../chat/workspaceChatContext'
 import './ConfigurationSanitizerPanel.css'
 
 type OutputTab = 'diff' | 'sanitized' | 'mapping'
@@ -68,6 +69,18 @@ export function ConfigurationSanitizerPanel({
   const [category, setCategory] = useState('')
   const [revealOriginals, setRevealOriginals] = useState(false)
   const effectiveSourceChoice = hasLoaded ? sourceChoice : 'upload'
+  useToolChatSnapshot('sanitize', {
+    stage: loading ? 'running' : result ? 'done' : error ? 'failed' : 'setup',
+    vendor: result?.vendor ?? null,
+    mode: result?.mode ?? mode,
+    parser_valid: result?.parser_valid ?? null,
+    secrets: result?.counts.secrets ?? null,
+    certificates: result?.counts.certificates ?? null,
+    public_ips: result?.counts.public_ips ?? null,
+    device_domain_ids: result ? result.counts.hostnames + result.counts.domains + result.counts.serials : null,
+    comments_keywords: result ? result.counts.comments + result.counts.keywords : null,
+    warnings: result?.warnings.length ?? null,
+  }, result ?? uploadFile)
 
   function editSettings() {
     setResult(null)
