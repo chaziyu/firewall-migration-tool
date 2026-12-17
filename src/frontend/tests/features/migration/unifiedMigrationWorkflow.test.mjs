@@ -1281,3 +1281,17 @@ test('FortiGate ASA/SRX/Check Point approve and build using normalized prepared 
     assert.ok(result.downloads.length)
   }
 })
+
+
+test('coverage review accepts unnamed inventory rows and count-only reports without inventing records', () => {
+  const { coverageReviewRows, buildCommandTextConversionResult } = loadModuleGraph('src/features/migration/adapters/normalization.ts')
+  const record = { source_vdom: null, source_scope: 'global', source_path: 'system global', source_name: null, status: 'UNSUPPORTED' }
+  const rows = coverageReviewRows({ records: [record] })
+  assert.equal(rows.length, 1)
+  assert.equal(rows[0].source_name, 'system global')
+  assert.equal(record.source_name, null)
+  assert.deepEqual(coverageReviewRows({ manual_records: 2 }), [])
+  const result = buildCommandTextConversionResult('palo_alto_to_cisco_asa', 'ASA', { coverage: { manual_records: 2 }, plan_status: 'PARTIAL' }, 0, '', [])
+  assert.equal(result.status, 'PARTIAL')
+  assert.equal(result.excludedCount, 0)
+})

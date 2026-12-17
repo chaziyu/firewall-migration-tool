@@ -46,7 +46,9 @@ function classifyPlanItem(item: PlanItemLike, included: boolean): ReviewClassifi
 }
 
 /** Project coverage-only records without changing raw approval keys, dispositions or signed artifacts. */
-export function coverageReviewRows(coverage: { unplanned?: PlanItemLike[]; records?: PlanItemLike[] } | undefined): PlanItemLike[] {
+type CoverageReview = { unplanned?: PlanItemLike[]; records?: PlanItemLike[]; manual_records?: number }
+
+export function coverageReviewRows(coverage: CoverageReview | undefined): PlanItemLike[] {
   const gaps = coverage?.unplanned ?? (coverage?.records ?? []).filter(row => !row.plan_item_keys?.length)
   return gaps.map(row => ({
     ...row,
@@ -551,7 +553,7 @@ export function decisionRequirementsToGeneric(
 export function buildFileBundleConversionResult(
   pairId: string,
   targetLabel: string,
-  report: { items?: PlanItemLike[]; plan_status?: string; coverage?: { unplanned?: PlanItemLike[]; records?: PlanItemLike[] } } | undefined,
+  report: { items?: PlanItemLike[]; plan_status?: string; coverage?: CoverageReview } | undefined,
   files: Record<string, { content: string }> | undefined,
   downloads: UnifiedConversionResult['downloads'],
 ): UnifiedConversionResult {

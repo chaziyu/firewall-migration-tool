@@ -198,7 +198,7 @@ export type PlanItemLike = {
   render_disposition?: string
   status?: string
   operation?: string | null
-  source_name?: string
+  source_name?: string | null
   target_name?: string | null
   source_vdom?: string | null
   source_scope?: string | null
