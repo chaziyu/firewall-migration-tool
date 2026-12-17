@@ -213,6 +213,10 @@ export function SourceReport({
   const analysisOpen = analysisAvailable && analysisSource === sourceIdentity
   const [origin, setOrigin] = useState<{ source: string; section: string; id: string } | null>(null)
   function navigateToObject(objectId: string, section: string) {
+    // The unified topology replaces the separate interface inventory tab.
+    if (section === 'interfaces' && sections.some(item => item.subsections.some(part => part.key === 'interface_topology' && part.rows.some(row => row.object_id === objectId)))) {
+      section = 'interface_topology'
+    }
     const owner = sections.find((item) => item.subsections.some((part) => part.key === section))
     if (!owner) return
     setAnalysisSource(null)
@@ -311,8 +315,12 @@ export function SourceReport({
   const pendingTargetIndex = pendingUserGroupTarget && activeSection === 'Users & Auth' && activeObjectSection === 'user_groups'
     ? filters.filteredRows.findIndex((row) => row.name === pendingUserGroupTarget.name && row.vdom === pendingUserGroupTarget.vdom)
     : -1
-  const selectedIndex = pendingTargetIndex >= 0 ? pendingTargetIndex : selectedRow ? filters.filteredRows.indexOf(selectedRow) : -1
-  const currentSelected = selectedIndex >= 0 ? selectedRow : filters.unifiedInterfaces && selectedRow && filters.subsectionRows.includes(selectedRow) ? selectedRow : null
+  const unifiedSelection = filters.unifiedInterfaces && selectedRow
+    ? filters.subsectionRows.find(row => row === selectedRow || (typeof selectedRow.topology_id === 'string' && row.topology_id === selectedRow.topology_id))
+    : undefined
+  const effectiveSelection = unifiedSelection ?? selectedRow
+  const selectedIndex = pendingTargetIndex >= 0 ? pendingTargetIndex : effectiveSelection ? filters.filteredRows.indexOf(effectiveSelection) : -1
+  const currentSelected = selectedIndex >= 0 ? effectiveSelection : unifiedSelection ?? null
 
   const selectedGroupTarget = currentSelected
     && data.vendor === 'fortigate'

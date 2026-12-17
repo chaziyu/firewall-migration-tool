@@ -8,7 +8,7 @@ export type ReferenceEdge = {
   reason?: string | null; scope?: string | null
 }
 export type NatMapping = { label: string; original: string; translated: string; detail: string }
-const supported = { fortigate: ['policies', 'nat', 'central_snat', 'vips', 'vip_groups', 'ip_pools'], palo_alto: ['policies', 'nat'] }
+const supported = { fortigate: ['policies', 'nat', 'central_snat', 'vips', 'vip_groups', 'ip_pools', 'routes'], palo_alto: ['policies', 'nat', 'routes'] }
 export function supportsPolicyRelationships(vendor: string, section: string) {
   return (vendor === 'fortigate' || vendor === 'palo_alto') && supported[vendor].includes(section)
 }

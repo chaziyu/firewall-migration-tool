@@ -5,6 +5,8 @@ import type { ReportRow } from '../reportFormatting'
 import { RelationshipViewer } from './RelationshipViewer'
 import { natMappings, needsReferenceEvidence, policyRelationshipModel, type ReferenceEdge } from './policyModel'
 import styles from './RelationshipViewer.module.css'
+import { routePath, routeRelationshipModel } from './routeModel'
+import { RouteEvidencePath } from './RouteEvidencePath'
 
 export function PolicyRelationships({ vendor, section, row, sourceEvidence, navigate }: {
   vendor: 'fortigate' | 'palo_alto'; section: string; row: ReportRow; sourceEvidence?: SourceEvidence | null
@@ -29,6 +31,7 @@ export function PolicyRelationships({ vendor, section, row, sourceEvidence, navi
   return <details className="report-detail-group fw-expander" onToggle={e => setOpen(e.currentTarget.open)}>
     <summary>Relationships</summary>
     {open && <>
+      {section === 'routes' && <RouteEvidencePath steps={routePath(vendor, row)} />}
       {natMappings(vendor, section, row).map((map, i) => <section key={i} className={styles.translation} aria-label={map.label}>
         <h4>{map.label}</h4>
         <div className={styles.mapping}><div><small>Original / configured match</small><strong>{map.original}</strong></div>
@@ -39,7 +42,7 @@ export function PolicyRelationships({ vendor, section, row, sourceEvidence, navi
       {needsEvidence && (!id || !sourceEvidence) ? <p role="status">Scoped reference evidence is unavailable for this record.</p>
         : needsEvidence && !active ? <p role="status">Loading relationship evidence…</p>
         : active?.error ? <div role="alert"><p>{active.error}</p><button type="button" className="secondary-button button-compact" onClick={() => setRetry(n => n + 1)}>Retry</button></div>
-        : <RelationshipViewer key={id + ':' + section} model={policyRelationshipModel(vendor, section, row, active?.edges ?? [])} navigate={navigate} />}
+        : <RelationshipViewer key={id + ':' + section} model={section === 'routes' ? routeRelationshipModel(vendor, row, active?.edges ?? []) : policyRelationshipModel(vendor, section, row, active?.edges ?? [])} navigate={navigate} />}
     </>}
   </details>
 }

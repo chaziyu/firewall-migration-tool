@@ -7,6 +7,7 @@ import { runRouteLookup } from '../source/sourceApi'
 import type { RouteLookupResponse } from '../source/types'
 import type { ReportRow } from './reportFormatting'
 import { extractSimulatorOptions } from './simulatorOptions'
+import { RouteEvidencePath } from './relationships/RouteEvidencePath'
 
 export function RouteLookupPanel({
   vendor,
@@ -159,6 +160,14 @@ export function RouteLookupPanel({
         </span>
       </div>
 
+      {winner && (vendor === 'fortigate' || vendor === 'palo_alto') && <RouteEvidencePath label="Best matching configured candidate" steps={[
+        { label: 'Routing context', value: String(winner.vdom ?? winner.virtual_router ?? 'Not reported') },
+        { label: 'Matched prefix', value: winner.destination },
+        ...(winner.type === 'Blackhole' ? [{ label: 'Configured action', value: 'Blackhole' }] : [
+          { label: 'Reported next hop', value: String(winner.gateway ?? winner.next_hop ?? 'Not reported') },
+          { label: 'Reported interface', value: String(winner.interface ?? 'Not reported') },
+        ]),
+      ]} />}
       {winner && (
         <KeyValueGrid bordered items={[
           ...(winner.virtual_router ? [{ label: 'Router', value: winner.virtual_router, mono: true }] : []),
