@@ -36,6 +36,9 @@ interface SectionContentProps {
   setSourceSection: (value: string, section?: string) => void
   scopes: string[]
   effectiveScope: string
+  contextLabel?: string
+  contextOptions?: Array<{ id: string; label: string }>
+  effectiveContext?: string
   scope: string
   onScopeChange: (value: string) => void
   subsectionRows: Finding[]
@@ -87,6 +90,9 @@ export function SectionContent({
   setSourceSection,
   scopes,
   effectiveScope,
+  contextLabel,
+  contextOptions,
+  effectiveContext,
   scope,
   onScopeChange,
   subsectionRows,
@@ -191,6 +197,9 @@ export function SectionContent({
           allColumns={allColumns}
           scopes={scopes}
           effectiveScope={effectiveScope}
+          contextLabel={contextLabel}
+          contextOptions={contextOptions}
+          effectiveContext={effectiveContext}
           onScopeChange={onScopeChange}
           sortCol={sortCol}
           onUpdateView={onUpdateView}

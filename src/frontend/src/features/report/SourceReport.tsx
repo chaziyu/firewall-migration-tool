@@ -262,7 +262,7 @@ export function SourceReport({
   const subtypeTotalCount = filters.activeSubtype === 'all'
     ? filters.subsectionRows.length
     : (filters.subtypeTabs.find((item) => item.id === filters.activeSubtype)?.count ?? filters.subsectionRows.length)
-  const subsectionCount = filters.search || filters.effectiveScope || filters.activeSubtype !== 'all'
+  const subsectionCount = filters.search || filters.effectiveScope || filters.effectiveContext || filters.activeSubtype !== 'all'
     ? `${filters.filteredRows.length} of ${subtypeTotalCount}`
     : filters.subsectionRows.length
 
@@ -483,6 +483,9 @@ export function SourceReport({
             setSourceSection={setSourceSection}
             scopes={filters.scopes}
             effectiveScope={filters.effectiveScope}
+            contextLabel={filters.contextLabel}
+            contextOptions={filters.contextOptions}
+            effectiveContext={filters.effectiveContext}
             scope={scope}
             onScopeChange={filters.changeScope}
             subsectionRows={filters.subsectionRows}

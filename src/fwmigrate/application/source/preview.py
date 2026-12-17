@@ -50,7 +50,7 @@ DEFERRED_PREVIEW_SECTIONS_BY_VENDOR: dict[str, tuple[str, ...]] = {
     ),
     "cisco_asa": ("addresses", "source_inventory", "policies"),
     "cisco_ftd": ("policies",),
-    "checkpoint": ("policies", "addresses", "address_groups", "services", "service_groups", "nat"),
+    "checkpoint": ("policies", "addresses", "address_groups", "services", "service_groups", "nat", "checkpoint_vpn_inspector"),
 }
 
 

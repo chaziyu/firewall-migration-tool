@@ -653,3 +653,26 @@ def test_checkpoint_deferred_sections_match_full_preview():
         assert build_checkpoint_preview(result, detail_section=key)["rows"] == full["sections"][key]
     assert initial["source"]["hosts"] == []
     assert full["sections"]["addresses"][0]["address_kind"] == "ip_host"
+
+
+def test_checkpoint_direct_reference_preview_is_domain_scoped():
+    from fwmigrate.vendors.checkpoint.web_report import build_checkpoint_preview
+
+    source = _bundle([
+        {"command": "show-hosts", "domain": domain, "domain_uid": uid,
+         "data": {"objects": [{"uid": host, "name": "Shared Name", "type": "host",
+                                "ipv4-address": "192.0.2.1"}]}}
+        for domain, uid, host in (("A", "dom-a", "host-a"), ("B", "dom-b", "host-b"))
+    ] + [{
+        "command": "show-access-rulebase", "domain": "A", "domain_uid": "dom-a",
+        "data": {"uid": "layer-a", "name": "Network", "rulebase": [{
+            "uid": "rule-a", "name": "Only A", "type": "access-rule",
+            "rule-number": 1, "source": [{"uid": "host-a", "name": "Shared Name"}],
+        }]},
+    }])
+    result = CheckPointSourceReporter().analyze_source(source)
+    rows = build_checkpoint_preview(result, detail_section="addresses")["rows"]
+    by_uid = {row["uid"]: row for row in rows}
+    assert by_uid["host-a"]["reference_count"] == 1
+    assert by_uid["host-a"]["incoming_references"][0]["source_name"] == "Only A"
+    assert by_uid["host-b"]["reference_count"] == 0

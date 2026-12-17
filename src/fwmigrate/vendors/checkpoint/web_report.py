@@ -417,10 +417,40 @@ def build_checkpoint_preview(
                for v in derived.nat.views]
         return nat
 
+    def build_vpn_inspector_rows():
+        # Community inspector is a configured association view, not an IPsec
+        # tunnel health report. Keep unresolved or standalone VTIs visible.
+        vpn_inspector = []
+        for view in derived.vpn_views.views:
+            community = view.community_source
+            vpn_inspector.append({
+                "name": view.community_name or (view.vtis[0].name if view.vtis else None),
+                "scope": (community.domain_uid or community.domain) if community else
+                         ((view.vtis[0].domain_uid or view.vtis[0].domain) if view.vtis else None),
+                "community_type": view.community_type,
+                "community_uid": view.community_uid,
+                "gateways": ref_names(view.member_gateways),
+                "clusters": ref_names(view.member_clusters),
+                "interoperable_devices": ref_names(view.member_interoperable_devices),
+                "centers": ref_names(view.center_members),
+                "satellites": ref_names(view.satellite_members),
+                "vpn_domains": ref_names(view.vpn_domains),
+                "vtis": ref_names(view.vtis),
+                "encryption_method": getattr(community, "encryption_method", None),
+                "ike_properties": _project(view.ike_properties),
+                "ipsec_properties": _project(view.ipsec_properties),
+                "route_based": view.route_based,
+                "operational_status": "Not collected",
+                "issues": [_project(issue) for issue in view.issues],
+                **(reference_fields(community) if community else {}),
+            })
+        return vpn_inspector
+
     builders = {
         "policies": build_policy_rows, "addresses": build_addresses_rows,
         "address_groups": build_address_groups_rows, "services": build_services_rows,
         "service_groups": build_service_groups_rows, "nat": build_nat_rows,
+        "checkpoint_vpn_inspector": build_vpn_inspector_rows,
     }
     if detail_section in builders:
         return {"rows": _project(builders[detail_section]())}
@@ -437,6 +467,7 @@ def build_checkpoint_preview(
         "address_groups": len(config.groups) + len(config.groups_with_exclusion),
         "services": len(config.services), "service_groups": len(config.service_groups),
         "policies": len(derived.policy_traversal.entries), "nat": len(derived.nat.views),
+        "checkpoint_vpn_inspector": len(derived.vpn_views.views),
     }
 
     nat = [] if defer_details else build_nat_rows()
@@ -455,38 +486,13 @@ def build_checkpoint_preview(
             "satellites": _refs(v.satellite_members), "vpn_domains": _refs(v.vpn_domains),
             "vtis": _refs(v.vtis), "route_based": v.route_based,
             "community_uid": v.community_uid,
-            "scope": getattr(v.community_source, "domain", None),
+            "scope": (getattr(v.community_source, "domain_uid", None) or getattr(v.community_source, "domain", None)),
             "encryption_method": getattr(v.community_source, "encryption_method", None),
             "ike_properties": _project(v.ike_properties),
             "ipsec_properties": _project(v.ipsec_properties),
             "issues": [_project(i) for i in v.issues]}
            for v in derived.vpn_views.views]
-    # Community inspector is a configured association view, not an IPsec
-    # tunnel health report. Keep unresolved or standalone VTIs visible.
-    vpn_inspector = []
-    for view in derived.vpn_views.views:
-        community = view.community_source
-        vpn_inspector.append({
-            "name": view.community_name or (view.vtis[0].name if view.vtis else None),
-            "scope": (community.domain_uid or community.domain) if community else
-                     ((view.vtis[0].domain_uid or view.vtis[0].domain) if view.vtis else None),
-            "community_type": view.community_type,
-            "community_uid": view.community_uid,
-            "gateways": ref_names(view.member_gateways),
-            "clusters": ref_names(view.member_clusters),
-            "interoperable_devices": ref_names(view.member_interoperable_devices),
-            "centers": ref_names(view.center_members),
-            "satellites": ref_names(view.satellite_members),
-            "vpn_domains": ref_names(view.vpn_domains),
-            "vtis": ref_names(view.vtis),
-            "encryption_method": getattr(community, "encryption_method", None),
-            "ike_properties": _project(view.ike_properties),
-            "ipsec_properties": _project(view.ipsec_properties),
-            "route_based": view.route_based,
-            "operational_status": "Not collected",
-            "issues": [_project(issue) for issue in view.issues],
-            **(reference_fields(community) if community else {}),
-        })
+    vpn_inspector = [] if defer_details else build_vpn_inspector_rows()
     interfaces = [{"name": v.interface_name, "display_name": v.interface_name,
                    "kind": getattr(v.management_source, "interface_type", None) or v.device_kind,
                    "device_kind": v.device_kind,
@@ -591,7 +597,7 @@ def build_checkpoint_preview(
                            "monitored_ip": hop.monitored_ip if hop else None,
                            "gateway_owner": route.gateway, "gateway_uid": route.gateway_uid,
                            "status": "DISABLED" if route.enabled is False else "EXTRACTED",
-                           "address_family": route.address_family, "scope": route.domain,
+                           "address_family": route.address_family, "scope": route.domain_uid or route.domain,
                            "source_plane": route.source_plane})
     validation = [_project(item) for item in result.validation.issues]
     unresolved = [{"source_kind": getattr(item.source, "object_type", None),

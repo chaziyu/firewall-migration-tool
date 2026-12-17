@@ -32,6 +32,9 @@ interface ReportFiltersProps {
   allColumns: string[]
   scopes: string[]
   effectiveScope: string
+  contextLabel?: string
+  contextOptions?: Array<{ id: string; label: string }>
+  effectiveContext?: string
   onScopeChange: (value: string) => void
   sortCol: string | null
   onUpdateView: (change: Partial<SectionViewState>) => void
@@ -61,6 +64,9 @@ export function ReportFilters({
   allColumns,
   scopes,
   effectiveScope,
+  contextLabel,
+  contextOptions,
+  effectiveContext,
   onScopeChange,
   sortCol,
   onUpdateView,
@@ -98,14 +104,15 @@ export function ReportFilters({
           query={search}
           onQueryChange={onSearchChange}
           placeholder={unifiedInterfaces ? 'Filter topology rows...' : 'Filter rows...'}
-          filters={<ToolbarDisclosure label={`Filters${effectiveScope || searchCol !== '__all__' ? ` (${Number(Boolean(effectiveScope)) + Number(searchCol !== '__all__')})` : ''}`}>
+          filters={<ToolbarDisclosure label={`Filters${effectiveScope || effectiveContext || searchCol !== '__all__' ? ` (${Number(Boolean(effectiveScope)) + Number(Boolean(effectiveContext)) + Number(searchCol !== '__all__')})` : ''}`}>
             <label>Search column
             <select aria-label="Search column scope" className="fw-table-col-select" value={searchCol} onChange={(event) => onUpdateView({ searchCol: event.target.value })}>
               <option value="__all__">All columns</option>
               {columns.map((col) => <option key={col} value={col}>{fieldLabel(col)}</option>)}
             </select></label>
             {scopes.length > 0 && <label>Scope<select aria-label="Filter report scope" value={effectiveScope} onChange={(event) => onScopeChange(event.target.value)}><option value="">All scopes</option>{scopes.map((item) => <option key={item} value={item}>{item}</option>)}</select></label>}
-            <button type="button" className="filter-clear" disabled={!search && !effectiveScope && !sortCol && searchCol === '__all__' && !activeAddressKinds.length && (activeObjectSection !== 'certificates' || activeSubtype === 'all')} onClick={() => {
+            {contextLabel && !!contextOptions?.length && <label>{contextLabel}<select aria-label={`Filter ${contextLabel}`} value={effectiveContext ?? ''} onChange={event => onUpdateView({ checkpointContext: event.target.value })}><option value="">All</option>{contextOptions.map(option => <option key={option.id} value={option.id}>{option.label}</option>)}</select></label>}
+            <button type="button" className="filter-clear" disabled={!search && !effectiveScope && !effectiveContext && !sortCol && searchCol === '__all__' && !activeAddressKinds.length && (activeObjectSection !== 'certificates' || activeSubtype === 'all')} onClick={() => {
               onClearFilters()
               if (activeObjectSection === 'certificates') onSelectSubtype('all')
             }}>Clear filters</button>
