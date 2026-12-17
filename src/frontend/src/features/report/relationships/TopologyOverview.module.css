@@ -45,8 +45,8 @@
 .node:focus-visible, .groupHeader:focus-visible, .zoom button:focus-visible, .select:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
 .address { overflow-wrap: anywhere; }
 .pager { justify-content: space-between; margin-top: var(--space-2); }
-.inspector { position: fixed; inset: var(--space-3) var(--space-3) var(--space-3) auto; margin: 0; box-sizing: border-box; width: min(360px, calc(100vw - 24px)); max-height: calc(100dvh - 24px); min-width: 0; display: grid; align-content: start; gap: var(--space-3); padding: var(--space-3); border: 1px solid var(--line-strong); border-radius: var(--radius-md); background: var(--surface); color: var(--text-main); box-shadow: var(--shadow-popover); overflow: auto; overscroll-behavior: contain; overflow-wrap: anywhere; z-index: 40; }
-.inspector[popover]:not(:popover-open) { display: none; }
+.inspector { position: fixed; inset: var(--space-3) var(--space-3) var(--space-3) auto; margin: 0; box-sizing: border-box; width: min(360px, calc(100vw - 24px)); max-height: calc(100vh - 24px); max-height: calc(100dvh - 24px); min-width: 0; display: grid; align-content: start; gap: var(--space-3); padding: var(--space-3); border: 1px solid var(--line-strong); border-radius: var(--radius-md); background: var(--surface); color: var(--text-main); box-shadow: var(--shadow-popover); overflow: auto; overscroll-behavior: contain; overflow-wrap: anywhere; z-index: 40; }
+@supports selector(:popover-open) { .inspector[popover]:not(:popover-open) { display: none; } }
 .inspectorHeader { align-items: start; }
 .inspectorHeader > div { min-width: 0; flex: 1; }
 .inspector dl { margin: 0; display: grid; gap: var(--space-2); }

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { topologyNodes } from '../../../src/features/report/relationships/networkModel.ts'
-import { buildTopologyOverview, topologyGroupPage, TOPOLOGY_PAGE_SIZE } from '../../../src/features/report/relationships/topologyOverview.ts'
+import { buildTopologyOverview, topologyGroupPage, topologyRecordLabel, topologyAddress, TOPOLOGY_PAGE_SIZE } from '../../../src/features/report/relationships/topologyOverview.ts'
 
 const rows = [
   { topology_id: 'agg', name: 'Core-LAG', kind: 'aggregate', vdom: 'root' },
@@ -73,4 +73,25 @@ test('a large set of standalone interfaces is bounded per group page', () => {
   assert.equal(result.links, 0)
   assert.equal(topologyGroupPage(result.groups[0], 0).nodes.length, 12)
   assert.equal(topologyGroupPage(result.groups[0], 10).nodes.length, 2)
+})
+
+test('same-named FortiGate tunnel interface and IPsec Phase 1 remain distinct', () => {
+  const nodes = topologyNodes([
+    { topology_id: 'interface:0', name: 'wan1', kind: 'physical', vdom: 'root' },
+    { topology_id: 'interface:1', topology_parent_id: 'interface:0', name: 'HQ', kind: 'tunnel', vdom: 'root' },
+    { topology_id: 'vpn:0', topology_parent_id: 'interface:0', name: 'HQ', kind: 'vpn', vdom: 'root' },
+  ])
+  assert.equal(topologyRecordLabel(nodes[1]), 'Tunnel interface')
+  assert.equal(topologyRecordLabel(nodes[2]), 'IPsec Phase 1')
+  const result = buildTopologyOverview(nodes, 'root', '', 'VPN / tunnel')
+  assert.equal(result.links, 2)
+  assert.deepEqual(result.groups[0].nodes.map(n => n.id), ['interface:0', 'interface:1', 'vpn:0'])
+})
+test('CIDR formatting accepts only valid contiguous IPv4 masks', () => {
+  assert.equal(topologyAddress('169.254.1.1 255.255.255.0'), '169.254.1.1/24')
+  assert.equal(topologyAddress('192.0.2.4 255.255.255.252'), '192.0.2.4/30')
+  assert.equal(topologyAddress('192.0.2.4 255.0.255.0'), '192.0.2.4 255.0.255.0')
+  assert.equal(topologyAddress('999.0.2.4 255.255.255.0'), '999.0.2.4 255.255.255.0')
+  assert.equal(topologyAddress('2001:db8::1/64'), '2001:db8::1/64')
+  assert.equal(topologyAddress(['192.0.2.4 255.255.255.0', '2001:db8::1/64']), '192.0.2.4/24, 2001:db8::1/64')
 })

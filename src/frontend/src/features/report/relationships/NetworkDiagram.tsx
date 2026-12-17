@@ -88,7 +88,10 @@ function TopologyDetailsOverlay({ children, onClose }: { children: ReactNode; on
   const ref = useRef<HTMLElement>(null)
   useEffect(() => {
     const panel = ref.current
-    if (panel && typeof panel.showPopover === 'function' && !panel.matches(':popover-open')) panel.showPopover()
+    if (panel && typeof panel.showPopover === 'function' && !panel.matches(':popover-open')) {
+      panel.showPopover()
+      panel.querySelector<HTMLButtonElement>('[data-topology-close]')?.focus({ preventScroll: true })
+    }
     return () => { if (panel && typeof panel.hidePopover === 'function' && panel.matches(':popover-open')) panel.hidePopover() }
   }, [])
   return <aside ref={ref} popover="manual" className={styles.inspector} aria-label="Selected interface details"
@@ -177,7 +180,7 @@ export function TopologyDiagram({ rows, scope, scopes, onScopeChange, onOpen, vi
       <div className={styles.overviewHeader}><div><h3>Logical network topology</h3>
         <p>{overview.visible} of {overview.total} records · {overview.links} hierarchy links · {overview.groups.length} groups{(query || kind) && ' · includes matching context'}</p></div>
       </div>
-      <div className={styles.workspace}>
+      <div className={styles.workspace} onKeyDown={event => { if (selected && event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); clearSelection() } }}>
         <div className={styles.canvas}>
           {pagesCount > 1 && <div className={styles.pager}><button type="button" className="secondary-button button-compact" disabled={!currentPage} onClick={() => setGroupPage(currentPage - 1)}>Previous groups</button><small>Groups {currentPage * GROUP_PAGE + 1}–{Math.min((currentPage + 1) * GROUP_PAGE, overview.groups.length)} of {overview.groups.length}</small><button type="button" className="secondary-button button-compact" disabled={currentPage + 1 >= pagesCount} onClick={() => setGroupPage(currentPage + 1)}>Next groups</button></div>}
           {overview.cyclic > 0 && <p role="status" className={styles.note}>{overview.cyclic} records have cyclic hierarchy links; those links are withheld.</p>}
@@ -189,7 +192,7 @@ export function TopologyDiagram({ rows, scope, scopes, onScopeChange, onOpen, vi
           </div>}
         </div>
         {selected && <TopologyDetailsOverlay onClose={clearSelection}>
-          <div className={styles.inspectorHeader}><div><h3>{selected.label}</h3><small>{topologyRecordLabel(selected)} · {topologyScope(selected) || 'Scope not reported'}</small></div><button type="button" className="secondary-button button-compact" onClick={clearSelection} aria-label="Clear interface selection">×</button></div>
+          <div className={styles.inspectorHeader}><div><h3>{selected.label}</h3><small>{topologyRecordLabel(selected)} · {topologyScope(selected) || 'Scope not reported'}</small></div><button type="button" className="secondary-button button-compact" onClick={clearSelection} data-topology-close aria-label="Clear interface selection">×</button></div>
           <dl>{[['IP address / endpoint', topologyAddress(selected.row.ip ?? selected.row.ipv4_addresses)], ['IPv6', selected.row.ipv6_address ?? selected.row.ipv6_addresses], ['Role', selected.row.role], ['VLAN ID', selected.row.vlanid ?? selected.row.vlan_id ?? selected.row.tag], ['Management access', selected.row.allowaccess ?? selected.row.management_access ?? selected.row.management_profile]].map(([label, value]) => compactText(value) && <div key={String(label)}><dt>{String(label)}</dt><dd>{compactText(value)}</dd></div>)}</dl>
           {parent && <section className={styles.evidence}><h4>Parent / attachment</h4><button type="button" className="text-button" onClick={() => focusRelated(parent.id)}>{parent.label}</button></section>}
           {children.length > 0 && <EvidenceGroup key={selected.id + ':children'} group={{ label: 'Child / member interfaces in view', relation: 'associated', nodes: children.map(n => ({ label: n.label, detail: topologyRecordLabel(n), target: { id: n.id, section: 'topology-local' } })) }} onRelated={focusRelated} />}
@@ -203,7 +206,7 @@ export function TopologyDiagram({ rows, scope, scopes, onScopeChange, onOpen, vi
   }
   return <section className={styles.explorer} aria-label="Logical interface topology">
     {toolbar()}
-    <div hidden={expanded}>{!expanded && overviewContent()}</div>
+    {!expanded && overviewContent()}
     <dialog ref={dialog} className={styles.expanded} aria-label="Expanded logical network topology" onKeyDown={e => e.stopPropagation()} onCancel={e => e.stopPropagation()} onClose={() => { setExpanded(false); if (!openingConfig.current) expandButton.current?.focus(); openingConfig.current = false }}>
       <header className={styles.modalHeader}><strong>Logical network topology</strong><button type="button" className="secondary-button button-compact" onClick={() => dialog.current?.close()}>Close</button></header>
       {expanded && <div className={styles.explorer}>{toolbar(true)}{overviewContent()}</div>}
