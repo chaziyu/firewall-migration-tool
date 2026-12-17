@@ -75,7 +75,7 @@ export function useReportSections(
   const supportsSecurityAudit = (data.vendor === 'fortigate' || data.vendor === 'palo_alto' || data.vendor === 'cisco_asa' || data.vendor === 'juniper_srx') && Boolean(data.source_evidence)
   const supportsDiagnosticTools = (data.vendor === 'fortigate' || data.vendor === 'palo_alto' || data.vendor === 'cisco_asa') && Boolean(data.source_evidence)
   const supportsPmLookup = supportsDiagnosticTools || (data.vendor === 'juniper_srx' && Boolean(data.source_evidence))
-  const supportsJuniperRouteLookup = data.vendor === 'juniper_srx' && Boolean(data.source_evidence)
+  const supportsJuniperRouteLookup = (data.vendor === 'juniper_srx' || data.vendor === 'checkpoint') && Boolean(data.source_evidence)
   const supportsJuniperConfigDiff = data.vendor === 'juniper_srx' && Boolean(data.source_evidence)
 
   const [overviewRevision, setOverviewRevision] = useState(0)

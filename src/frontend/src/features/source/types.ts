@@ -317,11 +317,15 @@ export type PolicyLookupResponse = {
 
 export type RouteLookupRequest = {
   dest_ip: string
+  gateway_context?: string
   vdom?: string
   virtual_router?: string
 }
 
 export type RouteCandidate = {
+  gateway_context?: string | null
+  scope?: string | null
+  configured_priority?: number | string | null
   vdom?: string
   virtual_router?: string
   routing_instance?: string

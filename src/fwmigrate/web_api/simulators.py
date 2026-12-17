@@ -9,6 +9,7 @@ from werkzeug.exceptions import HTTPException
 
 from fwmigrate.application.errors import SourceLimitError
 from fwmigrate.application.simulator_contracts import (
+    SUPPORTED_DIFF_VENDORS,
     SUPPORTED_POLICY_VENDORS,
     SUPPORTED_ROUTE_VENDORS,
 )
@@ -110,7 +111,7 @@ def register_simulator_routes(app) -> None:
                     raise ValueError("Config diff request must be multipart form data or JSON")
 
             vendor = str(payload.get("source_vendor") or "").strip().lower()
-            if vendor not in SUPPORTED_ROUTE_VENDORS:
+            if vendor not in SUPPORTED_DIFF_VENDORS:
                 raise ValueError("Config diff supports fortigate, palo_alto, cisco_asa, and juniper_srx only")
 
             before_entry = analyze_request_source(payload, vendor, use_cache=True)

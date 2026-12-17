@@ -14,6 +14,7 @@ from fwmigrate.sanitization.secret_redaction import (
     is_sensitive_key,
     sanitize_raw_text,
 )
+from fwmigrate.analysis.traffic.checkpoint_route_lookup import gateway_context
 from .export.excel_schema import SOURCE_SHEETS
 from .relationships.references import CPResolvedReference, iter_rule_references
 
@@ -512,6 +513,7 @@ def build_checkpoint_preview(
                              or getattr(v.management_source or v.gaia_source, "domain", None)),
                    "device": v.device_name or getattr(v.gaia_source, "gateway", None),
                    "gateway_uid": getattr(v.gaia_source, "gateway_uid", None),
+                   "gateway_context": gateway_context(v.gaia_source) if v.gaia_source else None,
                    "cluster_member": getattr(v.gaia_source, "cluster_member", None),
                    "zone_assignment_source": v.zone_assignment_source,
                    "management_source_present": v.management_source_present,
@@ -596,6 +598,7 @@ def build_checkpoint_preview(
                            "reject": hop.reject if hop else None,
                            "monitored_ip": hop.monitored_ip if hop else None,
                            "gateway_owner": route.gateway, "gateway_uid": route.gateway_uid,
+                           "gateway_context": gateway_context(route), "cluster_member": route.cluster_member,
                            "status": "DISABLED" if route.enabled is False else "EXTRACTED",
                            "address_family": route.address_family, "scope": route.domain_uid or route.domain,
                            "source_plane": route.source_plane})
