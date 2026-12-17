@@ -338,6 +338,9 @@ class _LazyFlaskWSGI:
                 [("Content-Type", "text/plain; charset=utf-8"), ("Content-Length", "9"), ("Cache-Control", "no-store")],
             )
             return [b"Forbidden"]
+        # Trusted WSGI marker, set only after native desktop token authentication.
+        if self._require_desktop_token:
+            environ["fwmigrate.authenticated_desktop"] = True
         method = str(environ.get("REQUEST_METHOD", "GET")).upper()
         path_info = str(environ.get("PATH_INFO", "/") or "/")
         if self._open_file_store is not None and path_info == "/_desktop_open/register":

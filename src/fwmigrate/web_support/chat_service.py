@@ -1,4 +1,4 @@
-"""Session-scoped RAM chat state and Gemini AI firewall configuration assistant."""
+"""Session-scoped chat state and firewall configuration assistant."""
 
 from __future__ import annotations
 
@@ -31,7 +31,12 @@ class ChatSession:
     session_id: str
     created_at: float = field(default_factory=time.time)
     last_accessed: float = field(default_factory=time.time)
-    gemini_api_key: str | None = None
+    gemini_api_key: str | None = field(default=None, repr=False)
+    ctc_api_key: str | None = field(default=None, repr=False)
+    ctc_identity: str = ""
+    provider: str = "gemini"
+    hydrated: bool = False
+    lock: Any = field(default_factory=threading.RLock, repr=False)
     chat_history: list[dict[str, str]] = field(default_factory=list)
     config_summary: str | None = None
     config_digest: str | None = None
@@ -130,6 +135,8 @@ def detect_vendor_from_content(raw_text: str) -> str | None:
 
 
 def _fmt_rows(rows: list[Any], max_rows: int = 120) -> list[str]:
+    from fwmigrate.sanitization.secret_redaction import sanitize_source_value, sanitize_raw_text
+
     out = []
     for row in rows[:max_rows]:
         if isinstance(row, dict):
@@ -137,6 +144,7 @@ def _fmt_rows(rows: list[Any], max_rows: int = 120) -> list[str]:
             for k, v in row.items():
                 if k in {"raw_extra", "additional_settings", "explicit_fields", "source_identity"}:
                     continue
+                v = sanitize_source_value(str(k), v)
                 if v in (None, "", [], {}):
                     continue
                 if isinstance(v, list):
@@ -147,11 +155,12 @@ def _fmt_rows(rows: list[Any], max_rows: int = 120) -> list[str]:
                     rendered = json.dumps(v, ensure_ascii=False)[:180]
                 else:
                     rendered = str(v)
-                parts.append(f"{k}={rendered}")
+                parts.append(f"{k}={sanitize_raw_text(rendered)}")
             if parts:
                 out.append("  - " + " | ".join(parts))
         else:
-            out.append(f"  - {row}")
+            # Untyped rows may contain raw configuration or secrets.
+            continue
     if len(rows) > max_rows:
         out.append(f"  ... and {len(rows) - max_rows} more entries omitted for brevity")
     return out
@@ -217,10 +226,12 @@ def build_config_summary(
         out.append(f"\n[unresolved_references] — {len(unresolved)} entries")
         out.extend(_fmt_rows(unresolved, max_rows=100))
 
-    if len(out) <= 1 and source_text:
-        out.append("\n=== Raw config (truncated) ===\n" + source_text[:MAX_SUMMARY_CHARS])
+    if len(out) <= 1:
+        out.append("\nNo structured configuration context available. Raw configuration is not sent to AI.")
 
-    joined = "\n".join(out)
+    from fwmigrate.sanitization.secret_redaction import sanitize_raw_text
+
+    joined = sanitize_raw_text("\n".join(out))
     if len(joined) > MAX_SUMMARY_CHARS:
         joined = joined[:MAX_SUMMARY_CHARS] + "\n... [summary truncated to fit context budget]"
     return joined
@@ -405,13 +416,23 @@ def ask_gemini(
         if not text:
             return False, "⚠️ Gemini returned an empty response."
         return True, text
-    except urllib.error.HTTPError as exc:
-        detail = ""
-        try:
-            err_body = json.loads(exc.read().decode("utf-8", errors="replace"))
-            detail = str((err_body.get("error") or {}).get("message") or "")
-        except Exception:
-            pass
-        return False, f"⚠️ Gemini API error (HTTP {exc.code}){f': {detail}' if detail else ''}"
     except Exception as exc:
-        return False, f"⚠️ Error contacting Gemini: {exc}"
+        from fwmigrate.web_support.chat_providers import provider_error
+
+        return False, provider_error(exc)
+
+
+def ask_ctc(*, provider, api_key: str | None, question: str, config_summary: str, vendor: str,
+            filename: str, chat_history: list[dict[str, str]], vendor_mismatch: str | None = None) -> tuple[bool, str]:
+    from fwmigrate.web_support.chat_providers import call_ctc, provider_error
+
+    if not api_key:
+        return False, "Enter your authorized CTC API token in chat settings."
+    prompt = build_system_prompt(config_summary=config_summary, vendor=vendor, filename=filename,
+                                 vendor_mismatch=vendor_mismatch)
+    messages = [{"role": "system", "content": prompt}, *chat_history[-10:],
+                {"role": "user", "content": question}]
+    try:
+        return True, call_ctc(provider=provider, api_key=api_key, messages=messages)
+    except Exception as exc:
+        return False, provider_error(exc)
