@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from 'react'
+import { useState } from 'react'
 import { defaultColumns, fieldLabel } from '../presentation/columns'
 import { cellSummary, safeValue, type ReportRow } from '../reportFormatting'
 import styles from './SecurityProfiles.module.css'
@@ -6,20 +6,18 @@ import { RelationshipViewer } from '../relationships/RelationshipViewer'
 import { securityProfileRelationshipModel } from '../relationships/identityProfileModel'
 
 type Navigate = (id: string, section: string) => void
-export function SecurityProfileReferences({ row, subsection = '', navigate }: { row: ReportRow; subsection?: string; navigate?: Navigate }) {
+export function SecurityProfileReferences({ row, subsection = '', navigate, inline = false }: { row: ReportRow; subsection?: string; navigate?: Navigate; inline?: boolean }) {
   const [open, setOpen] = useState(false)
   const dependencies = Array.isArray(row.profile_dependencies) ? row.profile_dependencies.length : 0
   const groups = Array.isArray(row.referencing_profile_groups) ? row.referencing_profile_groups.length : 0
   const policies = row.policy_references ?? row.rule_references
   if (!Array.isArray(row.profile_dependencies) && !Array.isArray(row.referencing_policies) && !Array.isArray(row.referencing_profile_groups)) return null
-  return <details className="report-detail-group fw-expander" onToggle={event => setOpen(event.currentTarget.open)}>
-    <summary>Security profile relationships</summary>
-    <div className="fw-expander-body">
-      <p>{dependencies.toLocaleString()} assigned references · {groups.toLocaleString()} referencing groups{policies != null ? ' · ' + String(policies) + ' referencing policies / rules' : ''}</p>
-      {row.reference_coverage != null && <p>{String(row.usage_status ?? 'Unverified')} · {String(row.reference_coverage)}. Configured assignments only.</p>}
-      {open && <RelationshipViewer key={String(row.object_id ?? row.name ?? '')} model={securityProfileRelationshipModel(row, subsection)} navigate={navigate} />}
-    </div>
-  </details>
+  const content = <div className="inspector-relationship-content">
+    <p className="inspector-caption">{[dependencies ? dependencies.toLocaleString() + ' assigned references' : '', groups ? groups.toLocaleString() + ' referencing groups' : '', policies != null ? String(policies) + ' referencing policies / rules' : ''].filter(Boolean).join(' · ') || 'No references reported'}</p>
+    {row.reference_coverage != null && <p className="inspector-caption">{String(row.usage_status ?? 'Unverified')} · {String(row.reference_coverage)}</p>}
+    {(inline || open) && <RelationshipViewer key={String(row.object_id ?? row.name ?? '')} model={securityProfileRelationshipModel(row, subsection)} navigate={navigate} />}
+  </div>
+  return inline ? content : <details className="report-detail-group fw-expander" onToggle={event => setOpen(event.currentTarget.open)}><summary>Security profile relationships</summary>{content}</details>
 }
 
 function SecurityProfileRuleTable({ title, rows }: { title: string; rows: ReportRow[] }) {
@@ -39,11 +37,9 @@ function SecurityProfileRuleTable({ title, rows }: { title: string; rows: Report
   </section>
 }
 
-export function SecurityProfileDetails({ row, subsection, vendor, navigate, advanced }: {
-  row: ReportRow; subsection: string; vendor: string; navigate?: Navigate; advanced: () => ReactNode
+export function SecurityProfileDetails({ row, subsection, vendor, onRelationships }: {
+  row: ReportRow; subsection: string; vendor: string; onRelationships?: () => void
 }) {
-  const [expanded, setExpanded] = useState(false)
-  const [source, setSource] = useState(false)
   const keys = [...defaultColumns([row], subsection, vendor), 'signature_filters', 'scan_botnet_connections', 'extended_log',
     'domain_filter_table_resolution', 'domain_filter_table_name']
     .filter(key => !['name', 'scope', 'vdom', 'comment', 'description', 'policy_references', 'rule_references', 'assigned_profiles'].includes(key) && row[key] != null)
@@ -53,6 +49,7 @@ export function SecurityProfileDetails({ row, subsection, vendor, navigate, adva
   const description = row.comment ?? row.description
   return <>
     {Boolean(description) && <p>{String(description)}</p>}
+    {(row.policy_references != null || row.rule_references != null) && <button type="button" className="text-button" onClick={onRelationships} disabled={!onRelationships}>Referencing policies / rules: {String(row.policy_references ?? row.rule_references)}</button>}
     {!!keys.length && <section className="report-detail-group"><h4>Configuration Summary</h4>
       {Array.from(new Set(keys)).map(key => <div className="fw-kv-row" key={key}><span>{fieldLabel(key)}</span>
         <strong>{cellSummary(safeValue(row[key], key))}</strong></div>)}
@@ -62,16 +59,6 @@ export function SecurityProfileDetails({ row, subsection, vendor, navigate, adva
       if (!Array.isArray(value) || !value.length || !value.every(item => item && typeof item === 'object')) return null
       return <SecurityProfileRuleTable key={key} title={title} rows={safeValue(value, key) as ReportRow[]} />
     })}
-    <SecurityProfileReferences row={row} subsection={subsection} navigate={navigate} />
-    <details className="fw-expander" onToggle={event => setExpanded(event.currentTarget.open)}>
-      <summary>Advanced Configuration</summary>{expanded && advanced()}
-    </details>
-    <details className="fw-expander" onToggle={event => setSource(event.currentTarget.open)}>
-      <summary>Source Configuration</summary>
-      {source && <p>Sanitized source fields from the report.</p>}
-      {source && <pre className={styles.scroll}>{JSON.stringify(safeValue(Object.fromEntries(Object.entries(row)
-        .filter(([key]) => !(Array.isArray(row.summary_fields) && row.summary_fields.includes(key)) &&
-          !['summary_fields', 'Source section', 'referencing_policies', 'referencing_profile_groups', 'profile_dependencies', 'object_id', 'usage_status', 'reference_coverage', 'policy_references', 'rule_references'].includes(key)))), null, 2)}</pre>}
-    </details>
+
   </>
 }

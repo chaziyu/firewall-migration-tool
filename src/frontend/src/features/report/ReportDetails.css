@@ -469,3 +469,22 @@
     border-radius: 0;
   }
 }
+
+/* One header, one tab strip, one scrolling content area. */
+.report-details .finding-inspector-header { flex-wrap: nowrap; gap: var(--space-2); flex: none; padding-bottom: var(--space-2); }
+.report-details .fw-drawer-title-block { flex: 1 1 0; min-width: 0; }
+.report-details .fw-drawer-header-actions { flex: 0 0 auto; align-self: flex-start; }
+.report-details .fw-drawer-nav-group button { min-width: var(--control-height-compact); padding: 0 var(--space-1); font-size: 20px; }
+.report-details .inspector-tabs { flex: none; min-width: 0; margin-block-start: var(--space-1); border-bottom: 1px solid var(--line-divider); }
+.report-details .inspector-flat-section { margin-block-end: var(--space-4); }
+.report-details .inspector-flat-section h4 { font-size: var(--font-size-body); font-weight: 600; }
+.report-details .inspector-caption { color: var(--text-muted); font-size: var(--font-size-small); margin: 0 0 var(--space-2); }
+.report-details .inspector-relationship-content { min-width: 0; }
+.inspector-field-tools { display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-2); margin-block-end: var(--space-2); }
+.inspector-field-tools > input[type='search'] { flex: 1 1 100%; min-width: 0; min-height: var(--control-height-compact); padding-inline: var(--space-2); font: inherit; background: var(--bg-input); color: var(--text-main); border: 1px solid var(--line); border-radius: var(--radius-sm); }
+.inspector-field-tools label { display: inline-flex; align-items: center; gap: var(--space-1); font-size: var(--font-size-small); }
+.inspector-field-tools > input:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+.inspector-source { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; font-size: var(--font-size-small); }
+.report-details .fw-kv-row-val { user-select: text; }
+@media (max-width: 760px) { .report-details .fw-drawer-header-actions { width: auto; justify-content: flex-end; } }
+@media (pointer: coarse) { .report-details .fw-drawer-nav-group button, .inspector-field-tools > input { min-height: 48px; } }
