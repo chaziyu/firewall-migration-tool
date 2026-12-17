@@ -105,10 +105,12 @@ def plan_nat(
         ),
     )
 
+    index_rows = {}
     for seq, tr in enumerate(ordered_rows, start=1):
         rule = tr.source_rule
         rname = getattr(rule, "name", f"nat_{seq}")
         iid = stable_id("pan_nat", ctx, rname, tr.source_order)
+        index_rows[iid] = (rname, tr.effective_order if tr.ordering_status == "KNOWN" and tr.ordering_inputs.determinable and tr.effective_order is not None else -1, bool(rule.inactive))
         result.precedence_table.append({"rule_name": rname, "section": tr.section, "effective_order": tr.effective_order, "ordering_status": tr.ordering_status})
 
         if not tr.ordering_inputs.determinable or tr.ordering_status != "KNOWN" or tr.effective_order is None:
@@ -130,15 +132,16 @@ def plan_nat(
             )
             result.translation_index.append(
                 TranslationIndexEntry(
-                    iid, rname, "unsupported", seq, AddressSpace.unknown(), AddressSpace.unknown(),
+                    iid, rname, "unsupported", -1, AddressSpace.unknown(), AddressSpace.unknown(),
                     AddressSpace.unknown(), AddressSpace.unknown(), None, None, None, None,
                     "any", "any", "any", "identity", bool(rule.inactive), True,
                 )
             )
             continue
 
-        if rule.nat_exemption or rule.dns or rule.net_to_net:
-            reason = f"ASA NAT rule '{rname}' uses legacy/unsupported option (nat0/dns/net-to-net)."
+        if (rule.nat_exemption or rule.dns or rule.net_to_net or rule.raw_options or rule.pat_pool_options
+                or rule.extraction_status == "PARSE_ERROR"):
+            reason = f"ASA NAT rule '{rname}' uses legacy, unparsed or unsupported translation options (nat0/dns/net-to-net/PAT options)."
             result.items.append(
                 PlannedItem(
                     item_id=iid, family="nat_rule", section="nat-rule", source_references=(rname,),
@@ -196,8 +199,10 @@ def plan_nat(
         src_ident = bool(rule.identity_nat) or (rule.real_source and rule.mapped_source and rs_sp == ms_sp and not rs_sp.is_unknown)
         dst_ident = bool(rule.real_destination and rule.mapped_destination and rd_sp == md_sp and not rd_sp.is_unknown)
 
-        if is_twice and (getattr(rule, "service_operand_1", None) or getattr(rule, "service_operand_2", None) or (not src_ident and not dst_ident)):
-            reason = f"Twice NAT '{rname}' translates both source and destination or uses service operands; blocked by fail-closed policy."
+        if is_twice and (getattr(rule, "service_operand_1", None) or getattr(rule, "service_operand_2", None)
+                         or (not src_ident and not dst_ident)
+                         or (src_ident and not dst_ident and (not rule.unidirectional or rule.route_lookup or src_b is None or dst_b is None))):
+            reason = f"Twice NAT '{rname}' uses coupled translation, service operands, or unverified destination NAT direction/route lookup; blocked by fail-closed policy."
             result.items.append(
                 PlannedItem(
                     item_id=iid, family="nat_rule", section="nat-rule", source_references=(rname,),
@@ -215,12 +220,24 @@ def plan_nat(
             )
             continue
 
+        if (getattr(rule, "service_operand_1", None) or getattr(rule, "service_operand_2", None)
+                or (rule.source_mode == "dynamic" or (src_ident and (not is_twice or dst_ident)))
+                and (rule.original_service or rule.translated_service or rule.service_protocol)):
+            result.items.append(PlannedItem(
+                item_id=iid, family="nat_rule", section="nat-rule", source_references=(rname,),
+                source_context=ctx, target_name=None, target_vsys=options.target_vsys,
+                planning_status=PlanningStatus.MANUAL_REQUIRED, target_action=TargetAction.NONE,
+                validation_status=ValidationStatus.BLOCKED, decision_codes=("UNSUPPORTED_NAT_SEMANTICS",),
+                reasons=("Service-constrained source/identity NAT requires exact match translation.",),
+            ))
+            continue
+
         nat_alloc = naming.allocate(source_context=ctx, source_kind="nat_rule", raw_name=f"nat_{seq}_{rname}", object_type="nat_rule")
         tname = nat_alloc.target_name
         base_path = ("rulebase", "nat", "rules", tname)
 
         # A) Identity / No-NAT
-        if src_ident:
+        if src_ident and (not is_twice or dst_ident):
             paths = [
                 (*base_path, "from", from_zone),
                 (*base_path, "to", to_zone),
@@ -350,7 +367,8 @@ def plan_nat(
                 proto_num = 6 if pstr == "tcp" else 17 if pstr == "udp" else None
                 _, real_pr, r_err = _resolve_port(rule.original_service, services, ctx)
                 _, ext_pr, e_err = _resolve_port(rule.translated_service, services, ctx)
-                if proto_num is None or r_err or e_err or real_pr is None or ext_pr is None:
+                if (proto_num is None or r_err or e_err or real_pr is None or ext_pr is None
+                        or real_pr.start != real_pr.end or ext_pr.start != ext_pr.end):
                     reason = r_err or e_err or f"Static PAT '{rname}' service cannot be represented."
                     result.items.append(
                         PlannedItem(
@@ -444,6 +462,27 @@ def plan_nat(
                     inactive=bool(rule.inactive),
                 )
             )
+
+    # Early exits are not evidence that a source NAT rule is irrelevant. Retain a
+    # conservative unknown match for each unrepresented rule, including unknown order.
+    indexed = {entry.item_id for entry in result.translation_index}
+    present = {item.item_id for item in result.items}
+    for iid, (rname, order, inactive) in index_rows.items():
+        if iid in indexed:
+            continue
+        if iid not in present:
+            result.items.append(PlannedItem(
+                item_id=iid, family="nat_rule", section="nat-rule", source_references=(rname,),
+                source_context=ctx, target_name=None, target_vsys=options.target_vsys,
+                planning_status=PlanningStatus.MANUAL_REQUIRED, target_action=TargetAction.NONE,
+                validation_status=ValidationStatus.BLOCKED, decision_codes=("UNSUPPORTED_NAT_SEMANTICS",),
+                reasons=("Source NAT translation shape has no verified target representation.",),
+            ))
+        unknown = AddressSpace.unknown()
+        result.translation_index.append(TranslationIndexEntry(
+            iid, rname, "unsupported", order, unknown, unknown, unknown, unknown,
+            None, None, None, None, "any", "any", "any", "identity", inactive, True,
+        ))
 
     items_by_id = {it.item_id: it for it in result.items}
     sem_deps, conflicts = detect_pan_nat_conflicts(result.translation_index, items_by_id)

@@ -193,8 +193,9 @@ def plan_nat(
             continue
 
         # Legacy ASA NAT 0 ACL exemption or unsupported flags
-        if rule.nat_exemption or rule.dns or rule.net_to_net:
-            why = "Legacy NAT 0 ACL exemption" if rule.nat_exemption else "DNS rewrite (`dns`)" if rule.dns else "`net-to-net` translation"
+        if (rule.nat_exemption or rule.dns or rule.net_to_net or rule.raw_options or rule.pat_pool_options
+                or rule.extraction_status == "PARSE_ERROR"):
+            why = "Legacy NAT 0 ACL exemption" if rule.nat_exemption else "DNS rewrite (`dns`)" if rule.dns else "`net-to-net` translation" if rule.net_to_net else "unparsed or unsupported PAT/translation options"
             reason = f"ASA NAT rule '{rule_name}' uses {why}, which requires manual FortiOS validation."
             blk = PlannedItem(
                 item_id=base_item_id,
@@ -974,6 +975,7 @@ def plan_nat(
                             ("dst-addr", ("all",)),
                             ("nat", ("enable",)),
                             ("nat-ippool", (pool_alloc.target_name,)),
+                            *( (("status", ("disable",)),) if rule.inactive else () ),
                         ),
                         planning_status=PlanningStatus.SUPPORTED,
                         target_action=TargetAction.CREATE,

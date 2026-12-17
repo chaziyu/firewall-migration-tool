@@ -392,3 +392,24 @@ def test_crypto_acl_rejects_deny_and_protocol_specific_selectors():
     assert _crypto_acl_blocker([SimpleNamespace(action="deny", protocol="ip"), permit])
     assert _crypto_acl_blocker([SimpleNamespace(action="permit", protocol="tcp")])
     assert _crypto_acl_blocker([SimpleNamespace(action="permit", protocol="ip", time_range="BusinessHours")])
+
+
+def test_nat_conflicts_ignore_proven_disjoint_transport_and_keep_unknown_order():
+    from fwmigrate.conversion.cisco_asa_to_palo_alto.semantics.nat_overlap import TranslationIndexEntry, detect_pan_nat_conflicts
+    from fwmigrate.conversion.cisco_asa_to_palo_alto.semantics.address_space import AddressSpace
+    from fwmigrate.conversion.cisco_asa_to_palo_alto.semantics.traffic_match import PortRange
+    from fwmigrate.conversion.cisco_asa_to_palo_alto.models import PlanningStatus, ValidationStatus
+    from types import SimpleNamespace
+
+    any_addr = AddressSpace.any_v4()
+    def entry(key, order, protocol=None, port=None, zone="outside"):
+        return TranslationIndexEntry(key, key, "unsupported" if order < 0 else "static_pat", order,
+            any_addr, any_addr, any_addr, any_addr, protocol, port, protocol, port,
+            "outside", zone, zone, "inbound_dnat")
+    blocked = SimpleNamespace(planning_status=PlanningStatus.MANUAL_REQUIRED, validation_status=ValidationStatus.BLOCKED)
+    ready = SimpleNamespace(planning_status=PlanningStatus.SUPPORTED, validation_status=ValidationStatus.VERIFIED)
+    items = {"early": blocked, "later": ready}
+    deps, _ = detect_pan_nat_conflicts([entry("early", 1, 6, PortRange(443, 443)), entry("later", 2, 17, PortRange(443, 443))], items)
+    assert deps == {}
+    deps, _ = detect_pan_nat_conflicts([entry("early", -1, zone="any"), entry("later", 2, 17, PortRange(443, 443))], items)
+    assert deps == {"later": ["early"]}

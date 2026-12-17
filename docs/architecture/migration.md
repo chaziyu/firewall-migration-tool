@@ -20,3 +20,10 @@
 - PAN-OS → FortiGate: preserve explicit IKE/IPsec lifetimes and literal local gateway IP, preserve supported exchange/passive modes, block unknown or unsupported selectors, and block overlapping external VIP port intervals. A blocked phase 2 prevents treating the tunnel as a ready route mapping.
 - ASA → FortiGate/PAN-OS: reject unsupported ordered crypto ACL exclusions, protocol/port-specific selectors and other constraints rather than widening selectors. Disabled entries are excluded. Multiple negotiation alternatives need peer-specific review. PAN-OS review reports formerly silent VPN omissions and uses distinct proxy IDs and route identities for expanded selectors.
 - These are offline candidate improvements, not proof of packet equivalence or device readiness. Complex twice NAT, certificates, secrets, and unverified advanced VPN behavior remain manual.
+
+### C3 — NAT ordering and reconciliation increment
+
+- ASA → PAN-OS: retain an unknown match domain for every unrepresented source NAT rule; unknown order precedes all known rules in dependency checks. Do not treat destination translation as identity NAT. Restrict manual destination NAT to explicitly unidirectional, mapped-interface host translation without unverified route lookup or service clauses. Static PAT requires single ports; policy rewriting requires an exclusive address and exact service match and preserves NAT dependencies.
+- ASA → FortiGate: preserve inactive outbound symmetry, reject unparsed PAT options, and detect public ownership collisions even when original private addresses are disjoint.
+- PAN-OS → FortiGate: bounded explicit no-NAT rules map to central SNAT with NAT disabled, retaining ordered dependencies and blocking overlapping VIP or bidirectional translation. No-NAT is restricted to active IPv4 local rules, explicit unrestricted service, mapped zones and empty target baseline.
+- Complex simultaneous source/destination translation, target policy insertion and deployment remain manual.

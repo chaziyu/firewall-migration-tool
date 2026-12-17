@@ -309,7 +309,10 @@ def plan_nat(ctx):
         if translation is not None and getattr(translation, "translation_type", None) == "static-ip" and getattr(translation, "bi_directional", None) == "yes":
             result.extend(plan_bidirectional_static_nat(ctx, obj, seen_vips, number))
             continue
-        reasons = unsupported_fields(obj, {"from_zones", "to_zones", "source", "destination", "service", "disabled", "source_translation"})
+        no_nat = translation is None and obj.dynamic_destination_translation is None
+        reasons = unsupported_fields(obj, {"from_zones", "to_zones", "source", "destination", "service", "disabled", "source_translation", "nat_type"})
+        if obj.nat_type not in {None, "ipv4"}:
+            reasons.append("Only IPv4 NAT is supported.")
         settings, dependencies = {}, [prev_item.key for prev_rule, prev_item in active_snat
                                           if nat_rules_overlap(ctx, prev_rule, obj) != OverlapResult.DISJOINT]
         if ctx.options.profile.get("nat_mode") != "central":
@@ -319,8 +322,21 @@ def plan_nat(ctx):
         translation = obj.source_translation
         if obj.destination_translation is not None or obj.dynamic_destination_translation is not None:
             reasons.append("DNAT remains manual until exact-version commands and packet-flow equivalence are verified.")
-        if translation is None or translation.translation_type != "dynamic-ip-and-port" or translation.raw_extra:
-            reasons.append("Only explicit dynamic-ip-and-port source NAT is supported.")
+        if no_nat:
+            if ctx.options.profile.get("traffic_baseline") != "empty" or obj.disabled != "no":
+                reasons.append("No-NAT requires an explicit active rule and empty target traffic baseline.")
+            # FortiOS separates VIP and central-SNAT lookups. A no-NAT rule cannot
+            # exempt a VIP or reverse static mapping in the same way as PAN-OS.
+            for other in rules:
+                if other is obj or other.disabled == "yes":
+                    continue
+                bidirectional = getattr(other.source_translation, "bi_directional", None) == "yes"
+                if bidirectional or ((other.destination_translation is not None or other.dynamic_destination_translation is not None)
+                        and nat_rules_overlap(ctx, obj, other) != OverlapResult.DISJOINT):
+                    reasons.append("No-NAT overlaps a destination or bidirectional translation; joint lookup equivalence requires manual review.")
+                    break
+        elif translation is None or translation.translation_type != "dynamic-ip-and-port" or translation.raw_extra:
+            reasons.append("Only explicit dynamic-ip-and-port source NAT or bounded no-NAT is supported.")
         else:
             if translation.translated_addresses is not None and translation.interface is not None:
                 reasons.append("Mixed source translation modes are unsupported.")
@@ -390,11 +406,29 @@ def plan_nat(ctx):
                 reasons.append("Every NAT zone member requires an explicit physical/logical interface mapping.")
             dependencies.extend(deps)
             reasons.extend(errors)
-        settings.update({"nat": "enable", "status": "disable" if obj.disabled == "yes" else "enable"})
+        settings.update({"nat": "disable" if no_nat else "enable", "status": "disable" if obj.disabled == "yes" else "enable"})
         item = ctx.item(obj, "nat", "firewall central-snat-map", settings, dependencies, reasons, target_name=str(number))
         result.append(item)
         active_snat.append((obj, item))
-    return _block_overlapping_vips(result)
+    # A prior no-NAT exemption cannot be dropped while a potentially overlapping
+    # independent VIP remains active. Preserve the blocked dependency on the VIP.
+    no_nat_rules = [(rule, item) for rule, item in active_snat
+                    if rule.source_translation is None and rule.dynamic_destination_translation is None]
+    by_key = {identity(rule, "nat"): rule for rule in rules if rule.disabled != "yes"}
+    updated = []
+    for item in result:
+        rule = by_key.get(item.key)
+        if item.section == "firewall vip" and rule is None and item.key.endswith(":vip"):
+            rule = by_key.get(item.key[:-4])
+        if rule is not None and (rule.destination_translation is not None or getattr(rule.source_translation, "bi_directional", None) == "yes"):
+            dependencies = [exemption.key for exemption_rule, exemption in no_nat_rules
+                            if getattr(rule.source_translation, "bi_directional", None) == "yes"
+                            or nat_rules_overlap(ctx, exemption_rule, rule) != OverlapResult.DISJOINT]
+            if dependencies:
+                item = replace(item, dependencies=tuple(dict.fromkeys((*item.dependencies, *dependencies))),
+                               reasons=tuple(dict.fromkeys((*item.reasons, "No-NAT and VIP/static NAT precedence requires joint manual review."))))
+        updated.append(item)
+    return _block_overlapping_vips(updated)
 
 
 def _mapped_host_in_egress_zone(ctx, policy_rule, dnat_rule, mapped_ip: str) -> bool:

@@ -186,6 +186,7 @@ def _plan_ace_item(
     final_to_zones: list[str] = list(proof.target_zones)
     final_svcs: list[str] = list(svcs)
 
+    reconciled_dnat = None
     for t_entry in nat.translation_index:
         if t_entry.inactive:
             continue
@@ -194,7 +195,10 @@ def _plan_ace_item(
             nat_item.planning_status is not PlanningStatus.SUPPORTED
             or nat_item.validation_status in {ValidationStatus.BLOCKED, ValidationStatus.CONFLICT, ValidationStatus.DEPENDENCY_BLOCKED, ValidationStatus.SEMANTIC_BLOCKED}
         ):
-            if dst_sp.overlaps(t_entry.translated_destination) is not TriState.FALSE or src_sp.overlaps(t_entry.original_source) is not TriState.FALSE:
+            # Unknown blocked entries deliberately use any zones and unknown spaces.
+            if ((src_b is None or t_entry.ingress_zone in {"any", src_b.target_zone})
+                    and dst_sp.overlaps(t_entry.translated_destination) is not TriState.FALSE
+                    and src_sp.overlaps(t_entry.original_source) is not TriState.FALSE):
                 sem_deps.append(t_entry.item_id)
             continue
 
@@ -207,6 +211,29 @@ def _plan_ace_item(
 
         if t_entry.direction == "inbound_dnat" and src_b is not None and (t_entry.ingress_zone == src_b.target_zone or t_entry.ingress_zone == "any"):
             if dst_sp.overlaps(t_entry.translated_destination) is TriState.TRUE:
+                if src_sp.overlaps(t_entry.original_source) is TriState.FALSE:
+                    continue
+                if (dst_sp.is_subset_of(t_entry.translated_destination) is not TriState.TRUE
+                        or t_entry.translated_destination.is_subset_of(dst_sp) is not TriState.TRUE
+                        or src_sp.is_subset_of(t_entry.original_source) is not TriState.TRUE
+                        or reconciled_dnat is not None):
+                    block_reasons.append(f"Policy '{ace_ref}' overlaps a partial or multiple DNAT match; split the original policy before conversion.")
+                    codes.append("POLICY_MATCH_EXPANSION")
+                    continue
+                if t_entry.nat_kind == "static_pat":
+                    # Only one exact destination-port match can be rewritten without
+                    # discarding other ports or broadening source-port restrictions.
+                    exact_service = (len(svc_terms) == 1
+                        and svc_terms[0].protocol == t_entry.translated_service_proto
+                        and not svc_terms[0].source_ports
+                        and len(svc_terms[0].destination_ports) == 1
+                        and svc_terms[0].destination_ports[0] == t_entry.translated_service_port)
+                    if not exact_service:
+                        block_reasons.append(f"Policy '{ace_ref}' overlaps a static PAT without one exact post-NAT service; split direct and translated traffic.")
+                        codes.append("POLICY_MATCH_EXPANSION")
+                        continue
+                reconciled_dnat = t_entry.item_id
+                sem_deps.append(t_entry.item_id)
                 # ASA ACE matched real (post-DNAT) IP; PAN-OS Security Policy MUST match Pre-NAT external IP + Post-NAT zone!
                 if not t_entry.original_destination.is_unknown and t_entry.original_destination.intervals:
                     ext_ip = str(IPv4Address(t_entry.original_destination.intervals[0][0]))
