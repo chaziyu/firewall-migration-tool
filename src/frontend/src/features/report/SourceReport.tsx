@@ -1,3 +1,4 @@
+import { interfaceTopologyRows } from './presentation/topology'
 import { shortLabels } from './securityProfiles/categories'
 import { identityNavigation, identityTabLabels } from './identity/categories'
 import { lazy, Suspense, useMemo, useState } from 'react'
@@ -214,8 +215,24 @@ export function SourceReport({
   const [origin, setOrigin] = useState<{ source: string; section: string; id: string } | null>(null)
   function navigateToObject(objectId: string, section: string) {
     // The unified topology replaces the separate interface inventory tab.
-    if (section === 'interfaces' && sections.some(item => item.subsections.some(part => part.key === 'interface_topology' && part.rows.some(row => row.object_id === objectId)))) {
-      section = 'interface_topology'
+    if (section === 'interfaces') {
+      const network = sections.find(item => item.label === 'Interfaces & Network')
+      const topology = network?.subsections.find(part => part.key === 'interface_topology')
+      const inventory = network?.subsections.find(part => part.key === 'interfaces')
+      const candidates = interfaceTopologyRows(inventory?.rows ?? [], topology?.rows ?? []).filter(row => row.object_id === objectId)
+      if (candidates.length === 1) {
+        const target = candidates[0]
+        setAnalysisSource(null)
+        setRouteSource(null)
+        if (activeSection !== 'Interfaces & Network') changeSection('Interfaces & Network')
+        filters.resetObjectView('interface_topology')
+        setSubtypeChoices(current => ({ ...current, interface_topology: 'all' }))
+        setSourceSection('interface_topology', 'Interfaces & Network')
+        setSelectedRow(target)
+        setScope(String(target.scope ?? target.vdom ?? ''))
+        setPendingObjectTarget(null)
+        return
+      }
     }
     const owner = sections.find((item) => item.subsections.some((part) => part.key === section))
     if (!owner) return

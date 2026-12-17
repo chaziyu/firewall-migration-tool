@@ -1,6 +1,8 @@
 import { useState } from 'react'
 import { TabBar } from '../../../components/templates/TabBar'
 import { TopologyDiagram } from '../relationships/NetworkDiagram'
+import { RelationshipInspector } from '../relationships/RelationshipInspector'
+import { isSystemRelationshipSection } from '../relationships/systemModel'
 import type { SourcePreviewData, SslToIpsecResponse } from '../../source/types'
 import { PolicyLookupPanel } from '../PolicyLookupPanel'
 import { ReportDetails } from '../ReportDetails'
@@ -221,7 +223,12 @@ export function SectionContent({
         </> : activeObjectSection === 'vpn_inspector' ? (
           <VpnInspectorView rows={filteredRows} vendor={data.vendor} />
         ) : isSingletonGrid ? (
-          <SingletonPropertyGrid row={filteredRows[0]} subsection={activeObjectSection} vendor={data.vendor} />
+          <>
+            <SingletonPropertyGrid row={filteredRows[0]} subsection={activeObjectSection} vendor={data.vendor} />
+            {(data.vendor === 'fortigate' || data.vendor === 'palo_alto') && isSystemRelationshipSection(data.vendor, activeObjectSection) &&
+              <RelationshipInspector key={String(data.source_digest ?? '') + ':' + activeObjectSection + ':' + String(filteredRows[0].object_id ?? '')}
+                vendor={data.vendor} section={activeObjectSection} row={filteredRows[0]} sourceEvidence={data.source_evidence} navigate={onNavigateObject} />}
+          </>
         ) : (
           <div className={`validation-workspace report-inventory${subsectionRows.length > 50 ? ' report-inventory-fill' : ''}${currentSelected ? ' has-details' : ''}${unifiedInterfaces ? ' report-topology-view' : ''}`}>
             <SourceRowsTable
