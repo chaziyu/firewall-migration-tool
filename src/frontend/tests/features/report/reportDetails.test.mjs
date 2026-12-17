@@ -24,6 +24,8 @@ function loadDetails() {
     './objects/AddressGroupExplorer': { AddressGroupExplorer: 'AddressGroupExplorer' },
     './objects/analysis/ObjectAnalysisDetails': { ObjectAnalysisDetails: 'ObjectAnalysisDetails' },
     './objects/ObjectReferences': { ObjectReferences: 'ObjectReferences' },
+    './relationships/PolicyRelationships': { PolicyRelationships: 'PolicyRelationships' },
+    './relationships/policyModel': { supportsPolicyRelationships: () => false },
     './objects/ObjectExplorer.module.css': objectStyles,
   }, { append: 'export { ReportValue }' })
   return { ...module, harness }

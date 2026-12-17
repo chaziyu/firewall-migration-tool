@@ -4,11 +4,12 @@ import type { Address, Reference } from '../objects/analysis/types'
 export type RelationshipNode = {
   label: string
   detail: string
+  evidence?: { sourceId: string; field: string; direction: 'outgoing' | 'incoming' }
   status?: string
   target?: { id: string; section: string }
 }
 export type RelationshipGroup = { label: string; relation: 'associated' | 'direct' | 'indirect'; nodes: RelationshipNode[]; empty?: string; total?: number }
-export type RelationshipModel = { root: RelationshipNode; groups: RelationshipGroup[]; note: string; layout?: 'vpn' | 'dependency' }
+export type RelationshipModel = { root: RelationshipNode; groups: RelationshipGroup[]; note: string; layout?: 'vpn' | 'dependency' | 'policy' | 'nat' }
 
 type Row = Record<string, unknown>
 const record = (value: unknown): Row => value && typeof value === 'object' && !Array.isArray(value) ? value as Row : {}

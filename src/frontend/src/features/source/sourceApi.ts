@@ -202,6 +202,12 @@ export function fetchIdentityReferences(vendor: SourceVendor, source: SourceEvid
   )
 }
 
+export function fetchPolicyRelationships(vendor: SourceVendor, source: SourceEvidence, section: string, objectId: string, signal?: AbortSignal) {
+  return postSourceJson<{ edges: import('../report/relationships/policyModel').ReferenceEdge[]; coverage: string; source_digest: string }>(
+    '/api/preview/section', vendor, source, { section, relationship_object_id: objectId }, { signal },
+  )
+}
+
 export function fetchObjectAnalysis<M extends Mode>(
   vendor: SourceVendor, source: SourceEvidence, analysisType: M, options: Query & { signal?: AbortSignal } = {},
 ) {
