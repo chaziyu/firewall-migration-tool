@@ -18,6 +18,9 @@ from fwmigrate.source_reporting.identity import (
 )
 from fwmigrate.source_reporting.security_profiles import PROFILE_KEYS, apply_projection, profile_projection
 from fwmigrate.source_reporting.web_report import normalize_web_report
+from fwmigrate.source_reporting.policy_relationships import (
+    fortigate_relationships, palo_alto_relationships, supported_relationship_section,
+)
 
 
 PROFILE_SECTIONS = {
@@ -88,6 +91,17 @@ class SourcePreviewService:
                       if row["object_id"] == object_id), {})
         return {"dependencies": patch.get("identity_dependencies", []),
                 "consumers": patch.get("identity_consumers", [])}
+
+    def policy_relationships(self, entry, section: str, object_id: str) -> dict[str, Any]:
+        vendor = entry.source_vendor
+        if not supported_relationship_section(vendor, section):
+            raise ValidationError("Unsupported relationship section")
+        analysis = entry.analysis
+        if vendor == "fortigate":
+            edges = fortigate_relationships(analysis.extracted.config, analysis.derived.references, section, object_id)
+        else:
+            edges = palo_alto_relationships(analysis.config, analysis.derived.reference_resolutions, section, object_id)
+        return {"edges": edges, "coverage": "available configured references", "source_digest": entry.source_digest}
 
     def _profiles(self, entry):
         vendor = entry.source_vendor

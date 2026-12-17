@@ -162,24 +162,26 @@ def build_network_sections(
     for i, (item, row) in enumerate(zip(vip_items, vip_rows)):
         row["object_id"] = fortigate_owner_id("vips", item, i)
 
+    pool_items = (*config.ip_pools, *config.ip_pools6)
+    group_items = (*config.vip_groups, *config.vip_groups6)
+    pool_rows = _source_rows(pool_items, (
+        "name", "vdom", "address_family", "type", "startip", "endip", "source_startip", "source_endip",
+        "startport", "endport", "associated_interface", "arp_reply", "arp_intf", "permit_any_host",
+        "nat64", "add_nat64_route", "nat46", "add_nat46_route", "exclude_ip", "comments",
+    ))
+    group_rows = _source_rows(group_items, ("name", "vdom", "address_family", "interface", "members", "comments"))
+    for section, items, report_rows in (("ip_pools", pool_items, pool_rows), ("vip_groups", group_items, group_rows)):
+        for i, (item, row) in enumerate(zip(items, report_rows)):
+            row["object_id"] = fortigate_owner_id(section, item, i)
+
     return {
         "interfaces": interfaces,
         "routes": routes,
         "zones": _source_rows(config.zones, ("name", "vdom", "members", "description", "intrazone")),
         "sdwan": sdwan_rows,
         "vips": vip_rows,
-        "ip_pools": _source_rows(
-            (*config.ip_pools, *config.ip_pools6),
-            (
-                "name", "vdom", "address_family", "type", "startip", "endip", "source_startip", "source_endip",
-                "startport", "endport", "associated_interface", "arp_reply", "arp_intf", "permit_any_host",
-                "nat64", "add_nat64_route", "nat46", "add_nat46_route", "exclude_ip", "comments",
-            ),
-        ),
-        "vip_groups": _source_rows(
-            (*config.vip_groups, *config.vip_groups6),
-            ("name", "vdom", "address_family", "interface", "members", "comments"),
-        ),
+        "ip_pools": pool_rows,
+        "vip_groups": group_rows,
         "dhcp_servers": _source_rows(
             config.dhcp_servers,
             (

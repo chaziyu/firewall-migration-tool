@@ -1,0 +1,188 @@
+"""Read-only, selected-record projection of scoped vendor references."""
+
+from collections import defaultdict
+
+from .address_presentation import address_object_id
+from .object_relationships import fortigate_identity, fortigate_owner_id, pan_scope_key, source_identity_key
+from .security_profiles import FG_FIELDS, PAN_FAMILIES
+
+SECTIONS = {
+    "fortigate": ("policies", "central_snat", "vips", "vip_groups", "ip_pools"),
+    "palo_alto": ("policies", "nat"),
+}
+
+
+def supported_relationship_section(vendor, section):
+    return isinstance(vendor, str) and isinstance(section, str) and section in SECTIONS.get(vendor, ())
+
+
+def _names(value):
+    return (value,) if isinstance(value, str) and value else tuple(value or ())
+
+
+def _fg_inventory(config):
+    return {
+        "policies": config.policies,
+        "central_snat": config.central_snat,
+        "vips": (*config.vips, *config.vips6),
+        "vip_groups": (*config.vip_groups, *config.vip_groups6),
+        "ip_pools": (*config.ip_pools, *config.ip_pools6),
+    }
+
+
+def _fg_id(section, item, i):
+    if section == "policies":
+        return address_object_id(("fortigate", item.vdom, "firewall policy", item.policy_id, 0))
+    return fortigate_owner_id(section, item, i)
+
+
+def _fg_fields(section, owner):
+    from fwmigrate.vendors.fortigate.relationships.references import ReferenceKind as K
+
+    interface = (K.INTERFACE, K.ZONE, K.SDWAN_ZONE, K.IPSEC_PHASE1)
+    ipv4 = (K.ADDRESS, K.ADDRESS_GROUP, K.WILDCARD_FQDN, K.EXTERNAL_ADDRESS)
+    ipv6 = (K.ADDRESS6, K.ADDRESS_GROUP6)
+    service = (K.SERVICE, K.SERVICE_GROUP)
+    fields = []
+    if section in ("policies", "central_snat"):
+        fields += [("Network", "srcintf", interface), ("Network", "dstintf", interface)]
+    if section == "policies":
+        fields += [
+            ("Addresses", "srcaddr", ipv4),
+            ("Addresses & VIPs", "dstaddr", (*ipv4, K.VIP, K.VIP_GROUP)),
+            ("Addresses", "srcaddr6", ipv6),
+            ("Addresses & VIPs", "dstaddr6", (*ipv6, K.VIP6, K.VIP_GROUP6)),
+            ("Services & schedule", "service", service),
+            ("Services & schedule", "schedule", (K.SCHEDULE, K.SCHEDULE_GROUP)),
+            ("NAT pools", "poolname", (K.IP_POOL,)), ("NAT pools", "poolname6", (K.IP_POOL6,)),
+            ("Identity", "groups", (K.USER_GROUP, K.FSSO_GROUP)), ("Identity", "users", (K.LOCAL_USER,)),
+        ]
+        fields += [("Security profiles", field, (K[field.upper()],)) for field in FG_FIELDS]
+    elif section == "central_snat":
+        fields += [("Addresses", "orig_addr", ipv4), ("Addresses", "dst_addr", ipv4),
+                   ("Addresses", "orig_addr6", ipv6), ("Addresses", "dst_addr6", ipv6),
+                   ("NAT pools", "nat_ippool", (K.IP_POOL,)), ("NAT pools", "nat_ippool6", (K.IP_POOL6,))]
+    elif section == "vip_groups":
+        fields += [("VIP members", "members", (K.VIP6,) if owner.address_family == "ipv6" else (K.VIP,)),
+                   ("Network", "interface", interface)]
+    elif section == "vips":
+        fields += [("Network", "extintf", interface), ("Services", "service", service)]
+        kinds = ipv6 if owner.address_family == "ipv6" else ipv4
+        fields += [("Addresses", "extaddr", kinds), ("Addresses", "mapped_addr", kinds)]
+    elif section == "ip_pools":
+        fields += [("Network", "associated_interface", interface), ("Network", "arp_intf", interface)]
+    return fields
+
+
+def _fg_resolve(index, owner, name, kinds):
+    if owner.vdom is None:
+        return "unverified", None, "VDOM not reported"
+    scope = owner.vdom or "root"
+    matches = [kind for kind in kinds if index.get(kind, vdom=scope, name=name) is not None]
+    if len(matches) > 1 or any((kind, scope, name) in index.duplicate_keys for kind in matches):
+        return "ambiguous", None, "Multiple definitions in this VDOM"
+    hit = index.resolve_any(vdom=scope, name=name, kinds=kinds)
+    if hit is None:
+        return "unresolved", None, "No matching reference in the available VDOM"
+    if hit.predefined:
+        return "predefined", None, "Vendor predefined reference"
+    return "resolved", hit.target, None
+
+
+def _edge(source_id, category, field, name, status, target=None, reason=None, scope=None):
+    return dict(source_id=source_id, category=category, field=field, name=name,
+                status=status, target=target, reason=reason, scope=scope)
+
+
+def fortigate_relationships(config, index, section, object_id):
+    inventory = _fg_inventory(config)
+    candidates = [item for i, item in enumerate(inventory[section]) if _fg_id(section, item, i) == object_id]
+    if len(candidates) != 1:
+        raise ValueError("Relationship owner is unavailable or ambiguous")
+    owner = candidates[0]
+    targets = {}
+    for name, items in inventory.items():
+        for i, item in enumerate(items):
+            targets[id(item)] = dict(id=_fg_id(name, item, i), section=name)
+    for group, items in ((False, config.addresses), (True, config.address_groups)):
+        for item in items:
+            path = ("firewall addrgrp" if group else "firewall address") + ("6" if item.address_family == "ipv6" else "")
+            targets[id(item)] = dict(id=fortigate_identity(item, path), section="address_groups" if group else "addresses")
+    for name in FG_FIELDS.values():
+        for i, item in enumerate(getattr(config, name, ())):
+            targets[id(item)] = dict(id=address_object_id(("fortigate", item.vdom, name, item.name, i)), section=name)
+    edges = []
+    for category, field, kinds in _fg_fields(section, owner):
+        for name in _names(getattr(owner, field, None)):
+            status, target, reason = _fg_resolve(index, owner, name, kinds)
+            edges.append(_edge(object_id, category, field, name, status, targets.get(id(target)), reason, owner.vdom))
+    if section in ("vips", "vip_groups", "ip_pools"):
+        policy_ids = defaultdict(int)
+        for policy in config.policies:
+            policy_ids[_fg_id("policies", policy, 0)] += 1
+        for consumer_section in ("policies", "central_snat", "vip_groups"):
+            for i, consumer in enumerate(inventory[consumer_section]):
+                if consumer is owner or consumer.vdom != owner.vdom:
+                    continue
+                for _, field, kinds in _fg_fields(consumer_section, consumer):
+                    if owner.name not in _names(getattr(consumer, field, None)):
+                        continue
+                    status, target, _ = _fg_resolve(index, consumer, owner.name, kinds)
+                    if status == "resolved" and target is owner:
+                        identity = _fg_id(consumer_section, consumer, i)
+                        unique = consumer_section != "policies" or policy_ids[identity] == 1
+                        edges.append(_edge(identity, "Referencing configuration", field,
+                                           getattr(consumer, "name", None) or str(getattr(consumer, "policy_id", "")),
+                                           "resolved", targets[id(consumer)] if unique else None,
+                                           "Explicit reference to selected object", consumer.vdom))
+    return edges
+
+
+def _pan_category(field):
+    if field in ("from_zones", "to_zones", "to_interface"):
+        return "Network"
+    if field.startswith(("source_translation.", "destination_translation.", "dynamic_destination_translation.")):
+        return "Translation references"
+    if field in ("source", "destination"):
+        return "Addresses"
+    if field in ("service", "application", "schedule", "category"):
+        return "Services & schedule"
+    if field.startswith("profile_setting."):
+        return "Security profiles"
+    if field == "source_user":
+        return "Identity"
+    return "Other references"
+
+
+def palo_alto_relationships(config, resolutions, section, object_id):
+    family = "policy" if section == "policies" else "nat"
+    items = config.security_rules if family == "policy" else config.nat_rules
+    owners = [item for item in items if address_object_id(("palo_alto", family, *source_identity_key(item))) == object_id]
+    if len(owners) != 1:
+        raise ValueError("Relationship owner is unavailable or ambiguous")
+    identity = source_identity_key(owners[0])
+    targets = defaultdict(list)
+    for name, objects in (("addresses", config.addresses), ("address_groups", config.address_groups)):
+        for item in objects:
+            targets[item.source_path, pan_scope_key(item.scope), item.name].append(
+                dict(id=address_object_id(("palo_alto", *source_identity_key(item))), section=name)
+            )
+    for name in PAN_FAMILIES.values():
+        for i, item in enumerate(getattr(config, name, ())):
+            scope = pan_scope_key(item.scope)
+            targets[item.source_path, scope, item.name].append(
+                dict(id=address_object_id(("palo_alto", scope, name, item.name, i)), section=name)
+            )
+    edges = []
+    for ref in resolutions:
+        if ref.owner_family != family or tuple(ref.owner_identity) != tuple(identity):
+            continue
+        scope = pan_scope_key(ref.resolved_target_scope)
+        matches = targets.get((ref.target_source_path, scope, ref.reference_name), ())
+        status, reason = ref.status.lower(), ref.resolution_reason
+        if len(matches) > 1 and status == "resolved":
+            status, reason = "ambiguous", "Multiple report inventory identities"
+        edges.append(_edge(object_id, _pan_category(ref.owner_field), ref.owner_field,
+                           ref.reference_name, status, matches[0] if status == "resolved" and len(matches) == 1 else None,
+                           reason, scope if ref.resolved_target_scope else pan_scope_key(ref.source_scope)))
+    return edges
