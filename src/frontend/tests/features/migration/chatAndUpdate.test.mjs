@@ -32,6 +32,38 @@ test('renderMarkdownBlocks formats markdown cleanly and escapes text without dan
   assert.ok(fabHtml.includes('id="fw-chat-fab"'))
 })
 
+test('chat Markdown renders tables with alignment, inline formatting and safe text', async () => {
+  const { renderMarkdownBlocks } = await vite.load('/src/features/chat/markdown.tsx')
+  const render = (source) => renderToStaticMarkup(createElement('div', null, renderMarkdownBlocks(source)))
+  const html = render([
+    '### Summary',
+    '| Reason | Impact | Count |',
+    '| :--- | :---: | ---: |',
+    '| **Legacy** | ' + '\x60port1\x60' + ' | 2 |',
+    '| A\\|B | <script>unsafe</script> |',
+    '| Extra | Value | 3 | ignored |',
+    '',
+    'After the table',
+  ].join('\n'))
+  assert.ok(html.includes('class="fw-chat-table"'))
+  assert.ok(html.includes('<th scope="col" style="text-align:left">Reason</th>'))
+  assert.ok(html.includes('<th scope="col" style="text-align:center">Impact</th>'))
+  assert.ok(html.includes('<th scope="col" style="text-align:right">Count</th>'))
+  assert.ok(html.includes('<strong>Legacy</strong>'))
+  assert.ok(html.includes('<code>port1</code>'))
+  assert.ok(html.includes('A|B'))
+  assert.ok(html.includes('&lt;script&gt;unsafe&lt;/script&gt;'))
+  assert.ok(html.includes('<td style="text-align:right"></td>'))
+  assert.ok(!html.includes('ignored'))
+  assert.ok(html.includes('</table></div><p>After the table</p>'))
+  assert.ok(render('Name | Value\n--- | ---\nport1 | up').includes('<table>'))
+  assert.ok(!render('| A | B |\n| --- |\n| x | y |').includes('<table>'))
+  assert.ok(!render('| A | B |\nordinary prose').includes('<table>'))
+  const fenced = render(['\x60\x60\x60', '| A | B |', '| --- | --- |', '\x60\x60\x60'].join('\n'))
+  assert.ok(fenced.includes('<pre><code>'))
+  assert.ok(!fenced.includes('<table>'))
+})
+
 test('ConfigChatWidget toggles panel, saves session key, and sends chat prompt', async () => {
   const { hooks, resetCursor, flushEffects } = createHookHarness()
   const modExports = loadCjs('../src/features/chat/ConfigChatWidget.tsx', {

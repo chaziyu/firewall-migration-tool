@@ -15,7 +15,7 @@ The React/Vite frontend under `src/frontend/` is strictly presentation-only.
 
 - AppLayout, Sidebar and PageHeader provide one application shell. Feature workspaces reuse the Explorer layout (navigation, filters, shared DataTable and inspector) or Flat Content layout (structured ContentSection blocks and tool/workflow templates).
 - Reuse shared templates in src/components/templates/ and primitives in src/components/common/. Keep CSS ownership in tokens, themes, primitives and component modules; feature CSS is reserved for domain-specific exceptions.
-- Large shared tables use fixed 35px rows and frame-batched virtualization; native prose/evidence tables retain natural height. Keep row geometry, sorting, filtering and scrolling immediate; use the shared motion policy only for non-table interactions.
+- Large shared tables use fixed 35px rows and frame-batched virtualization; native prose/evidence tables retain natural height. Config Assistant Markdown tables use semantic HTML headers, theme tokens and a horizontally scrollable wrapper; model output remains escaped and no raw HTML is evaluated. Keep row geometry, sorting, filtering and scrolling immediate; use the shared motion policy only for non-table interactions.
 - See the [frontend styling guide](../../src/frontend/STYLE_GUIDE.md) for current visual parameters, accessibility, layout exceptions and Browser/WebView2 verification.
 
 ## Relationship visualization
