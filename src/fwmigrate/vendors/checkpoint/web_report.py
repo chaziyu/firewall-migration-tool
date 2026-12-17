@@ -306,7 +306,7 @@ def build_checkpoint_preview(
                 "section_path": list(entry.section_path),
                 "enabled": rule.enabled,
                 "vpn": ref_names(rule.vpn),
-                "track": ref_names((rule.track,))[0] if rule.track is not None else None,
+                "track": next(iter(ref_names((rule.track,))), None),
                 "time": ref_names(rule.time),
                 "install_on": ref_names(rule.install_on),
                 "content": ref_names(rule.content),

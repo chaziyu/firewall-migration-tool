@@ -611,3 +611,26 @@ def test_preview_exposes_policy_fields_and_absent_collection_is_unknown():
     coverage = _derived_completeness((diagnostic,), {"show-nat-rulebase"})
     assert coverage.unknown is True
     assert coverage.complete is False
+
+
+def test_indexed_reconciliation_preserves_order_and_conflicts():
+    from fwmigrate.vendors.checkpoint.extraction.reconcile import reconcile_append
+    from fwmigrate.vendors.checkpoint.model.address import CPHost
+
+    items = [
+        CPHost(uid="one", domain_uid="a", name="one", ipv4_address="192.0.2.1",
+               explicit_fields=("name", "ipv4_address")),
+        CPHost(uid="two", domain_uid="a", name="two", explicit_fields=("name",)),
+        CPHost(uid="one", domain_uid="a", name="one", comments="description",
+               explicit_fields=("name", "comments")),
+        CPHost(uid="one", domain_uid="a", name="one", ipv4_address="192.0.2.2",
+               explicit_fields=("name", "ipv4_address")),
+        CPHost(uid="one", domain_uid="b", name="one", explicit_fields=("name",)),
+    ]
+    scan, indexed, positions = [], [], {}
+    for item in items:
+        reconcile_append(scan, item)
+        reconcile_append(indexed, item, positions=positions)
+    assert indexed == scan
+    assert len(indexed) == 4
+    assert indexed[0].comments == "description"

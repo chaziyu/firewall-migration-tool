@@ -60,17 +60,32 @@ def _merge(existing: CheckPointSourceObject, incoming: CheckPointSourceObject) -
     return type(existing).model_validate(data)
 
 
-def reconcile_append(destination: list[Any], item: Any) -> None:
+def reconcile_append(
+    destination: list[Any],
+    item: Any,
+    *,
+    positions: dict[tuple[type, str, str | None], list[int]] | None = None,
+) -> None:
+    """Append or merge without losing conflicting records or source order.
+
+    The extraction caller owns a fresh index per destination list. Other callers
+    can omit it to retain the original scan-based behavior.
+    """
     if not isinstance(item, CheckPointSourceObject) or not item.uid:
         destination.append(item)
         return
-    for index, existing in enumerate(destination):
+    key = (type(item), item.uid, _domain(item))
+    candidates = range(len(destination)) if positions is None else positions.get(key, ())
+    for index in candidates:
+        existing = destination[index]
         if (type(existing) is type(item) and existing.uid == item.uid
                 and _domain(existing) == _domain(item)):
             merged = _merge(existing, item)
             if merged is not None:
                 destination[index] = merged
                 return
+    if positions is not None:
+        positions.setdefault(key, []).append(len(destination))
     destination.append(item)
 
 

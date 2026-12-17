@@ -361,6 +361,9 @@ export function defaultColumns(rows: ReportRow[], subsection = '', vendor = '', 
         (typeof value !== 'object' || Object.keys(value).length > 0)
     }))))
   }
+  if (vendor === 'checkpoint' && subsection === 'interface_topology') {
+    return CHECKPOINT_COLUMNS.interface_topology.filter(key => columns.includes(key))
+  }
   if (subsection === 'interface_topology') {
     const vlanKey = columns.includes('vlanid') ? 'vlanid' : 'tag'
     const zoneKey = columns.includes('security_zone') ? 'security_zone' : 'zone'

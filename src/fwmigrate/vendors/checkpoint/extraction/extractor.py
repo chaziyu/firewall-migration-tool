@@ -38,6 +38,7 @@ def extract_checkpoint_config(
     config = CheckPointConfig()
     collection: list[CheckPointCollectionDiagnostic] = []
     source_objects = []
+    reconciliation_positions: dict[str, dict[tuple[type, str, str | None], list[int]]] = {}
     policy_context: list[CPPolicyContextRecord] = []
     groups = group_response_pages(bundle)
     safety = build_rulebase_safety_map(bundle)
@@ -81,7 +82,7 @@ def extract_checkpoint_config(
             if destination is None:
                 source_objects.append(item)
             else:
-                reconcile_append(destination, item)
+                reconcile_append(destination, item, positions=reconciliation_positions.setdefault(bucket, {}))
 
     for diagnostic in collection:
         manifest_matches = [
