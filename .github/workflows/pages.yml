@@ -1,0 +1,72 @@
+name: Experimental browser-local GitHub Pages
+
+on:
+  push:
+    branches: [feature/vpn-object-relationships]
+    paths:
+      - 'src/**'
+      - 'browser-runtime/**'
+      - 'pyproject.toml'
+      - '.python-version'
+      - '.node-version'
+      - '.github/workflows/pages.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: experimental-github-pages
+  cancel-in-progress: true
+
+jobs:
+  build:
+    if: github.ref == 'refs/heads/feature/vpn-object-relationships'
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-python@v7
+        with:
+          python-version-file: .python-version
+      - uses: actions/setup-node@v6
+        with:
+          node-version-file: .node-version
+      - uses: actions/configure-pages@v5
+      - name: Package static browser application
+        run: python browser-runtime/build.py
+      - name: Install Chromium smoke-test tooling
+        run: |
+          npm install --prefix "$RUNNER_TEMP/pages-test" playwright
+          "$RUNNER_TEMP/pages-test/node_modules/.bin/playwright" install --with-deps chromium
+      - name: Test local processing before publication
+        env:
+          NODE_PATH: ${{ runner.temp }}/pages-test/node_modules
+        run: |
+          mkdir -p "$RUNNER_TEMP/pages-root"
+          ln -s "$PWD/dist-web" "$RUNNER_TEMP/pages-root/firewall-migration-tool"
+          python -m http.server 8765 --bind 127.0.0.1 --directory "$RUNNER_TEMP/pages-root" &
+          server=$!
+          trap 'kill "$server" || true' EXIT
+          for i in $(seq 1 30); do
+            if curl -fsS http://127.0.0.1:8765/firewall-migration-tool/ > /dev/null; then break; fi
+            sleep 1
+          done
+          node browser-runtime/smoke.cjs
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: dist-web
+
+  deploy:
+    if: github.ref == 'refs/heads/feature/vpn-object-relationships'
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/deploy-pages@v4
+        id: deployment
