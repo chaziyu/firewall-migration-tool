@@ -5,6 +5,7 @@ from __future__ import annotations
 from hashlib import sha256
 import json
 import secrets
+from time import perf_counter
 
 from flask import jsonify, make_response, request
 
@@ -296,20 +297,81 @@ def register_chat_routes(app) -> None:
             if payload.get("provider", sess.provider) != sess.provider:
                 return respond(sess, created, {"ok": False, "error": "AI provider changed. Reopen chat settings before sending.",
                                               **status(sess, local, remember, ctc)}, 409)
-            if preview is not None:
-                summary = chat_service.build_config_summary(vendor=vendor, filename=filename, preview=preview)
-                digest = sha256((vendor + "|" + filename + "|" + str(preview.get("source_digest") if preview else "")
-                                 + "|" + (source_text or "") + "|" + summary).encode("utf-8")).hexdigest()
+            started = perf_counter()
+            context_hit = False
+            if payload.get("source_digest") or isinstance(payload.get("source"), dict):
+                from fwmigrate.application.errors import SourceCacheExpired, ValidationError
+                from fwmigrate.application.source.preview import SourcePreviewService, is_supported_preview_section
+                from fwmigrate.web_support.request_source import analyze_request_source, build_app_dependencies
+
+                try:
+                    entry = analyze_request_source(payload, vendor, use_cache=True)
+                except SourceCacheExpired:
+                    return respond(sess, created, {"ok": False, "error": "Source cache expired. Reload the source.",
+                                                  "code": "chat_source_expired"}, 410)
+                except (ValueError, ValidationError, KeyError):
+                    return respond(sess, created, {"ok": False, "error": "Could not resolve active source evidence."}, 400)
+                # Resolve and authorize on every request, even when the chat summary is cached.
+                identity = sha256(json.dumps([vendor, entry.source_digest, entry.evidence_id, filename]).encode()).hexdigest()
+                if identity != sess.config_digest:
+                    sess.chat_history = []
+                    sess.context_cache.clear()
+                sess.config_digest = identity
+                sess.vendor, sess.filename = vendor, filename
+                sess.vendor_mismatch = None
+                cache_key = sha256(question.encode()).hexdigest()
+                summary = sess.context_cache.get(cache_key)
+                if summary is not None:
+                    context_hit = True
+                    sess.context_cache.move_to_end(cache_key)
+                else:
+                    service = SourcePreviewService(build_app_dependencies(use_cache=True))
+                    report = service.build_preview(entry, defer_details=True)
+                    sections = report.get("sections", {})
+                    deferred = report.get("deferred_sections", {})
+                    loaded = 0
+                    for key in chat_service.context_sections(question):
+                        if loaded >= 4:
+                            break
+                        if deferred.get(key) and is_supported_preview_section(vendor, key):
+                            try:
+                                result = service.build_section(entry, key)
+                                if isinstance(result.get("rows"), list):
+                                    sections[key] = result["rows"]
+                                    deferred.pop(key, None)
+                                    loaded += 1
+                            except (ValueError, KeyError):
+                                # Retain deferred coverage indicator on failure.
+                                continue
+                    summary = chat_service.build_config_summary(vendor=vendor, filename=filename,
+                                                                preview=report, question=question)
+                    sess.context_cache[cache_key] = summary
+                    while len(sess.context_cache) > 4:
+                        sess.context_cache.popitem(last=False)
+                sess.config_summary = summary
+            elif preview is not None:
+                # Legacy callers may supply a structured preview. Fingerprint the
+                # whole legacy input, not the question-dependent context.
+                digest = sha256(json.dumps([vendor, filename, preview, source_text], sort_keys=True,
+                                           ensure_ascii=False).encode("utf-8")).hexdigest()
                 if sess.config_digest != digest:
                     sess.chat_history = []
-                sess.config_summary, sess.config_digest = summary, digest
+                    sess.context_cache.clear()
+                sess.config_digest = digest
+                sess.config_summary = chat_service.build_config_summary(vendor=vendor, filename=filename,
+                                                                        preview=preview, question=question)
                 sess.vendor, sess.filename = vendor, filename
                 detected = chat_service.detect_vendor_from_content(source_text or "")
                 sess.vendor_mismatch = detected if detected and detected != vendor else None
             elif source_text or sess.vendor != vendor or sess.filename != filename:
                 return respond(sess, created, {"ok": False, "error": "No active firewall configuration context provided."}, 404)
+            else:
+                # Do not reuse a previous question's focused evidence for a new question.
+                return respond(sess, created, {"ok": False, "error": "Source evidence is required for this question."}, 400)
             if not sess.config_summary:
                 return respond(sess, created, {"ok": False, "error": "No active firewall configuration context provided."}, 404)
+            context_ms = (perf_counter() - started) * 1000
+            inference_started = perf_counter()
             args = dict(question=question, config_summary=sess.config_summary, vendor=vendor, filename=filename,
                         chat_history=sess.chat_history, vendor_mismatch=sess.vendor_mismatch)
             if sess.provider == "ctc":
@@ -319,6 +381,7 @@ def register_chat_routes(app) -> None:
             else:
                 ok, reply = chat_service.ask_gemini(api_key_override=sess.gemini_api_key,
                                                    allow_env_fallback=local, **args)
+            inference_ms = (perf_counter() - inference_started) * 1000
             if ok:
                 # A provider must never echo the active credential into chat history.
                 active_key = sess.ctc_api_key if sess.provider == "ctc" else chat_service._resolve_api_key(
@@ -330,6 +393,9 @@ def register_chat_routes(app) -> None:
                 sess.chat_history = sess.chat_history[-20:]
             return respond(sess, created, {"ok": ok, "reply": reply, "history": sess.chat_history,
                                           "vendor_mismatch": _mismatch_message(sess),
+                                          "timing": {"context_ms": round(context_ms), "inference_ms": round(inference_ms),
+                                                     "total_ms": round((perf_counter() - started) * 1000),
+                                                     "context_chars": len(sess.config_summary), "context_cache_hit": context_hit},
                                           **status(sess, local, remember, ctc)})
         finally:
             sess.lock.release()
@@ -343,6 +409,7 @@ def register_chat_routes(app) -> None:
             sess.chat_history = []
             sess.config_summary = None
             sess.config_digest = None
+            sess.context_cache.clear()
             return respond(sess, created, {"ok": True})
         finally:
             sess.lock.release()
