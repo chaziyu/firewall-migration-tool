@@ -14,6 +14,7 @@ from .planning.services import plan_services
 from .planning.source_scope import resolve_source_scope
 from .planning.topology import plan_topology
 from .requirements import build_mapping_requirements
+from ..checkpoint_ordered_layers import flatten_ordered_layers, LayerProofError
 
 
 class CheckPointToFortiGatePlanner:
@@ -40,7 +41,19 @@ class CheckPointToFortiGatePlanner:
         topology = plan_topology(scoped, naming, parsed)
         objects = plan_objects(scoped, naming, parsed.target_vdom)
         services = plan_services(scoped, naming, parsed.target_vdom)
-        policies = plan_policies(scoped, naming, objects, services, parsed.target_vdom)
+        policy_scope = scoped
+        flattened = False
+        if len(scoped.access_layers) > 1 and not scoped.traffic_blockers:
+            try:
+                effective = flatten_ordered_layers(scoped, objects, services)
+                policy_scope = replace(scoped, access_rules=effective)
+                flattened = True
+            except LayerProofError as exc:
+                scoped = replace(scoped, traffic_blockers=(*scoped.traffic_blockers, str(exc)))
+                policy_scope = scoped
+        policies = plan_policies(policy_scope, naming, objects, services, parsed.target_vdom)
+        if flattened:
+            policies = [replace(row, source_kind="CPOrderedLayerBranch") for row in policies]
         nat_items = plan_nat(scoped, naming, objects, parsed.target_vdom)
 
         # Do not emit traffic whose behavior depends on a partially translated NAT table.
@@ -63,6 +76,11 @@ class CheckPointToFortiGatePlanner:
             )
         ]
 
+        if flattened:
+            findings.append(CPFGFinding("ORDERED_LAYER_FLATTENED", "info",
+                f"{len(scoped.access_layers)} ordered layers compiled into {len(policies)} flat policy entries. "
+                "Layer match/cleanup behavior is preserved within the restricted model; validate device behavior.",
+                blocking=False))
         if scoped.traffic_blockers:
             findings.append(CPFGFinding("EFFECTIVE_TRAFFIC_SCOPE_BLOCKED", "error",
                 "; ".join(scoped.traffic_blockers), blocking=True))

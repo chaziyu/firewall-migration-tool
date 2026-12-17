@@ -3,6 +3,7 @@
 from dataclasses import replace
 
 from ..planning.source_scope import available_domains
+from ...checkpoint_ordered_layers import ALL_PACKAGE_LAYERS
 
 
 def propose_target_options(config, options):
@@ -20,5 +21,5 @@ def propose_target_options(config, options):
         options,
         source_domain=selected_domain,
         policy_package=options.policy_package or (packages[0] if len(packages) == 1 else None),
-        access_layer=options.access_layer or (layers[0] if len(layers) == 1 else None),
+        access_layer=options.access_layer or (layers[0] if len(layers) == 1 else ALL_PACKAGE_LAYERS if layers else None),
     )

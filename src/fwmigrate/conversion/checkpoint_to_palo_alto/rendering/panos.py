@@ -6,7 +6,7 @@ import json
 from pathlib import Path
 import re
 
-from ..plan_dependencies import dispositions, ordered_items, validate_plan
+from ..plan_dependencies import dispositions, ordered_items, validate_plan, require_atomic_layer_selection
 
 
 _VSYS_SECTIONS = frozenset(
@@ -59,6 +59,7 @@ class PANSetRenderer:
         validate_plan(plan)
         state = dispositions(plan)
         selected = None if approved_items is None else set(approved_items)
+        require_atomic_layer_selection(plan, selected)
         by_key = {item.key: item for item in plan.items}
         if selected is not None and any(
             k not in by_key or state[k] == "BLOCK" or not set(by_key[k].dependencies) <= selected

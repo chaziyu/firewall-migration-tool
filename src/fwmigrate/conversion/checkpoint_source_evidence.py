@@ -76,11 +76,16 @@ def evaluate_traffic_scope(config, derived, view, access_rules, nat_rules, in_do
 
     layers = getattr(view, "ordered_layers", ())
     cleanups = getattr(view, "layer_cleanups", ())
-    if (len(layers) != 1 or len(cleanups) != 1 or cleanups[0].status != "explicit"
-            or cleanups[0].action != "drop"
-            or getattr(layers[0], "applications_and_url_filtering", None) is True
-            or len(getattr(package, "access_layers", ()) or ()) != 1):
+    multi = len(layers) > 1
+    if (not 1 <= len(layers) <= 3 or len(cleanups) != len(layers)
+            or any(cleanup.status != "explicit" or cleanup.action != "drop" for cleanup in cleanups)
+            or any(getattr(layer, "applications_and_url_filtering", None) is True for layer in layers)
+            or len(getattr(package, "access_layers", ()) or ()) != len(layers)):
         reasons.append("EFFECTIVE_SINGLE_DROP_LAYER_UNVERIFIED")
+    if multi and (any(getattr(layer, "firewall", None) is not True
+                      or getattr(layer, "applications_and_url_filtering", None) is not False for layer in layers)
+                  or any(row.enabled is not False for row in nat_rules)):
+        reasons.append("ORDERED_LAYER_NETWORK_ONLY_NO_NAT_REQUIRED")
     if any(getattr(row, "inline_layer", None) or getattr(row, "parent_rule_uid", None)
            for row in access_rules if row.enabled is not False):
         reasons.append("INLINE_LAYER_REQUIRES_EFFECTIVE_EVALUATION")

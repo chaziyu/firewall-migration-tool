@@ -9,6 +9,7 @@ from ..models import CPPANFinding
 from ..options import CPPANMigrationOptions
 from fwmigrate.vendors.checkpoint.transform import build_scoped_view
 from ...checkpoint_source_evidence import evaluate_traffic_scope, unimplemented_families
+from ...checkpoint_ordered_layers import ALL_PACKAGE_LAYERS
 
 
 def _obj_domain(obj: Any) -> str | None:
@@ -137,7 +138,7 @@ def resolve_source_scope(
 
     layers = [ly for ly in getattr(config, "access_layers", ()) or () if _in_domain(ly) and not getattr(ly, "parent_rule_uid", None)]
     layer_names = sorted({ly.name for ly in layers if getattr(ly, "name", None)})
-    selected_layer = options.access_layer
+    selected_layer = None if options.access_layer == ALL_PACKAGE_LAYERS else options.access_layer
     if not selected_layer and len(layer_names) == 1:
         selected_layer = layer_names[0]
     elif selected_layer and layer_names and selected_layer not in layer_names:
