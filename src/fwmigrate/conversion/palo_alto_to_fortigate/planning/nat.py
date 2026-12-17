@@ -79,11 +79,16 @@ def _resolve_dnat_ports(ctx, obj, translation) -> tuple[dict[str, str], list[str
     if not re.fullmatch(r"\d+(?:-\d+)?", mapped_str):
         reasons.append("Port-forwarded DNAT requires a valid translated port or contiguous port range.")
         return {"portforward": "disable"}, reasons
+    widths = []
     for expr in (branch.port, mapped_str):
         nums = [int(n) for n in expr.split("-")]
         if any(not 1 <= n <= 65535 for n in nums) or nums[0] > nums[-1]:
             reasons.append("Port-forwarded DNAT port range is out of bounds.")
             return {"portforward": "disable"}, reasons
+        widths.append(nums[-1] - nums[0])
+    if widths[0] != widths[1]:
+        reasons.append("DNAT external and mapped port ranges must have equal widths; other translation semantics require review.")
+        return {"portforward": "disable"}, reasons
     return {"portforward": "enable", "protocol": proto, "extport": branch.port, "mappedport": mapped_str}, reasons
 
 
@@ -254,6 +259,39 @@ def plan_bidirectional_static_nat(ctx, obj, seen_vips, number):
     return [vip, pool, snat]
 
 
+def _block_overlapping_vips(items):
+    """VIP lookup is not PAN-OS first-match NAT ordering; block both overlapping endpoints."""
+    buckets = {}
+    blocked = set()
+    for item in items:
+        if item.section != "firewall vip":
+            continue
+        settings = dict(item.settings)
+        extip = settings.get("extip", ("",))[0]
+        ingress = settings.get("extintf", ("",))[0]
+        if not extip or not ingress:
+            continue
+        protocol, start, end = "*", 1, 65535
+        if settings.get("portforward") == ("enable",):
+            protocol = settings.get("protocol", ("*",))[0]
+            expr = settings.get("extport", ("",))[0]
+            try:
+                ports = [int(value) for value in expr.split("-")]
+                if len(ports) not in {1, 2} or not 1 <= ports[0] <= ports[-1] <= 65535:
+                    raise ValueError
+                start, end = ports[0], ports[-1]
+            except ValueError:
+                protocol, start, end = "*", 1, 65535
+        bucket = buckets.setdefault((extip, ingress), [])
+        for other_key, other_protocol, other_start, other_end in bucket:
+            if (protocol == "*" or other_protocol == "*" or protocol == other_protocol) and max(start, other_start) <= min(end, other_end):
+                blocked.update((item.key, other_key))
+        bucket.append((item.key, protocol, start, end))
+    reason = "Overlapping DNAT VIP external IP/interface/protocol/port ranges require explicit precedence review."
+    return [replace(item, reasons=tuple(dict.fromkeys((*item.reasons, reason)))) if item.key in blocked else item
+            for item in items]
+
+
 def plan_nat(ctx):
     rules = [r for r in ctx.source.nat_rules if in_scope(r, ctx.scope)]
     result = []
@@ -356,7 +394,7 @@ def plan_nat(ctx):
         item = ctx.item(obj, "nat", "firewall central-snat-map", settings, dependencies, reasons, target_name=str(number))
         result.append(item)
         active_snat.append((obj, item))
-    return result
+    return _block_overlapping_vips(result)
 
 
 def _mapped_host_in_egress_zone(ctx, policy_rule, dnat_rule, mapped_ip: str) -> bool:

@@ -8,6 +8,9 @@ from fwmigrate.vendors.fortigate.transform.effective_values import effective_val
 # One proposal avoids turning ordered proposal pairs into an algorithm cross product.
 PROPOSALS = {
     'aes128-sha256': ('aes-128-cbc', 'sha256'),
+    'aes192-sha256': ('aes-192-cbc', 'sha256'),
+    'aes192-sha384': ('aes-192-cbc', 'sha384'),
+    'aes192-sha512': ('aes-192-cbc', 'sha512'),
     'aes256-sha256': ('aes-256-cbc', 'sha256'),
     'aes128-sha384': ('aes-128-cbc', 'sha384'),
     'aes256-sha384': ('aes-256-cbc', 'sha384'),
@@ -20,8 +23,12 @@ DH_GROUPS = {14, 15, 16, 19, 20, 21}
 def crypto_lifetime(seconds):
     if type(seconds) is int and 180 <= seconds <= 65535:
         return 'seconds', seconds
-    if type(seconds) is int and seconds % 3600 == 0 and 1 <= seconds // 3600 <= 65535:
+    if type(seconds) is int and seconds % 3600 == 0 and 1 <= seconds // 3600 <= 8760:
         return 'hours', seconds // 3600
+    if type(seconds) is int and seconds % 60 == 0 and 3 <= seconds // 60 <= 65535:
+        return 'minutes', seconds // 60
+    if type(seconds) is int and seconds % 86400 == 0 and 1 <= seconds // 86400 <= 365:
+        return 'days', seconds // 86400
     return None
 
 
@@ -83,7 +90,7 @@ def plan_vpn_crypto(source, options, derived=None):
             if lifetime is None:
                 lifetime = reviewed.get('lifetime_seconds')
             if crypto_lifetime(lifetime) is None:
-                warnings.append('Crypto profile requires an explicit or reviewed lifetime representable in PAN-OS seconds or hours')
+                warnings.append('Crypto profile requires an explicit or reviewed lifetime representable in PAN-OS seconds, minutes, hours or days')
             dh_group = None
             dh_groups = ()
             pfs = item.pfs if family == 'ipsec_crypto_profile' else None

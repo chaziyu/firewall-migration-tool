@@ -785,3 +785,10 @@ end
 
     rendered = PANSetRenderer().render(plan)
     assert "set vsys vsys1 rulebase security rules SILENT_DROP action drop" in rendered.commands
+
+
+def test_crypto_lifetime_exact_minutes_and_aes192_proposal():
+    from fwmigrate.conversion.fortigate_to_palo_alto.planning.vpn import PROPOSALS, crypto_lifetime
+    assert crypto_lifetime(66000) == ("minutes", 1100)
+    assert crypto_lifetime(66001) is None
+    assert PROPOSALS["aes192-sha256"] == ("aes-192-cbc", "sha256")

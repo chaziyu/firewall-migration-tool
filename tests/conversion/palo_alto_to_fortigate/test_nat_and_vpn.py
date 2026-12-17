@@ -199,6 +199,9 @@ def test_palo_alto_ipsec_vpn_phase1_phase2_zone_route_and_no_secret_leak():
     assert 'set interface "port2"' in rendered
     assert 'set ike-version "2"' in rendered
     assert 'set proposal "aes256-sha256"' in rendered
+    assert 'set keylife "28800"' in rendered
+    assert 'set keylifeseconds "3600"' in rendered
+    assert 'set local-gw "198.51.100.1"' in rendered
     assert 'set remote-gw "203.0.113.50"' in rendered
     assert "config vpn ipsec phase2-interface" in rendered
     assert 'set phase1name "branch-vpn"' in rendered
@@ -332,3 +335,27 @@ def test_palo_alto_bidirectional_static_nat_and_multi_address_pool_snat():
     no_ret_report = FGCLIRenderer().render(no_ret_plan, FGMigrationOptions(**no_ret_opts)).report
     nat_rows = [r for r in no_ret_report["items"] if r["family"] == "nat"]
     assert nat_rows and all(r["render_disposition"] == "BLOCK" for r in nat_rows)
+
+
+def test_vip_overlaps_block_both_rules_and_preserve_disjoint_protocol():
+    from fwmigrate.conversion.palo_alto_to_fortigate.models import FGPlannedItem
+    from fwmigrate.conversion.palo_alto_to_fortigate.planning.nat import _block_overlapping_vips
+
+    def vip(key, port, protocol):
+        return FGPlannedItem(key, "nat", "scope", key, "nat", key, "root", "firewall vip",
+            (("extip", ("198.51.100.10",)), ("extintf", ("port2",)), ("portforward", ("enable",)),
+             ("protocol", (protocol,)), ("extport", (port,))))
+
+    result = _block_overlapping_vips([vip("a", "80-90", "tcp"), vip("b", "90-100", "tcp"), vip("c", "90-100", "udp")])
+    assert result[0].reasons and result[1].reasons
+    assert not result[2].reasons
+
+
+def test_pan_crypto_lifetime_conversion_rejects_out_of_range():
+    from types import SimpleNamespace
+    from fwmigrate.conversion.palo_alto_to_fortigate.planning.vpn import _lifetime_seconds
+    reasons = []
+    assert _lifetime_seconds(SimpleNamespace(lifetime_value="8", lifetime_unit="hours"), reasons, "IKE") == 28800
+    assert not reasons
+    assert _lifetime_seconds(SimpleNamespace(lifetime_value="3", lifetime_unit="days"), reasons, "IKE") is None
+    assert reasons
