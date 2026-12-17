@@ -1,4 +1,7 @@
-import { useMemo } from 'react'
+import { useMemo, useState } from 'react'
+import type { SourceEvidence } from '../../storage/workspaceTypes'
+import { TabBar } from '../../components/templates/TabBar'
+import { SdwanDiagram } from './relationships/SdwanDiagram'
 import { asRecord } from './reportFormatting'
 import { SdwanDataTable } from './components/SdwanDataTable'
 import {
@@ -15,10 +18,15 @@ import './SdwanView.css'
 export function SdwanView({
   rows,
   scope,
+  sourceEvidence,
+  onNavigateObject,
 }: {
   rows: Record<string, unknown>[]
   scope?: string
+  sourceEvidence?: SourceEvidence | null
+  onNavigateObject?: (id: string, section: string) => void
 }) {
+  const [view, setView] = useState<'table' | 'diagram'>('table')
   const entries = useMemo(() => {
     const clean = rows.map(asRecord)
     if (!scope) return clean
@@ -35,6 +43,7 @@ export function SdwanView({
 
   return (
     <div className="sdwan-view">
+      <TabBar compact selectionMode="filter" ariaLabel="SD-WAN view" activeId={view} onChange={id => setView(id === 'diagram' ? 'diagram' : 'table')} tabs={[{ id: 'table', label: 'Table' }, { id: 'diagram', label: 'Diagram' }]} />
       {entries.map((entry, idx) => {
         const vdom = String(entry.vdom ?? 'root')
         const rawStatus = String(entry.status ?? '').trim()
@@ -45,9 +54,9 @@ export function SdwanView({
             ? 'deny'
             : 'muted'
         const lbMode = entry.load_balance_mode ? String(entry.load_balance_mode) : ''
-        const zoneRows = buildZoneMemberRows(entry)
-        const ruleRows = buildRuleRows(entry)
-        const slaRows = buildSlaRows(entry)
+        const zoneRows = view === 'table' ? buildZoneMemberRows(entry) : []
+        const ruleRows = view === 'table' ? buildRuleRows(entry) : []
+        const slaRows = view === 'table' ? buildSlaRows(entry) : []
 
         return (
           <div key={`${vdom}-${idx}`} className="sdwan-vdom-group">
@@ -60,6 +69,7 @@ export function SdwanView({
               <span className={`fw-badge fw-badge-${statusBadge}`}>{statusLabel}</span>
             </div>
 
+            {view === 'diagram' ? <SdwanDiagram key={String(entry.object_id ?? `${vdom}-${idx}`)} entry={entry} source={sourceEvidence} navigate={onNavigateObject} /> : <>
             <SdwanDataTable
               title="SD-WAN Zones / Members"
               columns={ZONE_COLUMNS}
@@ -88,6 +98,7 @@ export function SdwanView({
               emptyText="No health checks configured."
               csvFilename={`fg_sdwan_sla_${vdom}.csv`}
             />
+            </>}
           </div>
         )
       })}

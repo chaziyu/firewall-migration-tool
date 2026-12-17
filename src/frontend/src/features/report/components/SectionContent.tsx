@@ -1,3 +1,6 @@
+import { useState } from 'react'
+import { TabBar } from '../../../components/templates/TabBar'
+import { TopologyDiagram } from '../relationships/NetworkDiagram'
 import type { SourcePreviewData, SslToIpsecResponse } from '../../source/types'
 import { PolicyLookupPanel } from '../PolicyLookupPanel'
 import { ReportDetails } from '../ReportDetails'
@@ -121,6 +124,9 @@ export function SectionContent({
   onSelectRow,
   onClearSelection,
 }: SectionContentProps) {
+  const [topologyView, setTopologyView] = useState<'table' | 'diagram'>('table')
+  const topologySupported = activeObjectSection === 'interface_topology' && (data.vendor === 'fortigate' || data.vendor === 'palo_alto')
+  const diagram = topologySupported && topologyView === 'diagram'
   return (
     <div key={`${activeSection}:${activeObjectSection}`} className="fw-panel-enter" role="tabpanel" id={`subsection-panel-${encodeURIComponent(activeObjectSection)}`} aria-labelledby={`subsection-tab-${encodeURIComponent(activeObjectSection)}`}>
       {activeObjectSection === 'config_warnings' ? (
@@ -151,7 +157,7 @@ export function SectionContent({
               {onOpenRouteLookup && <button type="button" className="secondary-button button-compact" onClick={onOpenRouteLookup}>Route Lookup</button>}
             </div>
           )}
-          <SdwanView rows={subsectionRows} scope={effectiveScope} />
+          <SdwanView key={data.source_digest} rows={subsectionRows} scope={effectiveScope} sourceEvidence={data.source_evidence} onNavigateObject={onNavigateObject} />
         </>
       ) : awaitingSection ? (
         <>
@@ -177,7 +183,8 @@ export function SectionContent({
             </button>
           </div>
         )}
-        <ReportFilters
+        {topologySupported && <TabBar compact selectionMode="filter" ariaLabel="Topology view" activeId={topologyView} onChange={id => { onClearSelection(); setTopologyView(id === 'diagram' ? 'diagram' : 'table') }} tabs={[{ id: 'table', label: 'Table' }, { id: 'diagram', label: 'Diagram' }]} />}
+        {!diagram && <ReportFilters
           onOpenRouteLookup={onOpenRouteLookup}
           onOpenObjectAnalysis={onOpenObjectAnalysis}
           data={data}
@@ -206,8 +213,12 @@ export function SectionContent({
           topologyParentsCount={topologyParentsCount}
           allTopologyCollapsed={allTopologyCollapsed}
           onToggleAllTopology={onToggleAllTopology}
-        />
-        {activeObjectSection === 'vpn_inspector' ? (
+        />}
+        {diagram ? <>
+          {onOpenRouteLookup && <div className="report-toolbar"><button type="button" className="secondary-button button-compact" onClick={onOpenRouteLookup}>Route Lookup</button></div>}
+          <TopologyDiagram key={data.source_digest} rows={subsectionRows} scope={effectiveScope} scopes={scopes} onScopeChange={onScopeChange} onOpen={onSelectRow} />
+          {currentSelected && <ReportDetails sourceEvidence={data.source_evidence} row={currentSelected} subsection={activeObjectSection} vendor={data.vendor} onNavigateObject={onNavigateObject} onClose={onClearSelection} />}
+        </> : activeObjectSection === 'vpn_inspector' ? (
           <VpnInspectorView rows={filteredRows} vendor={data.vendor} />
         ) : isSingletonGrid ? (
           <SingletonPropertyGrid row={filteredRows[0]} subsection={activeObjectSection} vendor={data.vendor} />

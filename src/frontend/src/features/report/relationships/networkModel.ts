@@ -104,13 +104,13 @@ export function sdwanModel(entry: ReportRow, nodes: SdwanNode[], selected: Sdwan
   const unique = !!ownKey && nodes.filter(n => n.kind === selected.kind && key(n) === ownKey).length === 1
   const fields = (n: SdwanNode): [SdwanKind, string, string][] => {
     const r = n.row
-    if (n.kind === 'member') return values(r.zone).map(v => ['zone', v, 'Configured zone'])
+    if (n.kind === 'member') return values(r.zone).map(v => ['zone', v, 'Configured zone'] as [SdwanKind, string, string])
     if (n.kind === 'rule') return [
       ...values(r.priority_members).map(v => ['member', v, 'Priority member'] as [SdwanKind, string, string]),
       ...values(r.priority_zone).map(v => ['zone', v, 'Priority zone'] as [SdwanKind, string, string]),
       ...values(r.health_check).map(v => ['sla', v, 'Health check'] as [SdwanKind, string, string]),
     ]
-    if (n.kind === 'sla') return values(r.members).map(v => ['member', v, 'Monitored member'])
+    if (n.kind === 'sla') return values(r.members).map(v => ['member', v, 'Monitored member'] as [SdwanKind, string, string])
     return []
   }
   for (const [kind, name, field] of fields(selected)) add(sdwanKindLabel[kind] + ' references', reference(kind, name, field))
