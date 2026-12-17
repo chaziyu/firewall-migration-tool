@@ -151,7 +151,7 @@ Reuse the shared file upload, form, metric, subsection, filter and fixed-height 
 
 Use the same setup/result separation as Sanitize Config. A native preset selector and compact, non-virtualized category table expose selection and portability risks; unknown entry counts remain unavailable until the first generation. Editing settings hides prior output while retaining source discovery metadata; replacing the source clears source-specific VDOM and interface mappings. Use shared primary/secondary tabs, metrics, filter controls and resizable guarded-secret DataTable. Render one active CLI viewer with line navigation, theme-aware editor roles and a bounded scroll region. Preserve exact CLI copy/download, dependency order and warnings; never imply target compatibility is guaranteed.
 
-Center the expanded sidebar logo and wordmark together using equal-width side tracks; keep the collapse control right-aligned and preserve the centered vertical stack in collapsed mode. Navigation remains left-aligned.
+Align the expanded sidebar logo with the left gutter, center the wordmark independently between equal-width side tracks, and keep the collapse control right-aligned. Preserve the centered vertical stack in collapsed mode and left-aligned navigation.
 
 ### Editor-first tool results
 
