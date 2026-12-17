@@ -45,6 +45,14 @@ class _PANExcelContext:
     source_domains: Counter = field(init=False)
     extracted_domains: Counter = field(init=False)
     domain_statuses: dict[str, tuple[str, ...]] = field(init=False)
+    _engineer_audit: dict[str, Any] | None = field(init=False, default=None)
+
+    @property
+    def engineer_audit(self):
+        if self._engineer_audit is None:
+            from ...security_audit import build_paloalto_security_audit
+            self._engineer_audit = build_paloalto_security_audit(self.config, self.derived)
+        return self._engineer_audit
 
     def __post_init__(self) -> None:
         objects, legacy, scopes = defaultdict(list), defaultdict(list), defaultdict(list)
@@ -284,3 +292,13 @@ def _source_appendix_rows(context: _PANExcelContext) -> Iterator[dict[str, Any]]
                 yield from visit(child, f"{path}/{child.tag}", f"{source_path}/{child.tag}")
 
         yield from visit(root, root.tag, record.source_path)
+
+def _review_summary_rows(context: _PANExcelContext) -> Iterator[dict[str, Any]]:
+    groups = {}
+    for row_number, issue in enumerate(context.validation.issues, start=4):
+        key = (issue.severity, issue.domain, _scope_id(issue.source_scope), issue.field, issue.message)
+        groups.setdefault(key, []).append(row_number)
+    for key, rows in sorted(groups.items(), key=lambda pair: tuple(str(value or "") for value in pair[0])):
+        yield {"Severity": key[0], "Category": key[1], "Scope": key[2], "Field": key[3],
+               "Issue / Review Reason": key[4], "Occurrences": len(rows),
+               "First Detail": f"Review Required!A{rows[0]}"}

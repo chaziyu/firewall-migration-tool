@@ -5,6 +5,8 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Any, Iterable, Mapping, Sequence
 
 from ..excel_schema import SHEET_ORDER
+from fwmigrate.source_reporting.engineer_excel import ENGINEER_HEADERS, audit_rows
+from .routing import _central_snat_rows
 from .shared import (
     _coverage_rows,
     _generic_source_rows,
@@ -163,7 +165,10 @@ def rows_for_sheet(
     context: _ExcelContext,
     headers: Sequence[str],
 ) -> Iterable[Mapping[str, Any]]:
+    if sheet_name in ENGINEER_HEADERS:
+        return audit_rows(context.engineer_audit, sheet_name)
     builders = {
+        "Central SNAT": _central_snat_rows,
         "Review Required": _review_rows,
         "Review Summary": _review_summary_rows,
         "Interfaces": _interface_rows,

@@ -443,10 +443,11 @@ class _PageSetUpPr:
 
 
 class _SheetProperties:
-    __slots__ = ("pageSetUpPr",)
+    __slots__ = ("pageSetUpPr", "tabColor")
 
     def __init__(self) -> None:
         self.pageSetUpPr = _PageSetUpPr()
+        self.tabColor: str | None = None
 
 
 class _PageSetup:
@@ -797,7 +798,8 @@ class FastExcelWriter:
     def _worksheet_header_xml(self, sheet: FastWorksheet) -> str:
         parts = ['<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">']
         fit_to_page = ' fitToPage="1"' if sheet.sheet_properties.pageSetUpPr.fitToPage else ""
-        parts.append(f'<sheetPr><outlinePr summaryBelow="1" summaryRight="1"/><pageSetUpPr{fit_to_page}/></sheetPr>')
+        tab_color = f'<tabColor rgb="FF{_xml_attr(sheet.sheet_properties.tabColor)}"/>' if sheet.sheet_properties.tabColor else ""
+        parts.append(f'<sheetPr>{tab_color}<outlinePr summaryBelow="1" summaryRight="1"/><pageSetUpPr{fit_to_page}/></sheetPr>')
 
         sv_attrs = ['workbookViewId="0"']
         if sheet.sheet_view.showGridLines is not None:

@@ -412,3 +412,21 @@ def _ldb_monitor_rows(context: _ExcelContext, headers: Sequence[str]) -> list[di
         {"Name": "name", "Type": "type", "Interval": "interval", "Timeout": "timeout", "Retry": "retry", "Port": "port", "Source IP": "src_ip", "HTTP Get": "http_get", "HTTP Match": "http_match", "VDOM": "vdom"},
         domains=("ldb_monitor",),
     )
+
+def _central_snat_rows(context: _ExcelContext, headers: Sequence[str]) -> Iterator[dict[str, Any]]:
+    # Central SNAT is independent of firewall-policy SNAT. Source and derived
+    # sequences are generated from the same immutable config.
+    for order, rule in enumerate(context.config.central_snat):
+        derived = context.derived.central_nat[order] if order < len(context.derived.central_nat) else None
+        row = {"Rule #": rule.policy_id, "Source Order": order + 1, "VDOM": rule.vdom,
+               "Address Family": rule.type, "Source Interface": rule.srcintf, "Destination Interface": rule.dstintf,
+               "Original Addresses": rule.orig_addr, "Original IPv6 Addresses": rule.orig_addr6,
+               "Destination Addresses": rule.dst_addr, "Destination IPv6 Addresses": rule.dst_addr6,
+               "IP Pools": rule.nat_ippool, "IPv6 Pools": rule.nat_ippool6, "Protocol": rule.protocol,
+               "Original Port": rule.orig_port, "Destination Port": rule.dst_port, "Translated Port": rule.nat_port,
+               "Port Preserve": rule.port_preserve, "NAT": rule.nat, "NAT46": rule.nat46, "NAT64": rule.nat64,
+               "Status": rule.status, "Derived Translation": derived.translation_type if derived else None,
+               "Review Reasons": derived.issues if derived else (), "Comments": rule.comments,
+               "Source Explicit Fields": sorted(rule.explicit_fields),
+               "Additional Settings": _additional_settings(rule, sheet_name="Central SNAT")}
+        yield row

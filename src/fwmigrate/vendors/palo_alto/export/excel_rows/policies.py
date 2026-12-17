@@ -4,7 +4,10 @@ from __future__ import annotations
 
 from typing import Any, Iterator
 
+from collections import defaultdict
+
 from ...identity import source_identity
+from ...source_model import pan_scope_identity
 
 from .shared import (
     _PANExcelContext,
@@ -89,10 +92,14 @@ def _security_policy_rows(context: _PANExcelContext) -> Iterator[dict[str, Any]]
         yield row
 
 def _nat_rows(context: _PANExcelContext) -> Iterator[dict[str, Any]]:
-    derived_by_identity = {(item.source_path, item.name, item.source_order): item for item in context.derived.nat}
+    derived_by_identity = defaultdict(list)
+    for entry in context.derived.nat:
+        key = (entry.source_path, entry.name, entry.source_order, pan_scope_identity(entry.source_scope) if entry.source_scope else None, entry.rulebase_position)
+        derived_by_identity[key].append(entry)
     for item in context.config.nat_rules:
         source, destination, dynamic = item.source_translation, item.destination_translation, item.dynamic_destination_translation
-        derived = derived_by_identity.get((item.source_path, item.name, item.source_order))
+        matches = derived_by_identity.get((item.source_path, item.name, item.source_order, pan_scope_identity(item.scope) if item.scope else None, item.rulebase_position), ())
+        derived = matches[0] if len(matches) == 1 else None
         row = _base(context, item, "nat")
         nested = {}
         for name, translation in (("source_translation", source), ("destination_translation", destination),
@@ -109,11 +116,11 @@ def _nat_rows(context: _PANExcelContext) -> Iterator[dict[str, Any]]:
             if settings:
                 nested[name] = settings
         row["Additional Settings"] = _additional_settings(item.raw_extra, nested)
-        row.update({"Source Order": item.source_order, "Rulebase Position": item.rulebase_position, "Effective Order": None,
+        row.update({"Source Order": item.source_order, "Rulebase Position": item.rulebase_position, "Effective Order": "Not determined (source order retained)",
                     "From Zones": _text(item.from_zones), "To Zones": _text(item.to_zones), "Source Addresses": _text(item.source), "Destination Addresses": _text(item.destination),
                     "Service": item.service, "NAT Type": item.nat_type, "To Interface": item.to_interface, "Source Translation Type": getattr(source, "translation_type", None),
                     "Source Translated Addresses": _text(getattr(source, "translated_addresses", None) or getattr(source, "translated_address", None)),
-                    "Source Interface": getattr(source, "interface", None), "Source IP": getattr(source, "ip", None), "Source Bi-Directional": getattr(source, "bi_directional", None),
+                    "Source Interface": getattr(source, "interface", None), "Source Interface Address": getattr(source, "ip", None), "Source IP": getattr(source, "ip", None), "Source Bi-Directional": getattr(source, "bi_directional", None),
                     "Destination Translated Address": getattr(destination, "translated_address", None), "Destination Translated Port": getattr(destination, "translated_port", None),
                     "Destination Translation Type": "destination-translation" if destination else "dynamic-destination-translation" if dynamic else None,
                     "Destination DNS Rewrite": ("yes" if destination.dns_rewrite else None) if destination else getattr(getattr(dynamic, "dns_rewrite", None), "enabled", None),

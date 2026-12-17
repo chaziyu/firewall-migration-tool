@@ -213,10 +213,14 @@ def write_report_summary(
     for label, value in (*metadata, ("Export Profile", profile),
                          ("Generated UTC", datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S"))):
         append_row(["Source Details", label, value])
+    for label, value in validation:
+        target = "Unresolved References" if label == "Unresolved References" else "Review Required"
+        if target in sheet.parent.sheetnames:
+            append_row(["Validation", label, value, "Open"], link_col=3, link_target=target)
+        else:
+            append_row(["Validation", label, value])
     for label, value in lifecycle:
         append_row(["Lifecycle & Firmware", label, value])
-    for label, value in validation:
-        append_row(["Validation", label, value])
     for label, value, *target in coverage:
         link = target[0] if target and target[0] in sheet.parent.sheetnames else None
         if link:

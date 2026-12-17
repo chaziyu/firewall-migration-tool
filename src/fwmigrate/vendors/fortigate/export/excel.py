@@ -1,7 +1,8 @@
 from __future__ import annotations
 
 from collections import defaultdict
-from functools import lru_cache
+from functools import cached_property, lru_cache
+from fwmigrate.source_reporting.engineer_excel import configure_engineer_sheet, finish_source_links, remember_source_link, style_severity
 from itertools import chain
 from pathlib import Path
 from time import perf_counter
@@ -292,6 +293,11 @@ class _ExcelContext:
         ] = {}
         self._interface_safe_source_cache: dict[tuple[str, str], dict[str, Any]] = {}
 
+    @cached_property
+    def engineer_audit(self):
+        from ..security_audit import build_fortigate_security_audit
+        return build_fortigate_security_audit(self.config, self.derived, metadata=self.extracted.source_metadata)
+
     @property
     def typed_source_inventory(self):
         if self._typed_source_inventory is None:
@@ -379,6 +385,7 @@ def _build_workbook(
                 context=context,
             )
 
+    finish_source_links(workbook)
     _build_summary(workbook, context, order)
     return workbook
 
@@ -437,6 +444,7 @@ def _build_fast_workbook(
         metrics.add_stage("other_sheet_total", other_sheet_total)
 
     summary_started = perf_counter()
+    finish_source_links(workbook)
     _write_fast_summary(workbook, context)
     if metrics is not None:
         metrics.add_stage("fast_summary", (perf_counter() - summary_started) * 1000)
@@ -525,6 +533,7 @@ def _write_table_sheet(
         return
 
     sheet = workbook.create_sheet(sheet_name)
+    configure_engineer_sheet(sheet)
     sheet.sheet_view.showGridLines = True
     sheet.sheet_view.zoomScale = 90
     sheet.sheet_format.defaultRowHeight = 18
@@ -581,8 +590,6 @@ def _write_table_sheet(
         if sheet_name == "Unsupported" and context.profile is ExcelExportProfile.FULL and "Raw Capture Location" in headers
         else -1
     )
-    severity_col = headers.index("Severity") if sheet_name == "Review Required" and "Severity" in headers else -1
-
     row_count = 0
     for row in (() if not has_rows else chain((first,), row_iter)):
         row_count += 1
@@ -602,10 +609,8 @@ def _write_table_sheet(
             link_cell = _fast_cell(sheet, values[raw_capture_col], font=_LINK_FONT, alignment=_BODY_ALIGNMENT)
             link_cell.hyperlink = "#'FortiGate Source Inventory'!A1"
             values[raw_capture_col] = link_cell
-        if severity_col >= 0:
-            severity = str(values[severity_col] or "").lower()
-            fill = _ERROR_FILL if severity == "error" else _REVIEW_FILL
-            values = [_fast_cell(sheet, val, fill=fill, alignment=_BODY_ALIGNMENT) for val in values]
+        style_severity(sheet, values, headers)
+        remember_source_link(sheet, row_number, headers, row)
         outline = row.get("__outline_level__")
         if isinstance(outline, int) and outline > 0:
             sheet.row_dimensions[row_number].outlineLevel = min(outline, 7)
@@ -624,6 +629,7 @@ def _write_table_sheet_fast(
     context: _ExcelContext,
 ) -> int:
     sheet = workbook.create_sheet(sheet_name)
+    configure_engineer_sheet(sheet)
     sheet.sheet_view.showGridLines = True
     sheet.sheet_view.zoomScale = 90
     sheet.sheet_format.defaultRowHeight = 18
@@ -683,6 +689,9 @@ def _write_table_sheet_fast(
             severity = str(sev_val or "").lower()
             fill = _ERROR_FILL if severity == "error" else _REVIEW_FILL
             values[severity_col] = _fast_cell(sheet, sev_val, fill=fill, alignment=_BODY_ALIGNMENT)
+        if severity_col < 0:
+            style_severity(sheet, values, headers)
+        remember_source_link(sheet, row_number, headers, row)
         append_readable_report_row(sheet, row_number, values, sanitize=use_native_row)
 
     if row_count:
@@ -700,6 +709,7 @@ def _write_source_inventory_sheet(
     sheet_name = "FortiGate Source Inventory"
     headers = SHEET_HEADERS[sheet_name]
     sheet = workbook.create_sheet(sheet_name)
+    configure_engineer_sheet(sheet)
     sheet.sheet_view.showGridLines = True
     sheet.sheet_view.zoomScale = 90
     sheet.sheet_format.defaultRowHeight = 18
@@ -903,6 +913,11 @@ def _inventory_counts(context: _ExcelContext) -> list[tuple[str, int, str]]:
         ("Referenced Internet Service Names", sum(len(item.internet_service_name or ()) + len(item.internet_service_src_name or ()) for item in config.policies), "Internet Service Names"),
         ("Security Policies", len(config.security_policies), "Security Policies"),
         ("NAT Rules", len(context.derived.nat), "NAT Rules"),
+        ("Central SNAT", len(config.central_snat), "Central SNAT"),
+        ("VPN Overview", len(context.engineer_audit["vpn_health"]), "VPN Overview"),
+        ("Security Findings", len(context.engineer_audit["quick_audit"].get("findings", ())), "Security Findings"),
+        ("Object Hygiene", len(context.engineer_audit["hygiene"].get("unused_objects", ())), "Object Hygiene"),
+        ("Public Exposure", len(context.engineer_audit["exposure"]), "Public Exposure"),
         ("IP Pools", len(config.ip_pools) + len(config.ip_pools6), "IP Pools"),
         ("Virtual IPs", len(config.vips) + len(config.vips6), "Virtual IPs"),
         ("Routes", len(config.static_routes), "Routes"),

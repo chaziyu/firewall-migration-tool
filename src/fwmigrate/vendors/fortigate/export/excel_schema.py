@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from fwmigrate.source_reporting.engineer_excel import ENGINEER_HEADERS, hidden_engineer_columns
+
 
 SHEET_ORDER: tuple[str, ...] = (
     "Summary", "Review Required", "Review Summary",
@@ -219,3 +221,14 @@ TECHNICAL_COLUMNS_BY_SHEET: dict[str, tuple[str, ...]] = {
 }
 
 HIDDEN_COLUMNS_BY_DEFAULT = TECHNICAL_COLUMNS_BY_SHEET
+
+# Engineer analysis sheets retain native worksheets and source evidence.
+SHEET_ORDER = (*SHEET_ORDER[:3], *ENGINEER_HEADERS, *SHEET_ORDER[3:])
+SHEET_HEADERS.update(ENGINEER_HEADERS)
+SHEET_ORDER = (*SHEET_ORDER[:SHEET_ORDER.index("NAT Rules") + 1], "Central SNAT", *SHEET_ORDER[SHEET_ORDER.index("NAT Rules") + 1:])
+SHEET_HEADERS["Central SNAT"] = ("Rule #", "Source Order", "VDOM", "Address Family", "Source Interface", "Destination Interface", "Original Addresses", "Original IPv6 Addresses", "Destination Addresses", "Destination IPv6 Addresses", "IP Pools", "IPv6 Pools", "Protocol", "Original Port", "Destination Port", "Translated Port", "Port Preserve", "NAT", "NAT46", "NAT64", "Status", "Derived Translation", "Review Reasons", "Comments", "Source Explicit Fields", "Additional Settings")
+HIDDEN_COLUMNS_BY_DEFAULT = {
+    name: tuple(header for header in headers if header in hidden_engineer_columns(name))
+    for name, headers in SHEET_HEADERS.items()
+}
+

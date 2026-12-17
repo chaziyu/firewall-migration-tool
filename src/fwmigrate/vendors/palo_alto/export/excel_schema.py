@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from fwmigrate.source_reporting.engineer_excel import ENGINEER_HEADERS, hidden_engineer_columns
+
 
 SHEET_ORDER: tuple[str, ...] = (
     "Summary",
@@ -1306,3 +1308,13 @@ TECHNICAL_COLUMNS_BY_SHEET: dict[str, tuple[str, ...]] = {
 
 
 HIDDEN_COLUMNS_BY_DEFAULT = TECHNICAL_COLUMNS_BY_SHEET
+
+# Engineer analysis sheets retain native worksheets and source evidence.
+SHEET_ORDER = (*SHEET_ORDER[:2], "Review Summary", *ENGINEER_HEADERS, *SHEET_ORDER[2:])
+SHEET_HEADERS.update(ENGINEER_HEADERS)
+SHEET_HEADERS["Review Summary"] = ("Severity", "Category", "Scope", "Field", "Issue / Review Reason", "Occurrences", "First Detail")
+HIDDEN_COLUMNS_BY_DEFAULT = {
+    name: tuple(header for header in headers if header in hidden_engineer_columns(name))
+    for name, headers in SHEET_HEADERS.items()
+}
+
