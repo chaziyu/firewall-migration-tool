@@ -7,7 +7,7 @@
 .link { color: var(--color-primary); border: 0; padding: 0; font: inherit; text-align: start; background: transparent; cursor: pointer; }
 .link:hover { text-decoration: underline; }
 .scroll { max-height: 22rem; overflow: auto; }
-.table { max-height: 55vh; overflow: auto; }
+.table { overflow: auto; }
 .workspace summary { cursor: pointer; padding-block: var(--space-2); }
 .table table { min-width: 36rem; }
 .note { margin: 0; max-width: 70ch; }
@@ -26,3 +26,53 @@
 .link { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .coverage summary { padding-block: var(--space-1); }
 .table { min-height: 0; max-height: min(48dvh, 560px); }
+
+
+/* The report host establishes the viewport height only while analysis is
+   active. Its nested results panel passes that remaining space to the table,
+   independently of result count or pagination. */
+@media (min-width: 761px) and (min-height: 480px) {
+  .fill,
+  .results {
+    display: flex;
+    flex-direction: column;
+    flex: 1 1 auto;
+    min-height: 0;
+    min-width: 0;
+  }
+
+  .fill > :not(.results),
+  .results > :not(.table):not(.empty):not(dialog) {
+    flex: 0 0 auto;
+  }
+
+  .results {
+    padding-block: 0;
+  }
+
+  .results > .table {
+    flex: 1 1 0;
+    min-height: 0;
+    max-height: none;
+    overscroll-behavior-y: contain;
+  }
+
+  .results > .empty {
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow: auto;
+  }
+
+  /* Expanded explanations must not expand the whole page or hide pagination. */
+  .results > details[open] {
+    flex: 0 1 auto;
+    min-height: 2rem;
+    max-height: 22dvh;
+    overflow: auto;
+    overscroll-behavior-y: contain;
+  }
+
+  .results > .footer {
+    flex: 0 0 auto;
+  }
+}

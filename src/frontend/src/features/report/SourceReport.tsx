@@ -429,7 +429,7 @@ export function SourceReport({
         </Suspense>
       ) : (
         <>
-          <div className="report-inventory-host">
+          <div className={`report-inventory-host${analysisOpen ? ' report-analysis-active' : ''}`}>
           <SectionNavigation
             categoryMapping={identityMapping}
             categoryChoices={identityMapping

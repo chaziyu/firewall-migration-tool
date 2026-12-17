@@ -121,7 +121,7 @@ export function ObjectAnalysisPanel({ active, onBack, ...context }: Context & { 
   const { data, error, retry } = useObjectAnalysis(context, mode, query, active)
   if (!active) return null
   const coverage = data?.coverage
-  return <section aria-labelledby="object-analysis-title" className={styles.workspace}>
+  return <section aria-labelledby="object-analysis-title" className={`${styles.workspace} ${styles.fill}`}>
     <div className={styles.contextBar}>
       <h2 id="object-analysis-title">Address Analysis</h2>
       <span title={notes[mode]}>Configuration-wide</span>
@@ -139,16 +139,16 @@ export function ObjectAnalysisPanel({ active, onBack, ...context }: Context & { 
         label: modes[key],
       }))}
     />
-    <section role="tabpanel" aria-labelledby={'analysis-' + mode} id={'results-' + mode} className={styles.workspace}>
+    <section role="tabpanel" aria-labelledby={'analysis-' + mode} id={'results-' + mode} className={`${styles.workspace} ${styles.results}`}>
       {data && <AnalysisSummary mode={mode} summary={data.summary} />}
       {coverage && <Coverage coverage={coverage} />}
       <AnalysisFilters mode={mode} query={query} change={change} scopes={data?.scopes ?? (query.scope ? [query.scope] : [])}
         actions={data && <ExportButtons context={context} mode={mode} query={query} />} />
-      {error ? <div role="alert">{error} <button type="button" onClick={retry}>Retry</button></div>
-        : !data || !coverage ? <span role="status">Analyzing addresses…</span>
+      {error ? <div className={styles.empty} role="alert">{error} <button type="button" onClick={retry}>Retry</button></div>
+        : !data || !coverage ? <span className={styles.empty} role="status">Analyzing addresses…</span>
         : <>
           {mode === 'usage' && coverage.uncertain > 0 && <UncertainEvidence context={context} />}
-          {!data.results.length ? <p role="status">No matching findings.{!coverage.complete && ' Reference evidence is incomplete.'}</p>
+          {!data.results.length ? <p className={styles.empty} role="status">No matching findings.{!coverage.complete && ' Reference evidence is incomplete.'}</p>
             : data.analysis_type === 'duplicates' ? <DuplicateAnalysisTable context={context} rows={data.results} />
             : data.analysis_type === 'usage' ? <UsageAnalysisTable context={context} rows={data.results} />
             : <OverlapAnalysisTable context={context} rows={data.results} query={query} />}

@@ -1135,8 +1135,8 @@ button.topology-secondary-cell:hover {
   margin-block-end: 0;
 }
 
-/* Ordinary inventory fills the remaining desktop workspace. Keep specialist
-   panels and narrow/short windows in natural document flow. */
+/* Inventory and Address Analysis fill the remaining desktop workspace.
+   Other specialist panels and narrow/short windows keep natural flow. */
 .source-report .report-inventory {
   gap: 0;
 }
@@ -1146,7 +1146,7 @@ button.topology-secondary-cell:hover {
 }
 
 @media (min-width: 761px) and (min-height: 480px) {
-  .app-content:has(.report-inventory-body:not([hidden]) .report-inventory-fill) {
+  .app-content:has(.report-inventory-body:not([hidden]) .report-inventory-fill, .report-analysis-active) {
     display: flex;
     flex-direction: column;
     box-sizing: border-box;
@@ -1154,16 +1154,17 @@ button.topology-secondary-cell:hover {
     overflow-y: auto;
   }
 
-  .app-content:has(.report-inventory-body:not([hidden]) .report-inventory-fill) > .page-header {
+  .app-content:has(.report-inventory-body:not([hidden]) .report-inventory-fill, .report-analysis-active) > .page-header {
     flex: 0 0 auto;
     width: 100%;
   }
 
-  .feature-content:has(.report-inventory-body:not([hidden]) .report-inventory-fill),
-  .workflow-panel:has(.report-inventory-body:not([hidden]) .report-inventory-fill),
-  .source-report:has(.report-inventory-body:not([hidden]) .report-inventory-fill),
-  .source-report > [role="tabpanel"]:has(.report-inventory-body:not([hidden]) .report-inventory-fill),
+  .feature-content:has(.report-inventory-body:not([hidden]) .report-inventory-fill, .report-analysis-active),
+  .workflow-panel:has(.report-inventory-body:not([hidden]) .report-inventory-fill, .report-analysis-active),
+  .source-report:has(.report-inventory-body:not([hidden]) .report-inventory-fill, .report-analysis-active),
+  .source-report > [role="tabpanel"]:has(.report-inventory-body:not([hidden]) .report-inventory-fill, .report-analysis-active),
   .source-report .report-inventory-host:has(.report-inventory-body:not([hidden]) .report-inventory-fill),
+  .source-report .report-inventory-host.report-analysis-active,
   .source-report .report-inventory-body:not([hidden]):has(.report-inventory-fill),
   .source-report .fw-panel-enter:has(> .report-inventory-fill) {
     display: flex;
@@ -1173,7 +1174,7 @@ button.topology-secondary-cell:hover {
     min-height: 0;
   }
 
-  .feature-content:has(.report-inventory-body:not([hidden]) .report-inventory-fill) {
+  .feature-content:has(.report-inventory-body:not([hidden]) .report-inventory-fill, .report-analysis-active) {
     padding-bottom: var(--space-3);
     gap: var(--space-2);
   }
