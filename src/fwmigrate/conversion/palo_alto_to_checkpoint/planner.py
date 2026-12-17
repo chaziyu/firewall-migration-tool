@@ -47,6 +47,8 @@ class PaloAltoToCheckPointPlanner:
         if any(row.unsupported and not any(row.source_path.startswith(path) for path in ignored)
                for row in source.source_inventory):
             traffic.append("UNSUPPORTED_SOURCE_EVIDENCE_BLOCKS_POLICY_PROOF")
+            manual = [replace(row, blockers=tuple(dict.fromkeys((*row.blockers, "UNSUPPORTED_SOURCE_EVIDENCE_BLOCKS_NAT_PROOF"))))
+                      if row.family in {"nat", "nat_policy"} else row for row in manual]
         for zone in (row for row in source.zones if in_scope(row, selected)):
             extra = zone.model_dump(exclude={"name", "source_path", "scope", "source_order", "explicit_fields",
                 "raw_extra", "network_type", "members", "description", "tags"})

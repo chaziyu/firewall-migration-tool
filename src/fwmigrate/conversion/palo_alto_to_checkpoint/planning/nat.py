@@ -1,5 +1,5 @@
 """Bounded single-host Hide NAT in a new Check Point Management package."""
-from ipaddress import IPv4Address
+from ipaddress import IPv4Address, IPv4Network
 from .objects import item, operation, binding
 from .package import package_keys
 from .source_scope import in_scope
@@ -46,12 +46,14 @@ def plan_nat(source, selected, options, objects, context):
                     or getattr(tr, "interface", None) or getattr(tr, "ip", None)
                     or len(getattr(tr, "translated_addresses", ()) or ()) != 1):
                 raise ValueError("NAT_ONLY_SINGLE_FIXED_HOST_HIDE_SUPPORTED")
-            src, _ = _object(rule.source, objects)
+            src, source_body = _object(rule.source, objects)
             translated, target_body = _object(tr.translated_addresses, objects)
             if "ipv4-address" not in target_body:
                 raise ValueError("NAT_HIDE_ADDRESS_MUST_BE_ONE_IPV4_HOST")
-            IPv4Address(target_body["ipv4-address"])
-            if src.key == translated.key:
+            target_ip = IPv4Address(target_body["ipv4-address"])
+            source_prefix = (IPv4Network(source_body["ipv4-address"] + "/32") if "ipv4-address" in source_body
+                             else IPv4Network(f"{source_body['subnet4']}/{source_body['mask-length4']}"))
+            if target_ip in source_prefix or src.key == translated.key:
                 raise ValueError("NAT_HIDE_ADDRESS_MUST_DIFFER_FROM_SOURCE")
             if rule.destination == ["any"] and not any(obj.source_name == "any" and obj.family in {"address", "address_group"} for obj in objects):
                 destination = "Any"

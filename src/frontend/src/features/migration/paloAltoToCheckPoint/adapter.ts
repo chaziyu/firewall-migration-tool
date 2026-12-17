@@ -28,7 +28,7 @@ export const paloAltoToCheckPointAdapter: MigrationAdapter = {
   async prepare({ pairId, meta, source, matchValues, destination }) {
     const baseOptions = buildOptionsFromValues(DEFAULT_PREPARE_OPTIONS, matchValues)
     const result = await paCpApi.prepare(source, baseOptions as Parameters<typeof paCpApi.prepare>[1], destination)
-    const fields = extractGenericRequirements(result.requirements, matchValues)
+    const fields = extractGenericRequirements(result.requirements.map((requirement) => ({ ...requirement, key: requirement.target_field || requirement.key })), matchValues)
     return buildStandardPreparedState(pairId, meta.targetLabel, fields, result.report.items ?? [], result)
   },
 

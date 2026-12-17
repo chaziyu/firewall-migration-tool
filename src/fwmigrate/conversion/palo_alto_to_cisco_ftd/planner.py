@@ -68,6 +68,8 @@ class PaloAltoToCiscoFTDPlanner:
             for row in source.source_inventory
         ):
             traffic.append("UNSUPPORTED_SOURCE_EVIDENCE_BLOCKS_POLICY_PROOF")
+            manual = [replace(row, blockers=tuple(dict.fromkeys((*row.blockers, "UNSUPPORTED_SOURCE_EVIDENCE_BLOCKS_NAT_PROOF"))))
+                      if row.family in {"nat", "nat_policy"} else row for row in manual]
 
         acp_items = (
             plan_new_acp(options.source_scope, options, domain_id, context)

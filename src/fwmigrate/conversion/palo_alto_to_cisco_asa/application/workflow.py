@@ -67,7 +67,7 @@ def build_review(analysis, options, source_digest, *, target=None, target_source
                                             "service": ("services",), "service_group": ("services",),
                                             "interface": ("interfaces",),
                                             "static_route": ("static_routes",), "policy": ("policies", "nat"),
-                                            "source_nat": ("nat",), "source_nat_pool": ("nat",)}.get(row.family, ()))}
+                                            "nat": ("nat",), "source_nat": ("nat",), "source_nat_pool": ("nat",)}.get(row.family, ()))}
         evidence_complete = (not evidence.global_blockers and all(
             family in evidence.complete_families and not evidence.blockers_for(family)
             for family in required_families))
