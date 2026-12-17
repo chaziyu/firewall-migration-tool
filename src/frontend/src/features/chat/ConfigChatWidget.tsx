@@ -70,8 +70,13 @@ export function ConfigChatWidget({
   const [canRemember, setCanRemember] = useState(false)
   const [remember, setRemember] = useState(false)
   const [settingsBusy, setSettingsBusy] = useState(false)
+  const [settingsReady, setSettingsReady] = useState(false)
+  const [settingsLoadAttempt, setSettingsLoadAttempt] = useState(0)
   const [settingsMessage, setSettingsMessage] = useState('')
   const settingsInFlight = useRef(false)
+  const sourceIdentity = JSON.stringify([vendor, filename, preview.source_digest ?? preview.source_evidence?.source_text ?? ''])
+  const activeSource = useRef(sourceIdentity)
+  activeSource.current = sourceIdentity
   const providerLabel = provider === 'ctc' ? 'CTC Internal AI' : 'Google Gemini'
 
   function applySettings(data: Settings) {
@@ -80,28 +85,36 @@ export function ConfigChatWidget({
     if (data.can_remember !== undefined) setCanRemember(data.can_remember)
     if (data.key_status) {
       setKeyStatus(data.key_status)
-      setRemember(data.key_status.remembered ?? false)
+      setRemember(data.key_status.remembered || (!data.key_status.configured && data.can_remember === true))
     }
   }
   const messagesEndRef = useRef<HTMLDivElement>(null)
   const inputRef = useRef<HTMLInputElement>(null)
 
   useEffect(() => {
+    if (!isOpen) return
     let active = true
+    setSettingsReady(false)
     fetch('/api/chat')
       .then(async (res) => {
-        if (!res.ok) return
+        if (!res.ok) throw new Error('Could not load AI settings.')
         const data = (await res.json()) as {
           history?: ChatMessage[]
           vendor_mismatch?: string | null
         } & Settings
         if (!active) return
         applySettings(data)
+        setSettingsReady(true)
         if (!data.key_status?.configured) setKeyDrawerOpen(true)
       })
-      .catch(() => { /* Chat remains available for manual retry. */ })
+      .catch(() => {
+        if (active) {
+          setSettingsMessage('Could not load AI settings. Retry.')
+          setKeyDrawerOpen(true)
+        }
+      })
     return () => { active = false }
-  }, [])
+  }, [isOpen, settingsLoadAttempt])
 
   useEffect(() => {
     messagesEndRef.current?.scrollIntoView({ block: 'end' })
@@ -114,10 +127,10 @@ export function ConfigChatWidget({
   useEffect(() => {
     setMessages([])
     setVendorMismatch(null)
-  }, [vendor, filename, preview.source_digest])
+  }, [sourceIdentity])
 
   async function saveApiKey(value: string | undefined, nextProvider: Provider = provider) {
-    if (settingsInFlight.current || sending) return
+    if (!settingsReady || settingsInFlight.current || sending) return
     settingsInFlight.current = true
     setSettingsBusy(true)
     setSettingsMessage('')
@@ -178,7 +191,11 @@ export function ConfigChatWidget({
 
   async function sendQuestion(rawQuestion: string) {
     const trimmed = rawQuestion.trim()
-    if (!trimmed || sending || settingsInFlight.current) return
+    if (!trimmed || sending || settingsInFlight.current || !settingsReady) return
+    if (!keyStatus.configured || (provider === 'ctc' && !ctcAvailable)) {
+      setKeyDrawerOpen(true)
+      return
+    }
     setQuestion('')
     setSending(true)
     setMessages((prev) => [...prev, { role: 'user', content: trimmed }])
@@ -204,7 +221,13 @@ export function ConfigChatWidget({
         vendor_mismatch?: string | null
         key_status?: KeyStatus
       }
-      applySettings(data)
+      if (activeSource.current !== sourceIdentity) return
+      // Never silently switch to a different provider after an expired session.
+      if (res.ok) applySettings(data)
+      if (res.status === 409) {
+        setKeyDrawerOpen(true)
+        setSettingsMessage(data.error || 'AI session expired. Select your provider and save again.')
+      }
       if (data.vendor_mismatch !== undefined) setVendorMismatch(data.vendor_mismatch ?? null)
 
       if (!res.ok) {
@@ -218,6 +241,7 @@ export function ConfigChatWidget({
         setMessages((prev) => [...prev, { role: 'assistant', content: data.reply! }])
       }
     } catch (err) {
+      if (activeSource.current !== sourceIdentity) return
       setMessages((prev) => [
         ...prev,
         { role: 'assistant', content: `⚠️ Network error: ${err instanceof Error ? err.message : 'Request failed'}`, error: true },
@@ -291,6 +315,7 @@ export function ConfigChatWidget({
                 className="fw-chat-icon-btn"
                 title="Clear conversation"
                 aria-label="Clear conversation"
+                disabled={sending || settingsBusy}
                 onClick={() => void clearConversation()}
               >
                 🗑
@@ -315,7 +340,7 @@ export function ConfigChatWidget({
                 id="fw-chat-provider"
                 className="fw-chat-input"
                 value={provider}
-                disabled={sending || settingsBusy}
+                disabled={sending || settingsBusy || !settingsReady}
                 onChange={(e) => void saveApiKey(undefined, e.target.value as Provider)}
               >
                 <option value="gemini">Google Gemini</option>
@@ -336,7 +361,7 @@ export function ConfigChatWidget({
                   className="fw-chat-input"
                   placeholder={provider === 'ctc' ? 'Enter authorized API token' : 'Paste GEMINI_API_KEY (AIza...)'}
                   aria-label={provider === 'ctc' ? 'CTC API token' : 'Gemini API key'}
-                  disabled={sending || settingsBusy || (provider === 'ctc' && !ctcAvailable)}
+                  disabled={sending || settingsBusy || !settingsReady || (provider === 'ctc' && !ctcAvailable)}
                   autoComplete="off"
                   value={keyInput}
                   onChange={(e) => setKeyInput(e.target.value)}
@@ -350,7 +375,7 @@ export function ConfigChatWidget({
                 <button
                   type="button"
                   className="fw-chat-btn-primary"
-                  disabled={sending || settingsBusy || !keyInput.trim() || (provider === 'ctc' && !ctcAvailable)}
+                  disabled={sending || settingsBusy || !settingsReady || !keyInput.trim() || (provider === 'ctc' && !ctcAvailable)}
                   onClick={() => { if (keyInput.trim()) void saveApiKey(keyInput.trim()) }}
                 >
                   Save
@@ -359,7 +384,7 @@ export function ConfigChatWidget({
                   type="button"
                   className="fw-chat-btn-secondary"
                   title="Remove saved and session credential"
-                  disabled={sending || settingsBusy}
+                  disabled={sending || settingsBusy || !settingsReady}
                   onClick={() => void saveApiKey('')}
                 >
                   Clear
@@ -376,9 +401,15 @@ export function ConfigChatWidget({
                   {canRemember && remember ? 'Windows DPAPI protection' : 'Current session only'}
                 </span>
                 <button type="button" className="fw-chat-btn-secondary"
-                  disabled={sending || settingsBusy || (!keyInput.trim() && !keyStatus.configured) || (provider === 'ctc' && !ctcAvailable)}
+                  disabled={sending || settingsBusy || !settingsReady || (!keyInput.trim() && !keyStatus.configured) || (provider === 'ctc' && !ctcAvailable)}
                   onClick={() => void testConnection()}>Test connection</button>
               </div>
+              {!settingsReady && (
+                <button type="button" className="fw-chat-btn-secondary"
+                  onClick={() => { setSettingsMessage(''); setSettingsLoadAttempt((attempt) => attempt + 1) }}>
+                  Retry loading settings
+                </button>
+              )}
               {settingsMessage && <div className="fw-chat-key-hint" role="status">{settingsMessage}</div>}
             </div>
           )}
@@ -401,7 +432,8 @@ export function ConfigChatWidget({
                       key={suggestion}
                       type="button"
                       className="fw-chat-suggestion-chip"
-                      onClick={() => void sendQuestion(suggestion)}
+                      disabled={sending || settingsBusy || !settingsReady}
+                  onClick={() => void sendQuestion(suggestion)}
                     >
                       {suggestion}
                     </button>
@@ -439,11 +471,11 @@ export function ConfigChatWidget({
               className="fw-chat-input"
               placeholder="Ask about this config..."
               autoComplete="off"
-              disabled={sending || settingsBusy}
+              disabled={sending || settingsBusy || !settingsReady}
               value={question}
               onChange={(e) => setQuestion(e.target.value)}
             />
-            <button type="submit" className="fw-chat-btn-primary" disabled={sending || settingsBusy || !question.trim()}>
+            <button type="submit" className="fw-chat-btn-primary" disabled={sending || settingsBusy || !settingsReady || !question.trim()}>
               Send
             </button>
           </form>

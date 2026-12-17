@@ -1,0 +1,146 @@
+"""Provider isolation, synthetic transport and credential persistence regression coverage."""
+
+from __future__ import annotations
+
+import io
+import json
+import sys
+import urllib.error
+
+import pytest
+
+from fwmigrate.web import create_app
+from fwmigrate.web_support import chat_credentials, chat_providers, chat_service
+
+
+LOCAL = "http://127.0.0.1:5000"
+
+
+@pytest.fixture
+def provisioned(monkeypatch):
+    monkeypatch.setenv("FWMIGRATE_AI_CTC_ENABLED", "1")
+    monkeypatch.setenv("FWMIGRATE_AI_CTC_BASE_URL", "https://inference.example.invalid/api")
+    monkeypatch.setenv("FWMIGRATE_AI_CTC_MODEL", "synthetic-model")
+    chat_service.chat_store.clear_all()
+    yield
+    chat_service.chat_store.clear_all()
+
+
+def test_ctc_transport_uses_fixed_endpoint_and_bearer_header(provisioned, monkeypatch):
+    captured = {}
+
+    class Opener:
+        def open(self, request, timeout):
+            captured.update(url=request.full_url, auth=request.get_header("Authorization"),
+                            payload=json.loads(request.data), timeout=timeout)
+            return io.BytesIO(b'{"choices":[{"message":{"content":"OK"}}]}')
+
+    monkeypatch.setattr(chat_providers.urllib.request, "build_opener", lambda *_args: Opener())
+    provider = chat_providers.ctc_provider()
+    assert provider is not None
+    assert chat_providers.call_ctc(provider=provider, api_key="synthetic-token",
+                                   messages=[{"role": "user", "content": "Hello"}]) == "OK"
+    assert captured["url"] == "https://inference.example.invalid/api/chat/completions"
+    assert captured["auth"] == "Bearer synthetic-token"
+    assert captured["payload"]["model"] == "synthetic-model"
+    assert captured["payload"]["stream"] is False
+    assert "synthetic-token" not in json.dumps(captured["payload"])
+
+
+def test_ctc_requires_https_and_local_mode(provisioned, monkeypatch):
+    public = create_app({"TESTING": True, "WEB_MODE": "public"}).test_client()
+    assert public.get("/api/chat").get_json()["ctc_available"] is False
+    assert public.post("/api/chat/settings", json={"provider": "ctc", "api_key": "synthetic"}).status_code == 403
+    local = create_app({"TESTING": True, "WEB_MODE": "local"}).test_client()
+    assert local.get("/api/chat", base_url=LOCAL).get_json()["ctc_available"] is True
+    monkeypatch.setenv("FWMIGRATE_AI_CTC_BASE_URL", "http://inference.example.invalid/api")
+    assert local.get("/api/chat", base_url=LOCAL).get_json()["ctc_available"] is False
+
+
+def test_local_web_ctc_isolation_and_no_fallback(provisioned, monkeypatch):
+    app = create_app({"TESTING": True, "WEB_MODE": "local"})
+    first, second = app.test_client(), app.test_client()
+    calls = []
+
+    def fake_ctc(**kwargs):
+        calls.append(kwargs)
+        return "Synthetic answer"
+
+    monkeypatch.setattr(chat_providers, "call_ctc", fake_ctc)
+    monkeypatch.setattr(chat_service, "_call_gemini", lambda **_kw: pytest.fail("unexpected cloud fallback"))
+    assert first.post("/api/chat/settings", base_url=LOCAL,
+                      json={"provider": "ctc", "api_key": "synthetic-token", "remember": True}).status_code == 403
+    saved = first.post("/api/chat/settings", base_url=LOCAL,
+                       json={"provider": "ctc", "api_key": "synthetic-token"}).get_json()
+    assert saved["key_status"]["configured"] is True
+    assert "synthetic-token" not in json.dumps(saved)
+    assert second.get("/api/chat", base_url=LOCAL).get_json()["providers"]["ctc"]["configured"] is False
+    assert first.post("/api/chat/test", base_url=LOCAL, json={"provider": "ctc"}).get_json()["ok"]
+    assert calls[-1]["messages"] == [{"role": "user", "content": "Reply OK."}]
+    payload = {"provider": "ctc", "question": "What is configured?", "vendor": "fortigate",
+               "filename": "synthetic.conf", "source_text": "password raw-only-test",
+               "preview": {"source_digest": "a", "sections": {"policies": [
+                   {"policy_id": 1, "password": "hidden-test", "nested": {"api_key": "nested-test"}}
+               ]}}}
+    assert first.post("/api/chat", base_url=LOCAL, json=payload).get_json()["ok"]
+    prompt = calls[-1]["messages"][0]["content"]
+    assert all(value not in prompt for value in ("hidden-test", "nested-test", "raw-only-test"))
+    payload["preview"]["source_digest"] = "b"
+    assert first.post("/api/chat", base_url=LOCAL, json=payload).get_json()["ok"]
+    assert len(calls[-1]["messages"]) == 2
+
+    def denied(**kwargs):
+        raise urllib.error.HTTPError("https://inference.example.invalid", 401, "secret detail", {}, None)
+
+    monkeypatch.setattr(chat_providers, "call_ctc", denied)
+    failed = first.post("/api/chat", base_url=LOCAL, json=payload).get_json()
+    assert failed["ok"] is False
+    assert "Authentication failed" in failed["reply"]
+    assert "secret detail" not in failed["reply"]
+    monkeypatch.setenv("FWMIGRATE_AI_CTC_BASE_URL", "https://other.example.invalid/api")
+    assert first.post("/api/chat", base_url=LOCAL, json=payload).status_code == 403
+
+
+def test_desktop_remembered_credentials_restore_and_clear(provisioned, monkeypatch):
+    saved = {}
+    monkeypatch.setattr(chat_credentials, "available", lambda: True)
+    monkeypatch.setattr(chat_credentials, "load", lambda: saved.copy())
+
+    def save(provider, key, identity):
+        if key:
+            saved[provider] = {"key": key, "identity": identity}
+        else:
+            saved.pop(provider, None)
+        saved["selected"] = provider
+
+    monkeypatch.setattr(chat_credentials, "save", save)
+    app = create_app({"TESTING": True, "WEB_MODE": "local"})
+    desktop = {"fwmigrate.authenticated_desktop": True}
+    client = app.test_client()
+    assert client.post("/api/chat/settings", base_url=LOCAL, environ_overrides=desktop,
+                       json={"provider": "ctc", "api_key": "synthetic-token", "remember": True}).get_json()["key_status"]["remembered"]
+    chat_service.chat_store.clear_all()
+    restored = app.test_client().get("/api/chat", base_url=LOCAL, environ_overrides=desktop).get_json()
+    assert restored["provider"] == "ctc"
+    assert restored["key_status"]["remembered"]
+    browser = app.test_client().get("/api/chat", base_url=LOCAL).get_json()
+    assert browser["can_remember"] is False
+    assert browser["providers"]["ctc"]["configured"] is False
+    client.post("/api/chat/settings", base_url=LOCAL, environ_overrides=desktop,
+                json={"provider": "ctc", "api_key": ""})
+    assert "ctc" not in saved
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="Windows DPAPI integration")
+def test_real_dpapi_roundtrip(tmp_path, monkeypatch):
+    monkeypatch.setenv("LOCALAPPDATA", str(tmp_path))
+    key = "synthetic-roundtrip-token"
+    chat_credentials.save("ctc", key, "synthetic-provider")
+    path = tmp_path / "FirewallMigrationTool" / "ai" / "credentials.dat"
+    assert key.encode() not in path.read_bytes()
+    assert chat_credentials.load()["ctc"]["key"] == key
+    chat_credentials.save("gemini", "synthetic-gemini", "gemini")
+    assert chat_credentials.load()["ctc"]["key"] == key
+    chat_credentials.save("ctc", None, "synthetic-provider")
+    assert "ctc" not in chat_credentials.load()
+    assert chat_credentials.load()["gemini"]["key"] == "synthetic-gemini"

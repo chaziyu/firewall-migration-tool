@@ -126,7 +126,7 @@ def register_chat_routes(app) -> None:
                     chat_credentials.select(provider)
             except OSError:
                 return respond(sess, created, {"ok": False, "error": "Could not update Windows credential storage."}, 500)
-            if sess.provider != provider or old != key:
+            if sess.provider != provider or raw is not None or old != key:
                 sess.chat_history = []
             setattr(sess, attr, key)
             if provider == "ctc":
@@ -197,7 +197,7 @@ def register_chat_routes(app) -> None:
             if payload.get("provider", sess.provider) != sess.provider:
                 return respond(sess, created, {"ok": False, "error": "AI provider changed. Reopen chat settings before sending.",
                                               **status(sess, local, remember, ctc)}, 409)
-            if preview is not None or source_text:
+            if preview is not None:
                 summary = chat_service.build_config_summary(vendor=vendor, filename=filename, preview=preview)
                 digest = sha256((vendor + "|" + filename + "|" + str(preview.get("source_digest") if preview else "")
                                  + "|" + (source_text or "") + "|" + summary).encode("utf-8")).hexdigest()
@@ -207,7 +207,7 @@ def register_chat_routes(app) -> None:
                 sess.vendor, sess.filename = vendor, filename
                 detected = chat_service.detect_vendor_from_content(source_text or "")
                 sess.vendor_mismatch = detected if detected and detected != vendor else None
-            elif sess.vendor != vendor or sess.filename != filename:
+            elif source_text or sess.vendor != vendor or sess.filename != filename:
                 return respond(sess, created, {"ok": False, "error": "No active firewall configuration context provided."}, 404)
             if not sess.config_summary:
                 return respond(sess, created, {"ok": False, "error": "No active firewall configuration context provided."}, 404)
@@ -221,6 +221,11 @@ def register_chat_routes(app) -> None:
                 ok, reply = chat_service.ask_gemini(api_key_override=sess.gemini_api_key,
                                                    allow_env_fallback=local, **args)
             if ok:
+                # A provider must never echo the active credential into chat history.
+                active_key = sess.ctc_api_key if sess.provider == "ctc" else chat_service._resolve_api_key(
+                    sess.gemini_api_key, allow_env_fallback=local)[0]
+                if active_key:
+                    reply = reply.replace(active_key, "[REDACTED]")
                 sess.chat_history.extend([{"role": "user", "content": question},
                                           {"role": "assistant", "content": reply}])
                 sess.chat_history = sess.chat_history[-20:]

@@ -74,7 +74,10 @@ def call_ctc(*, provider: CtcProvider, api_key: str, messages: list[dict[str, st
     # Never forward credentials to a redirect target or an inherited HTTP proxy.
     opener = urllib.request.build_opener(_NoRedirect(), urllib.request.ProxyHandler({}))
     with opener.open(req, timeout=provider.timeout) as response:
-        body = json.loads(response.read(2_000_001))
+        data = response.read(2_000_001)
+        if len(data) > 2_000_000:
+            raise ValueError("AI response too large")
+        body = json.loads(data)
     reply = body["choices"][0]["message"]["content"]
     if not isinstance(reply, str) or not reply.strip():
         raise ValueError("Empty model reply")

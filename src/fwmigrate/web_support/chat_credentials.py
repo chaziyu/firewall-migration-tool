@@ -77,8 +77,7 @@ def save(provider: str, key: str | None, identity: str) -> None:
             state["selected"] = provider
         else:
             state.pop(provider, None)
-            if state.get("selected") == provider:
-                state.pop("selected", None)
+            state["selected"] = provider
         _write(state)
 
 

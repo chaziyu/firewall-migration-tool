@@ -28,7 +28,7 @@ test('renderMarkdownBlocks formats markdown cleanly and escapes text without dan
 })
 
 test('ConfigChatWidget toggles panel, saves session key, and sends chat prompt', async () => {
-  const { hooks, resetCursor } = createHookHarness()
+  const { hooks, resetCursor, flushEffects } = createHookHarness()
   const modExports = loadCjs('../src/features/chat/ConfigChatWidget.tsx', {
     react: hooks,
     'react/jsx-runtime': jsxRuntime,
@@ -59,15 +59,21 @@ test('ConfigChatWidget toggles panel, saves session key, and sends chat prompt',
       json: async () => ({
         ok: true,
         history: [{ role: 'user', content: 'hi' }, { role: 'assistant', content: 'Summary ready.' }],
+        provider: 'gemini', ctc_available: true, can_remember: true,
         key_status: { configured: true, source: 'session', masked: 'AIza...9999' },
       }),
     }
   }
   try {
+    flushEffects()
+    await new Promise((resolve) => setImmediate(resolve))
+    tree = render()
     const keyToggle = tree.find((n) => n.props?.id === 'fw-chat-key-toggle')
     keyToggle.props.onClick()
     tree = render()
     assert.ok(tree.some((n) => n.props?.id === 'fw-chat-key-drawer'))
+    assert.ok(tree.some((n) => n.props?.id === 'fw-chat-provider'))
+    assert.ok(tree.some((n) => n.type === 'input' && n.props?.type === 'checkbox'))
     const apiKey = tree.find((n) => n.type === 'input' && n.props.placeholder?.startsWith('Paste GEMINI_API_KEY'))
     apiKey.props.onChange({ target: { value: 'AIza.synthetic' } })
     tree = render()
