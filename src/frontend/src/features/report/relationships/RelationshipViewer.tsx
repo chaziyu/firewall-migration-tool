@@ -15,6 +15,7 @@ const relationLabels = { associated: 'Configuration association', direct: 'Direc
 function NodeButton({ node, selected, select }: { node: RelationshipNode; selected: boolean; select: () => void }) {
   return <button type="button" className={styles.node} aria-pressed={selected} onClick={select}>
     <span>{node.label}</span>
+    {node.evidence && <small>{node.evidence.direction === 'incoming' ? 'References selected' : 'Referenced field'} · {node.evidence.field.replaceAll('_', ' ')}</small>}
     {node.status && <small data-status={node.status}>{node.status.replaceAll('_', ' ')}</small>}
   </button>
 }
@@ -69,7 +70,7 @@ export function RelationshipViewer({ model, navigate, serverPage, initialGroup =
             </div>)}
           </div>
           </div>
-          {group && <section className={styles.records} data-relation={group.relation} data-view={view} aria-label={group.label}>
+          {group && <section className={styles.records} data-layout={model.layout ?? 'dependency'} data-relation={group.relation} data-view={view} aria-label={group.label}>
             <h4>{group.label}</h4>
             {serverPage?.loading ? <p role="status">Loading reference occurrences…</p> : visible.length ? <ul className={styles.nodes}>{visible.map((node, index) => <li key={offset + index}>
               {view === 'diagram' ? <NodeButton node={node} selected={selectedIndex === offset + index} select={() => setSelectedIndex(offset + index)} />
@@ -99,7 +100,8 @@ export function RelationshipViewer({ model, navigate, serverPage, initialGroup =
         <button type="button" className="secondary-button button-compact" disabled={serverPage.loading || serverPage.offset + 50 >= serverPage.total} onClick={() => { setSelectedIndex(null); serverPage.change(serverPage.offset + 50) }}>Next</button>
       </div>}
       <div className={styles.legend} aria-label="Relationship legend">
-        {model.groups.some(g => g.relation !== 'indirect') && <span><i />{model.layout === 'vpn' ? 'Configuration association' : 'Direct reference'}</span>}
+        {model.groups.some(g => g.relation === 'direct') && <span><i />Direct configured reference</span>}
+        {model.groups.some(g => g.relation === 'associated') && <span><i data-associated />Configuration association / finding</span>}
         {model.groups.some(g => g.relation === 'indirect') && <span><i data-indirect />Indirect dependency</span>}
       </div>
       <p className={styles.note}>{model.note}</p>

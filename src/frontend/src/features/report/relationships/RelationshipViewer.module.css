@@ -74,3 +74,12 @@
 .mapping strong { color: var(--text-heading); font-weight: 600; user-select: text; }
 .mapping > span { color: var(--text-main); justify-self: center; transform: rotate(90deg); }
 @container (min-width: 30rem) { .mapping { grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); } .mapping > span { transform: none; } }
+
+.legend i[data-associated] { border-top-style: dotted; }
+.branch[data-relation='associated']::before { border-top-style: dotted; }
+.records[data-layout='policy'][data-view='diagram'] .nodes,
+.records[data-layout='nat'][data-view='diagram'] .nodes { padding-inline-start: var(--space-3); border-inline-start: 1px solid var(--line-strong); grid-template-columns: minmax(0, 1fr); }
+.records:is([data-layout='policy'], [data-layout='nat'])[data-view='diagram'] .nodes li { position: relative; }
+.records:is([data-layout='policy'], [data-layout='nat'])[data-view='diagram'] .nodes li::before { content: ''; position: absolute; inset-inline-end: 100%; top: 50%; width: var(--space-3); border-top: 1px solid var(--line-strong); }
+.records[data-relation='associated'] { border-top-style: dotted; }
+.status[data-status='review'], .node small[data-status='review'] { font-weight: 600; }

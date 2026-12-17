@@ -4,7 +4,7 @@ import type { Address, Reference } from '../objects/analysis/types'
 export type RelationshipNode = {
   label: string
   detail: string
-  evidence?: { sourceId: string; field: string; direction: 'outgoing' | 'incoming' }
+  evidence?: { sourceId: string; targetId?: string; field: string; direction: 'outgoing' | 'incoming' }
   status?: string
   target?: { id: string; section: string }
 }

@@ -27,3 +27,11 @@ test('relationship evidence does not create navigable ambiguous targets', () => 
   assert.equal(model.groups[1].label, 'Existing findings')
   assert.equal(supportsPolicyRelationships('cisco_asa', 'policies'), false)
 })
+
+test('incoming references preserve explicit direction and owner identity', () => {
+  const model = policyRelationshipModel('fortigate', 'vips', { name: 'WEB' }, [
+    { source_id: 'policy-id', target_id: 'vip-id', direction: 'incoming', category: 'Referencing configuration', field: 'dstaddr', name: 'allow-web', status: 'resolved', target: { id: 'policy-id', section: 'policies' } },
+  ])
+  assert.deepEqual(model.groups[0].nodes[0].evidence, { sourceId: 'policy-id', targetId: 'vip-id', field: 'dstaddr', direction: 'incoming' })
+  assert.equal(model.groups[0].nodes[0].target.id, 'policy-id')
+})

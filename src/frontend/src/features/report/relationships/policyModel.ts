@@ -4,6 +4,7 @@ import type { ReportRow } from '../reportFormatting'
 export type ReferenceEdge = {
   source_id: string; category: string; field: string; name: string; status: string
   target?: { id: string; section: string } | null
+  target_id?: string | null; direction?: 'incoming' | 'outgoing'
   reason?: string | null; scope?: string | null
 }
 export type NatMapping = { label: string; original: string; translated: string; detail: string }
@@ -31,7 +32,7 @@ export function natMappings(vendor: string, section: string, row: ReportRow): Na
     ]
   }
   if (vendor !== 'fortigate') return []
-  if (section === 'vips') return [mapping('VIP destination mapping', join(row.extip, row.extaddr), join(row.mappedip, row.mapped_addr, row.ipv4_mappedip), row.type, row.extintf ? 'Interface: ' + value(row.extintf) : '', row.portforward ? 'Port forwarding: ' + value(row.portforward) : '', row.extport ? 'External port: ' + value(row.extport) : '', row.mappedport ? 'Mapped port: ' + value(row.mappedport) : '', row.protocol)]
+  if (section === 'vips') return [mapping('VIP destination mapping', join(row.extip, row.extaddr), join(row.mappedip, row.mapped_addr, row.ipv4_mappedip), row.type, row.extintf ? 'Interface: ' + value(row.extintf) : '', row.portforward ? 'Port forwarding: ' + value(row.portforward) : '', row.extport ? 'External port: ' + value(row.extport) : '', row.mappedport ? 'Mapped port: ' + value(row.mappedport) : '', row.ipv4_mappedport ? 'IPv4 mapped port: ' + value(row.ipv4_mappedport) : '', row.protocol)]
   if (section === 'ip_pools') return [mapping('Configured pool range', join(row.source_startip, row.source_endip), join(row.startip, row.endip), row.type, row.associated_interface)]
   if (section === 'central_snat') return [mapping('Central SNAT settings', join(row.orig_addr, row.orig_addr6), join(row.nat_ippool, row.nat_ippool6), row.nat ? 'NAT: ' + value(row.nat) : '', row.orig_port ? 'Original port: ' + value(row.orig_port) : '', row.nat_port ? 'NAT port: ' + value(row.nat_port) : '', row.status)]
   if (section === 'nat') return [mapping('Derived source translation', 'See referencing policy', join(row.translated_addresses, row.pool_names), row.translation_type, row.egress_interfaces)]
@@ -44,9 +45,9 @@ export function policyRelationshipModel(vendor: string, section: string, row: Re
     const category = edge.category
     let group = groups.get(category)
     if (!group) { group = { label: category, relation: 'direct', nodes: [] }; groups.set(category, group) }
-    const incoming = category === 'Referencing configuration'
-    group.nodes.push({ label: edge.name, detail: join(label(edge.field), edge.scope, edge.reason, incoming ? 'Referenced by this owner' : 'Configured reference'), status: edge.status,
-      evidence: { sourceId: edge.source_id, field: edge.field, direction: incoming ? 'incoming' : 'outgoing' },
+    const incoming = edge.direction === 'incoming' || (!edge.direction && category === 'Referencing configuration')
+    group.nodes.push({ label: edge.name, detail: join(label(edge.field), edge.scope, edge.reason, incoming ? 'References selected configuration' : 'Referenced by selected configuration'), status: edge.status,
+      evidence: { sourceId: edge.source_id, targetId: edge.target_id ?? undefined, field: edge.field, direction: incoming ? 'incoming' : 'outgoing' },
       target: edge.status === 'resolved' && edge.target ? edge.target : undefined })
   }
   const findings = (Array.isArray(row.review) ? row.review : typeof row.review === 'string' ? [row.review] : []).filter((item): item is string => typeof item === 'string' && !!item.trim())
