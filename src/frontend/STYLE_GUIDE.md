@@ -164,3 +164,7 @@ Ask AI is a shared topbar action, independent of a loaded configuration or Excel
 ### Compare Config
 
 Keep comparison under Overview with automatic same-vendor upload. Collapse intake after comparison into a compact baseline/comparison header, counts, coverage disclosure and one searchable, resizable virtualized table. Use structured before/after fields when available, retain legacy details for Junos, and disclose partial coverage and truncation. Added/removed/modified/moved are change records rather than unique-object counts; ambiguous identities require review. CSV exports available filtered rows only. Do not present an empty diff as full configuration equivalence.
+
+### AI panel lifecycle
+
+Lazy-mount the AI controller on first open and retain it in memory while its dialog is hidden. Preserve the pending request, elapsed time, current conversation and draft on close/reopen. Show processing/unread status in Ask AI; allow drafting but not concurrent sends. Explicit source/workspace resets and result identity changes invalidate old contexts. Read-only state recovery may retry a busy session without replaying questions. Do not persist message content to browser storage or change provider credential policies.

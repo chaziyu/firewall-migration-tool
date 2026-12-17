@@ -9,6 +9,7 @@ export type WorkspaceTopbarActions = {
   excelProfile: 'fast' | 'full'
   exporting: boolean
   chatOpen?: boolean
+  chatStatus?: 'idle' | 'processing' | 'unread'
   onToggleChat?: () => void
   onOpenSearch: () => void
   onExcelProfileChange: (profile: 'fast' | 'full') => void
@@ -129,14 +130,16 @@ export function PageHeader({
                 className={`fw-topbar-btn${workspaceActions.chatOpen ? ' active' : ''}`}
                 type="button"
                 aria-expanded={Boolean(workspaceActions.chatOpen)}
-                aria-label="Ask AI about the current workspace"
-                title="Firewall AI Assistant"
+                aria-label={workspaceActions.chatStatus === 'processing' ? 'Ask AI — request processing' : workspaceActions.chatStatus === 'unread' ? 'Ask AI — new response' : 'Ask AI about the current workspace'}
+                title={workspaceActions.chatStatus === 'processing' ? 'AI is processing a request' : workspaceActions.chatStatus === 'unread' ? 'New AI response available' : 'Firewall AI Assistant'}
                 onClick={workspaceActions.onToggleChat}
               >
                 <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
                   <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" />
                 </svg>
                 <span>Ask AI</span>
+                {workspaceActions.chatStatus === 'processing' && <span className="fw-ai-status-spinner" aria-hidden="true" />}
+                {workspaceActions.chatStatus === 'unread' && <span className="fw-ai-status-dot" aria-hidden="true" />}
               </Button>
             )}
       </div>

@@ -368,3 +368,18 @@ test('PageHeader exposes Ask AI without source metadata or Excel actions', async
   assert.ok(html.includes('>Ask AI<'))
   assert.ok(!html.includes('Excel export profile'))
 })
+
+
+test('Ask AI header reflects processing and unread without disabling reopening', async () => {
+  const { PageHeader } = await vite.load('/src/components/layout/PageHeader.tsx')
+  for (const [chatStatus, marker] of [['processing', 'fw-ai-status-spinner'], ['unread', 'fw-ai-status-dot']]) {
+    const html = renderToStaticMarkup(createElement(PageHeader, {
+      page: { title: 'Read Config', description: '' }, hasSidebar: true,
+      workspaceActions: { canSearch: false, canExport: false, excelProfile: 'fast', exporting: false,
+        chatOpen: false, chatStatus, onToggleChat() {}, onOpenSearch() {}, onExcelProfileChange() {}, onExportExcel() {} },
+    }))
+    assert.ok(html.includes(marker))
+    assert.ok(html.includes('>Ask AI<'))
+    assert.ok(!html.includes('disabled=""'))
+  }
+})

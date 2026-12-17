@@ -138,8 +138,8 @@ test('ConfigChatWidget toggles panel, saves session key, and sends chat prompt',
     assert.equal(ask.source_digest, 'synthetic-digest')
     assert.equal(ask.evidence_id, 'synthetic-evidence')
     assert.ok(!('preview' in ask) && !('source_text' in ask) && !('source' in ask))
-    // Close/reopen (the production router remounts the lazy widget). The
-    // returned, source-scoped server history is the source of truth.
+    // Close/reopen retains the initialized controller and its local state.
+    const stateGets = calls.filter(c => c.method === 'GET').length
     tree.find(n => n.props?.id === 'fw-chat-close').props.onClick()
     tree = render()
     flushEffects()
@@ -149,6 +149,7 @@ test('ConfigChatWidget toggles panel, saves session key, and sends chat prompt',
     await new Promise(resolve => setImmediate(resolve))
     tree = render()
     assert.ok(tree.some(n => n.props?.className === 'fw-chat-msg fw-chat-msg-assistant' && n.props?.children?.includes('Summary ready.')))
+    assert.equal(calls.filter(c => c.method === 'GET').length, stateGets)
   } finally {
     globalThis.fetch = origFetch
   }
@@ -636,4 +637,77 @@ test('workspace chat supports general and tool modes without source preview', as
   }
   const api = loadCjs('../src/features/chat/chatApi.ts', {})
   assert.equal(api.workspaceChatStatePath('sanitize', 'revision-1'), '/api/chat?scope=workspace&workspace_mode=sanitize&context_revision=revision-1')
+})
+
+
+test('closing chat during inference preserves request, draft and unread response', async () => {
+  const harness = createHookHarness()
+  const { ConfigChatWidget } = loadCjs('../src/features/chat/ConfigChatWidget.tsx', {
+    './chatApi': loadCjs('../src/features/chat/chatApi.ts', {}),
+    './chatModes': loadCjs('../src/features/chat/chatModes.ts', {}),
+    react: harness.hooks,
+    'react/jsx-runtime': jsxRuntime,
+    './markdown': { renderMarkdownBlocks: s => [s] },
+  })
+  let open = true
+  const statuses = []
+  const onStatusChange = status => statuses.push(status)
+  const render = () => {
+    harness.resetCursor()
+    return nodes(ConfigChatWidget({ vendor: 'firewall', filename: '', mode: 'general',
+      open, onOpenChange: next => { open = next }, onStatusChange, hideFloatingTrigger: true }))
+  }
+  const originalFetch = globalThis.fetch
+  const calls = []
+  let resolveReply
+  const settings = { provider: 'gemini', key_status: { configured: true, source: 'session', masked: 'test' } }
+  globalThis.fetch = async (url, init = {}) => {
+    calls.push({ url, method: init.method || 'GET' })
+    if (init.method === 'POST') return new Promise(resolve => { resolveReply = resolve })
+    return { ok: true, json: async () => ({ ...settings, history: [] }) }
+  }
+  const settle = () => new Promise(resolve => setImmediate(resolve))
+  const cleanups = []
+  const flush = () => cleanups.push(...harness.flushEffects())
+  try {
+    render(); flush(); await settle()
+    let tree = render(); flush()
+    const chip = tree.find(n => n.props?.className === 'fw-chat-suggestion-chip')
+    assert.ok(chip)
+    chip.props.onClick()
+    await settle()
+    tree = render(); flush()
+    assert.equal(statuses.at(-1), 'processing')
+    assert.ok(tree.some(n => n.props?.className === 'fw-chat-progress'))
+    tree.find(n => n.props?.id === 'fw-chat-close').props.onClick()
+    render(); flush()
+    open = true
+    tree = render(); flush()
+    assert.equal(calls.filter(c => c.method === 'GET').length, 1)
+    assert.ok(tree.some(n => n.props?.className === 'fw-chat-progress'))
+    const input = tree.find(n => n.type === 'textarea')
+    assert.equal(input.props.disabled, false)
+    input.props.onChange({ target: { value: 'Next question draft' } })
+    tree = render(); flush()
+    assert.equal(tree.find(n => n.props?.['aria-label'] === 'Send question').props.disabled, true)
+    open = false
+    render(); flush()
+    assert.ok(resolveReply)
+    resolveReply({ ok: true, json: async () => ({ ...settings, ok: true, reply: 'Completed while hidden.' }) })
+    await settle()
+    render(); flush()
+    assert.equal(statuses.at(-1), 'unread')
+    open = true
+    tree = render(); flush()
+    assert.ok(tree.some(n => n.props?.className === 'fw-chat-msg fw-chat-msg-assistant' &&
+      n.props.children.includes('Completed while hidden.')))
+    assert.equal(tree.find(n => n.type === 'textarea').props.value, 'Next question draft')
+    assert.equal(tree.find(n => n.props?.['aria-label'] === 'Send question').props.disabled, false)
+    assert.equal(calls.filter(c => c.method === 'GET').length, 1)
+    assert.equal(calls.filter(c => c.method === 'POST').length, 1)
+    assert.equal(statuses.at(-1), 'idle')
+  } finally {
+    cleanups.reverse().forEach(cleanup => cleanup())
+    globalThis.fetch = originalFetch
+  }
 })

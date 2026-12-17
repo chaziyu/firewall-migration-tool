@@ -47,12 +47,20 @@ export function SourceConfiguration({
   const maxConfigUploadBytes = maxUploadMb * 1024 * 1024
   const [searchOpen, setSearchOpen] = useState(false)
   const [chatOpen, setChatOpen] = useState(false)
+  const [chatStarted, setChatStarted] = useState(false)
+  const [chatStatus, setChatStatus] = useState<'idle' | 'processing' | 'unread'>('idle')
+  const changeChatOpen = useCallback((open: boolean) => {
+    if (open) setChatStarted(true)
+    setChatOpen(open)
+  }, [])
   const [toolChatSnapshot, setToolChatSnapshot] = useState<ToolChatSnapshot | null>(null)
   const previousChatMode = useRef(view)
   useEffect(() => {
     if (previousChatMode.current !== view) {
       previousChatMode.current = view
       setChatOpen(false)
+      setChatStarted(false)
+      setChatStatus('idle')
       void resetWorkspaceChat()
     }
   }, [view])
@@ -109,6 +117,8 @@ export function SourceConfiguration({
       cancelExport()
       setSearchOpen(false)
       setChatOpen(false)
+      setChatStarted(false)
+      setChatStatus('idle')
       void resetWorkspaceChat()
       handleSidebarSlotChange?.(null)
       lifecycle.clearPersistedDrafts()
@@ -143,7 +153,8 @@ export function SourceConfiguration({
       excelProfile,
       exporting,
       chatOpen,
-      onToggleChat: () => setChatOpen((current) => !current),
+      chatStatus,
+      onToggleChat: () => changeChatOpen(!chatOpen),
       onOpenSearch: () => setSearchOpen(true),
       onExcelProfileChange: setExcelProfile,
       onExportExcel: () => void exportWorkbook(),
@@ -155,6 +166,8 @@ export function SourceConfiguration({
     excelProfile,
     exporting,
     chatOpen,
+    chatStatus,
+    changeChatOpen,
     setExcelProfile,
     exportWorkbook,
   ])
@@ -208,8 +221,10 @@ export function SourceConfiguration({
         searchOpen={searchOpen}
         onCloseSearch={() => setSearchOpen(false)}
         chatOpen={chatOpen}
+        chatStarted={chatStarted}
+        onChatStatusChange={setChatStatus}
         toolChatSnapshot={toolChatSnapshot?.mode === view ? toolChatSnapshot : null}
-        onChatOpenChange={setChatOpen}
+        onChatOpenChange={changeChatOpen}
         excelProfile={excelProfile}
         onExcelProfileChange={setExcelProfile}
         exporting={exporting}

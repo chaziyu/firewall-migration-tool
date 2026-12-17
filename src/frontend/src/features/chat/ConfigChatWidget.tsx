@@ -43,6 +43,7 @@ export function ConfigChatWidget({
   snapshot,
   open,
   onOpenChange,
+  onStatusChange,
   hideFloatingTrigger = false,
 }: {
   vendor: string
@@ -52,6 +53,7 @@ export function ConfigChatWidget({
   snapshot?: ToolChatSnapshot
   open?: boolean
   onOpenChange?: (open: boolean) => void
+  onStatusChange?: (status: 'idle' | 'processing' | 'unread') => void
   hideFloatingTrigger?: boolean
 }) {
   const [internalOpen, setInternalOpen] = useState(false)
@@ -64,6 +66,12 @@ export function ConfigChatWidget({
   const [messages, setMessages] = useState<ChatMessage[]>([])
   const [question, setQuestion] = useState('')
   const [sending, setSending] = useState(false)
+  const [waitingForSession, setWaitingForSession] = useState(false)
+  const [unread, setUnread] = useState(false)
+  const openRef = useRef(isOpen)
+  const mounted = useRef(true)
+  const requestInFlight = useRef(false)
+  const loadedState = useRef<{ path: string; attempt: number } | null>(null)
   const [elapsed, setElapsed] = useState(0)
   const [timing, setTiming] = useState<{ context_ms: number; inference_ms: number; total_ms: number; context_chars: number; context_cache_hit: boolean } | null>(null)
   const [vendorMismatch, setVendorMismatch] = useState<string | null>(null)
@@ -111,37 +119,71 @@ export function ConfigChatWidget({
   const inputRef = useRef<HTMLTextAreaElement>(null)
   const dialogRef = useRef<HTMLDialogElement>(null)
   const readyToChat = settingsReady && keyStatus.configured && (provider !== 'ctc' || ctcAvailable)
-  const busy = sending || settingsBusy
+  const busy = sending || settingsBusy || waitingForSession
   const showManualKey = provider === 'gemini' || (ctcAvailable && !ctcImportAllowed && !lanCtcTest)
 
   useEffect(() => {
-    if (!isOpen) return
+    mounted.current = true
+    return () => { mounted.current = false }
+  }, [])
+
+  useEffect(() => {
+    openRef.current = isOpen
+    if (isOpen) setUnread(false)
+  }, [isOpen])
+
+  useEffect(() => {
+    onStatusChange?.(sending || waitingForSession ? 'processing' : unread && !isOpen ? 'unread' : 'idle')
+  }, [onStatusChange, sending, waitingForSession, unread, isOpen])
+
+  useEffect(() => () => onStatusChange?.('idle'), [onStatusChange])
+
+  useEffect(() => {
+    // Opening an already initialized controller must not fetch or replace its
+    // history while a request is in flight. Explicit Retry/Refresh still works.
+    if (!isOpen || requestInFlight.current ||
+        (loadedState.current?.path === statePath && loadedState.current.attempt === settingsLoadAttempt)) return
     let active = true
+    let retry: ReturnType<typeof setTimeout> | undefined
     setSettingsReady(false)
     setSettingsOpen(false)
     setSettingsMessage('')
-    chatFetch(statePath)
-      .then(async (res) => {
+    async function load() {
+      try {
+        const res = await chatFetch(statePath)
+        if (!active) return
+        if (res.status === 409) {
+          // A previous context or browser request may still own the session lock.
+          // Poll only the read-only state endpoint; never replay a prompt.
+          setWaitingForSession(true)
+          retry = setTimeout(() => void load(), 2000)
+          return
+        }
         if (!res.ok) {
           const error = await res.json().catch(() => ({})) as Settings
           throw new Error(error.error || 'Could not load AI settings.')
         }
-        const data = (await res.json()) as {
-          history?: ChatMessage[]
-          vendor_mismatch?: string | null
-        } & Settings
+        const data = await res.json() as { history?: ChatMessage[]; vendor_mismatch?: string | null } & Settings
         if (!active) return
         applySettings(data)
         setMessages(Array.isArray(data.history) ? data.history : [])
         setVendorMismatch(data.vendor_mismatch ?? null)
+        loadedState.current = { path: statePath, attempt: settingsLoadAttempt }
+        setWaitingForSession(false)
         setSettingsReady(true)
-      })
-      .catch((error: unknown) => {
+      } catch (error: unknown) {
         if (active) {
+          setWaitingForSession(false)
           setSettingsMessage(error instanceof Error ? error.message : 'Could not load AI settings. Retry.')
         }
-      })
-    return () => { active = false }
+      }
+    }
+    void load()
+    return () => {
+      active = false
+      if (retry !== undefined) clearTimeout(retry)
+      setWaitingForSession(false)
+    }
   }, [isOpen, settingsLoadAttempt, statePath])
 
   useEffect(() => {
@@ -356,11 +398,12 @@ export function ConfigChatWidget({
 
   async function sendQuestion(rawQuestion: string) {
     const trimmed = rawQuestion.trim()
-    if (!trimmed || sending || settingsInFlight.current || !settingsReady) return
+    if (!trimmed || requestInFlight.current || busy || settingsInFlight.current || !settingsReady) return
     if (!keyStatus.configured || (provider === 'ctc' && !ctcAvailable)) {
       setSettingsOpen(true)
       return
     }
+    requestInFlight.current = true
     setQuestion('')
     setTiming(null)
     setElapsed(0)
@@ -389,6 +432,7 @@ export function ConfigChatWidget({
       } : sourcePreview.source_evidence ? { source: sourcePreview.source_evidence } : { preview: sourcePreview })
       if (res.status === 410 && sourcePreview?.source_evidence) {
         const failure = await res.json() as { code?: string }
+        if (!mounted.current || activeSource.current.sourceIdentity !== sourceIdentity) return
         if (failure.code === 'chat_source_expired') res = await post({ source: sourcePreview.source_evidence })
         else throw new Error('Source evidence expired. Reload the configuration.')
       }
@@ -401,13 +445,16 @@ export function ConfigChatWidget({
         key_status?: KeyStatus
         timing?: NonNullable<typeof timing>
       }
-      if (activeSource.current.vendor !== vendor || activeSource.current.filename !== filename || activeSource.current.sourceIdentity !== sourceIdentity) return
+      if (!mounted.current || activeSource.current.vendor !== vendor || activeSource.current.filename !== filename || activeSource.current.sourceIdentity !== sourceIdentity) return
       // Never silently switch to a different provider after an expired session.
       if (res.ok) applySettings(data)
       if (data.timing) setTiming(data.timing)
       if (res.status === 409) {
-        setSettingsMessage(data.error || 'AI session expired. Reload provider settings before retrying.')
+        loadedState.current = null
+        setQuestion(current => current || trimmed)
+        setSettingsMessage(data.error || 'AI session changed. Reload provider settings before retrying.')
         setSettingsReady(false)
+        if (data.error?.startsWith('AI chat is busy')) setSettingsLoadAttempt(attempt => attempt + 1)
       }
       if (data.vendor_mismatch !== undefined) setVendorMismatch(data.vendor_mismatch ?? null)
 
@@ -422,14 +469,18 @@ export function ConfigChatWidget({
         setMessages((prev) => [...prev, { role: 'assistant', content: data.reply! }])
       }
     } catch (err) {
-      if (activeSource.current.vendor !== vendor || activeSource.current.filename !== filename || activeSource.current.sourceIdentity !== sourceIdentity) return
+      if (!mounted.current || activeSource.current.vendor !== vendor || activeSource.current.filename !== filename || activeSource.current.sourceIdentity !== sourceIdentity) return
       setMessages((prev) => [
         ...prev,
         { role: 'assistant', content: `⚠️ Network error: ${err instanceof Error ? err.message : 'Request failed'}`, error: true },
       ])
     } finally {
-      setSending(false)
-      inputRef.current?.focus()
+      requestInFlight.current = false
+      if (mounted.current && activeSource.current.sourceIdentity === sourceIdentity) {
+        setSending(false)
+        if (!openRef.current) setUnread(true)
+        else inputRef.current?.focus()
+      }
     }
   }
 
@@ -538,7 +589,8 @@ export function ConfigChatWidget({
           <div className="fw-chat-messages" aria-label="Conversation">
             {!settingsReady ? (
               <div className="fw-chat-setup">
-                <h3>{settingsMessage ? 'Could not load AI settings' : 'Loading AI settings…'}</h3>
+                <h3>{waitingForSession ? 'Waiting for the previous AI request…' : settingsMessage ? 'Could not load AI settings' : 'Loading AI settings…'}</h3>
+                {waitingForSession && <p role="status">Chat will reconnect automatically when the session is available.</p>}
                 {settingsMessage && <button type="button" className="fw-chat-btn-secondary"
                   onClick={() => { setSettingsMessage(''); setSettingsLoadAttempt((attempt) => attempt + 1) }}>Retry</button>}
               </div>
@@ -581,7 +633,7 @@ export function ConfigChatWidget({
           </div>
           {readyToChat && <form className="fw-chat-input-bar" onSubmit={(e) => { e.preventDefault(); void sendQuestion(question) }}>
             <textarea ref={inputRef} className="fw-chat-input" placeholder="Ask about this workspace..." aria-label="Question"
-              rows={1} title="Enter to send · Shift+Enter for new line" autoComplete="off" disabled={busy} value={question}
+              rows={1} title="Enter to send · Shift+Enter for new line" autoComplete="off" disabled={settingsBusy} value={question}
               onChange={(e) => setQuestion(e.target.value)}
               onKeyDown={(e) => {
                 if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing && e.nativeEvent.keyCode !== 229) {

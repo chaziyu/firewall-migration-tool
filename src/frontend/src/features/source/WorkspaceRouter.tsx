@@ -42,6 +42,8 @@ export type WorkspaceRouterProps = {
   searchOpen: boolean
   onCloseSearch: () => void
   chatOpen: boolean
+  chatStarted?: boolean
+  onChatStatusChange?: (status: 'idle' | 'processing' | 'unread') => void
   toolChatSnapshot?: ToolChatSnapshot | null
   onChatOpenChange: (open: boolean) => void
   excelProfile: 'fast' | 'full'
@@ -69,6 +71,8 @@ export function WorkspaceRouter({
   searchOpen,
   onCloseSearch,
   chatOpen,
+  chatStarted,
+  onChatStatusChange,
   toolChatSnapshot,
   onChatOpenChange,
   excelProfile,
@@ -204,7 +208,8 @@ export function WorkspaceRouter({
         </Suspense>
       )}
 
-      {chatOpen && (
+      {/* Keep the controller mounted while hidden; only context changes remount it. */}
+      {(chatOpen || chatStarted) && (
         <Suspense fallback={null}>
           <ConfigChatWidget
             key={view + ':' + (view === 'report' ? previewId : toolChatSnapshot?.revision ?? 'empty')}
@@ -215,6 +220,7 @@ export function WorkspaceRouter({
             snapshot={toolChatSnapshot ?? undefined}
             open={chatOpen}
             onOpenChange={onChatOpenChange}
+            onStatusChange={onChatStatusChange}
             hideFloatingTrigger
           />
         </Suspense>
