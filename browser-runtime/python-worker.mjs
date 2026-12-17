@@ -16,8 +16,9 @@ const init = async () => {
   try {
     // All pure and native wheels are bundled by CI, no runtime PyPI lookup.
     const urls = manifest.wheels.map(name => local('wheels/' + name));
-    await micropip.install(urls, {deps: false});
+    await micropip.install.callKwargs(urls, {deps: false});
   } finally { micropip.destroy(); }
+  python.FS.mkdirTree('/app');
   python.unpackArchive(await (await asset('application.zip')).arrayBuffer(), 'zip', {extractDir: '/app'});
   python.FS.writeFile('/app/wsgi_adapter.py', await (await asset('wsgi_adapter.py')).text());
   python.globals.set('browser_origin', self.location.origin);
