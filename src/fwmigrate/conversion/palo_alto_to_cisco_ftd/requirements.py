@@ -7,7 +7,7 @@ from fwmigrate.vendors.palo_alto.source_model import pan_scope_identity
 
 def build_mapping_requirements(source, options):
     scopes = source_scopes(source)
-    active = [row for row in source.nat_rules if row.disabled != "yes" and row.scope and
+    active = [row for row in getattr(source, "nat_rules", ()) if row.disabled != "yes" and row.scope and
               (row.scope.kind == "shared" or pan_scope_identity(row.scope) == options.source_scope)]
     pat_candidate = (options.target_mode == "new" and len(active) == 1
                      and getattr(active[0].source_translation, "translation_type", None) == "dynamic-ip-and-port"

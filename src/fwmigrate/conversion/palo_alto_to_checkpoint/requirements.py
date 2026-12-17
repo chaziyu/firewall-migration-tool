@@ -12,7 +12,7 @@ def build_mapping_requirements(source, options):
     ]
     if options.target_mode == "new":
         fields.append(("policy_package", "New policy package", options.policy_package, ()))
-    active = [row for row in source.nat_rules if row.disabled != "yes" and row.scope and
+    active = [row for row in getattr(source, "nat_rules", ()) if row.disabled != "yes" and row.scope and
               (row.scope.kind == "shared" or pan_scope_identity(row.scope) == options.source_scope)]
     hide_candidate = (len(active) == 1 and active[0].from_zones == ["any"] and active[0].to_zones == ["any"]
                       and getattr(active[0].source_translation, "translation_type", None) == "dynamic-ip-and-port"
