@@ -40,3 +40,7 @@
 - PAN-OS → Check Point: a new package can include one explicit zone-unrestricted fixed-host Hide NAT rule, bound to one explicit gateway and native address objects. Existing placement, multiple NAT rules, zone-constrained NAT, DNAT and interface PAT remain manual. Verify automatic NAT interactions, proxy ARP and return routing on the target.
 - PAN-OS → FMC: a new NAT policy can include one explicit interface PAT rule with source/egress zone and object response bindings. Device assignment, exact interface addresses and forwarding must be checked manually. Existing policy insertion, multiple NAT rules and combined translation remain blocked.
 - All exports remain offline candidates; no device assignment, publish/install or deployment is added.
+
+### C4.5 — routed single-host source NAT for SRX
+
+PAN-OS → SRX supports an explicit named /32 dynamic-IP-and-port translation pool only after an engineer confirms exclusive ownership and upstream return routing. The pool must be outside all mapped connected networks; on-link pools need manual proxy ARP review. The native pool declaration is emitted with its rule, not as an independently selected operation. Unknown NAT order or unsupported active NAT remains blocked. The frontend default is the root standalone context. No DNAT, pool ranges or device validation is added.

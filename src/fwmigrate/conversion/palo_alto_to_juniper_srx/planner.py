@@ -34,6 +34,13 @@ class PaloAltoToJuniperSRXPlanner:
         zones, zone_names = plan_zones(source, selected, options, interfaces, by_source)
         routes = plan_routes(source, selected, by_source, options)
         nat_items, nat_blocked = plan_nat(source, selected, options, objects, zones, by_source)
+        if any(row.family == "source_nat" for row in nat_items) and any(
+                row.unsupported and not any(row.source_path.startswith(path) for path in
+                    [rule.source_path for rule in source.nat_rules if rule.disabled == "yes"])
+                for row in getattr(source, "source_inventory", ())):
+            nat_blocked = True
+            nat_items = [replace(row, blockers=tuple(dict.fromkeys((*row.blockers, "UNSUPPORTED_SOURCE_EVIDENCE_BLOCKS_NAT_PROOF"))))
+                         if row.family == "source_nat" else row for row in nat_items]
         policies = plan_policies(source, derived, selected, options, objects, zones, zone_names, nat_blocked)
         # Security policy export must not silently omit active source NAT.
         active_nat_keys = tuple(row.key for row in nat_items if row.family == "source_nat")
@@ -41,7 +48,7 @@ class PaloAltoToJuniperSRXPlanner:
                     if row.family == "policy" else row for row in policies]
         findings = []
         if active_nat_keys and not nat_blocked:
-            findings.append("Source NAT interface PAT allocation, routing and hardware behavior require target validation; no destination NAT is emitted.")
+            findings.append("Source NAT interface/routed-pool PAT allocation, upstream return routing and hardware behavior require target validation; no destination NAT is emitted.")
         if len(scopes) > 1:
             findings.append("Other VSYS scopes remain outside this migration plan.")
         if source.extraction_issues or source.unknown_paths:

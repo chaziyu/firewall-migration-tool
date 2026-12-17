@@ -11,7 +11,7 @@ import * as paSrxApi from './migrationApi'
 
 const DEFAULT_PREPARE_OPTIONS = {
   source_scope: null,
-  target_context: 'standalone',
+  target_context: 'root',
   target_version: '25.2R1',
   target_mode: 'standalone',
   interfaces: {},
@@ -19,13 +19,16 @@ const DEFAULT_PREPARE_OPTIONS = {
   interface_zones: {},
   routing_table: 'inet.0',
   vlan_interfaces_available: true,
+  pool_return_routing: null,
 }
 
 export const paloAltoToJuniperSrxAdapter: MigrationAdapter = {
   async prepare({ pairId, meta, source, matchValues, destination }) {
     const baseOptions = buildOptionsFromValues(DEFAULT_PREPARE_OPTIONS, matchValues)
     const result = await paSrxApi.prepare(source, baseOptions as Parameters<typeof paSrxApi.prepare>[1], destination)
-    const fields = extractGenericRequirements(decisionRequirementsToGeneric(result.requirements?.decisions), matchValues)
+    const decisions = result.requirements?.decisions ?? []
+    const generic = decisionRequirementsToGeneric(decisions).map((field) => ({ ...field, choices: decisions.find((decision) => decision.key === field.key)?.choices }))
+    const fields = extractGenericRequirements(generic, matchValues)
     const items = result.report.items ?? []
     return buildStandardPreparedState(pairId, meta.targetLabel, fields, items, result, {
       manualCountOverride: result.report.coverage?.manual_records,
