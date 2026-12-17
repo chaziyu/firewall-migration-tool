@@ -402,7 +402,9 @@ def test_juniper_deferred_preview_loads_large_sections_from_cached_analysis():
     full, initial = preview(), preview(defer_details="true")
     deferred = initial["deferred_sections"]
     assert set(deferred) == {"addresses", "address_groups", "policies", "source_inventory",
-                             "effective_objects", "inheritance", "group_inheritance", "detailed_provenance"}
+                             "effective_objects", "inheritance", "group_inheritance", "detailed_provenance",
+                             "services", "service_groups", "idp_rules", "utm_profiles",
+                             "juniper_firewall_filters", "juniper_nat_pools", "juniper_dhcp_pools"}
     assert "effective_objects" not in initial["relationships"]
     assert "inheritance_view" not in initial["relationships"]
     assert "inheritance" not in initial["relationships"]
@@ -426,12 +428,7 @@ def test_juniper_deferred_preview_loads_large_sections_from_cached_analysis():
         assert response.status_code == 200
         rows = response.get_json()["rows"]
         assert len(rows) == deferred[section]
-        if section == "effective_objects":
-            assert rows == full["relationships"]["effective_objects"]
-        elif section == "inheritance":
-            assert rows == full["relationships"]["inheritance"]
-        elif section == "group_inheritance":
-            assert rows == full["relationships"]["inheritance_view"]
+        assert rows == full["sections"][section]
 
 
 @pytest.mark.parametrize('profile', ['fast', 'full'])

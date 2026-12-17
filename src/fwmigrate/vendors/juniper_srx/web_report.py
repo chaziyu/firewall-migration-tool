@@ -331,7 +331,7 @@ def build_juniper_preview(result: Any, *, defer_details: bool = False,
         service_groups = _build_detail_rows(result, "service_groups", state_index)
         idp_rules = _build_detail_rows(result, "idp_rules", state_index)
         utm_profiles = _build_detail_rows(result, "utm_profiles", state_index)
-    host_inbound = HostInboundIndex(result.derived.effective_objects, result.derived.inheritance_view)
+    host_inbound = HostInboundIndex(result.derived.effective_network, result.derived.inheritance_view)
     for context in config.iter_contexts():
         scope = context.name if context.context_type == "root" else f"{context.context_type} {context.name}"
         zones_by_interface: dict[str, list[Any]] = {}
@@ -476,6 +476,7 @@ def build_juniper_preview(result: Any, *, defer_details: bool = False,
     address_count = sum(len(book.addresses) for context in config.iter_contexts() for book in context.address_books.values())
     address_group_count = sum(len(book.address_sets) for context in config.iter_contexts() for book in context.address_books.values())
     policy_count = sum(len(context.policies) + len(context.global_policies) for context in config.iter_contexts())
+    full_effective_objects = () if defer_details else result.derived.effective_objects
     source_sections = _project(result.source_sections)
     review_required = _project(result.review_required)
     report = {
@@ -534,7 +535,7 @@ def build_juniper_preview(result: Any, *, defer_details: bool = False,
                            **({} if defer_details else {
                                "inheritance": result.derived.inheritance,
                                "inheritance_view": result.derived.inheritance_view,
-                               "effective_objects": result.derived.effective_objects,
+                               "effective_objects": full_effective_objects,
                            }),
                            "activation_directives": result.derived.activation_directives,
                            }),
@@ -557,13 +558,15 @@ def build_juniper_preview(result: Any, *, defer_details: bool = False,
             "address_groups": address_group_count,
             "policies": policy_count,
             "source_inventory": len(result.inventory_items),
-            "effective_objects": len(result.derived.effective_objects),
+            "effective_objects": result.derived.effective_object_count,
             "inheritance": sum(len(result.derived.inheritance.get(key, ())) for key in ("effective_commands", "candidates")),
             "group_inheritance": _inheritance_count(result.derived.inheritance_view),
             "detailed_provenance": _candidate_count(config),
         }
     else:
-        for key in ("effective_objects", "inheritance", "group_inheritance", "detailed_provenance"):
+        sections["effective_objects"] = _project([{"scope": item.get("context"), **item}
+                                                  for item in full_effective_objects])
+        for key in ("inheritance", "group_inheritance", "detailed_provenance"):
             sections[key] = _deferred_rows(result, key)
     return report
 

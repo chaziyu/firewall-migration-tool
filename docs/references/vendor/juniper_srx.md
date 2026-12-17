@@ -2468,3 +2468,19 @@ accounting index retains duplicate occurrences and exact context/path boundaries
 Full previews and Excel continue to use the same typed source analysis.
 Benchmark the candidate against the parent on the same source before accepting
 performance claims; no timing target is asserted by these changes.
+
+
+### JP5–JP7: semantic processing fast paths
+
+The evaluator directly dispatches audited exclusive hierarchy prefixes,
+retaining the original ordered chain for overlapping and unknown paths.
+No-group resolution skips group expansion; analysis-internal readers may
+borrow ordinary command records read-only while activation directives remain
+private. Full group resolution retains private copies. Simple configurations
+reuse their sanitized explicit model as effective state, build only the network
+projection needed for management access, and construct effective-object rows on
+demand. Complex group/activation inputs retain full effective evaluation and
+the existing eager effective inventory to avoid retaining a second large model.
+The HTTP effective-object section uses the existing bounded derived cache;
+full exports and configuration diff retain the tuple projection contract.
+Selective effective reevaluation is deferred pending benchmark evidence.

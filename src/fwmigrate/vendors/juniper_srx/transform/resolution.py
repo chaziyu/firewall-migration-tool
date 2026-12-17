@@ -26,17 +26,35 @@ class JunosResolutionResult:
                    for size in range(1, len(normalized) + 1))
 
 
-def resolve_junos_configuration(source_commands=()) -> JunosResolutionResult:
+def resolve_junos_configuration(source_commands=(), *, borrow_readonly: bool = False) -> JunosResolutionResult:
     """Resolve groups and activation once without mutating parser-owned commands."""
-    commands = deepcopy(list(source_commands))
-    if not commands:
+    source = tuple(source_commands)
+    if not source:
         return JunosResolutionResult((), (), frozenset(), False)
-    requires_evaluation = any(
-        command.operation is not JunosOperation.SET
-        or command.access_denied
-        or is_group_command(command.tokens[1:])
-        for command in commands
-    )
+    has_groups = False
+    needs_evaluation = False
+    for command in source:
+        group = is_group_command(command.tokens[1:])
+        has_groups |= group
+        needs_evaluation |= (group or command.operation is not JunosOperation.SET or command.access_denied)
+
+    if not has_groups:
+        # No group resolver writes are needed. Activation mutates only its
+        # directive records; never pass borrowed directives to that evaluator.
+        if borrow_readonly:
+            commands = tuple(deepcopy(command) if command.operation in
+                             (JunosOperation.ACTIVATE, JunosOperation.DEACTIVATE)
+                             else command for command in source)
+        else:
+            commands = tuple(deepcopy(list(source)))
+        if not needs_evaluation:
+            return JunosResolutionResult(commands, (), frozenset(), False)
+        activation = JunosActivationState()
+        activation.apply(commands)
+        inactive_paths = tuple(tuple(path) for path in activation.inactive_paths)
+        return JunosResolutionResult(commands, inactive_paths, frozenset(inactive_paths), True)
+
+    commands = deepcopy(list(source))
     activation = JunosActivationState()
     activation.apply(commands)
     inactive_paths = tuple(tuple(path) for path in activation.inactive_paths)
@@ -44,4 +62,4 @@ def resolve_junos_configuration(source_commands=()) -> JunosResolutionResult:
     resolved = resolve_group_commands(
         commands, inactive_paths=inactive_paths, inactive_path_index=inactive_path_index,
     )
-    return JunosResolutionResult(tuple(resolved), inactive_paths, inactive_path_index, requires_evaluation)
+    return JunosResolutionResult(tuple(resolved), inactive_paths, inactive_path_index, needs_evaluation)

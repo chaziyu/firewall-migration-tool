@@ -219,6 +219,11 @@ class SourcePreviewService:
 
         reporter = self.deps.source_reporters.get(vendor)
         if vendor == "juniper_srx":
+            if section == "effective_objects" and entry.cache_key and self.deps.analysis_cache is not None:
+                return self.deps.analysis_cache.get_or_build_derived(
+                    *entry.cache_key, "juniper.preview.effective_objects",
+                    lambda: reporter.build_preview(entry.analysis, detail_section=section),
+                )
             return reporter.build_preview(entry.analysis, detail_section=section)
         response = reporter.build_preview(
             entry.analysis,

@@ -17,6 +17,7 @@ from .transform import (
     build_vpn_graph,
 )
 from .transform.effective_lookup import EffectiveJunosLookup
+from .transform.effective_objects import effective_network_rows, effective_object_count, project_effective_objects
 from .transform.resolution import resolve_junos_configuration
 
 
@@ -45,12 +46,23 @@ class JuniperDerivedViews:
     vpn_graph: tuple[dict[str, Any], ...] = ()
     secure_connect_graph: tuple[dict[str, Any], ...] = ()
     apbr_graph: tuple[dict[str, Any], ...] = ()
-    effective_objects: tuple[dict[str, Any], ...] = ()
+    _effective_objects: tuple[dict[str, Any], ...] = field(default=(), repr=False)
+    _effective_explicit_config: Any = field(default=None, repr=False, compare=False)
+    effective_network: tuple[dict[str, Any], ...] = ()
+    effective_object_count: int = 0
+
+    @property
+    def effective_objects(self) -> tuple[dict[str, Any], ...]:
+        # Preserve the existing tuple contract for Excel, diff and full reports.
+        # Never memoize a large projection inside the core cache.
+        if self._effective_explicit_config is not None:
+            return project_effective_objects(self._effective_explicit_config, self._effective_explicit_config)
+        return self._effective_objects
 
 
 def build_juniper_derived_views(config: Any, source_commands=()) -> JuniperDerivedViews:
     """Resolve relationships from source state without changing ``config``."""
-    resolution = resolve_junos_configuration(source_commands)
+    resolution = resolve_junos_configuration(source_commands, borrow_readonly=True)
     inheritance_view = build_inheritance_view(source_commands, resolution=resolution)
     activation_statements = tuple({"context": item["context"], "target_path": item["path"],
                                    "origin": "activation"}
@@ -76,13 +88,19 @@ def build_juniper_derived_views(config: Any, source_commands=()) -> JuniperDeriv
     inheritance["effective_commands"] = tuple({**item, "path": item["target_path"]}
                                                for item in inheritance["effective_commands"])
     activation = tuple(item.model_dump(mode="python") for item in config.activation_directives)
+    simple = not resolution.requires_effective_evaluation
+    effective_rows = () if simple else build_effective_object_views(config, source_commands, resolution=resolution)
+    network_rows = (effective_network_rows(config) if simple else
+                    tuple(row for row in effective_rows if row.get("object_type") in {"interface", "security-zone"}))
+    object_count = effective_object_count(config) if simple else len(effective_rows)
     return JuniperDerivedViews(
         **compatibility, dependencies=tuple(build_juniper_dependencies(config, effective_lookup)), inheritance=inheritance,
         activation_directives=activation, inheritance_view=inheritance_view, nat_usage=tuple(nat_usage),
         nat_pool_usage=tuple(nat_pool_usage),
         policy_relationships=tuple(policy_views), vpn_graph=tuple(vpn_graph),
         secure_connect_graph=tuple(secure_connect), apbr_graph=tuple(apbr_graph),
-        effective_objects=build_effective_object_views(config, source_commands, resolution=resolution))
+        _effective_objects=effective_rows, _effective_explicit_config=config if simple else None,
+        effective_network=network_rows, effective_object_count=object_count)
 
 
 __all__ = ["JuniperDerivedViews", "build_juniper_derived_views"]
