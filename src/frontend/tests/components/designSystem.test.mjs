@@ -164,3 +164,18 @@ test('ScrollableStrip exposes native horizontal navigation without redundant arr
   assert.equal(viewport.props.children, 'Tabs')
   assert.equal(typeof viewport.props.onFocus, 'function')
 })
+
+test('segmented view modes use explicit pressed state and keep text labels', () => {
+  const { TabBar } = loadCjs('../src/components/templates/TabBar.tsx', {
+    'react/jsx-runtime': jsxRuntime, '../common/ScrollableStrip': { ScrollableStrip: 'ScrollableStrip' }, '../common/tabKeyboard': {},
+  })
+  let changed
+  const view = TabBar({ variant: 'segmented', activeId: 'diagram', ariaLabel: 'Topology view', onChange: id => { changed = id },
+    tabs: [{ id: 'table', label: 'Table', icon: 'table' }, { id: 'diagram', label: 'Diagram', icon: 'diagram' }] })
+  assert.equal(view.props.role, 'group')
+  assert.equal(view.props['aria-label'], 'Topology view')
+  assert.deepEqual(view.props.children.map(button => button.props['aria-pressed']), [false, true])
+  assert.deepEqual(view.props.children.map(button => button.props.children[1].props.children), ['Table', 'Diagram'])
+  view.props.children[0].props.onClick()
+  assert.equal(changed, 'table')
+})
