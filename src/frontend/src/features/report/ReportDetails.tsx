@@ -105,12 +105,12 @@ export function ReportDetails({ sourceEvidence, row, subsection = '', vendor = '
       {onReturn && <button type="button" className="finding-object-link" onClick={onReturn}>← Back to profile</button>}
       {profile ? <SecurityProfileDetails key={String(row.object_id)} row={row} vendor={vendor} subsection={subsection}
         navigate={onNavigateObject} advanced={renderGroups} /> : <>
-        {!finding && Array.isArray(row.profile_dependencies) && <SecurityProfileReferences row={row} navigate={onNavigateObject} />}
+        {!finding && Array.isArray(row.profile_dependencies) && <SecurityProfileReferences row={row} subsection={subsection} navigate={onNavigateObject} />}
         {renderGroups()}
       </>}
       {!finding && Boolean(row.identity_reference_coverage) && typeof row.object_id === 'string' && (vendor === 'fortigate' || vendor === 'palo_alto') &&
         <IdentityReferences key={row.object_id} vendor={vendor} source={sourceEvidence} subsection={subsection}
-          objectId={row.object_id} count={Number(row.identity_reference_count ?? 0)}
+          objectId={row.object_id} name={displayIdentity} scope={scope == null ? undefined : String(scope)} count={Number(row.identity_reference_count ?? 0)}
           occurrences={Number(row.identity_reference_occurrences ?? 0)} unresolved={Number(row.identity_unresolved_count ?? 0)}
           navigate={onNavigateObject} />}
       {target && <section className="finding-object-target"><h4>{target.label} object</h4>{target.rows.length ? target.rows.map((value, index) => <ReportValue key={index} value={safeValue(value)} />) : <p>No matching object was included in this report.</p>}</section>}
