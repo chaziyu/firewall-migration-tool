@@ -3,13 +3,14 @@ import type { MigrationAdapter, UnifiedMatchField } from '../adapters/contracts'
 import {
   detectFieldRole,
   isMappingField,
+  matchesSelectedCategory,
   resolveSimpleStatus,
   statusLabelFor,
   summarizePlanItems,
   summarizePreparedScope,
 } from '../adapters/normalization'
 import { buildPlan, downloadBundle, downloadCommands } from '../migrationApi'
-import { draftDependencies, readyConfigurationKeys, readyDecisionKeys } from '../reviewDrafts'
+import { draftDependencies, draftRowKey, readyConfigurationKeys, readyDecisionKeys } from '../reviewDrafts'
 import type { DecisionDocument, ReviewData } from '../reviewTypes'
 import type { DraftRow, MigrationDraft } from '../types'
 
@@ -69,14 +70,14 @@ export const fortigateToPaloAltoAdapter: MigrationAdapter = {
     }
   },
 
-  async execute({ pairId, meta, source, prepared, targetSource }) {
+  async execute({ pairId, meta, source, prepared, targetSource, selectedCategories }) {
     const review = prepared.raw as ReviewData & { draft: MigrationDraft }
     const rows: DraftRow[] = [...review.draft.decisions, ...review.draft.configuration]
-    const selectedGroups = draftDependencies(
-      rows,
-      [...readyConfigurationKeys(rows, []), ...readyDecisionKeys(rows, [])],
-      [],
-    )
+    const ready = new Set(readyConfigurationKeys(rows, []))
+    const roots = selectedCategories === undefined ? [...ready, ...readyDecisionKeys(rows, [])] :
+      review.draft.configuration.filter((row) => ready.has(draftRowKey(row)) && matchesSelectedCategory(row, selectedCategories)).map(draftRowKey)
+    if (selectedCategories !== undefined && roots.length === 0) throw new Error('Selected categories contain no ready items')
+    const selectedGroups = draftDependencies(rows, roots, [])
     const approved = await postMigrationJson<{ decision_document: DecisionDocument }>('/api/migration/design/approve', source, {
       workflow_mode: review.draft.context.workflow_mode ?? 'OFFLINE_EXPORT',
       ...(review.draft.context.reference_role ? { reference_role: review.draft.context.reference_role } : {}),

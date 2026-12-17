@@ -32,10 +32,10 @@ export const paloAltoToJuniperSrxAdapter: MigrationAdapter = {
     })
   },
 
-  async execute({ pairId, meta, source, prepared, matchValues, destination }) {
+  async execute({ pairId, meta, source, prepared, matchValues, destination, selectedCategories }) {
     const review = prepared.raw as Awaited<ReturnType<typeof paSrxApi.prepare>>
     const options = buildOptionsFromValues(review.options as unknown as Record<string, unknown>, matchValues) as Parameters<typeof paSrxApi.approve>[1]
-    const eligible = expandGenericDispositionSelection(review.report.items ?? [])
+    const eligible = expandGenericDispositionSelection(review.report.items ?? [], selectedCategories)
     const { approval } = await paSrxApi.approve(source, options, review.draft, eligible, destination)
     const { artifact } = await paSrxApi.build(source, options, approval, destination)
     return buildCommandTextConversionResult(

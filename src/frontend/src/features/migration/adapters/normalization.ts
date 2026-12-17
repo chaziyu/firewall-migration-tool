@@ -13,10 +13,13 @@ import {
 
 export function friendlyFamilyLabel(family: string): string {
   const normalized = family.toLowerCase()
-  for (const [label, keys] of FAMILY_LABELS) {
-    if (keys.some((key) => normalized === key || normalized.includes(key))) return label
-  }
+  for (const [label, keys] of FAMILY_LABELS) if (keys.includes(normalized)) return label
+  for (const [label, keys] of FAMILY_LABELS) if (keys.some((key) => normalized.includes(key))) return label
   return family.replaceAll('_', ' ')
+}
+
+export function matchesSelectedCategory(item: PlanItemLike, categories?: string[]): boolean {
+  return categories === undefined || categories.includes(friendlyFamilyLabel(itemFamilyKey(item)))
 }
 
 export function normalizeItemSettings(raw: unknown): Record<string, unknown> {
@@ -123,7 +126,7 @@ export function summarizePlanItems(items: PlanItemLike[], configByItemKey?: Map<
         ...(item.blockers ?? []), ...(item.blocking_reasons ?? []),
         ...(item.reasons ?? []), ...(item.warnings ?? []), item.reason,
       ].filter((reason): reason is string => Boolean(reason)))]
-      const reasonText = reasons.join('; ')
+      const reasonText = disp === 'NOT_APPROVED' && !reasons.length ? 'Not selected for this export' : reasons.join('; ')
         || (item.export_category ? item.export_category.toLowerCase().replaceAll('_', ' ') : '')
         || (disp === 'BLOCK' ? 'Unsupported or blocked dependency' : 'Requires manual configuration')
       const existing = excludedMap.get(label)
@@ -168,6 +171,7 @@ export function statusLabelFor(status: UnifiedConversionResult['status']): strin
 
 function applyNestedOption(target: Record<string, unknown>, path: string, value: string) {
   const parts = path.split('.')
+  if (parts.some((part) => ['__proto__', 'constructor', 'prototype'].includes(part))) throw new Error('Invalid mapping field path')
   let cursor: Record<string, unknown> = target
   for (let i = 0; i < parts.length - 1; i++) {
     const key = parts[i]
@@ -352,33 +356,70 @@ export function extractGenericRequirements(
     })
 }
 
+/** Select roots by family; dependencies and atomic approval groups must be complete.
+ * The signed backend approval remains authoritative.
+ */
 export function expandGenericDispositionSelection(
-  items: Array<{ key: string; dependencies: string[]; render_disposition: string; blockers?: string[]; approval_group?: string | null }>,
+  items: Array<PlanItemLike & { key: string; dependencies: string[]; render_disposition: string; approval_group?: string | null }>,
+  categories?: string[],
 ): string[] {
   const byKey = new Map(items.map((item) => [item.key, item]))
   const groups = new Map<string, string[]>()
+  const children = new Map<string, string[]>()
   for (const item of items) {
     if (item.approval_group) groups.set(item.approval_group, [...(groups.get(item.approval_group) ?? []), item.key])
+    for (const dependency of item.dependencies) children.set(dependency, [...(children.get(dependency) ?? []), item.key])
   }
-  const eligible = new Set<string>()
-  const visiting = new Set<string>()
-  const add = (key: string): boolean => {
-    if (eligible.has(key)) return true
-    if (visiting.has(key)) return false
-    const item = byKey.get(key)
-    if (!item || !['CREATE', 'CONFIGURE', 'REUSE'].includes(item.render_disposition) || (item.blockers?.length ?? 0) > 0) return false
-    visiting.add(key)
-    const depsOk = item.dependencies.every(add)
-    visiting.delete(key)
-    if (!depsOk) return false
-    eligible.add(key)
-    if (item.approval_group) {
-      for (const sibling of groups.get(item.approval_group) ?? []) add(sibling)
+  const blocked = new Set<string>()
+  const queue: string[] = []
+  const block = (key: string) => { if (!blocked.has(key)) { blocked.add(key); queue.push(key) } }
+  for (const item of items) {
+    if (!['CREATE', 'CONFIGURE', 'REUSE'].includes(item.render_disposition) || item.blockers?.length ||
+        item.blocking_reasons?.length || item.dependencies.some((dep) => !byKey.has(dep))) block(item.key)
+  }
+  const expandedGroups = new Set<string>()
+  const propagate = () => {
+    for (const key of queue) {
+      for (const child of children.get(key) ?? []) block(child)
+      const group = byKey.get(key)?.approval_group
+      if (group && !expandedGroups.has(group)) {
+        expandedGroups.add(group)
+        for (const sibling of groups.get(group) ?? []) block(sibling)
+      }
     }
-    return true
   }
-  for (const item of items) add(item.key)
-  return items.filter((item) => eligible.has(item.key)).map((item) => item.key)
+  propagate()
+  const indegree = new Map<string, number>()
+  const topological: string[] = []
+  for (const item of items) if (!blocked.has(item.key)) {
+    indegree.set(item.key, item.dependencies.length)
+    if (!item.dependencies.length) topological.push(item.key)
+  }
+  for (const key of topological) for (const child of children.get(key) ?? []) {
+    const current = indegree.get(child)
+    if (current === undefined) continue
+    const remaining = current - 1
+    indegree.set(child, remaining)
+    if (remaining === 0) topological.push(child)
+  }
+  for (const [key, count] of indegree) if (count > 0) block(key)
+  propagate()
+  const chosen = new Set<string>()
+  const pending = items.filter((item) => !blocked.has(item.key) && matchesSelectedCategory(item, categories)).map((item) => item.key)
+  const chosenGroups = new Set<string>()
+  for (const key of pending) {
+    if (chosen.has(key)) continue
+    const item = byKey.get(key)
+    if (!item || blocked.has(key)) throw new Error('Selection has blocked prerequisites')
+    chosen.add(key)
+    pending.push(...item.dependencies)
+    if (item.approval_group && !chosenGroups.has(item.approval_group)) {
+      chosenGroups.add(item.approval_group)
+      pending.push(...(groups.get(item.approval_group) ?? []))
+    }
+  }
+  if (categories !== undefined && chosen.size === 0) throw new Error('Selected categories contain no dependency-complete exportable items')
+  return items.filter((item) => chosen.has(item.key)).map((item) => item.key)
 }
 
 export function buildStandardPreparedState(

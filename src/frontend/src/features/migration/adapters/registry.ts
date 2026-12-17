@@ -47,6 +47,10 @@ const ADAPTER_REGISTRY: Record<string, MigrationAdapter> = {
   checkpoint_to_fortigate: checkpointToFortigateAdapter,
 }
 
+export function supportsSelectiveConversion(pairId: string): boolean {
+  return Boolean(ADAPTER_REGISTRY[pairId]) && !['cisco_asa_to_fortigate', 'cisco_asa_to_palo_alto'].includes(pairId)
+}
+
 export function availableMigrationPairs(pairs: MigrationPairOption[], vendor?: string): UnifiedPairMeta[] {
   return UNIFIED_PAIR_CATALOG.flatMap((local) => {
     const pair = pairs.find((row) => row.pair_id === local.id && row.export_available &&
@@ -59,6 +63,7 @@ export function availableMigrationPairs(pairs: MigrationPairOption[], vendor?: s
       executionMode: pair.execution_mode,
       activationSteps: pair.activation_steps,
       targetUploadAvailable: pair.destination_aware_available,
+      selectiveAvailable: supportsSelectiveConversion(local.id),
     }]
   })
 }
@@ -123,12 +128,27 @@ export async function executeUnifiedConversion(
   matchValues: Record<string, string>,
   targetSource?: SourceEvidence | null,
   targetMetadata?: DestinationEvidence['metadata'] | null,
+  selectedCategories?: string[],
 ): Promise<UnifiedConversionResult> {
   const { meta, adapter } = resolveAdapter(pairId)
   if (prepared.pairId !== pairId) throw new Error('The reviewed conversion belongs to a different pair')
   if (targetSource && destinationProfile(pairId) && !targetMetadata) throw new Error('Explicit destination metadata is required for this pair')
   const destination = targetSource && targetMetadata ? { source: targetSource, metadata: targetMetadata } : null
-  const result = await adapter.execute({ pairId, meta, source, prepared, matchValues, targetSource, destination })
+  if (selectedCategories !== undefined) {
+    if (!supportsSelectiveConversion(pairId)) throw new Error('This pair requires full candidate export')
+    const available = new Set((prepared.reviewItems ?? []).filter((item) => ['CREATE', 'CONFIGURE', 'REUSE'].includes(item.disposition)).map((item) => item.category))
+    if (!selectedCategories.length || selectedCategories.some((category) => !available.has(category))) throw new Error('Select at least one currently available conversion category')
+  }
+  const result = await adapter.execute({ pairId, meta, source, prepared, matchValues, targetSource, destination, selectedCategories })
+  if (selectedCategories !== undefined) {
+    return {
+      ...result,
+      selectedCategories: [...selectedCategories],
+      status: 'PARTIAL',
+      statusLabel: 'Selective candidate — not a complete firewall migration',
+      downloads: result.downloads.map((item) => ({ ...item, filename: partialExportFilename(item.filename) })),
+    }
+  }
   return result.status === 'PARTIAL' ? {
     ...result,
     downloads: result.downloads.map((item) => ({ ...item, filename: partialExportFilename(item.filename) })),

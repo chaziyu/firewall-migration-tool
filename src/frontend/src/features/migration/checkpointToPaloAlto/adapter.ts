@@ -4,6 +4,7 @@ import {
   buildOptionsFromValues,
   buildStandardPreparedState,
   extractGenericRequirements,
+  matchesSelectedCategory,
 } from '../adapters/normalization'
 import * as cpPaApi from './migrationApi'
 import { approvalSelection as cpPaApprovalSelection } from './reviewSelection'
@@ -29,13 +30,14 @@ export const checkpointToPaloAltoAdapter: MigrationAdapter = {
     return buildStandardPreparedState(pairId, meta.targetLabel, fields, result.report.items ?? [], result)
   },
 
-  async execute({ pairId, meta, source, prepared, matchValues, destination }) {
+  async execute({ pairId, meta, source, prepared, matchValues, destination, selectedCategories }) {
     const review = prepared.raw as Awaited<ReturnType<typeof cpPaApi.prepare>>
     const options = buildOptionsFromValues(review.options as unknown as Record<string, unknown>, matchValues) as Parameters<typeof cpPaApi.approve>[1]
     const eligible = cpPaApprovalSelection(
       review.report.items,
-      review.report.items.filter((i) => ['CREATE', 'REUSE'].includes(i.render_disposition) && !i.blockers.length).map((i) => i.key),
+      review.report.items.filter((i) => ['CREATE', 'REUSE'].includes(i.render_disposition) && !i.blockers.length && matchesSelectedCategory(i, selectedCategories)).map((i) => i.key),
     )
+    if (selectedCategories !== undefined && eligible.length === 0) throw new Error('Selected categories contain no ready items')
     const { approval } = await cpPaApi.approve(source, options, review.draft, eligible, destination)
     const { artifact } = await cpPaApi.build(source, options, approval, destination)
     return buildCommandTextConversionResult(

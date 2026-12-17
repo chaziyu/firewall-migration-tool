@@ -4,6 +4,7 @@ import {
   buildOptionsFromValues,
   buildStandardPreparedState,
   extractGenericRequirements,
+  matchesSelectedCategory,
 } from '../adapters/normalization'
 import * as cpFgApi from './migrationApi'
 import { approvalSelection as cpFgApprovalSelection } from './reviewSelection'
@@ -30,13 +31,14 @@ export const checkpointToFortigateAdapter: MigrationAdapter = {
     })
   },
 
-  async execute({ pairId, meta, source, prepared, matchValues, destination }) {
+  async execute({ pairId, meta, source, prepared, matchValues, destination, selectedCategories }) {
     const review = prepared.raw as Awaited<ReturnType<typeof cpFgApi.prepare>>
     const options = buildOptionsFromValues(review.options as unknown as Record<string, unknown>, matchValues) as Parameters<typeof cpFgApi.approve>[1]
     const eligible = cpFgApprovalSelection(
       review.report.items,
-      review.report.items.filter((i) => ['CREATE', 'CONFIGURE', 'REUSE'].includes(i.render_disposition) && !i.blockers.length).map((i) => i.key),
+      review.report.items.filter((i) => ['CREATE', 'CONFIGURE', 'REUSE'].includes(i.render_disposition) && !i.blockers.length && matchesSelectedCategory(i, selectedCategories)).map((i) => i.key),
     )
+    if (selectedCategories !== undefined && eligible.length === 0) throw new Error('Selected categories contain no ready items')
     const { approval } = await cpFgApi.approve(source, options, review.draft, eligible, destination)
     const { artifact } = await cpFgApi.build(source, options, approval, destination)
     return buildCommandTextConversionResult(

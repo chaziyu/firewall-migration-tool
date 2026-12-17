@@ -4,6 +4,7 @@ import {
   buildOptionsFromValues,
   detectFieldRole,
   isMappingField,
+  matchesSelectedCategory,
   resolveSimpleStatus,
   sourceNameFromKey,
   statusLabelFor,
@@ -47,13 +48,14 @@ export const paloAltoToFortigateAdapter: MigrationAdapter = {
     }
   },
 
-  async execute({ pairId, meta, source, prepared, matchValues, targetSource }) {
+  async execute({ pairId, meta, source, prepared, matchValues, targetSource, selectedCategories }) {
     const review = prepared.raw as Awaited<ReturnType<typeof paFgApi.prepare>>
     const options = buildOptionsFromValues(PA_FG_DEFAULT_OPTIONS, matchValues) as Parameters<typeof paFgApi.approve>[1]
     const eligibleKeys = review.draft.configuration
-      .filter((r) => ['CREATE', 'REUSE'].includes(r.render_disposition) && !r.blocking_reasons.length)
+      .filter((r) => ['CREATE', 'REUSE'].includes(r.render_disposition) && !r.blocking_reasons.length && matchesSelectedCategory(r, selectedCategories))
       .map((r) => r.key)
     if (eligibleKeys.length === 0) {
+      if (selectedCategories !== undefined) throw new Error('Selected categories contain no ready items')
       const summary = summarizePlanItems(review.draft.configuration ?? [])
       const status = resolveSimpleStatus('NO_CHANGES', summary.convertedTotal, summary.excludedCount)
       return {

@@ -102,6 +102,7 @@ export type UnifiedConversionResult = {
   excludedCount: number
   excludedReasons: UnifiedExcludedReason[]
   excludedItems: UnifiedResultItem[]
+  selectedCategories?: string[]
   commandCount: number
   commandPreview: string
   downloads: UnifiedDownloadItem[]
@@ -124,6 +125,7 @@ export type MigrationExecuteRequest = {
   matchValues: Record<string, string>
   targetSource?: SourceEvidence | null
   destination?: DestinationEvidence | null
+  selectedCategories?: string[]
 }
 
 export interface MigrationAdapter {
@@ -142,6 +144,7 @@ export type UnifiedPairMeta = {
   executionMode?: string | null
   activationSteps?: string[]
   targetUploadAvailable?: boolean
+  selectiveAvailable?: boolean
 }
 
 export const UNIFIED_PAIR_CATALOG: UnifiedPairMeta[] = [

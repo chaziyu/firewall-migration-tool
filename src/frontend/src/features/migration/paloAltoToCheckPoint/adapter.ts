@@ -4,6 +4,7 @@ import {
   buildOptionsFromValues,
   buildStandardPreparedState,
   extractGenericRequirements,
+  matchesSelectedCategory,
 } from '../adapters/normalization'
 import * as paCpApi from './migrationApi'
 import { approvalSelection as paCpApprovalSelection } from './reviewSelection'
@@ -31,13 +32,14 @@ export const paloAltoToCheckPointAdapter: MigrationAdapter = {
     return buildStandardPreparedState(pairId, meta.targetLabel, fields, result.report.items ?? [], result)
   },
 
-  async execute({ pairId, meta, source, prepared, matchValues, destination }) {
+  async execute({ pairId, meta, source, prepared, matchValues, destination, selectedCategories }) {
     const review = prepared.raw as Awaited<ReturnType<typeof paCpApi.prepare>>
     const options = buildOptionsFromValues(review.options as unknown as Record<string, unknown>, matchValues) as Parameters<typeof paCpApi.approve>[1]
     const eligible = paCpApprovalSelection(
       review.report.items,
-      review.report.items.filter((i) => ['CREATE', 'REUSE'].includes(i.render_disposition) && !i.blockers.length).map((i) => i.key),
+      review.report.items.filter((i) => ['CREATE', 'REUSE'].includes(i.render_disposition) && !i.blockers.length && matchesSelectedCategory(i, selectedCategories)).map((i) => i.key),
     )
+    if (selectedCategories !== undefined && eligible.length === 0) throw new Error('Selected categories contain no ready items')
     const { approval } = await paCpApi.approve(source, options, review.draft, eligible, destination)
     const { artifact } = await paCpApi.build(source, options, approval, destination)
     return buildFileBundleConversionResult(

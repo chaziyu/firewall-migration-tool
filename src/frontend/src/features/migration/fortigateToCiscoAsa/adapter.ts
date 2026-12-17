@@ -27,10 +27,10 @@ export const fortigateToCiscoAsaAdapter: MigrationAdapter = {
     return buildStandardPreparedState(pairId, meta.targetLabel, fields, result.report.items ?? [], result)
   },
 
-  async execute({ pairId, meta, source, prepared, matchValues, destination }) {
+  async execute({ pairId, meta, source, prepared, matchValues, destination, selectedCategories }) {
     const review = prepared.raw as Awaited<ReturnType<typeof fgAsaApi.prepare>>
     const options = buildOptionsFromValues(review.options as unknown as Record<string, unknown>, matchValues) as Parameters<typeof fgAsaApi.approve>[1]
-    const eligible = expandGenericDispositionSelection(review.report.items ?? [])
+    const eligible = expandGenericDispositionSelection(review.report.items ?? [], selectedCategories)
     const { approval } = await fgAsaApi.approve(source, options, review.draft, eligible, destination)
     const { artifact } = await fgAsaApi.build(source, options, approval, destination)
     const preview = await fgAsaApi.commandPreview(artifact)

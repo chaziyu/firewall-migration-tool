@@ -33,10 +33,10 @@ export const fortigateToCheckPointAdapter: MigrationAdapter = {
     })
   },
 
-  async execute({ pairId, meta, source, prepared, matchValues, destination }) {
+  async execute({ pairId, meta, source, prepared, matchValues, destination, selectedCategories }) {
     const review = prepared.raw as Awaited<ReturnType<typeof fgCpApi.prepare>>
     const options = buildOptionsFromValues((review.options ?? {}) as unknown as Record<string, unknown>, matchValues) as Parameters<typeof fgCpApi.approve>[1]
-    const eligible = expandGenericDispositionSelection(review.report.items ?? [])
+    const eligible = expandGenericDispositionSelection(review.report.items ?? [], selectedCategories)
     const { approval } = await fgCpApi.approve(source, options, review.draft, eligible, destination)
     const { artifact } = await fgCpApi.build(source, options, approval, destination)
     const preview = await fgCpApi.preview(source, artifact)
