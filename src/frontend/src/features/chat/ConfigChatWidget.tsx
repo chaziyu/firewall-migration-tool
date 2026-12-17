@@ -466,7 +466,7 @@ export function ConfigChatWidget({
               <option value="ctc" disabled={!ctcAvailable && !ctcImportAllowed}>CTC Internal AI{ctcAvailable ? '' : ctcImportAllowed ? ' (Setup required)' : ' (Unavailable)'}</option>
             </select>
             <span className={readyToChat ? 'fw-chat-status is-configured' : 'fw-chat-status'}>
-              {!settingsReady ? 'Settings unavailable' : readyToChat ? 'Configured' : 'Setup required'}
+              {!settingsReady ? (settingsMessage ? 'Settings unavailable' : 'Loading…') : readyToChat ? 'Configured' : 'Setup required'}
             </span>
           </div>
           {settingsOpen && readyToChat && (

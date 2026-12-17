@@ -115,9 +115,10 @@ test('CTC setup exposes JSON import before provisioning and restores without man
   }
   const calls = []
   const confirmations = []
+  let approveImport = true
   const originalFetch = globalThis.fetch
   const originalWindow = globalThis.window
-  globalThis.window = { confirm(message) { confirmations.push(message); return true } }
+  globalThis.window = { confirm(message) { confirmations.push(message); return approveImport } }
   globalThis.fetch = async (url, init = {}) => {
     const method = init.method || 'GET'
     calls.push({ url, method, body: init.body })
@@ -153,7 +154,18 @@ test('CTC setup exposes JSON import before provisioning and restores without man
     const payload = { schema_version: 1, provider: 'ctc', enabled: 1,
       base_url: 'http://10.0.0.5/api', model: 'synthetic', api_key: 'synthetic-token', allow_http: 1 }
     const content = JSON.stringify(payload)
-    input.props.onChange({ currentTarget: { files: [{ name: 'provider.json', size: content.length, text: async () => content }], value: 'file' } })
+    const chooseFile = (control, text, name = 'provider.json') => control.props.onChange({
+      currentTarget: { files: [{ name, size: text.length, text: async () => text }], value: 'file' },
+    })
+    chooseFile(input, 'invalid json')
+    await tick()
+    assert.equal(calls.filter(c => c.url === '/api/chat/provisioning').length, 0)
+    approveImport = false
+    chooseFile(render().find(n => n.props?.id === 'fw-chat-provider-file'), content)
+    await tick()
+    assert.equal(calls.filter(c => c.url === '/api/chat/provisioning').length, 0)
+    approveImport = true
+    chooseFile(render().find(n => n.props?.id === 'fw-chat-provider-file'), content)
     await tick()
     assert.equal(calls.filter(c => c.url === '/api/chat/provisioning' && c.method === 'POST').length, 1)
     assert.deepEqual(JSON.parse(calls.find(c => c.url === '/api/chat/provisioning').body), payload)
@@ -170,6 +182,12 @@ test('CTC setup exposes JSON import before provisioning and restores without man
     assert.equal(tree.find(n => n.props?.id === 'fw-chat-provider-file').props['aria-label'], 'Replace provider JSON')
     assert.ok(!tree.some(n => n.type === 'input' && n.props.type === 'checkbox'))
     assert.ok(!tree.some(n => n.props?.id === 'fw-chat-key-input'))
+    chooseFile(tree.find(n => n.props?.id === 'fw-chat-provider-file'), JSON.stringify({ ...payload, api_key: 'rotated-synthetic-token' }))
+    await tick()
+    assert.equal(calls.filter(c => c.url === '/api/chat/provisioning' && c.method === 'POST').length, 2)
+    tree = render()
+    tree.find(n => n.props?.id === 'fw-chat-key-toggle').props.onClick()
+    tree = render()
 
     // A fresh component restores the provider from the backend without setup.
     const fresh = createHookHarness()
