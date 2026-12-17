@@ -1,6 +1,8 @@
 import { postJson } from '../../../api/client'
 import type { SourceEvidence } from '../../../storage/workspaceTypes'
 import type { MigrationPairOption } from '../../source/types'
+import type { DestinationEvidence } from '../types'
+import { destinationProfile } from '../destinationProfiles'
 import { normalizeAsaPlanItems } from './vendorSuggestions'
 import { summarizePlanItems } from './normalization'
 import type { AsaMigrationPlanItem } from '../ciscoAsaToFortigate/migrationApi'
@@ -45,12 +47,6 @@ const ADAPTER_REGISTRY: Record<string, MigrationAdapter> = {
   checkpoint_to_fortigate: checkpointToFortigateAdapter,
 }
 
-// Only adapters whose full destination-evidence round trip has been wired here.
-const TARGET_UPLOAD_PAIRS = new Set([
-  'fortigate_to_palo_alto', 'palo_alto_to_fortigate',
-  'cisco_asa_to_fortigate', 'cisco_asa_to_palo_alto',
-])
-
 export function availableMigrationPairs(pairs: MigrationPairOption[], vendor?: string): UnifiedPairMeta[] {
   return UNIFIED_PAIR_CATALOG.flatMap((local) => {
     const pair = pairs.find((row) => row.pair_id === local.id && row.export_available &&
@@ -62,7 +58,7 @@ export function availableMigrationPairs(pairs: MigrationPairOption[], vendor?: s
       destinationComparison: pair.destination_comparison,
       executionMode: pair.execution_mode,
       activationSteps: pair.activation_steps,
-      targetUploadAvailable: pair.destination_aware_available && TARGET_UPLOAD_PAIRS.has(local.id),
+      targetUploadAvailable: pair.destination_aware_available,
     }]
   })
 }
@@ -109,10 +105,12 @@ export async function prepareUnifiedMigration(
   source: SourceEvidence,
   matchValues: Record<string, string> = {},
   targetSource?: SourceEvidence | null,
+  targetMetadata?: DestinationEvidence['metadata'] | null,
 ): Promise<UnifiedPreparedState> {
   const { meta, adapter } = resolveAdapter(pairId)
-  if (targetSource && !TARGET_UPLOAD_PAIRS.has(pairId)) throw new Error('Target upload is not yet available for this pair in the unified workspace')
-  const state = await adapter.prepare({ pairId, meta, source, matchValues, targetSource })
+  if (targetSource && destinationProfile(pairId) && !targetMetadata) throw new Error('Explicit destination metadata is required for this pair')
+  const destination = targetSource && targetMetadata ? { source: targetSource, metadata: targetMetadata } : null
+  const state = await adapter.prepare({ pairId, meta, source, matchValues, targetSource, destination })
   const fields = await fetchBackendRecommendations(pairId, state.fields)
   return { ...state, fields, reviewItems: previewReviewItems(pairId, state.raw) }
 }
@@ -124,11 +122,13 @@ export async function executeUnifiedConversion(
   prepared: UnifiedPreparedState,
   matchValues: Record<string, string>,
   targetSource?: SourceEvidence | null,
+  targetMetadata?: DestinationEvidence['metadata'] | null,
 ): Promise<UnifiedConversionResult> {
   const { meta, adapter } = resolveAdapter(pairId)
   if (prepared.pairId !== pairId) throw new Error('The reviewed conversion belongs to a different pair')
-  if (targetSource && !TARGET_UPLOAD_PAIRS.has(pairId)) throw new Error('Target upload is not yet available for this pair')
-  const result = await adapter.execute({ pairId, meta, source, prepared, matchValues, targetSource })
+  if (targetSource && destinationProfile(pairId) && !targetMetadata) throw new Error('Explicit destination metadata is required for this pair')
+  const destination = targetSource && targetMetadata ? { source: targetSource, metadata: targetMetadata } : null
+  const result = await adapter.execute({ pairId, meta, source, prepared, matchValues, targetSource, destination })
   return result.status === 'PARTIAL' ? {
     ...result,
     downloads: result.downloads.map((item) => ({ ...item, filename: partialExportFilename(item.filename) })),

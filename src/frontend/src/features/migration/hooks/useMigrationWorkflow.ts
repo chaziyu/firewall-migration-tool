@@ -1,5 +1,6 @@
 import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { SourceEvidence } from '../../../storage/workspaceTypes'
+import type { DestinationEvidence } from '../types'
 import { saveBlobWithFallback } from '../../../platform/desktop/files'
 import type { MigrationPairOption, SourcePreviewData } from '../../source/types'
 import type { UnifiedConversionResult, UnifiedMatchField, UnifiedPreparedState } from '../adapters/contracts'
@@ -52,8 +53,10 @@ export function useMigrationWorkflow({
   const [downloadingId, setDownloadingId] = useState<string | null>(null)
   const [showScopeBreakdown, setShowScopeBreakdown] = useState(false)
   const [copiedOutput, setCopiedOutput] = useState(false)
-  const [destination, setDestination] = useState<{ pairId: string; sourceKey: string; source: SourceEvidence } | null>(null)
-  const targetSource = destination?.pairId === activePairId && destination.sourceKey === sourceKey ? destination.source : null
+  const [destination, setDestination] = useState<{ pairId: string; sourceKey: string; source: SourceEvidence; metadata?: DestinationEvidence['metadata']; values?: Record<string, string> } | null>(null)
+  const activeDestination = destination?.pairId === activePairId && destination.sourceKey === sourceKey ? destination : null
+  const targetSource = activeDestination?.source ?? null
+  const targetMetadata = activeDestination?.metadata ?? null
   const requestSeq = useRef(0)
   const reviewCurrent = prepared?.pairId === activePairId && preparedInputKey !== null && preparedInputKey === migrationValuesKey(matchValues)
   const busy = phase === 'preparing' || phase === 'converting'
@@ -70,9 +73,9 @@ export function useMigrationWorkflow({
     onResetFilters?.()
   }, [activePairId, onResetFilters])
 
-  function handleTargetSource(source: SourceEvidence | null) {
+  function handleTargetSource(source: SourceEvidence | null, metadata?: DestinationEvidence['metadata'], values?: Record<string, string>) {
     ++requestSeq.current
-    setDestination(source ? { pairId: activePairId, sourceKey, source } : null)
+    setDestination(source ? { pairId: activePairId, sourceKey, source, metadata, values } : null)
     setPrepared(null)
     setPreparedInputKey(null)
     setResult(null)
@@ -95,7 +98,7 @@ export function useMigrationWorkflow({
       // Incorporate suggested defaults into the actual backend draft before approval.
       // Bound retries when new dependent requirements appear.
       for (let attempt = 0; attempt < 3; attempt += 1) {
-        const draft = await prepareUnifiedMigration(pairId, sourceEvidence, input, targetSource)
+        const draft = await prepareUnifiedMigration(pairId, sourceEvidence, input, targetSource, targetMetadata)
         if (seq !== requestSeq.current) return
         const merged = { ...input }
         for (const field of draft.fields) {
@@ -118,22 +121,23 @@ export function useMigrationWorkflow({
       setError(cause instanceof Error ? cause.message : 'Conversion preparation failed')
       setPhase('matching')
     }
-  }, [sourceEvidence, targetSource, onResetResults])
+  }, [sourceEvidence, targetSource, targetMetadata, onResetResults])
 
   useEffect(() => {
     if (!activePairId) return
     let active = true
-    setMatchValues({})
-    setInitialAutoValues({})
+    const seed = activeDestination?.values ?? {}
+    setMatchValues(seed)
+    setInitialAutoValues(seed)
     setPrepared(null)
     setPreparedInputKey(null)
     setResult(null)
     setShowScopeBreakdown(false)
-    queueMicrotask(() => { if (active) void runPrepare(activePairId, {}) })
+    queueMicrotask(() => { if (active) void runPrepare(activePairId, seed) })
     return () => { active = false; ++requestSeq.current }
     // Source, pair and target evidence are the identity of a migration session.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [activePairId, sourceKey, targetSource])
+  }, [activePairId, sourceKey, activeDestination])
 
   async function handleConvertClick() {
     if (!activePairId || busy) return
@@ -147,7 +151,7 @@ export function useMigrationWorkflow({
     setError(null)
     setResult(null)
     try {
-      const converted = await executeUnifiedConversion(activePairId, sourceEvidence, prepared, matchValues, targetSource)
+      const converted = await executeUnifiedConversion(activePairId, sourceEvidence, prepared, matchValues, targetSource, targetMetadata)
       if (seq !== requestSeq.current) return
       setResult(converted)
       setPhase('done')

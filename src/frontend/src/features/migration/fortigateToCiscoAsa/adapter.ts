@@ -20,19 +20,19 @@ const DEFAULT_PREPARE_OPTIONS = {
 }
 
 export const fortigateToCiscoAsaAdapter: MigrationAdapter = {
-  async prepare({ pairId, meta, source, matchValues }) {
+  async prepare({ pairId, meta, source, matchValues, destination }) {
     const baseOptions = buildOptionsFromValues(DEFAULT_PREPARE_OPTIONS, matchValues)
-    const result = await fgAsaApi.prepare(source, baseOptions as Parameters<typeof fgAsaApi.prepare>[1])
+    const result = await fgAsaApi.prepare(source, baseOptions as Parameters<typeof fgAsaApi.prepare>[1], destination)
     const fields = extractGenericRequirements(result.requirements, matchValues)
     return buildStandardPreparedState(pairId, meta.targetLabel, fields, result.report.items ?? [], result)
   },
 
-  async execute({ pairId, meta, source, prepared, matchValues }) {
+  async execute({ pairId, meta, source, prepared, matchValues, destination }) {
     const review = prepared.raw as Awaited<ReturnType<typeof fgAsaApi.prepare>>
     const options = buildOptionsFromValues(review.options as unknown as Record<string, unknown>, matchValues) as Parameters<typeof fgAsaApi.approve>[1]
     const eligible = expandGenericDispositionSelection(review.report.items ?? [])
-    const { approval } = await fgAsaApi.approve(source, options, review.draft, eligible)
-    const { artifact } = await fgAsaApi.build(source, options, approval)
+    const { approval } = await fgAsaApi.approve(source, options, review.draft, eligible, destination)
+    const { artifact } = await fgAsaApi.build(source, options, approval, destination)
     const preview = await fgAsaApi.commandPreview(artifact)
     return buildCommandTextConversionResult(
       pairId,

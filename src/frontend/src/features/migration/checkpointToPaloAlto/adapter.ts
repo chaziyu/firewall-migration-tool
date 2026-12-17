@@ -22,22 +22,22 @@ const DEFAULT_PREPARE_OPTIONS = {
 }
 
 export const checkpointToPaloAltoAdapter: MigrationAdapter = {
-  async prepare({ pairId, meta, source, matchValues }) {
+  async prepare({ pairId, meta, source, matchValues, destination }) {
     const baseOptions = buildOptionsFromValues(DEFAULT_PREPARE_OPTIONS, matchValues)
-    const result = await cpPaApi.prepare(source, baseOptions as Parameters<typeof cpPaApi.prepare>[1])
+    const result = await cpPaApi.prepare(source, baseOptions as Parameters<typeof cpPaApi.prepare>[1], destination)
     const fields = extractGenericRequirements(result.requirements, matchValues)
     return buildStandardPreparedState(pairId, meta.targetLabel, fields, result.report.items ?? [], result)
   },
 
-  async execute({ pairId, meta, source, prepared, matchValues }) {
+  async execute({ pairId, meta, source, prepared, matchValues, destination }) {
     const review = prepared.raw as Awaited<ReturnType<typeof cpPaApi.prepare>>
     const options = buildOptionsFromValues(review.options as unknown as Record<string, unknown>, matchValues) as Parameters<typeof cpPaApi.approve>[1]
     const eligible = cpPaApprovalSelection(
       review.report.items,
       review.report.items.filter((i) => ['CREATE', 'REUSE'].includes(i.render_disposition) && !i.blockers.length).map((i) => i.key),
     )
-    const { approval } = await cpPaApi.approve(source, options, review.draft, eligible)
-    const { artifact } = await cpPaApi.build(source, options, approval)
+    const { approval } = await cpPaApi.approve(source, options, review.draft, eligible, destination)
+    const { artifact } = await cpPaApi.build(source, options, approval, destination)
     return buildCommandTextConversionResult(
       pairId,
       meta.targetLabel,

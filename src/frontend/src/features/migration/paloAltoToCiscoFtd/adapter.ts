@@ -21,22 +21,22 @@ const DEFAULT_PREPARE_OPTIONS = {
 }
 
 export const paloAltoToCiscoFtdAdapter: MigrationAdapter = {
-  async prepare({ pairId, meta, source, matchValues }) {
+  async prepare({ pairId, meta, source, matchValues, destination }) {
     const baseOptions = buildOptionsFromValues(DEFAULT_PREPARE_OPTIONS, matchValues)
-    const result = await paFtdApi.prepare(source, baseOptions as Parameters<typeof paFtdApi.prepare>[1])
+    const result = await paFtdApi.prepare(source, baseOptions as Parameters<typeof paFtdApi.prepare>[1], destination)
     const fields = extractGenericRequirements(result.requirements, matchValues)
     return buildStandardPreparedState(pairId, meta.targetLabel, fields, result.report.items ?? [], result)
   },
 
-  async execute({ pairId, meta, source, prepared, matchValues }) {
+  async execute({ pairId, meta, source, prepared, matchValues, destination }) {
     const review = prepared.raw as Awaited<ReturnType<typeof paFtdApi.prepare>>
     const options = buildOptionsFromValues(review.options as unknown as Record<string, unknown>, matchValues) as Parameters<typeof paFtdApi.approve>[1]
     const eligible = paFtdApprovalSelection(
       review.report.items,
       review.report.items.filter((i) => ['CREATE', 'REUSE'].includes(i.render_disposition) && !i.blockers.length).map((i) => i.key),
     )
-    const { approval } = await paFtdApi.approve(source, options, review.draft, eligible)
-    const { artifact } = await paFtdApi.build(source, options, approval)
+    const { approval } = await paFtdApi.approve(source, options, review.draft, eligible, destination)
+    const { artifact } = await paFtdApi.build(source, options, approval, destination)
     return buildFileBundleConversionResult(
       pairId,
       meta.targetLabel,

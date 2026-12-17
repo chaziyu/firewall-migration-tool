@@ -20,9 +20,9 @@ const DEFAULT_PREPARE_OPTIONS = {
 }
 
 export const fortigateToJuniperSrxAdapter: MigrationAdapter = {
-  async prepare({ pairId, meta, source, matchValues }) {
+  async prepare({ pairId, meta, source, matchValues, destination }) {
     const baseOptions = buildOptionsFromValues(DEFAULT_PREPARE_OPTIONS, matchValues)
-    const result = await fgSrxApi.prepare(source, baseOptions as Parameters<typeof fgSrxApi.prepare>[1])
+    const result = await fgSrxApi.prepare(source, baseOptions as Parameters<typeof fgSrxApi.prepare>[1], destination)
     const fields = extractGenericRequirements(result.requirements, matchValues)
     const items = result.report.items ?? []
     return buildStandardPreparedState(pairId, meta.targetLabel, fields, items, result, {
@@ -30,13 +30,13 @@ export const fortigateToJuniperSrxAdapter: MigrationAdapter = {
     })
   },
 
-  async execute({ pairId, meta, source, prepared, matchValues }) {
+  async execute({ pairId, meta, source, prepared, matchValues, destination }) {
     const review = prepared.raw as Awaited<ReturnType<typeof fgSrxApi.prepare>>
     const options = buildOptionsFromValues((review.options ?? {}) as unknown as Record<string, unknown>, matchValues) as Parameters<typeof fgSrxApi.approve>[1]
     const items = review.report.items ?? []
     const eligible = expandFgSrxSelection(items, items.filter(isFgSrxReviewable).map((i) => i.key))
-    const { approval } = await fgSrxApi.approve(source, options, review.draft, eligible)
-    const { artifact } = await fgSrxApi.build(source, options, approval)
+    const { approval } = await fgSrxApi.approve(source, options, review.draft, eligible, destination)
+    const { artifact } = await fgSrxApi.build(source, options, approval, destination)
     const preview = await fgSrxApi.commandPreview(artifact)
     return buildCommandTextConversionResult(
       pairId,
