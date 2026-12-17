@@ -23,7 +23,7 @@ export function systemRelationshipModel(vendor: string, section: string, row: Re
   const groups = new Map<string, RelationshipGroup>()
   function add(label: string, nodes: RelationshipNode[], relation: RelationshipGroup['relation'] = 'associated') {
     if (!nodes.length) return
-    const group = groups.get(label) ?? { label, relation, nodes: [] }
+    const group: RelationshipGroup = groups.get(label) ?? { label, relation, nodes: [] }
     group.nodes.push(...nodes)
     groups.set(label, group)
   }
@@ -34,10 +34,25 @@ export function systemRelationshipModel(vendor: string, section: string, row: Re
     add('Configured monitor names', values(row.monitor).map(name => configured(name, 'Interface name in monitor list')))
     add('Reserved management settings', [...fields(row, ['ha_mgmt_status', 'ha_direct']), ...records(row.ha_mgmt_interfaces).map(r => configured(text(r.interface) || 'Reservation', join(r.gateway, r.gateway6, r.dst)))])
   } else if (ha) {
-    const group = record(row.group), mode = record(row.mode)
+    const group = record(row.group), mode = record(row.mode ?? group.mode)
     add('Cluster configuration', [...fields(row, ['enabled']), ...fields(group, ['group-id', 'description', 'peer-ip', 'peer-ip-backup']), ...Object.keys(mode).filter(k => ['active-passive', 'active-active'].includes(k)).map(k => configured('Configured mode branch', k))])
-    add('Election settings', fields(record(row.election_option), ['device-priority', 'preemptive', 'heartbeat-backup']))
-    add('Synchronization settings', fields(record(row.state_synchronization), ['enabled', 'synchronize']))
+    add('Election settings', fields(record(row.election_option ?? group['election-option']), ['device-priority', 'preemptive', 'heartbeat-backup']))
+    add('Synchronization settings', fields(record(row.state_synchronization ?? group['state-synchronization']), ['enabled', 'synchronize']))
+    const monitoring = record(row.monitoring ?? group.monitoring)
+    const entries = (v: unknown): ReportRow[] => v == null ? [] : Array.isArray(v) ? records(v) : [record(v)]
+    const entryName = (v: ReportRow) => text(record(v['@attributes']).name) || 'Unnamed group'
+    const link = record(monitoring['link-monitoring'])
+    add('Link monitoring settings', fields(link, ['enabled', 'failure-condition']))
+    add('Configured link groups', entries(record(link['link-group']).entry).map(item => ({
+      label: entryName(item), detail: join(item.enabled, item['failure-condition'], record(item.interface).member), status: 'source_only'
+    })))
+    const path = record(monitoring['path-monitoring']), pathGroup = record(path['path-group'])
+    add('Path monitoring settings', fields(path, ['enabled', 'failure-condition']))
+    add('Configured path groups', ['virtual-router', 'logical-router', 'vlan', 'virtual-wire'].flatMap(kind =>
+      entries(record(pathGroup[kind]).entry).map(item => ({
+        label: entryName(item), detail: join(kind, item.enabled, item['failure-condition'],
+          entries(record(item['destination-ip-group']).entry).map(entryName)), status: 'source_only'
+      }))))
     const ports = record(row.interface)
     add('Dedicated HA port assignments', ['ha1', 'ha1-backup', 'ha2', 'ha2-backup', 'ha3', 'ha3-backup'].flatMap(key => {
       const port = record(ports[key])

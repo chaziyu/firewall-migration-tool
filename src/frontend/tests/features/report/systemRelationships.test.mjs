@@ -34,3 +34,14 @@ test('PAN profile preserves explicit disabled values and permitted IPs only', ()
   assert.equal(model.groups[2].nodes[0].target.id, 'i')
   assert.ok(!JSON.stringify(model).includes('never'))
 })
+
+test('PAN nested HA monitoring preserves configured group names without guessing runtime state', () => {
+  const model = systemRelationshipModel('palo_alto', 'ha_configs', { group: {
+    mode: { 'active-passive': {} },
+    monitoring: { 'link-monitoring': { 'link-group': { entry: { '@attributes': { name: 'uplinks' }, interface: { member: ['ethernet1/1'] } } } },
+      'path-monitoring': { 'path-group': { 'virtual-router': { entry: { '@attributes': { name: 'default' }, 'destination-ip-group': { entry: { '@attributes': { name: 'probe' } } } } } } } },
+  } }, [])
+  assert.equal(model.groups.find(g => g.label === 'Configured link groups').nodes[0].label, 'uplinks')
+  assert.match(model.groups.find(g => g.label === 'Configured path groups').nodes[0].detail, /probe/)
+  assert.equal(model.groups.find(g => g.label === 'Configured link groups').nodes[0].target, undefined)
+})
