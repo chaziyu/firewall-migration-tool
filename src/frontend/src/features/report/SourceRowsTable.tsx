@@ -25,6 +25,7 @@ function emptySubsectionMessage(subsection: string): string {
     managed_switches: 'No managed FortiSwitches configured.',
     switch_port_policies: 'No port policies configured.',
     nac_policies: 'No NAC policies configured.',
+    fctems: 'No FortiClient EMS connector settings reported.',
   }
   return messages[subsection] ?? 'No reported entries in this subsection.'
 }
@@ -36,6 +37,7 @@ export function SourceRowsTable({
   selected,
   hasSource,
   totalCount,
+  emptyMessage,
   topology,
   subsection = '',
   sortCol = null,
@@ -50,6 +52,7 @@ export function SourceRowsTable({
   selected: ReportRowRecord | null
   hasSource: boolean
   totalCount?: number
+  emptyMessage?: string
   topology: boolean
   subsection?: string
   sortCol?: string | null
@@ -186,7 +189,7 @@ export function SourceRowsTable({
       sortCol={sortCol}
       sortAsc={sortAsc}
       onSort={onSort}
-      emptyMessage={hasSource ? 'No rows match the current filters.' : emptySubsectionMessage(subsection)}
+      emptyMessage={hasSource ? 'No rows match the current filters.' : emptyMessage ?? emptySubsectionMessage(subsection)}
       ariaLabel="Source report rows"
       wrapClassName="report-table-wrap"
       tableClassName="report-table fw-table"

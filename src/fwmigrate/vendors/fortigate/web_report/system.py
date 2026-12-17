@@ -7,6 +7,7 @@ from typing import Any
 from fwmigrate.source_reporting.object_relationships import fortigate_owner_id
 from ..derived import DerivedViews
 from ..model.source import FGConfig
+from ..report_values import fctems_configuration_state
 from ..relationships.references import index_dns_domain_filter_tables, resolve_auth_schemes
 from ..validation.index import ValidationIssueIndex
 from .shared import (
@@ -81,6 +82,19 @@ def build_deferred_system_section(config: FGConfig, derived: DerivedViews, secti
             ),
         )
     raise ValueError(f"Unsupported deferred system section: {section}")
+
+
+def _fctems_report_rows(config: FGConfig) -> list[dict[str, Any]]:
+    rows = []
+    for item in config.fctems:
+        state = fctems_configuration_state(item)
+        if state == "Empty slot":
+            continue
+        row = _source_details(item)
+        row.pop("source_has_content", None)
+        row["configuration_state"] = state
+        rows.append(row)
+    return rows
 
 
 def build_system_sections(
@@ -204,7 +218,7 @@ def build_system_sections(
         "webfilter_search_engines": [_source_details(item) for item in config.webfilter_search_engines],
         "icap_profiles": [_source_details(item) for item in config.icap_profiles],
         "virtual_patch_profiles": [_source_details(item) for item in config.virtual_patch_profiles],
-        "fctems": [_source_details(item) for item in config.fctems],
+        "fctems": _fctems_report_rows(config),
         "ssh_settings": [_source_details(item) for item in config.ssh_settings],
         "ssh_local_cas": [_source_details(item) for item in config.ssh_local_cas],
         "ssh_local_keys": [_source_details(item) for item in config.ssh_local_keys],

@@ -24,6 +24,7 @@ from fwmigrate.source_reporting.metrics import ExcelExportMetrics
 from fwmigrate.source_reporting.collection_excel import collection_summary, write_collection_evidence
 
 from ..derived import DerivedViews, build_derived_views
+from ..report_values import fctems_inventory_counts
 from ..extraction.result import ExtractionResult
 from ..extraction.source_inventory import SourceObjectRecord
 from ..extraction.coverage import (
@@ -497,6 +498,7 @@ def _build_summary(
                     ("Unresolved References", len(context.derived.broken_references))),
         inventory=(item for item in counts if item[0] not in coverage_labels),
         coverage=(("Source Sections Found", len(context.source_paths)),
+                  ("Empty FortiClient EMS Slots", fctems_inventory_counts(context.config.fctems)["empty_slots"]),
                   *(item for item in counts if item[0] in coverage_labels),
                   *collection_summary(context.collection_status),
                   ("Export Limitations", (
@@ -881,6 +883,7 @@ def _sheet_note(
 def _inventory_counts(context: _ExcelContext) -> list[tuple[str, int, str]]:
     config = context.config
     source_only = context.source_only_counts
+    ems = fctems_inventory_counts(config.fctems)
     counts = [
         ("Source Interfaces", len(config.interfaces), "Interfaces"),
         ("Zones", len(config.zones), "Zones"),
@@ -926,6 +929,7 @@ def _inventory_counts(context: _ExcelContext) -> list[tuple[str, int, str]]:
         ("Administrators", len(config.administrators), "Administrators"),
         ("IPS Sensors", len(config.ips_sensors), "IPS Sensors"),
         ("External Resources", len(config.external_resources), "External Resources"),
+        ("FortiClient EMS Entries", ems["reportable_entries"], "FortiClient EMS"),
         ("Review Required", len(context.validation.issues), "Review Required"),
         ("Source-only Sections", len(source_only), "Unsupported"),
     ]

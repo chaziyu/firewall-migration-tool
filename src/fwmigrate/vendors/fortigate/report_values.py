@@ -1,6 +1,7 @@
 """Read-only presentation helpers shared by FortiGate preview and Excel."""
 from collections import Counter, defaultdict
 
+from .model.priority_sections import FGFCTEMSEntry
 from .security.extraction import sanitize_source_attributes
 
 
@@ -65,3 +66,35 @@ def address_value(item):
     if len(values) > 1:
         return 'Ambiguous: ' + '; '.join(f'{key}={value}' for key, value in values.items())
     return None
+
+
+
+def fctems_configuration_state(item: FGFCTEMSEntry) -> str:
+    """Describe explicit connector evidence, not live registration or connectivity."""
+    if item.server and item.server.strip():
+        return "Server specified"
+    if item.raw_extra or item.id is None:
+        return "Review required"
+    if item.explicit_fields or item.access_key_configured or item.name:
+        return "Partial configuration"
+    if item.source_has_content:
+        # Unset-only or otherwise unmodeled structural evidence is not an empty slot.
+        return "Review required"
+    # Preserve directly constructed models with non-default values as well.
+    if any(getattr(item, field) not in (None, "", [], {}, False)
+           for field in type(item).model_fields
+           if field not in {"id", "raw_extra", "explicit_fields", "source_has_content"}):
+        return "Partial configuration"
+    return "Empty slot"
+
+
+def fctems_inventory_counts(items) -> dict[str, int]:
+    states = Counter(fctems_configuration_state(item) for item in items)
+    return {
+        "source_slots": len(items),
+        "empty_slots": states["Empty slot"],
+        "reportable_entries": len(items) - states["Empty slot"],
+        "server_specified": states["Server specified"],
+        "partial_configuration": states["Partial configuration"],
+        "review_required": states["Review required"],
+    }

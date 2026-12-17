@@ -126,6 +126,8 @@ export function SectionContent({
   onSelectRow,
   onClearSelection,
 }: SectionContentProps) {
+  const emsInventory = data.summary?.fctems_inventory as { empty_slots?: number } | undefined
+  const emptyEmsSlots = data.vendor === 'fortigate' && activeObjectSection === 'fctems' && typeof emsInventory?.empty_slots === 'number' ? emsInventory.empty_slots : 0
   const [topologyView, setTopologyView] = useState<'table' | 'diagram'>('table')
   const topologySupported = activeObjectSection === 'interface_topology' && (data.vendor === 'fortigate' || data.vendor === 'palo_alto')
   const diagram = topologySupported && topologyView === 'diagram'
@@ -225,6 +227,7 @@ export function SectionContent({
               selected={currentSelected}
               hasSource={subsectionRows.length > 0}
               totalCount={subsectionRows.length}
+              emptyMessage={emptyEmsSlots > 0 ? `No FortiClient EMS connector settings reported. ${emptyEmsSlots} empty slot(s) retained in Diagnostics & Coverage / Source Inventory.` : undefined}
               topology={activeObjectSection === 'interface_topology'}
               subsection={activeObjectSection}
               sortCol={sortCol}

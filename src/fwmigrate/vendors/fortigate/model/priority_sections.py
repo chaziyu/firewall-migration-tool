@@ -223,6 +223,8 @@ class FGFCTEMSEntry(BaseModel):
     verifying_ca: str | None = None
     tenant_id: str | None = None
     access_key_configured: bool = False
+    # Structural evidence: distinguish truly empty slots from explicit commands or child blocks.
+    source_has_content: bool = False
     raw_extra: dict[str, Any] = Field(default_factory=dict)
     explicit_fields: set[str] = Field(default_factory=set)
 

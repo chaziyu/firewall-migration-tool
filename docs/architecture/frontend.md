@@ -18,6 +18,8 @@ The React/Vite frontend under `src/frontend/` is strictly presentation-only.
 - Large shared tables use fixed 35px rows and frame-batched virtualization; native prose/evidence tables retain natural height. Config Assistant Markdown tables use semantic HTML headers, theme tokens and a horizontally scrollable wrapper; model output remains escaped and no raw HTML is evaluated. Keep row geometry, sorting, filtering and scrolling immediate; use the shared motion policy only for non-table interactions.
 - See the [frontend styling guide](../../src/frontend/STYLE_GUIDE.md) for current visual parameters, accessibility, layout exceptions and Browser/WebView2 verification.
 
+FortiGate EMS inventory counts only reportable connector entries. Command-free numeric slots remain in the extracted model and source inventory; explicit settings, unknown attributes and unset-only evidence are not silently hidden. Preview and Excel share backend classification; the existing empty-tab control exposes the zero-count EMS subsection. Configuration state does not imply live EMS registration.
+
 ## Relationship visualization
 
 The VPN tunnel inspector includes a Relationships tab based on its existing configuration evidence. Address Object Usage and the object inspector expose a shared dependency diagram and existing list view for direct and indirect references. Address group inspectors also expose configured members and exclusions as a navigable diagram. The viewer uses bounded pages, native buttons, existing theme tokens and stable navigation IDs. Indirect references are grouped rather than inventing intermediate paths; configuration associations are not runtime or traffic-flow evidence. No new backend API or runtime frontend dependency is required.

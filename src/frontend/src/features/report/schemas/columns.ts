@@ -13,6 +13,7 @@ export const CISCO_FTD_COLUMNS: Record<string, string[]> = {
 }
 
 export const FORTIGATE_COLUMNS: Record<string, string[]> = {
+  fctems: ['id', 'name', 'configuration_state', 'server', 'status', 'https_port', 'source_ip', 'interface'],
   managed_switch_ports: ['switch_id', 'switch_name', 'port_name', 'port_owner', 'topology_identity', 'vdom', 'vlan', 'allowed_vlans', 'untagged_vlans', 'configured_trunk', 'trunk_members', 'trunk_member_of', 'vlan_relationships', 'mclag_peer_ids', 'relationship_issues', 'fortilink_port', 'mclag_icl_port', 'p2p_port', 'stacking_port', 'physical_link_evidence'],
   managed_switch_relationships: ['vdom', 'source_id', 'relationship_type', 'configured_name', 'target_id', 'resolution', 'fortilink_interface', 'target_vlan_id', 'operational_status', 'evidence'],
   fortilink_settings: ['name', 'fortilink', 'inactive_timer', 'link_down_flush', 'vdom'],

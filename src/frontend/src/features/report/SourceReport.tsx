@@ -316,6 +316,7 @@ export function SourceReport({
   const visibleObjectTabs = activeSection === 'Objects' ? groupObjectTabs(visibleTabs) : visibleTabs
   const isSingletonGrid =
     activeSection === 'System & Logs'
+    && activeObjectSection !== 'fctems'
     && !activeObjectSection.startsWith('automation_')
     && activeObjectSection !== 'config_warnings'
     && filters.subsectionRows.length === 1
