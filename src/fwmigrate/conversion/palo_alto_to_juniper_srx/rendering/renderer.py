@@ -61,6 +61,13 @@ def _commands(item, by_key):
         prefix = f"set routing-options static route {value['destination']}"
         return [f"{prefix} next-hop {value['gateway']}", f"{prefix} metric {value['metric']}",
                 f"{prefix} preference {value['preference']}"]
+    if item.family == "source_nat":
+        root = f"set security nat source rule-set {value['rule_set']}"
+        prefix = f"{root} rule {name}"
+        return [f"{root} from zone {value['from_zone']}", f"{root} to zone {value['to_zone']}",
+                *(f"{prefix} match source-address {address}" for address in value["source_prefixes"]),
+                *(f"{prefix} match destination-address {address}" for address in value["destination_prefixes"]),
+                f"{prefix} then source-nat {value['action']}"]
     if item.family == "policy":
         prefix = f"set security policies from-zone {value['from_zone']} to-zone {value['to_zone']} policy {name}"
         rows = [f"{prefix} match source-address {entry}" for entry in value["source_addresses"]]

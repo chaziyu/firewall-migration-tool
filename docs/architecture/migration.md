@@ -28,3 +28,8 @@
 - PAN-OS → FortiGate: bounded explicit no-NAT rules map to central SNAT with NAT disabled, retaining ordered dependencies and blocking overlapping VIP or bidirectional translation. No-NAT is restricted to active IPv4 local rules, explicit unrestricted service, mapped zones and empty target baseline.
 - Complex simultaneous source/destination translation, target policy insertion and deployment remain manual.
 - FortiGate → PAN-OS: unknown or interface-dependent external VIP addresses participate in precedence review instead of being isolated into unrelated textual-address buckets. Distinct verified literal public hosts remain independently reviewable.
+
+### C4 — native groups and bounded SRX source NAT
+
+- FortiGate → Check Point: native IPv4 address and transport service groups are created with member UID response bindings. Nested static memberships are flattened into verified native leaf objects; cycles, excluded/dynamic groups, unresolved members and existing name collisions remain blocked. Group reuse is not assumed.
+- PAN-OS → Juniper SRX: explicit local IPv4 source NAT and no-NAT are limited to single mapped zone pairs, unrestricted services, explicit prefix objects and interface PAT where the translated IPv4 address equals the sole egress interface address. Ordered dependencies preserve the preceding rule; unsupported active NAT blocks the entire NAT set and dependent policies. Existing populated NAT/policy/routing contexts remain blocked. DNAT, pool PAT, combined translation, service-specific translation and live validation are deferred.
