@@ -1,4 +1,4 @@
-"""Approved AI provider transport. Endpoints are deployment configuration, never request input."""
+"""CTC inference transport and validated local provider provisioning."""
 
 from __future__ import annotations
 
@@ -88,7 +88,8 @@ def parse_provider_config(config: dict) -> CtcProvider | None:
         if (
             parsed.scheme not in {"https", "http"} or not parsed.hostname or parsed.username or parsed.password
             or parsed.query or parsed.fragment or not model
-            or any(c.isspace() for c in url) or parsed.port == 0
+            or any(c.isspace() or ord(c) < 32 or ord(c) == 127 or c in "|\\\\" for c in url)
+            or any(ord(c) < 32 or ord(c) == 127 or c == "|" for c in model) or parsed.port == 0
         ):
             return None
         if parsed.scheme == "http" and (not allow_http or not _private_ipv4_literal(parsed.hostname)):
