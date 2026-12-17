@@ -69,7 +69,7 @@ export function UnifiedMigrationWorkflow({
 
   useToolChatSnapshot('migration', {
     stage: error ? 'failed' : phase,
-    vendor: preview.vendor,
+    vendor: preview.vendor ?? null,
     target_vendor: activeMeta?.targetVendor ?? null,
     ready: prepared?.readyCount ?? null,
     blocked: prepared?.blockedCount ?? null,
