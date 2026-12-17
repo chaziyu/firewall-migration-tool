@@ -146,3 +146,7 @@ Diagnostics coverage and source inventory use counted status filters instead of 
 ### Sanitization workspace
 
 Reuse the shared file upload, form, metric, subsection, filter and fixed-height table components. Collapse setup after a successful run; Edit settings clears the old result before another run. Keep desktop result panes bounded with the same flex/min-height chain as report inventory, using natural scrolling for constrained viewports. Use theme-aware code surfaces and wrap long lines. Hide raw removed lines and original diff context in the UI; original redaction mappings and map exports require explicit opt-in. Full anonymization exports use a neutral filename. This is presentation-level confidentiality, not an API authorization or leak-scan guarantee; preserve sanitizer processing and API contracts.
+
+### Portable CLI workspace
+
+Use the same setup/result separation as Sanitize Config. A native preset selector and compact, non-virtualized category table expose selection and portability risks; unknown entry counts remain unavailable until the first generation. Editing settings hides prior output while retaining source discovery metadata; replacing the source clears source-specific VDOM and interface mappings. Use shared primary/secondary tabs, metrics, filter controls and resizable guarded-secret DataTable. Render one active CLI viewer with line navigation, theme-aware editor roles and a bounded scroll region. Preserve exact CLI copy/download, dependency order and warnings; never imply target compatibility is guaranteed.
