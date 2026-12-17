@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 from hashlib import sha256
+import json
+import secrets
 
 from flask import jsonify, make_response, request
 
@@ -25,33 +27,79 @@ def _mismatch_message(sess) -> str | None:
 
 
 def register_chat_routes(app) -> None:
+    # The native launcher authenticates desktop requests before Flask. Local
+    # browser persistence requires the separate ephemeral launch capability.
+    def trusted_local():
+        if not live_device_access_allowed(app):
+            return False
+        if request.environ.get("fwmigrate.authenticated_desktop") is True:
+            return True
+        expected = app.config.get("LOCAL_AI_TOKEN")
+        supplied = request.headers.get("X-FWMigrate-Local-AI", "")
+        return bool(expected and supplied.isascii() and secrets.compare_digest(supplied, expected))
+
+    @app.before_request
+    def protect_local_chat():
+        if (request.path == "/api/chat" or request.path.startswith("/api/chat/")) and live_device_access_allowed(app):
+            if app.config.get("LOCAL_AI_TOKEN") and not trusted_local():
+                return jsonify({"ok": False, "error": "Open the browser launched by Local Mode Web.bat to access AI settings."}), 403
+        return None
+
+    def saved_stamp(saved):
+        return sha256(json.dumps([saved.get("ctc"), saved.get("ctc_config"), saved.get("ctc_revision")],
+                                 sort_keys=True).encode("utf-8")).hexdigest()
+
     # Lazy imports preserve the desktop startup path.
     def context():
         from fwmigrate.web_support import chat_credentials, chat_providers, chat_service
 
         local = live_device_access_allowed(app)
-        desktop = local and request.environ.get("fwmigrate.authenticated_desktop") is True
-        remember = desktop and chat_credentials.available()
-        ctc = chat_providers.ctc_provider() if local else None
+        trusted = trusted_local()
+        remember = trusted and chat_credentials.available()
+        saved = chat_credentials.load() if remember else {}
+        imported = saved.get("ctc_config")
+        ctc = chat_providers.ctc_provider(imported if isinstance(imported, dict) else None) if local else None
         sess, created = chat_service.chat_store.get_or_create(request.cookies.get(_SESSION_COOKIE))
+        if not created and sess.trusted_credentials != trusted:
+            sess, created = chat_service.chat_store.get_or_create(None)
+        sess.trusted_credentials = trusted
         return sess, created, local, remember, ctc
 
     def hydrate(sess, remember, ctc):
         from fwmigrate.web_support import chat_credentials
 
-        if remember and not sess.hydrated:
-            saved = chat_credentials.load()
-            for name, identity in (("gemini", "gemini"), ("ctc", ctc.identity if ctc else None)):
-                entry = saved.get(name)
-                if identity and isinstance(entry, dict) and entry.get("identity") == identity:
-                    key = entry.get("key")
-                    if isinstance(key, str) and key:
-                        setattr(sess, name + "_api_key", key)
-                        if name == "ctc":
-                            sess.ctc_identity = identity
+        if not remember:
+            return
+        saved = chat_credentials.load()
+        stamp = saved_stamp(saved)
+        first = not sess.hydrated
+        if first:
+            entry = saved.get("gemini")
+            if isinstance(entry, dict) and entry.get("identity") == "gemini":
+                key = entry.get("key")
+                if isinstance(key, str) and key:
+                    sess.gemini_api_key = key
             if saved.get("selected") == "ctc":
                 sess.provider = "ctc"
             sess.hydrated = True
+        if first or stamp != sess.ctc_saved_stamp:
+            entry = saved.get("ctc")
+            old_identity = sess.ctc_identity
+            sess.ctc_api_key = None
+            sess.ctc_identity = ""
+            if ctc and isinstance(entry, dict) and entry.get("identity") == ctc.identity:
+                key = entry.get("key")
+                if isinstance(key, str) and key:
+                    sess.ctc_api_key = key
+                    sess.ctc_identity = ctc.identity
+            if not first:
+                if saved.get("selected") == "ctc" and sess.ctc_api_key:
+                    sess.provider = "ctc"
+                elif sess.provider == "ctc" and not sess.ctc_api_key and saved.get("selected") == "gemini":
+                    sess.provider = "gemini"
+                if old_identity or sess.ctc_api_key:
+                    sess.chat_history = []
+            sess.ctc_saved_stamp = stamp
 
     def status(sess, local, remember, ctc):
         from fwmigrate.web_support import chat_credentials, chat_service
@@ -67,7 +115,8 @@ def register_chat_routes(app) -> None:
                                        and entry.get("key") == getattr(sess, name + "_api_key"))
         return {"provider": sess.provider, "providers": {"gemini": gemini, "ctc": ctc_status},
                 "ctc_available": ctc is not None, "ctc_insecure_http": bool(ctc and ctc.insecure_http),
-                "can_remember": remember,
+                "can_remember": remember, "ctc_import_allowed": remember,
+                "ctc_imported": isinstance(saved.get("ctc_config"), dict),
                 "key_status": gemini if sess.provider == "gemini" else ctc_status}
 
     def respond(sess, created, data, code=200):
@@ -115,7 +164,7 @@ def register_chat_routes(app) -> None:
                 return respond(sess, created, {"ok": False, "error": "Invalid API credential."}, 400)
             persist = payload.get("remember") is True
             if persist and not remember:
-                return respond(sess, created, {"ok": False, "error": "Persistent credentials are desktop-only."}, 403)
+                return respond(sess, created, {"ok": False, "error": "Persistent credentials require authenticated desktop or Local Mode Web on Windows."}, 403)
             clear = clearing
             attr = provider + "_api_key"
             old = getattr(sess, attr)
@@ -136,6 +185,52 @@ def register_chat_routes(app) -> None:
             if provider == "ctc":
                 sess.ctc_identity = identity
             sess.provider = provider
+            if remember:
+                sess.ctc_saved_stamp = saved_stamp(chat_credentials.load())
+            return respond(sess, created, {"ok": True, **status(sess, local, remember, ctc)})
+        finally:
+            sess.lock.release()
+
+    @app.route("/api/chat/provisioning", methods=["POST", "DELETE"])
+    def chat_provisioning():
+        from fwmigrate.web_support import chat_credentials, chat_providers
+
+        sess, created, local, remember, ctc = context()
+        if not remember:
+            return respond(sess, created, {"ok": False, "error": "Provider import requires authenticated local Windows access."}, 403)
+        if not sess.lock.acquire(blocking=False):
+            return busy(sess, created)
+        try:
+            hydrate(sess, remember, ctc)
+            if request.method == "DELETE":
+                try:
+                    chat_credentials.remove_provisioning()
+                except OSError:
+                    return respond(sess, created, {"ok": False, "error": "Could not remove local provider settings."}, 500)
+                sess.provider = "gemini"
+                sess.ctc_api_key = None
+                sess.ctc_identity = ""
+                ctc = chat_providers.ctc_provider()
+            else:
+                if not request.is_json or not request.content_length or request.content_length > 16384:
+                    return respond(sess, created, {"ok": False, "error": "Select a JSON provisioning file up to 16 KB."}, 400)
+                try:
+                    metadata, imported, key = chat_providers.parse_provisioning(request.get_json(silent=True))
+                    effective = chat_providers.ctc_provider(metadata)
+                    if effective != imported:
+                        raise ValueError("Remove conflicting CTC environment overrides before importing.")
+                except ValueError as exc:
+                    return respond(sess, created, {"ok": False, "error": str(exc)}, 400)
+                try:
+                    chat_credentials.save_provisioning(metadata, key, imported.identity)
+                except OSError:
+                    return respond(sess, created, {"ok": False, "error": "Could not protect provider settings using Windows DPAPI."}, 500)
+                ctc = imported
+                sess.provider = "ctc"
+                sess.ctc_api_key = key
+                sess.ctc_identity = imported.identity
+            sess.ctc_saved_stamp = saved_stamp(chat_credentials.load())
+            sess.chat_history = []
             return respond(sess, created, {"ok": True, **status(sess, local, remember, ctc)})
         finally:
             sess.lock.release()
