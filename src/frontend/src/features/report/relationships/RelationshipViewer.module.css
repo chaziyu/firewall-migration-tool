@@ -91,3 +91,19 @@
 .node, .root, .group { min-block-size: var(--control-height-compact); }
 @media (pointer: coarse) { .node, .root, .group { min-block-size: 48px; } }
 @media (forced-colors: active) { .detail { border-inline-start-color: Highlight; } }
+
+/* List-first inspector: no graph root, nested cards or duplicate selection pane. */
+.listFilters { display: grid; gap: var(--space-2); min-width: 0; }
+.listFilters label { display: grid; gap: var(--space-1); font-size: var(--font-size-small); color: var(--text-muted); }
+.listFilters input, .listFilters select { width: 100%; box-sizing: border-box; min-width: 0; min-height: var(--control-height-compact); padding-inline: var(--space-2); border: 1px solid var(--line); border-radius: var(--radius-sm); background: var(--bg-input); color: var(--text-main); font: inherit; }
+.listFilters input:focus-visible, .listFilters select:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+.workspace[data-view='list'] { display: block; }
+.records[data-view='list'] { border-top: 1px solid var(--line-divider); padding-top: 0; }
+.records[data-view='list'] .nodes { gap: 0; }
+.listRow { grid-template-columns: minmax(0, 1fr) auto; align-items: start; gap: var(--space-2); min-height: 35px; box-sizing: border-box; border-bottom-color: var(--line-divider); }
+.listText { display: grid; gap: 2px; min-width: 0; user-select: text; }
+.listText :global(.text-button) { justify-self: start; text-align: start; overflow-wrap: anywhere; max-width: 100%; }
+.listText strong { font-weight: 600; }
+.listRow > .status { font-size: var(--font-size-small); max-width: 10rem; text-align: end; overflow-wrap: anywhere; }
+@container (max-width: 22rem) { .listRow { grid-template-columns: minmax(0, 1fr); } .listRow > .status { text-align: start; max-width: none; } }
+@media (pointer: coarse) { .listFilters input, .listFilters select { min-height: 48px; } }
