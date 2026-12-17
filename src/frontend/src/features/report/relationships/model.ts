@@ -109,3 +109,26 @@ export function combinedObjectRelationships(row: Address): RelationshipModel {
     note: 'Direct and indirect reference occurrences may share the same owner. Intermediate dependency paths are not reported. No references found does not establish safe deletion.',
   }
 }
+
+/** Presentation only: normalize display labels without changing vendor status codes. */
+export function relationshipStatusLabel(value: string) {
+  const normalized = value.trim().toLowerCase().replace(/[ -]+/g, '_')
+  const labels: Record<string, string> = {
+    resolved: 'Resolved', unresolved: 'Unresolved', missing: 'Missing', missing_from_source: 'Missing from source',
+    ambiguous: 'Ambiguous', source_only: 'Source only', predefined: 'Predefined', literal: 'Literal',
+    derived: 'Derived evidence', reported: 'Reported association', configured: 'Configured',
+    unverified: 'Unverified', review: 'Review', enabled: 'Enabled', disabled: 'Disabled',
+  }
+  return labels[normalized] ?? value.replaceAll('_', ' ')
+}
+
+export function relationshipStatusTone(value: string) {
+  const normalized = value.trim().toLowerCase().replace(/[ -]+/g, '_')
+  if (['unresolved', 'missing', 'missing_from_source', 'ambiguous', 'review'].includes(normalized)) return 'review'
+  if (['unverified', 'source_only'].includes(normalized)) return 'muted'
+  return 'neutral'
+}
+
+export function relationshipPageTotal(group: RelationshipGroup | undefined, fallback: number) {
+  return Math.max(0, group?.total ?? fallback)
+}

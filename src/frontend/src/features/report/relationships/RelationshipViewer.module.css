@@ -6,7 +6,7 @@
 .canvas { display: grid; gap: var(--space-2); align-content: start; min-width: 0; padding: var(--space-3); background: var(--canvas); border: 1px solid var(--line); border-radius: var(--radius-md); }
 .root, .group, .node { display: grid; gap: var(--space-1); min-inline-size: 24px; min-block-size: 30px; max-inline-size: 100%; padding: var(--space-2); border: 1px solid var(--line-strong); border-radius: var(--radius-sm); background: var(--surface); color: var(--text-main); font: inherit; text-align: start; overflow-wrap: anywhere; cursor: pointer; }
 .overview { display: grid; gap: var(--space-2); min-width: 0; }
-.root { justify-self: start; text-align: start; position: relative; background: var(--color-primary-subtle); }
+.root { justify-self: start; text-align: start; position: relative; }
 .overview[data-view='diagram'] .root::after { content: ''; position: absolute; inset-inline-start: var(--space-2); top: 100%; height: var(--space-2); border-inline-start: 1px solid var(--line-strong); }
 .root strong, .group strong, .node span { font-weight: 600; }
 .root[aria-pressed='true'], .group[aria-pressed='true'], .node[aria-pressed='true'] { border-color: var(--color-primary); box-shadow: inset 0 0 0 1px var(--color-primary); background: var(--color-primary-subtle); }
@@ -34,15 +34,15 @@
 .listRow .node { border: 0; padding: var(--space-1); box-shadow: none; }
 .detail { min-width: 0; padding: var(--space-2); border-inline-start: 2px solid var(--color-primary); overflow-wrap: anywhere; }
 .detail p { margin: var(--space-1) 0 var(--space-2); }
-.status, .node small[data-status] { color: var(--text-main); text-transform: capitalize; }
-.status[data-status='unresolved'], .node small[data-status='unresolved'] { color: var(--danger); }
-.status[data-status='ambiguous'], .node small[data-status='ambiguous'] { color: var(--text-main); font-weight: 600; }
+.status, .node small[data-tone] { color: var(--text-main); }
+.status[data-tone='review'], .node small[data-tone='review'] { color: var(--text-main); font-weight: 600; }
+.status[data-tone='muted'], .node small[data-tone='muted'] { color: var(--text-muted); }
 .note { margin: 0; overflow-wrap: anywhere; }
 .pager { margin-top: var(--space-2); }
 .legend span { display: inline-flex; gap: var(--space-1); align-items: center; }
 .legend i { display: inline-block; width: 1.5rem; border-top: 2px solid var(--line-strong); }
 .legend i[data-indirect] { border-top-style: dashed; }
-.expanded { box-sizing: border-box; width: min(94vw, 76rem); max-height: 92dvh; overflow: auto; padding: var(--space-4); color: var(--text-main); background: var(--surface); border: 1px solid var(--line-strong); border-radius: var(--radius-md); container-type: inline-size; }
+.expanded { box-sizing: border-box; width: min(94vw, 76rem); max-height: 92vh; max-height: 92dvh; overflow: auto; overscroll-behavior: contain; padding: var(--space-4); color: var(--text-main); background: var(--surface); border: 1px solid var(--line-strong); border-radius: var(--radius-md); container-type: inline-size; }
 .expanded::backdrop { background: rgb(0 0 0 / .45); }
 .expanded .header { margin-bottom: var(--space-3); }
 .header h3 { margin: 0; overflow-wrap: anywhere; }
@@ -82,4 +82,12 @@
 .records:is([data-layout='policy'], [data-layout='nat'])[data-view='diagram'] .nodes li { position: relative; }
 .records:is([data-layout='policy'], [data-layout='nat'])[data-view='diagram'] .nodes li::before { content: ''; position: absolute; inset-inline-end: 100%; top: 50%; width: var(--space-3); border-top: 1px solid var(--line-strong); }
 .records[data-relation='associated'] { border-top-style: dotted; }
-.status[data-status='review'], .node small[data-status='review'] { font-weight: 600; }
+
+
+/* List view is a flat alternative, not a second nested canvas. */
+.canvas[data-view='list'] { background: transparent; border: 0; padding: 0; }
+.records[data-view='list'] .listRow .node[aria-pressed='true'] { border-inline-start: 2px solid var(--color-primary); }
+.detail [aria-live] { user-select: text; }
+.node, .root, .group { min-block-size: var(--control-height-compact); }
+@media (pointer: coarse) { .node, .root, .group { min-block-size: 48px; } }
+@media (forced-colors: active) { .detail { border-inline-start-color: Highlight; } }

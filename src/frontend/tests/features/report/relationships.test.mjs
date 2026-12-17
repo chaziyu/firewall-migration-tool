@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import * as jsxRuntime from 'react/jsx-runtime'
 import { createHookHarness, loadCjs, nodes } from '../../support/testHelpers.mjs'
-import { vpnRelationships, objectRelationships, groupRelationships, combinedObjectRelationships } from '../../../src/features/report/relationships/model.ts'
+import { vpnRelationships, objectRelationships, groupRelationships, combinedObjectRelationships, relationshipStatusLabel, relationshipStatusTone, relationshipPageTotal } from '../../../src/features/report/relationships/model.ts'
 
 test('VPN relationships use only reported evidence and keep empty groups', () => {
   const model = vpnRelationships({ name: 'HQ', health: 'healthy', vdom: 'root', phase1: { interface: 'wan1', psk: 'never-display' }, phase2: [{ name: 'P2', local_selector: '10.0.0.0/24', remote_selector: '10.1.0.0/24' }], binding: { tunnel_interface: 'HQ' }, routes: [], policies: [{ policy_id: 12, action: 'accept', nat: false }] }, false)
@@ -55,6 +55,7 @@ test('viewer selects relationship categories and exposes a single server pager',
   const { RelationshipViewer } = loadCjs('../src/features/report/relationships/RelationshipViewer.tsx', {
     react: harness.hooks, 'react/jsx-runtime': jsxRuntime,
     '../../../components/templates/TabBar': { TabBar: 'TabBar' },
+    './model': { relationshipStatusLabel, relationshipStatusTone, relationshipPageTotal },
   })
   const model = combinedObjectRelationships({ name: 'SERVER', direct_reference_occurrences: 51, indirect_reference_occurrences: 120,
     direct: [{ source_name: 'group-a', resolution_status: 'resolved' }],
@@ -72,4 +73,13 @@ test('viewer selects relationship categories and exposes a single server pager',
   assert.equal(next.length, 1)
   next[0].props.onClick()
   assert.equal(requested, 50)
+})
+
+test('relationship status display preserves meaning across vendor casing', () => {
+  assert.equal(relationshipStatusLabel('SOURCE_ONLY'), 'Source only')
+  assert.equal(relationshipStatusLabel('reported'), 'Reported association')
+  assert.equal(relationshipStatusTone('Missing from source'), 'review')
+  assert.equal(relationshipStatusTone('Disabled'), 'neutral')
+  assert.equal(relationshipPageTotal({ total: 2, nodes: [] }, 120), 2)
+  assert.equal(relationshipPageTotal({ total: 0, nodes: [] }, 120), 0)
 })
