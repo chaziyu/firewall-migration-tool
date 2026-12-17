@@ -129,6 +129,7 @@ export function SectionContent({
   const [topologyView, setTopologyView] = useState<'table' | 'diagram'>('table')
   const topologySupported = activeObjectSection === 'interface_topology' && (data.vendor === 'fortigate' || data.vendor === 'palo_alto')
   const diagram = topologySupported && topologyView === 'diagram'
+  const viewControl = topologySupported ? <TabBar variant="segmented" selectionMode="filter" ariaLabel="Topology view" activeId={topologyView} onChange={id => { onClearSelection(); setTopologyView(id === 'diagram' ? 'diagram' : 'table') }} tabs={[{ id: 'table', label: 'Table', icon: 'table' }, { id: 'diagram', label: 'Diagram', icon: 'diagram' }]} /> : undefined
   return (
     <div key={`${activeSection}:${activeObjectSection}`} className="fw-panel-enter" role="tabpanel" id={`subsection-panel-${encodeURIComponent(activeObjectSection)}`} aria-labelledby={`subsection-tab-${encodeURIComponent(activeObjectSection)}`}>
       {activeObjectSection === 'config_warnings' ? (
@@ -185,8 +186,8 @@ export function SectionContent({
             </button>
           </div>
         )}
-        {topologySupported && <TabBar compact selectionMode="filter" ariaLabel="Topology view" activeId={topologyView} onChange={id => { onClearSelection(); setTopologyView(id === 'diagram' ? 'diagram' : 'table') }} tabs={[{ id: 'table', label: 'Table' }, { id: 'diagram', label: 'Diagram' }]} />}
         {!diagram && <ReportFilters
+          viewControl={viewControl}
           onOpenRouteLookup={onOpenRouteLookup}
           onOpenObjectAnalysis={onOpenObjectAnalysis}
           data={data}
@@ -217,8 +218,7 @@ export function SectionContent({
           onToggleAllTopology={onToggleAllTopology}
         />}
         {diagram ? <>
-          {onOpenRouteLookup && <div className="report-toolbar"><button type="button" className="secondary-button button-compact" onClick={onOpenRouteLookup}>Route Lookup</button></div>}
-          <TopologyDiagram key={data.source_digest} rows={subsectionRows} scope={effectiveScope} scopes={scopes} onScopeChange={onScopeChange} onOpen={onSelectRow} />
+          <TopologyDiagram key={data.source_digest} rows={subsectionRows} scope={effectiveScope} scopes={scopes} onScopeChange={onScopeChange} onOpen={onSelectRow} viewControl={viewControl} onOpenRouteLookup={onOpenRouteLookup} />
           {currentSelected && <ReportDetails sourceEvidence={data.source_evidence} row={currentSelected} subsection={activeObjectSection} vendor={data.vendor} onNavigateObject={onNavigateObject} onClose={onClearSelection} />}
         </> : activeObjectSection === 'vpn_inspector' ? (
           <VpnInspectorView rows={filteredRows} vendor={data.vendor} />

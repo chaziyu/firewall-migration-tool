@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react'
 import type { SourcePreviewData } from '../../source/types'
 import { ObjectFilterBar } from '../objects/ObjectFilterBar'
 import { downloadCsvRows, fieldLabel } from '../presentation/columns'
@@ -9,6 +10,7 @@ import type { Finding, SectionViewState } from '../types'
 import { CertificateLifecycle } from '../identity/CertificateLifecycle'
 
 interface ReportFiltersProps {
+  viewControl?: ReactNode
   onOpenRouteLookup?: () => void
   onOpenObjectAnalysis?: () => void
   data: SourcePreviewData
@@ -40,6 +42,7 @@ interface ReportFiltersProps {
 }
 
 export function ReportFilters({
+  viewControl,
   onOpenRouteLookup,
   onOpenObjectAnalysis,
   data,
@@ -114,6 +117,7 @@ export function ReportFilters({
             }}>Clear filters</button>
           </ToolbarDisclosure>}
           actions={<>
+            {viewControl}
             {onOpenRouteLookup && <button type="button" className="secondary-button button-compact" onClick={onOpenRouteLookup}>Route Lookup</button>}
             {onOpenObjectAnalysis && <button type="button" className="secondary-button button-compact" onClick={onOpenObjectAnalysis}>Object Analysis</button>}
             {unifiedInterfaces && topologyParentsCount > 0 && <button type="button" className="secondary-button button-compact" onClick={onToggleAllTopology}>{allTopologyCollapsed ? 'Expand All' : 'Collapse All'}</button>}
