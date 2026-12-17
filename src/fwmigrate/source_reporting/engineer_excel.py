@@ -154,38 +154,57 @@ def _scope(row):
     return row.get("Scope Identity") or row.get("VDOM")
 
 
+def _review_link_key(target, row):
+    if "Scope Identity" in row:
+        # PAN native source record is stronger than a display name. Legacy
+        # findings without an exact identity must not guess a target row.
+        record = row.get("Source Record")
+        return (target, "record", record) if row.get("__exact_source_record__") and record else None
+    scope, name = _scope(row), row.get("Object")
+    if scope is None or name is None or target == "FortiGate Source Inventory":
+        return None
+    family = None
+    category = row.get("Category")
+    if target in {"Addresses", "Address Groups", "Virtual IPs", "IP Pools", "VIP Groups"}:
+        family = "ipv6" if str(category or "").endswith("6") else "ipv4"
+    return (target, "scoped", str(scope), str(name), family)
+
+
 def remember_source_link(sheet, row_number, headers, row):
     if not isinstance(sheet, FastWorksheet):
         return
     workbook = sheet.parent
     if sheet.title == "Review Required":
-        target = row.get("Source Sheet")
-        if not target or "Source Sheet" not in headers:
-            return
         pending = getattr(workbook, "_engineer_source_links", None)
         if pending is None:
             pending = workbook._engineer_source_links = []
             workbook._engineer_requested = set()
             workbook._engineer_matches = {}
-        scope, name = _scope(row), row.get("Object")
-        key = (target, str(scope), str(name)) if scope is not None and name is not None else None
-        if key is not None:
-            workbook._engineer_requested.add(key)
-        pending.append((sheet, f"{get_column_letter(headers.index('Source Sheet') + 1)}{row_number}", target, key))
+        for header in ("Source Sheet", "Source Evidence"):
+            target = row.get(header)
+            if not target or target == "Not included in FAST" or header not in headers:
+                continue
+            key = _review_link_key(target, row)
+            if key is not None:
+                workbook._engineer_requested.add(key)
+            pending.append((sheet, f"{get_column_letter(headers.index(header) + 1)}{row_number}", target, key))
         return
     requested = getattr(workbook, "_engineer_requested", ())
     if not requested:
         return
+    keys = set()
+    if record := row.get("Source Record"):
+        keys.add((sheet.title, "record", record))
     scope = _scope(row)
-    if scope is None:
-        return
-    # Index only identities requested by validation, not all inventory rows.
-    for name in {str(row[key]) for key in ("Name", "Policy Name", "Rule #", "Policy ID", "Route ID", "ID")
-                 if isinstance(row.get(key), (str, int)) and row[key] != ""}:
-        key = (sheet.title, str(scope), name)
-        if key in requested:
-            matches = workbook._engineer_matches
-            matches[key] = row_number if key not in matches else None
+    if scope is not None:
+        family = row.get("Address Family") if sheet.title in {"Addresses", "Address Groups", "Virtual IPs", "IP Pools", "VIP Groups"} else None
+        # Index only identities requested by validation, not all inventory rows.
+        for name in {str(row[key]) for key in ("Name", "Policy Name", "Rule #", "Policy ID", "Route ID", "ID")
+                     if isinstance(row.get(key), (str, int)) and row[key] != ""}:
+            keys.add((sheet.title, "scoped", str(scope), name, family))
+    matches = workbook._engineer_matches
+    for key in keys & requested:
+        matches[key] = row_number if key not in matches else None
 
 
 def finish_source_links(workbook):

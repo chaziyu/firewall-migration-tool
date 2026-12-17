@@ -96,7 +96,16 @@ def _nat_rows(context: _PANExcelContext) -> Iterator[dict[str, Any]]:
     for entry in context.derived.nat:
         key = (entry.source_path, entry.name, entry.source_order, pan_scope_identity(entry.source_scope) if entry.source_scope else None, entry.rulebase_position)
         derived_by_identity[key].append(entry)
+    order_by_identity = defaultdict(list)
+    for entry in context.derived.nat_order:
+        order_by_identity[(pan_scope_identity(entry.source_scope) if entry.source_scope else None,
+                           entry.rule_name, entry.source_order, entry.rulebase_position)].append(entry)
     for item in context.config.nat_rules:
+        order_entries = order_by_identity.get((pan_scope_identity(item.scope) if item.scope else None,
+                                               item.name, item.source_order, item.rulebase_position), ())
+        effective = _text(f"{entry.target_scope}: {entry.effective_order} (configured scope order)"
+                          if entry.complete else f"{entry.target_scope}: not determined"
+                          for entry in order_entries) if any(entry.complete for entry in order_entries) else "Not determined (source order retained)"
         source, destination, dynamic = item.source_translation, item.destination_translation, item.dynamic_destination_translation
         matches = derived_by_identity.get((item.source_path, item.name, item.source_order, pan_scope_identity(item.scope) if item.scope else None, item.rulebase_position), ())
         derived = matches[0] if len(matches) == 1 else None
@@ -116,7 +125,7 @@ def _nat_rows(context: _PANExcelContext) -> Iterator[dict[str, Any]]:
             if settings:
                 nested[name] = settings
         row["Additional Settings"] = _additional_settings(item.raw_extra, nested)
-        row.update({"Source Order": item.source_order, "Rulebase Position": item.rulebase_position, "Effective Order": "Not determined (source order retained)",
+        row.update({"Source Order": item.source_order, "Rulebase Position": item.rulebase_position, "Effective Order": effective,
                     "From Zones": _text(item.from_zones), "To Zones": _text(item.to_zones), "Source Addresses": _text(item.source), "Destination Addresses": _text(item.destination),
                     "Service": item.service, "NAT Type": item.nat_type, "To Interface": item.to_interface, "Source Translation Type": getattr(source, "translation_type", None),
                     "Source Translated Addresses": _text(getattr(source, "translated_addresses", None) or getattr(source, "translated_address", None)),

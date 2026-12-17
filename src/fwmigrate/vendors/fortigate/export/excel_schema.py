@@ -45,7 +45,7 @@ SHEET_ORDER: tuple[str, ...] = (
 
 SHEET_HEADERS: dict[str, tuple[str, ...]] = {
     "Summary": (),
-    "Review Required": ("Severity", "Category", "Object", "VDOM", "Field", "Issue / Review Reason", "Source Sheet"),
+    "Review Required": ("Severity", "Category", "Object", "VDOM", "Field", "Issue / Review Reason", "Source Sheet", "Source Evidence"),
     "Review Summary": ("Issue Group", "Severity", "Category", "VDOM", "Field", "Issue / Review Reason", "Occurrences", "Affected Objects", "Object Sample", "First Detail"),
     "DNS Domain Filter Tables": ("ID", "Name", "VDOM", "Comments", "Entry Count", "Additional Settings"),
     "DNS Domain Filter Entries": ("Table ID", "Entry ID", "Domain", "Match Type", "Action", "Status", "VDOM", "Additional Settings"),

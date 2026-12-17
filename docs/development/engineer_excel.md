@@ -4,13 +4,13 @@ FortiGate and PAN-OS exports use the same streaming workbook writer and retain t
 
 ## Navigation and review
 
-The Summary groups inventory links by engineering domain. Review Required links to the affected native worksheet, using the exact row only when the scoped identifier is unique; otherwise it links to the sheet header. Review Summary groups validation records and links to the first detail. Advanced columns remain in both profiles but may be hidden by default.
+The Summary groups inventory links by engineering domain. Review Required links to the affected native worksheet, using the exact row only when its scoped identifier is unique (PAN-OS requires exact source record identity); otherwise it links to the sheet header. FULL also links to the source inventory, with a record-level PAN-OS link when available; FAST explicitly notes that this appendix is omitted. Review Summary groups validation records and links to the first detail. Advanced columns remain in both profiles but may be hidden by default.
 
 VPN Overview, Security Findings, Policy Hygiene, Public Exposure and Object Hygiene reuse the vendor security audit and VPN inspector. VPN health and exposure refer to configuration observations, not current tunnel state or externally verified reachability. Unused-object observations are best effort and never authorize deletion.
 
 Address Analysis uses the existing static address duplicate and overlap engines, within source scope. Unsupported or dynamic definitions are excluded from interval analysis. Exact supported pair counts are reported, with at most 200 detailed pairs for each overlap relationship; duplicate groups remain complete. The dedicated object-analysis workflow remains available for focused investigation.
 
-FortiGate Central SNAT is exported independently of policy-derived NAT, with explicit source order, VDOM, settings and existing derived review reasons. PAN-OS NAT retains source order and rulebase position; effective order is explicitly undetermined when not established by the analysis pipeline. It must not be inferred from security-rule order.
+FortiGate Central SNAT is exported independently of policy-derived NAT, with explicit source order, VDOM, settings and existing derived review reasons. PAN-OS NAT retains source order and rulebase position. The independent NAT ordering view uses the existing explicit Panorama scope hierarchy and excludes security-only default rules. The result is configured scope order, not a runtime match or proof of applied policy. Missing/ambiguous assignments, hierarchy issues, incomplete extraction or unmodeled target restrictions leave effective order undetermined. See Palo Alto's [device group rule hierarchy](https://docs.paloaltonetworks.com/panorama/getting-started/panorama-overview/centrally-manage-firewall-configuration-and-updates-with-panorama/device-groups) and [NAT policy rules](https://docs.paloaltonetworks.com/ngfw/networking/nat/nat-policy-rules).
 
 ## Verification
 

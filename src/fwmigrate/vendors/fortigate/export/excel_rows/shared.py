@@ -31,6 +31,7 @@ def _review_rows(context: _ExcelContext, headers: Sequence[str]) -> Iterator[dic
             "Field": issue.field,
             "Issue / Review Reason": issue.message,
             "Source Sheet": _sheet_for_domain(issue.domain),
+            "Source Evidence": "FortiGate Source Inventory" if context.profile is ExcelExportProfile.FULL else "Not included in FAST",
         }
         yield row
 

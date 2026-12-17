@@ -171,6 +171,7 @@ SHEET_HEADERS: dict[str, tuple[str, ...]] = {
         "Field",
         "Issue / Review Reason",
         "Source Sheet",
+        "Source Evidence",
     ),
 
     # ------------------------------------------------------------------

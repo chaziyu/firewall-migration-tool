@@ -142,6 +142,8 @@ def _write_table(
     readable = name not in {"PAN-OS Source Inventory", "Extraction Coverage", "PAN-OS Source Appendix"}
     row_count = 0
     for row_count, row in enumerate(rows, 1):
+        if name == "Review Required":
+            row = {**row, "Source Evidence": "PAN-OS Source Inventory" if full else "Not included in FAST"}
         row_number = row_count + 3
         check_report_dimensions(row_number, len(headers))
         values = []
