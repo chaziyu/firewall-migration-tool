@@ -234,6 +234,8 @@ def service_leaves(source, derived, vdom, name, by_source, by_normalized, path=(
         return result
     normalized = by_normalized.get(name)
     if normalized:
+        if group is not None:
+            raise ValueError("SERVICE_REFERENCE_AMBIGUOUS")
         return list(normalized)
     if service is not None:
         rows = by_source.get(name, ())

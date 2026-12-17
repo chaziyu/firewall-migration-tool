@@ -22,3 +22,19 @@ def test_native_address_group_uses_verified_member_bindings_and_blocks_cycles():
     assert dict(good.settings)["management_operation"]["request_body_template"]["members"] == [{"$response_binding": key + ".uid"}]
     assert bad.blockers
     assert refs[("address_group", "servers")][1] == good.key
+
+
+def test_native_service_group_uses_verified_member_binding():
+    from fwmigrate.vendors.fortigate.model.service import FGService, FGServiceGroup
+    service = FGService(name="web", tcp_portrange="443")
+    group = FGServiceGroup(name="apps", members=["web"])
+    index = ReferenceIndex()
+    index.add(ReferenceKind.SERVICE, vdom="root", name="web", target=service)
+    index.add(ReferenceKind.SERVICE_GROUP, vdom="root", name="apps", target=group)
+    source = SimpleNamespace(address_groups=[], service_groups=[group])
+    derived = SimpleNamespace(references=index, services=SimpleNamespace(groups=[]))
+    key = item_key("root", "service_leaf", "web")
+    leaves = {"web": [("web-target", key)]}
+    rows, _ = plan_native_groups(source, derived, "root", [], [], [SimpleNamespace(key=key)], leaves, leaves)
+    assert rows[0].dependencies == (key,)
+    assert dict(rows[0].settings)["management_operation"]["path"] == "/web_api/add-service-group"

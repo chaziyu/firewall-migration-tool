@@ -223,8 +223,8 @@ _BUILTIN_WORKFLOWS = (
     ),
     MigrationWorkflowRegistration(
         pair_id="palo_alto_to_juniper_srx",
-        mapping_workflow="Choose one standalone PAN-OS VSYS and review Junos interface and zone placement.",
-        destination_comparison="Optional Junos 25.2R1 root standalone snapshots support family-complete exact reuse checks; policy, NAT and routing ambiguity stays blocked.",
+        mapping_workflow="Choose one standalone PAN-OS VSYS and review Junos interface/zone placement and bounded interface source NAT.",
+        destination_comparison="Optional Junos 25.2R1 root standalone snapshots support family-complete exact reuse checks; source NAT requires empty NAT/policy context and unambiguous routing.",
         execution_mode="Offline Junos set export only; live execution unavailable.",
         activation_steps=("Review and approve the export", "Load and run commit check manually", "Commit explicitly on the device"),
         supported_target_versions=("25.2R1",),
@@ -277,7 +277,7 @@ _BUILTIN_WORKFLOWS = (
     ),
     MigrationWorkflowRegistration(
         pair_id="fortigate_to_checkpoint",
-        mapping_workflow="New target: propose a new policy package without a target upload. Existing target: review domain, gateway and rule placement.",
+        mapping_workflow="New target: propose a new policy package without a target upload. Native static address/service groups use verified member bindings. Existing target: review domain, gateway and rule placement.",
         destination_comparison="Optional for existing targets: exact object reuse by UID and cleanup-only Drop rulebase insertion. Management evidence does not verify Gaia routes.",
         execution_mode="Offline Management commands, API request specification and Gaia Clish export; live execution unavailable.",
         activation_steps=("Review operations and included dependencies", "Approve and generate offline files", "Execute requests and validate manually", "Publish, install policy and save Gaia configuration manually"),
