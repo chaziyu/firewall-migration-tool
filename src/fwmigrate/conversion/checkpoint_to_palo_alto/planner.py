@@ -3,10 +3,10 @@
 from dataclasses import replace
 
 from .design.proposals import propose_target_options
-from .models import CPPANFinding, CPPANMigrationPlan
+from .models import CPPANFinding, CPPANMigrationPlan, CPPANPlanItem
 from .options import CPPANMigrationOptions
 from .plan_dependencies import validate_plan
-from .planning.naming import DeterministicNamingRegistry
+from .planning.naming import DeterministicNamingRegistry, item_key
 from .planning.nat import plan_nat
 from .planning.objects import plan_objects
 from .planning.policies import plan_policies
@@ -52,6 +52,19 @@ class CheckPointToPaloAltoPlanner:
         nat_keys = tuple(row.key for row in active_nat)
         policies = [replace(row, dependencies=tuple(dict.fromkeys((*row.dependencies, *nat_keys))))
                     if row.family == "policy" else row for row in policies]
+        # Keep omitted source families visible; traffic prerequisites are explicit.
+        # PAN-OS permits intrazone traffic by default. Explicitly preserve
+        # verified source Drop cleanup; bind it to all active security rules.
+        if policies and not scoped.traffic_blockers:
+            cleanup_key = item_key(scoped.scope_label, "policy", "verified-drop-cleanup")
+            cleanup = CPPANPlanItem(cleanup_key, "policy", "security-rule", scoped.scope_label,
+                "Verified implicit Drop cleanup", "intrazone-default", parsed.target_vsys,
+                set_paths=(("rulebase", "default-security-rules", "rules", "intrazone-default", "action", "drop"),
+                           ("rulebase", "default-security-rules", "rules", "interzone-default", "action", "drop")),
+                dependencies=nat_keys, source_order=-1, source_path="access-layer/implicit-cleanup",
+                source_kind="CPAccessLayerCleanup")
+            policies = [cleanup, *(replace(row, dependencies=tuple(dict.fromkeys((*row.dependencies, cleanup_key))))
+                                    if row.family == "policy" else row for row in policies)]
         rows = [*topology.items, *objects.items, *services.items, *nat_items, *policies]
         findings: list[CPPANFinding] = [
             CPPANFinding(
@@ -61,6 +74,18 @@ class CheckPointToPaloAltoPlanner:
                 blocking=False,
             )
         ]
+
+        if scoped.traffic_blockers:
+            findings.append(CPPANFinding("EFFECTIVE_TRAFFIC_SCOPE_BLOCKED", "error",
+                "; ".join(scoped.traffic_blockers), blocking=True))
+        if scoped.excluded_rules:
+            findings.append(CPPANFinding("GATEWAY_RULES_EXCLUDED", "info",
+                f"{scoped.excluded_rules} rules verified not applicable to the selected gateway.",
+                blocking=False))
+        for family, count in scoped.unsupported_families:
+            findings.append(CPPANFinding("SOURCE_FAMILY_MANUAL_REVIEW", "warning",
+                f"{family}: {count} source records have no executable conversion coverage in this pair.",
+                source_path=family, blocking=False))
 
         if any(not diag.complete for diag in getattr(derived, "collection_incomplete", ()) or ()):
             rows = [replace(row, blockers=tuple(dict.fromkeys((*row.blockers, "SOURCE_COLLECTION_INCOMPLETE")))) for row in rows]

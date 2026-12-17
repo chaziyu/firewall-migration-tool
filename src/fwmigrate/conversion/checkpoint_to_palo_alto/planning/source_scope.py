@@ -8,6 +8,7 @@ from typing import Any
 from ..models import CPPANFinding
 from ..options import CPPANMigrationOptions
 from fwmigrate.vendors.checkpoint.transform import build_scoped_view
+from ...checkpoint_source_evidence import evaluate_traffic_scope, unimplemented_families
 
 
 def _obj_domain(obj: Any) -> str | None:
@@ -63,6 +64,9 @@ class ScopedCheckPointConfig:
     gaia_interfaces: tuple[Any, ...]
     gaia_static_routes: tuple[Any, ...]
     selected_gateway: str | None = None
+    traffic_blockers: tuple[str, ...] = ()
+    excluded_rules: int = 0
+    unsupported_families: tuple[tuple[str, int], ...] = ()
 
 
 def resolve_source_scope(
@@ -162,7 +166,7 @@ def resolve_source_scope(
                 code="SOURCE_GATEWAY_REQUIRED" if not options.source_gateway else "SOURCE_GATEWAY_UNKNOWN",
                 severity="error", message=" ".join(gateway_issues), source_path="gateways", blocking=True,
             )
-        if selected_layer and scope_view.package and not any(
+        if selected_layer and scope_view.package and scope_view.ordered_layers and not any(
             selected_layer in {layer.uid, layer.name} for layer in scope_view.ordered_layers
         ):
             return None, CPPANFinding(
@@ -188,6 +192,7 @@ def resolve_source_scope(
         if (selected_pkg is None or getattr(r, "package", None) == selected_pkg or (getattr(r, "package", None) is None and allow_unscoped_package))
     )
 
+    evidence = evaluate_traffic_scope(config, derived, scope_view, access_rules, nat_rules, _in_domain)
     scope_label = selected_domain or "default"
     return (
         ScopedCheckPointConfig(
@@ -210,8 +215,11 @@ def resolve_source_scope(
             time_groups=_keep(getattr(config, "time_groups", ())),
             security_zones=_keep(getattr(config, "security_zones", ())),
             access_layers=tuple(scope_view.ordered_layers) if scope_view else tuple(layers),
-            access_rules=access_rules,
-            nat_rules=nat_rules,
+            access_rules=evidence.access_rules,
+            nat_rules=evidence.nat_rules,
+            traffic_blockers=evidence.blockers,
+            excluded_rules=evidence.excluded,
+            unsupported_families=unimplemented_families(config, _in_domain),
             gaia_interfaces=(scope_view.gaia_interfaces if scope_view else tuple(getattr(config, "gaia_interfaces", ()) or ())),
             gaia_static_routes=(scope_view.gaia_static_routes if scope_view else tuple(getattr(config, "gaia_static_routes", ()) or ())),
             selected_gateway=scope_view.scope.gateway_name if scope_view else options.source_gateway,

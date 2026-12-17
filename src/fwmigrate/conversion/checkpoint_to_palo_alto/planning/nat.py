@@ -90,8 +90,7 @@ def plan_nat(
             blockers.append("NAT_METHOD_UNSUPPORTED")
         if not rule.original_source or not rule.original_destination:
             blockers.append("NAT_ORIGINAL_MATCH_UNRESOLVED")
-        if getattr(rule, "install_on", None):
-            blockers.append("NAT_GATEWAY_APPLICABILITY_UNVERIFIED")
+        blockers.extend(scoped.traffic_blockers)
         if getattr(rule, "translation_metadata", None):
             blockers.append("NAT_TRANSLATION_METADATA_UNVERIFIED")
         paths: list[tuple[str, ...]] = []

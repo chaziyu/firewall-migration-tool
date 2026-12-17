@@ -33,6 +33,9 @@ def _pan_token(value: str) -> str:
 
 
 def _format_path(tokens: tuple[str, ...], *, target_vsys: str, section: str) -> str:
+    # Internal section identifiers are not native PAN-OS CLI paths.
+    if tokens and tokens[0] in {"security-rule", "nat-rule"}:
+        tokens = ("rulebase", "security" if tokens[0] == "security-rule" else "nat", "rules", *tokens[1:])
     if section in _VSYS_SECTIONS or (tokens and tokens[0] == "import"):
         full = ("set", "vsys", target_vsys, *tokens)
     else:

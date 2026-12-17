@@ -123,8 +123,7 @@ def plan_policies(
             blockers.append("POLICY_SOURCE_STATE_UNKNOWN")
         if not order_known:
             blockers.append("POLICY_SOURCE_ORDER_UNKNOWN")
-        if getattr(rule, "install_on", None):
-            blockers.append("POLICY_GATEWAY_APPLICABILITY_UNVERIFIED")
+        blockers.extend(scoped.traffic_blockers)
         if getattr(rule, "action_settings", None):
             blockers.append("POLICY_ACTION_SETTINGS_UNVERIFIED")
         paths: list[tuple[str, ...]] = []
