@@ -14,9 +14,11 @@ function kindTone(kind: string) {
 
 function DiagramNode({ node, selected, related, onSelect }: { node: OverviewNode; selected: boolean; related: boolean; onSelect: (id: string) => void }) {
   const address = compactText(node.row.ip ?? node.row.ipv4_addresses ?? node.row.ipv6_address)
-  return <button type="button" className={styles.node} data-kind={kindTone(node.kind)} data-related={related}
+  const disabled = ['disable', 'disabled'].includes(compactText(node.row.status).toLowerCase()) || node.row.disabled === true || node.row.disabled === 'yes'
+  const issue = !!compactText(node.row.topology_issues) || !!compactText(node.row.issues)
+  return <button type="button" className={styles.node} data-kind={kindTone(node.kind)} data-related={related} data-disabled={disabled} data-issue={issue}
     aria-pressed={selected} onClick={() => onSelect(node.id)} title={node.detail || node.label}>
-    <small>{node.kind}{node.row.status === 'down' || node.row.status === 'disable' || node.row.disabled === true ? ' · Disabled' : ''}</small>
+    <small>{node.kind}{disabled ? ' · Disabled' : ''}{issue ? ' · Topology issue' : ''}</small>
     <strong>{node.label}</strong>
     {address && <small className={styles.address}>{address}</small>}
   </button>
@@ -164,7 +166,7 @@ export function TopologyDiagram({ rows, scope, scopes, onScopeChange, onOpen, vi
         </div>
         {selected && <aside className={styles.inspector} aria-label="Selected interface details">
           <div className={styles.inspectorHeader}><div><h3>{selected.label}</h3><small>{topologyKind(selected)} · {topologyScope(selected) || 'Scope not reported'}</small></div><button type="button" className="secondary-button button-compact" onClick={() => setSelectedId('')} aria-label="Clear interface selection">×</button></div>
-          <dl>{[['IP address / endpoint', selected.row.ip ?? selected.row.ipv4_addresses], ['IPv6', selected.row.ipv6_address ?? selected.row.ipv6_addresses], ['Role', selected.row.role], ['VLAN ID', selected.row.vlanid ?? selected.row.vlan_id], ['Management access', selected.row.allowaccess ?? selected.row.management_access ?? selected.row.management_profile]].map(([label, value]) => compactText(value) && <div key={String(label)}><dt>{String(label)}</dt><dd>{compactText(value)}</dd></div>)}</dl>
+          <dl>{[['IP address / endpoint', selected.row.ip ?? selected.row.ipv4_addresses], ['IPv6', selected.row.ipv6_address ?? selected.row.ipv6_addresses], ['Role', selected.row.role], ['VLAN ID', selected.row.vlanid ?? selected.row.vlan_id ?? selected.row.tag], ['Management access', selected.row.allowaccess ?? selected.row.management_access ?? selected.row.management_profile], ['Zone', selected.row.zone ?? selected.row.security_zone], ['SD-WAN zone', selected.row.sdwan_zone], ['Virtual router', selected.row.virtual_routers]].map(([label, value]) => compactText(value) && <div key={String(label)}><dt>{String(label)}</dt><dd>{compactText(value)}</dd></div>)}</dl>
           {parent && <section className={styles.evidence}><h4>Parent / attachment</h4><button type="button" className="text-button" onClick={() => focusRelated(parent.id)}>{parent.label}</button></section>}
           {children.length > 0 && <EvidenceGroup key={selected.id + ':children'} group={{ label: 'Child / member interfaces in view', relation: 'associated', nodes: children.map(n => ({ label: n.label, detail: n.kind, target: { id: n.id, section: 'topology-local' } })) }} onRelated={focusRelated} />}
           {evidence.map(group => <EvidenceGroup key={selected.id + ':' + group.label} group={group} onRelated={focusRelated} />)}
@@ -178,7 +180,7 @@ export function TopologyDiagram({ rows, scope, scopes, onScopeChange, onOpen, vi
   return <section className={styles.explorer} aria-label="Logical interface topology">
     {toolbar()}
     {!expanded && overviewContent()}
-    <dialog ref={dialog} className={styles.expanded} aria-label="Expanded logical network topology" onClose={() => { setExpanded(false); if (!openingConfig.current) expandButton.current?.focus(); openingConfig.current = false }}>
+    <dialog ref={dialog} className={styles.expanded} aria-label="Expanded logical network topology" onKeyDown={e => e.stopPropagation()} onCancel={e => e.stopPropagation()} onClose={() => { setExpanded(false); if (!openingConfig.current) expandButton.current?.focus(); openingConfig.current = false }}>
       <header className={styles.modalHeader}><strong>Logical network topology</strong><button type="button" className="secondary-button button-compact" onClick={() => dialog.current?.close()}>Close</button></header>
       {expanded && <div className={styles.explorer}>{toolbar(true)}{overviewContent()}</div>}
     </dialog>

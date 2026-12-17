@@ -1,7 +1,7 @@
 .viewer { container-type: inline-size; min-width: 0; padding-block: var(--space-2); }
 .content { display: grid; gap: var(--space-3); min-width: 0; }
 .toolbar, .pager, .legend, .header { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
-.toolbar > :last-child, .header > button { margin-inline-start: auto; }
+.toolbar > button:last-child, .header > button { margin-inline-start: auto; }
 .workspace { display: grid; gap: var(--space-3); min-width: 0; }
 .canvas { display: grid; gap: var(--space-2); align-content: start; min-width: 0; padding: var(--space-3); background: var(--canvas); border: 1px solid var(--line); border-radius: var(--radius-md); }
 .root, .group, .node { display: grid; gap: var(--space-1); min-inline-size: 24px; min-block-size: 30px; max-inline-size: 100%; padding: var(--space-2); border: 1px solid var(--line-strong); border-radius: var(--radius-sm); background: var(--surface); color: var(--text-main); font: inherit; text-align: start; overflow-wrap: anywhere; cursor: pointer; }

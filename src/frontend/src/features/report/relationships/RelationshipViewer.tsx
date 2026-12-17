@@ -54,8 +54,8 @@ export function RelationshipViewer({ model, navigate, serverPage, initialGroup =
   function content(inModal = false) {
     return <div className={styles.content} data-layout={model.layout ?? 'dependency'}>
       <div className={styles.toolbar}>
-        <TabBar compact selectionMode="filter" ariaLabel="Relationship view" activeId={view}
-          onChange={id => setView(id as 'diagram' | 'list')} tabs={[{ id: 'diagram', label: 'Diagram' }, { id: 'list', label: 'List' }]} />
+        <TabBar variant="segmented" selectionMode="filter" ariaLabel="Relationship view" activeId={view}
+          onChange={id => setView(id as 'diagram' | 'list')} tabs={[{ id: 'diagram', label: 'Diagram', icon: 'diagram' }, { id: 'list', label: 'List', icon: 'list' }]} />
         {!inModal && <button ref={trigger} type="button" className="secondary-button button-compact" aria-haspopup="dialog" onClick={openExpanded}>{view === 'diagram' ? 'Expand diagram' : 'Expand list'}</button>}
       </div>
       <div className={styles.workspace}>

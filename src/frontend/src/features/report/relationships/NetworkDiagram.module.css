@@ -4,23 +4,8 @@
 .controls input, .controls select { width: 100%; min-width: 0; }
 .heading { display: flex; align-items: center; flex-wrap: wrap; justify-content: space-between; gap: var(--space-2); }
 .heading h3 { margin: 0; font-size: var(--font-size-body); color: var(--text-heading); overflow-wrap: anywhere; }
-.canvas { display: grid; justify-items: center; min-width: 0; padding: var(--space-3); background: var(--canvas); border: 1px solid var(--line); border-radius: var(--radius-md); }
-.node, .selected { display: grid; text-align: center; gap: var(--space-1); padding: var(--space-2) var(--space-3); border: 1px solid var(--line-strong); border-radius: var(--radius-sm); background: var(--surface); color: var(--text-main); max-width: 100%; min-width: 0; min-height: var(--control-height-compact); overflow-wrap: anywhere; font: inherit; }
-.node { cursor: pointer; }
-.node:hover { background: var(--surface-hover); }
-.node:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
-.selected { background: var(--color-primary-subtle); border-color: var(--color-primary); box-shadow: inset 0 0 0 1px var(--color-primary); }
-.node small, .selected small, .note, .heading small { font-size: var(--font-size-small); color: var(--text-muted); }
-.connector { width: 0; height: var(--space-3); border-inline-start: 1px solid var(--line-strong); }
-.childrenConnector { justify-self: start; width: 50%; height: var(--space-3); border-inline-end: 1px solid var(--line-strong); border-block-end: 1px solid var(--line-strong); }
-.children { display: grid; gap: var(--space-2); grid-template-columns: minmax(0, 1fr); width: 100%; padding-inline-start: var(--space-3); border-inline-start: 1px solid var(--line-strong); }
-.child { position: relative; min-width: 0; }
-.child::before { content: ''; position: absolute; inset-inline-end: 100%; top: 50%; width: var(--space-3); border-top: 1px solid var(--line-strong); }
-.child .node { width: 100%; }
 .note { margin: 0; overflow-wrap: anywhere; }
-@container (min-width: 38rem) { .canvas[data-wide-branch='true'] .childrenConnector { justify-self: center; width: 0; border-block-end: 0; } .canvas[data-wide-branch='true'] .children { grid-template-columns: repeat(auto-fit, minmax(min(100%, 11rem), 1fr)); padding-inline-start: 0; border-inline-start: 0; border-top: 1px solid var(--line-strong); padding-top: var(--space-2); } .canvas[data-wide-branch='true'] .child::before { inset-inline-end: auto; left: 50%; top: auto; bottom: 100%; height: var(--space-2); width: 0; border-top: 0; border-inline-start: 1px solid var(--line-strong); } }
-@media (pointer: coarse) { .node, .controls input, .controls select, .heading button { min-height: 48px; } }
-@media (forced-colors: active) { .selected { outline: 2px solid Highlight; outline-offset: -2px; } }
+@media (pointer: coarse) { .controls input, .controls select, .heading button { min-height: 48px; } }
 
 .routeSummary { container-type: inline-size; min-width: 0; display: grid; gap: var(--space-2); margin-block: var(--space-2); }
 .routeSummary h4 { margin: 0; font-size: var(--font-size-body); color: var(--text-heading); }
@@ -34,6 +19,4 @@
   .routePath li:not(:last-child)::after { inset-block-start: 50%; inset-inline-start: 100%; block-size: 0; inline-size: var(--space-3); border-inline-start: 0; border-block-start: 1px solid var(--line-strong); }
 }
 
-.node small, .selected small { overflow-wrap: anywhere; }
-.selected { user-select: text; }
 .controls input:focus-visible, .controls select:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
