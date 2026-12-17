@@ -96,6 +96,124 @@ test('ConfigChatWidget toggles panel, saves session key, and sends chat prompt',
   }
 })
 
+test('CTC setup exposes JSON import before provisioning and restores without manual credential controls', async () => {
+  const harness = createHookHarness()
+  const { ConfigChatWidget } = loadCjs('../src/features/chat/ConfigChatWidget.tsx', {
+    react: harness.hooks,
+    'react/jsx-runtime': jsxRuntime,
+    './markdown': { renderMarkdownBlocks: (s) => [s] },
+  })
+  const props = { vendor: 'FortiGate', filename: 'synthetic.conf', preview: { vendor: 'fortigate' }, open: true }
+  const render = () => {
+    harness.resetCursor()
+    return nodes(ConfigChatWidget(props))
+  }
+  const emptyKey = { configured: false, source: null, masked: null }
+  let status = {
+    provider: 'gemini', ctc_available: false, ctc_import_allowed: true,
+    ctc_imported: false, can_remember: true, key_status: emptyKey,
+  }
+  const calls = []
+  const confirmations = []
+  const originalFetch = globalThis.fetch
+  const originalWindow = globalThis.window
+  globalThis.window = { confirm(message) { confirmations.push(message); return true } }
+  globalThis.fetch = async (url, init = {}) => {
+    const method = init.method || 'GET'
+    calls.push({ url, method, body: init.body })
+    if (url === '/api/chat/provisioning' && method === 'POST') {
+      status = { ...status, provider: 'ctc', ctc_available: true, ctc_imported: true,
+        ctc_insecure_http: true, key_status: { configured: true, remembered: true, source: 'session', masked: '****' } }
+    }
+    if (url === '/api/chat/provisioning' && method === 'DELETE') {
+      status = { ...status, provider: 'gemini', ctc_available: false, ctc_imported: false,
+        ctc_insecure_http: false, key_status: emptyKey }
+    }
+    return { ok: true, json: async () => ({ ...status, ok: true }) }
+  }
+  const tick = () => new Promise(resolve => setImmediate(resolve))
+  try {
+    let tree = render()
+    assert.equal(tree.find(n => n.props?.id === 'fw-chat-panel').type, 'dialog')
+    harness.flushEffects()
+    await tick()
+    tree = render()
+    const selector = tree.find(n => n.props?.id === 'fw-chat-provider')
+    assert.equal(selector.props.disabled, false)
+    assert.equal(tree.find(n => n.type === 'option' && n.props.value === 'ctc').props.disabled, false)
+    selector.props.onChange({ target: { value: 'ctc' } })
+    tree = render()
+    const input = tree.find(n => n.props?.id === 'fw-chat-provider-file')
+    assert.equal(input.props.accept, '.json,application/json')
+    assert.equal(input.props.disabled, false)
+    assert.ok(!tree.some(n => n.props?.id === 'fw-chat-key-input'))
+    assert.ok(!tree.some(n => n.type === 'textarea'))
+    assert.equal(calls.filter(c => c.url === '/api/chat/settings').length, 0)
+
+    const payload = { schema_version: 1, provider: 'ctc', enabled: 1,
+      base_url: 'http://10.0.0.5/api', model: 'synthetic', api_key: 'synthetic-token', allow_http: 1 }
+    const content = JSON.stringify(payload)
+    input.props.onChange({ currentTarget: { files: [{ name: 'provider.json', size: content.length, text: async () => content }], value: 'file' } })
+    await tick()
+    assert.equal(calls.filter(c => c.url === '/api/chat/provisioning' && c.method === 'POST').length, 1)
+    assert.deepEqual(JSON.parse(calls.find(c => c.url === '/api/chat/provisioning').body), payload)
+    assert.match(confirmations[0], /10\.0\.0\.5/)
+    assert.ok(!confirmations[0].includes(payload.api_key))
+    tree = render()
+    assert.equal(tree.find(n => n.props?.id === 'fw-chat-provider').props.value, 'ctc')
+    assert.ok(tree.some(n => n.type === 'textarea'))
+    assert.ok(!tree.some(n => n.props?.id === 'fw-chat-provider-file'))
+    assert.ok(!tree.some(n => n.props?.id === 'fw-chat-key-input'))
+    assert.ok(tree.some(n => n.props?.className === 'fw-chat-privacy-notice' && n.props.role === 'alert'))
+    tree.find(n => n.props?.id === 'fw-chat-key-toggle').props.onClick()
+    tree = render()
+    assert.equal(tree.find(n => n.props?.id === 'fw-chat-provider-file').props['aria-label'], 'Replace provider JSON')
+    assert.ok(!tree.some(n => n.type === 'input' && n.props.type === 'checkbox'))
+    assert.ok(!tree.some(n => n.props?.id === 'fw-chat-key-input'))
+
+    // A fresh component restores the provider from the backend without setup.
+    const fresh = createHookHarness()
+    const freshWidget = loadCjs('../src/features/chat/ConfigChatWidget.tsx', {
+      react: fresh.hooks, 'react/jsx-runtime': jsxRuntime, './markdown': { renderMarkdownBlocks: s => [s] },
+    }).ConfigChatWidget
+    fresh.resetCursor()
+    freshWidget(props)
+    fresh.flushEffects()
+    await tick()
+    fresh.resetCursor()
+    const restored = nodes(freshWidget(props))
+    assert.equal(restored.find(n => n.props?.id === 'fw-chat-provider').props.value, 'ctc')
+    assert.ok(restored.some(n => n.type === 'textarea'))
+    assert.ok(!restored.some(n => n.props?.id === 'fw-chat-provider-file'))
+
+    tree.find(n => n.type === 'button' && n.props.children === 'Remove provider').props.onClick()
+    await tick()
+    tree = render()
+    assert.equal(tree.find(n => n.props?.id === 'fw-chat-provider').props.value, 'gemini')
+    assert.ok(tree.some(n => n.props?.id === 'fw-chat-key-input'))
+    assert.ok(!tree.some(n => n.type === 'textarea'))
+
+    // Public/LAN permission flags must not expose import.
+    status = { ...status, ctc_import_allowed: false, can_remember: false }
+    const publicHarness = createHookHarness()
+    const publicWidget = loadCjs('../src/features/chat/ConfigChatWidget.tsx', {
+      react: publicHarness.hooks, 'react/jsx-runtime': jsxRuntime, './markdown': { renderMarkdownBlocks: s => [s] },
+    }).ConfigChatWidget
+    publicHarness.resetCursor()
+    publicWidget(props)
+    publicHarness.flushEffects()
+    await tick()
+    publicHarness.resetCursor()
+    const publicTree = nodes(publicWidget(props))
+    assert.equal(publicTree.find(n => n.type === 'option' && n.props.value === 'ctc').props.disabled, true)
+    assert.ok(!publicTree.some(n => n.props?.id === 'fw-chat-provider-file'))
+  } finally {
+    globalThis.fetch = originalFetch
+    if (originalWindow === undefined) delete globalThis.window
+    else globalThis.window = originalWindow
+  }
+})
+
 test('UpdateChecker waits for approval before downloading an available desktop update', async () => {
   const { UpdateChecker } = await vite.load('/src/components/layout/UpdateChecker.tsx')
   assert.ok(renderToStaticMarkup(createElement(UpdateChecker, { collapsed: false })).includes('Check update'))
