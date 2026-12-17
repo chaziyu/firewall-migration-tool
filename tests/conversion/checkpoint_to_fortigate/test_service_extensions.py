@@ -19,3 +19,12 @@ def test_explicit_source_port_and_icmp_type_code():
     icmp.icmp_code = None
     rows = plan()
     assert rows["tcp"].blockers and rows["echo"].blockers
+
+
+def test_protocol_conflicts_are_blocked():
+    tcp = N(name="conflicting", uid="tcp", object_type="service-tcp", protocol="udp", port="443")
+    icmp = N(name="echo", uid="echo", command="show-services-icmp", icmp_type=8, icmp_code=0, ip_protocol=1)
+    rows = plan_services(N(scope_label="default", services=[tcp,icmp], service_groups=[]),
+                         DeterministicNamingRegistry(), "root").by_uid
+    assert "SERVICE_PROTOCOL_CONFLICT" in rows["tcp"].blockers
+    assert not rows["echo"].blockers

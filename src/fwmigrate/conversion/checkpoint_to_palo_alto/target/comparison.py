@@ -1,6 +1,7 @@
 """Exact PAN-OS 11.1 object reuse and empty-rulebase checks for Check Point migrations."""
 
 from dataclasses import replace
+from collections import Counter
 from ipaddress import ip_network
 
 from ..models import CPPANFinding
@@ -40,6 +41,10 @@ def classify_target_reuse(plan, evidence):
     svc_by_name = {(getattr(o, "name", "") or "").casefold(): o for o in evidence["services"] if getattr(o, "name", None)}
     svcgrp_by_name = {(getattr(o, "name", "") or "").casefold(): o for o in evidence["service_groups"] if getattr(o, "name", None)}
 
+    namespace_names = {
+        "address": Counter(o.name.casefold() for group in ("addresses", "address_groups") for o in evidence[group] if o.name),
+        "service": Counter(o.name.casefold() for group in ("services", "service_groups") for o in evidence[group] if o.name),
+    }
     has_existing_rules = bool(evidence["security_rules"])
     has_existing_nat = bool(evidence["nat_rules"])
 
@@ -50,7 +55,10 @@ def classify_target_reuse(plan, evidence):
         disposition = row.target_disposition
         name_key = row.target_name.casefold()
 
-        if (row.family == 'address' and name_key in grp_by_name or row.family == 'address_group' and name_key in addr_by_name
+        namespace = {"address_group": "address", "service_group": "service"}.get(row.family, row.family)
+        if namespace in namespace_names and namespace_names[namespace][name_key] > 1:
+            blockers.append("TARGET_OBJECT_AMBIGUOUS")
+        elif (row.family == 'address' and name_key in grp_by_name or row.family == 'address_group' and name_key in addr_by_name
                 or row.family == 'service' and name_key in svcgrp_by_name or row.family == 'service_group' and name_key in svc_by_name):
             blockers.append('TARGET_OBJECT_NAMESPACE_CONFLICT')
         elif row.family == "address" and name_key in addr_by_name:

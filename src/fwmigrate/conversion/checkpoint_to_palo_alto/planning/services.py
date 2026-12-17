@@ -59,7 +59,7 @@ def _extract_service(obj: Any) -> tuple[str | None, str | None, str | None]:
         return None, None, "SERVICE_SOURCE_PORT_UNSUPPORTED"
     if getattr(obj, "match", None) or getattr(obj, "session_timeout", None) is not None or getattr(obj, "members", None):
         return None, None, "SERVICE_MATCH_OR_TIMEOUT_UNSUPPORTED"
-    if otype in {"service-icmp", "service-icmp6", "service-rpc", "service-dce-rpc", "service-other", "service-gtp", "service-sctp"}:
+    if otype not in {"", "service-tcp", "service-udp"}:
         return None, None, "SERVICE_PROTOCOL_UNSUPPORTED"
 
     raw = getattr(obj, "raw_extra", {}) or {}
@@ -79,6 +79,13 @@ def _extract_service(obj: Any) -> tuple[str | None, str | None, str | None]:
     if proto is None:
         return None, None, "SERVICE_PROTOCOL_UNSUPPORTED"
 
+    declared = getattr(obj, "protocol", None)
+    declared_ip = getattr(obj, "ip_protocol", None)
+    expected_ip = "6" if proto == "tcp" else "17"
+    if (declared is not None and str(declared).strip().lower() not in {proto, expected_ip}
+            or declared_ip is not None and str(declared_ip) != expected_ip
+            or getattr(obj, "icmp_type", None) is not None or getattr(obj, "icmp_code", None) is not None):
+        return None, None, "SERVICE_PROTOCOL_CONFLICT"
     port_val = _normalize_port(getattr(obj, "port", None))
     if not port_val:
         return None, None, "SERVICE_PORT_UNSUPPORTED"

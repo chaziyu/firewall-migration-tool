@@ -52,7 +52,10 @@ def classify_target_reuse(plan, evidence, options):
             rec = matches[0]
             settings_dict = dict(row.settings)
             equal = all(k in rec.values and _tokens(k, rec.values[k]) == v for k, v in settings_dict.items())
-            if row.source_kind in {"CPGroupWithExclusion", "CPGroupWithExclusionMember"}:
+            bounded_service = row.family == "service" and (
+                settings_dict.get("protocol") == ("ICMP",) or any(":" in token for field in ("tcp-portrange", "udp-portrange")
+                for token in settings_dict.get(field, ())))
+            if row.source_kind in {"CPGroupWithExclusion", "CPGroupWithExclusionMember"} or bounded_service:
                 # Reject extra restrictions or exclusion semantics rather than
                 # reusing a target object based only on matching member/IP text.
                 extras = set(rec.values) - set(settings_dict) - {"comment", "uuid", "color"}

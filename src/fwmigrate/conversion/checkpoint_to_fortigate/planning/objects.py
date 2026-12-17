@@ -182,7 +182,7 @@ def plan_objects(
 
     # Materialize exact static exclusion sets before ordinary group recursion.
     # Synthetic children have their own namespace and never enter source lookup.
-    static_sets = StaticAddressSets(scoped)
+    static_sets = StaticAddressSets(scoped) if scoped.groups_with_exclusion else None
     remaining_members = 2048
     for obj in sorted(scoped.groups_with_exclusion, key=lambda o: (o.name or "", o.uid or "")):
         name = obj.name or "(unnamed)"

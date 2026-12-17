@@ -25,6 +25,20 @@ def fixture():
     return N(networks=[network], hosts=[host], groups=[group], groups_with_exclusion=[exclusion]), exclusion
 
 
+def test_full_ipv4_boundaries_and_union_subtraction():
+    assert subtract_intervals(((0, 0xffffffff),), ((0, 0), (0xffffffff, 0xffffffff))) == ((1, 0xfffffffe),)
+    assert subtract_intervals(((1, 5), (10, 20)), ((3, 12),)) == ((1, 2), (13, 20))
+    assert subtract_intervals(((1, 5),), ((8, 9),)) == ((1, 5),)
+    scoped, exclusion = fixture()
+    proof = StaticAddressSets(scoped)
+    proof.work = 0
+    with pytest.raises(StaticAddressError, match="WORK_LIMIT"):
+        proof.resolve(exclusion)
+    scoped.hosts[0].subnet4 = "10.0.0.0"
+    with pytest.raises(StaticAddressError, match="CONFLICTING_ADDRESS"):
+        StaticAddressSets(scoped).resolve(exclusion)
+
+
 def test_nested_groups_and_exact_boundary_ranges():
     scoped, exclusion = fixture()
     result = StaticAddressSets(scoped).resolve(exclusion)

@@ -61,7 +61,7 @@ def _extract_service(obj: Any) -> tuple[str | None, str | None, str | None]:
             return None, None, "SERVICE_SOURCE_PORT_UNSUPPORTED"
     if getattr(obj, "match", None) or getattr(obj, "session_timeout", None) is not None or getattr(obj, "members", None):
         return None, None, "SERVICE_MATCH_OR_TIMEOUT_UNSUPPORTED"
-    if otype in {"service-icmp", "service-icmp6", "service-rpc", "service-dce-rpc", "service-other", "service-gtp", "service-sctp"}:
+    if otype not in {"", "service-tcp", "service-udp"}:
         return None, None, "SERVICE_PROTOCOL_UNSUPPORTED"
     raw = getattr(obj, "raw_extra", {}) or {}
     if any(raw.get(key) not in (None, False, "", "none") for key in ("protocol-signature", "protocol-type", "match", "match-for-any", "use-default-session-timeout", "aggressive-aging-enable")):
@@ -78,22 +78,31 @@ def _extract_service(obj: Any) -> tuple[str | None, str | None, str | None]:
             proto = p
     if proto is None:
         return None, None, "SERVICE_PROTOCOL_UNSUPPORTED"
+    declared = getattr(obj, "protocol", None)
+    declared_ip = getattr(obj, "ip_protocol", None)
+    expected_ip = "6" if proto == "tcp" else "17"
+    if (declared is not None and str(declared).strip().lower() not in {proto, expected_ip}
+            or declared_ip is not None and str(declared_ip) != expected_ip
+            or getattr(obj, "icmp_type", None) is not None or getattr(obj, "icmp_code", None) is not None):
+        return None, None, "SERVICE_PROTOCOL_CONFLICT"
     port_val = _normalize_port(getattr(obj, "port", None))
     if not port_val:
         return None, None, "SERVICE_PORT_UNSUPPORTED"
     if len(port_val.split(",")) > 16:
         return None, None, "SERVICE_PORT_RANGE_LIMIT"
-    if getattr(obj, "icmp_type", None) is not None or getattr(obj, "icmp_code", None) is not None or getattr(obj, "ip_protocol", None) is not None:
-        return None, None, "SERVICE_PROTOCOL_CONFLICT"
     return proto, port_val, None
 
 
 def _icmp_settings(obj):
     # Exact IPv4 ICMP type AND code only. No inferred wildcard/default.
-    if (getattr(obj, "object_type", None) or "").lower() != "service-icmp":
+    kind = (getattr(obj, "object_type", None) or "").lower()
+    if kind != "service-icmp" and (kind or getattr(obj, "command", None) != "show-services-icmp"):
         return None
     if any(getattr(obj, field, None) is not None for field in
-           ("port", "source_port", "match", "session_timeout", "members", "ip_protocol", "protocol")):
+           ("port", "source_port", "match", "session_timeout", "members")):
+        return ()
+    if (getattr(obj, "protocol", None) is not None and str(obj.protocol).lower() not in {"icmp", "1"}
+            or getattr(obj, "ip_protocol", None) is not None and str(obj.ip_protocol) != "1"):
         return ()
     if (getattr(obj, "raw_extra", {}) or {}).keys() - {"domain_metadata", "meta-info", "icon", "read-only"}:
         return ()

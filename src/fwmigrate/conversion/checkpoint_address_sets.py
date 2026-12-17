@@ -64,6 +64,11 @@ class StaticAddressSets:
                 if row.name:
                     self.by_name.setdefault(row.name.casefold(), []).append(row)
 
+    def _spend(self, amount):
+        self.work -= amount
+        if self.work < 0:
+            raise StaticAddressError("EXCLUSION_WORK_LIMIT")
+
     def _reference(self, ref):
         if isinstance(ref, str):
             uid, name = None, ref
@@ -90,14 +95,19 @@ class StaticAddressSets:
             raise StaticAddressError("EXCLUSION_GROUP_CYCLE_OR_DEPTH")
         if identity in self.cache:
             return self.cache[identity]
-        self.work -= 1
-        if self.work < 0:
-            raise StaticAddressError("EXCLUSION_WORK_LIMIT")
+        self._spend(1)
         family = self.kinds.get(identity)
         if (getattr(row, "raw_extra", {}) or {}).keys() - {"domain_metadata", "meta-info", "icon", "read-only"}:
             raise StaticAddressError("EXCLUSION_UNVERIFIED_SOURCE_FIELDS")
         if any(getattr(row, field, None) is not None for field in ("ipv6_address", "subnet6", "mask_length6")):
             raise StaticAddressError("EXCLUSION_IPV6_UNSUPPORTED")
+        address_fields = {"ipv4_address", "ip_address", "subnet4", "network", "mask_length4",
+                          "ipv4_address_first", "ipv4_address_last", "fqdn"}
+        allowed_fields = {"hosts": {"ipv4_address", "ip_address"},
+                          "networks": {"subnet4", "network", "mask_length4"},
+                          "address_ranges": {"ipv4_address_first", "ipv4_address_last"}}.get(family, set())
+        if any(getattr(row, field, None) is not None for field in address_fields - allowed_fields):
+            raise StaticAddressError("EXCLUSION_CONFLICTING_ADDRESS")
         next_active = active | {identity}
         try:
             if family == "hosts":
@@ -124,13 +134,14 @@ class StaticAddressSets:
                     raise StaticAddressError("EXCLUSION_GROUP_EMPTY_OR_LIMIT")
                 result = ()
                 for member in members:
-                    self.work -= 1
-                    if self.work < 0:
-                        raise StaticAddressError("EXCLUSION_WORK_LIMIT")
-                    result = merge_intervals((*result, *self.resolve(self._reference(member), next_active)))
+                    self._spend(1)
+                    part = self.resolve(self._reference(member), next_active)
+                    self._spend(len(result) + len(part))
+                    result = merge_intervals((*result, *part))
             elif family == "groups_with_exclusion":
                 included = self.resolve(self._reference(row.include), next_active)
                 excluded = self.resolve(self._reference(row.except_), next_active)
+                self._spend(len(included) * len(excluded))
                 result = subtract_intervals(included, excluded)
             else:
                 raise StaticAddressError("EXCLUSION_NON_STATIC_ADDRESS")
