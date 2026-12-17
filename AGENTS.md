@@ -50,7 +50,7 @@
 - Never expose or persist passwords, hashes, tokens, private keys, PSKs or equivalent secrets. Safe presence metadata (e.g. Password Configured = Yes) is allowed.
 - Preserve sanitization, session authorization and provenance isolation, access controls, artifact integrity and fail-closed behavior.
 - Live collection is restricted to authorized local/desktop access. Do not bypass public-mode restrictions, trust checks or release signing.
-- Local Mode Web.bat binds loopback; LAN Hosting Web.bat is unauthenticated, private-IPv4, OS-assigned-port lab hosting for isolated synthetic data only. Never use it for customer data or internet exposure. Preserve public-mode restrictions, explicit host allowlisting and disabled proxy trust; do not weaken normal public authentication. See the [deployment guide](docs/deployment/README.md).
+- Local Mode Web.bat binds loopback; LAN Hosting CTC Test.bat enables session-only, capability-protected CTC AI automatically; the workspace is unauthenticated, private-IPv4, OS-assigned-port lab hosting for isolated synthetic data only. Never use it for customer data or internet exposure. Preserve public-mode restrictions, explicit host allowlisting and disabled proxy trust; do not weaken normal public authentication. See the [deployment guide](docs/deployment/README.md).
 - Keep customer configurations, credentials and signing material out of repository files, logs and generated audit evidence.
 
 ## Refactoring Rules

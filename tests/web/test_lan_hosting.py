@@ -350,3 +350,15 @@ def test_lan_ctc_launcher_context_keeps_public_restrictions(monkeypatch):
     assert captured["LAN_CTC_TEST_MODE"] is True
     assert captured["LAN_CTC_TEST_TOKEN"] == token
     assert "#fw-lan-ctc=" + token in result.output
+
+
+def test_lan_ctc_bat_enables_test_mode_without_arguments():
+    from pathlib import Path
+
+    root = Path(__file__).resolve().parents[2]
+    launcher = root / "LAN Hosting CTC Test.bat"
+    assert launcher.is_file()
+    assert not (root / "LAN Hosting Web.bat").exists()
+    contents = launcher.read_text(encoding="utf-8")
+    assert r"scripts\web\launch_web.py lan --ctc-test" in contents
+    assert "--fast" in contents and "--rebuild" in contents

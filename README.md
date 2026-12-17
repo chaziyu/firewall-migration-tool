@@ -39,7 +39,7 @@ The launcher prepares the isolated Python environment, installs backend dependen
 
 ### LAN Hosting
 
-Run [LAN Hosting Web.bat](LAN%20Hosting%20Web.bat) for isolated synthetic lab testing. It binds a private IPv4 address on an OS-assigned port without authentication or transport encryption. Do not use it for real customer configurations, production or internet exposure. See the [deployment guide](docs/deployment/README.md).
+Double-click [LAN Hosting CTC Test.bat](LAN%20Hosting%20CTC%20Test.bat) for isolated synthetic lab testing with temporary CTC AI enabled automatically. It binds a private IPv4 address on an OS-assigned port without authentication or transport encryption. Do not use it for real customer configurations, production or internet exposure. See the [deployment guide](docs/deployment/README.md).
 
 ## Supported Vendors
 

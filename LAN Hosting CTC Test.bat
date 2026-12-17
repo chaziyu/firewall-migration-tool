@@ -1,27 +1,13 @@
 @echo off
 setlocal EnableExtensions DisableDelayedExpansion
 cd /d "%~dp0"
-title Firewall Tool - LAN Hosting Web
-set "BUILD_MODE="
-set "CTC_MODE="
-:parse_args
-if "%~1"=="" goto :parsed
-if /i "%~1"=="--ctc-test" (
-    if defined CTC_MODE goto :usage
-    set "CTC_MODE=--ctc-test"
-    shift
-    goto :parse_args
-)
-if /i "%~1"=="--fast" goto :build_arg
-if /i "%~1"=="--rebuild" goto :build_arg
-goto :usage
-:build_arg
-if defined BUILD_MODE goto :usage
+title Firewall Tool - LAN Hosting CTC Test
 set "BUILD_MODE=%~1"
-shift
-goto :parse_args
+if not "%~2"=="" goto :usage
+if not "%BUILD_MODE%"=="" if /i not "%BUILD_MODE%"=="--fast" if /i not "%BUILD_MODE%"=="--rebuild" goto :usage
+goto :parsed
 :usage
-echo Usage: "%~nx0" [--rebuild ^| --fast] [--ctc-test]
+echo Usage: "%~nx0" [--rebuild ^| --fast]
 goto :failed
 :parsed
 if /i "%BUILD_MODE%"=="--rebuild" goto :prepare
@@ -42,7 +28,7 @@ if errorlevel 1 goto :failed
 call scripts\web\prepare_frontend.cmd "%BUILD_MODE%"
 if errorlevel 1 goto :failed
 :launch
-".venv\Scripts\python.exe" scripts\web\launch_web.py lan %CTC_MODE%
+".venv\Scripts\python.exe" scripts\web\launch_web.py lan --ctc-test
 if errorlevel 1 goto :failed
 exit /b 0
 
