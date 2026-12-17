@@ -31,7 +31,7 @@ class DeterministicNamingRegistry:
         max_length: int = 79,
         fallback: str = "object",
     ) -> str:
-        namespace = {'address_group': 'address', 'vip': 'address', 'service_group': 'service'}.get(family, family)
+        namespace = {'address_group': 'address', 'vip': 'address', 'exclusion_member': 'address', 'service_group': 'service'}.get(family, family)
         bucket = self._used.setdefault(namespace, {})
         source_key = f'{family}:{source_key}'
         if source_key in bucket:

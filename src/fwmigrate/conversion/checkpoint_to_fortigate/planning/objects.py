@@ -11,6 +11,7 @@ from ..models import CPFGPlanItem
 from .naming import DeterministicNamingRegistry, item_key
 from .source_scope import ScopedCheckPointConfig
 from ...checkpoint_static_match import ambiguous_names, resolve_index
+from ...checkpoint_address_sets import StaticAddressSets, StaticAddressError
 
 
 def ref_uid_name(ref: Any) -> tuple[str | None, str | None]:
@@ -158,7 +159,6 @@ def plan_objects(
         ("wildcard", scoped.wildcard_addresses, "WILDCARD_ADDRESS_UNSUPPORTED"),
         ("dynamic", scoped.dynamic_addresses, "DYNAMIC_ADDRESS_UNSUPPORTED"),
         ("updatable", scoped.updatable_objects, "UPDATABLE_OBJECT_UNSUPPORTED"),
-        ("group_with_exclusion", scoped.groups_with_exclusion, "GROUP_WITH_EXCLUSION_UNSUPPORTED"),
     ):
         for obj in sorted(records, key=lambda o: getattr(o, "name", "") or ""):
             name = getattr(obj, "name", None) or "(unnamed)"
@@ -179,6 +179,47 @@ def plan_objects(
             )
             result.register(row, uid, name)
             order_counter += 1
+
+    # Materialize exact static exclusion sets before ordinary group recursion.
+    # Synthetic children have their own namespace and never enter source lookup.
+    static_sets = StaticAddressSets(scoped)
+    remaining_members = 2048
+    for obj in sorted(scoped.groups_with_exclusion, key=lambda o: (o.name or "", o.uid or "")):
+        name = obj.name or "(unnamed)"
+        uid = obj.uid
+        token = uid or name
+        key = item_key(scope_label, "address_group", uid or f"exclusion:{name}")
+        target_name = naming.allocate("address_group", uid or f"exclusion:{name}", name, fallback="addrgrp")
+        blockers, dependencies, names = [], [], []
+        try:
+            intervals = static_sets.resolve(obj)
+            if len(intervals) > remaining_members:
+                raise StaticAddressError("EXCLUSION_GENERATED_OBJECT_LIMIT")
+        except StaticAddressError as exc:
+            blockers.append(str(exc))
+            intervals = ()
+        remaining_members -= len(intervals)
+        for lo, hi in intervals:
+            first, last = str(IPv4Address(lo)), str(IPv4Address(hi))
+            member_key = item_key(scope_label, "exclusion_member", f"{token}:{lo}-{hi}")
+            member_name = naming.allocate("exclusion_member", member_key, f"cp-ex-{member_key.split(':')[-1]}", fallback="cp-ex")
+            settings = (("type", ("ipmask",)), ("subnet", (first, "255.255.255.255"))) if lo == hi else (
+                ("type", ("iprange",)), ("start-ip", (first,)), ("end-ip", (last,)))
+            member = CPFGPlanItem(key=member_key, family="address", section="firewall address", source_scope=scope_label,
+                source_name=name, target_name=member_name, target_vdom=target_vdom, settings=settings,
+                source_order=order_counter, source_path=f"group-with-exclusion/{name}/{first}-{last}",
+                source_kind="CPGroupWithExclusionMember")
+            result.items.append(member)
+            dependencies.append(member_key)
+            names.append(member_name)
+            order_counter += 1
+        group = CPFGPlanItem(key=key, family="address_group", section="firewall addrgrp", source_scope=scope_label,
+            source_name=name, target_name=target_name, target_vdom=target_vdom,
+            settings=(("member", tuple(names)),) if names else (),
+            dependencies=tuple(dependencies), blockers=tuple(blockers),
+            source_order=order_counter, source_path=f"group-with-exclusion/{name}", source_kind="CPGroupWithExclusion")
+        result.register(group, uid, name)
+        order_counter += 1
 
     by_uid_raw = {getattr(g, "uid", None): g for g in scoped.groups if getattr(g, "uid", None)}
     by_name_raw = {(getattr(g, "name", "") or "").casefold(): g for g in scoped.groups if getattr(g, "name", None) and g.name.casefold() not in result.ambiguous_names}

@@ -54,13 +54,19 @@ def classify_target_reuse(plan, evidence):
                 or row.family == 'service' and name_key in svcgrp_by_name or row.family == 'service_group' and name_key in svc_by_name):
             blockers.append('TARGET_OBJECT_NAMESPACE_CONFLICT')
         elif row.family == "address" and name_key in addr_by_name:
-            if _match_address(addr_by_name[name_key], settings):
+            existing = addr_by_name[name_key]
+            if row.source_kind == "CPGroupWithExclusionMember" and (getattr(existing, "raw_extra", None)
+                    or sum(bool(getattr(existing, field, None)) for field in ("ip_netmask", "ip_range", "fqdn", "ip_wildcard")) != 1):
+                blockers.append("TARGET_OBJECT_CONFLICT")
+            elif _match_address(existing, settings):
                 disposition = "REUSE"
             else:
                 blockers.append("TARGET_OBJECT_CONFLICT")
         elif row.family == "address_group" and name_key in grp_by_name:
             existing_members = set(getattr(grp_by_name[name_key], "static_members", ()) or ())
-            if existing_members == set(settings.get("static", ())):
+            if (existing_members == set(settings.get("static", ())) and
+                    not getattr(grp_by_name[name_key], "dynamic_filter", None) and
+                    not (row.source_kind == "CPGroupWithExclusion" and getattr(grp_by_name[name_key], "raw_extra", None))):
                 disposition = "REUSE"
             else:
                 blockers.append("TARGET_OBJECT_CONFLICT")

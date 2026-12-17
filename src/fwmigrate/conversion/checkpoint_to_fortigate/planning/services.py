@@ -56,7 +56,9 @@ def _normalize_port(raw_port: Any) -> str | None:
 def _extract_service(obj: Any) -> tuple[str | None, str | None, str | None]:
     otype = (getattr(obj, "object_type", None) or getattr(obj, "type", None) or "").strip().lower()
     if getattr(obj, "source_port", None) is not None:
-        return None, None, "SERVICE_SOURCE_PORT_UNSUPPORTED"
+        source = normalize_ports(obj.source_port)
+        if not source or "," in source:
+            return None, None, "SERVICE_SOURCE_PORT_UNSUPPORTED"
     if getattr(obj, "match", None) or getattr(obj, "session_timeout", None) is not None or getattr(obj, "members", None):
         return None, None, "SERVICE_MATCH_OR_TIMEOUT_UNSUPPORTED"
     if otype in {"service-icmp", "service-icmp6", "service-rpc", "service-dce-rpc", "service-other", "service-gtp", "service-sctp"}:
@@ -79,7 +81,31 @@ def _extract_service(obj: Any) -> tuple[str | None, str | None, str | None]:
     port_val = _normalize_port(getattr(obj, "port", None))
     if not port_val:
         return None, None, "SERVICE_PORT_UNSUPPORTED"
+    if len(port_val.split(",")) > 16:
+        return None, None, "SERVICE_PORT_RANGE_LIMIT"
+    if getattr(obj, "icmp_type", None) is not None or getattr(obj, "icmp_code", None) is not None or getattr(obj, "ip_protocol", None) is not None:
+        return None, None, "SERVICE_PROTOCOL_CONFLICT"
     return proto, port_val, None
+
+
+def _icmp_settings(obj):
+    # Exact IPv4 ICMP type AND code only. No inferred wildcard/default.
+    if (getattr(obj, "object_type", None) or "").lower() != "service-icmp":
+        return None
+    if any(getattr(obj, field, None) is not None for field in
+           ("port", "source_port", "match", "session_timeout", "members", "ip_protocol", "protocol")):
+        return ()
+    if (getattr(obj, "raw_extra", {}) or {}).keys() - {"domain_metadata", "meta-info", "icon", "read-only"}:
+        return ()
+    values = []
+    for raw in (obj.icmp_type, obj.icmp_code):
+        if isinstance(raw, bool) or raw is None or not str(raw).isdigit() or len(str(raw)) > 3:
+            return ()
+        value = int(raw)
+        if not 0 <= value <= 255:
+            return ()
+        values.append(str(value))
+    return (("protocol", ("ICMP",)), ("icmptype", (values[0],)), ("icmpcode", (values[1],)))
 
 
 def plan_services(
@@ -99,10 +125,19 @@ def plan_services(
         proto, port_val, err = _extract_service(obj)
         blockers = [err] if err else []
         settings: list[tuple[str, tuple[str, ...]]] = []
-        if proto and port_val:
+        icmp = _icmp_settings(obj)
+        if icmp is not None:
+            settings.extend(icmp)
+            blockers = [] if icmp else ["ICMP_EXACT_TYPE_CODE_REQUIRED"]
+        elif proto and port_val:
             port_field = "tcp-portrange" if proto == "tcp" else "udp-portrange"
             settings.append(("protocol", ("TCP/UDP/SCTP",)))
-            settings.append((port_field, tuple(port_val.split(","))))
+            source_ports = normalize_ports(getattr(obj, "source_port", None))
+            destinations = tuple(port_val.split(","))
+            if source_ports:
+                source_range = source_ports if "-" in source_ports else f"{source_ports}-{source_ports}"
+                destinations = tuple(f"{destination}:{source_range}" for destination in destinations)
+            settings.append((port_field, destinations))
             if getattr(obj, "comments", None):
                 settings.append(("comment", (str(obj.comments)[:255],)))
         row = CPFGPlanItem(

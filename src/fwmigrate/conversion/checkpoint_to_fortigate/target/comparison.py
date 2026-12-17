@@ -41,12 +41,23 @@ def classify_target_reuse(plan, evidence, options):
         ]
         matches = [r for r in relevant if r.object_name == row.target_name]
 
+        namespace = {"firewall address": {"firewall addrgrp", "firewall vip"}, "firewall addrgrp": {"firewall address", "firewall vip"},
+                     "firewall service custom": {"firewall service group"}, "firewall service group": {"firewall service custom"}}.get(row.section, set())
+        if any(r.source_path in namespace and r.object_name and r.object_name.casefold() == row.target_name.casefold()
+               and (r.vdom == row.target_vdom or r.cli_scope == "global") for r in records):
+            blockers.append("TARGET_OBJECT_NAMESPACE_CONFLICT")
         if len(matches) > 1 or any((r.cli_scope, r.vdom, r.source_path, r.object_name) in evidence["duplicates"] for r in matches):
             blockers.append("TARGET_OBJECT_AMBIGUOUS")
         elif matches:
             rec = matches[0]
             settings_dict = dict(row.settings)
             equal = all(k in rec.values and _tokens(k, rec.values[k]) == v for k, v in settings_dict.items())
+            if row.source_kind in {"CPGroupWithExclusion", "CPGroupWithExclusionMember"}:
+                # Reject extra restrictions or exclusion semantics rather than
+                # reusing a target object based only on matching member/IP text.
+                extras = set(rec.values) - set(settings_dict) - {"comment", "uuid", "color"}
+                if extras:
+                    equal = False
             if equal:
                 disposition = "REUSE"
             else:
