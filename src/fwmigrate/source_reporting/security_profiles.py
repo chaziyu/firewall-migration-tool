@@ -1,6 +1,6 @@
 """Read-only projections over vendor-resolved security profile assignments."""
 
-from collections import defaultdict
+from collections import Counter, defaultdict
 
 from .address_presentation import address_object_id
 from .object_relationships import fortigate_owner_id, pan_scope_key, source_identity_key
@@ -90,10 +90,10 @@ def _fg_edges(index, owners):
 
 def _pan_edges(config, resolutions):
     targets = defaultdict(list)
-    owners = {}
+    owners = defaultdict(list)
     for family, section in PAN_OWNERS.items():
         for item in getattr(config, "security_rules" if section == "policies" else section):
-            owners[family, source_identity_key(item)] = item
+            owners[family, source_identity_key(item)].append(item)
     for section in PAN_FAMILIES.values():
         for item in getattr(config, section):
             targets[section, item.source_path, pan_scope_key(item.scope), item.name].append(item)
@@ -101,9 +101,10 @@ def _pan_edges(config, resolutions):
         section = PAN_FAMILIES.get(ref.expected_family)
         if not section:
             continue
-        owner = owners.get((ref.owner_family, tuple(ref.owner_identity)))
-        if owner is None:
+        owner_matches = owners.get((ref.owner_family, tuple(ref.owner_identity)), ())
+        if len(owner_matches) != 1:
             continue
+        owner = owner_matches[0]
         matches = targets.get((section, ref.target_source_path, pan_scope_key(ref.resolved_target_scope), ref.reference_name), ())
         status = ref.status.title()
         if status == "Resolved" and len(matches) != 1:
@@ -165,6 +166,7 @@ def profile_projection(vendor, config, derived, *, complete=True):
                 "object_id": patch["object_id"], "status": "Resolved",
             }
 
+    identity_counts = Counter(patch['object_id'] for _, _, patch, _ in nodes.values())
     incoming = defaultdict(dict)
     for owner in owners:
         section, _, patch, scope = nodes[id(owner)]
@@ -178,7 +180,8 @@ def profile_projection(vendor, config, derived, *, complete=True):
         disabled = getattr(owner, "disabled", None)
         status = owner.status if fg else {"yes": "Disabled", "no": "Enabled"}.get(disabled)
         label = " · ".join(str(x) for x in (getattr(owner, "policy_id", None), owner.name) if x is not None)
-        policy = {"name": label, "scope": scope, "section": section, "object_id": patch["object_id"],
+        policy = {"name": label, "scope": scope, "section": section,
+                  "object_id": patch["object_id"] if identity_counts[patch["object_id"]] == 1 else None,
                   "status": {"enable": "Enabled", "disable": "Disabled"}.get(status, status or "Unverified")}
         for target in links[id(owner)]:
             for key, assignment in [(target, "Direct"), *((member, "Profile Group") for member in links.get(target, ()))]:
