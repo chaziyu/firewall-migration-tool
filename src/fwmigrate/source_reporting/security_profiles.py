@@ -143,12 +143,18 @@ def profile_projection(vendor, config, derived, *, complete=True):
     edges = _fg_edges(derived.references, owners) if fg else _pan_edges(config, derived.reference_resolutions)
     incomplete = set()
     links = defaultdict(list)
+    identity_counts = Counter(patch["object_id"] for _, _, patch, _ in nodes.values())
     for owner, section, name, status, target in edges:
         patch = nodes[id(owner)][2]
         edge = {"section": section, "name": name, "status": status}
-        if id(target) in nodes:
-            edge["object_id"] = nodes[id(target)][2]["object_id"]
-            links[id(owner)].append(id(target))
+        if status == "Resolved" and id(target) in nodes:
+            target_id = nodes[id(target)][2]["object_id"]
+            if identity_counts[target_id] == 1:
+                edge["object_id"] = target_id
+                links[id(owner)].append(id(target))
+            else:
+                edge["status"] = "Ambiguous"
+                incomplete.add(section)
         else:
             incomplete.add(section)
         patch.setdefault("profile_dependencies", []).append(edge)
@@ -163,10 +169,10 @@ def profile_projection(vendor, config, derived, *, complete=True):
         for member in links.get(id(owner), ()):
             group_incoming[member][id(owner)] = {
                 "name": item.name, "scope": scope, "section": section,
-                "object_id": patch["object_id"], "status": "Resolved",
+                "object_id": patch["object_id"] if identity_counts[patch["object_id"]] == 1 else None,
+                "status": "Resolved" if identity_counts[patch["object_id"]] == 1 else "Ambiguous",
             }
 
-    identity_counts = Counter(patch['object_id'] for _, _, patch, _ in nodes.values())
     incoming = defaultdict(dict)
     for owner in owners:
         section, _, patch, scope = nodes[id(owner)]

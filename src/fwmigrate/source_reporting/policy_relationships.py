@@ -1,6 +1,6 @@
 """Read-only, selected-record projection of scoped vendor references."""
 
-from collections import defaultdict
+from collections import Counter, defaultdict
 
 from .address_presentation import address_object_id
 from .object_relationships import fortigate_identity, fortigate_owner_id, pan_scope_key, source_identity_key
@@ -77,7 +77,7 @@ def _fg_fields(section, owner):
 def _fg_resolve(index, owner, name, kinds):
     if owner.vdom is None:
         return "unverified", None, "VDOM not reported"
-    scope = owner.vdom or "root"
+    scope = owner.vdom
     matches = [kind for kind in kinds if index.get(kind, vdom=scope, name=name) is not None]
     if len(matches) > 1 or any((kind, scope, name) in index.duplicate_keys for kind in matches):
         return "ambiguous", None, "Multiple definitions in this VDOM"
@@ -210,7 +210,7 @@ def palo_alto_relationships(config, resolutions, section, object_id):
         scope = pan_scope_key(ref.resolved_target_scope)
         matches = targets.get((ref.target_source_path, scope, ref.reference_name), ())
         status, reason = ref.status.lower(), ref.resolution_reason
-        if status == "resolved" and reason in ("PAN-OS special value", "PAN-OS address literal"):
+        if status in ("resolved", "source_only") and reason in ("PAN-OS special value", "PAN-OS address literal"):
             status = "predefined" if reason == "PAN-OS special value" else "literal"
         if len(matches) > 1 and status == "resolved":
             status, reason = "ambiguous", "Multiple report inventory identities"
@@ -221,7 +221,6 @@ def palo_alto_relationships(config, resolutions, section, object_id):
 
 def fortigate_sdwan_consumers(config, index, object_id):
     """Explicit zone consumers only, never effective route or policy matches."""
-    from collections import Counter
     from fwmigrate.vendors.fortigate.relationships.references import ReferenceKind as K
 
     owners = [item for i, item in enumerate(config.sdwans)
@@ -232,7 +231,7 @@ def fortigate_sdwan_consumers(config, index, object_id):
     if owner.vdom is None:
         return []
     zone_counts = Counter(zone.name for zone in owner.zones)
-    zones = {name for name, count in zone_counts.items() if count == 1}
+    zones = {zone.name: zone for zone in owner.zones if zone_counts[zone.name] == 1}
     policy_counts = Counter(_fg_id("policies", item, i) for i, item in enumerate(config.policies))
     kinds = (K.INTERFACE, K.ZONE, K.SDWAN_ZONE, K.IPSEC_PHASE1)
     edges = []
@@ -248,16 +247,13 @@ def fortigate_sdwan_consumers(config, index, object_id):
                 for name in _names(getattr(item, field, None)):
                     if name not in zones:
                         continue
-                    scope = owner.vdom or "root"
                     if field == "sdwan_zone":
                         expected = (K.SDWAN_ZONE,)
                     else:
                         expected = kinds
                     status, target, reason = _fg_resolve(index, item, name, expected)
                     # Do not label an interface/zone with the same name as SD-WAN.
-                    if status == "resolved" and target is not index.get(K.SDWAN_ZONE, vdom=scope, name=name):
-                        continue
-                    if status == "resolved" and target is None:
+                    if status == "resolved" and target is not zones[name]:
                         continue
                     if section == "policies":
                         unique = policy_counts[identity] == 1

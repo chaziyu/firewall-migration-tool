@@ -72,7 +72,7 @@ def fortigate_system_relationships(config, index, section, object_id):
         return edges
 
     owner = _one(config.interfaces, lambda item, i: fortigate_owner_id("interfaces", item, i), object_id)
-    if owner.vdom is None:
+    if not owner.vdom:
         return edges
     for i, rule in enumerate(config.local_in_policies):
         if rule.vdom != owner.vdom:

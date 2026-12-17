@@ -1,5 +1,6 @@
 """Selected static-route configuration evidence, not route installation or simulation."""
 
+from collections import defaultdict
 from ipaddress import ip_address, ip_network
 
 from .address_presentation import address_object_id
@@ -144,6 +145,12 @@ def palo_alto_route_relationships(config, resolutions, topology_edges, object_id
                            reason="Duplicate source identity prevents safe association with reference resolutions", scope=scope))
         return edges
     interfaces = (*config.interfaces, *config.interface_units)
+    address_targets = defaultdict(list)
+    for name, items in (("addresses", config.addresses), ("address_groups", config.address_groups)):
+        for item in items:
+            address_targets[item.source_path, pan_scope_key(item.scope), item.name].append(
+                dict(id=address_object_id(("palo_alto", *source_identity_key(item))), section=name)
+            )
     for ref in resolutions:
         if ref.owner_family not in ("route", "static-route") or tuple(ref.owner_identity) != identity:
             continue
@@ -172,6 +179,12 @@ def palo_alto_route_relationships(config, resolutions, topology_edges, object_id
                                            reason="Reported IPsec tunnel binding", scope=edge.source_scope))
             elif len(matches) > 1:
                 status = "ambiguous"
+        elif status == "resolved" and ref.owner_field in ("destination", "nexthop_ip_address"):
+            matches = address_targets.get((ref.target_source_path, target_scope, ref.reference_name), ())
+            if len(matches) == 1:
+                navigation = matches[0]
+            elif len(matches) > 1:
+                status = "ambiguous"
         elif status == "resolved" and ref.owner_field == "nexthop":
             next_section = "virtual_routers" if route.nexthop_type == "next-vr" else "logical_routers"
             candidates = config.virtual_routers if next_section == "virtual_routers" else config.logical_routers
@@ -182,6 +195,8 @@ def palo_alto_route_relationships(config, resolutions, topology_edges, object_id
                 navigation = dict(id=pan_router_id(item, next_section, i), section=next_section)
             elif len(matches) > 1:
                 status = "ambiguous"
+        if status == "source_only" and ref.resolution_reason == "PAN-OS address literal":
+            status = "literal"
         category = {"interface": "Egress references", "nexthop": "Next router", "destination": "Destination objects",
                     "nexthop_ip_address": "Gateway objects", "bfd_profile": "Monitoring references"}.get(ref.owner_field, "Other references")
         edges.append(_edge(object_id, category, ref.owner_field, ref.reference_name, status, navigation,
