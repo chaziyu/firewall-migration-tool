@@ -17,6 +17,7 @@ from .address_semantics import classify_address
 from fwmigrate.source_reporting.address_presentation import address_object_id, project_address
 from fwmigrate.source_reporting.object_relationships import palo_alto_address_references, palo_alto_group_references
 from .relationships.topology import pan_topology_object_id
+from fwmigrate.source_reporting.route_relationships import pan_route_id, pan_router_id, pan_interface_id
 
 
 _PREVIEW_RECORD_LIMIT = 200
@@ -334,6 +335,8 @@ def build_panos_preview(
                "topology_relation_type": item.parent_relation,
                "topology_issues": item.issues, "review": item.issues,
                "topology_relationships": relationships_by_id.get(item.topology_id, [])}
+        if source is not None:
+            row["object_id"] = pan_interface_id(source)
         interface_rows.append(row)
         interface_depths[item.topology_id] = item.topology_depth
     topology_by_key = {
@@ -406,16 +409,16 @@ def build_panos_preview(
         if parent_id in topology_rows_by_id:
             topology_rows_by_id[parent_id]["topology_child_count"] += 1
     routes = []
-    for router in config.virtual_routers:
-        for item in router.static_routes or ():
-            routes.append({**source_row(item), "route_id": item.name, "destination": item.destination, "gateway": item.nexthop_ip_address or item.nexthop,
+    for ri, router in enumerate(config.virtual_routers):
+        for si, item in enumerate(router.static_routes or ()):
+            routes.append({**source_row(item), "object_id": pan_route_id(router, item, ri, si), "route_id": item.name, "destination": item.destination, "gateway": item.nexthop_ip_address or item.nexthop,
                            "device": item.interface, "distance": item.admin_distance, "status": "EXTRACTED",
                            **scope_fields(router), "router_type": "virtual-router",
                            "router": router.name, "vrf": None})
-    for router in config.logical_routers:
-        for vrf in router.vrfs or ():
-            for item in vrf.static_routes or ():
-                routes.append({**source_row(item), "route_id": item.name, "destination": item.destination, "gateway": item.nexthop_ip_address or item.nexthop,
+    for ri, router in enumerate(config.logical_routers):
+        for vi, vrf in enumerate(router.vrfs or ()):
+            for si, item in enumerate(vrf.static_routes or ()):
+                routes.append({**source_row(item), "object_id": pan_route_id(router, item, ri, si, vi), "route_id": item.name, "destination": item.destination, "gateway": item.nexthop_ip_address or item.nexthop,
                                "device": item.interface, "distance": item.admin_distance, "status": "EXTRACTED",
                                **scope_fields(router), "router_type": "logical-router",
                                "router": router.name, "vrf": vrf.name})
@@ -437,8 +440,10 @@ def build_panos_preview(
     def source_rows_with_relationships(section_name: str) -> list[dict[str, Any]]:
         family = relationship_section_families.get(section_name)
         result = []
-        for item in getattr(config, section_name):
+        for i, item in enumerate(getattr(config, section_name)):
             row = source_row(item)
+            if section_name in ("virtual_routers", "logical_routers"):
+                row["object_id"] = pan_router_id(item, section_name, i)
             if section_name in ("zones", "schedules", "application_groups"):
                 row["object_id"] = address_object_id(("palo_alto", *row["source_identity"]))
             if family:
