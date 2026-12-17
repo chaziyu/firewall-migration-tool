@@ -30,8 +30,6 @@ type Settings = {
   message?: string
 }
 
-type ChatSize = 'compact' | 'expanded' | 'overlay'
-
 function chatFetch(path: string, init: RequestInit = {}) {
   const headers = new Headers(init.headers)
   try {
@@ -71,13 +69,12 @@ export function ConfigChatWidget({
     if (onOpenChange) onOpenChange(resolved)
     else setInternalOpen(resolved)
   }
-  const [size, setSize] = useState<ChatSize>('compact')
   const [messages, setMessages] = useState<ChatMessage[]>([])
   const [question, setQuestion] = useState('')
   const [sending, setSending] = useState(false)
   const [vendorMismatch, setVendorMismatch] = useState<string | null>(null)
   const [keyStatus, setKeyStatus] = useState<KeyStatus>({ configured: false, source: null, masked: null })
-  const [keyDrawerOpen, setKeyDrawerOpen] = useState(false)
+  const [settingsOpen, setSettingsOpen] = useState(false)
   const [keyInput, setKeyInput] = useState('')
   const [provider, setProvider] = useState<Provider>('gemini')
   const [ctcAvailable, setCtcAvailable] = useState(false)
@@ -108,12 +105,18 @@ export function ConfigChatWidget({
     }
   }
   const messagesEndRef = useRef<HTMLDivElement>(null)
-  const inputRef = useRef<HTMLInputElement>(null)
+  const inputRef = useRef<HTMLTextAreaElement>(null)
+  const dialogRef = useRef<HTMLDialogElement>(null)
+  const readyToChat = settingsReady && keyStatus.configured && (provider !== 'ctc' || ctcAvailable)
+  const busy = sending || settingsBusy
+  const showManualKey = provider === 'gemini' || (ctcAvailable && !ctcImportAllowed)
 
   useEffect(() => {
     if (!isOpen) return
     let active = true
     setSettingsReady(false)
+    setSettingsOpen(false)
+    setSettingsMessage('')
     chatFetch('/api/chat')
       .then(async (res) => {
         if (!res.ok) {
@@ -127,12 +130,10 @@ export function ConfigChatWidget({
         if (!active) return
         applySettings(data)
         setSettingsReady(true)
-        if (!data.key_status?.configured) setKeyDrawerOpen(true)
       })
       .catch((error: unknown) => {
         if (active) {
           setSettingsMessage(error instanceof Error ? error.message : 'Could not load AI settings. Retry.')
-          setKeyDrawerOpen(true)
         }
       })
     return () => { active = false }
@@ -143,8 +144,20 @@ export function ConfigChatWidget({
   }, [messages, sending, isOpen])
 
   useEffect(() => {
-    if (isOpen) inputRef.current?.focus()
+    if (!isOpen) return
+    const dialog = dialogRef.current
+    if (!dialog) return
+    const trigger = document.activeElement instanceof HTMLElement ? document.activeElement : null
+    if (!dialog.open) dialog.showModal()
+    return () => {
+      if (dialog.open) dialog.close()
+      if (trigger?.isConnected) trigger.focus()
+    }
   }, [isOpen])
+
+  useEffect(() => {
+    if (isOpen && readyToChat && !settingsOpen) inputRef.current?.focus()
+  }, [isOpen, readyToChat, settingsOpen])
 
   useEffect(() => {
     activeSource.current = { vendor, filename, sourceIdentity }
@@ -173,7 +186,7 @@ export function ConfigChatWidget({
       setMessages([])
       setVendorMismatch(null)
       setSettingsMessage(value === '' ? 'Saved credential removed.' : 'Settings saved.')
-      if (value) setKeyDrawerOpen(false)
+      setSettingsOpen(false)
     } catch {
       setSettingsMessage('Could not save AI settings.')
     } finally {
@@ -188,6 +201,9 @@ export function ConfigChatWidget({
     if (next === 'ctc' && !ctcAvailable && ctcImportAllowed) {
       // Show setup before a server-side provider can be selected.
       setProvider('ctc')
+      setSettingsOpen(false)
+      setMessages([])
+      setVendorMismatch(null)
       setKeyStatus({ configured: false, source: null, masked: null })
       return
     }
@@ -234,7 +250,8 @@ export function ConfigChatWidget({
       setKeyInput('')
       setMessages([])
       setVendorMismatch(null)
-      setSettingsMessage('Provider imported and protected on this device. Test connection before sending data.')
+      setSettingsOpen(false)
+      setSettingsMessage('Provider imported and saved on this device. Test connection before sending data.')
     } catch {
       // Never echo file contents or parsing exceptions: the document contains a token.
       setSettingsMessage('Provider import failed. Check the approved JSON file.')
@@ -260,6 +277,7 @@ export function ConfigChatWidget({
       setKeyInput('')
       setMessages([])
       setVendorMismatch(null)
+      setSettingsOpen(false)
       setSettingsMessage('Imported provider and credential removed.')
     } catch {
       setSettingsMessage('Could not remove provider.')
@@ -291,19 +309,29 @@ export function ConfigChatWidget({
   }
 
   async function clearConversation() {
+    if (!settingsReady || settingsInFlight.current || sending) return
+    settingsInFlight.current = true
+    setSettingsBusy(true)
     try {
-      await chatFetch('/api/chat', { method: 'DELETE' })
+      const res = await chatFetch('/api/chat', { method: 'DELETE' })
+      if (!res.ok) throw new Error()
+      setMessages([])
+      setQuestion('')
+      setVendorMismatch(null)
+      setSettingsMessage('')
     } catch {
-      // Clear local state regardless.
+      setSettingsMessage('Could not start a new chat. Retry.')
+    } finally {
+      settingsInFlight.current = false
+      setSettingsBusy(false)
     }
-    setMessages([])
   }
 
   async function sendQuestion(rawQuestion: string) {
     const trimmed = rawQuestion.trim()
     if (!trimmed || sending || settingsInFlight.current || !settingsReady) return
     if (!keyStatus.configured || (provider === 'ctc' && !ctcAvailable)) {
-      setKeyDrawerOpen(true)
+      setSettingsOpen(true)
       return
     }
     setQuestion('')
@@ -335,8 +363,8 @@ export function ConfigChatWidget({
       // Never silently switch to a different provider after an expired session.
       if (res.ok) applySettings(data)
       if (res.status === 409) {
-        setKeyDrawerOpen(true)
-        setSettingsMessage(data.error || 'AI session expired. Select your provider and save again.')
+        setSettingsMessage(data.error || 'AI session expired. Reload provider settings before retrying.')
+        setSettingsReady(false)
       }
       if (data.vendor_mismatch !== undefined) setVendorMismatch(data.vendor_mismatch ?? null)
 
@@ -344,7 +372,7 @@ export function ConfigChatWidget({
         setMessages((prev) => [...prev, { role: 'assistant', content: `⚠️ ${data.error || 'Chat request failed.'}`, error: true }])
       } else if (data.ok === false) {
         setMessages((prev) => [...prev, { role: 'assistant', content: data.reply || '⚠️ Chat request failed.', error: true }])
-        if (!keyStatus.configured) setKeyDrawerOpen(true)
+        if (!keyStatus.configured) setSettingsOpen(true)
       } else if (Array.isArray(data.history)) {
         setMessages(data.history)
       } else if (data.reply) {
@@ -362,258 +390,166 @@ export function ConfigChatWidget({
     }
   }
 
+  const importControl = (replace: boolean) => (
+    <label className="fw-chat-file-button">
+      {replace ? 'Replace provider JSON' : 'Import provider JSON'}
+      <input id="fw-chat-provider-file" type="file" accept=".json,application/json"
+        aria-label={replace ? 'Replace provider JSON' : 'Import provider JSON'}
+        disabled={busy || !settingsReady}
+        onChange={(e) => {
+          const file = e.currentTarget.files?.[0]
+          e.currentTarget.value = ''
+          if (file) void importProvider(file)
+        }} />
+    </label>
+  )
+
+  const manualKeyControl = (
+    <>
+      <label className="fw-chat-key-label" htmlFor="fw-chat-key-input">{provider === 'ctc' ? 'CTC API token' : 'Gemini API key'}</label>
+      <div className="fw-chat-key-form">
+        <input type="password" id="fw-chat-key-input" className="fw-chat-input"
+          placeholder={provider === 'ctc' ? 'Enter authorized API token' : 'Paste GEMINI_API_KEY (AIza...)'}
+          autoComplete="off" value={keyInput} disabled={busy}
+          onChange={(e) => setKeyInput(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter' && !e.nativeEvent.isComposing && e.nativeEvent.keyCode !== 229 && keyInput.trim()) {
+              e.preventDefault()
+              void saveApiKey(keyInput.trim())
+            }
+          }} />
+        <button type="button" className="fw-chat-btn-primary" disabled={busy || !keyInput.trim()}
+          onClick={() => void saveApiKey(keyInput.trim())}>Save</button>
+      </div>
+      {canRemember && <label className="fw-chat-key-hint">
+        <input type="checkbox" checked={remember} disabled={busy} onChange={(e) => setRemember(e.target.checked)} /> Remember on this device
+      </label>}
+      {keyStatus.configured && <button type="button" className="fw-chat-btn-secondary" disabled={busy}
+        onClick={() => void saveApiKey('')}>Clear credential</button>}
+    </>
+  )
+
   return (
     <>
-      {isOpen && size === 'overlay' && (
-        <div className="fw-chat-backdrop" onClick={() => setIsOpen(false)} aria-hidden="true" />
-      )}
       {!hideFloatingTrigger && (
-        <button
-          type="button"
-          id="fw-chat-fab"
-          className="fw-chat-fab"
-          aria-expanded={isOpen}
-          aria-label="Ask AI about this firewall config"
-          title="Ask AI about this firewall config"
-          onClick={() => setIsOpen((current) => !current)}
-        >
+        <button type="button" id="fw-chat-fab" className="fw-chat-fab" aria-expanded={isOpen}
+          aria-label="Ask AI about this firewall config" title="Ask AI about this firewall config"
+          onClick={() => setIsOpen((current) => !current)}>
           <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
             <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" />
           </svg>
         </button>
       )}
       {isOpen && (
-        <section
-          id="fw-chat-panel"
-          className={`fw-chat-panel size-${size}`}
-          aria-label="AI Config Assistant"
-        >
+        <dialog ref={dialogRef} id="fw-chat-panel" className="fw-chat-panel" aria-labelledby="fw-chat-title"
+          onCancel={(e) => { e.preventDefault(); setIsOpen(false) }}>
           <header className="fw-chat-header">
-            <div>
-              <div className="fw-chat-header-title">✨ Config Assistant</div>
-              <div className="fw-chat-header-sub">
-                {vendor || 'firewall'} · {filename || 'Loaded config'}
-              </div>
+            <div className="fw-chat-heading">
+              <h2 id="fw-chat-title" className="fw-chat-header-title">Config Assistant</h2>
+              <div className="fw-chat-header-sub" title={filename}>{vendor || 'firewall'} · {filename || 'Loaded config'}</div>
             </div>
             <div className="fw-chat-controls">
-              <button
-                type="button"
-                id="fw-chat-key-toggle"
-                className={`fw-chat-icon-btn${keyStatus.configured ? ' has-key' : ''}${keyDrawerOpen ? ' active' : ''}`}
-                title={keyStatus.configured ? `${providerLabel} credential configured` : 'Configure AI provider'}
-                onClick={() => setKeyDrawerOpen((open) => !open)}
-              >
-                🔑
-              </button>
-              {([['compact', '◳', 'Compact'], ['expanded', '◰', 'Expanded'], ['overlay', '⛶', 'Overlay']] as const).map(
-                ([sz, icon, label]) => (
-                  <button
-                    key={sz}
-                    type="button"
-                    className={`fw-chat-icon-btn${size === sz ? ' active' : ''}`}
-                    title={label}
-                    aria-label={label}
-                    onClick={() => setSize(sz)}
-                  >
-                    {icon}
-                  </button>
-                ),
-              )}
-              <button
-                type="button"
-                id="fw-chat-clear"
-                className="fw-chat-icon-btn"
-                title="Clear conversation"
-                aria-label="Clear conversation"
-                disabled={sending || settingsBusy}
-                onClick={() => void clearConversation()}
-              >
-                🗑
-              </button>
-              <button
-                type="button"
-                id="fw-chat-close"
-                className="fw-chat-icon-btn"
-                title="Close"
-                aria-label="Close chat assistant"
-                onClick={() => setIsOpen(false)}
-              >
-                ✕
-              </button>
+              <button type="button" id="fw-chat-clear" className="fw-chat-btn-secondary" disabled={busy || !readyToChat}
+                onClick={() => void clearConversation()}>New chat</button>
+              <button type="button" id="fw-chat-key-toggle" className="fw-chat-btn-secondary" disabled={busy || !readyToChat}
+                aria-expanded={settingsOpen && readyToChat} aria-controls="fw-chat-key-drawer"
+                onClick={() => { setSettingsMessage(''); setSettingsOpen((current) => !current) }}>Settings</button>
+              <button type="button" id="fw-chat-close" className="fw-chat-icon-btn" aria-label="Close chat assistant"
+                title="Close (Esc)" onClick={() => setIsOpen(false)}>✕</button>
             </div>
           </header>
-
-          {keyDrawerOpen && (
+          <div className="fw-chat-provider-bar">
+            <label htmlFor="fw-chat-provider">AI provider</label>
+            <select id="fw-chat-provider" className="fw-chat-input" value={provider}
+              disabled={busy || !settingsReady} onChange={(e) => selectProvider(e.target.value as Provider)}>
+              <option value="gemini">Google Gemini</option>
+              <option value="ctc" disabled={!ctcAvailable && !ctcImportAllowed}>CTC Internal AI{ctcAvailable ? '' : ctcImportAllowed ? ' (Setup required)' : ' (Unavailable)'}</option>
+            </select>
+            <span className={readyToChat ? 'fw-chat-status is-configured' : 'fw-chat-status'}>
+              {!settingsReady ? 'Settings unavailable' : readyToChat ? 'Configured' : 'Setup required'}
+            </span>
+          </div>
+          {settingsOpen && readyToChat && (
             <div id="fw-chat-key-drawer" className="fw-chat-key-drawer">
-              <label className="fw-chat-key-label" htmlFor="fw-chat-provider">AI provider</label>
-              <select
-                id="fw-chat-provider"
-                className="fw-chat-input"
-                value={provider}
-                disabled={sending || settingsBusy || !settingsReady}
-                onChange={(e) => selectProvider(e.target.value as Provider)}
-              >
-                <option value="gemini">Google Gemini</option>
-                <option value="ctc" disabled={!ctcAvailable && !ctcImportAllowed}>CTC Internal AI{ctcAvailable ? '' : ctcImportAllowed ? ' (Setup required)' : ' (Unavailable)'}</option>
-              </select>
-              {provider === 'ctc' && ctcImportAllowed && (
-                <>
-                  {!ctcAvailable && <div className="fw-chat-key-hint">Import the JSON provided by your department to configure CTC AI.</div>}
-                  <div className="fw-chat-key-row">
-                    <label className="fw-chat-key-label" htmlFor="fw-chat-provider-file">{ctcAvailable ? 'Replace provider JSON' : 'Import provider JSON'}</label>
-                    {ctcImported && <button type="button" className="fw-chat-btn-secondary" disabled={sending || settingsBusy || !settingsReady}
-                      onClick={() => void removeProvider()}>Remove provider</button>}
-                  </div>
-                  <input id="fw-chat-provider-file" type="file" accept=".json,application/json" className="fw-chat-input"
-                    disabled={sending || settingsBusy || !settingsReady}
-                    onChange={(e) => {
-                      const file = e.currentTarget.files?.[0]
-                      e.currentTarget.value = ''
-                      if (file) void importProvider(file)
-                    }} />
-                </>
-              )}
-              {provider === 'ctc' && ctcInsecureHttp && (
-                <div className="fw-chat-key-hint" role="alert">
-                  HTTP compatibility enabled. The token and prompts travel without encryption. Use only approved test data on the trusted network.
+              <div className="fw-chat-key-row"><strong>{providerLabel}</strong><span className="fw-chat-key-hint">{keyStatus.remembered ? 'Saved on this device' : 'Current session only'}</span></div>
+              {provider === 'ctc' && ctcImportAllowed ? (
+                <div className="fw-chat-settings-actions">
+                  {importControl(true)}
+                  <button type="button" className="fw-chat-btn-secondary" disabled={busy} onClick={() => void testConnection()}>Test connection</button>
+                  {ctcImported && <button type="button" className="fw-chat-btn-secondary fw-chat-danger" disabled={busy}
+                    onClick={() => void removeProvider()}>Remove provider</button>}
+                  {!ctcImported && <button type="button" className="fw-chat-btn-secondary" disabled={busy}
+                    onClick={() => void saveApiKey('')}>Clear credential</button>}
                 </div>
-              )}
-              <div className="fw-chat-key-row">
-                <span className="fw-chat-key-label">
-                  {provider === 'ctc' ? 'CTC API token' : 'Gemini API key'}
-                </span>
-                <span className={`fw-chat-key-badge${keyStatus.configured ? ' is-configured' : ''}`}>
-                  {keyStatus.configured ? `Active (${keyStatus.masked})` : 'Not configured'}
-                </span>
-              </div>
-              <div className="fw-chat-key-form">
-                <input
-                  type="password"
-                  id="fw-chat-key-input"
-                  className="fw-chat-input"
-                  placeholder={provider === 'ctc' ? 'Enter authorized API token' : 'Paste GEMINI_API_KEY (AIza...)'}
-                  aria-label={provider === 'ctc' ? 'CTC API token' : 'Gemini API key'}
-                  disabled={sending || settingsBusy || !settingsReady || (provider === 'ctc' && !ctcAvailable)}
-                  autoComplete="off"
-                  value={keyInput}
-                  onChange={(e) => setKeyInput(e.target.value)}
-                  onKeyDown={(e) => {
-                    if (e.key === 'Enter' && !e.nativeEvent.isComposing && e.nativeEvent.keyCode !== 229 && keyInput.trim()) {
-                      e.preventDefault()
-                      void saveApiKey(keyInput.trim())
-                    }
-                  }}
-                />
-                <button
-                  type="button"
-                  className="fw-chat-btn-primary"
-                  disabled={sending || settingsBusy || !settingsReady || !keyInput.trim() || (provider === 'ctc' && !ctcAvailable)}
-                  onClick={() => { if (keyInput.trim()) void saveApiKey(keyInput.trim()) }}
-                >
-                  Save
-                </button>
-                <button
-                  type="button"
-                  className="fw-chat-btn-secondary"
-                  title="Remove saved and session credential"
-                  disabled={sending || settingsBusy || !settingsReady || (provider === 'ctc' && !ctcAvailable)}
-                  onClick={() => void saveApiKey('')}
-                >
-                  Clear
-                </button>
-              </div>
-              {canRemember && (
-                <label className="fw-chat-key-hint">
-                  <input type="checkbox" checked={remember} disabled={sending || settingsBusy}
-                    onChange={(e) => setRemember(e.target.checked)} /> Remember on this device
-                </label>
-              )}
-              <div className="fw-chat-key-row">
-                <span className="fw-chat-key-hint">
-                  {canRemember && remember ? 'Windows DPAPI protection' : 'Current session only'}
-                </span>
-                <button type="button" className="fw-chat-btn-secondary"
-                  disabled={sending || settingsBusy || !settingsReady || (!keyInput.trim() && !keyStatus.configured) || (provider === 'ctc' && !ctcAvailable)}
-                  onClick={() => void testConnection()}>Test connection</button>
-              </div>
-              {!settingsReady && (
-                <button type="button" className="fw-chat-btn-secondary"
-                  onClick={() => { setSettingsMessage(''); setSettingsLoadAttempt((attempt) => attempt + 1) }}>
-                  Retry loading settings
-                </button>
-              )}
-              {settingsMessage && <div className="fw-chat-key-hint" role="status">{settingsMessage}</div>}
+              ) : <>
+                {manualKeyControl}
+                <button type="button" className="fw-chat-btn-secondary" disabled={busy} onClick={() => void testConnection()}>Test connection</button>
+              </>}
             </div>
           )}
-
-          {vendorMismatch && (
-            <div className="fw-chat-mismatch">{vendorMismatch}</div>
-          )}
-
-          <div className="fw-chat-privacy-notice" role="note">
+          {settingsMessage && <div className="fw-chat-settings-message" role="status">{settingsMessage}</div>}
+          {vendorMismatch && <div className="fw-chat-mismatch">{vendorMismatch}</div>}
+          <div className="fw-chat-privacy-notice" role={provider === 'ctc' && ctcInsecureHttp ? 'alert' : 'note'}>
             {provider === 'ctc' && ctcInsecureHttp
               ? 'CTC HTTP test mode: token and configuration summary are unencrypted in transit. Use only approved non-sensitive test data.'
-              : <>Queries send a structured configuration summary to {providerLabel}. Review data-sharing policy before sending.</>}
+              : <>Configuration summaries are sent to {providerLabel}. Review data-sharing policy before sending.</>}
           </div>
-
-          <div className="fw-chat-messages">
-            {messages.length === 0 && !sending ? (
+          <div className="fw-chat-messages" aria-label="Conversation">
+            {!settingsReady ? (
+              <div className="fw-chat-setup">
+                <h3>{settingsMessage ? 'Could not load AI settings' : 'Loading AI settings…'}</h3>
+                {settingsMessage && <button type="button" className="fw-chat-btn-secondary"
+                  onClick={() => { setSettingsMessage(''); setSettingsLoadAttempt((attempt) => attempt + 1) }}>Retry</button>}
+              </div>
+            ) : !readyToChat ? (
+              <div className="fw-chat-setup">
+                <h3>Configure {providerLabel}</h3>
+                {provider === 'ctc' && ctcImportAllowed ? <>
+                  <p>Import the JSON supplied by your department. The profile and token are protected on this device.</p>
+                  {importControl(false)}
+                  <span className="fw-chat-key-hint">JSON only · Maximum 16 KB · Windows DPAPI</span>
+                </> : showManualKey ? <>
+                  <p>Enter your authorized API credential to start chatting.</p>
+                  {manualKeyControl}
+                </> : <p>CTC setup is unavailable in this deployment. Select Google Gemini or launch the authorized Windows application.</p>}
+              </div>
+            ) : messages.length === 0 && !sending ? (
               <div className="fw-chat-empty">
-                <p>Ask anything about policies, routes, VPNs, interfaces, security profiles, or validation findings in this config.</p>
+                <h3>How can I help with this config?</h3>
+                <p>Analyze firewall policies, routing, VPNs and configuration issues.</p>
                 <div className="fw-chat-suggestions">
                   {SUGGESTED_QUESTIONS.map((suggestion) => (
-                    <button
-                      key={suggestion}
-                      type="button"
-                      className="fw-chat-suggestion-chip"
-                      disabled={sending || settingsBusy || !settingsReady}
-                  onClick={() => void sendQuestion(suggestion)}
-                    >
-                      {suggestion}
-                    </button>
+                    <button key={suggestion} type="button" className="fw-chat-suggestion-chip" disabled={busy}
+                      onClick={() => void sendQuestion(suggestion)}>{suggestion}</button>
                   ))}
                 </div>
               </div>
             ) : (
               messages.map((msg, idx) => (
-                <div
-                  key={idx}
-                  className={`fw-chat-msg fw-chat-msg-${msg.role === 'user' ? 'user' : 'assistant'}${msg.error ? ' fw-chat-msg-error' : ''}`}
-                >
+                <div key={idx} className={`fw-chat-msg fw-chat-msg-${msg.role}${msg.error ? ' fw-chat-msg-error' : ''}`}>
                   {msg.role === 'user' ? msg.content : renderMarkdownBlocks(msg.content)}
                 </div>
               ))
             )}
-            {sending && (
-              <div className="fw-chat-msg fw-chat-msg-assistant">
-                Thinking…
-              </div>
-            )}
+            {sending && <div className="fw-chat-msg fw-chat-msg-assistant" role="status">Thinking…</div>}
             <div ref={messagesEndRef} />
           </div>
-
-          <form
-            className="fw-chat-input-bar"
-            onSubmit={(e) => {
-              e.preventDefault()
-              void sendQuestion(question)
-            }}
-          >
-            <input
-              ref={inputRef}
-              type="text"
-              className="fw-chat-input"
-              placeholder="Ask about this config..."
-              autoComplete="off"
-              disabled={sending || settingsBusy || !settingsReady}
-              value={question}
+          {readyToChat && <form className="fw-chat-input-bar" onSubmit={(e) => { e.preventDefault(); void sendQuestion(question) }}>
+            <textarea ref={inputRef} className="fw-chat-input" placeholder="Ask about this configuration..." aria-label="Question"
+              rows={2} autoComplete="off" disabled={busy} value={question}
               onChange={(e) => setQuestion(e.target.value)}
-            />
-            <button type="submit" className="fw-chat-btn-primary" disabled={sending || settingsBusy || !settingsReady || !question.trim()}>
-              Send
-            </button>
-          </form>
-        </section>
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing && e.nativeEvent.keyCode !== 229) {
+                  e.preventDefault()
+                  void sendQuestion(question)
+                }
+              }} />
+            <div className="fw-chat-compose-actions">
+              <span className="fw-chat-key-hint">Enter to send · Shift+Enter for new line</span>
+              <button type="submit" className="fw-chat-btn-primary" disabled={busy || !question.trim()}>Send</button>
+            </div>
+          </form>}
+        </dialog>
       )}
     </>
   )
