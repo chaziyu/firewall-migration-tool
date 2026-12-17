@@ -98,8 +98,7 @@ function formatCriteria(rule: Record<string, unknown>): string {
   return parts.length ? parts.join(' | ') : 'Best Quality'
 }
 
-// Match only unique, explicitly reported zone names. Omitted/default membership
-// cannot be inferred from a single zone or from the legacy virtual-wan-link name.
+// Consume backend-resolved defaults; never infer membership from zone count.
 export function resolveSdwanMembership(entry: Record<string, unknown>) {
   const zones = asRows(entry.zones)
   const members = asRows(entry.members)
@@ -109,9 +108,14 @@ export function resolveSdwanMembership(entry: Record<string, unknown>) {
     if (name) byName.set(name, [...(byName.get(name) ?? []), index])
   })
   const memberships = members.map(member => {
-    const name = typeof member.zone === 'string' ? member.zone : ''
+    const explicit = typeof member.zone === 'string' ? member.zone : ''
+    const effective = typeof member.effective_zone === 'string' ? member.effective_zone : ''
+    const name = effective || explicit
     const matches = byName.get(name) ?? []
-    const status = !name ? 'Not reported' : matches.length === 1 ? 'Resolved' : matches.length ? 'Ambiguous' : 'Unresolved'
+    const status = matches.length === 1
+      ? (member.zone_resolution === 'Default' ? 'Default' : 'Explicit')
+      : matches.length ? 'Ambiguous' : name ? 'Unresolved'
+      : String(member.zone_resolution ?? 'Not reported')
     return { member, name, status, zoneIndex: matches.length === 1 ? matches[0] : null }
   })
   return { zones, memberships }

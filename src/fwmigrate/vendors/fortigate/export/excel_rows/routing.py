@@ -9,6 +9,7 @@ from ...relationships.references import (
     resolve_internet_service_name,
     resolve_sdwan_service_sla,
 )
+from ...relationships.sdwan import resolve_sdwan_member_zone
 from ..excel_common import (
     _add_analysis_status,
     _additional_settings,
@@ -297,10 +298,13 @@ def _sdwan_member_rows(context: _ExcelContext, headers: Sequence[str]) -> Iterat
     for sdwan in context.config.sdwans:
         for item in sdwan.members:
             top = topology.get((sdwan.vdom, item.interface or ""))
+            zone, resolution = resolve_sdwan_member_zone(sdwan, item)
             row = {
                 "ID": item.seq_num,
                 "Interface": item.interface,
                 "Zone": item.zone,
+                "Effective Zone": zone if resolution in {"Default", "Explicit"} else None,
+                "Zone Resolution": resolution,
                 "Gateway": item.gateway,
                 "Source": item.source,
                 "Cost": item.cost,

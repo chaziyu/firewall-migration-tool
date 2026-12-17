@@ -9,6 +9,7 @@ from ..model.ippool import FGIPPool
 from ..model.source import FGConfig
 from ..model.zone import FGZone
 
+from ..relationships.sdwan import resolve_sdwan_member_zone
 from ..relationships.references import (
     ReferenceIndex,
     ReferenceKind,
@@ -520,11 +521,13 @@ def _sdwan_zone_interface_index(
 
     for sdwan in config.sdwans:
         for member in sdwan.members:
-            if not member.zone or not member.interface:
+            zone, resolution = resolve_sdwan_member_zone(sdwan, member)
+            name = member.zone or (zone if resolution == "Default" else None)
+            if not name or not member.interface:
                 continue
 
             grouped.setdefault(
-                (sdwan.vdom, member.zone),
+                (sdwan.vdom, name),
                 [],
             ).append(member.interface)
 

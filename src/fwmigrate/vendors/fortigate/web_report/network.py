@@ -15,6 +15,7 @@ from ..relationships.references import (
     resolve_sdwan_service_sla,
     resolve_switch_8021x_refs,
 )
+from ..relationships.sdwan import resolve_sdwan_member_zone
 from ..validation.index import ValidationIssueIndex
 from .sections import _managed_switch_port_rows
 from .shared import _messages, _review, _source_details, _source_rows
@@ -140,6 +141,10 @@ def build_network_sections(
     )
     for i, (source, sdwan) in enumerate(zip(sdwan_rows, config.sdwans)):
         source["object_id"] = fortigate_owner_id("sdwan", sdwan, i)
+        for member_row, member in zip(source.get("members") or (), sdwan.members):
+            zone, resolution = resolve_sdwan_member_zone(sdwan, member)
+            member_row["effective_zone"] = zone if resolution in {"Default", "Explicit"} else None
+            member_row["zone_resolution"] = resolution
         for health_row, health in zip(source.get("health_checks") or (), sdwan.health_checks):
             health_row["review"] = _review(
                 _messages(issue_index, vdom=sdwan.vdom, names=(health.name,), domains=("sdwan_health_check",))

@@ -127,7 +127,7 @@ SHEET_HEADERS: dict[str, tuple[str, ...]] = {
     "SSH Local Keys": ("Name", "Source", "Private Key Configured", "Password Configured", "Public Key Configured", "Additional Settings"),
     "SD-WAN": ("Status", "Load Balance Mode", "VDOM", "Analysis Status", "Review Reasons", "Additional Settings"),
     "SD-WAN Zones": ("Zone Name", "VDOM", "Analysis Status", "Review Reasons", "Additional Settings"),
-    "SD-WAN Members": ("ID", "Interface", "Zone", "Gateway", "Source", "Cost", "Weight", "Priority", "Status", "Aggregate", "Physical Interfaces", "VDOM", "Analysis Status", "Review Reasons", "Additional Settings"),
+    "SD-WAN Members": ("ID", "Interface", "Zone", "Gateway", "Source", "Cost", "Weight", "Priority", "Status", "Aggregate", "Physical Interfaces", "VDOM", "Analysis Status", "Review Reasons", "Additional Settings", "Effective Zone", "Zone Resolution"),
     "SD-WAN Health Checks": ("Name", "Server", "System DNS", "Members", "Protocol", "Interval", "Fail Time", "Recovery Time", "Latency (ms)", "Jitter (ms)", "Packet Loss (%)", "VDOM", "Analysis Status", "Review Reasons", "Additional Settings", "Probe Timeout (ms)", "Update Static Route", "Probe Packets"),
     "SD-WAN Rules": ("ID", "Name", "Status", "Mode", "Link Cost Factor", "Source", "Destination", "Protocol", "Start Port", "End Port", "Priority Members", "Internet Service", "Internet Service Names", "Internet Service Resolution", "Application IDs", "Use Shortcut SLA", "Load Balance", "Health Checks", "Priority Zones", "SLA Target Resolution", "VDOM", "Analysis Status", "Review Reasons", "Additional Settings"),
     "SD-WAN SLA Targets": ("Health Check", "Target ID", "Latency (ms)", "Jitter (ms)", "Packet Loss (%)", "VDOM", "Analysis Status", "Review Reasons", "Additional Settings"),

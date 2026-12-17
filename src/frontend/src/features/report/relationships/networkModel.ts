@@ -80,7 +80,7 @@ export function sdwanNodes(entry: ReportRow): SdwanNode[] {
     records(entry[field]).forEach((row, i) => {
       const label = kind === 'member' ? (networkText(row.interface) || 'Member') + (row.seq_num == null ? '' : ' #' + networkText(row.seq_num))
         : networkText(row.name ?? row.id) || sdwanKindLabel[kind]
-      const detail = kind === 'member' ? join(row.zone, row.gateway, row.status ? 'Configured: ' + networkText(row.status) : '')
+      const detail = kind === 'member' ? join(row.effective_zone ?? row.zone, row.zone_resolution === 'Default' ? 'Default zone' : '', row.gateway, row.status ? 'Configured: ' + networkText(row.status) : '')
         : kind === 'rule' ? join(row.mode, row.link_cost_factor, row.status ? 'Configured: ' + networkText(row.status) : '', row.src ? 'Source: ' + networkText(row.src) : '', row.dst ? 'Destination: ' + networkText(row.dst) : '')
         : kind === 'sla' ? join(row.server, row.protocol) : join(row.minimum_sla_meet_members == null ? '' : 'Minimum SLA members: ' + networkText(row.minimum_sla_meet_members))
       result.push({ id: kind + ':' + i, kind, row, label, detail })
@@ -104,7 +104,7 @@ export function sdwanModel(entry: ReportRow, nodes: SdwanNode[], selected: Sdwan
   const unique = !!ownKey && nodes.filter(n => n.kind === selected.kind && key(n) === ownKey).length === 1
   const fields = (n: SdwanNode): [SdwanKind, string, string][] => {
     const r = n.row
-    if (n.kind === 'member') return values(r.zone).map(v => ['zone', v, 'Configured zone'] as [SdwanKind, string, string])
+    if (n.kind === 'member') return values(r.effective_zone ?? r.zone).map(v => ['zone', v, r.zone_resolution === 'Default' ? 'Default zone' : 'Configured zone'] as [SdwanKind, string, string])
     if (n.kind === 'rule') return [
       ...values(r.priority_members).map(v => ['member', v, 'Priority member'] as [SdwanKind, string, string]),
       ...values(r.priority_zone).map(v => ['zone', v, 'Priority zone'] as [SdwanKind, string, string]),
@@ -147,5 +147,5 @@ export function sdwanModel(entry: ReportRow, nodes: SdwanNode[], selected: Sdwan
   const review = values(selected.row.review)
   for (const detail of review) add('Existing findings', { label: 'Review finding', detail, status: 'review' }, 'associated')
   return { root: { label: selected.label, detail: join(sdwanKindLabel[selected.kind], scope(entry), selected.detail) }, groups: [...groups.values()], layout: 'network',
-    note: 'Only explicit configured zone, member, rule and SLA references are drawn. Omitted/default membership is not inferred. Configured thresholds are not measurements; current member health and selected ISP are unknown.' }
+    note: 'Configured and resolved vendor-default zone membership, member, rule and SLA references are drawn. Configured thresholds are not measurements; current member health and selected ISP are unknown.' }
 }

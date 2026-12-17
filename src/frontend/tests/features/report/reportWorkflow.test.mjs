@@ -904,7 +904,7 @@ test('SD-WAN topology and table preserve unspecified, ambiguous and missing memb
     {seq_num:1, interface:'wan1', zone:'internet'}, {seq_num:2, interface:'wan2'},
     {seq_num:3, interface:'wan3', zone:'dup'}, {seq_num:4, interface:'wan4', zone:'missing'},
   ] }
-  assert.deepEqual(resolveSdwanMembership(input).memberships.map(m => [m.zoneIndex,m.status]), [[0,'Resolved'],[null,'Not reported'],[null,'Ambiguous'],[null,'Unresolved']])
+  assert.deepEqual(resolveSdwanMembership(input).memberships.map(m => [m.zoneIndex,m.status]), [[0,'Explicit'],[null,'Not reported'],[null,'Ambiguous'],[null,'Unresolved']])
   const rows = buildZoneMemberRows(input).filter(r => typeof r.seq === 'number')
   assert.equal(rows.length,4)
   assert.equal(rows[1].zone,'Not reported')
@@ -912,4 +912,12 @@ test('SD-WAN topology and table preserve unspecified, ambiguous and missing memb
   assert.equal(rows[2].membership,'Ambiguous')
   assert.equal(rows[3].membership,'Unresolved')
   assert.equal(resolveSdwanMembership({zones:[{name:'virtual-wan-link'}],members:[{interface:'wan1'}]}).memberships[0].zoneIndex,null)
+  const defaults = { zones: [{name:'virtual-wan-link'}, {name:'overlay'}], members: [
+    {seq_num:1, interface:'wan2', effective_zone:'virtual-wan-link', zone_resolution:'Default'},
+    {seq_num:2, interface:'pppoe', effective_zone:'virtual-wan-link', zone_resolution:'Default'},
+    {seq_num:3, interface:'tunnel', zone:'overlay', effective_zone:'overlay', zone_resolution:'Explicit'},
+  ] }
+  assert.deepEqual(resolveSdwanMembership(defaults).memberships.map(m => [m.zoneIndex,m.status]), [[0,'Default'],[0,'Default'],[1,'Explicit']])
+  assert.equal(buildZoneMemberRows(defaults)[0].zone,'virtual-wan-link')
+  assert.equal(defaults.members[0].zone,undefined)
 })

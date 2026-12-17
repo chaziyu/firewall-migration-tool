@@ -45,6 +45,7 @@ export function SdwanDiagram({ entry, onView, onReferences }: {
                 <strong>{strOrDash(item.member.interface)}</strong>
                 <small>Member #{strOrDash(item.member.seq_num)} · Gateway {strOrDash(item.member.gateway)}</small>
                 <small>Cost {strOrDash(item.member.cost)} · Priority {strOrDash(item.member.priority)}</small>
+                {item.status === 'Default' && <small>Default zone membership</small>}
               </button>
             </li>)}</ul> : <p className="sdwan-note">No resolved member links.</p>}
           </section>
@@ -59,7 +60,7 @@ export function SdwanDiagram({ entry, onView, onReferences }: {
         </button>)}</div>
       </section>}
     </div>
-    <p className="sdwan-note">Configured zone membership only; omitted/default links are not inferred. Live link health, current ISP and traffic selection are unknown.</p>
+    <p className="sdwan-note">Configured and vendor-default zone membership; unresolved references are shown separately. Live link health, current ISP and traffic selection are unknown.</p>
   </section>
 }
 
