@@ -140,9 +140,12 @@ def report_column_width(header) -> int:
 
 
 def write_report_summary(
-    sheet, *, title, metadata, profile, validation, inventory, coverage=(), indicators=(), lifecycle=(),
+    sheet, *, title, metadata, profile, validation, inventory, coverage=(), indicators=(), lifecycle=(), engineer_layout=False,
 ) -> None:
     """Present vendor-owned metrics in two clean flat tables with header-only styling."""
+    if engineer_layout:
+        from .engineer_excel import configure_engineer_sheet, sheet_group, GROUP_ORDER
+        configure_engineer_sheet(sheet)
     sheet._report_summary_written = True
     sheet.sheet_view.showGridLines = True
     sheet.sheet_view.zoomScale = 90
@@ -213,14 +216,18 @@ def write_report_summary(
     for label, value in (*metadata, ("Export Profile", profile),
                          ("Generated UTC", datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S"))):
         append_row(["Source Details", label, value])
+    if not engineer_layout:
+        for label, value in lifecycle:
+            append_row(["Lifecycle & Firmware", label, value])
     for label, value in validation:
         target = "Unresolved References" if label == "Unresolved References" else "Review Required"
-        if target in sheet.parent.sheetnames:
+        if engineer_layout and target in sheet.parent.sheetnames:
             append_row(["Validation", label, value, "Open"], link_col=3, link_target=target)
         else:
             append_row(["Validation", label, value])
-    for label, value in lifecycle:
-        append_row(["Lifecycle & Firmware", label, value])
+    if engineer_layout:
+        for label, value in lifecycle:
+            append_row(["Lifecycle & Firmware", label, value])
     for label, value, *target in coverage:
         link = target[0] if target and target[0] in sheet.parent.sheetnames else None
         if link:
@@ -233,7 +240,7 @@ def write_report_summary(
     append_blank()
 
     # Table 2: Configuration Inventory (exported sheets first, then Not exported)
-    append_row(["CONFIGURATION INVENTORY", "Count", "Sheet"], header=True)
+    append_row(["CONFIGURATION INVENTORY", "Count", "Sheet", "Category"] if engineer_layout else ["CONFIGURATION INVENTORY", "Count", "Sheet"], header=True)
     sheetnames = set(sheet.parent.sheetnames)
     exported_rows = []
     unexported_rows = []
@@ -241,9 +248,14 @@ def write_report_summary(
         available = target in sheetnames if target else False
         entry = (label, count, target, available)
         (exported_rows if available else unexported_rows).append(entry)
+    if engineer_layout:
+        exported_rows.sort(key=lambda entry: GROUP_ORDER.index(sheet_group(entry[2])[0]))
     for label, count, target, available in (*exported_rows, *unexported_rows):
+        values = [label, count, "Open" if available else "Not exported"]
+        if engineer_layout:
+            values.append(sheet_group(target)[0] if target else None)
         append_row(
-            [label, count, "Open" if available else "Not exported"],
+            values,
             link_col=2 if available else None,
             link_target=target if available else None,
         )

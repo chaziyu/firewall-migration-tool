@@ -3,6 +3,9 @@
 Consumes existing audit/relationship results; never derives vendor semantics.
 """
 from openpyxl.styles import Alignment, PatternFill
+
+from fwmigrate.analysis.objects.duplicates import find_potential_duplicates, static_interval
+from fwmigrate.analysis.objects.overlap_pages import OverlapPages
 from openpyxl.utils import get_column_letter
 
 from .fast_xlsx import FastCell, FastWorksheet
@@ -14,6 +17,8 @@ ENGINEER_HEADERS = {
                      "Related Policies", "NAT Observations", "Finding Count", "Findings"),
     "Security Findings": ("Severity", "Category", "Count", "Details"),
     "Object Hygiene": ("Category", "Scope", "Name", "Value", "Assessment"),
+    "Policy Hygiene": ("Severity", "Finding", "Target", "Details"),
+    "Address Analysis": ("Finding", "Scope", "Object", "Value", "Related Object", "Related Value", "Count", "Assessment"),
     "Public Exposure": ("Severity", "Category", "Scope", "Name", "Details"),
 }
 
@@ -44,7 +49,7 @@ def hidden_engineer_columns(name):
                                       "Template Stack", "Template"}
 
 def sheet_group(name):
-    if name == "Summary" or name.startswith("Review") or name in {"Security Findings", "Public Exposure", "Object Hygiene", "Unresolved References"}:
+    if name == "Summary" or name.startswith("Review") or name in {"Security Findings", "Public Exposure", "Object Hygiene", "Policy Hygiene", "Unresolved References"}:
         return "Findings", "0F766E"
     if "Source Inventory" in name or "Source Appendix" in name or name in {"Extraction Coverage", "Unsupported", "Text Overflow"}:
         return "Evidence", "64748B"
@@ -54,11 +59,20 @@ def sheet_group(name):
         return "Routing", "0891B2"
     if name in {"Policies", "Security Policies", "NAT Rules", "Central SNAT", "Virtual IPs", "IP Pools", "VIP Groups", "VIP Real Servers"}:
         return "Policy and NAT", "7C3AED"
+    if "Profile" in name and name not in {"SD-WAN Interface Profiles"}:
+        return "Security and administration", "B45309"
     if any(word in name for word in ("Address", "Service", "Schedule", "Applications", "Tags")):
         return "Objects", "64748B"
     if any(word in name for word in ("Interface", "Zone", "DHCP", "Switch", "FortiLink", "Topology", "System", "DNS", "NTP", "Availability")):
         return "Network and system", "2563EB"
     return "Security and administration", "B45309"
+
+GROUP_ORDER = ("Findings", "Network and system", "Routing", "Policy and NAT", "Objects", "VPN", "Security and administration", "Evidence")
+
+
+def order_engineer_sheets(names):
+    return tuple(sorted(names, key=lambda name: GROUP_ORDER.index(sheet_group(name)[0])))
+
 
 def configure_engineer_sheet(sheet):
     _, color = sheet_group(sheet.title)
@@ -112,11 +126,15 @@ def audit_rows(audit, name):
         for item in audit["hygiene"].get("unused_objects", ()):
             yield {"Category": item.get("category"), "Scope": item.get("scope"), "Name": item.get("name"),
                    "Value": _display(item.get("value")), "Assessment": "Potentially unused; best-effort, not safe-deletion proof"}
+    elif name == "Policy Hygiene":
+        for item in audit["hygiene"].get("hygiene_issues", ()):
+            yield {"Severity": item.get("severity"), "Finding": item.get("finding"),
+                   "Target": item.get("target"), "Details": item.get("details")}
     elif name == "Public Exposure":
         for item in audit["exposure"]:
             yield {"Severity": item.get("severity"), "Category": item.get("category") or item.get("type"),
                    "Scope": item.get("scope") or item.get("vdom"), "Name": item.get("name") or item.get("interface"),
-                   "Details": _display(item)}
+                   "Details": _display({key: item.get(key) for key in ("ip", "protocols", "display_protocols", "note", "restricted", "targets")})}
 
 def style_severity(sheet, values, headers):
     if "Severity" not in headers:
@@ -131,17 +149,89 @@ def style_severity(sheet, values, headers):
         values[index] = FastCell(value, fill=PatternFill("solid", fgColor=color),
                                  alignment=Alignment(vertical="top", wrap_text=True))
 
+def _scope(row):
+    # PAN scope identity contains the actual device/VSYS/template provenance.
+    return row.get("Scope Identity") or row.get("VDOM")
+
+
 def remember_source_link(sheet, row_number, headers, row):
-    target = row.get("Source Sheet")
-    if target and "Source Sheet" in headers and isinstance(sheet, FastWorksheet):
-        pending = getattr(sheet.parent, "_engineer_source_links", None)
+    if not isinstance(sheet, FastWorksheet):
+        return
+    workbook = sheet.parent
+    if sheet.title == "Review Required":
+        target = row.get("Source Sheet")
+        if not target or "Source Sheet" not in headers:
+            return
+        pending = getattr(workbook, "_engineer_source_links", None)
         if pending is None:
-            pending = sheet.parent._engineer_source_links = []
-        pending.append((sheet, f"{get_column_letter(headers.index('Source Sheet') + 1)}{row_number}", target))
+            pending = workbook._engineer_source_links = []
+            workbook._engineer_requested = set()
+            workbook._engineer_matches = {}
+        scope, name = _scope(row), row.get("Object")
+        key = (target, str(scope), str(name)) if scope is not None and name is not None else None
+        if key is not None:
+            workbook._engineer_requested.add(key)
+        pending.append((sheet, f"{get_column_letter(headers.index('Source Sheet') + 1)}{row_number}", target, key))
+        return
+    requested = getattr(workbook, "_engineer_requested", ())
+    if not requested:
+        return
+    scope = _scope(row)
+    if scope is None:
+        return
+    # Index only identities requested by validation, not all inventory rows.
+    for name in {str(row[key]) for key in ("Name", "Policy Name", "Rule #", "Policy ID", "Route ID", "ID")
+                 if isinstance(row.get(key), (str, int)) and row[key] != ""}:
+        key = (sheet.title, str(scope), name)
+        if key in requested:
+            matches = workbook._engineer_matches
+            matches[key] = row_number if key not in matches else None
+
 
 def finish_source_links(workbook):
-    for sheet, coordinate, target in getattr(workbook, "_engineer_source_links", ()):
+    for sheet, coordinate, target, key in getattr(workbook, "_engineer_source_links", ()):
         if target in workbook.sheetnames:
-            sheet._hyperlinks.append((coordinate, f"#'{target}'!A1"))
-    if hasattr(workbook, "_engineer_source_links"):
-        workbook._engineer_source_links.clear()
+            match = workbook._engineer_matches.get(key)
+            sheet._hyperlinks.append((coordinate, f"#'{target}'!A{match or 1}"))
+    for attr in ("_engineer_source_links", "_engineer_requested", "_engineer_matches"):
+        if hasattr(workbook, attr):
+            getattr(workbook, attr).clear()
+
+
+ADDRESS_PAIR_SAMPLE_LIMIT = 200
+
+
+def address_analysis_rows(address_rows):
+    """Reuse the address analysis engine; keep overlap expansion bounded."""
+    rows = []
+    for native in address_rows:
+        row = {
+            "object_id": native["Object ID"], "name": native.get("Name") or "",
+            "scope_id": native.get("Scope Identity") or native.get("VDOM") or "<unscoped>",
+            "source_section": "firewall address6" if native.get("Address Family") == "ipv6" else "address",
+            "address_kind": native.get("Address Kind"), "normalized_value": native.get("Normalized Value"),
+        }
+        row["_interval"] = static_interval(row)
+        rows.append(row)
+    by_id = {row["object_id"]: row for row in rows}
+    for group in find_potential_duplicates(rows):
+        members = [by_id[oid] for oid in group["object_ids"] if oid in by_id]
+        yield {"Finding": group["duplicate_kind"], "Scope": group["scope_id"],
+               "Object": _display([item["name"] for item in members]),
+               "Value": _display([item["normalized_value"] for item in members]),
+               "Count": len(members), "Assessment": "Potential conflict or redundancy; review before changes"}
+    overlaps = OverlapPages(rows, lambda _: True)
+    analyzed = sum(row["_interval"] is not None for row in rows)
+    yield {"Finding": "Coverage", "Count": analyzed,
+           "Assessment": f"{analyzed} of {len(rows)} static address definitions evaluated; dynamic/unsupported kinds excluded"}
+    for relation, count in overlaps.summary.items():
+        yield {"Finding": f"{relation} pair count", "Count": count,
+               "Assessment": f"Exact total within supported same-scope definitions; up to {ADDRESS_PAIR_SAMPLE_LIMIT} detailed pairs per relation"}
+        if not count:
+            continue
+        pairs, _ = overlaps.page(relation, "", 0, ADDRESS_PAIR_SAMPLE_LIMIT, flatten=True)
+        for pair in pairs:
+            left, right = by_id[pair["left_object_id"]], by_id[pair["right_object_id"]]
+            yield {"Finding": relation, "Scope": pair["scope_id"], "Object": left["name"],
+                   "Value": left["normalized_value"], "Related Object": right["name"],
+                   "Related Value": right["normalized_value"], "Assessment": "Relationship only; not proof of policy conflict or safe deletion"}

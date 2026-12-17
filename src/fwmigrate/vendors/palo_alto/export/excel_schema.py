@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from fwmigrate.source_reporting.engineer_excel import ENGINEER_HEADERS, hidden_engineer_columns
+from fwmigrate.source_reporting.engineer_excel import ENGINEER_HEADERS, hidden_engineer_columns, order_engineer_sheets
 
 
 SHEET_ORDER: tuple[str, ...] = (
@@ -1318,3 +1318,5 @@ HIDDEN_COLUMNS_BY_DEFAULT = {
     for name, headers in SHEET_HEADERS.items()
 }
 
+
+SHEET_ORDER = order_engineer_sheets(SHEET_ORDER)

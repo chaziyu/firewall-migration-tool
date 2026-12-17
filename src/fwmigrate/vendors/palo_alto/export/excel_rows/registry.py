@@ -6,7 +6,7 @@ from typing import Any, Callable, Iterable
 import xml.etree.ElementTree as ET  # noqa: F401
 
 from ...source_accounting import _TYPED_COUNT_FIELDS as _TYPED_COUNT_FIELDS
-from fwmigrate.source_reporting.engineer_excel import ENGINEER_HEADERS, audit_rows
+from fwmigrate.source_reporting.engineer_excel import ENGINEER_HEADERS, address_analysis_rows, audit_rows
 from .shared import (
     _review_summary_rows,
     _PANExcelContext as _PANExcelContext,
@@ -51,7 +51,8 @@ from .vpn import (
 ROW_BUILDERS: dict[str, Callable[[_PANExcelContext], Iterable[dict[str, Any]]]] = {
     "Review Required": _validation_rows,
     "Review Summary": _review_summary_rows,
-    **{name: (lambda c, name=name: audit_rows(c.engineer_audit, name)) for name in ENGINEER_HEADERS},
+    **{name: (lambda c, name=name: audit_rows(c.engineer_audit, name)) for name in ENGINEER_HEADERS if name != "Address Analysis"},
+    "Address Analysis": lambda c: address_analysis_rows(_address_rows(c)),
     "Tags": lambda c: _simple_rows(c, c.config.tags, "tag", {"Color": "color", "Comments": "comments"}),
     "Addresses": _address_rows, "Address Groups": _address_group_rows, "Services": _service_rows,
     "Service Groups": lambda c: _simple_rows(c, c.config.service_groups, "service-group", {"Members": "members", "Tags": "tags", "Description": "description", "Disable Override": "disable_override"}),

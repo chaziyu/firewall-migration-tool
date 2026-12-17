@@ -45,3 +45,34 @@ def test_pan_review_summary_and_nat_uncertainty(profile):
     assert rows[3][headers.index("Effective Order")].startswith("Not determined")
     assert rows[3][headers.index("Source Interface Address")] == rows[3][headers.index("Source IP")]
     assert "Review Summary" in workbook.sheetnames
+
+def test_address_analysis_reuses_scoped_overlap_engine():
+    from fwmigrate.source_reporting.engineer_excel import address_analysis_rows
+
+    native = [
+        {"Object ID": "one", "Name": "a", "VDOM": "root", "Address Kind": "ip_subnet", "Normalized Value": "192.0.2.0/24"},
+        {"Object ID": "two", "Name": "b", "VDOM": "root", "Address Kind": "ip_host", "Normalized Value": "192.0.2.10/32"},
+        {"Object ID": "three", "Name": "c", "VDOM": "other", "Address Kind": "ip_host", "Normalized Value": "192.0.2.10/32"},
+    ]
+    results = list(address_analysis_rows(native))
+    assert next(row["Count"] for row in results if row["Finding"] == "contains pair count") == 1
+    assert next(row["Count"] for row in results if row["Finding"] == "equal pair count") == 0
+
+
+def test_validation_links_to_unique_scoped_row_or_sheet():
+    from fwmigrate.source_reporting.engineer_excel import finish_source_links, remember_source_link
+    from fwmigrate.source_reporting.fast_xlsx import FastStreamWorkbook
+
+    workbook = FastStreamWorkbook()
+    review = workbook.create_sheet("Review Required")
+    addresses = workbook.create_sheet("Addresses")
+    headers = ("Object", "VDOM", "Source Sheet")
+    remember_source_link(review, 4, headers, {"Object": "a", "VDOM": "root", "Source Sheet": "Addresses"})
+    remember_source_link(review, 5, headers, {"Object": "b", "VDOM": "root", "Source Sheet": "Addresses"})
+    for row_number, name, scope in ((4, "a", "other"), (5, "a", "root"), (6, "b", "root"), (7, "b", "root")):
+        remember_source_link(addresses, row_number, ("Name", "VDOM"), {"Name": name, "VDOM": scope})
+    finish_source_links(workbook)
+    assert ("C4", "#'Addresses'!A5") in review._hyperlinks
+    assert ("C5", "#'Addresses'!A1") in review._hyperlinks
+    workbook.close()
+

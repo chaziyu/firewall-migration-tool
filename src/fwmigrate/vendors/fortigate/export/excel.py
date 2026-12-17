@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from collections import defaultdict
 from functools import cached_property, lru_cache
-from fwmigrate.source_reporting.engineer_excel import configure_engineer_sheet, finish_source_links, remember_source_link, style_severity
+from fwmigrate.source_reporting.engineer_excel import ENGINEER_HEADERS, configure_engineer_sheet, finish_source_links, remember_source_link, style_severity
 from itertools import chain
 from pathlib import Path
 from time import perf_counter
@@ -485,7 +485,12 @@ def _build_summary(
     order: Sequence[str],
 ) -> None:
     counts = _inventory_counts(context)
-    coverage_labels = {"Review Required", "Source-only Sections"}
+    covered = {target for _, _, target in counts}
+    counts.extend((sheet.title, max(0, sheet._row_num - 3), sheet.title)
+                  for sheet in workbook.worksheets if isinstance(sheet, FastWorksheet)
+                  and sheet.title != "Summary" and sheet.title not in covered)
+    coverage_labels = {"Review Required", "Review Summary", "Source-only Sections",
+                       "Unresolved References", "Extraction Coverage", "FortiGate Source Inventory"}
     meta = context.extracted.source_metadata
     lifecycle_result = evaluate_fortigate_lifecycle(
         meta.hardware_model,
@@ -494,7 +499,7 @@ def _build_summary(
         cache_only=True,
     )
     write_report_summary(
-        workbook["Summary"], title="FortiGate Configuration Report",
+        workbook["Summary"], title="FortiGate Configuration Report", engineer_layout=True,
         metadata=(("Hostname", _hostname(context)),
                   ("Serial Number", meta.serial_number),
                   ("FortiOS Version", meta.fortios_version),
@@ -645,7 +650,7 @@ def _write_table_sheet_fast(
         _fast_cell(sheet, sheet_name, font=_TITLE_FONT, fill=_TITLE_FILL),
         *([None] * (max_col - 1)),
     ])
-    sheet.append([_back_to_summary_cell(sheet), *([None] * (max_col - 1))])
+    sheet.append([_back_to_summary_cell(sheet), _fast_cell(sheet, _sheet_note(sheet_name, 1, profile=ExcelExportProfile.FAST), font=_MUTED_FONT)] if sheet_name in ENGINEER_HEADERS or sheet_name == "Central SNAT" else [_back_to_summary_cell(sheet), *([None] * (max_col - 1))])
     cells = []
     for header in headers:
         cell = WriteOnlyCell(sheet, header)
@@ -853,6 +858,10 @@ def _sheet_note(
     row_count: int,
     profile: ExcelExportProfile = ExcelExportProfile.FULL,
 ) -> str:
+    if sheet_name in ENGINEER_HEADERS:
+        return "Derived configuration analysis only. No live health, reachability, or safe-deletion conclusion. Review the native worksheets for evidence."
+    if sheet_name == "Central SNAT":
+        return "Explicit ordered Central SNAT source rules; derived translation and review reasons come from the existing transform."
     if sheet_name == "FortiGate Source Inventory":
         if profile is ExcelExportProfile.FAST:
             return (

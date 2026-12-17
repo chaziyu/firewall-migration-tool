@@ -17,7 +17,7 @@ from fwmigrate.source_reporting.options import ExcelExportProfile
 from fwmigrate.source_reporting.collection_excel import collection_summary, write_collection_evidence
 from fwmigrate.source_reporting.excel_style import check_report_dimensions, REPORT_BODY_NOTE, excel_safe_value, report_cell_value, append_readable_report_row, report_column_width, style_report_header, write_report_summary
 from fwmigrate.source_reporting.fast_xlsx import FastCell, FastWorksheet
-from fwmigrate.source_reporting.engineer_excel import configure_engineer_sheet, finish_source_links, remember_source_link, style_severity
+from fwmigrate.source_reporting.engineer_excel import ENGINEER_HEADERS, configure_engineer_sheet, finish_source_links, remember_source_link, style_severity
 from fwmigrate.source_reporting.lifecycle import build_paloalto_lifecycle_excel_rows
 
 from .excel_rows import ROW_BUILDERS, _PANExcelContext
@@ -55,7 +55,7 @@ def _write_summary(
         if isinstance(serial, str) and serial.strip()
     ))
     write_report_summary(
-        sheet, title="PAN-OS Configuration Report",
+        sheet, title="PAN-OS Configuration Report", engineer_layout=True,
         metadata=(("Hostname", context.config.hostname),
                   ("Serial Number", ", ".join(serial_numbers) or None),
                   ("PAN-OS Version", context.config.detail_version or context.config.source_version),
@@ -117,7 +117,11 @@ def _write_table(
     sheet.append([title])
     link = WriteOnlyCell(sheet, "Back to Summary")
     link.hyperlink, link.font = "#'Summary'!A1", _LINK_FONT
-    if full:
+    if name in ENGINEER_HEADERS:
+        note = WriteOnlyCell(sheet, "Derived configuration analysis only. No live health, reachability, or safe-deletion conclusion. Review native worksheets for evidence.")
+        note.font = _MUTED_FONT
+        sheet.append([link, note])
+    elif full:
         note = WriteOnlyCell(sheet, (
             "FULL report. Row counts are listed in Summary. "
             "Analysis Status reports validation only; NO_VALIDATION_ISSUES does not imply complete extraction. "
