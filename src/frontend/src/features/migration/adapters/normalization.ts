@@ -124,9 +124,10 @@ export function summarizePlanItems(items: PlanItemLike[], configByItemKey?: Map<
       excludedCount += 1
       const reasons = [...new Set([
         ...(item.blockers ?? []), ...(item.blocking_reasons ?? []),
-        ...(item.reasons ?? []), ...(item.warnings ?? []), item.reason,
+        ...(!item.blocking_reasons?.length ? item.render_blockers ?? item.warnings ?? [] : []), ...(item.reasons ?? []), item.reason,
       ].filter((reason): reason is string => Boolean(reason)))]
-      const reasonText = disp === 'NOT_APPROVED' && !reasons.length ? 'Not selected for this export' : reasons.join('; ')
+      const disabledSource = item.export_category === 'DISABLED_SOURCE'
+      const reasonText = disabledSource ? 'Disabled source route — intentionally omitted; not activated on target' : disp === 'NOT_APPROVED' && !reasons.length ? 'Not selected for this export' : reasons.join('; ')
         || (item.export_category ? item.export_category.toLowerCase().replaceAll('_', ' ') : '')
         || (disp === 'BLOCK' ? 'Unsupported or blocked dependency' : 'Requires manual configuration')
       const existing = excludedMap.get(label)
@@ -140,9 +141,9 @@ export function summarizePlanItems(items: PlanItemLike[], configByItemKey?: Map<
         sourceName: item.source_name || '—',
         targetName: item.target_name || '—',
         scope,
-        disposition: hasBlockers && ['CREATE', 'CONFIGURE', 'REUSE'].includes(disp) ? 'BLOCK' : disp || status || 'MANUAL',
+        disposition: disabledSource ? 'SKIP' : hasBlockers && ['CREATE', 'CONFIGURE', 'REUSE'].includes(disp) ? 'BLOCK' : disp || status || 'MANUAL',
         detail: reasonText,
-        attributes: item.dependencies?.length ? { dependencies: item.dependencies } : undefined,
+        attributes: Object.keys({ ...normalizeItemSettings(item.configuration), ...(item.dependencies?.length ? { dependencies: item.dependencies } : {}) }).length ? { ...normalizeItemSettings(item.configuration), ...(item.dependencies?.length ? { dependencies: item.dependencies } : {}) } : undefined,
       })
     }
   }

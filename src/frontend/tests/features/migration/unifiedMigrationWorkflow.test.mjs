@@ -1175,3 +1175,19 @@ test('review package stores native ZIP headers, file data and directory without 
   assert.equal(data.getUint32(data.getUint32(end+16,true),true),0x02014b50)
   assert.throws(() => buildReviewPackage({'../escape':'bad'}))
 })
+
+
+test('PAN conversion results surface concrete render blockers and skip disabled routes', () => {
+  const { summarizePlanItems } = loadModuleGraph('src/features/migration/adapters/normalization.ts')
+  const summary = summarizePlanItems([
+    { source_object_type: 'address_group', source_name: 'G', render_disposition: 'BLOCK',
+      export_category: 'PREREQUISITE', render_blockers: ['Blocked prerequisite: address A (root)'] },
+    { source_object_type: 'static_route', source_name: '8', render_disposition: 'BLOCK',
+      export_category: 'DISABLED_SOURCE', blocking_reasons: ['disabled source route'] },
+    { source_object_type: 'address', source_name: 'valid', render_disposition: 'CREATE',
+      blocking_reasons: [], warnings: ['Subnet normalized'] },
+  ])
+  assert.equal(summary.convertedTotal, 1)
+  assert.match(summary.excludedItems[0].detail, /Blocked prerequisite: address A/)
+  assert.equal(summary.excludedItems[1].disposition, 'SKIP')
+})

@@ -6,14 +6,46 @@ from fwmigrate.vendors.fortigate.relationships.references import ReferenceIndex,
 from fwmigrate.vendors.fortigate.transform.effective_values import effective_value
 
 
+def _port_range(value):
+    if not isinstance(value, str):
+        return None
+    parts = value.split('-')
+    if len(parts) not in {1, 2} or not all(part.isascii() and part.isdecimal() and len(part) <= 5 for part in parts):
+        return None
+    first, last = int(parts[0]), int(parts[-1])
+    return (first, last) if 1 <= first <= last <= 65535 else None
+
+
 def vip_port_translation(vip, derived=None):
     protocol = vip.protocol if vip.protocol is not None else effective_value(derived, vip.vdom, 'vip', vip.name, 'protocol')
     if vip.portforward != 'enable' or protocol not in {'tcp', 'udp'}:
         return None
-    ports = (vip.extport, vip.mappedport)
-    if not all(isinstance(port, str) and port.isdecimal() and 1 <= int(port) <= 65535 for port in ports):
+    typed = getattr(vip, 'portmapping_type', None)
+    raw = vip.raw_extra.get('portmapping-type')
+    if typed is not None and raw is not None and typed != raw:
         return None
-    return protocol, str(int(vip.extport)), str(int(vip.mappedport))
+    mapping = typed if typed is not None else raw
+    if mapping not in {None, '1-to-1'}:
+        return None
+    external, mapped = _port_range(vip.extport), _port_range(vip.mappedport)
+    if external is None or mapped is None:
+        return None
+    if external[0] == external[1] and mapped[0] == mapped[1]:
+        return protocol, str(external[0]), str(mapped[0])
+    # PAN-OS translated-port takes one port. Identical ranges preserve the
+    # original destination port by omitting the translated-port leaf.
+    if external == mapped:
+        return protocol, f'{external[0]}-{external[1]}', None
+    return None
+
+
+def vip_ports_disjoint(left, right):
+    if not left or not right:
+        return False
+    if left[0] != right[0]:
+        return True
+    a, b = _port_range(left[1]), _port_range(right[1])
+    return bool(a and b and (a[1] < b[0] or b[1] < a[0]))
 
 
 def vip_service_name(vip, derived=None):
@@ -103,9 +135,11 @@ def vip_translation(vip, derived=None):
         if getattr(vip, field, None) not in (None, [], "disable"):
             warnings.append(f"VIP {field} requires manual target semantics")
     for key in vip.raw_extra:
+        if key == 'portmapping-type' and vip_port_translation(vip, derived) is not None:
+            continue
         warnings.append(f"unclassified VIP setting {key!r} requires manual review")
     if (vip.portforward not in {None, "disable", "no", "0"} or any(
         getattr(vip, field, None) for field in ("protocol", "extport", "mappedport")
     )) and vip_port_translation(vip, derived) is None:
-        warnings.append("VIP port-forwarding semantics are unsupported")
+        warnings.append("VIP port-forwarding requires TCP/UDP single-port mapping or identical 1-to-1 ranges; shifted ranges and many-to-many mappings require manual target design")
     return ext, mapped, warnings

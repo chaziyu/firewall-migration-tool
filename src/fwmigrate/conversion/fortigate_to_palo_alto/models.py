@@ -201,6 +201,15 @@ class PlannedIKEGateway(PlannedPANItem):
     ike_version: str | None = None
     crypto_profile: str | None = None
     authentication_method: str | None = None
+    peer_hostname: str | None = None
+    local_identity: str | None = None
+    local_identity_type: str | None = None
+    peer_identity: str | None = None
+    nat_traversal: str | None = None
+    dpd_mode: str | None = None
+    dpd_retry_count: int | None = None
+    dpd_retry_interval: str | None = None
+    credential_present: bool | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -212,6 +221,8 @@ class PlannedVPNProxyID:
     local_port: str | None = None
     remote_port: str | None = None
     crypto_profile: str | None = None
+    local_selector_type: str | None = None
+    remote_selector_type: str | None = None
 
 
 @dataclass(frozen=True, slots=True)

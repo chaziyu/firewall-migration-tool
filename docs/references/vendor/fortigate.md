@@ -13807,3 +13807,6 @@ length: 63
 ### config vpn ssl web user-group-bookmark
 
 Configure SSL-VPN user group bookmark.
+### FortiGate → PAN-OS conservative migration coverage
+
+The conversion planner canonicalizes explicit IPv4 address-object netmasks while retaining normalization notes; route literals still require strict networks. Static default/folder address groups with ordinary category and route eligibility preserve membership, not FortiOS-specific management constraints. Named route destinations expand only complete bounded static networks; fragments are atomic. Disabled routes are intentionally omitted. Verified explicit IP/0 ALL permits direct singleton policy/NAT use of native `any`; mixed groups and specific IP/ICMP protocols require separate target application semantics. VIP identical 1-to-1 TCP/UDP ranges preserve ports by omitting the translated-port leaf; shifted or many-to-many ranges remain manual. VPN crypto profiles support verified AES-192-CBC in the 11.1 baseline, while gateway and tunnel evidence remains non-executable until secure authentication and selector equivalence are established. No PSK recovery or placeholder credential emission. See Fortinet 7.4.7 Configuring VIPs and PAN-OS 11.1 NAT Translated Packet Tab and cipher-suite compatibility matrices. These rules do not establish live deployment readiness.

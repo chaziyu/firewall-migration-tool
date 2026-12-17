@@ -7,7 +7,7 @@ import re
 
 from .models import MigrationIssue, MigrationSourceRef, PANMigrationPlan, PANMigrationStatus
 from .plan_dependencies import (item_key, policy_order_predecessors, policy_fragment_groups, target_identity,
-                                central_nat_groups, central_nat_policy_dependencies)
+                                central_nat_groups, central_nat_policy_dependencies, route_fragment_groups)
 from .planning.services import PAN_BUILTIN_SERVICES
 from .planning.schedules import WEEKDAYS, valid_time_range
 from .target.name_validation import object_description_issue, zone_name_issue
@@ -170,7 +170,7 @@ def validate_plan(plan: PANMigrationPlan) -> MigrationValidationResult:
                 add('invalid_crypto_profile', 'IKE DH groups must be an ordered list of supported unique groups', item)
             if not re.fullmatch(r"[A-Za-z0-9_.-]{1,31}", item.target_name or ""):
                 add("invalid_target_object_name", "crypto profile name must contain 1 to 31 letters, numbers, periods, hyphens or underscores", item)
-            if (item.encryption not in {"aes-128-cbc", "aes-256-cbc"} or item.authentication not in {'sha256', 'sha384', 'sha512'}
+            if (item.encryption not in {"aes-128-cbc", "aes-192-cbc", "aes-256-cbc"} or item.authentication not in {'sha256', 'sha384', 'sha512'}
                     or item.dh_group not in {"group14", "group15", "group16", "group19", "group20", "group21"}
                        | ({"no-pfs"} if item.source_object_type == "ipsec_crypto_profile" else set())
                     or crypto_lifetime(item.lifetime_seconds) is None):
@@ -270,6 +270,8 @@ def validate_plan(plan: PANMigrationPlan) -> MigrationValidationResult:
                 if not _valid_pool(pool):
                     add("invalid_dhcp_pool", f"DHCP pool {pool!r} is invalid", item)
         elif item.source_object_type == "static_route":
+            if item.disabled:
+                add("disabled_source_route", "Disabled source route must not be rendered as active", item)
             if item.admin_distance is not None and (
                 type(item.admin_distance) is not int or not 10 <= item.admin_distance <= 240
             ):
@@ -349,7 +351,7 @@ def validate_plan(plan: PANMigrationPlan) -> MigrationValidationResult:
     # Resolve each dependency in the owner's target VSYS. Repeating this pass
     # propagates failures through arbitrarily nested groups and rules.
     predecessors = policy_order_predecessors(plan)
-    fragment_groups = policy_fragment_groups(plan)
+    fragment_groups = (*policy_fragment_groups(plan), *route_fragment_groups(plan))
     central_groups = tuple(central_nat_groups(plan).values())
     central_dependencies = central_nat_policy_dependencies(plan)
     changed = True
@@ -423,14 +425,14 @@ def validate_plan(plan: PANMigrationPlan) -> MigrationValidationResult:
                     renderable.remove(_key(zone))
                     changed = True
 
-            for route in plan.static_routes:
-                if _key(route) not in renderable or not route.interface:
-                    continue
-                before = _key(route) in renderable
-                require_reference(route, route.interface, ("interfaces",), code="missing_interface")
-                if before and _key(route) in errors:
-                    renderable.remove(_key(route))
-                    changed = True
+        for route in plan.static_routes:
+            if _key(route) not in renderable or not route.interface:
+                continue
+            before = _key(route) in renderable
+            require_reference(route, route.interface, ("interfaces",), code="missing_interface")
+            if before and _key(route) in errors:
+                renderable.remove(_key(route))
+                changed = True
 
         for server in plan.dhcp_servers:
             if _key(server) not in renderable:
@@ -445,7 +447,8 @@ def validate_plan(plan: PANMigrationPlan) -> MigrationValidationResult:
             if any(_key(fragment) not in renderable for fragment in group):
                 for fragment in group:
                     if _key(fragment) in renderable:
-                        add("policy_fragment_not_renderable", "Another fragment of the original policy is blocked", fragment)
+                        add("route_fragment_not_renderable" if fragment.source_object_type == "static_route" else "policy_fragment_not_renderable",
+                            "Another fragment of the original source route or policy is blocked", fragment)
                         renderable.remove(_key(fragment))
                         changed = True
 

@@ -93,6 +93,16 @@ def policy_fragment_groups(plan):
     return tuple(tuple(rows) for rows in groups.values() if len(rows) > 1)
 
 
+def route_fragment_groups(plan):
+    """All expanded prefixes from one scoped source route are atomic."""
+    groups = {}
+    for route in plan.static_routes:
+        if route.source_policy_id is not None:
+            identity = (route.source_vdom, route.virtual_router, route.source_policy_id, route.source_name)
+            groups.setdefault(identity, []).append(route)
+    return tuple(tuple(rows) for rows in groups.values() if len(rows) > 1)
+
+
 def central_nat_groups(plan):
     groups = {}
     for rule in plan.nat_rules:
@@ -132,7 +142,7 @@ def build_plan_dependency_index(plan: PANMigrationPlan, decisions) -> PANPlanDep
     # Mutual approval dependencies are intentional for fragments: selection
     # and blocker propagation must treat the original source rule atomically.
     # The actual renderer retains the source list order, not graph order.
-    for group in policy_fragment_groups(plan):
+    for group in (*policy_fragment_groups(plan), *route_fragment_groups(plan)):
         for first, second in zip(group, group[1:]):
             dependents[item_key(first)].append(item_key(second))
             dependents[item_key(second)].append(item_key(first))

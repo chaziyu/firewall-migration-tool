@@ -196,6 +196,7 @@ export type PlanItemLike = {
   commands?: string[]
   blockers?: string[]
   blocking_reasons?: string[]
+  render_blockers?: string[]
   reasons?: string[]
   warnings?: string[]
   export_category?: string

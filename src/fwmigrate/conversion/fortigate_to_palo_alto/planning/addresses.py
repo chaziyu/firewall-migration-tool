@@ -1,7 +1,8 @@
 """Deterministic FortiGate address mappings for Palo Alto."""
 
 from typing import Any
-from ipaddress import IPv4Address, IPv4Interface
+from ipaddress import IPv4Address, IPv4Interface, IPv4Network
+import re
 
 from fwmigrate.conversion.fortigate_to_palo_alto.models import (
     MigrationIssue,
@@ -10,7 +11,6 @@ from fwmigrate.conversion.fortigate_to_palo_alto.models import (
     PlannedAddress,
     PlannedAddressGroup,
 )
-from fwmigrate.conversion.fortigate_to_palo_alto.planning.routing import _normalize_subnet
 from .vips import vip_translation
 from ..target.name_validation import object_description_issue
 from fwmigrate.vendors.fortigate.transform.effective_values import effective_value
@@ -111,6 +111,38 @@ def _target_vsys(source: Any, options: Any) -> str | None:
     return getattr(mapping, "vsys", None)
 
 
+def normalize_address_subnet(value: str | None) -> str | None:
+    """Canonicalize an explicit IPv4 address/mask match, not a route or interface.
+
+    FortiOS subnet matching uses the network bits. Reject non-contiguous masks,
+    hostmasks, malformed inputs and missing values rather than guessing.
+    """
+    if not isinstance(value, str):
+        return None
+    parts = value.split()
+    if len(parts) == 1 and parts[0].count("/") == 1:
+        host, mask = parts[0].split("/")
+    elif len(parts) == 2:
+        host, mask = parts
+    else:
+        return None
+    try:
+        IPv4Address(host)
+        if "." in mask:
+            bits = int(IPv4Address(mask))
+            inverse = bits ^ 0xFFFFFFFF
+            if inverse & (inverse + 1):
+                return None
+            prefix = bits.bit_count()
+        elif re.fullmatch(r"(?:[0-9]|[12][0-9]|3[012])", mask):
+            prefix = int(mask)
+        else:
+            return None
+        return str(IPv4Network(f"{host}/{prefix}", strict=False))
+    except ValueError:
+        return None
+
+
 def _plan_address(source: Any, options: Any, derived=None, config=None):
     status, warnings, issue = _scope(source, options)
     value = None
@@ -143,9 +175,13 @@ def _plan_address(source: Any, options: Any, derived=None, config=None):
         candidates = [kind for kind, present in representations.items() if present]
         selected = candidates[0] if len(candidates) == 1 else None
     if selected == "ipmask" and representations["ipmask"]:
-        value = _normalize_subnet(subnet)
+        value = normalize_address_subnet(subnet)
         if value:
             address_type = "ip-netmask"
+            try:
+                IPv4Network('/'.join(subnet.split()), strict=True)
+            except ValueError:
+                warnings = (*warnings, f'Source subnet {subnet!r} normalized to equivalent network {value}')
         else:
             status = PANMigrationStatus.UNSUPPORTED
             warnings = (*warnings, "address subnet is not a valid explicit IPv4 subnet")
@@ -153,6 +189,12 @@ def _plan_address(source: Any, options: Any, derived=None, config=None):
         address_type, value = "ip-range", f"{source.start_ip}-{source.end_ip}"
     elif selected == "fqdn" and representations["fqdn"]:
         address_type, value = "fqdn", source.fqdn
+        if '*' in value:
+            status = PANMigrationStatus.UNSUPPORTED
+            warnings = (*warnings, 'Wildcard DNS matching is not a PAN-OS FQDN address; review URL category, EDL or verified explicit hostnames according to policy use')
+        elif len(value) > 253 or not all(re.fullmatch(r'[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?', label) for label in value.removesuffix('.').split('.')):
+            status = PANMigrationStatus.UNSUPPORTED
+            warnings = (*warnings, 'FQDN has an invalid DNS hostname representation')
     elif selected == "wildcard" and representations["wildcard"]:
         converted = _fortigate_wildcard_to_pan(source.wildcard)
         if converted:
@@ -162,11 +204,15 @@ def _plan_address(source: Any, options: Any, derived=None, config=None):
             warnings = (*warnings, "address wildcard is not a valid explicit IPv4 wildcard mask")
     elif selected == "wildcard-fqdn":
         status = PANMigrationStatus.UNSUPPORTED
-        warnings = (*warnings, "wildcard FQDN requires manual target semantics")
+        warnings = (*warnings, "Wildcard DNS matching requires manual target semantics; evaluate URL category, EDL or verified explicit hostnames according to policy use")
     elif selected == 'interface-subnet':
-        name = source.raw_extra.get('interface')
+        typed_interface = getattr(source, 'interface', None)
+        raw_interface = source.raw_extra.get('interface')
+        name = typed_interface or raw_interface
+        if not isinstance(name, str) or (typed_interface is not None and raw_interface is not None and typed_interface != raw_interface):
+            name = None
         interfaces = [item for item in getattr(config, 'interfaces', ())
-                      if item.name == name and (item.vdom or 'root') == (source.vdom or 'root')]
+                      if name and item.name == name and (item.vdom or 'root') == (source.vdom or 'root')]
         mapping = options.interfaces.get(source.vdom or 'root', {}).get(name)
         if (len(interfaces) == 1 and interfaces[0].mode in {None, 'static'}
                 and mapping and mapping.target_interface):
@@ -183,7 +229,7 @@ def _plan_address(source: Any, options: Any, derived=None, config=None):
             warnings = (*warnings, 'Interface-subnet address requires a unique static IPv4 interface and approved target mapping')
     else:
         status = PANMigrationStatus.UNSUPPORTED
-        warnings = (*warnings, "address type/value is missing, ambiguous or unsupported")
+        warnings = (*warnings, f"Address type {selected!r} is missing, ambiguous or unsupported; Fortinet EMS/Fabric/dynamic/system objects require target-specific identity or address evidence")
     unknown = set(getattr(source, "raw_extra", {})) - {"uuid", "color"}
     if selected == 'interface-subnet':
         unknown.discard('interface')
@@ -244,11 +290,17 @@ def _fortigate_wildcard_to_pan(value: str | None) -> str | None:
 def _plan_group(source: Any, options: Any):
     status, warnings, issue = _scope(source, options)
     unknown = set(getattr(source, "raw_extra", {})) - {"uuid", "color"}
-    if (getattr(source, "type", None) not in {None, "default"} or unknown
-            or getattr(source, "category", None) is not None
-            or getattr(source, "allow_routing", None) not in {None, "disable"}):
+    if (getattr(source, "type", None) not in {None, "default", "folder"} or unknown
+            or getattr(source, "category", None) not in {None, "default"}
+            or getattr(source, "allow_routing", None) not in {None, "disable", "enable"}):
         status = PANMigrationStatus.UNSUPPORTED
-        warnings = (*warnings, "address-group type/settings require manual target semantics")
+        warnings = (*warnings, f"Address-group settings require manual target semantics: type={source.type!r}, category={source.category!r}, allow-routing={source.allow_routing!r}"
+                    + (f"; unclassified fields: {', '.join(sorted(unknown))}" if unknown else ""))
+    else:
+        if source.type == 'folder':
+            warnings = (*warnings, 'Static member match retained; FortiOS folder membership-management constraint is source-only')
+        if source.allow_routing == 'enable':
+            warnings = (*warnings, 'Route eligibility is source-only; static route consumers are validated separately')
     if getattr(source, "address_family", None) == "ipv6":
         status = PANMigrationStatus.UNSUPPORTED
         warnings = (*warnings, "IPv6 address-group semantics require manual design")

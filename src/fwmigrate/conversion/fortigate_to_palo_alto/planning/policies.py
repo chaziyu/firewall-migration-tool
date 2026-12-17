@@ -7,7 +7,7 @@ import hashlib
 import json
 
 from fwmigrate.conversion.fortigate_to_palo_alto.models import PANMigrationStatus, PlannedSecurityRule
-from fwmigrate.conversion.fortigate_to_palo_alto.planning.services import service_target
+from fwmigrate.conversion.fortigate_to_palo_alto.planning.services import service_target, verified_native_all_scopes
 from fwmigrate.vendors.fortigate.fortios.predefined_services import (
     FORTIOS_PREDEFINED_TCP_UDP_SPECS,
     is_predefined_service_reference,
@@ -154,6 +154,7 @@ def plan_policies(source: Any, options: Any, derived: Any = None, *, explicit_al
         *getattr(getattr(derived, "services", None), "services", ()),
         *getattr(getattr(derived, "services", None), "groups", ()),
     )}
+    native_all = verified_native_all_scopes(source, derived, options)
     zone_names = {(item.vdom or "root", item.name) for item in getattr(source, "zones", ())}
     vips_by_key = {(vip.vdom or "root", vip.name): vip for vip in getattr(source, "vips", ())}
     precedence = snat_precedence_warnings(source, options, derived)
@@ -174,6 +175,8 @@ def plan_policies(source: Any, options: Any, derived: Any = None, *, explicit_al
         if policy.service is None:
             warnings.append("policy service match is not explicit in the source")
         service_names = {name for vdom, name in explicit_services if vdom == policy.vdom}
+        if policy.service == ['ALL'] and (policy.vdom or 'root') in native_all:
+            service_names.discard('ALL')
         services = tuple(service_target(name, service_names, getattr(options, "service_names", {}).get(policy.vdom, {})) for name in policy.service or ())
         applications = ("any",)
         if "PING" in (policy.service or ()) and "PING" not in service_names:

@@ -543,3 +543,114 @@ end
     src2, drv2 = _analyze(pf_vip_conf)
     plan2 = FortiGateToPaloAltoPlanner().plan(src2, drv2, opts, include_interface_zones=True)
     assert all(nat.status is PANMigrationStatus.SUPPORTED for nat in plan2.nat_rules)
+
+
+# Explicit static semantics and fail-closed conversion regression coverage.
+def test_address_netmask_normalization_and_group_metadata():
+    from fwmigrate.conversion.fortigate_to_palo_alto.planning.addresses import normalize_address_subnet, plan_addresses
+    from fwmigrate.vendors.fortigate.model.address import FGAddress, FGAddressGroup
+    from fwmigrate.vendors.fortigate.model.source import FGConfig
+
+    assert normalize_address_subnet("10.240.15.0 255.255.0.0") == "10.240.0.0/16"
+    assert normalize_address_subnet("10.240.5.0/23") == "10.240.4.0/23"
+    assert normalize_address_subnet("192.0.2.10/32") == "192.0.2.10/32"
+    assert normalize_address_subnet("192.0.2.10 255.0.255.0") is None
+    assert normalize_address_subnet("192.0.2.10 0.0.0.255") is None
+    src = FGConfig(addresses=[
+        FGAddress(name="net", type="ipmask", subnet="10.240.15.0 255.255.0.0"),
+        FGAddress(name="host", type="fqdn", fqdn="host.example.invalid"),
+        FGAddress(name="wild", type="fqdn", fqdn="*.example.invalid"),
+    ], address_groups=[
+        FGAddressGroup(name="netgroup", type="folder", category="default", allow_routing="enable", members=["net"]),
+        FGAddressGroup(name="excluded", members=["net", "host"], exclude="enable", exclude_members=["host"]),
+    ])
+    addresses, groups, _ = plan_addresses(src, _options())
+    assert addresses[0].value == "10.240.0.0/16"
+    assert addresses[0].status is PANMigrationStatus.SUPPORTED
+    assert addresses[1].status is PANMigrationStatus.SUPPORTED
+    assert addresses[2].status is PANMigrationStatus.UNSUPPORTED
+    assert groups[0].status is PANMigrationStatus.SUPPORTED
+    assert groups[1].status is not PANMigrationStatus.SUPPORTED
+
+
+def test_named_static_route_expansion_is_complete_and_atomic():
+    from fwmigrate.conversion.fortigate_to_palo_alto.planning.routing import plan_routes, resolve_route_destination
+    from fwmigrate.conversion.fortigate_to_palo_alto.plan_dependencies import item_key, route_fragment_groups, build_plan_dependency_index
+    from fwmigrate.conversion.fortigate_to_palo_alto.target.plan_validation import PANRenderDisposition
+    from fwmigrate.vendors.fortigate.model.address import FGAddress, FGAddressGroup
+    from fwmigrate.vendors.fortigate.model.route_static import FGStaticRoute
+    from fwmigrate.vendors.fortigate.model.source import FGConfig
+
+    src = FGConfig(addresses=[
+        FGAddress(name="A", type="ipmask", subnet="192.0.2.0/25"),
+        FGAddress(name="B", type="ipmask", subnet="192.0.2.128/25"),
+    ], address_groups=[
+        FGAddressGroup(name="G", type="default", members=["A", "B"], allow_routing="enable"),
+        FGAddressGroup(name="bad", members=["A", "missing"]),
+    ], static_routes=[FGStaticRoute(seq_num=10, dstaddr="G", blackhole="enable", distance=10)])
+    assert resolve_route_destination(src, "root", "G") == (("192.0.2.0/25", "192.0.2.128/25"), None)
+    assert resolve_route_destination(src, "root", "bad")[0] == ()
+    routes = plan_routes(src, _options())
+    assert len(routes) == 2
+    assert all(route.status is PANMigrationStatus.SUPPORTED for route in routes)
+    assert len({route.target_name for route in routes}) == 2
+    plan = PANMigrationPlan(static_routes=routes)
+    assert len(route_fragment_groups(plan)) == 1
+    deps = build_plan_dependency_index(plan, None).dependents_by_item
+    assert item_key(routes[1]) in deps[item_key(routes[0])]
+    rendered = PANSetRenderer().render(plan, dispositions={item_key(routes[0]): PANRenderDisposition.BLOCK})
+    assert not rendered.commands
+    assert all(row["render_disposition"] == "BLOCK" for row in rendered.report["items"])
+
+
+def test_vip_identical_port_ranges_do_not_translate_or_prove_overlap_independent():
+    from fwmigrate.conversion.fortigate_to_palo_alto.planning.vips import vip_translation, vip_port_translation, vip_ports_disjoint
+    from fwmigrate.vendors.fortigate.model.vip import FGVIP
+
+    vip = FGVIP(name="media", type="static-nat", extip="198.51.100.10", mappedip=["192.0.2.10"],
+                portforward="enable", protocol="udp", extport="10000-10100", mappedport="10000-10100",
+                portmapping_type="1-to-1", raw_extra={"portmapping-type": "1-to-1"})
+    assert vip_port_translation(vip) == ("udp", "10000-10100", None)
+    assert not vip_translation(vip)[2]
+    assert not vip_ports_disjoint(vip_port_translation(vip), ("udp", "10099-10200", None))
+    assert vip_ports_disjoint(vip_port_translation(vip), ("udp", "10101-10200", None))
+    assert vip_port_translation(vip.model_copy(update={"mappedport": "20000-20100"})) is None
+    assert vip_port_translation(vip.model_copy(update={"portmapping_type": "m-to-n", "raw_extra": {}})) is None
+
+
+def test_explicit_all_requires_verified_protocol_zero_and_no_custom_override():
+    from fwmigrate.conversion.fortigate_to_palo_alto.planning.services import verified_native_all_scopes
+    from fwmigrate.conversion.fortigate_to_palo_alto.planning.nat import _service_matches
+    from fwmigrate.vendors.fortigate.model.service import FGService, FGServiceGroup
+    from fwmigrate.vendors.fortigate.model.source import FGConfig
+    from fwmigrate.vendors.fortigate.transform.services import transform_services
+
+    source = FGConfig(services=[FGService(name="ALL", protocol="IP", protocol_number=0)],
+                      service_groups=[FGServiceGroup(name="G", members=["ALL"])])
+    assert verified_native_all_scopes(source) == {"root"}
+    views = transform_services(source)
+    assert _service_matches(["ALL"], "root", views, native_all=True) == ("ALL",)
+    assert _service_matches(["G"], "root", views, native_all=True) is None
+    assert not verified_native_all_scopes(source.model_copy(update={"services": [FGService(name="ALL", protocol="IP", protocol_number=47)]}))
+    assert not verified_native_all_scopes(source.model_copy(update={"services": [FGService(name="ALL", protocol="IP")]}))
+
+
+def test_aes192_profile_validation_and_vpn_review_never_emit_credentials():
+    from fwmigrate.conversion.fortigate_to_palo_alto.models import PlannedIKECryptoProfile
+    from fwmigrate.conversion.fortigate_to_palo_alto.planning.vpn import plan_vpn_structure
+    from fwmigrate.vendors.fortigate.model.source import FGConfig
+    from fwmigrate.vendors.fortigate.model.vpn import FGIPsecPhase1, FGIPsecPhase2
+
+    profile = PlannedIKECryptoProfile(source_vdom="root", source_kind="ipsec_phase1",
+        source_object_type="ike_crypto_profile", source_name="branch", target_name="branch-ike",
+        target_vsys="vsys1", status=PANMigrationStatus.SUPPORTED, encryption="aes-192-cbc",
+        authentication="sha256", dh_group="group14", lifetime_seconds=3600)
+    assert any("aes-192-cbc" in cmd for cmd in PANSetRenderer().render(PANMigrationPlan(ike_crypto_profiles=(profile,))).commands)
+    src = FGConfig(ipsec_phase1=[FGIPsecPhase1(name="branch", remote_gw="198.51.100.10", psk_configured=True)],
+        ipsec_phase2=[FGIPsecPhase2(name="p2", phase1name="branch", src_subnet="192.0.2.7/24", dst_subnet="198.51.100.0/24")])
+    gateways, tunnels = plan_vpn_structure(src, _options())
+    assert gateways[0].credential_present is True
+    assert tunnels[0].proxy_ids[0].local == "192.0.2.0/24"
+    rendered = PANSetRenderer().render(PANMigrationPlan(ike_gateways=gateways, ipsec_tunnels=tunnels))
+    assert not rendered.commands
+    assert rendered.report["items"][0]["configuration"]["credential_present"] is True
