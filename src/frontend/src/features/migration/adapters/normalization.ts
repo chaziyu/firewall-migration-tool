@@ -576,7 +576,7 @@ export function buildFileBundleConversionResult(
 export function buildCommandTextConversionResult(
   pairId: string,
   targetLabel: string,
-  report: { items?: PlanItemLike[]; plan_status?: string; coverage?: { unplanned?: PlanItemLike[]; records?: PlanItemLike[] } } | undefined,
+  report: { items?: PlanItemLike[]; plan_status?: string; coverage?: CoverageReview } | undefined,
   commandCount: number,
   commandPreview: string,
   downloads: UnifiedConversionResult['downloads'],
