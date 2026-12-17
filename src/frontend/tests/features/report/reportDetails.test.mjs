@@ -15,6 +15,7 @@ function loadDetails() {
     'react/jsx-runtime': jsxRuntime,
     '../../components/common/useInspectorDialog': { useInspectorDialog },
     '../../components/common/InspectorDrawer.module.css': objectStyles,
+    '../../components/templates/TabBar': { TabBar: 'TabBar' },
     './presentation/columns': presentation,
     './reportFormatting': presentation,
     './reportPresentation': presentation,
@@ -27,7 +28,7 @@ function loadDetails() {
     './relationships/RelationshipInspector': { RelationshipInspector: 'RelationshipInspector' },
     './relationships/policyModel': { supportsPolicyRelationships: () => false },
     './objects/ObjectExplorer.module.css': objectStyles,
-  }, { append: 'export { ReportValue }' })
+  }, { append: 'export { ReportValue, AllFields }' })
   return { ...module, harness }
 }
 
@@ -53,7 +54,7 @@ const withWindow = (callback) => {
   }
 }
 
-test('shows false and zero, and keeps empty fields in their collapsed group', () => {
+test('keeps empty fields out of the default Details tab', () => {
   const { ReportDetails, ReportValue } = loadDetails()
   const dialog = withWindow(() => ReportDetails({
     row: { name: 'edge-policy', policy_id: 'p-0', enabled: false, retry_count: 0, comment: '', members: [] },
@@ -62,10 +63,8 @@ test('shows false and zero, and keeps empty fields in their collapsed group', ()
   }))
   const tree = nodes(renderValues(dialog, ReportValue))
   assert.ok(text(tree).includes('edge-policy'))
-  assert.ok(text(tree).includes('false'))
-  assert.ok(text(tree).includes('0'))
-  assert.ok(byClass(tree, 'identity-compact').length || nodes(dialog).some((node) => node.type === 'details'))
-  assert.ok(text(tree).includes('Empty / not reported fields'))
+  assert.ok(!text(tree).includes('Empty / not reported fields'))
+  assert.ok(nodes(dialog).find(n => n.type === 'TabBar').props.tabs.some(t => t.id === 'fields'))
   assert.ok(!text(tree).includes('raw_extra'))
 })
 
@@ -139,4 +138,41 @@ test('preserves full visible and accessible identity, scope, IDs, and close acti
   assert.ok(text(tree).includes('root-vdom'))
   assert.ok(text(tree).includes('policy-42'))
   assert.ok(tree.some((node) => node.props?.['aria-label'] === 'Close details'))
+})
+
+test('profile inspector mounts only the selected flat task tab', () => {
+  const { ReportDetails, harness } = loadDetails()
+  const row = { name: 'default', vdom: 'root', policy_references: 312, referencing_policies: [{ name: 'P1' }] }
+  const render = () => { harness.resetCursor(); return withWindow(() => ReportDetails({ row, subsection: 'ips_sensors', vendor: 'fortigate', onClose() {} })) }
+  let tree = nodes(render())
+  const tabs = () => tree.find(n => n.type === 'TabBar')
+  assert.deepEqual(tabs().props.tabs.map(t => t.id), ['details', 'relationships', 'fields'])
+  assert.equal(tabs().props.tabs[1].count, 312)
+  assert.ok(tree.some(n => n.type === 'SecurityProfileDetails'))
+  assert.ok(!tree.some(n => n.type === 'SecurityProfileReferences'))
+  tabs().props.onChange('relationships')
+  tree = nodes(render())
+  assert.equal(tree.find(n => n.type === 'SecurityProfileReferences').props.inline, true)
+  assert.ok(!tree.some(n => n.type === 'SecurityProfileDetails'))
+  tabs().props.onChange('fields')
+  tree = nodes(render())
+  assert.ok(tree.some(n => n.type === 'div' && n.props.role === 'tabpanel' && !n.props.hidden && n.props.id.endsWith('-fields')))
+  assert.ok(!tree.some(n => n.type === 'SecurityProfileReferences'))
+})
+test('All Fields searches sanitized fields and preserves zero and false', () => {
+  const { AllFields, ReportValue, harness } = loadDetails()
+  const groups = presentation.detailGroups({ name: 'example', enabled: false, retry_count: 0, comment: '', password: 'NEVER_SHOW' }, '', '')
+  const render = () => { harness.resetCursor(); return renderValues(AllFields({ groups }), ReportValue) }
+  let tree = render()
+  assert.ok(text(tree).includes('false'))
+  assert.ok(text(tree).includes('0'))
+  assert.ok(!text(tree).includes('NEVER_SHOW'))
+  assert.ok(!text(tree).includes('Empty / not reported fields'))
+  nodes(tree).find(n => n.props['aria-label'] === 'Find configuration field').props.onChange({ target: { value: 'retry' } })
+  tree = render()
+  assert.match(text(tree), /retry/i)
+  assert.ok(!text(tree).includes('false'))
+  nodes(tree).find(n => n.props['aria-label'] === 'Find configuration field').props.onChange({ target: { value: '' } })
+  nodes(tree).find(n => n.props.type === 'checkbox').props.onChange({ target: { checked: true } })
+  assert.ok(text(render()).includes('Empty / not reported fields'))
 })

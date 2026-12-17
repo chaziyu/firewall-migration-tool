@@ -64,11 +64,11 @@ test('viewer selects relationship categories and exposes a single server pager',
   const props = { model, serverPage: { offset: 0, total: 120, loading: false, change: n => { requested = n } } }
   const render = () => { harness.resetCursor(); return nodes(RelationshipViewer(props)) }
   let tree = render()
-  const indirect = tree.find(n => n.type === 'button' && Array.isArray(n.props.children) && n.props.children[0]?.props?.children === 'Indirect referencing records')
+  const indirect = tree.find(n => n.type === 'select')
   assert.ok(indirect)
-  indirect.props.onClick()
+  indirect.props.onChange({ target: { value: 'Indirect referencing records' } })
   tree = render()
-  assert.ok(tree.some(n => n.type === 'h4' && n.props.children === 'Indirect referencing records'))
+  assert.equal(tree.find(n => n.type === 'select').props.value, 'Indirect referencing records')
   const next = tree.filter(n => n.type === 'button' && n.props.children === 'Next')
   assert.equal(next.length, 1)
   next[0].props.onClick()
@@ -96,9 +96,39 @@ test('switching to a shorter dependency category resets the server offset', () =
   const props = { model, initialGroup: 1, serverPage: { offset: 100, total: 120, loading: false, change: n => { requested = n } } }
   const render = () => { harness.resetCursor(); return nodes(RelationshipViewer(props)) }
   let tree = render()
-  tree.find(n => n.type === 'button' && Array.isArray(n.props.children) && n.props.children[0]?.props?.children === 'Direct referencing records').props.onClick()
+  tree.find(n => n.type === 'select').props.onChange({ target: { value: 'Direct referencing records' } })
   assert.equal(requested, 0)
   props.serverPage.offset = 0
   tree = render()
   assert.equal(tree.filter(n => n.type === 'button' && n.props.children === 'Next').length, 0)
+})
+
+test('list-first view omits empty groups and finds a policy beyond the first page', () => {
+  const harness = createHookHarness()
+  const { RelationshipViewer } = loadCjs('../src/features/report/relationships/RelationshipViewer.tsx', {
+    react: harness.hooks, 'react/jsx-runtime': jsxRuntime,
+    '../../../components/templates/TabBar': { TabBar: 'TabBar' },
+    './model': { relationshipStatusLabel, relationshipStatusTone, relationshipPageTotal },
+  })
+  let opened
+  const model = { root: { label: 'default', detail: 'IPS profile' }, note: 'Configured assignments only.', groups: [
+    { label: 'Referencing groups', relation: 'direct', nodes: [] },
+    { label: 'Direct policy assignments', relation: 'direct', nodes: Array.from({ length: 312 }, (_, i) => ({ label: 'Policy ' + (i + 1), detail: 'root', status: 'resolved', target: { id: String(i + 1), section: 'policies' } })) },
+    { label: 'Via groups', relation: 'indirect', nodes: [] },
+  ] }
+  const render = () => { harness.resetCursor(); return nodes(RelationshipViewer({ model, navigate: (id, section) => { opened = [id, section] } })) }
+  let tree = render()
+  assert.equal(tree.find(n => n.type === 'TabBar').props.activeId, 'list')
+  assert.ok(!tree.some(n => n.type === 'select'))
+  assert.ok(!tree.some(n => n.type === 'h4' && n.props.children === 'Selected node'))
+  tree.find(n => n.props['aria-label'] === 'Find relationships').props.onChange({ target: { value: 'Policy 312' } })
+  tree = render()
+  const result = tree.find(n => n.type === 'button' && n.props.children === 'Policy 312')
+  assert.ok(result)
+  result.props.onClick()
+  assert.deepEqual(opened, ['312', 'policies'])
+  tree.find(n => n.type === 'TabBar').props.onChange('diagram')
+  tree = render()
+  assert.equal(tree.filter(n => n.props['aria-label'] === 'Relationship categories').length, 1)
+  assert.ok(!tree.some(n => n.type === 'h4' && n.props.children === 'Selected node'))
 })
