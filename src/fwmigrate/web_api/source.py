@@ -217,8 +217,8 @@ def register_source_routes(app, collector_registry=None) -> None:
             return jsonify({"error": "Object analysis request must be an object"}), 400
         vendor = payload.get("source_vendor")
         analysis_type = payload.get("analysis_type")
-        if vendor not in ("fortigate", "palo_alto"):
-            return jsonify({"error": "Object analysis supports FortiGate and Palo Alto sources"}), 400
+        if vendor not in ("fortigate", "palo_alto", "checkpoint"):
+            return jsonify({"error": "Object analysis supports FortiGate, Palo Alto and Check Point sources"}), 400
         if analysis_type not in ("duplicates", "overlaps", "usage", "migration_readiness"):
             return jsonify({"error": "Unsupported object analysis"}), 400
         if any(type(payload.get(key, 0)) is not int for key in ("limit", "offset", "reference_offset")):

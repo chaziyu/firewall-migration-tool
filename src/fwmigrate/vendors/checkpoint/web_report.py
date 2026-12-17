@@ -16,6 +16,7 @@ from fwmigrate.sanitization.secret_redaction import (
 )
 from fwmigrate.analysis.traffic.checkpoint_route_lookup import gateway_context
 from .export.excel_schema import SOURCE_SHEETS
+from .object_evidence import object_id, address_definition
 from .relationships.references import CPResolvedReference, iter_rule_references
 
 if TYPE_CHECKING:
@@ -358,14 +359,16 @@ def build_checkpoint_preview(
                          "dns_domains": "fqdn", "wildcard_addresses": "ip_wildcard",
                          "dynamic_addresses": "dynamic", "updatable_objects": "vendor_specific"}
         for field in ("hosts", "networks", "address_ranges", "dns_domains", "wildcard_addresses", "dynamic_addresses", "updatable_objects"):
-            for item in getattr(config, field):
+            for position, item in enumerate(getattr(config, field)):
                 ipv4 = next((getattr(item, key, None) for key in
                              ("ip_address", "ipv4_address", "network", "subnet4", "ipv4_address_first") if getattr(item, key, None) is not None), None)
                 ipv6 = next((getattr(item, key, None) for key in ("ipv6_address", "subnet6") if getattr(item, key, None) is not None), None)
                 other = next((getattr(item, key, None) for key in
                               ("ipv4_address_first", "fqdn", "domain_name", "wildcard") if getattr(item, key, None) is not None), None)
                 address_family = "Dual Stack" if ipv4 is not None and ipv6 is not None else "IPv6" if ipv6 is not None else "IPv4" if ipv4 is not None else None
+                _, normalized, _ = address_definition(field, item)
                 addresses.append({"name": item.name, "value": ipv4 or ipv6 or other,
+                    "object_id": object_id(field, item, position), "normalized_value": normalized,
                     "ipv4_value": ipv4, "ipv6_value": ipv6, "type": field, "address_kind": address_kinds[field],
                     "ipv4_mask_length": item.mask_length4, "ipv4_range_end": item.ipv4_address_last,
                     "ipv6_mask_length": item.mask_length6,
@@ -380,11 +383,13 @@ def build_checkpoint_preview(
     def build_address_groups_rows():
         address_groups = [{"name": item.name, "members": ref_names(item.members), "exclude_members": [],
                            "scope": item.domain_uid or item.domain, "uid": item.uid, "domain": item.domain,
-                           **reference_fields(item)} for item in config.groups]
+                           "object_id": object_id("groups", item, position),
+                           **reference_fields(item)} for position, item in enumerate(config.groups)]
         address_groups.extend({"name": item.name, "members": ref_names((item.include,)),
                                "exclude_members": ref_names((item.except_,)), "scope": item.domain_uid or item.domain,
-                               "uid": item.uid, "domain": item.domain, **reference_fields(item)}
-                              for item in config.groups_with_exclusion)
+                               "uid": item.uid, "domain": item.domain, **reference_fields(item),
+                               "object_id": object_id("groups_with_exclusion", item, position)}
+                              for position, item in enumerate(config.groups_with_exclusion))
         return address_groups
 
     def build_services_rows():

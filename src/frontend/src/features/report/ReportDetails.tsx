@@ -113,7 +113,8 @@ export function ReportDetails({ sourceEvidence, row, subsection = '', vendor = '
   const supportedVendor = vendor === 'fortigate' || vendor === 'palo_alto'
   const genericRelationships = !finding && supportedVendor && supportsPolicyRelationships(vendor, subsection) &&
     !(subsection === 'interface_topology' && row.object_family != null && row.object_family !== 'interface')
-  const addressAnalysis = !finding && subsection === 'addresses' && supportedVendor && typeof row.object_id === 'string' && !!sourceEvidence && !!onNavigateObject
+  const supportsAddressAnalysis = supportedVendor || vendor === 'checkpoint'
+  const addressAnalysis = !finding && subsection === 'addresses' && supportsAddressAnalysis && typeof row.object_id === 'string' && !!sourceEvidence && !!onNavigateObject
   const identityRelationships = !finding && Boolean(row.identity_reference_coverage) && typeof row.object_id === 'string' && supportedVendor
   const profileRelationships = !finding && ['profile_dependencies', 'referencing_policies', 'referencing_profile_groups'].some(k => Array.isArray(row[k]))
   const checkpointVpn = vendor === 'checkpoint' && subsection === 'checkpoint_vpn_inspector'
@@ -172,7 +173,7 @@ export function ReportDetails({ sourceEvidence, row, subsection = '', vendor = '
           <p className="inspector-caption">Direct resolved references in collected configuration only; no references found does not establish safe deletion.</p>
         </>}
         {subsection === 'address_groups' && <AddressGroupExplorer row={row} onNavigateObject={onNavigateObject} />}
-        {addressAnalysis && supportedVendor && typeof row.object_id === 'string' && sourceEvidence && onNavigateObject &&
+        {addressAnalysis && (vendor === 'fortigate' || vendor === 'palo_alto' || vendor === 'checkpoint') && typeof row.object_id === 'string' && sourceEvidence && onNavigateObject &&
           <ObjectAnalysisDetails mode="references" id={row.object_id} vendor={vendor} sourceEvidence={sourceEvidence} onNavigateObject={onNavigateObject} />}
         {subsection === 'addresses' && !addressAnalysis && (Array.isArray(row.incoming_references) && row.incoming_references.length ? <ObjectReferences row={row} onNavigateObject={onNavigateObject} /> : <p className="inspector-caption">No reference evidence reported. Coverage may be incomplete.</p>)}
         {profileRelationships && <SecurityProfileReferences inline row={row} subsection={subsection} navigate={onNavigateObject} />}
@@ -180,7 +181,7 @@ export function ReportDetails({ sourceEvidence, row, subsection = '', vendor = '
           objectId={row.object_id} name={displayIdentity} scope={scope == null ? undefined : String(scope)} count={Number(row.identity_reference_count ?? 0)}
           occurrences={Number(row.identity_reference_occurrences ?? 0)} unresolved={Number(row.identity_unresolved_count ?? 0)} navigate={onNavigateObject} />}
       </div>}
-      {!finding && activeTab === 'analysis' && addressAnalysis && supportedVendor && typeof row.object_id === 'string' && sourceEvidence && onNavigateObject &&
+      {!finding && activeTab === 'analysis' && addressAnalysis && (vendor === 'fortigate' || vendor === 'palo_alto' || vendor === 'checkpoint') && typeof row.object_id === 'string' && sourceEvidence && onNavigateObject &&
         <ObjectAnalysisDetails key={key} mode="overlaps" id={row.object_id} vendor={vendor} sourceEvidence={sourceEvidence} onNavigateObject={onNavigateObject} />}
       {!finding && activeTab === 'fields' && <AllFields key={key} groups={groups} />}
     </div>

@@ -211,7 +211,7 @@ export function SourceReport({
   const routeAvailable = activeSection === 'Interfaces & Network' && Boolean(data.source_evidence) && (supportsDiagnosticTools || supportsJuniperRouteLookup)
   const routeOpen = routeAvailable && routeSource === sourceIdentity
   const [analysisSource, setAnalysisSource] = useState<string | null>(null)
-  const analysisAvailable = activeSection === 'Objects' && Boolean(data.source_evidence) && (data.vendor === 'fortigate' || data.vendor === 'palo_alto')
+  const analysisAvailable = activeSection === 'Objects' && Boolean(data.source_evidence) && (data.vendor === 'fortigate' || data.vendor === 'palo_alto' || data.vendor === 'checkpoint')
   const analysisOpen = analysisAvailable && analysisSource === sourceIdentity
   const [origin, setOrigin] = useState<{ source: string; section: string; id: string } | null>(null)
   function navigateToObject(objectId: string, section: string) {
@@ -532,7 +532,7 @@ export function SourceReport({
           />
           </div>
           {routeOpen && data.source_evidence && <RouteLookupPanel key={sourceIdentity} vendor={data.vendor ?? ''} sourceEvidence={data.source_evidence} sections={sectionsData} onClose={() => setRouteSource(null)} />}
-          {analysisAvailable && data.source_evidence && (data.vendor === 'fortigate' || data.vendor === 'palo_alto') &&
+          {analysisAvailable && data.source_evidence && (data.vendor === 'fortigate' || data.vendor === 'palo_alto' || data.vendor === 'checkpoint') &&
             <ObjectAnalysisPanel key={sourceIdentity} active={analysisOpen} onBack={() => setAnalysisSource(null)}
               vendor={data.vendor} sourceEvidence={data.source_evidence} onNavigateObject={navigateToObject} />}
           </div>
