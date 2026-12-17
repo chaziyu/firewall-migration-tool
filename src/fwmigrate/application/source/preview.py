@@ -19,7 +19,7 @@ from fwmigrate.source_reporting.identity import (
 from fwmigrate.source_reporting.security_profiles import PROFILE_KEYS, apply_projection, profile_projection
 from fwmigrate.source_reporting.web_report import normalize_web_report
 from fwmigrate.source_reporting.policy_relationships import (
-    fortigate_relationships, palo_alto_relationships, supported_relationship_section,
+    fortigate_relationships, fortigate_sdwan_consumers, palo_alto_relationships, supported_relationship_section,
 )
 
 
@@ -97,7 +97,9 @@ class SourcePreviewService:
         if not supported_relationship_section(vendor, section):
             raise ValidationError("Unsupported relationship section")
         analysis = entry.analysis
-        if vendor == "fortigate":
+        if vendor == "fortigate" and section == "sdwan":
+            edges = fortigate_sdwan_consumers(analysis.extracted.config, analysis.derived.references, object_id)
+        elif vendor == "fortigate":
             edges = fortigate_relationships(
                 analysis.extracted.config, analysis.derived.references, section, object_id,
                 services=analysis.derived.services,

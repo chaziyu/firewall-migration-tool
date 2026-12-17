@@ -132,7 +132,8 @@ def build_network_sections(
         config.sdwans,
         ("vdom", "status", "load_balance_mode", "zones", "members", "health_checks", "services"),
     )
-    for source, sdwan in zip(sdwan_rows, config.sdwans):
+    for i, (source, sdwan) in enumerate(zip(sdwan_rows, config.sdwans)):
+        source["object_id"] = fortigate_owner_id("sdwan", sdwan, i)
         for health_row, health in zip(source.get("health_checks") or (), sdwan.health_checks):
             health_row["review"] = _review(
                 _messages(issue_index, vdom=sdwan.vdom, names=(health.name,), domains=("sdwan_health_check",))

@@ -7,7 +7,7 @@ from .object_relationships import fortigate_identity, fortigate_owner_id, pan_sc
 from .security_profiles import FG_FIELDS, PAN_FAMILIES
 
 SECTIONS = {
-    "fortigate": ("policies", "central_snat", "vips", "vip_groups", "ip_pools"),
+    "fortigate": ("policies", "central_snat", "vips", "vip_groups", "ip_pools", "sdwan"),
     "palo_alto": ("policies", "nat"),
 }
 
@@ -217,4 +217,60 @@ def palo_alto_relationships(config, resolutions, section, object_id):
         edges.append(_edge(object_id, _pan_category(ref.owner_field), ref.owner_field,
                            ref.reference_name, status, matches[0] if status == "resolved" and len(matches) == 1 else None,
                            reason, scope if ref.resolved_target_scope else pan_scope_key(ref.source_scope)))
+    return edges
+
+def fortigate_sdwan_consumers(config, index, object_id):
+    """Explicit zone consumers only, never effective route or policy matches."""
+    from collections import Counter
+    from fwmigrate.vendors.fortigate.relationships.references import ReferenceKind as K
+
+    owners = [item for i, item in enumerate(config.sdwans)
+              if fortigate_owner_id("sdwan", item, i) == object_id]
+    if len(owners) != 1:
+        raise ValueError("SD-WAN owner is unavailable or ambiguous")
+    owner = owners[0]
+    if owner.vdom is None:
+        return []
+    zone_counts = Counter(zone.name for zone in owner.zones)
+    zones = {name for name, count in zone_counts.items() if count == 1}
+    policy_counts = Counter(_fg_id("policies", item, i) for i, item in enumerate(config.policies))
+    kinds = (K.INTERFACE, K.ZONE, K.SDWAN_ZONE, K.IPSEC_PHASE1)
+    edges = []
+    for section, items, fields in (
+        ("policies", config.policies, ("srcintf", "dstintf")),
+        ("routes", config.static_routes, ("device", "sdwan_zone")),
+    ):
+        for i, item in enumerate(items):
+            if item.vdom != owner.vdom:
+                continue
+            identity = _fg_id(section, item, i)
+            for field in fields:
+                for name in _names(getattr(item, field, None)):
+                    if name not in zones:
+                        continue
+                    scope = owner.vdom or "root"
+                    if field == "sdwan_zone":
+                        expected = (K.SDWAN_ZONE,)
+                    else:
+                        expected = kinds
+                    status, target, reason = _fg_resolve(index, item, name, expected)
+                    # Do not label an interface/zone with the same name as SD-WAN.
+                    if status == "resolved" and target is not index.get(K.SDWAN_ZONE, vdom=scope, name=name):
+                        continue
+                    if status == "resolved" and target is None:
+                        continue
+                    if section == "policies":
+                        unique = policy_counts[identity] == 1
+                        label = item.name or str(item.policy_id)
+                    else:
+                        unique = True
+                        label = str(item.dst or item.dstaddr or item.seq_num or "Route")
+                    if status != "resolved" or not unique:
+                        status = status if status != "resolved" else "ambiguous"
+                    edge = _edge(identity, "Policy consumers" if section == "policies" else "Route consumers",
+                                 field, label, status,
+                                 dict(id=identity, section=section) if status == "resolved" else None,
+                                 reason or "Explicit configured zone reference", owner.vdom, incoming_to=object_id)
+                    edge["zone"] = name
+                    edges.append(edge)
     return edges
