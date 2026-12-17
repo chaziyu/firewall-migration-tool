@@ -1,6 +1,7 @@
 param(
     [ValidateSet("fast", "production", "release")]
-    [string]$Mode = "fast"
+    [string]$Mode = "fast",
+    [switch]$PrivateCtc
 )
 
 $ErrorActionPreference = "Stop"
@@ -13,7 +14,14 @@ if (-not (Test-Path -LiteralPath $pipeline -PathType Leaf)) {
 $timer = [System.Diagnostics.Stopwatch]::StartNew()
 Push-Location $root
 try {
-    & $pipeline $Mode
+    if ($PrivateCtc) {
+        if ($env:CI -or $env:GITHUB_ACTIONS -or $env:FWMIGRATE_ACCEPTANCE_BUILD -eq "1") {
+            throw "Private CTC packaging is restricted to local non-acceptance builds."
+        }
+        & $pipeline $Mode --private-ctc
+    } else {
+        & $pipeline $Mode
+    }
     $exitCode = $LASTEXITCODE
 } finally {
     Pop-Location

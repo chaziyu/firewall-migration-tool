@@ -13,6 +13,12 @@
 #ifndef AcceptanceBuild
   #define AcceptanceBuild "0"
 #endif
+#ifndef PrivateCtc
+  #define PrivateCtc "0"
+#endif
+#if Str(PrivateCtc) == "1" && Str(AcceptanceBuild) == "1"
+  #error Private CTC and acceptance builds must remain separate
+#endif
 #ifndef AppId
 #if Str(AcceptanceBuild) == "1"
   #define AppId "{{2D73103D-8AB9-4D7A-95E4-2FE3C069A8F1}"
@@ -56,13 +62,17 @@ DisableProgramGroupPage=yes
 ; Allow standard users to install to %LocalAppData%\Programs without admin rights,
 ; while still offering an "All users" choice when elevated.
 PrivilegesRequired=lowest
+#if Str(PrivateCtc) != "1"
 PrivilegesRequiredOverridesAllowed=dialog
+#endif
 CloseApplications=yes
 CloseApplicationsFilter={#AppExeName},fwmigrate-server.exe
 RestartApplications=no
 OutputDir={#OutputDirPath}
 #if Str(AcceptanceBuild) == "1"
 OutputBaseFilename=FirewallMigrationTool-Acceptance-Setup-{#AppVersion}
+#elif Str(PrivateCtc) == "1"
+OutputBaseFilename=FirewallMigrationTool-CTC-Private-Setup-{#AppVersion}
 #else
 OutputBaseFilename=FirewallMigrationTool-Setup-{#AppVersion}
 #endif
@@ -90,6 +100,10 @@ Type: filesandordirs; Name: "{app}\frontend_dist"
 
 [Files]
 Source: "{#StageDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
+#if Str(PrivateCtc) == "1"
+; Seed current-user deployment metadata only; never replace existing settings or store credentials.
+Source: "{#OutputDirPath}\build\provider.json"; DestDir: "{localappdata}\FirewallMigrationTool\ai"; DestName: "provider.json"; Flags: onlyifdoesntexist uninsneveruninstall
+#endif
 
 [Icons]
 #if Str(AcceptanceBuild) != "1"
