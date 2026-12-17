@@ -90,6 +90,17 @@ const SECTION_KEYS: Record<string, string[]> = {
   'Diagnostics & Coverage': ['unresolved_references', 'references', 'relationships', 'extraction_coverage', 'source_inventory', 'on_demand_sniffers'],
 }
 
+const CHECKPOINT_SECTION_GROUPS: Record<string, string> = {
+  policy_packages: 'Policies & NAT', access_layers: 'Policies & NAT',
+  https_inspection_rules: 'Policies & NAT',
+  gateways: 'Interfaces & Network', clusters: 'Interfaces & Network',
+  vpn_communities: 'VPN', vpn_domains: 'VPN', vtis: 'VPN',
+  threat_profiles: 'Security Profiles', threat_rules: 'Security Profiles',
+  threat_exceptions: 'Security Profiles', threat_layers: 'Security Profiles',
+  management_users: 'Users & Auth', access_roles: 'Users & Auth',
+  management_administrators: 'Users & Auth', permission_profiles: 'Users & Auth',
+}
+
 const SECTION_KEY_TO_GROUP = new Map(
   Object.entries(SECTION_KEYS).flatMap(([group, keys]) => keys.map((key) => [key, group] as const)),
 )
@@ -276,7 +287,7 @@ export function reportSections(sections: ReportRow, canonical: Record<string, Re
   for (const [key, value] of Object.entries(sections)) {
     if (key === 'validation') continue
     const normalized = key.toLowerCase().replace(/[ -]/g, '_')
-    const label = (juniper && Object.keys(juniper).find(group => juniper[group].includes(normalized))) ?? SECTION_KEY_TO_GROUP.get(normalized) ?? 'Other Configurations'
+    const label = (juniper && Object.keys(juniper).find(group => juniper[group].includes(normalized))) ?? (vendor === 'checkpoint' ? CHECKPOINT_SECTION_GROUPS[normalized] : undefined) ?? SECTION_KEY_TO_GROUP.get(normalized) ?? 'Other Configurations'
     let group = groups.find((item) => item.label === label)
     if (!group) {
       let flattenedRows: ReportRow[] | undefined

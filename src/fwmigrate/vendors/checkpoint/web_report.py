@@ -299,6 +299,23 @@ def build_checkpoint_preview(
                 "traversal_position": entry.traversal_position,
                 "domain": entry.domain,
                 "scope": entry.domain,
+                "rule_uid": entry.rule_uid,
+                "package_uid": entry.package_uid,
+                "layer_uid": entry.layer_uid,
+                "parent_rule_uid": entry.parent_rule_uid,
+                "section_path": list(entry.section_path),
+                "enabled": rule.enabled,
+                "vpn": ref_names(rule.vpn),
+                "track": ref_names((rule.track,))[0] if rule.track is not None else None,
+                "time": ref_names(rule.time),
+                "install_on": ref_names(rule.install_on),
+                "content": ref_names(rule.content),
+                "source_negate": rule.source_negate,
+                "destination_negate": rule.destination_negate,
+                "service_negate": rule.service_negate,
+                "content_negate": rule.content_negate,
+                "comments": rule.comments,
+                "source_plane": rule.source_plane,
                 "review": [_project(i) for i in entry.issues],
             }))
         return rows
@@ -311,7 +328,17 @@ def build_checkpoint_preview(
     nat = [{"source_kind": v.source_kind, "source_owner": v.owner_name or v.source_name,
             "translation_classification": v.translation_method, "original_source": _refs(v.original_source),
             "original_destination": _refs(v.original_destination), "translated_source": _refs(v.translated_source),
-            "translated_destination": _refs(v.translated_destination), "issues": [_project(i) for i in v.issues]}
+            "translated_destination": _refs(v.translated_destination),
+            "original_service": _refs(v.original_service),
+            "translated_service": _refs(v.translated_service) if v.translated_service is not None else None,
+            "rule_order": v.rule_order, "enabled": v.enabled, "scope": v.domain,
+            "package": v.package_name, "package_uid": v.package_uid,
+            "source_uid": v.source_uid, "owner_uid": v.owner_uid,
+            "install_on": _refs(v.install_on), "auto_generated": v.auto_generated,
+            "effective_precedence": v.effective_precedence,
+            "reconciled_owner_uid": v.reconciled_owner_uid,
+            "reconciled_rule_uids": list(v.reconciled_rule_uids),
+            "issues": [_project(i) for i in v.issues]}
            for v in derived.nat.views]
     traversal = [{"package": e.package_name, "layer": e.layer_name, "section": e.section_name,
                   "rule": e.rule_name, "source_rule_order": e.rule_order,
@@ -326,16 +353,68 @@ def build_checkpoint_preview(
             "gateways": _refs(v.member_gateways), "clusters": _refs(v.member_clusters),
             "interoperable_devices": _refs(v.member_interoperable_devices), "centers": _refs(v.center_members),
             "satellites": _refs(v.satellite_members), "vpn_domains": _refs(v.vpn_domains),
-            "vtis": _refs(v.vtis), "route_based": v.route_based, "issues": [_project(i) for i in v.issues]}
+            "vtis": _refs(v.vtis), "route_based": v.route_based,
+            "community_uid": v.community_uid,
+            "scope": getattr(v.community_source, "domain", None),
+            "encryption_method": getattr(v.community_source, "encryption_method", None),
+            "ike_properties": _project(v.ike_properties),
+            "ipsec_properties": _project(v.ipsec_properties),
+            "issues": [_project(i) for i in v.issues]}
            for v in derived.vpn_views.views]
     interfaces = [{"name": v.interface_name, "display_name": v.interface_name,
-                   "kind": v.device_kind, "ip": [value for value in (v.explicit_ipv4, v.explicit_ipv6) if value],
-                   "zone": [v.resolved_zone_name] if v.resolved_zone_name else [], "status": "EXTRACTED",
+                   "kind": getattr(v.management_source, "interface_type", None) or v.device_kind,
+                   "device_kind": v.device_kind,
+                   "ip": [value for value in (v.explicit_ipv4, v.explicit_ipv6) if value],
+                   "zone": [v.resolved_zone_name] if v.resolved_zone_name else [],
+                   "status": getattr(v.gaia_source, "state", None),
+                   "device_uid": v.device_uid,
+                   "parent": getattr(v.gaia_source, "parent_interface", None),
+                   "tag": getattr(v.gaia_source, "vlan_id", None),
+                   "aggregate_members": getattr(v.gaia_source, "bond_members", None),
+                   "bond_mode": getattr(v.gaia_source, "bond_mode", None),
+                   "anti_spoofing": getattr(v.management_source, "anti_spoofing", None),
+                   "topology": v.topology,
+                   "ipv4_mask_length": getattr(v.gaia_source, "mask_length", None),
+                   "management_ipv4_mask_length": getattr(v.management_source, "ipv4_mask_length", None),
                    "scope": getattr(v.management_source or v.gaia_source, "domain", None), "device": v.device_name,
                    "zone_assignment_source": v.zone_assignment_source,
                    "management_source_present": v.management_source_present,
                    "gaia_source_present": v.gaia_source_present, "review": [_project(i) for i in v.issues]}
                   for v in derived.interface_views.views]
+    # Only link unambiguous, explicitly declared parent interfaces on the same device.
+    # Preserve all flat inventory rows, including conflicting source records.
+    topology_rows = []
+    topology_keys = {}
+    for index, row in enumerate(interfaces):
+        owner = (row.get("scope"), row.get("device_uid") or row.get("device"))
+        key = (*owner, row.get("name"))
+        topology_keys.setdefault(key, []).append(index)
+        topology_rows.append({**row, "topology_id": f"checkpoint-interface:{index}",
+                              "topology_parent_id": None})
+    for index, row in enumerate(topology_rows):
+        owner = (row.get("scope"), row.get("device_uid") or row.get("device"))
+        if not owner[1] or not row.get("parent"):
+            continue
+        candidates = topology_keys.get((*owner, row["parent"]), [])
+        if len(candidates) == 1 and candidates[0] != index:
+            row["topology_parent_id"] = topology_rows[candidates[0]]["topology_id"]
+    by_id = {row["topology_id"]: row for row in topology_rows}
+    for row in topology_rows:
+        seen = {row["topology_id"]}
+        parent_id = row["topology_parent_id"]
+        while parent_id:
+            if parent_id in seen:
+                row["topology_parent_id"] = None
+                break
+            seen.add(parent_id)
+            parent_id = by_id[parent_id]["topology_parent_id"]
+    child_counts = {}
+    for row in topology_rows:
+        parent_id = row["topology_parent_id"]
+        if parent_id:
+            child_counts[parent_id] = child_counts.get(parent_id, 0) + 1
+    for row in topology_rows:
+        row["topology_child_count"] = child_counts.get(row["topology_id"], 0)
     addresses = []
     for field in ("hosts", "networks", "address_ranges", "dns_domains", "wildcard_addresses", "dynamic_addresses", "updatable_objects"):
         for item in getattr(config, field):
@@ -350,7 +429,11 @@ def build_checkpoint_preview(
                 "ipv4_mask_length": item.mask_length4, "ipv4_range_end": item.ipv4_address_last,
                 "ipv6_mask_length": item.mask_length6,
                 "address_family": address_family,
-                "scope": item.domain, "review": []})
+                "scope": item.domain, "uid": item.uid, "domain_uid": item.domain_uid,
+                "object_type": item.object_type, "comments": item.comments,
+                "tags": item.tags, "nat_settings": _project(item.nat_settings),
+                "is_sub_domain": getattr(item, "is_sub_domain", None),
+                "review": []})
     address_groups = [{"name": item.name, "members": ref_names(item.members), "exclude_members": [],
                        "scope": item.domain} for item in config.groups]
     address_groups.extend({"name": item.name, "members": ref_names((item.include,)),
@@ -370,7 +453,16 @@ def build_checkpoint_preview(
         for hop in route.next_hops or (None,):
             routes.append({"route_id": route.name, "destination": route.ipv4_destination or route.ipv6_destination,
                            "gateway": hop.gateway if hop else None, "device": hop.interface if hop else None,
-                           "distance": hop.priority if hop else None, "status": "EXTRACTED" if route.enabled is not False else "DISABLED",
+                           "distance": hop.priority if hop else None,
+                           "priority": hop.priority if hop else None,
+                           "next_hop_type": hop.next_hop_type if hop else None,
+                           "next_hop_enabled": hop.enabled if hop else None,
+                           "enabled": route.enabled,
+                           "blackhole": hop.blackhole if hop else None,
+                           "reject": hop.reject if hop else None,
+                           "monitored_ip": hop.monitored_ip if hop else None,
+                           "gateway_owner": route.gateway, "gateway_uid": route.gateway_uid,
+                           "status": "DISABLED" if route.enabled is False else "EXTRACTED",
                            "address_family": route.address_family, "scope": route.domain,
                            "source_plane": route.source_plane})
     validation = [_project(item) for item in result.validation.issues]
@@ -386,7 +478,7 @@ def build_checkpoint_preview(
     scopes = sorted({item.domain for field in SOURCE_SHEETS.values() for item in getattr(config, field)
                      if getattr(item, "domain", None)} |
                     ({result.scope.selected_domain} if result.scope.selected_domain else set()))
-    sections = {"interfaces": interfaces, "interface_topology": interfaces,
+    sections = {"interfaces": interfaces, "interface_topology": topology_rows,
                 "addresses": addresses, "address_groups": address_groups,
                 "services": services, "service_groups": service_groups,
                 "schedules": schedules, "policies": policies, "nat": nat,
@@ -396,6 +488,22 @@ def build_checkpoint_preview(
                                 "message": row.get("message"), "scope": row.get("scope")}
                                for row in validation],
                 "unresolved_references": unresolved}
+    # Promote existing typed records; source state remains unchanged.
+    for key, field in (
+        ("policy_packages", "policy_packages"), ("access_layers", "access_layers"),
+        ("applications", "applications"), ("schedule_groups", "time_groups"),
+        ("zones", "security_zones"), ("gateways", "gateways"), ("clusters", "clusters"),
+        ("vpn_communities", "vpn_communities"), ("vpn_domains", "vpn_domains"), ("vtis", "vtis"),
+        ("threat_profiles", "threat_profiles"), ("threat_rules", "threat_rules"),
+        ("threat_exceptions", "threat_rule_exceptions"), ("threat_layers", "threat_layers"),
+        ("https_inspection_rules", "https_inspection_rules"),
+        ("management_users", "users"), ("user_groups", "user_groups"),
+        ("access_roles", "access_roles"), ("management_administrators", "administrators"),
+        ("permission_profiles", "permission_profiles"), ("dhcp_servers", "gaia_dhcp_servers"),
+    ):
+        records = getattr(config, field)
+        if records:
+            sections[key] = [{**_project(item), "scope": item.domain} for item in records]
     for key, rows in _build_gaia_sections(config, result.source_inventory, ref_names).items():
         if rows:
             sections[key] = rows

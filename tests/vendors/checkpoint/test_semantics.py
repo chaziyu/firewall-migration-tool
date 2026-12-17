@@ -585,3 +585,29 @@ def test_scoped_view_cluster_install_on_and_complete_evidence():
     assert view.layer_cleanups[0].action == "accept"
     assert view.completeness.complete is True
     assert any("ClusterXL" in issue for issue in view.issues)
+
+
+def test_preview_exposes_policy_fields_and_absent_collection_is_unknown():
+    from fwmigrate.vendors.checkpoint.derived import _derived_completeness
+    from fwmigrate.vendors.checkpoint.web_report import build_checkpoint_preview
+
+    source = _bundle([{
+        "command": "show-access-rulebase",
+        "data": {"uid": "layer-1", "name": "Network", "rulebase": [{
+            "uid": "rule-1", "name": "Disabled rule", "type": "access-rule",
+            "rule-number": 1, "enabled": False, "source-negate": True,
+        }]},
+    }])
+    result = CheckPointSourceReporter().analyze_source(source)
+    rows = build_checkpoint_preview(result, detail_section="policies")["rows"]
+    assert len(rows) == 1
+    assert rows[0]["enabled"] is False
+    assert rows[0]["source_negate"] is True
+    assert rows[0]["rule_uid"] == "rule-1"
+    diagnostic = CheckPointCollectionDiagnostic(
+        command="show-hosts", source_plane="management",
+        status=CollectionStatus.SUCCESS_WITH_DATA, complete=True,
+    )
+    coverage = _derived_completeness((diagnostic,), {"show-nat-rulebase"})
+    assert coverage.unknown is True
+    assert coverage.complete is False

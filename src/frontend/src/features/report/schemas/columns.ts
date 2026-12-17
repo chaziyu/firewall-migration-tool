@@ -109,6 +109,21 @@ export const FORTIGATE_COLUMNS: Record<string, string[]> = {
 }
 
 export const CHECKPOINT_COLUMNS: Record<string, string[]> = {
+  policies: ['policy_id', 'name', 'package', 'layer', 'source_addresses', 'destination_addresses', 'services', 'action', 'enabled', 'track', 'vpn', 'install_on', 'time'],
+  nat: ['rule_order', 'source_owner', 'original_source', 'original_destination', 'original_service', 'translated_source', 'translated_destination', 'translated_service', 'translation_classification', 'enabled', 'source_kind', 'package'],
+  interfaces: ['name', 'device', 'kind', 'ip', 'zone', 'status', 'anti_spoofing', 'parent', 'tag', 'aggregate_members'],
+  interface_topology: ['name', 'device', 'kind', 'ip', 'zone', 'status', 'anti_spoofing', 'parent', 'tag', 'aggregate_members'],
+  routes: ['destination', 'gateway', 'device', 'gateway_owner', 'priority', 'next_hop_type', 'enabled', 'next_hop_enabled'],
+  vpn_tunnels: ['vpn_community', 'community_type', 'gateways', 'clusters', 'interoperable_devices', 'vpn_domains', 'vtis', 'encryption_method'],
+  vpn_communities: ['name', 'scope', 'community_type', 'encryption_method', 'participating_gateways', 'center', 'satellites'],
+  vtis: ['name', 'gateway', 'interface', 'local_address', 'remote_address', 'peer', 'state'],
+  policy_packages: ['name', 'scope', 'access_layers', 'installation_targets'],
+  access_layers: ['name', 'scope', 'implicit_cleanup_action', 'shared', 'firewall', 'applications_and_url_filtering'],
+  threat_rules: ['rule_number', 'name', 'scope', 'layer', 'source', 'destination', 'profile', 'enabled', 'install_on'],
+  threat_profiles: ['name', 'scope', 'comments', 'settings'],
+  https_inspection_rules: ['rule_number', 'name', 'scope', 'source', 'destination', 'profile', 'enabled'],
+  dhcp_servers: ['name', 'gateway', 'scope', 'process_state', 'enabled', 'subnets'],
+  access_roles: ['name', 'scope', 'networks', 'users', 'machines', 'comments'],
   addresses: ['name', 'scope', 'type', 'address_family', 'ipv4_value', 'ipv4_mask_length', 'ipv4_range_end', 'ipv6_value', 'ipv6_mask_length', 'value'],
 }
 
