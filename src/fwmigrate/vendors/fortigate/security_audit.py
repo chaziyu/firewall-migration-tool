@@ -17,6 +17,8 @@ from .derived import DerivedViews
 from .exposure_context import ExposureContext, all_addresses, enabled, ip_token, port_bounds
 from .extraction.source_metadata import FortiGateSourceMetadata
 from .model.source import FGConfig
+from .relationships.references import ReferenceIndex, collect_broken_references
+from .fortios.predefined_services import is_predefined_service_reference
 from .vpn_inspector import build_fortigate_vpn_inspector
 
 _MGMT_PROTOCOLS = ("HTTP", "HTTPS", "SSH", "TELNET")
@@ -26,25 +28,114 @@ def _is_disabled(status: Any) -> bool:
     return str(status or "").strip().lower() in {"disable", "disabled", "down"}
 
 
-def _policy_has_profile(pol: Any) -> bool:
-    if str(pol.utm_status or "").strip().lower() == "enable":
-        return True
-    return any(
-        bool(getattr(pol, field, None))
-        for field in (
-            "profile_group",
-            "av_profile",
-            "ips_sensor",
-            "application_list",
-            "webfilter_profile",
-            "dnsfilter_profile",
-            "dlp_profile",
-            "ssl_ssh_profile",
-            "file_filter_profile",
-            "emailfilter_profile",
-            "waf_profile",
-        )
+_INSPECTION_FIELDS = (
+    "av_profile", "ips_sensor", "application_list", "webfilter_profile",
+    "dnsfilter_profile", "dlp_profile", "file_filter_profile", "emailfilter_profile",
+    "waf_profile", "casb_profile", "icap_profile", "virtual_patch_profile", "spamfilter_profile",
+)
+
+
+def _policy_has_profile(pol: Any, config: FGConfig) -> bool:
+    # UTM enable alone, stale profile fields and certificate inspection alone
+    # do not establish active threat inspection.
+    if not enabled(pol.utm_status):
+        return False
+    if str(pol.profile_type or "").lower() == "group":
+        groups = [g for g in config.profile_groups
+                  if (g.vdom or "root") == (pol.vdom or "root") and g.name == pol.profile_group]
+        return len(groups) == 1 and any(bool(getattr(groups[0], field, None)) for field in _INSPECTION_FIELDS)
+    return any(bool(getattr(pol, field, None)) for field in _INSPECTION_FIELDS)
+
+
+def _direction(pol: Any, context: ExposureContext) -> str:
+    vdom = pol.vdom or "root"
+    def roles(names):
+        names = set(names or ())
+        if not names or "any" in names:
+            return {"unknown"}
+        result = set()
+        for name in names:
+            members = [iface for iface in context.config.interfaces
+                       if (iface.vdom or "root") == vdom and name in context.names(iface)
+                       and context.active(iface)]
+            if not members:
+                result.add("unknown")
+            else:
+                result.update("vpn" if str(iface.type or "").lower() == "tunnel"
+                              else context.role(iface) for iface in members)
+        return result
+    src, dst = roles(pol.srcintf), roles(pol.dstintf)
+    if src == {"internal"} and dst == {"wan"}:
+        return "outbound"
+    if src == {"wan"} and dst == {"internal"}:
+        return "inbound"
+    if src == {"internal"} and dst == {"internal"}:
+        return "internal"
+    if "vpn" in src or "vpn" in dst:
+        return "vpn"
+    return "unknown"
+
+
+def _match_restrictions(pol: Any) -> bool:
+    return bool(
+        any(enabled(getattr(pol, field, None)) for field in (
+            "srcaddr_negate", "dstaddr_negate", "service_negate",
+            "internet_service", "internet_service_src", "ztna_status", "match_vip_only", "fsso",
+        ))
+        or pol.users or pol.groups or pol.fsso_groups or pol.ztna_ems_tag
+        or pol.srcaddr6 or pol.dstaddr6 or pol.vpntunnel
     )
+
+
+def _broad_allow(pol: Any) -> bool:
+    return (
+        not _is_disabled(pol.status) and str(pol.action or "").lower() == "accept"
+        and all_addresses(pol.srcaddr) and all_addresses(pol.dstaddr)
+        and all_addresses(pol.service) and not _match_restrictions(pol)
+    )
+
+
+def _broad_severity(pol: Any, context: ExposureContext) -> str:
+    return "Medium" if _direction(pol, context) in {"outbound", "internal", "vpn"} else "High"
+
+
+def _potential_shadowing(config: FGConfig) -> list[dict[str, str]]:
+    # Only evaluate a preceding unrestricted, always-on allow with the same
+    # explicit interface sets. This is a review candidate, not proof of shadowing
+    # (VIP precedence, runtime match conditions and unsupported fields matter).
+    earlier = {}
+    findings = []
+    for pol in config.policies:
+        if _is_disabled(pol.status) or not pol.srcintf or not pol.dstintf:
+            continue
+        key = (pol.vdom or "root", frozenset(pol.srcintf), frozenset(pol.dstintf))
+        previous = earlier.get(key)
+        if (previous is not None and str(pol.action or "").lower() == "deny"
+                and not _match_restrictions(pol) and not enabled(pol.match_vip)
+                and not pol.raw_extra and not all_addresses(pol.dstaddr)
+                and pol.srcaddr and pol.dstaddr and pol.service):
+            findings.append({
+                "finding": "Potentially Shadowed Deny Policy",
+                "target": f"#{pol.policy_id} {pol.name or '-'} ({pol.vdom or 'root'})",
+                "details": f"Earlier broad allow #{previous.policy_id} {previous.name or '-'} has the same interface pair; verify effective match order.",
+                "severity": "High", "tone": "danger",
+            })
+        if _broad_allow(pol) and pol.schedule == "always" and not pol.raw_extra:
+            earlier.setdefault(key, pol)
+    return findings
+
+
+_SYSTEM_ADDRESS_NAMES = frozenset({
+    "all", "any", "none", "firewall_auth_portal_address", "fabric_device",
+    "fctems_all_forticloud_servers", "ssl_vpn_tunnel_addr1", "ssl_vpn_tunnel_ipv6_addr1",
+})
+
+
+def _protected_address(addr: Any) -> bool:
+    name = addr.name.lower()
+    return (name in _SYSTEM_ADDRESS_NAMES or name.startswith(("fctems_", "fabric_"))
+            or str(addr.type or "").lower() in {"dynamic", "interface-subnet", "mac"}
+            or bool(addr.associated_interface and str(addr.type or "").lower() == "interface-subnet"))
 
 
 def _preview_names(names: list[str], limit: int = 8) -> str:
@@ -358,8 +449,9 @@ def analyze_fortigate_hygiene(
     config: FGConfig,
     *,
     now: datetime | None = None,
+    references: ReferenceIndex | None = None,
 ) -> dict[str, Any]:
-    """Identify unreferenced FortiGate objects, rule hygiene issues, and draft cleanup CLI."""
+    """Find offline cleanup candidates and rule hygiene issues; never generate destructive commands."""
     now_dt = now or datetime.now(timezone.utc)
     referenced: set[tuple[str, str]] = set()
     used_schedules: set[tuple[str, str]] = set()
@@ -368,6 +460,10 @@ def analyze_fortigate_hygiene(
         cleaned = str(name or "").strip()
         if cleaned:
             referenced.add((vdom or "root", cleaned))
+
+    # Reuse the complete typed dependency traversal, including disabled rules.
+    # Treat unresolved/ambiguous names conservatively as referenced as well.
+    collect_broken_references(config, index=references, on_reference=_ref)
 
     for pol in config.policies:
         vdom = pol.vdom or "root"
@@ -452,7 +548,7 @@ def analyze_fortigate_hygiene(
     for addr in config.addresses:
         if addr.address_family != "ipv4":
             continue
-        if addr.name.lower() in {"all", "any", "none"}:
+        if _protected_address(addr):
             continue
         if (addr.vdom or "root", addr.name) not in referenced:
             detail = addr.subnet or addr.fqdn or (f"{addr.start_ip}-{addr.end_ip}" if addr.start_ip and addr.end_ip else "-")
@@ -467,7 +563,7 @@ def analyze_fortigate_hygiene(
             cleanup_cmds["firewall addrgrp"].append(grp.name)
 
     for svc in config.services:
-        if svc.name.upper() in {"ALL", "ANY", "ALL_TCP", "ALL_UDP", "ALL_ICMP", "PING"}:
+        if is_predefined_service_reference(svc.name):
             continue
         if (svc.vdom or "root", svc.name) not in referenced:
             detail = svc.tcp_portrange or svc.udp_portrange or svc.protocol or "-"
@@ -475,6 +571,8 @@ def analyze_fortigate_hygiene(
             cleanup_cmds["firewall service custom"].append(svc.name)
 
     for sgrp in config.service_groups:
+        if is_predefined_service_reference(sgrp.name):
+            continue
         if (sgrp.vdom or "root", sgrp.name) not in referenced:
             unused_objects.append({"category": "Service Group", "name": sgrp.name, "scope": sgrp.vdom or "root", "value": ", ".join(sgrp.members or ()) or "-"})
             cleanup_cmds["firewall service group"].append(sgrp.name)
@@ -491,6 +589,7 @@ def analyze_fortigate_hygiene(
 
     hygiene_issues: list[dict[str, str]] = []
     disabled_count = broad_count = extra_count = 0
+    context = ExposureContext(config)
 
     for pol in config.policies:
         pid = pol.policy_id if pol.policy_id is not None else "?"
@@ -502,29 +601,24 @@ def analyze_fortigate_hygiene(
                     "finding": "Disabled Policy",
                     "target": label,
                     "details": f"{', '.join(pol.srcintf or ())} → {', '.join(pol.dstintf or ())}",
-                    "severity": "Warning",
-                    "tone": "warn",
+                    "severity": "Info",
+                    "tone": "info",
                 }
             )
             continue
 
         if str(pol.action or "").strip().upper() == "ACCEPT":
-            srcs = {s.strip().lower() for s in pol.srcaddr or ()}
-            dsts = {d.strip().lower() for d in pol.dstaddr or ()}
-            svcs = {s.strip().lower() for s in pol.service or ()}
-            if (srcs & {"all", "any"}) and (dsts & {"all", "any"}) and (svcs & {"all", "any"}):
+            if _broad_allow(pol):
                 broad_count += 1
-                hygiene_issues.append(
-                    {
-                        "finding": "Overly Broad Allow Policy",
-                        "target": label,
-                        "details": f"{', '.join(pol.srcintf or ())} → {', '.join(pol.dstintf or ())} allows all/all/ALL",
-                        "severity": "Critical",
-                        "tone": "danger",
-                    }
-                )
+                severity = _broad_severity(pol, context)
+                hygiene_issues.append({
+                    "finding": "Broad Allow Policy",
+                    "target": label,
+                    "details": f"{', '.join(pol.srcintf or ())} → {', '.join(pol.dstintf or ())} · {_direction(pol, context)} · all addresses/services",
+                    "severity": severity, "tone": "danger" if severity == "High" else "warn",
+                })
             log_low = str(pol.logtraffic or "").strip().lower()
-            if log_low in {"disable", "none", ""}:
+            if log_low in {"disable", "none"}:
                 extra_count += 1
                 hygiene_issues.append(
                     {
@@ -551,15 +645,9 @@ def analyze_fortigate_hygiene(
                 }
             )
 
-    cli_lines: list[str] = []
-    for block_name, names in cleanup_cmds.items():
-        if not names:
-            continue
-        cli_lines.append(f"config {block_name}")
-        for name in dict.fromkeys(names):
-            cli_lines.append(f'    delete "{name}"')
-        cli_lines.append("end")
-        cli_lines.append("")
+    shadowing = _potential_shadowing(config)
+    hygiene_issues.extend(shadowing)
+    extra_count += len(shadowing)
 
     return {
         "unused_objects": unused_objects,
@@ -570,17 +658,23 @@ def analyze_fortigate_hygiene(
             "broad": broad_count,
             "extra": extra_count,
         },
-        "cleanup_cli": "\n".join(cli_lines).strip(),
+        # A configuration export cannot prove an object is safe to delete.
+        "cleanup_cli": "",
     }
 
 
 def run_fortigate_quick_audit(
     config: FGConfig,
     hygiene: dict[str, Any] | None = None,
+    *, fortios_version: str | None = None,
 ) -> dict[str, Any]:
     """Summarize high/medium/info security audit findings from FGConfig."""
-    any_any: list[str] = []
+    broad_high: list[str] = []
+    broad_medium: list[str] = []
     no_profile: list[str] = []
+    no_profile_vpn: list[str] = []
+    context = ExposureContext(config)
+    verified_72 = str(fortios_version or '').startswith('7.2.')
     unlogged: list[str] = []
     disabled_pols: list[str] = []
 
@@ -592,36 +686,49 @@ def run_fortigate_quick_audit(
             continue
         if str(pol.action or "").strip().upper() != "ACCEPT":
             continue
-        srcs = {s.strip().lower() for s in pol.srcaddr or ()}
-        dsts = {d.strip().lower() for d in pol.dstaddr or ()}
-        svcs = {s.strip().lower() for s in pol.service or ()}
-        if (srcs & {"all", "any"}) and (dsts & {"all", "any"}) and (svcs & {"all", "any"}):
-            any_any.append(label)
-        if not _policy_has_profile(pol):
-            no_profile.append(label)
-        if str(pol.logtraffic or "").strip().lower() in {"disable", "none", ""}:
+        if _broad_allow(pol):
+            (broad_high if _broad_severity(pol, context) == "High" else broad_medium).append(label)
+        if not _policy_has_profile(pol, config):
+            (no_profile_vpn if _direction(pol, context) == "vpn" else no_profile).append(label)
+        if str(pol.logtraffic or "").strip().lower() in {"disable", "none"}:
             unlogged.append(label)
 
     weak_vpn_high: list[str] = []
-    weak_vpn_med: list[str] = []
-    for p1 in (*config.ipsec_phase1, *config.ipsec_policy_phase1):
-        weak_algos = weak_crypto_findings(p1.proposal)
-        if weak_algos:
-            weak_vpn_high.append(f"P1 {p1.name} ({', '.join(weak_algos)})")
-        if str(p1.ike_version or "").strip() == "1":
-            weak_vpn_med.append(f"P1 {p1.name} (IKEv1)")
-        weak_dh = weak_crypto_findings((), p1.dhgrp or ())
-        if weak_dh:
-            weak_vpn_med.append(f"P1 {p1.name} ({', '.join(weak_dh)})")
-
-    for p2 in (*config.ipsec_phase2, *config.ipsec_policy_phase2):
-        weak_algos = weak_crypto_findings(p2.proposal)
-        if weak_algos:
-            weak_vpn_high.append(f"P2 {p2.name} ({', '.join(weak_algos)})")
-        if str(p2.pfs or "").strip().lower() != "disable":
-            weak_dh = weak_crypto_findings((), p2.dhgrp or ())
+    ikev1: list[str] = []
+    weak_phase1: list[str] = []
+    weak_phase2: list[str] = []
+    inactive_parents = set()
+    for mode, phase1_rows in (("route", config.ipsec_phase1), ("policy", config.ipsec_policy_phase1)):
+        for p1 in phase1_rows:
+            vdom = p1.vdom or "root"
+            tunnel = context.interfaces.get((vdom, p1.name)) if mode == "route" else None
+            parent = context.interfaces.get((vdom, p1.interface))
+            if (tunnel is not None and not context.active(tunnel)) or (parent is not None and not context.active(parent)):
+                inactive_parents.add((mode, vdom, p1.name))
+                continue
+            label = f"{p1.name} ({vdom})"
+            weak_algos = weak_crypto_findings(p1.proposal)
+            if weak_algos:
+                weak_vpn_high.append(f"P1 {label} ({', '.join(weak_algos)})")
+            ike = str(p1.ike_version or "").strip()
+            if ike == "1" or (not ike and verified_72):
+                ikev1.append(label + (" [default]" if not ike else ""))
+            weak_dh = weak_crypto_findings((), p1.dhgrp or ())
             if weak_dh:
-                weak_vpn_med.append(f"P2 {p2.name} ({', '.join(weak_dh)})")
+                weak_phase1.append(f"{label} ({', '.join(weak_dh)})")
+    for mode, phase2_rows in (("route", config.ipsec_phase2), ("policy", config.ipsec_policy_phase2)):
+        for p2 in phase2_rows:
+            vdom = p2.vdom or "root"
+            if (mode, vdom, p2.phase1name) in inactive_parents:
+                continue
+            label = f"{p2.name} ({vdom})"
+            weak_algos = weak_crypto_findings(p2.proposal)
+            if weak_algos:
+                weak_vpn_high.append(f"P2 {label} ({', '.join(weak_algos)})")
+            if enabled(p2.pfs) or (not p2.pfs and verified_72):
+                weak_dh = weak_crypto_findings((), p2.dhgrp or ())
+                if weak_dh:
+                    weak_phase2.append(f"{label} ({', '.join(weak_dh)})")
 
     unused_addrs = [
         obj["name"]
@@ -639,19 +746,19 @@ def run_fortigate_quick_audit(
         ]
         if not valid_th:
             no_trusthost.append(admin.name)
-        if str(admin.accprofile or "").strip() == "super_admin":
+        if str(admin.accprofile or "").strip() == "super_admin" and not enabled(admin.remote_auth) and not enabled(admin.peer_auth):
             tf = str(admin.two_factor or "").strip().lower()
             tfa = str(admin.two_factor_authentication or "").strip().lower()
             if tf in {"", "disable", "disabled"} and tfa in {"", "disable", "disabled"}:
                 super_no_2fa.append(admin.name)
 
-    pp_on = any(
-        str(g.admin_password_policy or "").strip().lower() == "enable"
-        for g in config.system_global
-    ) or any(
-        str((p.raw_extra or {}).get("status", "")).strip().lower() == "enable"
-        for p in config.password_policies
-    )
+    local_admins = [admin for admin in config.administrators
+                    if not enabled(admin.remote_auth) and not enabled(admin.peer_auth)]
+    password_policy = config.system_password_policies
+    pp_on = any(enabled(p.status) and (not p.apply_to or "admin-password" in p.apply_to)
+                for p in password_policy)
+    pp_disabled = (bool(password_policy) and all(str(p.status or "").lower() == "disable" for p in password_policy)
+                   or not password_policy and verified_72)
     lock_thresh = next(
         (g.admin_lockout_threshold for g in config.system_global if g.admin_lockout_threshold is not None),
         None,
@@ -675,20 +782,28 @@ def run_fortigate_quick_audit(
     if internal_public_mgmt:
         findings.append({"severity": "Medium", "category": "Internal Management on Public-Format IP",
                          "count": len(internal_public_mgmt), "details": _preview_names(internal_public_mgmt)})
-    if any_any:
-        findings.append({"severity": "High", "category": "Overly Permissive ANY-ANY Allow Rules", "count": len(any_any), "details": _preview_names(any_any)})
+    if broad_high:
+        findings.append({"severity": "High", "category": "Overly Permissive ANY-ANY Allow Rules", "count": len(broad_high), "details": _preview_names(broad_high)})
+    if broad_medium:
+        findings.append({"severity": "Medium", "category": "Broad Outbound / Internal / VPN Allow Rules", "count": len(broad_medium), "details": _preview_names(broad_medium)})
     if weak_vpn_high:
         findings.append({"severity": "High", "category": "Weak VPN Encryption / Hash (DES/3DES/MD5/SHA1)", "count": len(weak_vpn_high), "details": _preview_names(weak_vpn_high)})
     if no_profile:
         findings.append({"severity": "Medium", "category": "Allow Policies Missing Security Profiles", "count": len(no_profile), "details": _preview_names(no_profile)})
-    if weak_vpn_med:
-        findings.append({"severity": "Medium", "category": "Legacy VPN IKEv1 or Weak DH Group (1/2/5)", "count": len(weak_vpn_med), "details": _preview_names(weak_vpn_med)})
+    if no_profile_vpn:
+        findings.append({"severity": "Info", "category": "VPN Allow Policies Without Threat Inspection", "count": len(no_profile_vpn), "details": _preview_names(no_profile_vpn)})
+    for category, names in (("Legacy IKEv1", ikev1), ("Weak VPN Phase 1 DH Group", weak_phase1), ("Weak VPN Phase 2 DH Group", weak_phase2)):
+        if names:
+            findings.append({"severity": "Medium", "category": category, "count": len(names), "details": _preview_names(names)})
+    shadowed = [row["target"] for row in (hygiene or {}).get("hygiene_issues", ()) if row["finding"] == "Potentially Shadowed Deny Policy"]
+    if shadowed:
+        findings.append({"severity": "High", "category": "Potentially Shadowed Deny Policies", "count": len(shadowed), "details": _preview_names(shadowed)})
     if no_trusthost:
         findings.append({"severity": "Medium", "category": "Admin Accounts Without Trusted Hosts", "count": len(no_trusthost), "details": _preview_names(no_trusthost)})
     if super_no_2fa:
         findings.append({"severity": "Medium", "category": "Super-Admin Accounts Without 2FA", "count": len(super_no_2fa), "details": _preview_names(super_no_2fa)})
-    if config.administrators and not pp_on:
-        findings.append({"severity": "Medium", "category": "Admin Password Policy Disabled", "count": 1, "details": "Admin password-policy is disabled (no minimum complexity enforced)."})
+    if local_admins and pp_disabled and not pp_on:
+        findings.append({"severity": "Medium", "category": "Admin Password Policy Disabled", "count": len(local_admins), "details": "Local administrator password policy is disabled; external authentication is not assessed."})
     if lockout_weak:
         findings.append({"severity": "Medium", "category": "Admin Login Lockout Disabled or Weak", "count": 1, "details": f"admin-lockout-threshold={eff_thresh}, admin-lockout-duration={eff_dur}s"})
     if unlogged:
@@ -718,8 +833,8 @@ def build_fortigate_security_audit(
     certificates = inspect_fortigate_certificates(config, now=now)
     exposure = overview["exposure"] if overview is not None else find_fortigate_exposure(config)
     posture = overview["posture"] if overview is not None else evaluate_fortigate_posture(config, metadata=metadata)
-    hygiene = analyze_fortigate_hygiene(config, now=now)
-    quick_audit = run_fortigate_quick_audit(config, hygiene=hygiene)
+    hygiene = analyze_fortigate_hygiene(config, now=now, references=derived.references)
+    quick_audit = run_fortigate_quick_audit(config, hygiene=hygiene, fortios_version=metadata.fortios_version if metadata else derived.topology.fortios_version)
     vpn_health = build_fortigate_vpn_inspector(config, derived)
     return {
         "vendor": "fortigate",

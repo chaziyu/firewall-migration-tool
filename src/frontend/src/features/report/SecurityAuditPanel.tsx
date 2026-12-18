@@ -46,7 +46,7 @@ const CERTIFICATE_COLUMNS: DataTableColumn<CertificateRow>[] = [
 ]
 
 const HYGIENE_COLUMNS: DataTableColumn<HygieneIssue>[] = [
-  { key: 'severity', label: 'Severity', widthPx: 100, renderCell: row => <span className={`fw-badge fw-badge-${row.tone === 'danger' ? 'deny' : 'warn'}`}>{row.severity}</span> },
+  { key: 'severity', label: 'Severity', widthPx: 100, renderCell: row => <span className={`fw-badge fw-badge-${auditSeverityBadge(row.severity)}`}>{row.severity}</span> },
   { key: 'finding', label: 'Finding', widthPx: 240 },
   { key: 'target', label: 'Target', widthPx: 280, mono: true },
   { key: 'details', label: 'Details', widthPx: 360 },
@@ -416,6 +416,7 @@ export function SecurityAuditPanel({
                       ) : undefined}
                     />
                   </div>
+                  {vendor === 'fortigate' && <p className="audit-card-sub">No known configuration references found. Verify live reference counts before deleting any object.</p>}
                   <AuditRecordTable rows={filteredUnusedObjects} columns={UNUSED_COLUMNS} identityKey="name"
                     ariaLabel="Unused objects" totalCount={unusedObjectsCount}
                     emptyMessage="No unused objects match the current filter." />
