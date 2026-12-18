@@ -118,14 +118,18 @@ def _project_object(config, kind, base, data):
             return False
         if kind == "NetworkObject":
             ips = data.get("ip")
-            if data.get("fqdnId") is not None or not isinstance(ips, list) or len(ips) != 1:
+            # A numeric FQDN identifier is not itself a hostname. Retain an
+            # explicit IP literal as partial evidence even when this metadata
+            # is present, without asserting FQDN semantics.
+            if not isinstance(ips, list) or len(ips) != 1:
                 return False
             literal = _literal(ips[0])
             if literal is None:
                 return False
             config.network_addresses.append(CiscoFTDNetworkAddress(
                 **{**base, "source_attributes": {**base["source_attributes"],
-                                               "native_type": _text(data.get("type"))}},
+                                               "native_type": _text(data.get("type")),
+                                               "fqdn_reference_unverified": data.get("fqdnId") is not None}},
                 value=literal[0], address_type=literal[1], explicit_fields=["value"]))
             return True
         protocol, port, code = (_text(data.get(key)) for key in ("protocol", "port", "code"))

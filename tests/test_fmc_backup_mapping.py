@@ -78,3 +78,14 @@ def test_backup_derived_coverage_is_never_complete_or_known_empty():
     assert coverage["network_objects"] == "partial"
     assert coverage["nat"] == "unknown"
     assert all(state not in {"present", "known-empty"} for state in coverage.values())
+
+
+
+def test_native_ip_with_fqdn_id_is_partial_literal_evidence():
+    config = map_deployment([
+        ("objects", A, "NetworkObject", {"uuid": A, "name": "literal", "isGroup": "false",
+         "ip": ["192.0.2.1"], "fqdnId": 0}),
+    ], "1", "2")
+    assert config.network_addresses[0].value == "192.0.2.1"
+    assert config.network_addresses[0].source_attributes["fqdn_reference_unverified"]
+    assert config.collection_metadata.status == "PARTIAL"

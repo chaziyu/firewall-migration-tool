@@ -59,3 +59,7 @@ python -m fwmigrate.application.source.fmc_backup_cli "C:\path\FMC_Backup.tar" -
 Use `--list-members` locally and optionally add `--lina-member` after confirming a candidate. Only share count-only output after reviewing it. Compare objects, ACP rule ordering, interface addresses, routes and NAT against a same-revision REST/CLI export before considering the reader production-ready. Check desktop upload, session reset and workbook generation on the actual Windows installation; no benchmark is claimed before that run.
 
 The targeted synthetic GitHub Actions workflow is restricted to the FMC feature branch on pushes and can also be triggered manually. It runs compileall, scoped Ruff and the FMC backup pytest files using synthetic data. It does not perform actual customer-backup acceptance or publish any artifacts.
+
+## Inventory-first discovery
+
+The local upload now profiles bounded deployment packages in the same archive scan (up to 128 packages, 16 MiB each, 128 MiB aggregate compressed and 512 MiB aggregate database bytes). It returns source and mapped record counts separately; unprofiled revisions are unknown, not empty. CLI prefix evidence provides hostname candidates and command-family counts. A unique plausible KEY_FULL filename or unique plausible CLI member can be recommended automatically, subject to hostname conflict checks; these remain unverified heuristics, not authoritative running configuration. Snapshot filename timestamps are candidates only. No complete parsed models or deployment databases are retained during profiling.

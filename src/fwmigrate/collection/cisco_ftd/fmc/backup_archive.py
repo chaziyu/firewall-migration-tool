@@ -48,6 +48,8 @@ class ArchiveRevision:
     deployment_verified: bool = False
     manifest_cli_candidate: str | None = None
     cli_candidates: tuple[str, ...] = ()
+    cli_profiles: tuple[dict, ...] = ()
+    snapshot_epoch_ms: int | None = None
 
 
 @dataclass(frozen=True)
@@ -212,13 +214,56 @@ def looks_like_cli(sample: bytes) -> bool:
     return sum(bool(pattern.search(text)) for pattern in _CLI_FAMILIES) >= 2
 
 
-def index_backup(path: str | Path, limits: BackupLimits = BackupLimits()) -> BackupCatalog:
+def cli_sample_profile(sample: bytes, path: str) -> dict | None:
+    if not looks_like_cli(sample):
+        return None
+    text = sample.decode("utf-8")
+    names = set(re.findall(r"^hostname[ \t]+([A-Za-z0-9][A-Za-z0-9_.-]{0,127})[ \t]*\r?$", text, re.M | re.I))
+    return {"path": path, "families": sum(bool(pattern.search(text)) for pattern in _CLI_FAMILIES),
+            "hostname": next(iter(names)) if len(names) == 1 else None,
+            "hostname_conflict": len(names) > 1,
+            "full_filename_candidate": bool(re.fullmatch(r"[0-9]+_[0-9]+_KEY_FULL_cfg_", path.rsplit("/", 1)[-1]))}
+
+
+def recommended_cli(revision: ArchiveRevision) -> tuple[str | None, str]:
+    # A manifest match wins only when the member is also CLI-like. Otherwise
+    # prefer a unique full-file candidate with several observed command families.
+    profiles = [item for item in revision.cli_profiles if not item["hostname_conflict"]]
+    if any(item["path"] == revision.manifest_cli_candidate for item in profiles):
+        return revision.manifest_cli_candidate, "MANIFEST_CANDIDATE"
+    hosts = {item["hostname"] for item in profiles if item["hostname"]}
+    if len(hosts) > 1 or any(item["hostname_conflict"] for item in revision.cli_profiles):
+        return None, "AMBIGUOUS"
+    plausible = [item for item in profiles if item["families"] >= 3]
+    full = [item for item in plausible if item["full_filename_candidate"]]
+    if len(full) == 1:
+        return full[0]["path"], "HEURISTIC_FULL_CANDIDATE"
+    if len(plausible) == 1:
+        return plausible[0]["path"], "HEURISTIC_CANDIDATE"
+    return None, "AMBIGUOUS" if profiles else "UNAVAILABLE"
+
+
+def _snapshot_epoch(members):
+    values = set()
+    for member in members:
+        if member.kind in {"device_manifest", "snapshot_manifest"}:
+            match = re.search(r"__(?:DEVICE_CONFIG|SNAPSHOT_INFO)__([0-9]{13})\.xml$", member.path)
+            if match:
+                stamp = int(match[1])
+                if 946684800000 <= stamp <= 4102444800000:
+                    values.add(stamp)
+    return next(iter(values)) if len(values) == 1 else None
+
+
+def index_backup(path: str | Path, limits: BackupLimits = BackupLimits(), *,
+                 deployment_observer=None) -> BackupCatalog:
     path = Path(path)
     try:
         identity = file_identity(path)
         groups: dict[tuple[str, str], list[ArchiveMember]] = {}
         manifest_refs: dict[tuple[str, str], list[tuple[str, ...]]] = {}
         cli_candidates: dict[tuple[str, str], list[str]] = {}
+        cli_profiles: dict[tuple[str, str], list[dict]] = {}
         sample_budget = _CLI_SAMPLE_BUDGET
         with device_archive(path, limits) as nested:
             for name, member in checked_members(nested, limits):
@@ -239,14 +284,21 @@ def index_backup(path: str | Path, limits: BackupLimits = BackupLimits()) -> Bac
                             with stream:
                                 refs = running_config_references(stream.read(MAX_MANIFEST_BYTES + 1))
                     manifest_refs.setdefault(key, []).append(refs)
+                elif kind == "deployment" and deployment_observer is not None:
+                    stream = nested.extractfile(member)
+                    if stream is not None:
+                        with stream:
+                            deployment_observer(key, indexed, stream)
                 elif eligible_cli_member(indexed, limits) and sample_budget > 0:
                     stream = nested.extractfile(member)
                     if stream is not None:
                         with stream:
                             sample = stream.read(min(_CLI_SAMPLE_BYTES, sample_budget))
                         sample_budget -= len(sample)
-                        if looks_like_cli(sample):
+                        profile = cli_sample_profile(sample, name)
+                        if profile:
                             cli_candidates.setdefault(key, []).append(name)
+                            cli_profiles.setdefault(key, []).append(profile)
         if file_identity(path) != identity:
             raise CollectionError("FMC backup changed during indexing.")
         if not groups:
@@ -260,6 +312,8 @@ def index_backup(path: str | Path, limits: BackupLimits = BackupLimits()) -> Bac
                     members,
                 ) if len(manifest_refs.get((device, revision), ())) == 1 else None,
                 cli_candidates=tuple(cli_candidates.get((device, revision), ())),
+                cli_profiles=tuple(cli_profiles.get((device, revision), ())),
+                snapshot_epoch_ms=_snapshot_epoch(members),
             )
             for (device, revision), members in sorted(
                 groups.items(), key=lambda item: (int(item[0][0]), int(item[0][1]), item[0])

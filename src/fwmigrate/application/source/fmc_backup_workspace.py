@@ -14,7 +14,7 @@ from pathlib import Path
 
 from fwmigrate.application.contracts import AnalysisResult
 from fwmigrate.collection.contracts import CollectionError, CollectionStatus
-from fwmigrate.collection.cisco_ftd.fmc.backup_archive import BackupLimits, index_backup
+from fwmigrate.collection.cisco_ftd.fmc.backup_archive import BackupLimits, recommended_cli
 
 MAX_ARCHIVE_BYTES = BackupLimits().archive_bytes
 _CHUNK = 1024 * 1024
@@ -87,15 +87,9 @@ class BackupWorkspace:
                         digest.update(chunk)
                         remaining -= len(chunk)
                 self._digest = digest.hexdigest()
-                self._catalog = index_backup(path)
-                revisions = [{
-                    "archive_id": item.archive_id,
-                    "revision": item.revision,
-                    "has_deployment": any(member.kind == "deployment" for member in item.members),
-                    "has_manifest_candidate": bool(item.manifest_cli_candidate),
-                    "deployment_verified": False,
-                    "cli_candidates": list(item.cli_candidates),
-                } for item in self._catalog.revisions]
+                from .fmc_backup_profile import profile_backup
+
+                self._catalog, revisions = profile_backup(path)
                 self._refresh()
                 return {"backup_id": self._token, "revisions": revisions,
                         "archive_groups": self._catalog.archive_group_count}
@@ -123,8 +117,9 @@ class BackupWorkspace:
                 from .fmc_backup import analyze_backup_revision
 
                 analysis = analyze_backup_revision(path, self._catalog, archive_id, revision, cli_member=cli_member)
+                auto_member, _ = recommended_cli(selected)
                 digest = hashlib.sha256(
-                    f"fmc-backup-v1:{self._digest}:{archive_id}:{revision}:{cli_member or selected.manifest_cli_candidate or ''}".encode()
+                    f"fmc-backup-v1:{self._digest}:{archive_id}:{revision}:{cli_member or auto_member or selected.manifest_cli_candidate or ''}".encode()
                 ).hexdigest()
                 name = f"FMC backup {archive_id} revision {revision}"
                 evidence = {"vendor": "cisco_ftd", "source_text": "", "source_name": name,

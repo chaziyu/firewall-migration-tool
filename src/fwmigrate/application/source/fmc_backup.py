@@ -1,7 +1,7 @@
 """Local experimental backup reporting; no changes to HTTP or live collection."""
 from __future__ import annotations
 
-from fwmigrate.collection.cisco_ftd.fmc.backup_archive import BackupLimits
+from fwmigrate.collection.cisco_ftd.fmc.backup_archive import BackupLimits, recommended_cli, eligible_cli_member
 from fwmigrate.collection.contracts import CollectionError
 from fwmigrate.collection.cisco_ftd.fmc.backup_deployment import (
     deployment_records, selected_deployment_database,
@@ -17,9 +17,16 @@ from fwmigrate.vendors.cisco_ftd.validation import validate_ftd_config
 
 def analyze_backup_revision(path, catalog, archive_id, revision, limits=BackupLimits(), *, cli_member=None):
     selected = catalog.select(archive_id, revision)
-    selection = "MANUAL_UNVERIFIED" if cli_member is not None else "MANIFEST_CANDIDATE"
+    selection = "MANUAL_UNVERIFIED"
     if cli_member is None:
-        cli_member = selected.manifest_cli_candidate
+        cli_member, selection = recommended_cli(selected)
+        if cli_member is None and selected.manifest_cli_candidate and any(
+                member.path == selected.manifest_cli_candidate and eligible_cli_member(member, limits)
+                for member in selected.members):
+            # Manifest-only candidates remain experimental; do not override
+            # conflicting CLI sample evidence.
+            if selection != "AMBIGUOUS":
+                cli_member, selection = selected.manifest_cli_candidate, "MANIFEST_CANDIDATE"
     with selected_deployment_database(path, catalog, archive_id, revision, limits,
                                       cli_member=cli_member) as (connection, cli_path):
         accounting = {}
@@ -33,11 +40,11 @@ def analyze_backup_revision(path, catalog, archive_id, revision, limits=BackupLi
             try:
                 add_selected_lina(config, cli_path, cli_member, byte_limit=limits.cli_bytes, selection=selection)
             except CollectionError:
-                if selection != "MANIFEST_CANDIDATE":
+                if selection == "MANUAL_UNVERIFIED":
                     raise
                 config.unsupported_evidence.append({
                     "source_path": "fmc-backup/lina",
-                    "reason": "Manifest candidate could not be parsed; structured deployment evidence retained.",
+                    "reason": "Automatic CLI candidate could not be parsed; structured deployment evidence retained.",
                 })
     derived = build_ftd_derived_views(config)
     inventory = build_ftd_source_inventory(config)
