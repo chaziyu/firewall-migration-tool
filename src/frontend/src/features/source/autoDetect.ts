@@ -65,7 +65,7 @@ export function acceptsReadSourceFile(choice: ReadSourceChoice, filename: string
   if (choice === 'fmc_backup') return name.endsWith('.tar')
   if (choice === 'tsf') return /\.(zip|tgz|tar\.gz)$/.test(name)
   if (choice === 'checkpoint' && checkpointBackup) return /\.(tgz|tar\.gz)$/.test(name)
-  if (choice === 'checkpoint') return /^initial(?:\..*)?$|\.(json|txt|cfg)$/.test(name)
+  if (choice === 'checkpoint') return /^initial|\.(json|txt|cfg)$/.test(name)
   if (choice === 'palo_alto') return /\.(xml|json)$/.test(name)
   if (choice === 'juniper_srx') return /\.(set|txt|conf|json)$/.test(name)
   return /\.(conf|cfg|txt|json)$/.test(name)

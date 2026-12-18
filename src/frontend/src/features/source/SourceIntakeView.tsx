@@ -240,8 +240,6 @@ export function SourceIntakeView({
         </FileUpload>}
 
         {!file && !nativeArchiveName && error && <ErrorBanner message={error} />}
-        {choice.id === 'fmc_backup' && nativeFmcAvailable && !nativeArchiveName && !file &&
-          <p className="fw-landing-caption">Browse reads the TAR directly. Drag and drop uses the upload fallback.</p>}
 
       </section>
     )

@@ -53,6 +53,7 @@ test('source selection distinguishes backup formats and preserves automatic dete
   assert.ok(acceptsReadSourceFile('tsf', 'support.tar.gz'))
   assert.ok(!acceptsReadSourceFile('tsf', 'backup.tar'))
   assert.ok(acceptsReadSourceFile('checkpoint', 'initial'))
+  assert.ok(acceptsReadSourceFile('checkpoint', 'initial_14.2v1'))
   assert.ok(acceptsReadSourceFile('checkpoint', 'backup.tgz', true))
   assert.ok(!acceptsReadSourceFile('checkpoint', 'backup.tgz', false))
   assert.ok(acceptsReadSourceFile('juniper_srx', 'router.conf'))

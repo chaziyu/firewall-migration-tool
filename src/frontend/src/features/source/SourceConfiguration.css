@@ -962,3 +962,20 @@
   align-items: center;
   gap: 6px;
 }
+
+
+.fw-read-source-options .fw-supported-chips {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+
+@media (max-width: 1000px) {
+  .fw-read-source-options .fw-supported-chips {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 460px) {
+  .fw-read-source-options .fw-supported-chips {
+    grid-template-columns: 1fr;
+  }
+}
