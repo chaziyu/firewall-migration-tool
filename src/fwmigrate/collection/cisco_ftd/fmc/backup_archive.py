@@ -101,6 +101,41 @@ class BoundedReader:
         return data
 
 
+class RetainedArtifacts:
+    """Private workspace-owned bounded copies of validated revision members."""
+
+    def __init__(self, directory: Path, byte_limit: int = 512 * 1024**2):
+        self.directory = directory
+        self.byte_limit = byte_limit
+        self.bytes = 0
+        self._paths: dict[str, Path] = {}
+
+    def capture(self, member: ArchiveMember, stream: BinaryIO, limits: BackupLimits, *, prefix=b""):
+        limit = (limits.database_bytes if member.kind == "companion_db" else
+                 limits.cli_bytes if member.kind == "other" else
+                 min(limits.selected_bytes, 16 * 1024**2) if member.kind == "vms_snapshot" else
+                 limits.selected_bytes)
+        if (member.path in self._paths or member.size > limit
+                or self.bytes + member.size > self.byte_limit or len(prefix) > member.size):
+            return None
+        destination = self.directory / f"artifact-{len(self._paths)}.bin"
+        with destination.open("xb") as output:
+            output.write(prefix)
+            copy_member(stream, output, member.size - len(prefix), limit)
+        self._paths[member.path] = destination
+        self.bytes += member.size
+        return destination
+
+    def lookup(self, wanted):
+        result = {}
+        for name, member in wanted.items():
+            path = self._paths.get(name)
+            if path is None or not path.is_file() or path.stat().st_size != member.size:
+                return None
+            result[member.kind] = path
+        return result
+
+
 def file_identity(path: Path) -> tuple[int, int, int, int]:
     info = path.stat()
     return (info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns)
@@ -258,7 +293,7 @@ def _snapshot_epoch(members):
 
 
 def index_backup(path: str | Path, limits: BackupLimits = BackupLimits(), *,
-                 deployment_observer=None, progress=None) -> BackupCatalog:
+                 deployment_observer=None, progress=None, retained=None) -> BackupCatalog:
     path = Path(path)
     try:
         identity = file_identity(path)
@@ -288,21 +323,34 @@ def index_backup(path: str | Path, limits: BackupLimits = BackupLimits(), *,
                             with stream:
                                 refs = running_config_references(stream.read(MAX_MANIFEST_BYTES + 1))
                     manifest_refs.setdefault(key, []).append(refs)
-                elif kind == "deployment" and deployment_observer is not None:
+                elif kind == "deployment" and (deployment_observer is not None or retained is not None):
                     stream = nested.extractfile(member)
                     if stream is not None:
                         with stream:
-                            deployment_observer(key, indexed, stream)
+                            cached = retained.capture(indexed, stream, limits) if retained is not None else None
+                            if deployment_observer is not None:
+                                if cached is not None:
+                                    with cached.open("rb") as handle:
+                                        deployment_observer(key, indexed, handle)
+                                else:
+                                    deployment_observer(key, indexed, stream)
+                elif kind in {"companion_db", "vms_snapshot"} and retained is not None:
+                    stream = nested.extractfile(member)
+                    if stream is not None:
+                        with stream:
+                            retained.capture(indexed, stream, limits)
                 elif eligible_cli_member(indexed, limits) and sample_budget > 0:
                     stream = nested.extractfile(member)
                     if stream is not None:
                         with stream:
                             sample = stream.read(min(_CLI_SAMPLE_BYTES, sample_budget))
-                        sample_budget -= len(sample)
-                        profile = cli_sample_profile(sample, name)
-                        if profile:
-                            cli_candidates.setdefault(key, []).append(name)
-                            cli_profiles.setdefault(key, []).append(profile)
+                            sample_budget -= len(sample)
+                            profile = cli_sample_profile(sample, name)
+                            if profile:
+                                cli_candidates.setdefault(key, []).append(name)
+                                cli_profiles.setdefault(key, []).append(profile)
+                                if retained is not None:
+                                    retained.capture(indexed, stream, limits, prefix=sample)
         if file_identity(path) != identity:
             raise CollectionError("FMC backup changed during indexing.")
         if not groups:
@@ -343,7 +391,7 @@ def copy_member(source: BinaryIO, destination: BinaryIO, expected: int, limit: i
 @contextmanager
 def selected_artifacts(path: str | Path, catalog: BackupCatalog, archive_id: str,
                        revision: str, workspace: Path, limits: BackupLimits = BackupLimits(), *,
-                       cli_member: str | None = None, include_snapshot=False):
+                       cli_member: str | None = None, include_snapshot=False, retained=None):
     """Copy only selected structured artifacts to caller-owned private temporary storage.
 
     The caller owns cleanup; paths are generated internally, not from archive names.
@@ -375,6 +423,10 @@ def selected_artifacts(path: str | Path, catalog: BackupCatalog, archive_id: str
     try:
         if file_identity(path) != catalog.file_identity:
             raise CollectionError("FMC backup changed since indexing.")
+        cached = retained.lookup(wanted) if retained is not None else None
+        if cached is not None:
+            yield cached
+            return
         with device_archive(path, limits) as nested:
             for name, member in checked_members(nested, limits):
                 if name not in wanted:

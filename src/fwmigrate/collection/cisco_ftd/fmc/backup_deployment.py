@@ -32,7 +32,7 @@ _MAX_ROWS = 100_000
 _MAX_JSON_BYTES = 2 * 1024**2
 
 
-def unpack_deployment(package: Path, workspace: Path, limits: BackupLimits) -> Path:
+def unpack_deployment(package, workspace: Path, limits: BackupLimits) -> Path:
     destination = workspace / "deployment.sqlite"
     found = False
     try:
@@ -162,17 +162,21 @@ def infer_uuid_encoding(pairs):
     return next(iter(candidates)) if len(anchors) >= 2 and len(candidates) == 1 else None
 
 
-def _database_uuid_encoding(connection):
+def _source_columns(connection, table):
+    schema = connection.execute(
+        "SELECT type, sql FROM sqlite_schema WHERE lower(name) = ?", (table,)
+    ).fetchall()
+    if (len(schema) != 1 or schema[0][0] != "table"
+            or not (schema[0][1] or "").lstrip().upper().startswith("CREATE TABLE")):
+        return None
+    return {row[1].lower() for row in connection.execute(f"PRAGMA table_info({table})")}
+
+
+def _database_uuid_encoding(connection, schemas=None):
     pairs = []
     for table in _TABLES:
-        schema = connection.execute(
-            "SELECT type, sql FROM sqlite_schema WHERE lower(name) = ?", (table,)
-        ).fetchall()
-        if (len(schema) != 1 or schema[0][0] != "table"
-                or not (schema[0][1] or "").lstrip().upper().startswith("CREATE TABLE")):
-            continue
-        columns = {row[1].lower() for row in connection.execute(f"PRAGMA table_info({table})")}
-        if not {"uuid", "type", "data"} <= columns:
+        columns = _source_columns(connection, table) if schemas is None else schemas[table]
+        if columns is None or not {"uuid", "type", "data"} <= columns:
             continue
         # Sample only known configuration record types with a binary UUID.
         # No raw payload is retained or exposed after the explicit UUID check.
@@ -190,7 +194,8 @@ def _database_uuid_encoding(connection):
     return infer_uuid_encoding(pairs)
 
 
-def deployment_records(connection: sqlite3.Connection, *, accounting: dict | None = None):
+def deployment_records(connection: sqlite3.Connection, *, accounting: dict | None = None,
+                       kinds=None):
     """Yield bounded candidate rows to the local vendor mapper, never to the UI.
 
     Unknown record types are intentionally excluded. Binary UUID decoding is
@@ -198,17 +203,17 @@ def deployment_records(connection: sqlite3.Connection, *, accounting: dict | Non
     """
     total = 0
     payload_bytes = 0
-    encoding = _database_uuid_encoding(connection)
-    for table in _TABLES:
-        schema = connection.execute(
-            "SELECT type, sql FROM sqlite_schema WHERE lower(name) = ?", (table,)
-        ).fetchall()
-        if (len(schema) != 1 or schema[0][0] != "table"
-                or not (schema[0][1] or "").lstrip().upper().startswith("CREATE TABLE")):
+    selected_types = _MAPPED_TYPES if kinds is None else tuple(kind for kind in _MAPPED_TYPES if kind in kinds)
+    if not selected_types:
+        raise CollectionError("FMC deployment has no selected record types.")
+    schemas = {table: _source_columns(connection, table) for table in _TABLES}
+    for columns in schemas.values():
+        if columns is None:
             raise CollectionError("FMC deployment is missing an expected ordinary source table.")
-        columns = {row[1].lower() for row in connection.execute(f"PRAGMA table_info({table})")}
         if not {"uuid", "name", "type", "data"} <= columns:
             raise CollectionError("FMC deployment has an unsupported source table schema.")
+    encoding = _database_uuid_encoding(connection, schemas)
+    for table in _TABLES:
         if accounting is not None:
             counts = Counter()
             for (kind,) in connection.execute(
@@ -221,14 +226,14 @@ def deployment_records(connection: sqlite3.Connection, *, accounting: dict | Non
             accounting[table] = {"type_counts": dict(counts), "rows": sum(counts.values()),
                                  "candidate_rows": 0, "invalid_candidate_rows": 0,
                                  "binary_uuid_encoding": encoding or "UNVERIFIED"}
-        placeholders = ",".join("?" for _ in _MAPPED_TYPES)
+        placeholders = ",".join("?" for _ in selected_types)
         query = (
             f"SELECT CASE WHEN length(uuid) <= 128 THEN uuid END, type, "
             f"CASE WHEN length(CAST(data AS BLOB)) <= ? THEN data END "
             f"FROM {table} WHERE type IN ({placeholders}) LIMIT ?"
         )
         for row_id, kind, payload in connection.execute(
-            query, (_MAX_JSON_BYTES, *_MAPPED_TYPES, _MAX_ROWS + 1)
+            query, (_MAX_JSON_BYTES, *selected_types, _MAX_ROWS + 1)
         ):
             total += 1
             if total > _MAX_ROWS:
@@ -252,11 +257,11 @@ def deployment_records(connection: sqlite3.Connection, *, accounting: dict | Non
 
 @contextmanager
 def selected_deployment_database(path, catalog, archive_id, revision, limits=BackupLimits(), *, cli_member=None,
-                                 metrics=None, include_snapshot=False):
+                                 metrics=None, include_snapshot=False, retained=None):
     with tempfile.TemporaryDirectory(prefix="fwmigrate-fmc-") as directory:
         workspace = Path(directory)
         with selected_artifacts(path, catalog, archive_id, revision, workspace, limits,
-                                cli_member=cli_member, include_snapshot=include_snapshot) as artifacts:
+                                cli_member=cli_member, include_snapshot=include_snapshot, retained=retained) as artifacts:
             package = artifacts.get("deployment")
             if not package:
                 raise CollectionError("Selected FMC revision has no deployment package.")

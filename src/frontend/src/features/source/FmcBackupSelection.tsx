@@ -27,12 +27,13 @@ function label(row: FmcBackupRevision) {
 }
 
 function coverage(mapped?: number, source?: number) {
-  return source == null || mapped == null ? 'Unknown' : mapped.toLocaleString() + ' / ' + source.toLocaleString()
+  return source == null ? 'Unknown' : (mapped == null ? 'Not mapped' : mapped.toLocaleString()) + ' / ' + source.toLocaleString()
 }
 
 function status(row: FmcBackupRevision) {
   if (!row.has_deployment) return 'No deployment'
   if (row.profile_status !== 'PROFILED') return 'Unprofiled'
+  if (row.profile_scope === 'METADATA_ONLY') return available(row) ? 'Candidate' : 'Limited'
   return available(row) ? 'Partial' : 'Limited'
 }
 

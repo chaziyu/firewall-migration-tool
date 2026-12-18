@@ -208,36 +208,37 @@ def build_ftd_preview(
         return item.name if attributes.get("source_name_explicit", True) else None
 
     name_by_id: dict[str, str] = {}
-    for coll in (
-        config.network_addresses,
-        config.network_groups,
-        config.protocol_port_objects,
-        config.port_object_groups,
-        config.security_zones,
-        config.applications,
-        config.url_categories,
-        config.intrusion_policies,
-        config.file_policies,
-        config.variable_sets,
-        config.time_ranges,
-        config.device_interfaces,
-        config.dns_policies,
-        config.identity_policies,
-        config.prefilter_policies,
-        config.network_analysis_policies,
-        config.group_policies,
-        config.ra_vpn_policies,
-        config.ra_vpn_connection_profiles,
-        config.address_pools,
-        config.certificates,
-        config.certificate_maps,
-        config.realms,
-    ):
-        for obj in coll:
-            sid = getattr(obj, "source_id", None)
-            oname = getattr(obj, "name", None)
-            if sid and oname and sid not in name_by_id:
-                name_by_id[sid] = oname
+    if detail_section != "addresses":
+        for coll in (
+            config.network_addresses,
+            config.network_groups,
+            config.protocol_port_objects,
+            config.port_object_groups,
+            config.security_zones,
+            config.applications,
+            config.url_categories,
+            config.intrusion_policies,
+            config.file_policies,
+            config.variable_sets,
+            config.time_ranges,
+            config.device_interfaces,
+            config.dns_policies,
+            config.identity_policies,
+            config.prefilter_policies,
+            config.network_analysis_policies,
+            config.group_policies,
+            config.ra_vpn_policies,
+            config.ra_vpn_connection_profiles,
+            config.address_pools,
+            config.certificates,
+            config.certificate_maps,
+            config.realms,
+        ):
+            for obj in coll:
+                sid = getattr(obj, "source_id", None)
+                oname = getattr(obj, "name", None)
+                if sid and oname and sid not in name_by_id:
+                    name_by_id[sid] = oname
 
     def ref(item):
         if item is None:
@@ -318,38 +319,52 @@ def build_ftd_preview(
                 and name.casefold().startswith(("fmc_inline_src_rule_", "fmc_inline_dst_rule_")))
 
     is_fmc_backup = config.source_plane == "fmc-backup"
-    addresses = []
-    for item in config.network_addresses:
-        if detail_section == "generated_objects" and not generated_name(source_name(item)):
-            continue
-        details = scope_details(item)
-        addresses.append({
-            "source_id": item.source_id,
-            "name": source_name(item), "value": value(item.value), "type": item.address_type,
-            "address_family": item.address_family, "scope": scope(item),
-            "scope_details": details, **details, "source_plane": item.source_plane,
-        })
-    addresses = reconcile_named_records(addresses, is_fmc_backup=is_fmc_backup, key_fn=address_reconcile_key)
-    address_groups = []
-    for item in config.network_groups:
-        if detail_section == "generated_objects" and not generated_name(source_name(item)):
-            continue
-        details = scope_details(item)
-        address_groups.append({
-            "source_id": item.source_id,
-            "name": source_name(item),
-            "members": [ref(member) for member in (*(item.members or ()), *(item.literal_members or ()))],
-            "scope": scope(item), "scope_details": details, **details,
-            "source_plane": item.source_plane,
-        })
-    address_groups = reconcile_named_records(address_groups, is_fmc_backup=is_fmc_backup, key_fn=group_reconcile_key)
+    # Count canonical rows with only the fields required by reconciliation
+    # and scope collection. Full detail rows are built only when requested.
+    compact = defer_details and detail_section is None
+
+    def address_rows():
+        rows = []
+        for item in config.network_addresses:
+            if detail_section == "generated_objects" and not generated_name(source_name(item)):
+                continue
+            row = {
+                "source_id": item.source_id, "name": source_name(item),
+                "value": item.value if compact else value(item.value),
+                "scope": scope(item), "source_plane": item.source_plane,
+            }
+            if not compact:
+                details = scope_details(item)
+                row.update(type=item.address_type, address_family=item.address_family,
+                           scope_details=details, **details)
+            rows.append(row)
+        return reconcile_named_records(rows, is_fmc_backup=is_fmc_backup, key_fn=address_reconcile_key)
+
+    def group_rows():
+        rows = []
+        for item in config.network_groups:
+            if detail_section == "generated_objects" and not generated_name(source_name(item)):
+                continue
+            row = {
+                "source_id": item.source_id, "name": source_name(item),
+                "members": [ref(member) for member in (*(item.members or ()), *(item.literal_members or ()))],
+                "scope": scope(item), "source_plane": item.source_plane,
+            }
+            if not compact:
+                details = scope_details(item)
+                row.update(scope_details=details, **details)
+            rows.append(row)
+        return reconcile_named_records(rows, is_fmc_backup=is_fmc_backup, key_fn=group_reconcile_key)
+
+    if detail_section == "addresses":
+        return {"rows": [row for row in address_rows() if not generated_name(row.get("name"))]}
+    if detail_section == "address_groups":
+        return {"rows": [row for row in group_rows() if not generated_name(row.get("name"))]}
+    addresses = address_rows()
+    address_groups = group_rows()
     if detail_section == "generated_objects":
         return {"rows": [{**row, "object_kind": kind}
                          for kind, rows in (("Address", addresses), ("Group", address_groups)) for row in rows]}
-    if detail_section == "addresses":
-        return {"rows": [row for row in addresses if not generated_name(row.get("name"))]}
-    if detail_section == "address_groups":
-        return {"rows": [row for row in address_groups if not generated_name(row.get("name"))]}
 
     interfaces = build_reconciled_interfaces(
         config,

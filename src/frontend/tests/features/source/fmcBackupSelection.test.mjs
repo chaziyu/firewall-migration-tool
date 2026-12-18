@@ -50,6 +50,13 @@ test('recommend newest usable deployment, falling back to a deployment', () => {
   assert.equal(recommended([{ ...newer, has_deployment: false }, { ...older, mapped_rules: 0 }]).revision, '2')
 })
 
+test('metadata-only discovery recommends newest revision with source records', () => {
+  const older = row('1', 'a', { revision: '2', snapshot_epoch_ms: 20 })
+  const newer = row('1', 'a', { revision: '3', snapshot_epoch_ms: 30, mapped_rules: undefined,
+    source_rules: 5, profile_scope: 'METADATA_ONLY' })
+  assert.equal(recommended([newer, older]), newer)
+})
+
 test('group only unique corroborated archived HA members', () => {
   const a = row('1', 'a')
   const b = row('2', 'b')

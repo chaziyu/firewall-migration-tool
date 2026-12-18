@@ -6,12 +6,12 @@ from tempfile import TemporaryDirectory
 
 from fwmigrate.collection.contracts import CollectionError
 from fwmigrate.collection.cisco_ftd.fmc.backup_archive import (
-    BackupLimits, copy_member, index_backup, recommended_cli,
+    BackupLimits, index_backup, recommended_cli,
 )
 from fwmigrate.collection.cisco_ftd.fmc.backup_deployment import (
     deployment_records, open_database, unpack_deployment,
 )
-from fwmigrate.vendors.cisco_ftd.fmc.backup.mapper import map_deployment
+from fwmigrate.vendors.cisco_ftd.fmc.backup.mapper import profile_deployment_identity
 from fwmigrate.collection.cisco_ftd.fmc.backup_sensor import read_sensor_inventory
 
 _MAX_PACKAGE = 16 * 1024**2
@@ -43,32 +43,28 @@ def _archived_ha_membership(evidence):
 def _profile_database(path, key, limits):
     accounting = {}
     with open_database(path, limits) as connection:
-        config = map_deployment(deployment_records(connection, accounting=accounting), *key)
+        evidence = profile_deployment_identity(
+            deployment_records(connection, accounting=accounting, kinds={"NGFWPolicy", "NGFWInterface", "NGFWHA", "Domain"}),
+            *key,
+        )
     counts = {}
     for table in accounting.values():
         for kind, count in table["type_counts"].items():
             counts[kind] = counts.get(kind, 0) + count
     return {
         "profile_status": "PROFILED",
-        "deployment_accounting": accounting,
+        "profile_scope": "METADATA_ONLY",
         "source_objects": counts.get("NetworkObject", 0),
         "source_services": counts.get("ServiceObject", 0),
         "source_rules": counts.get("FirewallRule", 0),
         "source_interfaces": counts.get("NGFWInterface", 0),
-        "mapped_objects": len(config.network_addresses) + len(config.network_groups),
-        "mapped_services": len(config.protocol_port_objects) + len(config.port_object_groups),
-        "mapped_rules": sum(len(policy.rules or []) for policy in config.access_control_policies),
-        "mapped_interfaces": len(config.device_interfaces),
-        "mapped_zones": len(config.security_zones),
-        "mapped_policies": len(config.access_control_policies),
-        "device_uuid_candidate": config.source_metadata["archived_device_evidence"]["device_uuid_candidate"],
-        "device_identity_status": config.source_metadata["archived_device_evidence"]["identity_status"],
-        "archived_ha_membership": _archived_ha_membership(config.source_metadata["archived_device_evidence"]),
-        "mapping_issues": config.source_metadata["mapping_issues"],
+        "device_uuid_candidate": evidence["device_uuid_candidate"],
+        "device_identity_status": evidence["identity_status"],
+        "archived_ha_membership": _archived_ha_membership(evidence),
     }
 
 
-def profile_backup(path, limits=BackupLimits(), *, progress=None):
+def profile_backup(path, limits=BackupLimits(), *, progress=None, retained=None, archive_metadata=None):
     """Inspect deployment packages during the same sequential archive scan.
 
     Retain only aggregate metadata; never retain every parsed model or database.
@@ -91,10 +87,7 @@ def profile_backup(path, limits=BackupLimits(), *, progress=None):
         try:
             with TemporaryDirectory(prefix="fwmigrate-fmc-profile-") as directory:
                 workspace = Path(directory)
-                package = workspace / "deployment.tgz"
-                with package.open("xb") as output:
-                    copy_member(stream, output, member.size, _MAX_PACKAGE)
-                database = unpack_deployment(package, workspace, limits)
+                database = unpack_deployment(stream, workspace, limits)
                 database_bytes += database.stat().st_size
                 if database_bytes > _MAX_TOTAL_DATABASE:
                     profiles[key] = {"profile_status": "LIMIT_REACHED"}
@@ -103,8 +96,10 @@ def profile_backup(path, limits=BackupLimits(), *, progress=None):
         except CollectionError:
             profiles[key] = {"profile_status": "UNAVAILABLE"}
 
-    catalog = index_backup(path, limits, deployment_observer=observe, progress=progress)
+    catalog = index_backup(path, limits, deployment_observer=observe, progress=progress, retained=retained)
     sensor_inventory = read_sensor_inventory(path, limits)
+    if archive_metadata is not None:
+        archive_metadata["sensor_inventory"] = sensor_inventory
     revisions = []
     for item in catalog.revisions:
         profile = profiles.get((item.archive_id, item.revision), {"profile_status": "NO_DEPLOYMENT"})

@@ -15,6 +15,8 @@ def main() -> int:
     parser.add_argument("--device", help="Archive group ID (not a verified device UUID)")
     parser.add_argument("--revision", help="Archived numeric revision")
     parser.add_argument("--excel", help="Write an experimental partial FTD workbook for the selected revision")
+    parser.add_argument("--benchmark", action="store_true", help="Count-only profile and selected-revision timing")
+    parser.add_argument("--no-artifact-cache", action="store_true", help="Benchmark bounded streaming without retained artifacts")
     parser.add_argument("--acceptance", action="store_true", help="Count-only local index/report validation; no workbook retained")
     parser.add_argument("--expected-groups", type=int, help="Expected archive group count for acceptance")
     parser.add_argument("--expected-revisions", type=int, help="Expected revision count for acceptance")
@@ -33,7 +35,17 @@ def main() -> int:
         parser.error("--acceptance cannot be combined with --excel or --list-members")
     if not args.acceptance and (args.expected_groups is not None or args.expected_revisions is not None):
         parser.error("Expected counts require --acceptance")
+    if args.benchmark and (args.device is None or args.acceptance or args.excel or args.list_members):
+        parser.error("--benchmark requires a selected revision and no other output mode")
+    if args.no_artifact_cache and not args.benchmark:
+        parser.error("--no-artifact-cache requires --benchmark")
     try:
+        if args.benchmark:
+            from .fmc_backup_benchmark import benchmark_backup
+
+            print(json.dumps(benchmark_backup(args.backup, args.device, args.revision,
+                                              retain_artifacts=not args.no_artifact_cache), indent=2))
+            return 0
         if args.acceptance:
             from .fmc_backup_acceptance import check_backup
 

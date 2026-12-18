@@ -20,6 +20,7 @@ export type FmcBackupRevision = {
   identity_source?: string
   snapshot_epoch_ms?: number | null
   profile_status?: string
+  profile_scope?: 'METADATA_ONLY'
   source_objects?: number
   source_rules?: number
   source_services?: number

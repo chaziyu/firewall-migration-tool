@@ -129,3 +129,46 @@ def test_acceptance_index_counts_without_source_names(tmp_path):
     assert result["revisions_with_cli_candidate"] == 1
     assert "synthetic-secret" not in json.dumps(result)
     assert check_backup(path, None, None, expected_groups=2)["status"] == "CHECK_FAILED"
+
+
+
+def test_retained_artifacts_reuse_and_budget_fallback(tmp_path, monkeypatch):
+    from contextlib import contextmanager
+
+    from fwmigrate.collection.cisco_ftd.fmc import backup_archive as reader
+
+    prefix = f"{ROOT}/1/PRIMARY/RUNNING/2/"
+    cli = b"hostname synthetic\ninterface GigabitEthernet0/0\n"
+    path = _backup(tmp_path, [
+        (prefix + "assoc/policy_deployment.tgz", b"package"),
+        (prefix + "assoc/policy.db", b"companion"),
+        (prefix + "config", cli),
+    ])
+    directory = tmp_path / "retained"
+    directory.mkdir()
+    retained = reader.RetainedArtifacts(directory, 1024)
+    catalog = index_backup(path, retained=retained)
+    small = reader.RetainedArtifacts(directory, 0)
+    fallback = tmp_path / "fallback"
+    fallback.mkdir()
+    with reader.selected_artifacts(path, catalog, "1", "2", fallback,
+                                   cli_member=prefix + "config", retained=small) as artifacts:
+        assert artifacts["lina_cli"].read_bytes() == cli
+    assert retained.bytes == len(b"packagecompanion") + len(cli)
+
+    @contextmanager
+    def unexpected_scan(*args, **kwargs):
+        raise AssertionError("retained selection must not decompress again")
+        yield
+
+    monkeypatch.setattr(reader, "device_archive", unexpected_scan)
+    with reader.selected_artifacts(path, catalog, "1", "2", tmp_path,
+                                   cli_member=prefix + "config", retained=retained) as artifacts:
+        assert artifacts["deployment"].read_bytes() == b"package"
+        assert artifacts["companion_db"].read_bytes() == b"companion"
+        assert artifacts["lina_cli"].read_bytes() == cli
+    with path.open("ab") as handle:
+        handle.write(b"x")
+    with pytest.raises(CollectionError):
+        with reader.selected_artifacts(path, catalog, "1", "2", tmp_path, retained=retained):
+            pass

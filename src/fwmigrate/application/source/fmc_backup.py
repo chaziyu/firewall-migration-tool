@@ -1,6 +1,8 @@
 """Local experimental backup reporting; no changes to HTTP or live collection."""
 from __future__ import annotations
 
+from time import perf_counter
+
 from fwmigrate.collection.cisco_ftd.fmc.backup_archive import BackupLimits, recommended_cli, eligible_cli_member
 from fwmigrate.collection.contracts import CollectionError
 from fwmigrate.collection.cisco_ftd.fmc.backup_deployment import (
@@ -21,7 +23,18 @@ from fwmigrate.vendors.cisco_ftd.source_inventory import build_ftd_source_invent
 from fwmigrate.vendors.cisco_ftd.validation import validate_ftd_config
 
 
-def analyze_backup_revision(path, catalog, archive_id, revision, limits=BackupLimits(), *, cli_member=None):
+def analyze_backup_revision(path, catalog, archive_id, revision, limits=BackupLimits(), *, cli_member=None,
+                            retained=None, archive_metadata=None, timings=None):
+    started = perf_counter()
+
+    def mark(stage):
+        nonlocal started
+        now = perf_counter()
+        if timings is not None:
+            timings[stage] = round(now - started, 3)
+        started = now
+
+    metadata_cache = archive_metadata if archive_metadata is not None else {}
     selected = catalog.select(archive_id, revision)
     selection = "MANUAL_UNVERIFIED"
     if cli_member == "":
@@ -37,12 +50,15 @@ def analyze_backup_revision(path, catalog, archive_id, revision, limits=BackupLi
                 cli_member, selection = selected.manifest_cli_candidate, "MANIFEST_CANDIDATE"
     disk_metrics = {}
     with selected_deployment_database(path, catalog, archive_id, revision, limits,
-                                      cli_member=cli_member, metrics=disk_metrics, include_snapshot=True) as selected_db:
+                                      cli_member=cli_member, metrics=disk_metrics, include_snapshot=True,
+                                      retained=retained) as selected_db:
+        mark("selected_artifacts_and_database")
         connection, cli_path, companion_path, snapshot = selected_db
         accounting = {}
         config = map_deployment(deployment_records(connection, accounting=accounting), archive_id, revision,
                                 deployment_accounting=accounting)
         add_snapshot_vpn(config, snapshot)
+        mark("native_mapping_and_snapshot")
         config.source_metadata["deployment_accounting"] = accounting
         config.source_metadata["temporary_disk"] = disk_metrics
         evidence = config.source_metadata["archived_device_evidence"]
@@ -61,6 +77,7 @@ def analyze_backup_revision(path, catalog, archive_id, revision, limits=BackupLi
                             pairs.add((policy.source_id, ref.source_id))
         link_evidence = read_revision_links(companion_path, device_ids, limits, reference_pairs=pairs)
         config.source_metadata["revision_link_evidence"] = account_revision_links(config, link_evidence)
+        mark("revision_links")
         unsupported_count = sum(item["rows"] - item["candidate_rows"] for item in accounting.values())
         if unsupported_count:
             config.unsupported_evidence.append({"source_path": "fmc-backup/deployment",
@@ -82,7 +99,10 @@ def analyze_backup_revision(path, catalog, archive_id, revision, limits=BackupLi
                     "source_path": "fmc-backup/lina",
                     "reason": "Automatic CLI candidate could not be parsed; structured deployment evidence retained.",
                 })
-    sensor = read_sensor_inventory(path, limits).get(
+    mark("lina_and_cleanup")
+    if "sensor_inventory" not in metadata_cache:
+        metadata_cache["sensor_inventory"] = read_sensor_inventory(path, limits)
+    sensor = metadata_cache["sensor_inventory"].get(
         config.source_metadata["archived_device_evidence"].get("device_uuid_candidate"), {})
     system = config.source_metadata.get("lina_system_evidence", {})
     hostname = system.get("hostname_candidate")
@@ -123,11 +143,15 @@ def analyze_backup_revision(path, catalog, archive_id, revision, limits=BackupLi
     }
     device_evidence = config.source_metadata["archived_device_evidence"]
     device_ids = set(device_evidence["policy_device_uuids"] + device_evidence["interface_device_uuids"])
+    if "manager_links" not in metadata_cache:
+        metadata_cache["manager_links"] = read_manager_links(path, limits)
     config.source_metadata["manager_link_evidence"] = {
         "scope": "MANAGER_BACKUP_UNVERIFIED_FOR_REVISION",
-        "references": match_manager_links(read_manager_links(path, limits), device_ids),
+        "references": match_manager_links(metadata_cache["manager_links"], device_ids),
     }
+    mark("manager_metadata")
     derived = build_ftd_derived_views(config)
+    mark("derived_views")
     inventory = build_ftd_source_inventory(config)
     sections = [SourceSectionResult(
         path="fmc-backup/source", status=ExtractionStatus.PARTIAL,
@@ -135,5 +159,7 @@ def analyze_backup_revision(path, catalog, archive_id, revision, limits=BackupLi
         object_count_extracted=len(inventory),
         review_reasons=["Archived deployment subset; completeness and configuration state unverified"],
     )]
-    return FTDSourceResult(config, sections, inventory, config.unsupported_evidence,
-                           derived, validate_ftd_config(config, derived))
+    result = FTDSourceResult(config, sections, inventory, config.unsupported_evidence,
+                             derived, validate_ftd_config(config, derived))
+    mark("inventory_and_validation")
+    return result

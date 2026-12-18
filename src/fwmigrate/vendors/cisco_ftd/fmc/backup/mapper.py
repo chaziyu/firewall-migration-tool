@@ -501,6 +501,16 @@ def _project_policies(config, policies, rules, counts):
     return used
 
 
+def profile_deployment_identity(rows, archive_id, revision):
+    """Use the same identity checks as full mapping without creating typed objects."""
+    metadata = DeploymentMetadata()
+    context = f"archive:{archive_id}/revision:{revision}"
+    for table, row_id, kind, data in rows:
+        if data is not None and (base := _base(row_id, data, table, context)) is not None:
+            metadata.observe(kind, data, base["source_id"])
+    return metadata.project()
+
+
 def map_deployment(rows, archive_id: str, revision: str, *, deployment_accounting=None) -> CiscoFTDConfig:
     from .inspection import link_prefilter_rules, project_inspection
 

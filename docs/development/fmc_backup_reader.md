@@ -62,7 +62,7 @@ The targeted synthetic GitHub Actions workflow is restricted to the FMC feature 
 
 ## Inventory-first discovery
 
-The local upload now profiles bounded deployment packages in the same archive scan (up to 128 packages, 16 MiB each, 128 MiB aggregate compressed and 512 MiB aggregate database bytes). It returns source and mapped record counts separately; unprofiled revisions are unknown, not empty. CLI prefix evidence provides hostname candidates and command-family counts. A unique plausible KEY_FULL filename or unique plausible CLI member can be recommended automatically, subject to hostname conflict checks; these remain unverified heuristics, not authoritative running configuration. Snapshot filename timestamps are candidates only. No complete parsed models or deployment databases are retained during profiling.
+The local upload now profiles bounded deployment packages in the same archive scan (up to 128 packages, 16 MiB each, 128 MiB aggregate compressed and 512 MiB aggregate database bytes). It returns source record counts and candidate identity only; mapped counts remain unavailable until a revision is analyzed. Unprofiled revisions are unknown, not empty. CLI prefix evidence provides hostname candidates and command-family counts. A unique plausible KEY_FULL filename or unique plausible CLI member can be recommended automatically, subject to hostname conflict checks; these remain unverified heuristics, not authoritative running configuration. Snapshot filename timestamps are candidates only. No complete parsed models or deployment databases are retained during profiling.
 
 The optional sensor inventory parser reads bounded db.sensor.dump.gz as literal MySQL rows, never executes SQL, and matches its explicit uid to a unique deployment device UUID candidate. Names, IPs, model and firmware are archive metadata candidates, not current device state. Unknown dump grammar or conflicting rows fail closed.
 
@@ -73,7 +73,7 @@ policy device remains an inventory candidate. Disjoint or multiple policy
 identities remain unverified. The descriptive model is preferred over the numeric
 model code when both are available.
 
-The Read Config selector replaces the upload landing after indexing. It shows candidate device name, management IP, model, snapshot date and compact status. Filters expose optional mapped/found counts and CLI evidence. Select a row and choose Read Config, or double-click the row. Revision and CLI overrides are advanced options. On desktop the table owns scrolling. Select another firewall returns from the report header without uploading again. One staged local archive is retained until replacement/reset/deletion/idle expiry; each selected report receives a separate token to prevent stale preview/export requests from accessing another revision. Zero extracted records in the overview display Unknown for backup-only coverage (not confirmed empty).
+The Read Config selector replaces the upload landing after indexing. It shows candidate device name, management IP, model, snapshot date and compact status. Filters expose optional found counts (mapped counts are explicitly unavailable during metadata-only discovery) and CLI evidence. Select a row and choose Read Config, or double-click the row. Revision and CLI overrides are advanced options. On desktop the table owns scrolling. Select another firewall returns from the report header without uploading again. One staged local archive is retained until replacement/reset/deletion/idle expiry; each selected report receives a separate token to prevent stale preview/export requests from accessing another revision. Zero extracted records in the overview display Unknown for backup-only coverage (not confirmed empty).
 
 Adjacent HA rows are shown only when unique candidate identities corroborate the same explicit archived membership. Roles describe archived evidence and do not establish live HA state. Conflicting or incomplete evidence remains ungrouped.
 
@@ -176,3 +176,18 @@ the same projected fields. These checks establish structural parity only.
 Keep customer backups and diagnostic reports outside the repository. Compare
 against a same-revision authoritative export before claiming semantic or
 deployment compatibility.
+
+
+
+## Local archive performance
+
+Metadata-only discovery counts database types and reads identity/HA records without mapping every revision. Native/local staged workspaces retain selected deployment packages, companion databases, snapshot candidates and CLI-like members during the validated archive scan, bounded to 512 MiB of private temporary disk. If the requested member set is not fully retained, selection falls back to the existing bounded validated stream. The original archive identity is checked before either path; all retained files are removed on workspace deletion or expiry. Browser-mounted workspaces continue streaming without the artifact disk cache to avoid additional WASM memory use. Sensor and manager metadata are reused only within the current backup workspace. Manager relationships remain revision-unverified.
+
+Measure the actual metadata-profile stage, selected database extraction, native mapping, revision links, LINA, manager metadata, derived views, validation and deferred rows with the count-only local benchmark:
+
+```powershell
+python -m fwmigrate.application.source.fmc_backup_cli "C:\path\FMC_Backup.tar" --benchmark --device 1 --revision 260
+python -m fwmigrate.application.source.fmc_backup_cli "C:\path\FMC_Backup.tar" --benchmark --device 1 --revision 260 --no-artifact-cache
+```
+
+Run each mode multiple times under equivalent conditions. The benchmark excludes HTTP upload, WebView2 rendering and Excel generation; use actual runtime acceptance for those stages. Reported memory samples are not a measured process-wide peak on every platform. No speedup is assumed until actual-backup measurements are available.

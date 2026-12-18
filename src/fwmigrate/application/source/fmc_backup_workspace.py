@@ -14,7 +14,7 @@ from pathlib import Path
 
 from fwmigrate.application.contracts import AnalysisResult
 from fwmigrate.collection.contracts import CollectionError, CollectionStatus
-from fwmigrate.collection.cisco_ftd.fmc.backup_archive import BackupLimits, recommended_cli
+from fwmigrate.collection.cisco_ftd.fmc.backup_archive import BackupLimits, RetainedArtifacts, recommended_cli
 
 MAX_ARCHIVE_BYTES = BackupLimits().archive_bytes
 _CHUNK = 1024 * 1024
@@ -36,6 +36,8 @@ class BackupWorkspace:
         self._entry = None
         self._selection = None
         self._profiles = {}
+        self._retained = None
+        self._archive_metadata = {}
         self._upload = None
 
     def _clear(self):
@@ -49,6 +51,8 @@ class BackupWorkspace:
         self._owner = self._token = self._catalog = self._digest = self._entry = self._path = None
         self._selection = None
         self._profiles = {}
+        self._retained = None
+        self._archive_metadata = {}
         self._upload = None
 
     def clear(self):
@@ -117,7 +121,10 @@ class BackupWorkspace:
                 self._path = path
                 from .fmc_backup_profile import profile_backup
 
-                self._catalog, revisions = profile_backup(path)
+                self._retained = RetainedArtifacts(Path(self._directory.name))
+                self._catalog, revisions = profile_backup(
+                    path, retained=self._retained, archive_metadata=self._archive_metadata,
+                )
                 self._profiles = {(item['archive_id'], item['revision']): item for item in revisions}
                 self._refresh()
                 return {"backup_id": self._token, "revisions": revisions,
@@ -142,7 +149,9 @@ class BackupWorkspace:
             try:
                 from .fmc_backup_profile import profile_backup
 
-                self._catalog, revisions = profile_backup(path, progress=progress)
+                self._catalog, revisions = profile_backup(
+                    path, progress=progress, archive_metadata=self._archive_metadata,
+                )
                 self._profiles = {(item['archive_id'], item['revision']): item for item in revisions}
                 self._refresh()
                 return {"backup_id": self._token, "revisions": revisions,
@@ -167,7 +176,10 @@ class BackupWorkspace:
             try:
                 from .fmc_backup import analyze_backup_revision
 
-                analysis = analyze_backup_revision(path, self._catalog, archive_id, revision, cli_member=cli_member)
+                analysis = analyze_backup_revision(
+                    path, self._catalog, archive_id, revision, cli_member=cli_member,
+                    retained=self._retained, archive_metadata=self._archive_metadata,
+                )
                 auto_member, _ = recommended_cli(selected)
                 digest = hashlib.sha256(
                     f"fmc-backup-v1:{self._digest}:{archive_id}:{revision}:{cli_member if cli_member is not None else auto_member or selected.manifest_cli_candidate or ''}".encode()

@@ -107,7 +107,9 @@ def test_fmc_backup_select_preview_export_and_session_isolation(tmp_path):
         assert catalog["revisions"][0]["cli_candidates"] == [prefix + "config"]
         assert catalog["revisions"][0]["hostname_candidate"] == "test-fw"
         assert catalog["revisions"][0]["source_objects"] == 1
-        assert catalog["revisions"][0]["mapped_rules"] == 1
+        assert catalog["revisions"][0]["source_rules"] == 1
+        assert catalog["revisions"][0]["profile_scope"] == "METADATA_ONLY"
+        assert "mapped_rules" not in catalog["revisions"][0]
         token = catalog["backup_id"]
         selection = {"backup_id": token, "archive_id": "1", "revision": "2", "cli_member": prefix + "config"}
         assert other.post("/api/fmc-backup/select", json=selection).status_code == 400

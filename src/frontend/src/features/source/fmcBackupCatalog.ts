@@ -1,6 +1,9 @@
 import type { FmcBackupRevision } from './fmcBackupApi'
 
 export function available(row: FmcBackupRevision) {
+  if (row.profile_scope === 'METADATA_ONLY') {
+    return (row.source_objects ?? 0) + (row.source_rules ?? 0) + (row.source_services ?? 0) > 0 || Boolean(row.recommended_cli)
+  }
   return (row.mapped_objects ?? 0) + (row.mapped_rules ?? 0) + (row.mapped_services ?? 0) > 0 || Boolean(row.recommended_cli)
 }
 
