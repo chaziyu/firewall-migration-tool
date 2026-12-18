@@ -115,3 +115,17 @@ def test_manifest_unsafe_xml_and_ambiguous_reference_are_not_used(tmp_path):
     assert select_manifest_candidate(("a", "b"), "prefix/", members) is None
     assert select_manifest_candidate(("../a",), "prefix/", members) is None
     assert select_manifest_candidate(("missing",), "prefix/", members) is None
+
+
+
+def test_acceptance_index_counts_without_source_names(tmp_path):
+    from fwmigrate.application.source.fmc_backup_acceptance import check_backup
+
+    path = _backup(tmp_path, [
+        (f"{ROOT}/1/PRIMARY/RUNNING/2/config", b"hostname synthetic-secret\ninterface GigabitEthernet0/0\n"),
+    ])
+    result = check_backup(path, None, None, expected_groups=1, expected_revisions=1)
+    assert result["status"] == "INDEX_CHECK_PASSED"
+    assert result["revisions_with_cli_candidate"] == 1
+    assert "synthetic-secret" not in json.dumps(result)
+    assert check_backup(path, None, None, expected_groups=2)["status"] == "CHECK_FAILED"

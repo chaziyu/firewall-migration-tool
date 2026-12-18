@@ -67,3 +67,14 @@ def test_conflicting_device_ids_do_not_establish_identity():
     assert config.source_metadata["archived_device_evidence"]["device_uuid_candidate"] is None
     assert config.source_metadata["archived_device_evidence"]["issues"]["policy_interface_device_mismatch"] == 1
     assert not config.network_addresses
+
+
+
+def test_backup_derived_coverage_is_never_complete_or_known_empty():
+    from fwmigrate.vendors.cisco_ftd.derived import build_ftd_derived_views
+
+    config = map_deployment([], "1", "2")
+    coverage = build_ftd_derived_views(config).source_plane_completeness
+    assert coverage["network_objects"] == "partial"
+    assert coverage["nat"] == "unknown"
+    assert all(state not in {"present", "known-empty"} for state in coverage.values())

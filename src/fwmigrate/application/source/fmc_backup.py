@@ -22,7 +22,13 @@ def analyze_backup_revision(path, catalog, archive_id, revision, limits=BackupLi
         cli_member = selected.manifest_cli_candidate
     with selected_deployment_database(path, catalog, archive_id, revision, limits,
                                       cli_member=cli_member) as (connection, cli_path):
-        config = map_deployment(deployment_records(connection), archive_id, revision)
+        accounting = {}
+        config = map_deployment(deployment_records(connection, accounting=accounting), archive_id, revision)
+        config.source_metadata["deployment_accounting"] = accounting
+        unsupported_count = sum(item["rows"] - item["candidate_rows"] for item in accounting.values())
+        if unsupported_count:
+            config.unsupported_evidence.append({"source_path": "fmc-backup/deployment",
+                "reason": f"{unsupported_count} source records have types outside the experimental mapping allowlist."})
         if cli_path is not None:
             try:
                 add_selected_lina(config, cli_path, cli_member, byte_limit=limits.cli_bytes, selection=selection)

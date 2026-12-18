@@ -36,7 +36,7 @@ Use `--list-members` with a device and revision to inspect local member names. A
 - Validate actual backup layout and group/revision counts locally. Numeric directory IDs are not device identities.
 - Verify sanitized field values, UUID byte order, policy rule-set ordering, deployment state, group membership and scope before mapping to CiscoFTDConfig.
 - Identify authoritative CLI using the manifest rather than concatenating candidate files; reuse compatible FTD/LINA parsing and retain compiled ACLs separately from ACP.
-- Integrate session-scoped binary intake, coverage, device selection and existing reporting only after mapping is validated. Do not enable unsupported analysis/audit as complete.
+- Validate the experimental session-scoped binary intake, coverage, device selection and existing reporting against the actual backup. Do not enable unsupported analysis/audit as complete.
 - Test malicious/sparse archives, cross-version behavior, actual backup resource use and same-snapshot REST/CLI parity. Do not commit customer backups or diagnostics containing secrets.
 
 ## Local Read Config transport
@@ -46,3 +46,14 @@ The loopback-only experimental API accepts a raw TAR body up to 4 GiB, stages it
 In Local / Desktop Read Config, drop the .tar into the existing upload box or browse using the browser file picker. The archive-group/revision selector requires explicit selection; revisions without deployment packages are disabled. The existing Cisco FTD preview and Excel action are reused, with a persistent partial-source warning. Unknown ACP selectors are displayed as Unknown rather than Any. Backup preview state and its opaque token are not persisted to the browser workspace. Chat, migration and unsupported live analysis are not enabled for the backup. Upload again to select another revision or recover an expired session.
 
 If the manifest cannot establish a CLI reference, a bounded prefix scan identifies CLI-like files (at least two command families). The optional selector permits one same-revision candidate, never automatic concatenation. This is heuristic evidence only and can miss valid members. No samples or raw CLI are sent to the browser. Selecting a new archive or resetting the workspace clears the previous token.
+
+## Count-only local acceptance
+
+The acceptance diagnostic reports archive group/revision counts, allowlisted type counts, mapping issue counts, partial coverage, phase timings and optional process RSS/Windows peak working set (when psutil is installed). For a selected revision it generates an ephemeral workbook, reads it back and checks row counts against the model. It does not retain a workbook, print object names, raw SQL, addresses, UUIDs, CLI samples, or archive paths. Expected counts are specific to the tested archive, not universal defaults. A structural pass is not a semantic or live-state pass.
+
+```powershell
+python -m fwmigrate.application.source.fmc_backup_cli "C:\path\FMC_Backup.tar" --acceptance --expected-groups 19 --expected-revisions 23
+python -m fwmigrate.application.source.fmc_backup_cli "C:\path\FMC_Backup.tar" --acceptance --device 1 --revision 260
+```
+
+Use `--list-members` locally and optionally add `--lina-member` after confirming a candidate. Only share count-only output after reviewing it. Compare objects, ACP rule ordering, interface addresses, routes and NAT against a same-revision REST/CLI export before considering the reader production-ready. Check desktop upload, session reset and workbook generation on the actual Windows installation; no benchmark is claimed before that run.

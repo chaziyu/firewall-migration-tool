@@ -427,6 +427,15 @@ def evaluate_source_plane_completeness(
             )
         },
     }
+    if config.source_plane == "fmc-backup":
+        result = {family: "unknown" for family in expected}
+        coverage = config.source_metadata.get("coverage", {})
+        for family, area in (("network_objects", "objects"), ("security_zones", "zones"),
+                             ("interfaces", "interfaces"), ("acp", "acp"), ("nat", "nat"),
+                             ("routing", "routing"), ("s2s_vpn", "vpn"), ("ra_vpn", "vpn"),
+                             ("management", "management"), ("ha", "ha")):
+            result[family] = "partial" if coverage.get(area, {}).get("status") == "PARTIAL" else "unknown"
+        return result
     if config.source_plane == "fmc-rest-bundle" and not config.collection_metadata.provided:
         expected["network_objects"] = "unknown"
         expected["network_address_overrides"] = "unknown"

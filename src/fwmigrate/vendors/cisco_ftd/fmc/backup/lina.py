@@ -117,6 +117,10 @@ def add_selected_lina(config, path: Path, member: str, *, byte_limit: int,
             item.source_attributes["source_line_number"] = offsets[index - 1]
         item.source_attributes["backup_member"] = safe_member
         item.source_attributes["backup_source_verified"] = False
+        item.source_attributes["source_plane"] = "fmc-backup-lina"
+        if isinstance(index, int) and 1 <= index <= len(offsets):
+            retained_count = len(getattr(item, "raw_lines", ())) or 1
+            item.source_attributes["source_line_end"] = offsets[min(index + retained_count - 2, len(offsets) - 1)]
     config.interfaces.extend(parsed.interfaces)
     config.static_routes.extend(parsed.static_routes)
     config.source_metadata["lina_evidence"] = {

@@ -40,7 +40,7 @@ def _cli_source_rows(config: Any):
             values = sanitize_source_attributes(item.model_dump(mode="json"))
             yield (kind, _source_name(item), item.source_attributes.get("source_plane", config.source_plane),
                    item.source_attributes.get("source_context"), start,
-                   start + line_count - 1 if start is not None else None, values)
+                   item.source_attributes.get("source_line_end", start + line_count - 1 if start is not None else None), values)
     if config.source_plane == "fmc-backup":
         metadata = config.source_metadata
         system = metadata.get("lina_system_evidence")
@@ -170,6 +170,11 @@ def export_ftd_excel(
             normalized_routes.setdefault(key, []).append(item.normalized_destination)
         def ref_text(value):
             return (value.name or value.source_id or str(value.value)) if value is not None else None
+        def selector_refs(values):
+            if config.source_plane == "fmc-backup" and not values:
+                return "Unknown"
+            return _refs(values)
+
         rows = {
             "Managed Objects": ((_source_name(x), x.source_id, x.address_type, x.value, x.description, x.address_family,
                 x.fqdn_lookup_type, x.override_metadata, x.source_plane) for x in config.network_addresses),
@@ -204,9 +209,9 @@ def export_ftd_excel(
                 ref_text(policy.identity_policy), json.dumps(policy.logging_settings, sort_keys=True) if policy.logging_settings is not None else None,
                 policy.source_plane) for policy in config.access_control_policies),
             "ACP Rules": ((rule.policy_name, _source_name(rule), rule.source_id, rule.enabled, rule.position,
-                rule.section, rule.category, rule.action, _refs(rule.source_zones), _refs(rule.destination_zones),
-                _refs(rule.source_networks), _refs(rule.destination_networks), _refs(rule.source_ports),
-                _refs(rule.destination_ports), _refs(rule.realm_users), _refs(rule.users), _refs(rule.user_groups),
+                rule.section, rule.category, rule.action, selector_refs(rule.source_zones), selector_refs(rule.destination_zones),
+                selector_refs(rule.source_networks), selector_refs(rule.destination_networks), selector_refs(rule.source_ports),
+                selector_refs(rule.destination_ports), _refs(rule.realm_users), _refs(rule.users), _refs(rule.user_groups),
                 _refs(rule.applications), _refs(rule.application_filters), _refs(rule.inline_application_filters),
                 _text(rule.urls), _refs(rule.url_categories), _refs([rule.time_range] if rule.time_range else None),
                 _refs([rule.intrusion_policy] if rule.intrusion_policy else None),
@@ -360,7 +365,9 @@ def export_ftd_excel(
                       ("FTD Version", resolved_views.get("fmc_version") or config.version),
                       ("Domain", resolved_views.get("domain_name")),
                       ("Scopes", "\n".join(scopes) or None), ("Source File", source_name),
-                      ("Input Source", config.input_source_type), ("Source Plane", config.source_plane)),
+                      ("Input Source", config.input_source_type), ("Source Plane", config.source_plane),
+                      *((("Configuration State", "ARCHIVED_UNVERIFIED"), ("Device Applicability", "UNVERIFIED"))
+                        if config.source_plane == "fmc-backup" else ())),
             validation=(("Errors", sum(issue.severity == "error" for issue in result.validation.issues)),
                         ("Warnings", sum(issue.severity == "warning" for issue in result.validation.issues)),
                         ("Unresolved References", len(derived.unresolved_references) if derived is not None else None),

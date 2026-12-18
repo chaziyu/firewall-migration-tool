@@ -134,7 +134,7 @@ _MAPPED_TYPES = ("NetworkObject", "ServiceObject", "SecurityZone", "NGFWInterfac
                  "FirewallRule", "FirewallPolicy", "NGFWPolicy", "NGFWHA", "Domain")
 
 
-def deployment_records(connection: sqlite3.Connection):
+def deployment_records(connection: sqlite3.Connection, *, accounting: dict | None = None):
     """Yield bounded candidate rows to the local vendor mapper, never to the UI.
 
     Unknown record types are intentionally excluded; their counts are reported by
@@ -148,10 +148,21 @@ def deployment_records(connection: sqlite3.Connection):
         ).fetchall()
         if (len(schema) != 1 or schema[0][0] != "table"
                 or not (schema[0][1] or "").lstrip().upper().startswith("CREATE TABLE")):
-            continue
+            raise CollectionError("FMC deployment is missing an expected ordinary source table.")
         columns = {row[1].lower() for row in connection.execute(f"PRAGMA table_info({table})")}
         if not {"uuid", "name", "type", "data"} <= columns:
-            continue
+            raise CollectionError("FMC deployment has an unsupported source table schema.")
+        if accounting is not None:
+            counts = Counter()
+            for (kind,) in connection.execute(
+                f"SELECT CASE WHEN length(type) <= 128 THEN type END FROM {table} LIMIT ?",
+                (_MAX_ROWS + 1,),
+            ):
+                counts[kind if isinstance(kind, str) and kind in _TYPES else "Other"] += 1
+            if sum(counts.values()) > _MAX_ROWS:
+                raise CollectionError("FMC deployment exceeds the source table row limit.")
+            accounting[table] = {"type_counts": dict(counts), "rows": sum(counts.values()),
+                                 "candidate_rows": 0, "invalid_candidate_rows": 0}
         placeholders = ",".join("?" for _ in _MAPPED_TYPES)
         query = (
             f"SELECT CASE WHEN length(uuid) <= 128 THEN uuid END, type, "
@@ -172,6 +183,10 @@ def deployment_records(connection: sqlite3.Connection):
                 value = json.loads(payload)
             except (TypeError, ValueError, RecursionError):
                 value = None
+            if accounting is not None:
+                accounting[table]["candidate_rows"] += 1
+                if not isinstance(value, dict):
+                    accounting[table]["invalid_candidate_rows"] += 1
             yield table, row_id, kind, value if isinstance(value, dict) else None
 
 

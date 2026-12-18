@@ -231,6 +231,7 @@ def _project_policies(config, policies, rules, counts):
         if isinstance(sections, list):
             policy.rules = []
             position = 0
+            seen_rule_ids = set()
             for section in sections:
                 if not isinstance(section, dict) or not isinstance(section.get("rules"), list):
                     counts["unrecognized_policy_section"] += 1
@@ -242,6 +243,9 @@ def _project_policies(config, policies, rules, counts):
                     if len(matches) != 1:
                         counts["unresolved_ordered_rule"] += 1
                         continue
+                    if uid in seen_rule_ids:
+                        counts["duplicate_ordered_rule_reference"] += 1
+                    seen_rule_ids.add(uid)
                     rbase, rdata = matches[0]
                     policy.rules.append(_rule(rbase, rdata, policy, _text(section.get("name")), position))
                     used.add(uid)

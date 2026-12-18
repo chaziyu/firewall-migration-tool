@@ -15,6 +15,9 @@ def main() -> int:
     parser.add_argument("--device", help="Archive group ID (not a verified device UUID)")
     parser.add_argument("--revision", help="Archived numeric revision")
     parser.add_argument("--excel", help="Write an experimental partial FTD workbook for the selected revision")
+    parser.add_argument("--acceptance", action="store_true", help="Count-only local index/report validation; no workbook retained")
+    parser.add_argument("--expected-groups", type=int, help="Expected archive group count for acceptance")
+    parser.add_argument("--expected-revisions", type=int, help="Expected revision count for acceptance")
     parser.add_argument("--list-members", action="store_true", help="List local member paths for the selected revision")
     parser.add_argument("--lina-member", help="Explicit unverified archived CLI member path (requires --excel)")
     args = parser.parse_args()
@@ -22,16 +25,28 @@ def main() -> int:
         parser.error("--device and --revision must be supplied together")
     if (args.excel or args.list_members) and args.device is None:
         parser.error("--excel and --list-members require --device and --revision")
-    if args.lina_member and not args.excel:
-        parser.error("--lina-member requires --excel")
+    if args.lina_member and not (args.excel or (args.acceptance and args.device is not None)):
+        parser.error("--lina-member requires --excel or selected-revision acceptance")
     if args.list_members and args.excel:
         parser.error("Choose either --list-members or --excel")
+    if args.acceptance and (args.excel or args.list_members):
+        parser.error("--acceptance cannot be combined with --excel or --list-members")
+    if not args.acceptance and (args.expected_groups is not None or args.expected_revisions is not None):
+        parser.error("Expected counts require --acceptance")
     try:
+        if args.acceptance:
+            from .fmc_backup_acceptance import check_backup
+
+            result = check_backup(args.backup, args.device, args.revision, cli_member=args.lina_member,
+                                  expected_groups=args.expected_groups, expected_revisions=args.expected_revisions)
+            print(json.dumps(result, indent=2))
+            return int(result["status"] == "CHECK_FAILED")
         catalog = index_backup(args.backup)
         if args.list_members:
             selected = catalog.select(args.device, args.revision)
             result = {"archive_id": selected.archive_id, "revision": selected.revision,
                       "manifest_cli_candidate": selected.manifest_cli_candidate,
+                      "cli_candidates": list(selected.cli_candidates),
                       "members": [{"path": member.path, "kind": member.kind, "size": member.size}
                                   for member in selected.members]}
         elif args.excel:
@@ -72,6 +87,7 @@ def main() -> int:
                     {"archive_id": item.archive_id, "revision": item.revision,
                      "deployment_verified": item.deployment_verified,
                      "manifest_cli_candidate": item.manifest_cli_candidate,
+                     "cli_candidate_count": len(item.cli_candidates),
                      "member_count": len(item.members),
                      "artifact_kinds": sorted({member.kind for member in item.members})}
                     for item in catalog.revisions
@@ -81,6 +97,11 @@ def main() -> int:
         return 0
     except CollectionError as exc:
         print(str(exc))
+        return 1
+    except Exception:
+        if not args.acceptance:
+            raise
+        print(json.dumps({"status": "CHECK_FAILED", "error": "Local acceptance processing failed; review locally with synthetic data."}))
         return 1
 
 
