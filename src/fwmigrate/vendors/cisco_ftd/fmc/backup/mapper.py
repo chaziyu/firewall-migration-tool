@@ -11,6 +11,7 @@ from ipaddress import ip_address, ip_network
 from uuid import UUID
 
 from fwmigrate.sanitization.secret_redaction import sanitize_raw_text
+from .metadata import DeploymentMetadata
 from ...model import (
     CiscoFTDAccessControlPolicy, CiscoFTDAccessControlRule,
     CiscoFTDCollectionMetadata, CiscoFTDCollectionPart, CiscoFTDConfig,
@@ -68,6 +69,9 @@ def _identity(row_id, data):
 
 
 def _base(row_id, data, table, context):
+    payload_id, text_id = _uuid(data.get("uuid")), _uuid(row_id)
+    if payload_id and text_id and payload_id != text_id:
+        return None
     identity = _identity(row_id, data)
     name = _text(data.get("name"))
     if identity is None and name is None:
@@ -261,9 +265,13 @@ def map_deployment(rows, archive_id: str, revision: str) -> CiscoFTDConfig:
     counts = Counter()
     policies = []
     rules = defaultdict(list)
+    metadata = DeploymentMetadata()
     for table, row_id, kind, data in rows:
         if data is None or (base := _base(row_id, data, table, context)) is None:
             counts["invalid_or_unidentified_record"] += 1
+            continue
+        metadata.observe(kind, data, base["source_id"])
+        if kind in {"NGFWPolicy", "NGFWHA", "Domain"}:
             continue
         if kind == "FirewallPolicy":
             policies.append((base, data))
@@ -276,6 +284,12 @@ def map_deployment(rows, archive_id: str, revision: str) -> CiscoFTDConfig:
         elif not _project_object(config, kind, base, data):
             counts[f"unmapped_{kind}"] += 1
     _project_policies(config, policies, rules, counts)
+    metadata_result = metadata.project()
+    config.source_metadata["archived_device_evidence"] = metadata_result
+    if metadata_result["ha_records"]:
+        config.source_metadata["coverage"]["ha"] = {
+            "status": "PARTIAL", "reason": "Archived HA records; membership and operational state unverified"
+        }
     config.source_metadata["mapping_issues"] = {key: count for key, count in counts.items() if count}
     config.collection_metadata = CiscoFTDCollectionMetadata(
         status="PARTIAL", provided=True, parts=[

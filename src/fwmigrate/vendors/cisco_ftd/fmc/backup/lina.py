@@ -90,7 +90,8 @@ def select_network_lines(text: str) -> tuple[str, int, list[int]]:
     return "\n".join(lines), omitted, offsets
 
 
-def add_selected_lina(config, path: Path, member: str, *, byte_limit: int):
+def add_selected_lina(config, path: Path, member: str, *, byte_limit: int,
+                      selection: str = "MANUAL_UNVERIFIED"):
     """Add only typed network evidence before derived views are built."""
     try:
         with path.open("rb") as handle:
@@ -115,11 +116,11 @@ def add_selected_lina(config, path: Path, member: str, *, byte_limit: int):
     config.interfaces.extend(parsed.interfaces)
     config.static_routes.extend(parsed.static_routes)
     config.source_metadata["lina_evidence"] = {
-        "member": safe_member, "selection": "MANUAL_UNVERIFIED", "omitted_nonempty_lines": omitted
+        "member": safe_member, "selection": selection, "omitted_nonempty_lines": omitted
     }
     for area in ("interfaces", "routing"):
         config.source_metadata["coverage"][area] = {
-            "status": "PARTIAL", "reason": "Manually selected archived LINA network statements; source completeness unverified"
+            "status": "PARTIAL", "reason": "Selected archived LINA network statements; source completeness unverified"
         }
     config.unsupported_evidence.append({
         "source_path": "fmc-backup/lina", "reason":

@@ -82,3 +82,36 @@ def test_changed_backup_rejected(tmp_path):
         handle.write(b"x")
     with pytest.raises(CollectionError):
         inspect_revision(path, catalog, "1", "1")
+
+
+
+def test_manifest_selects_only_exact_same_revision_member(tmp_path):
+    prefix = f"{ROOT}/1/PRIMARY/RUNNING/2/"
+    manifest = b"""<com.cisco.nm.vms.provision.common.DeviceConfig><entry>
+      <com.cisco.nm.vms.provision.common.ConfigurationKey><__command>show running-config</__command>
+      </com.cisco.nm.vms.provision.common.ConfigurationKey>
+      <com.cisco.nm.vms.provision.common.ArchiveFileEntry><fileName>config</fileName>
+      </com.cisco.nm.vms.provision.common.ArchiveFileEntry>
+    </entry></com.cisco.nm.vms.provision.common.DeviceConfig>"""
+    path = _backup(tmp_path, [
+        (prefix + "1__DEVICE_CONFIG__synthetic.xml", manifest),
+        (prefix + "config", b"interface GigabitEthernet0/0"),
+        (f"{ROOT}/1/PRIMARY/RUNNING/3/config", b"other revision"),
+    ])
+    result = index_backup(path)
+    assert result.select("1", "2").manifest_cli_candidate == prefix + "config"
+    assert result.select("1", "3").manifest_cli_candidate is None
+    assert not result.select("1", "2").deployment_verified
+
+
+def test_manifest_unsafe_xml_and_ambiguous_reference_are_not_used(tmp_path):
+    from fwmigrate.collection.cisco_ftd.fmc.backup_manifest import (
+        running_config_references, select_manifest_candidate,
+    )
+    from fwmigrate.collection.cisco_ftd.fmc.backup_archive import ArchiveMember
+
+    assert running_config_references(b"<!DOCTYPE foo [<!ENTITY x SYSTEM 'file:///etc/passwd'>]><foo>&x;</foo>") == ()
+    members = [ArchiveMember("prefix/a", 1, "other"), ArchiveMember("prefix/b", 1, "other")]
+    assert select_manifest_candidate(("a", "b"), "prefix/", members) is None
+    assert select_manifest_candidate(("../a",), "prefix/", members) is None
+    assert select_manifest_candidate(("missing",), "prefix/", members) is None

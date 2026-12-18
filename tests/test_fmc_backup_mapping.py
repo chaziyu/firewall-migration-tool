@@ -40,3 +40,30 @@ def test_missing_rule_and_unknown_group_not_fabricated():
     assert config.access_control_policies[0].rules == []
     assert config.source_metadata["mapping_issues"]["unresolved_ordered_rule"] == 1
     assert config.source_metadata["mapping_issues"]["unmapped_NetworkObject"] == 1
+
+
+
+def test_archived_device_and_ha_are_evidence_not_live_state():
+    config = map_deployment([
+        ("policies", b"opaque", "NGFWPolicy", {"uuid": A, "name": "Device policy", "deviceUuid": B}),
+        ("objects", b"opaque", "NGFWInterface", {"uuid": C, "name": "outside", "deviceUuid": B}),
+        ("policies", b"opaque", "NGFWHA", {"uuid": D, "name": "HA", "primary_device": B, "secondary_devices": [C]}),
+    ], "1", "260")
+    evidence = config.source_metadata["archived_device_evidence"]
+    assert evidence["device_uuid_candidate"] == B
+    assert evidence["identity_status"] == "CANDIDATE"
+    assert evidence["ha_records"][0]["secondary_uuids"] == [C]
+    assert evidence["ha_records"][0]["state"] == "ARCHIVED_UNVERIFIED"
+    assert config.source_metadata["configuration_state"] == "ARCHIVED_UNVERIFIED"
+    assert config.source_metadata["coverage"]["ha"]["status"] == "PARTIAL"
+
+
+def test_conflicting_device_ids_do_not_establish_identity():
+    config = map_deployment([
+        ("policies", A, "NGFWPolicy", {"uuid": A, "name": "Device policy", "deviceUuid": B}),
+        ("objects", C, "NGFWInterface", {"uuid": C, "name": "outside", "deviceUuid": D}),
+        ("objects", A, "NetworkObject", {"uuid": B, "name": "conflict", "isGroup": "false", "ip": ["192.0.2.1"]}),
+    ], "1", "260")
+    assert config.source_metadata["archived_device_evidence"]["device_uuid_candidate"] is None
+    assert config.source_metadata["archived_device_evidence"]["issues"]["policy_interface_device_mismatch"] == 1
+    assert not config.network_addresses

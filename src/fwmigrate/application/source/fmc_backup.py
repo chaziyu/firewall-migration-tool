@@ -15,11 +15,15 @@ from fwmigrate.vendors.cisco_ftd.validation import validate_ftd_config
 
 
 def analyze_backup_revision(path, catalog, archive_id, revision, limits=BackupLimits(), *, cli_member=None):
+    selected = catalog.select(archive_id, revision)
+    selection = "MANUAL_UNVERIFIED" if cli_member is not None else "MANIFEST_CANDIDATE"
+    if cli_member is None:
+        cli_member = selected.manifest_cli_candidate
     with selected_deployment_database(path, catalog, archive_id, revision, limits,
                                       cli_member=cli_member) as (connection, cli_path):
         config = map_deployment(deployment_records(connection), archive_id, revision)
         if cli_path is not None:
-            add_selected_lina(config, cli_path, cli_member, byte_limit=limits.cli_bytes)
+            add_selected_lina(config, cli_path, cli_member, byte_limit=limits.cli_bytes, selection=selection)
     derived = build_ftd_derived_views(config)
     inventory = build_ftd_source_inventory(config)
     sections = [SourceSectionResult(

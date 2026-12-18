@@ -131,7 +131,7 @@ def inspect_database(path: Path, limits: BackupLimits = BackupLimits()) -> dict:
 
 
 _MAPPED_TYPES = ("NetworkObject", "ServiceObject", "SecurityZone", "NGFWInterface",
-                 "FirewallRule", "FirewallPolicy")
+                 "FirewallRule", "FirewallPolicy", "NGFWPolicy", "NGFWHA", "Domain")
 
 
 def deployment_records(connection: sqlite3.Connection):
@@ -141,6 +141,7 @@ def deployment_records(connection: sqlite3.Connection):
     inspect_database. Binary UUID byte order is not inferred here.
     """
     total = 0
+    payload_bytes = 0
     for table in _TABLES:
         schema = connection.execute(
             "SELECT type, sql FROM sqlite_schema WHERE lower(name) = ?", (table,)
@@ -163,6 +164,10 @@ def deployment_records(connection: sqlite3.Connection):
             total += 1
             if total > _MAX_ROWS:
                 raise CollectionError("FMC selected deployment exceeds the mapping row limit.")
+            if isinstance(payload, (str, bytes)):
+                payload_bytes += len(payload.encode("utf-8")) if isinstance(payload, str) else len(payload)
+                if payload_bytes > 128 * 1024**2:
+                    raise CollectionError("FMC selected deployment exceeds the JSON processing limit.")
             try:
                 value = json.loads(payload)
             except (TypeError, ValueError, RecursionError):

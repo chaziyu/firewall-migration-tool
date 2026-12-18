@@ -1,6 +1,6 @@
 # FMC backup reader (experimental)
 
-The local diagnostic reader supports the observed outer TAR / filebackup.tar.gz / device archive layout. It indexes archive groups and numeric revisions, then inspects the selected revision's SQLite deployment and companion databases. Counts are database evidence, not verified configured object counts. No deployment status or device UUID is inferred from a numeric directory.
+The local diagnostic reader supports the observed outer TAR / filebackup.tar.gz / device archive layout. It indexes archive groups and numeric revisions, then inspects the selected revision's SQLite deployment and companion databases. Counts are database evidence, not verified configured object counts. No deployment status or physical device UUID is inferred from a numeric directory.
 
 From the repository root after installing the project:
 
@@ -20,6 +20,12 @@ python -m fwmigrate.application.source.fmc_backup_cli "C:\path\FMC_Backup.tar" -
 ```
 
 The workbook reuses the existing Cisco FTD model, reference resolution and Excel exporter. Only recognized object/group, service, zone, interface and ordered ACP shapes are mapped. Unknown selector values, default actions and native field semantics remain unverified; the workbook is explicitly partial. Do not use it for policy simulation, security audit decisions, migration or proof of active state. Binary UUIDs are not guessed. Missing rule references are not filled from the rule cache. No browser/UI support is enabled.
+
+## Archived device metadata and manifest candidates
+
+The selected deployment reader retains candidate device UUIDs from NGFWPolicy and NGFWInterface, archived NGFWHA member UUIDs, and domain records. Conflicting device identifiers are not resolved arbitrarily. This evidence is not a verified mapping to the physical firewall or live HA state; firmware, hostname and manager-wide inventory still require a validated metadata crosswalk.
+
+The archive index recognizes a narrow manifest form: an explicit running-config command and one file descriptor directly paired under the same XML parent. It resolves only exact paths inside the same revision. The XML is bounded, parsed as passive data, and rejects DTD/entity declarations. If a single candidate exists, Excel extraction attempts it automatically and marks it MANIFEST_CANDIDATE, not verified. Otherwise, use manual selection. The real manifest pairing and reference encoding still need acceptance against the original archive.
 
 ## Manually selected LINA evidence
 

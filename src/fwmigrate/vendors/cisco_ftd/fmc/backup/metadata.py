@@ -1,0 +1,83 @@
+"""Selected-revision metadata; never infer live state or physical identity."""
+from __future__ import annotations
+
+from collections import Counter
+from uuid import UUID
+
+from fwmigrate.sanitization.secret_redaction import sanitize_raw_text
+
+
+def canonical_uuid(value):
+    if not isinstance(value, str):
+        return None
+    try:
+        return str(UUID(value))
+    except ValueError:
+        return None
+
+
+def bounded_text(value):
+    if isinstance(value, str) and len(value) <= 1024:
+        return sanitize_raw_text(value)
+    return None
+
+
+class DeploymentMetadata:
+    """Collect only explicitly observed fields in one deployment."""
+
+    def __init__(self):
+        self.policy_device_ids = set()
+        self.interface_device_ids = set()
+        self.ha_records = []
+        self.domains = []
+        self.issues = Counter()
+
+    def observe(self, kind, data, source_id):
+        if kind in {"NGFWPolicy", "NGFWInterface"}:
+            uid = canonical_uuid(data.get("deviceUuid"))
+            if uid:
+                target = self.policy_device_ids if kind == "NGFWPolicy" else self.interface_device_ids
+                target.add(uid)
+            elif kind == "NGFWPolicy":
+                self.issues["missing_policy_device_uuid"] += 1
+        elif kind == "NGFWHA":
+            primary = canonical_uuid(data.get("primary_device"))
+            original = canonical_uuid(data.get("original_primary_device"))
+            members = data.get("secondary_devices")
+            secondary = None
+            if isinstance(members, list) and len(members) <= 256:
+                values = [canonical_uuid(value) for value in members]
+                if all(value is not None for value in values):
+                    secondary = values
+            if not primary or secondary is None:
+                self.issues["incomplete_ha_record"] += 1
+            self.ha_records.append({
+                "source_id": source_id, "name": bounded_text(data.get("name")),
+                "primary_uuid": primary, "original_primary_uuid": original,
+                "secondary_uuids": secondary, "state": "ARCHIVED_UNVERIFIED",
+            })
+        elif kind == "Domain":
+            self.domains.append({
+                "source_id": source_id, "name": bounded_text(data.get("name")),
+                "parent_uuid": canonical_uuid(data.get("parent_domain")),
+                "qualified_name": bounded_text(data.get("qualified_name")),
+            })
+
+    def project(self):
+        # A unique policy device UUID is a candidate only. Interface records can
+        # corroborate it, but absence or a conflict cannot prove identity.
+        candidate = next(iter(self.policy_device_ids)) if len(self.policy_device_ids) == 1 else None
+        if candidate and self.interface_device_ids and self.interface_device_ids != {candidate}:
+            self.issues["policy_interface_device_mismatch"] += 1
+            candidate = None
+        elif len(self.policy_device_ids) > 1:
+            self.issues["multiple_policy_devices"] += 1
+        return {
+            "device_uuid_candidate": candidate,
+            "identity_status": "CANDIDATE" if candidate else "UNVERIFIED",
+            "policy_device_uuids": sorted(self.policy_device_ids),
+            "interface_device_uuids": sorted(self.interface_device_ids),
+            "ha_records": self.ha_records,
+            "domain_records": self.domains,
+            "issues": dict(self.issues),
+        }

@@ -14,6 +14,7 @@ from pathlib import Path
 from typing import BinaryIO, Iterator
 
 from fwmigrate.collection.contracts import CollectionError
+from .backup_manifest import MAX_MANIFEST_BYTES, running_config_references, select_manifest_candidate
 
 
 _DEVICE = re.compile(
@@ -45,6 +46,7 @@ class ArchiveRevision:
     revision: str
     members: tuple[ArchiveMember, ...]
     deployment_verified: bool = False
+    manifest_cli_candidate: str | None = None
 
 
 @dataclass(frozen=True)
@@ -104,7 +106,8 @@ def file_identity(path: Path) -> tuple[int, int, int, int]:
 def safe_path(name: str) -> str:
     if name.startswith("./"):
         name = name[2:]
-    if not name or name.startswith("/") or "\\" in name or ":" in name:
+    if (not name or len(name) > 4096 or name.startswith("/") or "\\" in name or ":" in name
+            or any(ord(char) < 32 or ord(char) == 127 for char in name)):
         raise CollectionError("FMC archive contains an unsafe path.")
     parts = name.rstrip("/").split("/")
     if any(part in ("", ".", "..") for part in parts):
@@ -180,21 +183,38 @@ def index_backup(path: str | Path, limits: BackupLimits = BackupLimits()) -> Bac
     try:
         identity = file_identity(path)
         groups: dict[tuple[str, str], list[ArchiveMember]] = {}
+        manifest_refs: dict[tuple[str, str], list[tuple[str, ...]]] = {}
         with device_archive(path, limits) as nested:
             for name, member in checked_members(nested, limits):
                 match = _DEVICE.fullmatch(name)
                 if not match or not member.isreg() or not match[3]:
                     continue
+                if len(match[1]) > 20 or len(match[2]) > 20:
+                    raise CollectionError("FMC archive contains an unsupported numeric identifier.")
                 key = (match[1], match[2])
-                groups.setdefault(key, []).append(
-                    ArchiveMember(name, member.size, member_kind(match[3]))
-                )
+                kind = member_kind(match[3])
+                groups.setdefault(key, []).append(ArchiveMember(name, member.size, kind))
+                if kind == "device_manifest":
+                    refs = ()
+                    if member.size <= MAX_MANIFEST_BYTES:
+                        stream = nested.extractfile(member)
+                        if stream is not None:
+                            with stream:
+                                refs = running_config_references(stream.read(MAX_MANIFEST_BYTES + 1))
+                    manifest_refs.setdefault(key, []).append(refs)
         if file_identity(path) != identity:
             raise CollectionError("FMC backup changed during indexing.")
         if not groups:
             raise CollectionError("FMC backup contains no recognized device revisions.")
         revisions = tuple(
-            ArchiveRevision(device, revision, tuple(members))
+            ArchiveRevision(
+                device, revision, tuple(members),
+                manifest_cli_candidate=select_manifest_candidate(
+                    manifest_refs[(device, revision)][0],
+                    f"var/opt/CSCOpx/files/vms/archive/devfiles/{device}/PRIMARY/RUNNING/{revision}/",
+                    members,
+                ) if len(manifest_refs.get((device, revision), ())) == 1 else None,
+            )
             for (device, revision), members in sorted(
                 groups.items(), key=lambda item: (int(item[0][0]), int(item[0][1]), item[0])
             )

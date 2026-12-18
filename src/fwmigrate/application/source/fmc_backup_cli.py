@@ -31,6 +31,7 @@ def main() -> int:
         if args.list_members:
             selected = catalog.select(args.device, args.revision)
             result = {"archive_id": selected.archive_id, "revision": selected.revision,
+                      "manifest_cli_candidate": selected.manifest_cli_candidate,
                       "members": [{"path": member.path, "kind": member.kind, "size": member.size}
                                   for member in selected.members]}
         elif args.excel:
@@ -55,7 +56,10 @@ def main() -> int:
                     output.unlink(missing_ok=True)
                     raise
             result = {"status": "PARTIAL", "configuration_state": "ARCHIVED_UNVERIFIED",
-                      "inventory_count": len(analysis.inventory_items), "workbook_written": True}
+                      "inventory_count": len(analysis.inventory_items), "workbook_written": True,
+                      "archived_device_evidence": analysis.config.source_metadata.get("archived_device_evidence"),
+                      "lina_evidence": analysis.config.source_metadata.get("lina_evidence"),
+                      "mapping_issues": analysis.config.source_metadata.get("mapping_issues")}
         elif args.device is not None:
             result = inspect_revision(args.backup, catalog, args.device, args.revision)
         else:
@@ -65,6 +69,7 @@ def main() -> int:
                 "revisions": [
                     {"archive_id": item.archive_id, "revision": item.revision,
                      "deployment_verified": item.deployment_verified,
+                     "manifest_cli_candidate": item.manifest_cli_candidate,
                      "member_count": len(item.members),
                      "artifact_kinds": sorted({member.kind for member in item.members})}
                     for item in catalog.revisions
