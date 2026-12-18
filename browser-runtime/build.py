@@ -87,7 +87,7 @@ def main():
         for path in sorted((ROOT / "src/fwmigrate").rglob("*")):
             if path.is_file() and path.suffix in {".py", ".json"} and "__pycache__" not in path.parts:
                 archive.write(path, path.relative_to(ROOT / "src"))
-    for name in ["bootstrap.js", "python-worker.mjs", "wsgi_adapter.py"]:
+    for name in ["bootstrap.js", "python-worker.mjs", "wsgi_adapter.py", "migration_transport.py"]:
         shutil.copy2(Path(__file__).with_name(name), RUNTIME / name)
 
     # Content-address the runtime so new deployments cannot reuse stale code.

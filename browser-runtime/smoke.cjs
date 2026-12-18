@@ -96,6 +96,15 @@ const assert = require('node:assert/strict');
     // review tabs and returning to Read Config must remain responsive.
     await page.getByRole('tab', {name: 'Mappings', exact: true}).click();
     await page.getByRole('tab', {name: 'Review', exact: true}).click();
+    const generate = page.getByRole('button', {name: 'Generate config', exact: true});
+    await generate.waitFor({state: 'visible'});
+    await generate.click({timeout: 120000});
+    await page.getByText('Generated config', {exact: true}).waitFor({state: 'visible', timeout: 180000});
+    const generatedMetrics = await page.evaluate(() => globalThis.fwmigrateBrowserDiagnostics());
+    assert.ok(generatedMetrics.some(row => row.stage === 'migration' && row.status === 200 && row.responseBytes > 0));
+    assert.ok(generatedMetrics.every(row => row.status !== 413));
+    console.log(JSON.stringify({engine: process.env.BROWSER_ENGINE || 'chromium', generation: generatedMetrics}));
+    // Inspect is exposed in the sidebar in both review and results.
     await page.getByRole('button', {name: 'Inspect in Read Config'}).click();
     await target.waitFor({state: 'detached'});
     assert.equal(page.url(), projectUrl);

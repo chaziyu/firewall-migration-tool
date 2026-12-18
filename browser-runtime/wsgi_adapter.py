@@ -36,6 +36,8 @@ def initialize(origin):
         "SEALED_SOURCE_MAX_BYTES": 32 * MIB,
         "ANALYSIS_CACHE_MAX_CONCURRENT_LOADS": 1,
     })
+    from migration_transport import install
+    install(app)
     # Cookie jar is private to this Python worker, not exposed to the browser.
     _client = app.test_client(use_cookies=True)
 

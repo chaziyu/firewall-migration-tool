@@ -98,17 +98,58 @@ export async function postForm<T>(path: string, formData: FormData): Promise<T> 
   return data as T
 }
 
+// Browser-local artifacts are opaque references on export. Native payloads
+// never carry this reserved field and keep their existing contract.
+function migrationWirePayload(path: string, payload: unknown): unknown {
+  if (!path.startsWith('/api/migration/') || !isApiRecord(payload)) return payload
+  const artifact = payload.artifact
+  if (isApiRecord(artifact) && typeof artifact._browser_ref === 'string') {
+    return { ...payload, artifact: { _browser_ref: artifact._browser_ref } }
+  }
+  return payload
+}
+
+async function readBrowserArtifactPages(data: unknown, signal?: AbortSignal): Promise<void> {
+  if (!isApiRecord(data) || !isApiRecord(data._browser_pages) || !isApiRecord(data.artifact)) return
+  const artifact = data.artifact
+  const ref = artifact._browser_ref
+  if (typeof ref !== 'string' || !isApiRecord(artifact.report)) throw new Error('Invalid local artifact reference')
+  const report = artifact.report
+  const epoch = sessionEpoch
+  for (const [field, total] of Object.entries(data._browser_pages)) {
+    if (!['commands', 'items', 'unplanned', 'records'].includes(field) ||
+      typeof total !== 'number' || !Number.isSafeInteger(total) || total < 0) throw new Error('Invalid local artifact page count')
+    const rows: unknown[] = []
+    while (rows.length < total) {
+      assertCurrentSession(epoch)
+      signal?.throwIfAborted()
+      const page = await postJson<{ rows: unknown[] }>('/api/migration/browser-artifact-page', { ref, field, offset: rows.length }, signal)
+      if (!Array.isArray(page.rows) || !page.rows.length || page.rows.length > total - rows.length) throw new Error('Incomplete local artifact page')
+      for (const row of page.rows) rows.push(row)
+    }
+    assertCurrentSession(epoch)
+    if (field === 'commands') artifact.commands = rows
+    else if (field === 'items') report.items = rows
+    else {
+      if (!isApiRecord(report.coverage)) report.coverage = {}
+      ;(report.coverage as Record<string, unknown>)[field] = rows
+    }
+  }
+  delete data._browser_pages
+}
+
 export async function postJson<T>(path: string, payload: unknown, signal?: AbortSignal): Promise<T> {
   const response = await apiFetch(path, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(payload),
+    body: JSON.stringify(migrationWirePayload(path, payload)),
     signal,
   })
   const data = await readJsonResponse(response)
   if (!response.ok || (isApiRecord(data) && data.success === false)) {
     throw new RequestError(data, response.status)
   }
+  await readBrowserArtifactPages(data, signal)
   return data as T
 }
 
@@ -140,7 +181,7 @@ export async function postBlob(path: string, payload: unknown, options: PostBlob
   const response = await apiFetch(path, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', ...(direct && { 'X-Desktop-Transfer': '1' }) },
-    body: JSON.stringify(payload),
+    body: JSON.stringify(migrationWirePayload(path, payload)),
     signal: options.signal,
   })
   if (!response.ok) {

@@ -1,5 +1,5 @@
 import type { SourceEvidence } from '../../storage/workspaceTypes'
-import { postMigrationBlob, postMigrationJson } from '../../api/client'
+import { postBlob, postMigrationBlob, postMigrationJson } from '../../api/client'
 
 export type Decision = {
   key: string
@@ -21,7 +21,7 @@ export type PlanArtifact = {
   plan_status: string
   commands: string[]
   command_count: number
-  artifact: { commands: string[]; command_count: number; command_sha256: string; signature: string; report: PlanArtifact['report'] & { review: { recommendations: PlanArtifact['recommendations']; support_guidance: PlanArtifact['support_guidance'] } }; decision_document: DecisionDocument; [key: string]: unknown }
+  artifact: { commands: string[]; command_count: number; command_sha256: string; signature: string; report: PlanArtifact['report'] & { review?: { recommendations: PlanArtifact['recommendations']; support_guidance: PlanArtifact['support_guidance'] } }; decision_document?: DecisionDocument; _browser_ref?: string; [key: string]: unknown }
   counts: Record<string, number>
   render_summary: Record<string, number>
   blocking_reasons: Array<Record<string, unknown>>
@@ -29,7 +29,7 @@ export type PlanArtifact = {
   support_guidance?: Array<Record<string, unknown>>
   report: { items?: Array<Record<string, unknown>>; export_counts?: Record<string, number>; command_sha256?: string; workflow_mode?: string; destination_verified?: boolean; deployment_eligibility?: { eligible: boolean; reason: string | null }
     coverage?: { complete: boolean; unplanned_count: number; counts: Record<string, number>; unplanned: Array<Record<string, unknown>> } }
-  decision_document: DecisionDocument
+  decision_document?: DecisionDocument
 }
 
 export const buildPlan = (source: SourceEvidence, document: unknown, targetSource?: SourceEvidence | null, targetDevice?: string, workflowMode?: 'offline' | 'destination') =>
@@ -42,12 +42,14 @@ export const buildPlan = (source: SourceEvidence, document: unknown, targetSourc
     ...(targetDevice ? { target_device: targetDevice } : {}),
   }, { targetSource }).then((result): PlanArtifact => ({ ...result, commands: result.artifact.commands,
     report: result.artifact.report, decision_document: result.artifact.decision_document,
-    recommendations: result.artifact.report.review.recommendations,
-    support_guidance: result.artifact.report.review.support_guidance,
+    recommendations: result.artifact.report.review?.recommendations ?? [],
+    support_guidance: result.artifact.report.review?.support_guidance,
   }))
 
 export const downloadBundle = (artifact: PlanArtifact, source: SourceEvidence) => postMigrationBlob('/api/migration/bundle', source, { artifact: artifact.artifact })
-export const downloadCommands = (artifact: PlanArtifact) => Promise.resolve(new Blob([artifact.artifact.commands.join('\n')], { type: 'text/plain' }))
+export const downloadCommands = (artifact: PlanArtifact) => artifact.artifact._browser_ref
+  ? postBlob('/api/migration/download', { artifact: artifact.artifact }, { desktopTransfer: false })
+  : Promise.resolve(new Blob([artifact.artifact.commands.join('\n')], { type: 'text/plain' }))
 
 export function downloadFile(blob: Blob, filename: string) {
   const url = URL.createObjectURL(blob)

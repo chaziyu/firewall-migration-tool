@@ -17,6 +17,7 @@ const init = async () => {
     asset('application.zip').then(r => r.arrayBuffer()),
     asset('pure-packages.zip').then(r => r.arrayBuffer()),
     asset('wsgi_adapter.py').then(r => r.text()),
+    asset('migration_transport.py').then(r => r.text()),
   ]).then(values => ({values, assetsReadyMs: elapsed()}));
   archives.catch(() => {});
   const [loaded, manifest] = await Promise.all([runtime, manifestRequest]);
@@ -24,12 +25,13 @@ const init = async () => {
   const wasmReadyMs = elapsed();
   const [archiveResult] = await Promise.all([archives, python.loadPackage(manifest.built)]);
   const packagesReadyMs = elapsed();
-  const [appArchive, pureArchive, adapter] = archiveResult.values;
+  const [appArchive, pureArchive, adapter, migrationTransport] = archiveResult.values;
   python.FS.mkdirTree('/app');
   python.FS.mkdirTree('/pure-packages');
   python.unpackArchive(appArchive, 'zip', {extractDir: '/app'});
   python.unpackArchive(pureArchive, 'zip', {extractDir: '/pure-packages'});
   python.FS.writeFile('/app/wsgi_adapter.py', adapter);
+  python.FS.writeFile('/app/migration_transport.py', migrationTransport);
   const archivesExtractedMs = elapsed();
   python.globals.set('browser_origin', self.location.origin);
   // Do not enable pyodide-http or bridge Python sockets to browser networking.

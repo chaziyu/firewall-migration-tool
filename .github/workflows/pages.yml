@@ -33,6 +33,8 @@ jobs:
         with:
           node-version-file: .node-version
       - uses: actions/configure-pages@v5
+      - name: Test browser migration transport
+        run: python -m unittest discover -s browser-runtime -p 'test_*.py'
       - name: Package static browser application
         run: python browser-runtime/build.py
       - name: Install Chromium and WebKit smoke-test tooling
