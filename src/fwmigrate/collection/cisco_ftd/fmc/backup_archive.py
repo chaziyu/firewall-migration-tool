@@ -1,0 +1,242 @@
+"""Bounded, local-only reader for observed FMC device backup archives.
+
+This module catalogues archive groups/revisions, not active managed devices.
+No archive member is extracted by its supplied pathname.
+"""
+from __future__ import annotations
+
+import gzip
+import re
+import tarfile
+from contextlib import contextmanager
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import BinaryIO, Iterator
+
+from fwmigrate.collection.contracts import CollectionError
+
+
+_DEVICE = re.compile(
+    r"^var/opt/CSCOpx/files/vms/archive/devfiles/([0-9]+)/PRIMARY/RUNNING/([0-9]+)(?:/(.*))?$"
+)
+_CHUNK = 1024 * 1024
+
+
+@dataclass(frozen=True)
+class BackupLimits:
+    archive_bytes: int = 4 * 1024**3
+    expanded_bytes: int = 8 * 1024**3
+    entries: int = 100_000
+    selected_bytes: int = 256 * 1024**2
+    database_bytes: int = 128 * 1024**2
+    cli_bytes: int = 32 * 1024**2
+
+
+@dataclass(frozen=True)
+class ArchiveMember:
+    path: str
+    size: int
+    kind: str
+
+
+@dataclass(frozen=True)
+class ArchiveRevision:
+    archive_id: str
+    revision: str
+    members: tuple[ArchiveMember, ...]
+    deployment_verified: bool = False
+
+
+@dataclass(frozen=True)
+class BackupCatalog:
+    revisions: tuple[ArchiveRevision, ...]
+    archive_size: int
+    file_identity: tuple[int, int, int, int] = field(repr=False)
+
+    @property
+    def archive_group_count(self) -> int:
+        return len({item.archive_id for item in self.revisions})
+
+    def select(self, archive_id: str, revision: str) -> ArchiveRevision:
+        for item in self.revisions:
+            if (item.archive_id, item.revision) == (archive_id, revision):
+                return item
+        raise CollectionError("Unknown FMC archive group or revision.")
+
+
+class BoundedReader:
+    """Limit actual bytes read from a decompression stream, including skipped members."""
+
+    def __init__(self, source: BinaryIO, limit: int):
+        self.source = source
+        self.limit = limit
+        self.total = 0
+
+    def read(self, size: int = -1) -> bytes:
+        remaining = self.limit - self.total
+        size = min(size, remaining + 1) if size >= 0 else min(_CHUNK, remaining + 1)
+        data = self.source.read(size)
+        self.total += len(data)
+        if self.total > self.limit:
+            raise CollectionError("FMC archive exceeds the expanded byte limit.")
+        return data
+
+
+def file_identity(path: Path) -> tuple[int, int, int, int]:
+    info = path.stat()
+    return (info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns)
+
+
+def safe_path(name: str) -> str:
+    if name.startswith("./"):
+        name = name[2:]
+    if not name or name.startswith("/") or "\\" in name or ":" in name:
+        raise CollectionError("FMC archive contains an unsafe path.")
+    parts = name.rstrip("/").split("/")
+    if any(part in ("", ".", "..") for part in parts):
+        raise CollectionError("FMC archive contains an unsafe path.")
+    return "/".join(parts)
+
+
+def checked_members(archive: tarfile.TarFile, limits: BackupLimits) -> Iterator[tuple[str, tarfile.TarInfo]]:
+    seen = set()
+    declared = 0
+    for count, member in enumerate(archive, 1):
+        if count > limits.entries:
+            raise CollectionError("FMC archive exceeds the entry limit.")
+        name = safe_path(member.name)
+        if name in seen:
+            raise CollectionError("FMC archive contains duplicate entries.")
+        seen.add(name)
+        if not (member.isdir() or member.isreg()) or member.issparse():
+            raise CollectionError("FMC archive contains an unsupported entry type.")
+        if member.size < 0:
+            raise CollectionError("FMC archive contains an invalid entry size.")
+        declared += member.size
+        if declared > limits.expanded_bytes:
+            raise CollectionError("FMC archive exceeds the declared byte limit.")
+        yield name, member
+
+
+@contextmanager
+def device_archive(path: Path, limits: BackupLimits):
+    """Find the single observed filebackup.tar.gz and stream its contents."""
+    try:
+        if not path.is_file() or path.stat().st_size > limits.archive_bytes:
+            raise CollectionError("FMC backup is missing or exceeds the archive size limit.")
+        with tarfile.open(path, "r:") as outer:
+            candidate = None
+            for name, member in checked_members(outer, limits):
+                if member.isreg() and re.fullmatch(r"var/tmp/[^/]+/0/vms/filebackup\.tar\.gz", name):
+                    if candidate is not None:
+                        raise CollectionError("FMC backup contains multiple device archives.")
+                    candidate = member
+            if candidate is None:
+                raise CollectionError("Unsupported FMC backup layout.")
+            stream = outer.extractfile(candidate)
+            if stream is None:
+                raise CollectionError("FMC device archive is unavailable.")
+            with stream, gzip.GzipFile(fileobj=stream) as compressed:
+                bounded = BoundedReader(compressed, limits.expanded_bytes)
+                with tarfile.open(fileobj=bounded, mode="r|") as nested:
+                    yield nested
+                # Validate gzip trailer and bound any bytes after the TAR end marker.
+                while bounded.read(_CHUNK):
+                    pass
+    except (OSError, EOFError, tarfile.TarError) as exc:
+        raise CollectionError("FMC backup is unreadable or malformed.") from exc
+
+
+def member_kind(relative: str) -> str:
+    if relative == "assoc/policy.db":
+        return "companion_db"
+    if relative == "assoc/policy_deployment.tgz":
+        return "deployment"
+    if relative.endswith(".xml") and "__DEVICE_CONFIG__" in relative:
+        return "device_manifest"
+    if relative.endswith(".xml") and "__SNAPSHOT_INFO__" in relative:
+        return "snapshot_manifest"
+    if relative == "assoc/deployMetaData.json":
+        return "deployment_metadata"
+    return "other"
+
+
+def index_backup(path: str | Path, limits: BackupLimits = BackupLimits()) -> BackupCatalog:
+    path = Path(path)
+    try:
+        identity = file_identity(path)
+        groups: dict[tuple[str, str], list[ArchiveMember]] = {}
+        with device_archive(path, limits) as nested:
+            for name, member in checked_members(nested, limits):
+                match = _DEVICE.fullmatch(name)
+                if not match or not member.isreg() or not match[3]:
+                    continue
+                key = (match[1], match[2])
+                groups.setdefault(key, []).append(
+                    ArchiveMember(name, member.size, member_kind(match[3]))
+                )
+        if file_identity(path) != identity:
+            raise CollectionError("FMC backup changed during indexing.")
+        if not groups:
+            raise CollectionError("FMC backup contains no recognized device revisions.")
+        revisions = tuple(
+            ArchiveRevision(device, revision, tuple(members))
+            for (device, revision), members in sorted(
+                groups.items(), key=lambda item: (int(item[0][0]), int(item[0][1]), item[0])
+            )
+        )
+        return BackupCatalog(revisions, identity[2], identity)
+    except OSError as exc:
+        raise CollectionError("FMC backup is unavailable.") from exc
+
+
+def copy_member(source: BinaryIO, destination: BinaryIO, expected: int, limit: int) -> None:
+    if expected > limit:
+        raise CollectionError("FMC selected member exceeds its byte limit.")
+    remaining = expected
+    while remaining:
+        chunk = source.read(min(_CHUNK, remaining))
+        if not chunk:
+            raise CollectionError("FMC archive member is truncated.")
+        destination.write(chunk)
+        remaining -= len(chunk)
+
+
+@contextmanager
+def selected_artifacts(path: str | Path, catalog: BackupCatalog, archive_id: str,
+                       revision: str, workspace: Path, limits: BackupLimits = BackupLimits()):
+    """Copy only selected structured artifacts to caller-owned private temporary storage.
+
+    The caller owns cleanup; paths are generated internally, not from archive names.
+    """
+    path = Path(path)
+    selected = catalog.select(archive_id, revision)
+    wanted = {member.path: member for member in selected.members
+              if member.kind in {"companion_db", "deployment"}}
+    total = sum(member.size for member in wanted.values())
+    if total > limits.selected_bytes:
+        raise CollectionError("FMC selected revision exceeds its storage limit.")
+    result = {}
+    try:
+        if file_identity(path) != catalog.file_identity:
+            raise CollectionError("FMC backup changed since indexing.")
+        with device_archive(path, limits) as nested:
+            for name, member in checked_members(nested, limits):
+                if name not in wanted:
+                    continue
+                expected = wanted[name]
+                if member.size != expected.size or not member.isreg():
+                    raise CollectionError("FMC selected member changed since indexing.")
+                limit = limits.database_bytes if expected.kind == "companion_db" else limits.selected_bytes
+                destination = workspace / (expected.kind + ".bin")
+                stream = nested.extractfile(member)
+                if stream is None:
+                    raise CollectionError("FMC selected member is unreadable.")
+                with stream, destination.open("xb") as output:
+                    copy_member(stream, output, member.size, limit)
+                result[expected.kind] = destination
+        if file_identity(path) != catalog.file_identity or len(result) != len(wanted):
+            raise CollectionError("FMC backup changed during selection.")
+        yield result
+    except OSError as exc:
+        raise CollectionError("FMC selected artifacts are unavailable.") from exc

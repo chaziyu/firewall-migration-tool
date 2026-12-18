@@ -1,0 +1,84 @@
+"""Synthetic FMC backup fixtures; no customer data."""
+import gzip
+import io
+import json
+import sqlite3
+import tarfile
+
+import pytest
+
+from fwmigrate.collection.contracts import CollectionError
+from fwmigrate.collection.cisco_ftd.fmc.backup_archive import BackupLimits, index_backup
+from fwmigrate.collection.cisco_ftd.fmc.backup_deployment import inspect_revision
+
+
+ROOT = "var/opt/CSCOpx/files/vms/archive/devfiles"
+
+
+def _tar(entries):
+    output = io.BytesIO()
+    with tarfile.open(fileobj=output, mode="w") as archive:
+        for name, data in entries:
+            info = tarfile.TarInfo(name)
+            info.size = len(data)
+            archive.addfile(info, io.BytesIO(data))
+    return output.getvalue()
+
+
+def _backup(tmp_path, entries):
+    path = tmp_path / "backup.tar"
+    path.write_bytes(_tar([
+        ("var/tmp/backupSynthetic/0/vms/filebackup.tar.gz", gzip.compress(_tar(entries))),
+    ]))
+    return path
+
+
+def test_index_and_selected_database(tmp_path):
+    database = tmp_path / "fixture.db"
+    with sqlite3.connect(database) as connection:
+        connection.execute("CREATE TABLE objects(uuid BLOB, name TEXT, type TEXT, data TEXT)")
+        connection.execute("CREATE TABLE policies(uuid BLOB, name TEXT, type TEXT, data TEXT)")
+        connection.execute("INSERT INTO objects VALUES (?, ?, ?, ?)", (
+            b"synthetic", "object", "NetworkObject", json.dumps({"ip": ["192.0.2.1"]}),
+        ))
+    package = gzip.compress(_tar([("deployment.db", database.read_bytes())]))
+    path = _backup(tmp_path, [
+        (f"{ROOT}/1/PRIMARY/RUNNING/2/assoc/policy_deployment.tgz", package),
+        (f"{ROOT}/1/PRIMARY/RUNNING/3/assoc/policy_deployment.tgz", package),
+        (f"{ROOT}/2/PRIMARY/RUNNING/1/config", b"hostname synthetic"),
+    ])
+    catalog = index_backup(path)
+    assert catalog.archive_group_count == 2
+    assert len(catalog.revisions) == 3
+    result = inspect_revision(path, catalog, "1", "2")
+    assert result["configuration_state"] == "ARCHIVED_UNVERIFIED"
+    assert result["deployment"]["objects"]["type_counts"] == {"NetworkObject": 1}
+    assert result["deployment"]["objects"]["valid_json"] == 1
+    assert "192.0.2.1" not in json.dumps(result)
+    assert result["companion"]["status"] == "UNAVAILABLE"
+    with pytest.raises(CollectionError):
+        inspect_revision(path, catalog, "1", "99")
+
+
+@pytest.mark.parametrize("name", ["../bad", "/absolute", "C:/bad", "a/../b"])
+def test_unsafe_nested_path(tmp_path, name):
+    with pytest.raises(CollectionError):
+        index_backup(_backup(tmp_path, [(name, b"x")]))
+
+
+def test_duplicate_member_and_limits(tmp_path):
+    member = (f"{ROOT}/1/PRIMARY/RUNNING/1/config", b"x")
+    with pytest.raises(CollectionError):
+        index_backup(_backup(tmp_path, [member, member]))
+    path = _backup(tmp_path, [member])
+    with pytest.raises(CollectionError):
+        index_backup(path, BackupLimits(archive_bytes=1))
+
+
+def test_changed_backup_rejected(tmp_path):
+    path = _backup(tmp_path, [(f"{ROOT}/1/PRIMARY/RUNNING/1/config", b"x")])
+    catalog = index_backup(path)
+    with path.open("ab") as handle:
+        handle.write(b"x")
+    with pytest.raises(CollectionError):
+        inspect_revision(path, catalog, "1", "1")

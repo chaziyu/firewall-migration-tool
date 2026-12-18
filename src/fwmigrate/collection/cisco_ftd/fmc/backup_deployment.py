@@ -1,0 +1,142 @@
+"""Inspect selected FMC deployment SQLite databases without executing archive SQL."""
+from __future__ import annotations
+
+import gzip
+import json
+import sqlite3
+import tarfile
+import tempfile
+from collections import Counter
+from pathlib import Path
+
+from fwmigrate.collection.contracts import CollectionError
+from .backup_archive import (
+    BackupCatalog, BackupLimits, BoundedReader, checked_members, copy_member,
+    selected_artifacts,
+)
+
+# Only these observed types are counted by name. Unknown labels are aggregated.
+_TYPES = frozenset({
+    "NetworkObject", "ServiceObject", "FirewallRule", "FirewallPolicy",
+    "NGFWInterface", "SecurityZone", "NGFWPolicy", "NGFWHA", "Domain",
+    "PrefilterPolicy", "IdentityPolicy", "DNSPolicy", "IntrusionPolicy",
+    "Snort3IntrusionPolicy", "Snort3NetworkAnalysisPolicy", "NetworkDiscovery",
+    "URLObject", "VariableSet", "FilePolicy", "IdentityRealm",
+})
+_TABLES = ("objects", "policies")
+_MAX_ROWS = 100_000
+_MAX_JSON_BYTES = 2 * 1024**2
+
+
+def unpack_deployment(package: Path, workspace: Path, limits: BackupLimits) -> Path:
+    destination = workspace / "deployment.sqlite"
+    found = False
+    try:
+        with gzip.open(package, "rb") as compressed:
+            bounded = BoundedReader(compressed, limits.selected_bytes)
+            with tarfile.open(fileobj=bounded, mode="r|") as archive:
+                for name, member in checked_members(archive, limits):
+                    if not member.isreg() or not name.lower().endswith(".db"):
+                        continue
+                    if found:
+                        raise CollectionError("FMC deployment contains multiple database candidates.")
+                    stream = archive.extractfile(member)
+                    if stream is None:
+                        raise CollectionError("FMC deployment database is unreadable.")
+                    with stream, destination.open("xb") as output:
+                        copy_member(stream, output, member.size, limits.database_bytes)
+                    found = True
+            while bounded.read(1024 * 1024):
+                pass
+    except (OSError, EOFError, tarfile.TarError) as exc:
+        raise CollectionError("FMC deployment package is malformed.") from exc
+    if not found:
+        raise CollectionError("FMC deployment database is missing.")
+    return destination
+
+
+def _count_rows(connection: sqlite3.Connection, table: str) -> dict:
+    # Table identifiers originate only from the constant allowlist, never archive data.
+    schema = connection.execute(
+        "SELECT type, sql FROM sqlite_schema WHERE lower(name) = ?", (table,)
+    ).fetchall()
+    if (len(schema) != 1 or schema[0][0] != "table"
+            or not (schema[0][1] or "").lstrip().upper().startswith("CREATE TABLE")):
+        return {"status": "UNAVAILABLE", "reason": "Expected ordinary table not found"}
+    columns = {row[1].lower() for row in connection.execute(f"PRAGMA table_info({table})")}
+    if not {"uuid", "name", "type", "data"} <= columns:
+        return {"status": "UNAVAILABLE", "reason": "Unsupported table schema"}
+    counts: Counter = Counter()
+    valid = invalid = oversized = rows = 0
+    query = (
+        f"SELECT type, length(CAST(data AS BLOB)), "
+        f"CASE WHEN length(CAST(data AS BLOB)) <= ? THEN data ELSE NULL END "
+        f"FROM {table} LIMIT ?"
+    )
+    for kind, size, payload in connection.execute(query, (_MAX_JSON_BYTES, _MAX_ROWS + 1)):
+        rows += 1
+        if rows > _MAX_ROWS:
+            return {"status": "PARTIAL", "reason": "Row limit exceeded", "rows_examined": rows - 1,
+                    "type_counts": dict(counts), "valid_json": valid,
+                    "invalid_json": invalid, "oversized_json": oversized}
+        counts[kind if isinstance(kind, str) and kind in _TYPES else "Other"] += 1
+        if size is not None and size > _MAX_JSON_BYTES:
+            oversized += 1
+            continue
+        try:
+            if isinstance(json.loads(payload), dict):
+                valid += 1
+            else:
+                invalid += 1
+        except (TypeError, ValueError, RecursionError):
+            invalid += 1
+    return {"status": "PARTIAL" if invalid or oversized else "INSPECTED",
+            "rows_examined": rows, "type_counts": dict(counts), "valid_json": valid,
+            "invalid_json": invalid, "oversized_json": oversized}
+
+
+def inspect_database(path: Path, limits: BackupLimits = BackupLimits()) -> dict:
+    """Return aggregate evidence only; never return arbitrary JSON, names or credentials."""
+    try:
+        if path.stat().st_size > limits.database_bytes:
+            raise CollectionError("FMC database exceeds its byte limit.")
+        with path.open("rb") as handle:
+            if handle.read(16) != b"SQLite format 3\x00":
+                raise CollectionError("Unsupported FMC database format.")
+        connection = sqlite3.connect(path.resolve().as_uri() + "?mode=ro&immutable=1", uri=True)
+        try:
+            connection.execute("PRAGMA query_only=ON")
+            connection.execute("PRAGMA trusted_schema=OFF")
+            # A fixed instruction budget prevents pathological schema/query work.
+            remaining = 20_000
+
+            def budget():
+                nonlocal remaining
+                remaining -= 1
+                return int(remaining <= 0)
+
+            connection.set_progress_handler(budget, 1000)
+            return {table: _count_rows(connection, table) for table in _TABLES}
+        finally:
+            connection.close()
+    except (OSError, sqlite3.Error, UnicodeError) as exc:
+        raise CollectionError("FMC SQLite evidence is unreadable or unsupported.") from exc
+
+
+def inspect_revision(path: str | Path, catalog: BackupCatalog, archive_id: str,
+                     revision: str, limits: BackupLimits = BackupLimits()) -> dict:
+    """Inspect only one revision, with private temporary files removed on exit."""
+    with tempfile.TemporaryDirectory(prefix="fwmigrate-fmc-") as directory:
+        workspace = Path(directory)
+        with selected_artifacts(path, catalog, archive_id, revision, workspace, limits) as artifacts:
+            deployment = artifacts.get("deployment")
+            companion = artifacts.get("companion_db")
+            return {
+                "source_format": "cisco-fmc-backup-v1",
+                "archive_id": archive_id, "revision": revision,
+                "configuration_state": "ARCHIVED_UNVERIFIED",
+                "deployment": inspect_database(unpack_deployment(deployment, workspace, limits), limits)
+                if deployment else {"status": "UNAVAILABLE"},
+                "companion": inspect_database(companion, limits)
+                if companion else {"status": "UNAVAILABLE"},
+            }
