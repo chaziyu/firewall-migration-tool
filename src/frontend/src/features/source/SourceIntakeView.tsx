@@ -137,9 +137,20 @@ export function SourceIntakeView({
           <Button type="button" variant="secondary" disabled={loading || fileSelectionDisabled}
             onClick={() => void onOpenNativeBackup?.()}>Open FMC TAR directly</Button>
         </div>}
-        {nativeArchiveName && <p className="fw-landing-desc">{nativeArchiveName}</p>}
-        {checkpointEnabled && <label className="fw-landing-desc"><input type="checkbox" checked={checkpointBackup} disabled={Boolean(file) || loading} onChange={(event) => setCheckpointBackup(event.currentTarget.checked)} /> Read Check Point native backup (.tgz / .tar.gz, experimental)</label>}
-        <FileUpload
+        {nativeArchiveName && <div className="selected-file">
+          <div className="selected-file-header">
+            <div className="selected-file-details"><strong>{nativeArchiveName}</strong><small>Local archive</small></div>
+            {!loading && <Button type="button" className="text-button" onClick={() => onSelectFile(null, false)}>Remove</Button>}
+          </div>
+          {loading ? <div className="selected-file-status">
+            <LoadingState label={tsfProgress?.message ?? 'Indexing FMC archive…'} />
+            <Button type="button" variant="secondary" onClick={onCancelArchive}>Cancel</Button>
+          </div> : error ? <div className="selected-file-status"><ErrorBanner message={error} />
+            <Button type="button" className="text-button" onClick={onRetry}>Retry</Button>
+          </div> : null}
+        </div>}
+        {!nativeArchiveName && checkpointEnabled && <label className="fw-landing-desc"><input type="checkbox" checked={checkpointBackup} disabled={Boolean(file) || loading} onChange={(event) => setCheckpointBackup(event.currentTarget.checked)} /> Read Check Point native backup (.tgz / .tar.gz, experimental)</label>}
+        {!nativeArchiveName && <FileUpload
           accept={checkpointEnabled && checkpointBackup ? '.tgz,.tar.gz' : undefined}
           disabled={fileSelectionDisabled || (loading && (Boolean(nativeArchiveName) || checkpointBackup || detectUploadKind(file?.name ?? '') === 'fmc_backup'))}
           browserPicker={fmcEnabled}
@@ -160,7 +171,8 @@ export function SourceIntakeView({
         >
           {loading ? (
             tsfProgress?.indeterminate ? (
-              <><LoadingState label={tsfProgress.message} /><Button type="button" variant="secondary" onClick={onCancelArchive}>Cancel</Button></>
+              <><LoadingState label={tsfProgress.message} />
+                {(browserRuntime || detectUploadKind(file?.name ?? '') === 'fmc_backup') && <Button type="button" variant="secondary" onClick={onCancelArchive}>Cancel</Button>}</>
             ) : tsfProgress ? (
               <><LinearProgress value={tsfProgress.progress} label="Archive processing" detail={tsfProgress.message} />
                 {(browserRuntime || detectUploadKind(file?.name ?? '') === 'fmc_backup') && <Button type="button" variant="secondary" onClick={onCancelArchive}>Cancel</Button>}</>
@@ -173,7 +185,7 @@ export function SourceIntakeView({
               <Button type="button" className="text-button" onClick={onRetry}>Retry</Button>
             </>
           ) : null}
-        </FileUpload>
+        </FileUpload>}
 
         <div className="fw-supported-strip" aria-label="Supported configuration formats">
           <span className="fw-supported-label">Supported formats</span>

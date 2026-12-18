@@ -195,6 +195,7 @@ class _LazyFlaskWSGI:
         if fmc:
             native = str(environ.get("HTTP_X_DESKTOP_NATIVE_TOKEN") or "")
             if (not self._require_desktop_token or not self._desktop_token or not native.isascii()
+                    or environ.get("HTTP_ORIGIN") or environ.get("HTTP_SEC_FETCH_SITE")
                     or not secrets.compare_digest(native, self._desktop_token)):
                 return _json_error("403 Forbidden", "Forbidden")
         try:

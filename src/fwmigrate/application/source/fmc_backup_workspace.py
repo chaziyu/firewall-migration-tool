@@ -1,8 +1,9 @@
 """Bounded, process-local workspace for a single experimental FMC backup.
 
-Raw archive bytes exist only in a private temporary directory until explicit
-deletion, expiry or process shutdown. Only one selected analysis is retained. The selected analysis cannot
-be resolved by ordinary source or migration endpoints.
+Uploaded archives exist in private temporary storage until explicit deletion,
+expiry or shutdown. Authorized mounted archives remain caller-owned and read-only.
+Only one selected analysis is retained, inaccessible to ordinary source or
+migration endpoints.
 """
 from __future__ import annotations
 

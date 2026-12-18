@@ -302,3 +302,70 @@ def test_fmc_operation_owner_and_native_route_security():
     assert client.post("/api/fmc-backup/open-local", json={"file_token": "a" * 32}).status_code == 403
     assert client.delete(url).status_code == 200
     assert client.get(url).status_code == 400
+
+
+
+def test_native_fmc_registration_to_workspace_without_archive_copy(tmp_path):
+    import gzip
+    import io
+    import tarfile
+    import threading
+
+    from werkzeug.test import Client
+    from werkzeug.wrappers import Response
+
+    from scripts.desktop_runtime.file_store import _DesktopOpenFileStore
+    from scripts.desktop_runtime.middleware import _LazyFlaskWSGI
+
+    def tar(entries):
+        buffer = io.BytesIO()
+        with tarfile.open(fileobj=buffer, mode="w") as archive:
+            for name, data in entries:
+                member = tarfile.TarInfo(name)
+                member.size = len(data)
+                archive.addfile(member, io.BytesIO(data))
+        return buffer.getvalue()
+
+    path = tmp_path / "synthetic.tar"
+    content = tar([("var/tmp/synthetic/0/vms/filebackup.tar.gz", gzip.compress(tar([
+        ("var/opt/CSCOpx/files/vms/archive/devfiles/1/PRIMARY/RUNNING/2/config",
+         b"hostname synthetic\ninterface Ethernet1/1\n"),
+    ])))])
+    path.write_bytes(content)
+    app = create_app({"TESTING": True, "WEB_MODE": "local"})
+    ready = threading.Event()
+    ready.set()
+    secret = "a" * 64
+    store = _DesktopOpenFileStore()
+    middleware = _LazyFlaskWSGI(tmp_path, ready, {"app": app}, open_file_store=store,
+                                desktop_token=secret, require_desktop_token=True)
+    client = Client(middleware, Response)
+    headers = {"X-Desktop-Token": secret}
+    native_headers = {**headers, "X-Desktop-Native-Token": secret}
+    origin_headers = {**headers, "Origin": "http://127.0.0.1:5000"}
+    options = {"base_url": "http://127.0.0.1:5000", "environ_overrides": {"REMOTE_ADDR": "127.0.0.1"}}
+    register = "/_desktop_open/register-fmc"
+    assert client.post(register, json={"path": str(path)}, headers=headers, **options).status_code == 403
+    assert client.post(register, json={"path": str(path)}, headers={
+        **native_headers, "Origin": "http://127.0.0.1:5000",
+    }, **options).status_code == 403
+    token = client.post(register, json={"path": str(path)}, headers=native_headers, **options).get_json()["token"]
+    assert client.get("/_desktop_open/" + token, headers=headers, **options).status_code == 404
+    response = client.post("/api/fmc-backup/open-local", json={"file_token": token},
+                           headers=origin_headers, **options)
+    assert response.status_code == 200, response.get_json()
+    catalog = response.get_json()
+    assert catalog["archive_groups"] == 1
+    workspace = app.extensions["fmc_backup_workspace"]
+    try:
+        assert workspace._path == path.resolve()
+        from pathlib import Path
+
+        assert not (Path(workspace._directory.name) / "source.tar").exists()
+        assert client.post("/api/fmc-backup/open-local", json={"file_token": token},
+                           headers=origin_headers, **options).status_code == 400
+        client.delete("/api/fmc-backup/" + catalog["backup_id"], headers=origin_headers, **options)
+        assert workspace._directory is None
+        assert path.read_bytes() == content
+    finally:
+        workspace.clear()

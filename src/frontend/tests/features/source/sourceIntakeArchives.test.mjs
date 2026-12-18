@@ -29,4 +29,12 @@ test('archive intake keeps Check Point local and uses runtime-specific limits', 
   const progress = render({ file: new File(['archive'], 'archive.tgz'), loading: true,
     tsfProgress: { progress: 0, message: 'Mounting local archive…', indeterminate: true } })
   assert.equal(progress.includes('>Cancel</button>'), browserRuntime)
+  const fmcProgress = render({ file: new File(['archive'], 'archive.tar'), loading: true,
+    tsfProgress: { progress: 0, message: 'Indexing FMC archive…', indeterminate: true } })
+  assert.ok(fmcProgress.includes('>Cancel</button>'))
+  const nativeProgress = render({ nativeArchiveName: 'archive.tar', loading: true,
+    tsfProgress: { progress: 0, message: 'Indexing FMC archive…', indeterminate: true } })
+  assert.ok(nativeProgress.includes('archive.tar'))
+  assert.ok(nativeProgress.includes('>Cancel</button>'))
+  assert.ok(!nativeProgress.includes('class="dropzone"'))
 })

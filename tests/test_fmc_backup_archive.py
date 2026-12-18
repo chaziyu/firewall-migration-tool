@@ -180,3 +180,21 @@ def test_retained_artifacts_reuse_and_budget_fallback(tmp_path, monkeypatch):
     with pytest.raises(CollectionError):
         with reader.selected_artifacts(path, catalog, "1", "2", tmp_path, retained=retained):
             pass
+
+
+
+def test_cancelled_mount_cleans_private_artifacts_but_not_original(tmp_path):
+    from fwmigrate.application.source.fmc_backup_operation import BackupOperation
+    from fwmigrate.application.source.fmc_backup_workspace import BackupWorkspace
+
+    path = _backup(tmp_path, [(f"{ROOT}/1/PRIMARY/RUNNING/2/config", b"hostname synthetic")])
+    content = path.read_bytes()
+    workspace = BackupWorkspace(ttl_seconds=None)
+    operation = BackupOperation("owner")
+    operation.cancelled.set()
+    with pytest.raises(CollectionError, match="cancelled"):
+        workspace.stage_mounted("owner", path, max_bytes=BackupLimits().archive_bytes,
+                                retain_artifacts=True, operation=operation)
+    assert workspace._directory is None
+    assert workspace._path is None
+    assert path.read_bytes() == content

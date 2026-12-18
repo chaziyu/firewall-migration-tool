@@ -53,7 +53,7 @@ async function withOperation<T>(signal: AbortSignal | undefined, progress: FmcPr
   const timer = setInterval(() => {
     if (polling || finished) return
     polling = true
-    void fetch(url).then(async response => {
+    void fetch(url, { cache: 'no-store' }).then(async response => {
       if (!response.ok || finished) return
       const state = await response.json()
       if (!finished) progress?.(state.stage, state.fraction)
@@ -118,7 +118,7 @@ export async function uploadFmcBackup(file: File, signal?: AbortSignal, progress
 }
 
 export async function selectFmcBackupRevision(backupId: string, archiveId: string, revision: string, cliMember?: string, signal?: AbortSignal, progress?: FmcProgress) {
-  if (browserArchiveRuntime && signal) {
+  if (browserArchiveRuntime) {
     const response = await fetch('/api/fmc-backup/select', {
       method: 'POST', headers: { 'Content-Type': 'application/json' }, signal,
       body: JSON.stringify({ backup_id: backupId, archive_id: archiveId, revision, cli_member: cliMember }),

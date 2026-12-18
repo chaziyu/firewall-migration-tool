@@ -77,7 +77,9 @@ def register_fmc_backup_routes(app):
     @app.get("/api/fmc-backup/operation/<token>")
     @local_only
     def operation_progress(token):
-        return jsonify(success=True, **operations.get(_source_session_id(), token).snapshot())
+        response = jsonify(success=True, **operations.get(_source_session_id(), token).snapshot())
+        response.headers["Cache-Control"] = "no-store"
+        return response
 
     @app.delete("/api/fmc-backup/operation/<token>")
     @local_only
