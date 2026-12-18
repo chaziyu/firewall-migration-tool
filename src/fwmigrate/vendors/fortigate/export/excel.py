@@ -137,13 +137,13 @@ def _sheet_has_ipv6_data(sheet_name: str, context: _ExcelContext) -> bool:
         )
     if sheet_name == "VPN Phase 2":
         return any(
-            item.source_range6 or item.destination_range6
+            item.source_range6 or item.destination_range6 or item.source_ranges6 or item.destination_ranges6
             for item in context.derived.vpn.phase2
             if item.vpn_type == "route-based"
         )
     if sheet_name == "Policy IPsec Phase 2":
         return any(
-            item.source_range6 or item.destination_range6
+            item.source_range6 or item.destination_range6 or item.source_ranges6 or item.destination_ranges6
             for item in context.derived.vpn.phase2
             if item.vpn_type == "policy-based"
         )

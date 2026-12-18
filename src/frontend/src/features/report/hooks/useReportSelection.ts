@@ -353,7 +353,7 @@ export function useWorkspaceReportSync(params: {
           : activeObjectSection === 'ssl_to_ipsec'
             ? 'SSL-to-IPSec Assistant'
             : activeObjectSection === 'config_warnings'
-              ? 'Config Warnings'
+              ? 'Config Findings'
               : unifiedInterfaces
                 ? 'Interface Topology'
                 : fieldLabel(activeObjectSection),

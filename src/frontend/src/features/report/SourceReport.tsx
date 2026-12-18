@@ -293,7 +293,7 @@ export function SourceReport({
           : key === 'ssl_to_ipsec'
             ? 'SSL-to-IPSec Assistant'
             : key === 'config_warnings'
-              ? 'Config Warnings'
+              ? 'Config Findings'
               : fieldLabel(key)
   )
   const tabRawCount = (item: string): number | null => {
@@ -328,7 +328,7 @@ export function SourceReport({
     if (item === 'policy_lookup') return 'Policy Lookup'
     if (item === 'route_lookup') return 'Route Lookup'
     if (item === 'ssl_to_ipsec') return 'SSL-to-IPSec Assistant'
-    if (item === 'config_warnings') return `Config Warnings (${(errorCount + warningCount).toLocaleString()})`
+    if (item === 'config_warnings') return `Config Findings (${(errorCount + warningCount).toLocaleString()})`
     if (item === 'sdwan') return `SD-WAN (${tabRawCount(item) ?? 0})`
     const count = activeObjectSection === item && (!deferred?.[item] || sectionResults[item]) ? subsectionCount : (tabRawCount(item) ?? 0)
     const label = (data.vendor === 'juniper_srx' && JUNIPER_SECTION_LABELS[item]) || (identityMapping && identityTabLabels[item]) || shortLabels[item] || COMPACT_TAB_LABELS[item] || subsectionLabel(item)

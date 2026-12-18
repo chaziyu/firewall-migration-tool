@@ -251,6 +251,10 @@ def validate_config(
         if (interface.fortilink or "").casefold() != "enable":
             continue
         split = (interface.fortilink_split_interface or "").casefold()
+        # FortiOS 7.2 CLI reference: the omitted split-interface default is enable.
+        # Preserve explicit settings and do not guess defaults for other releases.
+        if not split and version_parts == (7, 2) and (interface.type or "").casefold() == "aggregate":
+            split = "enable"
         if split == "disable":
             continue
         if split != "enable":
@@ -352,6 +356,14 @@ def validate_config(
         )
 
         for message in nat.issues:
+            # Runtime path selection is not a configuration error. Retain the
+            # derived NAT issue for migration planning and translation evidence.
+            if nat.translation_type == "interface_address" and (
+                message == "Multiple possible outgoing interfaces exist; interface-address NAT is runtime-path dependent."
+                or ("uses dynamic addressing mode" in message and "runtime-dependent" in message)
+                or ("is non-specific" in message and "runtime egress path" in message)
+            ):
+                continue
             issues.append(
                 ValidationIssue(
                     severity=(

@@ -412,9 +412,17 @@
 
 /* Validation Workspace & Findings */
 .validation-summary {
-  display: grid;
-  gap: 14px;
-  margin-bottom: 20px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.validation-summary > select {
+  max-width: min(100%, 420px);
+  min-width: 0;
 }
 
 .validation-counts,

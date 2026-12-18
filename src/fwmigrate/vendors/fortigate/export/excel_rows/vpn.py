@@ -171,17 +171,17 @@ def _vpn_phase2_rows(
             "Key Lifetime Seconds": item.keylifeseconds,
             "Key Lifetime KB": item.keylifekbs,
             "Source Range": (
-                norm.source_range
+                (norm.source_range or ", ".join(norm.source_ranges) or None)
                 if norm
                 else None
             ),
             "Destination Range": (
-                norm.destination_range
+                (norm.destination_range or ", ".join(norm.destination_ranges) or None)
                 if norm
                 else None
             ),
-            "Source Range IPv6": norm.source_range6 if norm else None,
-            "Destination Range IPv6": norm.destination_range6 if norm else None,
+            "Source Range IPv6": (norm.source_range6 or ", ".join(norm.source_ranges6) or None) if norm else None,
+            "Destination Range IPv6": (norm.destination_range6 or ", ".join(norm.destination_ranges6) or None) if norm else None,
             "Protocol": item.protocol,
             "Source Port": item.src_port,
             "Destination Port": item.dst_port,
@@ -214,10 +214,10 @@ def _policy_vpn_phase2_rows(context: _ExcelContext, headers: Sequence[str]) -> I
         row = {
             "Name": item.name, "Phase 1": item.phase1name, "Proposal": item.proposal,
             "PFS": item.pfs, "DH Groups": item.dhgrp, "Key Lifetime Seconds": item.keylifeseconds,
-            "Key Lifetime KB": item.keylifekbs, "Source Range": norm.source_range if norm else None,
-            "Destination Range": norm.destination_range if norm else None,
-            "Source Range IPv6": norm.source_range6 if norm else None,
-            "Destination Range IPv6": norm.destination_range6 if norm else None,
+            "Key Lifetime KB": item.keylifekbs, "Source Range": (norm.source_range or ", ".join(norm.source_ranges) or None) if norm else None,
+            "Destination Range": (norm.destination_range or ", ".join(norm.destination_ranges) or None) if norm else None,
+            "Source Range IPv6": (norm.source_range6 or ", ".join(norm.source_ranges6) or None) if norm else None,
+            "Destination Range IPv6": (norm.destination_range6 or ", ".join(norm.destination_ranges6) or None) if norm else None,
             "Protocol": item.protocol, "Source Port": item.src_port, "Destination Port": item.dst_port,
             "Auto Negotiate": item.auto_negotiate, "Comments": item.comments, "VDOM": item.vdom,
             "Source Explicit Fields": sorted(item.explicit_fields),
