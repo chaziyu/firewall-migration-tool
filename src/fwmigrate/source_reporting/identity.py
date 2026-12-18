@@ -348,7 +348,8 @@ def _palo_alto(config, derived):
             pan_edge(profile, "authentication_profiles", "mfa-server-profile", mfa_profile, "mfa-server-profile")
         profiles[id(profile)] = (label, mfa)
         projection.items[id(profile)].update(authentication_summary=label, auth_server_profile=server, mfa_summary=mfa,
-                                             mfa_configuration=_pan_mfa_configuration(profile))
+                                             mfa_configuration=_pan_mfa_configuration(profile),
+                                             mfa_server_profile=mfa_profile if isinstance(mfa_profile, str) else None)
     for sequence in config.authentication_sequences:
         for name in sequence.authentication_profiles or ():
             pan_edge(sequence, "authentication_sequences", "authentication_profiles", name, "authentication-profile")

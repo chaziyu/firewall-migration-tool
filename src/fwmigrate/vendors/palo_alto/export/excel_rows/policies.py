@@ -16,6 +16,7 @@ from .shared import (
     _base,
     _effective_order,
     _reference_text,
+    _reference_evidence,
     _text,
 )
 
@@ -74,6 +75,7 @@ def _security_policy_rows(context: _PANExcelContext) -> Iterator[dict[str, Any]]
         is_default = id(item) not in configured
         row = _base(context, item, "default-security-rule" if is_default else "policy")
         row["Rule Origin"] = "Default" if is_default else "Configured"
+        row["Unresolved References"] = _reference_evidence(context, item, "default-security-rule" if is_default else "policy", unresolved_only=True)
         row.update({"Source Order": item.source_order, "Rulebase Position": item.rulebase_position, "Effective Order": _effective_order(context, item),
                     "Rule Type": getattr(item, "rule_type", None), "From Zones": _text(getattr(item, "from_zones", None)), "To Zones": _text(getattr(item, "to_zones", None)),
                     "Source Addresses": _text(getattr(item, "source", None)), "Source Negate": getattr(item, "negate_source", None), "Source Users": _text(getattr(item, "source_user", None)),
@@ -121,6 +123,7 @@ def _nat_rows(context: _PANExcelContext) -> Iterator[dict[str, Any]]:
         matches = derived_by_identity.get((item.source_path, item.name, item.source_order, pan_scope_identity(item.scope) if item.scope else None, item.rulebase_position), ())
         derived = matches[0] if len(matches) == 1 else None
         row = _base(context, item, "nat")
+        row["Unresolved References"] = _reference_evidence(context, item, "nat", unresolved_only=True)
         row["Translation Summary"] = (
             "Source + destination" if source is not None and (destination is not None or dynamic is not None)
             else "Source" if source is not None

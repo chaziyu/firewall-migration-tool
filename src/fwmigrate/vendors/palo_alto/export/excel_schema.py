@@ -1343,19 +1343,22 @@ _promote_columns("Local Users", ("Name", "Authentication", "Account Status", "Pa
 _promote_columns("Authentication Profiles", (
     "Name", "Authentication", "Authentication Server Profile", "MFA Configuration", "Allow List",
     "Reference Evidence",
-), ("Authentication", "Authentication Server Profile", "MFA Configuration", "MFA Settings", "Reference Evidence", "Referenced By"))
+), ("Authentication", "Authentication Server Profile", "MFA Configuration", "MFA Server Profile", "Reference Evidence", "Referenced By"))
 _promote_columns("Security Policies", ("Source Order", "Rulebase Position", "Effective Order", "Name", "Rule Origin"),
-                 ("Rule Origin",))
+                 ("Rule Origin", "Unresolved References"))
 _promote_columns("NAT Rules", ("Source Order", "Rulebase Position", "Effective Order", "Name", "Translation Summary"),
-                 ("Translation Summary",))
+                 ("Translation Summary", "Unresolved References"))
 _promote_columns("Virtual Router Routes", ("Virtual Router", "Route Name", "Destination", "Next Hop Type", "Next Hop",
-                                            "Interface", "Metric", "Admin Distance"))
+                                            "Interface", "Metric", "Admin Distance"), ("Reference Evidence",))
 _promote_columns("Logical Router Routes", ("Logical Router", "VRF", "Route Name", "Destination", "Next Hop Type",
-                                            "Next Hop", "Interface", "Metric", "Admin Distance"))
+                                            "Next Hop", "Interface", "Metric", "Admin Distance"), ("Reference Evidence",))
 _promote_columns("Certificates", ("Name", "Common Name", "Not Valid After", "CA", "Algorithm",
                                   "Private Key Configured", "Referenced By"), ("Referenced By",))
 _promote_columns("SSL-TLS Service Profiles", ("Name", "Certificate", "Protocol Settings", "Reference Evidence",
                                               "Referenced By"), ("Reference Evidence", "Referenced By"))
+
+_promote_columns("GlobalProtect Portals", ("Name", "Local Interface", "Local Address", "SSL/TLS Service Profile"), ("Reference Evidence",))
+_promote_columns("GlobalProtect Gateways", ("Name", "Local Interface", "Local Address", "SSL/TLS Service Profile"), ("Reference Evidence",))
 
 _PAN_SECONDARY = {
     "Interfaces": {"Topology ID", "Topology Parent ID", "Topology Child Count", "Topology Depth",
@@ -1363,7 +1366,7 @@ _PAN_SECONDARY = {
                    "NetFlow Profile", "NDP Proxy Enabled", "LLDP Enabled", "IPv6 Router Advertisement Enabled",
                    "Upstream NAT Static IP", "LACP", "Management Profile Resolution"},
     "Administrators": {"Role Type", "Built-In Role", "Custom Admin Role", "Reference Evidence"},
-    "Authentication Profiles": {"Method", "MFA Settings"},
+    "Authentication Profiles": {"Method"},
     "Virtual Router Routes": {"Path Monitor Failure Condition", "Path Monitor Hold Time"},
     "Logical Router Routes": {"Path Monitor Failure Condition", "Path Monitor Hold Time"},
 }

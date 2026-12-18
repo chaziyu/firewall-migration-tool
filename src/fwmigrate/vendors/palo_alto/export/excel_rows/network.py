@@ -11,6 +11,7 @@ from .shared import (
     _PANExcelContext,
     _base,
     _scope_key,
+    _reference_evidence,
     _text,
 )
 
@@ -155,6 +156,7 @@ def _route_rows(context: _PANExcelContext, logical: bool) -> Iterator[dict[str, 
         for vrf, routes in groups:
             for item in routes:
                 row = _base(context, item, "route")
+                row["Reference Evidence"] = _reference_evidence(context, item, "static-route")
                 row.update({"Logical Router" if logical else "Virtual Router": router.name, "VRF": vrf, "Route Name": item.name,
                             "Source Order": item.source_order, "Address Family": item.address_family, "Destination": item.destination,
                             "Next Hop Type": item.nexthop_type, "Next Hop": item.nexthop_ip_address or item.nexthop, "Interface": item.interface,

@@ -201,6 +201,16 @@ def _reference_text(context: _PANExcelContext, item: Any, fields: set[str]) -> s
             values.append(f"{result.reference_name} -> {_scope_id(result.resolved_target_scope) if result.resolved_target_scope else result.status}")
     return _text(values)
 
+def _reference_evidence(context: _PANExcelContext, item: Any, family: str, *, unresolved_only: bool = False) -> str:
+    """Render existing reference resolutions without inferring new relationships."""
+    return _text(
+        f"{ref.owner_field}: {ref.reference_name} — {ref.status}"
+        + (f" [{_scope_id(ref.resolved_target_scope)}]" if ref.resolved_target_scope else "")
+        for ref in context.references_by_owner.get((family, source_identity(item)), ())
+        if not unresolved_only or ref.status in {"UNRESOLVED", "AMBIGUOUS"}
+    )
+
+
 def _effective_order(context: _PANExcelContext, item: Any) -> str:
     return _text(f"{entry.target_scope}: {entry.effective_order}{'' if entry.complete else ' (incomplete; source-only; source order retained)'}" for entry in context.derived.policy_order
                  if entry.rule_name == item.name and _scope_id(entry.source_scope) == _scope_id(item.scope) and entry.source_order == item.source_order)

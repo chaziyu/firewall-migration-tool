@@ -321,3 +321,57 @@ def test_engineer_export_identity_management_and_policy_core_parity():
         snapshots.append(core)
         workbook.close()
     assert snapshots[0] == snapshots[1]
+
+
+def test_policy_origin_and_nat_summary_preserve_source_order():
+    workbook = _workbook("nat_pipeline_conformance.xml", ExcelExportProfile.FAST)
+    sheet = workbook["NAT Rules"]
+    headers = [cell.value for cell in sheet[3]]
+    rows = [dict(zip(headers, values)) for values in sheet.iter_rows(min_row=4, values_only=True)]
+    assert rows[0]["Name"] == "dipp-pool-rule"
+    assert rows[0]["Translation Summary"] == "Source"
+    assert next(row for row in rows if row["Name"] == "static-twice-rule")["Translation Summary"] == "Source + destination"
+    assert all("Unresolved References" in row for row in rows)
+    workbook.close()
+    workbook = _workbook("policies.xml", ExcelExportProfile.FAST)
+    sheet = workbook["Security Policies"]
+    headers = [cell.value for cell in sheet[3]]
+    rows = [dict(zip(headers, values)) for values in sheet.iter_rows(min_row=4, values_only=True)]
+    assert rows[0]["Name"] == "Pre-First"
+    assert rows[0]["Rule Origin"] == "Configured"
+    assert all(row["Rule Origin"] in {"Configured", "Default"} for row in rows)
+    workbook.close()
+
+
+def test_route_next_hop_and_certificate_reference_evidence():
+    source = """<config><shared>
+      <certificate><entry name="test-cert"><common-name>example.invalid</common-name>
+        <not-valid-after>Jan 01 00:00:00 2030 GMT</not-valid-after></entry></certificate>
+      <ssl-tls-service-profile><entry name="tls"><certificate>test-cert</certificate></entry></ssl-tls-service-profile>
+      </shared><devices><entry name="fw"><network><virtual-router>
+      <entry name="vr1"><routing-table><ip><static-route>
+        <entry name="ip-route"><destination>192.0.2.0/24</destination><nexthop><ip-address>198.51.100.1</ip-address></nexthop></entry>
+        <entry name="vr-route"><destination>203.0.113.0/24</destination><nexthop><next-vr>vr2</next-vr></nexthop></entry>
+        <entry name="discard-route"><destination>10.0.0.0/8</destination><nexthop><discard/></nexthop></entry>
+      </static-route></ip></routing-table></entry><entry name="vr2"/>
+      </virtual-router></network></entry></devices></config>"""
+    reporter = PaloAltoSourceReporter()
+    analysis = reporter.analyze_source(source)
+    output = BytesIO()
+    reporter.export_excel(analysis, output, profile=ExcelExportProfile.FAST)
+    workbook = load_workbook(BytesIO(output.getvalue()), data_only=True)
+
+    def records(sheet, name):
+        headers = [cell.value for cell in workbook[sheet][3]]
+        return {row[headers.index(name)]: dict(zip(headers, row))
+                for row in workbook[sheet].iter_rows(min_row=4, values_only=True)}
+
+    routes = records("Virtual Router Routes", "Route Name")
+    assert routes["ip-route"]["Next Hop Type"] == "ip-address"
+    assert routes["ip-route"]["Next Hop"] == "198.51.100.1"
+    assert routes["vr-route"]["Next Hop Type"] == "next-vr"
+    assert routes["vr-route"]["Next Hop"] == "vr2"
+    assert routes["discard-route"]["Next Hop Type"] == "discard"
+    assert "tls" in records("Certificates", "Name")["test-cert"]["Referenced By"]
+    assert "test-cert" in records("SSL-TLS Service Profiles", "Name")["tls"]["Reference Evidence"]
+    workbook.close()
