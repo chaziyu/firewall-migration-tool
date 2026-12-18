@@ -276,3 +276,48 @@ def test_full_export_safely_writes_repeated_short_and_overflow_text():
             assert f"Addresses!{description.coordinate}" in description.value
             assert "".join(part[4] for part in overflow if part[:2] == ("Addresses", description.coordinate)) == long_description
         workbook.close()
+
+
+def test_engineer_export_identity_management_and_policy_core_parity():
+    source = """<config><mgt-config><users><entry name="admin"><phash>synthetic-secret</phash>
+      <permissions><role-based><superuser>yes</superuser></role-based></permissions></entry></users></mgt-config>
+      <shared><authentication-profile>
+        <entry name="without-mfa"><method><local-database/></method><multi-factor-auth><mfa-enable>no</mfa-enable></multi-factor-auth></entry>
+        <entry name="with-mfa"><method><local-database/></method><multi-factor-auth><mfa-enable>yes</mfa-enable></multi-factor-auth></entry>
+        <entry name="unspecified"><method><local-database/></method></entry>
+      </authentication-profile></shared>
+      <devices><entry name="fw"><network>
+        <profiles><interface-management-profile><entry name="mgmt"><https>yes</https><ping>yes</ping>
+          <permitted-ip><entry name="192.0.2.0/24"/></permitted-ip></entry></interface-management-profile></profiles>
+        <interface><ethernet><entry name="ethernet1/1"><layer3><interface-management-profile>mgmt</interface-management-profile>
+          <units><entry name="ethernet1/1.10"><tag>10</tag></entry></units></layer3></entry>
+          <entry name="ethernet1/2"><layer3><interface-management-profile>missing</interface-management-profile></layer3></entry>
+        </ethernet></interface>
+      </network></entry></devices></config>"""
+    reporter = PaloAltoSourceReporter()
+    analysis = reporter.analyze_source(source)
+    snapshots = []
+    for profile in (ExcelExportProfile.FAST, ExcelExportProfile.FULL):
+        output = BytesIO()
+        reporter.export_excel(analysis, output, profile=profile)
+        workbook = load_workbook(BytesIO(output.getvalue()), data_only=True)
+        core = {}
+        for name in ("Interfaces", "Administrators", "Authentication Profiles"):
+            sheet = workbook[name]
+            headers = [cell.value for cell in sheet[3]]
+            core[name] = {row[headers.index("Name")]: dict(zip(headers, row))
+                          for row in sheet.iter_rows(min_row=4, values_only=True)}
+            assert sheet.freeze_panes and sheet.auto_filter.ref
+        assert core["Interfaces"]["ethernet1/1"]["Management Access"] == "HTTPS, PING"
+        assert core["Interfaces"]["ethernet1/1"]["Management Permitted IPs"] == "192.0.2.0/24"
+        assert core["Interfaces"]["ethernet1/1.10"]["Management Access"] == "Not configured"
+        assert core["Interfaces"]["ethernet1/2"]["Management Access"] == "Unknown"
+        assert core["Authentication Profiles"]["without-mfa"]["MFA Configuration"] == "Disabled"
+        assert core["Authentication Profiles"]["with-mfa"]["MFA Configuration"] == "Enabled"
+        assert core["Authentication Profiles"]["unspecified"]["MFA Configuration"] == "Not configured"
+        assert core["Administrators"]["admin"]["Authentication"] == "Local Password"
+        assert core["Administrators"]["admin"]["MFA Configuration"] == "Unverified"
+        assert not any("synthetic-secret" in str(cell.value) for sheet in workbook for row in sheet for cell in row)
+        snapshots.append(core)
+        workbook.close()
+    assert snapshots[0] == snapshots[1]

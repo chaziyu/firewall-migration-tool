@@ -1324,4 +1324,52 @@ HIDDEN_COLUMNS_BY_DEFAULT = {
 }
 
 
+# Keep legacy fields available while promoting engineer-facing columns.
+def _promote_columns(name: str, leading: tuple[str, ...], additions: tuple[str, ...] = ()) -> None:
+    headers = (*SHEET_HEADERS[name], *additions)
+    SHEET_HEADERS[name] = tuple(dict.fromkeys((*leading, *headers)))
+
+
+_promote_columns("Interfaces", (
+    "Name", "Kind", "IPv4 Addresses", "IPv6 Addresses", "VLAN Tag", "Zone", "Virtual Router",
+    "Management Access", "Management Profile", "Management Permitted IPs", "Parent Interface",
+), ("Management Access", "Management Profile Resolution", "Management Permitted IPs"))
+_promote_columns("Administrators", (
+    "Name", "Access Profile", "Authentication", "MFA Configuration", "Authentication Profile",
+    "Password Configured", "Account Status", "Account Type",
+), ("Access Profile", "Authentication", "MFA Configuration", "Account Status", "Account Type", "Reference Evidence"))
+_promote_columns("Local Users", ("Name", "Authentication", "Account Status", "Password Configured", "Account Type"),
+                 ("Authentication", "Account Status", "Account Type"))
+_promote_columns("Authentication Profiles", (
+    "Name", "Authentication", "Authentication Server Profile", "MFA Configuration", "Allow List",
+    "Reference Evidence",
+), ("Authentication", "Authentication Server Profile", "MFA Configuration", "MFA Settings", "Reference Evidence", "Referenced By"))
+_promote_columns("Security Policies", ("Source Order", "Rulebase Position", "Effective Order", "Name", "Rule Origin"),
+                 ("Rule Origin",))
+_promote_columns("NAT Rules", ("Source Order", "Rulebase Position", "Effective Order", "Name", "Translation Summary"),
+                 ("Translation Summary",))
+_promote_columns("Virtual Router Routes", ("Virtual Router", "Route Name", "Destination", "Next Hop Type", "Next Hop",
+                                            "Interface", "Metric", "Admin Distance"))
+_promote_columns("Logical Router Routes", ("Logical Router", "VRF", "Route Name", "Destination", "Next Hop Type",
+                                            "Next Hop", "Interface", "Metric", "Admin Distance"))
+_promote_columns("Certificates", ("Name", "Common Name", "Not Valid After", "CA", "Algorithm",
+                                  "Private Key Configured", "Referenced By"), ("Referenced By",))
+_promote_columns("SSL-TLS Service Profiles", ("Name", "Certificate", "Protocol Settings", "Reference Evidence",
+                                              "Referenced By"), ("Reference Evidence", "Referenced By"))
+
+_PAN_SECONDARY = {
+    "Interfaces": {"Topology ID", "Topology Parent ID", "Topology Child Count", "Topology Depth",
+                   "Topology Relationships", "Physical Interfaces", "Attached Tunnels", "Unit / Subinterface",
+                   "NetFlow Profile", "NDP Proxy Enabled", "LLDP Enabled", "IPv6 Router Advertisement Enabled",
+                   "Upstream NAT Static IP", "LACP", "Management Profile Resolution"},
+    "Administrators": {"Role Type", "Built-In Role", "Custom Admin Role", "Reference Evidence"},
+    "Authentication Profiles": {"Method", "MFA Settings"},
+    "Virtual Router Routes": {"Path Monitor Failure Condition", "Path Monitor Hold Time"},
+    "Logical Router Routes": {"Path Monitor Failure Condition", "Path Monitor Hold Time"},
+}
+HIDDEN_COLUMNS_BY_DEFAULT = {
+    name: tuple(header for header in headers if header in hidden_engineer_columns(name) or header in _PAN_SECONDARY.get(name, ()))
+    for name, headers in SHEET_HEADERS.items()
+}
+
 SHEET_ORDER = order_engineer_sheets(SHEET_ORDER)

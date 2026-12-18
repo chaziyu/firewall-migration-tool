@@ -68,9 +68,12 @@ def _vulnerability_child_rows(context: _PANExcelContext, child_attr: str) -> Ite
     return
 
 def _security_policy_rows(context: _PANExcelContext) -> Iterator[dict[str, Any]]:
+    configured = {id(item) for item in context.config.security_rules}
     for item in (*context.config.security_rules, *context.config.default_security_rules):
         profile = item.profile_setting
-        row = _base(context, item, "default-security-rule" if item in context.config.default_security_rules else "policy")
+        is_default = id(item) not in configured
+        row = _base(context, item, "default-security-rule" if is_default else "policy")
+        row["Rule Origin"] = "Default" if is_default else "Configured"
         row.update({"Source Order": item.source_order, "Rulebase Position": item.rulebase_position, "Effective Order": _effective_order(context, item),
                     "Rule Type": getattr(item, "rule_type", None), "From Zones": _text(getattr(item, "from_zones", None)), "To Zones": _text(getattr(item, "to_zones", None)),
                     "Source Addresses": _text(getattr(item, "source", None)), "Source Negate": getattr(item, "negate_source", None), "Source Users": _text(getattr(item, "source_user", None)),
@@ -118,6 +121,12 @@ def _nat_rows(context: _PANExcelContext) -> Iterator[dict[str, Any]]:
         matches = derived_by_identity.get((item.source_path, item.name, item.source_order, pan_scope_identity(item.scope) if item.scope else None, item.rulebase_position), ())
         derived = matches[0] if len(matches) == 1 else None
         row = _base(context, item, "nat")
+        row["Translation Summary"] = (
+            "Source + destination" if source is not None and (destination is not None or dynamic is not None)
+            else "Source" if source is not None
+            else "Destination" if destination is not None or dynamic is not None
+            else "No translation configured"
+        )
         nested = {}
         for name, translation in (("source_translation", source), ("destination_translation", destination),
                                   ("dynamic_destination_translation", dynamic)):

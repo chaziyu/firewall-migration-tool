@@ -275,9 +275,15 @@ def _pan_method(profile):
     return _METHODS[method], method, server if isinstance(server, str) and server else None
 
 
-def _pan_mfa(profile):
+def _pan_mfa_configuration(profile):
     fields = profile.multi_factor_auth or {}
-    enabled = _switch(fields.get("mfa-enable"))
+    if "mfa-enable" not in fields:
+        return "Not configured"
+    return _switch(fields.get("mfa-enable"))
+
+
+def _pan_mfa(profile):
+    enabled = _pan_mfa_configuration(profile)
     return {"Enabled": "External", "Disabled": "Disabled"}.get(enabled, "Unverified")
 
 
@@ -341,7 +347,8 @@ def _palo_alto(config, derived):
         if isinstance(mfa_profile, str):
             pan_edge(profile, "authentication_profiles", "mfa-server-profile", mfa_profile, "mfa-server-profile")
         profiles[id(profile)] = (label, mfa)
-        projection.items[id(profile)].update(authentication_summary=label, auth_server_profile=server, mfa_summary=mfa)
+        projection.items[id(profile)].update(authentication_summary=label, auth_server_profile=server, mfa_summary=mfa,
+                                             mfa_configuration=_pan_mfa_configuration(profile))
     for sequence in config.authentication_sequences:
         for name in sequence.authentication_profiles or ():
             pan_edge(sequence, "authentication_sequences", "authentication_profiles", name, "authentication-profile")
@@ -361,6 +368,7 @@ def _palo_alto(config, derived):
         label, mfa = profiles.get(id(profile), ("Authentication Profile · Unresolved" if admin.authentication_profile
                                                else "Local Password" if admin.password_configured else "Unverified", "Unverified"))
         projection.items[id(admin)].update(authentication_summary=label, mfa_summary=mfa,
+                                          mfa_configuration=_pan_mfa_configuration(profile) if profile is not None else "Unverified",
                                           access_profile=admin.custom_admin_role or admin.built_in_role,
                                           access_profile_status="Resolved" if role else "Unverified" if admin.custom_admin_role else "Built-in" if admin.built_in_role else "Unverified",
                                           configured_permissions=projection.items[id(role)]["configured_permissions"] if role else [])

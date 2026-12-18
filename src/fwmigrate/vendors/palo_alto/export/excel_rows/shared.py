@@ -12,6 +12,8 @@ from ...source_model import PANScope, pan_scope_identity
 from ...source_report import PaloAltoSourceResult
 from ...source_accounting import _TYPED_COUNT_FIELDS
 from ...identity import source_identity, source_identity_text
+from ...relationships.management_access import InterfaceManagementAccess
+from fwmigrate.source_reporting.identity import identity_projection
 
 
 def _scope_id(scope: PANScope | None) -> str:
@@ -46,6 +48,8 @@ class _PANExcelContext:
     extracted_domains: Counter = field(init=False)
     domain_statuses: dict[str, tuple[str, ...]] = field(init=False)
     _engineer_audit: dict[str, Any] | None = field(init=False, default=None)
+    management_access: InterfaceManagementAccess = field(init=False)
+    _identity_fields: dict[int, dict[str, Any]] | None = field(init=False, default=None)
 
     @property
     def engineer_audit(self):
@@ -54,7 +58,18 @@ class _PANExcelContext:
             self._engineer_audit = build_paloalto_security_audit(self.config, self.derived)
         return self._engineer_audit
 
+    def identity_fields(self, item: Any) -> dict[str, Any]:
+        if self._identity_fields is None:
+            sections = identity_projection("palo_alto", self.config, self.derived)
+            self._identity_fields = {
+                id(source): patch
+                for section, patches in sections.items()
+                for source, patch in zip(getattr(self.config, section), patches, strict=True)
+            }
+        return self._identity_fields.get(id(item), {})
+
     def __post_init__(self) -> None:
+        self.management_access = InterfaceManagementAccess(self.config.management_profiles)
         objects, legacy, scopes = defaultdict(list), defaultdict(list), defaultdict(list)
         for issue in self.analysis.validation.issues:
             object_type = issue.object_type or issue.domain
@@ -129,6 +144,10 @@ def _base(context: _PANExcelContext, item: Any, object_type: str) -> dict[str, A
             "Additional Settings": _text(getattr(item, "raw_extra", {})),
             "__review__": bool(issues), "__error__": any(issue.severity == "error" for issue in issues)}
     if object_type == "interface":
+        access = context.management_access.fields(item)
+        row.update({"Management Access": access["interface_management_access"],
+                    "Management Profile Resolution": access.get("management_profile_resolution"),
+                    "Management Permitted IPs": _text(access.get("management_permitted_ips"))})
         row.update({"Unit / Subinterface": item.name if getattr(item, "parent", None) is not None else None,
                     "VLAN Tag": getattr(item, "tag", None),
                     "MTU": getattr(item, "mtu", None), "Management Profile": item.management_profile,

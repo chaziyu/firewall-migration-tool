@@ -15,3 +15,6 @@ FortiGate Central SNAT is exported independently of policy-derived NAT, with exp
 ## Verification
 
 Run the reporting and vendor Excel suites, including `tests/reporting/test_engineer_excel.py`, using the local testing procedure. Compare FAST/FULL data parity and native/Python serialization, inspect the output in Excel, and benchmark representative large configurations before release.
+
+
+PAN-OS native worksheets prioritize configured management access, routing context, administrator/local authentication account distinctions, explicit MFA configuration and scoped identity-reference evidence. MFA Configuration describes the PAN-OS profile only; external provider enforcement and local administrator MFA remain unverified unless evidence is available. Management access is resolved through the same conservative scope-aware projection as Read Config, not live reachability. Rule Origin separates configured/default rules without changing order; Translation Summary describes configured source/destination translation branches, not runtime NAT. FAST and FULL use the same native row builders and column schemas. Existing fields remain available, with secondary columns hidden rather than removed.
