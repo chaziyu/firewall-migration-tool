@@ -254,7 +254,7 @@ def selected_deployment_database(path, catalog, archive_id, revision, limits=Bac
                 raise CollectionError("Selected FMC revision has no deployment package.")
             database = unpack_deployment(package, workspace, limits)
             with open_database(database, limits) as connection:
-                yield connection, artifacts.get("lina_cli")
+                yield connection, artifacts.get("lina_cli"), artifacts.get("companion_db")
 
 
 def inspect_revision(path: str | Path, catalog: BackupCatalog, archive_id: str,

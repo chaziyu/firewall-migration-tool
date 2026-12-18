@@ -30,6 +30,7 @@ def _profile_database(path, key, limits):
             counts[kind] = counts.get(kind, 0) + count
     return {
         "profile_status": "PROFILED",
+        "deployment_accounting": accounting,
         "source_objects": counts.get("NetworkObject", 0),
         "source_services": counts.get("ServiceObject", 0),
         "source_rules": counts.get("FirewallRule", 0),
@@ -38,6 +39,8 @@ def _profile_database(path, key, limits):
         "mapped_services": len(config.protocol_port_objects) + len(config.port_object_groups),
         "mapped_rules": sum(len(policy.rules or []) for policy in config.access_control_policies),
         "mapped_interfaces": len(config.device_interfaces),
+        "mapped_zones": len(config.security_zones),
+        "mapped_policies": len(config.access_control_policies),
         "device_uuid_candidate": config.source_metadata["archived_device_evidence"]["device_uuid_candidate"],
         "mapping_issues": config.source_metadata["mapping_issues"],
     }

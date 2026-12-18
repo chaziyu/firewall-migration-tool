@@ -8,6 +8,7 @@ from __future__ import annotations
 
 from collections import Counter, defaultdict
 from ipaddress import ip_address, ip_network
+import re
 from uuid import UUID
 
 from fwmigrate.sanitization.secret_redaction import sanitize_raw_text
@@ -43,7 +44,7 @@ def _bool(value):
     if isinstance(value, bool):
         return value
     if isinstance(value, str):
-        return {"true": True, "false": False}.get(value.casefold())
+        return {"true": True, "false": False, "1": True, "0": False}.get(value.casefold())
     return None
 
 
@@ -81,8 +82,8 @@ def _base(row_id, data, table, context):
                 source_attributes={"backup_table": table, "source_name_explicit": name is not None})
 
 
-def _literal(value):
-    if not isinstance(value, str) or len(value) > 128:
+def _literal(value, *, fqdn=False):
+    if not isinstance(value, str) or len(value) > 253:
         return None
     try:
         return str(ip_address(value)), "Host"
@@ -91,7 +92,22 @@ def _literal(value):
             ip_network(value, strict=True)
             return value, "Network"
         except ValueError:
-            return None
+            pass
+    if "-" in value:
+        try:
+            first, last = (ip_address(part.strip()) for part in value.split("-", 1))
+            if first.version == last.version and int(first) <= int(last):
+                return f"{first}-{last}", "Range"
+        except ValueError:
+            pass
+    # The native field carries FQDNs as text in the ip list. Require the
+    # accompanying FQDN marker and a syntactically valid, dotted DNS name.
+    if fqdn and len(value) <= 253 and re.fullmatch(
+        r"(?=.{1,253}\.?$)(?:[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?\.)+"
+        r"[A-Za-z][A-Za-z0-9-]{0,62}\.?", value
+    ):
+        return value, "FQDN"
+    return None
 
 
 def _project_object(config, kind, base, data):
@@ -123,7 +139,7 @@ def _project_object(config, kind, base, data):
             # is present, without asserting FQDN semantics.
             if not isinstance(ips, list) or len(ips) != 1:
                 return False
-            literal = _literal(ips[0])
+            literal = _literal(ips[0], fqdn=data.get("fqdnId") is not None)
             if literal is None:
                 return False
             config.network_addresses.append(CiscoFTDNetworkAddress(
@@ -156,15 +172,20 @@ def _project_object(config, kind, base, data):
                 flattened.extend(items)
             else:
                 refs = _refs([item.get("interface_uuid") for item in flattened])
+        if refs is None:
+            return False
         config.security_zones.append(CiscoFTDSecurityZone(
-            **base, interfaces=refs, explicit_fields=["interfaces"] if refs is not None else []))
-        return refs is not None
+            **base, interfaces=refs, explicit_fields=["interfaces"]))
+        return True
     if kind == "NGFWInterface":
         zone = _reference(data.get("securityZoneUuid"))
         interface_type = _text(data.get("interfaceType"))
         device_id = _uuid(data.get("deviceUuid"))
         config.device_interfaces.append(CiscoFTDDeviceInterface(
-            **base, device_id=device_id, zone=zone, interface_type=interface_type,
+            **{**base, "source_attributes": {**base["source_attributes"],
+                "physical_interface": _text(data.get("physicalInterface")),
+                "vlan_tag": data.get("vlanTag") if isinstance(data.get("vlanTag"), int) else None}},
+            device_id=device_id, zone=zone, interface_type=interface_type,
             explicit_fields=[key for key, value in (("zone", zone), ("interface_type", interface_type))
                              if value is not None]))
         return True
@@ -184,6 +205,23 @@ def _selector(data, key):
         return None
     refs = _refs(value.get("objects"))
     return refs or None
+
+
+def _rejection(kind, data):
+    if kind in {"NetworkObject", "ServiceObject"}:
+        group = _bool(data.get("isGroup"))
+        if group is None:
+            return "unknown_group_flag"
+        if group and _refs(data.get("refUuids")) is None:
+            return "invalid_group_references"
+        if group:
+            return "unsupported_group_literals"
+        if data.get("refUuids") not in (None, []):
+            return "unexpected_references"
+        return "unsupported_literal" if kind == "NetworkObject" else "missing_protocol"
+    if kind == "SecurityZone":
+        return "unsupported_zone_shape"
+    return "unsupported_shape"
 
 
 def _rule(base, data, policy, section, order):
@@ -291,6 +329,7 @@ def map_deployment(rows, archive_id: str, revision: str) -> CiscoFTDConfig:
                 counts["unidentified_rule"] += 1
         elif not _project_object(config, kind, base, data):
             counts[f"unmapped_{kind}"] += 1
+            counts[f"rejected_{kind}_{_rejection(kind, data)}"] += 1
     _project_policies(config, policies, rules, counts)
     metadata_result = metadata.project()
     config.source_metadata["archived_device_evidence"] = metadata_result

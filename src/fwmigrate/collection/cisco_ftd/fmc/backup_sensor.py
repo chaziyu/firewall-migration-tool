@@ -19,7 +19,8 @@ _LABEL = re.compile(r"[A-Za-z0-9][A-Za-z0-9_. ():/+-]{0,127}")
 
 
 def _unescape(value):
-    return re.sub(r"\\(.)|''", lambda m: m[1] if m[1] is not None else "'", value)
+    escapes = {"0": "\0", "b": "\b", "n": "\n", "r": "\r", "t": "\t", "Z": "\x1a"}
+    return re.sub(r"\\(.)|''", lambda m: escapes.get(m[1], m[1]) if m[1] is not None else "'", value)
 
 
 def _values(text, offset, columns):
@@ -74,10 +75,9 @@ def _identity(row):
 def parse_sensor_dump(raw):
     if len(raw) > _MAX_DUMP or b"\x00" in raw:
         return {}
-    try:
-        text = raw.decode("utf-8")
-    except UnicodeError:
-        return {}
+    # mysqldump can contain binary columns (notably domain_uuid). Preserve
+    # undecodable bytes in ignored columns without rejecting the whole dump.
+    text = raw.decode("utf-8", errors="surrogateescape")
     create = _CREATE.search(text)
     default = _COLUMN.findall(create[1]) if create else []
     result, conflicts = {}, set()

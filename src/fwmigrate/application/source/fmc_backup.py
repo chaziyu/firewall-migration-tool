@@ -6,6 +6,10 @@ from fwmigrate.collection.contracts import CollectionError
 from fwmigrate.collection.cisco_ftd.fmc.backup_deployment import (
     deployment_records, selected_deployment_database,
 )
+from fwmigrate.collection.cisco_ftd.fmc.backup_sensor import read_sensor_inventory
+from fwmigrate.collection.cisco_ftd.fmc.backup_links import (
+    match_manager_links, read_manager_links, read_revision_links,
+)
 from fwmigrate.extraction.models import ExtractionStatus, SourceSectionResult
 from fwmigrate.vendors.cisco_ftd.derived import build_ftd_derived_views
 from fwmigrate.vendors.cisco_ftd.fmc.backup.mapper import map_deployment
@@ -30,10 +34,13 @@ def analyze_backup_revision(path, catalog, archive_id, revision, limits=BackupLi
             if selection != "AMBIGUOUS":
                 cli_member, selection = selected.manifest_cli_candidate, "MANIFEST_CANDIDATE"
     with selected_deployment_database(path, catalog, archive_id, revision, limits,
-                                      cli_member=cli_member) as (connection, cli_path):
+                                      cli_member=cli_member) as (connection, cli_path, companion_path):
         accounting = {}
         config = map_deployment(deployment_records(connection, accounting=accounting), archive_id, revision)
         config.source_metadata["deployment_accounting"] = accounting
+        evidence = config.source_metadata["archived_device_evidence"]
+        device_ids = set(evidence["policy_device_uuids"] + evidence["interface_device_uuids"])
+        config.source_metadata["revision_link_evidence"] = read_revision_links(companion_path, device_ids, limits)
         unsupported_count = sum(item["rows"] - item["candidate_rows"] for item in accounting.values())
         if unsupported_count:
             config.unsupported_evidence.append({"source_path": "fmc-backup/deployment",
@@ -48,6 +55,27 @@ def analyze_backup_revision(path, catalog, archive_id, revision, limits=BackupLi
                     "source_path": "fmc-backup/lina",
                     "reason": "Automatic CLI candidate could not be parsed; structured deployment evidence retained.",
                 })
+    sensor = read_sensor_inventory(path, limits).get(
+        config.source_metadata["archived_device_evidence"].get("device_uuid_candidate"), {})
+    system = config.source_metadata.get("lina_system_evidence", {})
+    hostname = system.get("hostname_candidate")
+    if not hostname:
+        hosts = {row["hostname"] for row in selected.cli_profiles if row.get("hostname")}
+        if len(hosts) == 1 and not any(row.get("hostname_conflict") for row in selected.cli_profiles):
+            hostname = next(iter(hosts))
+    config.source_metadata["hostname"] = hostname
+    config.source_metadata["device_name"] = sensor.get("name") or hostname
+    config.source_metadata["device_identity_evidence"] = {
+        "source": "SENSOR_UUID_CANDIDATE" if sensor else "CLI_HOSTNAME_CANDIDATE" if hostname else "UNVERIFIED",
+        "management_ip": sensor.get("management_ip"), "model": sensor.get("model_number") or sensor.get("model"),
+        "firmware": sensor.get("sw_version") or sensor.get("version"),
+    }
+    device_evidence = config.source_metadata["archived_device_evidence"]
+    device_ids = set(device_evidence["policy_device_uuids"] + device_evidence["interface_device_uuids"])
+    config.source_metadata["manager_link_evidence"] = {
+        "scope": "MANAGER_BACKUP_UNVERIFIED_FOR_REVISION",
+        "references": match_manager_links(read_manager_links(path, limits), device_ids),
+    }
     derived = build_ftd_derived_views(config)
     inventory = build_ftd_source_inventory(config)
     sections = [SourceSectionResult(

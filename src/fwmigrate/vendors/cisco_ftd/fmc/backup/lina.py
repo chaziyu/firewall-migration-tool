@@ -13,6 +13,7 @@ from fwmigrate.collection.contracts import CollectionError
 from fwmigrate.sanitization.secret_redaction import sanitize_raw_text
 from ...cli.parser import CiscoFTDParser
 from .lina_nat import add_lina_nat
+from .lina_objects import add_lina_objects
 from .lina_system import add_system_evidence
 
 _INTERFACE = re.compile(r"interface [A-Za-z0-9][A-Za-z0-9/_.:-]{0,127}", re.I)
@@ -92,6 +93,30 @@ def select_network_lines(text: str) -> tuple[str, int, list[int]]:
     return "\n".join(lines), omitted, offsets
 
 
+def _reconcile_interfaces(config, interfaces):
+    """Join only unique explicit physical/nameif matches in this revision."""
+    unmatched = []
+    for item in interfaces:
+        names = {value.casefold() for value in (item.name, item.nameif) if value}
+        matches = [native for native in config.device_interfaces if any(
+            isinstance(value, str) and value.casefold() in names
+            for value in (native.name, native.source_attributes.get("physical_interface"))
+        )]
+        if len(matches) != 1:
+            unmatched.append(item)
+            continue
+        native = matches[0]
+        if item.ip and item.mask:
+            native.address = f"{item.ip}/{item.mask}"
+            native.explicit_fields.append("address")
+        native.source_attributes["lina_interface_evidence"] = {
+            "name": item.name, "nameif": item.nameif, "vlan_id": item.vlan_id,
+            "shutdown": item.shutdown, "source_line_number": item.source_attributes.get("source_line_number"),
+            "verified": False,
+        }
+    return unmatched
+
+
 def add_selected_lina(config, path: Path, member: str, *, byte_limit: int,
                       selection: str = "MANUAL_UNVERIFIED"):
     """Add only typed network evidence before derived views are built."""
@@ -109,6 +134,7 @@ def add_selected_lina(config, path: Path, member: str, *, byte_limit: int,
     safe_member = sanitize_raw_text(member)
     nat_count = add_lina_nat(config, text, safe_member)
     system_count = add_system_evidence(config, text, safe_member)
+    add_lina_objects(config, text, safe_member)
     if not parsed.interfaces and not parsed.static_routes and not nat_count and not system_count:
         raise CollectionError("Selected member contains no supported LINA configuration statements.")
     for item in [*parsed.interfaces, *parsed.static_routes]:
@@ -121,7 +147,7 @@ def add_selected_lina(config, path: Path, member: str, *, byte_limit: int,
         if isinstance(index, int) and 1 <= index <= len(offsets):
             retained_count = len(getattr(item, "raw_lines", ())) or 1
             item.source_attributes["source_line_end"] = offsets[min(index + retained_count - 2, len(offsets) - 1)]
-    config.interfaces.extend(parsed.interfaces)
+    config.interfaces.extend(_reconcile_interfaces(config, parsed.interfaces))
     config.static_routes.extend(parsed.static_routes)
     config.source_metadata["lina_evidence"] = {
         "member": safe_member, "selection": selection, "omitted_nonempty_lines": omitted

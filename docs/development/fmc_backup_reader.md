@@ -69,3 +69,10 @@ The optional sensor inventory parser reads bounded db.sensor.dump.gz as literal 
 The Read Config selector uses the shared searchable table with candidate device name, management IP, model, snapshot date and mapped/found counts. Revision and CLI overrides are advanced options. One staged local archive is retained until replacement/reset/deletion/idle expiry; each selected report receives a separate token to prevent stale preview/export requests from accessing another revision. Zero extracted records in the overview display Unknown for backup-only coverage (not confirmed empty).
 
 The deployment reader checks the two supported UUID byte orders against sampled explicit JSON UUIDs in the same database. Only a unique encoding corroborated by at least two distinct anchors is used for binary-only rule and policy identifiers; otherwise UUIDs remain unverified. This is not a cross-revision identity inference. Unsupported record shapes remain partial.
+
+The reader also retains explicit device-policy pairs from the selected revision's
+`policy.db` and matching manager-level relationship candidates. These links do
+not establish that a policy UUID corresponds to a deployment ACP. Numeric string
+group flags and marked FQDN literals are supported. LINA objects use a separate
+namespace, and unique interface matches can contribute archived addresses.
+Partial topology evidence does not report missing parents as confirmed errors.

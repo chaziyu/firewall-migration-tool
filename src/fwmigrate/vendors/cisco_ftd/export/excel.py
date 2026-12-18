@@ -360,7 +360,7 @@ def export_ftd_excel(
         acct = resolved_views.get("extraction_accounting", {})
         write_report_summary(
             workbook["Summary"], title="Cisco FTD Configuration Report", profile=profile.value.upper(),
-            metadata=(("Hostname", None),
+            metadata=(("Hostname", config.source_metadata.get("hostname") or config.source_metadata.get("device_name")),
                       ("Serial Number", getattr(config, "serial_number", None)),
                       ("FTD Version", resolved_views.get("fmc_version") or config.version),
                       ("Domain", resolved_views.get("domain_name")),

@@ -44,7 +44,8 @@ def build_ftd_derived_views(config: CiscoFTDConfig) -> FTDDerivedViews:
     nat_ordering = resolve_nat_ordering(config, device_scope) if config.source_plane == "fmc-rest-bundle" else None
 
     return FTDDerivedViews(
-        interface_topology=build_ftd_interface_topology([*config.interfaces, *config.source_interfaces]),
+        interface_topology=build_ftd_interface_topology(
+            [*config.interfaces, *config.source_interfaces], partial=config.source_plane == "fmc-backup"),
         normalized_routes=normalize_ftd_routes([*config.routes, *config.static_routes], config.network_addresses),
         resolved_references=tuple(resolver.resolved),
         zone_interfaces=zone_interfaces,

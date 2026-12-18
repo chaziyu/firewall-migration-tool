@@ -31,24 +31,31 @@ def running_config_references(raw: bytes) -> tuple[str, ...]:
     if root.tag != _ROOT:
         return ()
     references = []
-    # Only a single key and a single archive entry directly sharing a parent
-    # establish a candidate. No positional joins across arbitrary XML branches.
+    # XStream serializes the map as adjacent key/value elements. Pair only
+    # immediate siblings in key-then-entry order within the same map.
     for parent in root.iter():
-        keys = parent.findall(_KEY)
-        entries = parent.findall(_ENTRY)
-        if len(keys) != 1 or len(entries) != 1:
-            continue
-        command = keys[0].findall("__command")
-        filenames = entries[0].findall("fileName")
-        if len(command) != 1 or len(filenames) != 1:
-            continue
-        if len(command[0]) or len(filenames[0]):
-            continue
-        if (command[0].text or "").strip().casefold() not in _COMMANDS:
-            continue
-        name = (filenames[0].text or "").strip()
-        if name and len(name) <= 1024 and not any(ord(c) < 32 for c in name):
-            references.append(name)
+        children = list(parent)
+        for key, entry in zip(children, children[1:]):
+            if parent.tag != "map" or key.tag != _KEY or entry.tag != _ENTRY:
+                continue
+            command = key.findall("__command")
+            filenames = entry.findall("fileName")
+            if len(command) != 1 or len(filenames) != 1 or len(command[0]) or len(filenames[0]):
+                continue
+            if (command[0].text or "").strip().casefold() not in _COMMANDS:
+                continue
+            name = (filenames[0].text or "").strip()
+            if name and len(name) <= 1024 and not any(ord(c) < 32 for c in name):
+                references.append(name)
+        # Older synthetic and observed single-pair forms remain supported.
+        keys, entries = parent.findall(_KEY), parent.findall(_ENTRY)
+        if len(keys) == len(entries) == 1:
+            command, filenames = keys[0].findall("__command"), entries[0].findall("fileName")
+            if (len(command) == len(filenames) == 1 and not len(command[0]) and not len(filenames[0])
+                    and (command[0].text or "").strip().casefold() in _COMMANDS):
+                name = (filenames[0].text or "").strip()
+                if name and len(name) <= 1024 and not any(ord(c) < 32 for c in name):
+                    references.append(name)
     return tuple(dict.fromkeys(references))
 
 

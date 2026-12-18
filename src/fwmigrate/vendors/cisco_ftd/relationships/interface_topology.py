@@ -29,7 +29,8 @@ class FTDInterfaceTopology:
     issues: tuple[FTDInterfaceTopologyIssue, ...] = ()
 
 
-def build_ftd_interface_topology(interfaces: list[CiscoFTDInterface | CiscoFTDInterfaceSource]) -> FTDInterfaceTopology:
+def build_ftd_interface_topology(interfaces: list[CiscoFTDInterface | CiscoFTDInterfaceSource], *,
+                                 partial: bool = False) -> FTDInterfaceTopology:
     def key(interface, name):
         device_id = getattr(interface, "device_id", None) or getattr(interface, "source_attributes", {}).get("device_id")
         return (str(device_id or "").casefold(), str(name).casefold())
@@ -46,7 +47,7 @@ def build_ftd_interface_topology(interfaces: list[CiscoFTDInterface | CiscoFTDIn
         name_parent = source_name.rsplit(".", 1)[0] if source_name and "." in source_name else None
         parent = getattr(interface, "parent_interface", None) or name_parent
         aggregate = None
-        if parent and (key(interface, parent) not in by_name):
+        if parent and not partial and (key(interface, parent) not in by_name):
             issues.append(FTDInterfaceTopologyIssue("missing-parent", f"Subinterface parent {parent} is missing", identity))
         explicit_parent = getattr(interface, "parent_interface", None)
         if explicit_parent and name_parent and explicit_parent != name_parent:
@@ -61,7 +62,7 @@ def build_ftd_interface_topology(interfaces: list[CiscoFTDInterface | CiscoFTDIn
             candidate = f"Port-channel{etherchannel_id}"
             if key(interface, candidate) in by_name:
                 aggregate = by_name[key(interface, candidate)].name
-            else:
+            elif not partial:
                 issues.append(FTDInterfaceTopologyIssue("missing-aggregate", f"Channel-group aggregate {candidate} is missing", identity))
         interface_type = str(getattr(interface, "interface_type", "") or "").casefold()
         kind = ("subinterface" if parent else "etherchannel-member" if aggregate else
