@@ -1,0 +1,41 @@
+import { postJson, RequestError } from '../../api/client'
+import type { SourcePreviewData } from './types'
+
+export const FMC_BACKUP_MAX_BYTES = 4 * 1024 ** 3
+
+export type FmcBackupRevision = {
+  archive_id: string
+  revision: string
+  has_deployment: boolean
+  has_manifest_candidate: boolean
+  deployment_verified: boolean
+}
+
+export type FmcBackupCatalog = {
+  backup_id: string
+  archive_groups: number
+  revisions: FmcBackupRevision[]
+}
+
+export async function uploadFmcBackup(file: File): Promise<FmcBackupCatalog> {
+  // Pass the File directly, rather than reading it into an ArrayBuffer or
+  // using the desktop bridge's full-blob transfer.
+  const response = await fetch('/api/fmc-backup/upload', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/octet-stream' },
+    body: file,
+  })
+  const data = await response.json().catch(() => null)
+  if (!response.ok || !data || data.success !== true) throw new RequestError(data, response.status)
+  return data as FmcBackupCatalog
+}
+
+export function selectFmcBackupRevision(backupId: string, archiveId: string, revision: string) {
+  return postJson<SourcePreviewData>('/api/fmc-backup/select', {
+    backup_id: backupId, archive_id: archiveId, revision,
+  })
+}
+
+export async function deleteFmcBackup(backupId: string) {
+  await fetch('/api/fmc-backup/' + encodeURIComponent(backupId), { method: 'DELETE' })
+}

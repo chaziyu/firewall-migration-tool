@@ -4,7 +4,7 @@ import { Button } from '../../components/common/Button'
 import { getDesktopApi } from '../../platform/desktop/bridge'
 import { openFileWithDesktopApi } from '../../platform/desktop/files'
 
-export function FileUpload({ file, onChange, accept, title = 'Drop your configuration here', helpText, disabled = false, description, children, maxBytes, maxBytesForFile }: {
+export function FileUpload({ file, onChange, accept, title = 'Drop your configuration here', helpText, disabled = false, description, children, maxBytes, maxBytesForFile, browserPicker = false }: {
   file: File | null
   onChange: (file: File | null) => void
   accept?: string
@@ -15,6 +15,7 @@ export function FileUpload({ file, onChange, accept, title = 'Drop your configur
   children?: ReactNode
   maxBytes?: number
   maxBytesForFile?: (file: File) => number
+  browserPicker?: boolean
 }) {
   const input = useRef<HTMLInputElement>(null)
   const inputId = useId()
@@ -47,7 +48,7 @@ export function FileUpload({ file, onChange, accept, title = 'Drop your configur
   function handleBrowseClick() {
     if (disabled) return
     const api = getDesktopApi()
-    if (!api?.open_file) {
+    if (browserPicker || !api?.open_file) {
       input.current?.click()
       return
     }

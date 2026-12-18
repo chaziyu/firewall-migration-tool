@@ -155,7 +155,7 @@ export function SourceConfiguration({
       exporting,
       chatOpen,
       chatStatus,
-      onToggleChat: () => changeChatOpen(!chatOpen),
+      onToggleChat: intake.preview?.source_evidence?.format === 'fmc-backup-session-v1' ? undefined : () => changeChatOpen(!chatOpen),
       onOpenSearch: () => setSearchOpen(true),
       onExcelProfileChange: setExcelProfile,
       onExportExcel: () => void exportWorkbook(),
@@ -192,6 +192,8 @@ export function SourceConfiguration({
           loading={intake.loading}
           error={intake.error}
           tsfProgress={intake.tsfProgress}
+          backupCatalog={intake.backupCatalog}
+          onSelectBackup={(archiveId, revision) => void intake.selectBackup(archiveId, revision)}
           maxUploadMb={maxUploadMb}
           tsfMaxZipMb={tsfMaxZipMb}
           maxConfigUploadBytes={maxConfigUploadBytes}

@@ -2,7 +2,8 @@ import { useEffect, useRef, useState } from 'react'
 import type { WorkspaceMode } from '../../../components/layout/Sidebar'
 import { deleteTsfSession, fetchTsfProgress, uploadTsfArchive } from '../../tsf/tsfApi'
 import type { TsfSessionInfo } from '../../tsf/types'
-import { detectUploadKindFromContent } from '../autoDetect'
+import { detectUploadKindFromContent, detectUploadKind } from '../autoDetect'
+import { deleteFmcBackup, selectFmcBackupRevision, uploadFmcBackup, type FmcBackupCatalog } from '../fmcBackupApi'
 import type { CollectionResult } from '../LiveCollection'
 import { loadSourceVendors, previewSource, rememberSourceDigest } from '../sourceApi'
 import type { SourcePreviewData, SourceVendor, SourceVendorOption } from '../types'
@@ -19,6 +20,8 @@ export function useSourceIntake(params: {
   const [preview, setPreview] = useState<SourcePreviewData | null>(null)
   const [tsfSession, setTsfSession] = useState<TsfSessionInfo | null>(null)
   const [tsfProgress, setTsfProgress] = useState<{ progress: number; message: string } | null>(null)
+  const [backupCatalog, setBackupCatalog] = useState<FmcBackupCatalog | null>(null)
+  const backupIdRef = useRef<string | null>(null)
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [collectVendors, setCollectVendors] = useState<SourceVendorOption[] | null>(null)
@@ -34,6 +37,7 @@ export function useSourceIntake(params: {
 
   useEffect(() => () => {
     analysisRequest.current++
+    if (backupIdRef.current) void deleteFmcBackup(backupIdRef.current).catch(() => {})
     if (tsfSessionIdRef.current) {
       void deleteTsfSession(tsfSessionIdRef.current).catch(() => { })
     }
@@ -60,8 +64,10 @@ export function useSourceIntake(params: {
 
   async function analyse(sourceFile = file) {
     if (!sourceFile) return
-    const sample = await sourceFile.slice(0, 16384).text()
-    const detected = detectUploadKindFromContent(sourceFile.name, sample)
+    const request = ++analysisRequest.current
+    const detected = detectUploadKind(sourceFile.name) === 'fmc_backup'
+      ? 'fmc_backup' : detectUploadKindFromContent(sourceFile.name, await sourceFile.slice(0, 16384).text())
+    if (request !== analysisRequest.current) return
     if (detected === 'unknown') {
       setError(
         'Unsupported file type. Upload a FortiGate (.conf, .cfg, .txt), Palo Alto PAN-OS (.xml), Check Point (initial, .json, .txt, .cfg), Cisco ASA (.cfg, .txt, .conf), Cisco FMC (.json), Juniper SRX (.set, .txt, .conf), or Palo Alto TSF (.zip, .tgz, .tar.gz) archive.',
@@ -69,9 +75,30 @@ export function useSourceIntake(params: {
       return
     }
 
-    const request = ++analysisRequest.current
     setLoading(true)
     setError(null)
+    if (detected === 'fmc_backup') {
+      if (!liveDeviceAccess || import.meta.env.VITE_BROWSER_RUNTIME === '1' || view !== 'report') {
+        setError('FMC TAR backups are available only in Local / Desktop Read Config.')
+        setLoading(false)
+        return
+      }
+      setBackupCatalog(null)
+      try {
+        const catalog = await uploadFmcBackup(sourceFile)
+        if (request !== analysisRequest.current) {
+          void deleteFmcBackup(catalog.backup_id).catch(() => {})
+          return
+        }
+        backupIdRef.current = catalog.backup_id
+        setBackupCatalog(catalog)
+      } catch (cause) {
+        if (request === analysisRequest.current) setError(cause instanceof Error ? cause.message : 'FMC backup upload failed')
+      } finally {
+        if (request === analysisRequest.current) setLoading(false)
+      }
+      return
+    }
     if (detected === 'tsf') {
       setTsfProgress({ progress: 0.02, message: 'Uploading TSF archive…' })
       try {
@@ -131,6 +158,28 @@ export function useSourceIntake(params: {
     }
   }
 
+  async function selectBackup(archiveId: string, revision: string) {
+    const token = backupIdRef.current
+    if (!token || !backupCatalog) return
+    const request = ++analysisRequest.current
+    setLoading(true)
+    setError(null)
+    try {
+      const result = await selectFmcBackupRevision(token, archiveId, revision)
+      if (request !== analysisRequest.current) return
+      setVendor('cisco_ftd')
+      setBackupCatalog(null)
+      setPreview({ ...result, vendor: 'cisco_ftd', acquisition: 'FMC backup (partial)' })
+    } catch (cause) {
+      if (request === analysisRequest.current) {
+        setBackupCatalog(null)
+        setError(cause instanceof Error ? cause.message : 'FMC revision extraction failed')
+      }
+    } finally {
+      if (request === analysisRequest.current) setLoading(false)
+    }
+  }
+
   function clearAnalysis() {
     onClearExternal()
     analysisRequest.current++
@@ -158,8 +207,7 @@ export function useSourceIntake(params: {
   function handleCollected(result: CollectionResult) {
     const preview = result.preview
     if (!preview) return
-    onClearExternal()
-    analysisRequest.current++
+    clearAnalysis()
     setLoading(false)
     const resolvedVendor = result.vendor_id || preview.vendor || collectVendorId || 'fortigate'
     const evidence = result.snapshot
@@ -180,6 +228,8 @@ export function useSourceIntake(params: {
     setPreview,
     tsfSession,
     tsfProgress,
+    backupCatalog,
+    selectBackup,
     loading,
     error,
     setError,

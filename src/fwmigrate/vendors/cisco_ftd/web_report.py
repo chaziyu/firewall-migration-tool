@@ -41,6 +41,11 @@ def build_ftd_preview(
             return item.get("name") or item.get("value") or item.get("source_id") or item.get("id") or item
         return getattr(item, "name", None) or getattr(item, "value", None) or getattr(item, "source_id", None)
 
+    def selector(items):
+        if config.source_plane == "fmc-backup" and items is None:
+            return ["Unknown"]
+        return [ref(item) for item in items or ()]
+
     def scope(item):
         return getattr(item, "source_context", None) or getattr(item, "domain_id", None) or getattr(item, "device_id", None)
 
@@ -71,11 +76,11 @@ def build_ftd_preview(
                     "position": rule.position,
                     "collection_order": rule.collection_order or index,
                     "name": source_name(rule),
-                    "source_addresses": [ref(x) for x in rule.source_networks or ()],
-                    "destination_addresses": [ref(x) for x in rule.destination_networks or ()],
-                    "source_interfaces": [ref(x) for x in rule.source_zones or ()],
-                    "destination_interfaces": [ref(x) for x in rule.destination_zones or ()],
-                    "services": [ref(x) for x in rule.destination_ports or ()],
+                    "source_addresses": selector(rule.source_networks),
+                    "destination_addresses": selector(rule.destination_networks),
+                    "source_interfaces": selector(rule.source_zones),
+                    "destination_interfaces": selector(rule.destination_zones),
+                    "services": selector(rule.destination_ports),
                     "schedule": ref(rule.time_range),
                     "action": rule.action,
                     "section": rule.section,
@@ -93,7 +98,7 @@ def build_ftd_preview(
     interfaces = [{"name": item.name, "display_name": item.nameif or item.name,
                    "kind": item.interface_type, "ip": [item.ip] if item.ip else [],
                    "zone": [], "parent": item.parent_interface, "aggregate": item.etherchannel_id,
-                   "physical_interfaces": [], "status": "SHUTDOWN" if item.shutdown else "EXTRACTED",
+                   "physical_interfaces": [], "status": "SHUTDOWN" if item.shutdown else "PARTIAL" if config.source_plane == "fmc-backup" else "EXTRACTED",
                    "scope": None, "source_plane": config.source_plane}
                   for item in config.interfaces]
     for item in (*config.device_interfaces, *config.source_interfaces):

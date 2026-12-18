@@ -6,6 +6,7 @@ export type DetectedUploadKind =
   | 'cisco_ftd'
   | 'juniper_srx'
   | 'tsf'
+  | 'fmc_backup'
   | 'unknown'
 
 const SNAPSHOT_VENDOR_KINDS: Array<[string, DetectedUploadKind]> = [
@@ -45,6 +46,7 @@ export function detectUploadKindFromContent(filename: string, sampleText?: strin
 export function detectUploadKind(filename: string): DetectedUploadKind {
   const base = filename.trim().replace(/^.*[\\/]/, '').toLowerCase()
   if (!base) return 'unknown'
+  if (base.endsWith('.tar')) return 'fmc_backup'
   if (base.endsWith('.xml')) return 'palo_alto'
   if (base.endsWith('.set')) return 'juniper_srx'
   if (base.endsWith('.conf') || base.endsWith('.cfg') || base.endsWith('.txt')) return 'fortigate'

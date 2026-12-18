@@ -8,6 +8,7 @@ import { ObjectAnalysisPanel } from './objects/ObjectAnalysisPanel'
 import { JUNIPER_SECTION_LABELS } from './schemas/juniper'
 import { groupObjectTabs } from './objects/objectTypes'
 import { LoadingState } from '../../components/common/LoadingState'
+import { AlertBox } from '../../components/common/AlertBox'
 import { ErrorBanner } from '../../components/common/ErrorBanner'
 import { Toast } from '../../components/common/Toast'
 import { OverviewSection } from './components/OverviewSection'
@@ -362,6 +363,11 @@ export function SourceReport({
   const legendItems = useMemo(() => sectionLegend(activeObjectSection, filters.subsectionRows), [activeObjectSection, filters.subsectionRows])
   return <section className="source-report" aria-labelledby="report-title">
     <h2 id="report-title" className="visually-hidden">Source inventory</h2>
+    {data.source_evidence?.format === 'fmc-backup-session-v1' && (
+      <AlertBox tone="warn" title="Partial FMC backup">
+        Archived revision only. Missing records and selectors are unknown; deployment, policy behavior and live state are not verified.
+      </AlertBox>
+    )}
     {exportError && <ErrorBanner message={exportError} />}
     {exportStatus && <Toast message={exportStatus} onDismiss={onDismissExportStatus} />}
     <div role="tabpanel" id={`report-panel-${encodeURIComponent(activeSection)}`} aria-label={activeSection} tabIndex={0}>

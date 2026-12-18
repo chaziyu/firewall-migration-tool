@@ -8,6 +8,8 @@ import type { WorkspaceMode } from '../../components/layout/Sidebar'
 import { UNIFIED_PAIR_CATALOG } from '../migration/adapters/contracts'
 import { detectUploadKind } from './autoDetect'
 import { FileUpload } from './FileUpload'
+import { FmcBackupSelection } from './FmcBackupSelection'
+import { FMC_BACKUP_MAX_BYTES, type FmcBackupCatalog } from './fmcBackupApi'
 import type { CollectionResult } from './LiveCollection'
 import type { SourceVendor, SourceVendorOption } from './types'
 import { VendorSelect } from './VendorSelect'
@@ -27,6 +29,8 @@ export type SourceIntakeViewProps = {
   loading: boolean
   error: string | null
   tsfProgress: { progress: number; message: string } | null
+  backupCatalog?: FmcBackupCatalog | null
+  onSelectBackup?: (archiveId: string, revision: string) => void
   maxUploadMb: number
   tsfMaxZipMb: number
   maxConfigUploadBytes: number
@@ -49,6 +53,8 @@ export function SourceIntakeView({
   loading,
   error,
   tsfProgress,
+  backupCatalog,
+  onSelectBackup,
   maxUploadMb,
   tsfMaxZipMb,
   maxConfigUploadBytes,
@@ -63,6 +69,7 @@ export function SourceIntakeView({
   onSwitchView,
 }: SourceIntakeViewProps) {
   const browserRuntime = import.meta.env.VITE_BROWSER_RUNTIME === '1'
+  const fmcEnabled = liveDeviceAccess && !browserRuntime
   const fileSelectionDisabled = browserRuntime ? backendStartupState === 'failed' : backendStartupState !== 'ready'
   const fortigatePairs = UNIFIED_PAIR_CATALOG.filter((item) => item.sourceVendor === 'fortigate')
   const paloAltoPairs = UNIFIED_PAIR_CATALOG.filter((item) => item.sourceVendor === 'palo_alto')
@@ -87,29 +94,34 @@ export function SourceIntakeView({
         )}
 
         <FileUpload
-          disabled={fileSelectionDisabled}
+          disabled={fileSelectionDisabled || (loading && detectUploadKind(file?.name ?? '') === 'fmc_backup')}
+          browserPicker={fmcEnabled}
           maxBytes={maxConfigUploadBytes}
           maxBytesForFile={(selected) =>
-            detectUploadKind(selected.name) === 'tsf'
-              ? tsfMaxZipMb * 1024 * 1024
-              : maxConfigUploadBytes
+            detectUploadKind(selected.name) === 'fmc_backup' && fmcEnabled
+              ? FMC_BACKUP_MAX_BYTES
+              : detectUploadKind(selected.name) === 'tsf'
+                ? tsfMaxZipMb * 1024 * 1024
+                : maxConfigUploadBytes
           }
           file={file}
           onChange={(nextFile) => onSelectFile(nextFile, false)}
-          title={browserRuntime ? "Drop a configuration file here" : "Drop a config file or TSF archive here"}
-          helpText={`Auto-detects vendor · Configs up to ${maxUploadMb} MB${browserRuntime ? "" : ` · TSF up to ${tsfMaxZipMb} MB`} · Processed in memory only`}
+          title={browserRuntime ? "Drop a configuration file here" : fmcEnabled ? "Drop a config file or backup archive here" : "Drop a config file or TSF archive here"}
+          helpText={`Auto-detects vendor · Configs up to ${maxUploadMb} MB${browserRuntime ? "" : ` · TSF up to ${tsfMaxZipMb} MB`}${fmcEnabled ? " · FMC TAR up to 4 GiB (temporary local storage)" : ""}`}
         >
           {loading ? (
             tsfProgress ? (
               <LinearProgress value={tsfProgress.progress} label="Archive processing" detail={tsfProgress.message} />
             ) : (
-              <LoadingState label="Detecting vendor and preparing configuration inventory…" />
+              <LoadingState label={detectUploadKind(file?.name ?? '') === 'fmc_backup' ? 'Processing FMC backup archive…' : 'Detecting vendor and preparing configuration inventory…'} />
             )
           ) : error ? (
             <>
               <ErrorBanner message={error} />
               <Button type="button" className="text-button" onClick={onRetry}>Retry</Button>
             </>
+          ) : backupCatalog && onSelectBackup ? (
+            <FmcBackupSelection key={backupCatalog.backup_id} catalog={backupCatalog} onSelect={onSelectBackup} />
           ) : null}
         </FileUpload>
 
@@ -121,6 +133,7 @@ export function SourceIntakeView({
             <span className="fw-supported-chip"><img src={checkpointLogo} alt="" className="fw-supported-chip-logo" /><strong>Check Point</strong> <code>initial · .json · .txt · .cfg</code></span>
             <span className="fw-supported-chip"><img src={ciscoAsaLogo} alt="" className="fw-supported-chip-logo" /><strong>Cisco ASA</strong> <code>.cfg · .txt · .conf</code></span>
             <span className="fw-supported-chip"><img src={juniperLogo} alt="" className="fw-supported-chip-logo" /><strong>Juniper SRX</strong> <code>.set · .txt · .conf</code></span>
+            {fmcEnabled && <span className="fw-supported-chip"><strong>Cisco FMC</strong> <code>.tar (experimental)</code></span>}
             {!browserRuntime && <span className="fw-supported-chip"><img src={panOsLogo} alt="" className="fw-supported-chip-logo" /><strong>PA TSF</strong> <code>.zip · .tgz · .tar.gz</code></span>}
           </div>
         </div>

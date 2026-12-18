@@ -15,7 +15,6 @@ from pathlib import Path
 from fwmigrate.application.contracts import AnalysisResult
 from fwmigrate.collection.contracts import CollectionError, CollectionStatus
 from fwmigrate.collection.cisco_ftd.fmc.backup_archive import BackupLimits, index_backup
-from .fmc_backup import analyze_backup_revision
 
 MAX_ARCHIVE_BYTES = BackupLimits().archive_bytes
 _CHUNK = 1024 * 1024
@@ -27,6 +26,7 @@ class BackupWorkspace:
         self._lock = threading.RLock()
         self._ttl = ttl_seconds
         self._timer = None
+        self._expiry_generation = 0
         self._directory = None
         self._owner = None
         self._token = None
@@ -35,6 +35,7 @@ class BackupWorkspace:
         self._entry = None
 
     def _clear(self):
+        self._expiry_generation += 1
         if self._timer is not None:
             self._timer.cancel()
             self._timer = None
@@ -47,15 +48,16 @@ class BackupWorkspace:
         with self._lock:
             self._clear()
 
-    def _expire(self, token):
+    def _expire(self, token, generation):
         with self._lock:
-            if self._token == token:
+            if self._token == token and self._expiry_generation == generation:
                 self._clear()
 
     def _refresh(self):
         if self._timer is not None:
             self._timer.cancel()
-        self._timer = threading.Timer(self._ttl, self._expire, args=(self._token,))
+        self._expiry_generation += 1
+        self._timer = threading.Timer(self._ttl, self._expire, args=(self._token, self._expiry_generation))
         self._timer.daemon = True
         self._timer.start()
 
@@ -113,6 +115,8 @@ class BackupWorkspace:
                 raise CollectionError("FMC backup archive is unavailable.")
             path = Path(self._directory.name) / "source.tar"
             try:
+                from .fmc_backup import analyze_backup_revision
+
                 analysis = analyze_backup_revision(path, self._catalog, archive_id, revision)
                 digest = hashlib.sha256(
                     f"fmc-backup-v1:{self._digest}:{archive_id}:{revision}".encode()

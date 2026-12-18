@@ -184,6 +184,9 @@ export function previewSource(file: File, vendor: SourceVendor) {
 }
 
 export async function fetchPreviewSection(vendor: SourceVendor, source: SourceEvidence, section: string, options?: { signal?: AbortSignal; evidenceId?: string | null }) {
+  if (source.format === 'fmc-backup-session-v1') {
+    return postJson<{ rows: Record<string, unknown>[] }>('/api/fmc-backup/section', { backup_id: source.backup_id, section }, options?.signal)
+  }
   return postSourceJson<{ rows: Record<string, unknown>[] }>('/api/preview/section', vendor, source, { section }, options)
 }
 
@@ -224,6 +227,11 @@ export function exportObjectAnalysis(vendor: SourceVendor, source: SourceEvidenc
 }
 
 export function downloadSourceWorkbook(vendor: SourceVendor, source: SourceEvidence, profile: 'fast' | 'full', signal?: AbortSignal) {
+  if (source.format === 'fmc-backup-session-v1') {
+    return postBlob('/api/fmc-backup/excel', { backup_id: source.backup_id, excel_profile: profile }, {
+      signal, contentTypes: ['application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', 'application/octet-stream'], requireNonEmpty: true,
+    })
+  }
   return postSourceBlob('/api/extract/excel', vendor, source, {
     excel_profile: profile,
   }, { signal, contentTypes: ['application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', 'application/octet-stream'], requireNonEmpty: true })

@@ -9,7 +9,7 @@ python -m fwmigrate.application.source.fmc_backup_cli "C:\path\FMC_Backup.tar"
 python -m fwmigrate.application.source.fmc_backup_cli "C:\path\FMC_Backup.tar" --device 1 --revision 260
 ```
 
-The diagnostic reports counts and recognized record types without exporting raw JSON, CLI, authentication fields or credentials. It uses bounded sequential decompression, rejects unsafe paths/links/duplicates, reads SQLite in immutable read-only mode, and deletes selected temporary artifacts on exit. It intentionally does not change the normal source upload limit or enable web/browser ingestion.
+The diagnostic reports counts and recognized record types without exporting raw JSON, CLI, authentication fields or credentials. It uses bounded sequential decompression, rejects unsafe paths/links/duplicates, reads SQLite in immutable read-only mode, and deletes selected temporary artifacts on exit. It does not change the normal source upload limit. The local UI uses a separate archive transport.
 
 ## Experimental partial Excel export
 
@@ -19,7 +19,7 @@ For a selected revision with a deployment database:
 python -m fwmigrate.application.source.fmc_backup_cli "C:\path\FMC_Backup.tar" --device 1 --revision 260 --excel "FMC-preview.xlsx"
 ```
 
-The workbook reuses the existing Cisco FTD model, reference resolution and Excel exporter. Only recognized object/group, service, zone, interface and ordered ACP shapes are mapped. Unknown selector values, default actions and native field semantics remain unverified; the workbook is explicitly partial. Do not use it for policy simulation, security audit decisions, migration or proof of active state. Binary UUIDs are not guessed. Missing rule references are not filled from the rule cache. No browser/UI support is enabled.
+The workbook reuses the existing Cisco FTD model, reference resolution and Excel exporter. Only recognized object/group, service, zone, interface and ordered ACP shapes are mapped. Unknown selector values, default actions and native field semantics remain unverified; the workbook is explicitly partial. Do not use it for policy simulation, security audit decisions, migration or proof of active state. Binary UUIDs are not guessed. Missing rule references are not filled from the rule cache. Local Read Config UI is experimental; hosted and browser-only modes are not enabled.
 
 ## Archived device metadata and manifest candidates
 
@@ -42,3 +42,5 @@ Use `--list-members` with a device and revision to inspect local member names. A
 ## Local Read Config transport
 
 The loopback-only experimental API accepts a raw TAR body up to 4 GiB, stages it in private temporary storage and returns numeric archive groups/revisions. Select one revision; the raw upload is removed after analysis. Only the selected partial analysis remains in a single process-local workspace for deferred policy preview and Excel export. Workspace access is scoped to the existing signed session plus an opaque token; explicit reset/deletion and 15-minute idle expiry remove retained state. Hosted and browser-only modes are not supported. Waitress may spool the incoming body independently before Flask processes it; allow sufficient temporary disk space. Normal source limits remain unchanged. No migration/audit/PM endpoints consume this backup workspace.
+
+In Local / Desktop Read Config, drop the .tar into the existing upload box or browse using the browser file picker. The archive-group/revision selector requires explicit selection; revisions without deployment packages are disabled. The existing Cisco FTD preview and Excel action are reused, with a persistent partial-source warning. Unknown ACP selectors are displayed as Unknown rather than Any. Backup preview state and its opaque token are not persisted to the browser workspace. Chat, migration and unsupported live analysis are not enabled for the backup. Upload again to select another revision or recover an expired session.
