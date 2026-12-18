@@ -90,7 +90,12 @@ test('Overview stays idle and loads rows only when selected', async () => {
 
 test('new deferred sections load only on selection and reuse canonical rows', async () => {
   const { canFetchDeferredSection, isDeferredVendor } = await import('../../../src/features/report/types.ts')
-  for (const [vendor, keys] of [['fortigate', ['address_groups', 'services']], ['palo_alto', ['unresolved_references']]]) {
+  for (const [vendor, keys] of [
+    ['fortigate', ['address_groups', 'services']],
+    ['palo_alto', ['unresolved_references']],
+    ['cisco_ftd', ['unresolved_references', 'generated_objects', 'inspection_policies', 'security_intelligence',
+      'url_objects', 'archived_vpn_evidence', 'archived_ha_evidence', 'archived_interface_evidence', 'system_settings']],
+  ]) {
     const harness = createHookHarness()
     const requests = []
     const hook = loadCjs('../src/features/report/hooks/useReportSections.ts', {

@@ -7,7 +7,7 @@ from flask import jsonify, request
 from werkzeug.exceptions import HTTPException
 
 from fwmigrate.application.source.export import SourceExportService
-from fwmigrate.application.source.preview import SourcePreviewService
+from fwmigrate.application.source.preview import SourcePreviewService, is_supported_preview_section
 from fwmigrate.collection.contracts import CollectionError
 from fwmigrate.infrastructure.artifact_storage import (
     ArtifactSizeLimitError, ArtifactStorageBusyError, artifact_file_for_app,
@@ -84,10 +84,11 @@ def register_fmc_backup_routes(app):
     @local_only
     def section():
         data = payload()
-        if data.get("section") != "policies":
+        section_name = data.get("section")
+        if not is_supported_preview_section("cisco_ftd", section_name):
             raise CollectionError("Unsupported FMC backup preview section.")
         entry = workspace.analysis(_source_session_id(), data["backup_id"], data.get("backup_revision_token"))
-        return jsonify(SourcePreviewService(build_app_dependencies()).build_section(entry, "policies"))
+        return jsonify(SourcePreviewService(build_app_dependencies()).build_section(entry, section_name))
 
     @app.post("/api/fmc-backup/excel")
     @local_only

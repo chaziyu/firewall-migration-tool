@@ -1,0 +1,1 @@
+{"built": ["pydantic", "click", "pyyaml", "orjson", "lxml", "cryptography", "jinja2", "markupsafe", "pillow", "charset-normalizer", "typing-extensions"]}

@@ -52,7 +52,7 @@ def test_fmc_backup_select_preview_export_and_session_isolation(tmp_path):
         connection.execute("INSERT INTO objects VALUES (?, ?, ?, ?)", (
             rule_id, "test-rule", "FirewallRule",
             json.dumps({"uuid": rule_id, "name": "test-rule", "action": "ALLOW",
-                        "disabled": "false", "sourceNetworks": {"objects": [uid], "literals": []}}),
+                        "disabled": "false", "sourceNetworks": {"objects": [uid, "44444444-4444-4444-8444-444444444444"], "literals": []}}),
         ))
         connection.execute("INSERT INTO policies VALUES (?, ?, ?, ?)", (
             policy_id, "test-policy", "FirewallPolicy",
@@ -111,6 +111,18 @@ def test_fmc_backup_select_preview_export_and_session_isolation(tmp_path):
         section = client.post("/api/fmc-backup/section", json={"backup_id": token, "backup_revision_token": revision_token, "section": "policies"})
         assert section.status_code == 200
         assert section.get_json()["rows"][0]["destination_addresses"] == ["Unknown"]
+        assert preview["deferred_sections"]["unresolved_references"] == 1
+        section_request = {"backup_id": token, "backup_revision_token": revision_token, "section": "unresolved_references"}
+        findings = client.post("/api/fmc-backup/section", json=section_request)
+        assert findings.status_code == 200
+        assert findings.get_json()["rows"][0]["reference"] == "44444444-4444-4444-8444-444444444444"
+        assert findings.get_json()["rows"][0]["resolution_label"] == "Missing from source"
+        assert other.post("/api/fmc-backup/section", json=section_request).status_code == 400
+        assert client.post("/api/fmc-backup/section", json={**section_request, "section": "unknown"}).status_code == 400
+        for name in ("generated_objects", "inspection_policies", "security_intelligence", "url_objects",
+                     "archived_vpn_evidence", "archived_ha_evidence", "archived_interface_evidence", "system_settings"):
+            response = client.post("/api/fmc-backup/section", json={**section_request, "section": name})
+            assert response.status_code == 200 and isinstance(response.get_json()["rows"], list)
         assert other.post("/api/fmc-backup/section", json={"backup_id": token, "backup_revision_token": revision_token, "section": "policies"}).status_code == 400
         workbook = client.post("/api/fmc-backup/excel", json={"backup_id": token, "backup_revision_token": revision_token, "excel_profile": "fast"})
         assert workbook.status_code == 200

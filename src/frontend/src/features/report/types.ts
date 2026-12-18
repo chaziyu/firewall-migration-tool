@@ -56,7 +56,9 @@ const DEFERRED_SECTIONS_BY_VENDOR: Record<string, ReadonlySet<string>> = {
   palo_alto: new Set(['addresses', 'source_inventory', 'policies', 'unresolved_references', 'certificates',
     'security_profile_groups', 'vulnerability_profiles', 'antivirus_profiles', 'anti_spyware_profiles', 'url_filtering_profiles', 'wildfire_profiles', 'file_blocking_profiles', 'data_filtering_profiles', 'dos_protection_profiles', 'decryption_profiles', 'default_security_rules', 'decryption_rules', 'dos_rules']),
   cisco_asa: new Set(['addresses', 'source_inventory', 'policies']),
-  cisco_ftd: new Set(['policies']),
+  cisco_ftd: new Set(['policies', 'unresolved_references', 'generated_objects', 'inspection_policies',
+    'security_intelligence', 'url_objects', 'archived_vpn_evidence', 'archived_ha_evidence',
+    'archived_interface_evidence', 'system_settings']),
   checkpoint: new Set(['policies', 'addresses', 'address_groups', 'services', 'service_groups', 'nat', 'checkpoint_vpn_inspector']),
   juniper_srx: new Set([
     'services',
