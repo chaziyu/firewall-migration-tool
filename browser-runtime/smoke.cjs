@@ -64,7 +64,7 @@ const assert = require('node:assert/strict');
     assert.deepEqual(forbidden, []);
     await page.locator('#root').waitFor({state: 'visible'});
     // Ask AI is a local explanatory dialog, not a provisioning or inference UI.
-    await page.getByRole('button',{name:'Ask AI',exact:true}).click();
+    await page.getByRole('button',{name:'Ask AI about the current workspace',exact:true}).click();
     const notice = page.getByRole('dialog',{name:'CTC Internal AI'});
     await notice.waitFor({state:'visible'});
     assert.ok(await notice.getByText('CTC AI is unavailable on GitHub Pages.',{exact:true}).isVisible());
