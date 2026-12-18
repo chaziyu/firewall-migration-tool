@@ -84,6 +84,8 @@ export function fieldLabel(key: string) {
     ipv4_value: 'IPv4 definition', ipv6_value: 'IPv6 definition', address_family: 'Address family',
     ipv4_mask_length: 'IPv4 mask length', ipv4_range_end: 'IPv4 range end', ipv6_mask_length: 'IPv6 mask length',
     rule_order: 'Rule position', source_order: 'Source inventory order', rule_uuid: 'Rule UUID',
+    effective_action: 'Action', effective_status: 'Status', nat_mode: 'NAT mode', nat_applicability: 'NAT applicability',
+    vip_reference_status: 'Policy references', vip_policy_ids: 'Referencing policy IDs',
     kind: 'Interface type', vlanid: 'VLAN ID', allowaccess: 'Management access',
     parent: 'Parent interface', hierarchy_parent: 'Hierarchy parent', relationship_type: 'Relationship type',
     aggregate: 'Aggregate', members: 'Members', topology_path: 'Topology path', fortilink_role: 'FortiLink role',
@@ -392,9 +394,10 @@ export function defaultColumns(rows: ReportRow[], subsection = '', vendor = '', 
 
 export function restoreColumnSelection(saved: string[] | undefined, available: string[], preferred: string[]): string[] {
   if (!saved) return preferred
-  const renamed: Record<string, string> = preferred.includes('snat_address_display')
-    ? { translation_type: 'snat_type_display', pool_names: 'snat_pool_display', translated_addresses: 'snat_address_display' }
-    : {}
+  const renamed: Record<string, string> = {
+    ...(preferred.includes('snat_address_display') ? { translation_type: 'snat_type_display', pool_names: 'snat_pool_display', translated_addresses: 'snat_address_display' } : {}),
+    ...(preferred.includes('effective_action') ? { action: 'effective_action', status: 'effective_status' } : {}),
+  }
   const selected = saved.map(key => renamed[key] ?? key).filter((key) => available.includes(key))
   if (!selected.length) return preferred
   return [...new Set([available[0], ...selected].filter((key): key is string => Boolean(key)))]

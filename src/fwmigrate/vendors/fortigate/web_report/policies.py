@@ -259,7 +259,7 @@ def build_policy_sections(
         "central_snat": [
             {**item.model_dump(mode="json", exclude={"raw_extra"}),
              "object_id": fortigate_owner_id("central_snat", item, i),
-             "rule_order": i + 1,
+             "source_order": i + 1,
              "nat_applicability": derived.central_nat[i].applicability,
              "translation_type": derived.central_nat[i].translation_type,
              "review": _review(derived.central_nat[i].issues)}

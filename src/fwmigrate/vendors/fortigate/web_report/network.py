@@ -16,6 +16,8 @@ from ..relationships.references import (
     resolve_switch_8021x_refs,
 )
 from ..relationships.sdwan import resolve_sdwan_member_zone
+from ..relationships.vip_consumers import vip_policy_references
+from ..transform.nat import nat_modes
 from ..validation.index import ValidationIssueIndex
 from .sections import _managed_switch_port_rows
 from .shared import _messages, _review, _source_details, _source_rows
@@ -172,8 +174,15 @@ def build_network_sections(
             "nat64", "nat66", "ndp_reply", "ipv4_mappedip", "ipv4_mappedport", "comment", "realservers",
         ),
     )
+    vip_references = vip_policy_references(config, derived.references)
+    modes = nat_modes(config)
     for i, (item, row) in enumerate(zip(vip_items, vip_rows)):
         row["object_id"] = fortigate_owner_id("vips", item, i)
+        scope = item.vdom or "root"
+        ids = vip_references.get((scope, item.address_family, item.name), ())
+        row["vip_policy_ids"] = list(ids)
+        row["vip_reference_status"] = ("Central NAT: policy reference not required" if modes.get(scope) == "Central NAT" and item.address_family == "ipv4" else
+                                       "Referenced" if ids else "No resolved policy reference")
 
     pool_items = (*config.ip_pools, *config.ip_pools6)
     group_items = (*config.vip_groups, *config.vip_groups6)

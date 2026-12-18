@@ -185,6 +185,7 @@ export function summarizePlanItems(items: PlanItemLike[], configByItemKey?: Map<
         ...normalizeItemSettings((item.item_key || item.key) ? configByItemKey?.get((item.item_key || item.key)!) : undefined),
         ...normalizeItemSettings(item.configuration),
         ...normalizeItemSettings(item.settings),
+        ...(item.source_policy_id != null ? { source_policy_id: item.source_policy_id } : {}),
         ...(item.dependencies?.length ? { dependencies: item.dependencies } : {}),
       }
       if (targetScope && mergedAttributes.target_scope === undefined && mergedAttributes.target_vsys === undefined && mergedAttributes.target_vdom === undefined) {

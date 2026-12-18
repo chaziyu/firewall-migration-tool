@@ -198,7 +198,7 @@ function buildNatRow(item: UnifiedResultItem): Record<string, string> {
   const transDst = pickValue(attrs, ['destination_translated_address', 'translated_destination'])
   const transPort = pickValue(attrs, ['destination_translated_port', 'translated_port'])
   const translated = [
-    transSrc && `Src: ${transSrc}`,
+    transSrc && (!noSourceNat || (!transDst && !transPort)) && `Src: ${transSrc}`,
     transDst && `Dst: ${transDst}${transPort ? `:${transPort}` : ''}`,
     !transDst && transPort && `Port: ${transPort}`,
   ]
@@ -211,7 +211,7 @@ function buildNatRow(item: UnifiedResultItem): Record<string, string> {
 
   return {
     rule: item.targetName,
-    type: noSourceNat ? 'No SNAT' : transDst || transPort ? (transSrc ? 'SNAT + DNAT' : 'DNAT') : interfaceNat ? 'Interface SNAT' : pickValue(attrs, ['source_translation_type', 'nat_type', 'type']) || 'NAT',
+    type: transDst || transPort ? (transSrc && !noSourceNat ? 'SNAT + DNAT' : 'DNAT') : noSourceNat ? 'No SNAT' : interfaceNat ? 'Interface SNAT' : pickValue(attrs, ['source_translation_type', 'nat_type', 'type']) || 'NAT',
     source_id: pickValue(attrs, ['source_policy_id', 'source_rule_id']) || '—',
     original,
     translated,

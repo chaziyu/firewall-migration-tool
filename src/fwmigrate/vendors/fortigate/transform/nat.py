@@ -77,7 +77,8 @@ def nat_modes(config):
     """Resolve explicit VDOM settings only; never infer mode from rule presence."""
     grouped = {}
     for row in config.system_settings:
-        grouped.setdefault(row.vdom or "root", []).append(row)
+        if row.vdom is not None:
+            grouped.setdefault(row.vdom, []).append(row)
     modes = {}
     for scope, rows in grouped.items():
         if len(rows) != 1:

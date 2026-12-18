@@ -588,7 +588,7 @@ test('buildConvertedSectionTables formats firewall sections and omits empty cate
   const polSec = sections[3]
   assert.deepEqual(
     polSec.columns.map((c) => c.label),
-    ['Rule Name', 'From Zone', 'Source', 'To Zone', 'Destination', 'Service', 'Action', 'Log'],
+    ['Rule Name', 'From Zone', 'Source', 'To Zone', 'Destination', 'Service', 'Action', 'State', 'Schedule', 'Source ID', 'Log'],
   )
   assert.equal(polSec.rows[0].cells.rule, 'Allow_Web')
   assert.equal(polSec.rows[0].cells.from_zone, 'trust')

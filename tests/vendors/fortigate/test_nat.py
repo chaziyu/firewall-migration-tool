@@ -453,3 +453,18 @@ def test_snat_inactive_mode_and_invalid_addresses():
     assert "Unassigned" in first.source_address_display
     assert any("ippool is disabled" in issue for issue in first.issues)
     assert config.model_dump() == before
+
+def test_vip_consumer_report_is_scoped_and_group_aware():
+    from fwmigrate.vendors.fortigate.model.vip import FGVIP, FGVIPGroup
+    from fwmigrate.vendors.fortigate.relationships.references import build_reference_index
+    from fwmigrate.vendors.fortigate.relationships.vip_consumers import vip_policy_references
+
+    config = FGConfig(
+        vips=[FGVIP(name="pub", vdom="root"), FGVIP(name="pub", vdom="other")],
+        vip_groups=[FGVIPGroup(name="group", members=["pub", "group"], vdom="root")],
+        policies=[FGPolicy(policy_id=9, dstaddr=["group"], vdom="root"),
+                  FGPolicy(policy_id=2, dstaddr=["pub"], vdom="other")],
+    )
+    assert vip_policy_references(config, build_reference_index(config)) == {
+        ("root", "ipv4", "pub"): (9,), ("other", "ipv4", "pub"): (2,),
+    }

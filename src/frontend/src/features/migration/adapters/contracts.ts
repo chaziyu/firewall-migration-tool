@@ -199,6 +199,7 @@ export type PlanItemLike = {
   status?: string
   operation?: string | null
   source_name?: string | null
+  source_policy_id?: number | string | null
   target_name?: string | null
   source_vdom?: string | null
   source_scope?: string | null
