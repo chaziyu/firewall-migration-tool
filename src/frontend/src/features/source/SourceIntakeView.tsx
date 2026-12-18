@@ -1,4 +1,4 @@
-import { lazy, Suspense } from 'react'
+import { lazy, Suspense, useState } from 'react'
 import { AlertBox } from '../../components/common/AlertBox'
 import { Button } from '../../components/common/Button'
 import { ErrorBanner } from '../../components/common/ErrorBanner'
@@ -7,6 +7,7 @@ import { LoadingState } from '../../components/common/LoadingState'
 import type { WorkspaceMode } from '../../components/layout/Sidebar'
 import { UNIFIED_PAIR_CATALOG } from '../migration/adapters/contracts'
 import { detectUploadKind } from './autoDetect'
+import { CHECKPOINT_BACKUP_MAX_BYTES } from './checkpointBackupApi'
 import { FileUpload } from './FileUpload'
 import { FmcBackupSelection } from './FmcBackupSelection'
 import { FMC_BACKUP_MAX_BYTES, type FmcBackupCatalog } from './fmcBackupApi'
@@ -40,7 +41,7 @@ export type SourceIntakeViewProps = {
   activeCollectVendor: SourceVendorOption | undefined
   onSelectCollectVendor: (vendorId: SourceVendor) => void
   onCollected: (result: CollectionResult) => void
-  onSelectFile: (file: File | null, openMigration?: boolean) => void
+  onSelectFile: (file: File | null, openMigration?: boolean, checkpointBackup?: boolean) => void
   onRetry: () => void
   onSwitchView: (view: WorkspaceMode) => void
 }
@@ -68,6 +69,7 @@ export function SourceIntakeView({
   onRetry,
   onSwitchView,
 }: SourceIntakeViewProps) {
+  const [checkpointBackup, setCheckpointBackup] = useState(false)
   const browserRuntime = import.meta.env.VITE_BROWSER_RUNTIME === '1'
   const fmcEnabled = liveDeviceAccess && !browserRuntime
   const fileSelectionDisabled = browserRuntime ? backendStartupState === 'failed' : backendStartupState !== 'ready'
@@ -93,27 +95,31 @@ export function SourceIntakeView({
           </AlertBox>
         )}
 
+        {fmcEnabled && <label className="fw-landing-desc"><input type="checkbox" checked={checkpointBackup} disabled={Boolean(file) || loading} onChange={(event) => setCheckpointBackup(event.currentTarget.checked)} /> Read Check Point native backup (.tgz / .tar.gz, experimental)</label>}
         <FileUpload
-          disabled={fileSelectionDisabled || (loading && detectUploadKind(file?.name ?? '') === 'fmc_backup')}
+          accept={fmcEnabled && checkpointBackup ? '.tgz,.tar.gz' : undefined}
+          disabled={fileSelectionDisabled || (loading && (checkpointBackup || detectUploadKind(file?.name ?? '') === 'fmc_backup'))}
           browserPicker={fmcEnabled}
           maxBytes={maxConfigUploadBytes}
           maxBytesForFile={(selected) =>
-            detectUploadKind(selected.name) === 'fmc_backup' && fmcEnabled
+            fmcEnabled && checkpointBackup
+              ? Math.min(CHECKPOINT_BACKUP_MAX_BYTES, maxConfigUploadBytes)
+              : detectUploadKind(selected.name) === 'fmc_backup' && fmcEnabled
               ? FMC_BACKUP_MAX_BYTES
               : detectUploadKind(selected.name) === 'tsf'
                 ? tsfMaxZipMb * 1024 * 1024
                 : maxConfigUploadBytes
           }
           file={file}
-          onChange={(nextFile) => onSelectFile(nextFile, false)}
-          title={browserRuntime ? "Drop a configuration file here" : fmcEnabled ? "Drop a config file or backup archive here" : "Drop a config file or TSF archive here"}
-          helpText={`Auto-detects vendor · Configs up to ${maxUploadMb} MB${browserRuntime ? "" : ` · TSF up to ${tsfMaxZipMb} MB`}${fmcEnabled ? " · FMC TAR up to 4 GiB (temporary local storage)" : ""}`}
+          onChange={(nextFile) => onSelectFile(nextFile, false, fmcEnabled && checkpointBackup)}
+          title={fmcEnabled && checkpointBackup ? 'Drop a Check Point native backup here' : browserRuntime ? "Drop a configuration file here" : fmcEnabled ? "Drop a config file or backup archive here" : "Drop a config file or TSF archive here"}
+          helpText={fmcEnabled && checkpointBackup ? `Gaia configuration and partial management evidence · Up to ${Math.min(512, maxUploadMb)} MiB` : `Auto-detects vendor · Configs up to ${maxUploadMb} MB${browserRuntime ? "" : ` · TSF up to ${tsfMaxZipMb} MB`}${fmcEnabled ? " · FMC TAR up to 4 GiB (temporary local storage)" : ""}`}
         >
           {loading ? (
             tsfProgress ? (
               <LinearProgress value={tsfProgress.progress} label="Archive processing" detail={tsfProgress.message} />
             ) : (
-              <LoadingState label={detectUploadKind(file?.name ?? '') === 'fmc_backup' ? 'Processing FMC backup archive…' : 'Detecting vendor and preparing configuration inventory…'} />
+              <LoadingState label={checkpointBackup ? 'Reading Check Point backup…' : detectUploadKind(file?.name ?? '') === 'fmc_backup' ? 'Processing FMC backup archive…' : 'Detecting vendor and preparing configuration inventory…'} />
             )
           ) : error ? (
             <>

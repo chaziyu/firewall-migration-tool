@@ -3,9 +3,10 @@ import type { WorkspaceMode } from '../../../components/layout/Sidebar'
 import { deleteTsfSession, fetchTsfProgress, uploadTsfArchive } from '../../tsf/tsfApi'
 import type { TsfSessionInfo } from '../../tsf/types'
 import { detectUploadKindFromContent, detectUploadKind } from '../autoDetect'
+import { isCheckpointBackupArchive } from '../checkpointBackupApi'
 import { deleteFmcBackup, selectFmcBackupRevision, uploadFmcBackup, type FmcBackupCatalog } from '../fmcBackupApi'
 import type { CollectionResult } from '../LiveCollection'
-import { loadSourceVendors, previewSource, rememberSourceDigest } from '../sourceApi'
+import { loadSourceVendors, previewCheckpointBackup, previewSource, rememberSourceDigest } from '../sourceApi'
 import type { SourcePreviewData, SourceVendor, SourceVendorOption } from '../types'
 
 export function useSourceIntake(params: {
@@ -28,6 +29,7 @@ export function useSourceIntake(params: {
   const [collectVendorsError, setCollectVendorsError] = useState<string | null>(null)
   const [collectVendorId, setCollectVendorId] = useState<SourceVendor>('')
 
+  const checkpointBackupRef = useRef(false)
   const analysisRequest = useRef(0)
   const tsfSessionIdRef = useRef<string | null>(null)
 
@@ -65,6 +67,29 @@ export function useSourceIntake(params: {
   async function analyse(sourceFile = file) {
     if (!sourceFile) return
     const request = ++analysisRequest.current
+    if (checkpointBackupRef.current) {
+      if (!liveDeviceAccess || import.meta.env.VITE_BROWSER_RUNTIME === '1' || view !== 'report') {
+        setError('Check Point backup reading is available only in Local / Desktop Read Config.')
+        return
+      }
+      if (!isCheckpointBackupArchive(sourceFile.name)) {
+        setError('Select a Check Point .tgz or .tar.gz backup.')
+        return
+      }
+      setLoading(true)
+      setError(null)
+      try {
+        const result = await previewCheckpointBackup(sourceFile)
+        if (request !== analysisRequest.current) return
+        setVendor('checkpoint')
+        setPreview({ ...result, vendor: 'checkpoint', acquisition: 'Check Point backup (partial)' })
+      } catch (cause) {
+        if (request === analysisRequest.current) setError(cause instanceof Error ? cause.message : 'Check Point backup upload failed')
+      } finally {
+        if (request === analysisRequest.current) setLoading(false)
+      }
+      return
+    }
     const detected = detectUploadKind(sourceFile.name) === 'fmc_backup'
       ? 'fmc_backup' : detectUploadKindFromContent(sourceFile.name, await sourceFile.slice(0, 16384).text())
     if (request !== analysisRequest.current) return
@@ -207,7 +232,8 @@ export function useSourceIntake(params: {
     setPreview(null)
   }
 
-  function updateFile(nextFile: File | null, openMigration = view === 'migration') {
+  function updateFile(nextFile: File | null, openMigration = view === 'migration', checkpointBackup = false) {
+    checkpointBackupRef.current = checkpointBackup
     setFile(nextFile)
     clearAnalysis()
     if (nextFile && openMigration) {

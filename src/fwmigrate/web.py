@@ -53,6 +53,7 @@ from fwmigrate.web_api.palo_alto_to_checkpoint import register_palo_alto_to_chec
 from fwmigrate.web_api.palo_alto_to_cisco_ftd import register_palo_alto_to_cisco_ftd_routes
 from fwmigrate.web_api.source import register_source_routes
 from fwmigrate.web_api.fmc_backup import register_fmc_backup_routes
+from fwmigrate.web_api.checkpoint_backup import register_checkpoint_backup_routes
 from fwmigrate.web_api.diagnostics import register_diagnostic_routes
 from fwmigrate.web_api.portable_cli import register_portable_cli_routes
 from fwmigrate.web_api.sanitizer import register_sanitizer_routes
@@ -378,6 +379,7 @@ def create_app(test_config=None):
     register_frontend_routes(app)
     register_source_routes(app, collector_registry=app.config.get('SOURCE_COLLECTOR_REGISTRY'))
     register_fmc_backup_routes(app)
+    register_checkpoint_backup_routes(app)
     register_diagnostic_routes(app)
     register_sanitizer_routes(app)
     register_portable_cli_routes(app)

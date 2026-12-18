@@ -22,6 +22,7 @@ export {
   resetSourceSessionState,
 } from '../../api/client'
 import type { SourceEvidence } from '../../storage/workspaceTypes'
+import { uploadCheckpointBackup } from './checkpointBackupApi'
 import type {
   ConfigDiffResponse,
   ExposureProbeResponse,
@@ -170,6 +171,14 @@ function isVendorResponse(value: unknown): value is { sources: SourceVendorOptio
       && 'display_name' in vendor && typeof vendor.display_name === 'string'
       && 'file_extensions' in vendor && Array.isArray(vendor.file_extensions)
       && vendor.file_extensions.every((extension: unknown) => typeof extension === 'string'))
+}
+
+export async function previewCheckpointBackup(file: File): Promise<SourcePreviewData> {
+  const expectedEpoch = getSessionEpoch()
+  const result = await uploadCheckpointBackup(file)
+  assertCurrentSession(expectedEpoch)
+  rememberReturnedDigest(result.source_evidence, result)
+  return result
 }
 
 export function previewSource(file: File, vendor: SourceVendor) {

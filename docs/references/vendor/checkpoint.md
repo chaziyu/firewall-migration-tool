@@ -2225,3 +2225,32 @@ Before coding a Management API parser against these command families:
 ---
 
 ## End of selected reference
+
+
+## Experimental native Gaia backup intake (R82)
+
+Local/Desktop Read Config supports explicit selection of a native TGZ or TAR.GZ.
+The upload is binary-streamed and never restored or extracted to disk. The initial
+compressed limit is the smaller of the local source upload limit and 512 MiB;
+expanded TAR, nested SQL, member, row, line and retained evidence limits apply.
+Public/LAN and browser runtime intake are not enabled. PAN-OS TSF routing is unchanged.
+
+The supported profile requires the regular config/db/initial member. Gaia config
+is sanitized and read with the existing confd adapter; it belongs to the backed-up
+appliance, not every managed gateway. An optional
+var/log/mgmt_backup_dump_gaia.gz member is scanned as PostgreSQL text COPY, not
+executed. Candidate table counts, package/layer/rule records, placement/enablement
+references, NAT relationship references and referenced object identity/address-index
+evidence appear in Source Inventory, not authoritative policy/object sections.
+
+The investigation found revisioned tables, internal objid joins, JSON rule
+reference lists, and parenthesized FWSET fields. The exclusive revision window
+remains a hypothesis; inclusive counts are retained for comparison. Global/shared
+visibility, UUID list roles, FWSET object attributes, complete ordering/hierarchy,
+NAT special objects, installation state and management coverage remain unverified.
+No raw FWSET, credentials, audit records or arbitrary JSON are retained.
+Backup snapshots are always PARTIAL and management commands are explicitly
+NOT_ATTEMPTED; migration must remain blocked. Do not interpret absent typed
+management rows as unconfigured. Legacy C/FWS snapshots and SQLite fallback
+are not yet decoded. Validate against a sanitized SmartConsole/API export and
+the actual archive before promoting this profile or claiming production parity.
