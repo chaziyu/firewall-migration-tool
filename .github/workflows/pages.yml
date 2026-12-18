@@ -54,8 +54,8 @@ jobs:
             if curl -fsS http://127.0.0.1:8765/firewall-migration-tool/ > /dev/null; then break; fi
             sleep 1
           done
-          BROWSER_ENGINE=chromium SMOKE_ADDRESS_COUNT=1000 node browser-runtime/smoke.cjs
-          BROWSER_ENGINE=webkit SMOKE_ADDRESS_COUNT=1000 node browser-runtime/smoke.cjs
+          BROWSER_ENGINE=chromium SMOKE_ADDRESS_COUNT=12000 node browser-runtime/smoke.cjs
+          BROWSER_ENGINE=webkit SMOKE_ADDRESS_COUNT=12000 node browser-runtime/smoke.cjs
       - uses: actions/upload-pages-artifact@v3
         with:
           path: dist-web

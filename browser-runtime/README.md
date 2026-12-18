@@ -83,3 +83,8 @@ artifact and checks the first and last synthetic addresses. Browser pages are
 limited to 2,048 rows and normally 4 MiB per response; an individual large row
 can still hit the existing 48 MiB hard response guard. The FortiGate-to-PAN-OS
 frontend download closures retain only the opaque worker reference.
+
+The generation and export smoke gate exercises 12,000 synthetic FortiGate address
+objects in Chromium and Linux WebKit. This is a scale proxy, not the same as a
+mixed production configuration or a physical iPhone. Oversized API responses
+include a fixed stage name and numeric size, without customer evidence.

@@ -104,7 +104,8 @@ const assert = require('node:assert/strict');
     assert.ok(generatedMetrics.some(row => row.stage === 'migration' && row.status === 200 && row.responseBytes > 0));
     assert.ok(generatedMetrics.every(row => row.status !== 413));
     console.log(JSON.stringify({engine: process.env.BROWSER_ENGINE || 'chromium', generation: generatedMetrics}));
-    await page.getByRole('button', {name: 'Export', exact: true}).click();
+    // ToolbarDisclosure uses native details/summary, not a button.
+    await page.locator('details > summary').filter({hasText: /^Export$/}).click();
     const downloaded = page.waitForEvent('download', {timeout: 120000});
     await page.getByRole('button', {name: 'Configuration (.set)', exact: true}).click();
     const download = await downloaded;
@@ -112,6 +113,7 @@ const assert = require('node:assert/strict');
     const chunks = [];
     for await (const chunk of await download.createReadStream()) chunks.push(chunk);
     const commands = Buffer.concat(chunks).toString('utf8');
+    console.log(JSON.stringify({engine: process.env.BROWSER_ENGINE || 'chromium', addressCount, downloadBytes: Buffer.byteLength(commands)}));
     assert.ok(commands.includes('wasm-host-0'));
     assert.ok(commands.includes('wasm-host-' + (addressCount - 1)));
     assert.equal(await download.failure(), null);

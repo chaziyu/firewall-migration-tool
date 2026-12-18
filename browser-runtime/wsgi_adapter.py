@@ -80,7 +80,15 @@ def dispatch(metadata, body):
     try:
         payload = response.get_data()
         if len(payload) > MAX_RESPONSE_BYTES:
-            return reply(413, {"success": False, "error": "Local response exceeds 48 MiB. Use the desktop application for this configuration."})
+            # Report only a fixed operation class and byte count, never config data.
+            operation = ("migration approval" if route.endswith("/approve") else
+                         "migration generation" if route == "/api/migrate" or route.endswith("/build") else
+                         "migration result page" if route == "/api/migration/browser-artifact-page" else
+                         "migration preparation" if route.endswith("/prepare") else "local operation")
+            return reply(413, {"success": False, "error":
+                               f"Local response exceeds 48 MiB during {operation} "
+                               f"({len(payload) / MIB:.1f} MiB). Use the desktop application for this configuration.",
+                               "error_code": "browser_response_limit", "response_bytes": len(payload)})
         outgoing = [(key, value) for key, value in response.headers
                     if key.lower() not in {"set-cookie", "content-length", "content-encoding",
                                            "transfer-encoding", "connection"}]
