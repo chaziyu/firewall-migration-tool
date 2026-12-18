@@ -84,6 +84,7 @@ def register_source_routes(app, collector_registry=None) -> None:
     def capabilities():
         return jsonify({
             "live_device_access": live_device_access_allowed(app),
+            "fmc_backup_enabled": live_device_access_allowed(app),
             "tsf_enabled": True,
             "tsf_max_zip_mb": int(app.config.get("TSF_MAX_ZIP_MB", 500)),
             "max_upload_mb": int(app.config.get("MAX_UPLOAD_MB", 500 if app.config.get("WEB_MODE") == "local" else 50)),

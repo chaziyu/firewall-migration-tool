@@ -38,3 +38,7 @@ Use `--list-members` with a device and revision to inspect local member names. A
 - Identify authoritative CLI using the manifest rather than concatenating candidate files; reuse compatible FTD/LINA parsing and retain compiled ACLs separately from ACP.
 - Integrate session-scoped binary intake, coverage, device selection and existing reporting only after mapping is validated. Do not enable unsupported analysis/audit as complete.
 - Test malicious/sparse archives, cross-version behavior, actual backup resource use and same-snapshot REST/CLI parity. Do not commit customer backups or diagnostics containing secrets.
+
+## Local Read Config transport
+
+The loopback-only experimental API accepts a raw TAR body up to 4 GiB, stages it in private temporary storage and returns numeric archive groups/revisions. Select one revision; the raw upload is removed after analysis. Only the selected partial analysis remains in a single process-local workspace for deferred policy preview and Excel export. Workspace access is scoped to the existing signed session plus an opaque token; explicit reset/deletion and 15-minute idle expiry remove retained state. Hosted and browser-only modes are not supported. Waitress may spool the incoming body independently before Flask processes it; allow sufficient temporary disk space. Normal source limits remain unchanged. No migration/audit/PM endpoints consume this backup workspace.
