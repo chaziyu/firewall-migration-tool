@@ -29,7 +29,7 @@ The archive index recognizes a narrow manifest form: an explicit running-config 
 
 ## Manually selected LINA evidence
 
-Use `--list-members` with a device and revision to inspect local member names. After independently identifying a CLI artifact, add `--lina-member "<exact indexed member path>"` to the Excel command. Only recognized interface and static-route statements are passed to the existing FTD CLI parser, with original line offsets and explicit manual/unverified provenance. No raw CLI or secret-bearing unmodeled statements are exported. Do not interpret the selected file as a complete running configuration. NAT, VPN, dynamic routing, management and compiled ACLs remain unmapped.
+Use `--list-members` with a device and revision to inspect local member names. After independently identifying a CLI artifact, add `--lina-member "<exact indexed member path>"` to the Excel command. Recognized interface and static-route statements are passed to the existing FTD CLI parser, with original line offsets and explicit manual/unverified provenance. Common LINA manual, object and after-auto NAT statements reuse the ASA NAT command evaluator. Unsupported PAT pools, service translations and complex modifiers are counted, not projected as complete rules. NAT operands retain a separate LINA namespace; effective order and FMC object correspondence are unverified. No raw CLI or secret-bearing unmodeled statements are exported. Do not interpret the selected file as a complete running configuration. VPN, dynamic routing, management and compiled ACLs remain unmapped.
 
 ## Remaining acceptance gates
 

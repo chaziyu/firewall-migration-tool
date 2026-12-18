@@ -12,6 +12,7 @@ from pathlib import Path
 from fwmigrate.collection.contracts import CollectionError
 from fwmigrate.sanitization.secret_redaction import sanitize_raw_text
 from ...cli.parser import CiscoFTDParser
+from .lina_nat import add_lina_nat
 
 _INTERFACE = re.compile(r"interface [A-Za-z0-9][A-Za-z0-9/_.:-]{0,127}", re.I)
 _CHILD = re.compile(
@@ -104,9 +105,10 @@ def add_selected_lina(config, path: Path, member: str, *, byte_limit: int,
     filtered, omitted, offsets = select_network_lines(text)
     # Never pass omitted source text to the parser. Remap retained line starts.
     parsed = CiscoFTDParser(filtered).parse_raw()
-    if not parsed.interfaces and not parsed.static_routes:
-        raise CollectionError("Selected member contains no supported LINA network statements.")
     safe_member = sanitize_raw_text(member)
+    nat_count = add_lina_nat(config, text, safe_member)
+    if not parsed.interfaces and not parsed.static_routes and not nat_count:
+        raise CollectionError("Selected member contains no supported LINA network or NAT statements.")
     for item in [*parsed.interfaces, *parsed.static_routes]:
         index = item.source_attributes.get("source_line_number")
         if isinstance(index, int) and 1 <= index <= len(offsets):
@@ -118,11 +120,13 @@ def add_selected_lina(config, path: Path, member: str, *, byte_limit: int,
     config.source_metadata["lina_evidence"] = {
         "member": safe_member, "selection": selection, "omitted_nonempty_lines": omitted
     }
-    for area in ("interfaces", "routing"):
+    for area, present in (("interfaces", parsed.interfaces), ("routing", parsed.static_routes)):
+        if not present:
+            continue
         config.source_metadata["coverage"][area] = {
             "status": "PARTIAL", "reason": "Selected archived LINA network statements; source completeness unverified"
         }
     config.unsupported_evidence.append({
         "source_path": "fmc-backup/lina", "reason":
-        "Only supported interface and static route statements extracted; NAT, VPN, management, dynamic routing and compiled ACLs not mapped."
+        "Only supported interface, static route and NAT statements extracted; VPN, management, dynamic routing and compiled ACLs not mapped."
     })

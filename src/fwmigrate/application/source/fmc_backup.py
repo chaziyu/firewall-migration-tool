@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from fwmigrate.collection.cisco_ftd.fmc.backup_archive import BackupLimits
+from fwmigrate.collection.contracts import CollectionError
 from fwmigrate.collection.cisco_ftd.fmc.backup_deployment import (
     deployment_records, selected_deployment_database,
 )
@@ -23,7 +24,15 @@ def analyze_backup_revision(path, catalog, archive_id, revision, limits=BackupLi
                                       cli_member=cli_member) as (connection, cli_path):
         config = map_deployment(deployment_records(connection), archive_id, revision)
         if cli_path is not None:
-            add_selected_lina(config, cli_path, cli_member, byte_limit=limits.cli_bytes, selection=selection)
+            try:
+                add_selected_lina(config, cli_path, cli_member, byte_limit=limits.cli_bytes, selection=selection)
+            except CollectionError:
+                if selection != "MANIFEST_CANDIDATE":
+                    raise
+                config.unsupported_evidence.append({
+                    "source_path": "fmc-backup/lina",
+                    "reason": "Manifest candidate could not be parsed; structured deployment evidence retained.",
+                })
     derived = build_ftd_derived_views(config)
     inventory = build_ftd_source_inventory(config)
     sections = [SourceSectionResult(

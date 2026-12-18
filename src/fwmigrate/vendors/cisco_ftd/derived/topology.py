@@ -23,6 +23,9 @@ def collect_nat_rules(config: CiscoFTDConfig) -> list[tuple[Any, Any, str]]:
 def resolve_nat_and_routing(resolver: FTDReferenceResolver, config: CiscoFTDConfig, nat_rules: list[tuple[Any, Any, str]]) -> None:
     resolve = resolver.resolve
     for _policy, rule, kind in nat_rules:
+        if rule.source_plane == "fmc-backup-lina":
+            # No verified crosswalk between generated LINA names and FMC UUIDs.
+            continue
         for field_name in ("source_interface", "destination_interface"):
             value = getattr(rule, field_name, None)
             if value is not None:
