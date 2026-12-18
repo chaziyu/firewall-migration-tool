@@ -3,6 +3,10 @@
   'use strict';
   const script = document.currentScript;
   const originalFetch = globalThis.fetch.bind(globalThis);
+  // Cache only static runtime assets. Never block startup on registration.
+  if ('serviceWorker' in navigator && globalThis.isSecureContext) {
+    navigator.serviceWorker.register(new URL('../static-cache.js', script.src)).catch(() => {});
+  }
   const pending = new Map();
   let sequence = 0;
   const markerKey = 'fwmigrate-browser-operation-v1';
@@ -109,7 +113,10 @@
     worker.addEventListener('error', failure);
     worker.addEventListener('messageerror', failure);
     worker.addEventListener('message', ({data}) => {
-      if (data.type === 'ready') { startupInProgress = false; writeMarker(); resolveReady(); return; }
+      if (data.type === 'ready') {
+        if (data.metrics) timings.push({stage: 'startup', ...data.metrics});
+        startupInProgress = false; writeMarker(); resolveReady(); return;
+      }
       if (data.type === 'failed') { failure(); return; }
       const stage = operations.get(data.id);
       operations.delete(data.id);

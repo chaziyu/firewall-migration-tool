@@ -58,3 +58,7 @@ response bytes and optional WASM linear-memory capacity. No payloads or filename
 are stored or transmitted. A tab-local sessionStorage marker contains only a
 fixed operation class and may indicate an interrupted operation on reload; this
 is not proof of a crash. No customer configuration is persisted for recovery.
+
+## Startup assets
+
+Universal wheels are installed during CI and packed as a site-packages archive. Application assets download in parallel with WASM initialization. Runtime assets are content-addressed; optional Service Worker caching is limited to an exact immutable asset allowlist, never API traffic, HTML or customer files. Startup diagnostics record cumulative stage times. Native packages and Flask imports retain their existing eager loading until safe deferral can be verified.

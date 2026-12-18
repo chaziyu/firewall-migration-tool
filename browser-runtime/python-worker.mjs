@@ -9,22 +9,34 @@ const asset = async name => {
   return response;
 };
 const init = async () => {
-  python = await loadPyodide({indexURL: local('pyodide/')});
-  const manifest = await (await asset('manifest.json')).json();
-  await python.loadPackage(manifest.built);
-  const micropip = python.pyimport('micropip');
-  try {
-    // All pure and native wheels are bundled by CI, no runtime PyPI lookup.
-    const urls = manifest.wheels.map(name => local('wheels/' + name));
-    await micropip.install.callKwargs(urls, {deps: false});
-  } finally { micropip.destroy(); }
+  const started = performance.now();
+  const elapsed = () => Math.round(performance.now() - started);
+  const runtime = loadPyodide({indexURL: local('pyodide/')});
+  const manifestRequest = asset('manifest.json').then(r => r.json());
+  const archives = Promise.all([
+    asset('application.zip').then(r => r.arrayBuffer()),
+    asset('pure-packages.zip').then(r => r.arrayBuffer()),
+    asset('wsgi_adapter.py').then(r => r.text()),
+  ]).then(values => ({values, assetsReadyMs: elapsed()}));
+  archives.catch(() => {});
+  const [loaded, manifest] = await Promise.all([runtime, manifestRequest]);
+  python = loaded;
+  const wasmReadyMs = elapsed();
+  const [archiveResult] = await Promise.all([archives, python.loadPackage(manifest.built)]);
+  const packagesReadyMs = elapsed();
+  const [appArchive, pureArchive, adapter] = archiveResult.values;
   python.FS.mkdirTree('/app');
-  python.unpackArchive(await (await asset('application.zip')).arrayBuffer(), 'zip', {extractDir: '/app'});
-  python.FS.writeFile('/app/wsgi_adapter.py', await (await asset('wsgi_adapter.py')).text());
+  python.FS.mkdirTree('/pure-packages');
+  python.unpackArchive(appArchive, 'zip', {extractDir: '/app'});
+  python.unpackArchive(pureArchive, 'zip', {extractDir: '/pure-packages'});
+  python.FS.writeFile('/app/wsgi_adapter.py', adapter);
+  const archivesExtractedMs = elapsed();
   python.globals.set('browser_origin', self.location.origin);
   // Do not enable pyodide-http or bridge Python sockets to browser networking.
-  await python.runPythonAsync("import sys; sys.path.insert(0, '/app'); import wsgi_adapter; wsgi_adapter.initialize(browser_origin)");
-  self.postMessage({type: 'ready'});
+  await python.runPythonAsync("import sys; sys.path[:0] = ['/app', '/pure-packages']; import wsgi_adapter; wsgi_adapter.initialize(browser_origin)");
+  self.postMessage({type: 'ready', metrics: {elapsedMs: elapsed(), wasmReadyMs,
+    assetsReadyMs: archiveResult.assetsReadyMs, packagesReadyMs, archivesExtractedMs,
+    wasmAfterBytes: heapBytes()}});
 };
 // Linear memory capacity is diagnostic only; it is not the browser process RSS.
 const heapBytes = () => python?._module?.HEAPU8?.buffer?.byteLength ?? null;
