@@ -93,8 +93,17 @@ test('new deferred sections load only on selection and reuse canonical rows', as
   for (const [vendor, keys] of [
     ['fortigate', ['address_groups', 'services']],
     ['palo_alto', ['unresolved_references']],
-    ['cisco_ftd', ['unresolved_references', 'generated_objects', 'inspection_policies', 'security_intelligence',
-      'url_objects', 'archived_vpn_evidence', 'archived_ha_evidence', 'archived_interface_evidence', 'system_settings']],
+    ['cisco_ftd', [
+      'policies', 'intrusion_policies', 'network_analysis_policies', 'variable_sets',
+      'dns_policies', 'file_policies', 'decryption_policies', 'security_intelligence_policies',
+      'access_control_policies', 'prefilter_policies', 'prefilter_rules', 'identity_policies',
+      'realms', 'url_categories', 'security_zones', 'ra_vpn_policies',
+      'ra_vpn_connection_profiles', 'group_policies', 'ike_policies', 'ipsec_proposals',
+      'access_control_logging_settings', 'fmc_coverage',
+    'vpn_policy_settings', 'network_discovery', 'rule_classifications', 'external_ca_metadata', 'file_lists', 'geolocation_configuration', 'url_reputation', 'unresolved_references', 'generated_objects',
+      'inspection_policies', 'security_intelligence', 'url_objects', 'archived_vpn_evidence',
+      'archived_ha_evidence', 'archived_interface_evidence', 'system_settings',
+    ]],
   ]) {
     const harness = createHookHarness()
     const requests = []
@@ -115,7 +124,7 @@ test('new deferred sections load only on selection and reuse canonical rows', as
     const data = {
       vendor, source_evidence: { source_name: 'fixture' },
       deferred_sections: Object.fromEntries(keys.map(key => [key, 1])),
-      sections: Object.fromEntries(keys.map(key => [key, []])),
+      sections: vendor === 'cisco_ftd' ? {} : Object.fromEntries(keys.map(key => [key, []])),
     }
     const group = vendor === 'fortigate' ? 'Objects' : 'Diagnostics & Coverage'
     function render(activeSection, key) {

@@ -1,3 +1,4 @@
+import { isDesktopApp } from '../../platform/desktop/bridge'
 import { postJson, RequestError } from '../../api/client'
 import type { SourcePreviewData } from './types'
 import { browserArchiveRuntime, mountBrowserArchive } from './browserArchive'
@@ -40,16 +41,27 @@ export type FmcBackupCatalog = {
 
 export async function uploadFmcBackup(file: File, signal?: AbortSignal): Promise<FmcBackupCatalog> {
   if (browserArchiveRuntime) return mountBrowserArchive<FmcBackupCatalog>(file, 'fmc', signal)
-  // Pass the File directly, rather than reading it into an ArrayBuffer or
-  // using the desktop bridge's full-blob transfer.
-  const response = await fetch('/api/fmc-backup/upload', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/octet-stream' },
-    body: file,
-  })
-  const data = await response.json().catch(() => null)
-  if (!response.ok || !data || data.success !== true) throw new RequestError(data, response.status)
-  return data as FmcBackupCatalog
+  // WebView2 buffers intercepted request bodies before the local server sees them.
+  const chunkSize = isDesktopApp() ? 32 * 1024 * 1024 : file.size
+  let uploadId: string | undefined
+  for (let offset = 0; offset < file.size; offset += chunkSize) {
+    const end = Math.min(offset + chunkSize, file.size)
+    const headers: Record<string, string> = { 'Content-Type': 'application/octet-stream' }
+    if (file.size > chunkSize) {
+      headers['X-FMC-Total'] = String(file.size)
+      headers['X-FMC-Offset'] = String(offset)
+      if (uploadId) headers['X-FMC-Upload'] = uploadId
+    }
+    const response = await fetch('/api/fmc-backup/upload', {
+      method: 'POST', headers, signal, body: file.size > chunkSize ? file.slice(offset, end) : file,
+    })
+    const data = await response.json().catch(() => null)
+    if (!response.ok || !data || data.success !== true) throw new RequestError(data, response.status)
+    if (end === file.size && data.backup_id) return data as FmcBackupCatalog
+    if (!data.upload_id || data.next_offset !== end) throw new Error('Unexpected FMC upload response.')
+    uploadId = data.upload_id
+  }
+  throw new Error('The FMC backup is empty or incomplete.')
 }
 
 export async function selectFmcBackupRevision(backupId: string, archiveId: string, revision: string, cliMember?: string, signal?: AbortSignal) {

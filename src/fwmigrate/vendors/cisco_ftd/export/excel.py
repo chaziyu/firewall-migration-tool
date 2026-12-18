@@ -36,6 +36,8 @@ def _cli_source_rows(config: Any):
     for kind, records in (("Interface", config.interfaces), ("Route", config.static_routes),
                           ("Management Setting", config.management_settings)):
         for item in records:
+            if kind == "Management Setting" and item.source_attributes.get("source_plane") == "fmc-backup":
+                continue
             start = item.source_attributes.get("source_line_number")
             line_count = len(getattr(item, "raw_lines", ())) or 1
             values = sanitize_source_attributes(item.model_dump(mode="json"))
@@ -309,7 +311,7 @@ def export_ftd_excel(
             "ldap_attribute_maps", "ra_vpn_load_balance_settings", "ra_vpn_address_assignment_settings",
             "secure_client_settings", "ra_vpn_ipsec_crypto_maps", "prefilter_policies", "prefilter_rules",
             "prefilter_default_actions", "network_analysis_policies", "inspector_configs",
-            "inspector_override_configs", "native_resources")
+            "inspector_override_configs", "native_resources", "dns_policies", "file_policies", "decryption_policies")
         for name in SHEET_ORDER:
             sheet = workbook.create_sheet(name)
             if name == "Summary":
@@ -370,6 +372,11 @@ def export_ftd_excel(
                     append_report_row(sheet, tuple(_text(value) for value in (
                         "archived_ha_evidence", record.get("name"), record.get("source_id"),
                         "fmc-backup", record, None)))
+                for setting in config.management_settings:
+                    attrs = setting.source_attributes
+                    if attrs.get("source_plane") == "fmc-backup":
+                        append_report_row(sheet, ("management_settings", setting.name, attrs.get("source_id"),
+                                                  attrs.get("source_context"), setting.setting, _text(setting.values)))
                 for collection in native_collections:
                     for item in getattr(config, collection):
                         append_report_row(sheet, tuple(_text(value) for value in (

@@ -139,6 +139,20 @@ Logging syntax is checked against the [Cisco ASA 9.16 syslog guide](https://www.
 Archived HA membership is available in the HA section and the Full Excel
 Native Sources sheet. It does not establish current failover state.
 
+## Native reporting coverage
+
+Read Config uses the same grouped tables for REST and archived records. A positive deferred count makes a subsection available before its rows load. The legacy combined inspection response remains available for compatibility. The UI counts the dedicated policy subsections once.
+
+| Evidence | Archive mapping and remaining limits | Report and Full Excel |
+| --- | --- | --- |
+| Intrusion, network analysis, DNS, prefilter and variables | Typed policies and recognized rules. Native rule classification and discovery configuration remain outside the selected mapping. | Security Profiles and Policies & NAT, Inspection Policies and Native Sources |
+| ACP, Security Intelligence and URL | Explicit advanced policy UUIDs, DNS association, recognized list UUIDs, categories and URL objects. Pseudo-rule behavior remains unverified. | Policy, profile and object subsections, ACP Rules and Native Sources |
+| Identity and authentication | Identity policies, realm type, enabled state, directory count and selected intervals. Directory credentials are excluded. | Users & Auth and Native Sources |
+| Device and logging | Selected NGFW flags, timezone, alert and syslog settings, policy logging and rule flags. Additional platform settings remain unverified. | System & Logs, Native Sources, ACP Rules and CLI Source Evidence |
+| HA and VPN | Archived HA candidates and supplementary LINA statements. REST can provide typed site-to-site and remote-access policies. CLI evidence cannot establish those policies. | System & Logs and VPN, Native Sources and CLI Source Evidence |
+
+FMC coverage distinguishes partial evidence from unavailable families. Only an explicitly complete collection with a zero count confirms an empty collection. A missing deployment type cannot establish a disabled feature. File lists, external CA records, geolocation configuration and URL reputation records do not establish typed file policies, certificate trust or effective enforcement.
+
 ## Reports and checks
 
 Preview uses deferred sections for unresolved references, generated objects,
@@ -152,7 +166,7 @@ Selected-revision acceptance checks record discovered, mapped, rejected and
 unsupported counts by type. They also record reference counts by source plane
 and field, corroborated map counts, partial coverage, timings, process memory
 when available, and temporary disk use. The workbook is temporary and its
-reference rows are read back against the preview. CSV round-trip checks use
+reference rows are read back against the preview. Acceptance compares deferred rows with the eager projection and typed record counts with Native Sources. CSV round-trip checks use
 the same projected fields. These checks establish structural parity only.
 
 ```powershell

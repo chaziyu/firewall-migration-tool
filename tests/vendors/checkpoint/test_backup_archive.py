@@ -52,9 +52,8 @@ def test_gaia_and_management_candidate_inventory():
     bundle = json.loads(source.source_text)
     assert bundle["responses"][0]["command"] == "gaia/confd-initial"
     records = bundle["responses"][1]["data"]["objects"]
-    rule = next(row for row in records if row["type"] == "backup-candidate-access-rule")
-    assert rule["srcs"] == [OBJECT]
-    assert any(row["type"] == "backup-candidate-object" for row in records)
+    summary = next(row for row in records if row["type"] == "backup-candidate-table-count" and row["name"] == "accessctrlrule_data")
+    assert summary["exclusive_candidate_rows"] == 1
     assert not bundle["collection_completeness"]["show-access-rulebase"]["complete"]
 
 

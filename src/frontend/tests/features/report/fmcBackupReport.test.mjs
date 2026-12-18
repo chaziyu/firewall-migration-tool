@@ -44,3 +44,40 @@ test('FMC filter controls use keyboard-accessible buttons and shared tab navigat
   tabKeyboard({ key: 'ArrowLeft', currentTarget: target, preventDefault() { actions.push('prevent') } })
   assert.deepEqual(actions, ['prevent', 'focus2', 'click2'])
 })
+
+test('deferred-only FTD navigation keeps counts stable when canonical rows arrive', async () => {
+  const { reportSections } = await vite.load('/src/features/report/presentation/sectionGrouping.ts')
+  const deferred = { inspection_policies: 3, intrusion_policies: 2, dns_policies: 1, identity_policies: 0,
+    archived_ha_evidence: 1, system_settings: 4, archived_vpn_evidence: 3, unresolved_references: 12 }
+  for (const canonical of [{}, { intrusion_policies: [{ name: 'one' }, { name: 'two' }] }]) {
+    const groups = reportSections({ system_settings: [] }, canonical, 'cisco_ftd', deferred)
+    assert.deepEqual(Object.fromEntries(groups.map(g => [g.label, g.totalRows])), {
+      'Security Profiles': 3, 'System & Logs': 5, VPN: 3, 'Diagnostics & Coverage': 12,
+    })
+    const profiles = groups.find(group => group.label === 'Security Profiles')
+    assert.deepEqual(profiles.subsections.map(item => item.key), ['intrusion_policies', 'dns_policies'])
+    assert.equal(profiles.rows.length, canonical.intrusion_policies?.length || 0)
+  }
+})
+
+test('FTD deferred rows render in the shared table with matching group counts', async () => {
+  const { SourceRowsTable } = await vite.load('/src/features/report/SourceRowsTable.tsx')
+  const { reportSections } = await vite.load('/src/features/report/presentation/sectionGrouping.ts')
+  const { defaultColumns } = await vite.load('/src/features/report/presentation/columns.ts')
+  const deferred = { intrusion_policies: 2, dns_policies: 1, security_intelligence: 3 }
+  const loaded = {}
+  for (const [key, count] of Object.entries(deferred)) {
+    loaded[key] = Array.from({ length: count }, (_, index) => ({
+      name: key + '-' + index, source_plane: 'fmc-backup', details: { mode: index },
+    }))
+    const [group] = reportSections({}, loaded, 'cisco_ftd', deferred)
+    assert.equal(group.totalRows, 6)
+    const rows = group.subsections.find(section => section.key === key).rows
+    const html = renderToStaticMarkup(createElement(SourceRowsTable, {
+      rows, columns: defaultColumns(rows, key, 'cisco_ftd'), selected: null, hasSource: true,
+      totalCount: count, topology: false, subsection: key, onSelect() {},
+    }))
+    for (const row of rows) assert.ok(html.includes(row.name))
+    assert.equal((html.match(/<tbody[^>]*>[\s\S]*?<\/tbody>/)?.[0].match(/<tr\b/g) ?? []).length, count)
+  }
+})

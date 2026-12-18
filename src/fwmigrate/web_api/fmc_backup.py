@@ -63,6 +63,14 @@ def register_fmc_backup_routes(app):
         size = request.content_length
         if size is None or not 0 < size <= MAX_ARCHIVE_BYTES:
             return jsonify(success=False, error="FMC backup exceeds the archive size limit or has no length."), 413
+        if "X-FMC-Total" in request.headers or "X-FMC-Offset" in request.headers or "X-FMC-Upload" in request.headers:
+            total = request.headers.get("X-FMC-Total", type=int)
+            offset = request.headers.get("X-FMC-Offset", type=int)
+            if total is None or offset is None or size > 32 * 1024**2:
+                raise CollectionError("Invalid FMC upload range.")
+            return jsonify(success=True, **workspace.stage(
+                _source_session_id(), request.stream, size, total=total, offset=offset,
+                token=request.headers.get("X-FMC-Upload")))
         return jsonify(success=True, **workspace.stage(_source_session_id(), request.stream, size))
 
     @app.post("/api/fmc-backup/select")

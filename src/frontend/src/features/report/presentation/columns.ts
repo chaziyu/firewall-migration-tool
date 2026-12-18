@@ -363,6 +363,11 @@ export function defaultColumns(rows: ReportRow[], subsection = '', vendor = '', 
     const selected = keys.filter(key => columns.includes(key) && hasValue(key))
     return selected.length ? selected : filterVdom(columns.filter(hasValue).slice(0, 4))
   }
+  if (vendor === 'cisco_ftd' && rows[0]?.details && !CISCO_FTD_COLUMNS[subsection]) {
+    return ['name', 'type', 'parent_policy_name', 'policy_name', 'position', 'action', 'enabled', 'rule_count', 'realm_type', 'snort_version',
+      'dns_policy', 'prefilter_policy', 'network_analysis_policy', 'identity_policy', 'details', 'source_id', 'source_plane']
+      .filter(key => columns.includes(key))
+  }
   if (rows[0]?.usage_status && profileFields[subsection]) {
     const keys = ['name', 'vdom', 'scope', ...profileFields[subsection], 'policy_references', 'rule_references']
     return filterVdom(keys.filter(key => columns.includes(key) && (key === 'name' || rows.some(row => {

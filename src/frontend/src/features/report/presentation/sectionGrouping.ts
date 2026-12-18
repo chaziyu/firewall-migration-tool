@@ -310,13 +310,58 @@ export function subtypeFilterTabs(subsectionKey: string, rows: ReportRow[], vend
   return [{ id: 'all', label: 'All', count: rows.length }, ...buckets]
 }
 
-export function reportSections(sections: ReportRow, canonical: Record<string, ReportRow[] | string> = {}, vendor?: string) {
+const FTD_GROUPS: Record<string, string> = {
+  vpn_policy_settings: 'VPN',
+  network_discovery: 'Security Profiles',
+  rule_classifications: 'Security Profiles',
+  external_ca_metadata: 'Users & Auth',
+  file_lists: 'Objects',
+  geolocation_configuration: 'Objects',
+  url_reputation: 'Security Profiles',
+  intrusion_policies: 'Security Profiles',
+  network_analysis_policies: 'Security Profiles',
+  variable_sets: 'Security Profiles',
+  dns_policies: 'Security Profiles',
+  file_policies: 'Security Profiles',
+  decryption_policies: 'Security Profiles',
+  security_intelligence_policies: 'Security Profiles',
+  access_control_policies: 'Policies & NAT',
+  prefilter_policies: 'Policies & NAT',
+  prefilter_rules: 'Policies & NAT',
+  identity_policies: 'Users & Auth',
+  realms: 'Users & Auth',
+  url_categories: 'Objects',
+  security_zones: 'Objects',
+  ra_vpn_policies: 'VPN',
+  ra_vpn_connection_profiles: 'VPN',
+  group_policies: 'VPN',
+  ike_policies: 'VPN',
+  ipsec_proposals: 'VPN',
+  access_control_logging_settings: 'System & Logs',
+  fmc_coverage: 'Diagnostics & Coverage',
+}
+
+export function reportSections(sections: ReportRow, canonical: Record<string, ReportRow[] | string> = {}, vendor?: string,
+  deferred: Record<string, number> = {}) {
+  const entries = { ...sections }
+  for (const [key, count] of Object.entries(deferred)) {
+    if (count > 0 && !(key in entries)) entries[key] = []
+  }
+  for (const [key, result] of Object.entries(canonical)) {
+    if (Array.isArray(result)) entries[key] = result
+  }
+  // The legacy combined inspection view remains available to older reports.
+  if (vendor === 'cisco_ftd' && Object.keys(entries).some(key =>
+    ['intrusion_policies', 'network_analysis_policies', 'dns_policies', 'identity_policies', 'prefilter_policies', 'variable_sets'].includes(key)
+    && (deferred[key] > 0 || (Array.isArray(entries[key]) && entries[key].length)))) {
+    delete entries.inspection_policies
+  }
   const juniper = vendor === 'juniper_srx' ? JUNIPER_SECTION_GROUPS : undefined
   const groups: Array<{ label: string; subsections: Array<{ key: string; rows: ReportRow[] }>; totalRows: number; rows: ReportRow[] }> = []
-  for (const [key, value] of Object.entries(sections)) {
+  for (const [key, value] of Object.entries(entries)) {
     if (key === 'validation') continue
     const normalized = key.toLowerCase().replace(/[ -]/g, '_')
-    const label = (juniper && Object.keys(juniper).find(group => juniper[group].includes(normalized))) ?? (vendor === 'checkpoint' ? CHECKPOINT_SECTION_GROUPS[normalized] : undefined) ?? SECTION_KEY_TO_GROUP.get(normalized) ?? 'Other Configurations'
+    const label = (vendor === 'cisco_ftd' ? FTD_GROUPS[normalized] : undefined) ?? (juniper && Object.keys(juniper).find(group => juniper[group].includes(normalized))) ?? (vendor === 'checkpoint' ? CHECKPOINT_SECTION_GROUPS[normalized] : undefined) ?? SECTION_KEY_TO_GROUP.get(normalized) ?? 'Other Configurations'
     let group = groups.find((item) => item.label === label)
     if (!group) {
       let flattenedRows: ReportRow[] | undefined
@@ -330,7 +375,7 @@ export function reportSections(sections: ReportRow, canonical: Record<string, Re
     }
     const rows = Array.isArray(canonical[key]) ? canonical[key] : normalizeSectionRows(key, value)
     group.subsections.push({ key, rows })
-    group.totalRows += rows.length
+    group.totalRows += Array.isArray(canonical[key]) ? rows.length : rows.length || deferred[key] || 0
   }
   for (const group of groups) {
     const rankByKey = SECTION_ORDER_RANK.get(group.label)

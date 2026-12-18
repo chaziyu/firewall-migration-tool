@@ -134,3 +134,39 @@ def test_ambiguous_interface_candidates_keep_both_source_locations():
                    for row in book["CLI Source Evidence"].iter_rows(min_row=4, values_only=True))
     finally:
         book.close()
+
+
+def test_deferred_native_settings_and_associations_keep_provenance():
+    from fwmigrate.vendors.cisco_ftd.web_report import BACKUP_DETAIL_SECTIONS
+
+    config = map_deployment([
+        ("policies", A, "FirewallPolicy", {
+            "name": "access", "advanced": {"prefilterPolicy": B, "identityPolicy": C},
+            "securityIntelligence": {"dnsPolicy": D, "networkBlacklist": {"list": [{"uuid": B, "action": "block"}]}},
+            "logging": {"severity": "info", "syslogServer": B, "usePlatformSettingSyslog": 0}}),
+        ("policies", B, "PrefilterPolicy", {"name": "pre"}),
+        ("policies", C, "IdentityPolicy", {"name": "identity"}),
+        ("policies", D, "DNSPolicy", {"name": "dns"}),
+        ("policies", None, "NGFWPolicy", {"name": "device", "timezone": "UTC", "isSnort3Enabled": 0}),
+        ("objects", None, "AlertConfig", {"name": "alert", "enabled": 1, "syslog": {"port": 514}}),
+        ("objects", None, "IdentityRealm", {"name": "realm", "ldapPassword": "never-show",
+                                          "directory_configurations": [{"secret": "never-show"}]}),
+    ], "1", "2")
+    result = SimpleNamespace(config=config, derived=build_ftd_derived_views(config), validation=SimpleNamespace(issues=[]))
+    preview = build_ftd_preview(result, defer_details=True)
+    counts = preview["summary"]["backup_section_counts"]
+    assert "dns_policies" not in preview["sections"]
+    assert counts["dns_policies"] == counts["realms"] == counts["access_control_logging_settings"] == 1
+    assert counts["system_settings"] == 2
+    eager = build_ftd_preview(result)["sections"]
+    for key in BACKUP_DETAIL_SECTIONS:
+        rows = build_ftd_preview(result, detail_section=key)["rows"]
+        assert len(rows) == counts[key]
+        assert rows == eager.get(key, [])
+        assert "never-show" not in str(rows)
+    assert eager["access_control_policies"][0]["prefilter_policy"] == B
+    assert eager["access_control_policies"][0]["dns_policy"] == D
+    assert eager["security_intelligence_policies"][0]["details"]["settings"]["networkBlacklist"]["list"][0]["uuid"] == B
+    assert eager["access_control_logging_settings"][0]["details"]["settings"]["usePlatformSettingSyslog"] is False
+    assert eager["realms"][0]["details"]["source_attributes"]["directory_count"] == 1
+    assert {row["status"] for row in eager["fmc_coverage"]} == {"PARTIAL", "UNAVAILABLE"}

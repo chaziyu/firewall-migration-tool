@@ -182,8 +182,12 @@ def build_ftd_source_inventory(config: CiscoFTDConfig) -> list[SourceInventoryIt
                                     ("routes", config.static_routes, "static-route"),
                                     *([("management", config.management_settings, "management-setting")] if backup else [])):
             for record in records:
-                items.append(SourceInventoryItem(domain="cisco_ftd", source_path=f"{'fmc-backup-lina' if backup else 'ftd-cli'}/{path}",
-                    source_id=str(record.source_attributes.get("source_line_number", record.name)), name=record.name,
+                plane = "fmc-backup-lina" if backup else "ftd-cli"
+                if backup and record.source_attributes.get("source_plane") == "fmc-backup":
+                    plane = "fmc-backup"
+                items.append(SourceInventoryItem(domain="cisco_ftd", source_path=f"{plane}/{path}",
+                    source_id=str(record.source_attributes.get("source_id") or
+                                  record.source_attributes.get("source_line_number", record.name)), name=record.name,
                     source_type=kind, source_attributes={"source_plane": "fmc-backup-lina" if backup else config.source_plane,
                         "explicit_fields": list(getattr(record, "explicit_fields", ())),
                         "raw_lines": getattr(record, "raw_lines", None),

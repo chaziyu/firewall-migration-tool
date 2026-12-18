@@ -1,5 +1,7 @@
 export const CISCO_FTD_COLUMNS: Record<string, string[]> = {
-  policies: ['policy_id', 'policy_name', 'rule_id', 'name', 'position', 'section', 'domain_id', 'device_name', 'source_interfaces', 'source_addresses', 'destination_interfaces', 'destination_addresses', 'services', 'action'],
+  vpn_policy_settings: ['name', 'type', 'parent_policy_name', 'details', 'source_id', 'source_plane'],
+  fmc_coverage: ['name', 'status', 'count', 'source_plane'],
+  policies: ['policy_id', 'policy_name', 'rule_id', 'name', 'position', 'section', 'domain_id', 'device_name', 'source_interfaces', 'source_addresses', 'destination_interfaces', 'destination_addresses', 'services', 'action', 'enabled', 'intrusion_policy', 'variable_set', 'file_policy', 'logging'],
   nat: ['policy_id', 'policy_name', 'rule_id', 'name', 'position', 'sequence', 'domain_id', 'device_name', 'translation_type', 'egress_interfaces', 'translated_addresses'],
   interfaces: ['name', 'device_name', 'device_id', 'domain_id', 'kind', 'ip', 'zone', 'status'],
   interface_topology: ['display_name', 'name', 'device_name', 'device_id', 'domain_id', 'kind', 'ip', 'parent', 'physical_interfaces'],
@@ -19,7 +21,7 @@ export const CISCO_FTD_COLUMNS: Record<string, string[]> = {
   archived_ha_evidence: ['name', 'source_id', 'primary_uuid', 'original_primary_uuid', 'secondary_uuids', 'state'],
   archived_interface_evidence: ['name', 'nameif', 'native_source_id', 'native_candidate_ids', 'address', 'vlan_id', 'shutdown',
     'source_line_number', 'scope_verified', 'address_conflict', 'deduplicated'],
-  system_settings: ['name', 'setting', 'values', 'source_attributes'],
+  system_settings: ['name', 'setting', 'values', 'source_plane', 'source_attributes'],
 }
 
 export const FORTIGATE_COLUMNS: Record<string, string[]> = {

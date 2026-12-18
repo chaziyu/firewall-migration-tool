@@ -161,7 +161,7 @@ def add_system_evidence(config, text, member):
     }
     config.source_metadata["lina_vpn_evidence"] = vpn_records
     for area, present in (("management", management), ("vpn", vpn_records)):
-        if present:
+        if present and config.source_metadata["coverage"].get(area, {}).get("status") != "PARTIAL":
             config.source_metadata["coverage"][area] = {
                 "status": "PARTIAL",
                 "reason": "Selected archived LINA statements only; effective configuration and live state unverified",

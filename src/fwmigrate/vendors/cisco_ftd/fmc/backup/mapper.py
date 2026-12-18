@@ -18,7 +18,8 @@ from ...model import (
     CiscoFTDCollectionMetadata, CiscoFTDCollectionPart, CiscoFTDConfig,
     CiscoFTDDeviceInterface, CiscoFTDNetworkAddress, CiscoFTDNetworkGroup,
     CiscoFTDPortObjectGroup, CiscoFTDProtocolPortObject, CiscoFTDReference,
-    CiscoFTDSecurityZone, CiscoFTDURLCategory,
+    CiscoFTDSecurityZone, CiscoFTDURLCategory, CiscoFTDManagementSetting,
+    CiscoFTDAccessControlLoggingSetting, CiscoFTDSecurityIntelligencePolicy,
 )
 
 PLANE = "fmc-backup"
@@ -123,7 +124,31 @@ def _literal(value, *, fqdn=False):
     return None
 
 
+def _management(config, kind, base, data):
+    # Project only explicit, non-credential settings from the native records.
+    if kind == "NGFWPolicy":
+        settings = {key: _text(data.get(key)) for key in ("timezone", "mode", "defaultRouter")}
+        for key in ("isClustered", "isSnort3Enabled", "complianceMode", "automatic_application_bypass"):
+            settings[key] = _bool(data.get(key))
+    else:
+        settings = {"type": _text(data.get("type")), "enabled": _bool(data.get("enabled"))}
+        syslog = data.get("syslog")
+        if isinstance(syslog, dict):
+            for key in ("severity", "facility", "port", "host"):
+                value = syslog.get(key)
+                settings[f"syslog.{key}"] = value if type(value) is int else _text(value)
+    values = [f"{key}={value}" for key, value in settings.items() if value is not None]
+    if not values:
+        return False
+    config.management_settings.append(CiscoFTDManagementSetting(
+        name=base["name"] or base["source_id"], setting=kind, values=values,
+        source_attributes={key: base[key] for key in ("source_id", "source_plane", "source_context")}))
+    return True
+
+
 def _project_object(config, kind, base, data):
+    if kind == "AlertConfig":
+        return _management(config, kind, base, data)
     is_group = _bool(data.get("isGroup"))
     if kind in {"NetworkObject", "ServiceObject"}:
         if is_group is None:
@@ -308,7 +333,7 @@ def _rule(base, data, policy, section, order):
             if value is not None:
                 fields[target] = value
         fields["logging"] = {key: _bool(logging[key]) for key in
-                             ("beginning", "end", "files", "syslog", "snmp", "dc", "useGlobalLogging")
+                             ("enabled", "beginning", "end", "files", "syslog", "snmp", "dc", "useGlobalLogging")
                              if key in logging and _bool(logging[key]) is not None}
     for target, keys in (("intrusion_policy", ("snort3IpsPolicy", "ipsPolicy")),
                          ("variable_set", ("varset",)), ("file_policy", ("filePolicy",))):
@@ -378,6 +403,55 @@ def _rule(base, data, policy, section, order):
         **fields)
 
 
+def _policy_settings(config, base, policy, data, counts):
+    advanced = data.get("advanced")
+    si = data.get("securityIntelligence")
+    children = {**base, "source_id": None, "policy_id": policy.source_id, "policy_name": policy.name}
+    if isinstance(advanced, dict) or isinstance(si, dict):
+        advanced = advanced if isinstance(advanced, dict) else {}
+        nap = advanced.get("networkAnalysis")
+        for field, value in (
+            ("prefilter_policy", advanced.get("prefilterPolicy")),
+            ("identity_policy", advanced.get("identityPolicy")),
+            ("network_analysis_policy", nap.get("default_nap") if isinstance(nap, dict) else None),
+            ("dns_policy", si.get("dnsPolicy") if isinstance(si, dict) else None),
+        ):
+            nested = _reference(value)
+            direct = getattr(policy, field)
+            if nested and direct and direct.source_id != nested.source_id:
+                counts["conflicting_policy_association"] += 1
+                policy.raw_extra.setdefault("conflicting_associations", {})[field] = [direct.source_id, nested.source_id]
+                setattr(policy, field, None)
+            elif nested:
+                setattr(policy, field, nested)
+    if isinstance(si, dict) and si:
+        extra = {}
+        for key in ("networkWhitelist", "networkBlacklist", "urlWhitelist", "urlBlacklist", "fileBlacklist"):
+            group = si.get(key)
+            if isinstance(group, dict):
+                extra[key] = {field: [ref.source_id for ref in refs] for field in ("object", "list")
+                              if (refs := _refs(group.get(field))) is not None}
+                entries = group.get("list")
+                if isinstance(entries, list) and any(isinstance(row, dict) for row in entries):
+                    members = []
+                    for row in entries:
+                        if not isinstance(row, dict) or not (uid := _uuid(row.get("uuid"))):
+                            counts["unsupported_si_member"] += 1
+                            continue
+                        members.append({"uuid": uid, "zone": _uuid(row.get("zone")),
+                                        "action": _text(row.get("action"))})
+                    extra[key]["list"] = members
+        if (dns := _uuid(si.get("dnsPolicy"))):
+            extra["dnsPolicy"] = dns
+        config.security_intelligence_policies.append(CiscoFTDSecurityIntelligencePolicy(**children, raw_extra=extra))
+    logging = data.get("logging")
+    if isinstance(logging, dict) and logging:
+        settings = {"severity": _text(logging.get("severity")), "syslogServer": _uuid(logging.get("syslogServer")),
+                    "usePlatformSettingSyslog": _bool(logging.get("usePlatformSettingSyslog"))}
+        config.access_control_logging_settings.append(CiscoFTDAccessControlLoggingSetting(
+            **children, raw_extra={k: value for k, value in settings.items() if value is not None}))
+
+
 def _project_policies(config, policies, rules, counts):
     used = set()
     for base, data in policies:
@@ -390,6 +464,7 @@ def _project_policies(config, policies, rules, counts):
                            ("identity_policy", "identityPolicy")):
             if (ref := _reference(data.get(key))) is not None:
                 setattr(policy, field, ref)
+        _policy_settings(config, base, policy, data, counts)
         default = data.get("defaultRule")
         if isinstance(default, dict) and (action := _text(default.get("action"))):
             policy.default_action = CiscoFTDReference(value=action, source_type="action")
@@ -459,6 +534,8 @@ def map_deployment(rows, archive_id: str, revision: str, *, deployment_accountin
             account(kind, "rejected", "invalid_or_unidentified_record")
             continue
         metadata.observe(kind, data, base["source_id"])
+        if kind == "NGFWPolicy":
+            _management(config, kind, base, data)
         if kind in {"NGFWPolicy", "NGFWHA", "Domain"}:
             account(kind, "mapped")
             continue
@@ -511,8 +588,10 @@ def map_deployment(rows, archive_id: str, revision: str, *, deployment_accountin
         ("inspection", (*config.intrusion_policies, *config.network_analysis_policies,
                         *config.dns_policies, *config.prefilter_policies, *config.variable_sets)),
         ("identity", (*config.identity_policies, *config.realms)),
+        ("management", config.management_settings),
+        ("logging", config.access_control_logging_settings),
         ("security_intelligence", [item for item in config.native_resources
-                                   if item.source_attributes.get("resource_type") != "URLObject"]),
+                                   if item.source_attributes.get("resource_type") in {"IPListObject", "DNSListObject", "URLListObject", "SHAListObject"}]),
         ("url_objects", [item for item in config.native_resources
                          if item.source_attributes.get("resource_type") == "URLObject"]),
     ):

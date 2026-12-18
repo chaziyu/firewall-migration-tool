@@ -36,6 +36,7 @@ class BackupWorkspace:
         self._entry = None
         self._selection = None
         self._profiles = {}
+        self._upload = None
 
     def _clear(self):
         self._expiry_generation += 1
@@ -48,6 +49,7 @@ class BackupWorkspace:
         self._owner = self._token = self._catalog = self._digest = self._entry = self._path = None
         self._selection = None
         self._profiles = {}
+        self._upload = None
 
     def clear(self):
         with self._lock:
@@ -72,27 +74,45 @@ class BackupWorkspace:
         if not owner or not isinstance(token, str) or owner != self._owner or token != self._token:
             raise CollectionError("FMC backup workspace expired or unavailable. Upload the backup again.")
 
-    def stage(self, owner, stream, size):
-        if not owner or not isinstance(size, int) or not 0 < size <= MAX_ARCHIVE_BYTES:
+    def stage(self, owner, stream, size, *, total=None, offset=0, token=None):
+        total = size if total is None else total
+        if (not owner or not isinstance(size, int) or not 0 < size <= total <= MAX_ARCHIVE_BYTES
+                or offset < 0 or offset + size > total):
             raise CollectionError("FMC backup size is invalid or exceeds the archive limit.")
         with self._lock:
             if self._owner is not None and self._owner != owner:
                 raise CollectionError("Another local FMC backup workspace is active.")
-            self._clear()
-            self._owner, self._token = owner, secrets.token_urlsafe(32)
+            if offset:
+                self._authorize(owner, token)
+                if self._upload is None or self._upload[:2] != (total, offset):
+                    raise CollectionError("Unexpected FMC backup chunk. Upload the backup again.")
+            else:
+                if token is not None:
+                    raise CollectionError("Unexpected FMC backup upload token.")
+                self._clear()
+                self._owner, self._token = owner, secrets.token_urlsafe(32)
             try:
-                self._directory = tempfile.TemporaryDirectory(prefix="fwmigrate-fmc-upload-")
+                if offset == 0:
+                    self._directory = tempfile.TemporaryDirectory(prefix="fwmigrate-fmc-upload-")
+                    self._upload = (total, 0, hashlib.sha256())
                 path = Path(self._directory.name) / "source.tar"
-                digest = hashlib.sha256()
+                digest = self._upload[2]
                 remaining = size
-                with path.open("xb") as output:
+                with path.open("ab" if offset else "xb") as output:
+                    if output.tell() != offset:
+                        raise CollectionError("FMC archive offset changed during upload.")
                     while remaining:
                         chunk = stream.read(min(_CHUNK, remaining))
-                        if not chunk:
+                        if not chunk or len(chunk) > remaining:
                             raise CollectionError("FMC backup upload is truncated.")
                         output.write(chunk)
                         digest.update(chunk)
                         remaining -= len(chunk)
+                if offset + size != total:
+                    self._upload = (total, offset + size, digest)
+                    self._refresh()
+                    return {"upload_id": self._token, "next_offset": offset + size}
+                self._upload = None
                 self._digest = digest.hexdigest()
                 self._path = path
                 from .fmc_backup_profile import profile_backup

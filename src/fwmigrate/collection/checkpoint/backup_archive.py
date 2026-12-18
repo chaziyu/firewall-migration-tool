@@ -10,7 +10,7 @@ from typing import BinaryIO
 from fwmigrate.collection.contracts import CollectedSource, CollectionError, CollectionPart, CollectionStatus
 from fwmigrate.vendors.checkpoint.gaia import is_gaia_confd_initial, sanitize_gaia_confd_text
 
-from .backup_sql import read_management_inventory
+from .backup_sql import read_management_bundle
 
 MAX_ARCHIVE_BYTES = 512 * 1024**2
 MAX_EXPANDED_BYTES = 4 * 1024**3
@@ -62,6 +62,7 @@ def read_checkpoint_backup(stream: BinaryIO) -> CollectedSource:
     """Read only selected regular members; never extract, execute, or restore."""
     initial = None
     inventory = None
+    mgmt_responses: list[dict] = []
     seen: set[str] = set()
     try:
         with gzip.GzipFile(fileobj=_BoundedReader(stream, MAX_ARCHIVE_BYTES)) as gzip_stream:
@@ -89,7 +90,7 @@ def read_checkpoint_backup(stream: BinaryIO) -> CollectedSource:
                             initial = sanitize_gaia_confd_text(initial)
                         else:
                             with gzip.GzipFile(fileobj=selected) as sql:
-                                inventory = read_management_inventory(sql)
+                                inventory, mgmt_responses = read_management_bundle(sql)
             # Verify the outer gzip trailer and account for trailing expansion.
             while bounded.read(64 * 1024):
                 pass
@@ -105,15 +106,23 @@ def read_checkpoint_backup(stream: BinaryIO) -> CollectedSource:
             "command": "backup/management-inventory",
             "data": {"objects": inventory},
         })
-    missing = ("show-objects", "show-access-rulebase", "show-nat-rulebase",
+    responses.extend(mgmt_responses)
+    present_commands = {resp.get("command") for resp in mgmt_responses}
+    tracked = ("show-objects", "show-access-rulebase", "show-nat-rulebase",
                "show-packages", "show-gateways-and-servers", "show-vpn-communities")
     manifest = {
         command: {
-            "command": command, "status": "NOT_ATTEMPTED", "complete": False,
+            "command": command,
+            "status": "NOT_ATTEMPTED",
+            "complete": False,
             "error_code": "BACKUP_SEMANTICS_UNVERIFIED",
-            "error_message": "Native backup candidate evidence is not a verified management policy export.",
+            "error_message": (
+                "Reconstructed from native backup CPM database; published/installed semantics are unverified."
+                if command in present_commands
+                else "Native backup candidate evidence is not a verified management policy export."
+            ),
         }
-        for command in missing
+        for command in tracked
     }
     bundle = {
         "format": "checkpoint-export-v1",

@@ -13,6 +13,7 @@ from fwmigrate.collection.cisco_ftd.fmc.backup_links import (
 from fwmigrate.extraction.models import ExtractionStatus, SourceSectionResult
 from fwmigrate.vendors.cisco_ftd.derived import build_ftd_derived_views
 from fwmigrate.vendors.cisco_ftd.fmc.backup.mapper import map_deployment
+from fwmigrate.vendors.cisco_ftd.fmc.backup.snapshot import add_snapshot_vpn
 from fwmigrate.vendors.cisco_ftd.fmc.backup.lina import add_selected_lina
 from fwmigrate.vendors.cisco_ftd.fmc.backup.reference_evidence import account_revision_links
 from fwmigrate.vendors.cisco_ftd.source_analysis import FTDSourceResult
@@ -36,10 +37,12 @@ def analyze_backup_revision(path, catalog, archive_id, revision, limits=BackupLi
                 cli_member, selection = selected.manifest_cli_candidate, "MANIFEST_CANDIDATE"
     disk_metrics = {}
     with selected_deployment_database(path, catalog, archive_id, revision, limits,
-                                      cli_member=cli_member, metrics=disk_metrics) as (connection, cli_path, companion_path):
+                                      cli_member=cli_member, metrics=disk_metrics, include_snapshot=True) as selected_db:
+        connection, cli_path, companion_path, snapshot = selected_db
         accounting = {}
         config = map_deployment(deployment_records(connection, accounting=accounting), archive_id, revision,
                                 deployment_accounting=accounting)
+        add_snapshot_vpn(config, snapshot)
         config.source_metadata["deployment_accounting"] = accounting
         config.source_metadata["temporary_disk"] = disk_metrics
         evidence = config.source_metadata["archived_device_evidence"]

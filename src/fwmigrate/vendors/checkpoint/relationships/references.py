@@ -81,6 +81,8 @@ class CPReferenceIndex:
     by_uid: dict[str, CheckPointSourceObject] = dataclass_field(default_factory=dict)
     by_scoped_uid: dict[tuple[str | None, str], tuple[CheckPointSourceObject, ...]] = dataclass_field(default_factory=dict)
     by_name: dict[tuple[str | None, str], tuple[CheckPointSourceObject, ...]] = dataclass_field(default_factory=dict)
+    _scopes_by_uid: dict[str, tuple[str | None, ...]] = dataclass_field(default_factory=dict)
+    _scopes_by_name: dict[str, tuple[str | None, ...]] = dataclass_field(default_factory=dict)
     kinds_by_object: dict[int, CPReferenceKind] = dataclass_field(default_factory=dict)
     duplicates: list[CPDuplicateObject] = dataclass_field(default_factory=list)
     memberships: tuple[CPMembership, ...] = ()
@@ -110,8 +112,12 @@ class CPReferenceIndex:
             name_result = resolve_candidates(self.by_name.get((scope, key), ()))
             if name_result is not None:
                 return name_result
-            exists_other_scope = any(uid == key and candidate_scope != scope for candidate_scope, uid in self.by_scoped_uid)
-            exists_other_scope = exists_other_scope or any(name == key and candidate_scope != scope for candidate_scope, name in self.by_name)
+            if self._scopes_by_uid or self._scopes_by_name:
+                exists_other_scope = any(candidate_scope != scope for candidate_scope in self._scopes_by_uid.get(key, ()))
+                exists_other_scope = exists_other_scope or any(candidate_scope != scope for candidate_scope in self._scopes_by_name.get(key, ()))
+            else:
+                exists_other_scope = any(uid == key and candidate_scope != scope for candidate_scope, uid in self.by_scoped_uid)
+                exists_other_scope = exists_other_scope or any(name == key and candidate_scope != scope for candidate_scope, name in self.by_name)
             return CPBrokenReference(owner, source_field or "", key, expected, "cross_scope" if exists_other_scope else "missing", scope)
 
         exact = self.by_uid.get(key)
@@ -155,6 +161,14 @@ def build_reference_index(config: CheckPointConfig) -> CPReferenceIndex:
     index.by_uid = {uid: items[0] for uid, items in by_uid.items() if len(items) == 1}
     index.by_scoped_uid = {key: tuple(items) for key, items in by_scoped_uid.items()}
     index.by_name = {key: tuple(items) for key, items in by_name.items()}
+    scopes_by_uid: dict[str, list[str | None]] = {}
+    for candidate_scope, uid in by_scoped_uid:
+        scopes_by_uid.setdefault(uid, []).append(candidate_scope)
+    scopes_by_name: dict[str, list[str | None]] = {}
+    for candidate_scope, name in by_name:
+        scopes_by_name.setdefault(name, []).append(candidate_scope)
+    index._scopes_by_uid = {uid: tuple(scopes) for uid, scopes in scopes_by_uid.items()}
+    index._scopes_by_name = {name: tuple(scopes) for name, scopes in scopes_by_name.items()}
     index.duplicates = [
         CPDuplicateObject(uid, index.kind_of(items[0]), scope, tuple(items))
         for (scope, uid), items in by_scoped_uid.items() if len(items) > 1

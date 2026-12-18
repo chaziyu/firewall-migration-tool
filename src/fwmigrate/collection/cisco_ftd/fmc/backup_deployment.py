@@ -19,7 +19,8 @@ from .backup_archive import (
 
 # Only these observed types are counted by name. Unknown labels are aggregated.
 _TYPES = frozenset({
-    "NetworkObject", "ServiceObject", "CloudCategory", "FirewallRule", "FirewallPolicy",
+    "NetworkObject", "ServiceObject", "CloudCategory", "AlertConfig", "FileList",
+    "RuleClassification", "PKI_ExternalCA", "GeolocationConfiguration", "URLReputation", "FirewallRule", "FirewallPolicy",
     "NGFWInterface", "SecurityZone", "NGFWPolicy", "NGFWHA", "Domain",
     "PrefilterPolicy", "IdentityPolicy", "DNSPolicy", "IntrusionPolicy",
     "Snort3IntrusionPolicy", "Snort3NetworkAnalysisPolicy", "NetworkDiscovery",
@@ -132,7 +133,8 @@ def inspect_database(path: Path, limits: BackupLimits = BackupLimits()) -> dict:
         return {table: _count_rows(connection, table) for table in _TABLES}
 
 
-_MAPPED_TYPES = ("NetworkObject", "ServiceObject", "CloudCategory", "SecurityZone", "NGFWInterface",
+_MAPPED_TYPES = ("NetworkDiscovery", "NetworkObject", "ServiceObject", "CloudCategory", "AlertConfig", "FileList",
+    "RuleClassification", "PKI_ExternalCA", "GeolocationConfiguration", "URLReputation", "SecurityZone", "NGFWInterface",
                  "FirewallRule", "FirewallPolicy", "NGFWPolicy", "NGFWHA", "Domain",
                  "Snort3IntrusionPolicy", "IntrusionPolicy", "Snort3NetworkAnalysisPolicy",
                  "DNSPolicy", "IdentityPolicy", "PrefilterPolicy", "PrefilterRule",
@@ -250,11 +252,11 @@ def deployment_records(connection: sqlite3.Connection, *, accounting: dict | Non
 
 @contextmanager
 def selected_deployment_database(path, catalog, archive_id, revision, limits=BackupLimits(), *, cli_member=None,
-                                 metrics=None):
+                                 metrics=None, include_snapshot=False):
     with tempfile.TemporaryDirectory(prefix="fwmigrate-fmc-") as directory:
         workspace = Path(directory)
         with selected_artifacts(path, catalog, archive_id, revision, workspace, limits,
-                                cli_member=cli_member) as artifacts:
+                                cli_member=cli_member, include_snapshot=include_snapshot) as artifacts:
             package = artifacts.get("deployment")
             if not package:
                 raise CollectionError("Selected FMC revision has no deployment package.")
@@ -263,7 +265,8 @@ def selected_deployment_database(path, catalog, archive_id, revision, limits=Bac
                 metrics["selected_temporary_bytes"] = sum(
                     item.stat().st_size for item in workspace.rglob("*") if item.is_file())
             with open_database(database, limits) as connection:
-                yield connection, artifacts.get("lina_cli"), artifacts.get("companion_db")
+                selected = (connection, artifacts.get("lina_cli"), artifacts.get("companion_db"))
+                yield (*selected, artifacts.get("vms_snapshot")) if include_snapshot else selected
 
 
 def inspect_revision(path: str | Path, catalog: BackupCatalog, archive_id: str,

@@ -92,6 +92,17 @@ def test_fmc_backup_select_preview_export_and_session_isolation(tmp_path):
     try:
         result = client.post("/api/fmc-backup/upload", data=raw, content_type="application/octet-stream")
         assert result.status_code == 200
+        first = client.post("/api/fmc-backup/upload", data=raw[:128], content_type="application/octet-stream",
+                            headers={"X-FMC-Total": str(len(raw)), "X-FMC-Offset": "0"}).get_json()
+        assert first["next_offset"] == 128 and "backup_id" not in first
+        headers = {"X-FMC-Total": str(len(raw)), "X-FMC-Offset": "128", "X-FMC-Upload": first["upload_id"]}
+        def finish(session, values):
+            return session.post("/api/fmc-backup/upload", data=raw[128:],
+                                content_type="application/octet-stream", headers=values)
+        assert finish(other, headers).status_code == 400
+        assert finish(client, {**headers, "X-FMC-Offset": "127"}).status_code == 400
+        result = finish(client, headers)
+        assert result.status_code == 200 and finish(client, headers).status_code == 400
         catalog = result.get_json()
         assert catalog["revisions"][0]["cli_candidates"] == [prefix + "config"]
         assert catalog["revisions"][0]["hostname_candidate"] == "test-fw"
@@ -119,10 +130,11 @@ def test_fmc_backup_select_preview_export_and_session_isolation(tmp_path):
         assert findings.get_json()["rows"][0]["resolution_label"] == "Missing from source"
         assert other.post("/api/fmc-backup/section", json=section_request).status_code == 400
         assert client.post("/api/fmc-backup/section", json={**section_request, "section": "unknown"}).status_code == 400
-        for name in ("generated_objects", "inspection_policies", "security_intelligence", "url_objects",
-                     "archived_vpn_evidence", "archived_ha_evidence", "archived_interface_evidence", "system_settings"):
+        from fwmigrate.vendors.cisco_ftd.web_report import BACKUP_DETAIL_SECTIONS
+        for name in ("generated_objects", *BACKUP_DETAIL_SECTIONS):
             response = client.post("/api/fmc-backup/section", json={**section_request, "section": name})
             assert response.status_code == 200 and isinstance(response.get_json()["rows"], list)
+            assert len(response.get_json()["rows"]) == preview["deferred_sections"].get(name, 0)
         assert other.post("/api/fmc-backup/section", json={"backup_id": token, "backup_revision_token": revision_token, "section": "policies"}).status_code == 400
         workbook = client.post("/api/fmc-backup/excel", json={"backup_id": token, "backup_revision_token": revision_token, "excel_profile": "fast"})
         assert workbook.status_code == 200

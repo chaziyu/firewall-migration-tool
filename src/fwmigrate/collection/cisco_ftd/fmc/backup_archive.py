@@ -168,6 +168,8 @@ def device_archive(path: Path, limits: BackupLimits):
 
 
 def member_kind(relative: str) -> str:
+    if re.fullmatch(r"assoc/[0-9]+_[0-9]{13}_SNAPSHOT", relative):
+        return "vms_snapshot"
     if relative == "assoc/policy.db":
         return "companion_db"
     if relative == "assoc/policy_deployment.tgz":
@@ -341,7 +343,7 @@ def copy_member(source: BinaryIO, destination: BinaryIO, expected: int, limit: i
 @contextmanager
 def selected_artifacts(path: str | Path, catalog: BackupCatalog, archive_id: str,
                        revision: str, workspace: Path, limits: BackupLimits = BackupLimits(), *,
-                       cli_member: str | None = None):
+                       cli_member: str | None = None, include_snapshot=False):
     """Copy only selected structured artifacts to caller-owned private temporary storage.
 
     The caller owns cleanup; paths are generated internally, not from archive names.
@@ -359,6 +361,13 @@ def selected_artifacts(path: str | Path, catalog: BackupCatalog, archive_id: str
         if not eligible_cli_member(candidate, limits):
             raise CollectionError("Selected CLI member is not an eligible text artifact.")
         wanted[candidate.path] = ArchiveMember(candidate.path, candidate.size, "lina_cli")
+    if include_snapshot and selected.snapshot_epoch_ms:
+        snapshots = [member for member in selected.members if member.kind == "vms_snapshot"]
+        suffix = f"/assoc/{archive_id}_{selected.snapshot_epoch_ms}_SNAPSHOT"
+        if (len(snapshots) == 1 and snapshots[0].path.endswith(suffix)
+                and snapshots[0].size <= min(limits.selected_bytes, 16 * 1024**2)
+                and snapshots[0].size + sum(m.size for m in wanted.values()) <= limits.selected_bytes):
+            wanted[snapshots[0].path] = snapshots[0]
     total = sum(member.size for member in wanted.values())
     if total > limits.selected_bytes:
         raise CollectionError("FMC selected revision exceeds its storage limit.")

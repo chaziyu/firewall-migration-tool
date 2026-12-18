@@ -51,7 +51,17 @@ DEFERRED_PREVIEW_SECTIONS_BY_VENDOR: dict[str, tuple[str, ...]] = {
     "cisco_asa": ("addresses", "source_inventory", "policies"),
     "cisco_ftd": ("policies", "unresolved_references", "generated_objects", "inspection_policies",
                    "security_intelligence", "url_objects", "archived_vpn_evidence", "archived_ha_evidence",
-                   "archived_interface_evidence", "system_settings"),
+                   "archived_interface_evidence", "system_settings", "fmc_coverage",
+                   "vpn_policy_settings", "network_discovery", "rule_classifications", "external_ca_metadata",
+                   "file_lists", "geolocation_configuration", "url_reputation",
+                   "intrusion_policies", "network_analysis_policies", "variable_sets",
+                   "dns_policies", "file_policies", "decryption_policies",
+                   "security_intelligence_policies", "access_control_policies", "prefilter_policies",
+                   "prefilter_rules", "identity_policies", "realms",
+                   "url_categories", "security_zones", "ra_vpn_policies",
+                   "ra_vpn_connection_profiles", "group_policies", "ike_policies",
+                   "ipsec_proposals", "access_control_logging_settings",
+    ),
     "checkpoint": ("policies", "addresses", "address_groups", "services", "service_groups", "nat", "checkpoint_vpn_inspector"),
 }
 

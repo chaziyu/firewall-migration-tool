@@ -67,6 +67,14 @@ def check_backup(path, archive_id, revision, *, cli_member=None, expected_groups
     preview = reporter.build_preview(analysis)
     result["seconds"]["preview"] = round(perf_counter() - t, 3)
     counts = preview["summary"]["objects"]
+    detail_counts = dict(preview["summary"]["backup_section_counts"])
+    detail_counts.update(policies=counts["policies"], generated_objects=preview["summary"]["generated_objects"],
+                         unresolved_references=preview["summary"]["unresolved_references"])
+    result["detail_counts"] = detail_counts
+    checks["deferred_section_parity"] = all(
+        len(preview["sections"].get(key, [])) == count
+        and reporter.build_preview(analysis, detail_section=key)["rows"] == preview["sections"].get(key, [])
+        for key, count in detail_counts.items())
     expected = {
         "Managed Objects": len(config.network_addresses),
         "Object Groups": len(config.network_groups),
@@ -75,6 +83,9 @@ def check_backup(path, archive_id, revision, *, cli_member=None, expected_groups
         "Interfaces": len(config.interfaces) + len(config.source_interfaces) + len(config.device_interfaces),
         "Routes": len(config.routes) + len(config.static_routes),
         "ACP Rules": sum(len(policy.rules or []) for policy in config.access_control_policies),
+        "RA VPN Policies": len(config.ra_vpn_policies),
+        "RA Connection Profiles": len(config.ra_vpn_connection_profiles),
+        "RA Group Policies": len(config.group_policies),
         "NAT Rules": count_nat_rules(config),
         "Source Inventory": len(analysis.inventory_items),
         "Unresolved References": len(analysis.derived.unresolved_references),
@@ -121,19 +132,29 @@ def check_backup(path, archive_id, revision, *, cli_member=None, expected_groups
                 min_row=4, values_only=True)}
             preview_ids = {(row["policy_type"], row["source_id"])
                            for row in preview["sections"].get("inspection_policies", [])}
-            native_count = sum(row[0] == "native_resources" for row in workbook["Native Sources"].iter_rows(
+            from fwmigrate.vendors.cisco_ftd.web_report import TYPED_SECTIONS, RESOURCE_SECTIONS
+            native_counts = Counter(row[0] for row in workbook["Native Sources"].iter_rows(
                 min_row=4, values_only=True))
+            native_count = native_counts["native_resources"]
+            checks["typed_section_parity"] = all(
+                native_counts[key] == len(getattr(config, key)) == len(preview["sections"].get(key, []))
+                for key in TYPED_SECTIONS)
             cli_counts = Counter(row[0] for row in workbook["CLI Source Evidence"].iter_rows(
                 min_row=4, values_only=True))
+            checks["vpn_topology_parity"] = (
+                native_counts["s2s_vpn_topologies"] == len(config.s2s_vpn_topologies)
+                and native_counts["s2s_vpn_endpoints"] == len(config.s2s_vpn_endpoints)
+                and len(preview["sections"].get("vpn_tunnels", []))
+                == len(config.s2s_vpn_topologies) + len(config.s2s_vpn_endpoints))
             checks["backup_section_parity"] = (
                 preview_ids <= inspection_ids
                 and native_count == len(config.native_resources)
-                and sum(len(preview["sections"].get(key, [])) for key in ("security_intelligence", "url_objects"))
+                and sum(len(preview["sections"].get(key, [])) for key in RESOURCE_SECTIONS)
                     == native_count
                 and cli_counts["Archived VPN Statement"] == len(preview["sections"].get("archived_vpn_evidence", []))
                 and cli_counts["Archived Interface Reconciliation"]
                     == len(preview["sections"].get("archived_interface_evidence", []))
-                and cli_counts["Management Setting"] == len(preview["sections"].get("system_settings", [])))
+                and cli_counts["Management Setting"] + native_counts["management_settings"] == len(preview["sections"].get("system_settings", [])))
             result["workbook_rows"] = {name: {"expected": count, "actual": actual.get(name)}
                                        for name, count in expected.items()}
         finally:

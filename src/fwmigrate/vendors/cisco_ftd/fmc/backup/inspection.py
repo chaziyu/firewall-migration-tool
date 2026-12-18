@@ -57,7 +57,47 @@ def _safe_list(kind, data):
             "entries_complete": bool(key and value is not None and len(accepted) == len(values) <= 4096)}
 
 
+def _resource_details(kind, data):
+    # Only explicit metadata. Never copy certificate bodies, keys, file hashes or user identifiers.
+    if kind == "FileList":
+        details = {"type": _text(data.get("type")), "sourcefire_provided": _bool(data.get("sourcefire_provided"))}
+        for key in ("lists", "files"):
+            if isinstance(data.get(key), list):
+                details[key + "_count"] = len(data[key])
+        return details
+    if kind == "RuleClassification":
+        return {key: data[key] for key in ("priority", "ord", "read_only") if type(data.get(key)) is int} | {
+            "class": _text(data.get("class")), "description": _text(data.get("description"))}
+    if kind == "PKI_ExternalCA":
+        return {key: _text(data.get(key)) for key in ("valid_start_date", "valid_end_date", "signature_algorithm")} | {
+            "is_cert_authority": _bool(data.get("is_cert_authority"))}
+    if kind == "GeolocationConfiguration":
+        master = data.get("master_list")
+        return {key + "_count": len(master[key]) for key in ("geo_literals", "geo_objects")
+                if isinstance(master, dict) and isinstance(master.get(key), list)}
+    if kind == "URLReputation":
+        return {key: _text(data.get(key)) for key in ("min", "max", "unknown")}
+    if kind == "NetworkDiscovery":
+        details = {}
+        if isinstance(data.get("hrules"), list):
+            details["rules"] = [{"uuid": _uuid(rule.get("uuid")), "action": _text(rule.get("action")),
+                                 **{key + "_count": len(rule[key]) for key in ("networks", "zones", "destPorts", "srcPorts")
+                                    if isinstance(rule.get(key), list)}}
+                                for rule in data["hrules"] if isinstance(rule, dict)]
+        users = data.get("userConfig")
+        if isinstance(users, dict):
+            details["user_config"] = {key: flag for key in ("imap", "sip", "ftp", "mdns", "http", "ldap", "pop3",
+                                                             "captureFailedLoginAttempts")
+                                      if (flag := _bool(users.get(key))) is not None}
+        return details
+    return None
+
+
 def project_inspection(config, kind, base, data):
+    if (details := _resource_details(kind, data)) is not None:
+        config.native_resources.append(CiscoFTDNativeResource(
+            **{**base, "source_attributes": dict(base["source_attributes"], resource_type=kind)}, raw_extra=details))
+        return True
     if kind in {"Snort3IntrusionPolicy", "IntrusionPolicy", "Snort3NetworkAnalysisPolicy"}:
         attrs = dict(base["source_attributes"], native_type=kind)
         if type(data.get("mode")) is int:
@@ -142,7 +182,14 @@ def project_inspection(config, kind, base, data):
         config.variable_sets.append(CiscoFTDVariableSet(**{**base, "source_attributes": attrs}))
         return True
     if kind == "IdentityRealm":
-        config.realms.append(CiscoFTDRealm(**base, realm_type=_text(data.get("type")),
+        attrs = {**base["source_attributes"]}
+        for key in ("auth_session_timeout", "guest_session_timeout", "updateInterval"):
+            value = data.get(key)
+            if type(value) is int or isinstance(value, str) and value.isdecimal() and len(value) <= 12:
+                attrs[key] = value
+        if isinstance(data.get("directory_configurations"), list):
+            attrs["directory_count"] = len(data["directory_configurations"])
+        config.realms.append(CiscoFTDRealm(**{**base, "source_attributes": attrs}, realm_type=_text(data.get("type")),
                                           enabled=_bool(data.get("enabled"))))
         return True
     if kind in _LISTS:
