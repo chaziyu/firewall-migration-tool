@@ -9,6 +9,7 @@ import tempfile
 from collections import Counter
 from contextlib import contextmanager
 from pathlib import Path
+from uuid import UUID
 
 from fwmigrate.collection.contracts import CollectionError
 from .backup_archive import (
@@ -134,14 +135,63 @@ _MAPPED_TYPES = ("NetworkObject", "ServiceObject", "SecurityZone", "NGFWInterfac
                  "FirewallRule", "FirewallPolicy", "NGFWPolicy", "NGFWHA", "Domain")
 
 
+def infer_uuid_encoding(pairs):
+    """Require two distinct explicit UUID anchors and no contradictory pairs."""
+    candidates = {"network", "little"}
+    anchors = set()
+    for row_id, payload_uuid in pairs:
+        if not isinstance(row_id, bytes) or len(row_id) != 16 or not isinstance(payload_uuid, str):
+            continue
+        try:
+            uid = UUID(payload_uuid)
+        except ValueError:
+            continue
+        anchors.add(uid)
+        candidates &= {encoding for encoding, decoded in (
+            ("network", UUID(bytes=row_id)), ("little", UUID(bytes_le=row_id))
+        ) if decoded == uid}
+        if not candidates:
+            return None
+    return next(iter(candidates)) if len(anchors) >= 2 and len(candidates) == 1 else None
+
+
+def _database_uuid_encoding(connection):
+    pairs = []
+    for table in _TABLES:
+        schema = connection.execute(
+            "SELECT type, sql FROM sqlite_schema WHERE lower(name) = ?", (table,)
+        ).fetchall()
+        if (len(schema) != 1 or schema[0][0] != "table"
+                or not (schema[0][1] or "").lstrip().upper().startswith("CREATE TABLE")):
+            continue
+        columns = {row[1].lower() for row in connection.execute(f"PRAGMA table_info({table})")}
+        if not {"uuid", "type", "data"} <= columns:
+            continue
+        # Sample only known configuration record types with a binary UUID.
+        # No raw payload is retained or exposed after the explicit UUID check.
+        query = (f"SELECT uuid, data FROM {table} WHERE typeof(uuid) = 'blob' "
+                 "AND length(uuid) = 16 AND length(CAST(data AS BLOB)) <= ? "
+                 "AND type IN ('NetworkObject','ServiceObject','NGFWInterface','FirewallRule','FirewallPolicy','NGFWPolicy') "
+                 "LIMIT 128")
+        for row_id, payload in connection.execute(query, (_MAX_JSON_BYTES,)):
+            try:
+                value = json.loads(payload)
+            except (TypeError, ValueError, RecursionError):
+                continue
+            if isinstance(value, dict):
+                pairs.append((row_id, value.get("uuid")))
+    return infer_uuid_encoding(pairs)
+
+
 def deployment_records(connection: sqlite3.Connection, *, accounting: dict | None = None):
     """Yield bounded candidate rows to the local vendor mapper, never to the UI.
 
-    Unknown record types are intentionally excluded; their counts are reported by
-    inspect_database. Binary UUID byte order is not inferred here.
+    Unknown record types are intentionally excluded. Binary UUID decoding is
+    permitted only with corroborated database-local explicit UUID anchors.
     """
     total = 0
     payload_bytes = 0
+    encoding = _database_uuid_encoding(connection)
     for table in _TABLES:
         schema = connection.execute(
             "SELECT type, sql FROM sqlite_schema WHERE lower(name) = ?", (table,)
@@ -162,7 +212,8 @@ def deployment_records(connection: sqlite3.Connection, *, accounting: dict | Non
             if sum(counts.values()) > _MAX_ROWS:
                 raise CollectionError("FMC deployment exceeds the source table row limit.")
             accounting[table] = {"type_counts": dict(counts), "rows": sum(counts.values()),
-                                 "candidate_rows": 0, "invalid_candidate_rows": 0}
+                                 "candidate_rows": 0, "invalid_candidate_rows": 0,
+                                 "binary_uuid_encoding": encoding or "UNVERIFIED"}
         placeholders = ",".join("?" for _ in _MAPPED_TYPES)
         query = (
             f"SELECT CASE WHEN length(uuid) <= 128 THEN uuid END, type, "
@@ -187,6 +238,8 @@ def deployment_records(connection: sqlite3.Connection, *, accounting: dict | Non
                 accounting[table]["candidate_rows"] += 1
                 if not isinstance(value, dict):
                     accounting[table]["invalid_candidate_rows"] += 1
+            if isinstance(row_id, bytes) and len(row_id) == 16 and encoding:
+                row_id = str(UUID(bytes=row_id) if encoding == "network" else UUID(bytes_le=row_id))
             yield table, row_id, kind, value if isinstance(value, dict) else None
 
 

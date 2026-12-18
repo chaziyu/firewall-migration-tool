@@ -19,7 +19,7 @@ For a selected revision with a deployment database:
 python -m fwmigrate.application.source.fmc_backup_cli "C:\path\FMC_Backup.tar" --device 1 --revision 260 --excel "FMC-preview.xlsx"
 ```
 
-The workbook reuses the existing Cisco FTD model, reference resolution and Excel exporter. Only recognized object/group, service, zone, interface and ordered ACP shapes are mapped. Unknown selector values, default actions and native field semantics remain unverified; the workbook is explicitly partial. Do not use it for policy simulation, security audit decisions, migration or proof of active state. Binary UUIDs are not guessed. Missing rule references are not filled from the rule cache. Local Read Config UI is experimental; hosted and browser-only modes are not enabled.
+The workbook reuses the existing Cisco FTD model, reference resolution and Excel exporter. Only recognized object/group, service, zone, interface and ordered ACP shapes are mapped. Unknown selector values, default actions and native field semantics remain unverified; the workbook is explicitly partial. Do not use it for policy simulation, security audit decisions, migration or proof of active state. Binary UUIDs are decoded only after database-local corroboration of at least two distinct explicit UUID anchors and no conflicting sampled pairs. Missing rule references are not filled from the rule cache. Local Read Config UI is experimental; hosted and browser-only modes are not enabled.
 
 ## Archived device metadata and manifest candidates
 
@@ -67,3 +67,5 @@ The local upload now profiles bounded deployment packages in the same archive sc
 The optional sensor inventory parser reads bounded db.sensor.dump.gz as literal MySQL rows, never executes SQL, and matches its explicit uid to a unique deployment device UUID candidate. Names, IPs, model and firmware are archive metadata candidates, not current device state. Unknown dump grammar or conflicting rows fail closed.
 
 The Read Config selector uses the shared searchable table with candidate device name, management IP, model, snapshot date and mapped/found counts. Revision and CLI overrides are advanced options. One staged local archive is retained until replacement/reset/deletion/idle expiry; each selected report receives a separate token to prevent stale preview/export requests from accessing another revision. Zero extracted records in the overview display Unknown for backup-only coverage (not confirmed empty).
+
+The deployment reader checks the two supported UUID byte orders against sampled explicit JSON UUIDs in the same database. Only a unique encoding corroborated by at least two distinct anchors is used for binary-only rule and policy identifiers; otherwise UUIDs remain unverified. This is not a cross-revision identity inference. Unsupported record shapes remain partial.

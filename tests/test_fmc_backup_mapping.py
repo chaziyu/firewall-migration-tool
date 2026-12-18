@@ -89,3 +89,46 @@ def test_native_ip_with_fqdn_id_is_partial_literal_evidence():
     assert config.network_addresses[0].value == "192.0.2.1"
     assert config.network_addresses[0].source_attributes["fqdn_reference_unverified"]
     assert config.collection_metadata.status == "PARTIAL"
+
+
+
+def test_database_local_uuid_encoding_requires_multiple_matching_anchors():
+    from uuid import UUID
+    from fwmigrate.collection.cisco_ftd.fmc.backup_deployment import infer_uuid_encoding
+
+    one = UUID("12345678-1234-4123-8123-123456789abc")
+    two = UUID("87654321-4321-4432-8432-abcdef123456")
+    assert infer_uuid_encoding([(one.bytes, str(one)), (two.bytes, str(two))]) == "network"
+    assert infer_uuid_encoding([(one.bytes_le, str(one)), (two.bytes_le, str(two))]) == "little"
+    assert infer_uuid_encoding([(one.bytes, str(one))]) is None
+    assert infer_uuid_encoding([(one.bytes, str(one)), (two.bytes_le, str(two))]) is None
+
+
+def test_binary_rule_identity_can_be_recovered_from_verified_database_encoding(tmp_path):
+    import json
+    import sqlite3
+    from uuid import UUID
+    from fwmigrate.collection.cisco_ftd.fmc.backup_deployment import deployment_records
+
+    first = "12345678-1234-4123-8123-123456789abc"
+    second = "87654321-4321-4432-8432-abcdef123456"
+    with sqlite3.connect(tmp_path / "fixture.db") as connection:
+        for table in ("objects", "policies"):
+            connection.execute(f"CREATE TABLE {table}(uuid BLOB, name TEXT, type TEXT, data TEXT)")
+        for uid in (first, second):
+            connection.execute("INSERT INTO objects VALUES (?, ?, ?, ?)", (
+                UUID(uid).bytes, uid, "NetworkObject",
+                json.dumps({"uuid": uid, "name": "Host", "isGroup": "false", "ip": ["192.0.2.1"]}),
+            ))
+        connection.execute("INSERT INTO objects VALUES (?, ?, ?, ?)", (
+            UUID(B).bytes, "rule", "FirewallRule", json.dumps({"name": "rule", "action": "ALLOW"}),
+        ))
+        connection.execute("INSERT INTO policies VALUES (?, ?, ?, ?)", (
+            UUID(D).bytes, "policy", "FirewallPolicy",
+            json.dumps({"name": "policy", "ruleSets": [{"rules": [B]}]}),
+        ))
+        accounting = {}
+        config = map_deployment(deployment_records(connection, accounting=accounting), "1", "2")
+    assert accounting["objects"]["binary_uuid_encoding"] == "network"
+    assert config.access_control_policies[0].source_id == D
+    assert config.access_control_policies[0].rules[0].source_id == B
