@@ -263,3 +263,12 @@
 .fw-chat-table th { background: var(--surface-muted); color: var(--text-heading); font-weight: 600; }
 .fw-chat-table :is(th, td):last-child { border-inline-end: 0; }
 .fw-chat-table tbody tr:last-child td { border-block-end: 0; }
+
+/* Static Pages shows a compact informational dialog instead of AI settings. */
+.fw-chat-panel.fw-chat-unavailable {
+  width: min(480px, calc(100vw / var(--app-zoom, 1) - 24px));
+  height: auto;
+  max-height: calc(100dvh / var(--app-zoom, 1) - 24px);
+}
+.fw-chat-unavailable .fw-chat-messages { flex: 0 1 auto; }
+.fw-chat-unavailable .fw-chat-setup { align-items: flex-start; text-align: start; }

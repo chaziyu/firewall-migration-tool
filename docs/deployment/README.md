@@ -13,7 +13,7 @@ See [environment configuration](../../.env.example), [Dockerfile](../../Dockerfi
 
 The [Pages application](https://chaziyu.github.io/firewall-migration-tool/) serves static React and Python WASM assets. Configuration processing uses a dedicated browser worker and the existing Flask application through a tab-local WSGI adapter, rather than a hosted Python process.
 
-This is an additional experimental packaging target on the feature branch. Use synthetic inputs; there is no server authentication or validated customer-use guarantee. Live device collection, active exposure probing, TSF, Gemini and native update operations are blocked. CTC AI can be provisioned explicitly for browser-only synthetic testing; it requires company-approved inference credentials, an accessible private API, browser permission and CORS support. HTTP leaves credentials and prompts unencrypted. See the browser runtime guide for setup. A refresh starts a new Python runtime. Browser cache and memory limits differ from native deployment.
+This is an additional experimental packaging target on the feature branch. Use synthetic inputs; there is no server authentication or validated customer-use guarantee. Live device collection, active exposure probing, TSF, AI (including CTC AI on LAN/VPN) and native update operations are blocked. Ask AI provides instructions for using CTC AI in the Windows desktop app or Local Mode Web with the approved provider JSON. A refresh starts a new Python runtime. Browser cache and memory limits differ from native deployment.
 
 See the [browser runtime guide](../../browser-runtime/README.md) for Pages source and environment settings, local build steps, security boundaries, memory limits, cache policy, verification and troubleshooting. The last successful deployment remains live if a subsequent build fails.
 
@@ -54,7 +54,7 @@ Download the signed installer from [GitHub Releases](https://github.com/chaziyu/
 
 Chat history is bounded to 20 recent messages in server memory. Closing and reopening Config Assistant or refreshing a restored workspace retrieves history only for the same source digest, evidence identity, vendor and filename. Explicit workspace reset, new upload/live collection, New chat, or provider changes clear the conversation without deleting provider credentials. Browser shutdown cannot reliably notify the server; inactive sessions expire after 30 minutes, and desktop/server shutdown discards in-memory history. Legacy previews without a stable source identity do not restore history on reopening. No conversation is persisted to disk.
 
-Google Gemini remains the default in server and native modes. CTC Internal AI is an optional OpenAI-compatible inference provider for authenticated desktop and Local Mode Web on Windows. Public server and ordinary unauthenticated LAN lab deployments cannot import or use it. Explicit LAN CTC test and experimental browser-only CTC test modes are separate, isolated test paths. See the [browser runtime guide](../../browser-runtime/README.md) for the browser test.
+Google Gemini remains the default. CTC Internal AI is an optional OpenAI-compatible inference provider for authenticated desktop and Local Mode Web on Windows. Public and ordinary unauthenticated LAN lab deployments cannot import or use it. An explicit LAN CTC test launch is available for isolated development only.
 
 ### Temporary LAN CTC testing
 

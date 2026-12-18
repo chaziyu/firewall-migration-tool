@@ -53,7 +53,7 @@
 - Live collection is restricted to authorized local/desktop access. Do not bypass public-mode restrictions, trust checks or release signing.
 - Local Mode Web.bat binds loopback; LAN Hosting CTC Test.bat enables session-only, capability-protected CTC AI automatically; the workspace is unauthenticated, private-IPv4, OS-assigned-port lab hosting for isolated synthetic data only. Never use it for customer data or internet exposure. Preserve public-mode restrictions, explicit host allowlisting and disabled proxy trust; do not weaken normal public authentication. See the [deployment guide](docs/deployment/README.md).
 - Keep customer configurations, credentials and signing material out of repository files, logs and generated audit evidence.
-- For the experimental browser build, keep API processing local, allowlist only immutable static assets for caching, and retain blocked Gemini, live-device, exposure-probe, TSF and native updater capabilities. The explicit CTC browser test may use only a validated imported private endpoint, dedicated inference token in memory, bounded local summaries, and browser permission/CORS; no automatic requests, arbitrary proxy, redirects, persistent credentials or admin gateway tokens. Do not treat private addressing alone as authorization. Do not persist customer payloads for recovery or weaken approval/integrity checks. CSV is not anonymization.
+- For the experimental browser build, keep API processing local, allowlist only immutable static assets for caching, and retain blocked AI, live-device, exposure-probe, TSF and native updater capabilities. Do not persist customer payloads for recovery or weaken approval/integrity checks. CSV is not anonymization.
 
 ## Refactoring Rules
 

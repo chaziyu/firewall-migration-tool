@@ -29,6 +29,7 @@ const QuickSearchModal = lazy(() =>
 const ConfigChatWidget = lazy(() =>
   import('../chat/ConfigChatWidget').then((m) => ({ default: m.ConfigChatWidget })),
 )
+const BrowserChatNotice = lazy(() => import('../chat/BrowserChatNotice'))
 
 export type WorkspaceRouterProps = {
   view: WorkspaceMode
@@ -220,7 +221,9 @@ export function WorkspaceRouter({
       {/* Keep the controller mounted while hidden; only context changes remount it. */}
       {(chatOpen || chatStarted) && (
         <Suspense fallback={null}>
-          <ConfigChatWidget
+          {import.meta.env.VITE_BROWSER_RUNTIME === '1' ? (
+            <BrowserChatNotice open={chatOpen} onOpenChange={onChatOpenChange} />
+          ) : <ConfigChatWidget
             key={view + ':' + (view === 'report' ? previewId : toolChatSnapshot?.revision ?? 'empty')}
             vendor={view === 'report' && preview ? vendorDisplay : 'firewall'}
             filename={view === 'report' && preview ? filename : ''}
@@ -231,7 +234,7 @@ export function WorkspaceRouter({
             onOpenChange={onChatOpenChange}
             onStatusChange={onChatStatusChange}
             hideFloatingTrigger
-          />
+          />}
         </Suspense>
       )}
     </>

@@ -22,7 +22,6 @@ def initialize(origin):
     _origin = origin
     app = create_app({
         "WEB_MODE": "public",
-        "BROWSER_LOCAL_RUNTIME": True,
         "ALLOWED_HOSTS": [urlsplit(origin).hostname],
         "REQUIRE_WEB_AUTH": False,
         "API_RATE_LIMIT_PER_MINUTE": 300,
@@ -57,8 +56,7 @@ def dispatch(metadata, body):
     route = parsed.path.rstrip("/")
     # Only offline operations are supported. TSF ingestion starts OS threads.
     # Snapshot import is offline and intentionally retained.
-    if ((route.startswith("/api/chat") and not (route == "/api/chat/browser-context" and request["method"] == "POST"))
-            or route.startswith(("/api/update", "/api/tsf"))
+    if (route.startswith(("/api/chat", "/api/update", "/api/tsf"))
             or route in {"/api/source/exposure-probe", "/api/collection/test",
                          "/api/collection/discover", "/api/collection/collect"}):
         return reply(403, {"success": False, "ok": False,
