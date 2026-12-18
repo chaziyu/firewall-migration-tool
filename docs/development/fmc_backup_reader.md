@@ -63,3 +63,5 @@ The targeted synthetic GitHub Actions workflow is restricted to the FMC feature 
 ## Inventory-first discovery
 
 The local upload now profiles bounded deployment packages in the same archive scan (up to 128 packages, 16 MiB each, 128 MiB aggregate compressed and 512 MiB aggregate database bytes). It returns source and mapped record counts separately; unprofiled revisions are unknown, not empty. CLI prefix evidence provides hostname candidates and command-family counts. A unique plausible KEY_FULL filename or unique plausible CLI member can be recommended automatically, subject to hostname conflict checks; these remain unverified heuristics, not authoritative running configuration. Snapshot filename timestamps are candidates only. No complete parsed models or deployment databases are retained during profiling.
+
+The optional sensor inventory parser reads bounded db.sensor.dump.gz as literal MySQL rows, never executes SQL, and matches its explicit uid to a unique deployment device UUID candidate. Names, IPs, model and firmware are archive metadata candidates, not current device state. Unknown dump grammar or conflicting rows fail closed.

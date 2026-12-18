@@ -12,6 +12,7 @@ from fwmigrate.collection.cisco_ftd.fmc.backup_deployment import (
     deployment_records, open_database, unpack_deployment,
 )
 from fwmigrate.vendors.cisco_ftd.fmc.backup.mapper import map_deployment
+from fwmigrate.collection.cisco_ftd.fmc.backup_sensor import read_sensor_inventory
 
 _MAX_PACKAGE = 16 * 1024**2
 _MAX_PACKAGES = 128
@@ -78,18 +79,25 @@ def profile_backup(path, limits=BackupLimits()):
             profiles[key] = {"profile_status": "UNAVAILABLE"}
 
     catalog = index_backup(path, limits, deployment_observer=observe)
+    sensor_inventory = read_sensor_inventory(path, limits)
     revisions = []
     for item in catalog.revisions:
         profile = profiles.get((item.archive_id, item.revision), {"profile_status": "NO_DEPLOYMENT"})
         hosts = {row["hostname"] for row in item.cli_profiles if row["hostname"]}
         hostname = next(iter(hosts)) if len(hosts) == 1 and not any(row["hostname_conflict"] for row in item.cli_profiles) else None
         candidate, method = recommended_cli(item)
+        sensor = sensor_inventory.get(profile.get("device_uuid_candidate"), {})
+        identity = {"device_name": sensor.get("name") or hostname,
+                    "management_ip": sensor.get("management_ip"),
+                    "model": sensor.get("model_number") or sensor.get("model"),
+                    "firmware": sensor.get("sw_version") or sensor.get("version"),
+                    "identity_source": "SENSOR_UUID_CANDIDATE" if sensor else "CLI_HOSTNAME_CANDIDATE" if hostname else "UNVERIFIED"}
         revisions.append({
             "archive_id": item.archive_id, "revision": item.revision,
             "has_deployment": any(member.kind == "deployment" for member in item.members),
             "has_manifest_candidate": bool(item.manifest_cli_candidate),
             "deployment_verified": False, "cli_candidates": list(item.cli_candidates),
             "hostname_candidate": hostname, "snapshot_epoch_ms": item.snapshot_epoch_ms,
-            "recommended_cli": candidate, "cli_selection": method, **profile,
+            "recommended_cli": candidate, "cli_selection": method, **profile, **identity,
         })
     return catalog, revisions
