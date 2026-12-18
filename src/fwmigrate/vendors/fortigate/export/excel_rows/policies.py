@@ -114,8 +114,9 @@ def _policy_rows(context: _ExcelContext, headers: Sequence[str]) -> Iterator[dic
                 f"{name}: {status}" for name, (status, _) in zip(item.internet_service_src_name or (), source_services)
             ),
             "SNAT Type": "; ".join(_nat_type(entry.translation_type) for entry in nat_items) or None,
-            "SNAT Address": (list(nat_items[0].translated_addresses) if len(nat_items) == 1 else
-                [f"{_nat_type(entry.translation_type)}: {', '.join(entry.translated_addresses) or 'Not specified'}" for entry in nat_items]),
+            "SNAT Address": (nat_items[0].source_address_display if len(nat_items) == 1 else
+                [f"{_nat_type(entry.translation_type)}: {entry.source_address_display}" for entry in nat_items]),
+            "NAT Applicability": "; ".join(entry.applicability for entry in nat_items) or None,
             "IP Pool Name": (list(nat_items[0].pool_names) if len(nat_items) == 1 else
                 [f"{_nat_type(entry.translation_type)}: {', '.join(entry.pool_names) or 'Not specified'}" for entry in nat_items]),
             "VDOM": item.vdom,

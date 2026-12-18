@@ -15,6 +15,8 @@ from ..relationships.references import (
     resolve_scoped_reference,
 )
 from ..report_values import policy_nat_entries, policy_nat_review
+from ..transform.policies import effective_policy_action
+from ..transform.nat import nat_modes
 from ..validation.index import ValidationIssueIndex
 from .shared import _messages, _review, _source_details, _source_rows
 
@@ -44,7 +46,12 @@ def build_firewall_policy_rows(
     policies: list[dict[str, Any]] = []
     policy_details = _source_rows(config.policies, _POLICY_DETAIL_FIELDS)
     references = derived.references
+    modes = nat_modes(config)
+    orders: dict[str, int] = {}
     for item, row in zip(config.policies, policy_details):
+        scope = item.vdom or "root"
+        orders[scope] = orders.get(scope, 0) + 1
+        row["rule_order"] = orders[scope]
         key = (item.vdom, item.policy_id)
         nat_items = nat.get(key, ())
         service_catalog = []
@@ -81,8 +88,14 @@ def build_firewall_policy_rows(
         row["profile_protocol_options"] = item.profile_protocol_options
         row["per_ip_shaper"] = item.per_ip_shaper
         row["action"] = item.action
+        row["effective_action"] = effective_policy_action(item.action)
+        row["action_origin"] = "Explicit" if "action" in item.explicit_fields else "FortiOS default"
         row["nat"] = item.nat
+        row["nat_mode"] = modes.get(scope, "Unverified")
         row["status"] = item.status
+        row["effective_status"] = item.status or "enable"
+        row["status_origin"] = "Explicit" if "status" in item.explicit_fields else "FortiOS default"
+        row["snat_type_display"] = "; ".join(n.translation_type for n in nat_items) if nat_counts[key] == 1 and item.policy_id is not None else "Unresolved"
         row["internet_service_catalog"] = service_catalog
         row["review"] = _review(
             policy_nat_review(key, nat_counts, nat_items),
@@ -162,6 +175,7 @@ def build_policy_sections(
             "translated_addresses": list(item.translated_addresses),
             "egress_interfaces": list(item.egress_interfaces),
             "snat_address_display": item.source_address_display,
+            "nat_applicability": item.applicability,
             "snat_type_display": {
                 "interface_address": "Interface IP",
                 "ip_pool": "IP Pool",
@@ -244,7 +258,11 @@ def build_policy_sections(
         "policies": policies,
         "central_snat": [
             {**item.model_dump(mode="json", exclude={"raw_extra"}),
-             "object_id": fortigate_owner_id("central_snat", item, i)}
+             "object_id": fortigate_owner_id("central_snat", item, i),
+             "rule_order": i + 1,
+             "nat_applicability": derived.central_nat[i].applicability,
+             "translation_type": derived.central_nat[i].translation_type,
+             "review": _review(derived.central_nat[i].issues)}
             for i, item in enumerate(config.central_snat)
         ],
         "security_policies": security_policies,

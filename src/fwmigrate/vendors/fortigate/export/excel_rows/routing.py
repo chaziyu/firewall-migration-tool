@@ -166,7 +166,8 @@ def _nat_rows(context: _ExcelContext, headers: Sequence[str]) -> Iterator[dict[s
             "Services": policy.service if policy is not None else [],
             "NAT Enabled": _enabled_text(policy.nat) if policy is not None else None,
             "SNAT Type": _nat_type(item.translation_type),
-            "SNAT Address": list(item.translated_addresses),
+            "SNAT Address": item.source_address_display,
+            "NAT Applicability": item.applicability,
             "IP Pool Name": list(item.pool_names),
             "Egress Interfaces": list(item.egress_interfaces),
             "VDOM": item.vdom,
@@ -430,6 +431,7 @@ def _central_snat_rows(context: _ExcelContext, headers: Sequence[str]) -> Iterat
                "Original Port": rule.orig_port, "Destination Port": rule.dst_port, "Translated Port": rule.nat_port,
                "Port Preserve": rule.port_preserve, "NAT": rule.nat, "NAT46": rule.nat46, "NAT64": rule.nat64,
                "Status": rule.status, "Derived Translation": derived.translation_type if derived else None,
+               "NAT Applicability": derived.applicability if derived else "Unverified",
                "Review Reasons": derived.issues if derived else (), "Comments": rule.comments,
                "Source Explicit Fields": sorted(rule.explicit_fields),
                "Additional Settings": _additional_settings(rule, sheet_name="Central SNAT")}

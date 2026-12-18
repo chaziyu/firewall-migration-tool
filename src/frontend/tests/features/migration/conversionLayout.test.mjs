@@ -104,3 +104,22 @@ test('final review CSV is available only in review records', async () => {
   const empty = renderToStaticMarkup(createElement(ConversionResults, { ...props, resultTab: 'excluded', filteredExcludedItems: [] }))
   assert.match(empty, /<button[^>]*aria-label="Download final review CSV"[^>]*disabled=""/)
 })
+
+test('converted policy and NAT tables never invent selectors or render interface flags as IPs', async () => {
+  const { buildConvertedSectionTables } = await vite.load('/src/features/migration/migrationResultTables.ts')
+  const item = (category, name, attributes) => ({category, family:category, sourceName:name, targetName:name, disposition:'CREATE', attributes})
+  const [policies, nat] = buildConvertedSectionTables([
+    item('Policies','disabled',{sources:['any'], action:'allow', disabled:true, source_policy_id:21}),
+    item('NAT','interface',{source_interface_address:true,to_interface:'ethernet1/1'}),
+    item('NAT','dnat',{source_interface_address:false,destination_translated_address:'10.0.0.10',destination_translated_port:443}),
+    item('NAT','no-snat',{no_source_translation:true}),
+  ])
+  assert.equal(policies.rows[0].cells.source_addr,'any')
+  assert.equal(policies.rows[0].cells.dest_addr,'Not specified')
+  assert.equal(policies.rows[0].cells.state,'Disabled')
+  assert.equal(policies.rows[0].cells.source_id,'21')
+  assert.equal(nat.rows[0].cells.translated,'Src: Interface IP (ethernet1/1)')
+  assert.equal(nat.rows[1].cells.translated,'Dst: 10.0.0.10:443')
+  assert.equal(nat.rows[1].cells.type,'DNAT')
+  assert.equal(nat.rows[2].cells.type,'No SNAT')
+})

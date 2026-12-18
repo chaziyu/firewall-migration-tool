@@ -94,7 +94,7 @@ SHEET_HEADERS: dict[str, tuple[str, ...]] = {
         "Rule #", "Policy Order", "Action Origin", "Policy Name", "Source Name", "Source Interface", "Source Addresses", "Source Address Negate",
         "Source IPv6 Addresses", "Source IPv6 Address Negate", "Destination Interface", "Destination Addresses",
         "Destination Address Negate", "Destination IPv6 Addresses", "Destination IPv6 Address Negate", "Services", "Service Negate",
-        "Action", "Schedule", "Status", "NAT Enabled", "SNAT Type", "SNAT Address", "IP Pool Name", "VPN Tunnel",
+        "Action", "Schedule", "Status", "NAT Enabled", "SNAT Type", "SNAT Address", "IP Pool Name", "NAT Applicability", "VPN Tunnel",
         "Internet Service Enabled", "Internet Service Names", "Internet Service Catalog IDs", "Internet Service Mapping Review",
         "Source Internet Service Enabled", "Source Internet Service Names", "Source Internet Service Catalog IDs", "Source Internet Service Mapping Review",
         "User Groups", "Users", "UTM Status", "Security Profile Group", "Antivirus", "IPS Sensor", "Web Filter",
@@ -102,7 +102,7 @@ SHEET_HEADERS: dict[str, tuple[str, ...]] = {
         "Protocol Options", "Per-IP Shaper", "Match VIP", "DLP Profile", "Match VIP Only", "Forward Shaper", "Reverse Shaper", "ZTNA Status", "Timeout Send RST", "ASIC Offload", "NP Acceleration", "Session TTL", "ZTNA EMS Tags", "Review Reasons", "Source Explicit Fields", "Additional Settings",
     ),
     "Security Policies": ("Policy ID", "Action", "Application Categories", "VDOM", "Analysis Status", "Review Reasons", "Source Explicit Fields", "Additional Settings"),
-    "NAT Rules": ("Rule #", "Policy Order", "Policy Name", "Source Interface", "Destination Interface", "Source Addresses", "Source IPv6 Addresses", "Destination Addresses", "Destination IPv6 Addresses", "Services", "NAT Enabled", "SNAT Type", "SNAT Address", "IP Pool Name", "Egress Interfaces", "VDOM", "Analysis Status", "Review Reasons"),
+    "NAT Rules": ("Rule #", "Policy Order", "Policy Name", "Source Interface", "Destination Interface", "Source Addresses", "Source IPv6 Addresses", "Destination Addresses", "Destination IPv6 Addresses", "Services", "NAT Enabled", "SNAT Type", "SNAT Address", "IP Pool Name", "Egress Interfaces", "NAT Applicability", "VDOM", "Analysis Status", "Review Reasons"),
     "IP Pools": ("Name", "Address Family", "Type", "Start IP", "End IP", "Source Start IP", "Source End IP", "Start Port", "End Port", "Associated Interface", "ARP Reply", "ARP Interface", "Permit Any Host", "Excluded IPs", "NAT64", "Add NAT64 Route", "NAT46", "Add NAT46 Route", "Description", "VDOM", "Analysis Status", "Review Reasons", "Additional Settings"),
     "Virtual IPs": ("Name", "Address Family", "Type", "Status", "External IP", "External Address Objects", "External Interface", "Mapped IPs", "Real Servers", "Real Server Count", "Port Forward", "Port Mapping Type", "Protocol", "External Port", "Mapped Port", "ARP Reply", "NAT Source VIP", "NAT64", "NAT66", "NDP Reply", "Services", "Load Balance Method", "Server Type", "Monitors", "Description", "VDOM", "Analysis Status", "Review Reasons", "Additional Settings"),
     "VIP Real Servers": ("VIP Name", "Server ID", "IP", "Address", "Port", "Status", "Weight", "Monitors", "VDOM", "Analysis Status", "Review Reasons", "Additional Settings"),
@@ -226,7 +226,7 @@ HIDDEN_COLUMNS_BY_DEFAULT = TECHNICAL_COLUMNS_BY_SHEET
 SHEET_ORDER = (*SHEET_ORDER[:3], *ENGINEER_HEADERS, *SHEET_ORDER[3:])
 SHEET_HEADERS.update(ENGINEER_HEADERS)
 SHEET_ORDER = (*SHEET_ORDER[:SHEET_ORDER.index("NAT Rules") + 1], "Central SNAT", *SHEET_ORDER[SHEET_ORDER.index("NAT Rules") + 1:])
-SHEET_HEADERS["Central SNAT"] = ("Rule #", "Source Order", "VDOM", "Address Family", "Source Interface", "Destination Interface", "Original Addresses", "Original IPv6 Addresses", "Destination Addresses", "Destination IPv6 Addresses", "IP Pools", "IPv6 Pools", "Protocol", "Original Port", "Destination Port", "Translated Port", "Port Preserve", "NAT", "NAT46", "NAT64", "Status", "Derived Translation", "Review Reasons", "Comments", "Source Explicit Fields", "Additional Settings")
+SHEET_HEADERS["Central SNAT"] = ("Rule #", "Source Order", "VDOM", "Address Family", "Source Interface", "Destination Interface", "Original Addresses", "Original IPv6 Addresses", "Destination Addresses", "Destination IPv6 Addresses", "IP Pools", "IPv6 Pools", "Protocol", "Original Port", "Destination Port", "Translated Port", "Port Preserve", "NAT", "NAT46", "NAT64", "Status", "Derived Translation", "NAT Applicability", "Review Reasons", "Comments", "Source Explicit Fields", "Additional Settings")
 HIDDEN_COLUMNS_BY_DEFAULT = {
     name: tuple(header for header in headers if header in hidden_engineer_columns(name))
     for name, headers in SHEET_HEADERS.items()

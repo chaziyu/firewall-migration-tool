@@ -13822,3 +13822,15 @@ An omitted static route destination is the family-specific default prefix unless
 ### Management and forwarded NAT assessment scope
 
 The Overview Public Management Exposure assessment contains only firewall administrative HTTP, HTTPS, SSH and Telnet candidates (including configured custom ports). It excludes forwarded VIPs and application listeners. FortiGate Security Audit reports inbound NAT risks separately, one row per public IPv4 VIP associated with a candidate enabled inbound accept policy, retaining source scope, configured mappings and policy service references. Full-address NAT with broad policy is a configuration risk, not proof that each service listens downstream. No NAT-risk row provides management probe targets. The existing Excel Public Exposure worksheet retains its stable name and contains management only; grouped NAT risks are exported under Security Findings. Complex NAT and source restrictions remain review candidates, not simulated effective reachability.
+
+### Policy and NAT report semantics
+
+Keep configured source fields separate from effective policy action, policy order and NAT applicability.
+Explicit Central NAT or policy-based NGFW settings make ordinary IPv4 policy SNAT inactive.
+Do not infer NAT mode merely from the existence of Central SNAT rows. Interface SNAT report
+candidates are not deterministic migration addresses; unassigned or non-IPv4 interface addresses
+cannot be used as static IPv4 translations. Retained pool references do not override an explicit
+disabled pool setting.
+
+References: [FortiOS 7.4 Central SNAT](https://docs.fortinet.com/document/fortigate/7.4.0/administration-guide/421028/central-snat),
+[FortiOS 7.4 firewall policy](https://docs.fortinet.com/document/fortigate/7.4.1/cli-reference/293620/config-firewall-policy).

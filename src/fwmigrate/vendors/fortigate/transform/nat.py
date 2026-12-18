@@ -50,6 +50,7 @@ class NormalizedSourceNAT:
     port_preserve: str | None = None
     # Report-only candidates: never use these as deterministic migration addresses.
     interface_address_candidates: tuple[str, ...] = ()
+    applicability: str = "Mode unverified"
 
     @property
     def source_address_display(self) -> str:
@@ -69,10 +70,31 @@ class NormalizedCentralSNAT:
     translated_port: str | None
     port_preserve: str | None
     issues: tuple[str, ...]
+    applicability: str = "Mode unverified"
+
+
+def nat_modes(config):
+    """Resolve explicit VDOM settings only; never infer mode from rule presence."""
+    grouped = {}
+    for row in config.system_settings:
+        grouped.setdefault(row.vdom or "root", []).append(row)
+    modes = {}
+    for scope, rows in grouped.items():
+        if len(rows) != 1:
+            continue
+        row = rows[0]
+        if row.ngfw_mode == "policy-based":
+            modes[scope] = "Central NAT"
+        elif row.central_nat == "enable" and row.ngfw_mode in {None, "profile-based"}:
+            modes[scope] = "Central NAT"
+        elif row.central_nat == "disable" and row.ngfw_mode == "profile-based":
+            modes[scope] = "Policy NAT"
+    return modes
 
 
 def transform_central_nat(config):
     result = []
+    modes = nat_modes(config)
     for order, rule in enumerate(config.central_snat):
         issues = []
         if rule.raw_extra:
@@ -82,13 +104,17 @@ def transform_central_nat(config):
         if rule.policy_id is None or rule.policy_id <= 0:
             issues.append("Central SNAT identity is missing or dynamically allocated.")
         translation = "no_nat" if rule.nat == "disable" else None
-        if rule.nat == "enable" and rule.nat_ippool:
-            translation = "ip_pool"
+        if rule.nat == "enable" and rule.type == "ipv4":
+            translation = "ip_pool" if rule.nat_ippool else "interface_address"
         if translation is None:
             issues.append("Central SNAT translation mode is not explicit or supported.")
+        mode = modes.get(rule.vdom or "root")
+        applicability = ("Inactive: policy NAT mode" if mode == "Policy NAT" else
+                         "Disabled" if rule.status == "disable" else
+                         "Applicable" if mode == "Central NAT" else "Mode unverified")
         result.append(NormalizedCentralSNAT(rule.vdom, rule.policy_id, order, translation,
                       tuple(rule.nat_ippool or ()), rule.orig_port, rule.nat_port,
-                      rule.port_preserve, tuple(issues)))
+                      rule.port_preserve, tuple(issues), applicability))
     return tuple(result)
 
 
@@ -109,6 +135,8 @@ def transform_nat(
         or build_reference_index(config)
     )
     sdwan_zone_interfaces = _sdwan_zone_interface_index(config)
+    modes = nat_modes(config)
+    central_scopes = {row.vdom or "root" for row in config.central_snat}
     pool_type_defaults = {}
     for entry in effective_values:
         if entry.kind == "ip_pool" and entry.field == "type":
@@ -131,7 +159,7 @@ def transform_nat(
             continue
 
         if nat46 or ipsec_nat:
-            modes = [
+            special_modes = [
                 name for enabled, name in (
                     (ordinary_nat, "nat"), (nat64, "nat64"),
                     (nat46, "nat46"), (ipsec_nat, "IPsec NAT controls"),
@@ -142,23 +170,41 @@ def transform_nat(
                 fixedport=policy.fixedport, port_preserve=policy.port_preserve,
                 policy_id=policy.policy_id,
                 policy_name=policy.name,
-                translation_type="unsupported_" + "_".join(name.lower().replace(" ", "_") for name in modes),
+                translation_type="unsupported_" + "_".join(name.lower().replace(" ", "_") for name in special_modes),
                 pool_names=tuple(policy.poolname6 or ()) if nat46 else tuple(policy.poolname or ()),
                 translated_addresses=(),
                 egress_interfaces=tuple(policy.dstintf or ()),
-                issues=(f"FortiGate {', '.join(modes)} translation requires manual review; no PAN-OS NAT was inferred.",),
+                issues=(f"FortiGate {', '.join(special_modes)} translation requires manual review; no PAN-OS NAT was inferred.",),
+                policy_disabled=_explicitly_disabled(policy.status),
+                applicability="Disabled" if _explicitly_disabled(policy.status) else "Review required",
             ))
             continue
 
         if ordinary_nat:
-            if _enabled(policy.ippool) or policy.poolname:
+            if _explicitly_disabled(policy.ippool):
+                nat = _interface_nat(policy, references, sdwan_zone_interfaces)
+                if policy.poolname:
+                    nat = replace(nat, issues=(*nat.issues, "IP pool references are inactive because ippool is disabled; review retained pool settings."))
+            elif _enabled(policy.ippool) or policy.poolname:
                 nat = _pool_nat(policy, references, pool_type_defaults=pool_type_defaults)
+                if policy.poolname and not _enabled(policy.ippool):
+                    nat = replace(nat, issues=(*nat.issues, "IP pool activation is not explicitly verified."))
             else:
                 nat = _interface_nat(policy, references, sdwan_zone_interfaces)
+            scope = policy.vdom or "root"
+            mode = modes.get(scope)
+            if mode == "Central NAT":
+                nat = replace(nat, applicability="Inactive: central NAT mode", issues=(*nat.issues, "Policy-based IPv4 SNAT is ignored in central NAT mode."))
+            elif mode == "Policy NAT":
+                nat = replace(nat, applicability="Applicable")
+            elif scope in central_scopes:
+                nat = replace(nat, issues=(*nat.issues, "Central SNAT is configured but effective NAT mode is unverified."))
+            if policy.action == "deny":
+                nat = replace(nat, applicability="Inactive: deny policy", issues=(*nat.issues, "Deny policy does not perform source NAT."))
             if _explicitly_disabled(policy.status):
                 nat = replace(nat, issues=(*nat.issues,
                     "Source firewall policy is explicitly disabled; activating its NAT is unsafe."),
-                    policy_disabled=True)
+                    policy_disabled=True, applicability="Disabled")
             result.append(nat)
 
         if nat64:
@@ -398,8 +444,10 @@ def _interface_nat(
         mode = (interface.mode or "").lower()
         if mode in {"dhcp", "pppoe"}:
             label = "ISP-assigned (PPPoE)" if mode == "pppoe" else "Dynamic (DHCP)"
-        elif resolution.address and ip_address(resolution.address).version == 4:
-            label = "Unassigned" if resolution.address == "0.0.0.0" else resolution.address
+        elif resolution.address:
+            label = resolution.address
+        elif interface.ip and interface.ip.strip().split()[0].split('/')[0] == "0.0.0.0":
+            label = "Unassigned"
         elif not interface.ip or not interface.ip.strip():
             label = "No configured IPv4"
         else:
@@ -418,6 +466,9 @@ def _interface_nat(
             "runtime-path dependent."
         )
 
+        addresses = []
+    # A partially resolved egress set is not a deterministic address either.
+    if issues:
         addresses = []
 
     return NormalizedSourceNAT(
@@ -486,16 +537,10 @@ def _interface_address(
     first = raw.split()[0]
 
     try:
-        if "/" in first:
-            return _InterfaceAddressResult(
-                address=str(ip_interface(first).ip),
-                issue=None,
-            )
-
-        return _InterfaceAddressResult(
-            address=str(ip_address(first)),
-            issue=None,
-        )
+        address = ip_interface(first).ip if "/" in first else ip_address(first)
+        if address.version != 4 or address.is_unspecified:
+            return _InterfaceAddressResult(None, f"Outgoing interface {interface.name!r} has no usable static IPv4 address.")
+        return _InterfaceAddressResult(str(address), None)
 
     except ValueError:
         return _InterfaceAddressResult(
@@ -527,13 +572,13 @@ def _pool_address(
         pool.startip
         and pool.endip
     ):
-        if pool.startip == pool.endip:
-            return pool.startip
-
-        return (
-            f"{pool.startip}-"
-            f"{pool.endip}"
-        )
+        try:
+            start, end = ip_address(pool.startip), ip_address(pool.endip)
+        except ValueError:
+            return None
+        if start.version != 4 or end.version != 4 or start.is_unspecified or int(start) > int(end):
+            return None
+        return str(start) if start == end else f"{start}-{end}"
 
     return None
 

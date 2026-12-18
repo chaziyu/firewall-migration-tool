@@ -433,3 +433,23 @@ def test_interface_snat_report_candidates_do_not_change_deterministic_translatio
     assert second.source_address_display == "wan-dhcp: Dynamic (DHCP); lan-no-ip: No configured IPv4"
     assert third.source_address_display == "missing: Unresolved"
     assert config.model_dump() == before
+
+def test_snat_inactive_mode_and_invalid_addresses():
+    from fwmigrate.vendors.fortigate.model.priority_sections import FGSystemSettings
+
+    config = FGConfig(
+        system_settings=[FGSystemSettings(vdom="root", central_nat="enable", ngfw_mode="profile-based")],
+        interfaces=[FGInterface(name="wan", ip="0.0.0.0/0"), FGInterface(name="v6", ip="2001:db8::1/64")],
+        policies=[
+            FGPolicy(policy_id=1, nat="enable", dstintf=["wan"], ippool="disable", poolname=["retained"]),
+            FGPolicy(policy_id=2, nat="enable", dstintf=["v6"]),
+        ],
+    )
+    before = config.model_dump()
+    first, second = transform_nat(config)
+    assert first.translation_type == "interface_address"
+    assert first.translated_addresses == second.translated_addresses == ()
+    assert first.applicability == second.applicability == "Inactive: central NAT mode"
+    assert "Unassigned" in first.source_address_display
+    assert any("ippool is disabled" in issue for issue in first.issues)
+    assert config.model_dump() == before
