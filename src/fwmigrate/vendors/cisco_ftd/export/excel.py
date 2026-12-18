@@ -38,10 +38,19 @@ def _cli_source_rows(config: Any):
             start = item.source_attributes.get("source_line_number")
             line_count = len(getattr(item, "raw_lines", ())) or 1
             values = sanitize_source_attributes(item.model_dump(mode="json"))
-            yield (kind, _source_name(item), config.source_plane,
+            yield (kind, _source_name(item), item.source_attributes.get("source_plane", config.source_plane),
                    item.source_attributes.get("source_context"), start,
                    start + line_count - 1 if start is not None else None, values)
-    if config.management_settings:
+    if config.source_plane == "fmc-backup":
+        metadata = config.source_metadata
+        system = metadata.get("lina_system_evidence")
+        if system:
+            yield ("Archived System", None, "fmc-backup-lina", None, None, None, system)
+        for record in metadata.get("lina_vpn_evidence", []):
+            line = record.get("source_line_number")
+            yield ("Archived VPN Statement", record.get("name") or record.get("interface"),
+                   "fmc-backup-lina", None, line, line, record)
+    if config.management_settings and config.source_plane != "fmc-backup":
         yield ("Management State", None, config.source_plane, None, None, None,
                {field: getattr(config, field) for field in (
                    "cmi_enabled", "management_ipv4", "management_netmask", "management_gateway",

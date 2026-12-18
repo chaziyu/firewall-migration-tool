@@ -13,6 +13,7 @@ from fwmigrate.collection.contracts import CollectionError
 from fwmigrate.sanitization.secret_redaction import sanitize_raw_text
 from ...cli.parser import CiscoFTDParser
 from .lina_nat import add_lina_nat
+from .lina_system import add_system_evidence
 
 _INTERFACE = re.compile(r"interface [A-Za-z0-9][A-Za-z0-9/_.:-]{0,127}", re.I)
 _CHILD = re.compile(
@@ -107,8 +108,9 @@ def add_selected_lina(config, path: Path, member: str, *, byte_limit: int,
     parsed = CiscoFTDParser(filtered).parse_raw()
     safe_member = sanitize_raw_text(member)
     nat_count = add_lina_nat(config, text, safe_member)
-    if not parsed.interfaces and not parsed.static_routes and not nat_count:
-        raise CollectionError("Selected member contains no supported LINA network or NAT statements.")
+    system_count = add_system_evidence(config, text, safe_member)
+    if not parsed.interfaces and not parsed.static_routes and not nat_count and not system_count:
+        raise CollectionError("Selected member contains no supported LINA configuration statements.")
     for item in [*parsed.interfaces, *parsed.static_routes]:
         index = item.source_attributes.get("source_line_number")
         if isinstance(index, int) and 1 <= index <= len(offsets):
@@ -128,5 +130,5 @@ def add_selected_lina(config, path: Path, member: str, *, byte_limit: int,
         }
     config.unsupported_evidence.append({
         "source_path": "fmc-backup/lina", "reason":
-        "Only supported interface, static route and NAT statements extracted; VPN, management, dynamic routing and compiled ACLs not mapped."
+        "Supported interface, static route, NAT, system and VPN source evidence extracted; complete VPN configuration, dynamic routing and compiled ACLs not mapped."
     })

@@ -59,6 +59,8 @@ def main() -> int:
                       "inventory_count": len(analysis.inventory_items), "workbook_written": True,
                       "archived_device_evidence": analysis.config.source_metadata.get("archived_device_evidence"),
                       "lina_evidence": analysis.config.source_metadata.get("lina_evidence"),
+                      "lina_system_evidence": analysis.config.source_metadata.get("lina_system_evidence"),
+                      "lina_nat_evidence": analysis.config.source_metadata.get("lina_nat_evidence"),
                       "mapping_issues": analysis.config.source_metadata.get("mapping_issues")}
         elif args.device is not None:
             result = inspect_revision(args.backup, catalog, args.device, args.revision)

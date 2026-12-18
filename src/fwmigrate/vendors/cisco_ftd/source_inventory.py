@@ -141,6 +141,9 @@ def build_ftd_source_inventory(config: CiscoFTDConfig) -> list[SourceInventoryIt
                 return False
         return True
 
+    backup = config.source_plane == "fmc-backup"
+    record_status = (ExtractionStatus.SOURCE_ONLY if config.source_plane == "ftd-text-evidence"
+                     else ExtractionStatus.PARTIAL if backup else ExtractionStatus.EXTRACTED)
     items = []
     for attribute, path in collections:
         for index, record in enumerate(getattr(config, attribute), 1):
@@ -152,8 +155,8 @@ def build_ftd_source_inventory(config: CiscoFTDConfig) -> list[SourceInventoryIt
                     "device_name": record.source_attributes.get("device_name"), "domain_id": record.domain_id,
                     "explicit_fields": list(record.explicit_fields),
                     **record.source_attributes},
-                status=ExtractionStatus.SOURCE_ONLY if config.source_plane == "ftd-text-evidence" else ExtractionStatus.EXTRACTED,
-                requires_manual_review=any(evidence_matches(record, item) for item in config.unsupported_evidence),
+                status=record_status,
+                requires_manual_review=backup or any(evidence_matches(record, item) for item in config.unsupported_evidence),
             ))
     for policies, path, fields in ((config.file_policies, "file-policy-rules", ("rules",)),
                                    (config.decryption_policies, "decryption-policy-rules", ("rules",)),
@@ -174,18 +177,19 @@ def build_ftd_source_inventory(config: CiscoFTDConfig) -> list[SourceInventoryIt
                             **({"rule_family": rule.source_attributes["rule_family"]}
                                if rule.source_attributes.get("rule_family") else {})},
                         requires_manual_review=any(evidence_matches(rule, item) for item in config.unsupported_evidence)))
-    if config.source_plane == "ftd-text-evidence":
+    if config.source_plane == "ftd-text-evidence" or backup:
         for path, records, kind in (("interfaces", config.interfaces, "interface"),
-                                    ("routes", config.static_routes, "static-route")):
+                                    ("routes", config.static_routes, "static-route"),
+                                    *([("management", config.management_settings, "management-setting")] if backup else [])):
             for record in records:
-                items.append(SourceInventoryItem(domain="cisco_ftd", source_path=f"ftd-cli/{path}",
+                items.append(SourceInventoryItem(domain="cisco_ftd", source_path=f"{'fmc-backup-lina' if backup else 'ftd-cli'}/{path}",
                     source_id=str(record.source_attributes.get("source_line_number", record.name)), name=record.name,
-                    source_type=kind, source_attributes={"source_plane": config.source_plane,
+                    source_type=kind, source_attributes={"source_plane": "fmc-backup-lina" if backup else config.source_plane,
                         "explicit_fields": list(getattr(record, "explicit_fields", ())),
                         "raw_lines": getattr(record, "raw_lines", None),
                         "raw_line": getattr(record, "raw_line", None), **record.source_attributes},
                     status=ExtractionStatus.SOURCE_ONLY,
-                    requires_manual_review=any(evidence_matches(record, item) for item in config.unsupported_evidence)))
+                    requires_manual_review=backup or any(evidence_matches(record, item) for item in config.unsupported_evidence)))
     for policy_attribute, path in (("access_control_policies", "access-control-rules"),):
         for policy_index, policy in enumerate(getattr(config, policy_attribute), 1):
             parent_record_id = policy.source_id or record_id("access-control-policies", policy_index, policy)
@@ -196,8 +200,8 @@ def build_ftd_source_inventory(config: CiscoFTDConfig) -> list[SourceInventoryIt
                     source_type="rule", source_context=record.source_context,
                     source_attributes={"source_plane": record.source_plane, "policy_id": policy.source_id,
                         "policy_name": policy.name, "section": getattr(record, "section", None), **record.source_attributes},
-                    status=ExtractionStatus.SOURCE_ONLY if config.source_plane == "ftd-text-evidence" else ExtractionStatus.EXTRACTED,
-                    requires_manual_review=any(evidence_matches(record, item) for item in config.unsupported_evidence)))
+                    status=record_status,
+                    requires_manual_review=backup or any(evidence_matches(record, item) for item in config.unsupported_evidence)))
     for policy_index, policy in enumerate(config.nat_policies, 1):
         policy_record_id = record_id("nat-policies", policy_index, policy)
         if not policy.source_attributes.get("synthetic_container"):
@@ -206,7 +210,7 @@ def build_ftd_source_inventory(config: CiscoFTDConfig) -> list[SourceInventoryIt
             name=source_name(policy), source_type="nat-policy",
             source_context=policy.source_context, source_attributes={"source_plane": policy.source_plane,
                 "domain_id": policy.domain_id},
-            status=ExtractionStatus.SOURCE_ONLY if config.source_plane == "ftd-text-evidence" else ExtractionStatus.EXTRACTED))
+            status=record_status))
         for index, record in enumerate(nat_rules(policy), 1):
             if hasattr(record, "original_network"):
                 kind = "auto-nat-rule"
@@ -228,8 +232,8 @@ def build_ftd_source_inventory(config: CiscoFTDConfig) -> list[SourceInventoryIt
                 source_attributes={"source_plane": record.source_plane, "policy_id": policy.source_id,
                     "policy_name": policy.name, "section": getattr(record, "section", None) or section,
                     **record.source_attributes},
-                status=ExtractionStatus.SOURCE_ONLY if config.source_plane == "ftd-text-evidence" else ExtractionStatus.EXTRACTED,
-                requires_manual_review=any(evidence_matches(record, item) for item in config.unsupported_evidence)))
+                status=record_status,
+                requires_manual_review=backup or any(evidence_matches(record, item) for item in config.unsupported_evidence)))
     return items
 
 
