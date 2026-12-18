@@ -21,5 +21,5 @@ def test_vip_finding_and_target_use_only_external_port():
     row, = findings("8080", "22")
     assert row["display_protocols"] == ["HTTP-Alt (8080) → 10.0.0.7"]
     assert row["severity"] == "warn"
-    assert row["restricted"] is True
-    assert row["targets"] == [{"ip": "8.8.8.8", "port": 8080, "protocol": "HTTP-Alt"}]
+    assert row["restricted"] is False
+    assert row["targets"] == []  # incomplete ingress/service evidence

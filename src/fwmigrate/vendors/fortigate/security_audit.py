@@ -17,6 +17,7 @@ from fwmigrate.analysis.security.exposure import (
 )
 from fwmigrate.analysis.objects.ip_match import weak_crypto_findings
 from .derived import DerivedViews
+from .exposure_context import ExposureContext, all_addresses, enabled, ip_token, port_bounds
 from .extraction.source_metadata import FortiGateSourceMetadata
 from .model.source import FGConfig
 from .vpn_inspector import build_fortigate_vpn_inspector
@@ -102,199 +103,135 @@ def inspect_fortigate_certificates(
     return rows
 
 
-def _local_in_restricted_ifaces(config: FGConfig) -> dict[str, set[str]]:
-    restricted: dict[str, set[str]] = {}
-    for pol in config.local_in_policies:
-        if _is_disabled(pol.status):
-            continue
-        action = str(pol.action or "accept").strip().lower()
-        srcaddrs = [s.strip() for s in pol.srcaddr or () if s.strip()]
-        if action == "deny" or any(s.lower() != "all" for s in srcaddrs):
-            bucket = restricted.setdefault(pol.vdom or "root", set())
-            for iface in pol.intf or ():
-                if iface.strip():
-                    bucket.add(iface.strip())
-    return restricted
-
-
-def _admins_trusthost_restricted(config: FGConfig) -> tuple[bool, bool]:
-    if not config.administrators:
-        return False, False
-    for admin in config.administrators:
-        valid = [
-            th
-            for th in admin.trusthosts or ()
-            if th.strip() not in {"0.0.0.0 0.0.0.0", "0.0.0.0/0", "::/0"}
-        ]
-        if not valid:
-            return True, False
-    return True, True
-
-
 def find_fortigate_exposure(config: FGConfig) -> list[dict[str, Any]]:
-    """Detect public-IP management access, WAN-behind-NAT exposure, and high-risk public VIP DNAT."""
+    """Report configured management/VIP risk, not confirmed Internet exposure."""
     global_cfg = config.system_global[0] if config.system_global else None
     port_map = {
         "HTTP": int(global_cfg.admin_port if global_cfg and global_cfg.admin_port else 80),
         "HTTPS": int(global_cfg.admin_sport if global_cfg and global_cfg.admin_sport else 443),
         "SSH": int(global_cfg.admin_ssh_port if global_cfg and global_cfg.admin_ssh_port else 22),
     }
-
-    local_in_by_vdom = _local_in_restricted_ifaces(config)
-    has_admins, all_trusthost = _admins_trusthost_restricted(config)
-
-    sdwan_members: set[tuple[str, str]] = {
-        (sdwan.vdom or "root", member.interface.strip())
-        for sdwan in config.sdwans
-        for member in sdwan.members or ()
-        if member.interface and member.interface.strip()
-    }
-
-    intf_to_vip_public_ips: dict[tuple[str, str], list[str]] = {}
-    for vip in config.vips:
-        v_intf = str(vip.extintf or "").strip()
-        v_ext = bare_ip(vip.extip)
-        if v_intf and v_intf.lower() != "any" and is_public_ip(v_ext):
-            bucket = intf_to_vip_public_ips.setdefault((vip.vdom or "root", v_intf), [])
-            if v_ext not in bucket:
-                bucket.append(v_ext)
-
+    context = ExposureContext(config)
     findings: list[dict[str, Any]] = []
     for iface in config.interfaces:
-        if str(iface.type or "").strip().lower() == "zone":
+        if iface.type == "zone" or not context.active(iface):
             continue
-        if _is_disabled(iface.status):
+        role = context.role(iface)
+        if role == "internal":
             continue
-
-        vdom = iface.vdom or "root"
-        iface_name = clean_interface_name(iface.name)
-        local_in_ifaces = local_in_by_vdom.get(vdom, set())
-
-        candidate_endpoints: list[tuple[str, list[str]]] = []
-        if iface.ip or iface.allowaccess:
-            candidate_endpoints.append((iface.ip or "", list(iface.allowaccess or ())))
-        for sec in iface.secondary_ips or ():
-            candidate_endpoints.append((sec.ip or "", list(sec.allowaccess or iface.allowaccess or ())))
-
-        matched_primary = False
-        for ip_field, raw_access in candidate_endpoints:
-            tokens = {str(t).strip().upper() for t in raw_access if str(t).strip()}
-            protocols = [p for p in _MGMT_PROTOCOLS if p in tokens]
-            if not protocols:
+        for raw_ip, access in context.endpoints(iface):
+            ip = ip_token(raw_ip)
+            protocols = [p for p in _MGMT_PROTOCOLS if p.lower() in access]
+            if not ip or not protocols:
                 continue
+            public = is_public_ip(ip)
+            if not public and role != "wan":
+                continue
+            blocked = [p for p in protocols if context.local_block(iface, ip, port_map[p])]
+            remaining = [p for p in protocols if p not in blocked]
+            trusted = context.trusthost_restricted(ip)
+            restricted = not remaining or trusted
+            notes = []
+            if role == "wan" and public:
+                notes.append("Public-address WAN (configuration)")
+            elif role == "wan":
+                notes.append("WAN Behind NAT (possible upstream NAT; forwarding unverified)")
+            else:
+                notes.append("Public-format IP; WAN role unresolved")
+            if blocked:
+                notes.append("Local-in blanket deny: " + ", ".join(blocked))
+            if trusted:
+                notes.append("Configured administrator trusted hosts")
+            elif remaining:
+                notes.append("No complete management source restriction established")
+            notes.append("Internet reachability unverified")
+            findings.append({
+                "interface": clean_interface_name(iface.name), "vdom": iface.vdom or "root",
+                "ip": ip, "protocols": protocols,
+                "display_protocols": [f"{p} ({port_map[p]})" for p in protocols],
+                "note": " · ".join(notes), "restricted": restricted,
+                "severity": "critical" if role == "wan" and public and remaining and
+                            ("HTTP" in remaining or not trusted) else "warn",
+                "targets": build_exposure_targets([ip], remaining, port_map) if role == "wan" and public else [],
+            })
+    findings.extend(_find_vip_exposure(config, context))
+    return findings
 
-            bare = bare_ip(ip_field)
-            if is_public_ip(bare):
-                matched_primary = True
-                if iface_name in local_in_ifaces or "any" in local_in_ifaces:
-                    restricted = True
-                    note = "Restricted (local-in-policy)"
-                elif has_admins and all_trusthost:
-                    restricted = True
-                    note = "Restricted (admin trusthost)"
+
+def _find_vip_exposure(config: FGConfig, context: ExposureContext) -> list[dict[str, Any]]:
+    """Correlate TCP VIP candidates with enabled scoped policy and service evidence."""
+    findings = []
+    for vip in config.vips:
+        ext_ip = ip_token(vip.extip)
+        if _is_disabled(vip.status) or not is_public_ip(ext_ip) or not vip.name:
+            continue
+        if str(vip.protocol or "tcp").lower() != "tcp":
+            continue
+        # Full-IP NAT is a candidate for the high-risk ports allowed by policy.
+        forwarding = enabled(vip.portforward)
+        if forwarding:
+            bounds = port_bounds(vip.extport)
+            if bounds is None:
+                continue
+        else:
+            if vip.extport or vip.service or vip.type not in (None, "static-nat"):
+                continue
+            bounds = (1, 65535)
+        vdom = vip.vdom or "root"
+        inbound = context.inbound_names(vdom)
+        extintf = vip.extintf or "any"
+        bound_iface = context.interfaces.get((vdom, extintf))
+        if bound_iface is not None and not context.active(bound_iface):
+            continue
+        bound_names = context.names(bound_iface) if bound_iface is not None else {extintf}
+        if extintf != "any" and bound_iface is not None and context.role(bound_iface) == "internal":
+            continue
+        policies = [
+            pol for pol in config.policies if (pol.vdom or "root") == vdom
+            and not _is_disabled(pol.status) and str(pol.action or "").lower() == "accept"
+            and not enabled(pol.dstaddr_negate) and context.vip_matches(vdom, vip.name, pol.dstaddr)
+            and (extintf == "any" or not pol.srcintf or "any" in pol.srcintf or bound_names.intersection(pol.srcintf))
+            and (not pol.srcintf or "any" in pol.srcintf or inbound.intersection(pol.srcintf))
+        ]
+        mapped = port_bounds(vip.mappedport) if forwarding else bounds
+        for port, label in HIGH_RISK_VIP_PORTS.items():
+            if not bounds[0] <= port <= bounds[1]:
+                continue
+            mapped_port = mapped[0] + port - bounds[0] if mapped and mapped[1] - mapped[0] == bounds[1] - bounds[0] else None
+            candidates = []
+            strong = []
+            for pol in policies:
+                if enabled(pol.service_negate):
+                    match = None
                 else:
-                    restricted = False
-                    note = "Unrestricted (no trusthost / local-in-policy)"
-
-                severity = "critical" if ("HTTP" in protocols or not restricted) else "warn"
-                findings.append(
-                    {
-                        "interface": iface_name,
-                        "vdom": vdom,
-                        "ip": bare,
-                        "protocols": protocols,
-                        "display_protocols": [f"{p} ({port_map[p]})" for p in protocols],
-                        "note": note,
-                        "restricted": restricted,
-                        "severity": severity,
-                        "targets": build_exposure_targets([bare], protocols, port_map),
-                    }
-                )
-            elif not matched_primary:
-                role_low = str(iface.role or "").strip().lower()
-                is_wan_like = (
-                    role_low == "wan"
-                    or iface_name.lower().startswith("wan")
-                    or (vdom, iface_name) in sdwan_members
-                )
-                if is_wan_like and ip_field.strip():
-                    matched_primary = True
-                    inferred_ips = intf_to_vip_public_ips.get((vdom, iface_name), [])
-                    if inferred_ips:
-                        note = (
-                            f"WAN Behind NAT (inferred public IP via VIP: {', '.join(inferred_ips)})"
-                            " — verify upstream DMZ/forwarding"
-                        )
-                        targets = build_exposure_targets(inferred_ips, protocols, port_map)
-                    else:
-                        note = "WAN Behind NAT (private IP) — check upstream router DMZ / port-forwarding"
-                        targets = []
-                    findings.append(
-                        {
-                            "interface": iface_name,
-                            "vdom": vdom,
-                            "ip": ip_field.strip(),
-                            "protocols": protocols,
-                            "display_protocols": [f"{p} ({port_map[p]})" for p in protocols],
-                            "note": note,
-                            "restricted": False,
-                            "severity": "warn",
-                            "targets": targets,
-                        }
-                    )
-
-    if config.vips and config.policies:
-        for vip in config.vips:
-            if _is_disabled(vip.status):
+                    external_match = context.service_matches(vdom, pol.service, port)
+                    mapped_match = context.service_matches(vdom, pol.service, mapped_port) if mapped_port else None
+                    match = True if external_match is True and mapped_match is True else False if external_match is False and mapped_match is False else None
+                if match is False:
+                    continue
+                if vip.service and context.service_matches(vdom, vip.service, port) is False:
+                    continue
+                candidates.append(pol)
+                if (match is True and pol.schedule == "always" and not pol.users and not pol.groups
+                        and not enabled(pol.internet_service_src) and not enabled(pol.srcaddr_negate)
+                        and (inbound.intersection(pol.srcintf or ()) or ("any" in (pol.srcintf or ()) and inbound))
+                        and not vip.raw_extra.get("src-filter") and not vip.raw_extra.get("src_filter")):
+                    strong.append(pol)
+            if not candidates:
                 continue
-            ext_ip = bare_ip(vip.extip)
-            if not vip.name or not is_public_ip(ext_ip):
-                continue
-            # Only the external port identifies the public service and probe target.
-            port_str = (vip.extport or "").strip()
-            if not port_str.isascii() or not port_str.isdigit() or len(port_str) > 5:
-                continue
-            vip_port = int(port_str)
-            if vip_port not in HIGH_RISK_VIP_PORTS:
-                continue
-            vdom = vip.vdom or "root"
-            matching_pols = [
-                pol
-                for pol in config.policies
-                if (pol.vdom or "root") == vdom
-                and not _is_disabled(pol.status)
-                and str(pol.action or "").strip().upper() == "ACCEPT"
-                and vip.name in (pol.dstaddr or ())
-            ]
-            if not matching_pols:
-                continue
-
-            proto_label = HIGH_RISK_VIP_PORTS[vip_port]
-            any_src_all = any(
-                s.strip().lower() in {"all", "any"}
-                for pol in matching_pols
-                for s in (pol.srcaddr or ())
-            )
-            severity = "critical" if (vip_port in CRITICAL_VIP_PORTS and any_src_all) else "warn"
-            pol_ids = ", ".join(f"#{pol.policy_id if pol.policy_id is not None else '?'}" for pol in matching_pols)
-            mapped_to = ", ".join(vip.mappedip or ()) or "-"
-            findings.append(
-                {
-                    "interface": f"VIP: {vip.name} ({vip.extintf or 'any'})",
-                    "vdom": vdom,
-                    "ip": ext_ip,
-                    "protocols": [proto_label],
-                    "display_protocols": [f"{proto_label} ({vip_port}) → {mapped_to}"],
-                    "note": (
-                        f"Public DNAT via Policy {pol_ids} · Source: "
-                        f"{'all (Unrestricted)' if any_src_all else 'Restricted'}"
-                    ),
-                    "restricted": not any_src_all,
-                    "severity": severity,
-                    "targets": [{"ip": ext_ip, "port": vip_port, "protocol": proto_label}],
-                }
-            )
-
+            any_source = any(all_addresses(pol.srcaddr) and not enabled(pol.srcaddr_negate) for pol in strong)
+            ids = ", ".join(f"#{pol.policy_id if pol.policy_id is not None else '?'}" for pol in candidates)
+            # No inferred upstream management address or speculative probe.
+            direct = bool(strong) and bound_iface is not None and context.role(bound_iface) == "wan" and is_public_ip(bound_iface.ip)
+            findings.append({
+                "interface": f"VIP: {vip.name} ({extintf})", "vdom": vdom, "ip": ext_ip,
+                "protocols": [label],
+                "display_protocols": [f"{label} ({port}) → {', '.join(vip.mappedip) or '-'}"],
+                "note": f"Candidate DNAT via Policy {ids} · Effective rule order and Internet reachability unverified",
+                "restricted": False,
+                "severity": "critical" if port in CRITICAL_VIP_PORTS and any_source else "warn",
+                "targets": [{"ip": ext_ip, "port": port, "protocol": label}] if direct else [],
+            })
     return findings
 
 
@@ -317,15 +254,17 @@ def evaluate_fortigate_posture(
             if rt.sdwan_zone or dev_low in {"virtual-wan-link", "sdwan"}:
                 is_sdwan_default = True
 
+    context = ExposureContext(config)
     has_dhcp_pppoe = any(
-        not _is_disabled(iface.status) and str(iface.mode or "").strip().lower() in {"dhcp", "pppoe"}
+        context.active(iface) and context.role(iface) == "wan" and str(iface.mode or "").strip().lower() in {"dhcp", "pppoe"}
         for iface in config.interfaces
     )
 
     has_public_wan = any(
         str(iface.type or "").strip().lower() != "zone"
-        and not _is_disabled(iface.status)
-        and is_public_ip(iface.ip)
+        and context.active(iface)
+        and context.role(iface) == "wan"
+        and any(is_public_ip(ip) for ip, _ in context.endpoints(iface))
         for iface in config.interfaces
     )
 
@@ -745,7 +684,17 @@ def run_fortigate_quick_audit(
     eff_dur = 60 if lock_dur is None else lock_dur
     lockout_weak = bool(config.system_global) and (eff_thresh == 0 or eff_thresh > 10 or eff_dur == 0)
 
+    context = ExposureContext(config)
+    internal_public_mgmt = [
+        f"{iface.name} ({iface.vdom or 'root'})"
+        for iface in config.interfaces if context.active(iface) and context.role(iface) == "internal"
+        and any(is_public_ip(ip) and set(access).intersection({"http", "https", "ssh"})
+                for ip, access in context.endpoints(iface))
+    ]
     findings: list[dict[str, Any]] = []
+    if internal_public_mgmt:
+        findings.append({"severity": "Medium", "category": "Internal Management on Public-Format IP",
+                         "count": len(internal_public_mgmt), "details": _preview_names(internal_public_mgmt)})
     if any_any:
         findings.append({"severity": "High", "category": "Overly Permissive ANY-ANY Allow Rules", "count": len(any_any), "details": _preview_names(any_any)})
     if weak_vpn_high:
