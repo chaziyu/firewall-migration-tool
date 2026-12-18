@@ -78,3 +78,42 @@ end
     assert row["severity"] == "critical"
     assert row["restricted"] is False
     assert [t["port"] for t in row["targets"]] == [8822]
+
+
+def test_vip_group_range_requires_matching_ingress_and_tcp_service():
+    extra = """config firewall vip
+    edit "test-vip"
+        set extip 8.8.8.9
+        set extintf "wan1"
+        set mappedip "10.0.0.10"
+        set portforward enable
+        set protocol tcp
+        set extport 21-23
+        set mappedport 21-23
+    next
+end
+config firewall vipgrp
+    edit "test-group"
+        set interface "wan1"
+        set member "test-vip"
+    next
+end
+config firewall policy
+    edit 1
+        set srcintf "wan1"
+        set dstintf "transit"
+        set srcaddr "all"
+        set dstaddr "test-group"
+        set service "SSH"
+        set schedule "always"
+        set action accept
+    next
+end
+"""
+    rows = [r for r in find_fortigate_exposure(config(extra)) if r["interface"].startswith("VIP:")]
+    assert len(rows) == 1
+    assert rows[0]["display_protocols"] == ["SSH (22) → 10.0.0.10"]
+    assert rows[0]["severity"] == "critical"
+    assert rows[0]["targets"][0]["port"] == 22
+    assert not any(r["interface"].startswith("VIP:") for r in
+                   find_fortigate_exposure(config(extra.replace('set srcintf "wan1"', 'set srcintf "wan2"'))))

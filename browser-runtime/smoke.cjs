@@ -25,6 +25,9 @@ const assert = require('node:assert/strict');
       const form = new FormData();
       const source = '#config-version=FGT60F-7.2.0-FW-build1157-220331:opmode=0:vdom=0\n' +
         'config system global\n set hostname "wasm-smoke"\nend\n' +
+        'config system interface\n edit "wan1"\n  set role wan\n  set ip 8.8.8.8 255.255.255.0\n  set allowaccess https\n next\n' +
+        ' edit "wan2"\n  set role wan\n  set ip 192.168.10.2 255.255.255.0\n  set allowaccess https\n next\n' +
+        ' edit "internal-transit"\n  set role lan\n  set ip 9.9.9.9 255.255.255.252\n  set allowaccess https ssh\n next\nend\n' +
         'config firewall address\n edit "wasm-test"\n  set subnet 192.0.2.1 255.255.255.255\n next\nend\n';
       form.append('file', new File([source], 'synthetic.conf'));
       form.append('source_vendor', 'fortigate');
@@ -33,6 +36,15 @@ const assert = require('node:assert/strict');
       if (!preview.ok) throw new Error('Preview: ' + preview.status);
       const data = await preview.json();
       if (data.success === false || !data.source_digest) throw new Error('Preview contract failed');
+      const assessment = await fetch('/api/source/overview', {method: 'POST',
+        headers: {'Content-Type': 'application/json'}, body: JSON.stringify({
+          source_vendor: 'fortigate', source_digest: data.source_digest,
+          evidence_id: data.evidence_id, source_name: 'synthetic.conf',
+        })});
+      if (!assessment.ok) throw new Error('Overview: ' + assessment.status);
+      const exposure = (await assessment.json()).exposure.map(row => ({
+        interface: row.interface, severity: row.severity, targets: row.targets.length,
+      })).sort((a,b) => a.interface.localeCompare(b.interface));
       const exportResponse = await fetch('/api/extract/excel', {method: 'POST',
         headers: {'Content-Type': 'application/json'}, body: JSON.stringify({
           source_vendor: 'fortigate', source_digest: data.source_digest,
@@ -51,7 +63,7 @@ const assert = require('node:assert/strict');
         const response = await fetch(path,{method});
         ai.push(response.status);
       }
-      return {capabilities, vendors: sources.length, excel: [...bytes.slice(0, 4)], denied: denied.status, ai};
+      return {capabilities, exposure, vendors: sources.length, excel: [...bytes.slice(0, 4)], denied: denied.status, ai};
     });
     assert.equal(result.capabilities.live_device_access, false);
     assert.equal(result.capabilities.tsf_enabled, false);
@@ -59,6 +71,10 @@ const assert = require('node:assert/strict');
     assert.equal(await page.getByRole('button', {name: 'Check update'}).count(), 0);
     assert.ok(result.vendors > 0);
     assert.deepEqual(result.excel, [80, 75, 3, 4]);
+    assert.deepEqual(result.exposure, [
+      {interface:'wan1', severity:'critical', targets:1},
+      {interface:'wan2', severity:'warn', targets:0},
+    ]);
     assert.equal(result.denied, 403);
     assert.deepEqual(result.ai,Array(8).fill(403));
     assert.deepEqual(forbidden, []);

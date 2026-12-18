@@ -10,7 +10,6 @@ from fwmigrate.analysis.security.certificates import parse_pem_certificate, summ
 from fwmigrate.analysis.security.exposure import (
     CRITICAL_VIP_PORTS,
     HIGH_RISK_VIP_PORTS,
-    bare_ip,
     build_exposure_targets,
     clean_interface_name,
     is_public_ip,
@@ -306,8 +305,10 @@ def evaluate_fortigate_posture(
     if has_public_dns:
         signals.append("public DNS")
 
-    if (has_default or has_dhcp_pppoe) and (has_public_wan or has_dhcp_pppoe):
+    if has_public_wan and (has_default or has_dhcp_pppoe):
         internet = "Connected (Direct Public IP)"
+    elif has_dhcp_pppoe:
+        internet = "Likely Connected (Dynamic WAN IP Unverified)"
     elif has_default and (has_outbound_nat or has_public_vip or has_public_vpn or has_public_dns):
         internet = "Connected (Behind Upstream NAT)"
     elif has_public_wan or has_public_vip or has_public_vpn:
