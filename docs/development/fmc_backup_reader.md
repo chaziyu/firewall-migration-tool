@@ -197,3 +197,9 @@ The profile timing includes the deployment-profile subset; do not add that subse
 ## Local workspace processing controls
 
 Local and desktop workspaces check temporary disk capacity before staging and skip artifact retention when remaining disk space would be insufficient for selected databases. The 512 MiB retention ceiling is unchanged. Optional owner-scoped operation tokens report upload, indexing and analysis stages; cancellation is cooperative at archive reads, upload chunks and analysis phase boundaries, not a forced interruption of SQLite work. Browser-local processing retains its worker transport. Local and desktop exception logging excludes raw exception messages and tracebacks. Selected revision replacement releases the prior model; cached selections verify archive identity. Actual runtime measurements remain required.
+
+
+
+## Native desktop direct intake
+
+The desktop Read Config screen offers **Open FMC TAR directly** when the native bridge supports it. The native picker registers a purpose-bound, short-lived one-time token using a native-only authentication header. The same-origin renderer submits the opaque token, never a filesystem path. The backend checks file identity and reads the original archive without staging another full TAR; the original file is never deleted. Changing or removing the archive invalidates the selection. Drag-and-drop and ordinary browser picking retain the existing binary upload fallback. Actual packaged Windows acceptance is required before claiming the direct path is production-ready.

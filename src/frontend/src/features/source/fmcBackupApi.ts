@@ -40,32 +40,84 @@ export type FmcBackupCatalog = {
   revisions: FmcBackupRevision[]
 }
 
-export async function uploadFmcBackup(file: File, signal?: AbortSignal): Promise<FmcBackupCatalog> {
-  if (browserArchiveRuntime) return mountBrowserArchive<FmcBackupCatalog>(file, 'fmc', signal)
-  // WebView2 buffers intercepted request bodies before the local server sees them.
-  const chunkSize = isDesktopApp() ? 32 * 1024 * 1024 : file.size
-  let uploadId: string | undefined
-  for (let offset = 0; offset < file.size; offset += chunkSize) {
-    const end = Math.min(offset + chunkSize, file.size)
-    const headers: Record<string, string> = { 'Content-Type': 'application/octet-stream' }
-    if (file.size > chunkSize) {
-      headers['X-FMC-Total'] = String(file.size)
-      headers['X-FMC-Offset'] = String(offset)
-      if (uploadId) headers['X-FMC-Upload'] = uploadId
-    }
-    const response = await fetch('/api/fmc-backup/upload', {
-      method: 'POST', headers, signal, body: file.size > chunkSize ? file.slice(offset, end) : file,
+export type FmcProgress = (stage: string, fraction: number | null) => void
+
+async function withOperation<T>(signal: AbortSignal | undefined, progress: FmcProgress | undefined,
+  run: (headers: Record<string, string>) => Promise<T>): Promise<T> {
+  const { operation_id: id } = await postJson<{ operation_id: string }>('/api/fmc-backup/operation', {})
+  const url = '/api/fmc-backup/operation/' + encodeURIComponent(id)
+  const cancel = () => { void fetch(url, { method: 'DELETE' }).catch(() => {}) }
+  signal?.addEventListener('abort', cancel, { once: true })
+  let polling = false
+  let finished = false
+  const timer = setInterval(() => {
+    if (polling || finished) return
+    polling = true
+    void fetch(url).then(async response => {
+      if (!response.ok || finished) return
+      const state = await response.json()
+      if (!finished) progress?.(state.stage, state.fraction)
+    }).catch(() => {}).finally(() => { polling = false })
+  }, 750)
+  try {
+    if (signal?.aborted) throw new DOMException('Cancelled', 'AbortError')
+    return await run({ 'X-FMC-Operation': id })
+  } finally {
+    finished = true
+    clearInterval(timer)
+    signal?.removeEventListener('abort', cancel)
+    await fetch(url, { method: 'DELETE' }).catch(() => {})
+  }
+}
+
+export async function openNativeFmcBackup(fileToken: string, signal?: AbortSignal, progress?: FmcProgress) {
+  return withOperation(signal, progress, async headers => {
+    const response = await fetch('/api/fmc-backup/open-local', {
+      method: 'POST', headers: { ...headers, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ file_token: fileToken }),
     })
     const data = await response.json().catch(() => null)
     if (!response.ok || !data || data.success !== true) throw new RequestError(data, response.status)
-    if (end === file.size && data.backup_id) return data as FmcBackupCatalog
-    if (!data.upload_id || data.next_offset !== end) throw new Error('Unexpected FMC upload response.')
-    uploadId = data.upload_id
-  }
-  throw new Error('The FMC backup is empty or incomplete.')
+    return data as FmcBackupCatalog
+  })
 }
 
-export async function selectFmcBackupRevision(backupId: string, archiveId: string, revision: string, cliMember?: string, signal?: AbortSignal) {
+export async function uploadFmcBackup(file: File, signal?: AbortSignal, progress?: FmcProgress): Promise<FmcBackupCatalog> {
+  if (browserArchiveRuntime) return mountBrowserArchive<FmcBackupCatalog>(file, 'fmc', signal)
+  return withOperation(signal, progress, async operationHeaders => {
+    // WebView2 buffers intercepted request bodies before the local server sees them.
+    const chunkSize = isDesktopApp() ? 32 * 1024 * 1024 : file.size
+    let uploadId: string | undefined
+    try {
+      for (let offset = 0; offset < file.size; offset += chunkSize) {
+        if (signal?.aborted) throw new DOMException('Cancelled', 'AbortError')
+        const end = Math.min(offset + chunkSize, file.size)
+        const headers: Record<string, string> = { ...operationHeaders, 'Content-Type': 'application/octet-stream' }
+        if (file.size > chunkSize) {
+          headers['X-FMC-Total'] = String(file.size)
+          headers['X-FMC-Offset'] = String(offset)
+          if (uploadId) headers['X-FMC-Upload'] = uploadId
+        }
+        // Wait for the server's cooperative cancellation response, so a
+        // completed catalog can still be deleted by a stale caller.
+        const response = await fetch('/api/fmc-backup/upload', {
+          method: 'POST', headers, body: file.size > chunkSize ? file.slice(offset, end) : file,
+        })
+        const data = await response.json().catch(() => null)
+        if (!response.ok || !data || data.success !== true) throw new RequestError(data, response.status)
+        if (end === file.size && data.backup_id) return data as FmcBackupCatalog
+        if (!data.upload_id || data.next_offset !== end) throw new Error('Unexpected FMC upload response.')
+        uploadId = data.upload_id
+      }
+      throw new Error('The FMC backup is empty or incomplete.')
+    } catch (cause) {
+      if (uploadId) await deleteFmcBackup(uploadId).catch(() => {})
+      throw cause
+    }
+  })
+}
+
+export async function selectFmcBackupRevision(backupId: string, archiveId: string, revision: string, cliMember?: string, signal?: AbortSignal, progress?: FmcProgress) {
   if (browserArchiveRuntime && signal) {
     const response = await fetch('/api/fmc-backup/select', {
       method: 'POST', headers: { 'Content-Type': 'application/json' }, signal,
@@ -75,8 +127,14 @@ export async function selectFmcBackupRevision(backupId: string, archiveId: strin
     if (!response.ok || !data || data.success === false) throw new RequestError(data, response.status)
     return data as SourcePreviewData
   }
-  return postJson<SourcePreviewData>('/api/fmc-backup/select', {
-    backup_id: backupId, archive_id: archiveId, revision, cli_member: cliMember,
+  return withOperation(signal, progress, async headers => {
+    const response = await fetch('/api/fmc-backup/select', {
+      method: 'POST', headers: { ...headers, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ backup_id: backupId, archive_id: archiveId, revision, cli_member: cliMember }),
+    })
+    const data = await response.json().catch(() => null)
+    if (!response.ok || !data || data.success !== true) throw new RequestError(data, response.status)
+    return data as SourcePreviewData
   })
 }
 

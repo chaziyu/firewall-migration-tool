@@ -197,6 +197,8 @@ export function SourceConfiguration({
         <SourceIntakeView
           view={view}
           file={intake.file}
+          nativeArchiveName={intake.nativeArchiveName}
+          onOpenNativeBackup={intake.openNativeBackup}
           loading={intake.loading}
           error={intake.error}
           tsfProgress={intake.tsfProgress}
@@ -217,7 +219,7 @@ export function SourceConfiguration({
           onCollected={intake.handleCollected}
           onSelectFile={intake.updateFile}
           onCancelArchive={intake.cancelArchive}
-          onRetry={() => void intake.analyse()}
+          onRetry={() => void (intake.nativeArchiveName ? intake.openNativeBackup() : intake.analyse())}
           onSwitchView={(nextView) => handleViewChange?.(nextView)}
         />
       )}

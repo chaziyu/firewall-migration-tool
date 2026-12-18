@@ -302,6 +302,9 @@ void InitializeWebView2(AppState& app) {
       open_file: function(accept) {
         return invoke('open_file', { accept: typeof accept === 'string' ? accept : '' });
       },
+      open_fmc_backup: function() {
+        return invoke('open_file', { purpose: 'fmc' });
+      },
       save_file: function(filename, content_base64) {
         return invoke('save_file', {
           filename: typeof filename === 'string' ? filename : 'export.xlsx',

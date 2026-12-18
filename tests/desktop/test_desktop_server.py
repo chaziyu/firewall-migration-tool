@@ -160,3 +160,23 @@ def test_desktop_activity_excludes_health_probe_and_tracks_tsf_worker(capsys) ->
     activity.poll()
     assert activity({"PATH_INFO": "/api/capabilities", "REQUEST_METHOD": "GET"}, lambda *_: None) == [b"ok"]
     assert capsys.readouterr().out == "DESKTOP IDLE\n"
+
+
+
+def test_native_fmc_file_token_is_purpose_bound_and_one_time(tmp_path):
+    from scripts.desktop_runtime.file_store import _DesktopOpenFileStore
+
+    path = tmp_path / "synthetic.tar"
+    path.write_bytes(b"synthetic")
+    store = _DesktopOpenFileStore()
+    token = store.register_fmc(path)
+    assert store.consume(token) is None
+    selected, identity = store.consume_fmc(token)
+    assert selected == path.resolve()
+    assert identity[2] == len(b"synthetic")
+    assert store.consume_fmc(token) is None
+    assert store.consume_fmc(store.register(path)) is None
+    token = store.register_fmc(path)
+    path.write_bytes(b"changed archive")
+    assert store.consume_fmc(token) is None
+    assert path.exists()

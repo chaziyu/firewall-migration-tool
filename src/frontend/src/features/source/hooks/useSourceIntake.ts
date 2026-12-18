@@ -4,7 +4,8 @@ import { deleteTsfSession, fetchTsfProgress, uploadTsfArchive } from '../../tsf/
 import type { TsfSessionInfo } from '../../tsf/types'
 import { detectUploadKindFromContent, detectUploadKind } from '../autoDetect'
 import { isCheckpointBackupArchive } from '../checkpointBackupApi'
-import { deleteFmcBackup, selectFmcBackupRevision, uploadFmcBackup, type FmcBackupCatalog } from '../fmcBackupApi'
+import { getDesktopApi } from '../../../platform/desktop/bridge'
+import { openNativeFmcBackup, deleteFmcBackup, selectFmcBackupRevision, uploadFmcBackup, type FmcBackupCatalog } from '../fmcBackupApi'
 import type { CollectionResult } from '../LiveCollection'
 import { browserArchiveRuntime } from '../browserArchive'
 import { loadSourceVendors, previewCheckpointBackup, previewSource, rememberSourceDigest } from '../sourceApi'
@@ -19,6 +20,7 @@ export function useSourceIntake(params: {
   const { liveDeviceAccess, view, onViewChange, onClearExternal } = params
   const [vendor, setVendor] = useState<SourceVendor>('')
   const [file, setFile] = useState<File | null>(null)
+  const [nativeArchiveName, setNativeArchiveName] = useState<string | null>(null)
   const [preview, setPreview] = useState<SourcePreviewData | null>(null)
   const [tsfSession, setTsfSession] = useState<TsfSessionInfo | null>(null)
   const [tsfProgress, setTsfProgress] = useState<{ progress: number; message: string; indeterminate?: boolean } | null>(null)
@@ -55,6 +57,7 @@ export function useSourceIntake(params: {
 
   useEffect(() => () => {
     analysisRequest.current++
+    archiveAbort.current?.abort()
     if (backupIdRef.current) void deleteFmcBackup(backupIdRef.current).catch(() => {})
     if (tsfSessionIdRef.current) {
       void deleteTsfSession(tsfSessionIdRef.current).catch(() => { })
@@ -79,6 +82,55 @@ export function useSourceIntake(params: {
       })
     return () => { active = false }
   }, [liveDeviceAccess, view, collectVendors])
+
+  function fmcProgress(request: number, stage: string, fraction: number | null) {
+    if (request !== analysisRequest.current) return
+    const labels: Record<string, string> = {
+      starting: 'Starting archive processing…', uploading: 'Uploading FMC archive…',
+      indexing: 'Indexing FMC archive…', extracting: 'Extracting selected revision…',
+      selected_artifacts_and_database: 'Mapping deployment records…',
+      native_mapping_and_snapshot: 'Resolving revision links…',
+      revision_links: 'Reading archived CLI…', lina_and_cleanup: 'Reading manager metadata…',
+      manager_metadata: 'Resolving configuration relationships…',
+      derived_views: 'Validating configuration…', inventory_and_validation: 'Preparing report…',
+      'preparing preview': 'Preparing report…',
+    }
+    setTsfProgress({ progress: fraction ?? 0, message: labels[stage] ?? 'Processing FMC archive…', indeterminate: fraction == null })
+  }
+
+  async function openNativeBackup() {
+    const picker = getDesktopApi()?.open_fmc_backup
+    if (!picker || loading || !liveDeviceAccess || view !== 'report') return
+    try {
+      const picked = await picker()
+      if (picked.cancelled) return
+      if (!picked.selected || !picked.filename || !picked.fmc_file_token) throw new Error(picked.error || 'Could not open FMC archive')
+      clearAnalysis()
+      setFile(null)
+      setNativeArchiveName(picked.filename)
+      setError(null)
+      setLoading(true)
+      const request = ++analysisRequest.current
+      archiveAbort.current = new AbortController()
+      fmcProgress(request, 'indexing', null)
+      try {
+        const catalog = await openNativeFmcBackup(picked.fmc_file_token, archiveAbort.current.signal,
+          (stage, fraction) => fmcProgress(request, stage, fraction))
+        if (request !== analysisRequest.current) {
+          void deleteFmcBackup(catalog.backup_id).catch(() => {})
+          return
+        }
+        backupIdRef.current = catalog.backup_id
+        setBackupCatalog(catalog)
+      } catch (cause) {
+        if (request === analysisRequest.current) setError(cause instanceof Error ? cause.message : 'FMC archive opening failed')
+      } finally {
+        if (request === analysisRequest.current) { setLoading(false); setTsfProgress(null); archiveAbort.current = null }
+      }
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'FMC file selection failed')
+    }
+  }
 
   async function analyse(sourceFile = file) {
     if (!sourceFile) return
@@ -130,8 +182,13 @@ export function useSourceIntake(params: {
         return
       }
       setBackupCatalog(null)
+      if (!browserArchiveRuntime) {
+        archiveAbort.current = new AbortController()
+        fmcProgress(request, 'uploading', 0)
+      }
       try {
-        const catalog = await uploadFmcBackup(sourceFile, archiveAbort.current?.signal)
+        const catalog = await uploadFmcBackup(sourceFile, archiveAbort.current?.signal,
+          (stage, fraction) => fmcProgress(request, stage, fraction))
         if (request !== analysisRequest.current) {
           void deleteFmcBackup(catalog.backup_id).catch(() => {})
           return
@@ -210,12 +267,11 @@ export function useSourceIntake(params: {
     const request = ++analysisRequest.current
     setLoading(true)
     setError(null)
-    if (browserArchiveRuntime) {
-      archiveAbort.current = new AbortController()
-      setTsfProgress({ progress: 0, message: 'Extracting selected revision…', indeterminate: true })
-    }
+    archiveAbort.current = new AbortController()
+    setTsfProgress({ progress: 0, message: 'Extracting selected revision…', indeterminate: true })
     try {
-      const result = await selectFmcBackupRevision(token, archiveId, revision, cliMember, archiveAbort.current?.signal)
+      const result = await selectFmcBackupRevision(token, archiveId, revision, cliMember, archiveAbort.current?.signal,
+        (stage, fraction) => fmcProgress(request, stage, fraction))
       if (request !== analysisRequest.current) return
       setVendor('cisco_ftd')
       setPreview({ ...result, vendor: 'cisco_ftd', acquisition: 'FMC backup (partial)' })
@@ -248,6 +304,7 @@ export function useSourceIntake(params: {
       void deleteFmcBackup(token).catch(() => {})
     }
     setBackupCatalog(null)
+    setNativeArchiveName(null)
     if (tsfSessionIdRef.current) {
       const sid = tsfSessionIdRef.current
       tsfSessionIdRef.current = null
@@ -296,6 +353,8 @@ export function useSourceIntake(params: {
     vendor,
     setVendor,
     file,
+    nativeArchiveName,
+    openNativeBackup,
     preview,
     setPreview,
     tsfSession,

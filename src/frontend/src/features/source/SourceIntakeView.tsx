@@ -6,6 +6,7 @@ import { LinearProgress } from '../../components/common/LinearProgress'
 import { LoadingState } from '../../components/common/LoadingState'
 import type { WorkspaceMode } from '../../components/layout/Sidebar'
 import { UNIFIED_PAIR_CATALOG } from '../migration/adapters/contracts'
+import { getDesktopApi } from '../../platform/desktop/bridge'
 import { detectUploadKind } from './autoDetect'
 import { CHECKPOINT_BACKUP_MAX_BYTES } from './checkpointBackupApi'
 import { FileUpload } from './FileUpload'
@@ -28,6 +29,8 @@ export type SourceIntakeViewProps = {
   backendStartupState: 'starting' | 'ready' | 'failed'
   onRetryBackend: () => void
   file: File | null
+  nativeArchiveName?: string | null
+  onOpenNativeBackup?: () => Promise<void>
   loading: boolean
   error: string | null
   tsfProgress: { progress: number; message: string; indeterminate?: boolean } | null
@@ -55,6 +58,8 @@ export function SourceIntakeView({
   backendStartupState,
   onRetryBackend,
   file,
+  nativeArchiveName,
+  onOpenNativeBackup,
   loading,
   error,
   tsfProgress,
@@ -79,6 +84,7 @@ export function SourceIntakeView({
   const [checkpointBackup, setCheckpointBackup] = useState(false)
   const browserRuntime = import.meta.env.VITE_BROWSER_RUNTIME === '1'
   const fmcEnabled = liveDeviceAccess || browserArchiveRuntime
+  const nativeFmcAvailable = liveDeviceAccess && Boolean(getDesktopApi()?.open_fmc_backup && onOpenNativeBackup)
   const checkpointEnabled = liveDeviceAccess && !browserRuntime
   const fmcLimit = browserArchiveRuntime ? BROWSER_FMC_BYTES : FMC_BACKUP_MAX_BYTES
   const tsfLimit = browserArchiveRuntime ? BROWSER_TSF_BYTES : tsfMaxZipMb * 1024 * 1024
@@ -89,15 +95,22 @@ export function SourceIntakeView({
   const checkpointPairs = UNIFIED_PAIR_CATALOG.filter((item) => item.sourceVendor === 'checkpoint')
 
   if (view === 'report') {
-    if (backupCatalog && file && onSelectBackup && fmcEnabled) {
+    if (backupCatalog && (file || nativeArchiveName) && onSelectBackup && fmcEnabled) {
       return (
         <section className="source-configuration fmc-workspace" aria-label="FMC backup selection">
-          <FileUpload file={file} onChange={next => onSelectFile(next, false)} browserPicker disabled={loading || fileSelectionDisabled}
+          {nativeArchiveName ? <div className="selected-file">
+            <div className="selected-file-header">
+              <div className="selected-file-details"><strong>{nativeArchiveName}</strong>
+                <small>{backupCatalog.archive_groups} archive groups · {backupCatalog.revisions.length} revisions</small></div>
+              <Button type="button" variant="secondary" disabled={loading} onClick={() => void onOpenNativeBackup?.()}>Replace</Button>
+              <Button type="button" className="text-button" disabled={loading} onClick={() => onSelectFile(null, false)}>Remove</Button>
+            </div>
+          </div> : <FileUpload file={file} onChange={next => onSelectFile(next, false)} browserPicker disabled={loading || fileSelectionDisabled}
             maxBytes={maxConfigUploadBytes} maxBytesForFile={selected => detectUploadKind(selected.name) === 'fmc_backup'
               ? fmcLimit : detectUploadKind(selected.name) === 'tsf' ? tsfLimit : maxConfigUploadBytes}
-            description={backupCatalog.archive_groups + ' archive groups · ' + backupCatalog.revisions.length + ' revisions'} />
+            description={backupCatalog.archive_groups + ' archive groups · ' + backupCatalog.revisions.length + ' revisions'} />}
           {error && <ErrorBanner message={error} />}
-          {browserRuntime && loading && <div role="status"><LoadingState label={tsfProgress?.message ?? 'Processing archive…'} />
+          {loading && <div role="status"><LoadingState label={tsfProgress?.message ?? 'Processing archive…'} />
             <Button type="button" variant="secondary" onClick={onCancelArchive}>Cancel</Button></div>}
           <FmcBackupSelection key={backupCatalog.backup_id} catalog={backupCatalog} selection={backupSelection}
             onChange={onBackupSelectionChange} onSelect={onSelectBackup} loading={loading} />
@@ -120,10 +133,15 @@ export function SourceIntakeView({
           </AlertBox>
         )}
 
+        {nativeFmcAvailable && <div className="fw-landing-actions">
+          <Button type="button" variant="secondary" disabled={loading || fileSelectionDisabled}
+            onClick={() => void onOpenNativeBackup?.()}>Open FMC TAR directly</Button>
+        </div>}
+        {nativeArchiveName && <p className="fw-landing-desc">{nativeArchiveName}</p>}
         {checkpointEnabled && <label className="fw-landing-desc"><input type="checkbox" checked={checkpointBackup} disabled={Boolean(file) || loading} onChange={(event) => setCheckpointBackup(event.currentTarget.checked)} /> Read Check Point native backup (.tgz / .tar.gz, experimental)</label>}
         <FileUpload
           accept={checkpointEnabled && checkpointBackup ? '.tgz,.tar.gz' : undefined}
-          disabled={fileSelectionDisabled || (loading && (checkpointBackup || detectUploadKind(file?.name ?? '') === 'fmc_backup'))}
+          disabled={fileSelectionDisabled || (loading && (Boolean(nativeArchiveName) || checkpointBackup || detectUploadKind(file?.name ?? '') === 'fmc_backup'))}
           browserPicker={fmcEnabled}
           maxBytes={maxConfigUploadBytes}
           maxBytesForFile={(selected) =>
@@ -141,11 +159,11 @@ export function SourceIntakeView({
           helpText={checkpointEnabled && checkpointBackup ? `Gaia configuration and partial management evidence · Up to ${Math.min(512, maxUploadMb)} MiB` : `Auto-detects vendor · Configs up to ${maxUploadMb} MB · TSF up to ${browserArchiveRuntime ? '512' : tsfMaxZipMb} MiB${fmcEnabled ? ` · FMC TAR up to ${browserArchiveRuntime ? '2' : '4'} GiB` : ''}`}
         >
           {loading ? (
-            browserRuntime && tsfProgress?.indeterminate ? (
+            tsfProgress?.indeterminate ? (
               <><LoadingState label={tsfProgress.message} /><Button type="button" variant="secondary" onClick={onCancelArchive}>Cancel</Button></>
             ) : tsfProgress ? (
               <><LinearProgress value={tsfProgress.progress} label="Archive processing" detail={tsfProgress.message} />
-                {browserRuntime && <Button type="button" variant="secondary" onClick={onCancelArchive}>Cancel</Button>}</>
+                {(browserRuntime || detectUploadKind(file?.name ?? '') === 'fmc_backup') && <Button type="button" variant="secondary" onClick={onCancelArchive}>Cancel</Button>}</>
             ) : (
               <LoadingState label={checkpointBackup ? 'Reading Check Point backup…' : detectUploadKind(file?.name ?? '') === 'fmc_backup' ? 'Processing FMC backup archive…' : 'Detecting vendor and preparing configuration inventory…'} />
             )
