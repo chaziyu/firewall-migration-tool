@@ -58,15 +58,19 @@ test('planned review shares table and toolbar, keeps scope selection separate', 
     { sourceName: 'blocked-address', targetName: 'target', category: 'Addresses', family: 'address', disposition: 'NEEDS_INPUT', detail: 'Review target', attributes: { dependencies: ['interface-a'] } },
     { sourceName: 'source-hardware', targetName: '—', category: 'System', family: 'source_section', disposition: 'UNSUPPORTED', reviewClassification: 'Reference only', detail: 'Platform-specific hardware' },
   ]
-  const props = { items, reviewCurrent: true, selectiveAvailable: true, onSelectCategories() {} }
+  const props = { items, reviewCurrent: true, selectiveAvailable: true, onSelectCategories() {}, onExportCsv() {} }
   const review = renderToStaticMarkup(createElement(MigrationPlanReview, { ...props, section: 'items' }))
   assert.ok(review.includes('data-shared-table="true"'))
   assert.ok(review.includes('blocked-address') && !review.includes('ready-address') && !review.includes('source-hardware'))
   assert.ok(review.includes('Action required') && review.includes('All categories'))
+  assert.ok(review.includes('aria-label="Download planned review CSV"'))
+  const stale = renderToStaticMarkup(createElement(MigrationPlanReview, { ...props, section: 'items', reviewCurrent: false }))
+  assert.match(stale, /<button[^>]*aria-label="Download planned review CSV"[^>]*disabled=""/)
   assert.ok(!review.includes('Settings / dependencies') && !review.includes('Previous'))
   const scope = renderToStaticMarkup(createElement(MigrationPlanReview, { ...props, section: 'scope', selectedCategories: [] }))
   assert.ok(scope.includes('Conversion scope') && scope.includes('Select categories') && scope.includes('Addresses (1)'))
   assert.ok(!scope.includes('data-shared-table'))
+  assert.ok(!scope.includes('Download planned review CSV'))
 })
 
 test('mapping editor shares table while retaining controlled inputs', async () => {
@@ -81,4 +85,22 @@ test('mapping editor shares table while retaining controlled inputs', async () =
   }))
   assert.ok(html.includes('data-shared-table="true"') && html.includes('value="ethernet1/1"'))
   assert.ok(html.includes('aria-label="Mapping status"'))
+})
+
+
+test('final review CSV is available only in review records', async () => {
+  const { ConversionResults } = await vite.load('/src/features/migration/components/ConversionResults.tsx')
+  const item = { category: 'VPN', family: 'vpn', sourceName: 'blocked-vpn', targetName: '', disposition: 'MANUAL', detail: 'Review VPN' }
+  const result = { pairId: meta.id, status: 'PARTIAL', statusLabel: 'Partial candidate', convertedTotal: 0, excludedCount: 1, commandCount: 0, convertedItems: [], excludedItems: [item], excludedReasons: [], commandPreview: '', downloads: [] }
+  const props = {
+    activePairId: meta.id, activeMeta: meta, prepared, result, downloadingId: null, copiedOutput: false,
+    convertedSections: [], activeSection: null, filteredSectionRows: [], excludedItems: [item], excludedCategories: ['VPN'], filteredExcludedItems: [item],
+    resultSearch: '', resultCategory: '', onSwitchResultTab() {}, onSelectSectionCategory() {}, onResultSearchChange() {}, onResultCategoryChange() {},
+    onExport() {}, onExportCsv() {}, onEditMappings() {}, onCopyPreview() {},
+  }
+  const review = renderToStaticMarkup(createElement(ConversionResults, { ...props, resultTab: 'excluded' }))
+  assert.ok(review.includes('aria-label="Download final review CSV"'))
+  assert.ok(!renderToStaticMarkup(createElement(ConversionResults, { ...props, resultTab: 'config' })).includes('Download final review CSV'))
+  const empty = renderToStaticMarkup(createElement(ConversionResults, { ...props, resultTab: 'excluded', filteredExcludedItems: [] }))
+  assert.match(empty, /<button[^>]*aria-label="Download final review CSV"[^>]*disabled=""/)
 })

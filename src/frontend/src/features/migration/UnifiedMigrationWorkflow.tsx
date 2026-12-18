@@ -3,6 +3,8 @@ import { Button } from '../../components/common/Button'
 import { TabBar } from '../../components/templates/TabBar'
 import { MappingTransfer } from './components/MappingTransfer'
 import { buildMigrationWorkbook, buildMigrationPackage, configurationExport, migrationExportStem, type MigrationExportContext } from './migrationWorkbook'
+import { buildReviewRecordsCsv } from './migrationReviewExports'
+import type { UnifiedResultItem } from './adapters/contracts'
 import { MigrationPlanReview } from './components/MigrationPlanReview'
 import { ErrorBanner } from '../../components/common/ErrorBanner'
 import { LoadingState } from '../../components/common/LoadingState'
@@ -196,6 +198,12 @@ export function UnifiedMigrationWorkflow({
     }
   }
 
+  function handleReviewCsv(stage: 'planned' | 'final', rows: UnifiedResultItem[]) {
+    if (!rows.length || downloadingId) return
+    void handleDownload({ id: 'review-csv', label: 'Review CSV', filename: 'migration_' + stage + '_review.csv',
+      download: async () => new Blob([buildReviewRecordsCsv(rows)], { type: 'text/csv;charset=utf-8' }) })
+  }
+
   function handleExport(kind: 'configuration' | 'report' | 'package') {
     const context = exportContext()
     if (!context) return
@@ -263,7 +271,7 @@ export function UnifiedMigrationWorkflow({
               {reviewView === 'summary' && <>
                 <ScopeSummary prepared={prepared} showBreakdown={showScopeBreakdown} onToggleBreakdown={() => setShowScopeBreakdown(v => !v)} />
                 <p className={styles.muted}>Offline candidate only. Review exclusions and validate policies, NAT, routing and VPN on the target before applying.</p>
-                <MigrationPlanReview key={reviewKey + ':items'} section="items" items={prepared.reviewItems ?? []} reviewCurrent={reviewCurrent} selectiveAvailable={Boolean(activeMeta.selectiveAvailable)} selectedCategories={selectedCategories} onSelectCategories={setSelectedCategories} />
+                <MigrationPlanReview key={reviewKey + ':items'} section="items" items={prepared.reviewItems ?? []} reviewCurrent={reviewCurrent} selectiveAvailable={Boolean(activeMeta.selectiveAvailable)} selectedCategories={selectedCategories} onSelectCategories={setSelectedCategories} downloadingId={downloadingId} onExportCsv={rows => handleReviewCsv('planned', rows)} />
               </>}
               {reviewView === 'target' && <div className={styles.card}>
                 <h4 className={styles.cardTitle}>Existing target configuration</h4>
@@ -324,6 +332,7 @@ export function UnifiedMigrationWorkflow({
             onResultSearchChange={results.setResultSearch}
             onResultCategoryChange={results.setResultCategory}
             onExport={handleExport}
+            onExportCsv={rows => handleReviewCsv('final', rows)}
             onEditMappings={() => { showReview('summary'); setPhase('matching') }}
             onCopyPreview={(text) => void handleCopyPreview(text)}
           />

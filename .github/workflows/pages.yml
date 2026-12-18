@@ -37,6 +37,9 @@ jobs:
         run: python -m unittest discover -s browser-runtime -p 'test_*.py'
       - name: Package static browser application
         run: python browser-runtime/build.py
+      - name: Test review CSV components
+        working-directory: src/frontend
+        run: node --test --test-name-pattern='review records CSV|planned review shares|final review CSV' tests/features/migration/unifiedMigrationWorkflow.test.mjs tests/features/migration/conversionLayout.test.mjs
       - name: Install Chromium and WebKit smoke-test tooling
         run: |
           npm install --prefix "$RUNNER_TEMP/pages-test" playwright

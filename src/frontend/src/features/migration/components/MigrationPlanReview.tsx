@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react'
 import { DataTable, type DataTableColumn } from '../../../components/common/DataTable'
 import { Badge } from '../../../components/common/Badge'
+import { Button } from '../../../components/common/Button'
 import { FilterToolbar } from '../../../components/templates/FilterToolbar'
 import { useInspectorDialog } from '../../../components/common/useInspectorDialog'
 import drawerStyles from '../../../components/common/InspectorDrawer.module.css'
@@ -43,21 +44,22 @@ function PlanItemDetails({ item, onClose }: { item: UnifiedResultItem; onClose: 
   </dialog>
 }
 
-export function MigrationPlanReview({ section, items, reviewCurrent, selectiveAvailable, selectedCategories, onSelectCategories }: { section?: 'scope' | 'items'; items: UnifiedResultItem[]; reviewCurrent: boolean; selectiveAvailable: boolean; selectedCategories?: string[]; onSelectCategories: (categories: string[] | undefined) => void }) {
+export function MigrationPlanReview({ section, items, reviewCurrent, selectiveAvailable, selectedCategories, onSelectCategories, downloadingId, onExportCsv }: { section?: 'scope' | 'items'; items: UnifiedResultItem[]; reviewCurrent: boolean; selectiveAvailable: boolean; selectedCategories?: string[]; onSelectCategories: (categories: string[] | undefined) => void; downloadingId?: string | null; onExportCsv?: (rows: UnifiedResultItem[]) => void }) {
   const [query, setQuery] = useState('')
   const [filter, setFilter] = useState<PlanFilter>(section === 'items' ? 'attention' : 'all')
   const [category, setCategory] = useState('')
   const [selected, setSelected] = useState<UnifiedResultItem | null>(null)
   const categories = useMemo(() => [...new Set(items.map(item => item.category))].sort(), [items])
-  const filtered = useMemo(() => {
+  const filteredRecords = useMemo(() => {
     const q = query.trim().toLowerCase()
-    return groupReviewItems(items.filter(item => {
+    return items.filter(item => {
       const status = reviewClassification(item)
       return (filter === 'all' || (filter === 'ready' ? status === 'Ready' : filter === 'reference' ? status === 'Reference only' : status === 'Needs input' || status === 'Manual'))
         && (!category || item.category === category)
         && (!q || [item.category, item.sourceName, item.targetName, item.scope, item.disposition, status, item.detail, item.reviewGroup?.name].some(v => v?.toLowerCase().includes(q)))
-    }))
+    })
   }, [items, query, filter, category])
+  const filtered = useMemo(() => groupReviewItems(filteredRecords), [filteredRecords])
   const readyCategories = useMemo(() => {
     const counts = new Map<string, number>()
     // Preserve the existing selective-approval eligibility semantics.
@@ -90,7 +92,11 @@ export function MigrationPlanReview({ section, items, reviewCurrent, selectiveAv
             <select className={styles.categorySelect} aria-label="Plan category" value={category} onChange={e => setCategory(e.target.value)}>
               <option value="">All categories</option>{categories.map(name => <option key={name} value={name}>{name}</option>)}
             </select>
-          </>} />
+          </>}
+          actions={<Button type="button" variant="secondary" size="compact" aria-label="Download planned review CSV"
+            disabled={!onExportCsv || !reviewCurrent || !filteredRecords.length || Boolean(downloadingId)}
+            title={!reviewCurrent ? 'Revalidate changed inputs before exporting' : 'Download all matching review records'}
+            onClick={() => onExportCsv?.(filteredRecords)}>CSV</Button>} />
         {filtered.some(item => (item.sourceRecordCount ?? 1) > 1) && <p className={styles.muted}>Related source records are grouped; totals count original records. Select a row to inspect its evidence.</p>}
         <DataTable rows={filtered} columns={columns} rowKey={(_, index) => index} ariaLabel="Planned conversion items" resizable
           resetKey={JSON.stringify([query, filter, category])} selectedRow={selectedItem} onRowClick={setSelected} emptyMessage="No planned items match the current filter." />

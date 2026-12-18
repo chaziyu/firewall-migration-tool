@@ -26,6 +26,24 @@ export function buildManualTasksCsv(items: UnifiedResultItem[]): string {
   return '\uFEFF' + rows.map((row) => row.map(csvCell).join(',')).join('\r\n') + '\r\n'
 }
 
+/** Lightweight review export: keep the original rows, not grouped table summaries.
+ * Deliberately omit arbitrary configuration attributes and candidate commands.
+ */
+export function buildReviewRecordsCsv(items: readonly UnifiedResultItem[]): string {
+  const header = ['Category', 'Family', 'Source', 'Scope', 'Target', 'Status', 'Technical disposition', 'Reason', 'Reason codes / details', 'Dependencies', 'Suggested next action']
+  const lines = [header.map(csvCell).join(',')]
+  const stringList = (value: unknown) => Array.isArray(value) ? value.filter((entry): entry is string => typeof entry === 'string').join('; ') : ''
+  for (const item of items) {
+    const status = reviewClassification(item)
+    const action = status === 'Ready' ? 'Validate the candidate against the target before applying.'
+      : status === 'Reference only' ? 'Retain source evidence; review optional target customization if applicable.'
+      : manualAction(item.detail)
+    lines.push([item.category, item.family, item.sourceName, item.scope ?? '', item.targetName, status, item.disposition, item.detail,
+      stringList(item.attributes?.technical_reasons), stringList(item.attributes?.dependencies), action].map(csvCell).join(','))
+  }
+  return '\uFEFF' + lines.join('\r\n') + '\r\n'
+}
+
 /** Bounded stored ZIP for report and package composition. Native bundle bytes remain untouched. */
 export function buildReviewPackage(files: Record<string, string | ArrayBuffer>, mimetype = 'application/zip'): Blob {
   const encoder = new TextEncoder()

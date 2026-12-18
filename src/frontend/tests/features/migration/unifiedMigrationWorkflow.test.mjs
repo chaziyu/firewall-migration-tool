@@ -1295,3 +1295,17 @@ test('coverage review accepts unnamed inventory rows and count-only reports with
   assert.equal(result.status, 'PARTIAL')
   assert.equal(result.excludedCount, 0)
 })
+
+test('review records CSV retains individual rows and safe review fields without raw evidence', () => {
+  const { buildReviewRecordsCsv } = loadModuleGraph('src/features/migration/migrationReviewExports.ts')
+  const row = { category: 'VPN', family: 'vpn', sourceName: '=SUM(1,2)', targetName: 'peer', scope: 'root', disposition: 'BLOCK',
+    detail: 'MANUAL_PSK_REQUIRED', attributes: { technical_reasons: ['MANUAL_PSK_REQUIRED'], dependencies: ['route1'], arbitrary: 'DO_NOT_EXPORT_RAW_JSON' },
+    commands: ['DO_NOT_EXPORT_COMMANDS'], reviewGroup: { family: 'vpn', name: 'group' } }
+  const csv = buildReviewRecordsCsv([row, { ...row, sourceName: 'second "record"' }, { ...row, sourceName: 'ready', disposition: 'CREATE', reviewClassification: 'Ready' }])
+  assert.ok(csv.startsWith('\uFEFF'))
+  assert.equal(csv.trimEnd().split('\r\n').length, 4)
+  assert.ok(csv.includes("'=SUM(1,2)") && csv.includes('second ""record""'))
+  assert.ok(csv.includes('MANUAL_PSK_REQUIRED') && csv.includes('route1'))
+  assert.ok(csv.includes('Supply the approved pre-shared key') && csv.includes('Validate the candidate against the target'))
+  assert.ok(!csv.includes('DO_NOT_EXPORT_RAW_JSON') && !csv.includes('DO_NOT_EXPORT_COMMANDS'))
+})

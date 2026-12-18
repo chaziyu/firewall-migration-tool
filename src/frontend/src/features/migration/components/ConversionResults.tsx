@@ -37,6 +37,7 @@ interface ConversionResultsProps {
   onResultSearchChange: (value: string) => void
   onResultCategoryChange: (value: string) => void
   onExport: (kind: 'configuration' | 'report' | 'package') => void
+  onExportCsv?: (rows: UnifiedResultItem[]) => void
   onEditMappings: () => void
   onCopyPreview: (text: string) => void
 }
@@ -62,6 +63,7 @@ export function ConversionResults({
   onResultSearchChange,
   onResultCategoryChange,
   onExport,
+  onExportCsv,
   onEditMappings,
   onCopyPreview,
 }: ConversionResultsProps) {
@@ -284,6 +286,9 @@ export function ConversionResults({
                 <option key={cat} value={cat}>{cat}</option>
               ))}
             </select>
+            <Button type="button" variant="secondary" size="compact" aria-label="Download final review CSV"
+              disabled={!onExportCsv || downloadingId !== null || !shownExcluded.length}
+              title="Download all matching review records" onClick={() => onExportCsv?.(shownExcluded)}>CSV</Button>
             <span className={styles.resultCount}>
               {shownExcluded.length === excludedItems.length
                 ? `${excludedItems.length} items`

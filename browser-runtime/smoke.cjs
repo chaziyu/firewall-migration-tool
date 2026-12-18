@@ -96,6 +96,17 @@ const assert = require('node:assert/strict');
     // review tabs and returning to Read Config must remain responsive.
     await page.getByRole('tab', {name: 'Mappings', exact: true}).click();
     await page.getByRole('tab', {name: 'Review', exact: true}).click();
+    // Export the full filtered plan before generation, including virtual rows.
+    await page.getByLabel('Plan status', {exact: true}).selectOption('all');
+    const plannedCsvEvent = page.waitForEvent('download', {timeout: 120000});
+    await page.getByRole('button', {name: 'Download planned review CSV'}).click();
+    const plannedCsv = await plannedCsvEvent;
+    assert.equal(plannedCsv.suggestedFilename(), 'migration_planned_review.csv');
+    const plannedChunks = [];
+    for await (const chunk of await plannedCsv.createReadStream()) plannedChunks.push(chunk);
+    const plannedText = Buffer.concat(plannedChunks).toString('utf8');
+    assert.ok(plannedText.includes('wasm-host-0') && plannedText.includes('wasm-host-' + (addressCount - 1)));
+    await page.getByLabel('Plan status', {exact: true}).selectOption('attention');
     const generate = page.getByRole('button', {name: 'Generate config', exact: true});
     await generate.waitFor({state: 'visible'});
     await generate.click({timeout: 120000});
@@ -117,6 +128,17 @@ const assert = require('node:assert/strict');
     assert.ok(commands.includes('wasm-host-0'));
     assert.ok(commands.includes('wasm-host-' + (addressCount - 1)));
     assert.equal(await download.failure(), null);
+    await page.getByRole('tab', {name: /Review records/}).click();
+    const finalCsv = page.getByRole('button', {name: 'Download final review CSV'});
+    await finalCsv.waitFor({state: 'visible'});
+    await page.getByLabel('Review status', {exact: true}).selectOption('all');
+    if (await finalCsv.isEnabled()) {
+      const event = page.waitForEvent('download', {timeout: 120000});
+      await finalCsv.click();
+      const csv = await event;
+      assert.equal(csv.suggestedFilename(), 'migration_final_review.csv');
+      assert.equal(await csv.failure(), null);
+    }
     // Inspect is exposed in the sidebar in both review and results.
     await page.getByRole('button', {name: 'Inspect in Read Config'}).click();
     await target.waitFor({state: 'detached'});
