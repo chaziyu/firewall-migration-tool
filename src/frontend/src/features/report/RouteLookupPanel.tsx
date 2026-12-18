@@ -72,6 +72,7 @@ export function RouteLookupPanel({
 
   const winner = result?.winner ?? null
   const candidates = result?.candidates ?? []
+  const uncertain = isFortiGate && result?.selection_status === 'unverified'
 
   const inputPanel = (
     <form className="fw-sim-form" aria-label="Longest-Prefix-Match route lookup" onSubmit={(e) => void handleSubmit(e)}>
@@ -164,19 +165,21 @@ export function RouteLookupPanel({
 
       <div className="fw-sim-verdict-row">
         <div>
-          <div className="fw-sim-verdict-label">Best matching configured route for <span className="fw-mono">{result.dest_ip}</span></div>
+          <div className="fw-sim-verdict-label">{uncertain ? "Configured route candidates for" : "Best matching configured route for"} <span className="fw-mono">{result.dest_ip}</span></div>
           <div className="fw-sim-verdict-reason">
-            {winner
+            {uncertain
+              ? `Candidate interfaces: ${result.candidate_interfaces?.join(", ") || "unresolved"}. Live route selection is unverified.`
+              : winner
               ? `${winner.type} route ${winner.destination} via ${winner.interface} (${winner.gateway ?? winner.next_hop ?? '-'})`
               : 'No matching connected or static route found in the modeled configuration. Live forwarding is not determined.'}
           </div>
         </div>
-        <span className={`fw-badge fw-badge-${winner ? (winner.type === 'Blackhole' ? 'deny' : 'allow') : 'deny'}`}>
-          {winner ? `${winner.type} /${winner.prefix_len}` : 'No Route'}
+        <span className={`fw-badge fw-badge-${uncertain ? 'warn' : winner ? (winner.type === 'Blackhole' ? 'deny' : 'allow') : 'warn'}`}>
+          {uncertain ? 'Unverified path' : winner ? `${winner.type} /${winner.prefix_len}` : 'No configured route'}
         </span>
       </div>
 
-      {winner && (vendor === 'fortigate' || vendor === 'palo_alto') && <RouteEvidencePath label="Best matching configured candidate" steps={[
+      {winner && !uncertain && (vendor === 'fortigate' || vendor === 'palo_alto') && <RouteEvidencePath label="Best matching configured candidate" steps={[
         { label: 'Routing context', value: String(winner.vdom ?? winner.virtual_router ?? 'Not reported') },
         { label: 'Matched prefix', value: winner.destination },
         ...(winner.type === 'Blackhole' ? [{ label: 'Configured action', value: 'Blackhole' }] : [
@@ -184,7 +187,7 @@ export function RouteLookupPanel({
           { label: 'Reported interface', value: String(winner.interface ?? 'Not reported') },
         ]),
       ]} />}
-      {winner && (
+      {winner && !uncertain && (
         <KeyValueGrid bordered items={[
           ...(winner.virtual_router ? [{ label: 'Router', value: winner.virtual_router, mono: true }] : []),
           ...(winner.vdom ? [{ label: 'VDOM', value: winner.vdom, mono: true }] : []),

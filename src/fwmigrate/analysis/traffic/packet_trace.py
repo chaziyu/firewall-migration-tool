@@ -535,7 +535,7 @@ def trace_fortigate_packet(
     result: dict[str, Any] = {
         "valid": True,
         "vendor": "fortigate",
-        "verdict": "ALLOW" if is_allow else "DENY",
+        "verdict": "INDETERMINATE" if is_allow and (rpf_note == "RPF unverified" or ing_res["dynamic_routing"] or ing_res["unresolved_routes"]) else "ALLOW" if is_allow else "DENY",
         "src": s_ip,
         "dst": f"{d_ip}:{port_clean or proto_clean}",
         "ingress": src_iface,

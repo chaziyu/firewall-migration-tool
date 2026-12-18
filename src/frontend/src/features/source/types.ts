@@ -357,6 +357,7 @@ export type RouteLookupResponse = {
   winner?: RouteCandidate | null
   candidates?: RouteCandidate[]
   active_policy_routes?: number
+  candidate_interfaces?: string[]
   virtual_routers?: string[]
   selection_status?: string
   routing_instance_filter?: string | null
