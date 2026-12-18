@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from datetime import datetime, timezone
+from ipaddress import ip_address
 from typing import Any
 
 from fwmigrate.analysis.security.certificates import (
@@ -18,6 +19,7 @@ from fwmigrate.analysis.security.exposure import (
     is_public_ip,
 )
 from fwmigrate.analysis.objects.ip_match import weak_crypto_findings
+from .exposure_context import ExposureContext
 from .model.source import PANOSConfig
 from .source_model import PANOSDerivedViews, PANScope, pan_scope_identity
 from .vpn_inspector import build_paloalto_vpn_inspector
@@ -141,21 +143,15 @@ def find_paloalto_exposure(
             }
         )
 
-    profile_map: dict[tuple[str, str], tuple[list[str], list[str] | None]] = {}
-    profile_global: dict[str, tuple[list[str], list[str] | None]] = {}
+    # Resolve profiles within their actual source scope, including disabled profiles.
+    profile_map: dict[tuple[str, str], list[Any]] = {}
     for prof in config.management_profiles:
-        if not prof.name:
-            continue
-        protos = [proto for proto in _MGMT_PROTOCOLS if _is_yes(prof.protocols.get(proto.lower()))]
-        if not protos:
-            continue
-        entry = (protos, prof.permitted_ips)
-        profile_map[(_scope_label(prof.scope), prof.name)] = entry
-        profile_global.setdefault(prof.name, entry)
-
-    if not profile_global:
+        if prof.name:
+            profile_map.setdefault((_scope_label(prof.scope), prof.name), []).append(prof)
+    if not profile_map:
         return findings
 
+    context = ExposureContext(config, derived)
     seen: set[tuple[str, str]] = set()
     for topo in derived.interface_topology:
         if str(topo.link_state or "").strip().lower() == "down":
@@ -164,11 +160,26 @@ def find_paloalto_exposure(
             continue
         if not topo.management_profile:
             continue
-        prof_info = profile_map.get((topo.scope, topo.management_profile)) or profile_global.get(topo.management_profile)
-        if not prof_info:
+        matches = profile_map.get((topo.scope, topo.management_profile), ())
+        if not matches and topo.scope == "<unscoped>":
+            matches = profile_map.get(("shared", topo.management_profile), ())
+        if len(matches) != 1:
             continue
-        public_ips = [bare_ip(ip) for ip in (*topo.ipv4_addresses, *topo.ipv6_addresses) if is_public_ip(ip)]
-        if not public_ips:
+        prof = matches[0]
+        protos = [proto for proto in _MGMT_PROTOCOLS if _is_yes(prof.protocols.get(proto.lower()))]
+        if not protos:
+            continue
+        ips = []
+        for raw_ip in (*topo.ipv4_addresses, *topo.ipv6_addresses):
+            try:
+                ips.append(str(ip_address(bare_ip(raw_ip))))
+            except ValueError:
+                continue
+        if not ips:
+            continue
+        public_ips = [ip for ip in ips if is_public_ip(ip)]
+        direct, gp, inbound, nat, ports, evidence = context.describe(topo, ips, protos)
+        if not public_ips and not nat and not (gp and inbound):
             continue
         iface_name = clean_interface_name(topo.interface)
         key = (topo.scope, iface_name)
@@ -176,21 +187,23 @@ def find_paloalto_exposure(
             continue
         seen.add(key)
 
-        protos, permitted_ips = prof_info
+        permitted_ips = prof.permitted_ips
         restricted = _permitted_is_restricted(permitted_ips)
         permitted_text = ", ".join(permitted_ips or ()) or "any (Unrestricted)"
-        severity = "critical" if ("HTTP" in protos or not restricted) else "warn"
+        # Severity is configuration risk, never a verified Internet path.
+        corroborated = direct or nat or (gp and inbound)
+        severity = "critical" if corroborated and ("HTTP" in protos or not restricted) else "warn"
         findings.append(
             {
                 "interface": iface_name,
                 "scope": topo.scope,
-                "ip": ", ".join(public_ips),
+                "ip": ", ".join(public_ips or ips),
                 "protocols": protos,
-                "display_protocols": [f"{p} ({_PA_PORT_MAP[p]})" for p in protos],
-                "note": f"Profile: {topo.management_profile} · Permitted IPs: {permitted_text}",
+                "display_protocols": [f"{p} ({ports[p]})" for p in protos],
+                "note": f"Profile: {topo.management_profile} · Permitted IPs: {permitted_text} · {evidence}",
                 "restricted": restricted,
                 "severity": severity,
-                "targets": build_exposure_targets(public_ips, protos, _PA_PORT_MAP),
+                "targets": build_exposure_targets(public_ips, protos, ports) if direct else [],
             }
         )
 
