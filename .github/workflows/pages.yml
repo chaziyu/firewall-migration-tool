@@ -40,7 +40,7 @@ jobs:
           FWMIGRATE_NATIVE_MODE: off
         run: |
           python -m pip install -e . pytest
-          python -m pytest -q tests/analysis/test_route_lookup.py tests/analysis/test_packet_trace.py
+          python -m pytest -q tests/analysis/test_route_lookup.py tests/analysis/test_packet_trace.py tests/vendors/fortigate/test_management_exposure.py tests/vendors/fortigate/test_vip_exposure.py
       - name: Package static browser application
         run: python browser-runtime/build.py
       - name: Test review CSV components

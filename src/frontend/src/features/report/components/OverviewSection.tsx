@@ -192,7 +192,7 @@ export function OverviewSection({
         <section aria-label="Configuration assessment status" className="ui-kv-grid ui-kv-grid-bordered fw-overview-status">
           <button type="button" className="ui-kv-item fw-summary-tile" disabled={!supportsAssessment && !exposure}
             onClick={() => document.getElementById('overview-public-exposure')?.scrollIntoView({ block: 'nearest' })}>
-            <span className="fw-summary-tile-label">Public exposure</span>
+            <span className="fw-summary-tile-label">Management exposure</span>
             <strong className={`fw-assessment-value${exposure?.some(item => item.severity === 'critical') ? ' is-danger' : exposure?.length ? ' is-warning' : ''}`}>
               {exposure !== null ? exposure.length.toLocaleString() : overviewLoading ? 'Checking…' : overviewError ? 'Unavailable' : 'Not assessed'}
             </strong>

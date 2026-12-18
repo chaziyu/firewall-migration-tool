@@ -242,6 +242,19 @@ export type OverviewAssessment = {
   posture: PostureInfo
 }
 
+export type InboundNatRisk = {
+  severity: string
+  name: string
+  vdom: string
+  interface: string
+  ip: string
+  mapped_ip: string
+  mapping: string
+  services: string
+  policies: string
+  note: string
+}
+
 export type SecurityAuditResponse = {
   success?: boolean
   vendor: string
@@ -250,6 +263,7 @@ export type SecurityAuditResponse = {
   exposure: ExposureFinding[]
   posture: PostureInfo
   hygiene: HygieneAnalysis
+  inbound_nat_risks?: InboundNatRisk[]
   quick_audit: QuickAuditSummary
 }
 

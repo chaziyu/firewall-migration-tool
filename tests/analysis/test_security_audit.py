@@ -234,7 +234,8 @@ def test_fortigate_and_paloalto_security_audit_analyzers():
     assert "SUPER-SECRET-KEY-NEVER-EXPOSED" not in str(fg_audit)
     assert any(item["interface"] == "wan1" and item["severity"] == "critical" for item in fg_audit["exposure"])
     assert any(item["interface"] == "wan2" and "WAN Behind NAT" in item["note"] for item in fg_audit["exposure"])
-    assert any("RDP_VIP" in item["interface"] and item["severity"] == "critical" for item in fg_audit["exposure"])
+    assert not any("RDP_VIP" in item["interface"] for item in fg_audit["exposure"])
+    assert any(item["name"] == "RDP_VIP" for item in fg_audit["inbound_nat_risks"])
     assert fg_audit["posture"]["internet"] == "Connected (Direct Public IP)"
     assert fg_audit["posture"]["disk"] == "Yes (Log Disk Configured)"
     assert any(obj["name"] == "UNUSED_NET" for obj in fg_audit["hygiene"]["unused_objects"])

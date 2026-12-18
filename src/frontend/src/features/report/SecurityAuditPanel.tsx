@@ -1,7 +1,7 @@
 import './SecurityAuditPanel.css'
 import { useEffect, useMemo, useState } from 'react'
 import type { SourceEvidence } from '../../storage/workspaceTypes'
-import type { CertificateRow, HygieneIssue, QuickAuditFinding, SecurityAuditResponse, UnusedObjectRow } from '../source/types'
+import type { CertificateRow, InboundNatRisk, HygieneIssue, QuickAuditFinding, SecurityAuditResponse, UnusedObjectRow } from '../source/types'
 import type { DataTableColumn } from '../../components/common/DataTable'
 import { AuditRecordTable } from './AuditRecordTable'
 import { fetchSecurityAudit } from '../source/sourceApi'
@@ -19,6 +19,19 @@ const FINDING_COLUMNS: DataTableColumn<QuickAuditFinding>[] = [
   { key: 'category', label: 'Finding', widthPx: 280 },
   { key: 'count', label: 'Count', widthPx: 80, renderCell: row => <span className="audit-number">{row.count}</span> },
   { key: 'details', label: 'Details', widthPx: 500 },
+]
+
+const NAT_COLUMNS: DataTableColumn<InboundNatRisk>[] = [
+  { key: 'severity', label: 'Severity', widthPx: 90, renderCell: row => <span className={`fw-badge fw-badge-${auditSeverityBadge(row.severity)}`}>{row.severity}</span> },
+  { key: 'name', label: 'VIP', widthPx: 220, mono: true },
+  { key: 'vdom', label: 'VDOM', widthPx: 90 },
+  { key: 'interface', label: 'Ingress', widthPx: 110 },
+  { key: 'ip', label: 'External IP', widthPx: 130, mono: true },
+  { key: 'mapped_ip', label: 'Mapped IP', widthPx: 130, mono: true },
+  { key: 'mapping', label: 'Mapping', widthPx: 170 },
+  { key: 'services', label: 'Policy services', widthPx: 180 },
+  { key: 'policies', label: 'Policies', widthPx: 100 },
+  { key: 'note', label: 'Assessment', widthPx: 380 },
 ]
 
 const CERTIFICATE_COLUMNS: DataTableColumn<CertificateRow>[] = [
@@ -68,7 +81,7 @@ export function SecurityAuditPanel({
     data: SecurityAuditResponse | null
     error: string | null
   } | null>(null)
-  const [activeSection, setActiveSection] = useState<'findings' | 'certificates' | 'hygiene'>('findings')
+  const [activeSection, setActiveSection] = useState<'findings' | 'certificates' | 'hygiene' | 'inbound-nat'>('findings')
   const [findingsSearch, setFindingsSearch] = useState('')
   const [severityFilter, setSeverityFilter] = useState<'all' | 'High' | 'Medium' | 'Info'>('all')
   const [certView, setCertView] = useState<'flagged' | 'all' | null>(null)
@@ -198,6 +211,7 @@ export function SecurityAuditPanel({
   if (!audit) return null
 
   const { high_count, med_count, info_count, findings } = audit.quick_audit
+  const natRisks = audit.inbound_nat_risks ?? []
 
   const { expired, expiring_soon, no_pem } = audit.certificate_summary
 
@@ -222,11 +236,12 @@ export function SecurityAuditPanel({
       <TabBar ariaLabel="Security Audit subsections"
         tabs={[
           { id: 'findings', label: `Findings (${findings.length})`, domId: 'audit-tab-findings', ariaControls: 'audit-quick-findings' },
+          ...(audit.inbound_nat_risks ? [{ id: 'inbound-nat', label: `Inbound NAT Risks (${natRisks.length})`, domId: 'audit-tab-inbound-nat', ariaControls: 'audit-inbound-nat' }] : []),
           { id: 'certificates', label: `Certificates (${audit.certificates.length})`, domId: 'audit-tab-certificates', ariaControls: 'audit-certificates' },
           { id: 'hygiene', label: 'Rule Hygiene', domId: 'audit-tab-hygiene', ariaControls: 'audit-rule-hygiene' },
         ]}
         activeId={activeSection}
-        onChange={id => setActiveSection(id as 'findings' | 'certificates' | 'hygiene')}
+        onChange={id => setActiveSection(id as 'findings' | 'certificates' | 'hygiene' | 'inbound-nat')}
       />
 
       {error && <ErrorBanner message={error} />}
@@ -268,6 +283,13 @@ export function SecurityAuditPanel({
         </>}
       </section>
 
+      {audit.inbound_nat_risks && <section id="audit-inbound-nat" className="audit-section" role="tabpanel" aria-labelledby="audit-tab-inbound-nat" hidden={activeSection !== 'inbound-nat'} tabIndex={0}>
+        {activeSection === 'inbound-nat' && <>
+          <p className="audit-card-sub">Configured inbound NAT candidates, not confirmed listening services. One row per VIP.</p>
+          {natRisks.length > 0 && <button type="button" className="secondary-button button-compact" onClick={() => downloadCsvRows(NAT_COLUMNS.map(column => column.key), natRisks as Record<string, unknown>[], `${vendor}_inbound_nat_risks.csv`)}>CSV</button>}
+          <AuditRecordTable rows={natRisks} columns={NAT_COLUMNS} identityKey="name" ariaLabel="Inbound NAT risks" totalCount={natRisks.length} emptyMessage="No matching public VIP policy candidates detected." />
+        </>}
+      </section>}
       <section id="audit-certificates" className="audit-section" role="tabpanel" aria-labelledby="audit-tab-certificates" hidden={activeSection !== 'certificates'} tabIndex={0}>
         {activeSection === 'certificates' && <>
           {(expired > 0 || expiring_soon > 0 || no_pem > 0) && (

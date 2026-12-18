@@ -8,8 +8,6 @@ from typing import Any
 
 from fwmigrate.analysis.security.certificates import parse_pem_certificate, summarize_certificates
 from fwmigrate.analysis.security.exposure import (
-    CRITICAL_VIP_PORTS,
-    HIGH_RISK_VIP_PORTS,
     build_exposure_targets,
     clean_interface_name,
     is_public_ip,
@@ -21,7 +19,7 @@ from .extraction.source_metadata import FortiGateSourceMetadata
 from .model.source import FGConfig
 from .vpn_inspector import build_fortigate_vpn_inspector
 
-_MGMT_PROTOCOLS = ("HTTP", "HTTPS", "SSH")
+_MGMT_PROTOCOLS = ("HTTP", "HTTPS", "SSH", "TELNET")
 
 
 def _is_disabled(status: Any) -> bool:
@@ -103,12 +101,13 @@ def inspect_fortigate_certificates(
 
 
 def find_fortigate_exposure(config: FGConfig) -> list[dict[str, Any]]:
-    """Report configured management/VIP risk, not confirmed Internet exposure."""
+    """Report configured firewall management risk, not confirmed Internet exposure."""
     global_cfg = config.system_global[0] if config.system_global else None
     port_map = {
         "HTTP": int(global_cfg.admin_port if global_cfg and global_cfg.admin_port else 80),
         "HTTPS": int(global_cfg.admin_sport if global_cfg and global_cfg.admin_sport else 443),
         "SSH": int(global_cfg.admin_ssh_port if global_cfg and global_cfg.admin_ssh_port else 22),
+        "TELNET": int(global_cfg.admin_telnet_port if global_cfg and global_cfg.admin_telnet_port else 23),
     }
     context = ExposureContext(config)
     findings: list[dict[str, Any]] = []
@@ -150,87 +149,67 @@ def find_fortigate_exposure(config: FGConfig) -> list[dict[str, Any]]:
                 "display_protocols": [f"{p} ({port_map[p]})" for p in protocols],
                 "note": " · ".join(notes), "restricted": restricted,
                 "severity": "critical" if role == "wan" and public and remaining and
-                            ("HTTP" in remaining or not trusted) else "warn",
+                            (bool({"HTTP", "TELNET"}.intersection(remaining)) or not trusted) else "warn",
                 "targets": build_exposure_targets([ip], remaining, port_map) if role == "wan" and public else [],
             })
-    findings.extend(_find_vip_exposure(config, context))
     return findings
 
 
-def _find_vip_exposure(config: FGConfig, context: ExposureContext) -> list[dict[str, Any]]:
-    """Correlate TCP VIP candidates with enabled scoped policy and service evidence."""
+def find_fortigate_inbound_nat_risks(config: FGConfig) -> list[dict[str, Any]]:
+    """One configuration review row per public VIP, never a listener inventory."""
+    context = ExposureContext(config)
     findings = []
+    inbound_by_vdom = {}
     for vip in config.vips:
         ext_ip = ip_token(vip.extip)
         if _is_disabled(vip.status) or not is_public_ip(ext_ip) or not vip.name:
             continue
-        if str(vip.protocol or "tcp").lower() != "tcp":
-            continue
-        # Full-IP NAT is a candidate for the high-risk ports allowed by policy.
-        forwarding = enabled(vip.portforward)
-        if forwarding:
-            bounds = port_bounds(vip.extport)
-            if bounds is None:
-                continue
-        else:
-            if vip.extport or vip.service or vip.type not in (None, "static-nat"):
-                continue
-            bounds = (1, 65535)
         vdom = vip.vdom or "root"
-        inbound = context.inbound_names(vdom)
+        if vdom not in inbound_by_vdom:
+            inbound_by_vdom[vdom] = context.inbound_names(vdom)
+        inbound = inbound_by_vdom[vdom]
         extintf = vip.extintf or "any"
-        bound_iface = context.interfaces.get((vdom, extintf))
-        if bound_iface is not None and not context.active(bound_iface):
+        bound = context.interfaces.get((vdom, extintf))
+        if bound is not None and (not context.active(bound) or context.role(bound) == "internal"):
             continue
-        bound_names = context.names(bound_iface) if bound_iface is not None else {extintf}
-        if extintf != "any" and bound_iface is not None and context.role(bound_iface) == "internal":
+        bound_names = context.names(bound) if bound is not None else {extintf}
+        policies = [p for p in config.policies
+                    if (p.vdom or "root") == vdom and not _is_disabled(p.status)
+                    and str(p.action or "").lower() == "accept" and not enabled(p.dstaddr_negate)
+                    and context.vip_matches(vdom, vip.name, p.dstaddr)
+                    and (extintf == "any" or not p.srcintf or "any" in p.srcintf or bound_names.intersection(p.srcintf))
+                    and (not p.srcintf or "any" in p.srcintf or inbound.intersection(p.srcintf))]
+        if not policies:
             continue
-        policies = [
-            pol for pol in config.policies if (pol.vdom or "root") == vdom
-            and not _is_disabled(pol.status) and str(pol.action or "").lower() == "accept"
-            and not enabled(pol.dstaddr_negate) and context.vip_matches(vdom, vip.name, pol.dstaddr)
-            and (extintf == "any" or not pol.srcintf or "any" in pol.srcintf or bound_names.intersection(pol.srcintf))
-            and (not pol.srcintf or "any" in pol.srcintf or inbound.intersection(pol.srcintf))
-        ]
-        mapped = port_bounds(vip.mappedport) if forwarding else bounds
-        for port, label in HIGH_RISK_VIP_PORTS.items():
-            if not bounds[0] <= port <= bounds[1]:
-                continue
-            mapped_port = mapped[0] + port - bounds[0] if mapped and mapped[1] - mapped[0] == bounds[1] - bounds[0] else None
-            candidates = []
-            strong = []
-            for pol in policies:
-                if enabled(pol.service_negate):
-                    match = None
-                else:
-                    external_match = context.service_matches(vdom, pol.service, port)
-                    mapped_match = context.service_matches(vdom, pol.service, mapped_port) if mapped_port else None
-                    match = True if external_match is True and mapped_match is True else False if external_match is False and mapped_match is False else None
-                if match is False:
-                    continue
-                if vip.service and context.service_matches(vdom, vip.service, port) is False:
-                    continue
-                candidates.append(pol)
-                if (match is True and pol.schedule == "always" and not pol.users and not pol.groups
-                        and not enabled(pol.internet_service_src) and not enabled(pol.srcaddr_negate)
-                        and (inbound.intersection(pol.srcintf or ()) or ("any" in (pol.srcintf or ()) and inbound))
-                        and not vip.raw_extra.get("src-filter") and not vip.raw_extra.get("src_filter")):
-                    strong.append(pol)
-            if not candidates:
-                continue
-            any_source = any(all_addresses(pol.srcaddr) and not enabled(pol.srcaddr_negate) for pol in strong)
-            ids = ", ".join(f"#{pol.policy_id if pol.policy_id is not None else '?'}" for pol in candidates)
-            # No inferred upstream management address or speculative probe.
-            direct = bool(strong) and bound_iface is not None and context.role(bound_iface) == "wan" and is_public_ip(bound_iface.ip)
-            findings.append({
-                "interface": f"VIP: {vip.name} ({extintf})", "vdom": vdom, "ip": ext_ip,
-                "protocols": [label],
-                "display_protocols": [f"{label} ({port}) → {', '.join(vip.mappedip) or '-'}"],
-                "note": f"Candidate DNAT via Policy {ids} · Effective rule order and Internet reachability unverified",
-                "restricted": False,
-                "severity": "critical" if port in CRITICAL_VIP_PORTS and any_source else "warn",
-                "targets": [{"ip": ext_ip, "port": port, "protocol": label}] if direct else [],
-            })
+        forwarding = enabled(vip.portforward)
+        protocol = str(vip.protocol or "tcp").upper()
+        if forwarding:
+            if port_bounds(vip.extport) is None:
+                external = f"{protocol} ports unresolved"
+            else:
+                external = f"{protocol} {vip.extport}"
+        elif vip.service:
+            external = "VIP service: " + ", ".join(vip.service)
+        elif vip.type not in (None, "static-nat"):
+            external = f"{vip.type}: service mapping requires review"
+        else:
+            external = "Full-address DNAT"
+        services = sorted({name for p in policies for name in p.service or ()})
+        broad = not forwarding and not vip.service and vip.type in (None, "static-nat") and any(
+            all_addresses(p.srcaddr) and all_addresses(p.service)
+            and not any(enabled(flag) for flag in (p.srcaddr_negate, p.service_negate, p.internet_service_src, p.internet_service))
+            and not p.users and not p.groups and p.schedule == "always"
+            and (inbound.intersection(p.srcintf or ()) or ("any" in (p.srcintf or ()) and inbound))
+            for p in policies
+        ) and not vip.raw_extra.get("src-filter") and not vip.raw_extra.get("src_filter")
+        ids = ", ".join(f"#{p.policy_id if p.policy_id is not None else '?'}" for p in policies)
+        findings.append({
+            "severity": "High" if broad else "Medium", "name": vip.name, "vdom": vdom,
+            "interface": extintf, "ip": ext_ip, "mapped_ip": ", ".join(vip.mappedip) or vip.mapped_addr or "-",
+            "mapping": external, "services": ", ".join(services) or "Unresolved",
+            "policies": ids, "note": ("Broad inbound NAT candidate" if broad else "Review inbound NAT constraints")
+                + " · Policy service references only; effective rule order, downstream listeners and reachability unverified",
+        })
     return findings
 
 
@@ -689,7 +668,7 @@ def run_fortigate_quick_audit(
     internal_public_mgmt = [
         f"{iface.name} ({iface.vdom or 'root'})"
         for iface in config.interfaces if context.active(iface) and context.role(iface) == "internal"
-        and any(is_public_ip(ip) and set(access).intersection({"http", "https", "ssh"})
+        and any(is_public_ip(ip) and set(access).intersection({"http", "https", "ssh", "telnet"})
                 for ip, access in context.endpoints(iface))
     ]
     findings: list[dict[str, Any]] = []
@@ -747,6 +726,7 @@ def build_fortigate_security_audit(
         "certificates": certificates,
         "certificate_summary": summarize_certificates(certificates),
         "exposure": exposure,
+        "inbound_nat_risks": find_fortigate_inbound_nat_risks(config),
         "posture": posture,
         "hygiene": hygiene,
         "quick_audit": quick_audit,

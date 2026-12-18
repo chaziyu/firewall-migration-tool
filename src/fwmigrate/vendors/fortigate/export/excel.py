@@ -924,7 +924,7 @@ def _inventory_counts(context: _ExcelContext) -> list[tuple[str, int, str]]:
         ("NAT Rules", len(context.derived.nat), "NAT Rules"),
         ("Central SNAT", len(config.central_snat), "Central SNAT"),
         ("VPN Overview", len(context.engineer_audit["vpn_health"]), "VPN Overview"),
-        ("Security Findings", len(context.engineer_audit["quick_audit"].get("findings", ())), "Security Findings"),
+        ("Security Findings", len(context.engineer_audit["quick_audit"].get("findings", ())) + len(context.engineer_audit.get("inbound_nat_risks", ())), "Security Findings"),
         ("Object Hygiene", len(context.engineer_audit["hygiene"].get("unused_objects", ())), "Object Hygiene"),
         ("Public Exposure", len(context.engineer_audit["exposure"]), "Public Exposure"),
         ("IP Pools", len(config.ip_pools) + len(config.ip_pools6), "IP Pools"),

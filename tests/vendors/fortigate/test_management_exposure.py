@@ -1,6 +1,6 @@
 from fwmigrate.vendors.fortigate.extraction.extractor import extract_fortigate_config
 from fwmigrate.vendors.fortigate.parser import parse_fortigate_config
-from fwmigrate.vendors.fortigate.security_audit import find_fortigate_exposure, run_fortigate_quick_audit
+from fwmigrate.vendors.fortigate.security_audit import find_fortigate_exposure, find_fortigate_inbound_nat_risks, run_fortigate_quick_audit
 
 
 BASE = """config system global
@@ -110,10 +110,10 @@ config firewall policy
     next
 end
 """
-    rows = [r for r in find_fortigate_exposure(config(extra)) if r["interface"].startswith("VIP:")]
+    rows = find_fortigate_inbound_nat_risks(config(extra))
     assert len(rows) == 1
-    assert rows[0]["display_protocols"] == ["SSH (22) → 10.0.0.10"]
-    assert rows[0]["severity"] == "critical"
-    assert rows[0]["targets"][0]["port"] == 22
-    assert not any(r["interface"].startswith("VIP:") for r in
-                   find_fortigate_exposure(config(extra.replace('set srcintf "wan1"', 'set srcintf "wan2"'))))
+    assert rows[0]["mapping"] == "TCP 21-23"
+    assert rows[0]["services"] == "SSH"
+    assert "targets" not in rows[0]
+    assert not find_fortigate_inbound_nat_risks(config(extra.replace('set srcintf "wan1"', 'set srcintf "wan2"')))
+    assert not any(r["interface"].startswith("VIP:") for r in find_fortigate_exposure(config(extra)))

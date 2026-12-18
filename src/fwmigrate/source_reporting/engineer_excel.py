@@ -122,6 +122,9 @@ def audit_rows(audit, name):
         for item in audit["quick_audit"].get("findings", ()):
             yield {"Severity": item.get("severity"), "Category": item.get("category"),
                    "Count": item.get("count"), "Details": _display(item.get("details"))}
+        for item in audit.get("inbound_nat_risks", ()):
+            yield {"Severity": item.get("severity"), "Category": "Inbound NAT Risk", "Count": 1,
+                   "Details": _display({key: item.get(key) for key in ("name", "vdom", "interface", "ip", "mapped_ip", "mapping", "services", "policies", "note")})}
     elif name == "Object Hygiene":
         for item in audit["hygiene"].get("unused_objects", ()):
             yield {"Category": item.get("category"), "Scope": item.get("scope"), "Name": item.get("name"),
@@ -132,7 +135,7 @@ def audit_rows(audit, name):
                    "Target": item.get("target"), "Details": item.get("details")}
     elif name == "Public Exposure":
         for item in audit["exposure"]:
-            yield {"Severity": item.get("severity"), "Category": item.get("category") or item.get("type"),
+            yield {"Severity": item.get("severity"), "Category": "Firewall management",
                    "Scope": item.get("scope") or item.get("vdom"), "Name": item.get("name") or item.get("interface"),
                    "Details": _display({key: item.get(key) for key in ("ip", "protocols", "display_protocols", "note", "restricted", "targets")})}
 

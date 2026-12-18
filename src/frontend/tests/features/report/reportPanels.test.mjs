@@ -445,7 +445,7 @@ test('PublicExposureCard gates live exposure probe on liveDeviceAccess and Secur
   }))
 
   const publicExposureHtml = renderExposure(false)
-  assert.ok(publicExposureHtml.includes('Public Management &amp; High-Risk VIP Exposure (1)'))
+  assert.ok(publicExposureHtml.includes('Public Management Exposure (1)'))
   assert.match(publicExposureHtml, /class="report-table-wrap"><table class="report-table">/)
   assert.match(publicExposureHtml, /<th scope="col">Interface/)
   assert.ok(publicExposureHtml.includes('do not confirm Internet reachability'))
@@ -459,7 +459,7 @@ test('PublicExposureCard gates live exposure probe on liveDeviceAccess and Secur
     audit: { ...SAMPLE_AUDIT, exposure: [] },
     liveDeviceAccess: false,
   }))
-  assert.ok(clearExposureHtml.includes('Public Management &amp; High-Risk VIP Exposure (0)'))
+  assert.ok(clearExposureHtml.includes('Public Management Exposure (0)'))
   assert.ok(clearExposureHtml.includes('fw-card fw-overview-exposure fw-overview-status-strip'))
   assert.ok(!clearExposureHtml.includes('Clear'))
 
@@ -472,7 +472,7 @@ test('PublicExposureCard gates live exposure probe on liveDeviceAccess and Secur
 
   assert.ok(!auditHtml.includes('Download Audit Report'))
   assert.ok(!auditHtml.includes('id="fg_lifecycle_card"'))
-  assert.ok(!auditHtml.includes('Public Management &amp; High-Risk VIP Exposure'))
+  assert.ok(!auditHtml.includes('Public Management Exposure'))
   assert.ok(!auditHtml.includes('Connectivity &amp; Storage Posture'))
   assert.ok(!auditHtml.includes('🩺'))
   assert.ok(!auditHtml.includes('📜'))
