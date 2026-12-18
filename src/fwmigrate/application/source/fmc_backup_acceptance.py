@@ -47,6 +47,7 @@ def check_backup(path, archive_id, revision, *, cli_member=None, expected_groups
     from openpyxl import load_workbook
     from fwmigrate.application.source.fmc_backup import analyze_backup_revision
     from fwmigrate.vendors.cisco_ftd.source_report import CiscoFTDSourceReporter
+    from fwmigrate.vendors.cisco_ftd.reporting_counts import count_nat_rules
 
     selected = catalog.select(archive_id, revision)
     result["selected"] = {"cli_candidate_count": len(selected.cli_candidates),
@@ -70,7 +71,7 @@ def check_backup(path, archive_id, revision, *, cli_member=None, expected_groups
         "Interfaces": len(config.interfaces) + len(config.source_interfaces) + len(config.device_interfaces),
         "Routes": len(config.routes) + len(config.static_routes),
         "ACP Rules": sum(len(policy.rules or []) for policy in config.access_control_policies),
-        "NAT Rules": counts["nat"],
+        "NAT Rules": count_nat_rules(config),
         "Source Inventory": len(analysis.inventory_items),
     }
     t = perf_counter()
@@ -92,7 +93,12 @@ def check_backup(path, archive_id, revision, *, cli_member=None, expected_groups
         finally:
             workbook.close()
         result["seconds"]["excel_readback"] = round(perf_counter() - t, 3)
-    checks["preview_policy_parity"] = counts["policies"] == expected["ACP Rules"]
+    checks["preview_model_parity"] = all(counts[key] == count for key, count in {
+        "addresses": expected["Managed Objects"], "address_groups": expected["Object Groups"],
+        "services": len(config.protocol_port_objects), "service_groups": len(config.port_object_groups),
+        "interfaces": expected["Interfaces"], "routes": expected["Routes"],
+        "policies": expected["ACP Rules"], "nat": expected["NAT Rules"],
+    }.items())
     checks["partial_collection"] = config.collection_metadata.status == "PARTIAL"
     checks["archived_state"] = metadata.get("configuration_state") == "ARCHIVED_UNVERIFIED"
     checks["no_complete_semantic_claim"] = all(value not in {"present", "known-empty"}

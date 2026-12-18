@@ -47,6 +47,21 @@ def test_fmc_backup_select_preview_export_and_session_isolation(tmp_path):
             uid, "test-object", "NetworkObject",
             json.dumps({"uuid": uid, "name": "test-object", "isGroup": "false", "ip": ["192.0.2.1"]}),
         ))
+        rule_id = "22222222-2222-4222-8222-222222222222"
+        policy_id = "33333333-3333-4333-8333-333333333333"
+        connection.execute("INSERT INTO objects VALUES (?, ?, ?, ?)", (
+            rule_id, "test-rule", "FirewallRule",
+            json.dumps({"uuid": rule_id, "name": "test-rule", "action": "ALLOW",
+                        "disabled": "false", "sourceNetworks": {"objects": [uid], "literals": []}}),
+        ))
+        connection.execute("INSERT INTO policies VALUES (?, ?, ?, ?)", (
+            policy_id, "test-policy", "FirewallPolicy",
+            json.dumps({"uuid": policy_id, "name": "test-policy", "ruleSets": [{"name": "Rules", "rules": [rule_id]}]}),
+        ))
+        connection.execute("INSERT INTO objects VALUES (?, ?, ?, ?)", (
+            "unsupported", "unsupported", "SensitiveUnknownType",
+            json.dumps({"password": "synthetic-secret-marker"}),
+        ))
     prefix = "var/opt/CSCOpx/files/vms/archive/devfiles/1/PRIMARY/RUNNING/2/"
     package = gzip.compress(tar([("deployment.db", database.read_bytes())]))
     inner = gzip.compress(tar([
@@ -54,6 +69,19 @@ def test_fmc_backup_select_preview_export_and_session_isolation(tmp_path):
         (prefix + "config", b"hostname test-fw\ninterface GigabitEthernet0/0\n nameif inside\n"),
     ]))
     raw = tar([("var/tmp/backupSynthetic/0/vms/filebackup.tar.gz", inner)])
+    from fwmigrate.application.source.fmc_backup_acceptance import check_backup
+
+    backup = tmp_path / "synthetic.tar"
+    backup.write_bytes(raw)
+    acceptance = check_backup(backup, "1", "2", cli_member=prefix + "config",
+                              expected_groups=1, expected_revisions=1)
+    assert acceptance["status"] == "STRUCTURAL_CHECK_PASSED", acceptance
+    assert acceptance["semantic_acceptance"] == "NOT_VERIFIED"
+    assert acceptance["workbook_rows"]["ACP Rules"] == {"expected": 1, "actual": 1}
+    assert acceptance["deployment_accounting"]["objects"]["type_counts"]["Other"] == 1
+    assert "synthetic-secret-marker" not in json.dumps(acceptance)
+    assert "192.0.2.1" not in json.dumps(acceptance)
+    assert "SensitiveUnknownType" not in json.dumps(acceptance)
     app = create_app({"TESTING": True, "WEB_MODE": "local"})
     client = app.test_client()
     other = app.test_client()
@@ -72,12 +100,22 @@ def test_fmc_backup_select_preview_export_and_session_isolation(tmp_path):
         assert preview["source_evidence"]["source_text"] == ""
         assert preview["summary"]["objects"]["addresses"] == 1
         assert app.extensions["fmc_backup_workspace"]._directory is None
-        assert client.post("/api/fmc-backup/section", json={"backup_id": token, "section": "policies"}).status_code == 200
+        section = client.post("/api/fmc-backup/section", json={"backup_id": token, "section": "policies"})
+        assert section.status_code == 200
+        assert section.get_json()["rows"][0]["destination_addresses"] == ["Unknown"]
         assert other.post("/api/fmc-backup/section", json={"backup_id": token, "section": "policies"}).status_code == 400
         workbook = client.post("/api/fmc-backup/excel", json={"backup_id": token, "excel_profile": "fast"})
         assert workbook.status_code == 200
         assert workbook.data.startswith(b"PK")
-        workbook.close()
+        from openpyxl import load_workbook
+
+        book = load_workbook(io.BytesIO(workbook.data), read_only=True, data_only=True)
+        try:
+            values = list(book["ACP Rules"].values)
+            assert values[1][values[0].index("Destination Networks")] == "Unknown"
+        finally:
+            book.close()
+            workbook.close()
         assert client.delete(f"/api/fmc-backup/{token}").status_code == 200
         assert client.post("/api/fmc-backup/section", json={"backup_id": token, "section": "policies"}).status_code == 400
     finally:
