@@ -333,3 +333,16 @@ def test_fortigate_audit_review_candidates_and_consistent_severity():
     assert any(r["finding"] == "Disabled Policy" and r["severity"] == "Info" for r in hygiene["hygiene_issues"])
     assert any(r["finding"] == "Potentially Shadowed Deny Policy" for r in hygiene["hygiene_issues"])
     assert any(r["category"] == "Legacy IKEv1" and r["count"] == 1 for r in quick["findings"])
+
+
+def test_fortigate_grouped_audit_returns_every_affected_object():
+    from fwmigrate.vendors.fortigate.model.source import FGConfig
+    from fwmigrate.vendors.fortigate.model.vpn import FGIPsecPhase1
+    from fwmigrate.vendors.fortigate.security_audit import run_fortigate_quick_audit
+
+    cfg = FGConfig(ipsec_phase1=[FGIPsecPhase1(name=f"vpn-{i}") for i in range(12)])
+    audit = run_fortigate_quick_audit(cfg, fortios_version="7.2.11")
+    row = next(row for row in audit["findings"] if row["category"] == "Legacy IKEv1")
+    assert row["count"] == len(row["affected_items"]) == 12
+    assert row["affected_items"][-1] == "vpn-11 (root) [default]"
+    assert row["summary"] == "IKEv1 configured or firmware default."

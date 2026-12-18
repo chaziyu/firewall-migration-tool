@@ -780,39 +780,54 @@ def run_fortigate_quick_audit(
                 for ip, access in context.endpoints(iface))
     ]
     findings: list[dict[str, Any]] = []
-    if internal_public_mgmt:
-        findings.append({"severity": "Medium", "category": "Internal Management on Public-Format IP",
-                         "count": len(internal_public_mgmt), "details": _preview_names(internal_public_mgmt)})
-    if broad_high:
-        findings.append({"severity": "High", "category": "Overly Permissive ANY-ANY Allow Rules", "count": len(broad_high), "details": _preview_names(broad_high)})
-    if broad_medium:
-        findings.append({"severity": "Medium", "category": "Broad Outbound / Internal / VPN Allow Rules", "count": len(broad_medium), "details": _preview_names(broad_medium)})
-    if weak_vpn_high:
-        findings.append({"severity": "High", "category": "Weak VPN Encryption / Hash (DES/3DES/MD5/SHA1)", "count": len(weak_vpn_high), "details": _preview_names(weak_vpn_high)})
-    if no_profile:
-        findings.append({"severity": "Medium", "category": "Allow Policies Missing Security Profiles", "count": len(no_profile), "details": _preview_names(no_profile)})
-    if no_profile_vpn:
-        findings.append({"severity": "Info", "category": "VPN Allow Policies Without Threat Inspection", "count": len(no_profile_vpn), "details": _preview_names(no_profile_vpn)})
-    for category, names in (("Legacy IKEv1", ikev1), ("Weak VPN Phase 1 DH Group", weak_phase1), ("Weak VPN Phase 2 DH Group", weak_phase2)):
-        if names:
-            findings.append({"severity": "Medium", "category": category, "count": len(names), "details": _preview_names(names)})
-    shadowed = [row["target"] for row in (hygiene or {}).get("hygiene_issues", ()) if row["finding"] == "Potentially Shadowed Deny Policy"]
-    if shadowed:
-        findings.append({"severity": "High", "category": "Potentially Shadowed Deny Policies", "count": len(shadowed), "details": _preview_names(shadowed)})
-    if no_trusthost:
-        findings.append({"severity": "Medium", "category": "Admin Accounts Without Trusted Hosts", "count": len(no_trusthost), "details": _preview_names(no_trusthost)})
-    if super_no_2fa:
-        findings.append({"severity": "Medium", "category": "Super-Admin Accounts Without 2FA", "count": len(super_no_2fa), "details": _preview_names(super_no_2fa)})
+
+    def add(severity: str, category: str, items: list[str], summary: str, *, details: str | None = None) -> None:
+        if items:
+            findings.append({
+                "severity": severity,
+                "category": category,
+                "count": len(items),
+                "details": details if details is not None else _preview_names(items),
+                "summary": summary,
+                "affected_items": items,
+            })
+
+    add("Medium", "Internal Management on Public-Format IP", internal_public_mgmt,
+        "Management enabled on internal public-format addresses.")
+    add("High", "Overly Permissive ANY-ANY Allow Rules", broad_high,
+        "Unrestricted addresses and services; review ingress exposure.")
+    add("Medium", "Broad Outbound / Internal / VPN Allow Rules", broad_medium,
+        "All addresses and services allowed.")
+    add("High", "Weak VPN Encryption / Hash (DES/3DES/MD5/SHA1)", weak_vpn_high,
+        "Legacy encryption or hash configured.")
+    add("Medium", "Allow Policies Missing Security Profiles", no_profile,
+        "No active threat inspection identified.")
+    add("Info", "VPN Allow Policies Without Threat Inspection", no_profile_vpn,
+        "Review inspection requirements for VPN traffic.")
+    add("Medium", "Legacy IKEv1", ikev1, "IKEv1 configured or firmware default.")
+    add("Medium", "Weak VPN Phase 1 DH Group", weak_phase1, "Weak Diffie-Hellman group configured.")
+    add("Medium", "Weak VPN Phase 2 DH Group", weak_phase2, "Weak PFS Diffie-Hellman group configured.")
+    shadowed = [row["target"] for row in (hygiene or {}).get("hygiene_issues", ())
+                if row["finding"] == "Potentially Shadowed Deny Policy"]
+    add("High", "Potentially Shadowed Deny Policies", shadowed,
+        "Earlier broad allow rule may take precedence.")
+    add("Medium", "Admin Accounts Without Trusted Hosts", no_trusthost,
+        "No configured trusted-host restriction.")
+    add("Medium", "Super-Admin Accounts Without 2FA", super_no_2fa,
+        "Local super-admin MFA not configured.")
     if local_admins and pp_disabled and not pp_on:
-        findings.append({"severity": "Medium", "category": "Admin Password Policy Disabled", "count": len(local_admins), "details": "Local administrator password policy is disabled; external authentication is not assessed."})
+        add("Medium", "Admin Password Policy Disabled", [admin.name for admin in local_admins],
+            "Local password policy disabled; external authentication not assessed.",
+            details="Local administrator password policy is disabled; external authentication is not assessed.")
     if lockout_weak:
-        findings.append({"severity": "Medium", "category": "Admin Login Lockout Disabled or Weak", "count": 1, "details": f"admin-lockout-threshold={eff_thresh}, admin-lockout-duration={eff_dur}s"})
-    if unlogged:
-        findings.append({"severity": "Info", "category": "Unlogged Allow Policies", "count": len(unlogged), "details": _preview_names(unlogged)})
-    if disabled_pols:
-        findings.append({"severity": "Info", "category": "Disabled Firewall Policies", "count": len(disabled_pols), "details": _preview_names(disabled_pols)})
-    if unused_addrs:
-        findings.append({"severity": "Info", "category": "Unused Address Objects (Best-Effort)", "count": len(unused_addrs), "details": _preview_names(unused_addrs)})
+        add("Medium", "Admin Login Lockout Disabled or Weak",
+            ["System administrator settings"], "Login lockout settings require review.",
+            details=f"admin-lockout-threshold={eff_thresh}, admin-lockout-duration={eff_dur}s")
+        findings[-1]["summary"] = f"Threshold: {eff_thresh}; duration: {eff_dur}s."
+    add("Info", "Unlogged Allow Policies", unlogged, "Traffic logging explicitly disabled.")
+    add("Info", "Disabled Firewall Policies", disabled_pols, "Administratively disabled.")
+    add("Info", "Unused Address Objects (Best-Effort)", unused_addrs,
+        "No known configuration references; verify before removal.")
 
     return {
         "findings": findings,

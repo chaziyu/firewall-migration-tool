@@ -224,6 +224,8 @@ export type QuickAuditFinding = {
   category: string
   count: number
   details: string
+  summary?: string
+  affected_items?: string[]
 }
 
 export type QuickAuditSummary = {

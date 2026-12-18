@@ -18,8 +18,29 @@ const FINDING_COLUMNS: DataTableColumn<QuickAuditFinding>[] = [
   { key: 'severity', label: 'Severity', widthPx: 100, renderCell: row => <span className={`fw-badge fw-badge-${auditSeverityBadge(row.severity)}`}>{row.severity}</span> },
   { key: 'category', label: 'Finding', widthPx: 280 },
   { key: 'count', label: 'Count', widthPx: 80, renderCell: row => <span className="audit-number">{row.count}</span> },
-  { key: 'details', label: 'Details', widthPx: 500 },
+  { key: 'details', label: 'Affected / Summary', widthPx: 500,
+    cellText: row => row.affected_items?.length
+      ? row.affected_items[0] + (row.affected_items.length > 1 ? ` (+${row.affected_items.length - 1} more)` : '')
+      : row.summary ?? row.details,
+    renderCell: (_row, _index, text) => <span className="audit-finding-preview">{text}</span>,
+  },
 ]
+
+export function QuickFindingDetails({ row }: { row: QuickAuditFinding }) {
+  return <div className="audit-finding-details">
+    <div className="audit-finding-meta">
+      <span className={`fw-badge fw-badge-${auditSeverityBadge(row.severity)}`}>{row.severity}</span>
+      <span>{row.count} affected</span>
+    </div>
+    {row.summary && <p>{row.summary}</p>}
+    {row.affected_items?.length ? <>
+      <h4>Affected objects</h4>
+      <ul className="audit-affected-list">
+        {row.affected_items.map((item, index) => <li key={index}>{item}</li>)}
+      </ul>
+    </> : <p className="audit-finding-legacy">{row.details}</p>}
+  </div>
+}
 
 const NAT_COLUMNS: DataTableColumn<InboundNatRisk>[] = [
   { key: 'severity', label: 'Severity', widthPx: 90, renderCell: row => <span className={`fw-badge fw-badge-${auditSeverityBadge(row.severity)}`}>{row.severity}</span> },
@@ -147,7 +168,7 @@ export function SecurityAuditPanel({
     const q = findingsSearch.trim().toLowerCase()
     return rows.filter(row =>
       (severityFilter === 'all' || row.severity === severityFilter) &&
-      (!q || [row.severity, row.category, row.count, row.details].some(value => String(value ?? '').toLowerCase().includes(q)))
+      (!q || [row.severity, row.category, row.count, row.details, row.summary, ...(row.affected_items ?? [])].some(value => String(value ?? '').toLowerCase().includes(q)))
     )
   }, [audit?.quick_audit.findings, severityFilter, findingsSearch])
 
@@ -267,7 +288,7 @@ export function SecurityAuditPanel({
                 <button type="button" className="secondary-button button-compact"
                   onClick={() => downloadCsvRows(
                     ['severity', 'category', 'count', 'details'],
-                    filteredFindings as Record<string, unknown>[],
+                    filteredFindings.map(row => ({ ...row, details: row.affected_items?.length ? [row.summary, ...row.affected_items].filter(Boolean).join('\n') : row.details })),
                     `${vendor}_quick_security_audit.csv`,
                   )}>CSV</button>
               ) : undefined}
@@ -277,7 +298,7 @@ export function SecurityAuditPanel({
           <p className="audit-ok">No risky ANY-ANY rules, unprotected allow rules, weak VPN crypto, or unused objects detected.</p>
         ) : (
           <AuditRecordTable rows={filteredFindings} columns={FINDING_COLUMNS} identityKey="category"
-            ariaLabel="Security findings" totalCount={findings.length}
+            ariaLabel="Security findings" totalCount={findings.length} renderDetails={row => <QuickFindingDetails row={row} />}
             emptyMessage="No findings match the current search or severity filter." />
         )}
         </>}
