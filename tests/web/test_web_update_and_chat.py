@@ -457,3 +457,20 @@ def test_desktop_api_rejects_oversized_payloads(tmp_path: Path, monkeypatch):
     res = api.download_file("big.xlsx", base64.b64encode(b"x" * 64).decode("ascii"))
     assert res["saved"] is False
     assert "size limit" in str(res["error"]).lower()
+
+
+
+def test_update_dns_failure_is_sanitized_and_retryable(monkeypatch, caplog):
+    import socket
+
+    monkeypatch.setattr(update_service, "APP_VERSION", "1.0.0")
+
+    def fail(*_args, **_kwargs):
+        raise update_service.urllib.error.URLError(socket.gaierror(11001, "getaddrinfo failed"))
+
+    monkeypatch.setattr(update_service.urllib.request, "urlopen", fail)
+    result = update_service.check_for_updates(is_loopback=True)
+    assert result["checked"] is False
+    assert result["error_code"] == "network_unavailable"
+    assert result["error"] == "Unable to reach update server. Try again."
+    assert "11001" in caplog.text

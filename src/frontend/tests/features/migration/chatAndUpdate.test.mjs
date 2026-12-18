@@ -421,7 +421,7 @@ test('UpdateChecker displays a native verification failure once and offers retry
   }
 })
 
-test('UpdateChecker shows a stage-specific check failure instead of reporting Offline', async () => {
+test('UpdateChecker shows a concise manual network failure instead of reporting Offline', async () => {
   const { hooks, resetCursor, flushEffects } = createHookHarness()
   let checkCalls = 0
   const modExports = loadCjs('../src/components/layout/UpdateChecker.tsx', {
@@ -449,7 +449,7 @@ test('UpdateChecker shows a stage-specific check failure instead of reporting Of
     resetCursor()
     tree = nodes(modExports.UpdateChecker({ collapsed: false }))
     assert.equal(tree.find((node) => node.props?.className === 'fw-update-check-link').props.children, 'Check failed')
-    assert.ok(tree.some((node) => node.props?.className === 'fw-update-error' && node.props.children === 'Release metadata request timed out.'))
+    assert.ok(tree.some((node) => node.props?.className === 'fw-update-error' && node.props.children === 'Unable to reach update server. Try again.'))
     assert.ok(!tree.some((node) => node.props?.children === 'Offline'))
   } finally {
     globalThis.sessionStorage = originalStorage
@@ -709,5 +709,67 @@ test('closing chat during inference preserves request, draft and unread response
   } finally {
     cleanups.reverse().forEach(cleanup => cleanup())
     globalThis.fetch = originalFetch
+  }
+})
+
+
+test('UpdateChecker delays startup, retries once silently and clears failure on manual success', async () => {
+  const { hooks, resetCursor, flushEffects } = createHookHarness()
+  let calls = 0
+  const api = { update_check: async () => {
+    calls += 1
+    return calls <= 3
+      ? { mode: 'desktop', checked: false, current_version: '1.0.0', update_available: false, can_auto_install: false, error: '<urlopen error [Errno 11001] getaddrinfo failed>' }
+      : { mode: 'desktop', checked: true, current_version: '1.0.0', latest_version: '1.0.0', update_available: false, can_auto_install: false }
+  } }
+  const { UpdateChecker } = loadCjs('../src/components/layout/UpdateChecker.tsx', {
+    react: hooks, 'react/jsx-runtime': jsxRuntime,
+    '../../platform/desktop/bridge': { getDesktopApi: () => api },
+  })
+  const originalStorage = globalThis.sessionStorage
+  const originalWindow = globalThis.window
+  const saved = []
+  const timers = new Map()
+  let timerId = 0
+  const testWindow = new EventTarget()
+  testWindow.setTimeout = (fn, ms) => { timers.set(++timerId, { fn, ms }); return timerId }
+  testWindow.clearTimeout = id => timers.delete(id)
+  globalThis.window = testWindow
+  globalThis.sessionStorage = { getItem: () => null, setItem: (...args) => saved.push(args) }
+  function render() { resetCursor(); const tree = nodes(UpdateChecker({})); flushEffects(); return tree }
+  async function fire(ms) {
+    const entry = [...timers].find(([, item]) => item.ms === ms)
+    assert.ok(entry, 'expected scheduled timer: ' + ms)
+    timers.delete(entry[0])
+    entry[1].fn()
+    await new Promise(resolve => setImmediate(resolve))
+  }
+  try {
+    render()
+    assert.equal(calls, 0)
+    await fire(4000)
+    let tree = render()
+    assert.equal(calls, 1)
+    assert.ok(!tree.some(node => node.props?.className === 'fw-update-error'))
+    assert.equal(saved.length, 0)
+    await fire(3000)
+    tree = render()
+    assert.equal(calls, 2)
+    assert.equal(timers.size, 0, 'only one automatic retry')
+    assert.ok(!tree.some(node => node.props?.className === 'fw-update-error'))
+    tree.find(node => node.props?.className === 'fw-update-check-link').props.onClick()
+    await new Promise(resolve => setImmediate(resolve))
+    tree = render()
+    assert.ok(tree.some(node => node.props?.children === 'Unable to reach update server. Try again.'))
+    tree.find(node => node.props?.className === 'fw-update-check-link').props.onClick()
+    await new Promise(resolve => setImmediate(resolve))
+    tree = render()
+    assert.equal(calls, 4)
+    assert.equal(saved.length, 1)
+    assert.ok(tree.some(node => node.props?.children === 'Up to date ✓'))
+    assert.ok(!tree.some(node => node.props?.className === 'fw-update-error'))
+  } finally {
+    globalThis.window = originalWindow
+    globalThis.sessionStorage = originalStorage
   }
 })
