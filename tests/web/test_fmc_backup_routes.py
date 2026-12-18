@@ -158,3 +158,75 @@ def test_fmc_backup_select_preview_export_and_session_isolation(tmp_path):
         assert client.post("/api/fmc-backup/section", json={"backup_id": token, "backup_revision_token": revision_token, "section": "policies"}).status_code == 400
     finally:
         app.extensions["fmc_backup_workspace"].clear()
+
+
+def test_ra_vpn_relationships_serialize_reference_models_to_json():
+    from fwmigrate.vendors.cisco_ftd.derived import build_ftd_derived_views
+    from fwmigrate.vendors.cisco_ftd.model import (
+        CiscoFTDConfig,
+        CiscoFTDGroupPolicy,
+        CiscoFTDRAVPNConnectionProfile,
+        CiscoFTDRAVPNPolicy,
+        CiscoFTDReference,
+    )
+    from fwmigrate.vendors.cisco_ftd.source_analysis import FTDSourceResult
+    from fwmigrate.vendors.cisco_ftd.source_inventory import build_ftd_source_inventory
+    from fwmigrate.vendors.cisco_ftd.validation import validate_ftd_config
+    from fwmigrate.vendors.cisco_ftd.web_report import build_ftd_preview
+
+    config = CiscoFTDConfig(
+        source_plane="fmc-backup",
+        ra_vpn_policies=[
+            CiscoFTDRAVPNPolicy(
+                source_id="1",
+                name="ra-pol",
+                source_plane="fmc-backup-vms",
+                connection_profiles=[CiscoFTDReference(source_id="2", name="cp-1")],
+            )
+        ],
+        ra_vpn_connection_profiles=[
+            CiscoFTDRAVPNConnectionProfile(
+                source_id="2",
+                name="cp-1",
+                source_plane="fmc-backup-vms",
+                parent_policy_id="1",
+                default_group_policy=CiscoFTDReference(source_id="3", name="gp-1"),
+                address_pools=[CiscoFTDReference(source_id="4", name="pool-1")],
+            )
+        ],
+        group_policies=[CiscoFTDGroupPolicy(source_id="3", name="gp-1", source_plane="fmc-backup-vms")],
+    )
+    derived = build_ftd_derived_views(config)
+    result = FTDSourceResult(
+        config, [], build_ftd_source_inventory(config), [], derived, validate_ftd_config(config, derived)
+    )
+    preview = build_ftd_preview(result, defer_details=True)
+    app = create_app({"TESTING": True, "WEB_MODE": "local"})
+    with app.app_context():
+        response = app.json.response(preview)
+    payload = response.get_json()
+    cp_rel = next(item for item in payload["ra_vpn_relationships"] if item["kind"] == "connection-profile")
+    assert cp_rel["default_group_policy"] == {"source_id": "3", "name": "gp-1", "source_attributes": {}}
+    assert cp_rel["address_pools"] == [{"source_id": "4", "name": "pool-1", "source_attributes": {}}]
+
+
+def test_fmc_backup_select_logs_unexpected_exception_without_leaking_details(caplog, monkeypatch):
+    import logging
+
+    app = create_app({"TESTING": True, "WEB_MODE": "local"})
+    client = app.test_client()
+
+    def boom(*_args, **_kwargs):
+        raise RuntimeError("sensitive-internal-detail")
+
+    monkeypatch.setattr(app.extensions["fmc_backup_workspace"], "select", boom)
+    with caplog.at_level(logging.ERROR, logger="fwmigrate.web_api.fmc_backup"):
+        response = client.post(
+            "/api/fmc-backup/select",
+            json={"backup_id": "tok", "archive_id": "1", "revision": "2"},
+        )
+    assert response.status_code == 500
+    body = response.get_json()
+    assert body == {"success": False, "error": "FMC backup processing failed."}
+    assert "sensitive-internal-detail" not in response.get_data(as_text=True)
+    assert any("FMC backup request failed on /api/fmc-backup/select" in rec.message for rec in caplog.records)

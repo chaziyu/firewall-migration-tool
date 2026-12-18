@@ -44,3 +44,7 @@ def register_frontend_routes(app) -> None:
     @app.route("/favicon.ico")
     def favicon():
         return frontend_favicon()
+
+    @app.route("/theme-init.js")
+    def frontend_theme_init():
+        return _send_frontend_file(app.config["FRONTEND_DIST_DIR"], "theme-init.js")

@@ -207,8 +207,20 @@ def resolve_vpn_and_dhcp(resolver: FTDReferenceResolver, config: CiscoFTDConfig)
     return _build_ra_vpn_relationships(config)
 
 
+def _dump_ref(value: Any) -> Any:
+    if isinstance(value, (list, tuple)):
+        return [_dump_ref(item) for item in value]
+    if hasattr(value, "model_dump"):
+        return value.model_dump(exclude_none=True)
+    return value
+
+
 def _ra_refs(item: Any, fields: tuple[str, ...]) -> dict[str, Any]:
-    return {field: getattr(item, field) for field in fields if getattr(item, field) is not None}
+    return {
+        field: _dump_ref(value)
+        for field in fields
+        if (value := getattr(item, field)) is not None
+    }
 
 
 def _build_ra_vpn_relationships(config: CiscoFTDConfig) -> list[dict[str, Any]]:

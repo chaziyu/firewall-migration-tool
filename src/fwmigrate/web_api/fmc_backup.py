@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from functools import wraps
+import logging
 
 from flask import jsonify, request
 from werkzeug.exceptions import HTTPException
@@ -16,6 +17,8 @@ from fwmigrate.source_reporting import ExcelExportProfile
 from fwmigrate.web_support.downloads import artifact_response
 from fwmigrate.web_support.request_controls import limit_export_response, live_device_access_allowed
 from fwmigrate.web_support.request_source import _source_session_id, build_app_dependencies
+
+_LOGGER = logging.getLogger(__name__)
 
 
 def register_fmc_backup_routes(app):
@@ -43,7 +46,8 @@ def register_fmc_backup_routes(app):
                 return jsonify(success=False, error="Workbook export storage is busy."), 429
             except HTTPException:
                 raise
-            except Exception:
+            except Exception as exc:
+                _LOGGER.exception("FMC backup request failed on %s (%s)", request.path, type(exc).__name__)
                 return jsonify(success=False, error="FMC backup processing failed."), 500
         return guarded
 
