@@ -226,3 +226,24 @@ def test_fortigate_trace_port_range_translates_offset():
                                     dst_port="8443", ingress_interface="wan1")
     assert result["verdict"] == "ALLOW"
     assert "172.16.10.50:443" in result["steps"][1]["details"]
+
+
+def test_fortigate_local_in_sdwan_default_does_not_invent_ingress():
+    source = _FG_TRACE_CONF.replace('set device "wan1"', 'set sdwan-zone "virtual-wan-link"').replace(
+        'set dst 0.0.0.0 0.0.0.0', '').replace('set gateway 198.51.100.1', '')
+    source += """
+config system sdwan
+    set status enable
+    config members
+        edit 1
+            set interface "wan1"
+        next
+    end
+end
+"""
+    cfg = extract_fortigate_config(parse_fortigate_config(source)).config
+    result = trace_fortigate_packet(cfg, src_ip="203.0.113.5", dst_ip="10.10.10.1")
+    assert result["verdict"] == "INDETERMINATE"
+    assert "wan1" in result["return_path"]
+    assert "Local-In" in result["egress"]
+    assert not any("Strict RPF would drop" in w for w in result["warnings"])

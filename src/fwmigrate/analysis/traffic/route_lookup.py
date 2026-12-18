@@ -8,6 +8,7 @@ from typing import Any
 from fwmigrate.vendors.cisco_asa.derived import ASADerivedViews
 from fwmigrate.vendors.cisco_asa.model.source import CiscoASAConfig
 from fwmigrate.vendors.fortigate.model.source import FGConfig
+from fwmigrate.vendors.fortigate.exposure_context import ExposureContext
 from fwmigrate.vendors.palo_alto.model.source import PANOSConfig
 
 
@@ -44,10 +45,40 @@ def lookup_fortigate_route(
 
     vdom_filter = (vdom or "").strip()
     vdom_set: set[str] = set()
-    addr_subnets: dict[str, str] = {}
+    context = ExposureContext(config)
+    unresolved = []
+    addresses = {}
+    groups = {}
     for addr in config.addresses:
-        if addr.subnet:
-            addr_subnets[(addr.vdom or "root", addr.name)] = addr.subnet
+        addresses.setdefault((addr.vdom or "root", addr.name), []).append(addr)
+    for group in config.address_groups:
+        groups.setdefault((group.vdom or "root", group.name), []).append(group)
+
+    def networks(vdom_name, name, family, visited=frozenset()):
+        key = (vdom_name, name)
+        if key in visited or len(visited) >= 32:
+            return None
+        rows, grps = addresses.get(key, []), groups.get(key, [])
+        if len(rows) + len(grps) != 1:
+            return None
+        if rows:
+            row = rows[0]
+            if row.address_family != family or row.type not in (None, "ipmask", "ipprefix"):
+                return None
+            net = _parse_network(row.subnet if family == "ipv4" else row.ip6)
+            return [net] if net is not None else None
+        group = grps[0]
+        if group.address_family != family or group.exclude == "enable" or group.exclude_members or not group.members:
+            return None
+        result = []
+        for member in group.members:
+            resolved = networks(vdom_name, member, family, visited | {key})
+            if resolved is None:
+                return None
+            result.extend(resolved)
+            if len(result) > 4096:
+                return None
+        return result
 
     candidates: list[dict[str, Any]] = []
 
@@ -58,21 +89,21 @@ def lookup_fortigate_route(
             continue
         if (iface.type or "").strip().lower() == "zone":
             continue
-        if (iface.status or "enable").strip().lower() in ("disable", "disabled", "down"):
+        if not context.active(iface):
             continue
 
         ip_candidates: list[str] = []
         if iface.ip:
             ip_candidates.append(iface.ip)
         for sec in iface.secondary_ips:
-            if sec.ip:
+            if sec.ip and iface.secondary_ip != "disable":
                 ip_candidates.append(sec.ip)
         if iface.ipv6 and iface.ipv6.ip6_address:
             ip_candidates.append(iface.ipv6.ip6_address)
 
         for ip_str in ip_candidates:
             net = _parse_network(ip_str)
-            if net is None or net.version != target.version:
+            if net is None or net.version != target.version or net.prefixlen == 0:
                 continue
             if target in net:
                 candidates.append(
@@ -98,32 +129,76 @@ def lookup_fortigate_route(
         if (sr.status or "enable").strip().lower() in ("disable", "disabled"):
             continue
 
-        dst_spec = sr.dst or (addr_subnets.get((sr_vdom, sr.dstaddr)) if sr.dstaddr else None)
-        net = _parse_network(dst_spec)
-        if net is None or net.version != target.version:
+        if (sr.address_family == "ipv4") != (target.version == 4):
             continue
-        if target in net:
-            dist = sr.distance if sr.distance is not None else 10
+        if sr.dstaddr:
+            nets = networks(sr_vdom, sr.dstaddr, sr.address_family)
+        elif sr.dst:
+            net = _parse_network(sr.dst)
+            nets = [net] if net is not None else None
+        elif any("internet-service" in str(key).replace("_", "-") for key in sr.raw_extra):
+            nets = None
+        else:
+            nets = [_parse_network("0.0.0.0/0" if target.version == 4 else "::/0")]
+        if nets is None:
+            unresolved.append(f"Route #{sr.seq_num}: unresolved destination")
+            continue
+        if sr.src and sr.src not in {"0.0.0.0 0.0.0.0", "0.0.0.0/0", "::/0"}:
+            unresolved.append(f"Route #{sr.seq_num}: source-specific route")
+            continue
+        is_blackhole = (sr.blackhole or "").lower() == "enable"
+        zones = list(sr.sdwan_zone)
+        if sr.device and not zones:
+            if any(sr.device in zone_names for (owner, _), zone_names in context.sdwan.items() if owner == sr_vdom):
+                zones = [sr.device]
+            elif sr.device in {"virtual-wan-link", "sdwan"}:
+                zones = ["virtual-wan-link"]
+        paths = []
+        if is_blackhole:
+            paths = [("blackhole", "Blackhole")]
+        elif zones:
+            for sdwan in config.sdwans:
+                if (sdwan.vdom or "root") != sr_vdom or sdwan.status == "disable":
+                    continue
+                for member in sdwan.members:
+                    iface = context.interfaces.get((sr_vdom, member.interface))
+                    if (member.zone or "virtual-wan-link") in zones and member.status != "disable" and iface and context.active(iface):
+                        paths.append((iface.name, member.gateway or "Dynamic / unverified"))
+            if not paths:
+                unresolved.append(f"Route #{sr.seq_num}: SD-WAN members unresolved")
+                paths = [("-", "Unresolved SD-WAN")]
+        elif sr.device:
+            iface = context.interfaces.get((sr_vdom, sr.device))
+            if iface is not None and not context.active(iface):
+                continue
+            paths = [(sr.device, sr.gateway or "-")]
+        else:
+            paths = [("-", sr.gateway or "-")]
+            unresolved.append(f"Route #{sr.seq_num}: egress unresolved")
+        for net in nets:
+            if net is None or net.version != target.version or target not in net:
+                continue
+            dist = sr.distance if sr.distance is not None else (1 if zones else 10)
             prio = sr.priority if sr.priority is not None else 0
-            is_blackhole = (sr.blackhole or "").strip().lower() == "enable"
-            gateway = "Blackhole" if is_blackhole else (sr.gateway or "-")
-            iface_name = sr.device or ("blackhole" if is_blackhole else "-")
-            candidates.append(
-                {
-                    "vdom": sr_vdom,
-                    "type": "Blackhole" if is_blackhole else "Static",
-                    "destination": str(net),
-                    "prefix_len": net.prefixlen,
-                    "gateway": gateway,
-                    "interface": iface_name,
-                    "distance": dist,
-                    "priority": prio,
-                    "comment": sr.comment or "-",
+            for iface_name, gateway in dict.fromkeys(paths):
+                candidates.append({
+                    "vdom": sr_vdom, "type": "Blackhole" if is_blackhole else "SD-WAN" if zones else "Static",
+                    "destination": str(net), "prefix_len": net.prefixlen,
+                    "gateway": gateway, "interface": iface_name,
+                    "distance": dist, "priority": prio, "comment": sr.comment or "-",
+                    "route_id": sr.seq_num, "sdwan_zones": zones,
                     "_sort": (-net.prefixlen, dist, prio),
-                }
-            )
+                })
 
     candidates.sort(key=lambda c: c["_sort"])
+    best = [c for c in candidates if c["_sort"] == candidates[0]["_sort"]] if candidates else []
+    paths = sorted({c["interface"] for c in best if c["interface"] not in {"-", "blackhole"}})
+    dynamic = any(
+        (not vdom_filter or vdom_filter.lower() == "all" or (row.vdom or "root").lower() == vdom_filter.lower())
+        for row in (*config.router_bgp, *config.router_ospf, *config.router_ospf6, *config.router_rip)
+    )
+    ambiguous = bool(best and (len({(c["vdom"], c["interface"], c["gateway"]) for c in best}) > 1
+                               or best[0]["type"] == "SD-WAN" or best[0]["interface"] == "-"))
     for cand in candidates:
         cand.pop("_sort", None)
 
@@ -140,6 +215,12 @@ def lookup_fortigate_route(
         "dest_ip": str(target),
         "winner": candidates[0] if candidates else None,
         "candidates": candidates,
+        "best_candidates": best,
+        "candidate_interfaces": paths,
+        "selection_status": "unverified" if ambiguous or dynamic or unresolved else "configured",
+        "ambiguous": ambiguous,
+        "dynamic_routing": dynamic,
+        "unresolved_routes": list(dict.fromkeys(unresolved)),
         "active_policy_routes": active_pr,
         "vdoms": sorted(vdom_set or {"root"}),
     }
