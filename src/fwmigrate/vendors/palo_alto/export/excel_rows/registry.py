@@ -46,9 +46,11 @@ from .vpn import (
     _clientless_vpn_rows,
     _portal_gateway_rows,
 )
+from .panorama import _panorama_scope_rows
 
 
 ROW_BUILDERS: dict[str, Callable[[_PANExcelContext], Iterable[dict[str, Any]]]] = {
+    "Panorama Scopes": _panorama_scope_rows,
     "Review Required": _validation_rows,
     "Review Summary": _review_summary_rows,
     **{name: (lambda c, name=name: audit_rows(c.engineer_audit, name)) for name in ENGINEER_HEADERS if name != "Address Analysis"},
@@ -151,10 +153,10 @@ ROW_BUILDERS: dict[str, Callable[[_PANExcelContext], Iterable[dict[str, Any]]]] 
     "GP MDM Servers": lambda c: _simple_rows(c, c.config.gp_mdms, "gp-mdm", {"Server": "server", "Port": "port", "Description": "description"}),
     "System Settings": lambda c: _simple_rows(c, c.config.system_settings, "system-settings", {"Hostname": "hostname", "IP Address": "ip_address", "Netmask": "netmask", "Default Gateway": "default_gateway", "Timezone": "timezone", "Domain": "domain", "Advanced Routing": "advanced_routing", "DNS Setting": "dns_setting", "NTP Servers": "ntp_servers", "Service Routes": "service_routes", "SSH": "ssh", "Update Schedule": "update_schedule"}),
     "High Availability": lambda c: _simple_rows(c, c.config.ha_configs, "ha-config", {"Enabled": "enabled", "Mode": "mode", "Group": "group", "Interface": "interface", "Election Option": "election_option", "State Synchronization": "state_synchronization"}),
-    "Device Setup Settings": lambda c: _simple_rows(c, c.config.device_setup_settings, "device-setup-setting", {"Config": "config", "Management": "management", "WildFire": "wildfire", "TCP": "tcp", "Session": "session", "Logging": "logging", "Alarm": "alarm"}),
+    "Device Setup Settings": lambda c: _simple_rows(c, c.config.device_setup_settings, "device-setup-setting", {"Config": "config", "Management": "management", "WildFire": "wildfire", "TCP": "tcp", "Session": "session", "Logging": "logging", "Alarm": "alarm", "Rematch Sessions": "rematch_sessions", "GTP Security": "gtp", "SCTP Security": "sctp"}),
     "RADIUS Server Profiles": lambda c: _simple_rows(c, c.config.radius_server_profiles, "radius-server-profile", {"Protocol": "protocol", "Timeout": "timeout", "Retries": "retries", "Servers": "servers", "Secret Configured": "secret_configured"}),
     "LDAP Server Profiles": lambda c: _simple_rows(c, c.config.ldap_server_profiles, "ldap-server-profile", {"LDAP Type": "ldap_type", "SSL": "ssl", "Base": "base", "Bind DN": "bind_dn", "Bind Password Configured": "bind_password_configured", "Servers": "servers"}),
-    "TACACS+ Server Profiles": lambda c: _simple_rows(c, c.config.tacplus_server_profiles, "tacplus-server-profile", {"Protocol": "protocol", "Timeout": "timeout", "Servers": "servers", "Secret Configured": "secret_configured"}),
+    "TACACS+ Server Profiles": lambda c: _simple_rows(c, c.config.tacplus_server_profiles, "tacplus-server-profile", {"Protocol": "protocol", "Timeout": "timeout", "Servers": "servers", "Secret Configured": "secret_configured", "Use Single Connection": "use_single_connection"}),
     "Kerberos Server Profiles": lambda c: _simple_rows(c, c.config.kerberos_server_profiles, "kerberos-server-profile", {"Servers": "servers"}),
     "SAML IdP Profiles": lambda c: _simple_rows(c, c.config.saml_idp_server_profiles, "saml-idp-server-profile", {"Entity ID": "entity_id", "SSO URL": "sso_url", "SLO URL": "slo_url", "SSO Binding": "sso_binding", "Certificate": "certificate"}),
     "MFA Server Profiles": lambda c: _simple_rows(c, c.config.mfa_server_profiles, "mfa-server-profile", {"MFA Vendor Type": "mfa_vendor_type", "Secret Configured": "secret_configured"}),

@@ -9,8 +9,9 @@ import { UNIFIED_PAIR_CATALOG } from '../migration/adapters/contracts'
 import { detectUploadKind } from './autoDetect'
 import { CHECKPOINT_BACKUP_MAX_BYTES } from './checkpointBackupApi'
 import { FileUpload } from './FileUpload'
-import { FmcBackupSelection } from './FmcBackupSelection'
+import { FmcBackupSelection, type FmcSelectionState } from './FmcBackupSelection'
 import { FMC_BACKUP_MAX_BYTES, type FmcBackupCatalog } from './fmcBackupApi'
+import { browserArchiveRuntime, BROWSER_FMC_BYTES, BROWSER_TSF_BYTES } from './browserArchive'
 import type { CollectionResult } from './LiveCollection'
 import type { SourceVendor, SourceVendorOption } from './types'
 import { VendorSelect } from './VendorSelect'
@@ -29,9 +30,11 @@ export type SourceIntakeViewProps = {
   file: File | null
   loading: boolean
   error: string | null
-  tsfProgress: { progress: number; message: string } | null
+  tsfProgress: { progress: number; message: string; indeterminate?: boolean } | null
   backupCatalog?: FmcBackupCatalog | null
-  onSelectBackup?: (archiveId: string, revision: string, cliMember?: string) => void
+  onSelectBackup?: (archiveId: string, revision: string, cliMember?: string) => Promise<void>
+  backupSelection: FmcSelectionState | null
+  onBackupSelectionChange: (state: FmcSelectionState) => void
   maxUploadMb: number
   tsfMaxZipMb: number
   maxConfigUploadBytes: number
@@ -42,6 +45,7 @@ export type SourceIntakeViewProps = {
   onSelectCollectVendor: (vendorId: SourceVendor) => void
   onCollected: (result: CollectionResult) => void
   onSelectFile: (file: File | null, openMigration?: boolean, checkpointBackup?: boolean) => void
+  onCancelArchive: () => void
   onRetry: () => void
   onSwitchView: (view: WorkspaceMode) => void
 }
@@ -56,6 +60,8 @@ export function SourceIntakeView({
   tsfProgress,
   backupCatalog,
   onSelectBackup,
+  backupSelection,
+  onBackupSelectionChange,
   maxUploadMb,
   tsfMaxZipMb,
   maxConfigUploadBytes,
@@ -66,12 +72,16 @@ export function SourceIntakeView({
   onSelectCollectVendor,
   onCollected,
   onSelectFile,
+  onCancelArchive,
   onRetry,
   onSwitchView,
 }: SourceIntakeViewProps) {
   const [checkpointBackup, setCheckpointBackup] = useState(false)
   const browserRuntime = import.meta.env.VITE_BROWSER_RUNTIME === '1'
-  const fmcEnabled = liveDeviceAccess && !browserRuntime
+  const fmcEnabled = liveDeviceAccess || browserArchiveRuntime
+  const checkpointEnabled = liveDeviceAccess && !browserRuntime
+  const fmcLimit = browserArchiveRuntime ? BROWSER_FMC_BYTES : FMC_BACKUP_MAX_BYTES
+  const tsfLimit = browserArchiveRuntime ? BROWSER_TSF_BYTES : tsfMaxZipMb * 1024 * 1024
   const fileSelectionDisabled = browserRuntime ? backendStartupState === 'failed' : backendStartupState !== 'ready'
   const fortigatePairs = UNIFIED_PAIR_CATALOG.filter((item) => item.sourceVendor === 'fortigate')
   const paloAltoPairs = UNIFIED_PAIR_CATALOG.filter((item) => item.sourceVendor === 'palo_alto')
@@ -79,9 +89,24 @@ export function SourceIntakeView({
   const checkpointPairs = UNIFIED_PAIR_CATALOG.filter((item) => item.sourceVendor === 'checkpoint')
 
   if (view === 'report') {
+    if (backupCatalog && file && onSelectBackup && fmcEnabled) {
+      return (
+        <section className="source-configuration fmc-workspace" aria-label="FMC backup selection">
+          <FileUpload file={file} onChange={next => onSelectFile(next, false)} browserPicker disabled={loading || fileSelectionDisabled}
+            maxBytes={maxConfigUploadBytes} maxBytesForFile={selected => detectUploadKind(selected.name) === 'fmc_backup'
+              ? fmcLimit : detectUploadKind(selected.name) === 'tsf' ? tsfLimit : maxConfigUploadBytes}
+            description={backupCatalog.archive_groups + ' archive groups · ' + backupCatalog.revisions.length + ' revisions'} />
+          {error && <ErrorBanner message={error} />}
+          {browserRuntime && loading && <div role="status"><LoadingState label={tsfProgress?.message ?? 'Processing archive…'} />
+            <Button type="button" variant="secondary" onClick={onCancelArchive}>Cancel</Button></div>}
+          <FmcBackupSelection key={backupCatalog.backup_id} catalog={backupCatalog} selection={backupSelection}
+            onChange={onBackupSelectionChange} onSelect={onSelectBackup} loading={loading} />
+        </section>
+      )
+    }
     return (
       <section key="report" id="source-configuration" className="source-configuration fw-landing-panel fw-panel-enter" aria-label="Source configuration">
-        <p className="fw-landing-desc">{browserRuntime ? 'Inspect and audit firewall configurations.' : 'Inspect and audit firewall configurations or TSF archives.'}</p>
+        <p className="fw-landing-desc">Inspect and audit firewall configurations or archives.</p>
 
         {browserRuntime && backendStartupState === 'starting' && !loading && <p className="fw-landing-desc" role="status">Starting local runtime… You can select a file now.</p>}
         {backendStartupState !== 'ready' && !(browserRuntime && backendStartupState === 'starting') && (
@@ -95,29 +120,32 @@ export function SourceIntakeView({
           </AlertBox>
         )}
 
-        {fmcEnabled && <label className="fw-landing-desc"><input type="checkbox" checked={checkpointBackup} disabled={Boolean(file) || loading} onChange={(event) => setCheckpointBackup(event.currentTarget.checked)} /> Read Check Point native backup (.tgz / .tar.gz, experimental)</label>}
+        {checkpointEnabled && <label className="fw-landing-desc"><input type="checkbox" checked={checkpointBackup} disabled={Boolean(file) || loading} onChange={(event) => setCheckpointBackup(event.currentTarget.checked)} /> Read Check Point native backup (.tgz / .tar.gz, experimental)</label>}
         <FileUpload
-          accept={fmcEnabled && checkpointBackup ? '.tgz,.tar.gz' : undefined}
+          accept={checkpointEnabled && checkpointBackup ? '.tgz,.tar.gz' : undefined}
           disabled={fileSelectionDisabled || (loading && (checkpointBackup || detectUploadKind(file?.name ?? '') === 'fmc_backup'))}
           browserPicker={fmcEnabled}
           maxBytes={maxConfigUploadBytes}
           maxBytesForFile={(selected) =>
-            fmcEnabled && checkpointBackup
+            checkpointEnabled && checkpointBackup
               ? Math.min(CHECKPOINT_BACKUP_MAX_BYTES, maxConfigUploadBytes)
               : detectUploadKind(selected.name) === 'fmc_backup' && fmcEnabled
-              ? FMC_BACKUP_MAX_BYTES
+              ? fmcLimit
               : detectUploadKind(selected.name) === 'tsf'
-                ? tsfMaxZipMb * 1024 * 1024
+                ? tsfLimit
                 : maxConfigUploadBytes
           }
           file={file}
-          onChange={(nextFile) => onSelectFile(nextFile, false, fmcEnabled && checkpointBackup)}
-          title={fmcEnabled && checkpointBackup ? 'Drop a Check Point native backup here' : browserRuntime ? "Drop a configuration file here" : fmcEnabled ? "Drop a config file or backup archive here" : "Drop a config file or TSF archive here"}
-          helpText={fmcEnabled && checkpointBackup ? `Gaia configuration and partial management evidence · Up to ${Math.min(512, maxUploadMb)} MiB` : `Auto-detects vendor · Configs up to ${maxUploadMb} MB${browserRuntime ? "" : ` · TSF up to ${tsfMaxZipMb} MB`}${fmcEnabled ? " · FMC TAR up to 4 GiB (temporary local storage)" : ""}`}
+          onChange={(nextFile) => onSelectFile(nextFile, false, checkpointEnabled && checkpointBackup)}
+          title={checkpointEnabled && checkpointBackup ? 'Drop a Check Point native backup here' : fmcEnabled ? 'Drop a config file or backup archive here' : 'Drop a config or TSF archive here'}
+          helpText={checkpointEnabled && checkpointBackup ? `Gaia configuration and partial management evidence · Up to ${Math.min(512, maxUploadMb)} MiB` : `Auto-detects vendor · Configs up to ${maxUploadMb} MB · TSF up to ${browserArchiveRuntime ? '512' : tsfMaxZipMb} MiB${fmcEnabled ? ` · FMC TAR up to ${browserArchiveRuntime ? '2' : '4'} GiB` : ''}`}
         >
           {loading ? (
-            tsfProgress ? (
-              <LinearProgress value={tsfProgress.progress} label="Archive processing" detail={tsfProgress.message} />
+            browserRuntime && tsfProgress?.indeterminate ? (
+              <><LoadingState label={tsfProgress.message} /><Button type="button" variant="secondary" onClick={onCancelArchive}>Cancel</Button></>
+            ) : tsfProgress ? (
+              <><LinearProgress value={tsfProgress.progress} label="Archive processing" detail={tsfProgress.message} />
+                {browserRuntime && <Button type="button" variant="secondary" onClick={onCancelArchive}>Cancel</Button>}</>
             ) : (
               <LoadingState label={checkpointBackup ? 'Reading Check Point backup…' : detectUploadKind(file?.name ?? '') === 'fmc_backup' ? 'Processing FMC backup archive…' : 'Detecting vendor and preparing configuration inventory…'} />
             )
@@ -126,8 +154,6 @@ export function SourceIntakeView({
               <ErrorBanner message={error} />
               <Button type="button" className="text-button" onClick={onRetry}>Retry</Button>
             </>
-          ) : backupCatalog && onSelectBackup ? (
-            <FmcBackupSelection key={backupCatalog.backup_id} catalog={backupCatalog} onSelect={onSelectBackup} />
           ) : null}
         </FileUpload>
 
@@ -140,7 +166,7 @@ export function SourceIntakeView({
             <span className="fw-supported-chip"><img src={ciscoAsaLogo} alt="" className="fw-supported-chip-logo" /><strong>Cisco ASA</strong> <code>.cfg · .txt · .conf</code></span>
             <span className="fw-supported-chip"><img src={juniperLogo} alt="" className="fw-supported-chip-logo" /><strong>Juniper SRX</strong> <code>.set · .txt · .conf</code></span>
             {fmcEnabled && <span className="fw-supported-chip"><strong>Cisco FMC</strong> <code>.tar (experimental)</code></span>}
-            {!browserRuntime && <span className="fw-supported-chip"><img src={panOsLogo} alt="" className="fw-supported-chip-logo" /><strong>PA TSF</strong> <code>.zip · .tgz · .tar.gz</code></span>}
+            <span className="fw-supported-chip"><img src={panOsLogo} alt="" className="fw-supported-chip-logo" /><strong>PA TSF</strong> <code>.zip · .tgz · .tar.gz</code></span>
           </div>
         </div>
       </section>

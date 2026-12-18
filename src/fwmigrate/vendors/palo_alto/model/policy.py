@@ -14,6 +14,19 @@ class PANProfileSetting(BaseModel):
     explicit_fields: set[str] = Field(default_factory=set)
 
 
+class PANRuleTargetDevice(BaseModel):
+    name: str | None = None
+    vsys: list[str] | None = None
+    raw_extra: dict[str, Any] = Field(default_factory=dict)
+
+
+class PANRuleTarget(BaseModel):
+    negate: str | None = None
+    devices: list[PANRuleTargetDevice] | None = None
+    tags: list[str] | None = None
+    raw_extra: dict[str, Any] = Field(default_factory=dict)
+
+
 class PANSecurityRule(BaseModel):
     name: str | None = None
     source_path: str
@@ -32,6 +45,7 @@ class PANSecurityRule(BaseModel):
     source_hip: list[str] | None = None
     destination_hip: list[str] | None = None
     hip_profiles: list[str] | None = None
+    target: PANRuleTarget | None = None
 
     negate_source: str | None = None
     negate_destination: str | None = None

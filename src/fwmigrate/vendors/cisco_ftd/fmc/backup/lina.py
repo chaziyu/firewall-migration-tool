@@ -6,6 +6,7 @@ This adapter never assumes an arbitrary CLI-like member is authoritative.
 from __future__ import annotations
 
 import re
+from collections import Counter
 from ipaddress import IPv4Address, IPv4Network, IPv6Address, IPv6Network
 from pathlib import Path
 
@@ -93,27 +94,59 @@ def select_network_lines(text: str) -> tuple[str, int, list[int]]:
     return "\n".join(lines), omitted, offsets
 
 
-def _reconcile_interfaces(config, interfaces):
-    """Join only unique explicit physical/nameif matches in this revision."""
+def _reconcile_interfaces(config, interfaces, *, device_id=None):
+    """Keep archived interface evidence separate until device scope is explicit."""
     unmatched = []
+    evidence = config.source_metadata.setdefault("lina_interface_reconciliation", [])
+    occurrences = Counter((item.name.casefold(), (item.nameif or "").casefold()) for item in interfaces)
     for item in interfaces:
         names = {value.casefold() for value in (item.name, item.nameif) if value}
-        matches = [native for native in config.device_interfaces if any(
-            isinstance(value, str) and value.casefold() in names
-            for value in (native.name, native.source_attributes.get("physical_interface"))
-        )]
+        matches = [native for native in config.device_interfaces
+                   if any(isinstance(value, str) and value.casefold() in names
+                          for value in (native.name, native.source_attributes.get("physical_interface")))]
         if len(matches) != 1:
+            if matches:
+                evidence.append({
+                    "name": item.name, "nameif": item.nameif,
+                    "source_line_number": item.source_attributes.get("source_line_number"),
+                    "backup_member": item.source_attributes.get("backup_member"),
+                    "native_candidate_ids": [native.source_id for native in matches[:256]],
+                    "native_candidate_count": len(matches), "scope_verified": False,
+                    "address_conflict": False, "deduplicated": False,
+                    "backup_source_verified": False,
+                })
             unmatched.append(item)
             continue
         native = matches[0]
-        if item.ip and item.mask:
-            native.address = f"{item.ip}/{item.mask}"
-            native.explicit_fields.append("address")
-        native.source_attributes["lina_interface_evidence"] = {
+        address = f"{item.ip}/{item.mask}" if item.ip and item.mask else None
+        physical = native.source_attributes.get("physical_interface")
+        scoped = bool(device_id and native.device_id == device_id
+                      and item.source_attributes.get("device_id") == device_id
+                      and occurrences[(item.name.casefold(), (item.nameif or "").casefold())] == 1
+                      and physical and physical.casefold() == item.name.casefold()
+                      and native.name and item.nameif and native.name.casefold() == item.nameif.casefold())
+        conflict = bool(native.address and address and native.address != address)
+        # A separate LINA record retains fields absent from the native object.
+        additional = bool((address and not native.address) or item.ipv6_addresses
+                          or (item.vlan_id is not None and
+                              item.vlan_id != native.source_attributes.get("vlan_tag"))
+                          or (item.ip and not item.mask)
+                          or any(value is not None for value in (
+                              item.interface_type, item.parent_interface, item.etherchannel_id,
+                              item.etherchannel_mode, item.bridge_group, item.management_only,
+                              item.security_level, item.standby_ip, item.description, item.mtu, item.shutdown)))
+        deduplicated = scoped and not conflict and not additional
+        evidence.append({
+            "native_source_id": native.source_id, "native_source_context": native.source_context,
             "name": item.name, "nameif": item.nameif, "vlan_id": item.vlan_id,
-            "shutdown": item.shutdown, "source_line_number": item.source_attributes.get("source_line_number"),
-            "verified": False,
-        }
+            "address": address, "shutdown": item.shutdown,
+            "source_line_number": item.source_attributes.get("source_line_number"),
+            "backup_member": item.source_attributes.get("backup_member"),
+            "scope_verified": scoped, "address_conflict": conflict, "deduplicated": deduplicated,
+            "backup_source_verified": False,
+        })
+        if not deduplicated:
+            unmatched.append(item)
     return unmatched
 
 
@@ -134,8 +167,8 @@ def add_selected_lina(config, path: Path, member: str, *, byte_limit: int,
     safe_member = sanitize_raw_text(member)
     nat_count = add_lina_nat(config, text, safe_member)
     system_count = add_system_evidence(config, text, safe_member)
-    add_lina_objects(config, text, safe_member)
-    if not parsed.interfaces and not parsed.static_routes and not nat_count and not system_count:
+    object_count = add_lina_objects(config, text, safe_member)
+    if not parsed.interfaces and not parsed.static_routes and not nat_count and not system_count and not object_count:
         raise CollectionError("Selected member contains no supported LINA configuration statements.")
     for item in [*parsed.interfaces, *parsed.static_routes]:
         index = item.source_attributes.get("source_line_number")

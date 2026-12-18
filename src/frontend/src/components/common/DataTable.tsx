@@ -20,6 +20,7 @@ export type DataTableColumn<T> = {
   isMuted?: (row: T) => boolean
   renderCell?: (row: T, index: number, text: string) => ReactNode
   customIdentityCell?: boolean
+  singleLine?: boolean
 }
 
 export function DataTable<T>({
@@ -31,6 +32,7 @@ export function DataTable<T>({
   resizable = false,
   selectedRow = null,
   onRowClick,
+  onRowDoubleClick,
   rowClassName,
   sortCol = null,
   sortAsc = true,
@@ -50,6 +52,7 @@ export function DataTable<T>({
   resizable?: boolean
   selectedRow?: T | null
   onRowClick?: (row: T, index: number) => void
+  onRowDoubleClick?: (row: T, index: number) => void
   rowClassName?: (row: T, index: number) => string
   sortCol?: string | null
   sortAsc?: boolean
@@ -257,6 +260,10 @@ export function DataTable<T>({
                 aria-rowindex={rowIndex + 2}
                 className={trClasses || undefined}
                 onClick={onRowClick ? () => onRowClick(row, rowIndex) : undefined}
+                onDoubleClick={onRowDoubleClick ? (event) => {
+                  if ((event.target as HTMLElement).closest('[role="separator"]')) return
+                  onRowDoubleClick(row, rowIndex)
+                } : undefined}
               >
                 {columns.map((col, colIndex) => {
                   const fallbackValue =
@@ -272,6 +279,7 @@ export function DataTable<T>({
                   const cellClasses = [
                     'report-cell',
                     styles.wrapCell,
+                    col.singleLine ? styles.singleLine : '',
                     muted ? `report-not-reported ${styles.mutedValue}` : '',
                     col.mono ? `${styles.mono} fw-cell-mono` : '',
                   ].filter(Boolean).join(' ')
@@ -289,7 +297,7 @@ export function DataTable<T>({
                         <div className={styles.cellFrame} data-cell-frame="true">
                         <button
                           type="button"
-                          className={[styles.identityBtn, styles.wrapCell, col.mono ? styles.mono : '', muted ? styles.mutedValue : ''].filter(Boolean).join(' ')}
+                          className={[styles.identityBtn, styles.wrapCell, col.singleLine ? styles.singleLine : '', col.mono ? styles.mono : '', muted ? styles.mutedValue : ''].filter(Boolean).join(' ')}
                           data-limited-wrap="true"
                           title={title}
                           onClick={(event) => {

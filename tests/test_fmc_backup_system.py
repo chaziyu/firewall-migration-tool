@@ -44,3 +44,20 @@ def test_conflicting_hostnames_do_not_establish_identity():
     assert config.source_metadata["lina_system_evidence"]["hostname_candidate"] is None
     assert config.source_metadata["lina_system_evidence"]["hostname_conflict"]
     assert not config.management_settings
+
+
+def test_logging_and_failover_keep_only_explicit_safe_fields():
+    config = map_deployment([], "1", "2")
+    text = (
+        "logging enable\nlogging trap informational\nlogging host outside 192.0.2.2 udp/514\n"
+        "logging host outside 192.0.2.3 tcp/70000\n"
+        "logging host outside 192.0.2.4 tcp/6514 secure secret-marker\n"
+        "no failover\nfailover lan unit primary\n"
+    )
+    assert add_system_evidence(config, text, "config") == 5
+    assert [(item.name, item.values) for item in config.management_settings] == [
+        ("logging enabled", ["true"]), ("logging trap", ["informational"]),
+        ("logging host", ["outside", "192.0.2.2", "udp/514"]),
+        ("failover enabled", ["false"]), ("failover unit", ["primary"]),
+    ]
+    assert "secret-marker" not in config.model_dump_json()

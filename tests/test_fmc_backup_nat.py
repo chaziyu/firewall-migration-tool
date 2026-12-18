@@ -1,5 +1,7 @@
 from fwmigrate.vendors.cisco_ftd.fmc.backup.mapper import map_deployment
 from fwmigrate.vendors.cisco_ftd.fmc.backup.lina_nat import add_lina_nat
+from fwmigrate.vendors.cisco_ftd.fmc.backup.lina_objects import add_lina_objects
+from fwmigrate.vendors.cisco_ftd.derived import build_ftd_derived_views
 
 
 def test_archived_nat_sections_and_destination_direction():
@@ -37,3 +39,16 @@ def test_complex_or_unscoped_nat_is_not_misrepresented():
     assert add_lina_nat(config, text, "config") == 1
     assert config.source_metadata["lina_nat_evidence"]["unmapped"] == 3
     assert "secret-marker" not in config.model_dump_json()
+
+
+def test_nat_names_resolve_only_in_selected_lina_namespace():
+    config = map_deployment([], "1", "2")
+    text = ("object network LOCAL\n host 192.0.2.1\n"
+            "nat (inside,outside) source static LOCAL MISSING\n")
+    add_lina_objects(config, text, "synthetic")
+    add_lina_nat(config, text, "synthetic")
+    derived = build_ftd_derived_views(config)
+    assert any(row["field"] == "original_source" and row["target_id"] == "lina:network:LOCAL"
+               for row in derived.resolved_references)
+    assert any(row.field == "translated_source" and row.reference == "MISSING"
+               for row in derived.unresolved_references)

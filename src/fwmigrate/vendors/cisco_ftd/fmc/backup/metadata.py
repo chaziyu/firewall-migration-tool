@@ -30,6 +30,7 @@ class DeploymentMetadata:
         self.interface_device_ids = set()
         self.ha_records = []
         self.domains = []
+        self.device_records = []
         self.issues = Counter()
 
     def observe(self, kind, data, source_id):
@@ -40,6 +41,14 @@ class DeploymentMetadata:
                 target.add(uid)
             elif kind == "NGFWPolicy":
                 self.issues["missing_policy_device_uuid"] += 1
+            if kind == "NGFWPolicy":
+                self.device_records.append({
+                    "device_uuid": uid, "policy_source_id": source_id,
+                    "serial_candidate": bounded_text(data.get("containerSerialNo")),
+                    "default_router": bounded_text(data.get("defaultRouter")),
+                    "clustered": data.get("isClustered") if data.get("isClustered") in ("true", "false") else None,
+                    "state": "ARCHIVED_UNVERIFIED",
+                })
         elif kind == "NGFWHA":
             primary = canonical_uuid(data.get("primary_device"))
             original = canonical_uuid(data.get("original_primary_device"))
@@ -64,20 +73,25 @@ class DeploymentMetadata:
             })
 
     def project(self):
-        # A unique policy device UUID is a candidate only. Interface records can
-        # corroborate it, but absence or a conflict cannot prove identity.
+        # A unique policy device UUID is a candidate only. Extra interface
+        # devices remain a conflict even when one interface corroborates it.
         candidate = next(iter(self.policy_device_ids)) if len(self.policy_device_ids) == 1 else None
-        if candidate and self.interface_device_ids and self.interface_device_ids != {candidate}:
-            self.issues["policy_interface_device_mismatch"] += 1
-            candidate = None
+        conflict = bool(candidate and self.interface_device_ids and self.interface_device_ids != {candidate})
+        if conflict:
+            self.issues["policy_interface_device_mismatch"] = 1
+            # An unrelated interface set cannot corroborate the policy device.
+            if candidate not in self.interface_device_ids:
+                candidate = None
         elif len(self.policy_device_ids) > 1:
-            self.issues["multiple_policy_devices"] += 1
+            self.issues["multiple_policy_devices"] = 1
         return {
             "device_uuid_candidate": candidate,
-            "identity_status": "CANDIDATE" if candidate else "UNVERIFIED",
+            "identity_status": ("CANDIDATE_WITH_INTERFACE_CONFLICT" if candidate and conflict
+                                else "CANDIDATE" if candidate else "UNVERIFIED"),
             "policy_device_uuids": sorted(self.policy_device_ids),
             "interface_device_uuids": sorted(self.interface_device_ids),
             "ha_records": self.ha_records,
             "domain_records": self.domains,
+            "device_records": self.device_records,
             "issues": dict(self.issues),
         }

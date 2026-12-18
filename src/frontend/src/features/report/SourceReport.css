@@ -1162,6 +1162,10 @@ button.topology-secondary-cell:hover {
     overflow-y: auto;
   }
 
+  .app-content:has(.report-inventory-body:not([hidden]) .report-inventory-fill) {
+    overflow-y: hidden;
+  }
+
   .app-content:has(.report-inventory-body:not([hidden]) .report-inventory-fill, .report-analysis-active) > .page-header {
     flex: 0 0 auto;
     width: 100%;

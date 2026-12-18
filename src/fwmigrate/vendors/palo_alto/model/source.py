@@ -12,6 +12,7 @@ from .interface import PANInterface, PANInterfaceImport, PANInterfaceUnit
 from .management_profile import PANInterfaceManagementProfile
 from .nat import PANNATRule
 from .policy import PANDefaultSecurityRule, PANSecurityRule
+from .panorama import PANPanoramaScope
 from .routing import PANLogicalRouter, PANVirtualRouter
 from .schedule import PANSchedule
 from .sdwan import (
@@ -62,6 +63,7 @@ class PANOSConfig(BaseModel):
     detail_version: str | None = None
     source_format: str = "xml"
     scopes: list[PANScope] = Field(default_factory=list)
+    panorama_scopes: list[PANPanoramaScope] = Field(default_factory=list)
 
     tags: list[PANTag] = Field(default_factory=list)
     addresses: list[PANAddress] = Field(default_factory=list)

@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
-from ..model import CiscoFTDConfig
+from types import SimpleNamespace
+
+from ..model import CiscoFTDConfig, CiscoFTDReference
 from ..relationships.references import FTDReferenceKind, FTDReferenceResolver
 
 
@@ -50,6 +52,7 @@ def build_registered_resolver(config: CiscoFTDConfig) -> FTDReferenceResolver:
         (FTDReferenceKind.CERTIFICATE_MAP, config.certificate_maps),
         (FTDReferenceKind.GROUP_POLICY, config.group_policies),
         (FTDReferenceKind.PREFILTER_POLICY, config.prefilter_policies),
+        (FTDReferenceKind.PREFILTER_RULE, config.prefilter_rules),
         (FTDReferenceKind.NETWORK_ANALYSIS_POLICY, config.network_analysis_policies),
         (FTDReferenceKind.RAVPN_CONNECTION_PROFILE, config.ra_vpn_connection_profiles),
     ):
@@ -57,8 +60,19 @@ def build_registered_resolver(config: CiscoFTDConfig) -> FTDReferenceResolver:
     si_families = {"customsiurllists", "customsiiplists", "siurllists", "siurlfeeds", "siiplists", "siipfeeds"}
     resolver.register(
         FTDReferenceKind.SECURITY_INTELLIGENCE_SOURCE,
-        [item for item in config.native_resources if item.source_attributes.get("resource_type") in si_families],
+        [item for item in config.native_resources if item.source_attributes.get("resource_type") in si_families
+         or item.source_attributes.get("resource_type") in {"IPListObject", "URLListObject", "DNSListObject", "SHAListObject"}],
     )
+    resolver.register(FTDReferenceKind.URL_OBJECT,
+                      [item for item in config.native_resources if item.source_attributes.get("resource_type") == "URLObject"])
+    if config.source_plane == "fmc-backup":
+        metadata = config.source_metadata
+        owner = SimpleNamespace(source_plane="fmc-backup-lina", domain_id=None,
+                                source_context=f"archive:{metadata.get('archive_id')}/revision:{metadata.get('revision')}")
+        for item in metadata.get("lina_unmapped_definitions", ()):
+            kind = FTDReferenceKind.NETWORK_ADDRESS if item["kind"] == "network" else FTDReferenceKind.SERVICE_OBJECT
+            resolver.register_unavailable(kind, item["reference_id"], owner,
+                                          evidence={"line": item["line"], "reason": item["reason"]})
     return resolver
 
 
@@ -97,6 +111,11 @@ def resolve_identity_and_group_references(resolver: FTDReferenceResolver, config
     for group in config.port_object_groups:
         for member in group.members or []:
             resolve(group, "members", member, SERVICE_KINDS)
+    if config.source_plane == "fmc-backup":
+        for resource in config.native_resources:
+            if resource.source_attributes.get("resource_type") == "URLObject":
+                for ident in resource.raw_extra.get("member_ids") or []:
+                    resolve(resource, "members", CiscoFTDReference(source_id=ident), (FTDReferenceKind.URL_OBJECT,))
     resolver.detect_group_cycles(config.network_groups, FTDReferenceKind.NETWORK_GROUP)
     resolver.detect_group_cycles(config.port_object_groups, FTDReferenceKind.SERVICE_GROUP)
 

@@ -129,6 +129,7 @@ SHEET_ORDER: tuple[str, ...] = (
     "System Settings",
     "High Availability",
     "Device Setup Settings",
+    "Panorama Scopes",
     "RADIUS Server Profiles",
     "LDAP Server Profiles",
     "TACACS+ Server Profiles",
@@ -1172,7 +1173,7 @@ SHEET_HEADERS: dict[str, tuple[str, ...]] = {
 }
 
 
-SHEET_HEADERS["Interfaces"] += ("VLAN Tag", "MTU", "Management Profile", "Link State", "Speed", "Duplex", "NetFlow Profile", "NDP Proxy Enabled", "LLDP Enabled", "Upstream NAT Static IP")
+SHEET_HEADERS["Interfaces"] += ("VLAN Tag", "MTU", "Management Profile", "Link State", "Speed", "Duplex", "NetFlow Profile", "NDP Proxy Enabled", "LLDP Enabled", "Upstream NAT Static IP", "IPv6 Router Advertisement Enabled", "LACP")
 SHEET_HEADERS["IPsec Tunnels"] += ("Tunnel Monitor Destination IP", "Tunnel Monitor Profile", "Tunnel Monitor Proxy ID")
 
 _PAN_META_COLS = (
@@ -1183,6 +1184,9 @@ _PAN_META_COLS = (
     "Source Explicit Fields",
     "Additional Settings",
 )
+
+SHEET_HEADERS["Security Policies"] += ("Target Negate", "Target Devices", "Target Tags")
+SHEET_HEADERS["Panorama Scopes"] = ("Name", "Kind", "Parent Device Group", "Devices", "Templates", "Reference Templates", "Description", "Software Version", "Authorization Code Configured", "Settings", "User Group Source", *_PAN_META_COLS)
 
 SHEET_HEADERS.update({
     "QoS Rules": ("Name", "Rulebase Position", "Source Order", "From Zones", "To Zones", "Source Addresses", "Destination Addresses", "Services", "QoS Class", "Schedule", "Disabled", "Tags", "Description", *_PAN_META_COLS),
@@ -1233,10 +1237,10 @@ SHEET_HEADERS.update({
     "GP MDM Servers": ("Name", "Server", "Port", "Description", *_PAN_META_COLS),
     "System Settings": ("Name", "Hostname", "IP Address", "Netmask", "Default Gateway", "Timezone", "Domain", "Advanced Routing", "DNS Setting", "NTP Servers", "Service Routes", "SSH", "Update Schedule", *_PAN_META_COLS),
     "High Availability": ("Name", "Enabled", "Mode", "Group", "Interface", "Election Option", "State Synchronization", *_PAN_META_COLS),
-    "Device Setup Settings": ("Name", "Config", "Management", "WildFire", "TCP", "Session", "Logging", "Alarm", *_PAN_META_COLS),
+    "Device Setup Settings": ("Name", "Config", "Management", "WildFire", "TCP", "Session", "Logging", "Alarm", "Rematch Sessions", "GTP Security", "SCTP Security", *_PAN_META_COLS),
     "RADIUS Server Profiles": ("Name", "Protocol", "Timeout", "Retries", "Servers", "Secret Configured", *_PAN_META_COLS),
     "LDAP Server Profiles": ("Name", "LDAP Type", "SSL", "Base", "Bind DN", "Bind Password Configured", "Servers", *_PAN_META_COLS),
-    "TACACS+ Server Profiles": ("Name", "Protocol", "Timeout", "Servers", "Secret Configured", *_PAN_META_COLS),
+    "TACACS+ Server Profiles": ("Name", "Protocol", "Timeout", "Servers", "Secret Configured", "Use Single Connection", *_PAN_META_COLS),
     "Kerberos Server Profiles": ("Name", "Servers", *_PAN_META_COLS),
     "SAML IdP Profiles": ("Name", "Entity ID", "SSO URL", "SLO URL", "SSO Binding", "Certificate", *_PAN_META_COLS),
     "MFA Server Profiles": ("Name", "MFA Vendor Type", "Secret Configured", *_PAN_META_COLS),

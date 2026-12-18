@@ -1,6 +1,16 @@
 from fwmigrate.vendors.cisco_ftd.fmc.backup.mapper import map_deployment
 
 
+def test_count_only_unsupported_types_are_reconciled():
+    config = map_deployment([], "1", "2", deployment_accounting={
+        "objects": {"type_counts": {"Other": 4}},
+        "policies": {"type_counts": {"NetworkDiscovery": 1}},
+    })
+    counts = config.source_metadata["record_accounting"]
+    assert counts["Other"]["unsupported"] == 4
+    assert counts["NetworkDiscovery"]["reasons"] == {"type_not_mapped": 1}
+
+
 A = "11111111-1111-4111-8111-111111111111"
 B = "22222222-2222-4222-8222-222222222222"
 C = "33333333-3333-4333-8333-333333333333"
@@ -67,6 +77,29 @@ def test_conflicting_device_ids_do_not_establish_identity():
     assert config.source_metadata["archived_device_evidence"]["device_uuid_candidate"] is None
     assert config.source_metadata["archived_device_evidence"]["issues"]["policy_interface_device_mismatch"] == 1
     assert not config.network_addresses
+
+
+def test_policy_device_remains_candidate_when_corroborated_among_other_interfaces():
+    config = map_deployment([
+        ("policies", A, "NGFWPolicy", {"name": "Policy", "deviceUuid": B}),
+        ("objects", C, "NGFWInterface", {"name": "inside", "deviceUuid": B}),
+        ("objects", D, "NGFWInterface", {"name": "other", "deviceUuid": A}),
+    ], "1", "260")
+    evidence = config.source_metadata["archived_device_evidence"]
+    assert evidence["device_uuid_candidate"] == B
+    assert evidence["identity_status"] == "CANDIDATE_WITH_INTERFACE_CONFLICT"
+    assert evidence["issues"]["policy_interface_device_mismatch"] == 1
+
+
+def test_multiple_policy_device_ids_remain_ambiguous():
+    config = map_deployment([
+        ("policies", A, "NGFWPolicy", {"name": "Policy A", "deviceUuid": B}),
+        ("policies", C, "NGFWPolicy", {"name": "Policy B", "deviceUuid": D}),
+    ], "1", "260")
+    evidence = config.source_metadata["archived_device_evidence"]
+    assert evidence["device_uuid_candidate"] is None
+    assert evidence["identity_status"] == "UNVERIFIED"
+    assert evidence["issues"]["multiple_policy_devices"] == 1
 
 
 

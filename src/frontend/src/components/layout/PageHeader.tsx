@@ -14,6 +14,7 @@ export type WorkspaceTopbarActions = {
   onOpenSearch: () => void
   onExcelProfileChange: (profile: 'fast' | 'full') => void
   onExportExcel: () => void
+  onSelectFmcBackup?: () => void
 }
 
 export function PageHeader({
@@ -59,6 +60,9 @@ export function PageHeader({
                   </svg>
                   <span className="fw-workspace-file-name">{workspaceMeta.filename}</span>
                 </span>
+              )}
+              {workspaceActions?.onSelectFmcBackup && (
+                <Button type="button" variant="secondary" size="compact" onClick={workspaceActions.onSelectFmcBackup}>Select another firewall</Button>
               )}
             </div>
           ) : !hasSidebar ? (

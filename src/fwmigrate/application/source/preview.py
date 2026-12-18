@@ -49,7 +49,9 @@ DEFERRED_PREVIEW_SECTIONS_BY_VENDOR: dict[str, tuple[str, ...]] = {
         "detailed_provenance",
     ),
     "cisco_asa": ("addresses", "source_inventory", "policies"),
-    "cisco_ftd": ("policies",),
+    "cisco_ftd": ("policies", "unresolved_references", "generated_objects", "inspection_policies",
+                   "security_intelligence", "url_objects", "archived_vpn_evidence", "archived_ha_evidence",
+                   "archived_interface_evidence", "system_settings"),
     "checkpoint": ("policies", "addresses", "address_groups", "services", "service_groups", "nat", "checkpoint_vpn_inspector"),
 }
 
@@ -196,6 +198,10 @@ class SourcePreviewService:
                         deferred_sections["source_inventory"] = summary["records"]
                     elif key == "policies":
                         deferred_sections["policies"] = summary["objects"]["policies"]
+                    elif key == "generated_objects" and summary.get("generated_objects"):
+                        deferred_sections[key] = summary["generated_objects"]
+                    elif count := summary.get("backup_section_counts", {}).get(key):
+                        deferred_sections[key] = count
                 if vendor in PROFILE_SECTIONS:
                     config = entry.analysis.extracted.config if vendor == "fortigate" else entry.analysis.config
                     for key in ("certificates", *PROFILE_SECTIONS[vendor]):

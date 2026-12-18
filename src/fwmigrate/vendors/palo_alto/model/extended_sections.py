@@ -65,6 +65,9 @@ class PANDeviceSetupSetting(PANNamedSourceModel):
     alarm: dict[str, Any] | None = None
     user_id_collector: dict[str, Any] | None = None
     advanced_routing: dict[str, Any] | None = None
+    rematch_sessions: str | None = None
+    gtp: str | None = None
+    sctp: str | None = None
 
 
 # ----------------------------------------------------------------------
@@ -549,6 +552,7 @@ class PANLDAPServerProfile(PANNamedSourceModel):
 class PANTACPlusServerProfile(PANNamedSourceModel):
     protocol: str | None = None
     timeout: str | None = None
+    use_single_connection: str | None = None
     servers: list[dict[str, Any]] | None = None
     secret_configured: bool | None = None
 

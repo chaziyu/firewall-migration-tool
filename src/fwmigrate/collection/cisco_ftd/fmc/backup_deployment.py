@@ -24,6 +24,7 @@ _TYPES = frozenset({
     "PrefilterPolicy", "IdentityPolicy", "DNSPolicy", "IntrusionPolicy",
     "Snort3IntrusionPolicy", "Snort3NetworkAnalysisPolicy", "NetworkDiscovery",
     "URLObject", "VariableSet", "FilePolicy", "IdentityRealm",
+    "IPListObject", "URLListObject", "DNSListObject", "SHAListObject", "PrefilterRule",
 })
 _TABLES = ("objects", "policies")
 _MAX_ROWS = 100_000
@@ -132,7 +133,11 @@ def inspect_database(path: Path, limits: BackupLimits = BackupLimits()) -> dict:
 
 
 _MAPPED_TYPES = ("NetworkObject", "ServiceObject", "SecurityZone", "NGFWInterface",
-                 "FirewallRule", "FirewallPolicy", "NGFWPolicy", "NGFWHA", "Domain")
+                 "FirewallRule", "FirewallPolicy", "NGFWPolicy", "NGFWHA", "Domain",
+                 "Snort3IntrusionPolicy", "IntrusionPolicy", "Snort3NetworkAnalysisPolicy",
+                 "DNSPolicy", "IdentityPolicy", "PrefilterPolicy", "PrefilterRule",
+                 "VariableSet", "IdentityRealm", "IPListObject", "URLListObject",
+                 "DNSListObject", "URLObject", "SHAListObject")
 
 
 def infer_uuid_encoding(pairs):
@@ -244,7 +249,8 @@ def deployment_records(connection: sqlite3.Connection, *, accounting: dict | Non
 
 
 @contextmanager
-def selected_deployment_database(path, catalog, archive_id, revision, limits=BackupLimits(), *, cli_member=None):
+def selected_deployment_database(path, catalog, archive_id, revision, limits=BackupLimits(), *, cli_member=None,
+                                 metrics=None):
     with tempfile.TemporaryDirectory(prefix="fwmigrate-fmc-") as directory:
         workspace = Path(directory)
         with selected_artifacts(path, catalog, archive_id, revision, workspace, limits,
@@ -253,6 +259,9 @@ def selected_deployment_database(path, catalog, archive_id, revision, limits=Bac
             if not package:
                 raise CollectionError("Selected FMC revision has no deployment package.")
             database = unpack_deployment(package, workspace, limits)
+            if metrics is not None:
+                metrics["selected_temporary_bytes"] = sum(
+                    item.stat().st_size for item in workspace.rglob("*") if item.is_file())
             with open_database(database, limits) as connection:
                 yield connection, artifacts.get("lina_cli"), artifacts.get("companion_db")
 

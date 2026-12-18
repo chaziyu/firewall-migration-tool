@@ -32,6 +32,7 @@ class FTDReferenceKind(str, Enum):
     IPSEC_PROPOSAL = "IPSEC_PROPOSAL"
     APPLICATION = "APPLICATION"
     URL_CATEGORY = "URL_CATEGORY"
+    URL_OBJECT = "URL_OBJECT"
     VLAN_OBJECT = "VLAN_OBJECT"
     VIRTUAL_ROUTER = "VIRTUAL_ROUTER"
     ADDRESS_POOL = "ADDRESS_POOL"
@@ -39,6 +40,7 @@ class FTDReferenceKind(str, Enum):
     CERTIFICATE_MAP = "CERTIFICATE_MAP"
     GROUP_POLICY = "GROUP_POLICY"
     PREFILTER_POLICY = "PREFILTER_POLICY"
+    PREFILTER_RULE = "PREFILTER_RULE"
     NETWORK_ANALYSIS_POLICY = "NETWORK_ANALYSIS_POLICY"
     RAVPN_CONNECTION_PROFILE = "RAVPN_CONNECTION_PROFILE"
     INTRUSION_RULE_GROUP = "INTRUSION_RULE_GROUP"
@@ -65,20 +67,27 @@ class FTDReferenceIssue:
     reason: str = "unresolved"
     owner_id: str | None = None
     device_id: str | None = None
+    source_evidence: dict[str, Any] | None = None
 
 
 class FTDReferenceResolver:
     """Resolve vendor-native references without mutating CiscoFTDConfig."""
 
     def __init__(self) -> None:
-        self.by_id: dict[tuple[str, FTDReferenceKind, str], list[Any]] = {}
-        self.by_name: dict[tuple[str, FTDReferenceKind, str], list[Any]] = {}
+        self.by_id: dict[tuple[Any, FTDReferenceKind, str], list[Any]] = {}
+        self.by_name: dict[tuple[Any, FTDReferenceKind, str], list[Any]] = {}
+        self.id_scopes = {}
+        self.name_scopes = {}
+        self.unavailable = {}
+        self.unavailable_details = {}
         self.issues: list[FTDReferenceIssue] = []
-        self.resolved: list[dict[str, str | None]] = []
+        self.resolved: list[dict[str, Any]] = []
         self.identity_relationships: list[dict[str, Any]] = []
 
     @staticmethod
-    def key_scope(record: Any) -> str:
+    def key_scope(record: Any) -> Any:
+        if record.source_plane in {"fmc-backup", "fmc-backup-lina"}:
+            return (record.source_plane, record.source_context, record.domain_id)
         return record.domain_id or f"{record.source_plane}:{record.source_context or ''}"
 
     @staticmethod
@@ -98,10 +107,49 @@ class FTDReferenceResolver:
     def register(self, kind: FTDReferenceKind, records: Any) -> None:
         for item in records:
             domain = self.key_scope(item)
-            if item.source_id:
-                self.by_id.setdefault((domain, kind, str(item.source_id)), []).append(item)
+            ids = {str(item.source_id)} if item.source_id else set()
+            if item.source_plane == "fmc-backup-lina" and item.source_attributes.get("lina_reference_id"):
+                ids.add(item.source_attributes["lina_reference_id"])
+            for ident in ids:
+                self.by_id.setdefault((domain, kind, ident), []).append(item)
+                self.id_scopes.setdefault((kind, ident), set()).add(domain)
             if item.name and item.source_attributes.get("source_name_explicit", True):
                 self.by_name.setdefault((domain, kind, item.name), []).append(item)
+                self.name_scopes.setdefault((kind, item.name), set()).add(domain)
+
+    def register_unavailable(self, kind, ident, owner, *, evidence=None):
+        """Retain evidence of a definition whose format could not be projected."""
+        domain = self.key_scope(owner)
+        key = (domain, kind, ident)
+        self.unavailable[key] = self.unavailable.get(key, 0) + 1
+        if evidence:
+            self.unavailable_details.setdefault(key, []).append(evidence)
+        self.id_scopes.setdefault((kind, ident), set()).add(domain)
+
+    def _lookup(self, owner, value, kinds, scope=None):
+        ref_id, ref_name = self.identity(value)
+        domain = self.key_scope(owner)
+        ident = ref_id or ref_name
+        index = self.by_id if ref_id else self.by_name
+        candidates = [(kind, item) for kind in kinds for item in index.get((domain, kind, ident), ())]
+        device = scope or (owner.device_id if owner.source_plane.startswith("fmc-backup") else None)
+        if (not candidates and ref_id and scope and kinds == (FTDReferenceKind.INTERFACE,)
+                and owner.source_plane == "fmc-backup"):
+            # A zone's explicit sensor UUID can establish the interface's device scope
+            # even when only the interface carries domain ownership.
+            for other in self.id_scopes.get((FTDReferenceKind.INTERFACE, ref_id), ()):
+                if (isinstance(other, tuple) and other[:2] == domain[:2]):
+                    candidates.extend((FTDReferenceKind.INTERFACE, item)
+                                      for item in self.by_id.get((other, FTDReferenceKind.INTERFACE, ref_id), ())
+                                      if item.device_id == scope)
+        if device:
+            matching = [(kind, item) for kind, item in candidates if item.device_id == device]
+            global_items = [(kind, item) for kind, item in candidates if item.device_id is None]
+            candidates = matching or (global_items if not scope else [])
+        elif owner.source_plane.startswith("fmc-backup"):
+            candidates = [(kind, item) for kind, item in candidates if item.device_id is None]
+        missing = sum(self.unavailable.get((domain, kind, ident), 0) for kind in kinds) if ref_id else 0
+        return candidates, missing
 
     def resolve(
         self,
@@ -119,6 +167,13 @@ class FTDReferenceResolver:
             return
         if ref_id is None and ref_name and ref_name.casefold() in special:
             return
+        if getattr(value, "source_attributes", {}).get("device_scope_unverified"):
+            self.issues.append(FTDReferenceIssue(
+                owner.name, field_name, ref_id or ref_name or "", owner.source_plane,
+                owner.source_context, owner.domain_id, "UNVERIFIED", ref_id, ref_name,
+                tuple(kind.value for kind in kinds), (), scope, "unverified-device-scope",
+                owner_id=owner.source_id, device_id=owner.device_id, source_evidence=self._evidence(owner, value)))
+            return
 
         domain = self.key_scope(owner)
         source_type = getattr(value, "source_type", None)
@@ -129,28 +184,23 @@ class FTDReferenceResolver:
         }:
             kinds = (FTDReferenceKind.LOCAL_REALM_USER,)
 
-        unscoped_found = (
-            [item for kind in kinds for item in self.by_id.get((domain, kind, ref_id), ())]
-            if ref_id else
-            [item for kind in kinds for item in self.by_name.get((domain, kind, ref_name), ())]
-        )
-        found = [item for item in unscoped_found if item.device_id == scope] if scope else unscoped_found
-
-        if len(found) == 1:
-            match = found[0]
-            actual_kind = next(
-                kind for kind in kinds
-                if match in self.by_id.get((domain, kind, str(match.source_id)), ())
-                or match in self.by_name.get((domain, kind, match.name), ())
-            )
+        found, unavailable = self._lookup(owner, value, kinds, scope)
+        if len(found) == 1 and not unavailable:
+            actual_kind, match = found[0]
             self.resolved.append({
                 "owner": owner.name,
+                "owner_id": owner.source_id,
+                "source_plane": owner.source_plane,
+                "source_context": owner.source_context,
+                "domain_id": owner.domain_id,
+                "device_id": scope or owner.device_id,
                 "field": field_name,
                 "reference_id": ref_id,
                 "reference_name": ref_name,
                 "kind": actual_kind.value,
                 "target_id": match.source_id,
                 "target_name": match.name,
+                "target_definition_complete": match.source_attributes.get("definition_complete"),
             })
             if relationship_type:
                 self.identity_relationships.append({
@@ -164,21 +214,21 @@ class FTDReferenceResolver:
             return
 
         reason, status = "unresolved", "UNRESOLVED"
-        if len(found) > 1:
+        if len(found) + unavailable > 1:
             reason, status = "ambiguous", "AMBIGUOUS"
-        elif scope and unscoped_found:
-            reason, status = "out-of-scope", "OUT_OF_SCOPE"
+        elif unavailable:
+            reason, status = "unsupported-definition", "UNSUPPORTED_FORMAT"
+        elif scope and any(index.get((domain, kind, ref_id or ref_name), ())
+                           for kind in kinds for index in (self.by_id if ref_id else self.by_name,)):
+            index = self.by_id if ref_id else self.by_name
+            scoped = [item for kind in kinds for item in index.get((domain, kind, ref_id or ref_name), ())]
+            if all(item.device_id is not None and item.device_id != scope for item in scoped):
+                reason, status = "outside-device-scope", "OUT_OF_SCOPE"
+            else:
+                reason, status = "unverified-device-scope", "UNVERIFIED"
         else:
-            cross_domain = [
-                item
-                for (cand_domain, kind), entries in (
-                    ((d, k), v)
-                    for (d, k, ident), v in (self.by_id.items() if ref_id else self.by_name.items())
-                    if d != domain and k in kinds and ident == (ref_id or ref_name)
-                )
-                for item in entries
-            ]
-            if cross_domain:
+            scopes = self.id_scopes if ref_id else self.name_scopes
+            if any(scopes.get((kind, ref_id or ref_name), set()) - {domain} for kind in kinds):
                 reason, status = "out-of-scope", "OUT_OF_SCOPE"
             else:
                 other = [
@@ -197,6 +247,12 @@ class FTDReferenceResolver:
             if bool(self.by_id.get((domain, kind, ref_id), ()))
             or bool(self.by_name.get((domain, kind, ref_name), ()))
         )
+        evidence = self._evidence(owner, value)
+        if unavailable and ref_id:
+            definitions = [entry for kind in kinds
+                           for entry in self.unavailable_details.get((domain, kind, ref_id), ())]
+            if definitions:
+                evidence["unavailable_definitions"] = definitions[:8]
         self.issues.append(FTDReferenceIssue(
             owner.name,
             field_name,
@@ -212,53 +268,54 @@ class FTDReferenceResolver:
             scope or owner.source_context or owner.source_plane,
             reason,
             owner_id=owner.source_id,
-            device_id=owner.device_id,
+            device_id=scope or owner.device_id,
+            source_evidence=evidence,
         ))
+
+    @staticmethod
+    def _evidence(owner, value):
+        attrs = getattr(owner, "source_attributes", {}) or {}
+        ref_attrs = getattr(value, "source_attributes", {}) or {}
+        return {key: val for key, val in {
+            "table": attrs.get("backup_table"),
+            "member": ref_attrs.get("backup_member") or attrs.get("backup_member"),
+            "owner_line": attrs.get("source_line_number"),
+            "reference_line": ref_attrs.get("source_line_number"),
+            "sensor_uuid": ref_attrs.get("device_id"),
+            "backup_link_tables": ref_attrs.get("backup_link_tables"),
+        }.items() if val is not None}
 
     def detect_group_cycles(self, groups: Any, group_kind: FTDReferenceKind) -> None:
         """Detect recursive cycles in network or service object groups."""
-        by_id = {str(g.source_id): g for g in groups if g.source_id}
-        by_name = {g.name: g for g in groups if g.name}
-        reported: set[tuple[str, str]] = set()
-
-        def _walk(group: Any, stack: list[str]) -> None:
-            gid = str(group.source_id or group.name or "")
-            for member in group.members or ():
-                mid, mname = self.identity(member)
-                target = by_id.get(mid) if mid else by_name.get(mname or "")
-                if target is None:
+        visited, active = set(), set()
+        for root in groups:
+            if id(root) in visited:
+                continue
+            stack = [(root, iter(root.members or ()))]
+            active.add(id(root))
+            while stack:
+                group, members = stack[-1]
+                member = next(members, None)
+                if member is None:
+                    visited.add(id(group))
+                    active.discard(id(group))
+                    stack.pop()
                     continue
-                tid = str(target.source_id or target.name or "")
-                if tid in stack:
-                    edge = (gid, tid)
-                    if edge not in reported:
-                        reported.add(edge)
-                        self.issues.append(
-                            FTDReferenceIssue(
-                                group.name,
-                                "members",
-                                mid or mname or tid,
-                                group.source_plane,
-                                group.source_context,
-                                group.domain_id,
-                                "UNVERIFIED",
-                                mid,
-                                mname,
-                                (group_kind.value,),
-                                (group_kind.value,),
-                                group.source_context or group.source_plane,
-                                "group-cycle",
-                                owner_id=group.source_id,
-                                device_id=group.device_id,
-                            )
-                        )
+                matches, unavailable = self._lookup(group, member, (group_kind,))
+                if len(matches) != 1 or unavailable:
                     continue
-                _walk(target, [*stack, tid])
-
-        for group in groups:
-            gid = str(group.source_id or group.name or "")
-            if gid:
-                _walk(group, [gid])
+                target = matches[0][1]
+                if id(target) in active:
+                    mid, mname = self.identity(member)
+                    self.issues.append(FTDReferenceIssue(
+                        group.name, "members", mid or mname or "", group.source_plane,
+                        group.source_context, group.domain_id, "UNVERIFIED", mid, mname,
+                        (group_kind.value,), (group_kind.value,),
+                        group.source_context or group.source_plane, "group-cycle",
+                        owner_id=group.source_id, device_id=group.device_id))
+                elif id(target) not in visited:
+                    active.add(id(target))
+                    stack.append((target, iter(target.members or ())))
 
 
 __all__ = ["FTDReferenceIssue", "FTDReferenceKind", "FTDReferenceResolver"]

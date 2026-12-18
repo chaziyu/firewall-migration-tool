@@ -31,7 +31,8 @@ def plan_interfaces(source, selected, options):
                                  and row.name in member_names]):
         mapping = options.interfaces.get(obj.name or "")
         blockers, settings = [], {}
-        if obj.raw_extra or obj.interface_family != "ethernet" or obj.mode != "layer3":
+        if (obj.raw_extra or obj.ipv6_router_advertisement_enable is not None or obj.lacp is not None
+                or obj.interface_family != "ethernet" or obj.mode != "layer3"):
             blockers.append("INTERFACE_MUST_BE_EXPLICIT_L3_ETHERNET")
         tagged_parent = obj.name in unit_parents and obj.name not in {name for zone in selected_zones for name in (zone.members or ())}
         if tagged_parent:
@@ -67,7 +68,8 @@ def plan_interfaces(source, selected, options):
                                  and row.name in member_names]):
         mapping = options.interfaces.get(obj.name or "")
         blockers, settings = [], {}
-        if obj.raw_extra or not obj.parent or not obj.tag or not obj.ipv4_addresses or len(obj.ipv4_addresses) != 1 or obj.ipv6_addresses:
+        if (obj.raw_extra or obj.ipv6_router_advertisement_enable is not None or not obj.parent or not obj.tag
+                or not obj.ipv4_addresses or len(obj.ipv4_addresses) != 1 or obj.ipv6_addresses):
             blockers.append("INTERFACE_UNIT_REQUIRES_EXPLICIT_PARENT_TAG_AND_ONE_IPV4")
         parents = by_source.get(obj.parent or "", ())
         if len(parents) != 1:

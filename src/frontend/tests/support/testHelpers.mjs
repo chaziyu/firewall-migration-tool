@@ -127,6 +127,7 @@ export function createSourceReportMocks(hooks, overrides = {}) {
   const { getEvidenceIdentity } = loadCjs('../src/features/source/sourceApi.ts', {
     '../../api/client': {},
     '../migration/pairApi': {},
+    './checkpointBackupApi': {},
   })
   const useVirtualRows = loadCjs('../src/components/common/useVirtualRows.ts', {
     react: hooks,

@@ -1,5 +1,5 @@
 export const CISCO_FTD_COLUMNS: Record<string, string[]> = {
-  policies: ['policy_id', 'policy_name', 'rule_id', 'name', 'position', 'domain_id', 'device_name', 'source_interfaces', 'source_addresses', 'destination_interfaces', 'destination_addresses', 'services', 'action'],
+  policies: ['policy_id', 'policy_name', 'rule_id', 'name', 'position', 'section', 'domain_id', 'device_name', 'source_interfaces', 'source_addresses', 'destination_interfaces', 'destination_addresses', 'services', 'action'],
   nat: ['policy_id', 'policy_name', 'rule_id', 'name', 'position', 'sequence', 'domain_id', 'device_name', 'translation_type', 'egress_interfaces', 'translated_addresses'],
   interfaces: ['name', 'device_name', 'device_id', 'domain_id', 'kind', 'ip', 'zone', 'status'],
   interface_topology: ['display_name', 'name', 'device_name', 'device_id', 'domain_id', 'kind', 'ip', 'parent', 'physical_interfaces'],
@@ -10,6 +10,16 @@ export const CISCO_FTD_COLUMNS: Record<string, string[]> = {
   schedules: ['name', 'domain_id', 'device_name', 'value'],
   routes: ['route_id', 'name', 'domain_id', 'device_name', 'virtual_router_name', 'destination', 'gateway', 'status'],
   vpn_tunnels: ['name', 'domain_id', 'device_name', 'parent_policy_name', 'kind', 'peer'],
+  generated_objects: ['name', 'object_kind', 'type', 'value', 'members', 'source_plane', 'scope'],
+  inspection_policies: ['name', 'policy_type', 'source_id', 'scope', 'details', 'source_plane'],
+  security_intelligence: ['name', 'type', 'source_id', 'details', 'source_plane'],
+  url_objects: ['name', 'type', 'source_id', 'details', 'source_plane'],
+  unresolved_references: ['source_kind', 'source_name', 'source_id', 'source_field', 'reference', 'expected_kinds', 'status', 'resolution_label', 'resolution_reason', 'domain_id', 'device_id', 'scope', 'source_context', 'source_evidence'],
+  archived_vpn_evidence: ['kind', 'name', 'interface', 'map', 'type', 'protocol', 'source_line_number', 'backup_source_verified'],
+  archived_ha_evidence: ['name', 'source_id', 'primary_uuid', 'original_primary_uuid', 'secondary_uuids', 'state'],
+  archived_interface_evidence: ['name', 'nameif', 'native_source_id', 'native_candidate_ids', 'address', 'vlan_id', 'shutdown',
+    'source_line_number', 'scope_verified', 'address_conflict', 'deduplicated'],
+  system_settings: ['name', 'setting', 'values', 'source_attributes'],
 }
 
 export const FORTIGATE_COLUMNS: Record<string, string[]> = {
@@ -131,7 +141,10 @@ export const CHECKPOINT_COLUMNS: Record<string, string[]> = {
 }
 
 export const PANOS_COLUMNS: Record<string, string[]> = {
-  policies: ['rule_order', 'name', 'scope', 'from_zones', 'source_addresses', 'to_zones', 'destination_addresses', 'application', 'services', 'action', 'disabled'],
+  policies: ['rule_order', 'name', 'scope', 'from_zones', 'source_addresses', 'to_zones', 'destination_addresses', 'application', 'services', 'action', 'disabled', 'target'],
+  panorama_scopes: ['name', 'kind', 'scope', 'parent_device_group', 'devices', 'templates', 'reference_templates', 'description', 'software_version', 'authorization_code_configured', 'settings', 'user_group_source'],
+  device_setup_settings: ['name', 'scope', 'rematch_sessions', 'gtp', 'sctp', 'config', 'management'],
+  interfaces: ['name', 'scope', 'kind', 'ip', 'zone', 'parent', 'ipv6_router_advertisement_enable', 'lacp', 'lldp_enable'],
   default_security_rules: ['name', 'scope', 'action', 'disabled', 'log_start', 'log_end', 'profile_setting'],
   qos_rules: ['rule_order', 'name', 'scope', 'from_zones', 'to_zones', 'source', 'destination', 'application', 'qos_class', 'disabled'],
   pbf_rules: ['rule_order', 'name', 'scope', 'from_zones', 'from_interfaces', 'source', 'destination', 'action', 'egress_interface', 'nexthop', 'disabled'],
@@ -181,7 +194,7 @@ export const PANOS_COLUMNS: Record<string, string[]> = {
   ssl_tls_service_profiles: ['name', 'scope', 'certificate', 'protocol_settings'],
   radius_server_profiles: ['name', 'scope', 'timeout', 'retries', 'servers', 'secret_configured'],
   ldap_server_profiles: ['name', 'scope', 'ldap_type', 'ssl', 'base', 'bind_dn', 'bind_password_configured', 'servers'],
-  tacplus_server_profiles: ['name', 'scope', 'protocol', 'timeout', 'servers', 'secret_configured'],
+  tacplus_server_profiles: ['name', 'scope', 'protocol', 'timeout', 'servers', 'secret_configured', 'use_single_connection'],
   syslog_server_profiles: ['name', 'scope', 'servers'],
   email_server_profiles: ['name', 'scope', 'servers'],
   snmptrap_server_profiles: ['name', 'scope', 'version'],

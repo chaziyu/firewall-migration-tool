@@ -28,6 +28,7 @@ class BackupWorkspace:
         self._timer = None
         self._expiry_generation = 0
         self._directory = None
+        self._path = None
         self._owner = None
         self._token = None
         self._catalog = None
@@ -44,7 +45,7 @@ class BackupWorkspace:
         if self._directory is not None:
             self._directory.cleanup()
             self._directory = None
-        self._owner = self._token = self._catalog = self._digest = self._entry = None
+        self._owner = self._token = self._catalog = self._digest = self._entry = self._path = None
         self._selection = None
         self._profiles = {}
 
@@ -58,6 +59,8 @@ class BackupWorkspace:
                 self._clear()
 
     def _refresh(self):
+        if self._ttl is None:
+            return
         if self._timer is not None:
             self._timer.cancel()
         self._expiry_generation += 1
@@ -91,9 +94,35 @@ class BackupWorkspace:
                         digest.update(chunk)
                         remaining -= len(chunk)
                 self._digest = digest.hexdigest()
+                self._path = path
                 from .fmc_backup_profile import profile_backup
 
                 self._catalog, revisions = profile_backup(path)
+                self._profiles = {(item['archive_id'], item['revision']): item for item in revisions}
+                self._refresh()
+                return {"backup_id": self._token, "revisions": revisions,
+                        "archive_groups": self._catalog.archive_group_count}
+            except BaseException:
+                self._clear()
+                raise
+
+    def stage_mounted(self, owner, path, *, max_bytes, progress=None):
+        """Index a caller-owned, read-only local mount without copying the archive."""
+        path = Path(path)
+        if not owner or not path.is_file() or not 0 < path.stat().st_size <= max_bytes:
+            raise CollectionError("FMC backup size is invalid or exceeds the browser limit.")
+        with self._lock:
+            if self._owner is not None and self._owner != owner:
+                raise CollectionError("Another local FMC backup workspace is active.")
+            self._clear()
+            self._owner, self._token = owner, secrets.token_urlsafe(32)
+            self._path = path
+            # A unique mount identity binds evidence to this workspace lifetime.
+            self._digest = hashlib.sha256(self._token.encode()).hexdigest()
+            try:
+                from .fmc_backup_profile import profile_backup
+
+                self._catalog, revisions = profile_backup(path, progress=progress)
                 self._profiles = {(item['archive_id'], item['revision']): item for item in revisions}
                 self._refresh()
                 return {"backup_id": self._token, "revisions": revisions,
@@ -109,12 +138,12 @@ class BackupWorkspace:
             if self._entry is not None and self._selection == selection:
                 self._refresh()
                 return self._entry
-            if self._directory is None:
+            if self._path is None:
                 raise CollectionError("FMC backup archive is unavailable.")
             selected = self._catalog.select(archive_id, revision)
             if cli_member not in (None, '') and cli_member not in selected.cli_candidates:
                 raise CollectionError("Choose an indexed CLI candidate from the selected revision.")
-            path = Path(self._directory.name) / "source.tar"
+            path = self._path
             try:
                 from .fmc_backup import analyze_backup_revision
 

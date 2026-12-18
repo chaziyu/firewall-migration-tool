@@ -62,12 +62,13 @@ def read_manager_links(path, limits=BackupLimits()):
 
 
 def _decode(value, encoding):
-    if not isinstance(value, str):
+    if encoding not in {"network", "little"} or not isinstance(value, (str, bytes)):
         return None
     try:
-        if len(value) in (32, 36):
+        if isinstance(value, str) and len(value) in (32, 36):
             return str(UUID(value))
-        binary = bytes.fromhex(value[2:]) if value.startswith("0x") else value.encode("latin1")
+        binary = (value if isinstance(value, bytes) else
+                  bytes.fromhex(value[2:]) if value.startswith("0x") else value.encode("latin1"))
         if len(binary) == 16:
             return str(UUID(bytes=binary) if encoding == "network" else UUID(bytes_le=binary))
     except (ValueError, UnicodeError):
@@ -94,7 +95,52 @@ def match_manager_links(links, device_ids):
     return result
 
 
-def read_revision_links(path, device_ids, limits=BackupLimits()):
+_REVISION_MAPS = {
+    "OBJECT_OBJECT_MAP": ("CONTAINER_UUID", "CONTAINED_UUID"),
+    "POLICY_OBJECT_MAP": ("POLICY_UUID", "OBJECT_UUID"),
+    "CSM_POLICY_OBJECT_MAP": ("POLICY_UUID", "OBJECT_UUID"),
+    "DEVICE_OBJECT_MAP": ("DEVICE_UUID", "OBJECT_UUID", "OVERRIDE_UUID"),
+    "DEVICE_POLICY_MAP": ("DEVICE_UUID", "POLICY_UUID"),
+    "DOMAIN_HIERARCHY": ("DOMAIN_ID", "DOMAIN_UUID", "PARENTS_ID"),
+}
+
+
+def _revision_map_evidence(connection, reference_pairs):
+    """Corroborate map encodings with explicit edges in this revision only."""
+    result = {}
+    for table, columns in _REVISION_MAPS.items():
+        schema = connection.execute(
+            "SELECT type, sql FROM sqlite_schema WHERE upper(name)=?", (table,)
+        ).fetchall()
+        if len(schema) != 1 or schema[0][0] != "table" or not (schema[0][1] or "").lstrip().upper().startswith("CREATE TABLE"):
+            result[table] = {"status": "UNAVAILABLE"}
+            continue
+        actual = {row[1].upper() for row in connection.execute(f"PRAGMA table_info({table})")}
+        if not set(columns) <= actual:
+            result[table] = {"status": "UNAVAILABLE"}
+            continue
+        # Identifiers are constants. Values longer than a UUID are never read.
+        selected = ", ".join(f"CASE WHEN length({col}) <= 36 THEN {col} END" for col in columns)
+        rows = connection.execute(f"SELECT {selected} FROM {table} LIMIT 100001").fetchall()
+        if len(rows) > 100000:
+            result[table] = {"status": "LIMIT_EXCEEDED"}
+            continue
+        matches = {}
+        if table in {"OBJECT_OBJECT_MAP", "POLICY_OBJECT_MAP", "CSM_POLICY_OBJECT_MAP"}:
+            for encoding in ("network", "little"):
+                edges = {tuple(_decode(value, encoding) for value in row[:2]) for row in rows}
+                matches[encoding] = edges & reference_pairs
+        supported = [encoding for encoding, edges in matches.items() if len(edges) >= 2]
+        encoding = supported[0] if len(supported) == 1 else None
+        result[table] = {
+            "status": "CORROBORATED_EDGE_ENCODING" if encoding else "UNVERIFIED",
+            "rows": len(rows), "encoding": encoding,
+            "matched_edges": [list(edge) for edge in sorted(matches[encoding])] if encoding else [],
+        }
+    return result
+
+
+def read_revision_links(path, device_ids, limits=BackupLimits(), *, reference_pairs=frozenset()):
     """Read explicit device-policy links from the same revision's policy.db."""
     if path is None:
         return {"status": "UNAVAILABLE"}
@@ -102,14 +148,15 @@ def read_revision_links(path, device_ids, limits=BackupLimits()):
 
     try:
         with open_database(path, limits) as connection:
+            maps = _revision_map_evidence(connection, reference_pairs)
             schema = connection.execute(
                 "SELECT type, sql FROM sqlite_schema WHERE upper(name)='DEVICE_POLICY_MAP'"
             ).fetchall()
             if len(schema) != 1 or schema[0][0] != "table" or not (schema[0][1] or "").upper().startswith("CREATE TABLE"):
-                return {"status": "UNAVAILABLE"}
+                return {"status": "UNAVAILABLE", "maps": maps}
             columns = {row[1].upper() for row in connection.execute("PRAGMA table_info(DEVICE_POLICY_MAP)")}
             if not {"DEVICE_UUID", "POLICY_UUID"} <= columns:
-                return {"status": "UNAVAILABLE"}
+                return {"status": "UNAVAILABLE", "maps": maps}
             links = []
             for device, policy in connection.execute("SELECT DEVICE_UUID, POLICY_UUID FROM DEVICE_POLICY_MAP LIMIT 100001"):
                 if not isinstance(device, bytes) or len(device) != 16 or not isinstance(policy, bytes) or len(policy) != 16:
@@ -117,7 +164,7 @@ def read_revision_links(path, device_ids, limits=BackupLimits()):
                 device_id = str(UUID(bytes=device))
                 if device_id in device_ids:
                     links.append({"device_uuid": device_id, "policy_uuid": str(UUID(bytes=policy))})
-            return {"status": "ARCHIVED_CANDIDATE", "links": links,
+            return {"status": "ARCHIVED_CANDIDATE", "links": links, "maps": maps,
                     "scope": "REVISION_POLICY_DB", "policy_uuid_crosswalk": "UNVERIFIED"}
     except CollectionError:
         return {"status": "UNAVAILABLE"}

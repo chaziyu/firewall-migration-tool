@@ -8,6 +8,7 @@ import { getEvidenceIdentity } from './sourceApi'
 import { resetWorkspaceChat } from '../chat/chatApi'
 import { ToolChatContext, type ToolChatSnapshot } from '../chat/workspaceChatContext'
 import { SourceIntakeView } from './SourceIntakeView'
+import type { FmcSelectionState } from './FmcBackupSelection'
 import { WorkspaceRouter } from './WorkspaceRouter'
 import { useSourceIntake } from './hooks/useSourceIntake'
 import { useWorkbookExport } from './hooks/useWorkbookExport'
@@ -47,6 +48,7 @@ export function SourceConfiguration({
 
   const maxConfigUploadBytes = maxUploadMb * 1024 * 1024
   const [searchOpen, setSearchOpen] = useState(false)
+  const [backupSelection, setBackupSelection] = useState<FmcSelectionState | null>(null)
   const [chatOpen, setChatOpen] = useState(false)
   const [chatStarted, setChatStarted] = useState(false)
   const [chatStatus, setChatStatus] = useState<'idle' | 'processing' | 'unread'>('idle')
@@ -66,13 +68,16 @@ export function SourceConfiguration({
     }
   }, [view])
   const clearExternalRef = useRef<() => void>(() => undefined)
+  const clearExternal = useCallback(() => clearExternalRef.current(), [])
 
   const intake = useSourceIntake({
     liveDeviceAccess,
     view,
     onViewChange: handleViewChange,
-    onClearExternal: () => clearExternalRef.current(),
+    onClearExternal: clearExternal,
   })
+  const reopenBackup = intake.reopenBackup
+  const hasFmcReport = intake.preview?.source_evidence?.format === 'fmc-backup-session-v1' && Boolean(intake.backupCatalog)
 
   const previewId = useMemo(
     () => getEvidenceIdentity(intake.preview?.source_evidence, intake.preview?.source_digest),
@@ -155,6 +160,7 @@ export function SourceConfiguration({
       exporting,
       chatOpen,
       chatStatus,
+      onSelectFmcBackup: hasFmcReport ? reopenBackup : undefined,
       onToggleChat: intake.preview?.source_evidence?.format === 'fmc-backup-session-v1' ? undefined : () => changeChatOpen(!chatOpen),
       onOpenSearch: () => setSearchOpen(true),
       onExcelProfileChange: setExcelProfile,
@@ -168,6 +174,8 @@ export function SourceConfiguration({
     exporting,
     chatOpen,
     chatStatus,
+    hasFmcReport,
+    reopenBackup,
     changeChatOpen,
     setExcelProfile,
     exportWorkbook,
@@ -193,7 +201,9 @@ export function SourceConfiguration({
           error={intake.error}
           tsfProgress={intake.tsfProgress}
           backupCatalog={intake.backupCatalog}
-          onSelectBackup={(archiveId, revision, cliMember) => void intake.selectBackup(archiveId, revision, cliMember)}
+          backupSelection={backupSelection}
+          onBackupSelectionChange={setBackupSelection}
+          onSelectBackup={intake.selectBackup}
           maxUploadMb={maxUploadMb}
           tsfMaxZipMb={tsfMaxZipMb}
           maxConfigUploadBytes={maxConfigUploadBytes}
@@ -206,14 +216,12 @@ export function SourceConfiguration({
           onSelectCollectVendor={intake.setCollectVendorId}
           onCollected={intake.handleCollected}
           onSelectFile={intake.updateFile}
+          onCancelArchive={intake.cancelArchive}
           onRetry={() => void intake.analyse()}
           onSwitchView={(nextView) => handleViewChange?.(nextView)}
         />
       )}
 
-      {intake.preview?.source_evidence?.format === 'fmc-backup-session-v1' && intake.backupCatalog && (
-        <div className="action-row"><button type="button" className="text-button" onClick={intake.reopenBackup}>Select another firewall</button></div>
-      )}
       <WorkspaceRouter
         view={view}
         preview={intake.preview}

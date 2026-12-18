@@ -14,6 +14,7 @@ from fwmigrate.source_reporting.excel_style import append_report_row, excel_safe
 from fwmigrate.source_reporting.collection_excel import collection_summary, write_collection_evidence
 from ..fmc.resolution.report_views import build_fmc_resolved_views
 from .excel_schema import SHEET_HEADERS, SHEET_ORDER
+from ..reference_reporting import reference_findings
 
 
 def _text(value: Any) -> Any:
@@ -43,6 +44,10 @@ def _cli_source_rows(config: Any):
                    item.source_attributes.get("source_line_end", start + line_count - 1 if start is not None else None), values)
     if config.source_plane == "fmc-backup":
         metadata = config.source_metadata
+        for record in metadata.get("lina_interface_reconciliation", []):
+            line = record.get("source_line_number")
+            yield ("Archived Interface Reconciliation", record.get("name"), "fmc-backup-lina",
+                   record.get("native_source_context"), line, line, record)
         system = metadata.get("lina_system_evidence")
         if system:
             yield ("Archived System", None, "fmc-backup-lina", None, None, None, system)
@@ -147,6 +152,19 @@ def _inspection_rows(config: Any, completeness: dict[str, str] | None = None) ->
                     json.dumps({"policy": policy.raw_extra, "rule": rule.raw_extra if rule else {}}, default=str),
                     policy.source_plane, policy.source_context,
                     rule.source_attributes.get("rule_family") if rule else None)
+    for kind, policies in (("Intrusion", config.intrusion_policies),
+                           ("Network analysis", config.network_analysis_policies),
+                           ("Identity", config.identity_policies), ("Prefilter", config.prefilter_policies),
+                           ("Variable set", config.variable_sets)):
+        for policy in policies:
+            rules = [rule for rule in config.prefilter_rules
+                     if rule.source_attributes.get("parent_policy_id") == policy.source_id] if kind == "Prefilter" else []
+            for rule in rules or [None]:
+                yield (kind, _source_name(policy), policy.source_id, _source_name(rule) if rule else None,
+                    rule.source_id if rule else None, "ARCHIVED_UNVERIFIED", rule.position if rule else None,
+                    None, None, rule.action if rule else None, json.dumps(rule.conditions, default=str) if rule else None,
+                    None, json.dumps({"policy": policy.raw_extra, "attributes": policy.source_attributes},
+                                     default=str), policy.source_plane, policy.source_context, None)
     return
 
 
@@ -320,6 +338,13 @@ def export_ftd_excel(
                 for family, status in completeness.items():
                     if not family.startswith("collection:"):
                         append_report_row(sheet, (family, status))
+            elif name == "Unresolved References":
+                append_report_row(sheet, SHEET_HEADERS[name])
+                for row in reference_findings(getattr(derived, "unresolved_references", ())):
+                    append_report_row(sheet, tuple(_text(row.get(key)) for key in (
+                        "source_kind", "source_name", "source_id", "source_field", "reference", "expected_kinds",
+                        "status", "resolution_label", "resolution_reason", "domain_id", "device_id", "scope",
+                        "source_context", "source_evidence")))
             elif name == "Source Evidence":
                 append_report_row(sheet, SHEET_HEADERS[name])
                 for item in config.unsupported_evidence:
@@ -341,6 +366,10 @@ def export_ftd_excel(
                         item.source_object, item.source_id, item.source_context, item.domain_id, item.device_id))
             elif name == "Native Sources":
                 append_report_row(sheet, SHEET_HEADERS[name])
+                for record in config.source_metadata.get("archived_device_evidence", {}).get("ha_records", []):
+                    append_report_row(sheet, tuple(_text(value) for value in (
+                        "archived_ha_evidence", record.get("name"), record.get("source_id"),
+                        "fmc-backup", record, None)))
                 for collection in native_collections:
                     for item in getattr(config, collection):
                         append_report_row(sheet, tuple(_text(value) for value in (

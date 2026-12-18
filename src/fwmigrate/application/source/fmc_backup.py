@@ -14,6 +14,7 @@ from fwmigrate.extraction.models import ExtractionStatus, SourceSectionResult
 from fwmigrate.vendors.cisco_ftd.derived import build_ftd_derived_views
 from fwmigrate.vendors.cisco_ftd.fmc.backup.mapper import map_deployment
 from fwmigrate.vendors.cisco_ftd.fmc.backup.lina import add_selected_lina
+from fwmigrate.vendors.cisco_ftd.fmc.backup.reference_evidence import account_revision_links
 from fwmigrate.vendors.cisco_ftd.source_analysis import FTDSourceResult
 from fwmigrate.vendors.cisco_ftd.source_inventory import build_ftd_source_inventory
 from fwmigrate.vendors.cisco_ftd.validation import validate_ftd_config
@@ -33,14 +34,30 @@ def analyze_backup_revision(path, catalog, archive_id, revision, limits=BackupLi
             # conflicting CLI sample evidence.
             if selection != "AMBIGUOUS":
                 cli_member, selection = selected.manifest_cli_candidate, "MANIFEST_CANDIDATE"
+    disk_metrics = {}
     with selected_deployment_database(path, catalog, archive_id, revision, limits,
-                                      cli_member=cli_member) as (connection, cli_path, companion_path):
+                                      cli_member=cli_member, metrics=disk_metrics) as (connection, cli_path, companion_path):
         accounting = {}
-        config = map_deployment(deployment_records(connection, accounting=accounting), archive_id, revision)
+        config = map_deployment(deployment_records(connection, accounting=accounting), archive_id, revision,
+                                deployment_accounting=accounting)
         config.source_metadata["deployment_accounting"] = accounting
+        config.source_metadata["temporary_disk"] = disk_metrics
         evidence = config.source_metadata["archived_device_evidence"]
         device_ids = set(evidence["policy_device_uuids"] + evidence["interface_device_uuids"])
-        config.source_metadata["revision_link_evidence"] = read_revision_links(companion_path, device_ids, limits)
+        pairs = set()
+        for group in (*config.network_groups, *config.port_object_groups):
+            if group.source_id:
+                pairs.update((group.source_id, ref.source_id) for ref in group.members or [] if ref.source_id)
+        for policy in config.access_control_policies:
+            for rule in policy.rules or []:
+                for field in ("source_zones", "destination_zones", "source_networks", "destination_networks",
+                              "source_ports", "destination_ports"):
+                    for ref in getattr(rule, field) or []:
+                        if ref.source_id:
+                            pairs.add((rule.source_id, ref.source_id))
+                            pairs.add((policy.source_id, ref.source_id))
+        link_evidence = read_revision_links(companion_path, device_ids, limits, reference_pairs=pairs)
+        config.source_metadata["revision_link_evidence"] = account_revision_links(config, link_evidence)
         unsupported_count = sum(item["rows"] - item["candidate_rows"] for item in accounting.values())
         if unsupported_count:
             config.unsupported_evidence.append({"source_path": "fmc-backup/deployment",
@@ -67,7 +84,8 @@ def analyze_backup_revision(path, catalog, archive_id, revision, limits=BackupLi
     config.source_metadata["device_name"] = sensor.get("name") or hostname
     config.source_metadata["device_identity_evidence"] = {
         "source": "SENSOR_UUID_CANDIDATE" if sensor else "CLI_HOSTNAME_CANDIDATE" if hostname else "UNVERIFIED",
-        "management_ip": sensor.get("management_ip"), "model": sensor.get("model_number") or sensor.get("model"),
+        "status": config.source_metadata["archived_device_evidence"]["identity_status"],
+        "management_ip": sensor.get("management_ip"), "model": sensor.get("model") or sensor.get("model_number"),
         "firmware": sensor.get("sw_version") or sensor.get("version"),
     }
     device_evidence = config.source_metadata["archived_device_evidence"]

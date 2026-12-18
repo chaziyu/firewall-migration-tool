@@ -12,6 +12,7 @@ from fwmigrate.sanitization.secret_redaction import sanitize_raw_text
 from fwmigrate.source_reporting.metrics import SourceReportMetrics
 
 from .extraction.extractor import extract_typed, registered_typed_collections, registered_typed_domains
+from .extraction.panorama import extract_panorama_scopes
 from .model import PANOSConfig
 from .schema_registry import match_path_spec
 from .sanitization import sanitize_panos_element, sanitize_panos_value
@@ -334,6 +335,7 @@ def _build_panos_config_streaming(
         detail_version=detail_version,
         scopes=scopes,
         **typed,
+        panorama_scopes=extract_panorama_scopes(final_records),
         source_inventory=final_records,
         unknown_paths=unknown_paths,
         extraction_issues=extraction_issues,
@@ -414,7 +416,7 @@ def build_panos_config(
         if result is not None:
             collection, model = result
             typed[collection].append(model)
-    config = PANOSConfig(hostname=source.hostname, source_version=source.source_version, detail_version=source.detail_version, scopes=scopes, **typed, source_inventory=records, unknown_paths=unknown_paths, extraction_issues=extraction_issues)
+    config = PANOSConfig(hostname=source.hostname, source_version=source.source_version, detail_version=source.detail_version, scopes=scopes, **typed, panorama_scopes=extract_panorama_scopes(records), source_inventory=records, unknown_paths=unknown_paths, extraction_issues=extraction_issues)
     if metrics is not None:
         metrics.add("source.extract_inventory", (perf_counter() - started) * 1000)
     return config

@@ -1,4 +1,4 @@
-import { COVERAGE_STATUS_LABELS, coverageStatusId, coverageStatusLabel, isCoverageSection } from '../reportFormatting'
+import { COVERAGE_STATUS_LABELS, coverageStatusId, coverageStatusLabel, isCoverageSection } from '../reportFormatting.ts'
 import { asRecord, safeValue, type ReportRow } from '../reportFormatting.ts'
 import { JUNIPER_SECTION_GROUPS } from '../schemas/juniper.ts'
 import { addressKind } from '../objects/objectTypes.ts'
@@ -28,14 +28,14 @@ const SECTION_KEYS: Record<string, string[]> = {
     'addresses', 'addresses_ipv6', 'address_groups', 'address6_templates', 'wildcard_fqdns',
     'services', 'service_groups', 'service_categories', 'internet_service_names',
     'schedules', 'schedule_groups', 'time_ranges',
-    'network_objects', 'network_groups', 'protocol_port_objects',
+    'network_objects', 'network_groups', 'protocol_port_objects', 'generated_objects', 'url_objects',
     'protocol_options', 'per_ip_shapers', 'traffic_shapers', 'virtual_servers', 'ldb_monitors',
     'applications', 'application_groups', 'regions', 'external_lists', 'custom_url_categories',
     'data_patterns', 'custom_threats', 'tags', 'device_objects', 'hip_objects', 'hip_profiles',
     'session_ttl_ports', 'session_helpers', 'external_resources', 'firewall_regions', 'vendor_macs', 'sdn_proxies',
   ],
   'Interfaces & Network': [
-    'interfaces', 'interface_topology', 'sdwan', 'system_netflow', 'system_ipam', 'interface_imports', 'zones', 'vlans', 'virtual_wires',
+    'interfaces', 'interface_topology', 'archived_interface_evidence', 'sdwan', 'system_netflow', 'system_ipam', 'interface_imports', 'zones', 'vlans', 'virtual_wires',
     'routes', 'static_routes', 'routing_instances', 'virtual_routers', 'logical_routers',
     'router_settings', 'router_bgp', 'router_ospf', 'router_ospf6', 'router_rip',
     'policy_routes', 'prefix_lists', 'route_maps', 'aspath_lists', 'community_lists', 'router_multicast', 'multicast_addresses', 'multicast_policies',
@@ -49,10 +49,10 @@ const SECTION_KEYS: Record<string, string[]> = {
     'dnsfilter_profiles', 'dns_domain_filter_tables', 'application_lists', 'ssl_ssh_profiles', 'dlp_profiles', 'dlp_dependencies',
     'file_filter_profiles', 'emailfilter_profiles', 'voip_profiles', 'waf_profiles', 'icap_profiles', 'virtual_patch_profiles',
     'url_filtering_profiles', 'wildfire_profiles', 'decryption_profiles', 'file_blocking_profiles',
-    'data_filtering_profiles', 'dos_protection_profiles',
+    'data_filtering_profiles', 'dos_protection_profiles', 'inspection_policies', 'security_intelligence',
   ],
   VPN: [
-    'vpn_inspector', 'vpn_tunnels', 'vpn_phase2', 'policy_vpn_phase1', 'policy_vpn_phase2', 'ipsec_profiles',
+    'vpn_inspector', 'vpn_tunnels', 'vpn_phase2', 'archived_vpn_evidence', 'policy_vpn_phase1', 'policy_vpn_phase2', 'ipsec_profiles',
     'ssl_vpn_settings', 'ssl_vpn_realms', 'ssl_vpn_bookmarks', 'ssl_vpn_portals',
     'ssl_vpn_clients', 'ssl_vpn_host_check_software',
     'ike_gateways', 'ike_crypto_profiles', 'ipsec_crypto_profiles', 'ipsec_tunnels', 'gre_tunnels',
@@ -77,9 +77,9 @@ const SECTION_KEYS: Record<string, string[]> = {
   ],
   'System & Logs': [
     'automation_stitches', 'automation_triggers', 'automation_actions',
-    'system_global', 'system_dns', 'system_ntp', 'system_settings', 'device_setup_settings',
+    'system_global', 'system_dns', 'system_ntp', 'system_settings', 'device_setup_settings', 'panorama_scopes',
     'fctems', 'ssh_settings', 'affinity_interrupts', 'serial_ports',
-    'ha_config', 'ha_configs', 'system_password_policies', 'system_storages',
+    'ha_config', 'ha_configs', 'archived_ha_evidence', 'system_password_policies', 'system_storages',
     'snmp_sysinfo', 'snmp_communities', 'snmp_users', 'fortiguard',
     'syslog_settings', 'fortianalyzer_settings', 'log_fortiguard_settings',
     'log_memory_settings', 'log_disk_settings', 'log_settings', 'log_threat_weights',
@@ -158,6 +158,12 @@ function serviceSubtype(row: ReportRow): string {
 }
 
 export function rowSubtypeId(subsectionKey: string, row: ReportRow, vendor?: string): string {
+  if (vendor === 'cisco_ftd') {
+    if (subsectionKey === 'unresolved_references') return String(row.resolution_status ?? row.status ?? 'unknown')
+    if (subsectionKey === 'inspection_policies') return String(row.policy_type ?? 'unknown')
+    if (subsectionKey === 'security_intelligence') return String(row.type ?? 'unknown')
+    if (subsectionKey === 'generated_objects') return String(row.object_kind ?? 'unknown')
+  }
   if (vendor === 'checkpoint' && subsectionKey === 'nat') return String(row.source_kind ?? 'unknown')
   if (vendor === 'juniper_srx') {
     if (subsectionKey === 'unresolved_references') return String(row.resolution_status ?? 'unknown')
@@ -180,6 +186,18 @@ export function rowSubtypeId(subsectionKey: string, row: ReportRow, vendor?: str
 
 export function subtypeFilterTabs(subsectionKey: string, rows: ReportRow[], vendor?: string): SubtypeFilter[] {
   if (!rows.length) return []
+  if (vendor === 'cisco_ftd' && ['unresolved_references', 'inspection_policies', 'security_intelligence', 'generated_objects'].includes(subsectionKey)) {
+    const labels: Record<string, string> = { UNRESOLVED: 'Missing from source', AMBIGUOUS: 'Ambiguous',
+      UNSUPPORTED_FORMAT: 'Unsupported format', OUT_OF_SCOPE: 'Outside scope', WRONG_KIND: 'Wrong object type',
+      UNVERIFIED: 'Unverified' }
+    const counts = new Map<string, number>()
+    for (const row of rows) {
+      const id = rowSubtypeId(subsectionKey, row, vendor)
+      counts.set(id, (counts.get(id) ?? 0) + 1)
+    }
+    return [{ id: 'all', label: 'All', count: rows.length },
+      ...[...counts].map(([id, count]) => ({ id, label: labels[id] ?? id, count }))]
+  }
   if (vendor === 'checkpoint' && subsectionKey === 'nat') {
     const labels: Record<string, string> = { manual_rule: 'Manual NAT', auto_generated_rule: 'Generated NAT', automatic_object_settings: 'Automatic object NAT', unknown: 'Unknown' }
     const counts = new Map<string, number>()

@@ -14,7 +14,7 @@ from uuid import UUID
 from fwmigrate.sanitization.secret_redaction import sanitize_raw_text
 from .metadata import DeploymentMetadata
 from ...model import (
-    CiscoFTDAccessControlPolicy, CiscoFTDAccessControlRule,
+    CiscoFTDAccessControlPolicy, CiscoFTDAccessControlRule, CiscoFTDAccessControlDefaultAction,
     CiscoFTDCollectionMetadata, CiscoFTDCollectionPart, CiscoFTDConfig,
     CiscoFTDDeviceInterface, CiscoFTDNetworkAddress, CiscoFTDNetworkGroup,
     CiscoFTDPortObjectGroup, CiscoFTDProtocolPortObject, CiscoFTDReference,
@@ -43,6 +43,8 @@ def _uuid(value):
 def _bool(value):
     if isinstance(value, bool):
         return value
+    if type(value) is int and value in (0, 1):
+        return bool(value)
     if isinstance(value, str):
         return {"true": True, "false": False, "1": True, "0": False}.get(value.casefold())
     return None
@@ -77,9 +79,15 @@ def _base(row_id, data, table, context):
     name = _text(data.get("name"))
     if identity is None and name is None:
         return None
+    attributes = data.get("attributes")
+    domain = attributes.get("domain") if isinstance(attributes, dict) else None
+    domain = domain if isinstance(domain, dict) else {}
     return dict(name=name, source_id=identity, source_plane=PLANE,
+                domain_id=(_uuid(data.get("domainUuid")) or _uuid(data.get("domainUUID"))
+                           or _uuid(data.get("domainId")) or _uuid(domain.get("uuid"))),
                 source_context=context,
-                source_attributes={"backup_table": table, "source_name_explicit": name is not None})
+                source_attributes={"backup_table": table, "source_name_explicit": name is not None,
+                                   "domain_name": _text(domain.get("literal"))})
 
 
 def _literal(value, *, fqdn=False):
@@ -169,9 +177,20 @@ def _project_object(config, kind, base, data):
                 items = group.get("interfaces")
                 if not isinstance(items, list) or any(not isinstance(item, dict) for item in items):
                     break
-                flattened.extend(items)
+                sensor = _uuid(group.get("sensor_uuid"))
+                for item in items:
+                    ref = _reference(item.get("interface_uuid"))
+                    if ref is None:
+                        break
+                    ref.source_attributes["device_id"] = sensor
+                    if group.get("sensor_uuid") is not None and sensor is None:
+                        ref.source_attributes["device_scope_unverified"] = True
+                    flattened.append(ref)
+                else:
+                    continue
+                break
             else:
-                refs = _refs([item.get("interface_uuid") for item in flattened])
+                refs = flattened
         if refs is None:
             return False
         config.security_zones.append(CiscoFTDSecurityZone(
@@ -184,7 +203,12 @@ def _project_object(config, kind, base, data):
         config.device_interfaces.append(CiscoFTDDeviceInterface(
             **{**base, "source_attributes": {**base["source_attributes"],
                 "physical_interface": _text(data.get("physicalInterface")),
-                "vlan_tag": data.get("vlanTag") if isinstance(data.get("vlanTag"), int) else None}},
+                "vlan_tag": data.get("vlanTag") if type(data.get("vlanTag")) is int else None,
+                "subinterface_id": data.get("subInterfaceId") if type(data.get("subInterfaceId")) is int else None,
+                "mtu": data.get("mtu") if type(data.get("mtu")) is int else None,
+                "sensor_policy_uuid": _uuid(data.get("sensorPolicyUuid")),
+                "interface_group_uuids": [uid for value in data.get("interfaceGroupUuidList") or []
+                                          if (uid := _uuid(value))]}},
             device_id=device_id, zone=zone, interface_type=interface_type,
             explicit_fields=[key for key, value in (("zone", zone), ("interface_type", interface_type))
                              if value is not None]))
@@ -199,11 +223,20 @@ def _selector(data, key):
         return refs or None
     if not isinstance(value, dict):
         return None
-    # Literal/geo formats are unverified, so avoid presenting partial matches
-    # as a complete selector. Empty lists are not assumed to be ANY.
-    if any(item not in (None, []) for field, item in value.items() if field != "objects"):
+    allowed = {"objects", "literals"} if key in {"sourceNetworks", "destNetworks"} else {"objects"}
+    if any(item not in (None, [], {}) for field, item in value.items() if field not in allowed):
         return None
-    refs = _refs(value.get("objects"))
+    refs = _refs(value.get("objects", []))
+    if refs is None:
+        return None
+    literals = value.get("literals", [])
+    if not isinstance(literals, list):
+        return None
+    for literal in literals:
+        parsed = _literal(literal)
+        if not parsed:
+            return None
+        refs.append(CiscoFTDReference(value=parsed[0], source_type=parsed[1]))
     return refs or None
 
 
@@ -232,6 +265,8 @@ def _rule(base, data, policy, section, order):
     action = _text(data.get("action"))
     if action is not None:
         fields["action"] = action
+    if (comments := _text(data.get("comments"))) is not None:
+        fields["comments"] = comments
     for target, source in (
         ("source_zones", "sourceZones"), ("destination_zones", "destZones"),
         ("source_networks", "sourceNetworks"), ("destination_networks", "destNetworks"),
@@ -246,16 +281,68 @@ def _rule(base, data, policy, section, order):
             value = _bool(logging.get(key))
             if value is not None:
                 fields[target] = value
+        fields["logging"] = {key: _bool(logging[key]) for key in
+                             ("beginning", "end", "files", "syslog", "snmp", "dc", "useGlobalLogging")
+                             if key in logging and _bool(logging[key]) is not None}
+    for target, keys in (("intrusion_policy", ("snort3IpsPolicy", "ipsPolicy")),
+                         ("variable_set", ("varset",)), ("file_policy", ("filePolicy",))):
+        refs = [_reference(data.get(key)) for key in keys]
+        if (ref := next((ref for ref in refs if ref is not None), None)) is not None:
+            fields[target] = ref
+    apps = data.get("apps")
+    if isinstance(apps, list):
+        for source_type, target in (("app", "applications"), ("filter", "application_filters")):
+            selected = [CiscoFTDReference(value=_text(app.get("value")), source_type=source_type)
+                        for app in apps if isinstance(app, dict) and app.get("type") == source_type
+                        and _text(app.get("value"))]
+            if selected:
+                fields[target] = selected
+    urls = data.get("urls")
+    if isinstance(urls, dict):
+        url_data = {}
+        for key in ("objects", "lists"):
+            if (refs := _refs(urls.get(key))) is not None:
+                url_data[key] = [ref.source_id for ref in refs]
+        if isinstance(urls.get("literals"), list):
+            url_data["literals"] = [value for value in urls["literals"] if isinstance(value, str)
+                                    and len(value) <= 1024 and re.fullmatch(
+                                        r"(?:https?://)?(?:[A-Za-z0-9-]+\.)+[A-Za-z0-9-]+(?:/[A-Za-z0-9_./-]*)?", value)]
+        categories = []
+        for entry in urls.get("categories") if isinstance(urls.get("categories"), list) else []:
+            if isinstance(entry, dict) and (ref := _reference(entry.get("category"))):
+                categories.append(ref)
+                url_data.setdefault("categories", []).append({
+                    "category": ref.source_id, "reputation": _text(entry.get("reputation"))})
+        if categories:
+            fields["url_categories"] = categories
+        if url_data:
+            fields["urls"] = url_data
+    times = data.get("timeRange")
+    if isinstance(times, list) and len(times) == 1 and (ref := _reference(times[0])):
+        fields["time_range"] = ref
+    if (refs := _selector(data, "vlanTags")):
+        fields["vlan_tags"] = refs
     # Preserve the presence of unsupported conditions, not arbitrary values
     # that may contain secrets or unverified semantics.
-    supported = {"uuid", "name", "id", "action", "disabled", "logging"}
     unmapped = sorted(key for key in (
         "sourceNetworks", "destNetworks", "sourceZones", "destZones",
         "sourcePorts", "services", "apps", "urls", "timeRange", "users",
         "sourceDynamicObjects", "destDynamicObjects", "ise", "destIse",
         "vlanTags", "ipsPolicy", "snort3IpsPolicy", "filePolicy", "varset",
         "sourceTunnelTags", "orig_client_networks", "comments"
-    ) if key not in supported and data.get(key) not in (None, [], {}))
+    ) if data.get(key) not in (None, [], {}) and (
+        (key in {"sourceNetworks", "destNetworks", "sourceZones", "destZones", "sourcePorts", "services"}
+         and _selector(data, key) is None)
+        or key in {"sourceDynamicObjects", "destDynamicObjects", "ise", "destIse", "sourceTunnelTags",
+                   "orig_client_networks"}
+          or key == "apps" and (not isinstance(data[key], list) or any(
+              not isinstance(app, dict) or app.get("type") not in {"app", "filter"} for app in data[key]))
+        or key == "timeRange" and "time_range" not in fields
+        or key == "vlanTags" and "vlan_tags" not in fields
+          or key == "urls" and ("urls" not in fields and "url_categories" not in fields
+              or isinstance(urls, dict) and isinstance(urls.get("literals"), list)
+              and len(url_data.get("literals", [])) != len(urls["literals"]))
+    ))
     return CiscoFTDAccessControlRule(
         **base, policy_id=policy.source_id, policy_name=policy.name,
         section=section, position=order, collection_order=order,
@@ -269,6 +356,19 @@ def _project_policies(config, policies, rules, counts):
     used = set()
     for base, data in policies:
         policy = CiscoFTDAccessControlPolicy(**base)
+        policy.description = _text(data.get("description"))
+        policy.inherit = _bool(data.get("inherit"))
+        for field, key in (("base_policy", "basePolicy"), ("prefilter_policy", "prefilterPolicy"),
+                           ("network_analysis_policy", "networkAnalysisPolicy"),
+                           ("decryption_policy", "decryptionPolicy"), ("dns_policy", "dnsPolicy"),
+                           ("identity_policy", "identityPolicy")):
+            if (ref := _reference(data.get(key))) is not None:
+                setattr(policy, field, ref)
+        default = data.get("defaultRule")
+        if isinstance(default, dict) and (action := _text(default.get("action"))):
+            policy.default_action = CiscoFTDReference(value=action, source_type="action")
+            config.access_control_default_actions.append(CiscoFTDAccessControlDefaultAction(
+                **{**base, "source_id": None, "name": None}, policy_id=policy.source_id, action=action))
         sections = data.get("ruleSets")
         if isinstance(sections, list):
             policy.rules = []
@@ -293,13 +393,16 @@ def _project_policies(config, policies, rules, counts):
                     used.add(uid)
         else:
             counts["unrecognized_policy_order"] += 1
-        if data.get("defaultRule") is not None:
+        if default is not None and policy.default_action is None:
             counts["unmapped_default_rule"] += 1
         config.access_control_policies.append(policy)
     counts["unassigned_rule_records"] += sum(len(items) for uid, items in rules.items() if uid not in used)
+    return used
 
 
-def map_deployment(rows, archive_id: str, revision: str) -> CiscoFTDConfig:
+def map_deployment(rows, archive_id: str, revision: str, *, deployment_accounting=None) -> CiscoFTDConfig:
+    from .inspection import link_prefilter_rules, project_inspection
+
     context = f"archive:{archive_id}/revision:{revision}"
     config = CiscoFTDConfig(input_source_type=FORMAT, source_plane=PLANE, source_metadata={
         "source": FORMAT, "archive_id": archive_id, "revision": revision,
@@ -309,35 +412,90 @@ def map_deployment(rows, archive_id: str, revision: str) -> CiscoFTDConfig:
                      for area in ("objects", "acp", "zones", "interfaces", "routing", "nat", "vpn", "management", "ha")}
     })
     counts = Counter()
+    accounting = {}
+
+    def account(kind, outcome, reason=None):
+        entry = accounting.setdefault(kind, {"discovered": 0, "mapped": 0, "rejected": 0,
+                                              "unsupported": 0, "reasons": {}})
+        entry[outcome] += 1
+        if reason:
+            entry["reasons"][reason] = entry["reasons"].get(reason, 0) + 1
+
     policies = []
     rules = defaultdict(list)
     metadata = DeploymentMetadata()
     for table, row_id, kind, data in rows:
+        entry = accounting.setdefault(kind, {"discovered": 0, "mapped": 0, "rejected": 0,
+                                             "unsupported": 0, "reasons": {}})
+        entry["discovered"] += 1
         if data is None or (base := _base(row_id, data, table, context)) is None:
             counts["invalid_or_unidentified_record"] += 1
+            account(kind, "rejected", "invalid_or_unidentified_record")
             continue
         metadata.observe(kind, data, base["source_id"])
         if kind in {"NGFWPolicy", "NGFWHA", "Domain"}:
+            account(kind, "mapped")
             continue
         if kind == "FirewallPolicy":
             policies.append((base, data))
+            account(kind, "mapped")
         elif kind == "FirewallRule":
             uid = base["source_id"]
             if uid:
                 rules[uid].append((base, data))
             else:
                 counts["unidentified_rule"] += 1
+                account(kind, "rejected", "unidentified_rule")
+        elif project_inspection(config, kind, base, data):
+            account(kind, "mapped")
         elif not _project_object(config, kind, base, data):
             counts[f"unmapped_{kind}"] += 1
-            counts[f"rejected_{kind}_{_rejection(kind, data)}"] += 1
-    _project_policies(config, policies, rules, counts)
+            reason = _rejection(kind, data)
+            counts[f"rejected_{kind}_{reason}"] += 1
+            account(kind, "rejected" if kind in {"NetworkObject", "ServiceObject", "SecurityZone", "NGFWInterface"}
+                    else "unsupported", reason)
+        else:
+            account(kind, "mapped")
+    used = _project_policies(config, policies, rules, counts)
+    link_prefilter_rules(config)
+    for uid, records in rules.items():
+        for _ in records:
+            account("FirewallRule", "mapped" if uid in used else "rejected",
+                    None if uid in used else "unassigned_or_ambiguous_rule")
+    if deployment_accounting:
+        discovered = Counter()
+        for table in deployment_accounting.values():
+            discovered.update(table.get("type_counts", {}))
+        for kind, total in discovered.items():
+            entry = accounting.setdefault(kind, {"discovered": 0, "mapped": 0, "rejected": 0,
+                                                 "unsupported": 0, "reasons": {}})
+            remaining = total - entry["discovered"]
+            if remaining > 0:
+                entry["discovered"] += remaining
+                entry["unsupported"] += remaining
+                entry["reasons"]["type_not_mapped"] = remaining
     metadata_result = metadata.project()
     config.source_metadata["archived_device_evidence"] = metadata_result
+    for area, records in (
+        ("inspection", (*config.intrusion_policies, *config.network_analysis_policies,
+                        *config.dns_policies, *config.prefilter_policies, *config.variable_sets)),
+        ("identity", (*config.identity_policies, *config.realms)),
+        ("security_intelligence", [item for item in config.native_resources
+                                   if item.source_attributes.get("resource_type") != "URLObject"]),
+        ("url_objects", [item for item in config.native_resources
+                         if item.source_attributes.get("resource_type") == "URLObject"]),
+    ):
+        if records:
+            config.source_metadata["coverage"][area] = {
+                "status": "PARTIAL",
+                "reason": "Recognized archived records only; assignments and operational state unverified",
+            }
     if metadata_result["ha_records"]:
         config.source_metadata["coverage"]["ha"] = {
             "status": "PARTIAL", "reason": "Archived HA records; membership and operational state unverified"
         }
     config.source_metadata["mapping_issues"] = {key: count for key, count in counts.items() if count}
+    config.source_metadata["record_accounting"] = accounting
     config.collection_metadata = CiscoFTDCollectionMetadata(
         status="PARTIAL", provided=True, parts=[
             CiscoFTDCollectionPart(name=name, status="PARTIAL", complete=False)

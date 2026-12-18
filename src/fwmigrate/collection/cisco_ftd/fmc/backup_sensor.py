@@ -65,8 +65,13 @@ def _identity(row):
         value = row.get(key)
         if isinstance(value, str) and _LABEL.fullmatch(value):
             result[key] = value
+    # Some FMC sensor dumps append a comma to a single address. Accept that
+    # form only. Multiple addresses do not identify one management endpoint.
+    address = (row.get("ip") or "").strip()
+    if address.endswith(","):
+        address = address[:-1].strip()
     try:
-        result["management_ip"] = str(ip_address(row.get("ip") or ""))
+        result["management_ip"] = str(ip_address(address))
     except ValueError:
         pass
     return uid, result

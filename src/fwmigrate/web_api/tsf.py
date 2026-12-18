@@ -98,6 +98,8 @@ def register_tsf_routes(app) -> None:
     )
 
     app.extensions["tsf_jobs"] = job_tracker.jobs
+    app.extensions["tsf_job_tracker"] = job_tracker
+    app.extensions["tsf_session_manager"] = sessions
     app.extensions["tsf_jobs_lock"] = shared_lock
     app.extensions["tsf_active_sessions"] = sessions.active_sessions
     app.extensions["tsf_log_scans"] = log_service.log_scans

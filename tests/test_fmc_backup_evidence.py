@@ -41,12 +41,22 @@ def test_manifest_pairs_adjacent_map_entries_only():
 
 def test_unique_interface_join_and_separate_lina_objects():
     uid = "12345678-1234-4123-8123-123456789abc"
+    device = "87654321-4321-4432-8432-abcdef123456"
     config = map_deployment([("objects", uid, "NGFWInterface", {
-        "name": "outside", "physicalInterface": "Ethernet0/0"})], "1", "2")
-    unmatched = _reconcile_interfaces(config, [CiscoFTDInterface(
-        name="Ethernet0/0", nameif="outside", ip="192.0.2.1", mask="255.255.255.0")])
-    assert not unmatched
-    assert config.device_interfaces[0].address == "192.0.2.1/255.255.255.0"
+        "name": "outside", "physicalInterface": "Ethernet0/0", "deviceUuid": device})], "1", "2")
+    interface = CiscoFTDInterface(name="Ethernet0/0", nameif="outside", ip="192.0.2.1",
+                                  mask="255.255.255.0", source_attributes={"device_id": device})
+    assert _reconcile_interfaces(config, [interface]) == [interface]
+    assert config.device_interfaces[0].address is None
+    unmatched = _reconcile_interfaces(config, [interface], device_id=device)
+    assert unmatched == [interface]
+    assert config.device_interfaces[0].address is None
+    assert config.source_metadata["lina_interface_reconciliation"][-1]["scope_verified"]
+    config.device_interfaces[0] = config.device_interfaces[0].model_copy(update={"address": "192.0.2.1/255.255.255.0"})
+    assert not _reconcile_interfaces(config, [interface], device_id=device)
+    assert config.source_metadata["lina_interface_reconciliation"][-1]["deduplicated"]
+    extra = interface.model_copy(update={"security_level": 50})
+    assert _reconcile_interfaces(config, [extra], device_id=device) == [extra]
     add_lina_objects(config, "object network TEST\n host 192.0.2.2\n"
                      "object-group network GROUP\n network-object object TEST\n", "safe")
     assert config.network_addresses[0].source_plane == "fmc-backup-lina"

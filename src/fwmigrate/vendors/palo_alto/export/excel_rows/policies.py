@@ -5,6 +5,7 @@ from __future__ import annotations
 from typing import Any, Iterator
 
 from collections import defaultdict
+import json
 
 from ...identity import source_identity
 from ...source_model import pan_scope_identity
@@ -89,6 +90,13 @@ def _security_policy_rows(context: _PANExcelContext) -> Iterator[dict[str, Any]]
                     "Profile Group": _text(profile.groups if profile else None), "Log Setting": item.log_setting, "Log Start": item.log_start, "Log End": item.log_end,
                     "Description": item.description, "Resolved Source References": _reference_text(context, item, {"source"}),
                     "Resolved Destination References": _reference_text(context, item, {"destination"})})
+        target = getattr(item, "target", None)
+        if target is not None:
+            devices = [device.model_dump(mode="json", exclude_none=True) for device in target.devices] if target.devices is not None else None
+            row.update({"Target Negate": target.negate,
+                        "Target Devices": json.dumps(devices, ensure_ascii=False) if devices is not None else None,
+                        "Target Tags": _text(target.tags),
+                        "Additional Settings": _additional_settings(item.raw_extra, target.raw_extra)})
         yield row
 
 def _nat_rows(context: _PANExcelContext) -> Iterator[dict[str, Any]]:

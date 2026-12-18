@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import re
 from collections import Counter
+from ipaddress import ip_address, ip_network
 
 from fwmigrate.vendors.cisco_asa.parser import CiscoASAParser
 from ...model import (
@@ -35,6 +36,16 @@ def _safe_nat(line):
 
 
 def _ref(name):
+    if name:
+        try:
+            ip_address(name)
+            return CiscoFTDReference(value=name, source_type="lina-literal")
+        except ValueError:
+            try:
+                ip_network(name, strict=True)
+                return CiscoFTDReference(value=name, source_type="lina-literal")
+            except ValueError:
+                pass
     return CiscoFTDReference(name=name, source_type="lina-operand") if name else None
 
 
@@ -102,7 +113,7 @@ def _project(rule, context, member):
 def add_lina_nat(config, text, member):
     """Extract only supported NAT syntax, retaining counts of omitted rules."""
     parser = CiscoASAParser("")
-    context = f"archive:{config.source_metadata.get('archive_id')}/revision:{config.source_metadata.get('revision')}/lina"
+    context = f"archive:{config.source_metadata.get('archive_id')}/revision:{config.source_metadata.get('revision')}"
     owner = None
     counts = Counter()
     for number, raw in enumerate(text.splitlines(), 1):

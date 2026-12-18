@@ -4,9 +4,70 @@ from typing import TYPE_CHECKING, Any
 
 from .fmc.resolution.report_views import build_fmc_resolved_views
 from .reporting_counts import count_acp_rules, count_nat_rules
+from .reference_reporting import reference_findings
 
 if TYPE_CHECKING:
     from .source_report import FTDSourceResult
+
+BACKUP_DETAIL_SECTIONS = ("inspection_policies", "security_intelligence", "url_objects",
+                          "archived_vpn_evidence", "archived_ha_evidence", "archived_interface_evidence", "system_settings")
+
+
+def _public_source_metadata(config):
+    metadata = {key: value for key, value in config.source_metadata.items()
+                if key not in {"lina_unmapped_definitions", "lina_vpn_evidence", "lina_interface_reconciliation"}}
+    if config.source_plane == "fmc-backup":
+        links = metadata.get("revision_link_evidence")
+        if isinstance(links, dict) and "links" in links:
+            metadata["revision_link_evidence"] = {key: value for key, value in links.items() if key != "links"}
+            metadata["revision_link_evidence"]["link_count"] = len(links["links"])
+        manager = metadata.get("manager_link_evidence")
+        if isinstance(manager, dict) and "references" in manager:
+            metadata["manager_link_evidence"] = {key: value for key, value in manager.items() if key != "references"}
+            metadata["manager_link_evidence"]["reference_count"] = len(manager["references"])
+    return metadata
+
+
+def _backup_detail_rows(config, section):
+    if config.source_plane != "fmc-backup":
+        return []
+    if section == "inspection_policies":
+        prefilter_rules = {}
+        for rule in config.prefilter_rules:
+            parent = rule.source_attributes.get("parent_policy_id")
+            if parent:
+                prefilter_rules.setdefault(parent, []).append(rule)
+        rows = []
+        for kind, records in (("Intrusion", config.intrusion_policies),
+                              ("Network analysis", config.network_analysis_policies),
+                              ("DNS", config.dns_policies), ("Identity", config.identity_policies),
+                              ("Prefilter", config.prefilter_policies), ("Variable set", config.variable_sets)):
+            for item in records:
+                details = {"policy": item.raw_extra, "attributes": item.source_attributes}
+                if kind == "Intrusion":
+                    details["snort_version"] = item.snort_version
+                rules = (prefilter_rules.get(item.source_id, []) if kind == "Prefilter"
+                         else getattr(item, "rules", None))
+                if rules is not None:
+                    details["rules"] = [rule.model_dump(exclude_none=True) for rule in rules]
+                rows.append({"name": item.name, "source_id": item.source_id, "policy_type": kind,
+                             "source_plane": item.source_plane, "scope": item.source_context, "details": details})
+        return rows
+    if section in {"security_intelligence", "url_objects"}:
+        return [{"name": item.name, "source_id": item.source_id,
+                 "type": item.source_attributes.get("resource_type"), "details": item.raw_extra,
+                 "source_plane": item.source_plane} for item in config.native_resources
+                if (item.source_attributes.get("resource_type") == "URLObject") == (section == "url_objects")]
+    if section == "archived_vpn_evidence":
+        return config.source_metadata.get("lina_vpn_evidence", [])
+    if section == "archived_ha_evidence":
+        return config.source_metadata.get("archived_device_evidence", {}).get("ha_records", [])
+    if section == "archived_interface_evidence":
+        return config.source_metadata.get("lina_interface_reconciliation", [])
+    if section == "system_settings":
+        return [{"name": item.name, "setting": item.setting, "values": item.values,
+                 "source_attributes": item.source_attributes} for item in config.management_settings]
+    return []
 
 
 def build_ftd_preview(
@@ -16,6 +77,10 @@ def build_ftd_preview(
     detail_section: str | None = None,
 ) -> dict[str, Any]:
     config = result.config
+    if detail_section == "unresolved_references":
+        return {"rows": list(reference_findings(result.derived.unresolved_references))}
+    if detail_section in BACKUP_DETAIL_SECTIONS:
+        return {"rows": _backup_detail_rows(config, detail_section)}
 
     def value(item):
         if item is None:
@@ -215,12 +280,17 @@ def build_ftd_preview(
                    "device_id": item.device_id,
                    "scope": item.source_context or item.domain_id or item.device_id}
                   for item in result.validation.issues]
-    unresolved = [{"source_kind": item.source_plane, "source_name": item.owner,
-                   "source_id": item.owner_id, "source_field": item.field, "reference": item.reference,
-                   "expected_kinds": list(item.expected_kinds), "status": item.status,
-                   "domain_id": item.domain_id, "device_id": item.device_id,
-                   "scope": item.domain_id or item.device_id or item.scope}
-                  for item in result.derived.unresolved_references]
+    unresolved = [] if defer_details else list(reference_findings(result.derived.unresolved_references))
+    def generated(row):
+        name = row.get("name")
+        return (config.source_plane == "fmc-backup" and isinstance(name, str)
+                and name.casefold().startswith(("fmc_inline_src_rule_", "fmc_inline_dst_rule_")))
+    generated_count = sum(generated(row) for rows in (addresses, address_groups) for row in rows)
+    generated_objects = [] if defer_details else [{**row, "object_kind": kind}
+                         for kind, rows in (("Address", addresses), ("Group", address_groups))
+                         for row in rows if generated(row)]
+    if detail_section == "generated_objects":
+        return {"rows": generated_objects}
     scope_values = {row["scope"] for rows in (interfaces, addresses, address_groups, services, service_groups, policies, nat_rows, routes, vpn_tunnels)
                     for row in rows if row.get("scope")}
     if defer_details:
@@ -229,11 +299,34 @@ def build_ftd_preview(
                 if (rule_scope := scope(rule)):
                     scope_values.add(rule_scope)
     scopes = sorted(scope_values)
-    sections = {"interfaces": interfaces, "interface_topology": interfaces, "addresses": addresses,
-                "address_groups": address_groups, "services": services, "service_groups": service_groups,
+    sections = {"interfaces": interfaces, "interface_topology": interfaces,
+                "addresses": [row for row in addresses if not generated(row)],
+                "address_groups": [row for row in address_groups if not generated(row)],
+                "services": services, "service_groups": service_groups,
                 "schedules": schedules, "policies": policies, "nat": nat_rows, "routes": routes,
                 "vpn_tunnels": vpn_tunnels, "vpn_phase2": [], "validation": validation,
                 "unresolved_references": unresolved}
+    if generated_objects and not defer_details:
+        sections["generated_objects"] = generated_objects
+    backup_section_counts = {}
+    if config.source_plane == "fmc-backup":
+        backup_section_counts = {
+            "inspection_policies": sum(len(getattr(config, name)) for name in (
+                "intrusion_policies", "network_analysis_policies", "dns_policies", "identity_policies",
+                "prefilter_policies", "variable_sets")),
+            "security_intelligence": sum(item.source_attributes.get("resource_type") != "URLObject"
+                                         for item in config.native_resources),
+            "url_objects": sum(item.source_attributes.get("resource_type") == "URLObject"
+                               for item in config.native_resources),
+            "archived_vpn_evidence": len(config.source_metadata.get("lina_vpn_evidence", [])),
+            "archived_ha_evidence": len(config.source_metadata.get("archived_device_evidence", {}).get("ha_records", [])),
+            "archived_interface_evidence": len(config.source_metadata.get("lina_interface_reconciliation", [])),
+            "system_settings": len(config.management_settings),
+        }
+        if not defer_details:
+            for section, count in backup_section_counts.items():
+                if count:
+                    sections[section] = _backup_detail_rows(config, section)
     resolved_views = build_fmc_resolved_views(result) if config.source_plane == "fmc-rest-bundle" else None
     acp_rule_count = count_acp_rules(config)
     return {
@@ -241,6 +334,9 @@ def build_ftd_preview(
         "input_source_type": config.input_source_type,
         "source_plane": config.source_plane,
         "summary": {
+            "generated_objects": generated_count,
+            "backup_section_counts": backup_section_counts,
+            "unresolved_references": len(result.derived.unresolved_references),
             "network_addresses": len(config.network_addresses),
             "network_address_overrides": len(config.network_address_overrides),
             "network_groups": len(config.network_groups),
@@ -304,7 +400,7 @@ def build_ftd_preview(
                                                "warning": sum(item["severity"] == "warning" for item in validation)}},
             "scopes": scopes,
         },
-        "source_metadata": config.source_metadata,
+        "source_metadata": _public_source_metadata(config),
         "fmc_resolution": resolved_views,
         "capability_coverage": config.source_metadata.get("coverage", {}),
         "source_plane_completeness": result.derived.source_plane_completeness,
@@ -321,7 +417,7 @@ def build_ftd_preview(
             "aggregate": item.aggregate, "physical_interfaces": item.physical_interfaces}
             for item in result.derived.interface_topology.interfaces],
         "normalized_routes": [item.__dict__ for item in result.derived.normalized_routes],
-        "unresolved_references": [item.__dict__ for item in result.derived.unresolved_references],
+        "unresolved_references": unresolved,
         "identity_relationships": result.derived.identity_relationships,
         "vpn_relationships": result.derived.vpn_relationships,
         "ra_vpn_relationships": result.derived.ra_vpn_relationships,

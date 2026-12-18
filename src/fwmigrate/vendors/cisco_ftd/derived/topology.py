@@ -24,7 +24,14 @@ def resolve_nat_and_routing(resolver: FTDReferenceResolver, config: CiscoFTDConf
     resolve = resolver.resolve
     for _policy, rule, kind in nat_rules:
         if rule.source_plane == "fmc-backup-lina":
-            # No verified crosswalk between generated LINA names and FMC UUIDs.
+            # Resolve only within the selected LINA namespace. Interface names
+            # and native FMC identities have no verified crosswalk.
+            for field_name in ("original_source", "translated_source", "original_destination",
+                               "translated_destination", "original_network", "translated_network", "owning_network"):
+                value = getattr(rule, field_name, None)
+                if value is not None:
+                    resolve(rule, field_name, value, NETWORK_KINDS,
+                            special=ANY_NETWORK_TOKENS | {"interface"})
             continue
         for field_name in ("source_interface", "destination_interface"):
             value = getattr(rule, field_name, None)

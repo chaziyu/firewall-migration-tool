@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import type { WorkspaceMode } from '../../../components/layout/Sidebar'
 import { deleteTsfSession, fetchTsfProgress, uploadTsfArchive } from '../../tsf/tsfApi'
 import type { TsfSessionInfo } from '../../tsf/types'
@@ -6,6 +6,7 @@ import { detectUploadKindFromContent, detectUploadKind } from '../autoDetect'
 import { isCheckpointBackupArchive } from '../checkpointBackupApi'
 import { deleteFmcBackup, selectFmcBackupRevision, uploadFmcBackup, type FmcBackupCatalog } from '../fmcBackupApi'
 import type { CollectionResult } from '../LiveCollection'
+import { browserArchiveRuntime } from '../browserArchive'
 import { loadSourceVendors, previewCheckpointBackup, previewSource, rememberSourceDigest } from '../sourceApi'
 import type { SourcePreviewData, SourceVendor, SourceVendorOption } from '../types'
 
@@ -20,7 +21,7 @@ export function useSourceIntake(params: {
   const [file, setFile] = useState<File | null>(null)
   const [preview, setPreview] = useState<SourcePreviewData | null>(null)
   const [tsfSession, setTsfSession] = useState<TsfSessionInfo | null>(null)
-  const [tsfProgress, setTsfProgress] = useState<{ progress: number; message: string } | null>(null)
+  const [tsfProgress, setTsfProgress] = useState<{ progress: number; message: string; indeterminate?: boolean } | null>(null)
   const [backupCatalog, setBackupCatalog] = useState<FmcBackupCatalog | null>(null)
   const backupIdRef = useRef<string | null>(null)
   const [loading, setLoading] = useState(false)
@@ -31,7 +32,22 @@ export function useSourceIntake(params: {
 
   const checkpointBackupRef = useRef(false)
   const analysisRequest = useRef(0)
+  const archiveAbort = useRef<AbortController | null>(null)
   const tsfSessionIdRef = useRef<string | null>(null)
+
+  useEffect(() => {
+    if (!browserArchiveRuntime) return
+    const onProgress = (event: Event) => {
+      if (!archiveAbort.current) return
+      const { stage, fraction } = (event as CustomEvent<{ stage: string; fraction: number | null }>).detail
+      const labels: Record<string, string> = { mounting: 'Mounting local archive…', indexing: 'Indexing archive…',
+        extracting: 'Extracting selected files…', 'preparing preview': 'Preparing preview…' }
+      if (labels[stage]) setTsfProgress(previous => ({ progress: fraction ?? previous?.progress ?? 0,
+        message: labels[stage], indeterminate: fraction == null }))
+    }
+    addEventListener('fwmigrate-archive-progress', onProgress)
+    return () => removeEventListener('fwmigrate-archive-progress', onProgress)
+  }, [])
 
   useEffect(() => {
     tsfSessionIdRef.current = tsfSession?.sessionId ?? null
@@ -102,15 +118,20 @@ export function useSourceIntake(params: {
 
     setLoading(true)
     setError(null)
+    if (browserArchiveRuntime && (detected === 'tsf' || detected === 'fmc_backup')) {
+      archiveAbort.current = new AbortController()
+      setTsfProgress({ progress: 0, message: 'Mounting local archive…', indeterminate: true })
+    }
     if (detected === 'fmc_backup') {
-      if (!liveDeviceAccess || import.meta.env.VITE_BROWSER_RUNTIME === '1' || view !== 'report') {
-        setError('FMC TAR backups are available only in Local / Desktop Read Config.')
+      if ((!liveDeviceAccess && !browserArchiveRuntime) || view !== 'report') {
+        setError('FMC TAR backups are available only in Read Config.')
         setLoading(false)
+        archiveAbort.current = null
         return
       }
       setBackupCatalog(null)
       try {
-        const catalog = await uploadFmcBackup(sourceFile)
+        const catalog = await uploadFmcBackup(sourceFile, archiveAbort.current?.signal)
         if (request !== analysisRequest.current) {
           void deleteFmcBackup(catalog.backup_id).catch(() => {})
           return
@@ -120,14 +141,14 @@ export function useSourceIntake(params: {
       } catch (cause) {
         if (request === analysisRequest.current) setError(cause instanceof Error ? cause.message : 'FMC backup upload failed')
       } finally {
-        if (request === analysisRequest.current) setLoading(false)
+        if (request === analysisRequest.current) { setLoading(false); setTsfProgress(null); archiveAbort.current = null }
       }
       return
     }
     if (detected === 'tsf') {
-      setTsfProgress({ progress: 0.02, message: 'Uploading TSF archive…' })
+      if (!browserArchiveRuntime) setTsfProgress({ progress: 0.02, message: 'Uploading TSF archive…' })
       try {
-        const uploadRes = await uploadTsfArchive(sourceFile)
+        const uploadRes = await uploadTsfArchive(sourceFile, archiveAbort.current?.signal)
         if (request !== analysisRequest.current) return
         while (request === analysisRequest.current) {
           const prog = await fetchTsfProgress(uploadRes.job_id)
@@ -156,7 +177,7 @@ export function useSourceIntake(params: {
         setTsfProgress(null)
         setError(cause instanceof Error ? cause.message : 'TSF upload failed')
       } finally {
-        if (request === analysisRequest.current) setLoading(false)
+        if (request === analysisRequest.current) { setLoading(false); archiveAbort.current = null }
       }
       return
     }
@@ -189,8 +210,12 @@ export function useSourceIntake(params: {
     const request = ++analysisRequest.current
     setLoading(true)
     setError(null)
+    if (browserArchiveRuntime) {
+      archiveAbort.current = new AbortController()
+      setTsfProgress({ progress: 0, message: 'Extracting selected revision…', indeterminate: true })
+    }
     try {
-      const result = await selectFmcBackupRevision(token, archiveId, revision, cliMember)
+      const result = await selectFmcBackupRevision(token, archiveId, revision, cliMember, archiveAbort.current?.signal)
       if (request !== analysisRequest.current) return
       setVendor('cisco_ftd')
       setPreview({ ...result, vendor: 'cisco_ftd', acquisition: 'FMC backup (partial)' })
@@ -199,22 +224,24 @@ export function useSourceIntake(params: {
         setError(cause instanceof Error ? cause.message : 'FMC revision extraction failed')
       }
     } finally {
-      if (request === analysisRequest.current) setLoading(false)
+      if (request === analysisRequest.current) { setLoading(false); setTsfProgress(null); archiveAbort.current = null }
     }
   }
 
-  function reopenBackup() {
+  const reopenBackup = useCallback(() => {
     if (!backupCatalog || !backupIdRef.current) return
     onClearExternal()
     analysisRequest.current++
     setPreview(null)
     setError(null)
     setLoading(false)
-  }
+  }, [backupCatalog, onClearExternal])
 
   function clearAnalysis() {
     onClearExternal()
     analysisRequest.current++
+    archiveAbort.current?.abort()
+    archiveAbort.current = null
     if (backupIdRef.current) {
       const token = backupIdRef.current
       backupIdRef.current = null
@@ -230,6 +257,12 @@ export function useSourceIntake(params: {
     setTsfProgress(null)
     setLoading(false)
     setPreview(null)
+  }
+
+  function cancelArchive() {
+    clearAnalysis()
+    setFile(null)
+    setError('Archive processing cancelled. Select the archive again to retry.')
   }
 
   function updateFile(nextFile: File | null, openMigration = view === 'migration', checkpointBackup = false) {
@@ -267,6 +300,7 @@ export function useSourceIntake(params: {
     setPreview,
     tsfSession,
     tsfProgress,
+    cancelArchive,
     backupCatalog,
     selectBackup,
     reopenBackup,

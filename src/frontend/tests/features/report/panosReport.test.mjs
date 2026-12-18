@@ -74,6 +74,17 @@ test('PAN-OS parsed collections, proxy IDs and every source inventory record sta
   assert.ok(defaultColumns([{ name: 'proxy', local: '192.0.2.0/24', remote: '198.51.100.0/24' }], 'vpn_phase2', 'palo_alto').includes('local'))
 })
 
+test('PAN-OS Panorama scopes and explicit policy targets remain visible', () => {
+  const scopes = [{ name: 'group', kind: 'device_group', devices: [{ name: 'serial' }], authorization_code_configured: true }]
+  const groups = reportSections({ panorama_scopes: scopes }, {}, 'palo_alto')
+  assert.equal(groups[0].label, 'System & Logs')
+  const columns = defaultColumns(scopes, 'panorama_scopes', 'palo_alto')
+  for (const key of ['kind', 'devices', 'authorization_code_configured']) assert.ok(columns.includes(key))
+  assert.ok(defaultColumns([{ name: 'rule', target: { negate: 'no' } }], 'policies', 'palo_alto').includes('target'))
+  assert.ok(defaultColumns([{ name: 'ae1', lacp: { enable: 'yes' }, ipv6_router_advertisement_enable: 'yes' }],
+    'interfaces', 'palo_alto').includes('lacp'))
+})
+
 test('PAN-OS portal, URL inline and coverage fields remain available to CSV export', async () => {
   const originalDocument = globalThis.document
   const originalCreateObjectURL = URL.createObjectURL

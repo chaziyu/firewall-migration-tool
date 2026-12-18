@@ -1,7 +1,10 @@
 """Local FMC acceptance diagnostic; output contains counts and timings only."""
 from __future__ import annotations
 
+import csv
 from collections import Counter
+from io import StringIO
+from itertools import zip_longest
 from tempfile import TemporaryFile
 from time import perf_counter
 
@@ -48,6 +51,7 @@ def check_backup(path, archive_id, revision, *, cli_member=None, expected_groups
     from fwmigrate.application.source.fmc_backup import analyze_backup_revision
     from fwmigrate.vendors.cisco_ftd.source_report import CiscoFTDSourceReporter
     from fwmigrate.vendors.cisco_ftd.reporting_counts import count_nat_rules
+    from fwmigrate.vendors.cisco_ftd.reference_reporting import reference_accounting
 
     selected = catalog.select(archive_id, revision)
     result["selected"] = {"cli_candidate_count": len(selected.cli_candidates),
@@ -73,7 +77,20 @@ def check_backup(path, archive_id, revision, *, cli_member=None, expected_groups
         "ACP Rules": sum(len(policy.rules or []) for policy in config.access_control_policies),
         "NAT Rules": count_nat_rules(config),
         "Source Inventory": len(analysis.inventory_items),
+        "Unresolved References": len(analysis.derived.unresolved_references),
     }
+    finding_rows = preview["sections"]["unresolved_references"]
+    finding_fields = ("source_kind", "source_name", "source_id", "source_field", "reference",
+                      "expected_kinds", "status", "resolution_label", "resolution_reason", "domain_id",
+                      "device_id", "scope", "source_context", "source_evidence")
+    csv_buffer = StringIO()
+    csv_fields = ("source_id", "source_field", "reference", "status", "resolution_reason")
+    writer = csv.DictWriter(csv_buffer, fieldnames=csv_fields, extrasaction="ignore")
+    writer.writeheader()
+    writer.writerows(finding_rows)
+    csv_buffer.seek(0)
+    checks["reference_csv_parity"] = list(csv.DictReader(csv_buffer)) == [
+        {key: str(row.get(key) or "") for key in csv_fields} for row in finding_rows]
     t = perf_counter()
     with TemporaryFile("w+b") as handle:
         reporter.export_excel(analysis, handle, collection_status="PARTIAL",
@@ -90,6 +107,33 @@ def check_backup(path, archive_id, revision, *, cli_member=None, expected_groups
             actual = {name: sum(1 for _ in workbook[name].iter_rows(min_row=4, values_only=True))
                       for name in expected if name in workbook.sheetnames}
             checks["workbook_row_parity"] = actual == expected
+            from fwmigrate.vendors.cisco_ftd.export.excel import _text
+
+            def expected_finding(row):
+                values = (_text(row.get(key)) for key in finding_fields)
+                return tuple(None if value == "" else value for value in values)
+
+            checks["reference_workbook_parity"] = "Unresolved References" in workbook.sheetnames and all(
+                actual_row == expected_row for actual_row, expected_row in zip_longest(
+                    workbook["Unresolved References"].iter_rows(min_row=4, values_only=True),
+                    (expected_finding(row) for row in finding_rows)))
+            inspection_ids = {(row[0], row[2]) for row in workbook["Inspection Policies"].iter_rows(
+                min_row=4, values_only=True)}
+            preview_ids = {(row["policy_type"], row["source_id"])
+                           for row in preview["sections"].get("inspection_policies", [])}
+            native_count = sum(row[0] == "native_resources" for row in workbook["Native Sources"].iter_rows(
+                min_row=4, values_only=True))
+            cli_counts = Counter(row[0] for row in workbook["CLI Source Evidence"].iter_rows(
+                min_row=4, values_only=True))
+            checks["backup_section_parity"] = (
+                preview_ids <= inspection_ids
+                and native_count == len(config.native_resources)
+                and sum(len(preview["sections"].get(key, [])) for key in ("security_intelligence", "url_objects"))
+                    == native_count
+                and cli_counts["Archived VPN Statement"] == len(preview["sections"].get("archived_vpn_evidence", []))
+                and cli_counts["Archived Interface Reconciliation"]
+                    == len(preview["sections"].get("archived_interface_evidence", []))
+                and cli_counts["Management Setting"] == len(preview["sections"].get("system_settings", [])))
             result["workbook_rows"] = {name: {"expected": count, "actual": actual.get(name)}
                                        for name, count in expected.items()}
         finally:
@@ -101,15 +145,38 @@ def check_backup(path, archive_id, revision, *, cli_member=None, expected_groups
         "interfaces": expected["Interfaces"], "routes": expected["Routes"],
         "policies": expected["ACP Rules"], "nat": expected["NAT Rules"],
     }.items())
+    checks["reference_preview_parity"] = (
+        len(preview["sections"]["unresolved_references"]) == expected["Unresolved References"])
     checks["partial_collection"] = config.collection_metadata.status == "PARTIAL"
     checks["archived_state"] = metadata.get("configuration_state") == "ARCHIVED_UNVERIFIED"
     checks["no_complete_semantic_claim"] = all(value not in {"present", "known-empty"}
                                                 for value in analysis.derived.source_plane_completeness.values())
     result["preview_counts"] = counts
     result["deployment_accounting"] = metadata.get("deployment_accounting", {})
+    result["record_accounting"] = metadata.get("record_accounting", {})
+    checks["record_accounting_reconciled"] = all(
+        entry["discovered"] == entry["mapped"] + entry["rejected"] + entry["unsupported"]
+        for entry in result["record_accounting"].values()
+    )
+    checks["discovered_source_parity"] = sum(
+        entry["discovered"] for entry in result["record_accounting"].values()
+    ) == sum(table["rows"] for table in result["deployment_accounting"].values())
+    result["reference_accounting"] = reference_accounting(analysis.derived)
+    result["temporary_disk"] = {**metadata.get("temporary_disk", {}), "workbook_bytes": result["workbook_bytes"]}
     result["mapping_issue_counts"] = metadata.get("mapping_issues", {})
+    result["lina_object_counts"] = metadata.get("lina_object_evidence", {})
+    result["link_accounting"] = {
+        table: {"status": info["status"], "rows": info.get("rows"),
+                "matched_edges": info.get("matched_edge_count", 0), "encoding": info.get("encoding")}
+        for table, info in metadata.get("revision_link_evidence", {}).get("maps", {}).items()
+    }
     result["lina_selection"] = metadata.get("lina_evidence", {}).get("selection", "UNAVAILABLE")
     result["lina_nat_counts"] = metadata.get("lina_nat_evidence", {})
+    result["lina_system_counts"] = {
+        key: metadata.get("lina_system_evidence", {}).get(key)
+        for key in ("management_statement_count", "vpn_statement_count", "evidence_limit_reached")
+    }
+    result["capability_coverage"] = metadata.get("coverage", {})
     result["validation_counts"] = dict(Counter(item.severity for item in analysis.validation.issues))
     result["semantic_coverage"] = analysis.derived.source_plane_completeness
     result["memory"]["after_export"] = _memory()

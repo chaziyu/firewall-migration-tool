@@ -256,7 +256,7 @@ def _snapshot_epoch(members):
 
 
 def index_backup(path: str | Path, limits: BackupLimits = BackupLimits(), *,
-                 deployment_observer=None) -> BackupCatalog:
+                 deployment_observer=None, progress=None) -> BackupCatalog:
     path = Path(path)
     try:
         identity = file_identity(path)
@@ -266,7 +266,9 @@ def index_backup(path: str | Path, limits: BackupLimits = BackupLimits(), *,
         cli_profiles: dict[tuple[str, str], list[dict]] = {}
         sample_budget = _CLI_SAMPLE_BUDGET
         with device_archive(path, limits) as nested:
-            for name, member in checked_members(nested, limits):
+            for count, (name, member) in enumerate(checked_members(nested, limits), 1):
+                if progress and count % 128 == 0:
+                    progress("indexing", None)
                 match = _DEVICE.fullmatch(name)
                 if not match or not member.isreg() or not match[3]:
                     continue

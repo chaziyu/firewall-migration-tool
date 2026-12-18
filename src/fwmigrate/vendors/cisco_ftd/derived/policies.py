@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from ..model import CiscoFTDConfig
+from ..model import CiscoFTDConfig, CiscoFTDReference
 from ..relationships.references import FTDReferenceKind, FTDReferenceResolver
 from .objects import ANY_NETWORK_TOKENS, NETWORK_KINDS, SERVICE_KINDS
 
@@ -40,6 +40,30 @@ def resolve_policy_and_inspection(
     resolve = resolver.resolve
     acp_rules = [rule for policy in config.access_control_policies for rule in (policy.rules or [])]
 
+    if config.source_plane == "fmc-backup":
+        selector_kinds = {
+            "source_zones": (FTDReferenceKind.SECURITY_ZONE,),
+            "destination_zones": (FTDReferenceKind.SECURITY_ZONE,),
+            "source_networks": NETWORK_KINDS,
+            "destination_networks": NETWORK_KINDS,
+            "vlan_tags": (FTDReferenceKind.VLAN_OBJECT,),
+        }
+        for policy in config.identity_policies:
+            for category in policy.raw_extra.get("categories", []):
+                for rule in category["rules"]:
+                    for field_name, refs in rule["selectors"].items():
+                        for ref in refs:
+                            resolve(policy, "identity_rules." + field_name,
+                                    CiscoFTDReference.model_validate(ref), selector_kinds[field_name])
+        for policy in config.prefilter_policies:
+            for section in policy.raw_extra.get("rule_sets", []):
+                for ident in section["rules"]:
+                    resolve(policy, "rule_sets", CiscoFTDReference(source_id=ident), (FTDReferenceKind.PREFILTER_RULE,))
+        for rule in config.prefilter_rules:
+            for field_name, refs in rule.conditions.items():
+                for ref in refs:
+                    resolve(rule, field_name, CiscoFTDReference.model_validate(ref), selector_kinds[field_name])
+
     for rule in acp_rules:
         for field_name, kinds in ACP_KINDS.items():
             for value in getattr(rule, field_name) or []:
@@ -52,11 +76,21 @@ def resolve_policy_and_inspection(
                 )
 
     for policy in config.access_control_policies:
-        for field_name, kind in (("decryption_policy", FTDReferenceKind.DECRYPTION_POLICY), ("dns_policy", FTDReferenceKind.DNS_POLICY)):
+        for field_name, kind in (("decryption_policy", FTDReferenceKind.DECRYPTION_POLICY),
+                                 ("dns_policy", FTDReferenceKind.DNS_POLICY),
+                                 ("prefilter_policy", FTDReferenceKind.PREFILTER_POLICY),
+                                 ("network_analysis_policy", FTDReferenceKind.NETWORK_ANALYSIS_POLICY),
+                                 ("identity_policy", FTDReferenceKind.IDENTITY_POLICY),
+                                 ("base_policy", FTDReferenceKind.ACCESS_CONTROL_POLICY)):
             value = getattr(policy, field_name)
             if value is not None:
                 resolve(policy, field_name, value, (kind,))
     for rule in acp_rules:
+        if config.source_plane == "fmc-backup" and rule.urls:
+            for field, kind in (("objects", FTDReferenceKind.URL_OBJECT),
+                                ("lists", FTDReferenceKind.SECURITY_INTELLIGENCE_SOURCE)):
+                for ident in rule.urls.get(field, []):
+                    resolve(rule, "urls." + field, CiscoFTDReference(source_id=ident), (kind,))
         for field_name, kind in (
             ("realm", FTDReferenceKind.REALM),
             ("time_range", FTDReferenceKind.TIME_RANGE),

@@ -66,7 +66,16 @@ The local upload now profiles bounded deployment packages in the same archive sc
 
 The optional sensor inventory parser reads bounded db.sensor.dump.gz as literal MySQL rows, never executes SQL, and matches its explicit uid to a unique deployment device UUID candidate. Names, IPs, model and firmware are archive metadata candidates, not current device state. Unknown dump grammar or conflicting rows fail closed.
 
-The Read Config selector uses the shared searchable table with candidate device name, management IP, model, snapshot date and mapped/found counts. Revision and CLI overrides are advanced options. One staged local archive is retained until replacement/reset/deletion/idle expiry; each selected report receives a separate token to prevent stale preview/export requests from accessing another revision. Zero extracted records in the overview display Unknown for backup-only coverage (not confirmed empty).
+A single trailing comma in the sensor IP field is accepted. Multiple addresses
+remain unknown. When a unique policy device UUID is also present among the
+interface UUIDs, additional interface UUIDs are retained as a conflict and the
+policy device remains an inventory candidate. Disjoint or multiple policy
+identities remain unverified. The descriptive model is preferred over the numeric
+model code when both are available.
+
+The Read Config selector replaces the upload landing after indexing. It shows candidate device name, management IP, model, snapshot date and compact status. Filters expose optional mapped/found counts and CLI evidence. Select a row and choose Read Config, or double-click the row. Revision and CLI overrides are advanced options. On desktop the table owns scrolling. Select another firewall returns from the report header without uploading again. One staged local archive is retained until replacement/reset/deletion/idle expiry; each selected report receives a separate token to prevent stale preview/export requests from accessing another revision. Zero extracted records in the overview display Unknown for backup-only coverage (not confirmed empty).
+
+Adjacent HA rows are shown only when unique candidate identities corroborate the same explicit archived membership. Roles describe archived evidence and do not establish live HA state. Conflicting or incomplete evidence remains ungrouped.
 
 The deployment reader checks the two supported UUID byte orders against sampled explicit JSON UUIDs in the same database. Only a unique encoding corroborated by at least two distinct anchors is used for binary-only rule and policy identifiers; otherwise UUIDs remain unverified. This is not a cross-revision identity inference. Unsupported record shapes remain partial.
 
@@ -76,3 +85,67 @@ not establish that a policy UUID corresponds to a deployment ACP. Numeric string
 group flags and marked FQDN literals are supported. LINA objects use a separate
 namespace, and unique interface matches can contribute archived addresses.
 Partial topology evidence does not report missing parents as confirmed errors.
+
+## Reference resolution and NGFW evidence
+
+The selected archive revision is the boundary for all reference indexes. Native
+UUIDs and LINA names have separate namespaces. An identical name does not
+establish identity. LINA definitions retain their original line numbers,
+including duplicate definitions. References are indexed before resolution, so
+forward and nested groups work. Ambiguity, unsupported syntax and cycles remain
+visible. A partial group retains its recognized members and records unparsed
+line numbers. Three-operand FQDN forms outside the verified ASA grammar remain
+unsupported. Never derive an address from an object name.
+The recognized forms follow the [Cisco ASA 9.16 object guide](https://www.cisco.com/c/en/us/td/docs/security/asa/asa916/configuration/firewall/asa-916-firewall-config/access-objects.html).
+
+Native zone references retain the enclosing sensor UUID. An interface is linked
+to a zone only when the revision and explicit device evidence agree. Domain
+ownership is retained when present. The companion map reader corroborates byte
+order against explicit same-revision edges. An edge does not establish a target
+definition. Manager-level links remain candidates. Object overrides and policy
+inheritance remain unverified without sufficient scoped evidence. EOStore
+payloads are not deserialized.
+
+The archived ACP projection retains rule order, duplicate references, explicit
+actions and enabled flags. Missing or unsupported selectors remain unknown.
+Inspection policies, variable sets and list objects are mapped only through
+recognized shapes. Snort version is recorded from the native type. Configured
+references do not establish assignment or operational state. File hash payloads
+and credentials are not included in reports.
+
+Selected LINA interfaces, routes, NAT and allowlisted system and VPN statements
+are archived evidence. A CLI candidate remains unverified. Interface evidence
+is deduplicated only with a unique explicit device and interface match and no
+additional CLI fields. NAT names
+resolve within the LINA namespace only. Effective NAT ordering, complete VPN
+configuration and live state remain unverified. LINA version is not FTD firmware.
+Interface reconciliation records both source locations. Native fields remain
+unchanged when the archived CLI contains additional or conflicting values.
+Logging and failover statements retain only recognized, non-secret fields.
+Logging syntax is checked against the [Cisco ASA 9.16 syslog guide](https://www.cisco.com/c/en/us/td/docs/security/asa/asa916/configuration/general/asa-916-general-config/monitor-syslog.html).
+Archived HA membership is available in the HA section and the Full Excel
+Native Sources sheet. It does not establish current failover state.
+
+## Reports and checks
+
+Preview uses deferred sections for unresolved references, generated objects,
+inspection policies, security intelligence, system settings and archived VPN
+and HA evidence, including interface reconciliation. Generated objects remain accessible separately. The unresolved
+reference projection supplies the same status, reason and scope evidence to
+preview, CSV and the Full Excel **Unresolved References** sheet. Missing source
+targets carry the incomplete-backup caveat.
+
+Selected-revision acceptance checks record discovered, mapped, rejected and
+unsupported counts by type. They also record reference counts by source plane
+and field, corroborated map counts, partial coverage, timings, process memory
+when available, and temporary disk use. The workbook is temporary and its
+reference rows are read back against the preview. CSV round-trip checks use
+the same projected fields. These checks establish structural parity only.
+
+```powershell
+.\.venv\Scripts\python.exe -m fwmigrate.application.source.fmc_backup_cli "C:\path\FMC_Backup.tar" --acceptance --device 1 --revision 260
+```
+
+Keep customer backups and diagnostic reports outside the repository. Compare
+against a same-revision authoritative export before claiming semantic or
+deployment compatibility.

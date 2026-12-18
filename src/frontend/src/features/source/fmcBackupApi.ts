@@ -1,5 +1,6 @@
 import { postJson, RequestError } from '../../api/client'
 import type { SourcePreviewData } from './types'
+import { browserArchiveRuntime, mountBrowserArchive } from './browserArchive'
 
 export const FMC_BACKUP_MAX_BYTES = 4 * 1024 ** 3
 
@@ -26,6 +27,9 @@ export type FmcBackupRevision = {
   mapped_services?: number
   recommended_cli?: string | null
   cli_selection?: string
+  device_uuid_candidate?: string | null
+  device_identity_status?: string
+  archived_ha_membership?: { primary_uuid: string; secondary_uuids: string[] } | null
 }
 
 export type FmcBackupCatalog = {
@@ -34,7 +38,8 @@ export type FmcBackupCatalog = {
   revisions: FmcBackupRevision[]
 }
 
-export async function uploadFmcBackup(file: File): Promise<FmcBackupCatalog> {
+export async function uploadFmcBackup(file: File, signal?: AbortSignal): Promise<FmcBackupCatalog> {
+  if (browserArchiveRuntime) return mountBrowserArchive<FmcBackupCatalog>(file, 'fmc', signal)
   // Pass the File directly, rather than reading it into an ArrayBuffer or
   // using the desktop bridge's full-blob transfer.
   const response = await fetch('/api/fmc-backup/upload', {
@@ -47,7 +52,16 @@ export async function uploadFmcBackup(file: File): Promise<FmcBackupCatalog> {
   return data as FmcBackupCatalog
 }
 
-export function selectFmcBackupRevision(backupId: string, archiveId: string, revision: string, cliMember?: string) {
+export async function selectFmcBackupRevision(backupId: string, archiveId: string, revision: string, cliMember?: string, signal?: AbortSignal) {
+  if (browserArchiveRuntime && signal) {
+    const response = await fetch('/api/fmc-backup/select', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, signal,
+      body: JSON.stringify({ backup_id: backupId, archive_id: archiveId, revision, cli_member: cliMember }),
+    })
+    const data = await response.json().catch(() => null)
+    if (!response.ok || !data || data.success === false) throw new RequestError(data, response.status)
+    return data as SourcePreviewData
+  }
   return postJson<SourcePreviewData>('/api/fmc-backup/select', {
     backup_id: backupId, archive_id: archiveId, revision, cli_member: cliMember,
   })
