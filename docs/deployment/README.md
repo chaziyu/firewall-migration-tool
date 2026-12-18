@@ -9,6 +9,14 @@
 
 See [environment configuration](../../.env.example), [Dockerfile](../../Dockerfile), [Gunicorn configuration](../../gunicorn.conf.py) and [Render configuration](../../render.yaml) for current settings. Public mode blocks live device operations.
 
+## Experimental browser-local web / GitHub Pages
+
+The [Pages application](https://chaziyu.github.io/firewall-migration-tool/) serves static React and Python WASM assets. Configuration processing uses a dedicated browser worker and the existing Flask application through a tab-local WSGI adapter, rather than a hosted Python process.
+
+This is an additional experimental packaging target on the feature branch. Use synthetic inputs; there is no server authentication or validated customer-use guarantee. Live device collection, active exposure probing, TSF, AI (including CTC AI on LAN/VPN) and native update operations are blocked. A refresh starts a new Python runtime. Browser cache and memory limits differ from native deployment.
+
+See the [browser runtime guide](../../browser-runtime/README.md) for Pages source and environment settings, local build steps, security boundaries, memory limits, cache policy, verification and troubleshooting. The last successful deployment remains live if a subsequent build fails.
+
 ## Local web
 
 Run [Local Mode Web.bat](../../Local%20Mode%20Web.bat). It selects local mode, binds 127.0.0.1:5000, and opens the browser on readiness. Both web launchers share runtime preparation and frontend source fingerprints; missing or stale builds invoke npm, and --rebuild forces a rebuild. Start Local.bat is a local compatibility alias. See [development setup](../development/README.md).

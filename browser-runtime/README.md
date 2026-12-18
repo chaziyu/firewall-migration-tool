@@ -1,90 +1,59 @@
 # Experimental browser runtime
 
-This directory is an additional packaging target, not a replacement for the
-native desktop or Docker runtime. Shared parsers, planner semantics and C++
-are unchanged; browser-only runtime limits and draft retention differ. The generated site runs Pyodide 314.0.8 (Python 3.14)
-in a dedicated worker, with native acceleration disabled and WSGI requests
-handled by a tab-local Werkzeug client. Build assets and dependencies are
-served from the same origin; no API fetch is forwarded to a server.
+An additional packaging target for the existing React/Vite frontend and Flask modular monolith, not a replacement for desktop or Docker. The [build script](build.py) pins the Pyodide version, packages Python source and JSON resources, and builds Vite at a relative base. Native C++ acceleration is disabled; existing Python fallbacks run in a dedicated worker. The tab-local Werkzeug client dispatches intercepted API requests to Flask without sending them to a remote migration server. Shared parsers, planners, approval checks and vendor semantics remain authoritative.
 
-The branch-only Pages workflow builds the existing frontend at a relative
-base and packages Python source and JSON resources. The generated artifact
-is published only after Chromium and WebKit smoke tests of local capabilities,
-vendor registry, synthetic FortiGate preview, Excel export, migration review
-with 1,000 synthetic addresses, navigation and network guards. Linux WebKit
-is not an iOS device memory test.
-This is experimental, not a validated replacement for all vendors or workloads.
+## Deployment and local build
 
-## Deployment
+Open the [Pages application](https://chaziyu.github.io/firewall-migration-tool/). Repository Settings > Pages > Source must be GitHub Actions. If the github-pages environment restricts deployment branches, explicitly allow feature/vpn-object-relationships in Settings > Environments > github-pages > Deployment branches and tags. The [Pages workflow](../.github/workflows/pages.yml) is restricted to that branch; it does not deploy main. Manual dispatch may require the workflow on the default branch. A failed workflow leaves the last successful deployment online.
 
-Set repository Settings > Pages > Source to GitHub Actions. If the github-pages
-environment restricts deployments to the default branch, allow
-feature/vpn-object-relationships specifically in Settings > Environments >
-github-pages > Deployment branches and tags. The first push containing the
-workflow triggers it; it never publishes from main. A workflow_dispatch trigger
-is also present (GitHub may require the workflow on the default branch for
-manual dispatch). A failed build leaves the previous Pages deployment intact.
+Use the repository's configured Python and Node versions on Linux. From the repository root run:
 
-## Limitations
+```sh
+python -m unittest discover -s browser-runtime -p 'test_*.py'
+python browser-runtime/build.py
+python -m http.server 8765 --bind 127.0.0.1 --directory dist-web
+```
 
-Live collection, AI, desktop updates, active exposure probing and TSF
-(threaded indexing) are deliberately blocked. Lifecycle network refresh is
-not guaranteed; the packaged catalogs are available. All other routes are
-provisional until tested, including other vendors and migrations. Browser
-memory, runtime load time, native fallback performance, storage, and existing
-frontend workspace persistence need validation before customer use. The
-browser-only session does not provide server authentication. Never bundle
-credentials or customer configuration samples. Test using synthetic data.
+Open http://127.0.0.1:8765/ for a local static build. The CI workflow separately mounts the artifact at the project subdirectory and checks navigation there. Do not open the site using file://.
 
-Local build: with the repository's configured Python and Node versions,
-run python browser-runtime/build.py from the repository root on Linux.
-Serve dist-web using an ordinary static HTTP server (not file://).
+## Startup and caching
 
-## Browser memory and recovery
+CI installs universal Python wheels and archives the pure-Python site-packages tree. The worker downloads the application and pure-package archives alongside WASM initialization, loads native WASM dependencies, extracts the archives and initializes Flask. Native package loading and Flask imports remain eager until safe deferral is verified. File selection is available during startup; local API processing waits for worker readiness. Browser-specific startup deadlines replace the short native capability polling deadline. Explicit retry after terminal worker failure reloads the page.
 
-The browser build retains at most four analysis entries within an estimated
-128 MiB cache and 32 MiB of sealed sources. Source upload is limited to 16 MiB,
-request bodies to 64 MiB and returned API bodies to 48 MiB. These are conservative
-experimental limits, not guarantees of peak browser memory: parsing and JSON
-serialization can allocate more before a limit is reached. Oversize requests or
-responses fail explicitly; use native desktop mode for larger workloads.
-Before migration preparation, recomputable derived cache entries are released
-without revoking core models or source/session identities. Stale browser drafts
-are released on revalidation; signed approval semantics remain unchanged.
-The response transport transfers the already-copied JS byte buffer directly
-when ownership and bounds permit. A bounded in-memory diagnostics function,
-`fwmigrateBrowserDiagnostics()`, reports fixed operation classes, numeric timing,
-response bytes and optional WASM linear-memory capacity. No payloads or filenames
-are stored or transmitted. A tab-local sessionStorage marker contains only a
-fixed operation class and may indicate an interrupted operation on reload; this
-is not proof of a crash. No customer configuration is persisted for recovery.
+The optional Service Worker caches only content-addressed static runtime assets from an exact allowlist. It does not cache HTML, API responses or customer files. Caching is best effort; a full page reload still initializes a fresh runtime and completely offline startup is not guaranteed. The sidebar footer displays the build identifier, not a desktop updater.
 
-## Startup assets
+## Memory and migration transport
 
-Universal wheels are installed during CI and packed as a site-packages archive. Application assets download in parallel with WASM initialization. Runtime assets are content-addressed; optional Service Worker caching is limited to an exact immutable asset allowlist, never API traffic, HTML or customer files. Startup diagnostics record cumulative stage times. Native packages and Flask imports retain their existing eager loading until safe deferral can be verified.
+| Guard | Browser value |
+| --- | --- |
+| Source upload | 16 MiB |
+| Request body | 64 MiB |
+| Individual API response | 48 MiB |
+| Analysis cache | 4 entries / estimated 128 MiB |
+| Sealed source cache | 32 MiB |
+| Concurrent analysis loads | 1 |
+| Migration retained graph | estimated 128 MiB per retained envelope |
+| Result page | up to 2,048 rows; normally up to 4 MiB |
 
-The Pages footer shows the build commit, not a desktop update action. File selection is allowed while the worker initializes; intercepted requests wait on the existing ready promise, with a browser-specific startup deadline. Migration catalog metadata is cached per page. Intermediate preparation passes no longer normalize review rows in the browser; the final pass retains the exact backend draft and all review items. Approval, recommendations and planner passes are unchanged.
+The limits in [WSGI adapter](wsgi_adapter.py) and [migration transport](migration_transport.py) are authoritative. They are not a total process memory cap. Parsing, approval, rendering, integrity checks and serialization can allocate additional memory before a guard is reached.
 
-## Local migration result transport
+Derived report caches are reclaimed before migration preparation, approval and generation. Core analysis, session authorization and signed evidence are retained as required. Stale browser drafts are released on revalidation. The browser reuses migration catalog metadata and avoids normalizing intermediate review rows; all original planner and revalidation passes remain required.
 
-The browser-only Flask adapter retains one approval and one generated artifact in
-worker memory. References are random, pair-scoped and cleared on new preparation,
-approval, or session reset. A 128 MiB estimated retained graph limit is separate
-from the unchanged 48 MiB API response cap. Final review rows and command arrays
-are transferred in bounded pages; the existing React result and workbook views
-still collect those pages, so this is not full UI-level lazy pagination. Full
-approval and artifact evidence never needs to make a round trip through React.
-Original backend checks run on the retained envelopes when building/exporting.
-Large individual records/files and total process memory remain limiting factors.
-The legacy ASA review-only paths do not use the approval/artifact protocol.
+For reviewed approval-and-build pairs, the browser transport retains the full approval and generated artifact in the tab-local worker and uses random pair-scoped references. New preparation, approval or session reset clears prior retained envelopes. Lightweight result projections and paged command/review arrays avoid transferring full signed evidence to React and back. The current UI collects the result pages; it is not true on-demand UI pagination. The FortiGate-to-PAN-OS download closures retain only the opaque reference. Existing backend artifact verification remains in effect. The legacy ASA review-only paths do not use this protocol. Large individual records or files can still exceed the hard response limit.
 
-The full generation smoke test also downloads the verified native PAN-OS .set
-artifact and checks the first and last synthetic addresses. Browser pages are
-limited to 2,048 rows and normally 4 MiB per response; an individual large row
-can still hit the existing 48 MiB hard response guard. The FortiGate-to-PAN-OS
-frontend download closures retain only the opaque worker reference.
+See [migration exports](../docs/architecture/migration.md) for filtered planned/final review CSV and other export contracts.
 
-The generation and export smoke gate exercises 12,000 synthetic FortiGate address
-objects in Chromium and Linux WebKit. This is a scale proxy, not the same as a
-mixed production configuration or a physical iPhone. Oversized API responses
-include a fixed stage name and numeric size, without customer evidence.
+## Security and limitations
+
+The site serves static build assets from the same origin and does not provide server authentication. Live collection (except supported offline snapshot import), active exposure probing, Ask AI (including CTC AI over LAN/VPN), native update operations and TSF indexing are blocked. General external network requests remain blocked. Lifecycle network refresh is not guaranteed; bundled catalogs are available. Never embed credentials or customer configuration samples in static assets, repository files, caches or diagnostics. Use synthetic inputs; customer use and cross-vendor workloads remain unvalidated. CSV output is not sanitization.
+
+## Verification and troubleshooting
+
+The Pages gate runs browser migration transport unit tests, targeted review CSV component checks, and Chromium/Linux WebKit tests of local capabilities, vendor registry, preview, Excel export, project navigation, network guards, migration review and full FortiGate-to-PAN-OS generation/download with 12,000 synthetic address objects. The gate checks the first and last generated addresses. The current planned CSV smoke check exports all filtered synthetic records before generation; the final CSV download is exercised when excluded/review rows exist. Check workflow results for actual pass/fail status. Linux WebKit does not establish physical iPhone memory stability, mixed production configuration performance or full pair compatibility.
+
+- README or 404 instead of the app: check Pages Source is GitHub Actions and project-subpath navigation.
+- Old UI or old error wording: check the last successful deployment and sidebar build identifier; reopen the page and reselect the file after a successful deployment.
+- Runtime startup failure: use explicit retry. If a reload interruption marker survives, it identifies the previous operation class, not proof of a crash.
+- HTTP 413: response guards can report a fixed operation class and response size; use a smaller test configuration or native desktop for workloads beyond the browser budget.
+
+The bounded in-memory `fwmigrateBrowserDiagnostics()` function reports operation classes, timings, response sizes and optional WASM linear-memory capacity, not total browser RSS. The recovery sessionStorage marker stores only an operation class. Neither diagnostic mechanism stores or transmits customer payloads or filenames, and it does not persist configurations for recovery. Report only measured results and use synthetic data for shared diagnostics.

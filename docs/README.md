@@ -6,7 +6,7 @@
 - Development: [setup and scripts](development/README.md), [testing and CI](development/testing.md).
 - FortiGate SSL VPN: [reporting and configuration observations](development/ssl_vpn_reporting.md).
 - Reporting: [engineer Excel workbooks](development/engineer_excel.md).
-- Deployment: [web, LAN and desktop](deployment/README.md), [desktop release](deployment/desktop_release.md).
+- Deployment: [server web, browser-local, LAN and desktop](deployment/README.md), [experimental browser runtime](../browser-runtime/README.md), [desktop release](deployment/desktop_release.md).
 - Technical references: [vendor and semantic evidence](references/README.md).
 - Code-local guides: [frontend styling](../src/frontend/STYLE_GUIDE.md), [conversion package](../src/fwmigrate/conversion/README.md).
 - [Active baselines](baselines/README.md) and [historical records](archive/README.md).

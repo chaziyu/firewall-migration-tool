@@ -2,15 +2,15 @@
 
 Inspect firewall configurations, troubleshoot network and security settings, export vendor-native reports, collect live configuration snapshots, and plan cross-vendor migrations.
 
-Available as a web application, Windows desktop application, and CLI.
+Available as a server-hosted web application, Windows desktop application, CLI, and experimental browser-local web application.
 
-**[Open Web App](https://firewall-migration-tool.onrender.com/)** · **[Download Windows Installer](https://github.com/chaziyu/firewall-migration-tool/releases/latest)** · **[Documentation](docs/README.md)**
+**[Open Web App](https://firewall-migration-tool.onrender.com/)** · **[Browser-local Web (experimental)](https://chaziyu.github.io/firewall-migration-tool/)** · **[Download Windows Installer](https://github.com/chaziyu/firewall-migration-tool/releases/latest)** · **[Documentation](docs/README.md)**
 
 ## Features
 
 - **Configuration Report** — Upload a configuration or sanitized snapshot, inspect objects, policies, interfaces, topology and validation findings, and export an Excel workbook. Unsupported source syntax remains visible.
 - **Live Collection** — Collect sanitized snapshots from supported devices and managers over SSH or HTTPS in local or desktop mode.
-- **Convert Configurations** — Select source and target, review mappings and conversion decisions, approve the plan, and download offline migration artifacts.
+- **Convert Configurations** — Select source and target, review mappings and conversion decisions, approve the plan, and download offline migration artifacts. Export filtered review records as CSV before or after generation.
 - **Palo Alto TSF Explorer** — Browse PAN-OS technical support archives, search logs, and inspect health and diagnostic findings.
 - **Config Sanitizer** — Three presets: Secrets (credentials/keys), Identity (supported names, identifiers and comments; no IP remapping), and Full (Identity plus supported public/private IPv4 remapping). Optional customer/site keywords are available for Identity and Full. Review output before sharing; IPv6 and arbitrary object names are not comprehensively anonymized. Existing API Full-mode options remain compatible.
 - **AI Config Assistant** — Ask configuration questions and review findings using your own Gemini API key.
@@ -20,6 +20,10 @@ Available as a web application, Windows desktop application, and CLI.
 ### Online Web
 
 Open the [web application](https://firewall-migration-tool.onrender.com/) in a browser. No installation is required. Live device collection is unavailable in public mode.
+
+### Browser-local Web (experimental)
+
+Open the [GitHub Pages application](https://chaziyu.github.io/firewall-migration-tool/). Python runs in a browser worker; no separate migration server is required. The build is intended for synthetic testing and has browser-specific memory limits. AI (including CTC AI), live device collection, TSF and desktop update checks are unavailable. Check the sidebar build identifier against the latest successful Pages deployment; a failed build leaves the previous version online. See the [browser runtime guide](browser-runtime/README.md) for supported workflows and limitations.
 
 ### Windows Desktop
 
@@ -63,7 +67,7 @@ PAN-OS TSF Explorer accepts .tgz and .zip archives.
 | Cisco ASA | FortiGate (.conf), Palo Alto PAN-OS (.set), Cisco FTD (.json / .sh / .txt) |
 | Check Point R81 | Palo Alto PAN-OS (.set), FortiGate (.conf) |
 
-All 14 directional migration pairs produce reviewed offline exports only. Supported versions, coverage and manual activation requirements vary by pair. See [migration documentation](docs/architecture/migration.md) and the [conversion guide](src/fwmigrate/conversion/README.md).
+All 14 directional migration pairs produce reviewed offline exports only in the shared application; this is not a claim that every pair has been validated in the experimental browser runtime. Supported versions, coverage and manual activation requirements vary by pair. See [migration documentation](docs/architecture/migration.md) and the [conversion guide](src/fwmigrate/conversion/README.md).
 
 ## Security & Limitations
 
@@ -79,7 +83,7 @@ All 14 directional migration pairs produce reviewed offline exports only. Suppor
 | --- | --- |
 | All documentation | [Documentation index](docs/README.md) |
 | Development and verification | [Development](docs/development/README.md) · [Testing](docs/development/testing.md) |
-| Hosting and releases | [Deployment](docs/deployment/README.md) · [Desktop release](docs/deployment/desktop_release.md) |
+| Hosting and releases | [Deployment](docs/deployment/README.md) · [Browser runtime](browser-runtime/README.md) · [Desktop release](docs/deployment/desktop_release.md) |
 | Contributor and agent rules | [AGENTS.md](AGENTS.md) |
 | Environment settings | [.env.example](.env.example) |
 

@@ -11,6 +11,12 @@ The React/Vite frontend under `src/frontend/` is strictly presentation-only.
   - Per-pair directional modules (`<source>To<Target>/adapter.ts`, `migrationApi.ts`, `reviewSelection.ts`) delegating prepare/approve/build/download flows to backend endpoints.
   - Design tokens only in stylesheets (see `src/frontend/STYLE_GUIDE.md`); `App.css` line count is bounded by tests.
 
+## Browser-local transport
+
+The experimental Pages target uses the same frontend, API client and Flask application. Its early bootstrap intercepts API fetches and dispatches them to a dedicated Python WASM worker; it does not forward them to a remote API server. Vite's relative base keeps navigation within the project subdirectory. Browser-specific readiness handling permits file selection during startup; actual processing waits for the worker. The Pages footer displays the build identifier instead of the desktop updater.
+
+Only versioned static runtime assets are eligible for Service Worker caching. Review CSV generation uses existing filtered presentation records and the shared file-save path. Browser migration artifact references and bounded result transfers remain transport concerns; planner validation and approval stay in Python. The detailed runtime contract and restrictions are maintained in the [browser runtime guide](../../browser-runtime/README.md).
+
 ## Shared layout and component ownership
 
 - AppLayout, Sidebar and PageHeader provide one application shell. Feature workspaces reuse the Explorer layout (navigation, filters, shared DataTable and inspector) or Flat Content layout (structured ContentSection blocks and tool/workflow templates).
