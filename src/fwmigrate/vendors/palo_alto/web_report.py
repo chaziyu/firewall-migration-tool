@@ -318,6 +318,38 @@ def build_panos_preview(
         relationships_by_id[edge.source_id].append(edge_row)
         if edge.target_id:
             relationships_by_id[edge.target_id].append(edge_row)
+    # Profile names are not globally unique across devices or templates.
+    # Resolve only within the interface's own scope; never infer access from
+    # a similarly named profile elsewhere or from a parent interface.
+    management_profiles: dict[tuple[str, str], list[Any]] = defaultdict(list)
+    for profile in config.management_profiles:
+        if profile.name:
+            management_profiles[(_scope_id(profile.scope), profile.name)].append(profile)
+
+    def management_access_fields(item, source) -> dict[str, Any]:
+        if source is None:
+            return {"interface_management_access": "Unknown"}
+        if not item.management_profile:
+            return {"interface_management_access": "Not configured"}
+        matches = management_profiles.get((item.scope, item.management_profile), ())
+        if len(matches) != 1:
+            return {
+                "interface_management_access": "Unknown",
+                "management_profile_resolution": "Ambiguous" if matches else "Unresolved",
+            }
+        profile = matches[0]
+        preferred = ("https", "http", "ssh", "ping", "snmp", "telnet")
+        enabled = {name for name, value in profile.protocols.items()
+                   if str(value).strip().lower() in {"yes", "true", "1"}}
+        protocols = [name.upper() for name in preferred if name in enabled]
+        protocols.extend(name.upper() for name in sorted(enabled.difference(preferred)))
+        return {
+            "interface_management_access": ", ".join(protocols) if protocols else "None enabled",
+            "management_profile_resolution": "Resolved",
+            "management_access_protocols": profile.protocols,
+            "management_permitted_ips": profile.permitted_ips,
+        }
+
     interface_rows: list[dict[str, Any]] = []
     interface_depths: dict[str, int] = {}
     for item in analysis.derived.interface_topology:
@@ -326,6 +358,7 @@ def build_panos_preview(
                "name": item.interface, "display_name": item.interface, "kind": item.kind,
                "object_family": item.object_family,
                "ip": item.ipv4_addresses, "zone": item.zones, "parent": item.parent,
+               **management_access_fields(item, source),
                "virtual_routers": item.virtual_routers, "imported_vsys": item.imported_vsys,
                "aggregate": item.aggregate, "declared_aggregate": item.declared_aggregate,
                "aggregate_members": item.aggregate_members,

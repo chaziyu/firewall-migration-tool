@@ -87,6 +87,8 @@ export function fieldLabel(key: string) {
     effective_action: 'Action', effective_status: 'Status', nat_mode: 'NAT mode', nat_applicability: 'NAT applicability',
     vip_reference_status: 'Policy references', vip_policy_ids: 'Referencing policy IDs',
     kind: 'Interface type', vlanid: 'VLAN ID', allowaccess: 'Management access',
+    interface_management_access: 'Management access', management_access_protocols: 'Profile protocols',
+    management_permitted_ips: 'Permitted source IPs', management_profile_resolution: 'Management profile resolution',
     parent: 'Parent interface', hierarchy_parent: 'Hierarchy parent', relationship_type: 'Relationship type',
     aggregate: 'Aggregate', members: 'Members', topology_path: 'Topology path', fortilink_role: 'FortiLink role',
     topology_identity: 'Topology identity', trunk_members: 'Trunk members', trunk_member_of: 'Trunk member of',
@@ -375,6 +377,19 @@ export function defaultColumns(rows: ReportRow[], subsection = '', vendor = '', 
       return value != null && (typeof value !== 'string' || value.trim()) &&
         (typeof value !== 'object' || Object.keys(value).length > 0)
     }))))
+  }
+  if (vendor === 'palo_alto' && ['interfaces', 'interface_topology'].includes(subsection) && columns.includes('interface_management_access')) {
+    const populated = (key: string) => rows.some(row => {
+      const value = row[key]
+      return Array.isArray(value) ? value.length > 0 : value != null && String(value).trim() !== ''
+    })
+    const scopes = new Set(rows.map(row => row.scope).filter(value => value != null && value !== ''))
+    const vlanKey = columns.includes('tag') ? 'tag' : 'vlanid'
+    const zoneKey = columns.includes('zone') ? 'zone' : 'security_zone'
+    const selected = ['name', 'kind', 'ip', ...(populated(vlanKey) ? [vlanKey] : []),
+      zoneKey, ...(populated('virtual_routers') ? ['virtual_routers'] : []), 'interface_management_access']
+    if (scopes.size > 1) selected.splice(1, 0, 'scope')
+    return selected.filter(key => columns.includes(key))
   }
   if (vendor === 'checkpoint' && subsection === 'interface_topology') {
     return CHECKPOINT_COLUMNS.interface_topology.filter(key => columns.includes(key))

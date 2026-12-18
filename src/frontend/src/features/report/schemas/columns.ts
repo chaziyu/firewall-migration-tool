@@ -147,7 +147,7 @@ export const PANOS_COLUMNS: Record<string, string[]> = {
   policies: ['rule_order', 'name', 'scope', 'from_zones', 'source_addresses', 'to_zones', 'destination_addresses', 'application', 'services', 'action', 'disabled', 'target'],
   panorama_scopes: ['name', 'kind', 'scope', 'parent_device_group', 'devices', 'templates', 'reference_templates', 'description', 'software_version', 'authorization_code_configured', 'settings', 'user_group_source'],
   device_setup_settings: ['name', 'scope', 'rematch_sessions', 'gtp', 'sctp', 'config', 'management'],
-  interfaces: ['name', 'scope', 'kind', 'ip', 'zone', 'parent', 'ipv6_router_advertisement_enable', 'lacp', 'lldp_enable'],
+  interfaces: ['name', 'scope', 'kind', 'ip', 'tag', 'zone', 'virtual_routers', 'interface_management_access', 'parent', 'ipv6_router_advertisement_enable', 'lacp', 'lldp_enable'],
   default_security_rules: ['name', 'scope', 'action', 'disabled', 'log_start', 'log_end', 'profile_setting'],
   qos_rules: ['rule_order', 'name', 'scope', 'from_zones', 'to_zones', 'source', 'destination', 'application', 'qos_class', 'disabled'],
   pbf_rules: ['rule_order', 'name', 'scope', 'from_zones', 'from_interfaces', 'source', 'destination', 'action', 'egress_interface', 'nexthop', 'disabled'],

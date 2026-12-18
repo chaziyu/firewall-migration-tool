@@ -1255,3 +1255,24 @@ test('FortiGate SNAT defaults show candidate addresses and retain saved column p
   assert.deepEqual(restoreColumnSelection(['policy_id','translation_type','translated_addresses'], rowColumns(rows,'nat','fortigate'), preferred),
     ['policy_id','snat_type_display','snat_address_display'])
 })
+
+
+test('PAN-OS interface quick view prioritizes management access and routing context', () => {
+  const rows = [
+    { name: 'ethernet1/1', scope: 'device:fw', kind: 'physical', ip: ['192.0.2.1/24'],
+      zone: ['Untrust'], tag: null, virtual_routers: ['vr1'], status: 'EXTRACTED',
+      interface_management_access: 'HTTPS, SSH, PING', management_profile: 'mgmt',
+      management_permitted_ips: ['192.0.2.0/24'], lacp: {}, mtu: 1500, parent: null },
+    { name: 'ethernet1/1.10', scope: 'device:fw', kind: 'subinterface', ip: [], tag: 10,
+      zone: [], virtual_routers: [], interface_management_access: 'Not configured', status: 'EXTRACTED' },
+  ]
+  for (const section of ['interfaces', 'interface_topology']) {
+    assert.deepEqual(defaultColumns(rows, section, 'palo_alto'),
+      ['name', 'kind', 'ip', 'tag', 'zone', 'virtual_routers', 'interface_management_access'])
+    const available = rowColumns(rows, section, 'palo_alto')
+    for (const key of ['status', 'management_profile', 'management_permitted_ips', 'mtu', 'parent']) assert.ok(available.includes(key), key)
+    assert.ok(defaultColumns([...rows, { ...rows[0], scope: 'device:other' }], section, 'palo_alto').includes('scope'))
+    assert.ok(!defaultColumns([rows[0]], section, 'palo_alto').includes('tag'))
+    assert.equal(fieldLabel('interface_management_access'), 'Management access')
+  }
+})
