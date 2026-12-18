@@ -274,8 +274,7 @@ end
     fg_cats = {f["category"] for f in fg_audit["quick_audit"]["findings"]}
     assert "Admin Accounts Without Trusted Hosts" in fg_cats
     assert "Super-Admin Accounts Without 2FA" in fg_cats
-    # Missing password policy on an unverified firmware version is not a confirmed disabled setting.
-    assert "Admin Password Policy Disabled" not in fg_cats
+    assert "Admin Password Policy Disabled" in fg_cats
     assert "Admin Login Lockout Disabled or Weak" in fg_cats
 
     pa_hardening_xml = """<config version="11.1.0">
@@ -318,14 +317,14 @@ def test_fortigate_audit_review_candidates_and_consistent_severity():
             FGPolicy(policy_id=50, srcintf=["lan"], dstintf=["wan1"], srcaddr=["all"], dstaddr=["all"],
                      service=["ALL"], schedule="always", action="accept"),
             FGPolicy(policy_id=1, srcintf=["lan"], dstintf=["wan1"], srcaddr=["all"], dstaddr=["candidate"],
-                     service=["ALL"], schedule="always", action="deny"),
+                     service=["ALL"], schedule="always", raw_extra={"uuid": "fixture"}),
             FGPolicy(policy_id=2, status="disable", action="accept"),
             FGPolicy(policy_id=3, srcintf=["lan"], dstintf=["wan1"], srcaddr=["all"], dstaddr=["all"],
                      service=["ALL"], action="accept", srcaddr_negate="enable"),
         ],
         ipsec_phase1=[FGIPsecPhase1(name="legacy"), FGIPsecPhase1(name="modern", ike_version="2")],
     )
-    hygiene = analyze_fortigate_hygiene(config)
+    hygiene = analyze_fortigate_hygiene(config, fortios_version="7.2.11")
     quick = run_fortigate_quick_audit(config, hygiene, fortios_version="7.2.11")
     assert hygiene["cleanup_cli"] == ""
     assert not hygiene["unused_objects"]

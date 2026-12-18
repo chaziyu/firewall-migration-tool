@@ -99,7 +99,7 @@ def _broad_severity(pol: Any, context: ExposureContext) -> str:
     return "Medium" if _direction(pol, context) in {"outbound", "internal", "vpn"} else "High"
 
 
-def _potential_shadowing(config: FGConfig) -> list[dict[str, str]]:
+def _potential_shadowing(config: FGConfig, *, fortios_version: str | None = None) -> list[dict[str, str]]:
     # Only evaluate a preceding unrestricted, always-on allow with the same
     # explicit interface sets. This is a review candidate, not proof of shadowing
     # (VIP precedence, runtime match conditions and unsupported fields matter).
@@ -110,9 +110,10 @@ def _potential_shadowing(config: FGConfig) -> list[dict[str, str]]:
             continue
         key = (pol.vdom or "root", frozenset(pol.srcintf), frozenset(pol.dstintf))
         previous = earlier.get(key)
-        if (previous is not None and str(pol.action or "").lower() == "deny"
+        action = str(pol.action or ("deny" if str(fortios_version or "").startswith("7.2.") else "")).lower()
+        if (previous is not None and action == "deny"
                 and not _match_restrictions(pol) and not enabled(pol.match_vip)
-                and not pol.raw_extra and not all_addresses(pol.dstaddr)
+                and not (set(pol.raw_extra) - {"uuid"}) and not all_addresses(pol.dstaddr)
                 and pol.srcaddr and pol.dstaddr and pol.service):
             findings.append({
                 "finding": "Potentially Shadowed Deny Policy",
@@ -120,7 +121,7 @@ def _potential_shadowing(config: FGConfig) -> list[dict[str, str]]:
                 "details": f"Earlier broad allow #{previous.policy_id} {previous.name or '-'} has the same interface pair; verify effective match order.",
                 "severity": "High", "tone": "danger",
             })
-        if _broad_allow(pol) and pol.schedule == "always" and not pol.raw_extra:
+        if _broad_allow(pol) and pol.schedule == "always" and not (set(pol.raw_extra) - {"uuid"}):
             earlier.setdefault(key, pol)
     return findings
 
@@ -293,13 +294,25 @@ def find_fortigate_inbound_nat_risks(config: FGConfig) -> list[dict[str, Any]]:
             and (inbound.intersection(p.srcintf or ()) or ("any" in (p.srcintf or ()) and inbound))
             for p in policies
         ) and not vip.raw_extra.get("src-filter") and not vip.raw_extra.get("src_filter")
+        sources = []
+        for p in policies:
+            if enabled(p.internet_service_src) or enabled(p.srcaddr_negate):
+                sources.append("source match requires review")
+            elif not p.srcaddr:
+                sources.append("source unresolved")
+            elif all_addresses(p.srcaddr):
+                sources.append("any source")
+            else:
+                sources.append(", ".join(p.srcaddr))
+        source_note = "; ".join(dict.fromkeys(sources))
         ids = ", ".join(f"#{p.policy_id if p.policy_id is not None else '?'}" for p in policies)
         findings.append({
             "severity": "High" if broad else "Medium", "name": vip.name, "vdom": vdom,
             "interface": extintf, "ip": ext_ip, "mapped_ip": ", ".join(vip.mappedip) or vip.mapped_addr or "-",
             "mapping": external, "services": ", ".join(services) or "Unresolved",
             "policies": ids, "note": ("Broad inbound NAT candidate" if broad else "Review inbound NAT constraints")
-                + " · Policy service references only; effective rule order, downstream listeners and reachability unverified",
+                + f" · Policy sources: {source_note}"
+                + " · NAT mapping is not the effective permitted port set; rule order, downstream listeners and reachability unverified",
         })
     return findings
 
@@ -450,6 +463,7 @@ def analyze_fortigate_hygiene(
     *,
     now: datetime | None = None,
     references: ReferenceIndex | None = None,
+    fortios_version: str | None = None,
 ) -> dict[str, Any]:
     """Find offline cleanup candidates and rule hygiene issues; never generate destructive commands."""
     now_dt = now or datetime.now(timezone.utc)
@@ -536,14 +550,6 @@ def analyze_fortigate_hygiene(
             _ref(ssl_s.vdom, tok)
 
     unused_objects: list[dict[str, str]] = []
-    cleanup_cmds: dict[str, list[str]] = {
-        "firewall addrgrp": [],
-        "firewall address": [],
-        "firewall service group": [],
-        "firewall service custom": [],
-        "firewall vip": [],
-        "firewall ippool": [],
-    }
 
     for addr in config.addresses:
         if addr.address_family != "ipv4":
@@ -553,14 +559,12 @@ def analyze_fortigate_hygiene(
         if (addr.vdom or "root", addr.name) not in referenced:
             detail = addr.subnet or addr.fqdn or (f"{addr.start_ip}-{addr.end_ip}" if addr.start_ip and addr.end_ip else "-")
             unused_objects.append({"category": f"Address ({addr.type or 'ipmask'})", "name": addr.name, "scope": addr.vdom or "root", "value": detail})
-            cleanup_cmds["firewall address"].append(addr.name)
 
     for grp in config.address_groups:
         if grp.address_family != "ipv4":
             continue
         if (grp.vdom or "root", grp.name) not in referenced:
             unused_objects.append({"category": "Address Group", "name": grp.name, "scope": grp.vdom or "root", "value": ", ".join(grp.members or ()) or "-"})
-            cleanup_cmds["firewall addrgrp"].append(grp.name)
 
     for svc in config.services:
         if is_predefined_service_reference(svc.name):
@@ -568,24 +572,20 @@ def analyze_fortigate_hygiene(
         if (svc.vdom or "root", svc.name) not in referenced:
             detail = svc.tcp_portrange or svc.udp_portrange or svc.protocol or "-"
             unused_objects.append({"category": "Service", "name": svc.name, "scope": svc.vdom or "root", "value": detail})
-            cleanup_cmds["firewall service custom"].append(svc.name)
 
     for sgrp in config.service_groups:
         if is_predefined_service_reference(sgrp.name):
             continue
         if (sgrp.vdom or "root", sgrp.name) not in referenced:
             unused_objects.append({"category": "Service Group", "name": sgrp.name, "scope": sgrp.vdom or "root", "value": ", ".join(sgrp.members or ()) or "-"})
-            cleanup_cmds["firewall service group"].append(sgrp.name)
 
     for vip in config.vips:
         if (vip.vdom or "root", vip.name) not in referenced:
             unused_objects.append({"category": "Virtual IP (VIP)", "name": vip.name, "scope": vip.vdom or "root", "value": f"{vip.extip or '-'} → {', '.join(vip.mappedip or ()) or '-'}"})
-            cleanup_cmds["firewall vip"].append(vip.name)
 
     for pool in config.ip_pools:
         if (pool.vdom or "root", pool.name) not in referenced:
             unused_objects.append({"category": "IP Pool", "name": pool.name, "scope": pool.vdom or "root", "value": f"{pool.startip or '-'}-{pool.endip or '-'}"})
-            cleanup_cmds["firewall ippool"].append(pool.name)
 
     hygiene_issues: list[dict[str, str]] = []
     disabled_count = broad_count = extra_count = 0
@@ -645,7 +645,7 @@ def analyze_fortigate_hygiene(
                 }
             )
 
-    shadowing = _potential_shadowing(config)
+    shadowing = _potential_shadowing(config, fortios_version=fortios_version)
     hygiene_issues.extend(shadowing)
     extra_count += len(shadowing)
 
@@ -757,8 +757,9 @@ def run_fortigate_quick_audit(
     password_policy = config.system_password_policies
     pp_on = any(enabled(p.status) and (not p.apply_to or "admin-password" in p.apply_to)
                 for p in password_policy)
-    pp_disabled = (bool(password_policy) and all(str(p.status or "").lower() == "disable" for p in password_policy)
-                   or not password_policy and verified_72)
+    password_default_disabled = verified_72 or str(fortios_version or "").startswith("7.4.")
+    pp_disabled = (bool(password_policy) and all(str(p.status or ("disable" if password_default_disabled else "")).lower() == "disable" for p in password_policy)
+                   or not password_policy and password_default_disabled)
     lock_thresh = next(
         (g.admin_lockout_threshold for g in config.system_global if g.admin_lockout_threshold is not None),
         None,
@@ -833,8 +834,9 @@ def build_fortigate_security_audit(
     certificates = inspect_fortigate_certificates(config, now=now)
     exposure = overview["exposure"] if overview is not None else find_fortigate_exposure(config)
     posture = overview["posture"] if overview is not None else evaluate_fortigate_posture(config, metadata=metadata)
-    hygiene = analyze_fortigate_hygiene(config, now=now, references=derived.references)
-    quick_audit = run_fortigate_quick_audit(config, hygiene=hygiene, fortios_version=metadata.fortios_version if metadata else derived.topology.fortios_version)
+    version = (metadata.fortios_version if metadata else None) or derived.topology.fortios_version
+    hygiene = analyze_fortigate_hygiene(config, now=now, references=derived.references, fortios_version=version)
+    quick_audit = run_fortigate_quick_audit(config, hygiene=hygiene, fortios_version=version)
     vpn_health = build_fortigate_vpn_inspector(config, derived)
     return {
         "vendor": "fortigate",
