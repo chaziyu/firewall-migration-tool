@@ -21,7 +21,9 @@ def benchmark_backup(path, archive_id, revision, *, retain_artifacts=True):
         archive_metadata = {}
         timings = {}
         started = perf_counter()
-        catalog, profiles = profile_backup(path, retained=retained, archive_metadata=archive_metadata)
+        profile_phases = {}
+        catalog, profiles = profile_backup(path, retained=retained, archive_metadata=archive_metadata,
+                                           timings=profile_phases)
         timings["profile"] = round(perf_counter() - started, 3)
         memory = {"after_profile": _memory()}
         started = perf_counter()
@@ -44,7 +46,8 @@ def benchmark_backup(path, archive_id, revision, *, retain_artifacts=True):
         return {
             "archive_groups": catalog.archive_group_count, "revisions": len(profiles),
             "retained_artifact_bytes": retained.bytes if retained is not None else 0,
-            "seconds": timings, "analysis_phases": phases, "memory": memory,
+            "seconds": timings, "profile_phases": profile_phases,
+            "analysis_phases": phases, "memory": memory,
             "preview_json_bytes": payload_bytes, "sections": sections,
             "summary_counts": preview["summary"]["objects"],
             "temporary_disk": analysis.config.source_metadata.get("temporary_disk", {}),

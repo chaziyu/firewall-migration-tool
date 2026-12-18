@@ -22,7 +22,7 @@ def test_fmc_backup_rejects_invalid_input_and_token():
 
 
 
-def test_fmc_backup_select_preview_export_and_session_isolation(tmp_path):
+def test_fmc_backup_select_preview_export_and_session_isolation(tmp_path, monkeypatch):
     import gzip
     import io
     import json
@@ -125,6 +125,28 @@ def test_fmc_backup_select_preview_export_and_session_isolation(tmp_path):
         revision_token = preview["source_evidence"]["backup_revision_token"]
         addr_sec = client.post("/api/fmc-backup/section", json={"backup_id": token, "backup_revision_token": revision_token, "section": "addresses"})
         assert addr_sec.status_code == 200 and len(addr_sec.get_json()["rows"]) == 1
+        from fwmigrate.vendors.cisco_ftd import web_report
+
+        original_reconcile = web_report.reconcile_named_records
+        keys = []
+
+        def track_reconcile(rows, **kwargs):
+            keys.append(kwargs["key_fn"])
+            return original_reconcile(rows, **kwargs)
+
+        with monkeypatch.context() as patch:
+            patch.setattr(web_report, "reconcile_named_records", track_reconcile)
+            group_sec = client.post("/api/fmc-backup/section", json={
+                "backup_id": token, "backup_revision_token": revision_token, "section": "address_groups",
+            })
+            assert group_sec.status_code == 200
+            assert keys == [web_report.group_reconcile_key]
+            keys.clear()
+            addr_sec = client.post("/api/fmc-backup/section", json={
+                "backup_id": token, "backup_revision_token": revision_token, "section": "addresses",
+            })
+            assert addr_sec.status_code == 200
+            assert keys == [web_report.address_reconcile_key]
         section = client.post("/api/fmc-backup/section", json={"backup_id": token, "backup_revision_token": revision_token, "section": "policies"})
         assert section.status_code == 200
         assert section.get_json()["rows"][0]["destination_addresses"] == ["Unknown"]

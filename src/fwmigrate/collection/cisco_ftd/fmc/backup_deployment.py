@@ -216,11 +216,23 @@ def deployment_records(connection: sqlite3.Connection, *, accounting: dict | Non
     for table in _TABLES:
         if accounting is not None:
             counts = Counter()
-            for (kind,) in connection.execute(
-                f"SELECT CASE WHEN length(type) <= 128 THEN type END FROM {table} LIMIT ?",
-                (_MAX_ROWS + 1,),
-            ):
-                counts[kind if isinstance(kind, str) and kind in _TYPES else "Other"] += 1
+            if kinds is not None:
+                # Metadata discovery needs only bounded counts, not Python rows.
+                # Group the allowlisted labels; every other label is aggregated.
+                known = tuple(sorted(_TYPES))
+                marks = ",".join("?" for _ in known)
+                query = (
+                    f"SELECT kind, COUNT(*) FROM (SELECT CASE WHEN type COLLATE BINARY IN ({marks}) "
+                    f"THEN type ELSE 'Other' END AS kind FROM {table} LIMIT ?) GROUP BY kind COLLATE BINARY"
+                )
+                for kind, count in connection.execute(query, (*known, _MAX_ROWS + 1)):
+                    counts[kind] += count
+            else:
+                for (kind,) in connection.execute(
+                    f"SELECT CASE WHEN length(type) <= 128 THEN type END FROM {table} LIMIT ?",
+                    (_MAX_ROWS + 1,),
+                ):
+                    counts[kind if isinstance(kind, str) and kind in _TYPES else "Other"] += 1
             if sum(counts.values()) > _MAX_ROWS:
                 raise CollectionError("FMC deployment exceeds the source table row limit.")
             accounting[table] = {"type_counts": dict(counts), "rows": sum(counts.values()),
@@ -261,7 +273,8 @@ def selected_deployment_database(path, catalog, archive_id, revision, limits=Bac
     with tempfile.TemporaryDirectory(prefix="fwmigrate-fmc-") as directory:
         workspace = Path(directory)
         with selected_artifacts(path, catalog, archive_id, revision, workspace, limits,
-                                cli_member=cli_member, include_snapshot=include_snapshot, retained=retained) as artifacts:
+                                cli_member=cli_member, include_snapshot=include_snapshot, retained=retained,
+                                metrics=metrics) as artifacts:
             package = artifacts.get("deployment")
             if not package:
                 raise CollectionError("Selected FMC revision has no deployment package.")

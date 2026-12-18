@@ -155,6 +155,14 @@ def test_retained_artifacts_reuse_and_budget_fallback(tmp_path, monkeypatch):
                                    cli_member=prefix + "config", retained=small) as artifacts:
         assert artifacts["lina_cli"].read_bytes() == cli
     assert retained.bytes == len(b"packagecompanion") + len(cli)
+    # A cache belonging to a different archive must never supply matching names.
+    other = tmp_path / "other.tar"
+    other.write_bytes(path.read_bytes())
+    other_catalog = index_backup(other)
+    assert retained.lookup({prefix + "config": catalog.select("1", "2").members[-1]},
+                           other_catalog.file_identity) is None
+    with pytest.raises(CollectionError):
+        index_backup(other, retained=retained)
 
     @contextmanager
     def unexpected_scan(*args, **kwargs):

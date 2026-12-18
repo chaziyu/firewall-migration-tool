@@ -190,4 +190,4 @@ python -m fwmigrate.application.source.fmc_backup_cli "C:\path\FMC_Backup.tar" -
 python -m fwmigrate.application.source.fmc_backup_cli "C:\path\FMC_Backup.tar" --benchmark --device 1 --revision 260 --no-artifact-cache
 ```
 
-Run each mode multiple times under equivalent conditions. The benchmark excludes HTTP upload, WebView2 rendering and Excel generation; use actual runtime acceptance for those stages. Reported memory samples are not a measured process-wide peak on every platform. No speedup is assumed until actual-backup measurements are available.
+The profile timing includes the deployment-profile subset; do not add that subset to the enclosing scan time. Selected temporary-disk metrics include whether the artifact cache was used. Run each mode multiple times under equivalent conditions. The benchmark excludes HTTP upload, WebView2 rendering and Excel generation; use actual runtime acceptance for those stages. Reported memory samples are not a measured process-wide peak on every platform. No speedup is assumed until actual-backup measurements are available.

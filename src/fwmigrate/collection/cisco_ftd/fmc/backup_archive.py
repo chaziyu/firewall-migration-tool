@@ -109,13 +109,19 @@ class RetainedArtifacts:
         self.byte_limit = byte_limit
         self.bytes = 0
         self._paths: dict[str, Path] = {}
+        self._identity = None
+
+    def seal(self, identity):
+        if self._identity is not None:
+            raise CollectionError("FMC retained artifacts cannot be reused for another archive.")
+        self._identity = identity
 
     def capture(self, member: ArchiveMember, stream: BinaryIO, limits: BackupLimits, *, prefix=b""):
         limit = (limits.database_bytes if member.kind == "companion_db" else
                  limits.cli_bytes if member.kind == "other" else
                  min(limits.selected_bytes, 16 * 1024**2) if member.kind == "vms_snapshot" else
                  limits.selected_bytes)
-        if (member.path in self._paths or member.size > limit
+        if (self._identity is not None or member.path in self._paths or member.size > limit
                 or self.bytes + member.size > self.byte_limit or len(prefix) > member.size):
             return None
         destination = self.directory / f"artifact-{len(self._paths)}.bin"
@@ -126,7 +132,9 @@ class RetainedArtifacts:
         self.bytes += member.size
         return destination
 
-    def lookup(self, wanted):
+    def lookup(self, wanted, identity):
+        if self._identity != identity:
+            return None
         result = {}
         for name, member in wanted.items():
             path = self._paths.get(name)
@@ -297,6 +305,8 @@ def index_backup(path: str | Path, limits: BackupLimits = BackupLimits(), *,
     path = Path(path)
     try:
         identity = file_identity(path)
+        if retained is not None and (retained.bytes or retained._identity is not None):
+            raise CollectionError("FMC archive indexing requires an empty artifact cache.")
         groups: dict[tuple[str, str], list[ArchiveMember]] = {}
         manifest_refs: dict[tuple[str, str], list[tuple[str, ...]]] = {}
         cli_candidates: dict[tuple[str, str], list[str]] = {}
@@ -371,6 +381,8 @@ def index_backup(path: str | Path, limits: BackupLimits = BackupLimits(), *,
                 groups.items(), key=lambda item: (int(item[0][0]), int(item[0][1]), item[0])
             )
         )
+        if retained is not None:
+            retained.seal(identity)
         return BackupCatalog(revisions, identity[2], identity)
     except OSError as exc:
         raise CollectionError("FMC backup is unavailable.") from exc
@@ -391,7 +403,7 @@ def copy_member(source: BinaryIO, destination: BinaryIO, expected: int, limit: i
 @contextmanager
 def selected_artifacts(path: str | Path, catalog: BackupCatalog, archive_id: str,
                        revision: str, workspace: Path, limits: BackupLimits = BackupLimits(), *,
-                       cli_member: str | None = None, include_snapshot=False, retained=None):
+                       cli_member: str | None = None, include_snapshot=False, retained=None, metrics=None):
     """Copy only selected structured artifacts to caller-owned private temporary storage.
 
     The caller owns cleanup; paths are generated internally, not from archive names.
@@ -423,9 +435,14 @@ def selected_artifacts(path: str | Path, catalog: BackupCatalog, archive_id: str
     try:
         if file_identity(path) != catalog.file_identity:
             raise CollectionError("FMC backup changed since indexing.")
-        cached = retained.lookup(wanted) if retained is not None else None
+        cached = retained.lookup(wanted, catalog.file_identity) if retained is not None else None
+        if metrics is not None:
+            metrics["artifact_cache_hit"] = cached is not None
+            metrics["selected_member_bytes"] = total
         if cached is not None:
             yield cached
+            if file_identity(path) != catalog.file_identity:
+                raise CollectionError("FMC backup changed during selection.")
             return
         with device_archive(path, limits) as nested:
             for name, member in checked_members(nested, limits):

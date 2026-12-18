@@ -35,6 +35,9 @@ def analyze_backup_revision(path, catalog, archive_id, revision, limits=BackupLi
         started = now
 
     metadata_cache = archive_metadata if archive_metadata is not None else {}
+    if metadata_cache.get("file_identity") != catalog.file_identity:
+        metadata_cache.clear()
+        metadata_cache["file_identity"] = catalog.file_identity
     selected = catalog.select(archive_id, revision)
     selection = "MANUAL_UNVERIFIED"
     if cli_member == "":

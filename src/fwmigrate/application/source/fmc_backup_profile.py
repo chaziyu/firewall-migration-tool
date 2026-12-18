@@ -3,10 +3,11 @@ from __future__ import annotations
 
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from time import perf_counter
 
 from fwmigrate.collection.contracts import CollectionError
 from fwmigrate.collection.cisco_ftd.fmc.backup_archive import (
-    BackupLimits, index_backup, recommended_cli,
+    BackupLimits, file_identity, index_backup, recommended_cli,
 )
 from fwmigrate.collection.cisco_ftd.fmc.backup_deployment import (
     deployment_records, open_database, unpack_deployment,
@@ -64,16 +65,18 @@ def _profile_database(path, key, limits):
     }
 
 
-def profile_backup(path, limits=BackupLimits(), *, progress=None, retained=None, archive_metadata=None):
+def profile_backup(path, limits=BackupLimits(), *, progress=None, retained=None, archive_metadata=None,
+                   timings=None):
     """Inspect deployment packages during the same sequential archive scan.
 
     Retain only aggregate metadata; never retain every parsed model or database.
     """
     profiles = {}
     compressed_bytes = database_bytes = packages = 0
+    package_seconds = 0.0
 
     def observe(key, member, stream):
-        nonlocal compressed_bytes, database_bytes, packages
+        nonlocal compressed_bytes, database_bytes, packages, package_seconds
         if key in profiles:
             profiles[key] = {"profile_status": "AMBIGUOUS"}
             return
@@ -84,6 +87,7 @@ def profile_backup(path, limits=BackupLimits(), *, progress=None, retained=None,
             return
         compressed_bytes += member.size
         packages += 1
+        started = perf_counter()
         try:
             with TemporaryDirectory(prefix="fwmigrate-fmc-profile-") as directory:
                 workspace = Path(directory)
@@ -95,10 +99,23 @@ def profile_backup(path, limits=BackupLimits(), *, progress=None, retained=None,
                 profiles[key] = _profile_database(database, key, limits)
         except CollectionError:
             profiles[key] = {"profile_status": "UNAVAILABLE"}
+        finally:
+            package_seconds += perf_counter() - started
 
+    started = perf_counter()
     catalog = index_backup(path, limits, deployment_observer=observe, progress=progress, retained=retained)
+    scan_seconds = perf_counter() - started
+    started = perf_counter()
     sensor_inventory = read_sensor_inventory(path, limits)
+    if file_identity(Path(path)) != catalog.file_identity:
+        raise CollectionError("FMC backup changed during profiling.")
+    if timings is not None:
+        timings.update(archive_scan_and_profile=round(scan_seconds, 3),
+                       deployment_profile_subset=round(package_seconds, 3),
+                       sensor_inventory=round(perf_counter() - started, 3))
     if archive_metadata is not None:
+        archive_metadata.clear()
+        archive_metadata["file_identity"] = catalog.file_identity
         archive_metadata["sensor_inventory"] = sensor_inventory
     revisions = []
     for item in catalog.revisions:
