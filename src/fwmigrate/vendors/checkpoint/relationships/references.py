@@ -91,8 +91,13 @@ class CPReferenceIndex:
 
     def resolve(self, value: Any, *, owner: Any | None = None, expected_kinds: Iterable[CPReferenceKind] = (), source_field: str | None = None):
         key = _key(value); expected = tuple(expected_kinds); scope = _scope(owner) if isinstance(owner, CheckPointSourceObject) else None
-        if not key or key.casefold() in {"any", "original"}:
-            return CPResolvedReference(key or "", None, None, scope, "source_only", source_field)
+        ref_name = (
+            value.get("name") if isinstance(value, dict)
+            else value.name if isinstance(value, CheckPointObjectReference)
+            else getattr(value, "name", None)
+        )
+        if not key or key.casefold() in {"any", "original"} or (isinstance(ref_name, str) and ref_name.casefold() in {"any", "original"}):
+            return CPResolvedReference(ref_name or key or "", None, None, scope, "source_only", source_field)
 
         def resolve_candidates(candidates: tuple[CheckPointSourceObject, ...] | list[CheckPointSourceObject]):
             typed = [item for item in candidates if not expected or self.kind_of(item) in expected]

@@ -4,7 +4,6 @@ from __future__ import annotations
 
 from collections import defaultdict
 import ipaddress
-import json
 from typing import Any
 
 from .backup_fwset import FWSETParseError, parse_fwset
@@ -71,7 +70,11 @@ def _safe_fwset(raw: str | None) -> dict[str, Any]:
         parsed = parse_fwset(raw)
     except FWSETParseError:
         return {}
-    return parsed if isinstance(parsed, dict) else {}
+    if isinstance(parsed, dict):
+        return parsed
+    if isinstance(parsed, list):
+        return {"_items": parsed}
+    return {}
 
 
 def _prefix_len_v4(netmask: str | None) -> int | None:
@@ -192,6 +195,10 @@ class _ObjectIndex:
         name_hint: str | None = None,
     ) -> dict[str, Any]:
         uid_norm = str(uid).strip().lower()
+        if uid_norm == "97aeb369-9aea-11d5-bd16-0090272ccb30":
+            return {"uid": uid_norm, "name": "Any", "type": "CpmiAnyObject"}
+        if uid_norm == "97aeb368-9aea-11d5-bd16-0090272ccb30":
+            return {"uid": uid_norm, "name": "Original", "type": "Original"}
         row = self.lookup(uid_norm, domain_id)
         if row is None:
             return {"uid": uid_norm, "name": name_hint or uid_norm, "type": "unknown"}
@@ -430,9 +437,6 @@ def build_management_responses(active: dict[str, list[dict[str, Any]]]) -> list[
     }
     containers_by_id = {
         row["objid"]: row for row in active.get("accesspolicycontainer_data", ()) if row.get("objid")
-    }
-    access_policies_by_id = {
-        row["objid"]: row for row in active.get("accesspolicy_data", ()) if row.get("objid")
     }
     layers_by_id = {
         row["objid"]: row for row in active.get("accessctrlrulebase_data", ()) if row.get("objid")
