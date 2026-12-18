@@ -46,10 +46,12 @@ export const buildPlan = (source: SourceEvidence, document: unknown, targetSourc
     support_guidance: result.artifact.report.review?.support_guidance,
   }))
 
-export const downloadBundle = (artifact: PlanArtifact, source: SourceEvidence) => postMigrationBlob('/api/migration/bundle', source, { artifact: artifact.artifact })
-export const downloadCommands = (artifact: PlanArtifact) => artifact.artifact._browser_ref
+type DownloadArtifact = PlanArtifact['artifact'] | { _browser_ref: string }
+
+export const downloadBundle = (artifact: { artifact: DownloadArtifact }, source: SourceEvidence) => postMigrationBlob('/api/migration/bundle', source, { artifact: artifact.artifact })
+export const downloadCommands = (artifact: { artifact: DownloadArtifact }) => artifact.artifact._browser_ref
   ? postBlob('/api/migration/download', { artifact: artifact.artifact }, { desktopTransfer: false })
-  : Promise.resolve(new Blob([artifact.artifact.commands.join('\n')], { type: 'text/plain' }))
+  : Promise.resolve(new Blob(['commands' in artifact.artifact ? artifact.artifact.commands.join('\n') : ''], { type: 'text/plain' }))
 
 export function downloadFile(blob: Blob, filename: string) {
   const url = URL.createObjectURL(blob)

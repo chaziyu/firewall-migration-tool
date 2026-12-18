@@ -77,3 +77,9 @@ approval and artifact evidence never needs to make a round trip through React.
 Original backend checks run on the retained envelopes when building/exporting.
 Large individual records/files and total process memory remain limiting factors.
 The legacy ASA review-only paths do not use the approval/artifact protocol.
+
+The full generation smoke test also downloads the verified native PAN-OS .set
+artifact and checks the first and last synthetic addresses. Browser pages are
+limited to 2,048 rows and normally 4 MiB per response; an individual large row
+can still hit the existing 48 MiB hard response guard. The FortiGate-to-PAN-OS
+frontend download closures retain only the opaque worker reference.

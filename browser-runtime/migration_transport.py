@@ -5,7 +5,7 @@ from sys import getsizeof
 MIB = 1024 * 1024
 MAX_RETAINED_BYTES = 128 * MIB
 MAX_OBJECTS = 2_000_000
-PAGE_ROWS = 256
+PAGE_ROWS = 2048
 PAGE_BYTES = 4 * MIB
 PAIR_NAMES = frozenset({
     "fortigate_to_palo_alto", "fortigate_to_cisco_asa", "fortigate_to_juniper_srx",
@@ -124,7 +124,7 @@ class RetainedMigration:
 
 def install(app):
     """Install only on the browser's private Flask instance, before its first request."""
-    from flask import request
+    from flask import has_request_context, request
 
     store = RetainedMigration()
     original_response = app.json.response
@@ -185,6 +185,8 @@ def install(app):
 
     def compact_response(*args, **kwargs):
         # Never change native routes, error payloads, or the underlying evidence.
+        if not has_request_context():
+            return original_response(*args, **kwargs)
         pair, action = route_identity(request.path.rstrip("/"))
         if request.method != "POST" or not pair or len(args) != 1 or kwargs:
             return original_response(*args, **kwargs)

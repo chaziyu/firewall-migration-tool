@@ -100,6 +100,9 @@ export const fortigateToPaloAltoAdapter: MigrationAdapter = {
     const summary = summarizePlanItems([...((artifact.report.items ?? []) as Parameters<typeof summarizePlanItems>[0]), ...coverageReviewRows(artifact.report.coverage as { unplanned?: Parameters<typeof summarizePlanItems>[0] } | undefined)], configByItemKey)
     const status = resolveSimpleStatus(artifact.plan_status, summary.convertedTotal, summary.excludedCount)
     const partialSuffix = status === 'PARTIAL' ? '_PARTIAL' : ''
+    // Downloads retain only the worker reference in browser mode, not the
+    // unneeded raw report/command arrays captured by the download closures.
+    const downloadArtifact = artifact.artifact._browser_ref ? { artifact: { _browser_ref: artifact.artifact._browser_ref } } : artifact
     return {
       pairId,
       targetLabel: meta.targetLabel,
@@ -109,8 +112,8 @@ export const fortigateToPaloAltoAdapter: MigrationAdapter = {
       commandCount: artifact.artifact.command_count,
       commandPreview: artifact.artifact.commands.join('\n'),
       downloads: [
-        { id: 'commands', label: 'Download .set', filename: `palo_alto_config${partialSuffix}.set`, primary: true, download: () => downloadCommands(artifact) },
-        { id: 'bundle', label: 'Download bundle (.zip)', filename: `migration_fortigate_to_palo_alto${partialSuffix}.zip`, download: () => downloadBundle(artifact, source) },
+        { id: 'commands', label: 'Download .set', filename: `palo_alto_config${partialSuffix}.set`, primary: true, download: () => downloadCommands(downloadArtifact) },
+        { id: 'bundle', label: 'Download bundle (.zip)', filename: `migration_fortigate_to_palo_alto${partialSuffix}.zip`, download: () => downloadBundle(downloadArtifact, source) },
       ],
     }
   },

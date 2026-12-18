@@ -63,7 +63,9 @@ def dispatch(metadata, body):
                            "error": "This function requires the desktop or server runtime."})
     if len(body) > MAX_REQUEST_BYTES:
         return reply(413, {"success": False, "error": "Browser request exceeds 64 MiB. Use the desktop application for this configuration."})
-    if request["method"] == "POST" and route.endswith("/prepare"):
+    if request["method"] == "POST" and (
+        route.endswith(("/prepare", "/approve", "/build")) or route == "/api/migrate"
+    ):
         # Drop only recomputable presentation/index caches, not source evidence,
         # core models, session authorization, or signed migration state.
         cache = _client.application.extensions.get("analysis_cache")

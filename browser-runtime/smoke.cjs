@@ -104,6 +104,17 @@ const assert = require('node:assert/strict');
     assert.ok(generatedMetrics.some(row => row.stage === 'migration' && row.status === 200 && row.responseBytes > 0));
     assert.ok(generatedMetrics.every(row => row.status !== 413));
     console.log(JSON.stringify({engine: process.env.BROWSER_ENGINE || 'chromium', generation: generatedMetrics}));
+    await page.getByRole('button', {name: 'Export', exact: true}).click();
+    const downloaded = page.waitForEvent('download', {timeout: 120000});
+    await page.getByRole('button', {name: 'Configuration (.set)', exact: true}).click();
+    const download = await downloaded;
+    assert.match(download.suggestedFilename(), /\.set$/);
+    const chunks = [];
+    for await (const chunk of await download.createReadStream()) chunks.push(chunk);
+    const commands = Buffer.concat(chunks).toString('utf8');
+    assert.ok(commands.includes('wasm-host-0'));
+    assert.ok(commands.includes('wasm-host-' + (addressCount - 1)));
+    assert.equal(await download.failure(), null);
     // Inspect is exposed in the sidebar in both review and results.
     await page.getByRole('button', {name: 'Inspect in Read Config'}).click();
     await target.waitFor({state: 'detached'});
