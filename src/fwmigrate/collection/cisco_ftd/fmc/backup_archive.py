@@ -218,7 +218,8 @@ def copy_member(source: BinaryIO, destination: BinaryIO, expected: int, limit: i
 
 @contextmanager
 def selected_artifacts(path: str | Path, catalog: BackupCatalog, archive_id: str,
-                       revision: str, workspace: Path, limits: BackupLimits = BackupLimits()):
+                       revision: str, workspace: Path, limits: BackupLimits = BackupLimits(), *,
+                       cli_member: str | None = None):
     """Copy only selected structured artifacts to caller-owned private temporary storage.
 
     The caller owns cleanup; paths are generated internally, not from archive names.
@@ -227,6 +228,16 @@ def selected_artifacts(path: str | Path, catalog: BackupCatalog, archive_id: str
     selected = catalog.select(archive_id, revision)
     wanted = {member.path: member for member in selected.members
               if member.kind in {"companion_db", "deployment"}}
+    if cli_member is not None:
+        candidates = [member for member in selected.members
+                      if member.path == cli_member and member.kind == "other"]
+        if len(candidates) != 1:
+            raise CollectionError("Selected CLI member is not a candidate in this revision.")
+        candidate = candidates[0]
+        if candidate.size > limits.cli_bytes or candidate.path.lower().endswith(
+                (".xml", ".json", ".db", ".sqlite", ".tgz", ".gz", ".zip", ".pem", ".key", ".p12", ".crt")):
+            raise CollectionError("Selected CLI member is not an eligible text artifact.")
+        wanted[candidate.path] = ArchiveMember(candidate.path, candidate.size, "lina_cli")
     total = sum(member.size for member in wanted.values())
     if total > limits.selected_bytes:
         raise CollectionError("FMC selected revision exceeds its storage limit.")
@@ -241,7 +252,8 @@ def selected_artifacts(path: str | Path, catalog: BackupCatalog, archive_id: str
                 expected = wanted[name]
                 if member.size != expected.size or not member.isreg():
                     raise CollectionError("FMC selected member changed since indexing.")
-                limit = limits.database_bytes if expected.kind == "companion_db" else limits.selected_bytes
+                limit = (limits.database_bytes if expected.kind == "companion_db" else
+                         limits.cli_bytes if expected.kind == "lina_cli" else limits.selected_bytes)
                 destination = workspace / (expected.kind + ".bin")
                 stream = nested.extractfile(member)
                 if stream is None:

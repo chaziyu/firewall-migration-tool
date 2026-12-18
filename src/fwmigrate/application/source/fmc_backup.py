@@ -8,14 +8,18 @@ from fwmigrate.collection.cisco_ftd.fmc.backup_deployment import (
 from fwmigrate.extraction.models import ExtractionStatus, SourceSectionResult
 from fwmigrate.vendors.cisco_ftd.derived import build_ftd_derived_views
 from fwmigrate.vendors.cisco_ftd.fmc.backup.mapper import map_deployment
+from fwmigrate.vendors.cisco_ftd.fmc.backup.lina import add_selected_lina
 from fwmigrate.vendors.cisco_ftd.source_analysis import FTDSourceResult
 from fwmigrate.vendors.cisco_ftd.source_inventory import build_ftd_source_inventory
 from fwmigrate.vendors.cisco_ftd.validation import validate_ftd_config
 
 
-def analyze_backup_revision(path, catalog, archive_id, revision, limits=BackupLimits()):
-    with selected_deployment_database(path, catalog, archive_id, revision, limits) as connection:
+def analyze_backup_revision(path, catalog, archive_id, revision, limits=BackupLimits(), *, cli_member=None):
+    with selected_deployment_database(path, catalog, archive_id, revision, limits,
+                                      cli_member=cli_member) as (connection, cli_path):
         config = map_deployment(deployment_records(connection), archive_id, revision)
+        if cli_path is not None:
+            add_selected_lina(config, cli_path, cli_member, byte_limit=limits.cli_bytes)
     derived = build_ftd_derived_views(config)
     inventory = build_ftd_source_inventory(config)
     sections = [SourceSectionResult(

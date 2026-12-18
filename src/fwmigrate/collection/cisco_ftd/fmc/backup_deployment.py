@@ -171,16 +171,17 @@ def deployment_records(connection: sqlite3.Connection):
 
 
 @contextmanager
-def selected_deployment_database(path, catalog, archive_id, revision, limits=BackupLimits()):
+def selected_deployment_database(path, catalog, archive_id, revision, limits=BackupLimits(), *, cli_member=None):
     with tempfile.TemporaryDirectory(prefix="fwmigrate-fmc-") as directory:
         workspace = Path(directory)
-        with selected_artifacts(path, catalog, archive_id, revision, workspace, limits) as artifacts:
+        with selected_artifacts(path, catalog, archive_id, revision, workspace, limits,
+                                cli_member=cli_member) as artifacts:
             package = artifacts.get("deployment")
             if not package:
                 raise CollectionError("Selected FMC revision has no deployment package.")
             database = unpack_deployment(package, workspace, limits)
             with open_database(database, limits) as connection:
-                yield connection
+                yield connection, artifacts.get("lina_cli")
 
 
 def inspect_revision(path: str | Path, catalog: BackupCatalog, archive_id: str,

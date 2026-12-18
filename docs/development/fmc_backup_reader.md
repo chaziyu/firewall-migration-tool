@@ -5,8 +5,8 @@ The local diagnostic reader supports the observed outer TAR / filebackup.tar.gz 
 From the repository root after installing the project:
 
 ```powershell
-python -m fwmigrate.collection.cisco_ftd.fmc.backup_cli "C:\path\FMC_Backup.tar"
-python -m fwmigrate.collection.cisco_ftd.fmc.backup_cli "C:\path\FMC_Backup.tar" --device 1 --revision 260
+python -m fwmigrate.application.source.fmc_backup_cli "C:\path\FMC_Backup.tar"
+python -m fwmigrate.application.source.fmc_backup_cli "C:\path\FMC_Backup.tar" --device 1 --revision 260
 ```
 
 The diagnostic reports counts and recognized record types without exporting raw JSON, CLI, authentication fields or credentials. It uses bounded sequential decompression, rejects unsafe paths/links/duplicates, reads SQLite in immutable read-only mode, and deletes selected temporary artifacts on exit. It intentionally does not change the normal source upload limit or enable web/browser ingestion.
@@ -16,10 +16,14 @@ The diagnostic reports counts and recognized record types without exporting raw 
 For a selected revision with a deployment database:
 
 ```powershell
-python -m fwmigrate.collection.cisco_ftd.fmc.backup_cli "C:\path\FMC_Backup.tar" --device 1 --revision 260 --excel "FMC-preview.xlsx"
+python -m fwmigrate.application.source.fmc_backup_cli "C:\path\FMC_Backup.tar" --device 1 --revision 260 --excel "FMC-preview.xlsx"
 ```
 
-The workbook reuses the existing Cisco FTD model, reference resolution and Excel exporter. Only recognized object/group, service, zone, interface and ordered ACP shapes are mapped. Unknown selector values, default actions and native field semantics remain unverified; the workbook is explicitly partial. Do not use it for policy simulation, security audit decisions, migration or proof of active state. Binary UUIDs are not guessed. Missing rule references are not filled from the rule cache. No browser/UI support or LINA mapping is enabled.
+The workbook reuses the existing Cisco FTD model, reference resolution and Excel exporter. Only recognized object/group, service, zone, interface and ordered ACP shapes are mapped. Unknown selector values, default actions and native field semantics remain unverified; the workbook is explicitly partial. Do not use it for policy simulation, security audit decisions, migration or proof of active state. Binary UUIDs are not guessed. Missing rule references are not filled from the rule cache. No browser/UI support is enabled.
+
+## Manually selected LINA evidence
+
+Use `--list-members` with a device and revision to inspect local member names. After independently identifying a CLI artifact, add `--lina-member "<exact indexed member path>"` to the Excel command. Only recognized interface and static-route statements are passed to the existing FTD CLI parser, with original line offsets and explicit manual/unverified provenance. No raw CLI or secret-bearing unmodeled statements are exported. Do not interpret the selected file as a complete running configuration. NAT, VPN, dynamic routing, management and compiled ACLs remain unmapped.
 
 ## Remaining acceptance gates
 

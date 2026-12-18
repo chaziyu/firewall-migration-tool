@@ -276,7 +276,7 @@ def map_deployment(rows, archive_id: str, revision: str) -> CiscoFTDConfig:
         elif not _project_object(config, kind, base, data):
             counts[f"unmapped_{kind}"] += 1
     _project_policies(config, policies, rules, counts)
-    config.source_metadata["mapping_issues"] = dict(counts)
+    config.source_metadata["mapping_issues"] = {key: count for key, count in counts.items() if count}
     config.collection_metadata = CiscoFTDCollectionMetadata(
         status="PARTIAL", provided=True, parts=[
             CiscoFTDCollectionPart(name=name, status="PARTIAL", complete=False)

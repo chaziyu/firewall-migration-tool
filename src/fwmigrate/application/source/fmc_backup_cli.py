@@ -5,8 +5,8 @@ import argparse
 import json
 
 from fwmigrate.collection.contracts import CollectionError
-from .backup_archive import index_backup
-from .backup_deployment import inspect_revision
+from fwmigrate.collection.cisco_ftd.fmc.backup_archive import index_backup
+from fwmigrate.collection.cisco_ftd.fmc.backup_deployment import inspect_revision
 
 
 def main() -> int:
@@ -15,14 +15,25 @@ def main() -> int:
     parser.add_argument("--device", help="Archive group ID (not a verified device UUID)")
     parser.add_argument("--revision", help="Archived numeric revision")
     parser.add_argument("--excel", help="Write an experimental partial FTD workbook for the selected revision")
+    parser.add_argument("--list-members", action="store_true", help="List local member paths for the selected revision")
+    parser.add_argument("--lina-member", help="Explicit unverified archived CLI member path (requires --excel)")
     args = parser.parse_args()
     if (args.device is None) != (args.revision is None):
         parser.error("--device and --revision must be supplied together")
-    if args.excel and args.device is None:
-        parser.error("--excel requires --device and --revision")
+    if (args.excel or args.list_members) and args.device is None:
+        parser.error("--excel and --list-members require --device and --revision")
+    if args.lina_member and not args.excel:
+        parser.error("--lina-member requires --excel")
+    if args.list_members and args.excel:
+        parser.error("Choose either --list-members or --excel")
     try:
         catalog = index_backup(args.backup)
-        if args.excel:
+        if args.list_members:
+            selected = catalog.select(args.device, args.revision)
+            result = {"archive_id": selected.archive_id, "revision": selected.revision,
+                      "members": [{"path": member.path, "kind": member.kind, "size": member.size}
+                                  for member in selected.members]}
+        elif args.excel:
             from pathlib import Path
             from fwmigrate.application.source.fmc_backup import analyze_backup_revision
             from fwmigrate.vendors.cisco_ftd.source_report import CiscoFTDSourceReporter
@@ -30,12 +41,19 @@ def main() -> int:
             output = Path(args.excel)
             if output.suffix.lower() != ".xlsx" or output.exists():
                 parser.error("--excel must be a new .xlsx file")
-            analysis = analyze_backup_revision(args.backup, catalog, args.device, args.revision)
-            CiscoFTDSourceReporter().export_excel(
-                analysis, output, source_name=f"FMC backup / {args.device} / {args.revision}",
-                collection_status="PARTIAL",
-                collection_warnings=["Experimental archived subset; deployment and completeness unverified"],
-            )
+            analysis = analyze_backup_revision(args.backup, catalog, args.device, args.revision,
+                                               cli_member=args.lina_member)
+            with output.open("xb") as handle:
+                try:
+                    CiscoFTDSourceReporter().export_excel(
+                        analysis, handle, source_name=f"FMC backup / {args.device} / {args.revision}",
+                        collection_status="PARTIAL",
+                        collection_warnings=["Experimental archived subset; deployment and completeness unverified"],
+                    )
+                except Exception:
+                    handle.close()
+                    output.unlink(missing_ok=True)
+                    raise
             result = {"status": "PARTIAL", "configuration_state": "ARCHIVED_UNVERIFIED",
                       "inventory_count": len(analysis.inventory_items), "workbook_written": True}
         elif args.device is not None:
