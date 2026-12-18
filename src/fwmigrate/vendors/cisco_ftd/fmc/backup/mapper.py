@@ -18,7 +18,7 @@ from ...model import (
     CiscoFTDCollectionMetadata, CiscoFTDCollectionPart, CiscoFTDConfig,
     CiscoFTDDeviceInterface, CiscoFTDNetworkAddress, CiscoFTDNetworkGroup,
     CiscoFTDPortObjectGroup, CiscoFTDProtocolPortObject, CiscoFTDReference,
-    CiscoFTDSecurityZone,
+    CiscoFTDSecurityZone, CiscoFTDURLCategory,
 )
 
 PLANE = "fmc-backup"
@@ -90,6 +90,14 @@ def _base(row_id, data, table, context):
                                    "domain_name": _text(domain.get("literal"))})
 
 
+_HOST_LABEL = r"[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?"
+
+
+def valid_ftd_hostname(value):
+    return (len(value) <= 253 and not value.rstrip(".").replace(".", "").isdigit()
+            and re.fullmatch(rf"{_HOST_LABEL}(?:\.{_HOST_LABEL})*\.?", value) is not None)
+
+
 def _literal(value, *, fqdn=False):
     if not isinstance(value, str) or len(value) > 253:
         return None
@@ -109,11 +117,8 @@ def _literal(value, *, fqdn=False):
         except ValueError:
             pass
     # The native field carries FQDNs as text in the ip list. Require the
-    # accompanying FQDN marker and a syntactically valid, dotted DNS name.
-    if fqdn and len(value) <= 253 and re.fullmatch(
-        r"(?=.{1,253}\.?$)(?:[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?\.)+"
-        r"[A-Za-z][A-Za-z0-9-]{0,62}\.?", value
-    ):
+    # accompanying numeric marker. Archived names can have a single label.
+    if fqdn and valid_ftd_hostname(value):
         return value, "FQDN"
     return None
 
@@ -129,11 +134,18 @@ def _project_object(config, kind, base, data):
                 return False
             if kind == "NetworkObject":
                 ips = data.get("ip")
-                if ips not in (None, []):
-                    # Group literal semantics are not yet established.
-                    return False
+                literals = []
+                if ips is not None:
+                    if not isinstance(ips, list):
+                        return False
+                    for value in ips:
+                        literal = _literal(value)
+                        if literal is None:
+                            return False
+                        literals.append(CiscoFTDReference(value=literal[0], source_type=literal[1]))
                 config.network_groups.append(CiscoFTDNetworkGroup(
-                    **base, members=members, explicit_fields=["members"]))
+                    **base, members=members, literal_members=literals or None,
+                    explicit_fields=["members", "literal_members"] if literals else ["members"]))
             else:
                 config.port_object_groups.append(CiscoFTDPortObjectGroup(
                     **base, members=members, explicit_fields=["members"]))
@@ -147,12 +159,14 @@ def _project_object(config, kind, base, data):
             # is present, without asserting FQDN semantics.
             if not isinstance(ips, list) or len(ips) != 1:
                 return False
-            literal = _literal(ips[0], fqdn=data.get("fqdnId") is not None)
+            fqdn_id = data.get("fqdnId")
+            literal = _literal(ips[0], fqdn=bool(re.fullmatch("[0-9]+", str(fqdn_id))))
             if literal is None:
                 return False
             config.network_addresses.append(CiscoFTDNetworkAddress(
                 **{**base, "source_attributes": {**base["source_attributes"],
                                                "native_type": _text(data.get("type")),
+                                               "fqdn_id": fqdn_id if literal[1] == "FQDN" else None,
                                                "fqdn_reference_unverified": data.get("fqdnId") is not None}},
                 value=literal[0], address_type=literal[1], explicit_fields=["value"]))
             return True
@@ -163,6 +177,18 @@ def _project_object(config, kind, base, data):
             **base, protocol=protocol, port=port, icmp_code=code,
             explicit_fields=[key for key, value in (("protocol", protocol), ("port", port),
                                                     ("icmp_code", code)) if value is not None]))
+        return True
+    if kind == "CloudCategory":
+        mnemonic = _text(data.get("mnemonic"))
+        if (not base["source_id"] or not mnemonic or not mnemonic.strip()
+                or data.get("state") != "active" or _bool(data.get("deleted")) is not False
+                or _bool(data.get("to_be_deleted")) is not False):
+            return False
+        config.url_categories.append(CiscoFTDURLCategory(
+            **{**base, "name": mnemonic, "source_attributes": {
+                **base["source_attributes"], "source_name_explicit": True,
+                "native_type": kind, "mnemonic": mnemonic, "index": _text(data.get("index"))}},
+            description=_text(data.get("description"))))
         return True
     if kind == "SecurityZone":
         # The interfaceGroup discriminator is undocumented in this format.
@@ -451,6 +477,11 @@ def map_deployment(rows, archive_id: str, revision: str, *, deployment_accountin
         elif not _project_object(config, kind, base, data):
             counts[f"unmapped_{kind}"] += 1
             reason = _rejection(kind, data)
+            if base["source_id"] and kind in {"NetworkObject", "NGFWInterface", "CloudCategory"}:
+                config.source_metadata.setdefault("native_unmapped_definitions", []).append({
+                    "source_id": base["source_id"], "domain_id": base["domain_id"],
+                    "kind": kind, "group": _bool(data.get("isGroup")), "reason": reason,
+                })
             counts[f"rejected_{kind}_{reason}"] += 1
             account(kind, "rejected" if kind in {"NetworkObject", "ServiceObject", "SecurityZone", "NGFWInterface"}
                     else "unsupported", reason)

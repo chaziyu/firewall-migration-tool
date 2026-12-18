@@ -19,7 +19,7 @@ from .backup_archive import (
 
 # Only these observed types are counted by name. Unknown labels are aggregated.
 _TYPES = frozenset({
-    "NetworkObject", "ServiceObject", "FirewallRule", "FirewallPolicy",
+    "NetworkObject", "ServiceObject", "CloudCategory", "FirewallRule", "FirewallPolicy",
     "NGFWInterface", "SecurityZone", "NGFWPolicy", "NGFWHA", "Domain",
     "PrefilterPolicy", "IdentityPolicy", "DNSPolicy", "IntrusionPolicy",
     "Snort3IntrusionPolicy", "Snort3NetworkAnalysisPolicy", "NetworkDiscovery",
@@ -132,7 +132,7 @@ def inspect_database(path: Path, limits: BackupLimits = BackupLimits()) -> dict:
         return {table: _count_rows(connection, table) for table in _TABLES}
 
 
-_MAPPED_TYPES = ("NetworkObject", "ServiceObject", "SecurityZone", "NGFWInterface",
+_MAPPED_TYPES = ("NetworkObject", "ServiceObject", "CloudCategory", "SecurityZone", "NGFWInterface",
                  "FirewallRule", "FirewallPolicy", "NGFWPolicy", "NGFWHA", "Domain",
                  "Snort3IntrusionPolicy", "IntrusionPolicy", "Snort3NetworkAnalysisPolicy",
                  "DNSPolicy", "IdentityPolicy", "PrefilterPolicy", "PrefilterRule",

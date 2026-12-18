@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
 from typing import Any
 
 from ..model import CiscoFTDConfig
@@ -315,6 +316,12 @@ def resolve_zone_interfaces(resolver: FTDReferenceResolver, config: CiscoFTDConf
     incomplete_interfaces = any(
         part.name.endswith("/ftd_interfaces") and not part.complete for part in config.collection_metadata.parts
     )
+    archived = config.source_metadata.get("archived_device_evidence", {}) if config.source_plane == "fmc-backup" else {}
+    devices = set(archived.get("interface_device_uuids", ()))
+    devices.update(archived.get("policy_device_uuids", ()))
+    for ha in archived.get("ha_records", ()):
+        devices.update((ha["primary_uuid"], ha["original_primary_uuid"]))
+        devices.update(ha["secondary_uuids"] or ())
     interface_records = (*config.source_interfaces, *config.device_interfaces)
     for zone in config.security_zones:
         for ref in zone.interfaces or []:
@@ -341,7 +348,10 @@ def resolve_zone_interfaces(resolver: FTDReferenceResolver, config: CiscoFTDConf
                 continue
             before = len(issues)
             resolve(zone, "interfaces", ref, (FTDReferenceKind.INTERFACE,), scope=str(device_id) if device_id else None)
-            if len(issues) > before and incomplete_interfaces and issues[-1].status == "UNRESOLVED":
+            if (len(issues) > before and issues[-1].status == "UNRESOLVED"
+                    and archived.get("device_uuid_candidate") and device_id and device_id not in devices):
+                issues[-1] = replace(issues[-1], status="OUT_OF_SCOPE", reason="outside-device-scope")
+            elif len(issues) > before and incomplete_interfaces and issues[-1].status == "UNRESOLVED":
                 issues.pop()
     return zone_interfaces
 

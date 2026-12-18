@@ -73,3 +73,54 @@ def test_partial_group_keeps_valid_members_and_unparsed_line_evidence():
     assert len(group.literal_members) == 1
     assert group.source_attributes["definition_complete"] is False
     assert group.source_attributes["unparsed_member_lines"] == [3]
+
+
+def test_ftd_fqdn_ids_preserve_source_and_do_not_change_asa():
+    from fwmigrate.vendors.cisco_asa.parser import CiscoASAParser
+
+    config = map_deployment([], "1", "2")
+    text = """object network unrelated
+ fqdn example.test id 1001
+object network second
+ fqdn v4 internal id 1002
+object network third
+ fqdn v6 ipv6.example.test id 1003
+object network numeric
+ fqdn 192.0.2.1 id 1004
+object network bad
+ fqdn bad.test id nope
+object-group network group
+ network-object object unrelated
+ network-object object second
+ network-object object third
+ network-object object numeric
+ network-object object bad
+"""
+    add_lina_objects(config, text, "synthetic")
+    assert CiscoASAParser(text).parse_raw().network_objects[0].requires_manual_review
+    assert [(x.value, x.address_family, x.source_attributes["fqdn_id"],
+             x.source_attributes["fqdn_line_number"]) for x in config.network_addresses] == [
+        ("example.test", None, "1001", 2), ("internal", "ipv4", "1002", 4),
+        ("ipv6.example.test", "ipv6", "1003", 6), ("192.0.2.1", None, "1004", 8)]
+    assert config.network_addresses[-1].source_attributes["fqdn_reference_unverified"]
+    derived = build_ftd_derived_views(config)
+    assert len(derived.resolved_references) == 4
+    assert [issue.status for issue in derived.unresolved_references] == ["UNSUPPORTED_FORMAT"]
+
+
+def test_identical_network_definitions_and_nat_reopening_keep_provenance():
+    config = map_deployment([], "1", "2")
+    add_lina_objects(config, """object network A
+ subnet 192.0.2.0 255.255.255.0
+object network A
+ nat (inside,outside) dynamic interface
+object network A
+ subnet 192.0.2.0 255.255.255.0
+object-group network G
+ network-object object A
+""", "synthetic")
+    assert len(config.network_addresses) == 1
+    attrs = config.network_addresses[0].source_attributes
+    assert attrs["nat_reopening_lines"] == [3]
+    assert attrs["duplicate_source_lines"] == [5]
+    assert not build_ftd_derived_views(config).unresolved_references

@@ -69,6 +69,15 @@ def build_registered_resolver(config: CiscoFTDConfig) -> FTDReferenceResolver:
         metadata = config.source_metadata
         owner = SimpleNamespace(source_plane="fmc-backup-lina", domain_id=None,
                                 source_context=f"archive:{metadata.get('archive_id')}/revision:{metadata.get('revision')}")
+        for item in metadata.get("native_unmapped_definitions", ()):
+            native = SimpleNamespace(source_plane="fmc-backup", domain_id=item["domain_id"],
+                                     source_context=owner.source_context)
+            kind = {"CloudCategory": FTDReferenceKind.URL_CATEGORY,
+                    "NGFWInterface": FTDReferenceKind.INTERFACE,
+                    "NetworkObject": FTDReferenceKind.NETWORK_GROUP if item["group"]
+                    else FTDReferenceKind.NETWORK_ADDRESS}[item["kind"]]
+            resolver.register_unavailable(kind, item["source_id"], native,
+                                          evidence={"type": item["kind"], "reason": item["reason"]})
         for item in metadata.get("lina_unmapped_definitions", ()):
             kind = FTDReferenceKind.NETWORK_ADDRESS if item["kind"] == "network" else FTDReferenceKind.SERVICE_OBJECT
             resolver.register_unavailable(kind, item["reference_id"], owner,

@@ -94,13 +94,26 @@ establish identity. LINA definitions retain their original line numbers,
 including duplicate definitions. References are indexed before resolution, so
 forward and nested groups work. Ambiguity, unsupported syntax and cycles remain
 visible. A partial group retains its recognized members and records unparsed
-line numbers. Three-operand FQDN forms outside the verified ASA grammar remain
-unsupported. Never derive an address from an object name.
-The recognized forms follow the [Cisco ASA 9.16 object guide](https://www.cisco.com/c/en/us/td/docs/security/asa/asa916/configuration/firewall/asa-916-firewall-config/access-objects.html).
+line numbers. Identical LINA network definitions share a target. NAT-only
+reopenings retain their lines without introducing a competing address.
+Conflicting values, address families or FQDN identifiers remain ambiguous.
+
+The FTD adapter recognizes the [FTD FQDN ID suffix](https://www.cisco.com/c/en/us/td/docs/security/firepower/command_ref/b_Command_Reference_for_Firepower_Threat_Defense/s_4.html)
+and the optional [ASA family qualifiers](https://www.cisco.com/c/en/us/td/docs/security/asa/asa916/configuration/firewall/asa-916-firewall-config/access-objects.html).
+It preserves the operand, identifier and line without DNS lookups. Numeric
+IPv4 operands in FQDN commands remain explicitly unverified. Native single-label
+names require an explicit value and numeric FQDN marker. Network groups retain
+validated literal addresses separately from member UUIDs.
+
+Active, non-deleted CloudCategory records use their UUID and explicit mnemonic.
+Category indexes and manager-wide records cannot substitute for a missing UUID.
 
 Native zone references retain the enclosing sensor UUID. An interface is linked
 to a zone only when the revision and explicit device evidence agree. Domain
-ownership is retained when present. The companion map reader corroborates byte
+ownership is retained when present. With a policy device candidate, missing
+interfaces on sensors outside the revision's policy, interface and HA evidence
+remain visible as out of scope. This does not establish live membership.
+The companion map reader corroborates byte
 order against explicit same-revision edges. An edge does not establish a target
 definition. Manager-level links remain candidates. Object overrides and policy
 inheritance remain unverified without sufficient scoped evidence. EOStore

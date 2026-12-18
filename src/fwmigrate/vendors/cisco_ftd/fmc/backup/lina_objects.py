@@ -3,8 +3,10 @@ from __future__ import annotations
 
 import re
 from collections import Counter, defaultdict, deque
+from ipaddress import IPv4Address
 
 from fwmigrate.vendors.cisco_asa.parser import CiscoASAParser
+from .mapper import valid_ftd_hostname
 from ...model import (CiscoFTDNetworkAddress, CiscoFTDNetworkGroup, CiscoFTDPortObjectGroup,
                       CiscoFTDProtocolPortObject, CiscoFTDReference)
 
@@ -12,6 +14,20 @@ _TOKEN = r"[A-Za-z0-9_.:/@+-]{1,256}"
 _HEADER = re.compile(r"(object|object-group) (network|service) (" + _TOKEN + r")(?: (?:tcp|udp|tcp-udp))?", re.I)
 _CHILD = re.compile(r"(?:host|subnet|range|fqdn|service|network-object|service-object|port-object|group-object)"
                     r"(?: " + _TOKEN + r"){1,12}", re.I)
+_FTD_FQDN = re.compile(r"fqdn (?:(v4|v6) )?(\S+) id ([0-9]+)", re.I)
+
+
+def _fqdn_evidence(value, identifier, number):
+    attrs = {"fqdn_id": identifier, "fqdn_line_number": number}
+    if not valid_ftd_hostname(value):
+        # Some archived FQDN commands explicitly carry a numeric IPv4
+        # operand. Preserve the declared type without claiming DNS validity.
+        try:
+            IPv4Address(value)
+        except ValueError:
+            return None
+        attrs["fqdn_reference_unverified"] = True
+    return attrs
 
 
 def _id(kind, name):
@@ -29,13 +45,20 @@ def add_lina_objects(config, text, member):
             if match:
                 key = (match[1].lower(), match[2].lower(), match[3])
                 current = {"line": number, "children": [], "omitted": 0}
+                current["network_object"] = key[:2] == ("object", "network")
                 blocks[key].append(current)
                 lines.append(line)
         elif current is not None and line:
             if _CHILD.fullmatch(line):
                 current["children"].append((line, number))
+                match = _FTD_FQDN.fullmatch(line) if current["network_object"] else None
+                if match and (attrs := _fqdn_evidence(match[2], match[3], number)):
+                    current["fqdn"] = attrs
+                    line = line.rsplit(" ", 2)[0]
                 lines.append(" " + line)
-            elif not line.lower().startswith(("description ", "nat ")):
+            elif line.lower().startswith("nat "):
+                current["nat"] = True
+            elif not line.lower().startswith("description "):
                 current["omitted"] += 1
     if not lines:
         return 0
@@ -43,6 +66,7 @@ def add_lina_objects(config, text, member):
     counts, rejected = Counter(), []
     positions = Counter()
     totals = Counter()
+    original_count = sum(map(len, blocks.values()))
     for (_, kind, name), entries in blocks.items():
         totals[(kind, name)] += len(entries)
 
@@ -55,6 +79,8 @@ def add_lina_objects(config, text, member):
             return None, None
         block = blocks[key][index]
         alias = _id(kind, item.name)
+        if block.get("fqdn") and len(block["children"]) != 1:
+            block["omitted"] += 1
         duplicate = totals[(kind, item.name)] > 1
         if duplicate:
             counts["duplicate_definition"] += 1
@@ -117,12 +143,39 @@ def add_lina_objects(config, text, member):
             counts["unparsed_member"] += len(remaining)
         return refs, literals
 
+    # NAT may reopen an object without restating its address. Keep those
+    # source lines, but only count actual definitions for alias resolution.
+    reopenings = {}
+    for (header, kind, name), entries in blocks.items():
+        if (header, kind) == ("object", "network") and len(entries) > 1:
+            numbers = [entry["line"] for entry in entries
+                       if entry.get("nat") and not entry["children"] and not entry["omitted"]]
+            if 0 < len(numbers) < len(entries):
+                reopenings[name] = numbers
+                totals[(kind, name)] -= len(numbers)
+
+    definitions = {}
     for item in parsed.network_objects:
-        b, _ = base(item, "network", "object")
+        key = ("object", "network", item.name)
+        if (item.name in reopenings and positions[key] < len(blocks[key])
+                and blocks[key][positions[key]]["line"] in reopenings[item.name]):
+            positions[key] += 1
+            continue
+        b, block = base(item, "network", "object")
         if b and item.value and item.type in {"host", "subnet", "range", "fqdn"}:
+            attrs = b["source_attributes"]
+            attrs.update(block.get("fqdn", {}))
+            if reopenings.get(item.name):
+                attrs["nat_reopening_lines"] = reopenings[item.name]
+            signature = (item.name, item.type, item.value, item.address_family, attrs.get("fqdn_id"))
+            if signature in definitions:
+                definitions[signature].setdefault("duplicate_source_lines", []).append(block["line"])
+                counts["identical_definition"] += 1
+                continue
             config.network_addresses.append(CiscoFTDNetworkAddress(
                 **b, value=item.value, address_type={"host": "Host", "subnet": "Network", "range": "Range", "fqdn": "FQDN"}[item.type],
                 address_family=item.address_family, explicit_fields=["value"]))
+            definitions[signature] = config.network_addresses[-1].source_attributes
             counts["network_objects"] += 1
     for item in parsed.network_groups:
         b, block = base(item, "network", "object-group")
@@ -162,4 +215,4 @@ def add_lina_objects(config, text, member):
             counts["inline_service_members"] += len(literals)
     config.source_metadata["lina_object_evidence"] = dict(counts)
     config.source_metadata["lina_unmapped_definitions"] = rejected
-    return sum(totals.values())
+    return original_count
