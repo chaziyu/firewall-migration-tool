@@ -75,9 +75,13 @@ def test_fmc_backup_select_preview_export_and_session_isolation(tmp_path):
     backup.write_bytes(raw)
     acceptance = check_backup(backup, "1", "2", cli_member=prefix + "config",
                               expected_groups=1, expected_revisions=1)
-    assert acceptance["status"] == "STRUCTURAL_CHECK_PASSED", acceptance
+    assert acceptance["status"] == "STRUCTURAL_CHECK_PASSED", {
+        "failed_checks": [key for key, passed in acceptance["checks"].items() if not passed],
+        "workbook_rows": acceptance["workbook_rows"],
+    }
     assert acceptance["semantic_acceptance"] == "NOT_VERIFIED"
     assert acceptance["workbook_rows"]["ACP Rules"] == {"expected": 1, "actual": 1}
+    assert acceptance["workbook_rows"]["NAT Rules"] == {"expected": 0, "actual": 0}
     assert acceptance["deployment_accounting"]["objects"]["type_counts"]["Other"] == 1
     assert "synthetic-secret-marker" not in json.dumps(acceptance)
     assert "192.0.2.1" not in json.dumps(acceptance)
@@ -111,7 +115,8 @@ def test_fmc_backup_select_preview_export_and_session_isolation(tmp_path):
 
         book = load_workbook(io.BytesIO(workbook.data), read_only=True, data_only=True)
         try:
-            values = list(book["ACP Rules"].values)
+            values = list(book["ACP Rules"].iter_rows(min_row=3, values_only=True))
+            assert len(values) == 2
             assert values[1][values[0].index("Destination Networks")] == "Unknown"
         finally:
             book.close()

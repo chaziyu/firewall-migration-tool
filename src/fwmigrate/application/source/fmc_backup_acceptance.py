@@ -85,7 +85,9 @@ def check_backup(path, archive_id, revision, *, cli_member=None, expected_groups
         t = perf_counter()
         workbook = load_workbook(handle, read_only=True, data_only=True)
         try:
-            actual = {name: max(0, sum(1 for _ in workbook[name].values) - 1)
+            # Shared report sheets reserve rows 1–3 for the title,
+            # Summary navigation and column headers; records begin at row 4.
+            actual = {name: sum(1 for _ in workbook[name].iter_rows(min_row=4, values_only=True))
                       for name in expected if name in workbook.sheetnames}
             checks["workbook_row_parity"] = actual == expected
             result["workbook_rows"] = {name: {"expected": count, "actual": actual.get(name)}
