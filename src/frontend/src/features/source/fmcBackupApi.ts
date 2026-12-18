@@ -9,6 +9,7 @@ export type FmcBackupRevision = {
   has_deployment: boolean
   has_manifest_candidate: boolean
   deployment_verified: boolean
+  cli_candidates: string[]
 }
 
 export type FmcBackupCatalog = {
@@ -30,9 +31,9 @@ export async function uploadFmcBackup(file: File): Promise<FmcBackupCatalog> {
   return data as FmcBackupCatalog
 }
 
-export function selectFmcBackupRevision(backupId: string, archiveId: string, revision: string) {
+export function selectFmcBackupRevision(backupId: string, archiveId: string, revision: string, cliMember?: string) {
   return postJson<SourcePreviewData>('/api/fmc-backup/select', {
-    backup_id: backupId, archive_id: archiveId, revision,
+    backup_id: backupId, archive_id: archiveId, revision, cli_member: cliMember,
   })
 }
 

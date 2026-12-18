@@ -47,6 +47,7 @@ class ArchiveRevision:
     members: tuple[ArchiveMember, ...]
     deployment_verified: bool = False
     manifest_cli_candidate: str | None = None
+    cli_candidates: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -178,12 +179,47 @@ def member_kind(relative: str) -> str:
     return "other"
 
 
+_CLI_SAMPLE_BYTES = 64 * 1024
+_CLI_SAMPLE_BUDGET = 32 * 1024**2
+_CLI_FAMILIES = (
+    re.compile(r"^hostname\s+\S+", re.M),
+    re.compile(r"^interface\s+\S+", re.M),
+    re.compile(r"^object(?:-group)?\s+(?:network|service)\s+\S+", re.M),
+    re.compile(r"^route\s+\S+", re.M),
+    re.compile(r"^nat\s+\(", re.M),
+    re.compile(r"^access-list\s+\S+", re.M),
+    re.compile(r"^tunnel-group\s+\S+", re.M),
+)
+
+
+def eligible_cli_member(member: ArchiveMember, limits: BackupLimits) -> bool:
+    return (member.kind == "other" and 0 < member.size <= limits.cli_bytes
+            and not member.path.lower().endswith(
+                (".xml", ".json", ".db", ".sqlite", ".tgz", ".gz", ".zip", ".pem", ".key", ".p12", ".crt", ".pkcs12")
+            ))
+
+
+def looks_like_cli(sample: bytes) -> bool:
+    """Heuristic for manual selection only, not deployment or completeness proof."""
+    if b"\x00" in sample:
+        return False
+    try:
+        text = sample.decode("utf-8")
+    except UnicodeError:
+        return False
+    if text.lstrip().startswith(("{", "[", "<")):
+        return False
+    return sum(bool(pattern.search(text)) for pattern in _CLI_FAMILIES) >= 2
+
+
 def index_backup(path: str | Path, limits: BackupLimits = BackupLimits()) -> BackupCatalog:
     path = Path(path)
     try:
         identity = file_identity(path)
         groups: dict[tuple[str, str], list[ArchiveMember]] = {}
         manifest_refs: dict[tuple[str, str], list[tuple[str, ...]]] = {}
+        cli_candidates: dict[tuple[str, str], list[str]] = {}
+        sample_budget = _CLI_SAMPLE_BUDGET
         with device_archive(path, limits) as nested:
             for name, member in checked_members(nested, limits):
                 match = _DEVICE.fullmatch(name)
@@ -193,7 +229,8 @@ def index_backup(path: str | Path, limits: BackupLimits = BackupLimits()) -> Bac
                     raise CollectionError("FMC archive contains an unsupported numeric identifier.")
                 key = (match[1], match[2])
                 kind = member_kind(match[3])
-                groups.setdefault(key, []).append(ArchiveMember(name, member.size, kind))
+                indexed = ArchiveMember(name, member.size, kind)
+                groups.setdefault(key, []).append(indexed)
                 if kind == "device_manifest":
                     refs = ()
                     if member.size <= MAX_MANIFEST_BYTES:
@@ -202,6 +239,14 @@ def index_backup(path: str | Path, limits: BackupLimits = BackupLimits()) -> Bac
                             with stream:
                                 refs = running_config_references(stream.read(MAX_MANIFEST_BYTES + 1))
                     manifest_refs.setdefault(key, []).append(refs)
+                elif eligible_cli_member(indexed, limits) and sample_budget > 0:
+                    stream = nested.extractfile(member)
+                    if stream is not None:
+                        with stream:
+                            sample = stream.read(min(_CLI_SAMPLE_BYTES, sample_budget))
+                        sample_budget -= len(sample)
+                        if looks_like_cli(sample):
+                            cli_candidates.setdefault(key, []).append(name)
         if file_identity(path) != identity:
             raise CollectionError("FMC backup changed during indexing.")
         if not groups:
@@ -214,6 +259,7 @@ def index_backup(path: str | Path, limits: BackupLimits = BackupLimits()) -> Bac
                     f"var/opt/CSCOpx/files/vms/archive/devfiles/{device}/PRIMARY/RUNNING/{revision}/",
                     members,
                 ) if len(manifest_refs.get((device, revision), ())) == 1 else None,
+                cli_candidates=tuple(cli_candidates.get((device, revision), ())),
             )
             for (device, revision), members in sorted(
                 groups.items(), key=lambda item: (int(item[0][0]), int(item[0][1]), item[0])
@@ -254,8 +300,7 @@ def selected_artifacts(path: str | Path, catalog: BackupCatalog, archive_id: str
         if len(candidates) != 1:
             raise CollectionError("Selected CLI member is not a candidate in this revision.")
         candidate = candidates[0]
-        if candidate.size > limits.cli_bytes or candidate.path.lower().endswith(
-                (".xml", ".json", ".db", ".sqlite", ".tgz", ".gz", ".zip", ".pem", ".key", ".p12", ".crt")):
+        if not eligible_cli_member(candidate, limits):
             raise CollectionError("Selected CLI member is not an eligible text artifact.")
         wanted[candidate.path] = ArchiveMember(candidate.path, candidate.size, "lina_cli")
     total = sum(member.size for member in wanted.values())

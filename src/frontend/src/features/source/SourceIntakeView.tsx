@@ -30,7 +30,7 @@ export type SourceIntakeViewProps = {
   error: string | null
   tsfProgress: { progress: number; message: string } | null
   backupCatalog?: FmcBackupCatalog | null
-  onSelectBackup?: (archiveId: string, revision: string) => void
+  onSelectBackup?: (archiveId: string, revision: string, cliMember?: string) => void
   maxUploadMb: number
   tsfMaxZipMb: number
   maxConfigUploadBytes: number

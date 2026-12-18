@@ -94,6 +94,7 @@ class BackupWorkspace:
                     "has_deployment": any(member.kind == "deployment" for member in item.members),
                     "has_manifest_candidate": bool(item.manifest_cli_candidate),
                     "deployment_verified": False,
+                    "cli_candidates": list(item.cli_candidates),
                 } for item in self._catalog.revisions]
                 self._refresh()
                 return {"backup_id": self._token, "revisions": revisions,
@@ -102,24 +103,28 @@ class BackupWorkspace:
                 self._clear()
                 raise
 
-    def select(self, owner, token, archive_id, revision):
+    def select(self, owner, token, archive_id, revision, cli_member=None):
         with self._lock:
             self._authorize(owner, token)
             if self._entry is not None:
                 metadata = self._entry.analysis.config.source_metadata
-                if (metadata.get("archive_id"), metadata.get("revision")) != (archive_id, revision):
+                if ((metadata.get("archive_id"), metadata.get("revision")) != (archive_id, revision)
+                        or (cli_member is not None and metadata.get("lina_evidence", {}).get("member") != cli_member)):
                     raise CollectionError("Upload the backup again to select another revision.")
                 self._refresh()
                 return self._entry
             if self._directory is None:
                 raise CollectionError("FMC backup archive is unavailable.")
+            selected = self._catalog.select(archive_id, revision)
+            if cli_member is not None and cli_member not in selected.cli_candidates:
+                raise CollectionError("Choose an indexed CLI candidate from the selected revision.")
             path = Path(self._directory.name) / "source.tar"
             try:
                 from .fmc_backup import analyze_backup_revision
 
-                analysis = analyze_backup_revision(path, self._catalog, archive_id, revision)
+                analysis = analyze_backup_revision(path, self._catalog, archive_id, revision, cli_member=cli_member)
                 digest = hashlib.sha256(
-                    f"fmc-backup-v1:{self._digest}:{archive_id}:{revision}".encode()
+                    f"fmc-backup-v1:{self._digest}:{archive_id}:{revision}:{cli_member or selected.manifest_cli_candidate or ''}".encode()
                 ).hexdigest()
                 name = f"FMC backup {archive_id} revision {revision}"
                 evidence = {"vendor": "cisco_ftd", "source_text": "", "source_name": name,

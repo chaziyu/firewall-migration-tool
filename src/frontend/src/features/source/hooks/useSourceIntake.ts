@@ -158,14 +158,14 @@ export function useSourceIntake(params: {
     }
   }
 
-  async function selectBackup(archiveId: string, revision: string) {
+  async function selectBackup(archiveId: string, revision: string, cliMember?: string) {
     const token = backupIdRef.current
     if (!token || !backupCatalog) return
     const request = ++analysisRequest.current
     setLoading(true)
     setError(null)
     try {
-      const result = await selectFmcBackupRevision(token, archiveId, revision)
+      const result = await selectFmcBackupRevision(token, archiveId, revision, cliMember)
       if (request !== analysisRequest.current) return
       setVendor('cisco_ftd')
       setBackupCatalog(null)
@@ -183,6 +183,12 @@ export function useSourceIntake(params: {
   function clearAnalysis() {
     onClearExternal()
     analysisRequest.current++
+    if (backupIdRef.current) {
+      const token = backupIdRef.current
+      backupIdRef.current = null
+      void deleteFmcBackup(token).catch(() => {})
+    }
+    setBackupCatalog(null)
     if (tsfSessionIdRef.current) {
       const sid = tsfSessionIdRef.current
       tsfSessionIdRef.current = null

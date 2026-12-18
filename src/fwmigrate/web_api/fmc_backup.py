@@ -73,7 +73,10 @@ def register_fmc_backup_routes(app):
         if not all(isinstance(value, str) and value.isascii() and value.isdecimal() and len(value) <= 20
                    for value in (archive_id, revision)):
             raise CollectionError("Select a valid archive group and revision.")
-        entry = workspace.select(_source_session_id(), data["backup_id"], archive_id, revision)
+        cli_member = data.get("cli_member")
+        if cli_member is not None and (not isinstance(cli_member, str) or len(cli_member) > 4096):
+            raise CollectionError("Invalid archived CLI selection.")
+        entry = workspace.select(_source_session_id(), data["backup_id"], archive_id, revision, cli_member)
         result = SourcePreviewService(build_app_dependencies()).build_preview(entry, defer_details=True)
         return jsonify(result)
 

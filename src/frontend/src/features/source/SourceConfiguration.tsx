@@ -193,7 +193,7 @@ export function SourceConfiguration({
           error={intake.error}
           tsfProgress={intake.tsfProgress}
           backupCatalog={intake.backupCatalog}
-          onSelectBackup={(archiveId, revision) => void intake.selectBackup(archiveId, revision)}
+          onSelectBackup={(archiveId, revision, cliMember) => void intake.selectBackup(archiveId, revision, cliMember)}
           maxUploadMb={maxUploadMb}
           tsfMaxZipMb={tsfMaxZipMb}
           maxConfigUploadBytes={maxConfigUploadBytes}
