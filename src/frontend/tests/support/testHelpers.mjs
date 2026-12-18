@@ -2,7 +2,6 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import ts from 'typescript'
 import * as jsxRuntime from 'react/jsx-runtime'
-import { createServer } from 'vite'
 import * as presentation from '../../src/features/report/reportPresentation.ts'
 
 const compiledCache = new Map()
@@ -343,18 +342,4 @@ export function loadSourceReport(hooks, { overrides = {}, extraExports = [] } = 
   }
 }
 
-export function createSharedVite() {
-  let server
-  return {
-    async beforeHook() {
-      server = await createServer({ server: { middlewareMode: true, hmr: false, ws: false }, appType: 'custom' })
-    },
-    async afterHook() {
-      await server?.close()
-      server = undefined
-    },
-    load(id) {
-      return server.ssrLoadModule(id)
-    },
-  }
-}
+export { createSharedVite } from './viteTestServer.mjs'

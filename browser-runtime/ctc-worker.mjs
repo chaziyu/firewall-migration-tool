@@ -10,6 +10,7 @@ const privateIPv4 = host => {
 export function parseProvisioning(payload) {
   if (!payload || typeof payload !== 'object' || Array.isArray(payload) || Object.keys(payload).some(k => !FIELDS.has(k)) ||
       payload.schema_version !== 1 || payload.provider !== 'ctc' || String(payload.enabled) !== '1') throw Error('Invalid provider schema.');
+  if (Object.values(payload).some(v => typeof v !== 'string' && typeof v !== 'number')) throw Error('Invalid provider settings.');
   const {base_url, model, api_key} = payload;
   if (typeof base_url !== 'string' || base_url.length > 2048 || /[\s\x00-\x1f\x7f%\\|]/.test(base_url) ||
       typeof model !== 'string' || !model.trim() || model.length > 256 || /[\x00-\x1f\x7f|]/.test(model) ||
@@ -95,7 +96,7 @@ if (typeof WorkerGlobalScope !== 'undefined' && self instanceof WorkerGlobalScop
             messages.reduce((n,row) => n + row.content.length,0) > 100_000) throw Error('Invalid or oversized AI context.');
         const answer = await infer(profile,messages,action === 'test' ? 16 : Math.max(1,Math.min(2048,Number(data.maxTokens)||1024)),globalThis.fetch,own.signal);
         if (epoch !== revision) return reply({ok:false,error:'AI session changed. Retry.'});
-        return reply({ok:true, ...(action === 'ask' ? {reply:answer} : {})});
+        return reply({ok:true, ...(action === 'ask' ? {reply:answer, question:messages.at(-1).content.split(profile.key).join('[REDACTED]')} : {})});
       } finally { if (active === own) active = null; }
     } catch (err) { reply({ok:false,error:err instanceof Error ? err.message : 'AI operation failed.'}); }
   };

@@ -23,7 +23,7 @@ Open the [web application](https://firewall-migration-tool.onrender.com/) in a b
 
 ### Browser-local Web (experimental)
 
-Open the [GitHub Pages application](https://chaziyu.github.io/firewall-migration-tool/). Python runs in a browser worker; no separate migration server is required. The build is intended for synthetic testing and has browser-specific memory limits. AI (including CTC AI), live device collection, TSF and desktop update checks are unavailable. Check the sidebar build identifier against the latest successful Pages deployment; a failed build leaves the previous version online. See the [browser runtime guide](browser-runtime/README.md) for supported workflows and limitations.
+Open the [GitHub Pages application](https://chaziyu.github.io/firewall-migration-tool/). Python runs in a browser worker; no separate migration server is required. The build is intended for synthetic testing and has browser-specific memory limits. Live device collection, TSF, Gemini and desktop update checks are unavailable. Optional CTC AI is an explicit, session-only browser test using an approved private API and test credential; CORS, local-network permissions and HTTP compatibility remain prerequisites. Check the sidebar build identifier against the latest successful Pages deployment; a failed build leaves the previous version online. See the [browser runtime guide](browser-runtime/README.md) for supported workflows and limitations.
 
 ### Windows Desktop
 

@@ -41,7 +41,20 @@ const assert = require('node:assert/strict');
       if (!exportResponse.ok) throw new Error('Excel: ' + exportResponse.status);
       const bytes = new Uint8Array(await exportResponse.arrayBuffer());
       const denied = await fetch('/api/collection/test', {method: 'POST'});
-      return {capabilities, vendors: sources.length, excel: [...bytes.slice(0, 4)], denied: denied.status};
+      const post = (path, payload) => fetch(path, {method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)});
+      const initial = await (await fetch('/api/chat?scope=workspace&workspace_mode=general&context_revision=empty')).json();
+      const profile = {schema_version:1,provider:'ctc',enabled:1,base_url:'http://10.1.2.3:18789/v1',model:'synthetic-model',api_key:'synthetic-test-token',allow_http:1};
+      const invalid = await post('/api/chat/provisioning',{...profile,base_url:'http://example.invalid/v1'});
+      const imported = await (await post('/api/chat/provisioning',profile)).json();
+      const prompt = await (await post('/api/chat/browser-context',{provider:'ctc',question:'Describe objects',vendor:'fortigate',filename:'synthetic.conf',source_digest:data.source_digest,evidence_id:data.evidence_id,source_name:'synthetic.conf'})).json();
+      const workspace = await (await post('/api/chat/browser-context',{provider:'ctc',question:'What does partial mean?',workspace_mode:'migration',context_revision:'synthetic-1',context:{stage:'matching',manual:1}})).json();
+      const cleared = await (await fetch('/api/chat/provisioning',{method:'DELETE'})).json();
+      return {capabilities, vendors: sources.length, excel: [...bytes.slice(0, 4)], denied: denied.status,
+        ai:{initial:initial.browser_ctc_test && !initial.key_status.configured,invalid:invalid.status,imported:imported.ok && imported.key_status.configured && imported.ctc_insecure_http,
+          source:prompt.ok && prompt.scope[0]==='source' && prompt.system_prompt.includes('wasm-test'),
+          workspace:workspace.ok && workspace.scope[0]==='workspace' && workspace.system_prompt.includes('manual'),
+          cleared:cleared.ok && !cleared.key_status.configured,
+          noCredentialEcho:![initial,imported,prompt,workspace,cleared].some(row=>JSON.stringify(row).includes(profile.api_key))}};
     });
     assert.equal(result.capabilities.live_device_access, false);
     assert.equal(result.capabilities.tsf_enabled, false);
@@ -50,6 +63,7 @@ const assert = require('node:assert/strict');
     assert.ok(result.vendors > 0);
     assert.deepEqual(result.excel, [80, 75, 3, 4]);
     assert.equal(result.denied, 403);
+    assert.deepEqual(result.ai,{initial:true,invalid:400,imported:true,source:true,workspace:true,cleared:true,noCredentialEcho:true});
     assert.deepEqual(forbidden, []);
     await page.locator('#root').waitFor({state: 'visible'});
     // The brand link must stay inside the project site, not navigate to the host root.

@@ -93,7 +93,8 @@ export async function handleChatRequest(request) {
     const result=await rpc('ask',{messages:[{role:'system',content:ctx.system_prompt},...boundedHistory(),{role:'user',content:payload.question.trim()}],maxTokens:ctx.max_tokens});
     if (current !== epoch) return fail('Configuration changed; start a new conversation.',409);
     if (!result.ok) return fail(result.error,502);
-    history=[...history,{role:'user',content:payload.question.trim()},{role:'assistant',content:result.reply}].slice(-20);
+    history=[...history,{role:'user',content:result.question},{role:'assistant',content:result.reply}].slice(-20);
+    while (history.length>2 && history.reduce((n,row)=>n+row.content.length,0)>100_000) history.splice(0,2);
     return json({ok:true,reply:result.reply,history,vendor_mismatch:ctx.vendor_mismatch,
       timing:{context_ms:ctx.context_ms,inference_ms:Math.round(performance.now()-inferenceStart),total_ms:Math.round(performance.now()-started),context_chars:ctx.context_chars,context_cache_hit:ctx.context_cache_hit},...settings()});
   } finally {busy=false;}
