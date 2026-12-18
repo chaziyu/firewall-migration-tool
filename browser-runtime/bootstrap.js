@@ -1,4 +1,4 @@
-/* Only loaded in the generated Pages build. Never forward an API request to the network. */
+/* Pages build: API requests stay local. An opt-in CTC worker handles inference only. */
 (() => {
   'use strict';
   const script = document.currentScript;
@@ -79,6 +79,14 @@
         return responseError('Network requests are unavailable in the static build.', 403);
       }
       return originalFetch(request);
+    }
+    // CTC settings and inference have a separate, opt-in session-only transport.
+    // Context preparation is the only chat request passed to Python.
+    if ((url.pathname === "/api/chat" || url.pathname.startsWith("/api/chat/")) && url.pathname !== "/api/chat/browser-context") {
+      try {
+        const { handleChatRequest } = await import(new URL("ctc-chat.mjs", script.src).href);
+        return await handleChatRequest(request);
+      } catch { return responseError("Browser AI transport unavailable. Reload to retry."); }
     }
     request.signal.throwIfAborted();
     try { await ready; } catch { return responseError('Local Python runtime is unavailable.'); }

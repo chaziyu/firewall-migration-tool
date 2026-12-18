@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
-import { createSharedVite } from '../../support/testHelpers.mjs'
+import { createSharedVite } from '../../support/viteTestServer.mjs'
 
 const vite = createSharedVite()
 test.before(vite.beforeHook)

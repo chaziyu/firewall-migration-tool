@@ -399,9 +399,13 @@ def register_chat_routes(app) -> None:
     def chat_ask():
         from fwmigrate.web_support import chat_service
 
+        browser_context = (app.config.get("BROWSER_LOCAL_RUNTIME") is True
+                           and request.path == "/api/chat/browser-context")
         payload = request.get_json(silent=True)
         if not isinstance(payload, dict):
             return jsonify({"ok": False, "error": "Request body must be a JSON object."}), 400
+        if browser_context and (payload.get("provider") != "ctc" or any(key in payload for key in ("api_key", "source_text", "preview"))):
+            return jsonify({"ok": False, "error": "Browser AI requires current source evidence or bounded workspace metadata."}), 400
         question = str(payload.get("question") or "").strip()
         if not question or len(question) > 16000:
             return jsonify({"ok": False, "error": "Question is empty or too long."}), 400
@@ -414,12 +418,13 @@ def register_chat_routes(app) -> None:
             return busy(sess, created)
         try:
             ctc = hydrate(sess, remember, ctc)
-            if payload.get("provider", sess.provider) != sess.provider:
+            if not browser_context and payload.get("provider", sess.provider) != sess.provider:
                 return respond(sess, created, {"ok": False, "error": "AI provider changed. Reopen chat settings before sending.",
                                               **status(sess, local, remember, ctc)}, 409)
             started = perf_counter()
             context_hit = False
             workspace_mode = payload.get("workspace_mode")
+            browser_scope = None
             if workspace_mode is not None:
                 from fwmigrate.web_support.workspace_chat import workspace_identity, workspace_summary
                 if request.content_length and request.content_length > 32768:
@@ -440,6 +445,8 @@ def register_chat_routes(app) -> None:
                 sess.config_summary = summary
                 sess.vendor, sess.filename = "firewall", "workspace"
                 vendor, filename = "firewall", "workspace"
+                if browser_context:
+                    browser_scope = ["workspace", workspace_mode, payload.get("context_revision")]
             elif payload.get("source_digest") or isinstance(payload.get("source"), dict):
                 from fwmigrate.application.errors import SourceCacheExpired, ValidationError
                 from fwmigrate.application.source.preview import SourcePreviewService, is_supported_preview_section
@@ -454,6 +461,8 @@ def register_chat_routes(app) -> None:
                     return respond(sess, created, {"ok": False, "error": "Could not resolve active source evidence."}, 400)
                 # Resolve and authorize on every request, even when the chat summary is cached.
                 identity = source_identity(vendor, entry.source_digest, entry.evidence_id, filename)
+                if browser_context:
+                    browser_scope = ["source", vendor, filename, entry.source_digest, entry.evidence_id]
                 if identity != sess.config_digest:
                     sess.chat_history = []
                     sess.context_cache.clear()
@@ -513,6 +522,15 @@ def register_chat_routes(app) -> None:
             if not sess.config_summary:
                 return respond(sess, created, {"ok": False, "error": "No active firewall configuration context provided."}, 404)
             context_ms = (perf_counter() - started) * 1000
+            if browser_context:
+                if browser_scope is None:
+                    return respond(sess, created, {"ok": False, "error": "Current source evidence is required."}, 400)
+                prompt = chat_service.build_system_prompt(config_summary=sess.config_summary, vendor=vendor, filename=filename,
+                                                          vendor_mismatch=sess.vendor_mismatch, workspace_mode=workspace_mode or "report")
+                return respond(sess, created, {"ok": True, "system_prompt": prompt, "scope": browser_scope,
+                                              "max_tokens": chat_service.output_token_budget(question),
+                                              "context_ms": round(context_ms), "context_chars": len(sess.config_summary),
+                                              "context_cache_hit": context_hit, "vendor_mismatch": _mismatch_message(sess)})
             inference_started = perf_counter()
             args = dict(question=question, config_summary=sess.config_summary, vendor=vendor, filename=filename,
                         chat_history=sess.chat_history, vendor_mismatch=sess.vendor_mismatch)
@@ -546,6 +564,11 @@ def register_chat_routes(app) -> None:
                                           **status(sess, local, remember, ctc)})
         finally:
             sess.lock.release()
+
+    # The static browser adapter is the only caller that enables this route.
+    # It prepares bounded context locally, never performs inference.
+    if app.config.get("BROWSER_LOCAL_RUNTIME") is True:
+        app.add_url_rule("/api/chat/browser-context", "browser_chat_context", chat_ask, methods=["POST"])
 
     @app.route("/api/chat", methods=["DELETE"])
     def chat_clear():
