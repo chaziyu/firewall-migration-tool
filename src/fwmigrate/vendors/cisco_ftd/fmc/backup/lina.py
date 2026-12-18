@@ -99,9 +99,13 @@ def _reconcile_interfaces(config, interfaces, *, device_id=None):
     unmatched = []
     evidence = config.source_metadata.setdefault("lina_interface_reconciliation", [])
     occurrences = Counter((item.name.casefold(), (item.nameif or "").casefold()) for item in interfaces)
+    candidates = [
+        native for native in config.device_interfaces
+        if not device_id or not native.device_id or native.device_id == device_id
+    ]
     for item in interfaces:
         names = {value.casefold() for value in (item.name, item.nameif) if value}
-        matches = [native for native in config.device_interfaces
+        matches = [native for native in candidates
                    if any(isinstance(value, str) and value.casefold() in names
                           for value in (native.name, native.source_attributes.get("physical_interface")))]
         if len(matches) != 1:
@@ -151,7 +155,7 @@ def _reconcile_interfaces(config, interfaces, *, device_id=None):
 
 
 def add_selected_lina(config, path: Path, member: str, *, byte_limit: int,
-                      selection: str = "MANUAL_UNVERIFIED"):
+                      selection: str = "MANUAL_UNVERIFIED", device_id: str | None = None):
     """Add only typed network evidence before derived views are built."""
     try:
         with path.open("rb") as handle:
@@ -180,7 +184,7 @@ def add_selected_lina(config, path: Path, member: str, *, byte_limit: int,
         if isinstance(index, int) and 1 <= index <= len(offsets):
             retained_count = len(getattr(item, "raw_lines", ())) or 1
             item.source_attributes["source_line_end"] = offsets[min(index + retained_count - 2, len(offsets) - 1)]
-    config.interfaces.extend(_reconcile_interfaces(config, parsed.interfaces))
+    config.interfaces.extend(_reconcile_interfaces(config, parsed.interfaces, device_id=device_id))
     config.static_routes.extend(parsed.static_routes)
     config.source_metadata["lina_evidence"] = {
         "member": safe_member, "selection": selection, "omitted_nonempty_lines": omitted

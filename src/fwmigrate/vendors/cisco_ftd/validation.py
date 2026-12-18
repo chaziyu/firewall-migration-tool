@@ -27,7 +27,8 @@ class FTDValidationResult:
 
 
 def validate_ftd_config(config: CiscoFTDConfig, derived: FTDDerivedViews) -> FTDValidationResult:
-    issues = [FTDValidationIssue("error",
+    issues = [FTDValidationIssue(
+        "info" if item.status == "OUT_OF_SCOPE" and item.reason == "outside-device-scope" else "error",
         "ambiguous-reference" if item.status == "AMBIGUOUS" else
         "wrong-kind-reference" if item.status == "WRONG_KIND" else
         "out-of-scope-reference" if item.status == "OUT_OF_SCOPE" else

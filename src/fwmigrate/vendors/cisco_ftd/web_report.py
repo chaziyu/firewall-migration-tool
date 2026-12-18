@@ -2,6 +2,13 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
 
+from .derived.reconciliation import (
+    address_reconcile_key,
+    build_reconciled_interfaces,
+    group_reconcile_key,
+    reconcile_named_records,
+    service_reconcile_key,
+)
 from .fmc.resolution.report_views import build_fmc_resolved_views
 from .reporting_counts import count_acp_rules, count_nat_rules
 from .reference_reporting import reference_findings
@@ -272,62 +279,64 @@ def build_ftd_preview(
         return (config.source_plane == "fmc-backup" and isinstance(name, str)
                 and name.casefold().startswith(("fmc_inline_src_rule_", "fmc_inline_dst_rule_")))
 
+    is_fmc_backup = config.source_plane == "fmc-backup"
     addresses = []
     for item in config.network_addresses:
         if detail_section == "generated_objects" and not generated_name(source_name(item)):
             continue
         details = scope_details(item)
         addresses.append({
+            "source_id": item.source_id,
             "name": source_name(item), "value": value(item.value), "type": item.address_type,
             "address_family": item.address_family, "scope": scope(item),
             "scope_details": details, **details, "source_plane": item.source_plane,
         })
+    addresses = reconcile_named_records(addresses, is_fmc_backup=is_fmc_backup, key_fn=address_reconcile_key)
     address_groups = []
     for item in config.network_groups:
         if detail_section == "generated_objects" and not generated_name(source_name(item)):
             continue
         details = scope_details(item)
         address_groups.append({
+            "source_id": item.source_id,
             "name": source_name(item),
             "members": [ref(member) for member in (*(item.members or ()), *(item.literal_members or ()))],
             "scope": scope(item), "scope_details": details, **details,
             "source_plane": item.source_plane,
         })
+    address_groups = reconcile_named_records(address_groups, is_fmc_backup=is_fmc_backup, key_fn=group_reconcile_key)
     if detail_section == "generated_objects":
         return {"rows": [{**row, "object_kind": kind}
                          for kind, rows in (("Address", addresses), ("Group", address_groups)) for row in rows]}
 
-    interfaces = [{"name": item.name, "display_name": item.nameif or item.name,
-                   "kind": item.interface_type, "ip": [item.ip] if item.ip else [],
-                   "zone": [], "parent": item.parent_interface, "aggregate": item.etherchannel_id,
-                   "physical_interfaces": [], "status": "SHUTDOWN" if item.shutdown else "PARTIAL" if config.source_plane == "fmc-backup" else "EXTRACTED",
-                   "scope": None, "source_plane": config.source_plane}
-                  for item in config.interfaces]
-    for item in (*config.device_interfaces, *config.source_interfaces):
-        details = scope_details(item)
-        interfaces.append({
-            "name": source_name(item), "display_name": source_name(item), "kind": item.interface_type,
-            "ip": [item.address] if item.address else [], "zone": [ref(item.zone)] if item.zone else [],
-            "status": "EXTRACTED", "scope": scope(item), "scope_details": details,
-            **details, "source_plane": item.source_plane,
-        })
+    interfaces = build_reconciled_interfaces(
+        config,
+        scope_fn=scope,
+        scope_details_fn=scope_details,
+        ref_fn=ref,
+        source_name_fn=source_name,
+    )
     services = []
     for item in config.protocol_port_objects:
         details = scope_details(item)
         services.append({
+            "source_id": item.source_id,
             "name": source_name(item), "protocol": item.protocol,
             "port": item.ports or item.port or item.end_port,
             "scope": scope(item), "scope_details": details, **details,
             "source_plane": item.source_plane,
         })
+    services = reconcile_named_records(services, is_fmc_backup=is_fmc_backup, key_fn=service_reconcile_key)
     service_groups = []
     for item in config.port_object_groups:
         details = scope_details(item)
         service_groups.append({
+            "source_id": item.source_id,
             "name": source_name(item), "members": [ref(member) for member in item.members or ()],
             "scope": scope(item), "scope_details": details, **details,
             "source_plane": item.source_plane,
         })
+    service_groups = reconcile_named_records(service_groups, is_fmc_backup=is_fmc_backup, key_fn=group_reconcile_key)
     schedules = []
     for item in config.time_ranges:
         details = scope_details(item)
@@ -502,7 +511,8 @@ def build_ftd_preview(
                         "nat": len(nat_rows), "routes": len(routes)},
             "validation": {"issue_count": len(validation),
                            "severity_counts": {"error": sum(item["severity"] == "error" for item in validation),
-                                               "warning": sum(item["severity"] == "warning" for item in validation)}},
+                                               "warning": sum(item["severity"] == "warning" for item in validation),
+                                               "info": sum(item["severity"] == "info" for item in validation)}},
             "scopes": scopes,
         },
         "source_metadata": _public_source_metadata(config),
