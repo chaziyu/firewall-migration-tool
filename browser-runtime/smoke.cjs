@@ -46,6 +46,7 @@ const assert = require('node:assert/strict');
     assert.equal(result.capabilities.live_device_access, false);
     assert.equal(result.capabilities.tsf_enabled, false);
     assert.equal(result.capabilities.max_upload_mb, 16);
+    assert.equal(await page.getByRole('button', {name: 'Check update'}).count(), 0);
     assert.ok(result.vendors > 0);
     assert.deepEqual(result.excel, [80, 75, 3, 4]);
     assert.equal(result.denied, 403);
@@ -99,6 +100,15 @@ const assert = require('node:assert/strict');
     await target.waitFor({state: 'detached'});
     assert.equal(page.url(), projectUrl);
     assert.equal(await page.locator('[data-browser-recovery]').count(), 0);
+    const cached = await page.evaluate(async () => {
+      if (!('caches' in globalThis)) return [];
+      const urls = [];
+      for (const key of (await caches.keys()).filter(k => k.startsWith('fwmigrate-static-'))) {
+        urls.push(...(await (await caches.open(key)).keys()).map(r => new URL(r.url).pathname));
+      }
+      return urls;
+    });
+    assert.ok(cached.every(path => /\/browser-runtime-[a-f0-9]{20}\//.test(path)));
     assert.deepEqual(errors, []);
     assert.deepEqual(forbidden, []);
     console.log('Browser-local preview, Excel, home navigation and migration workspace smoke passed.');

@@ -62,3 +62,5 @@ is not proof of a crash. No customer configuration is persisted for recovery.
 ## Startup assets
 
 Universal wheels are installed during CI and packed as a site-packages archive. Application assets download in parallel with WASM initialization. Runtime assets are content-addressed; optional Service Worker caching is limited to an exact immutable asset allowlist, never API traffic, HTML or customer files. Startup diagnostics record cumulative stage times. Native packages and Flask imports retain their existing eager loading until safe deferral can be verified.
+
+The Pages footer shows the build commit, not a desktop update action. File selection is allowed while the worker initializes; intercepted requests wait on the existing ready promise, with a browser-specific startup deadline. Migration catalog metadata is cached per page. Intermediate preparation passes no longer normalize review rows in the browser; the final pass retains the exact backend draft and all review items. Approval, recommendations and planner passes are unchanged.

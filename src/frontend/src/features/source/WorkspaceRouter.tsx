@@ -1,4 +1,4 @@
-import { lazy, Suspense, useCallback, type ReactNode } from 'react'
+import { lazy, Suspense, useCallback, useEffect, type ReactNode } from 'react'
 import type { ToolChatSnapshot } from '../chat/workspaceChatContext'
 import { AlertBox } from '../../components/common/AlertBox'
 import { Button } from '../../components/common/Button'
@@ -6,6 +6,7 @@ import { LoadingState } from '../../components/common/LoadingState'
 import type { WorkspaceMode } from '../../components/layout/Sidebar'
 import type { TsfSessionInfo } from '../tsf/types'
 import type { SourcePreviewData, SourceVendor } from './types'
+import { loadMigrationPairs } from '../migration/pairApi'
 
 const SourceReport = lazy(() =>
   import('../report/SourceReport').then((m) => ({ default: m.SourceReport })),
@@ -89,6 +90,11 @@ export function WorkspaceRouter({
   // The migration workspace publishes sidebar content in an effect. Keep the
   // navigation callback stable when that effect updates the parent context.
   const switchToReadConfig = useCallback(() => onViewChange('report'), [onViewChange])
+  useEffect(() => {
+    if (import.meta.env.VITE_BROWSER_RUNTIME === '1' && view === 'migration' && !preview) {
+      void loadMigrationPairs(true).catch(() => {})
+    }
+  }, [view, preview])
   return (
     <>
       {!preview && !tsfSession && view === 'sanitize' && (

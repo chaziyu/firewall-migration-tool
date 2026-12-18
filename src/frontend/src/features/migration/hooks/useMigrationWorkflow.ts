@@ -4,7 +4,7 @@ import type { DestinationEvidence } from '../types'
 import { saveBlobWithFallback } from '../../../platform/desktop/files'
 import type { MigrationPairOption, SourcePreviewData } from '../../source/types'
 import type { UnifiedConversionResult, UnifiedMatchField, UnifiedPreparedState } from '../adapters/contracts'
-import { availableMigrationPairs, executeUnifiedConversion, prepareUnifiedMigration } from '../adapters/registry'
+import { availableMigrationPairs, executeUnifiedConversion, prepareUnifiedMigration, previewReviewItems } from '../adapters/registry'
 import { loadMigrationPairs } from '../pairApi'
 
 interface UseMigrationWorkflowParams {
@@ -31,7 +31,7 @@ export function useMigrationWorkflow({
   useEffect(() => {
     let active = true
     setCatalogError(null)
-    void loadMigrationPairs().then((pairs) => {
+    void loadMigrationPairs(import.meta.env.VITE_BROWSER_RUNTIME === '1').then((pairs) => {
       if (active) setServerPairs(pairs)
     }).catch((cause: unknown) => {
       if (active) setCatalogError(cause instanceof Error ? cause.message : 'Could not load migration targets')
@@ -59,7 +59,8 @@ export function useMigrationWorkflow({
   const targetSource = activeDestination?.source ?? null
   const targetMetadata = activeDestination?.metadata ?? null
   const requestSeq = useRef(0)
-  const reviewCurrent = prepared?.pairId === activePairId && preparedInputKey !== null && preparedInputKey === migrationValuesKey(matchValues)
+  const currentValuesKey = useMemo(() => migrationValuesKey(matchValues), [matchValues])
+  const reviewCurrent = prepared?.pairId === activePairId && preparedInputKey !== null && preparedInputKey === currentValuesKey
   const busy = phase === 'preparing' || phase === 'converting'
 
   const handleSelectPair = useCallback((pairId: string) => {
@@ -102,21 +103,25 @@ export function useMigrationWorkflow({
       // Incorporate suggested defaults into the actual backend draft before approval.
       // Bound retries when new dependent requirements appear.
       for (let attempt = 0; attempt < 3; attempt += 1) {
-        const draft = await prepareUnifiedMigration(pairId, sourceEvidence, input, targetSource, targetMetadata)
+        const browserRuntime = import.meta.env.VITE_BROWSER_RUNTIME === '1'
+        const draft = await prepareUnifiedMigration(pairId, sourceEvidence, input, targetSource, targetMetadata, !browserRuntime)
         if (seq !== requestSeq.current) return
         const merged = { ...input }
         for (const field of draft.fields) {
           fieldsByKey.set(field.key, field)
           if (!merged[field.key]?.trim() && field.value.trim()) merged[field.key] = field.value
         }
-        const sameInputs = migrationValuesKey(merged) === migrationValuesKey(input)
+        const inputKey = migrationValuesKey(input)
+        const sameInputs = migrationValuesKey(merged) === inputKey
         if (!sameInputs && attempt < 2) { input = merged; continue }
         const currentKeys = new Set(draft.fields.map((field) => field.key))
         const fields = [...fieldsByKey.values()].filter((field) => currentKeys.has(field.key) || (Boolean(merged[field.key]?.trim()) && (field.autoSuggest !== false || field.key === 'source_vdom')))
-        setPrepared({ ...draft, fields })
-        const selectable = new Set(draft.reviewItems?.filter((item) => ['CREATE', 'CONFIGURE', 'REUSE'].includes(item.disposition)).map((item) => item.category))
+        // Normalize only the final review; retain all planner and validation passes.
+        const reviewItems = draft.reviewItems ?? previewReviewItems(pairId, draft.raw)
+        setPrepared({ ...draft, fields, reviewItems })
+        const selectable = new Set(reviewItems.filter((item) => ['CREATE', 'CONFIGURE', 'REUSE'].includes(item.disposition)).map((item) => item.category))
         setSelectedCategories((previous) => previous?.filter((category) => selectable.has(category)))
-        setPreparedInputKey(migrationValuesKey(input))
+        setPreparedInputKey(inputKey)
         setMatchValues(merged)
         setInitialAutoValues((previous) => ({ ...Object.fromEntries(fields.map((f) => [f.key, f.value.trim()])), ...previous }))
         setPhase('matching')

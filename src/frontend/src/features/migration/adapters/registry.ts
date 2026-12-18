@@ -68,7 +68,7 @@ export function availableMigrationPairs(pairs: MigrationPairOption[], vendor?: s
   })
 }
 
-function previewReviewItems(pairId: string, raw: unknown) {
+export function previewReviewItems(pairId: string, raw: unknown) {
   const review = raw as { draft?: { configuration?: PlanItemLike[] }; report?: { items?: PlanItemLike[]; coverage?: { records?: PlanItemLike[]; unplanned?: PlanItemLike[] } }; plan?: { items?: AsaMigrationPlanItem[] } } | null
   const items = (pairId === 'cisco_asa_to_fortigate' || pairId === 'cisco_asa_to_palo_alto') && review?.plan?.items
     ? normalizeAsaPlanItems(review.plan.items)
@@ -114,13 +114,14 @@ export async function prepareUnifiedMigration(
   matchValues: Record<string, string> = {},
   targetSource?: SourceEvidence | null,
   targetMetadata?: DestinationEvidence['metadata'] | null,
+  includeReviewItems = true,
 ): Promise<UnifiedPreparedState> {
   const { meta, adapter } = resolveAdapter(pairId)
   if (targetSource && destinationProfile(pairId) && !targetMetadata) throw new Error('Explicit destination metadata is required for this pair')
   const destination = targetSource && targetMetadata ? { source: targetSource, metadata: targetMetadata } : null
   const state = await adapter.prepare({ pairId, meta, source, matchValues, targetSource, destination })
   const fields = await fetchBackendRecommendations(pairId, state.fields)
-  return { ...state, fields, reviewItems: previewReviewItems(pairId, state.raw) }
+  return { ...state, fields, ...(includeReviewItems ? { reviewItems: previewReviewItems(pairId, state.raw) } : {}) }
 }
 
 /** Build an offline artifact from the engineer-reviewed prepared state. */

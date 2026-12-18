@@ -62,6 +62,8 @@ export function SourceIntakeView({
   onRetry,
   onSwitchView,
 }: SourceIntakeViewProps) {
+  const browserRuntime = import.meta.env.VITE_BROWSER_RUNTIME === '1'
+  const fileSelectionDisabled = browserRuntime ? backendStartupState === 'failed' : backendStartupState !== 'ready'
   const fortigatePairs = UNIFIED_PAIR_CATALOG.filter((item) => item.sourceVendor === 'fortigate')
   const paloAltoPairs = UNIFIED_PAIR_CATALOG.filter((item) => item.sourceVendor === 'palo_alto')
   const ciscoAsaPairs = UNIFIED_PAIR_CATALOG.filter((item) => item.sourceVendor === 'cisco_asa')
@@ -70,12 +72,13 @@ export function SourceIntakeView({
   if (view === 'report') {
     return (
       <section key="report" id="source-configuration" className="source-configuration fw-landing-panel fw-panel-enter" aria-label="Source configuration">
-        <p className="fw-landing-desc">Inspect and audit firewall configurations or TSF archives.</p>
+        <p className="fw-landing-desc">{browserRuntime ? 'Inspect and audit firewall configurations.' : 'Inspect and audit firewall configurations or TSF archives.'}</p>
 
-        {backendStartupState !== 'ready' && (
+        {browserRuntime && backendStartupState === 'starting' && !loading && <p className="fw-landing-desc" role="status">Starting local runtime… You can select a file now.</p>}
+        {backendStartupState !== 'ready' && !(browserRuntime && backendStartupState === 'starting') && (
           <AlertBox tone={backendStartupState === 'failed' ? 'warn' : 'info'} title={backendStartupState === 'failed' ? 'Backend unavailable' : 'Starting local backend'}>
             <p>{backendStartupState === 'failed'
-              ? 'Configuration analysis is unavailable. Retry the authenticated backend connection to continue.'
+              ? (browserRuntime ? 'The local runtime failed. Retry to reload the application.' : 'Configuration analysis is unavailable. Retry the authenticated backend connection to continue.')
               : 'The workspace is ready. Upload and collection actions will be available when backend startup completes.'}</p>
             {backendStartupState === 'failed' && (
               <Button type="button" variant="secondary" onClick={onRetryBackend}>Retry backend connection</Button>
@@ -84,7 +87,7 @@ export function SourceIntakeView({
         )}
 
         <FileUpload
-          disabled={backendStartupState !== 'ready'}
+          disabled={fileSelectionDisabled}
           maxBytes={maxConfigUploadBytes}
           maxBytesForFile={(selected) =>
             detectUploadKind(selected.name) === 'tsf'
@@ -93,8 +96,8 @@ export function SourceIntakeView({
           }
           file={file}
           onChange={(nextFile) => onSelectFile(nextFile, false)}
-          title="Drop a config file or TSF archive here"
-          helpText={`Auto-detects vendor · Configs up to ${maxUploadMb} MB · TSF up to ${tsfMaxZipMb} MB · Processed in memory only`}
+          title={browserRuntime ? "Drop a configuration file here" : "Drop a config file or TSF archive here"}
+          helpText={`Auto-detects vendor · Configs up to ${maxUploadMb} MB${browserRuntime ? "" : ` · TSF up to ${tsfMaxZipMb} MB`} · Processed in memory only`}
         >
           {loading ? (
             tsfProgress ? (
@@ -118,7 +121,7 @@ export function SourceIntakeView({
             <span className="fw-supported-chip"><img src={checkpointLogo} alt="" className="fw-supported-chip-logo" /><strong>Check Point</strong> <code>initial · .json · .txt · .cfg</code></span>
             <span className="fw-supported-chip"><img src={ciscoAsaLogo} alt="" className="fw-supported-chip-logo" /><strong>Cisco ASA</strong> <code>.cfg · .txt · .conf</code></span>
             <span className="fw-supported-chip"><img src={juniperLogo} alt="" className="fw-supported-chip-logo" /><strong>Juniper SRX</strong> <code>.set · .txt · .conf</code></span>
-            <span className="fw-supported-chip"><img src={panOsLogo} alt="" className="fw-supported-chip-logo" /><strong>PA TSF</strong> <code>.zip · .tgz · .tar.gz</code></span>
+            {!browserRuntime && <span className="fw-supported-chip"><img src={panOsLogo} alt="" className="fw-supported-chip-logo" /><strong>PA TSF</strong> <code>.zip · .tgz · .tar.gz</code></span>}
           </div>
         </div>
       </section>
@@ -242,10 +245,11 @@ export function SourceIntakeView({
         </div>
       </div>
 
-      {backendStartupState !== 'ready' && (
+      {browserRuntime && backendStartupState === 'starting' && !loading && <p className="fw-landing-desc" role="status">Starting local runtime… You can select a file now.</p>}
+      {backendStartupState !== 'ready' && !(browserRuntime && backendStartupState === 'starting') && (
         <AlertBox tone={backendStartupState === 'failed' ? 'warn' : 'info'} title={backendStartupState === 'failed' ? 'Backend unavailable' : 'Starting local backend'}>
           <p>{backendStartupState === 'failed'
-            ? 'Migration preparation needs a ready backend connection. Retry before selecting a source configuration.'
+            ? (browserRuntime ? 'The local runtime failed. Retry to reload the application.' : 'Migration preparation needs a ready backend connection. Retry before selecting a source configuration.')
             : 'The migration workspace is ready. Source upload will be available when backend startup completes.'}</p>
           {backendStartupState === 'failed' && (
             <Button type="button" variant="secondary" onClick={onRetryBackend}>Retry backend connection</Button>
@@ -254,7 +258,7 @@ export function SourceIntakeView({
       )}
 
       <FileUpload
-        disabled={backendStartupState !== 'ready'}
+        disabled={fileSelectionDisabled}
         maxBytes={maxConfigUploadBytes}
         file={file}
         onChange={(nextFile) => onSelectFile(nextFile, true)}
