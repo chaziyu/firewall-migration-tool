@@ -178,3 +178,7 @@ Compare Config intake uses an unboxed compact baseline row, one full-width share
 ### Convert Config review and results
 
 Use two visible states (review and results), with target selection in the existing sidebar and a fallback outside the shell. Review is an inline candidate summary and compact action rows; open mapping, target evidence, planned items or advanced settings one at a time. No default category chips or stepper. Mark suggestions as unverified, show missing inputs, and retain revalidation and selective-export gates. Results prioritize the generated preview, one native download action, flat shared tabs, secondary exports in a disclosure, and a compact footer. Keep all conversion artifacts and offline-validation warnings accessible; never imply a generated candidate is a deployable replacement. Place the compact secondary CSV button beside existing Review and Review records filters. Export every matching original record, not only rendered or grouped rows; disable the button for empty results, active exports or stale planned review. Reuse the existing toolbar, button and save path; do not add a modal or redesign the layout.
+
+### Supported formats
+
+The shared upload landing uses an adaptive supported-format grid (auto-fit, 170px preferred minimum, bounded by the container width). Available vendors fill desktop rows without reserved slots and wrap at narrower widths. Keep the existing card typography and spacing; do not hardcode the vendor count.

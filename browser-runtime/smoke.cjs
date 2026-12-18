@@ -66,6 +66,26 @@ const assert = require('node:assert/strict');
     assert.deepEqual(result.ai,{initial:true,invalid:400,imported:true,source:true,workspace:true,cleared:true,noCredentialEcho:true});
     assert.deepEqual(forbidden, []);
     await page.locator('#root').waitFor({state: 'visible'});
+    // Supported-format cards should fill the row even when a vendor is unavailable.
+    const strip = page.locator('.fw-supported-chips').first();
+    await strip.waitFor({state:'visible'});
+    const viewport = page.viewportSize();
+    await page.setViewportSize({width: 1920, height: 900});
+    const desktopGrid = await strip.evaluate(grid => {
+      const bounds = grid.getBoundingClientRect();
+      const cards = [...grid.children].map(card => card.getBoundingClientRect());
+      return {count:cards.length, sameRow:cards.every(card=>Math.abs(card.top-cards[0].top)<2),
+        rightGap:bounds.right-cards.at(-1).right};
+    });
+    assert.ok(desktopGrid.count > 0 && desktopGrid.sameRow && Math.abs(desktopGrid.rightGap)<2,
+      'Supported formats should fill the desktop row');
+    await page.setViewportSize({width:390,height:844});
+    const mobileGrid = await strip.evaluate(grid => {
+      const bounds=grid.getBoundingClientRect();
+      return [...grid.children].every(card=>card.getBoundingClientRect().right<=bounds.right+2);
+    });
+    assert.ok(mobileGrid,'Supported formats should wrap without overflowing');
+    if (viewport) await page.setViewportSize(viewport);
     // The brand link must stay inside the project site, not navigate to the host root.
     const home = page.getByRole('link', {name: 'Firewall Tool home'});
     await home.waitFor({state: 'visible'});
