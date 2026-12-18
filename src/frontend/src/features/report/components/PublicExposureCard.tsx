@@ -79,7 +79,7 @@ export function PublicExposureCard({
         {exposureWarnings.length > 0 && <div className="report-exposure-warning" role="status">
           <div><strong>Preliminary configuration warnings ({exposureWarnings.length})</strong>
             <p>{names} — management access is configured on a WAN or public-facing interface. These are not complete exposure findings.</p></div>
-          {onInspectValidation && <button type="button" className="secondary-button" onClick={onInspectValidation}>Inspect Config Warnings</button>}
+          {onInspectValidation && <button type="button" className="secondary-button" onClick={onInspectValidation}>Inspect Config Findings</button>}
         </div>}
       </section>
     )

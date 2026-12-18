@@ -60,7 +60,7 @@ def validate_config(
     Validation does not:
         - mutate FGConfig
         - mutate DerivedViews
-        - apply FortiOS defaults
+        - mutate source values when evaluating documented FortiOS defaults
         - silently repair configuration
         - generate target-vendor configuration
     """
