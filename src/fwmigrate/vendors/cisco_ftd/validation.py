@@ -304,18 +304,22 @@ def validate_ftd_config(config: CiscoFTDConfig, derived: FTDDerivedViews) -> FTD
             domain_id=record.domain_id,
             device_id=record.device_id or record.source_attributes.get("device_id"),
         ))
+    grouped_native: dict[str, list] = {}
     for item in config.native_resources:
+        rtype = str(item.source_attributes.get("resource_type") or "unknown")
+        grouped_native.setdefault(rtype, []).append(item)
+    for rtype, items in sorted(grouped_native.items()):
+        sample = [str(it.name or it.source_id or "unknown") for it in items[:3]]
+        suffix = f" (sample: {', '.join(sample)})" if sample else ""
+        domain_ids = {it.domain_id for it in items if it.domain_id}
         enriched.append(
             FTDValidationIssue(
                 "warning",
                 "unsupported-native-resource",
-                f"Preserved unsupported FMC resource '{item.name or item.source_id or 'unknown'}' "
-                f"({item.source_attributes.get('resource_type', 'unknown')}) without semantic interpretation.",
+                f"Preserved {len(items)} unsupported FMC '{rtype}' resource(s) without semantic interpretation{suffix}.",
                 config.source_plane,
-                item.name or item.source_id,
-                source_id=item.source_id,
-                source_context=item.source_context,
-                domain_id=item.domain_id,
+                rtype,
+                domain_id=next(iter(domain_ids)) if len(domain_ids) == 1 else None,
             )
         )
     if derived.device_scope is not None:

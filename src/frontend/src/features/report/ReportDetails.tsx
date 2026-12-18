@@ -70,12 +70,13 @@ function AllFields({ groups }: { groups: FieldGroups }) {
   const count = matches.reduce((n, group) => n + group.fields.length, 0)
   const size = 40
   const offset = Math.min(page * size, Math.max(0, Math.floor((count - 1) / size) * size))
-  let start = 0
-  const visible = matches.flatMap(group => {
-    const from = start; start += group.fields.length
+  const visible = matches.reduce<{ rows: typeof matches; start: number }>((acc, group) => {
+    const from = acc.start
     const fields = group.fields.slice(Math.max(0, offset - from), Math.max(0, offset + size - from))
-    return fields.length ? [{ ...group, fields }] : []
-  })
+    if (fields.length) acc.rows.push({ ...group, fields })
+    acc.start = from + group.fields.length
+    return acc
+  }, { rows: [], start: 0 }).rows
   return <section aria-label="All reported configuration fields" className="inspector-fields">
     <div className="inspector-field-tools">
       <input type="search" aria-label="Find configuration field" placeholder="Find field or value…" value={query} onChange={e => { setQuery(e.target.value); setPage(0) }} />

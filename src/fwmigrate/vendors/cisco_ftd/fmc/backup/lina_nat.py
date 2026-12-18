@@ -80,16 +80,22 @@ def _common(rule, context, member):
 def _project(rule, context, member):
     # Do not reduce PAT pools, twice-NAT service operands, legacy exemptions,
     # or unrecognized modifiers to a deceptively complete typed rule.
+    symmetric_service = bool(
+        rule.service_operand_1
+        and rule.service_operand_2
+        and rule.service_operand_1 == rule.service_operand_2
+    )
     if (rule.extraction_status in {"PARSE_ERROR", "SOURCE_ONLY"}
             or not rule.real_source or not rule.mapped_source
             or rule.raw_options or rule.pat_pool or rule.pat_pool_options
-            or rule.mapped_source_address_family or rule.service_operand_1
-            or rule.service_operand_2 or rule.original_service
+            or rule.mapped_source_address_family
+            or ((rule.service_operand_1 or rule.service_operand_2) and not symmetric_service)
+            or rule.original_service
             or rule.translated_service or rule.unidirectional or rule.net_to_net
             or set(rule.options) - _OPTIONS):
         return None
     common = _common(rule, context, member)
-    if rule.section == "object" and not rule.destination_mode:
+    if rule.section == "object" and not rule.destination_mode and not symmetric_service:
         return CiscoFTDAutoNATRule(
             **common, original_network=_ref(rule.real_source),
             translated_network=_ref(rule.mapped_source),
@@ -100,6 +106,19 @@ def _project(rule, context, member):
     if rule.destination_mode and (rule.destination_mode != "static"
                                   or not rule.real_destination or not rule.mapped_destination):
         return None
+    service_fields = {}
+    if symmetric_service:
+        svc_ref = _ref(rule.service_operand_1)
+        if rule.destination_mode:
+            service_fields = {
+                "original_destination_service": svc_ref,
+                "translated_destination_service": svc_ref,
+            }
+        else:
+            service_fields = {
+                "original_source_service": svc_ref,
+                "translated_source_service": svc_ref,
+            }
     # Cisco twice NAT destination syntax is MAPPED REAL, while the FTD
     # report uses original (mapped/inbound) and translated (real/internal).
     return CiscoFTDManualNATRule(
@@ -107,6 +126,7 @@ def _project(rule, context, member):
         original_source=_ref(rule.real_source), translated_source=_ref(rule.mapped_source),
         original_destination=_ref(rule.mapped_destination),
         translated_destination=_ref(rule.real_destination),
+        **service_fields,
     )
 
 

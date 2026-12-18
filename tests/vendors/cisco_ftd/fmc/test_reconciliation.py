@@ -104,8 +104,11 @@ def test_backup_reconciliation_consolidates_objects_interfaces_zones_and_out_of_
     ifaces = preview["sections"]["interfaces"]
     assert len(ifaces) == 1
     assert ifaces[0]["name"] == "Ethernet1/1.10"
+    assert ifaces[0]["nameif"] == "inside"
     assert ifaces[0]["display_name"] == "inside"
     assert ifaces[0]["kind"] == "subinterface"
+    assert ifaces[0]["mode"] == "routed"
+    assert ifaces[0]["vlan_id"] == 10
     assert ifaces[0]["parent"] == "Ethernet1/1"
     assert ifaces[0]["ip"] == ["10.1.1.1/24", "standby:10.1.1.2"]
     assert ifaces[0]["zone"] == ["Trust"]

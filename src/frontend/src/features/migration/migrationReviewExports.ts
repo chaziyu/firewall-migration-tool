@@ -65,7 +65,7 @@ export function buildReviewPackage(files: Record<string, string | ArrayBuffer>, 
   const entries = Object.entries(files)
   if (!entries.length || entries.length > 32) throw new Error('Invalid review package file count')
   for (const [name, content] of entries) {
-    if (name.split('/').some(segment => !/^[a-zA-Z0-9_ .\-\[\]]+$/.test(segment) || segment === '.' || segment === '..' || !segment.trim())) throw new Error('Invalid review package filename')
+    if (name.split('/').some(segment => !/^[a-zA-Z0-9_ .-[\]]+$/.test(segment) || segment === '.' || segment === '..' || !segment.trim())) throw new Error('Invalid review package filename')
     const path = encoder.encode(name)
     const data = typeof content === 'string' ? encoder.encode(content) : new Uint8Array(content)
     if (offset + data.byteLength > 64 * 1024 * 1024) throw new Error('Review package exceeds 64 MiB; download the reports separately')

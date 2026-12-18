@@ -30,9 +30,11 @@ export function useMigrationWorkflow({
   const [catalogAttempt, setCatalogAttempt] = useState(0)
   useEffect(() => {
     let active = true
-    setCatalogError(null)
     void loadMigrationPairs(import.meta.env.VITE_BROWSER_RUNTIME === '1').then((pairs) => {
-      if (active) setServerPairs(pairs)
+      if (active) {
+        setCatalogError(null)
+        setServerPairs(pairs)
+      }
     }).catch((cause: unknown) => {
       if (active) setCatalogError(cause instanceof Error ? cause.message : 'Could not load migration targets')
     })
@@ -137,16 +139,20 @@ export function useMigrationWorkflow({
   useEffect(() => {
     if (!activePairId) return
     let active = true
+    const seqRef = requestSeq
     const seed = activeDestination?.values ?? {}
-    setMatchValues(seed)
-    setInitialAutoValues(seed)
-    setPrepared(null)
-    setPreparedInputKey(null)
-    setResult(null)
-    setShowScopeBreakdown(false)
-    setSelectedCategories(undefined)
-    queueMicrotask(() => { if (active) void runPrepare(activePairId, seed) })
-    return () => { active = false; ++requestSeq.current }
+    queueMicrotask(() => {
+      if (!active) return
+      setMatchValues(seed)
+      setInitialAutoValues(seed)
+      setPrepared(null)
+      setPreparedInputKey(null)
+      setResult(null)
+      setShowScopeBreakdown(false)
+      setSelectedCategories(undefined)
+      void runPrepare(activePairId, seed)
+    })
+    return () => { active = false; ++seqRef.current }
     // Source, pair and target evidence are the identity of a migration session.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [activePairId, sourceKey, activeDestination])

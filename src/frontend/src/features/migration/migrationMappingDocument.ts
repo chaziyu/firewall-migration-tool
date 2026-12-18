@@ -28,7 +28,7 @@ export function importMappingDocument(text: string, pairId: string, fields: Unif
   let ignored = 0
   for (const [key, value] of Object.entries(row.mappings)) {
     const field = allowed.get(key)
-    if (!field || typeof value !== 'string' || !value.trim() || value.length > 256 || /[\r\n\u0000]/.test(value) ||
+    if (!field || typeof value !== 'string' || !value.trim() || value.length > 256 || value.includes('\0') || /[\r\n]/.test(value) ||
         (field.choices?.length && !field.choices.includes(value.trim()))) { ignored++; continue }
     accepted.push([key, value.trim()])
   }

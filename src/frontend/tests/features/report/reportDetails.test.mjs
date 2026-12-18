@@ -26,6 +26,7 @@ function loadDetails() {
     './objects/analysis/ObjectAnalysisDetails': { ObjectAnalysisDetails: 'ObjectAnalysisDetails' },
     './objects/ObjectReferences': { ObjectReferences: 'ObjectReferences' },
     './relationships/RelationshipInspector': { RelationshipInspector: 'RelationshipInspector' },
+    './relationships/RelationshipViewer': { RelationshipViewer: 'RelationshipViewer' },
     './relationships/policyModel': { supportsPolicyRelationships: () => false },
     './objects/ObjectExplorer.module.css': objectStyles,
   }, { append: 'export { ReportValue, AllFields }' })

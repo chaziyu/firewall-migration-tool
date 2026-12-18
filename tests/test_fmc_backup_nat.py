@@ -52,3 +52,18 @@ def test_nat_names_resolve_only_in_selected_lina_namespace():
                for row in derived.resolved_references)
     assert any(row.field == "translated_source" and row.reference == "MISSING"
                for row in derived.unresolved_references)
+
+
+def test_symmetric_service_nat_rule_maps_service_operands():
+    config = map_deployment([], "1", "2")
+    text = (
+        "nat (Untrust,DMZ) source static any any "
+        "destination static H_PUB H_PRIV service SVC_HTTPS SVC_HTTPS\n"
+    )
+    assert add_lina_nat(config, text, "config") == 1
+    assert config.source_metadata["lina_nat_evidence"].get("unmapped", 0) == 0
+    rule = config.nat_policies[0].manual_rules_before_auto[0]
+    assert rule.original_destination.name == "H_PUB"
+    assert rule.translated_destination.name == "H_PRIV"
+    assert rule.original_destination_service.name == "SVC_HTTPS"
+    assert rule.translated_destination_service.name == "SVC_HTTPS"

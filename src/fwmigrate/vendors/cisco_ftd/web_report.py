@@ -207,14 +207,48 @@ def build_ftd_preview(
         attributes = getattr(item, "source_attributes", {}) or {}
         return item.name if attributes.get("source_name_explicit", True) else None
 
+    name_by_id: dict[str, str] = {}
+    for coll in (
+        config.network_addresses,
+        config.network_groups,
+        config.protocol_port_objects,
+        config.port_object_groups,
+        config.security_zones,
+        config.applications,
+        config.url_categories,
+        config.intrusion_policies,
+        config.file_policies,
+        config.variable_sets,
+        config.time_ranges,
+        config.device_interfaces,
+        config.dns_policies,
+        config.identity_policies,
+        config.prefilter_policies,
+        config.network_analysis_policies,
+        config.group_policies,
+        config.ra_vpn_policies,
+        config.ra_vpn_connection_profiles,
+        config.address_pools,
+        config.certificates,
+        config.certificate_maps,
+        config.realms,
+    ):
+        for obj in coll:
+            sid = getattr(obj, "source_id", None)
+            oname = getattr(obj, "name", None)
+            if sid and oname and sid not in name_by_id:
+                name_by_id[sid] = oname
+
     def ref(item):
         if item is None:
             return None
         if isinstance(item, str):
-            return item
+            return name_by_id.get(item, item)
         if isinstance(item, dict):
-            return item.get("name") or item.get("value") or item.get("source_id") or item.get("id") or item
-        return getattr(item, "name", None) or getattr(item, "value", None) or getattr(item, "source_id", None)
+            sid = item.get("source_id") or item.get("id")
+            return item.get("name") or item.get("value") or (name_by_id.get(sid) if sid else None) or sid or item
+        sid = getattr(item, "source_id", None)
+        return getattr(item, "name", None) or getattr(item, "value", None) or (name_by_id.get(sid) if sid else None) or sid
 
     def selector(items):
         if config.source_plane == "fmc-backup" and items is None:
@@ -255,9 +289,13 @@ def build_ftd_preview(
                     "destination_addresses": selector(rule.destination_networks),
                     "source_interfaces": selector(rule.source_zones),
                     "destination_interfaces": selector(rule.destination_zones),
+                    "source_ports": selector(rule.source_ports),
                     "services": selector(rule.destination_ports),
+                    "applications": [ref(item) for item in (rule.applications or ()) if ref(item)],
+                    "urls": [ref(item) for item in (rule.urls or ()) if ref(item)],
                     "schedule": ref(rule.time_range),
                     "action": rule.action,
+                    "default_action": ref(policy.default_action) if policy.default_action else None,
                     "enabled": rule.enabled,
                     "intrusion_policy": ref(rule.intrusion_policy) if rule.intrusion_policy else None,
                     "variable_set": ref(rule.variable_set) if rule.variable_set else None,
@@ -308,6 +346,10 @@ def build_ftd_preview(
     if detail_section == "generated_objects":
         return {"rows": [{**row, "object_kind": kind}
                          for kind, rows in (("Address", addresses), ("Group", address_groups)) for row in rows]}
+    if detail_section == "addresses":
+        return {"rows": [row for row in addresses if not generated_name(row.get("name"))]}
+    if detail_section == "address_groups":
+        return {"rows": [row for row in address_groups if not generated_name(row.get("name"))]}
 
     interfaces = build_reconciled_interfaces(
         config,
@@ -345,26 +387,64 @@ def build_ftd_preview(
             "scope_details": details, **details, "source_plane": item.source_plane,
         })
     policies = [] if defer_details else build_acp_policy_rows()
+    svc_def_by_name = {
+        obj.name: f"{obj.name} ({obj.protocol} {obj.ports or obj.port or ''})".strip()
+        for obj in config.protocol_port_objects
+        if obj.name and obj.protocol and (obj.ports or obj.port)
+    }
+
+    def _nat_svc(field_val):
+        label = ref(field_val)
+        if isinstance(label, str) and label.startswith("SVC_") and label in svc_def_by_name:
+            return svc_def_by_name[label]
+        return label
+
     nat_rows = []
     for policy in config.nat_policies:
         synthetic = policy.source_attributes.get("synthetic_container")
         policy_id = None if synthetic else policy.source_id
         policy_name = None if synthetic else source_name(policy)
+        nat_seq = 0
         for collection, rules in (("manual-before-auto", policy.manual_rules_before_auto),
                                   ("auto", policy.auto_rules), ("manual-after-auto", policy.manual_rules_after_auto),
                                   ("unclassified-manual", policy.unclassified_manual_rules), ("fdm", policy.rules)):
             for rule in rules or ():
+                nat_seq += 1
+                original = [ref(getattr(rule, field, None)) for field in
+                            ("original_source", "original_destination", "original_network", "owning_network")]
                 translated = [ref(getattr(rule, field, None)) for field in
                               ("translated_source", "translated_destination", "translated_network")]
+                orig_svcs = [_nat_svc(getattr(rule, field, None)) for field in
+                             ("original_source_port", "original_destination_port", "original_source_service", "original_destination_service")]
+                trans_svcs = [_nat_svc(getattr(rule, field, None)) for field in
+                              ("translated_source_port", "translated_destination_port", "translated_source_service", "translated_destination_service")]
+                orig_list = [item for item in original if item]
+                trans_list = [item for item in translated if item]
+                orig_svc_list = [item for item in orig_svcs if item]
+                trans_svc_list = [item for item in trans_svcs if item]
                 details = scope_details(rule)
+                nat_pos = getattr(rule, "position", None)
+                if nat_pos is None and collection != "auto":
+                    nat_pos = nat_seq
+                nat_seq_val = getattr(rule, "sequence", None)
+                if nat_seq_val is None and collection != "auto":
+                    nat_seq_val = nat_seq
                 nat_rows.append({"policy_id": policy_id,
                                  "policy_name": policy_name,
                                  "rule_id": rule.source_id, "name": source_name(rule),
-                                 "position": getattr(rule, "position", None),
-                                 "sequence": getattr(rule, "sequence", None),
+                                 "position": nat_pos,
+                                 "sequence": nat_seq_val,
                                  "translation_type": getattr(rule, "nat_type", None) or getattr(rule, "rule_type", None),
-                                 "translated_addresses": [item for item in translated if item],
+                                 "original_addresses": orig_list,
+                                 "translated_addresses": trans_list,
+                                 "original_services": orig_svc_list,
+                                 "translated_services": trans_svc_list,
+                                 "service_translation": bool(orig_svc_list != trans_svc_list),
+                                 "unchanged_service": bool(orig_svc_list and orig_svc_list == trans_svc_list),
+                                 "ingress_interfaces": [ref(rule.source_interface)] if getattr(rule, "source_interface", None) else [],
                                  "egress_interfaces": [ref(rule.destination_interface)] if getattr(rule, "destination_interface", None) else [],
+                                 "identity_nat": bool(orig_list and orig_list == trans_list),
+                                 "interface_pat": "interface" in trans_list,
                                  "source_kind": collection, "source_plane": rule.source_plane,
                                  "source_order": getattr(rule, "observed_collection_order", None), "scope": scope(rule),
                                  "scope_details": details, **details})
@@ -393,12 +473,35 @@ def build_ftd_preview(
             "scope_details": details, **details,
         })
     vpn_tunnels = []
+    endpoints_by_topo: dict[str, list[Any]] = {}
+    for item in config.s2s_vpn_endpoints:
+        topo_id = item.source_attributes.get("parent_topology_id")
+        if topo_id:
+            endpoints_by_topo.setdefault(topo_id, []).append(item)
     for item in config.s2s_vpn_topologies:
         details = scope_details(item)
-        vpn_tunnels.append({"kind": "Site-to-site", "name": source_name(item), "peer": value(item),
-                            "source_plane": item.source_plane, "scope": scope(item), "scope_details": details,
-                            **details})
+        topo_endpoints = endpoints_by_topo.get(item.source_id or "", [])
+        peer_names = [source_name(ep) for ep in topo_endpoints if source_name(ep)]
+        protected_nets = [
+            pol.get("network-id")
+            for ep in topo_endpoints
+            for pol in (ep.raw_extra or {}).get("policies", ())
+            if isinstance(pol, dict) and pol.get("type") == "ProtectedNetwork" and pol.get("network-id")
+        ]
+        vpn_tunnels.append({
+            "kind": "Site-to-site",
+            "name": source_name(item),
+            "peer": ", ".join(peer_names) if peer_names else None,
+            "endpoints": peer_names,
+            "protected_networks": [name_by_id.get(nid, nid) for nid in protected_nets],
+            "source_plane": item.source_plane,
+            "scope": scope(item),
+            "scope_details": details,
+            **details,
+        })
     for item in config.s2s_vpn_endpoints:
+        if item.source_attributes.get("parent_topology_id") and config.source_plane == "fmc-backup":
+            continue
         details = scope_details(item)
         vpn_tunnels.append({"kind": "Site-to-site endpoint", "name": source_name(item), "peer": value(item),
                             "source_plane": item.source_plane, "scope": scope(item), "scope_details": details,
@@ -425,9 +528,11 @@ def build_ftd_preview(
                 if (rule_scope := scope(rule)):
                     scope_values.add(rule_scope)
     scopes = sorted(scope_values)
+    user_addresses = [row for row in addresses if not generated(row)]
+    user_address_groups = [row for row in address_groups if not generated(row)]
     sections = {"interfaces": interfaces, "interface_topology": interfaces,
-                "addresses": [row for row in addresses if not generated(row)],
-                "address_groups": [row for row in address_groups if not generated(row)],
+                "addresses": [] if defer_details else user_addresses,
+                "address_groups": [] if defer_details else user_address_groups,
                 "services": services, "service_groups": service_groups,
                 "schedules": schedules, "policies": policies, "nat": nat_rows, "routes": routes,
                 "vpn_tunnels": vpn_tunnels, "vpn_phase2": [], "validation": validation,
@@ -505,8 +610,8 @@ def build_ftd_preview(
             "inspector_configs": len(config.inspector_configs),
             "dhcp_servers": len(config.dhcp_servers), "native_resources": len(config.native_resources),
             "dhcp_relay_settings": len(config.dhcp_relay_settings),
-            "objects": {"interfaces": len(interfaces), "addresses": len(addresses),
-                        "address_groups": len(address_groups), "services": len(services),
+            "objects": {"interfaces": len(interfaces), "addresses": len(user_addresses),
+                        "address_groups": len(user_address_groups), "services": len(services),
                         "service_groups": len(service_groups), "policies": acp_rule_count,
                         "nat": len(nat_rows), "routes": len(routes)},
             "validation": {"issue_count": len(validation),

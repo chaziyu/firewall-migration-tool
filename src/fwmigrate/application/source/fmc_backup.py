@@ -92,11 +92,34 @@ def analyze_backup_revision(path, catalog, archive_id, revision, limits=BackupLi
             hostname = next(iter(hosts))
     config.source_metadata["hostname"] = hostname
     config.source_metadata["device_name"] = sensor.get("name") or hostname
+    archived_evidence = config.source_metadata["archived_device_evidence"]
+    device_uuid = archived_evidence.get("device_uuid_candidate")
+    device_rec = next((r for r in archived_evidence.get("device_records", ()) if r.get("device_uuid") == device_uuid), {})
+    ha_records = archived_evidence.get("ha_records", ())
+    ha_role = next(
+        (r for r in (
+            "PRIMARY" if r.get("primary_uuid") == device_uuid else "SECONDARY" if device_uuid in (r.get("secondary_uuids") or ()) else None
+            for r in ha_records
+        ) if r),
+        None,
+    ) if ha_records and device_uuid else None
+    if ha_role is None:
+        failover_unit = next((m.values[0].upper() for m in config.management_settings if m.setting == "failover unit" and m.values), None)
+        if failover_unit in {"PRIMARY", "SECONDARY"}:
+            ha_role = failover_unit
+    snort3 = next(
+        (True for m in config.management_settings if m.setting == "NGFWPolicy" and "isSnort3Enabled=True" in (m.values or ())),
+        None,
+    )
     config.source_metadata["device_identity_evidence"] = {
         "source": "SENSOR_UUID_CANDIDATE" if sensor else "CLI_HOSTNAME_CANDIDATE" if hostname else "UNVERIFIED",
-        "status": config.source_metadata["archived_device_evidence"]["identity_status"],
+        "status": archived_evidence["identity_status"],
         "management_ip": sensor.get("management_ip"), "model": sensor.get("model") or sensor.get("model_number"),
         "firmware": sensor.get("sw_version") or sensor.get("version"),
+        "serial_number": device_rec.get("serial_candidate") or sensor.get("serial_number"),
+        "ha_configured": bool(ha_records) or ha_role is not None,
+        "ha_role": ha_role,
+        "snort3_enabled": snort3,
     }
     device_evidence = config.source_metadata["archived_device_evidence"]
     device_ids = set(device_evidence["policy_device_uuids"] + device_evidence["interface_device_uuids"])

@@ -117,8 +117,12 @@ def test_fmc_backup_select_preview_export_and_session_isolation(tmp_path):
         assert preview["source_evidence"]["format"] == "fmc-backup-session-v1"
         assert preview["source_evidence"]["source_text"] == ""
         assert preview["summary"]["objects"]["addresses"] == 1
+        assert preview["sections"]["addresses"] == []
+        assert preview["deferred_sections"]["addresses"] == 1
         assert app.extensions["fmc_backup_workspace"]._directory is not None
         revision_token = preview["source_evidence"]["backup_revision_token"]
+        addr_sec = client.post("/api/fmc-backup/section", json={"backup_id": token, "backup_revision_token": revision_token, "section": "addresses"})
+        assert addr_sec.status_code == 200 and len(addr_sec.get_json()["rows"]) == 1
         section = client.post("/api/fmc-backup/section", json={"backup_id": token, "backup_revision_token": revision_token, "section": "policies"})
         assert section.status_code == 200
         assert section.get_json()["rows"][0]["destination_addresses"] == ["Unknown"]
@@ -230,3 +234,30 @@ def test_fmc_backup_select_logs_unexpected_exception_without_leaking_details(cap
     assert body == {"success": False, "error": "FMC backup processing failed."}
     assert "sensitive-internal-detail" not in response.get_data(as_text=True)
     assert any("FMC backup request failed on /api/fmc-backup/select" in rec.message for rec in caplog.records)
+
+
+def test_deferred_section_build_skips_unrelated_sections(monkeypatch):
+    from fwmigrate.vendors.cisco_ftd.derived import build_ftd_derived_views
+    from fwmigrate.vendors.cisco_ftd.model import CiscoFTDConfig, CiscoFTDNetworkAddress
+    from fwmigrate.vendors.cisco_ftd.source_analysis import FTDSourceResult
+    from fwmigrate.vendors.cisco_ftd.source_inventory import build_ftd_source_inventory
+    from fwmigrate.vendors.cisco_ftd.validation import validate_ftd_config
+    from fwmigrate.vendors.cisco_ftd import web_report
+
+    config = CiscoFTDConfig(
+        source_plane="fmc-backup",
+        network_addresses=[
+            CiscoFTDNetworkAddress(source_id="1", name="Host_1", address_type="Host", value="10.0.0.1", source_plane="fmc-backup")
+        ],
+    )
+    derived = build_ftd_derived_views(config)
+    result = FTDSourceResult(config, [], build_ftd_source_inventory(config), [], derived, validate_ftd_config(config, derived))
+
+    def fail_if_called(*_args, **_kwargs):
+        raise AssertionError("Unrelated interface reconciliation should not run for deferred section")
+
+    monkeypatch.setattr(web_report, "build_reconciled_interfaces", fail_if_called)
+    addr_payload = web_report.build_ftd_preview(result, detail_section="addresses")
+    assert len(addr_payload["rows"]) == 1
+    pol_payload = web_report.build_ftd_preview(result, detail_section="policies")
+    assert pol_payload["rows"] == []

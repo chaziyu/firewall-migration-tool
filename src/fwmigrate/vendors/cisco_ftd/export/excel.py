@@ -12,6 +12,12 @@ from fwmigrate.source_reporting.excel_lifecycle import new_report_workbook, repo
 from fwmigrate.source_reporting.options import ExcelExportProfile
 from fwmigrate.source_reporting.excel_style import append_report_row, excel_safe_value, finish_report_workbook, write_report_summary
 from fwmigrate.source_reporting.collection_excel import collection_summary, write_collection_evidence
+from ..derived.reconciliation import (
+    address_reconcile_key,
+    build_reconciled_interfaces,
+    group_reconcile_key,
+    reconcile_named_records,
+)
 from ..fmc.resolution.report_views import build_fmc_resolved_views
 from .excel_schema import SHEET_HEADERS, SHEET_ORDER
 from ..reference_reporting import reference_findings
@@ -195,16 +201,45 @@ def export_ftd_excel(
                 return "Unknown"
             return _refs(values)
 
-        rows = {
-            "Managed Objects": ((_source_name(x), x.source_id, x.address_type, x.value, x.description, x.address_family,
-                x.fqdn_lookup_type, x.override_metadata, x.source_plane) for x in config.network_addresses),
-            "Object Groups": ((_source_name(x), _refs(x.members), _refs(x.literal_members), x.description,
-                x.override_metadata, x.source_plane) for x in config.network_groups),
-            "Services": (chain(((_source_name(x), x.protocol, x.port if x.port is not None else x.ports, x.end_port, x.icmp_type, x.icmp_code,
-                x.description, x.override_metadata, None, x.source_plane) for x in config.protocol_port_objects), ((_source_name(x), None, None, None, None, None, x.description, x.override_metadata,
-                             _refs(x.members), x.source_plane) for x in config.port_object_groups))),
-            "Zones": ((_source_name(x), _refs(x.interfaces), x.source_plane) for x in config.security_zones),
-            "Interfaces": chain(chain(((_source_name(x), x.device_id, x.interface_type, x.address, x.zone.name if x.zone else None, x.source_plane,
+        def _reconciled_items(records, *, key_fn, members_fn=None):
+            if config.source_plane != "fmc-backup":
+                return [(x, x.source_plane) for x in records]
+            rows = []
+            for x in records:
+                row = {"name": _source_name(x), "source_id": x.source_id, "source_plane": x.source_plane, "_item": x}
+                if members_fn is not None:
+                    row["members"] = members_fn(x)
+                else:
+                    row["value"] = x.value
+                rows.append(row)
+            reconciled = reconcile_named_records(rows, is_fmc_backup=True, key_fn=key_fn)
+            return [
+                (r["_item"], ", ".join(r["source_planes"]) if r.get("reconciled") else r["source_plane"])
+                for r in reconciled
+            ]
+
+        reconciled_addrs = _reconciled_items(config.network_addresses, key_fn=address_reconcile_key)
+        reconciled_groups = _reconciled_items(
+            config.network_groups,
+            key_fn=group_reconcile_key,
+            members_fn=lambda x: [ref_text(m) for m in (*(x.members or ()), *(x.literal_members or ()))],
+        )
+        iface_rows = (
+            (
+                (r.get("name"), r.get("device_id"), r.get("mode") or r.get("kind"), ", ".join(r.get("ip") or ()),
+                 ", ".join(r.get("zone") or ()),
+                 ", ".join(r["source_planes"]) if r.get("reconciled") else r.get("source_plane"),
+                 r.get("kind"), r.get("parent"), r.get("vlan_id"))
+                for r in build_reconciled_interfaces(
+                    config,
+                    scope_fn=lambda item: getattr(item, "source_context", None) or getattr(item, "domain_id", None) or getattr(item, "device_id", None),
+                    scope_details_fn=lambda item: {"device_id": getattr(item, "device_id", None)},
+                    ref_fn=ref_text,
+                    source_name_fn=_source_name,
+                )
+            )
+            if config.source_plane == "fmc-backup"
+            else chain(chain(((_source_name(x), x.device_id, x.interface_type, x.address, x.zone.name if x.zone else None, x.source_plane,
                              (topologies.get((x.device_id or "", x.name)).kind if topologies.get((x.device_id or "", x.name)) else None),
                              (topologies.get((x.device_id or "", x.name)).parent if topologies.get((x.device_id or "", x.name)) else None), None)
                             for x in config.device_interfaces), ((_source_name(x), x.device_id, x.interface_type, x.address, x.zone, x.source_plane,
@@ -213,7 +248,19 @@ def export_ftd_excel(
                              for x in config.source_interfaces)), ((item.name, None, None, item.ip, None, config.source_plane,
                               topology.kind if topology else None, topology.parent if topology else None, item.vlan_id)
                              for item in config.interfaces
-                             for topology in (topologies.get((item.source_attributes.get("device_id") or "", item.name)),))),
+                             for topology in (topologies.get((item.source_attributes.get("device_id") or "", item.name)),)))
+        )
+
+        rows = {
+            "Managed Objects": ((_source_name(x), x.source_id, x.address_type, x.value, x.description, x.address_family,
+                x.fqdn_lookup_type, x.override_metadata, plane) for x, plane in reconciled_addrs),
+            "Object Groups": ((_source_name(x), _refs(x.members), _refs(x.literal_members), x.description,
+                x.override_metadata, plane) for x, plane in reconciled_groups),
+            "Services": (chain(((_source_name(x), x.protocol, x.port if x.port is not None else x.ports, x.end_port, x.icmp_type, x.icmp_code,
+                x.description, x.override_metadata, None, x.source_plane) for x in config.protocol_port_objects), ((_source_name(x), None, None, None, None, None, x.description, x.override_metadata,
+                             _refs(x.members), x.source_plane) for x in config.port_object_groups))),
+            "Zones": ((_source_name(x), _refs(x.interfaces), x.source_plane) for x in config.security_zones),
+            "Interfaces": iface_rows,
             "Routes": chain(((_source_name(x), x.source_attributes.get("device_name") or x.device_id, x.virtual_router or (x.virtual_router_ref.name if x.virtual_router_ref else None),
                  ref_text(x.interface),
                  ", ".join(filter(None, (ref_text(ref) for ref in x.selected_networks))) if x.selected_networks else ref_text(x.destination),

@@ -49,7 +49,7 @@ DEFERRED_PREVIEW_SECTIONS_BY_VENDOR: dict[str, tuple[str, ...]] = {
         "detailed_provenance",
     ),
     "cisco_asa": ("addresses", "source_inventory", "policies"),
-    "cisco_ftd": ("policies", "unresolved_references", "generated_objects", "inspection_policies",
+    "cisco_ftd": ("addresses", "address_groups", "policies", "unresolved_references", "generated_objects", "inspection_policies",
                    "security_intelligence", "url_objects", "archived_vpn_evidence", "archived_ha_evidence",
                    "archived_interface_evidence", "system_settings", "fmc_coverage",
                    "vpn_policy_settings", "network_discovery", "rule_classifications", "external_ca_metadata",
@@ -193,7 +193,11 @@ class SourcePreviewService:
                     if key == "addresses":
                         deferred_sections["addresses"] = summary["objects"]["addresses"]
                     elif key == "address_groups":
-                        count = len(entry.analysis.extracted.config.address_groups)
+                        count = (
+                            summary["objects"].get("address_groups")
+                            if "address_groups" in summary.get("objects", {})
+                            else len(entry.analysis.extracted.config.address_groups)
+                        )
                         if count:
                             deferred_sections[key] = count
                     elif key == "services":

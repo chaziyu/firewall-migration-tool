@@ -194,14 +194,24 @@ def build_reconciled_interfaces(
         if matched and matched.source_id:
             matched_native_ids.add(matched.source_id)
         details = scope_details_fn(matched) if matched is not None else {}
+        vlan_id = item.vlan_id
+        if vlan_id is None and matched is not None:
+            vlan_id = (matched.source_attributes or {}).get("vlan_tag")
+        nameif = item.nameif or (source_name_fn(matched) if matched else None)
+        mode = "management" if getattr(item, "management_only", False) else "routed" if (ips or nameif) else None
         row = {
             "name": item.name,
-            "display_name": item.nameif or (source_name_fn(matched) if matched else None) or item.name,
+            "nameif": nameif,
+            "display_name": nameif or item.name,
             "kind": _derive_interface_kind(item),
+            "mode": mode,
+            "vlan_id": vlan_id,
             "ip": ips,
             "zone": zones,
             "parent": _derive_parent(item),
             "aggregate": item.etherchannel_id,
+            "mtu": getattr(item, "mtu", None),
+            "security_level": getattr(item, "security_level", None),
             "physical_interfaces": [],
             "status": "SHUTDOWN" if item.shutdown else "PARTIAL" if config.source_plane == "fmc-backup" else "EXTRACTED",
             "scope": scope_fn(matched) if matched is not None else None,
@@ -229,8 +239,10 @@ def build_reconciled_interfaces(
                 zones = [z]
         rows.append({
             "name": source_name_fn(item),
+            "nameif": source_name_fn(item),
             "display_name": source_name_fn(item),
             "kind": item.interface_type,
+            "vlan_id": (item.source_attributes or {}).get("vlan_tag"),
             "ip": [item.address] if item.address else [],
             "zone": zones,
             "source_id": item.source_id,

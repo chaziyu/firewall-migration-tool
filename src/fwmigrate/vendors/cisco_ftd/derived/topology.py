@@ -246,6 +246,7 @@ def _build_ra_vpn_relationships(config: CiscoFTDConfig) -> list[dict[str, Any]]:
         }
         for item in config.ra_vpn_policies
     ]
+    group_policy_names = {item.source_id: item.name for item in config.group_policies if item.source_id and item.name}
     ra_vpn_relationships.extend(
         {
             "kind": "connection-profile",
@@ -273,6 +274,11 @@ def _build_ra_vpn_relationships(config: CiscoFTDConfig) -> list[dict[str, Any]]:
         }
         for item in config.ra_vpn_connection_profiles
     )
+    for rel in ra_vpn_relationships:
+        if rel.get("kind") == "connection-profile" and isinstance(rel.get("default_group_policy"), dict):
+            gp = rel["default_group_policy"]
+            if not gp.get("name") and gp.get("source_id") in group_policy_names:
+                gp["name"] = group_policy_names[gp["source_id"]]
     ra_vpn_relationships.extend(
         {
             "kind": "group-policy",
