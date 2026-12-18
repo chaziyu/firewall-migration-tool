@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import gzip
 import re
+import shutil
 import tarfile
 from contextlib import contextmanager
 from dataclasses import dataclass, field
@@ -86,12 +87,15 @@ class BackupTarInfo(tarfile.TarInfo):
 class BoundedReader:
     """Limit actual bytes read from a decompression stream, including skipped members."""
 
-    def __init__(self, source: BinaryIO, limit: int):
+    def __init__(self, source: BinaryIO, limit: int, checkpoint=None):
+        self.checkpoint = checkpoint
         self.source = source
         self.limit = limit
         self.total = 0
 
     def read(self, size: int = -1) -> bytes:
+        if self.checkpoint is not None:
+            self.checkpoint()
         remaining = self.limit - self.total
         size = min(size, remaining + 1) if size >= 0 else min(_CHUNK, remaining + 1)
         data = self.source.read(size)
@@ -123,6 +127,9 @@ class RetainedArtifacts:
                  limits.selected_bytes)
         if (self._identity is not None or member.path in self._paths or member.size > limit
                 or self.bytes + member.size > self.byte_limit or len(prefix) > member.size):
+            return None
+        # Leave room for the selected revision's temporary databases.
+        if shutil.disk_usage(self.directory).free < member.size + 384 * 1024**2:
             return None
         destination = self.directory / f"artifact-{len(self._paths)}.bin"
         with destination.open("xb") as output:
@@ -182,7 +189,7 @@ def checked_members(archive: tarfile.TarFile, limits: BackupLimits) -> Iterator[
 
 
 @contextmanager
-def device_archive(path: Path, limits: BackupLimits):
+def device_archive(path: Path, limits: BackupLimits, *, checkpoint=None):
     """Find the single observed filebackup.tar.gz and stream its contents."""
     try:
         if not path.is_file() or path.stat().st_size > limits.archive_bytes:
@@ -200,7 +207,7 @@ def device_archive(path: Path, limits: BackupLimits):
             if stream is None:
                 raise CollectionError("FMC device archive is unavailable.")
             with stream, gzip.GzipFile(fileobj=stream) as compressed:
-                bounded = BoundedReader(compressed, limits.expanded_bytes)
+                bounded = BoundedReader(compressed, limits.expanded_bytes, checkpoint)
                 with tarfile.open(fileobj=bounded, mode="r|", tarinfo=BackupTarInfo) as nested:
                     yield nested
                 # Validate gzip trailer and bound any bytes after the TAR end marker.
@@ -301,7 +308,7 @@ def _snapshot_epoch(members):
 
 
 def index_backup(path: str | Path, limits: BackupLimits = BackupLimits(), *,
-                 deployment_observer=None, progress=None, retained=None) -> BackupCatalog:
+                 deployment_observer=None, progress=None, retained=None, checkpoint=None) -> BackupCatalog:
     path = Path(path)
     try:
         identity = file_identity(path)
@@ -312,7 +319,7 @@ def index_backup(path: str | Path, limits: BackupLimits = BackupLimits(), *,
         cli_candidates: dict[tuple[str, str], list[str]] = {}
         cli_profiles: dict[tuple[str, str], list[dict]] = {}
         sample_budget = _CLI_SAMPLE_BUDGET
-        with device_archive(path, limits) as nested:
+        with device_archive(path, limits, checkpoint=checkpoint) as nested:
             for count, (name, member) in enumerate(checked_members(nested, limits), 1):
                 if progress and count % 128 == 0:
                     progress("indexing", None)
@@ -403,7 +410,7 @@ def copy_member(source: BinaryIO, destination: BinaryIO, expected: int, limit: i
 @contextmanager
 def selected_artifacts(path: str | Path, catalog: BackupCatalog, archive_id: str,
                        revision: str, workspace: Path, limits: BackupLimits = BackupLimits(), *,
-                       cli_member: str | None = None, include_snapshot=False, retained=None, metrics=None):
+                       cli_member: str | None = None, include_snapshot=False, retained=None, metrics=None, checkpoint=None):
     """Copy only selected structured artifacts to caller-owned private temporary storage.
 
     The caller owns cleanup; paths are generated internally, not from archive names.
@@ -444,7 +451,7 @@ def selected_artifacts(path: str | Path, catalog: BackupCatalog, archive_id: str
             if file_identity(path) != catalog.file_identity:
                 raise CollectionError("FMC backup changed during selection.")
             return
-        with device_archive(path, limits) as nested:
+        with device_archive(path, limits, checkpoint=checkpoint) as nested:
             for name, member in checked_members(nested, limits):
                 if name not in wanted:
                     continue

@@ -24,7 +24,7 @@ from fwmigrate.vendors.cisco_ftd.validation import validate_ftd_config
 
 
 def analyze_backup_revision(path, catalog, archive_id, revision, limits=BackupLimits(), *, cli_member=None,
-                            retained=None, archive_metadata=None, timings=None):
+                            retained=None, archive_metadata=None, timings=None, progress=None, checkpoint=None):
     started = perf_counter()
 
     def mark(stage):
@@ -33,6 +33,10 @@ def analyze_backup_revision(path, catalog, archive_id, revision, limits=BackupLi
         if timings is not None:
             timings[stage] = round(now - started, 3)
         started = now
+        if progress is not None:
+            progress(stage, None)
+        if checkpoint is not None:
+            checkpoint()
 
     metadata_cache = archive_metadata if archive_metadata is not None else {}
     if metadata_cache.get("file_identity") != catalog.file_identity:
@@ -54,7 +58,7 @@ def analyze_backup_revision(path, catalog, archive_id, revision, limits=BackupLi
     disk_metrics = {}
     with selected_deployment_database(path, catalog, archive_id, revision, limits,
                                       cli_member=cli_member, metrics=disk_metrics, include_snapshot=True,
-                                      retained=retained) as selected_db:
+                                      retained=retained, checkpoint=checkpoint) as selected_db:
         mark("selected_artifacts_and_database")
         connection, cli_path, companion_path, snapshot = selected_db
         accounting = {}

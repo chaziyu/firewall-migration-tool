@@ -191,3 +191,9 @@ python -m fwmigrate.application.source.fmc_backup_cli "C:\path\FMC_Backup.tar" -
 ```
 
 The profile timing includes the deployment-profile subset; do not add that subset to the enclosing scan time. Selected temporary-disk metrics include whether the artifact cache was used. Run each mode multiple times under equivalent conditions. The benchmark excludes HTTP upload, WebView2 rendering and Excel generation; use actual runtime acceptance for those stages. Reported memory samples are not a measured process-wide peak on every platform. No speedup is assumed until actual-backup measurements are available.
+
+
+
+## Local workspace processing controls
+
+Local and desktop workspaces check temporary disk capacity before staging and skip artifact retention when remaining disk space would be insufficient for selected databases. The 512 MiB retention ceiling is unchanged. Optional owner-scoped operation tokens report upload, indexing and analysis stages; cancellation is cooperative at archive reads, upload chunks and analysis phase boundaries, not a forced interruption of SQLite work. Browser-local processing retains its worker transport. Local and desktop exception logging excludes raw exception messages and tracebacks. Selected revision replacement releases the prior model; cached selections verify archive identity. Actual runtime measurements remain required.

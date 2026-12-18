@@ -257,6 +257,7 @@ def test_fmc_backup_select_logs_unexpected_exception_without_leaking_details(cap
     body = response.get_json()
     assert body == {"success": False, "error": "FMC backup processing failed."}
     assert "sensitive-internal-detail" not in response.get_data(as_text=True)
+    assert "sensitive-internal-detail" not in caplog.text
     assert any("FMC backup request failed on /api/fmc-backup/select" in rec.message for rec in caplog.records)
 
 
@@ -285,3 +286,19 @@ def test_deferred_section_build_skips_unrelated_sections(monkeypatch):
     assert len(addr_payload["rows"]) == 1
     pol_payload = web_report.build_ftd_preview(result, detail_section="policies")
     assert pol_payload["rows"] == []
+
+
+
+def test_fmc_operation_owner_and_native_route_security():
+    app = create_app({"TESTING": True, "WEB_MODE": "local"})
+    client = app.test_client()
+    other = app.test_client()
+    token = client.post("/api/fmc-backup/operation").get_json()["operation_id"]
+    url = "/api/fmc-backup/operation/" + token
+    assert client.get(url).get_json()["stage"] == "starting"
+    assert other.get(url).status_code == 400
+    assert other.delete(url).status_code == 200
+    assert client.get(url).status_code == 200
+    assert client.post("/api/fmc-backup/open-local", json={"file_token": "a" * 32}).status_code == 403
+    assert client.delete(url).status_code == 200
+    assert client.get(url).status_code == 400

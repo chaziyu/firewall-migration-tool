@@ -66,7 +66,7 @@ def _profile_database(path, key, limits):
 
 
 def profile_backup(path, limits=BackupLimits(), *, progress=None, retained=None, archive_metadata=None,
-                   timings=None):
+                   timings=None, checkpoint=None):
     """Inspect deployment packages during the same sequential archive scan.
 
     Retain only aggregate metadata; never retain every parsed model or database.
@@ -77,6 +77,8 @@ def profile_backup(path, limits=BackupLimits(), *, progress=None, retained=None,
 
     def observe(key, member, stream):
         nonlocal compressed_bytes, database_bytes, packages, package_seconds
+        if checkpoint is not None:
+            checkpoint()
         if key in profiles:
             profiles[key] = {"profile_status": "AMBIGUOUS"}
             return
@@ -103,9 +105,11 @@ def profile_backup(path, limits=BackupLimits(), *, progress=None, retained=None,
             package_seconds += perf_counter() - started
 
     started = perf_counter()
-    catalog = index_backup(path, limits, deployment_observer=observe, progress=progress, retained=retained)
+    catalog = index_backup(path, limits, deployment_observer=observe, progress=progress, retained=retained, checkpoint=checkpoint)
     scan_seconds = perf_counter() - started
     started = perf_counter()
+    if checkpoint is not None:
+        checkpoint()
     sensor_inventory = read_sensor_inventory(path, limits)
     if file_identity(Path(path)) != catalog.file_identity:
         raise CollectionError("FMC backup changed during profiling.")

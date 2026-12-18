@@ -8,13 +8,14 @@ from __future__ import annotations
 
 import hashlib
 import secrets
+import shutil
 import tempfile
 import threading
 from pathlib import Path
 
 from fwmigrate.application.contracts import AnalysisResult
 from fwmigrate.collection.contracts import CollectionError, CollectionStatus
-from fwmigrate.collection.cisco_ftd.fmc.backup_archive import BackupLimits, RetainedArtifacts, recommended_cli
+from fwmigrate.collection.cisco_ftd.fmc.backup_archive import BackupLimits, RetainedArtifacts, file_identity, recommended_cli
 
 MAX_ARCHIVE_BYTES = BackupLimits().archive_bytes
 _CHUNK = 1024 * 1024
@@ -78,7 +79,7 @@ class BackupWorkspace:
         if not owner or not isinstance(token, str) or owner != self._owner or token != self._token:
             raise CollectionError("FMC backup workspace expired or unavailable. Upload the backup again.")
 
-    def stage(self, owner, stream, size, *, total=None, offset=0, token=None):
+    def stage(self, owner, stream, size, *, total=None, offset=0, token=None, operation=None):
         total = size if total is None else total
         if (not owner or not isinstance(size, int) or not 0 < size <= total <= MAX_ARCHIVE_BYTES
                 or offset < 0 or offset + size > total):
@@ -98,6 +99,8 @@ class BackupWorkspace:
             try:
                 if offset == 0:
                     self._directory = tempfile.TemporaryDirectory(prefix="fwmigrate-fmc-upload-")
+                    if shutil.disk_usage(self._directory.name).free < total + 384 * 1024**2:
+                        raise CollectionError("Insufficient temporary disk space for FMC backup.")
                     self._upload = (total, 0, hashlib.sha256())
                 path = Path(self._directory.name) / "source.tar"
                 digest = self._upload[2]
@@ -106,12 +109,16 @@ class BackupWorkspace:
                     if output.tell() != offset:
                         raise CollectionError("FMC archive offset changed during upload.")
                     while remaining:
+                        if operation is not None:
+                            operation.update("uploading", (offset + size - remaining) / total)
                         chunk = stream.read(min(_CHUNK, remaining))
                         if not chunk or len(chunk) > remaining:
                             raise CollectionError("FMC backup upload is truncated.")
                         output.write(chunk)
                         digest.update(chunk)
                         remaining -= len(chunk)
+                if operation is not None:
+                    operation.check()
                 if offset + size != total:
                     self._upload = (total, offset + size, digest)
                     self._refresh()
@@ -122,9 +129,15 @@ class BackupWorkspace:
                 from .fmc_backup_profile import profile_backup
 
                 self._retained = RetainedArtifacts(Path(self._directory.name))
+                if operation is not None:
+                    operation.update("indexing", None)
                 self._catalog, revisions = profile_backup(
                     path, retained=self._retained, archive_metadata=self._archive_metadata,
+                    progress=operation.update if operation else None,
+                    checkpoint=operation.check if operation else None,
                 )
+                if operation is not None:
+                    operation.check()
                 self._profiles = {(item['archive_id'], item['revision']): item for item in revisions}
                 self._refresh()
                 return {"backup_id": self._token, "revisions": revisions,
@@ -133,11 +146,14 @@ class BackupWorkspace:
                 self._clear()
                 raise
 
-    def stage_mounted(self, owner, path, *, max_bytes, progress=None):
+    def stage_mounted(self, owner, path, *, max_bytes, progress=None, retain_artifacts=False,
+                      expected_identity=None, operation=None):
         """Index a caller-owned, read-only local mount without copying the archive."""
         path = Path(path)
         if not owner or not path.is_file() or not 0 < path.stat().st_size <= max_bytes:
-            raise CollectionError("FMC backup size is invalid or exceeds the browser limit.")
+            raise CollectionError("FMC backup size is invalid or exceeds the archive limit.")
+        if expected_identity is not None and file_identity(path) != expected_identity:
+            raise CollectionError("Selected FMC backup changed since registration.")
         with self._lock:
             if self._owner is not None and self._owner != owner:
                 raise CollectionError("Another local FMC backup workspace is active.")
@@ -149,9 +165,22 @@ class BackupWorkspace:
             try:
                 from .fmc_backup_profile import profile_backup
 
+                if retain_artifacts:
+                    self._directory = tempfile.TemporaryDirectory(prefix="fwmigrate-fmc-local-")
+                    if shutil.disk_usage(self._directory.name).free < 384 * 1024**2:
+                        raise CollectionError("Insufficient temporary disk space for FMC backup.")
+                    self._retained = RetainedArtifacts(Path(self._directory.name))
+                if operation is not None:
+                    progress = operation.update
+                    progress("indexing", None)
                 self._catalog, revisions = profile_backup(
                     path, progress=progress, archive_metadata=self._archive_metadata,
+                    retained=self._retained, checkpoint=operation.check if operation else None,
                 )
+                if expected_identity is not None and self._catalog.file_identity != expected_identity:
+                    raise CollectionError("Selected FMC backup changed during indexing.")
+                if operation is not None:
+                    operation.check()
                 self._profiles = {(item['archive_id'], item['revision']): item for item in revisions}
                 self._refresh()
                 return {"backup_id": self._token, "revisions": revisions,
@@ -160,9 +189,22 @@ class BackupWorkspace:
                 self._clear()
                 raise
 
-    def select(self, owner, token, archive_id, revision, cli_member=None):
+    def _verify_archive(self):
+        try:
+            valid = (self._path is not None and self._catalog is not None
+                     and file_identity(self._path) == self._catalog.file_identity)
+        except OSError:
+            valid = False
+        if not valid:
+            self._clear()
+            raise CollectionError("FMC backup changed or is unavailable. Select it again.")
+
+    def select(self, owner, token, archive_id, revision, cli_member=None, *, operation=None):
         with self._lock:
             self._authorize(owner, token)
+            self._verify_archive()
+            if operation is not None:
+                operation.update("extracting", None)
             selection = (archive_id, revision, cli_member)
             if self._entry is not None and self._selection == selection:
                 self._refresh()
@@ -176,16 +218,24 @@ class BackupWorkspace:
             try:
                 from .fmc_backup import analyze_backup_revision
 
+                # Do not retain the previous model while mapping a new revision.
+                self._entry = None
+                self._selection = None
+                timings = {}
                 analysis = analyze_backup_revision(
                     path, self._catalog, archive_id, revision, cli_member=cli_member,
-                    retained=self._retained, archive_metadata=self._archive_metadata,
+                    retained=self._retained, archive_metadata=self._archive_metadata, timings=timings,
+                    progress=operation.update if operation else None,
+                    checkpoint=operation.check if operation else None,
                 )
+                self._verify_archive()
                 auto_member, _ = recommended_cli(selected)
                 digest = hashlib.sha256(
                     f"fmc-backup-v1:{self._digest}:{archive_id}:{revision}:{cli_member if cli_member is not None else auto_member or selected.manifest_cli_candidate or ''}".encode()
                 ).hexdigest()
                 profile = self._profiles.get((archive_id, revision), {})
                 metadata = analysis.config.source_metadata
+                metadata["processing_seconds"] = timings
                 metadata["device_inventory_candidate"] = {key: profile.get(key) for key in (
                     "device_name", "management_ip", "model", "firmware", "identity_source", "snapshot_epoch_ms")}
                 name = f"FMC backup {profile.get('device_name') or archive_id} / revision {revision}"
@@ -208,6 +258,7 @@ class BackupWorkspace:
     def analysis(self, owner, token, revision_token):
         with self._lock:
             self._authorize(owner, token)
+            self._verify_archive()
             if self._entry is None or revision_token != (self._entry.evidence or {}).get("backup_revision_token"):
                 raise CollectionError("Select the current FMC backup revision first.")
             self._refresh()

@@ -269,12 +269,12 @@ def deployment_records(connection: sqlite3.Connection, *, accounting: dict | Non
 
 @contextmanager
 def selected_deployment_database(path, catalog, archive_id, revision, limits=BackupLimits(), *, cli_member=None,
-                                 metrics=None, include_snapshot=False, retained=None):
+                                 metrics=None, include_snapshot=False, retained=None, checkpoint=None):
     with tempfile.TemporaryDirectory(prefix="fwmigrate-fmc-") as directory:
         workspace = Path(directory)
         with selected_artifacts(path, catalog, archive_id, revision, workspace, limits,
                                 cli_member=cli_member, include_snapshot=include_snapshot, retained=retained,
-                                metrics=metrics) as artifacts:
+                                metrics=metrics, checkpoint=checkpoint) as artifacts:
             package = artifacts.get("deployment")
             if not package:
                 raise CollectionError("Selected FMC revision has no deployment package.")

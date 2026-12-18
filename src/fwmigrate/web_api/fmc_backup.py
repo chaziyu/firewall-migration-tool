@@ -26,10 +26,14 @@ def register_fmc_backup_routes(app):
     if app.config.get("WEB_MODE") == "local":
         from fwmigrate.application.source.fmc_backup_workspace import BackupWorkspace
 
+        from fwmigrate.application.source.fmc_backup_operation import BackupOperations
+
         workspace = BackupWorkspace()
+        operations = BackupOperations()
         app.extensions["fmc_backup_workspace"] = workspace
     else:
         workspace = None
+        operations = None
 
     def local_only(fn):
         @wraps(fn)
@@ -47,7 +51,7 @@ def register_fmc_backup_routes(app):
             except HTTPException:
                 raise
             except Exception as exc:
-                _LOGGER.exception("FMC backup request failed on %s (%s)", request.path, type(exc).__name__)
+                _LOGGER.error("FMC backup request failed on %s (%s)", request.url_rule.rule, type(exc).__name__)
                 return jsonify(success=False, error="FMC backup processing failed."), 500
         return guarded
 
@@ -56,6 +60,51 @@ def register_fmc_backup_routes(app):
         if not isinstance(data, dict) or not isinstance(data.get("backup_id"), str):
             raise CollectionError("Invalid FMC backup workspace request.")
         return data
+
+    def operation():
+        token = request.headers.get("X-FMC-Operation")
+        if token is None:
+            return None
+        op = operations.get(_source_session_id(), token)
+        op.check()
+        return op
+
+    @app.post("/api/fmc-backup/operation")
+    @local_only
+    def start_operation():
+        return jsonify(success=True, operation_id=operations.start(_source_session_id()))
+
+    @app.get("/api/fmc-backup/operation/<token>")
+    @local_only
+    def operation_progress(token):
+        return jsonify(success=True, **operations.get(_source_session_id(), token).snapshot())
+
+    @app.delete("/api/fmc-backup/operation/<token>")
+    @local_only
+    def finish_operation(token):
+        operations.finish(_source_session_id(), token)
+        return jsonify(success=True)
+
+    @app.post("/api/fmc-backup/open-local")
+    @local_only
+    def open_local():
+        consume = request.environ.get("fwmigrate.consume_fmc_file")
+        if not request.environ.get("fwmigrate.authenticated_desktop") or not callable(consume):
+            return jsonify(success=False, error="Native FMC file selection is unavailable."), 403
+        data = request.get_json(silent=True)
+        token = data.get("file_token") if isinstance(data, dict) else None
+        if not isinstance(token, str) or len(token) != 32:
+            raise CollectionError("Invalid native FMC file token.")
+        op = operation()
+        selected = consume(token)
+        if selected is None:
+            raise CollectionError("Native FMC file selection expired or changed.")
+        path, identity = selected
+        from fwmigrate.application.source.fmc_backup_workspace import MAX_ARCHIVE_BYTES
+
+        return jsonify(success=True, **workspace.stage_mounted(
+            _source_session_id(), path, max_bytes=MAX_ARCHIVE_BYTES, retain_artifacts=True,
+            expected_identity=identity, operation=op))
 
     @app.post("/api/fmc-backup/upload")
     @local_only
@@ -74,8 +123,8 @@ def register_fmc_backup_routes(app):
                 raise CollectionError("Invalid FMC upload range.")
             return jsonify(success=True, **workspace.stage(
                 _source_session_id(), request.stream, size, total=total, offset=offset,
-                token=request.headers.get("X-FMC-Upload")))
-        return jsonify(success=True, **workspace.stage(_source_session_id(), request.stream, size))
+                token=request.headers.get("X-FMC-Upload"), operation=operation()))
+        return jsonify(success=True, **workspace.stage(_source_session_id(), request.stream, size, operation=operation()))
 
     @app.post("/api/fmc-backup/select")
     @local_only
@@ -88,8 +137,14 @@ def register_fmc_backup_routes(app):
         cli_member = data.get("cli_member")
         if cli_member is not None and (not isinstance(cli_member, str) or len(cli_member) > 4096):
             raise CollectionError("Invalid archived CLI selection.")
-        entry = workspace.select(_source_session_id(), data["backup_id"], archive_id, revision, cli_member)
+        op = operation()
+        entry = workspace.select(_source_session_id(), data["backup_id"], archive_id, revision, cli_member,
+                                 operation=op)
+        if op is not None:
+            op.update("preparing preview", None)
         result = SourcePreviewService(build_app_dependencies()).build_preview(entry, defer_details=True)
+        if op is not None:
+            op.check()
         return jsonify(result)
 
     @app.post("/api/fmc-backup/section")
