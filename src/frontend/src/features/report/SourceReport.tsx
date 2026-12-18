@@ -333,7 +333,7 @@ export function SourceReport({
     if (item === 'sdwan') return `SD-WAN (${tabRawCount(item) ?? 0})`
     const count = activeObjectSection === item && (!deferred?.[item] || sectionResults[item]) ? subsectionCount : (tabRawCount(item) ?? 0)
     const label = (data.vendor === 'juniper_srx' && JUNIPER_SECTION_LABELS[item]) || (identityMapping && identityTabLabels[item]) || shortLabels[item] || COMPACT_TAB_LABELS[item] || subsectionLabel(item)
-    return `${label} (${count})`
+    return `${data.vendor === 'fortigate' && item === 'nat' ? 'Source NAT' : label} (${count})`
   }
 
   const pendingTargetIndex = pendingUserGroupTarget && activeSection === 'Users & Auth' && activeObjectSection === 'user_groups'

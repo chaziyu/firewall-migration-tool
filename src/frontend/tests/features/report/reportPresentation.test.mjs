@@ -1242,3 +1242,16 @@ test('coverage status filters preserve distinct vendor states and hide technical
   assert.ok(!defaultColumns(rows, 'extraction_coverage', 'palo_alto').includes('unknown_paths'))
   assert.ok(rowColumns(rows, 'extraction_coverage', 'palo_alto').includes('unknown_paths'))
 })
+
+
+test('FortiGate SNAT defaults show candidate addresses and retain saved column preferences', async () => {
+  const { defaultColumns, restoreColumnSelection, rowColumns } = await vite.load('/src/features/report/presentation/columns.ts')
+  const rows = [{policy_id:1, policy_name:'Internet', vdom:'root', translation_type:'interface_address',
+    pool_names:[], translated_addresses:[], egress_interfaces:['wan1','wan2'],
+    snat_type_display:'Interface IP', snat_pool_display:'—',
+    snat_address_display:'wan1: 192.0.2.2; wan2: ISP-assigned (PPPoE)', status:'enable'}]
+  const preferred = defaultColumns(rows, 'nat', 'fortigate')
+  assert.deepEqual(preferred, ['policy_id','policy_name','snat_type_display','egress_interfaces','snat_pool_display','snat_address_display','status'])
+  assert.deepEqual(restoreColumnSelection(['policy_id','translation_type','translated_addresses'], rowColumns(rows,'nat','fortigate'), preferred),
+    ['policy_id','snat_type_display','snat_address_display'])
+})

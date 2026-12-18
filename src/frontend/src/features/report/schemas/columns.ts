@@ -51,7 +51,7 @@ export const FORTIGATE_COLUMNS: Record<string, string[]> = {
   router_ospf: ['vdom', 'router_id', 'distance', 'abr_type', 'bfd'],
   prefix_lists: ['name', 'vdom', 'address_family', 'comments'],
   route_maps: ['name', 'vdom', 'comments'],
-  nat: ['policy_id', 'policy_name', 'vdom', 'translation_type', 'egress_interfaces', 'pool_names', 'translated_addresses'],
+  nat: ['policy_id', 'policy_name', 'vdom', 'snat_type_display', 'egress_interfaces', 'snat_pool_display', 'snat_address_display', 'status'],
   vips: ['name', 'vdom', 'address_family', 'extip', 'extintf', 'mappedip', 'portforward', 'extport', 'mappedport'],
   virtual_servers: ['name', 'vdom', 'extip', 'extintf', 'extport', 'server_type', 'ldb_method', 'monitor', 'status'],
   vip_groups: ['name', 'vdom', 'address_family', 'interface', 'members'],
@@ -238,4 +238,7 @@ export const TABLE_COLUMN_LABELS: Record<string, string> = {
   egress_interfaces: 'Egress Intf',
   translated_addresses: 'Translated Addr',
   translation_type: 'NAT Type',
+  snat_type_display: 'NAT Type',
+  snat_pool_display: 'IP Pool',
+  snat_address_display: 'Possible Source IP',
 }

@@ -147,6 +147,11 @@ def build_policy_sections(
         }
         for item in config.per_ip_shapers
     ]
+    nat_policy_status = {
+        (policy.vdom, policy.policy_id): policy.status
+        for policy in config.policies
+        if policy.policy_id is not None and nat_counts[(policy.vdom, policy.policy_id)] == 1
+    }
     nat_rows = [
         {
             "vdom": item.vdom,
@@ -156,6 +161,19 @@ def build_policy_sections(
             "pool_names": list(item.pool_names),
             "translated_addresses": list(item.translated_addresses),
             "egress_interfaces": list(item.egress_interfaces),
+            "snat_address_display": item.source_address_display,
+            "snat_type_display": {
+                "interface_address": "Interface IP",
+                "ip_pool": "IP Pool",
+                "nat64_ip_pool": "NAT64 IP Pool",
+            }.get(item.translation_type, item.translation_type),
+            "snat_pool_display": ", ".join(item.pool_names) or (
+                "—" if item.translation_type == "interface_address" else "Not configured"
+            ),
+            "status": (
+                nat_policy_status[(item.vdom, item.policy_id)] or "enable"
+                if (item.vdom, item.policy_id) in nat_policy_status else "Unverified"
+            ),
             "review": _review(
                 item.issues,
                 policy_nat_review((item.vdom, item.policy_id), nat_counts, ())

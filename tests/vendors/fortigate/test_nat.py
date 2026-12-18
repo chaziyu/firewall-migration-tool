@@ -402,3 +402,34 @@ def test_central_nat_preserves_scope_order_edits_absence_and_unknown_evidence():
                for row in analysis.extracted.source_objects) == 5
     preview = FortiGateSourceReporter().build_preview(analysis)
     assert preview["sections"]["central_snat"][0]["port_preserve"] == "disable"
+
+
+def test_interface_snat_report_candidates_do_not_change_deterministic_translation():
+    config = FGConfig(
+        interfaces=[
+            FGInterface(name="wan-static", ip="192.0.2.2/24"),
+            FGInterface(name="wan-pppoe", mode="pppoe"),
+            FGInterface(name="wan-dhcp", mode="dhcp"),
+            FGInterface(name="lan-no-ip"),
+        ],
+        sdwans=[FGSDWAN(
+            zones=[FGSDWANZone(name="virtual-wan-link")],
+            members=[
+                FGSDWANMember(seq_num=1, interface="wan-static"),
+                FGSDWANMember(seq_num=2, interface="wan-pppoe"),
+            ],
+        )],
+        policies=[
+            FGPolicy(policy_id=1, nat="enable", dstintf=["virtual-wan-link"]),
+            FGPolicy(policy_id=2, nat="enable", dstintf=["wan-dhcp", "lan-no-ip"]),
+            FGPolicy(policy_id=3, nat="enable", dstintf=["missing"]),
+        ],
+    )
+    before = config.model_dump()
+    first, second, third = transform_nat(config)
+    assert first.translated_addresses == ()
+    assert first.source_address_display == "wan-static: 192.0.2.2; wan-pppoe: ISP-assigned (PPPoE)"
+    assert second.translated_addresses == ()
+    assert second.source_address_display == "wan-dhcp: Dynamic (DHCP); lan-no-ip: No configured IPv4"
+    assert third.source_address_display == "missing: Unresolved"
+    assert config.model_dump() == before

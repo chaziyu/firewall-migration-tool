@@ -48,6 +48,14 @@ class NormalizedSourceNAT:
     pool_types: tuple[str | None, ...] = ()
     fixedport: str | None = None
     port_preserve: str | None = None
+    # Report-only candidates: never use these as deterministic migration addresses.
+    interface_address_candidates: tuple[str, ...] = ()
+
+    @property
+    def source_address_display(self) -> str:
+        if self.translation_type == "interface_address":
+            return "; ".join(self.interface_address_candidates) or "Egress IP (runtime-dependent)"
+        return ", ".join(self.translated_addresses) or "Not resolved"
 
 
 @dataclass(frozen=True, slots=True)
@@ -297,6 +305,7 @@ def _interface_nat(
     interface_names: list[str] = []
     addresses: list[str] = []
     issues: list[str] = []
+    candidates: list[str] = []
 
     for name in policy.dstintf or ():
         resolution = references.resolve_any(
@@ -310,6 +319,7 @@ def _interface_nat(
         )
 
         if resolution is None:
+            candidates.append(f"{name}: Unresolved")
             issues.append(
                 "Outgoing interface/zone "
                 f"{name!r} was not found."
@@ -317,6 +327,7 @@ def _interface_nat(
             continue
 
         if resolution.predefined:
+            candidates.append(f"{name}: Egress IP (runtime-dependent)")
             issues.append(
                 f"Outgoing interface {name!r} is non-specific; "
                 "interface-address SNAT depends on the runtime "
@@ -340,18 +351,18 @@ def _interface_nat(
             interface_names.extend(
                 resolution.target.members
             )
+            if not resolution.target.members:
+                candidates.append(f"{name}: No resolved members")
             continue
 
         if (
             resolution.kind
             == ReferenceKind.SDWAN_ZONE
         ):
-            interface_names.extend(
-                sdwan_zone_interfaces.get(
-                    (policy.vdom, name),
-                    (),
-                )
-            )
+            members = sdwan_zone_interfaces.get((policy.vdom, name), ())
+            interface_names.extend(members)
+            if not members:
+                candidates.append(f"{name}: No resolved members")
 
     interface_names = list(
         dict.fromkeys(
@@ -370,6 +381,7 @@ def _interface_nat(
             interface,
             FGInterface,
         ):
+            candidates.append(f"{interface_name}: Unresolved")
             issues.append(
                 "Outgoing interface "
                 f"{interface_name!r} was not found."
@@ -382,6 +394,17 @@ def _interface_nat(
 
         if resolution.issue is not None:
             issues.append(resolution.issue)
+
+        mode = (interface.mode or "").lower()
+        if mode in {"dhcp", "pppoe"}:
+            label = "ISP-assigned (PPPoE)" if mode == "pppoe" else "Dynamic (DHCP)"
+        elif resolution.address and ip_address(resolution.address).version == 4:
+            label = "Unassigned" if resolution.address == "0.0.0.0" else resolution.address
+        elif not interface.ip or not interface.ip.strip():
+            label = "No configured IPv4"
+        else:
+            label = "Unresolved IPv4"
+        candidates.append(f"{interface_name}: {label}")
 
         if resolution.address is None:
             continue
@@ -416,6 +439,7 @@ def _interface_nat(
             dict.fromkeys(issues)
         ),
         policy_disabled=_explicitly_disabled(policy.status),
+        interface_address_candidates=tuple(dict.fromkeys(candidates)),
     )
 
 

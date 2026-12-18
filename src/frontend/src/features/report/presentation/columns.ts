@@ -392,7 +392,10 @@ export function defaultColumns(rows: ReportRow[], subsection = '', vendor = '', 
 
 export function restoreColumnSelection(saved: string[] | undefined, available: string[], preferred: string[]): string[] {
   if (!saved) return preferred
-  const selected = saved.filter((key) => available.includes(key))
+  const renamed: Record<string, string> = preferred.includes('snat_address_display')
+    ? { translation_type: 'snat_type_display', pool_names: 'snat_pool_display', translated_addresses: 'snat_address_display' }
+    : {}
+  const selected = saved.map(key => renamed[key] ?? key).filter((key) => available.includes(key))
   if (!selected.length) return preferred
   return [...new Set([available[0], ...selected].filter((key): key is string => Boolean(key)))]
 }
