@@ -7,11 +7,12 @@ import sqlite3
 import tarfile
 import tempfile
 from collections import Counter
+from contextlib import contextmanager
 from pathlib import Path
 
 from fwmigrate.collection.contracts import CollectionError
 from .backup_archive import (
-    BackupCatalog, BackupLimits, BoundedReader, checked_members, copy_member,
+    BackupCatalog, BackupLimits, BackupTarInfo, BoundedReader, checked_members, copy_member,
     selected_artifacts,
 )
 
@@ -34,7 +35,7 @@ def unpack_deployment(package: Path, workspace: Path, limits: BackupLimits) -> P
     try:
         with gzip.open(package, "rb") as compressed:
             bounded = BoundedReader(compressed, limits.selected_bytes)
-            with tarfile.open(fileobj=bounded, mode="r|") as archive:
+            with tarfile.open(fileobj=bounded, mode="r|", tarinfo=BackupTarInfo) as archive:
                 for name, member in checked_members(archive, limits):
                     if not member.isreg() or not name.lower().endswith(".db"):
                         continue
@@ -69,7 +70,7 @@ def _count_rows(connection: sqlite3.Connection, table: str) -> dict:
     counts: Counter = Counter()
     valid = invalid = oversized = rows = 0
     query = (
-        f"SELECT type, length(CAST(data AS BLOB)), "
+        f"SELECT CASE WHEN length(type) <= 128 THEN type END, length(CAST(data AS BLOB)), "
         f"CASE WHEN length(CAST(data AS BLOB)) <= ? THEN data ELSE NULL END "
         f"FROM {table} LIMIT ?"
     )
@@ -95,8 +96,9 @@ def _count_rows(connection: sqlite3.Connection, table: str) -> dict:
             "invalid_json": invalid, "oversized_json": oversized}
 
 
-def inspect_database(path: Path, limits: BackupLimits = BackupLimits()) -> dict:
-    """Return aggregate evidence only; never return arbitrary JSON, names or credentials."""
+@contextmanager
+def open_database(path: Path, limits: BackupLimits = BackupLimits()):
+    """Read-only SQLite connection with bounded execution; no user-supplied SQL."""
     try:
         if path.stat().st_size > limits.database_bytes:
             raise CollectionError("FMC database exceeds its byte limit.")
@@ -107,7 +109,6 @@ def inspect_database(path: Path, limits: BackupLimits = BackupLimits()) -> dict:
         try:
             connection.execute("PRAGMA query_only=ON")
             connection.execute("PRAGMA trusted_schema=OFF")
-            # A fixed instruction budget prevents pathological schema/query work.
             remaining = 20_000
 
             def budget():
@@ -116,11 +117,70 @@ def inspect_database(path: Path, limits: BackupLimits = BackupLimits()) -> dict:
                 return int(remaining <= 0)
 
             connection.set_progress_handler(budget, 1000)
-            return {table: _count_rows(connection, table) for table in _TABLES}
+            yield connection
         finally:
             connection.close()
     except (OSError, sqlite3.Error, UnicodeError) as exc:
         raise CollectionError("FMC SQLite evidence is unreadable or unsupported.") from exc
+
+
+def inspect_database(path: Path, limits: BackupLimits = BackupLimits()) -> dict:
+    """Return aggregate evidence only; never return arbitrary JSON, names or credentials."""
+    with open_database(path, limits) as connection:
+        return {table: _count_rows(connection, table) for table in _TABLES}
+
+
+_MAPPED_TYPES = ("NetworkObject", "ServiceObject", "SecurityZone", "NGFWInterface",
+                 "FirewallRule", "FirewallPolicy")
+
+
+def deployment_records(connection: sqlite3.Connection):
+    """Yield bounded candidate rows to the local vendor mapper, never to the UI.
+
+    Unknown record types are intentionally excluded; their counts are reported by
+    inspect_database. Binary UUID byte order is not inferred here.
+    """
+    total = 0
+    for table in _TABLES:
+        schema = connection.execute(
+            "SELECT type, sql FROM sqlite_schema WHERE lower(name) = ?", (table,)
+        ).fetchall()
+        if (len(schema) != 1 or schema[0][0] != "table"
+                or not (schema[0][1] or "").lstrip().upper().startswith("CREATE TABLE")):
+            continue
+        columns = {row[1].lower() for row in connection.execute(f"PRAGMA table_info({table})")}
+        if not {"uuid", "name", "type", "data"} <= columns:
+            continue
+        placeholders = ",".join("?" for _ in _MAPPED_TYPES)
+        query = (
+            f"SELECT CASE WHEN length(uuid) <= 128 THEN uuid END, type, "
+            f"CASE WHEN length(CAST(data AS BLOB)) <= ? THEN data END "
+            f"FROM {table} WHERE type IN ({placeholders}) LIMIT ?"
+        )
+        for row_id, kind, payload in connection.execute(
+            query, (_MAX_JSON_BYTES, *_MAPPED_TYPES, _MAX_ROWS + 1)
+        ):
+            total += 1
+            if total > _MAX_ROWS:
+                raise CollectionError("FMC selected deployment exceeds the mapping row limit.")
+            try:
+                value = json.loads(payload)
+            except (TypeError, ValueError, RecursionError):
+                value = None
+            yield table, row_id, kind, value if isinstance(value, dict) else None
+
+
+@contextmanager
+def selected_deployment_database(path, catalog, archive_id, revision, limits=BackupLimits()):
+    with tempfile.TemporaryDirectory(prefix="fwmigrate-fmc-") as directory:
+        workspace = Path(directory)
+        with selected_artifacts(path, catalog, archive_id, revision, workspace, limits) as artifacts:
+            package = artifacts.get("deployment")
+            if not package:
+                raise CollectionError("Selected FMC revision has no deployment package.")
+            database = unpack_deployment(package, workspace, limits)
+            with open_database(database, limits) as connection:
+                yield connection
 
 
 def inspect_revision(path: str | Path, catalog: BackupCatalog, archive_id: str,

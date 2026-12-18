@@ -64,6 +64,20 @@ class BackupCatalog:
         raise CollectionError("Unknown FMC archive group or revision.")
 
 
+class BackupTarInfo(tarfile.TarInfo):
+    """Reject oversized extended headers before tarfile reads their payload."""
+
+    @classmethod
+    def frombuf(cls, buf, encoding, errors):
+        info = super().frombuf(buf, encoding, errors)
+        if info.type == tarfile.GNUTYPE_SPARSE:
+            raise CollectionError("FMC archive contains an unsupported sparse entry.")
+        if info.type in {tarfile.XHDTYPE, tarfile.XGLTYPE, tarfile.GNUTYPE_LONGNAME,
+                         tarfile.GNUTYPE_LONGLINK, tarfile.SOLARIS_XHDTYPE} and info.size > 1024**2:
+            raise CollectionError("FMC archive contains an oversized extended header.")
+        return info
+
+
 class BoundedReader:
     """Limit actual bytes read from a decompression stream, including skipped members."""
 
@@ -124,7 +138,7 @@ def device_archive(path: Path, limits: BackupLimits):
     try:
         if not path.is_file() or path.stat().st_size > limits.archive_bytes:
             raise CollectionError("FMC backup is missing or exceeds the archive size limit.")
-        with tarfile.open(path, "r:") as outer:
+        with tarfile.open(path, "r:", tarinfo=BackupTarInfo) as outer:
             candidate = None
             for name, member in checked_members(outer, limits):
                 if member.isreg() and re.fullmatch(r"var/tmp/[^/]+/0/vms/filebackup\.tar\.gz", name):
@@ -138,7 +152,7 @@ def device_archive(path: Path, limits: BackupLimits):
                 raise CollectionError("FMC device archive is unavailable.")
             with stream, gzip.GzipFile(fileobj=stream) as compressed:
                 bounded = BoundedReader(compressed, limits.expanded_bytes)
-                with tarfile.open(fileobj=bounded, mode="r|") as nested:
+                with tarfile.open(fileobj=bounded, mode="r|", tarinfo=BackupTarInfo) as nested:
                     yield nested
                 # Validate gzip trailer and bound any bytes after the TAR end marker.
                 while bounded.read(_CHUNK):

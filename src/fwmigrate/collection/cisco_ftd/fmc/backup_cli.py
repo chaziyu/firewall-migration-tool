@@ -14,12 +14,31 @@ def main() -> int:
     parser.add_argument("backup", help="Local FMC backup TAR")
     parser.add_argument("--device", help="Archive group ID (not a verified device UUID)")
     parser.add_argument("--revision", help="Archived numeric revision")
+    parser.add_argument("--excel", help="Write an experimental partial FTD workbook for the selected revision")
     args = parser.parse_args()
     if (args.device is None) != (args.revision is None):
         parser.error("--device and --revision must be supplied together")
+    if args.excel and args.device is None:
+        parser.error("--excel requires --device and --revision")
     try:
         catalog = index_backup(args.backup)
-        if args.device is not None:
+        if args.excel:
+            from pathlib import Path
+            from fwmigrate.application.source.fmc_backup import analyze_backup_revision
+            from fwmigrate.vendors.cisco_ftd.source_report import CiscoFTDSourceReporter
+
+            output = Path(args.excel)
+            if output.suffix.lower() != ".xlsx" or output.exists():
+                parser.error("--excel must be a new .xlsx file")
+            analysis = analyze_backup_revision(args.backup, catalog, args.device, args.revision)
+            CiscoFTDSourceReporter().export_excel(
+                analysis, output, source_name=f"FMC backup / {args.device} / {args.revision}",
+                collection_status="PARTIAL",
+                collection_warnings=["Experimental archived subset; deployment and completeness unverified"],
+            )
+            result = {"status": "PARTIAL", "configuration_state": "ARCHIVED_UNVERIFIED",
+                      "inventory_count": len(analysis.inventory_items), "workbook_written": True}
+        elif args.device is not None:
             result = inspect_revision(args.backup, catalog, args.device, args.revision)
         else:
             result = {

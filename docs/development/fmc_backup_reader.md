@@ -11,6 +11,16 @@ python -m fwmigrate.collection.cisco_ftd.fmc.backup_cli "C:\path\FMC_Backup.tar"
 
 The diagnostic reports counts and recognized record types without exporting raw JSON, CLI, authentication fields or credentials. It uses bounded sequential decompression, rejects unsafe paths/links/duplicates, reads SQLite in immutable read-only mode, and deletes selected temporary artifacts on exit. It intentionally does not change the normal source upload limit or enable web/browser ingestion.
 
+## Experimental partial Excel export
+
+For a selected revision with a deployment database:
+
+```powershell
+python -m fwmigrate.collection.cisco_ftd.fmc.backup_cli "C:\path\FMC_Backup.tar" --device 1 --revision 260 --excel "FMC-preview.xlsx"
+```
+
+The workbook reuses the existing Cisco FTD model, reference resolution and Excel exporter. Only recognized object/group, service, zone, interface and ordered ACP shapes are mapped. Unknown selector values, default actions and native field semantics remain unverified; the workbook is explicitly partial. Do not use it for policy simulation, security audit decisions, migration or proof of active state. Binary UUIDs are not guessed. Missing rule references are not filled from the rule cache. No browser/UI support or LINA mapping is enabled.
+
 ## Remaining acceptance gates
 
 - Validate actual backup layout and group/revision counts locally. Numeric directory IDs are not device identities.
