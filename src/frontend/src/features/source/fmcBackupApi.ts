@@ -10,6 +10,22 @@ export type FmcBackupRevision = {
   has_manifest_candidate: boolean
   deployment_verified: boolean
   cli_candidates: string[]
+  hostname_candidate?: string | null
+  device_name?: string | null
+  management_ip?: string | null
+  model?: string | null
+  firmware?: string | null
+  identity_source?: string
+  snapshot_epoch_ms?: number | null
+  profile_status?: string
+  source_objects?: number
+  source_rules?: number
+  source_services?: number
+  mapped_objects?: number
+  mapped_rules?: number
+  mapped_services?: number
+  recommended_cli?: string | null
+  cli_selection?: string
 }
 
 export type FmcBackupCatalog = {

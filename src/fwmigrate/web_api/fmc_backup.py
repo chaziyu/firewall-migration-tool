@@ -86,7 +86,7 @@ def register_fmc_backup_routes(app):
         data = payload()
         if data.get("section") != "policies":
             raise CollectionError("Unsupported FMC backup preview section.")
-        entry = workspace.analysis(_source_session_id(), data["backup_id"])
+        entry = workspace.analysis(_source_session_id(), data["backup_id"], data.get("backup_revision_token"))
         return jsonify(SourcePreviewService(build_app_dependencies()).build_section(entry, "policies"))
 
     @app.post("/api/fmc-backup/excel")
@@ -98,7 +98,7 @@ def register_fmc_backup_routes(app):
             profile = ExcelExportProfile(data.get("excel_profile", "fast"))
         except (ValueError, TypeError):
             raise CollectionError("Invalid workbook profile.") from None
-        entry = workspace.analysis(_source_session_id(), data["backup_id"])
+        entry = workspace.analysis(_source_session_id(), data["backup_id"], data.get("backup_revision_token"))
         output = artifact_file_for_app(app)
         try:
             artifact = SourceExportService(build_app_dependencies()).export_excel(entry, profile=profile, output=output)

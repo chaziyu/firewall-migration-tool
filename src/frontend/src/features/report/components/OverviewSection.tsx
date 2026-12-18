@@ -108,6 +108,13 @@ export function OverviewSection({
     overviewMetrics.push({ label: 'Unresolved Refs', value: null })
   }
 
+  const isFmcBackup = data.source_evidence?.format === 'fmc-backup-session-v1'
+  if (isFmcBackup) {
+    for (const item of overviewMetrics) {
+      if (item.value === 0 && item.label !== 'Unresolved Refs') item.value = null
+    }
+  }
+
   function renderOverviewMetric(item: OverviewMetric) {
     const className = `ui-kv-item fw-summary-tile${item.tone ? ` is-${item.tone}` : ''}${item.section ? '' : ' is-static'}`
     const content = (
@@ -117,7 +124,7 @@ export function OverviewSection({
           {item.section && <span className="fw-summary-tile-arrow" aria-hidden="true">›</span>}
         </span>
         <strong className={`fw-summary-tile-value${item.value === null ? ' is-muted' : ''}`}>
-          {item.value === null ? '—' : item.value.toLocaleString()}
+          {item.value === null ? (isFmcBackup ? 'Unknown' : '—') : item.value.toLocaleString()}
         </strong>
       </>
     )

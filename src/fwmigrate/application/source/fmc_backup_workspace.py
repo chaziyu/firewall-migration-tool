@@ -1,7 +1,7 @@
 """Bounded, process-local workspace for a single experimental FMC backup.
 
-Raw archive bytes exist only in a private temporary directory until selection,
-explicit deletion, expiry or process shutdown. The selected analysis cannot
+Raw archive bytes exist only in a private temporary directory until explicit
+deletion, expiry or process shutdown. Only one selected analysis is retained. The selected analysis cannot
 be resolved by ordinary source or migration endpoints.
 """
 from __future__ import annotations
@@ -33,6 +33,8 @@ class BackupWorkspace:
         self._catalog = None
         self._digest = None
         self._entry = None
+        self._selection = None
+        self._profiles = {}
 
     def _clear(self):
         self._expiry_generation += 1
@@ -43,6 +45,8 @@ class BackupWorkspace:
             self._directory.cleanup()
             self._directory = None
         self._owner = self._token = self._catalog = self._digest = self._entry = None
+        self._selection = None
+        self._profiles = {}
 
     def clear(self):
         with self._lock:
@@ -90,6 +94,7 @@ class BackupWorkspace:
                 from .fmc_backup_profile import profile_backup
 
                 self._catalog, revisions = profile_backup(path)
+                self._profiles = {(item['archive_id'], item['revision']): item for item in revisions}
                 self._refresh()
                 return {"backup_id": self._token, "revisions": revisions,
                         "archive_groups": self._catalog.archive_group_count}
@@ -100,17 +105,14 @@ class BackupWorkspace:
     def select(self, owner, token, archive_id, revision, cli_member=None):
         with self._lock:
             self._authorize(owner, token)
-            if self._entry is not None:
-                metadata = self._entry.analysis.config.source_metadata
-                if ((metadata.get("archive_id"), metadata.get("revision")) != (archive_id, revision)
-                        or (cli_member is not None and metadata.get("lina_evidence", {}).get("member") != cli_member)):
-                    raise CollectionError("Upload the backup again to select another revision.")
+            selection = (archive_id, revision, cli_member)
+            if self._entry is not None and self._selection == selection:
                 self._refresh()
                 return self._entry
             if self._directory is None:
                 raise CollectionError("FMC backup archive is unavailable.")
             selected = self._catalog.select(archive_id, revision)
-            if cli_member is not None and cli_member not in selected.cli_candidates:
+            if cli_member not in (None, '') and cli_member not in selected.cli_candidates:
                 raise CollectionError("Choose an indexed CLI candidate from the selected revision.")
             path = Path(self._directory.name) / "source.tar"
             try:
@@ -119,28 +121,34 @@ class BackupWorkspace:
                 analysis = analyze_backup_revision(path, self._catalog, archive_id, revision, cli_member=cli_member)
                 auto_member, _ = recommended_cli(selected)
                 digest = hashlib.sha256(
-                    f"fmc-backup-v1:{self._digest}:{archive_id}:{revision}:{cli_member or auto_member or selected.manifest_cli_candidate or ''}".encode()
+                    f"fmc-backup-v1:{self._digest}:{archive_id}:{revision}:{cli_member if cli_member is not None else auto_member or selected.manifest_cli_candidate or ''}".encode()
                 ).hexdigest()
-                name = f"FMC backup {archive_id} revision {revision}"
+                profile = self._profiles.get((archive_id, revision), {})
+                metadata = analysis.config.source_metadata
+                metadata["device_inventory_candidate"] = {key: profile.get(key) for key in (
+                    "device_name", "management_ip", "model", "firmware", "identity_source", "snapshot_epoch_ms")}
+                name = f"FMC backup {profile.get('device_name') or archive_id} / revision {revision}"
                 evidence = {"vendor": "cisco_ftd", "source_text": "", "source_name": name,
                             "format": "fmc-backup-session-v1", "backup_id": token,
+                            "backup_revision_token": secrets.token_urlsafe(24),
                             "warnings": ["Archived configuration subset; deployment and completeness unverified."]}
                 self._entry = AnalysisResult("cisco_ftd", digest, analysis, name,
                                              CollectionStatus.PARTIAL, evidence)
-                self._directory.cleanup()
-                self._directory = None
-                self._catalog = None
+                self._selection = selection
                 self._refresh()
                 return self._entry
             except BaseException:
-                self._clear()
+                # A failed revision must not invalidate the staged archive.
+                self._entry = None
+                self._selection = None
+                self._refresh()
                 raise
 
-    def analysis(self, owner, token):
+    def analysis(self, owner, token, revision_token):
         with self._lock:
             self._authorize(owner, token)
-            if self._entry is None:
-                raise CollectionError("Select an FMC backup revision first.")
+            if self._entry is None or revision_token != (self._entry.evidence or {}).get("backup_revision_token"):
+                raise CollectionError("Select the current FMC backup revision first.")
             self._refresh()
             return self._entry
 

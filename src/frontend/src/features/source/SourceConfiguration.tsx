@@ -211,6 +211,9 @@ export function SourceConfiguration({
         />
       )}
 
+      {intake.preview?.source_evidence?.format === 'fmc-backup-session-v1' && intake.backupCatalog && (
+        <div className="action-row"><button type="button" className="text-button" onClick={intake.reopenBackup}>Select another firewall</button></div>
+      )}
       <WorkspaceRouter
         view={view}
         preview={intake.preview}

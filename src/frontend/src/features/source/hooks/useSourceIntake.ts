@@ -168,16 +168,23 @@ export function useSourceIntake(params: {
       const result = await selectFmcBackupRevision(token, archiveId, revision, cliMember)
       if (request !== analysisRequest.current) return
       setVendor('cisco_ftd')
-      setBackupCatalog(null)
       setPreview({ ...result, vendor: 'cisco_ftd', acquisition: 'FMC backup (partial)' })
     } catch (cause) {
       if (request === analysisRequest.current) {
-        setBackupCatalog(null)
         setError(cause instanceof Error ? cause.message : 'FMC revision extraction failed')
       }
     } finally {
       if (request === analysisRequest.current) setLoading(false)
     }
+  }
+
+  function reopenBackup() {
+    if (!backupCatalog || !backupIdRef.current) return
+    onClearExternal()
+    analysisRequest.current++
+    setPreview(null)
+    setError(null)
+    setLoading(false)
   }
 
   function clearAnalysis() {
@@ -236,6 +243,7 @@ export function useSourceIntake(params: {
     tsfProgress,
     backupCatalog,
     selectBackup,
+    reopenBackup,
     loading,
     error,
     setError,

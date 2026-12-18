@@ -94,6 +94,9 @@ def test_fmc_backup_select_preview_export_and_session_isolation(tmp_path):
         assert result.status_code == 200
         catalog = result.get_json()
         assert catalog["revisions"][0]["cli_candidates"] == [prefix + "config"]
+        assert catalog["revisions"][0]["hostname_candidate"] == "test-fw"
+        assert catalog["revisions"][0]["source_objects"] == 1
+        assert catalog["revisions"][0]["mapped_rules"] == 1
         token = catalog["backup_id"]
         selection = {"backup_id": token, "archive_id": "1", "revision": "2", "cli_member": prefix + "config"}
         assert other.post("/api/fmc-backup/select", json=selection).status_code == 400
@@ -103,12 +106,13 @@ def test_fmc_backup_select_preview_export_and_session_isolation(tmp_path):
         assert preview["source_evidence"]["format"] == "fmc-backup-session-v1"
         assert preview["source_evidence"]["source_text"] == ""
         assert preview["summary"]["objects"]["addresses"] == 1
-        assert app.extensions["fmc_backup_workspace"]._directory is None
-        section = client.post("/api/fmc-backup/section", json={"backup_id": token, "section": "policies"})
+        assert app.extensions["fmc_backup_workspace"]._directory is not None
+        revision_token = preview["source_evidence"]["backup_revision_token"]
+        section = client.post("/api/fmc-backup/section", json={"backup_id": token, "backup_revision_token": revision_token, "section": "policies"})
         assert section.status_code == 200
         assert section.get_json()["rows"][0]["destination_addresses"] == ["Unknown"]
-        assert other.post("/api/fmc-backup/section", json={"backup_id": token, "section": "policies"}).status_code == 400
-        workbook = client.post("/api/fmc-backup/excel", json={"backup_id": token, "excel_profile": "fast"})
+        assert other.post("/api/fmc-backup/section", json={"backup_id": token, "backup_revision_token": revision_token, "section": "policies"}).status_code == 400
+        workbook = client.post("/api/fmc-backup/excel", json={"backup_id": token, "backup_revision_token": revision_token, "excel_profile": "fast"})
         assert workbook.status_code == 200
         assert workbook.data.startswith(b"PK")
         from openpyxl import load_workbook
@@ -121,7 +125,12 @@ def test_fmc_backup_select_preview_export_and_session_isolation(tmp_path):
         finally:
             book.close()
             workbook.close()
+        second = client.post("/api/fmc-backup/select", json={**selection, "cli_member": ""})
+        assert second.status_code == 200
+        assert second.get_json()["source_evidence"]["backup_revision_token"] != revision_token
+        assert client.post("/api/fmc-backup/section", json={"backup_id": token, "backup_revision_token": revision_token, "section": "policies"}).status_code == 400
         assert client.delete(f"/api/fmc-backup/{token}").status_code == 200
-        assert client.post("/api/fmc-backup/section", json={"backup_id": token, "section": "policies"}).status_code == 400
+        assert app.extensions["fmc_backup_workspace"]._directory is None
+        assert client.post("/api/fmc-backup/section", json={"backup_id": token, "backup_revision_token": revision_token, "section": "policies"}).status_code == 400
     finally:
         app.extensions["fmc_backup_workspace"].clear()

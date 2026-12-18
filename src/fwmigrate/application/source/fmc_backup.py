@@ -18,7 +18,9 @@ from fwmigrate.vendors.cisco_ftd.validation import validate_ftd_config
 def analyze_backup_revision(path, catalog, archive_id, revision, limits=BackupLimits(), *, cli_member=None):
     selected = catalog.select(archive_id, revision)
     selection = "MANUAL_UNVERIFIED"
-    if cli_member is None:
+    if cli_member == "":
+        cli_member, selection = None, "STRUCTURED_ONLY"
+    elif cli_member is None:
         cli_member, selection = recommended_cli(selected)
         if cli_member is None and selected.manifest_cli_candidate and any(
                 member.path == selected.manifest_cli_candidate and eligible_cli_member(member, limits)
