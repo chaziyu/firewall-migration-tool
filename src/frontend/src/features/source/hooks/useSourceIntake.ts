@@ -33,6 +33,7 @@ export function useSourceIntake(params: {
   const [collectVendorId, setCollectVendorId] = useState<SourceVendor>('')
 
   const checkpointBackupRef = useRef(false)
+  const selectedVendorRef = useRef<SourceVendor>('auto')
   const analysisRequest = useRef(0)
   const archiveAbort = useRef<AbortController | null>(null)
   const tsfSessionIdRef = useRef<string | null>(null)
@@ -158,10 +159,11 @@ export function useSourceIntake(params: {
       }
       return
     }
+    const selectedVendor = view === 'report' ? selectedVendorRef.current : 'auto'
     const detected = detectUploadKind(sourceFile.name) === 'fmc_backup'
       ? 'fmc_backup' : detectUploadKindFromContent(sourceFile.name, await sourceFile.slice(0, 16384).text())
     if (request !== analysisRequest.current) return
-    if (detected === 'unknown') {
+    if (detected === 'unknown' && selectedVendor === 'auto') {
       setError(
         'Unsupported file type. Upload a FortiGate (.conf, .cfg, .txt), Palo Alto PAN-OS (.xml), Check Point (initial, .json, .txt, .cfg), Cisco ASA (.cfg, .txt, .conf), Cisco FMC (.json), Juniper SRX (.set, .txt, .conf), or Palo Alto TSF (.zip, .tgz, .tar.gz) archive.',
       )
@@ -241,16 +243,16 @@ export function useSourceIntake(params: {
 
     setTsfProgress(null)
     try {
-      const result = await previewSource(sourceFile, 'auto')
+      const result = await previewSource(sourceFile, selectedVendor)
       if (request !== analysisRequest.current) return
-      const resolvedVendor = result.vendor || (
+      const resolvedVendor = result.vendor || (selectedVendor !== 'auto' ? selectedVendor : (
         detected === 'palo_alto' ? 'palo_alto'
           : detected === 'checkpoint' ? 'checkpoint'
             : detected === 'juniper_srx' ? 'juniper_srx'
               : detected === 'cisco_asa' ? 'cisco_asa'
                 : detected === 'cisco_ftd' ? 'cisco_ftd'
                   : 'fortigate'
-      )
+      ))
       setVendor(resolvedVendor)
       setPreview({ ...result, vendor: resolvedVendor, acquisition: 'Uploaded configuration' })
     } catch (cause) {
@@ -322,8 +324,9 @@ export function useSourceIntake(params: {
     setError('Archive processing cancelled. Select the archive again to retry.')
   }
 
-  function updateFile(nextFile: File | null, openMigration = view === 'migration', checkpointBackup = false) {
+  function updateFile(nextFile: File | null, openMigration = view === 'migration', checkpointBackup = false, sourceVendor: SourceVendor = 'auto') {
     checkpointBackupRef.current = checkpointBackup
+    selectedVendorRef.current = sourceVendor
     setFile(nextFile)
     clearAnalysis()
     if (nextFile && openMigration) {

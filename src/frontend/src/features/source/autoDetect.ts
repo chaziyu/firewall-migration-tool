@@ -55,3 +55,22 @@ export function detectUploadKind(filename: string): DetectedUploadKind {
   if (!base.includes('.') || base.startsWith('initial')) return 'checkpoint'
   return 'unknown'
 }
+
+
+export type ReadSourceChoice = 'auto' | 'fortigate' | 'palo_alto' | 'checkpoint' | 'cisco_asa' | 'juniper_srx' | 'fmc_backup' | 'tsf'
+
+export function acceptsReadSourceFile(choice: ReadSourceChoice, filename: string, checkpointBackup = false): boolean {
+  const name = filename.toLowerCase()
+  if (choice === 'auto') return true
+  if (choice === 'fmc_backup') return name.endsWith('.tar')
+  if (choice === 'tsf') return /\.(zip|tgz|tar\.gz)$/.test(name)
+  if (choice === 'checkpoint' && checkpointBackup) return /\.(tgz|tar\.gz)$/.test(name)
+  if (choice === 'checkpoint') return /^initial(?:\..*)?$|\.(json|txt|cfg)$/.test(name)
+  if (choice === 'palo_alto') return /\.(xml|json)$/.test(name)
+  if (choice === 'juniper_srx') return /\.(set|txt|conf|json)$/.test(name)
+  return /\.(conf|cfg|txt|json)$/.test(name)
+}
+
+export function readSourceVendor(choice: ReadSourceChoice): string {
+  return choice === 'fmc_backup' || choice === 'tsf' ? 'auto' : choice
+}

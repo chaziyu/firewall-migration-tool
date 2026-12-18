@@ -908,3 +908,57 @@
 @media (prefers-reduced-motion: no-preference) {
   .file-upload > .selected-file { animation: fwContentFadeIn var(--duration-base) var(--ease-out); }
 }
+
+
+/* Read Config source choices reuse the supported-format cards. */
+.fw-read-source-options,
+.fw-checkpoint-source-options {
+  min-inline-size: 0;
+  border: 0;
+  margin: 0;
+  padding: 0;
+}
+
+.fw-read-source-options legend {
+  margin-bottom: 8px;
+}
+
+.fw-source-choice {
+  position: relative;
+  cursor: pointer;
+  min-height: 56px;
+}
+
+.fw-source-choice code {
+  flex-basis: 100%;
+}
+
+.fw-source-choice:has(input:checked) {
+  border-color: var(--color-primary);
+  background: color-mix(in srgb, var(--color-primary) 8%, var(--surface));
+  box-shadow: inset 0 0 0 1px var(--color-primary);
+}
+
+.fw-source-choice:has(input:focus-visible) {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+}
+
+.fw-read-source-options:disabled .fw-source-choice {
+  cursor: default;
+  opacity: .7;
+}
+
+.fw-checkpoint-source-options {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 20px;
+  font-size: 13px;
+  color: var(--text-muted);
+}
+
+.fw-checkpoint-source-options label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
