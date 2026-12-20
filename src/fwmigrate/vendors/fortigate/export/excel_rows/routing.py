@@ -9,6 +9,7 @@ from ...relationships.references import (
     resolve_internet_service_name,
     resolve_sdwan_service_sla,
 )
+from ...relationships.sdwan import resolve_sdwan_member_zone
 from ..excel_common import (
     _add_analysis_status,
     _additional_settings,
@@ -165,7 +166,8 @@ def _nat_rows(context: _ExcelContext, headers: Sequence[str]) -> Iterator[dict[s
             "Services": policy.service if policy is not None else [],
             "NAT Enabled": _enabled_text(policy.nat) if policy is not None else None,
             "SNAT Type": _nat_type(item.translation_type),
-            "SNAT Address": list(item.translated_addresses),
+            "SNAT Address": item.source_address_display,
+            "NAT Applicability": item.applicability,
             "IP Pool Name": list(item.pool_names),
             "Egress Interfaces": list(item.egress_interfaces),
             "VDOM": item.vdom,
@@ -297,10 +299,13 @@ def _sdwan_member_rows(context: _ExcelContext, headers: Sequence[str]) -> Iterat
     for sdwan in context.config.sdwans:
         for item in sdwan.members:
             top = topology.get((sdwan.vdom, item.interface or ""))
+            zone, resolution = resolve_sdwan_member_zone(sdwan, item)
             row = {
                 "ID": item.seq_num,
                 "Interface": item.interface,
                 "Zone": item.zone,
+                "Effective Zone": zone if resolution in {"Default", "Explicit"} else None,
+                "Zone Resolution": resolution,
                 "Gateway": item.gateway,
                 "Source": item.source,
                 "Cost": item.cost,
@@ -412,3 +417,22 @@ def _ldb_monitor_rows(context: _ExcelContext, headers: Sequence[str]) -> list[di
         {"Name": "name", "Type": "type", "Interval": "interval", "Timeout": "timeout", "Retry": "retry", "Port": "port", "Source IP": "src_ip", "HTTP Get": "http_get", "HTTP Match": "http_match", "VDOM": "vdom"},
         domains=("ldb_monitor",),
     )
+
+def _central_snat_rows(context: _ExcelContext, headers: Sequence[str]) -> Iterator[dict[str, Any]]:
+    # Central SNAT is independent of firewall-policy SNAT. Source and derived
+    # sequences are generated from the same immutable config.
+    for order, rule in enumerate(context.config.central_snat):
+        derived = context.derived.central_nat[order] if order < len(context.derived.central_nat) else None
+        row = {"Rule #": rule.policy_id, "Source Order": order + 1, "VDOM": rule.vdom,
+               "Address Family": rule.type, "Source Interface": rule.srcintf, "Destination Interface": rule.dstintf,
+               "Original Addresses": rule.orig_addr, "Original IPv6 Addresses": rule.orig_addr6,
+               "Destination Addresses": rule.dst_addr, "Destination IPv6 Addresses": rule.dst_addr6,
+               "IP Pools": rule.nat_ippool, "IPv6 Pools": rule.nat_ippool6, "Protocol": rule.protocol,
+               "Original Port": rule.orig_port, "Destination Port": rule.dst_port, "Translated Port": rule.nat_port,
+               "Port Preserve": rule.port_preserve, "NAT": rule.nat, "NAT46": rule.nat46, "NAT64": rule.nat64,
+               "Status": rule.status, "Derived Translation": derived.translation_type if derived else None,
+               "NAT Applicability": derived.applicability if derived else "Unverified",
+               "Review Reasons": derived.issues if derived else (), "Comments": rule.comments,
+               "Source Explicit Fields": sorted(rule.explicit_fields),
+               "Additional Settings": _additional_settings(rule, sheet_name="Central SNAT")}
+        yield row

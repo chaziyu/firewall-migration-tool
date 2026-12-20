@@ -17,6 +17,7 @@ from fwmigrate.source_reporting.options import ExcelExportProfile
 from fwmigrate.source_reporting.collection_excel import collection_summary, write_collection_evidence
 from fwmigrate.source_reporting.excel_style import check_report_dimensions, REPORT_BODY_NOTE, excel_safe_value, report_cell_value, append_readable_report_row, report_column_width, style_report_header, write_report_summary
 from fwmigrate.source_reporting.fast_xlsx import FastCell, FastWorksheet
+from fwmigrate.source_reporting.engineer_excel import ENGINEER_HEADERS, configure_engineer_sheet, finish_source_links, remember_source_link, style_severity
 from fwmigrate.source_reporting.lifecycle import build_paloalto_lifecycle_excel_rows
 
 from .excel_rows import ROW_BUILDERS, _PANExcelContext
@@ -38,7 +39,7 @@ def _write_summary(
     workbook: Workbook, context: _PANExcelContext, row_counts: Mapping[str, int], profile: ExcelExportProfile,
 ) -> None:
     sheet = workbook["Summary"] if "Summary" in workbook.sheetnames else workbook.create_sheet("Summary")
-    coverage_sheets = {"Review Required", "Unresolved References", "Unsupported",
+    coverage_sheets = {"Review Required", "Review Summary", "Unresolved References", "Unsupported",
                        "PAN-OS Source Inventory", "Extraction Coverage", "PAN-OS Source Appendix"}
     lifecycle_result = evaluate_paloalto_lifecycle(
         context.config.detail_version or context.config.source_version,
@@ -54,7 +55,7 @@ def _write_summary(
         if isinstance(serial, str) and serial.strip()
     ))
     write_report_summary(
-        sheet, title="PAN-OS Configuration Report",
+        sheet, title="PAN-OS Configuration Report", engineer_layout=True,
         metadata=(("Hostname", context.config.hostname),
                   ("Serial Number", ", ".join(serial_numbers) or None),
                   ("PAN-OS Version", context.config.detail_version or context.config.source_version),
@@ -87,6 +88,7 @@ def _write_table(
 ) -> int:
     headers = SHEET_HEADERS[name]
     sheet = workbook.create_sheet(name)
+    configure_engineer_sheet(sheet)
     streaming = isinstance(sheet, FastWorksheet)
     sheet.sheet_view.showGridLines = True
     sheet.sheet_view.zoomScale = 90
@@ -115,7 +117,15 @@ def _write_table(
     sheet.append([title])
     link = WriteOnlyCell(sheet, "Back to Summary")
     link.hyperlink, link.font = "#'Summary'!A1", _LINK_FONT
-    if full:
+    if name in ENGINEER_HEADERS:
+        note = WriteOnlyCell(sheet, (
+            ("FULL report. Row counts are listed in Summary. " if full else "")
+            + "Derived configuration analysis only. No live health, reachability, or safe-deletion conclusion. "
+            "Review native worksheets for evidence."
+        ))
+        note.font = _MUTED_FONT
+        sheet.append([link, note])
+    elif full:
         note = WriteOnlyCell(sheet, (
             "FULL report. Row counts are listed in Summary. "
             "Analysis Status reports validation only; NO_VALIDATION_ISSUES does not imply complete extraction. "
@@ -136,6 +146,8 @@ def _write_table(
     readable = name not in {"PAN-OS Source Inventory", "Extraction Coverage", "PAN-OS Source Appendix"}
     row_count = 0
     for row_count, row in enumerate(rows, 1):
+        if name == "Review Required":
+            row = {**row, "Source Evidence": "PAN-OS Source Inventory" if full else "Not included in FAST"}
         row_number = row_count + 3
         check_report_dimensions(row_number, len(headers))
         values = []
@@ -147,6 +159,14 @@ def _write_table(
                 else:
                     value = report_cell_value(sheet, row_number, column, value)
             values.append(value)
+        if name == "Review Summary" and row.get("First Detail"):
+            cell = FastCell("Open detail", font=_LINK_FONT, alignment=Alignment(vertical="top", wrap_text=True), hyperlink=f"#'Review Required'!{row['First Detail'].split('!', 1)[1]}") if streaming else WriteOnlyCell(sheet, "Open detail")
+            if not streaming:
+                cell.alignment = Alignment(vertical="top", wrap_text=True)
+                cell.hyperlink = f"#'Review Required'!{row['First Detail'].split('!', 1)[1]}"
+            values[headers.index("First Detail")] = cell
+        style_severity(sheet, values, headers)
+        remember_source_link(sheet, row_number, headers, row)
         if readable:
             append_readable_report_row(sheet, row_number, values)
         else:
@@ -171,9 +191,10 @@ def _build_workbook(context: _PANExcelContext, profile: ExcelExportProfile, work
             continue
         rows = iter(ROW_BUILDERS[name](context))
         first = next(rows, no_rows)
-        if first is no_rows and name != "Review Required":
+        if first is no_rows and name not in {"Review Required", "Review Summary"}:
             continue
         counts[name] = _write_table(workbook, name, () if first is no_rows else chain((first,), rows))
+    finish_source_links(workbook)
     _write_summary(workbook, context, counts, profile)
     return workbook
 

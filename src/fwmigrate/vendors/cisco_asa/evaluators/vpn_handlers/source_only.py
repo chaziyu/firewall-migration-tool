@@ -19,13 +19,14 @@ def _parse_source_only_records(self, lines: List[str]) -> set[int]:
     """Capture ASA VPN, AAA, and MPF syntax without guessing target semantics."""
     handled_line_numbers: set[int] = set()
 
-    def block(start: int) -> tuple[List[str], int]:
+    def handled_block(start: int) -> List[str]:
         children: List[str] = []
         index = start + 1
         while index < len(lines) and lines[index][:1].isspace() and not lines[index].strip().startswith("!"):
             children.append(lines[index].strip())
             index += 1
-        return children, index
+        mark_handled(start, index)
+        return children
 
     def mark_handled(start: int, end: int) -> None:
         handled_line_numbers.update(range(start + 1, end + 1))
@@ -35,9 +36,10 @@ def _parse_source_only_records(self, lines: List[str]) -> set[int]:
         if not line or line.startswith(("!", ":")):
             continue
         lower = line.lower()
-        children, block_end = block(index)
+        # Look ahead only for block handlers. Scanning every group member
+        # repeatedly walks the remaining members.
         if lower == "webvpn":
-            mark_handled(index, block_end)
+            children = handled_block(index)
             context = self._line_contexts.get(index + 1)
             item = next((record for record in self.config.webvpn_configs if record.source_context == context), None)
             if item is None:
@@ -138,10 +140,10 @@ def _parse_source_only_records(self, lines: List[str]) -> set[int]:
             continue
         elif (re.match(r"^track\s+\d+\s+", lower) or re.match(r"^sla\s+monitor\s+\d+\b", lower)
               or re.match(r"^router\s+\S+", lower)):
-            mark_handled(index, block_end)
+            children = handled_block(index)
             self._parse_routing_source_only(line, index, children)
         elif re.match(r"^crypto\s+ikev[12]\s+policy\s+\d+", lower):
-            mark_handled(index, block_end)
+            children = handled_block(index)
             match = re.match(r"^crypto\s+(ikev[12])\s+policy\s+(\d+)", line, re.IGNORECASE)
             self.config.ike_policies.append(self._with_source_context(CiscoIKEPolicy(
                 name=f"{match.group(1)}:{match.group(2)}", version=match.group(1),
@@ -152,7 +154,7 @@ def _parse_source_only_records(self, lines: List[str]) -> set[int]:
             ), index + 1))
             self._parse_ike_child(self.config.ike_policies[-1], children, index + 1)
         elif re.match(r"^crypto\s+ipsec\s+profile\s+\S+", lower):
-            mark_handled(index, block_end)
+            children = handled_block(index)
             name = line.split()[3]
             record = CiscoIPsecProfile(name=name, raw_lines=[sanitize_raw_text(line)], source_attributes={"raw_command": sanitize_raw_text(line)})
             for child in children:
@@ -187,7 +189,7 @@ def _parse_source_only_records(self, lines: List[str]) -> set[int]:
                     record.review_reasons.append("Unsupported IPsec profile child syntax")
             self.config.ipsec_profiles.append(self._with_source_context(record, index + 1))
         elif re.match(r"^crypto\s+ipsec\s+ikev2\s+ipsec-proposal\s+\S+", lower):
-            mark_handled(index, block_end)
+            children = handled_block(index)
             match = re.match(r"^crypto\s+ipsec\s+ikev2\s+ipsec-proposal\s+(\S+)", line, re.I)
             record = CiscoIKEv2Proposal(name=match.group(1), raw_lines=[sanitize_raw_text(line), *map(sanitize_raw_text, children)], source_attributes={"raw_command": line})
             for child in children:
@@ -213,12 +215,12 @@ def _parse_source_only_records(self, lines: List[str]) -> set[int]:
                 record.review_reasons.append("Unsupported IKEv2 proposal child syntax")
             self.config.ikev2_proposals.append(self._with_source_context(record, index + 1))
         elif re.match(r"^crypto\s+ca\s+trustpoint\s+\S+", lower):
-            mark_handled(index, block_end)
+            handled_block(index)
             name = line.split()[3]
             if name not in self.config.trustpoints:
                 self.config.trustpoints.append(name)
         elif re.match(r"^crypto\s+ipsec\s+(?:ikev[12]\s+)?transform-set\s+\S+", lower):
-            mark_handled(index, block_end)
+            children = handled_block(index)
             match = re.match(r"^crypto\s+ipsec\s+(?:ikev[12]\s+)?transform-set\s+(\S+)\s*(.*)$", line, re.I)
             values = match.group(2).split()
             source_context = self._line_contexts.get(index + 1)
@@ -286,7 +288,7 @@ def _parse_source_only_records(self, lines: List[str]) -> set[int]:
                 self._record_diagnostic(index + 1, line, "Malformed VPN address pool range", "ip local pool", record.name)
             self.config.vpn_address_pools.append(self._with_source_context(record, index + 1))
         elif lower.startswith("tunnel-group "):
-            mark_handled(index, block_end)
+            children = handled_block(index)
             parts = line.split()
             name = parts[1] if len(parts) > 1 else "unknown"
             source_context = self._line_contexts.get(index + 1)
@@ -339,7 +341,7 @@ def _parse_source_only_records(self, lines: List[str]) -> set[int]:
             if record.raw_lines:
                 record.extraction_status = "PARTIAL"
         elif lower.startswith("group-policy "):
-            mark_handled(index, block_end)
+            children = handled_block(index)
             try:
                 parts = shlex.split(line)
             except ValueError:
@@ -407,15 +409,19 @@ def _parse_source_only_records(self, lines: List[str]) -> set[int]:
                     record.extraction_status = "PARTIAL"
             record.extraction_status = "PARTIAL"
         elif lower.startswith("aaa-server "):
-            mark_handled(index, block_end)
+            children = handled_block(index)
             self._parse_aaa_server(line, children, index)
         elif lower.startswith(("aaa authentication ", "aaa authorization ", "aaa accounting ")):
             mark_handled(index, index + 1)
             self._parse_aaa_rule(line, index)
         elif lower.startswith("username "):
-            end = block_end if len(line.split()) >= 3 and line.split()[2].lower() == "attributes" else index + 1
-            mark_handled(index, end)
-            self._parse_local_username(line, index, children if end > index + 1 else None)
+            parts = line.split()
+            if len(parts) >= 3 and parts[2].lower() == "attributes":
+                children = handled_block(index)
+            else:
+                mark_handled(index, index + 1)
+                children = []
+            self._parse_local_username(line, index, children or None)
         elif re.fullmatch(r"crypto\s+ikev([12])\s+enable\s+(\S+)", line, re.I):
             mark_handled(index, index + 1)
             match = re.fullmatch(r"crypto\s+ikev([12])\s+enable\s+(\S+)", line, re.I)
@@ -476,7 +482,7 @@ def _parse_source_only_records(self, lines: List[str]) -> set[int]:
             record.password_present = "password" in [part.lower() for part in parts]
             record.raw_lines.append(sanitize_raw_text(line))
         elif re.fullmatch(r"dynamic-access-policy-record\s+\S+", line, re.I):
-            mark_handled(index, block_end)
+            children = handled_block(index)
             name = line.split()[1]
             record = CiscoDynamicAccessPolicy(
                 name=name, raw_lines=[sanitize_raw_text(line), *[sanitize_raw_text(child) for child in children]],
@@ -488,13 +494,13 @@ def _parse_source_only_records(self, lines: List[str]) -> set[int]:
                 record.review_reasons.append("Dynamic access policy child settings are source-preserved")
             self.config.dynamic_access_policies.append(self._with_source_context(record, index + 1))
         elif lower.startswith("class-map") and not raw[:1].isspace():
-            mark_handled(index, block_end)
+            handled_block(index)
             self.config.class_maps.append(self._with_source_context(self._parse_class_map_block(lines, index), index + 1))
         elif lower.startswith("policy-map") and not raw[:1].isspace():
-            mark_handled(index, block_end)
+            handled_block(index)
             self.config.policy_maps.append(self._with_source_context(self._parse_policy_map_block(lines, index), index + 1))
         elif lower.startswith("tcp-map") and not raw[:1].isspace():
-            mark_handled(index, block_end)
+            handled_block(index)
             self.config.tcp_maps.append(self._with_source_context(self._parse_tcp_map_block(lines, index), index + 1))
         elif lower.startswith("service-policy") and not raw[:1].isspace():
             mark_handled(index, index + 1)

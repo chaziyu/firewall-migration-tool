@@ -1,11 +1,14 @@
+import { interfaceTopologyRows } from './presentation/topology'
 import { shortLabels } from './securityProfiles/categories'
 import { identityNavigation, identityTabLabels } from './identity/categories'
 import { lazy, Suspense, useMemo, useState } from 'react'
 import { fieldLabel, reportCounts, sectionLegend } from './presentation/columns'
 import { RouteLookupPanel } from './RouteLookupPanel'
 import { ObjectAnalysisPanel } from './objects/ObjectAnalysisPanel'
+import { JUNIPER_SECTION_LABELS } from './schemas/juniper'
 import { groupObjectTabs } from './objects/objectTypes'
 import { LoadingState } from '../../components/common/LoadingState'
+import { AlertBox } from '../../components/common/AlertBox'
 import { ErrorBanner } from '../../components/common/ErrorBanner'
 import { Toast } from '../../components/common/Toast'
 import { OverviewSection } from './components/OverviewSection'
@@ -209,17 +212,41 @@ export function SourceReport({
   const routeAvailable = activeSection === 'Interfaces & Network' && Boolean(data.source_evidence) && (supportsDiagnosticTools || supportsJuniperRouteLookup)
   const routeOpen = routeAvailable && routeSource === sourceIdentity
   const [analysisSource, setAnalysisSource] = useState<string | null>(null)
-  const analysisAvailable = activeSection === 'Objects' && Boolean(data.source_evidence) && (data.vendor === 'fortigate' || data.vendor === 'palo_alto')
+  const analysisAvailable = activeSection === 'Objects' && Boolean(data.source_evidence) && (data.vendor === 'fortigate' || data.vendor === 'palo_alto' || data.vendor === 'checkpoint')
   const analysisOpen = analysisAvailable && analysisSource === sourceIdentity
   const [origin, setOrigin] = useState<{ source: string; section: string; id: string } | null>(null)
   function navigateToObject(objectId: string, section: string) {
+    // The unified topology replaces the separate interface inventory tab.
+    if (section === 'interfaces') {
+      const network = sections.find(item => item.label === 'Interfaces & Network')
+      const topology = network?.subsections.find(part => part.key === 'interface_topology')
+      const inventory = network?.subsections.find(part => part.key === 'interfaces')
+      const candidates = interfaceTopologyRows(inventory?.rows ?? [], topology?.rows ?? []).filter(row => row.object_id === objectId)
+      if (candidates.length > 1) return
+      if (candidates.length === 1) {
+        const target = candidates[0]
+        setAnalysisSource(null)
+        setRouteSource(null)
+        if (activeSection !== 'Interfaces & Network') changeSection('Interfaces & Network')
+        filters.resetObjectView('interface_topology')
+        setSubtypeChoices(current => ({ ...current, interface_topology: 'all' }))
+        setSourceSection('interface_topology', 'Interfaces & Network')
+        setSelectedRow(target)
+        setScope(String(target.scope ?? target.vdom ?? ''))
+        setPendingObjectTarget(null)
+        return
+      }
+    }
     const owner = sections.find((item) => item.subsections.some((part) => part.key === section))
     if (!owner) return
     setAnalysisSource(null)
     setRouteSource(null)
-    const target = owner.subsections
+    const targets = owner.subsections
       .find((item) => item.key === section)?.rows
-      .find((row) => row.object_id === objectId)
+      .filter((row) => row.object_id === objectId) ?? []
+    // Do not silently select the first of duplicate record identities.
+    if (targets.length > 1) { setPendingObjectTarget(null); return }
+    const target = targets[0]
     if (activeSection !== owner.label) changeSection(owner.label)
     filters.resetObjectView(section)
     setSubtypeChoices((current) => ({ ...current, [section]: 'all' }))
@@ -236,7 +263,7 @@ export function SourceReport({
   const subtypeTotalCount = filters.activeSubtype === 'all'
     ? filters.subsectionRows.length
     : (filters.subtypeTabs.find((item) => item.id === filters.activeSubtype)?.count ?? filters.subsectionRows.length)
-  const subsectionCount = filters.search || filters.effectiveScope || filters.activeSubtype !== 'all'
+  const subsectionCount = filters.search || filters.effectiveScope || filters.effectiveContext || filters.activeSubtype !== 'all'
     ? `${filters.filteredRows.length} of ${subtypeTotalCount}`
     : filters.subsectionRows.length
 
@@ -267,7 +294,7 @@ export function SourceReport({
           : key === 'ssl_to_ipsec'
             ? 'SSL-to-IPSec Assistant'
             : key === 'config_warnings'
-              ? 'Config Warnings'
+              ? 'Config Findings'
               : fieldLabel(key)
   )
   const tabRawCount = (item: string): number | null => {
@@ -289,30 +316,35 @@ export function SourceReport({
   const visibleTabs = objectTabs.filter((item) => emptyTabsVisible || tabRawCount(item) !== 0 || item === explicitChoice)
   const visibleObjectTabs = activeSection === 'Objects' ? groupObjectTabs(visibleTabs) : visibleTabs
   const isSingletonGrid =
-    activeSection === 'System & Logs'
+    (activeSection === 'System & Logs' || activeObjectSection === 'ssl_vpn_settings')
+    && activeObjectSection !== 'fctems'
     && !activeObjectSection.startsWith('automation_')
     && activeObjectSection !== 'config_warnings'
-    && filters.subsectionRows.length === 1
+    && (activeObjectSection === 'ssl_vpn_settings' || filters.subsectionRows.length === 1)
     && filters.filteredRows.length === 1
     && !filters.search
-    && !filters.effectiveScope
+    && (activeObjectSection === 'ssl_vpn_settings' || !filters.effectiveScope)
     && filters.activeSubtype === 'all'
   const tabLabel = (item: string) => {
     if (item === 'policy_lookup') return 'Policy Lookup'
     if (item === 'route_lookup') return 'Route Lookup'
     if (item === 'ssl_to_ipsec') return 'SSL-to-IPSec Assistant'
-    if (item === 'config_warnings') return `Config Warnings (${(errorCount + warningCount).toLocaleString()})`
+    if (item === 'config_warnings') return `Config Findings (${(errorCount + warningCount).toLocaleString()})`
     if (item === 'sdwan') return `SD-WAN (${tabRawCount(item) ?? 0})`
     const count = activeObjectSection === item && (!deferred?.[item] || sectionResults[item]) ? subsectionCount : (tabRawCount(item) ?? 0)
-    const label = (identityMapping && identityTabLabels[item]) || shortLabels[item] || COMPACT_TAB_LABELS[item] || subsectionLabel(item)
-    return `${label} (${count})`
+    const label = (data.vendor === 'juniper_srx' && JUNIPER_SECTION_LABELS[item]) || (identityMapping && identityTabLabels[item]) || shortLabels[item] || COMPACT_TAB_LABELS[item] || subsectionLabel(item)
+    return `${data.vendor === 'fortigate' && item === 'nat' ? 'Source NAT' : label} (${count})`
   }
 
   const pendingTargetIndex = pendingUserGroupTarget && activeSection === 'Users & Auth' && activeObjectSection === 'user_groups'
     ? filters.filteredRows.findIndex((row) => row.name === pendingUserGroupTarget.name && row.vdom === pendingUserGroupTarget.vdom)
     : -1
-  const selectedIndex = pendingTargetIndex >= 0 ? pendingTargetIndex : selectedRow ? filters.filteredRows.indexOf(selectedRow) : -1
-  const currentSelected = selectedIndex >= 0 ? selectedRow : filters.unifiedInterfaces && selectedRow && filters.subsectionRows.includes(selectedRow) ? selectedRow : null
+  const unifiedSelection = filters.unifiedInterfaces && selectedRow
+    ? filters.subsectionRows.find(row => row === selectedRow || (typeof selectedRow.topology_id === 'string' && row.topology_id === selectedRow.topology_id))
+    : undefined
+  const effectiveSelection = unifiedSelection ?? selectedRow
+  const selectedIndex = pendingTargetIndex >= 0 ? pendingTargetIndex : effectiveSelection ? filters.filteredRows.indexOf(effectiveSelection) : -1
+  const currentSelected = selectedIndex >= 0 ? effectiveSelection : unifiedSelection ?? null
 
   const selectedGroupTarget = currentSelected
     && data.vendor === 'fortigate'
@@ -331,6 +363,11 @@ export function SourceReport({
   const legendItems = useMemo(() => sectionLegend(activeObjectSection, filters.subsectionRows), [activeObjectSection, filters.subsectionRows])
   return <section className="source-report" aria-labelledby="report-title">
     <h2 id="report-title" className="visually-hidden">Source inventory</h2>
+    {data.source_evidence?.format === 'fmc-backup-session-v1' && (
+      <AlertBox tone="warn" title="Partial FMC backup">
+        Archived revision only. Missing records and selectors are unknown; deployment, policy behavior and live state are not verified.
+      </AlertBox>
+    )}
     {exportError && <ErrorBanner message={exportError} />}
     {exportStatus && <Toast message={exportStatus} onDismiss={onDismissExportStatus} />}
     <div role="tabpanel" id={`report-panel-${encodeURIComponent(activeSection)}`} aria-label={activeSection} tabIndex={0}>
@@ -399,7 +436,7 @@ export function SourceReport({
         </Suspense>
       ) : (
         <>
-          <div className="report-inventory-host">
+          <div className={`report-inventory-host${analysisOpen ? ' report-analysis-active' : ''}`}>
           <SectionNavigation
             categoryMapping={identityMapping}
             categoryChoices={identityMapping
@@ -453,6 +490,9 @@ export function SourceReport({
             setSourceSection={setSourceSection}
             scopes={filters.scopes}
             effectiveScope={filters.effectiveScope}
+            contextLabel={filters.contextLabel}
+            contextOptions={filters.contextOptions}
+            effectiveContext={filters.effectiveContext}
             scope={scope}
             onScopeChange={filters.changeScope}
             subsectionRows={filters.subsectionRows}
@@ -488,9 +528,6 @@ export function SourceReport({
             onSort={filters.toggleSort}
             onUpdateView={filters.updateView}
             onClearFilters={filters.clearFilters}
-            topologyParentsCount={filters.topologyParents.length}
-            allTopologyCollapsed={filters.allTopologyCollapsed}
-            onToggleAllTopology={filters.toggleAllTopology}
             collapsedTopologyIds={filters.collapsedTopologyIds}
             onToggleTopology={filters.toggleTopology}
             currentSelected={currentSelected}
@@ -502,7 +539,7 @@ export function SourceReport({
           />
           </div>
           {routeOpen && data.source_evidence && <RouteLookupPanel key={sourceIdentity} vendor={data.vendor ?? ''} sourceEvidence={data.source_evidence} sections={sectionsData} onClose={() => setRouteSource(null)} />}
-          {analysisAvailable && data.source_evidence && (data.vendor === 'fortigate' || data.vendor === 'palo_alto') &&
+          {analysisAvailable && data.source_evidence && (data.vendor === 'fortigate' || data.vendor === 'palo_alto' || data.vendor === 'checkpoint') &&
             <ObjectAnalysisPanel key={sourceIdentity} active={analysisOpen} onBack={() => setAnalysisSource(null)}
               vendor={data.vendor} sourceEvidence={data.source_evidence} onNavigateObject={navigateToObject} />}
           </div>

@@ -15,6 +15,9 @@ from ..relationships.references import (
     resolve_sdwan_service_sla,
     resolve_switch_8021x_refs,
 )
+from ..relationships.sdwan import resolve_sdwan_member_zone
+from ..relationships.vip_consumers import vip_policy_references
+from ..transform.nat import nat_modes
 from ..validation.index import ValidationIssueIndex
 from .sections import _managed_switch_port_rows
 from .shared import _messages, _review, _source_details, _source_rows
@@ -55,6 +58,7 @@ def build_network_sections(
                 **source,
                 **extra_projected,
                 "name": item.name,
+                "object_id": fortigate_owner_id("interfaces", item, interface_index),
                 "vdom": item.vdom,
                 "ip": item.ip,
                 "ipv6_address": item.ipv6.ip6_address if item.ipv6 else None,
@@ -112,6 +116,12 @@ def build_network_sections(
             "destination_address": item.dstaddr,
             "gateway": item.gateway,
             "device": item.device,
+            "vrf": item.vrf,
+            "sdwan_zone": item.sdwan_zone,
+            "blackhole": item.blackhole,
+            "dynamic_gateway": item.dynamic_gateway,
+            "preferred_source": item.preferred_source,
+            "source_selector": item.src,
             "distance": item.distance,
             "priority": item.priority,
             "status": item.status,
@@ -131,7 +141,12 @@ def build_network_sections(
         config.sdwans,
         ("vdom", "status", "load_balance_mode", "zones", "members", "health_checks", "services"),
     )
-    for source, sdwan in zip(sdwan_rows, config.sdwans):
+    for i, (source, sdwan) in enumerate(zip(sdwan_rows, config.sdwans)):
+        source["object_id"] = fortigate_owner_id("sdwan", sdwan, i)
+        for member_row, member in zip(source.get("members") or (), sdwan.members):
+            zone, resolution = resolve_sdwan_member_zone(sdwan, member)
+            member_row["effective_zone"] = zone if resolution in {"Default", "Explicit"} else None
+            member_row["zone_resolution"] = resolution
         for health_row, health in zip(source.get("health_checks") or (), sdwan.health_checks):
             health_row["review"] = _review(
                 _messages(issue_index, vdom=sdwan.vdom, names=(health.name,), domains=("sdwan_health_check",))
@@ -159,27 +174,41 @@ def build_network_sections(
             "nat64", "nat66", "ndp_reply", "ipv4_mappedip", "ipv4_mappedport", "comment", "realservers",
         ),
     )
+    vip_references = vip_policy_references(config, derived.references)
+    modes = nat_modes(config)
     for i, (item, row) in enumerate(zip(vip_items, vip_rows)):
         row["object_id"] = fortigate_owner_id("vips", item, i)
+        scope = item.vdom or "root"
+        ids = vip_references.get((scope, item.address_family, item.name), ())
+        row["vip_policy_ids"] = list(ids)
+        row["vip_reference_status"] = ("Central NAT: policy reference not required" if modes.get(scope) == "Central NAT" and item.address_family == "ipv4" else
+                                       "Referenced" if ids else "No resolved policy reference")
+
+    pool_items = (*config.ip_pools, *config.ip_pools6)
+    group_items = (*config.vip_groups, *config.vip_groups6)
+    pool_rows = _source_rows(pool_items, (
+        "name", "vdom", "address_family", "type", "startip", "endip", "source_startip", "source_endip",
+        "startport", "endport", "associated_interface", "arp_reply", "arp_intf", "permit_any_host",
+        "nat64", "add_nat64_route", "nat46", "add_nat46_route", "exclude_ip", "comments",
+    ))
+    group_rows = _source_rows(group_items, ("name", "vdom", "address_family", "interface", "members", "comments"))
+    for section, items, report_rows in (("ip_pools", pool_items, pool_rows), ("vip_groups", group_items, group_rows)):
+        for i, (item, row) in enumerate(zip(items, report_rows)):
+            row["object_id"] = fortigate_owner_id(section, item, i)
 
     return {
         "interfaces": interfaces,
         "routes": routes,
-        "zones": _source_rows(config.zones, ("name", "vdom", "members", "description", "intrazone")),
+        "zones": [
+            {**row, "object_id": fortigate_owner_id("zones", item, i)}
+            for i, (item, row) in enumerate(zip(
+                config.zones, _source_rows(config.zones, ("name", "vdom", "members", "description", "intrazone"))
+            ))
+        ],
         "sdwan": sdwan_rows,
         "vips": vip_rows,
-        "ip_pools": _source_rows(
-            (*config.ip_pools, *config.ip_pools6),
-            (
-                "name", "vdom", "address_family", "type", "startip", "endip", "source_startip", "source_endip",
-                "startport", "endport", "associated_interface", "arp_reply", "arp_intf", "permit_any_host",
-                "nat64", "add_nat64_route", "nat46", "add_nat46_route", "exclude_ip", "comments",
-            ),
-        ),
-        "vip_groups": _source_rows(
-            (*config.vip_groups, *config.vip_groups6),
-            ("name", "vdom", "address_family", "interface", "members", "comments"),
-        ),
+        "ip_pools": pool_rows,
+        "vip_groups": group_rows,
         "dhcp_servers": _source_rows(
             config.dhcp_servers,
             (

@@ -620,3 +620,12 @@ def test_conflicting_explicit_isl_peer_name_and_serial_remain_unresolved():
     assert edge.target_id is None
     assert any(item.code == "FG-ISL-PEER-CONFLICTING-PEER-IDENTITY" for item in topology.findings)
 
+
+
+def test_fortios_72_omitted_split_default_does_not_generate_unknown_warning():
+    source = SOURCE.replace("        set fortilink-split-interface enable\n", "")
+    analysis = FortiGateSourceReporter().analyze_source(source)
+    assert not any("FG-FORTILINK-SPLIT-UNKNOWN" in item.message and item.object_name == "core-mgmt"
+                   for item in analysis.validation.issues)
+    invalid = FortiGateSourceReporter().analyze_source(source.replace('set member "p5" "p6"', 'set member "p5"'))
+    assert any("FG-FORTILINK-SPLIT-MEMBER-COUNT" in item.message for item in invalid.validation.issues)

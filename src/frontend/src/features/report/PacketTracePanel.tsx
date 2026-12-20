@@ -47,6 +47,7 @@ export function PacketTracePanel({
   const [protocol, setProtocol] = useState('tcp')
   const [dstPort, setDstPort] = useState('443')
   const [vdom, setVdom] = useState('')
+  const [ingressInterface, setIngressInterface] = useState('')
   const [virtualRouter, setVirtualRouter] = useState('all')
   const [checkReturn, setCheckReturn] = useState(true)
   const [loading, setLoading] = useState(false)
@@ -63,7 +64,7 @@ export function PacketTracePanel({
         dst_ip: dstIp.trim(),
         protocol,
         dst_port: protocol === 'icmp' || protocol === 'any' ? '' : dstPort.trim(),
-        ...(isFortiGate ? { vdom: vdom || undefined } : { virtual_router: virtualRouter }),
+        ...(isFortiGate ? { vdom: vdom || undefined, ingress_interface: ingressInterface || undefined } : { virtual_router: virtualRouter }),
         check_return: checkReturn,
       })
       if (!res.valid) {
@@ -93,7 +94,7 @@ export function PacketTracePanel({
           />
         </label>
         <label className="fw-sim-field">
-          <span>Destination IPv4</span>
+          <span>Destination IPv4 (before NAT)</span>
           <input
             type="text"
             value={dstIp}
@@ -124,7 +125,7 @@ export function PacketTracePanel({
         {isFortiGate && options.vdoms.length > 1 && (
           <label className="fw-sim-field">
             <span>VDOM</span>
-            <select value={vdom} onChange={(e) => setVdom(e.target.value)}>
+            <select value={vdom} onChange={(e) => { setVdom(e.target.value); setIngressInterface('') }}>
               <option value="">All VDOMs</option>
               {options.vdoms.map((v) => <option key={v} value={v}>{v}</option>)}
             </select>
@@ -142,6 +143,15 @@ export function PacketTracePanel({
       </div>
 
       <div className="fw-sim-actions">
+        {isFortiGate && options.interfaces.length > 0 && (
+          <label className="fw-sim-field">
+            <span>Ingress interface</span>
+            <select value={ingressInterface} onChange={(e) => setIngressInterface(e.target.value)}>
+              <option value="">Auto (reverse route)</option>
+              {options.interfaces.map((iface) => <option key={iface} value={iface}>{iface}</option>)}
+            </select>
+          </label>
+        )}
         <label className="fw-sim-checkbox">
           <input type="checkbox" checked={checkReturn} onChange={(e) => setCheckReturn(e.target.checked)} />
           <span>Check return path symmetry</span>

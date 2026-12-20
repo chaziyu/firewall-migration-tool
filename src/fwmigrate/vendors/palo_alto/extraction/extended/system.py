@@ -14,6 +14,7 @@ from ...model.extended_sections import (
 )
 from ...sanitization import sanitize_panos_attributes
 from ...model.administration import PANAdminRolePermission
+from ...model.extended_sections import PANDeviceSetupSetting
 from ...schema_registry import PANPathSpec
 from ...source_context import PANWalkContext
 from ..common import structured_xml_capture
@@ -76,6 +77,9 @@ def extract_admin_role(element, path, context, source_order, spec):
 
 def extract_administrator(element, path, context, source_order, spec):
     item = _named(PANAdministrator, element, path, context, source_order, spec, secret_fields=("password_configured",), secret_paths={"password_configured": ("password", "phash")})
+    phash = element.find("phash")
+    if phash is not None and not phash.attrib and not len(phash) and len(element.findall("phash")) == 1:
+        item.raw_extra.pop("phash", None)
     role_based = element.find("permissions/role-based")
     if role_based is None:
         return item
@@ -91,6 +95,21 @@ def extract_administrator(element, path, context, source_order, spec):
         elif branch.tag == "role-type":
             item.role_type = _text(branch)
             item.explicit_fields.add("role_type")
+    return item
+
+
+def extract_device_setup_setting(element, path, context, source_order, spec):
+    extract = extract_structured(PANDeviceSetupSetting, default_name="setting", dict_fields={
+        "config": "config", "management": "management", "wildfire": "wildfire", "tcp": "tcp",
+        "session": "session", "logging": "logging", "ctd": "ctd", "application": "application",
+        "alarm": "alarm", "user-id-collector": "user_id_collector", "advanced-routing": "advanced_routing",
+    })
+    item = extract(element, path, context, source_order, spec)
+    rematches = element.findall("config/rematch")
+    if len(element.findall("config")) == 1 and len(rematches) == 1 and not rematches[0].attrib and not len(rematches[0]):
+        rematch = rematches[0]
+        item.rematch_sessions = _text(rematch)
+        item.explicit_fields.add("rematch_sessions")
     return item
 
 def extract_system_settings(element: ET.Element, path: tuple[str, ...], context: PANWalkContext, source_order: int, spec: PANPathSpec):

@@ -191,7 +191,7 @@ def analyze_fortigate_ssl_to_ipsec(
 
     require_client_cert = False
     if settings is not None:
-        if str(settings.raw_extra.get("reqclientcert", "")).strip().lower() == "enable":
+        if str(settings.reqclientcert or settings.raw_extra.get("reqclientcert", "")).strip().lower() == "enable":
             require_client_cert = True
         elif any(
             str(rule.client_cert or "").strip().lower() == "enable"
@@ -244,8 +244,16 @@ def analyze_fortigate_ssl_to_ipsec(
     dns1 = (settings.dns_server1 or "-").strip() if settings and settings.dns_server1 else "-"
     dns2 = (settings.dns_server2 or "-").strip() if settings and settings.dns_server2 else "-"
 
+    from .transform.ssl_vpn import build_ssl_vpn_observations
+
     warnings: list[str] = []
     infos: list[str] = []
+    readiness_rows, _ = build_ssl_vpn_observations(config, firmware)
+    for source, observation in zip(config.ssl_vpn_settings, readiness_rows, strict=True):
+        if _norm_vdom(source.vdom) == active_vdom:
+            warnings.extend(observation["configuration_observations"])
+    if not listen_interfaces:
+        warnings.append("No explicit SSL VPN listener found; the draft interface is a placeholder and must be verified before deployment.")
 
     if settings is not None and str(settings.status or "enable").strip().lower() == "disable":
         infos.append(

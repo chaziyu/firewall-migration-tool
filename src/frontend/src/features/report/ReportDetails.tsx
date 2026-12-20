@@ -1,3 +1,5 @@
+import { useId, useMemo, useRef, useState } from 'react'
+import { TabBar } from '../../components/templates/TabBar'
 import { SecurityProfileDetails, SecurityProfileReferences } from './securityProfiles/SecurityProfileDetails'
 import { useInspectorDialog } from '../../components/common/useInspectorDialog'
 import drawerStyles from '../../components/common/InspectorDrawer.module.css'
@@ -9,6 +11,10 @@ import type { SourceEvidence } from '../../storage/workspaceTypes'
 import { ObjectAnalysisDetails } from './objects/analysis/ObjectAnalysisDetails'
 import { ObjectReferences } from './objects/ObjectReferences'
 import { IdentityReferences } from './identity/IdentityReferences'
+import { RelationshipInspector } from './relationships/RelationshipInspector'
+import { supportsPolicyRelationships } from './relationships/policyModel'
+import { RelationshipViewer } from './relationships/RelationshipViewer'
+import { checkpointVpnRelationships } from './relationships/model'
 
 function ReportValue({ value, fieldKey = '' }: { value: unknown; fieldKey?: string }) {
   if (Array.isArray(value) && value.length && value.every((item) => item === null || typeof item !== 'object')) {
@@ -40,6 +46,49 @@ function ReportValue({ value, fieldKey = '' }: { value: unknown; fieldKey?: stri
   return <span className={`report-detail-value${isMonoColumn(fieldKey) ? ' fw-cell-mono' : ''}${prose ? ' report-prose' : ''}`}>{compactValue(value)}</span>
 }
 
+type FieldGroups = ReturnType<typeof detailGroups>
+function renderFieldSections(groups: FieldGroups) {
+  return <>{groups.map(group => <section className="report-detail-group inspector-flat-section" key={group.title}>
+    <h4>{group.title}</h4>
+    <dl className="finding-details">{group.fields.map(([key, value]) => <div key={key} className="fw-kv-row">
+      <dt className="fw-kv-row-label">{fieldLabel(key)}</dt><dd className="fw-kv-row-val"><ReportValue value={value} fieldKey={key} /></dd>
+    </div>)}</dl>
+  </section>)}</>
+}
+
+function AllFields({ groups }: { groups: FieldGroups }) {
+  const [query, setQuery] = useState('')
+  const [showEmpty, setShowEmpty] = useState(false)
+  const [page, setPage] = useState(0)
+  const [source, setSource] = useState(false)
+  const matches = useMemo(() => {
+    const q = query.trim().toLowerCase()
+    return groups.flatMap(group => group.title === 'Empty / not reported fields' && !showEmpty ? [] : [{
+      title: group.title, fields: group.fields.filter(([key, value]) => !q || [key, fieldLabel(key), JSON.stringify(value) ?? ''].some(text => text.toLowerCase().includes(q))),
+    }]).filter(group => group.fields.length)
+  }, [groups, query, showEmpty])
+  const count = matches.reduce((n, group) => n + group.fields.length, 0)
+  const size = 40
+  const offset = Math.min(page * size, Math.max(0, Math.floor((count - 1) / size) * size))
+  const visible = matches.reduce<{ rows: typeof matches; start: number }>((acc, group) => {
+    const from = acc.start
+    const fields = group.fields.slice(Math.max(0, offset - from), Math.max(0, offset + size - from))
+    if (fields.length) acc.rows.push({ ...group, fields })
+    acc.start = from + group.fields.length
+    return acc
+  }, { rows: [], start: 0 }).rows
+  return <section aria-label="All reported configuration fields" className="inspector-fields">
+    <div className="inspector-field-tools">
+      <input type="search" aria-label="Find configuration field" placeholder="Find field or value…" value={query} onChange={e => { setQuery(e.target.value); setPage(0) }} />
+      <label><input type="checkbox" checked={showEmpty} onChange={e => { setShowEmpty(e.target.checked); setPage(0) }} /> Show empty fields</label>
+      <button type="button" className="text-button" aria-pressed={source} onClick={() => setSource(v => !v)}>{source ? 'View fields' : 'View report JSON'}</button>
+    </div>
+    <p className="inspector-caption" role="status">{count.toLocaleString()} matching fields · Sanitized report data</p>
+    {!count ? <p>No matching fields.</p> : source ? <pre className="inspector-source">{JSON.stringify(Object.fromEntries(visible.flatMap(g => g.fields)), null, 2)}</pre> : renderFieldSections(visible)}
+    {count > size && <div className="inspector-field-tools"><button type="button" className="secondary-button button-compact" disabled={!offset} onClick={() => setPage(offset / size - 1)}>Previous</button><span>{offset + 1}–{Math.min(offset + size, count)} of {count}</span><button type="button" className="secondary-button button-compact" disabled={offset + size >= count} onClick={() => setPage(offset / size + 1)}>Next</button></div>}
+  </section>
+}
+
 export function ReportDetails({ sourceEvidence, row, subsection = '', vendor = '', finding = false, target, onNavigate, onNavigateObject, onReturn, onClose, previous, next }: {
   sourceEvidence?: SourceEvidence | null
   row: ReportRow; subsection?: string; vendor?: string; finding?: boolean
@@ -52,6 +101,7 @@ export function ReportDetails({ sourceEvidence, row, subsection = '', vendor = '
     onClose,
     resetKey: row,
     contentSelector: '.finding-inspector-content',
+    defaultWidth: 480,
   })
   const scope = row.scope ?? row.vdom
   const identityKey = ['object_name', 'name', 'serial_number', 'user_id', 'policy_name', 'display_name', 'policy_id', 'route_id'].find((key) => row[key] != null && row[key] !== '')
@@ -60,14 +110,31 @@ export function ReportDetails({ sourceEvidence, row, subsection = '', vendor = '
   const displayTitle = `${displayIdentity}${scope == null ? '' : ` · ${String(scope)}`}`
   const title = `${finding ? 'Finding' : fieldLabel(subsection) || 'Object'}: ${displayTitle}`
   const profile = !finding && Array.isArray(row.referencing_policies)
-  const groups = profile ? [] : detailGroups(row, subsection, vendor)
-  const renderGroups = () => (profile ? detailGroups(row, subsection, vendor) : groups).map((group) => {
-        const fields = <dl className="finding-details">{group.fields.map(([key, value]) => <div key={key} className="fw-kv-row"><dt className="fw-kv-row-label">{fieldLabel(key)}</dt><dd className="fw-kv-row-val"><ReportValue value={value} fieldKey={key} /></dd></div>)}</dl>
-        if (group.title === 'Empty / not reported fields' || group.title === 'Advanced Configuration') return <details className="report-detail-group fw-expander" key={group.title}><summary>{group.title} ({group.fields.length})</summary><div className="fw-expander-body">{fields}</div></details>
-        if (group.title === 'Identity' && duplicateIdentity) return <details className="report-detail-group identity-compact" key={group.title}><summary>Identity ({group.fields.length} fields)</summary>{fields}</details>
-        return <section className="report-detail-group" key={group.title}><h4>{group.title}</h4>{fields}</section>
-      })
-  const duplicateIdentity = Boolean(identityKey && groups.some((group) => group.title === 'Identity' && group.fields.some(([key, value]) => key === identityKey && String(value) === displayIdentity)))
+  const groups = useMemo(() => detailGroups(row, subsection, vendor), [row, subsection, vendor])
+  const supportedVendor = vendor === 'fortigate' || vendor === 'palo_alto'
+  const genericRelationships = !finding && supportedVendor && supportsPolicyRelationships(vendor, subsection) &&
+    !(subsection === 'interface_topology' && row.object_family != null && row.object_family !== 'interface')
+  const supportsAddressAnalysis = supportedVendor || vendor === 'checkpoint'
+  const addressAnalysis = !finding && subsection === 'addresses' && supportsAddressAnalysis && typeof row.object_id === 'string' && !!sourceEvidence && !!onNavigateObject
+  const identityRelationships = !finding && Boolean(row.identity_reference_coverage) && typeof row.object_id === 'string' && supportedVendor
+  const profileRelationships = !finding && ['profile_dependencies', 'referencing_policies', 'referencing_profile_groups'].some(k => Array.isArray(row[k]))
+  const checkpointVpn = vendor === 'checkpoint' && subsection === 'checkpoint_vpn_inspector'
+  const checkpointReferences = vendor === 'checkpoint' && Array.isArray(row.incoming_references) && !checkpointVpn
+  const hasRelationships = !finding && (checkpointVpn || checkpointReferences || genericRelationships || addressAnalysis || identityRelationships || profileRelationships || subsection === 'address_groups' || (subsection === 'addresses' && Array.isArray(row.incoming_references)))
+  const [requestedTab, setTab] = useState('details')
+  const tabId = useId()
+  const scrollRef = useRef<HTMLDivElement>(null)
+  const count = profileRelationships ? row.policy_references ?? row.rule_references : identityRelationships ? row.identity_reference_count : undefined
+  const tabs = [{ id: 'details', label: 'Details' },
+    ...(hasRelationships ? [{ id: 'relationships', label: 'Relationships', count: typeof count === 'number' && count > 0 ? count : undefined }] : []),
+    ...(addressAnalysis ? [{ id: 'analysis', label: 'Analysis' }] : []),
+    { id: 'fields', label: 'All Fields' }]
+    .map(tab => ({ ...tab, domId: tabId + '-' + tab.id, ariaControls: tabId + '-panel-' + tab.id }))
+  const activeTab = tabs.some(t => t.id === requestedTab) ? requestedTab : 'details'
+  const changeTab = (id: string) => { setTab(id); if (scrollRef.current) scrollRef.current.scrollTop = 0 }
+  const mainGroups = groups.filter(g => !['Advanced Configuration', 'Additional fields', 'Empty / not reported fields'].includes(g.title))
+    .map(g => ({ ...g, fields: g.fields.filter(([key]) => key !== identityKey && key !== 'scope' && key !== 'vdom') })).filter(g => g.fields.length)
+  const key = String(row.object_id ?? row.topology_id ?? displayIdentity) + ':' + String(scope ?? '') + ':' + subsection
   return <dialog {...dialogProps} className={`report-details fw-inspector-drawer${mobile ? ' report-details-mobile' : ''}${resizing ? ` ${drawerStyles.resizing}` : ''}`} aria-label={title}>
     {resizeHandleProps && <button {...resizeHandleProps} className={drawerStyles.resizeHandle} />}
     <div className="finding-inspector-header">
@@ -82,34 +149,44 @@ export function ReportDetails({ sourceEvidence, row, subsection = '', vendor = '
             if (event.key === 'ArrowUp' && previous) { event.preventDefault(); previous() }
             else if (event.key === 'ArrowDown' && next) { event.preventDefault(); next() }
           }}>
-            <span className="fw-drawer-key-hint">↑ / ↓ in navigation · Esc</span>
-            <button type="button" className="secondary-button button-compact" disabled={!previous} onClick={previous} aria-label="Previous item" title="Previous (↑)">← Prev</button>
-            <button type="button" className="secondary-button button-compact" disabled={!next} onClick={next} aria-label="Next item" title="Next (↓)">Next →</button>
+            <button type="button" className="secondary-button button-compact" disabled={!previous} onClick={previous} aria-label="Previous item" title="Previous (↑)">‹</button>
+            <button type="button" className="secondary-button button-compact" disabled={!next} onClick={next} aria-label="Next item" title="Next (↓)">›</button>
           </div>
         )}
-        <button data-close type="button" className="fw-drawer-close-btn" onClick={onClose} aria-label="Close details">×</button>
+        <button data-close type="button" className="fw-drawer-close-btn" onClick={onClose} aria-label="Close details" title="Close (Esc)">×</button>
       </div>
     </div>
-    <div className="finding-inspector-content" tabIndex={0}>
-      {target && <button type="button" className="finding-object-link" onClick={onNavigate}>View {target.label.toLowerCase()} object →</button>}
-      {!finding && subsection === 'address_groups' && <AddressGroupExplorer row={row} onNavigateObject={onNavigateObject} />}
-      {!finding && subsection === 'addresses' && typeof row.object_id === 'string' && sourceEvidence && onNavigateObject &&
-        (vendor === 'fortigate' || vendor === 'palo_alto') &&
-        <ObjectAnalysisDetails key={row.object_id} id={row.object_id} vendor={vendor} sourceEvidence={sourceEvidence} onNavigateObject={onNavigateObject} />}
-      {!finding && subsection === 'addresses' && <ObjectReferences row={row} onNavigateObject={onNavigateObject} />}
+    {!finding && <div className="inspector-tabs"><TabBar compact ariaLabel="Inspector sections" tabs={tabs} activeId={activeTab} onChange={changeTab} /></div>}
+    <div ref={scrollRef} className="finding-inspector-content" tabIndex={0}
+      role={finding ? undefined : 'tabpanel'} id={finding ? undefined : tabId + '-panel-' + activeTab} aria-labelledby={finding ? undefined : tabId + '-' + activeTab}>
       {onReturn && <button type="button" className="finding-object-link" onClick={onReturn}>← Back to profile</button>}
-      {profile ? <SecurityProfileDetails key={String(row.object_id)} row={row} vendor={vendor} subsection={subsection}
-        navigate={onNavigateObject} advanced={renderGroups} /> : <>
-        {!finding && Array.isArray(row.profile_dependencies) && <SecurityProfileReferences row={row} navigate={onNavigateObject} />}
-        {renderGroups()}
+      {(finding || activeTab === 'details') && <>
+        {target && <button type="button" className="finding-object-link" onClick={onNavigate}>View {target.label.toLowerCase()} object →</button>}
+        {profile ? <SecurityProfileDetails row={row} vendor={vendor} subsection={subsection} onRelationships={() => changeTab('relationships')} />
+          : renderFieldSections(finding ? groups : mainGroups.length ? mainGroups : groups.filter(g => g.title !== 'Empty / not reported fields'))}
+        {target && <section className="finding-object-target"><h4>{target.label} object</h4>{target.rows.length ? target.rows.map((value, index) => <ReportValue key={index} value={safeValue(value)} />) : <p>No matching object was included in this report.</p>}</section>}
       </>}
-      {!finding && Boolean(row.identity_reference_coverage) && typeof row.object_id === 'string' && (vendor === 'fortigate' || vendor === 'palo_alto') &&
-        <IdentityReferences key={row.object_id} vendor={vendor} source={sourceEvidence} subsection={subsection}
-          objectId={row.object_id} count={Number(row.identity_reference_count ?? 0)}
-          occurrences={Number(row.identity_reference_occurrences ?? 0)} unresolved={Number(row.identity_unresolved_count ?? 0)}
-          navigate={onNavigateObject} />}
-      {target && <section className="finding-object-target"><h4>{target.label} object</h4>{target.rows.length ? target.rows.map((value, index) => <ReportValue key={index} value={safeValue(value)} />) : <p>No matching object was included in this report.</p>}</section>}
+      {!finding && activeTab === 'relationships' && <div className="inspector-relationship-content" key={key}>
+        {genericRelationships && supportedVendor && <RelationshipInspector inline vendor={vendor} section={subsection} row={row} sourceEvidence={sourceEvidence} navigate={onNavigateObject} />}
+        {checkpointVpn && <RelationshipViewer key={key} model={checkpointVpnRelationships(row)} />}
+        {checkpointReferences && subsection !== 'addresses' && <>
+          <ObjectReferences row={row} />
+          <p className="inspector-caption">Direct resolved references in collected configuration only; no references found does not establish safe deletion.</p>
+        </>}
+        {subsection === 'address_groups' && <AddressGroupExplorer row={row} onNavigateObject={onNavigateObject} />}
+        {addressAnalysis && (vendor === 'fortigate' || vendor === 'palo_alto' || vendor === 'checkpoint') && typeof row.object_id === 'string' && sourceEvidence && onNavigateObject &&
+          <ObjectAnalysisDetails mode="references" id={row.object_id} vendor={vendor} sourceEvidence={sourceEvidence} onNavigateObject={onNavigateObject} />}
+        {subsection === 'addresses' && !addressAnalysis && (Array.isArray(row.incoming_references) && row.incoming_references.length ? <ObjectReferences row={row} onNavigateObject={onNavigateObject} /> : <p className="inspector-caption">No reference evidence reported. Coverage may be incomplete.</p>)}
+        {profileRelationships && <SecurityProfileReferences inline row={row} subsection={subsection} navigate={onNavigateObject} />}
+        {identityRelationships && supportedVendor && typeof row.object_id === 'string' && <IdentityReferences inline vendor={vendor} source={sourceEvidence} subsection={subsection}
+          objectId={row.object_id} name={displayIdentity} scope={scope == null ? undefined : String(scope)} count={Number(row.identity_reference_count ?? 0)}
+          occurrences={Number(row.identity_reference_occurrences ?? 0)} unresolved={Number(row.identity_unresolved_count ?? 0)} navigate={onNavigateObject} />}
+      </div>}
+      {!finding && activeTab === 'analysis' && addressAnalysis && (vendor === 'fortigate' || vendor === 'palo_alto' || vendor === 'checkpoint') && typeof row.object_id === 'string' && sourceEvidence && onNavigateObject &&
+        <ObjectAnalysisDetails key={key} mode="overlaps" id={row.object_id} vendor={vendor} sourceEvidence={sourceEvidence} onNavigateObject={onNavigateObject} />}
+      {!finding && activeTab === 'fields' && <AllFields key={key} groups={groups} />}
     </div>
+    {!finding && tabs.filter(t => t.id !== activeTab).map(t => <div key={t.id} hidden role="tabpanel" id={t.ariaControls} aria-labelledby={t.domId} />)}
   </dialog>
 }
 

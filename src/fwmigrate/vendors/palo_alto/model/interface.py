@@ -14,6 +14,12 @@ class PANInterfaceIPv6Address(BaseModel):
     explicit_fields: set[str] = Field(default_factory=set)
 
 
+class PANLACPSettings(BaseModel):
+    enable: str | None = None
+    transmission_rate: str | None = None
+    passive_pre_negotiation: str | None = None
+
+
 class PANInterfaceUnit(BaseModel):
     name: str | None = None
     parent: str | None = None
@@ -25,6 +31,7 @@ class PANInterfaceUnit(BaseModel):
     comment: str | None = None
     ipv4_addresses: list[str] | None = None
     ipv6_addresses: list[PANInterfaceIPv6Address] | None = None
+    ipv6_router_advertisement_enable: str | None = None
     management_profile: str | None = None
     netflow_profile: str | None = None
     adjust_tcp_mss: dict[str, Any] | None = None
@@ -61,6 +68,8 @@ class PANInterface(BaseModel):
     mtu: str | None = None
     ipv4_addresses: list[str] | None = None
     ipv6_addresses: list[PANInterfaceIPv6Address] | None = None
+    ipv6_router_advertisement_enable: str | None = None
+    lacp: PANLACPSettings | None = None
     vlan: str | None = None
     lldp_enable: str | None = None
     sdwan_enabled: str | None = None

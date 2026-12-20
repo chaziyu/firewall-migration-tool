@@ -4,8 +4,10 @@ from __future__ import annotations
 
 from typing import Any
 
+from fwmigrate.source_reporting.object_relationships import fortigate_owner_id
 from ..derived import DerivedViews
 from ..model.source import FGConfig
+from ..report_values import fctems_configuration_state
 from ..relationships.references import index_dns_domain_filter_tables, resolve_auth_schemes
 from ..validation.index import ValidationIssueIndex
 from .shared import (
@@ -80,6 +82,19 @@ def build_deferred_system_section(config: FGConfig, derived: DerivedViews, secti
             ),
         )
     raise ValueError(f"Unsupported deferred system section: {section}")
+
+
+def _fctems_report_rows(config: FGConfig) -> list[dict[str, Any]]:
+    rows = []
+    for item in config.fctems:
+        state = fctems_configuration_state(item)
+        if state == "Empty slot":
+            continue
+        row = _source_details(item)
+        row.pop("source_has_content", None)
+        row["configuration_state"] = state
+        rows.append(row)
+    return rows
 
 
 def build_system_sections(
@@ -185,7 +200,7 @@ def build_system_sections(
         "system_settings": [_source_details(item) for item in config.system_settings],
         "system_dns": [_source_details(item) for item in config.system_dns],
         "system_ntp": [_source_details(item) for item in config.system_ntp],
-        "ha_config": [_source_details(item) for item in config.ha_config],
+        "ha_config": [{**_source_details(item), "object_id": fortigate_owner_id("ha_config", item, i)} for i, item in enumerate(config.ha_config)],
         "snmp_sysinfo": [_source_details(item) for item in config.snmp_sysinfo],
         "snmp_communities": [_source_details(item) for item in config.snmp_communities],
         "snmp_users": [_source_details(item) for item in config.snmp_users],
@@ -203,7 +218,7 @@ def build_system_sections(
         "webfilter_search_engines": [_source_details(item) for item in config.webfilter_search_engines],
         "icap_profiles": [_source_details(item) for item in config.icap_profiles],
         "virtual_patch_profiles": [_source_details(item) for item in config.virtual_patch_profiles],
-        "fctems": [_source_details(item) for item in config.fctems],
+        "fctems": _fctems_report_rows(config),
         "ssh_settings": [_source_details(item) for item in config.ssh_settings],
         "ssh_local_cas": [_source_details(item) for item in config.ssh_local_cas],
         "ssh_local_keys": [_source_details(item) for item in config.ssh_local_keys],

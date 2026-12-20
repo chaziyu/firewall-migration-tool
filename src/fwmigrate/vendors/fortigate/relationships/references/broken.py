@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import Iterable
+from typing import Callable, Iterable
 
 from ...model.source import FGConfig
 
@@ -22,6 +22,7 @@ def collect_broken_references(
     config: FGConfig,
     *,
     index: ReferenceIndex | None = None,
+    on_reference: Callable[[str, str], None] | None = None,
 ) -> list[BrokenReference]:
     """
     Check migration-relevant direct references.
@@ -80,6 +81,8 @@ def collect_broken_references(
             if not name:
                 continue
 
+            if on_reference is not None:
+                on_reference(vdom, name)
             cache_key = (vdom, name, kinds)
             if cache_key not in resolution_cache:
                 resolution_cache[cache_key] = (

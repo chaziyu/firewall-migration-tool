@@ -9,6 +9,9 @@ from ..identity import source_identity
 
 
 _TYPED_COUNT_FIELDS = {
+    "device_group": "panorama_scopes",
+    "template": "panorama_scopes",
+    "template_stack": "panorama_scopes",
     "tag": "tags",
     "address": "addresses",
     "address_group": "address_groups",

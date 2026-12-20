@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useMemo, useState, type ReactNode } from 'react'
 import { DataTable, type DataTableColumn } from '../../components/common/DataTable'
 import { useInspectorDialog } from '../../components/common/useInspectorDialog'
 import drawerStyles from '../../components/common/InspectorDrawer.module.css'
@@ -10,11 +10,12 @@ function fieldText<T extends object>(row: T, col: DataTableColumn<T>): string {
   return value == null || value === '' ? '—' : String(value)
 }
 
-function AuditRecordDetails<T extends object>({ row, columns, title, onClose }: {
+function AuditRecordDetails<T extends object>({ row, columns, title, onClose, renderDetails }: {
   row: T
   columns: DataTableColumn<T>[]
   title: string
   onClose: () => void
+  renderDetails?: (row: T) => ReactNode
 }) {
   const { mobile, resizing, dialogProps, resizeHandleProps } = useInspectorDialog({ onClose, resetKey: row })
   return <dialog {...dialogProps} className={`report-details fw-inspector-drawer${mobile ? ' report-details-mobile' : ''}${resizing ? ` ${drawerStyles.resizing}` : ''}`} aria-label={title}>
@@ -24,23 +25,24 @@ function AuditRecordDetails<T extends object>({ row, columns, title, onClose }: 
       <button data-close type="button" className="fw-drawer-close-btn" onClick={onClose} aria-label="Close details">×</button>
     </div>
     <div className="finding-inspector-content" tabIndex={0}>
-      <dl className="audit-record-fields">
+      {renderDetails ? renderDetails(row) : <dl className="audit-record-fields">
         {columns.map(col => <div key={col.key}>
           <dt>{col.label}</dt>
           <dd className={col.mono ? 'fw-cell-mono' : undefined}>{fieldText(row, col)}</dd>
         </div>)}
-      </dl>
+      </dl>}
     </div>
   </dialog>
 }
 
-export function AuditRecordTable<T extends object>({ rows, columns, identityKey, ariaLabel, totalCount, emptyMessage }: {
+export function AuditRecordTable<T extends object>({ rows, columns, identityKey, ariaLabel, totalCount, emptyMessage, renderDetails }: {
   rows: T[]
   columns: DataTableColumn<T>[]
   identityKey: string
   ariaLabel: string
   totalCount: number
   emptyMessage?: string
+  renderDetails?: (row: T) => ReactNode
 }) {
   const [selected, setSelected] = useState<T | null>(null)
   const current = selected && rows.includes(selected) ? selected : null
@@ -73,6 +75,6 @@ export function AuditRecordTable<T extends object>({ rows, columns, identityKey,
     />
     {current && <AuditRecordDetails row={current} columns={columns}
       title={`${ariaLabel}: ${fieldText(current, columns.find(col => col.key === identityKey) ?? columns[0])}`}
-      onClose={() => setSelected(null)} />}
+      onClose={() => setSelected(null)} renderDetails={renderDetails} />}
   </>
 }

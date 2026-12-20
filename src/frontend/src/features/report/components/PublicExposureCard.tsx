@@ -68,8 +68,8 @@ export function PublicExposureCard({
     if (!supported && !exposureWarnings.length) return null
     const names = exposureWarnings.map((row) => String(row.object_name ?? '')).filter(Boolean).join(', ')
     return (
-      <section id="overview-public-exposure" className="fw-card fw-overview-exposure" aria-label="Public management and VIP exposure">
-        <h3 className="fw-overview-panel-title">Public Management &amp; High-Risk VIP Exposure</h3>
+      <section id="overview-public-exposure" className="fw-card fw-overview-exposure" aria-label="Public management exposure">
+        <h3 className="fw-overview-panel-title">Public Management Exposure</h3>
         {loading ? <p className="fw-overview-detail" role="status">Checking configuration exposure…</p>
           : error ? <div className="fw-overview-assessment-error">
               <ErrorBanner message={`Exposure assessment unavailable: ${error}`} />
@@ -79,7 +79,7 @@ export function PublicExposureCard({
         {exposureWarnings.length > 0 && <div className="report-exposure-warning" role="status">
           <div><strong>Preliminary configuration warnings ({exposureWarnings.length})</strong>
             <p>{names} — management access is configured on a WAN or public-facing interface. These are not complete exposure findings.</p></div>
-          {onInspectValidation && <button type="button" className="secondary-button" onClick={onInspectValidation}>Inspect Config Warnings</button>}
+          {onInspectValidation && <button type="button" className="secondary-button" onClick={onInspectValidation}>Inspect Config Findings</button>}
         </div>}
       </section>
     )
@@ -93,23 +93,23 @@ export function PublicExposureCard({
       <section
         id="overview-public-exposure"
         className="fw-card fw-overview-exposure fw-overview-status-strip"
-        aria-label="Public management and VIP exposure"
+        aria-label="Public management exposure"
       >
         <div className="fw-ha-compact-main">
           <h3 className="fw-overview-panel-title">
-            Public Management &amp; High-Risk VIP Exposure (0)
+            Public Management Exposure (0)
           </h3>
-          <p className="audit-ok">No active interfaces with public IPs exposing HTTP/HTTPS/SSH or high-risk public VIPs detected.</p>
+          <p className="audit-ok">No potential public GUI or CLI management exposure detected in the modeled configuration. Internet reachability is not verified.</p>
         </div>
       </section>
     )
   }
 
   return (
-    <section id="overview-public-exposure" className="fw-card fw-overview-exposure" aria-label="Public management and VIP exposure">
+    <section id="overview-public-exposure" className="fw-card fw-overview-exposure" aria-label="Public management exposure">
       <div className="audit-section-header">
         <h3 className="fw-overview-panel-title">
-          Public Management &amp; High-Risk VIP Exposure ({exposure.length})
+          Public Management Exposure ({exposure.length})
         </h3>
         {hasProbeTargets && liveDeviceAccess && sourceEvidence && (
           <button
@@ -122,7 +122,7 @@ export function PublicExposureCard({
           </button>
         )}
         {hasProbeTargets && !liveDeviceAccess && (
-          <span className="audit-card-sub">Live TCP/TLS/SSH reachability probe is available in local/desktop mode only.</span>
+          <span className="audit-card-sub">Live management-port reachability probe is available in local/desktop mode only.</span>
         )}
       </div>
       {exposure.length > 0 && (
@@ -130,12 +130,12 @@ export function PublicExposureCard({
       )}
       {probeError && <ErrorBanner message={probeError} />}
       {!exposure.length ? (
-        <p className="audit-ok">No active interfaces with public IPs exposing HTTP/HTTPS/SSH or high-risk public VIPs detected.</p>
+        <p className="audit-ok">No potential public GUI or CLI management exposure detected in the modeled configuration. Internet reachability is not verified.</p>
       ) : (
         <div className="report-table-wrap">
           <table className="report-table">
             <thead>
-              <tr><th scope="col">Severity</th><th scope="col">Interface / VIP</th><th scope="col">IP</th><th scope="col">Exposed Services</th><th scope="col">Restrictions &amp; Notes</th></tr>
+              <tr><th scope="col">Severity</th><th scope="col">Interface</th><th scope="col">IP</th><th scope="col">Management Services</th><th scope="col">Restrictions &amp; Notes</th></tr>
             </thead>
             <tbody>
               {exposure.map((item, idx) => (
@@ -158,7 +158,7 @@ export function PublicExposureCard({
       {probeResult && (
         <div className="audit-probe-results">
           <p className="preview-status" role="status">
-            Live probe completed: {probeResult.open_count} of {probeResult.total} tested port(s) accepted TCP connections from this host.
+            Live probe completed: {probeResult.open_count} of {probeResult.total} tested port(s) accepted TCP connections from this host. This does not establish Internet reachability or identify the responding device.
           </p>
           {probeResult.results.length > 0 && (
             <div className="report-table-wrap">

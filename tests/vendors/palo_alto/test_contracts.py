@@ -32,6 +32,20 @@ def test_nat_translation_branches_keep_source_type_and_report_values():
     assert sheet.cell(5, headers["Derived Source Translation Mode"]).value == "persistent-dynamic-ip-and-port"
 
 
+def test_logical_router_posture_uses_explicit_bgp_enable():
+    from fwmigrate.vendors.palo_alto.security_audit import evaluate_paloalto_posture
+
+    for bgp, enabled in (("", False), ("<bgp><enable>no</enable></bgp>", False),
+                         ("<bgp><enable>yes</enable></bgp>", True)):
+        analysis = _analyze(f"""<config><devices><entry name="fw"><network>
+          <logical-router><entry name="lr"><vrf><entry name="v1">
+            <routing-protocol>{bgp}</routing-protocol>
+          </entry></vrf></entry></logical-router>
+        </network></entry></devices></config>""")
+        posture = evaluate_paloalto_posture(analysis.config, analysis.derived)
+        assert ("BGP enabled" in posture["internet_sub"]) is enabled
+
+
 def test_virtual_and_logical_routes_reach_validation_and_excel():
     analysis = _analyze("""<config><devices><entry name='fw'><network>
       <virtual-router><entry name='vr1'><routing-table><ip><static-route><entry name='r1'><destination>10.0.0.0/8</destination><nexthop><next-vr>vr2</next-vr></nexthop><admin-dist>10</admin-dist><bfd><profile>b1</profile></bfd><path-monitor><enable>yes</enable><monitor-destinations><entry name='target'><destination>192.0.2.1</destination></entry></monitor-destinations></path-monitor></entry></static-route></ip></routing-table></entry></virtual-router>

@@ -16,7 +16,8 @@ export const ZONE_COLUMNS: SdwanColumn[] = [
   { key: 'gateway', label: 'Gateway' },
   { key: 'cost', label: 'Cost' },
   { key: 'priority', label: 'Priority' },
-  { key: 'status', label: 'Status' },
+  { key: 'status', label: 'Configured status' },
+  { key: 'membership', label: 'Zone resolution' },
 ]
 
 export const RULE_COLUMNS: SdwanColumn[] = [
@@ -25,7 +26,7 @@ export const RULE_COLUMNS: SdwanColumn[] = [
   { key: 'source', label: 'Source' },
   { key: 'destination', label: 'Destination' },
   { key: 'criteria', label: 'Criteria' },
-  { key: 'members', label: 'Members' },
+  { key: 'members', label: 'Members / zones' },
   { key: 'sla', label: 'Performance SLA' },
   { key: 'port', label: 'Port' },
   { key: 'protocol', label: 'Protocol' },
@@ -39,7 +40,7 @@ export const SLA_COLUMNS: SdwanColumn[] = [
   { key: 'interval', label: 'Interval (ms)' },
   { key: 'probe_timeout', label: 'Probe timeout (ms)' },
   { key: 'recoverytime', label: 'Recovery Threshold' },
-  { key: 'members', label: 'Members' },
+  { key: 'members', label: 'Monitored interfaces' },
   { key: 'latency', label: 'Latency (ms)' },
   { key: 'jitter', label: 'Jitter (ms)' },
   { key: 'packetloss', label: 'Pkt Loss (%)' },
@@ -97,81 +98,84 @@ function formatCriteria(rule: Record<string, unknown>): string {
   return parts.length ? parts.join(' | ') : 'Best Quality'
 }
 
-export function buildZoneMemberRows(entry: Record<string, unknown>): SdwanTableRow[] {
+// Consume backend-resolved defaults; never infer membership from zone count.
+export function resolveSdwanMembership(entry: Record<string, unknown>) {
   const zones = asRows(entry.zones)
   const members = asRows(entry.members)
-  const rows: SdwanTableRow[] = []
-  const matchedMemberIndexes = new Set<number>()
+  const byName = new Map<string, number[]>()
+  zones.forEach((zone, index) => {
+    const name = typeof zone.name === 'string' ? zone.name : ''
+    if (name) byName.set(name, [...(byName.get(name) ?? []), index])
+  })
+  const memberships = members.map(member => {
+    const explicit = typeof member.zone === 'string' ? member.zone : ''
+    const effective = typeof member.effective_zone === 'string' ? member.effective_zone : ''
+    const name = effective || explicit
+    const matches = byName.get(name) ?? []
+    const status = matches.length === 1
+      ? (member.zone_resolution === 'Default' ? 'Default' : 'Explicit')
+      : matches.length ? 'Ambiguous' : name ? 'Unresolved'
+      : String(member.zone_resolution ?? 'Not reported')
+    return { member, name, status, zoneIndex: matches.length === 1 ? matches[0] : null }
+  })
+  return { zones, memberships }
+}
 
-  for (const zone of zones) {
-    const zoneName = String(zone.name ?? '').trim() || '—'
-    const zoneMembers: Array<{ member: Record<string, unknown>; index: number }> = []
-    members.forEach((member, index) => {
-      const mZone = String(member.zone ?? '').trim() || (zones.length === 1 ? zoneName : '')
-      if (mZone === zoneName) {
-        zoneMembers.push({ member, index })
-        matchedMemberIndexes.add(index)
-      }
-    })
-    if (zoneMembers.length > 0) {
-      for (const { member } of zoneMembers) {
-        rows.push({
-          zone: zoneName,
-          seq: member.seq_num != null ? Number(member.seq_num) : '—',
-          interface: strOrDash(member.interface),
-          gateway: strOrDash(member.gateway),
-          cost: member.cost != null ? Number(member.cost) : '—',
-          priority: member.priority != null ? Number(member.priority) : '—',
-          status: titleStatus(member.status, 'Enable'),
-          detailRow: {
-            ...member,
-            vdom: entry.vdom,
-            display_name: `${zoneName} · ${strOrDash(member.interface)}`,
-            resolved_zone: zoneName,
-          },
-        })
-      }
-    } else {
-      rows.push({
-        zone: zoneName,
-        seq: '—',
-        interface: '(no members)',
-        gateway: '—',
-        cost: '—',
-        priority: '—',
-        status: '—',
-        detailRow: { ...zone, vdom: entry.vdom },
-      })
+export function buildZoneMemberRows(entry: Record<string, unknown>): SdwanTableRow[] {
+  const { zones, memberships } = resolveSdwanMembership(entry)
+  const rows: SdwanTableRow[] = []
+  for (const [index, zone] of zones.entries()) {
+    if (!memberships.some(item => item.zoneIndex === index)) {
+      rows.push({ zone: strOrDash(zone.name), seq: '—', interface: '(no resolved members)', gateway: '—',
+        cost: '—', priority: '—', status: '—', membership: 'No resolved members',
+        detailRow: { ...zone, vdom: entry.vdom } })
     }
   }
-
-  members.forEach((member, index) => {
-    if (matchedMemberIndexes.has(index)) return
+  for (const { member, name, status, zoneIndex } of memberships) {
     rows.push({
-      zone: String(member.zone ?? '').trim() || 'virtual-wan-link',
+      zone: name || 'Not reported',
       seq: member.seq_num != null ? Number(member.seq_num) : '—',
       interface: strOrDash(member.interface),
       gateway: strOrDash(member.gateway),
       cost: member.cost != null ? Number(member.cost) : '—',
       priority: member.priority != null ? Number(member.priority) : '—',
-      status: titleStatus(member.status, 'Enable'),
-      detailRow: {
-        ...member,
-        vdom: entry.vdom,
-        display_name: strOrDash(member.interface),
-        resolved_zone: String(member.zone ?? '').trim() || 'virtual-wan-link',
-      },
+      status: titleStatus(member.status),
+      membership: status,
+      detailRow: { ...member, vdom: entry.vdom, display_name: strOrDash(member.interface),
+        membership_status: status, ...(zoneIndex !== null ? { resolved_zone: name } : {}) },
     })
-  })
-
+  }
   return rows
 }
 
+// Resolve labels only within the owning SD-WAN entry, retaining source order.
+function memberLabeler(entry: Record<string, unknown>) {
+  const byId = new Map<string, Record<string, unknown>[]>()
+  for (const member of asRows(entry.members)) {
+    if (member.seq_num == null || member.seq_num === '') continue
+    const id = String(member.seq_num)
+    const matches = byId.get(id) ?? []
+    matches.push(member)
+    byId.set(id, matches)
+  }
+  return (value: unknown): string => {
+    if (!Array.isArray(value)) return ''
+    return value.map(raw => {
+      const id = String(raw)
+      const matches = byId.get(id) ?? []
+      if (matches.length > 1) return `#${id} (ambiguous)`
+      const name = matches[0]?.interface
+      return typeof name === 'string' && name.trim()
+        ? `${name} (#${id})`
+        : `#${id} (unresolved)`
+    }).join(', ')
+  }
+}
+
 export function buildRuleRows(entry: Record<string, unknown>): SdwanTableRow[] {
+  const labelMembers = memberLabeler(entry)
   return asRows(entry.services).map((rule) => {
-    const priorityMembers = Array.isArray(rule.priority_members)
-      ? rule.priority_members.map(String).filter(Boolean).join(' ')
-      : ''
+    const priorityMembers = labelMembers(rule.priority_members)
     const priorityZones = Array.isArray(rule.priority_zone)
       ? rule.priority_zone.map(String).filter(Boolean).join(', ')
       : ''
@@ -182,7 +186,7 @@ export function buildRuleRows(entry: Record<string, unknown>): SdwanTableRow[] {
       source: strOrDash(rule.src),
       destination: strOrDash(rule.dst),
       criteria: formatCriteria(rule),
-      members: priorityMembers || priorityZones || '—',
+      members: [priorityMembers, priorityZones ? `Zones: ${priorityZones}` : ''].filter(Boolean).join(' | ') || '—',
       sla: slaTargets.length
         ? slaTargets.map((item) => `${strOrDash(item.health_check)} #${strOrDash(item.id)}: ${strOrDash(item.resolution_status)}`).join('; ')
         : strOrDash(rule.health_check),
@@ -196,15 +200,19 @@ export function buildRuleRows(entry: Record<string, unknown>): SdwanTableRow[] {
 
 export function buildSlaRows(entry: Record<string, unknown>): SdwanTableRow[] {
   const rules = asRows(entry.services)
+  const labelMembers = memberLabeler(entry)
   return asRows(entry.health_checks).map((hc) => {
     const slaList = asRows(hc.sla)
     const firstSla = slaList[0] ?? {}
     const sysDns = String(hc.system_dns ?? '').trim().toLowerCase() === 'enable'
     const server = sysDns ? 'System DNS' : strOrDash(hc.server)
     const protocol = hc.protocol ? String(hc.protocol).toUpperCase() : 'PING'
-    const members = Array.isArray(hc.members) && hc.members.length
-      ? hc.members.map(String).join(' ')
-      : 'All'
+    // FortiOS Performance SLA uses member selector 0 for all participants.
+    // Preserve the existing omitted-list display; never expand to live links.
+    const members = !Array.isArray(hc.members) || !hc.members.length
+      || (hc.members.length === 1 && String(hc.members[0]) === '0')
+      ? 'All'
+      : labelMembers(hc.members)
     const latency = hc.latency_threshold ?? firstSla.latency_threshold
     const jitter = hc.jitter_threshold ?? firstSla.jitter_threshold
     const packetloss = hc.packetloss_threshold ?? firstSla.packetloss_threshold

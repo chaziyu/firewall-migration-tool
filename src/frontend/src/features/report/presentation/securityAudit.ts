@@ -8,8 +8,8 @@ export function certStatusBadge(status: string): 'deny' | 'warn' | 'allow' | 'mu
 }
 
 export function auditSeverityBadge(severity: string): 'deny' | 'warn' | 'info' {
-  if (severity === 'High') return 'deny'
-  if (severity === 'Medium') return 'warn'
+  if (severity === 'High' || severity === 'Critical') return 'deny'
+  if (severity === 'Medium' || severity === 'Warning') return 'warn'
   return 'info'
 }
 

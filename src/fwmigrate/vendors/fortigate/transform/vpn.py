@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from ipaddress import ip_network
+from ipaddress import ip_address, ip_network
 
 from ..model.address import FGAddress, FGAddressGroup
 from ..model.source import FGConfig
@@ -33,6 +33,12 @@ class NormalizedVPNPhase2:
     source_range6: str | None
     destination_range6: str | None
     vpn_type: str = "route-based"
+    # Preserve the old scalar contract for single ranges. A set of disjoint
+    # ranges is never collapsed into a synthetic supernet.
+    source_ranges: tuple[str, ...] = ()
+    destination_ranges: tuple[str, ...] = ()
+    source_ranges6: tuple[str, ...] = ()
+    destination_ranges6: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -69,12 +75,17 @@ def normalize_vpn_phase2(
 
     for phase2 in [*config.ipsec_phase2, *config.ipsec_policy_phase2]:
         local_issues: list[VPNSelectorIssue] = []
+        source_groups: list[str] = []
+        destination_groups: list[str] = []
+        source_groups6: list[str] = []
+        destination_groups6: list[str] = []
         vpn_type = "policy-based" if isinstance(phase2, FGIPsecPolicyPhase2) else "route-based"
         source_range = _selector_range(
             phase2,
             selector="source",
             references=references,
             issues=local_issues,
+            group_ranges=source_groups,
         )
 
         destination_range = (
@@ -83,16 +94,17 @@ def normalize_vpn_phase2(
                 selector="destination",
                 references=references,
                 issues=local_issues,
+                group_ranges=destination_groups,
             )
         )
 
         source_range6 = _selector_range(
             phase2, selector="source", references=references,
-            issues=local_issues, ipv6=True,
+            issues=local_issues, ipv6=True, group_ranges=source_groups6,
         )
         destination_range6 = _selector_range(
             phase2, selector="destination", references=references,
-            issues=local_issues, ipv6=True,
+            issues=local_issues, ipv6=True, group_ranges=destination_groups6,
         )
 
         result.phase2.append(
@@ -120,6 +132,10 @@ def normalize_vpn_phase2(
                 source_range6=source_range6,
                 destination_range6=destination_range6,
                 vpn_type=vpn_type,
+                source_ranges=tuple(source_groups) or ((source_range,) if source_range else ()),
+                destination_ranges=tuple(destination_groups) or ((destination_range,) if destination_range else ()),
+                source_ranges6=tuple(source_groups6) or ((source_range6,) if source_range6 else ()),
+                destination_ranges6=tuple(destination_groups6) or ((destination_range6,) if destination_range6 else ()),
             )
         )
         result.issues.extend(
@@ -137,6 +153,7 @@ def _selector_range(
     references: ReferenceIndex,
     issues: list[VPNSelectorIssue],
     ipv6: bool = False,
+    group_ranges: list[str],
 ) -> str | None:
     if selector == "source":
         addr_type = phase2.src_addr_type
@@ -290,16 +307,19 @@ def _selector_range(
         )
 
         if resolution is not None and isinstance(resolution.target, FGAddressGroup):
-            issues.append(VPNSelectorIssue(
-                vdom=phase2.vdom,
-                phase2=phase2.name,
-                selector=selector,
-                message=(
-                    f"Address group {name!r} is a valid selector reference, "
-                    "but the current single-range derived view cannot represent it deterministically."
-                ),
-            ))
-            return None
+            ranges = _group_to_ranges(
+                resolution.target, references=references, vdom=phase2.vdom, ipv6=ipv6,
+            )
+            if ranges is None:
+                issues.append(VPNSelectorIssue(
+                    vdom=phase2.vdom,
+                    phase2=phase2.name,
+                    selector=selector,
+                    message=f"Address group {name!r} could not be fully resolved to numeric VPN selectors; check members, exclusions and nested references.",
+                ))
+                return None
+            group_ranges.extend(ranges)
+            return ranges[0] if len(ranges) == 1 else None
 
         if (
             resolution is None
@@ -346,6 +366,44 @@ def _selector_range(
     #
     # Do not inject a FortiOS default here.
     return None
+
+
+def _group_to_ranges(
+    group: FGAddressGroup, *, references: ReferenceIndex, vdom: str,
+    ipv6: bool, active: frozenset[str] = frozenset(),
+) -> tuple[str, ...] | None:
+    # Never publish a partial union as the complete selector. Exclusions
+    # need set subtraction and must not be ignored.
+    if group.name in active or not group.members or (group.exclude or "").lower() == "enable":
+        return None
+    active = active | {group.name}
+    kinds = (
+        (ReferenceKind.ADDRESS6, ReferenceKind.ADDRESS_GROUP6)
+        if ipv6 else (ReferenceKind.ADDRESS, ReferenceKind.ADDRESS_GROUP)
+    )
+    ranges: list[str] = []
+    for name in group.members:
+        resolution = references.resolve_any(vdom=vdom, name=name, kinds=kinds)
+        target = resolution.target if resolution is not None else None
+        if isinstance(target, FGAddressGroup):
+            nested = _group_to_ranges(target, references=references, vdom=vdom, ipv6=ipv6, active=active)
+            if not nested:
+                return None
+            ranges.extend(nested)
+        elif isinstance(target, FGAddress):
+            value = _address_to_range(target)
+            if not value:
+                return None
+            try:
+                first, last = (ip_address(part) for part in value.split("-", 1))
+            except ValueError:
+                return None
+            if first.version != (6 if ipv6 else 4) or first.version != last.version or int(first) > int(last):
+                return None
+            ranges.append(value)
+        else:
+            return None
+    return tuple(dict.fromkeys(ranges))
 
 
 def _address_to_range(

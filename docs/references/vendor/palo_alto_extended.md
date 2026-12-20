@@ -181,6 +181,18 @@
 - **User-ID Collector:** `.../vsys/entry/user-id-collector` (`server-monitor/entry`, `include-exclude-network/entry`)
 - **System Settings:** `.../deviceconfig/system/update-schedule` (content/AV/WildFire/threat update schedules)
 
+### 2.8 Panorama scope and explicit interface settings
+
+The source report retains device-group parents, device and VSYS assignments, reference templates, and ordered template-stack members. Template order matters when settings overlap. Configuration remains owned by its original scope. See [PAN-OS 10.1 Device Groups](https://docs.paloaltonetworks.com/ngfw/help/10-1/panorama-web-interface/panorama-device-groups), [device-group assignments](https://docs.paloaltonetworks.com/panorama/administration/manage-firewalls/manage-device-groups/add-a-device-group), and [PAN-OS 10.1 Template Stacks](https://docs.paloaltonetworks.com/ngfw/help/10-1/panorama-web-interface/panorama-templates/template-stacks).
+
+Security rule targets retain explicit device, VSYS, tag, and negation selections. A configured target requires migration review. See [PAN-OS 10.1 Security Policy Rule](https://docs.paloaltonetworks.com/ngfw/help/10-1/policies/policies-security/building-blocks-in-a-security-policy-rule).
+
+The report extracts explicitly configured IPv6 router advertisement enablement, aggregate LACP settings, and virtual-wire LLDP enablement. Other settings remain in source evidence. See [PAN-OS 10.1 Aggregate Ethernet](https://docs.paloaltonetworks.com/ngfw/help/10-1/network/network-interfaces/aggregate-ethernet-ae-interface), [Aggregate Ethernet Group](https://docs.paloaltonetworks.com/ngfw/help/10-1/network/network-interfaces/aggregate-ethernet-ae-interface-group), and [Virtual Wire Interface](https://docs.paloaltonetworks.com/ngfw/help/10-1/network/network-interfaces/virtual-wire-interface).
+
+Device setup reports explicit session rematch, GTP, and SCTP settings. TACACS+ reports the single-connection setting. See [Session Settings](https://docs.paloaltonetworks.com/ngfw/help/10-1/device/device-setup-session/session-settings), [Management Settings](https://docs.paloaltonetworks.com/ngfw/help/10-1/device/device-setup-management), and [TACACS+ Server Profiles](https://docs.paloaltonetworks.com/ngfw/help/10-1/device/device-server-profiles-tacacs).
+
+Custom-logo data remains source evidence. The [XML API import reference](https://docs.paloaltonetworks.com/ngfw/api/pan-os-xml-api-request-types-and-actions/import-files-api) identifies custom logos as imported files. The report does not reconstruct or deploy them. Authorization codes and password hashes are redacted and only their configured presence is reported.
+
 ---
 
 ## 3. Low-Value `SOURCE_ONLY` Noise (Do Not Prioritize)

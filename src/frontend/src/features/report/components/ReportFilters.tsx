@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react'
 import type { SourcePreviewData } from '../../source/types'
 import { ObjectFilterBar } from '../objects/ObjectFilterBar'
 import { downloadCsvRows, fieldLabel } from '../presentation/columns'
@@ -9,6 +10,7 @@ import type { Finding, SectionViewState } from '../types'
 import { CertificateLifecycle } from '../identity/CertificateLifecycle'
 
 interface ReportFiltersProps {
+  viewControl?: ReactNode
   onOpenRouteLookup?: () => void
   onOpenObjectAnalysis?: () => void
   data: SourcePreviewData
@@ -30,16 +32,17 @@ interface ReportFiltersProps {
   allColumns: string[]
   scopes: string[]
   effectiveScope: string
+  contextLabel?: string
+  contextOptions?: Array<{ id: string; label: string }>
+  effectiveContext?: string
   onScopeChange: (value: string) => void
   sortCol: string | null
   onUpdateView: (change: Partial<SectionViewState>) => void
   onClearFilters: () => void
-  topologyParentsCount: number
-  allTopologyCollapsed: boolean
-  onToggleAllTopology: () => void
 }
 
 export function ReportFilters({
+  viewControl,
   onOpenRouteLookup,
   onOpenObjectAnalysis,
   data,
@@ -61,13 +64,13 @@ export function ReportFilters({
   allColumns,
   scopes,
   effectiveScope,
+  contextLabel,
+  contextOptions,
+  effectiveContext,
   onScopeChange,
   sortCol,
   onUpdateView,
   onClearFilters,
-  topologyParentsCount,
-  allTopologyCollapsed,
-  onToggleAllTopology,
 }: ReportFiltersProps) {
   const summary = asRecord(data.summary)
   const deferred = data.deferred_sections
@@ -101,22 +104,23 @@ export function ReportFilters({
           query={search}
           onQueryChange={onSearchChange}
           placeholder={unifiedInterfaces ? 'Filter topology rows...' : 'Filter rows...'}
-          filters={<ToolbarDisclosure label={`Filters${effectiveScope || searchCol !== '__all__' ? ` (${Number(Boolean(effectiveScope)) + Number(searchCol !== '__all__')})` : ''}`}>
+          filters={<ToolbarDisclosure label={`Filters${effectiveScope || effectiveContext || searchCol !== '__all__' ? ` (${Number(Boolean(effectiveScope)) + Number(Boolean(effectiveContext)) + Number(searchCol !== '__all__')})` : ''}`}>
             <label>Search column
             <select aria-label="Search column scope" className="fw-table-col-select" value={searchCol} onChange={(event) => onUpdateView({ searchCol: event.target.value })}>
               <option value="__all__">All columns</option>
               {columns.map((col) => <option key={col} value={col}>{fieldLabel(col)}</option>)}
             </select></label>
             {scopes.length > 0 && <label>Scope<select aria-label="Filter report scope" value={effectiveScope} onChange={(event) => onScopeChange(event.target.value)}><option value="">All scopes</option>{scopes.map((item) => <option key={item} value={item}>{item}</option>)}</select></label>}
-            <button type="button" className="filter-clear" disabled={!search && !effectiveScope && !sortCol && searchCol === '__all__' && !activeAddressKinds.length && (activeObjectSection !== 'certificates' || activeSubtype === 'all')} onClick={() => {
+            {contextLabel && !!contextOptions?.length && <label>{contextLabel}<select aria-label={`Filter ${contextLabel}`} value={effectiveContext ?? ''} onChange={event => onUpdateView({ checkpointContext: event.target.value })}><option value="">All</option>{contextOptions.map(option => <option key={option.id} value={option.id}>{option.label}</option>)}</select></label>}
+            <button type="button" className="filter-clear" disabled={!search && !effectiveScope && !effectiveContext && !sortCol && searchCol === '__all__' && !activeAddressKinds.length && (activeObjectSection !== 'certificates' || activeSubtype === 'all')} onClick={() => {
               onClearFilters()
               if (activeObjectSection === 'certificates') onSelectSubtype('all')
             }}>Clear filters</button>
           </ToolbarDisclosure>}
           actions={<>
+            {viewControl}
             {onOpenRouteLookup && <button type="button" className="secondary-button button-compact" onClick={onOpenRouteLookup}>Route Lookup</button>}
             {onOpenObjectAnalysis && <button type="button" className="secondary-button button-compact" onClick={onOpenObjectAnalysis}>Object Analysis</button>}
-            {unifiedInterfaces && topologyParentsCount > 0 && <button type="button" className="secondary-button button-compact" onClick={onToggleAllTopology}>{allTopologyCollapsed ? 'Expand All' : 'Collapse All'}</button>}
             <ToolbarDisclosure label={`Columns (${columns.length})`} align="end">{allColumns.map((key, index) => <label key={key}><input type="checkbox" checked={columns.includes(key)} disabled={index === 0} onChange={(event) => onUpdateView({ columns: allColumns.filter((column) => column === allColumns[0] || (column === key ? event.target.checked : columns.includes(column))) })} />{fieldLabel(key)}</label>)}<button className="filter-clear" type="button" onClick={() => onUpdateView({ columns: undefined })}>Reset columns</button></ToolbarDisclosure>
             <button
               type="button"

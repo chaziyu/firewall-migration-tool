@@ -71,13 +71,13 @@ def _inspect_tunnel(
     for p2 in phase2_items:
         norm = normalized_p2.get((vpn_mode, vdom, p2.name))
         local_sel = (
-            (norm.source_range if norm else None)
+            ((norm.source_range or ", ".join(norm.source_ranges)) if norm else None)
             or p2.src_subnet
             or (f"{p2.src_start_ip}-{p2.src_end_ip}" if p2.src_start_ip and p2.src_end_ip else None)
             or p2.src_name
         )
         remote_sel = (
-            (norm.destination_range if norm else None)
+            ((norm.destination_range or ", ".join(norm.destination_ranges)) if norm else None)
             or p2.dst_subnet
             or (f"{p2.dst_start_ip}-{p2.dst_end_ip}" if p2.dst_start_ip and p2.dst_end_ip else None)
             or p2.dst_name

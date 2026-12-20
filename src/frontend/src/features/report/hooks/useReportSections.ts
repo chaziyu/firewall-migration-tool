@@ -68,14 +68,15 @@ export function useReportSections(
     return merged
   }, [data.sections, sectionResults])
 
-  const sections = useMemo(() => reportSections(sectionsData, sectionResults), [sectionsData, sectionResults])
+  const sections = useMemo(() => reportSections(asRecord(data.sections), sectionResults, data.vendor, deferred),
+    [data.sections, sectionResults, data.vendor, deferred])
   const summary = asRecord(data.summary)
   const validationRows = useMemo(() => asRows(sectionsData.validation), [sectionsData.validation])
 
   const supportsSecurityAudit = (data.vendor === 'fortigate' || data.vendor === 'palo_alto' || data.vendor === 'cisco_asa' || data.vendor === 'juniper_srx') && Boolean(data.source_evidence)
   const supportsDiagnosticTools = (data.vendor === 'fortigate' || data.vendor === 'palo_alto' || data.vendor === 'cisco_asa') && Boolean(data.source_evidence)
   const supportsPmLookup = supportsDiagnosticTools || (data.vendor === 'juniper_srx' && Boolean(data.source_evidence))
-  const supportsJuniperRouteLookup = data.vendor === 'juniper_srx' && Boolean(data.source_evidence)
+  const supportsJuniperRouteLookup = (data.vendor === 'juniper_srx' || data.vendor === 'checkpoint') && Boolean(data.source_evidence)
   const supportsJuniperConfigDiff = data.vendor === 'juniper_srx' && Boolean(data.source_evidence)
 
   const [overviewRevision, setOverviewRevision] = useState(0)

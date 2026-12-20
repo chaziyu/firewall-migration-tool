@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from fwmigrate.source_reporting.engineer_excel import ENGINEER_HEADERS, hidden_engineer_columns, order_engineer_sheets
+
 
 SHEET_ORDER: tuple[str, ...] = (
     "Summary", "Review Required", "Review Summary",
@@ -43,7 +45,7 @@ SHEET_ORDER: tuple[str, ...] = (
 
 SHEET_HEADERS: dict[str, tuple[str, ...]] = {
     "Summary": (),
-    "Review Required": ("Severity", "Category", "Object", "VDOM", "Field", "Issue / Review Reason", "Source Sheet"),
+    "Review Required": ("Severity", "Category", "Object", "VDOM", "Field", "Issue / Review Reason", "Source Sheet", "Source Evidence"),
     "Review Summary": ("Issue Group", "Severity", "Category", "VDOM", "Field", "Issue / Review Reason", "Occurrences", "Affected Objects", "Object Sample", "First Detail"),
     "DNS Domain Filter Tables": ("ID", "Name", "VDOM", "Comments", "Entry Count", "Additional Settings"),
     "DNS Domain Filter Entries": ("Table ID", "Entry ID", "Domain", "Match Type", "Action", "Status", "VDOM", "Additional Settings"),
@@ -92,7 +94,7 @@ SHEET_HEADERS: dict[str, tuple[str, ...]] = {
         "Rule #", "Policy Order", "Action Origin", "Policy Name", "Source Name", "Source Interface", "Source Addresses", "Source Address Negate",
         "Source IPv6 Addresses", "Source IPv6 Address Negate", "Destination Interface", "Destination Addresses",
         "Destination Address Negate", "Destination IPv6 Addresses", "Destination IPv6 Address Negate", "Services", "Service Negate",
-        "Action", "Schedule", "Status", "NAT Enabled", "SNAT Type", "SNAT Address", "IP Pool Name", "VPN Tunnel",
+        "Action", "Schedule", "Status", "NAT Enabled", "SNAT Type", "SNAT Address", "IP Pool Name", "NAT Applicability", "VPN Tunnel",
         "Internet Service Enabled", "Internet Service Names", "Internet Service Catalog IDs", "Internet Service Mapping Review",
         "Source Internet Service Enabled", "Source Internet Service Names", "Source Internet Service Catalog IDs", "Source Internet Service Mapping Review",
         "User Groups", "Users", "UTM Status", "Security Profile Group", "Antivirus", "IPS Sensor", "Web Filter",
@@ -100,7 +102,7 @@ SHEET_HEADERS: dict[str, tuple[str, ...]] = {
         "Protocol Options", "Per-IP Shaper", "Match VIP", "DLP Profile", "Match VIP Only", "Forward Shaper", "Reverse Shaper", "ZTNA Status", "Timeout Send RST", "ASIC Offload", "NP Acceleration", "Session TTL", "ZTNA EMS Tags", "Review Reasons", "Source Explicit Fields", "Additional Settings",
     ),
     "Security Policies": ("Policy ID", "Action", "Application Categories", "VDOM", "Analysis Status", "Review Reasons", "Source Explicit Fields", "Additional Settings"),
-    "NAT Rules": ("Rule #", "Policy Order", "Policy Name", "Source Interface", "Destination Interface", "Source Addresses", "Source IPv6 Addresses", "Destination Addresses", "Destination IPv6 Addresses", "Services", "NAT Enabled", "SNAT Type", "SNAT Address", "IP Pool Name", "Egress Interfaces", "VDOM", "Analysis Status", "Review Reasons"),
+    "NAT Rules": ("Rule #", "Policy Order", "Policy Name", "Source Interface", "Destination Interface", "Source Addresses", "Source IPv6 Addresses", "Destination Addresses", "Destination IPv6 Addresses", "Services", "NAT Enabled", "SNAT Type", "SNAT Address", "IP Pool Name", "Egress Interfaces", "NAT Applicability", "VDOM", "Analysis Status", "Review Reasons"),
     "IP Pools": ("Name", "Address Family", "Type", "Start IP", "End IP", "Source Start IP", "Source End IP", "Start Port", "End Port", "Associated Interface", "ARP Reply", "ARP Interface", "Permit Any Host", "Excluded IPs", "NAT64", "Add NAT64 Route", "NAT46", "Add NAT46 Route", "Description", "VDOM", "Analysis Status", "Review Reasons", "Additional Settings"),
     "Virtual IPs": ("Name", "Address Family", "Type", "Status", "External IP", "External Address Objects", "External Interface", "Mapped IPs", "Real Servers", "Real Server Count", "Port Forward", "Port Mapping Type", "Protocol", "External Port", "Mapped Port", "ARP Reply", "NAT Source VIP", "NAT64", "NAT66", "NDP Reply", "Services", "Load Balance Method", "Server Type", "Monitors", "Description", "VDOM", "Analysis Status", "Review Reasons", "Additional Settings"),
     "VIP Real Servers": ("VIP Name", "Server ID", "IP", "Address", "Port", "Status", "Weight", "Monitors", "VDOM", "Analysis Status", "Review Reasons", "Additional Settings"),
@@ -119,23 +121,23 @@ SHEET_HEADERS: dict[str, tuple[str, ...]] = {
     "Web Search Engines": ("Name", "VDOM", "Hostname", "URL", "Query", "Charset", "Safe Search", "Safe Search String", "Additional Settings"),
     "ICAP Profiles": ("Name", "VDOM", "Request", "Response", "Request Server", "Response Server", "Request Path", "Response Path", "Request Failure", "Response Failure", "Response Default Action", "Streaming Bypass", "File Transfer", "File Transfer Server", "File Transfer Path", "Methods", "Timeout", "Preview", "Preview Data Length", "Headers", "Additional Settings"),
     "Virtual Patch Profiles": ("Name", "VDOM", "Severity", "Action", "Logging", "Comment", "Additional Settings"),
-    "FortiClient EMS": ("ID", "Name", "Status", "Server", "HTTPS Port", "Source IP", "Interface Selection", "Interface", "Capabilities", "Pull Tags", "Pull Vulnerabilities", "Pull Malware Hash", "Pull Sysinfo", "Certificate", "Verifying CA", "Tenant ID", "Cloud Access Key Configured", "Additional Settings"),
+    "FortiClient EMS": ("ID", "Name", "Configuration State", "Status", "Server", "HTTPS Port", "Source IP", "Interface Selection", "Interface", "Capabilities", "Pull Tags", "Pull Vulnerabilities", "Pull Malware Hash", "Pull Sysinfo", "Certificate", "Verifying CA", "Tenant ID", "Cloud Access Key Configured", "Additional Settings"),
     "SSH Proxy Settings": ("CA Name", "Untrusted CA Name", "Host Trusted Checking", "DSA Host Key", "ECDSA 256 Host Key", "ECDSA 384 Host Key", "ECDSA 521 Host Key", "ED25519 Host Key", "RSA 2048 Host Key", "Additional Settings"),
     "SSH Local CAs": ("Name", "Source", "Private Key Configured", "Password Configured", "Public Key Configured", "Additional Settings"),
     "SSH Local Keys": ("Name", "Source", "Private Key Configured", "Password Configured", "Public Key Configured", "Additional Settings"),
     "SD-WAN": ("Status", "Load Balance Mode", "VDOM", "Analysis Status", "Review Reasons", "Additional Settings"),
     "SD-WAN Zones": ("Zone Name", "VDOM", "Analysis Status", "Review Reasons", "Additional Settings"),
-    "SD-WAN Members": ("ID", "Interface", "Zone", "Gateway", "Source", "Cost", "Weight", "Priority", "Status", "Aggregate", "Physical Interfaces", "VDOM", "Analysis Status", "Review Reasons", "Additional Settings"),
+    "SD-WAN Members": ("ID", "Interface", "Zone", "Gateway", "Source", "Cost", "Weight", "Priority", "Status", "Aggregate", "Physical Interfaces", "VDOM", "Analysis Status", "Review Reasons", "Additional Settings", "Effective Zone", "Zone Resolution"),
     "SD-WAN Health Checks": ("Name", "Server", "System DNS", "Members", "Protocol", "Interval", "Fail Time", "Recovery Time", "Latency (ms)", "Jitter (ms)", "Packet Loss (%)", "VDOM", "Analysis Status", "Review Reasons", "Additional Settings", "Probe Timeout (ms)", "Update Static Route", "Probe Packets"),
     "SD-WAN Rules": ("ID", "Name", "Status", "Mode", "Link Cost Factor", "Source", "Destination", "Protocol", "Start Port", "End Port", "Priority Members", "Internet Service", "Internet Service Names", "Internet Service Resolution", "Application IDs", "Use Shortcut SLA", "Load Balance", "Health Checks", "Priority Zones", "SLA Target Resolution", "VDOM", "Analysis Status", "Review Reasons", "Additional Settings"),
     "SD-WAN SLA Targets": ("Health Check", "Target ID", "Latency (ms)", "Jitter (ms)", "Packet Loss (%)", "VDOM", "Analysis Status", "Review Reasons", "Additional Settings"),
     "DoS Policies": ("Policy ID", "Policy Status", "Anomaly", "Anomaly Status", "Threshold", "Action", "Action Review", "Log", "Log Packet", "Interfaces", "Source Addresses", "Destination Addresses", "Services", "VDOM", "Analysis Status", "Review Reasons", "Additional Settings"),
     "Shaping Policies": ("Order", "Policy ID", "Status", "Source Interfaces", "Destination Interfaces", "Source Addresses", "Destination Addresses", "Services", "Schedule", "Forward Shaper", "Forward Guaranteed Bandwidth", "Forward Maximum Bandwidth", "Forward Unit", "Reverse Shaper", "Reverse Guaranteed Bandwidth", "Reverse Maximum Bandwidth", "Reverse Unit", "Per-IP Shaper", "Per-IP Maximum Bandwidth", "Per-IP Unit", "VDOM", "Reference Status", "Analysis Status", "Review Reasons", "Additional Settings"),
     "Internet Service Names": ("Direction", "Policy ID", "Policy Name", "Policy Status", "Enabled", "Name", "Catalog ID", "Resolution Status", "VDOM", "Analysis Status", "Review Reasons"),
-    "SSL VPN Settings": ("Status", "Minimum Protocol", "Maximum Protocol", "Authentication Timeout", "Idle Timeout", "Login Attempt Limit", "Login Block Time", "Login Timeout", "Client Certificate Required", "Banned Ciphers", "Port", "DNS Server 1", "DNS Server 2", "Server Certificate", "Source Interfaces", "Source Addresses", "Tunnel IP Pools", "Default Portal", "VDOM", "Analysis Status", "Review Reasons", "Additional Settings"),
+    "SSL VPN Settings": ("VDOM", "Configuration Readiness", "Status", "Port", "Source Interfaces", "Server Certificate", "Default Portal", "Portal Count", "Authentication Rule Count", "SSL Ingress Policy Count", "SSL Ingress Policy IDs", "Tunnel IP Pools", "Resolved IPv4 Pools", "Resolved IPv6 Pools", "Configuration Observations", "Documented Defaults", "Default Reference", "Authentication Portal Bindings", "Minimum Protocol", "Maximum Protocol", "Authentication Timeout", "Idle Timeout", "Login Attempt Limit", "Login Block Time", "Login Timeout", "Client Certificate Required", "Banned Ciphers", "DNS Server 1", "DNS Server 2", "Source Addresses", "Analysis Status", "Review Reasons", "Source Explicit Fields", "Additional Settings"),
     "SSL VPN Realms": ("URL Path", "Login Page Configured", "Login Page Length", "Maximum Concurrent Users", "NAS IP", "RADIUS Port", "RADIUS Server", "Virtual Host", "Virtual Host Only", "Virtual Host Server Certificate", "VDOM", "Analysis Status", "Review Reasons", "Additional Settings"),
     "SSL VPN Clients": ("Name", "Certificate", "Class ID", "Comment", "Distance", "Interface", "IPv4 Subnets", "IPv6 Subnets", "Peer", "Port", "Priority", "PSK Configured", "Realm", "Server", "Source IP", "Status", "User", "VDOM", "Analysis Status", "Review Reasons", "Additional Settings"),
-    "SSL VPN Portals": ("Name", "Tunnel Mode", "IPv6 Tunnel Mode", "IP Pools", "IPv6 Pools", "Split Tunneling", "Split Tunneling Routing Addresses", "Limit User Logins", "FortiClient Download", "Web Mode", "DNS Server 1", "DNS Server 2", "VDOM", "Analysis Status", "Review Reasons", "Additional Settings"),
+    "SSL VPN Portals": ("Name", "VDOM", "Tunnel Mode", "Web Mode", "IP Pools", "Resolved IPv4 Pools", "Split Tunneling", "Effective Split Tunneling", "Split Route Mode", "Split Tunneling Routing Addresses", "IPv6 Tunnel Mode", "IPv6 Pools", "Resolved IPv6 Pools", "IPv6 Split Tunneling", "IPv6 Split Routing Addresses", "Default Reference", "Limit User Logins", "FortiClient Download", "DNS Server 1", "DNS Server 2", "Analysis Status", "Review Reasons", "Source Explicit Fields", "Additional Settings"),
     "SSL VPN Authentication Rules": ("ID", "Auth", "Cipher", "Client Certificate", "Realm", "Source Interfaces", "Source Addresses", "Source Address Negate", "Users", "User Peer", "Groups", "Portal", "VDOM", "Analysis Status", "Review Reasons", "Additional Settings"),
     "Local Users": ("Name", "ID", "Status", "Type", "Password Configured", "Password Time", "Two Factor", "Two Factor Authentication", "Two Factor Notification", "FortiToken", "Email", "LDAP Server", "RADIUS Server", "TACACS+ Server", "Authentication Timeout", "Password Policy", "Workstation", "Username Sensitivity", "PPK Identity", "PPK Secret Configured", "VDOM", "Analysis Status", "Review Reasons", "Additional Settings"),
     "User Groups": ("Name", "ID", "Group Type", "Members", "Match Count", "Authentication Timeout", "Auth Concurrent Override", "Auth Concurrent Value", "VDOM", "Analysis Status", "Review Reasons", "Additional Settings"),
@@ -219,3 +221,16 @@ TECHNICAL_COLUMNS_BY_SHEET: dict[str, tuple[str, ...]] = {
 }
 
 HIDDEN_COLUMNS_BY_DEFAULT = TECHNICAL_COLUMNS_BY_SHEET
+
+# Engineer analysis sheets retain native worksheets and source evidence.
+SHEET_ORDER = (*SHEET_ORDER[:3], *ENGINEER_HEADERS, *SHEET_ORDER[3:])
+SHEET_HEADERS.update(ENGINEER_HEADERS)
+SHEET_ORDER = (*SHEET_ORDER[:SHEET_ORDER.index("NAT Rules") + 1], "Central SNAT", *SHEET_ORDER[SHEET_ORDER.index("NAT Rules") + 1:])
+SHEET_HEADERS["Central SNAT"] = ("Rule #", "Source Order", "VDOM", "Address Family", "Source Interface", "Destination Interface", "Original Addresses", "Original IPv6 Addresses", "Destination Addresses", "Destination IPv6 Addresses", "IP Pools", "IPv6 Pools", "Protocol", "Original Port", "Destination Port", "Translated Port", "Port Preserve", "NAT", "NAT46", "NAT64", "Status", "Derived Translation", "NAT Applicability", "Review Reasons", "Comments", "Source Explicit Fields", "Additional Settings")
+HIDDEN_COLUMNS_BY_DEFAULT = {
+    name: tuple(header for header in headers if header in hidden_engineer_columns(name))
+    for name, headers in SHEET_HEADERS.items()
+}
+
+
+SHEET_ORDER = order_engineer_sheets(SHEET_ORDER)

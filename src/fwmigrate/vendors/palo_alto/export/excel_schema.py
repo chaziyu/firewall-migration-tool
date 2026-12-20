@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from fwmigrate.source_reporting.engineer_excel import ENGINEER_HEADERS, hidden_engineer_columns, order_engineer_sheets
+
 
 SHEET_ORDER: tuple[str, ...] = (
     "Summary",
@@ -127,6 +129,7 @@ SHEET_ORDER: tuple[str, ...] = (
     "System Settings",
     "High Availability",
     "Device Setup Settings",
+    "Panorama Scopes",
     "RADIUS Server Profiles",
     "LDAP Server Profiles",
     "TACACS+ Server Profiles",
@@ -169,6 +172,7 @@ SHEET_HEADERS: dict[str, tuple[str, ...]] = {
         "Field",
         "Issue / Review Reason",
         "Source Sheet",
+        "Source Evidence",
     ),
 
     # ------------------------------------------------------------------
@@ -1169,7 +1173,7 @@ SHEET_HEADERS: dict[str, tuple[str, ...]] = {
 }
 
 
-SHEET_HEADERS["Interfaces"] += ("VLAN Tag", "MTU", "Management Profile", "Link State", "Speed", "Duplex", "NetFlow Profile", "NDP Proxy Enabled", "LLDP Enabled", "Upstream NAT Static IP")
+SHEET_HEADERS["Interfaces"] += ("VLAN Tag", "MTU", "Management Profile", "Link State", "Speed", "Duplex", "NetFlow Profile", "NDP Proxy Enabled", "LLDP Enabled", "Upstream NAT Static IP", "IPv6 Router Advertisement Enabled", "LACP")
 SHEET_HEADERS["IPsec Tunnels"] += ("Tunnel Monitor Destination IP", "Tunnel Monitor Profile", "Tunnel Monitor Proxy ID")
 
 _PAN_META_COLS = (
@@ -1180,6 +1184,9 @@ _PAN_META_COLS = (
     "Source Explicit Fields",
     "Additional Settings",
 )
+
+SHEET_HEADERS["Security Policies"] += ("Target Negate", "Target Devices", "Target Tags")
+SHEET_HEADERS["Panorama Scopes"] = ("Name", "Kind", "Parent Device Group", "Devices", "Templates", "Reference Templates", "Description", "Software Version", "Authorization Code Configured", "Settings", "User Group Source", *_PAN_META_COLS)
 
 SHEET_HEADERS.update({
     "QoS Rules": ("Name", "Rulebase Position", "Source Order", "From Zones", "To Zones", "Source Addresses", "Destination Addresses", "Services", "QoS Class", "Schedule", "Disabled", "Tags", "Description", *_PAN_META_COLS),
@@ -1230,10 +1237,10 @@ SHEET_HEADERS.update({
     "GP MDM Servers": ("Name", "Server", "Port", "Description", *_PAN_META_COLS),
     "System Settings": ("Name", "Hostname", "IP Address", "Netmask", "Default Gateway", "Timezone", "Domain", "Advanced Routing", "DNS Setting", "NTP Servers", "Service Routes", "SSH", "Update Schedule", *_PAN_META_COLS),
     "High Availability": ("Name", "Enabled", "Mode", "Group", "Interface", "Election Option", "State Synchronization", *_PAN_META_COLS),
-    "Device Setup Settings": ("Name", "Config", "Management", "WildFire", "TCP", "Session", "Logging", "Alarm", *_PAN_META_COLS),
+    "Device Setup Settings": ("Name", "Config", "Management", "WildFire", "TCP", "Session", "Logging", "Alarm", "Rematch Sessions", "GTP Security", "SCTP Security", *_PAN_META_COLS),
     "RADIUS Server Profiles": ("Name", "Protocol", "Timeout", "Retries", "Servers", "Secret Configured", *_PAN_META_COLS),
     "LDAP Server Profiles": ("Name", "LDAP Type", "SSL", "Base", "Bind DN", "Bind Password Configured", "Servers", *_PAN_META_COLS),
-    "TACACS+ Server Profiles": ("Name", "Protocol", "Timeout", "Servers", "Secret Configured", *_PAN_META_COLS),
+    "TACACS+ Server Profiles": ("Name", "Protocol", "Timeout", "Servers", "Secret Configured", "Use Single Connection", *_PAN_META_COLS),
     "Kerberos Server Profiles": ("Name", "Servers", *_PAN_META_COLS),
     "SAML IdP Profiles": ("Name", "Entity ID", "SSO URL", "SLO URL", "SSO Binding", "Certificate", *_PAN_META_COLS),
     "MFA Server Profiles": ("Name", "MFA Vendor Type", "Secret Configured", *_PAN_META_COLS),
@@ -1306,3 +1313,66 @@ TECHNICAL_COLUMNS_BY_SHEET: dict[str, tuple[str, ...]] = {
 
 
 HIDDEN_COLUMNS_BY_DEFAULT = TECHNICAL_COLUMNS_BY_SHEET
+
+# Engineer analysis sheets retain native worksheets and source evidence.
+SHEET_ORDER = (*SHEET_ORDER[:2], "Review Summary", *ENGINEER_HEADERS, *SHEET_ORDER[2:])
+SHEET_HEADERS.update(ENGINEER_HEADERS)
+SHEET_HEADERS["Review Summary"] = ("Severity", "Category", "Scope", "Field", "Issue / Review Reason", "Occurrences", "First Detail")
+HIDDEN_COLUMNS_BY_DEFAULT = {
+    name: tuple(header for header in headers if header in hidden_engineer_columns(name))
+    for name, headers in SHEET_HEADERS.items()
+}
+
+
+# Keep legacy fields available while promoting engineer-facing columns.
+def _promote_columns(name: str, leading: tuple[str, ...], additions: tuple[str, ...] = ()) -> None:
+    headers = (*SHEET_HEADERS[name], *additions)
+    SHEET_HEADERS[name] = tuple(dict.fromkeys((*leading, *headers)))
+
+
+_promote_columns("Interfaces", (
+    "Name", "Kind", "IPv4 Addresses", "IPv6 Addresses", "VLAN Tag", "Zone", "Virtual Router",
+    "Management Access", "Management Profile", "Management Permitted IPs", "Parent Interface",
+), ("Management Access", "Management Profile Resolution", "Management Permitted IPs"))
+_promote_columns("Administrators", (
+    "Name", "Access Profile", "Authentication", "MFA Configuration", "Authentication Profile",
+    "Password Configured", "Account Status", "Account Type",
+), ("Access Profile", "Authentication", "MFA Configuration", "Account Status", "Account Type", "Reference Evidence"))
+_promote_columns("Local Users", ("Name", "Authentication", "Account Status", "Password Configured", "Account Type"),
+                 ("Authentication", "Account Status", "Account Type"))
+_promote_columns("Authentication Profiles", (
+    "Name", "Authentication", "Authentication Server Profile", "MFA Configuration", "Allow List",
+    "Reference Evidence",
+), ("Authentication", "Authentication Server Profile", "MFA Configuration", "MFA Server Profile", "Reference Evidence", "Referenced By"))
+_promote_columns("Security Policies", ("Source Order", "Rulebase Position", "Effective Order", "Name", "Rule Origin"),
+                 ("Rule Origin", "Unresolved References"))
+_promote_columns("NAT Rules", ("Source Order", "Rulebase Position", "Effective Order", "Name", "Translation Summary"),
+                 ("Translation Summary", "Unresolved References"))
+_promote_columns("Virtual Router Routes", ("Virtual Router", "Route Name", "Destination", "Next Hop Type", "Next Hop",
+                                            "Interface", "Metric", "Admin Distance"), ("Reference Evidence",))
+_promote_columns("Logical Router Routes", ("Logical Router", "VRF", "Route Name", "Destination", "Next Hop Type",
+                                            "Next Hop", "Interface", "Metric", "Admin Distance"), ("Reference Evidence",))
+_promote_columns("Certificates", ("Name", "Common Name", "Not Valid After", "CA", "Algorithm",
+                                  "Private Key Configured", "Referenced By"), ("Referenced By",))
+_promote_columns("SSL-TLS Service Profiles", ("Name", "Certificate", "Protocol Settings", "Reference Evidence",
+                                              "Referenced By"), ("Reference Evidence", "Referenced By"))
+
+_promote_columns("GlobalProtect Portals", ("Name", "Local Interface", "Local Address", "SSL/TLS Service Profile"), ("Reference Evidence",))
+_promote_columns("GlobalProtect Gateways", ("Name", "Local Interface", "Local Address", "SSL/TLS Service Profile"), ("Reference Evidence",))
+
+_PAN_SECONDARY = {
+    "Interfaces": {"Topology ID", "Topology Parent ID", "Topology Child Count", "Topology Depth",
+                   "Topology Relationships", "Physical Interfaces", "Attached Tunnels", "Unit / Subinterface",
+                   "NetFlow Profile", "NDP Proxy Enabled", "LLDP Enabled", "IPv6 Router Advertisement Enabled",
+                   "Upstream NAT Static IP", "LACP", "Management Profile Resolution"},
+    "Administrators": {"Role Type", "Built-In Role", "Custom Admin Role", "Reference Evidence"},
+    "Authentication Profiles": {"Method"},
+    "Virtual Router Routes": {"Path Monitor Failure Condition", "Path Monitor Hold Time"},
+    "Logical Router Routes": {"Path Monitor Failure Condition", "Path Monitor Hold Time"},
+}
+HIDDEN_COLUMNS_BY_DEFAULT = {
+    name: tuple(header for header in headers if header in hidden_engineer_columns(name) or header in _PAN_SECONDARY.get(name, ()))
+    for name, headers in SHEET_HEADERS.items()
+}
+
+SHEET_ORDER = order_engineer_sheets(SHEET_ORDER)

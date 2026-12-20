@@ -1,9 +1,9 @@
-import { useDeferredValue, useMemo, useState } from 'react'
+import { useCallback, useDeferredValue, useMemo, useState } from 'react'
 import type { SourcePreviewData } from '../../source/types'
 import { defaultColumns, restoreColumnSelection, rowColumns } from '../presentation/columns'
 import { rowSubtypeId, subtypeFilterTabs } from '../presentation/sectionGrouping'
 import { interfaceTopologyRows, interfaceTopologyViewRows } from '../presentation/topology'
-import { cellSummary, reportSearchText, topologyRowIdentity } from '../reportFormatting'
+import { cellSummary, reportSearchText } from '../reportFormatting'
 import { numericAddressKey } from '../objects/objectTypes'
 import {
   EMPTY_ADDRESS_KINDS,
@@ -61,7 +61,7 @@ export function useReportFilters({
   }, [sections, activeSection])
 
   const subsectionRows = unifiedInterfaces ? unifiedRows : subsectionRowsRaw
-  const subtypeTabs = useMemo(() => subtypeFilterTabs(activeObjectSection, subsectionRows), [activeObjectSection, subsectionRows])
+  const subtypeTabs = useMemo(() => subtypeFilterTabs(activeObjectSection, subsectionRows, data.vendor), [activeObjectSection, subsectionRows, data.vendor])
   const activeSubtype = subtypeTabs.some((item) => item.id === subtypeChoices[activeObjectSection]) ? subtypeChoices[activeObjectSection] : 'all'
   const isAddressSection = activeObjectSection === 'addresses' || activeObjectSection === 'addresses_ipv6'
   const addressFilterKey = `${sourceIdentity}:${activeObjectSection}`
@@ -88,6 +88,23 @@ export function useReportFilters({
   const sortCol = view.sortCol ?? null
   const sortAsc = view.sortAsc ?? true
   const effectiveScope = scopes.includes(scope) ? scope : ''
+  const contextLabel = data.vendor !== 'checkpoint' ? '' :
+    ['policies', 'nat'].includes(activeObjectSection) ? 'Policy package' :
+    ['interfaces', 'interface_topology', 'routes', 'vtis', 'dhcp_servers'].includes(activeObjectSection) ? 'Gateway / member' : ''
+  const contextIdentity = useCallback((row: Finding) => contextLabel === 'Policy package'
+    ? { id: String(row.package_uid ?? row.package ?? ''), label: String(row.package ?? row.package_uid ?? '') }
+    : { id: String(row.device_uid ?? row.gateway_uid ?? row.gateway_owner ?? row.device ?? row.gateway ?? ''), label: String(row.device ?? row.gateway_owner ?? row.gateway ?? row.device_uid ?? row.gateway_uid ?? '') }, [contextLabel])
+  const contextOptions = useMemo(() => {
+    if (!contextLabel) return []
+    const options = new Map<string, string>()
+    for (const row of subsectionRows) {
+      if (effectiveScope && String(row.scope ?? row.vdom ?? '') !== effectiveScope) continue
+      const { id, label } = contextIdentity(row)
+      if (id) options.set(id, label)
+    }
+    return [...options].map(([id, label]) => ({ id, label })).sort((a, b) => a.label.localeCompare(b.label))
+  }, [subsectionRows, effectiveScope, contextLabel, contextIdentity])
+  const effectiveContext = contextOptions.some(option => option.id === view.checkpointContext) ? view.checkpointContext ?? '' : ''
   const allColumns = useMemo(() => rowColumns(subsectionRows, activeObjectSection, data.vendor), [subsectionRows, activeObjectSection, data.vendor])
   const preferredColumns = useMemo(() => defaultColumns(subsectionRows, activeObjectSection, data.vendor, allColumns), [subsectionRows, activeObjectSection, data.vendor, allColumns])
   const preferenceKey = `${data.vendor ?? ''}:${activeObjectSection}`
@@ -141,9 +158,10 @@ export function useReportFilters({
       if (pendingUserGroupTarget && activeSection === 'Users & Auth' && activeObjectSection === 'user_groups'
         && row.name === pendingUserGroupTarget.name && row.vdom === pendingUserGroupTarget.vdom) return true
       if (effectiveScope && String(row.scope ?? row.vdom ?? '') !== effectiveScope) return false
+      if (effectiveContext && contextIdentity(row).id !== effectiveContext) return false
       if (!unifiedInterfaces && activeObjectSection && row['Source section'] !== activeObjectSection) return false
-      if (isAddressSection && activeAddressKinds.length && !activeAddressKinds.includes(rowSubtypeId(activeObjectSection, row))) return false
-      if (!isAddressSection && !unifiedInterfaces && activeSubtype !== 'all' && rowSubtypeId(activeObjectSection, row) !== activeSubtype) return false
+      if (isAddressSection && activeAddressKinds.length && !activeAddressKinds.includes(rowSubtypeId(activeObjectSection, row, data.vendor))) return false
+      if (!isAddressSection && !unifiedInterfaces && activeSubtype !== 'all' && rowSubtypeId(activeObjectSection, row, data.vendor) !== activeSubtype) return false
       return unifiedInterfaces || matchesSearch(row)
     })
     const sortKeys = new Map<Finding, { value: string; number: number; ip: ReturnType<typeof numericAddressKey> | null }>()
@@ -172,7 +190,7 @@ export function useReportFilters({
         : SORT_COLLATOR.compare(a.value, b.value) * direction
     }
     if (unifiedInterfaces) {
-      const matchingRows = rows.filter((row) => (activeSubtype === 'all' || rowSubtypeId(activeObjectSection, row) === activeSubtype) && matchesSearch(row))
+      const matchingRows = rows.filter((row) => (activeSubtype === 'all' || rowSubtypeId(activeObjectSection, row, data.vendor) === activeSubtype) && matchesSearch(row))
       rows = interfaceTopologyViewRows(rows, matchingRows, {
         searching: Boolean(query),
         collapsedIds: collapsedTopologyIds,
@@ -183,20 +201,7 @@ export function useReportFilters({
       rows.sort(compareRows)
     }
     return rows
-  }, [subsectionRows, effectiveScope, activeObjectSection, activeSection, activeSubtype, activeAddressKinds, isAddressSection, deferredSearch, searchCol, sortCol, sortAsc, columns, unifiedInterfaces, pendingUserGroupTarget, collapsedTopologyIds])
-
-  const { topologyParents, topologyParentIds, allTopologyCollapsed } = useMemo(() => {
-    const parents: Finding[] = []
-    const ids: string[] = []
-    subsectionRows.forEach((row, index) => {
-      if (Number(row.topology_child_count ?? 0) > 0) {
-        parents.push(row)
-        ids.push(topologyRowIdentity(row, index))
-      }
-    })
-    const allCollapsed = ids.length > 0 && ids.every((id) => collapsedTopologyIds.has(id))
-    return { topologyParents: parents, topologyParentIds: ids, allTopologyCollapsed: allCollapsed }
-  }, [subsectionRows, collapsedTopologyIds])
+  }, [subsectionRows, effectiveScope, effectiveContext, contextIdentity, activeObjectSection, activeSection, data.vendor, activeSubtype, activeAddressKinds, isAddressSection, deferredSearch, searchCol, sortCol, sortAsc, columns, unifiedInterfaces, pendingUserGroupTarget, collapsedTopologyIds])
 
   function toggleTopology(id: string) {
     setCollapsedTopologyState((state) => {
@@ -208,20 +213,13 @@ export function useReportFilters({
     })
   }
 
-  function toggleAllTopology() {
-    setCollapsedTopologyState({
-      key: topologyStateKey,
-      ids: allTopologyCollapsed ? new Set() : new Set(topologyParentIds),
-    })
-  }
-
   function setSelectedAddressKinds(kinds: string[]) {
     setAddressFilters((current) => ({ ...current, [addressFilterKey]: kinds }))
     setSelectedRow(null)
   }
 
   function clearFilters() {
-    updateView({ search: '', searchCol: '__all__', sortCol: null })
+    updateView({ search: '', searchCol: '__all__', sortCol: null, checkpointContext: '' })
     changeScope('')
     setAddressFilters((current) => ({ ...current, [addressFilterKey]: [] }))
   }
@@ -231,10 +229,7 @@ export function useReportFilters({
     unifiedRows,
     subsectionRows,
     collapsedTopologyIds,
-    topologyParents,
-    allTopologyCollapsed,
     toggleTopology,
-    toggleAllTopology,
     subtypeTabs,
     activeSubtype,
     isAddressSection,
@@ -242,6 +237,9 @@ export function useReportFilters({
     setSelectedAddressKinds,
     scopes,
     effectiveScope,
+    contextLabel,
+    contextOptions,
+    effectiveContext,
     changeScope,
     search,
     searchCol,

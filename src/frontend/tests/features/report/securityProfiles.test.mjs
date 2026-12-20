@@ -54,18 +54,18 @@ test('compact defaults preserve explicit zero, disable, false and manually selec
   assert.equal(subtypeFilterTabs('ips_sensors', [row, { ...row, usage_status: 'Unverified' }]).length, 3)
 })
 
-test('drawer preserves rule order, hides sensitive values and defers advanced rendering', async () => {
+test('details preserve rule order, hide sensitive values and omit nested relationship sections', async () => {
   const { SecurityProfileDetails } = await vite.load('/src/features/report/securityProfiles/SecurityProfileDetails.tsx')
   const html = renderToStaticMarkup(createElement(SecurityProfileDetails, {
-    subsection: 'ips_sensors', vendor: 'fortigate', advanced: () => assert.fail('closed'),
+    subsection: 'ips_sensors', vendor: 'fortigate',
     row: { name: 'inspect', rule_entries: 2, usage_status: 'Referenced', policy_references: 1,
       entries: [{ id: 9, severity: 'critical', password: 'NEVER_SHOW' }, { id: 3, severity: 'medium' }],
       referencing_policies: [{ name: 'policy', status: 'Disabled', assignments: ['Profile Group'] }] },
   }))
   assert.match(html, /Configured Rules/)
   assert.ok(html.indexOf('critical') < html.indexOf('medium'))
-  assert.match(html, /Profile Group/)
-  assert.match(html, /Disabled/)
+  assert.match(html, /Referencing policies \/ rules/)
+  assert.doesNotMatch(html, /Profile Group|Advanced Configuration|Source Configuration|Security profile relationships/)
   assert.doesNotMatch(html, /NEVER_SHOW/)
   assert.equal(fieldLabel('urlfilter_table'), 'URL Filter')
   assert.equal(fieldLabel('dns_protection'), 'DNS Protection')

@@ -171,17 +171,17 @@ def _vpn_phase2_rows(
             "Key Lifetime Seconds": item.keylifeseconds,
             "Key Lifetime KB": item.keylifekbs,
             "Source Range": (
-                norm.source_range
+                (norm.source_range or ", ".join(norm.source_ranges) or None)
                 if norm
                 else None
             ),
             "Destination Range": (
-                norm.destination_range
+                (norm.destination_range or ", ".join(norm.destination_ranges) or None)
                 if norm
                 else None
             ),
-            "Source Range IPv6": norm.source_range6 if norm else None,
-            "Destination Range IPv6": norm.destination_range6 if norm else None,
+            "Source Range IPv6": (norm.source_range6 or ", ".join(norm.source_ranges6) or None) if norm else None,
+            "Destination Range IPv6": (norm.destination_range6 or ", ".join(norm.destination_ranges6) or None) if norm else None,
             "Protocol": item.protocol,
             "Source Port": item.src_port,
             "Destination Port": item.dst_port,
@@ -214,10 +214,10 @@ def _policy_vpn_phase2_rows(context: _ExcelContext, headers: Sequence[str]) -> I
         row = {
             "Name": item.name, "Phase 1": item.phase1name, "Proposal": item.proposal,
             "PFS": item.pfs, "DH Groups": item.dhgrp, "Key Lifetime Seconds": item.keylifeseconds,
-            "Key Lifetime KB": item.keylifekbs, "Source Range": norm.source_range if norm else None,
-            "Destination Range": norm.destination_range if norm else None,
-            "Source Range IPv6": norm.source_range6 if norm else None,
-            "Destination Range IPv6": norm.destination_range6 if norm else None,
+            "Key Lifetime KB": item.keylifekbs, "Source Range": (norm.source_range or ", ".join(norm.source_ranges) or None) if norm else None,
+            "Destination Range": (norm.destination_range or ", ".join(norm.destination_ranges) or None) if norm else None,
+            "Source Range IPv6": (norm.source_range6 or ", ".join(norm.source_ranges6) or None) if norm else None,
+            "Destination Range IPv6": (norm.destination_range6 or ", ".join(norm.destination_ranges6) or None) if norm else None,
             "Protocol": item.protocol, "Source Port": item.src_port, "Destination Port": item.dst_port,
             "Auto Negotiate": item.auto_negotiate, "Comments": item.comments, "VDOM": item.vdom,
             "Source Explicit Fields": sorted(item.explicit_fields),
@@ -228,8 +228,11 @@ def _policy_vpn_phase2_rows(context: _ExcelContext, headers: Sequence[str]) -> I
         yield row
     return
 
-def _ssl_settings_rows(context: _ExcelContext, headers: Sequence[str]) -> list[dict[str, Any]]:
-    return _model_rows(
+def _ssl_settings_rows(context: _ExcelContext, headers: Sequence[str]) -> Iterator[dict[str, Any]]:
+    from ...transform.ssl_vpn import build_ssl_vpn_observations
+
+    analysis, _ = build_ssl_vpn_observations(context.config, context.extracted.source_metadata.fortios_version)
+    rows = _model_rows(
         context,
         context.config.ssl_vpn_settings,
         headers,
@@ -256,6 +259,19 @@ def _ssl_settings_rows(context: _ExcelContext, headers: Sequence[str]) -> list[d
         },
         domains=('ssl_settings',),
     )
+    for row, observation in zip(rows, analysis, strict=True):
+        row.update({"Configuration Readiness": observation["configuration_readiness"],
+                    "Authentication Rule Count": observation["authentication_rule_count"],
+                    "Portal Count": observation["portal_count"],
+                    "SSL Ingress Policy Count": observation["direct_ssl_policy_count"],
+                    "SSL Ingress Policy IDs": observation["direct_ssl_policy_ids"],
+                    "Resolved IPv4 Pools": observation["resolved_ip_pools"],
+                    "Resolved IPv6 Pools": observation["resolved_ipv6_pools"],
+                    "Configuration Observations": observation["configuration_observations"],
+                    "Documented Defaults": observation["documented_defaults"],
+                    "Default Reference": observation["default_reference"],
+                    "Authentication Portal Bindings": observation["authentication_portal_bindings"]})
+        yield row
 
 def _ssl_realm_rows(context: _ExcelContext, headers: Sequence[str]) -> Iterator[dict[str, Any]]:
     rows = list(_model_rows(context, context.config.ssl_vpn_realms, headers, {
@@ -283,8 +299,11 @@ def _ssl_client_rows(context: _ExcelContext, headers: Sequence[str]) -> Iterator
         "User": "user", "VDOM": "vdom",
     }, domains=("ssl_vpn_client",))
 
-def _ssl_portal_rows(context: _ExcelContext, headers: Sequence[str]) -> list[dict[str, Any]]:
-    return _model_rows(
+def _ssl_portal_rows(context: _ExcelContext, headers: Sequence[str]) -> Iterator[dict[str, Any]]:
+    from ...transform.ssl_vpn import build_ssl_vpn_observations
+
+    _, analysis = build_ssl_vpn_observations(context.config, context.extracted.source_metadata.fortios_version)
+    rows = _model_rows(
         context,
         context.config.ssl_vpn_portals,
         headers,
@@ -301,10 +320,19 @@ def _ssl_portal_rows(context: _ExcelContext, headers: Sequence[str]) -> list[dic
             "DNS Server 2": "dns_server2",
             "FortiClient Download": "forticlient_download",
             "Split Tunneling Routing Addresses": "split_tunneling_routing_address",
+            "IPv6 Split Tunneling": "ipv6_split_tunneling",
+            "IPv6 Split Routing Addresses": "ipv6_split_tunneling_routing_address",
             "VDOM": "vdom",
         },
         domains=('ssl_vpn_portal',),
     )
+    for row, observation in zip(rows, analysis, strict=True):
+        row.update({"Resolved IPv4 Pools": observation["resolved_ip_pools"],
+                    "Resolved IPv6 Pools": observation["resolved_ipv6_pools"],
+                    "Effective Split Tunneling": observation["split_tunneling_effective"],
+                    "Split Route Mode": observation["split_route_mode"],
+                    "Default Reference": observation["default_reference"]})
+        yield row
 
 def _ssl_auth_rule_rows(context: _ExcelContext, headers: Sequence[str]) -> Iterator[dict[str, Any]]:
     for settings in context.config.ssl_vpn_settings:

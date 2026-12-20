@@ -442,9 +442,14 @@ end
         common_sheets = (set(full.sheetnames) & set(fast.sheetnames)) - {"Summary", "Unsupported"}
         styled_sheets = {"Addresses", "Interfaces", "Policies", "NAT Rules", "Routes", "VPN Tunnels"}
         for sheet_name in common_sheets:
-            assert list(full[sheet_name].iter_rows(min_row=3, values_only=True)) == list(
-                fast[sheet_name].iter_rows(min_row=3, values_only=True)
-            ), sheet_name
+            full_rows = list(full[sheet_name].iter_rows(min_row=3, values_only=True))
+            fast_rows = list(fast[sheet_name].iter_rows(min_row=3, values_only=True))
+            if sheet_name == "Review Required":
+                from tests.support.excel import comparable_review_rows
+
+                full_rows = comparable_review_rows(full_rows, "FortiGate Source Inventory")
+                fast_rows = comparable_review_rows(fast_rows, "Not included in FAST")
+            assert full_rows == fast_rows, sheet_name
             if sheet_name not in styled_sheets:
                 continue
             assert fast[sheet_name]["A1"].has_style
@@ -1572,13 +1577,13 @@ end
         )
         self.assertEqual(rows[3][policies.index("Policy Name")], rows[3][policies.index("Source Name")])
         self.assertEqual("pool1", rows[1][policies.index("IP Pool Name")])
-        self.assertIsNone(rows[2][policies.index("SNAT Address")])
+        self.assertEqual("port1: 192.0.2.1; port2: No configured IPv4", rows[2][policies.index("SNAT Address")])
 
         nat, rows = self._rows(workbook["NAT Rules"])
         nat_by_rule = {row[nat.index("Rule #")]: row for row in rows}
-        self.assertEqual("192.0.2.1", nat_by_rule[1][nat.index("SNAT Address")])
+        self.assertEqual("port1: 192.0.2.1", nat_by_rule[1][nat.index("SNAT Address")])
         self.assertEqual("198.51.100.10-198.51.100.20", nat_by_rule[2][nat.index("SNAT Address")])
-        self.assertIsNone(nat_by_rule[3][nat.index("SNAT Address")])
+        self.assertEqual("port1: 192.0.2.1; port2: No configured IPv4", nat_by_rule[3][nat.index("SNAT Address")])
 
         vips, rows = self._rows(workbook["Virtual IPs"])
         vip = next(row for row in rows if row[vips.index("Name")] == "lb-vip")

@@ -23,30 +23,14 @@ def _build_workbook(row_count: int) -> bytes:
 
 
 def test_fast_xlsx_batch_parity_native_vs_fallback(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv("FWMIGRATE_NATIVE_MODE", "required")
-    # 2500 rows spans two full 1024-row batches + a partial tail batch
-    native_bytes = _build_workbook(2500)
-
-    monkeypatch.setenv("FWMIGRATE_NATIVE_MODE", "off")
-    import importlib
     import fwmigrate.source_reporting.fast_xlsx as fx
 
-    importlib.reload(fx)
-    try:
-        wb = fx.FastStreamWorkbook()
-        ws = wb.create_sheet("Policies")
-        ws.freeze_panes = "A2"
-        ws.append(["Name", "Count", "Enabled", "Note", "Link"])
-        for i in range(2500):
-            link = fx.FastCell(f"Rule-{i}", hyperlink=f"https://example.invalid/{i}")
-            ws.append((f"pol_{i}", i, (i % 2 == 0), "café & <xml> 'quote'", link))
-        ws.auto_filter.ref = "A1:E2501"
-        out = io.BytesIO()
-        wb.save(out)
-        py_bytes = out.getvalue()
-    finally:
-        monkeypatch.setenv("FWMIGRATE_NATIVE_MODE", "auto")
-        importlib.reload(fx)
+    # Reloading the module invalidates FastWorksheet identities held by other exporters.
+    # Exercise two full 1024-row batches and a partial tail with the configured writer.
+    monkeypatch.setattr(fx, "_excel_batch_enabled", True)
+    native_bytes = _build_workbook(2500)
+    monkeypatch.setattr(fx, "_fast_xlsx_native", None)
+    py_bytes = _build_workbook(2500)
 
     wb_nat = openpyxl.load_workbook(io.BytesIO(native_bytes), data_only=True)
     wb_py = openpyxl.load_workbook(io.BytesIO(py_bytes), data_only=True)

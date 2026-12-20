@@ -156,6 +156,7 @@ def _extract_fctems(tree, config):
             secret_flags={"cloud-authentication-access-key": "access_key_configured"},
         )
         _assign_numeric_id(values, source.edit.name)
+        values["source_has_content"] = bool(source.edit.commands or source.edit.children)
         config.fctems.append(FGFCTEMSEntry(**values))
 
 def _extract_ssh_proxy(tree, config):

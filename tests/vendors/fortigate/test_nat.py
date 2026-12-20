@@ -402,3 +402,69 @@ def test_central_nat_preserves_scope_order_edits_absence_and_unknown_evidence():
                for row in analysis.extracted.source_objects) == 5
     preview = FortiGateSourceReporter().build_preview(analysis)
     assert preview["sections"]["central_snat"][0]["port_preserve"] == "disable"
+
+
+def test_interface_snat_report_candidates_do_not_change_deterministic_translation():
+    config = FGConfig(
+        interfaces=[
+            FGInterface(name="wan-static", ip="192.0.2.2/24"),
+            FGInterface(name="wan-pppoe", mode="pppoe"),
+            FGInterface(name="wan-dhcp", mode="dhcp"),
+            FGInterface(name="lan-no-ip"),
+        ],
+        sdwans=[FGSDWAN(
+            zones=[FGSDWANZone(name="virtual-wan-link")],
+            members=[
+                FGSDWANMember(seq_num=1, interface="wan-static"),
+                FGSDWANMember(seq_num=2, interface="wan-pppoe"),
+            ],
+        )],
+        policies=[
+            FGPolicy(policy_id=1, nat="enable", dstintf=["virtual-wan-link"]),
+            FGPolicy(policy_id=2, nat="enable", dstintf=["wan-dhcp", "lan-no-ip"]),
+            FGPolicy(policy_id=3, nat="enable", dstintf=["missing"]),
+        ],
+    )
+    before = config.model_dump()
+    first, second, third = transform_nat(config)
+    assert first.translated_addresses == ()
+    assert first.source_address_display == "wan-static: 192.0.2.2; wan-pppoe: ISP-assigned (PPPoE)"
+    assert second.translated_addresses == ()
+    assert second.source_address_display == "wan-dhcp: Dynamic (DHCP); lan-no-ip: No configured IPv4"
+    assert third.source_address_display == "missing: Unresolved"
+    assert config.model_dump() == before
+
+def test_snat_inactive_mode_and_invalid_addresses():
+    from fwmigrate.vendors.fortigate.model.priority_sections import FGSystemSettings
+
+    config = FGConfig(
+        system_settings=[FGSystemSettings(vdom="root", central_nat="enable", ngfw_mode="profile-based")],
+        interfaces=[FGInterface(name="wan", ip="0.0.0.0/0"), FGInterface(name="v6", ip="2001:db8::1/64")],
+        policies=[
+            FGPolicy(policy_id=1, nat="enable", dstintf=["wan"], ippool="disable", poolname=["retained"]),
+            FGPolicy(policy_id=2, nat="enable", dstintf=["v6"]),
+        ],
+    )
+    before = config.model_dump()
+    first, second = transform_nat(config)
+    assert first.translation_type == "interface_address"
+    assert first.translated_addresses == second.translated_addresses == ()
+    assert first.applicability == second.applicability == "Inactive: central NAT mode"
+    assert "Unassigned" in first.source_address_display
+    assert any("ippool is disabled" in issue for issue in first.issues)
+    assert config.model_dump() == before
+
+def test_vip_consumer_report_is_scoped_and_group_aware():
+    from fwmigrate.vendors.fortigate.model.vip import FGVIP, FGVIPGroup
+    from fwmigrate.vendors.fortigate.relationships.references import build_reference_index
+    from fwmigrate.vendors.fortigate.relationships.vip_consumers import vip_policy_references
+
+    config = FGConfig(
+        vips=[FGVIP(name="pub", vdom="root"), FGVIP(name="pub", vdom="other")],
+        vip_groups=[FGVIPGroup(name="group", members=["pub", "group"], vdom="root")],
+        policies=[FGPolicy(policy_id=9, dstaddr=["group"], vdom="root"),
+                  FGPolicy(policy_id=2, dstaddr=["pub"], vdom="other")],
+    )
+    assert vip_policy_references(config, build_reference_index(config)) == {
+        ("root", "ipv4", "pub"): (9,), ("other", "ipv4", "pub"): (2,),
+    }

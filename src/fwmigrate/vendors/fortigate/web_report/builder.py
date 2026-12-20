@@ -12,6 +12,7 @@ from ..address_semantics import classify_address
 from ..derived import DerivedViews
 from ..extraction.result import ExtractionResult
 from ..model.source import FGConfig
+from ..report_values import fctems_inventory_counts
 from ..validation.index import ValidationIssueIndex
 from ..validation.models import ValidationResult
 from .network import build_network_sections
@@ -106,7 +107,7 @@ def build_web_report(
     )
     policy_sections = build_policy_sections(config, derived, issue_index, defer_details=defer_details)
     network_sections = build_network_sections(config, derived, issue_index)
-    vpn_sections = build_vpn_sections(config, derived, issue_index)
+    vpn_sections = build_vpn_sections(config, derived, issue_index, version=version)
     system_sections = build_system_sections(config, derived, issue_index, defer_details=defer_details)
 
     combined_sections = {
@@ -174,6 +175,7 @@ def build_web_report(
             "lifecycle": build_fortigate_lifecycle_card(lifecycle_result),
             "top_level_sections": top_level_sections,
             "objects": _object_counts(config),
+            "fctems_inventory": fctems_inventory_counts(config.fctems),
             "address_inventory": {
                 "total": len(config.addresses),
                 "loaded": len(config.addresses),
