@@ -11,6 +11,7 @@ import base64
 import atexit
 import argparse
 import hashlib
+from http.server import BaseHTTPRequestHandler, HTTPServer
 import json
 import os
 from pathlib import Path
@@ -20,6 +21,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import uuid
 
@@ -239,6 +241,60 @@ def compile_acceptance_binaries(root: Path, compiler: str, key: rsa.RSAPrivateKe
     result = subprocess.run(helper_args, cwd=root, capture_output=True, text=True)
     if result.returncode:
         raise RuntimeError(f"Test updater build failed ({result.returncode}):\n{result.stdout}\n{result.stderr}")
+
+
+def verify_native_desktop_contracts(root: Path, compiler: str, run_id: str) -> None:
+    # compile_acceptance_binaries has already made a uniquely named native copy.
+    native = root / "scripts/native_launcher"
+    executable = root / "verify_native_desktop_contracts.exe"
+    sources = [native / name for name in (
+        "utilities/encoding.cpp", "utilities/json.cpp", "utilities/paths.cpp",
+        "utilities/preferences.cpp", "window/window_state.cpp", "tasks/task_manager.cpp",
+        "http/winhttp_client.cpp",
+    )]
+    result = subprocess.run([
+        compiler, "/nologo", "/O2", "/Gy", "/MT", "/EHsc", "/utf-8", "/std:c++17",
+        "/DUNICODE", "/D_UNICODE", "/DNDEBUG", "/DFWMIGRATE_ACCEPTANCE_BUILD",
+        "/I", str(native), "/I", str(WEBVIEW2_INCLUDE), "/Fe" + str(executable),
+        str(VERIFY_SOURCE.with_name("verify_native_desktop_contracts.cpp")),
+        *(str(path) for path in sources), "/link", "/OPT:REF", "user32.lib", "gdi32.lib",
+        "shell32.lib", "ole32.lib", "oleaut32.lib", "shlwapi.lib", "advapi32.lib",
+        "crypt32.lib", "bcrypt.lib", "winhttp.lib", "version.lib",
+    ], cwd=root, capture_output=True, text=True, timeout=180)
+    if result.returncode:
+        raise RuntimeError(f"Native desktop contract build failed:\n{result.stdout}\n{result.stderr}")
+    class TransferFixture(BaseHTTPRequestHandler):
+        def do_GET(self) -> None:
+            if self.headers.get("X-Desktop-Token") != "synthetic-desktop-token":
+                self.send_error(403)
+                return
+            if self.path not in ("/_desktop_transfer/" + "A" * 43, "/_desktop_transfer/" + "B" * 43):
+                self.send_error(404)
+                return
+            body = b"synthetic-export"
+            self.send_response(200)
+            self.send_header("Content-Type", "application/octet-stream")
+            # The B response deliberately ends before its declared length.
+            self.send_header("Content-Length", str(len(body) + (10 if self.path.endswith("B" * 43) else 0)))
+            self.end_headers()
+            self.wfile.write(body)
+
+        def log_message(self, _format: str, *args: object) -> None:
+            pass
+
+    with HTTPServer(("127.0.0.1", 0), TransferFixture) as server:
+        worker = threading.Thread(target=server.serve_forever, daemon=True)
+        worker.start()
+        try:
+            result = subprocess.run([str(executable), "NativeTest" + run_id, str(server.server_port)], cwd=root,
+                                    capture_output=True, text=True, timeout=60)
+        finally:
+            server.shutdown()
+            worker.join()
+    if result.returncode:
+        raise RuntimeError(f"Native desktop contract test failed ({result.returncode}):\n"
+                           f"{result.stdout}\n{result.stderr}")
+    print(result.stdout.strip())
 
 
 def build_installer(root: Path, version: str, run_id: str, output: Path,
@@ -612,6 +668,10 @@ def run_webview_shutdown_acceptance(root: Path, compiler: str,
     exited = [event for event in trace_events if event.get("event") == "webview_exit_handler_removed"]
     cleaned = [event for event in trace_events if event.get("event") == "webview_profile_cleanup_complete"]
     timed_out = [event for event in trace_events if event.get("event") == "webview_profile_cleanup_timed_out"]
+    security = [event for event in trace_events if event.get("event") == "webview_security_settings_verified"]
+    security_failed = [event for event in trace_events if event.get("event") == "webview_security_settings_failed"]
+    if len(security) != 2 or security_failed:
+        raise RuntimeError(f"WebView security settings were not verified for both launches.\n{benchmark.stdout}")
     if len(exited) != 2 or len(cleaned) != 2 or timed_out:
         raise RuntimeError(
             f"WebView cleanup evidence mismatch: handlers_removed={len(exited)}, "
@@ -699,7 +759,13 @@ def quit_disposable_app(app_data_suffix: str, timeout: float = 15) -> None:
     class_name = app_data_suffix + "MainWindow"
     user32 = ctypes.windll.user32
     callback_type = ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
-    targets: list[int] = []
+    user32.EnumWindows.argtypes = [callback_type, wintypes.LPARAM]
+    user32.GetClassNameW.argtypes = [wintypes.HWND, wintypes.LPWSTR, ctypes.c_int]
+    user32.IsWindowVisible.argtypes = [wintypes.HWND]
+    user32.GetWindowThreadProcessId.argtypes = [wintypes.HWND, ctypes.POINTER(wintypes.DWORD)]
+    user32.SendMessageTimeoutW.argtypes = [wintypes.HWND, wintypes.UINT, wintypes.WPARAM, wintypes.LPARAM,
+                                           wintypes.UINT, wintypes.UINT, ctypes.c_void_p]
+    targets: list[tuple[int, int]] = []
 
     @callback_type
     def visit(hwnd: int, _unused: int) -> bool:
@@ -708,31 +774,187 @@ def quit_disposable_app(app_data_suffix: str, timeout: float = 15) -> None:
         if title.value == class_name and user32.IsWindowVisible(hwnd):
             pid = wintypes.DWORD()
             user32.GetWindowThreadProcessId(hwnd, ctypes.byref(pid))
-            targets.append(pid.value)
+            targets.append((hwnd, pid.value))
         return True
 
     user32.EnumWindows(visit, 0)
-    for pid in targets:
+    for hwnd, pid in targets:
         try:
             process = psutil.Process(pid)
             if Path(process.exe()).name.lower() == "firewallmigrationtool.exe":
-                hwnds: list[int] = []
-
-                @callback_type
-                def find(hwnd: int, _unused: int) -> bool:
-                    owner = wintypes.DWORD()
-                    user32.GetWindowThreadProcessId(hwnd, ctypes.byref(owner))
-                    if owner.value == pid:
-                        hwnds.append(hwnd)
-                        return False
-                    return True
-
-                user32.EnumWindows(find, 0)
-                if hwnds:
-                    user32.SendMessageTimeoutW(hwnds[0], 0x0111, 40002, 0, 0x0002, 2000, None)
+                user32.SendMessageTimeoutW(hwnd, 0x0111, 40002, 0, 0x0002, 2000, None)
                 process.wait(timeout=timeout)
         except (psutil.Error, TimeoutError):
             continue
+
+
+def verify_disposable_window_lifecycle(install_dir: Path, state_suffix: str, log: Path) -> None:
+    """Exercise resize, maximize, save and restore on this run's own window."""
+    import ctypes
+    from ctypes import wintypes
+    import psutil
+
+    user32 = ctypes.WinDLL("user32", use_last_error=True)
+    callback_type = ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
+    user32.EnumWindows.argtypes = [callback_type, wintypes.LPARAM]
+    user32.GetClassNameW.argtypes = [wintypes.HWND, wintypes.LPWSTR, ctypes.c_int]
+    user32.GetWindowThreadProcessId.argtypes = [wintypes.HWND, ctypes.POINTER(wintypes.DWORD)]
+    user32.IsWindowVisible.argtypes = [wintypes.HWND]
+    user32.IsZoomed.argtypes = [wintypes.HWND]
+    user32.GetWindowRect.argtypes = [wintypes.HWND, ctypes.POINTER(wintypes.RECT)]
+    user32.GetDpiForWindow.argtypes = [wintypes.HWND]
+    user32.ShowWindow.argtypes = [wintypes.HWND, ctypes.c_int]
+    user32.SetWindowPos.argtypes = [wintypes.HWND, wintypes.HWND, ctypes.c_int, ctypes.c_int,
+                                   ctypes.c_int, ctypes.c_int, wintypes.UINT]
+    user32.SetThreadDpiAwarenessContext.argtypes = [ctypes.c_void_p]
+    user32.SetThreadDpiAwarenessContext.restype = ctypes.c_void_p
+    previous_dpi = user32.SetThreadDpiAwarenessContext(ctypes.c_void_p(-4))
+    if not previous_dpi:
+        raise ctypes.WinError(ctypes.get_last_error())
+
+    def find_window() -> int:
+        matches: list[int] = []
+
+        @callback_type
+        def visit(hwnd: int, _unused: int) -> bool:
+            name = ctypes.create_unicode_buffer(256)
+            user32.GetClassNameW(hwnd, name, len(name))
+            if name.value != state_suffix + "MainWindow" or not user32.IsWindowVisible(hwnd):
+                return True
+            pid = wintypes.DWORD()
+            user32.GetWindowThreadProcessId(hwnd, ctypes.byref(pid))
+            try:
+                if Path(psutil.Process(pid.value).exe()).resolve() == (install_dir / "FirewallMigrationTool.exe").resolve():
+                    matches.append(hwnd)
+            except (psutil.Error, OSError):
+                pass
+            return True
+
+        user32.EnumWindows(visit, 0)
+        if len(matches) != 1:
+            raise RuntimeError(f"Expected one isolated native window, found {len(matches)}.")
+        return matches[0]
+
+    def rect(hwnd: int) -> tuple[int, int]:
+        bounds = wintypes.RECT()
+        if not user32.GetWindowRect(hwnd, ctypes.byref(bounds)):
+            raise ctypes.WinError(ctypes.get_last_error())
+        return bounds.right - bounds.left, bounds.bottom - bounds.top
+
+    def wait_until(check, description: str) -> None:
+        deadline = time.monotonic() + 10
+        while time.monotonic() < deadline:
+            if check():
+                return
+            time.sleep(0.1)
+        raise RuntimeError(f"Isolated native window did not reach {description}; "
+                           f"size={rect(hwnd)}, target={target}, maximized={bool(user32.IsZoomed(hwnd))}.")
+
+    try:
+        hwnd = find_window()
+        dpi = user32.GetDpiForWindow(hwnd) or 96
+        width, height = rect(hwnd)
+        target = (max(1, width - round(40 * dpi / 96)), max(1, height - round(40 * dpi / 96)))
+        tolerance = max(4, round(4 * dpi / 96))
+        def matches_size() -> bool:
+            return all(abs(actual - expected) <= tolerance for actual, expected in zip(rect(hwnd), target))
+
+        if not user32.SetWindowPos(hwnd, None, 0, 0, *target, 0x0002 | 0x0004 | 0x0010):
+            raise ctypes.WinError(ctypes.get_last_error())
+        wait_until(matches_size, "the requested size")
+        target = rect(hwnd)
+        user32.ShowWindow(hwnd, 3)  # SW_MAXIMIZE
+        wait_until(lambda: bool(user32.IsZoomed(hwnd)), "maximized state")
+        user32.ShowWindow(hwnd, 9)  # SW_RESTORE
+        wait_until(lambda: not user32.IsZoomed(hwnd) and matches_size(), "restored state")
+        quit_disposable_app(state_suffix)
+        state_path = Path(os.environ["LOCALAPPDATA"]) / state_suffix / "window_state.json"
+        state = json.loads(state_path.read_text(encoding="utf-8"))
+        if state.get("maximized") or any(abs(state[key] - round(value * 96 / dpi)) > 1
+                                         for key, value in zip(("width", "height"), target)):
+            raise RuntimeError("Isolated native window did not save its logical size.")
+        if log.exists():
+            log.unlink()
+        env = os.environ.copy()
+        env.pop("FWMIGRATE_TEST_AUTO_UPDATE", None)
+        subprocess.Popen([str(install_dir / "FirewallMigrationTool.exe")], cwd=install_dir, env=env)
+        wait_for_log_event(log, "authenticated_api_ready", timeout=60)
+        wait_for_log_event(log, "frontend_shell_interactive", timeout=60)
+        restored = find_window()
+        if any(abs(actual - expected) > 2 for actual, expected in zip(rect(restored), target)):
+            raise RuntimeError("Isolated native window did not restore its saved size.")
+        verify_disposable_backend_recovery(install_dir, restored, log)
+        quit_disposable_app(state_suffix)
+    finally:
+        user32.SetThreadDpiAwarenessContext(previous_dpi)
+
+
+def verify_disposable_backend_recovery(install_dir: Path, owner: int, log: Path) -> None:
+    """Stop only the isolated backend and verify the native host starts it again."""
+    import ctypes
+    from ctypes import wintypes
+    import psutil
+
+    backend = (install_dir / "backend/fwmigrate-server.exe").resolve()
+    def backend_processes() -> list:
+        matches = []
+        for process in psutil.process_iter(("exe",)):
+            try:
+                if process.info["exe"] and Path(process.info["exe"]).resolve() == backend:
+                    matches.append(process)
+            except (psutil.Error, OSError):
+                continue
+        return matches
+
+    processes = backend_processes()
+    if len(processes) != 1:
+        raise RuntimeError(f"Expected one isolated backend, found {len(processes)}.")
+    offset = log.stat().st_size
+    processes[0].kill()
+    processes[0].wait(timeout=10)
+    user32 = ctypes.WinDLL("user32", use_last_error=True)
+    callback_type = ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
+    user32.EnumWindows.argtypes = [callback_type, wintypes.LPARAM]
+    user32.GetClassNameW.argtypes = [wintypes.HWND, wintypes.LPWSTR, ctypes.c_int]
+    user32.GetWindow.argtypes = [wintypes.HWND, wintypes.UINT]
+    user32.GetWindow.restype = wintypes.HWND
+    user32.PostMessageW.argtypes = [wintypes.HWND, wintypes.UINT, wintypes.WPARAM, wintypes.LPARAM]
+    user32.IsWindowEnabled.argtypes = [wintypes.HWND]
+    user32.GetDlgItem.argtypes = [wintypes.HWND, ctypes.c_int]
+    user32.GetDlgItem.restype = wintypes.HWND
+    # Three 15-second probes precede the restart. Allow a full startup
+    # interval for the replacement backend and its owned recovery notice.
+    deadline = time.monotonic() + 105
+    click_posted = False
+    events = ""
+    while time.monotonic() < deadline:
+        @callback_type
+        def dismiss(hwnd: int, _unused: int) -> bool:
+            nonlocal click_posted
+            name = ctypes.create_unicode_buffer(256)
+            user32.GetClassNameW(hwnd, name, len(name))
+            if name.value == "#32770" and user32.GetWindow(hwnd, 4) == owner:  # GW_OWNER
+                button = user32.GetDlgItem(hwnd, 1)  # IDOK
+                if button and user32.IsWindowEnabled(button):
+                    click_posted = bool(user32.PostMessageW(button, 0x00F5, 0, 0))  # BM_CLICK
+            return True
+
+        user32.EnumWindows(dismiss, 0)
+        with log.open("rb") as stream:
+            stream.seek(offset)
+            events = stream.read().decode("utf-8", errors="replace")
+        if click_posted and user32.IsWindowEnabled(owner) and all(
+            event in events for event in ("backend_recovery_spawned", "backend_http_bound")
+        ):
+            if len(backend_processes()) != 1:
+                raise RuntimeError("Isolated backend recovery left an unexpected process count.")
+            return
+        time.sleep(0.2)
+    raise RuntimeError(
+        f"Isolated native backend did not recover. Spawned={'backend_recovery_spawned' in events}, "
+        f"bound={'backend_http_bound' in events}, notice click posted={click_posted}, "
+        f"owner enabled={bool(user32.IsWindowEnabled(owner))}, backend count={len(backend_processes())}."
+    )
 
 
 def cleanup_disposable(run_id: str, install_dir: Path, state_suffix: str) -> None:
@@ -836,6 +1058,7 @@ def _run_main() -> int:
             print(json.dumps(evidence, indent=2))
         _ACTIVE_EVIDENCE["status"] = "passed"
         acceptance_passed("webview_profiles_deleted")
+        acceptance_passed("webview_security_settings_verified")
         return 0
     if args.health_only:
         acceptance_phase("failed_health_rollback")
@@ -862,6 +1085,10 @@ def _run_main() -> int:
         key = rsa.generate_private_key(public_exponent=65537, key_size=3072)
         acceptance_phase("build_package_a")
         compile_acceptance_binaries(temp, compiler, key, "0.0.18", run_id, health_timeout_ms=10_000)
+        acceptance_phase("native_desktop_contracts")
+        verify_native_desktop_contracts(temp, compiler, run_id)
+        acceptance_passed("native_desktop_state_and_dialog_cancellation")
+        acceptance_passed("native_atomic_transfer_verified")
         installer_a = build_installer(temp, "0.0.18", run_id, temp / "packages")
         acceptance_passed("package_a_built")
         acceptance_phase("build_package_b")
@@ -900,7 +1127,10 @@ def _run_main() -> int:
             raise RuntimeError("Disposable B launcher is missing after update.")
         acceptance_passed("signed_b_healthy")
         print("PASS: installed isolated A 0.0.18, signed actual B installer bytes, and observed native updater transaction healthy at 0.0.19.")
-        quit_disposable_app(state_suffix)
+        acceptance_phase("native_window_lifecycle")
+        verify_disposable_window_lifecycle(install_dir, state_suffix, log)
+        acceptance_passed("native_window_geometry_restored")
+        acceptance_passed("native_backend_recovery_verified")
 
         # Reinstall A before each rejection case. All binaries and state remain
         # under the unique test AppId, install directory, and data folder.
@@ -1084,6 +1314,7 @@ def _run_main() -> int:
         acceptance_phase("webview_cleanup")
         webview_result = run_webview_shutdown_acceptance(temp, compiler, key)
         acceptance_passed("webview_profiles_deleted")
+        acceptance_passed("webview_security_settings_verified")
         print(
             "PASS: WebView BrowserProcessExited handler was removed, both temporary profiles were deleted, "
             f"and no cleanup timeout was recorded across {webview_result['runs']} staged launches."

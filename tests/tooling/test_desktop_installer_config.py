@@ -99,3 +99,22 @@ def test_native_fixture_transport_is_compile_time_only_and_shutdown_is_bounded()
     assert "remove_BrowserProcessExited(app.browser_process_exit_token)" in webview_host
     assert webview_host.index("remove_BrowserProcessExited(app.browser_process_exit_token)") < webview_host.index("app.webview_env->Release();")
     assert "const bool remains = fs::exists(app.webview_user_data_dir, ec);" in webview_host
+
+
+def test_native_updater_embeds_and_draws_shared_application_icon() -> None:
+    root = INSTALLER_SCRIPT.parents[2]
+    native = root / "scripts/native_launcher"
+    resource = (native / "updater_resource.rc").read_text(encoding="utf-8")
+    pipeline = (root / "scripts/build/desktop-pipeline.cmd").read_text(encoding="utf-8")
+    window = (native / "updater/updater_window.cpp").read_text(encoding="utf-8")
+    assert '1 ICON "../assets/app.ico"' in resource
+    assert 'FirewallMigrationToolUpdater.exe' in resource
+    assert 'desktop_version.h' in resource
+    assert (native / "../assets/app.ico").is_file()
+    assert 'updater_resource.rc' in pipeline
+    assert '@scripts\\build\\native_updater_sources.rsp "%NATIVE_OBJ_DIR%\\updater_resource.res" /link' in pipeline
+    assert 'DrawIconEx(drawDc' in window
+    assert 'LoadImageW(instance, MAKEINTRESOURCEW(1)' in window
+    assert 'ScaleDpi(32, dpi)' in window
+    assert 'RebuildIcons(hwnd, g_state.window_dpi);' in window
+    assert 'ReleaseIcon(g_state.brand_icon);' in window

@@ -29,6 +29,7 @@ export interface DesktopOpenResult {
   filename?: string
   content_base64?: string
   download_url?: string
+  fmc_file_token?: string
   error?: string
 }
 
@@ -66,6 +67,7 @@ export interface PyWebViewApi {
   download_file?: (filename: string, contentBase64: string) => Promise<DesktopSaveResult>
   save_file?: (filename: string, contentBase64: string) => Promise<DesktopSaveResult>
   open_file?: (accept?: string) => Promise<DesktopOpenResult>
+  open_fmc_backup?: () => Promise<DesktopOpenResult>
   install_update?: (attemptId: string) => Promise<DesktopUpdateResult>
   update_check?: () => Promise<DesktopUpdateCheckResult>
   update_download?: () => Promise<DesktopUpdateResult>

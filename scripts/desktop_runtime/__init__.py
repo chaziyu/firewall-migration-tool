@@ -1,4 +1,4 @@
-"""Shared desktop runtime modules used by the headless server and legacy launcher."""
+"""Shared desktop runtime modules used by the headless server."""
 
 from __future__ import annotations
 

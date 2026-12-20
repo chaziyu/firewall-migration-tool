@@ -14,9 +14,12 @@ from __future__ import annotations
 import argparse
 import ctypes
 from ctypes import wintypes
+from http.cookiejar import CookieJar
+import io
 import json
 import os
 from pathlib import Path
+import secrets
 import shutil
 import subprocess
 import sys
@@ -24,7 +27,7 @@ import tempfile
 import time
 import urllib.error
 import urllib.request
-import uuid
+import zipfile
 
 ROOT = Path(__file__).resolve().parents[2]
 if str(ROOT) not in sys.path:
@@ -85,6 +88,8 @@ def _verify_launcher_and_webview(install_dir: Path, trace_dir: Path, timeout_s: 
     env["FWMIGRATE_STARTUP_TRACE_DIR"] = str(trace_dir)
     proc = subprocess.Popen([str(exe)], cwd=install_dir, env=env)
     required_startup = {
+        "native_window_shown",
+        "native_first_paint",
         "webview_environment_ready",
         "webview_controller_ready",
         "webview_bridge_ready",
@@ -131,14 +136,13 @@ def _verify_synthetic_preview(install_dir: Path, timeout_s: float) -> None:
     if not (frontend_dist / "index.html").is_file():
         raise FileNotFoundError(f"Installed frontend_dist/index.html missing in {install_dir}")
 
-    token = uuid.uuid4().hex
+    token = secrets.token_hex(32)
     env = os.environ.copy()
     env["FWMIGRATE_DESKTOP_TOKEN"] = token
     env["FWMIGRATE_FRONTEND_DIST_DIR"] = str(frontend_dist)
     proc = subprocess.Popen(
         [
             str(server_exe),
-            "--browser-mode",
             "--ready-stdout",
         ],
         cwd=install_dir,
@@ -150,6 +154,7 @@ def _verify_synthetic_preview(install_dir: Path, timeout_s: float) -> None:
     )
     try:
         assert proc.stdout is not None
+        client = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(CookieJar()))
         ready_url = None
         deadline = time.monotonic() + timeout_s
         while time.monotonic() < deadline:
@@ -178,13 +183,32 @@ def _verify_synthetic_preview(install_dir: Path, timeout_s: float) -> None:
             method="POST",
             headers={
                 "Content-Type": f"multipart/form-data; boundary={boundary}",
-                "X-Fwmigrate-Desktop-Token": token,
+                "X-Desktop-Token": token,
             },
         )
-        with urllib.request.urlopen(req, timeout=45) as resp:
+        with client.open(req, timeout=45) as resp:
             payload = json.load(resp)
         if payload.get("success") is not True or payload.get("vendor") != "fortigate":
             raise RuntimeError(f"Synthetic preview failed: {payload}")
+        export_body = json.dumps({
+            "source_vendor": "fortigate", "source_digest": payload["source_digest"],
+            "evidence_id": payload["evidence_id"], "source_name": "sample.conf", "excel_profile": "fast",
+        }).encode("utf-8")
+        export_url = ready_url.rstrip("/") + "/api/extract/excel"
+        for supplied_token, authorized in (("invalid", False), (token, True)):
+            export_req = urllib.request.Request(export_url, data=export_body, method="POST", headers={
+                "Content-Type": "application/json", "X-Desktop-Token": supplied_token,
+            })
+            try:
+                with client.open(export_req, timeout=45) as response:
+                    if not authorized:
+                        raise RuntimeError("Desktop export accepted an invalid token")
+                    with zipfile.ZipFile(io.BytesIO(response.read())) as workbook:
+                        if "xl/workbook.xml" not in workbook.namelist() or workbook.testzip() is not None:
+                            raise RuntimeError("Synthetic Excel export is invalid")
+            except urllib.error.HTTPError as exc:
+                if authorized or exc.code != 403:
+                    raise
     finally:
         if proc.stdin:
             try:

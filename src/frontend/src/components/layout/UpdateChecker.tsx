@@ -13,10 +13,19 @@ export interface UpdateCheckResponse {
   native_update_staging?: boolean
   install_method?: 'installer' | 'portable_replace' | 'git_pull' | null
   error?: string
+  error_code?: string
 }
 
 const SESSION_STATUS_KEY = 'fwmigrate_update_status'
 const SESSION_STATUS_MAX_AGE_MS = 6 * 60 * 60 * 1000
+const AUTO_CHECK_DELAY_MS = 4000
+const AUTO_RETRY_DELAY_MS = 3000
+
+function checkFailure(message: string, code?: string) {
+  const transient = code === 'network_unavailable'
+    || /getaddrinfo failed|name resolution|timed out|failed to fetch|networkerror|network error|connection refused|connection reset|windows error (12002|12007|12029|12030|12031)\b/i.test(message)
+  return { transient, message: transient ? 'Unable to reach update server. Try again.' : 'Update check failed. Try again.' }
+}
 
 export function UpdateChecker({ collapsed = false }: { collapsed?: boolean }) {
   const [info, setInfo] = useState<UpdateCheckResponse | null>(() => {
@@ -26,7 +35,7 @@ export function UpdateChecker({ collapsed = false }: { collapsed?: boolean }) {
       const cached = JSON.parse(raw) as { savedAt?: unknown; data?: unknown }
       if (typeof cached.savedAt !== 'number' || Date.now() - cached.savedAt > SESSION_STATUS_MAX_AGE_MS || cached.savedAt > Date.now()) return null
       const data = cached.data as UpdateCheckResponse | undefined
-      if (!data || !['cloud', 'desktop', 'source'].includes(data.mode) || typeof data.checked !== 'boolean'
+      if (!data || !['cloud', 'desktop', 'source'].includes(data.mode) || data.checked !== true
         || typeof data.current_version !== 'string' || !data.current_version.trim()
         || typeof data.update_available !== 'boolean' || typeof data.can_auto_install !== 'boolean'
         || (data.update_available && (typeof data.latest_version !== 'string' || !data.latest_version.trim()))) return null
@@ -50,6 +59,9 @@ export function UpdateChecker({ collapsed = false }: { collapsed?: boolean }) {
   const mounted = useRef(true)
   const checkingRef = useRef(false)
   const autoCheckStartedRef = useRef(false)
+  const autoTimerRef = useRef<number | null>(null)
+  const retryTimerRef = useRef<number | null>(null)
+  const manualRequestedRef = useRef(false)
   const statusTimerRef = useRef<number | null>(null)
 
   useEffect(() => {
@@ -57,6 +69,8 @@ export function UpdateChecker({ collapsed = false }: { collapsed?: boolean }) {
     return () => {
       mounted.current = false
       if (statusTimerRef.current !== null) window.clearTimeout(statusTimerRef.current)
+      if (autoTimerRef.current !== null) window.clearTimeout(autoTimerRef.current)
+      if (retryTimerRef.current !== null) window.clearTimeout(retryTimerRef.current)
     }
   }, [])
 
@@ -141,15 +155,56 @@ export function UpdateChecker({ collapsed = false }: { collapsed?: boolean }) {
     }
   }, [stagedAttemptId])
 
-  const runCheck = useCallback(async (manual: boolean) => {
-    if (!mounted.current || installing || checkingRef.current) return
-    checkingRef.current = true
+  const runCheck = useCallback(async function check(manual: boolean, retried = false) {
+    if (!mounted.current || installing) return
     if (manual) {
+      autoCheckStartedRef.current = true
+      if (autoTimerRef.current !== null) {
+        window.clearTimeout?.(autoTimerRef.current)
+        autoTimerRef.current = null
+      }
+      if (retryTimerRef.current !== null) {
+        window.clearTimeout?.(retryTimerRef.current)
+        retryTimerRef.current = null
+      }
+      manualRequestedRef.current = true
+      if (statusTimerRef.current !== null) {
+        window.clearTimeout?.(statusTimerRef.current)
+        statusTimerRef.current = null
+      }
       setChecking(true)
       setStatusLabel('Checking...')
       setInstallError(null)
       setCheckError(null)
     }
+    // A manual click during a background request joins that request instead
+    // of starting another network call; its result is shown immediately.
+    if (checkingRef.current) return
+    checkingRef.current = true
+
+    function finishManual(label: string) {
+      setStatusLabel(label)
+      if (statusTimerRef.current !== null) window.clearTimeout?.(statusTimerRef.current)
+      statusTimerRef.current = window.setTimeout(() => {
+        statusTimerRef.current = null
+        if (mounted.current) setStatusLabel(null)
+      }, 3000)
+    }
+
+    function failed(message: string, code?: string) {
+      const failure = checkFailure(message, code)
+      if (manualRequestedRef.current) {
+        setCheckError(failure.message)
+        finishManual('Check failed')
+      } else if (failure.transient && !retried) {
+        retryTimerRef.current = window.setTimeout(() => {
+          retryTimerRef.current = null
+          if (mounted.current) void check(false, true)
+        }, AUTO_RETRY_DELAY_MS)
+      }
+      // Background failures do not replace a previously verified status.
+    }
+
     try {
       const nativeApi = getDesktopApi()
       let data: UpdateCheckResponse
@@ -158,17 +213,23 @@ export function UpdateChecker({ collapsed = false }: { collapsed?: boolean }) {
       } else {
         const res = await fetch('/api/update/check')
         if (!res.ok) {
-          if (mounted.current) {
-            if (manual) setStatusLabel('Check failed')
-            setCheckError(`Update check failed (HTTP ${res.status}).`)
-          }
+          if (mounted.current) failed(`HTTP ${res.status}`, [502, 503, 504].includes(res.status) ? 'network_unavailable' : undefined)
           return
         }
         data = (await res.json()) as UpdateCheckResponse
       }
       if (!mounted.current) return
+      if (!data.checked) {
+        // Preserve the installed version even if the first check fails, but
+        // never retain the raw error or cache an unsuccessful check.
+        setInfo(previous => previous?.checked ? previous : {
+          ...data, error: undefined, error_code: undefined, update_available: false, can_auto_install: false,
+        })
+        failed(data.error || '', data.error_code)
+        return
+      }
       setInfo(data)
-      setCheckError(data.error || (data.checked ? null : 'Update status could not be checked.'))
+      setCheckError(data.error || null)
       try {
         if (typeof sessionStorage !== 'undefined') {
           sessionStorage.setItem(SESSION_STATUS_KEY, JSON.stringify({ savedAt: Date.now(), data }))
@@ -178,30 +239,18 @@ export function UpdateChecker({ collapsed = false }: { collapsed?: boolean }) {
       }
 
       if (data.mode === 'cloud') return
-
       if (data.update_available) {
-        const latest = data.latest_version || ''
-        setStatusLabel(`v${latest} new!`)
-      } else if (manual) {
-        setStatusLabel(data.checked ? 'Up to date ✓' : 'Check failed')
-        if (statusTimerRef.current !== null) window.clearTimeout(statusTimerRef.current)
-        statusTimerRef.current = window.setTimeout(() => {
-          statusTimerRef.current = null
-          if (mounted.current) setStatusLabel(null)
-        }, 3000)
+        setStatusLabel(`v${data.latest_version || ''} new!`)
+      } else if (manualRequestedRef.current) {
+        finishManual('Up to date ✓')
+      } else {
+        setStatusLabel(null)
       }
     } catch (error) {
-      if (mounted.current) {
-        if (manual) setStatusLabel('Check failed')
-        setCheckError(error instanceof Error ? error.message : 'Update check failed.')
-        if (statusTimerRef.current !== null) window.clearTimeout(statusTimerRef.current)
-        statusTimerRef.current = window.setTimeout(() => {
-          statusTimerRef.current = null
-          if (mounted.current) setStatusLabel(null)
-        }, 3000)
-      }
+      if (mounted.current) failed(error instanceof Error ? error.message : '')
     } finally {
       checkingRef.current = false
+      manualRequestedRef.current = false
       if (mounted.current) setChecking(false)
     }
   }, [installing])
@@ -220,10 +269,16 @@ export function UpdateChecker({ collapsed = false }: { collapsed?: boolean }) {
     if (info?.mode === 'cloud') return
     if (info?.update_available) return
     const timer = window.setTimeout(() => {
+      autoTimerRef.current = null
+      if (autoCheckStartedRef.current) return
       autoCheckStartedRef.current = true
       void runCheck(false)
-    }, 1200)
-    return () => window.clearTimeout(timer)
+    }, AUTO_CHECK_DELAY_MS)
+    autoTimerRef.current = timer
+    return () => {
+      window.clearTimeout?.(timer)
+      if (autoTimerRef.current === timer) autoTimerRef.current = null
+    }
   }, [info, runCheck])
 
   if (collapsed || info?.mode === 'cloud') return null

@@ -86,6 +86,30 @@ int ScaleDpi(int value, UINT dpi) {
     return MulDiv(value, static_cast<int>(dpi ? dpi : 96), 96);
 }
 
+void ReleaseIcon(HICON& icon) {
+    if (icon) { DestroyIcon(icon); icon = nullptr; }
+}
+
+void RebuildIcons(HWND hwnd, UINT dpi) {
+    const HINSTANCE instance = GetModuleHandleW(nullptr);
+    const auto load = [instance](int width, int height) {
+        return reinterpret_cast<HICON>(LoadImageW(instance, MAKEINTRESOURCEW(1),
+            IMAGE_ICON, width, height, LR_DEFAULTCOLOR));
+    };
+    HICON large = load(GetSystemMetricsForDpi(SM_CXICON, dpi), GetSystemMetricsForDpi(SM_CYICON, dpi));
+    HICON small = load(GetSystemMetricsForDpi(SM_CXSMICON, dpi), GetSystemMetricsForDpi(SM_CYSMICON, dpi));
+    HICON brand = load(ScaleDpi(32, dpi), ScaleDpi(32, dpi));
+    // Remove the previous handles from the window before freeing them.
+    SendMessageW(hwnd, WM_SETICON, ICON_BIG, reinterpret_cast<LPARAM>(large));
+    SendMessageW(hwnd, WM_SETICON, ICON_SMALL, reinterpret_cast<LPARAM>(small));
+    ReleaseIcon(g_state.window_icon);
+    ReleaseIcon(g_state.small_icon);
+    ReleaseIcon(g_state.brand_icon);
+    g_state.window_icon = large;
+    g_state.small_icon = small;
+    g_state.brand_icon = brand;
+}
+
 void RebuildFontsAndBrushes(HWND hwnd, UINT dpi) {
     g_state.window_dpi = dpi ? dpi : 96;
     if (g_state.font_heading) { DeleteObject(g_state.font_heading); g_state.font_heading = nullptr; }
@@ -131,14 +155,13 @@ RECT GetActiveWorkArea(HWND hwnd) {
 
 std::wstring GetHeadingText() {
     if (g_state.failed) return L"Update did not complete";
-    if (!g_state.target_version.empty()) {
-        return L"Updating Firewall Migration Tool  \x00B7  v" + g_state.target_version;
-    }
-    return L"Updating Firewall Migration Tool";
+    return L"Updating Firewall Tool";
 }
 
 struct UpdaterLayout {
+    RECT iconRect{};
     RECT headingRect{};
+    RECT versionRect{};
     RECT statusRect{};
     RECT progressRect{};
     RECT logBtnRect{};
@@ -149,10 +172,14 @@ struct UpdaterLayout {
 UpdaterLayout ComputeUpdaterLayout(HWND hwnd, int clientW, int clientH, UINT dpi) {
     UpdaterLayout layout{};
     const int padX = std::max(ScaleDpi(18, dpi), clientW / 18);
-    const int padY = std::max(ScaleDpi(16, dpi), clientH / 8);
+    const int padY = ScaleDpi(16, dpi);
     const int contentW = std::max(ScaleDpi(120, dpi), clientW - 2 * padX);
     const int gapSmall = ScaleDpi(6, dpi);
     const int gapMedium = ScaleDpi(14, dpi);
+    const int iconSize = g_state.brand_icon ? ScaleDpi(32, dpi) : 0;
+    const int iconGap = iconSize ? ScaleDpi(10, dpi) : 0;
+    const int headerTextX = padX + iconSize + iconGap;
+    const int headerTextW = std::max(1, contentW - iconSize - iconGap);
 
     std::wstring statusCopy;
     {
@@ -163,13 +190,24 @@ UpdaterLayout ComputeUpdaterLayout(HWND hwnd, int clientW, int clientH, UINT dpi
 
     HDC hdc = GetDC(hwnd);
     HGDIOBJ oldFont = nullptr;
-    RECT headMeasure{0, 0, contentW, 0};
+    RECT headMeasure{0, 0, headerTextW, 0};
     if (hdc) {
         if (g_state.font_heading) oldFont = SelectObject(hdc, g_state.font_heading);
         DrawTextW(hdc, heading.c_str(), -1, &headMeasure, DT_LEFT | DT_SINGLELINE | DT_CALCRECT | DT_NOPREFIX);
         if (g_state.font_body) SelectObject(hdc, g_state.font_body);
     }
     const int headH = std::max(ScaleDpi(20, dpi), static_cast<int>(headMeasure.bottom - headMeasure.top));
+
+    const bool showVersion = !g_state.target_version.empty();
+    RECT versionMeasure{0, 0, headerTextW, 0};
+    if (hdc && showVersion) {
+        const std::wstring version = L"Version " + g_state.target_version;
+        DrawTextW(hdc, version.c_str(), -1, &versionMeasure, DT_LEFT | DT_SINGLELINE | DT_CALCRECT | DT_NOPREFIX);
+    }
+    const int versionH = showVersion ? std::max(ScaleDpi(18, dpi), static_cast<int>(versionMeasure.bottom - versionMeasure.top)) : 0;
+    const int versionGap = showVersion ? ScaleDpi(2, dpi) : 0;
+    const int headerTextH = headH + versionGap + versionH;
+    const int headerH = std::max(iconSize, headerTextH);
 
     RECT statusMeasure{0, 0, contentW, 0};
     if (hdc && !statusCopy.empty()) {
@@ -182,8 +220,12 @@ UpdaterLayout ComputeUpdaterLayout(HWND hwnd, int clientW, int clientH, UINT dpi
     const int statusH = std::max(ScaleDpi(18, dpi), static_cast<int>(statusMeasure.bottom - statusMeasure.top));
 
     int y = padY;
-    layout.headingRect = {padX, y, padX + contentW, y + headH};
-    y += headH + gapSmall;
+    const int iconY = y + (headerH - iconSize) / 2;
+    layout.iconRect = {padX, iconY, padX + iconSize, iconY + iconSize};
+    const int textY = y + (headerH - headerTextH) / 2;
+    layout.headingRect = {headerTextX, textY, padX + contentW, textY + headH};
+    layout.versionRect = {headerTextX, textY + headH + versionGap, padX + contentW, textY + headerTextH};
+    y += headerH + gapSmall;
 
     layout.statusRect = {padX, y, padX + contentW, y + statusH};
     y += statusH + gapMedium;
@@ -266,6 +308,11 @@ void PaintUpdaterWindow(HWND hwnd) {
 
     const UpdaterLayout layout = ComputeUpdaterLayout(hwnd, clientW, clientH, g_state.window_dpi);
     SetBkMode(drawDc, TRANSPARENT);
+    if (g_state.brand_icon) {
+        const RECT& ir = layout.iconRect;
+        DrawIconEx(drawDc, ir.left, ir.top, g_state.brand_icon,
+            ir.right - ir.left, ir.bottom - ir.top, 0, nullptr, DI_NORMAL);
+    }
 
     HGDIOBJ oldFont = nullptr;
     if (g_state.font_heading) oldFont = SelectObject(drawDc, g_state.font_heading);
@@ -280,6 +327,12 @@ void PaintUpdaterWindow(HWND hwnd) {
         statusCopy = g_state.status_text;
     }
     if (g_state.font_body) SelectObject(drawDc, g_state.font_body);
+    if (!g_state.target_version.empty()) {
+        SetTextColor(drawDc, theme.textMuted);
+        const std::wstring version = L"Version " + g_state.target_version;
+        RECT versionRect = layout.versionRect;
+        DrawTextW(drawDc, version.c_str(), -1, &versionRect, DT_LEFT | DT_SINGLELINE | DT_END_ELLIPSIS | DT_NOPREFIX);
+    }
     SetTextColor(drawDc, g_state.failed ? theme.textMain : theme.textMuted);
     RECT statusRect = layout.statusRect;
     DrawTextW(drawDc, statusCopy.c_str(), -1, &statusRect, DT_LEFT | DT_TOP | DT_WORDBREAK | DT_NOPREFIX);
@@ -349,7 +402,7 @@ void ComputeRelativeWindowRect(HWND hwnd, UINT dpi, int minClientH, RECT& outWin
         static_cast<int>(workW * 0.90),
         std::clamp(static_cast<int>(workW * 0.28), ScaleDpi(380, dpi), ScaleDpi(520, dpi)));
     const int baseClientH = std::clamp(
-        static_cast<int>(workH * 0.16), ScaleDpi(126, dpi), ScaleDpi(176, dpi));
+        static_cast<int>(workH * 0.16), ScaleDpi(144, dpi), ScaleDpi(176, dpi));
     const int clientH = std::min(
         static_cast<int>(workH * 0.85),
         std::max(baseClientH, minClientH));
@@ -386,6 +439,7 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         g_state.close_btn = CreateWindowW(L"BUTTON", L"Close", WS_CHILD | BS_PUSHBUTTON,
             0, 0, 0, 0, hwnd, reinterpret_cast<HMENU>(static_cast<INT_PTR>(kCloseButtonId)), nullptr, nullptr);
         RebuildFontsAndBrushes(hwnd, g_state.window_dpi);
+        RebuildIcons(hwnd, g_state.window_dpi);
         ShowWindow(g_state.log_btn, SW_HIDE);
         ShowWindow(g_state.close_btn, SW_HIDE);
         LayoutUpdaterWindow(hwnd, false);
@@ -408,6 +462,7 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
     if (msg == WM_DPICHANGED) {
         const UINT newDpi = HIWORD(wp);
         RebuildFontsAndBrushes(hwnd, newDpi);
+        RebuildIcons(hwnd, g_state.window_dpi);
         const RECT* suggested = reinterpret_cast<const RECT*>(lp);
         if (suggested) {
             SetWindowPos(hwnd, nullptr, suggested->left, suggested->top,
@@ -448,6 +503,11 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
     if (msg == WM_CLOSE) { if (g_state.can_close) DestroyWindow(hwnd); return 0; }
     if (msg == WM_DESTROY) {
         KillTimer(hwnd, kProgressTimerId);
+        SendMessageW(hwnd, WM_SETICON, ICON_BIG, 0);
+        SendMessageW(hwnd, WM_SETICON, ICON_SMALL, 0);
+        ReleaseIcon(g_state.window_icon);
+        ReleaseIcon(g_state.small_icon);
+        ReleaseIcon(g_state.brand_icon);
         if (g_state.font_heading) { DeleteObject(g_state.font_heading); g_state.font_heading = nullptr; }
         if (g_state.font_body) { DeleteObject(g_state.font_body); g_state.font_body = nullptr; }
         if (g_state.bg_brush) { DeleteObject(g_state.bg_brush); g_state.bg_brush = nullptr; }

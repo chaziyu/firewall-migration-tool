@@ -5,9 +5,11 @@ from __future__ import annotations
 import concurrent.futures
 import hashlib
 import json
+import logging
 import os
 import re
 import shutil
+import socket
 import subprocess
 import sys
 import tempfile
@@ -27,6 +29,7 @@ GITHUB_REPO = os.environ.get("FWMIGRATE_GITHUB_REPO", "chaziyu/firewall-migratio
 WORKER_BASE = "https://firewall-migration-tool-cloudflare.23120943.workers.dev"
 WORKER_HOST = urlparse(WORKER_BASE).hostname
 UPDATE_HEADERS = {"User-Agent": "Mozilla/5.0"}
+_LOGGER = logging.getLogger(__name__)
 
 
 def get_app_version() -> str:
@@ -150,15 +153,21 @@ def check_for_updates(timeout: float = 4.0, *, is_loopback: bool = True) -> dict
             "update_available": False,
             "can_auto_install": False,
             "error": f"Update service returned HTTP {exc.code}",
+            "error_code": "network_unavailable" if exc.code in {502, 503, 504} else "http_error",
         }
     except Exception as exc:
+        reason = exc.reason if isinstance(exc, urllib.error.URLError) else exc
+        transient = isinstance(reason, (socket.gaierror, TimeoutError, ConnectionError))
+        _LOGGER.warning("Update metadata check failed: %s (errno=%s)",
+                        type(reason).__name__, getattr(reason, "errno", None))
         return {
             "mode": mode,
             "checked": False,
             "current_version": current_version,
             "update_available": False,
             "can_auto_install": False,
-            "error": str(exc),
+            "error": "Unable to reach update server. Try again." if transient else "Update check failed. Try again.",
+            "error_code": "network_unavailable" if transient else "check_failed",
         }
 
     tag = str(data.get("tag_name") or "").strip()

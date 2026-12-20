@@ -176,6 +176,40 @@ void ApplyWebViewSettings(ICoreWebView2* webview) {
     settings->Release();
 }
 
+#ifdef FWMIGRATE_ACCEPTANCE_BUILD
+bool VerifyWebViewSettings(ICoreWebView2* webview) {
+    ICoreWebView2Settings* settings = nullptr;
+    ICoreWebView2Settings3* settings3 = nullptr;
+    ICoreWebView2Settings4* settings4 = nullptr;
+    ICoreWebView2Settings5* settings5 = nullptr;
+    ICoreWebView2Settings6* settings6 = nullptr;
+    if (!webview || FAILED(webview->get_Settings(&settings)) || !settings) return false;
+    bool ok = SUCCEEDED(settings->QueryInterface(IID_PPV_ARGS(&settings3))) && settings3
+        && SUCCEEDED(settings->QueryInterface(IID_PPV_ARGS(&settings4))) && settings4
+        && SUCCEEDED(settings->QueryInterface(IID_PPV_ARGS(&settings5))) && settings5
+        && SUCCEEDED(settings->QueryInterface(IID_PPV_ARGS(&settings6))) && settings6;
+    BOOL value = TRUE;
+    auto disabled = [&](HRESULT result) { return SUCCEEDED(result) && !value; };
+    if (ok) {
+        ok = disabled(settings->get_AreDefaultContextMenusEnabled(&value));
+        value = TRUE; ok = ok && disabled(settings->get_AreDevToolsEnabled(&value));
+        value = TRUE; ok = ok && disabled(settings->get_IsZoomControlEnabled(&value));
+        value = TRUE; ok = ok && disabled(settings->get_IsStatusBarEnabled(&value));
+        value = TRUE; ok = ok && disabled(settings3->get_AreBrowserAcceleratorKeysEnabled(&value));
+        value = TRUE; ok = ok && disabled(settings4->get_IsPasswordAutosaveEnabled(&value));
+        value = TRUE; ok = ok && disabled(settings4->get_IsGeneralAutofillEnabled(&value));
+        value = TRUE; ok = ok && disabled(settings5->get_IsPinchZoomEnabled(&value));
+        value = TRUE; ok = ok && disabled(settings6->get_IsSwipeNavigationEnabled(&value));
+    }
+    if (settings6) settings6->Release();
+    if (settings5) settings5->Release();
+    if (settings4) settings4->Release();
+    if (settings3) settings3->Release();
+    settings->Release();
+    return ok;
+}
+#endif
+
 void InitializeWebView2(AppState& app) {
     app.webview_user_data_dir = fs::path(Utf8ToWide(MakeTempUserDataDirPath()));
     app.browser_process_exited_event = CreateEventW(nullptr, TRUE, FALSE, nullptr);
@@ -233,6 +267,10 @@ void InitializeWebView2(AppState& app) {
 
                     if (app.webview) {
                         ApplyWebViewSettings(app.webview);
+#ifdef FWMIGRATE_ACCEPTANCE_BUILD
+                        RecordStartupEvent(VerifyWebViewSettings(app.webview)
+                            ? "webview_security_settings_verified" : "webview_security_settings_failed");
+#endif
 
                         auto* navigationHandler = ComCallback<ICoreWebView2NavigationStartingEventHandler, ICoreWebView2*, ICoreWebView2NavigationStartingEventArgs*>::Create(
                             [&app](ICoreWebView2*, ICoreWebView2NavigationStartingEventArgs* args) {
@@ -301,6 +339,9 @@ void InitializeWebView2(AppState& app) {
       reset_preference: function(key) { return invoke('reset_preference', { key: typeof key === 'string' ? key : '' }); },
       open_file: function(accept) {
         return invoke('open_file', { accept: typeof accept === 'string' ? accept : '' });
+      },
+      open_fmc_backup: function() {
+        return invoke('open_file', { purpose: 'fmc' });
       },
       save_file: function(filename, content_base64) {
         return invoke('save_file', {
