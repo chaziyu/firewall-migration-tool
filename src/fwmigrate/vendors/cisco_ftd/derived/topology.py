@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
 from typing import Any
 
 from ..model import CiscoFTDConfig
@@ -23,6 +24,16 @@ def collect_nat_rules(config: CiscoFTDConfig) -> list[tuple[Any, Any, str]]:
 def resolve_nat_and_routing(resolver: FTDReferenceResolver, config: CiscoFTDConfig, nat_rules: list[tuple[Any, Any, str]]) -> None:
     resolve = resolver.resolve
     for _policy, rule, kind in nat_rules:
+        if rule.source_plane == "fmc-backup-lina":
+            # Resolve only within the selected LINA namespace. Interface names
+            # and native FMC identities have no verified crosswalk.
+            for field_name in ("original_source", "translated_source", "original_destination",
+                               "translated_destination", "original_network", "translated_network", "owning_network"):
+                value = getattr(rule, field_name, None)
+                if value is not None:
+                    resolve(rule, field_name, value, NETWORK_KINDS,
+                            special=ANY_NETWORK_TOKENS | {"interface"})
+            continue
         for field_name in ("source_interface", "destination_interface"):
             value = getattr(rule, field_name, None)
             if value is not None:
@@ -196,8 +207,20 @@ def resolve_vpn_and_dhcp(resolver: FTDReferenceResolver, config: CiscoFTDConfig)
     return _build_ra_vpn_relationships(config)
 
 
+def _dump_ref(value: Any) -> Any:
+    if isinstance(value, (list, tuple)):
+        return [_dump_ref(item) for item in value]
+    if hasattr(value, "model_dump"):
+        return value.model_dump(exclude_none=True)
+    return value
+
+
 def _ra_refs(item: Any, fields: tuple[str, ...]) -> dict[str, Any]:
-    return {field: getattr(item, field) for field in fields if getattr(item, field) is not None}
+    return {
+        field: _dump_ref(value)
+        for field in fields
+        if (value := getattr(item, field)) is not None
+    }
 
 
 def _build_ra_vpn_relationships(config: CiscoFTDConfig) -> list[dict[str, Any]]:
@@ -223,6 +246,7 @@ def _build_ra_vpn_relationships(config: CiscoFTDConfig) -> list[dict[str, Any]]:
         }
         for item in config.ra_vpn_policies
     ]
+    group_policy_names = {item.source_id: item.name for item in config.group_policies if item.source_id and item.name}
     ra_vpn_relationships.extend(
         {
             "kind": "connection-profile",
@@ -250,6 +274,11 @@ def _build_ra_vpn_relationships(config: CiscoFTDConfig) -> list[dict[str, Any]]:
         }
         for item in config.ra_vpn_connection_profiles
     )
+    for rel in ra_vpn_relationships:
+        if rel.get("kind") == "connection-profile" and isinstance(rel.get("default_group_policy"), dict):
+            gp = rel["default_group_policy"]
+            if not gp.get("name") and gp.get("source_id") in group_policy_names:
+                gp["name"] = group_policy_names[gp["source_id"]]
     ra_vpn_relationships.extend(
         {
             "kind": "group-policy",
@@ -305,6 +334,12 @@ def resolve_zone_interfaces(resolver: FTDReferenceResolver, config: CiscoFTDConf
     incomplete_interfaces = any(
         part.name.endswith("/ftd_interfaces") and not part.complete for part in config.collection_metadata.parts
     )
+    archived = config.source_metadata.get("archived_device_evidence", {}) if config.source_plane == "fmc-backup" else {}
+    devices = set(archived.get("interface_device_uuids", ()))
+    devices.update(archived.get("policy_device_uuids", ()))
+    for ha in archived.get("ha_records", ()):
+        devices.update((ha["primary_uuid"], ha["original_primary_uuid"]))
+        devices.update(ha["secondary_uuids"] or ())
     interface_records = (*config.source_interfaces, *config.device_interfaces)
     for zone in config.security_zones:
         for ref in zone.interfaces or []:
@@ -331,7 +366,10 @@ def resolve_zone_interfaces(resolver: FTDReferenceResolver, config: CiscoFTDConf
                 continue
             before = len(issues)
             resolve(zone, "interfaces", ref, (FTDReferenceKind.INTERFACE,), scope=str(device_id) if device_id else None)
-            if len(issues) > before and incomplete_interfaces and issues[-1].status == "UNRESOLVED":
+            if (len(issues) > before and issues[-1].status == "UNRESOLVED"
+                    and archived.get("device_uuid_candidate") and device_id and device_id not in devices):
+                issues[-1] = replace(issues[-1], status="OUT_OF_SCOPE", reason="outside-device-scope")
+            elif len(issues) > before and incomplete_interfaces and issues[-1].status == "UNRESOLVED":
                 issues.pop()
     return zone_interfaces
 
@@ -424,6 +462,21 @@ def evaluate_source_plane_completeness(
             )
         },
     }
+    if config.source_plane == "fmc-backup":
+        result = {family: "unknown" for family in expected}
+        coverage = config.source_metadata.get("coverage", {})
+        for family, area in (("network_objects", "objects"), ("security_zones", "zones"),
+                             ("interfaces", "interfaces"), ("acp", "acp"), ("nat", "nat"),
+                             ("routing", "routing"),
+                             ("management", "management"), ("ha", "ha")):
+            result[family] = "partial" if coverage.get(area, {}).get("status") == "PARTIAL" else "unknown"
+        for family in ("s2s_vpn", "ra_vpn", "dns", "intrusion", "acp_default_actions",
+                       "acp_logging_settings", "acp_security_intelligence"):
+            if expected[family] == "present":
+                result[family] = "partial"
+        if config.identity_policies or config.realms:
+            result["identity"] = "partial"
+        return result
     if config.source_plane == "fmc-rest-bundle" and not config.collection_metadata.provided:
         expected["network_objects"] = "unknown"
         expected["network_address_overrides"] = "unknown"

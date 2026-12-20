@@ -1,0 +1,109 @@
+import test, { before, after } from 'node:test'
+import assert from 'node:assert/strict'
+import { createElement } from 'react'
+import { renderToStaticMarkup } from 'react-dom/server'
+import { createSharedVite } from '../../support/testHelpers.mjs'
+
+const vite = createSharedVite()
+before(() => vite.beforeHook())
+after(() => vite.afterHook())
+
+test('FMC findings retain status, scope and CSV evidence in the shared report', async () => {
+  const { reportSections, rowSubtypeId, subtypeFilterTabs } = await vite.load('/src/features/report/presentation/sectionGrouping.ts')
+  const { defaultColumns } = await vite.load('/src/features/report/presentation/columns.ts')
+  const { csvEscape } = await vite.load('/src/features/report/reportCsv.ts')
+  const rows = [
+    { source_name: 'group', source_id: 'id', source_field: 'members', reference: '=unsafe',
+      status: 'UNRESOLVED', resolution_status: 'UNRESOLVED', resolution_label: 'Missing from source',
+      resolution_reason: 'The backup may be incomplete.', domain_id: 'domain' },
+    { source_name: 'rule', resolution_status: 'AMBIGUOUS' },
+  ]
+  assert.equal(rowSubtypeId('unresolved_references', rows[0], 'cisco_ftd'), 'UNRESOLVED')
+  assert.deepEqual(subtypeFilterTabs('unresolved_references', rows, 'cisco_ftd').map(t => t.label),
+    ['All', 'Missing from source', 'Ambiguous'])
+  const columns = defaultColumns(rows, 'unresolved_references', 'cisco_ftd')
+  for (const key of ['source_id', 'reference', 'status', 'resolution_reason', 'domain_id']) assert.ok(columns.includes(key))
+  assert.equal(csvEscape(rows[0].reference), "'=unsafe")
+  assert.equal(csvEscape('one,"two"'), '"one,""two"""')
+  const groups = reportSections({ unresolved_references: rows, inspection_policies: [{}],
+    archived_vpn_evidence: [{}], archived_ha_evidence: [{}], system_settings: [{}] }, {}, 'cisco_ftd')
+  assert.deepEqual(groups.map(g => g.label), ['Diagnostics & Coverage', 'Security Profiles', 'VPN', 'System & Logs'])
+})
+
+test('FMC filter controls use keyboard-accessible buttons and shared tab navigation', async () => {
+  const { TabBar } = await vite.load('/src/components/templates/TabBar.tsx')
+  const { tabKeyboard } = await vite.load('/src/components/common/tabKeyboard.ts')
+  const html = renderToStaticMarkup(createElement(TabBar, { selectionMode: 'filter',
+    ariaLabel: 'Object type filters', activeId: 'all', onChange() {},
+    tabs: [{ id: 'all', label: 'All' }, { id: 'UNRESOLVED', label: 'Missing from source' }] }))
+  assert.match(html, /role="group" aria-label="Object type filters"/)
+  assert.match(html, /<button[^>]*aria-pressed="false"/)
+  const actions = []
+  const tabs = [0, 1, 2].map(i => ({ focus() { actions.push('focus' + i) }, click() { actions.push('click' + i) } }))
+  const target = { ownerDocument: { activeElement: tabs[0] }, querySelectorAll: () => tabs }
+  tabKeyboard({ key: 'ArrowLeft', currentTarget: target, preventDefault() { actions.push('prevent') } })
+  assert.deepEqual(actions, ['prevent', 'focus2', 'click2'])
+})
+
+test('deferred-only FTD navigation keeps counts stable when canonical rows arrive', async () => {
+  const { reportSections } = await vite.load('/src/features/report/presentation/sectionGrouping.ts')
+  const deferred = { inspection_policies: 3, intrusion_policies: 2, dns_policies: 1, identity_policies: 0,
+    archived_ha_evidence: 1, system_settings: 4, archived_vpn_evidence: 3, unresolved_references: 12 }
+  for (const canonical of [{}, { intrusion_policies: [{ name: 'one' }, { name: 'two' }] }]) {
+    const groups = reportSections({ system_settings: [] }, canonical, 'cisco_ftd', deferred)
+    assert.deepEqual(Object.fromEntries(groups.map(g => [g.label, g.totalRows])), {
+      'Security Profiles': 3, 'System & Logs': 5, VPN: 3, 'Diagnostics & Coverage': 12,
+    })
+    const profiles = groups.find(group => group.label === 'Security Profiles')
+    assert.deepEqual(profiles.subsections.map(item => item.key), ['intrusion_policies', 'dns_policies'])
+    assert.equal(profiles.rows.length, canonical.intrusion_policies?.length || 0)
+  }
+})
+
+test('FTD deferred rows render in the shared table with matching group counts', async () => {
+  const { SourceRowsTable } = await vite.load('/src/features/report/SourceRowsTable.tsx')
+  const { reportSections } = await vite.load('/src/features/report/presentation/sectionGrouping.ts')
+  const { defaultColumns } = await vite.load('/src/features/report/presentation/columns.ts')
+  const deferred = { intrusion_policies: 2, dns_policies: 1, security_intelligence: 3 }
+  const loaded = {}
+  for (const [key, count] of Object.entries(deferred)) {
+    loaded[key] = Array.from({ length: count }, (_, index) => ({
+      name: key + '-' + index, source_plane: 'fmc-backup', details: { mode: index },
+    }))
+    const [group] = reportSections({}, loaded, 'cisco_ftd', deferred)
+    assert.equal(group.totalRows, 6)
+    const rows = group.subsections.find(section => section.key === key).rows
+    const html = renderToStaticMarkup(createElement(SourceRowsTable, {
+      rows, columns: defaultColumns(rows, key, 'cisco_ftd'), selected: null, hasSource: true,
+      totalCount: count, topology: false, subsection: key, onSelect() {},
+    }))
+    for (const row of rows) assert.ok(html.includes(row.name))
+    assert.equal((html.match(/<tbody[^>]*>[\s\S]*?<\/tbody>/)?.[0].match(/<tr\b/g) ?? []).length, count)
+  }
+})
+
+
+test('FMC backup tables and CSV retain complete safe selector and coverage evidence', async () => {
+  const { defaultColumns } = await vite.load('/src/features/report/presentation/columns.ts')
+  const { csvCell, csvEscape } = await vite.load('/src/features/report/reportCsv.ts')
+  const row = { source_plane: 'fmc-backup-lina', members: ['A', 'B', 'C', { name: 'D', password: 'private' }],
+    name: '=formula', source_port: 'eq 80', destination_port: 'range 443 445' }
+  assert.equal(csvCell(row, 'members'), csvEscape(JSON.stringify(['A', 'B', 'C', { name: 'D' }])))
+  assert.equal(csvCell(row, 'name'), "'=formula")
+  assert.equal(csvCell({ members: row.members }, 'members'), csvEscape(row.members))
+  const services = defaultColumns([row], 'services', 'cisco_ftd')
+  assert.ok(services.includes('source_port') && services.includes('destination_port'))
+  const coverage = defaultColumns([{ name: 'FirewallRule.disabled', target: 'enabled', status: 'Extracted',
+    verification: 'Direct mapping', count: 1, source_plane: 'fmc-backup' }], 'fmc_coverage', 'cisco_ftd')
+  assert.ok(coverage.includes('target') && coverage.includes('verification'))
+})
+
+
+test('FMC evidence columns follow the supplied archived rows', async () => {
+  const { defaultColumns } = await vite.load('/src/features/report/presentation/columns.ts')
+  const fields = { native_rule_id: 0, acl_status: 'ID_CANDIDATE', acl_evidence: { lines: [3] } }
+  const selected = defaultColumns([{ name: 'example', ...fields }], 'policies', 'cisco_ftd')
+  for (const key of Object.keys(fields)) assert.ok(selected.includes(key))
+  assert.ok(defaultColumns([{ name: 'example', fqdn_evidence: 'NATIVE_ONLY' }], 'addresses', 'cisco_ftd').includes('fqdn_evidence'))
+  assert.ok(!defaultColumns([{ name: 'example' }], 'addresses', 'cisco_ftd').includes('fqdn_evidence'))
+})
