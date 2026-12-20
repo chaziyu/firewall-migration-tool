@@ -33,6 +33,7 @@ docs
 installer
 build
 dist
+dist-web
 node_modules
 **/node_modules
 src/frontend/dist
