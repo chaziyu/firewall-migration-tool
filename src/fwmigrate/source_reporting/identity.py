@@ -15,6 +15,8 @@ from fwmigrate.vendors.fortigate.relationships.references import ReferenceKind, 
 from fwmigrate.vendors.palo_alto.identity import source_identity
 from fwmigrate.vendors.palo_alto.source_model import pan_scope_identity
 
+from .address_presentation import address_object_id
+
 _METHODS = {
     "password": "Local Password", "local-database": "Local Password",
     "ldap": "LDAP", "radius": "RADIUS", "tacacs": "TACACS+", "tacacs+": "TACACS+", "tacplus": "TACACS+",
@@ -94,6 +96,7 @@ class _IdentityProjection:
         self.items = {}
         self.sources = defaultdict(set)
         self.targets = {}
+        self.consumer_targets = {}
         for section, items in collections.items():
             patches = self.sections[section] = []
             for position, item in enumerate(items):
@@ -113,10 +116,11 @@ class _IdentityProjection:
                 "section": target_section, "object_id": target_id,
             })
         if target_patch is not None:
-            _, owner_id = self.targets.get(id(owner), (None, None))
+            owner_section, owner_id = self.consumer_targets.get(id(owner), self.targets.get(id(owner), (owner_section, None)))
             target_patch.setdefault("identity_consumers", []).append({
                 "configured_name": owner_label or getattr(owner, "name", None) or owner_section,
                 "reference_field": field, "scope": scope, "section": owner_section, "object_id": owner_id,
+                "resolution_status": status,
             })
             owner_key = getattr(owner, "owner_identity", ()) or id(owner)
             self.sources[id(target)].add((owner_section, owner_key))
@@ -189,6 +193,13 @@ def _fortigate(config, derived, version):
             resolve(group, "user_groups", name, "members", (ReferenceKind.LOCAL_USER, *_FG_SERVERS.values()))
         for match in group.matches:
             resolve(group, "user_groups", match.server_name, "remote group match", tuple(_FG_SERVERS.values()))
+    policy_ids = defaultdict(list)
+    for policy in config.policies:
+        identity = address_object_id(("fortigate", policy.vdom, "firewall policy", policy.policy_id, 0))
+        policy_ids[identity].append(policy)
+    for identity, policies in policy_ids.items():
+        if len(policies) == 1:
+            projection.consumer_targets[id(policies[0])] = ("policies", identity)
     for policy in config.policies:
         for name in policy.groups or ():
             resolve(policy, "policies", name, "groups", (ReferenceKind.USER_GROUP,), label=policy.name or f"Policy {policy.policy_id}")
@@ -264,9 +275,15 @@ def _pan_method(profile):
     return _METHODS[method], method, server if isinstance(server, str) and server else None
 
 
-def _pan_mfa(profile):
+def _pan_mfa_configuration(profile):
     fields = profile.multi_factor_auth or {}
-    enabled = _switch(fields.get("mfa-enable"))
+    if "mfa-enable" not in fields:
+        return "Not configured"
+    return _switch(fields.get("mfa-enable"))
+
+
+def _pan_mfa(profile):
+    enabled = _pan_mfa_configuration(profile)
     return {"Enabled": "External", "Disabled": "Disabled"}.get(enabled, "Unverified")
 
 
@@ -287,6 +304,11 @@ def _palo_alto(config, derived):
         items = locations.get((family, path, scope_key(scope), name), ())
         return items[0] if len(items) == 1 else None
 
+    # External consumers are not identity inventory rows. Link only the
+    # exact policy identity already used by the policy report.
+    policy_owners = defaultdict(list)
+    for policy in config.security_rules:
+        policy_owners[source_identity(policy)].append(policy)
     resolved = {}
     for ref in derived.reference_resolutions:
         owner_items = identities.get(ref.owner_identity, ())
@@ -294,6 +316,8 @@ def _palo_alto(config, derived):
         target = target_at(ref.expected_family, ref.target_source_path, ref.resolved_target_scope, ref.reference_name) if ref.status == "RESOLVED" else None
         if owner is ref and target is None:
             continue
+        if owner is ref and ref.owner_family == "policy" and len(policy_owners.get(ref.owner_identity, ())) == 1:
+            projection.consumer_targets[id(ref)] = ("policies", address_object_id(("palo_alto", "policy", *ref.owner_identity)))
         projection.reference(owner, _PAN_SECTIONS.get(ref.owner_family, ref.owner_family), ref.reference_name, ref.owner_field,
                              ref.status.replace("_", " ").title(), target, owner_label=ref.owner_name, scope=scope_key(ref.source_scope))
         if target is not None:
@@ -323,7 +347,9 @@ def _palo_alto(config, derived):
         if isinstance(mfa_profile, str):
             pan_edge(profile, "authentication_profiles", "mfa-server-profile", mfa_profile, "mfa-server-profile")
         profiles[id(profile)] = (label, mfa)
-        projection.items[id(profile)].update(authentication_summary=label, auth_server_profile=server, mfa_summary=mfa)
+        projection.items[id(profile)].update(authentication_summary=label, auth_server_profile=server, mfa_summary=mfa,
+                                             mfa_configuration=_pan_mfa_configuration(profile),
+                                             mfa_server_profile=mfa_profile if isinstance(mfa_profile, str) else None)
     for sequence in config.authentication_sequences:
         for name in sequence.authentication_profiles or ():
             pan_edge(sequence, "authentication_sequences", "authentication_profiles", name, "authentication-profile")
@@ -343,6 +369,7 @@ def _palo_alto(config, derived):
         label, mfa = profiles.get(id(profile), ("Authentication Profile · Unresolved" if admin.authentication_profile
                                                else "Local Password" if admin.password_configured else "Unverified", "Unverified"))
         projection.items[id(admin)].update(authentication_summary=label, mfa_summary=mfa,
+                                          mfa_configuration=_pan_mfa_configuration(profile) if profile is not None else "Unverified",
                                           access_profile=admin.custom_admin_role or admin.built_in_role,
                                           access_profile_status="Resolved" if role else "Unverified" if admin.custom_admin_role else "Built-in" if admin.built_in_role else "Unverified",
                                           configured_permissions=projection.items[id(role)]["configured_permissions"] if role else [])

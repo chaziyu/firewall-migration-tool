@@ -17,6 +17,9 @@ export function interfaceTopologyRows(inventory: ReportRow[], topology: ReportRo
     list.push(item)
   }
   return topology.map((row) => {
+    // A Phase 1 definition and its tunnel interface may have the same scoped name.
+    // They are distinct source records; never copy interface fields/identity into the VPN row.
+    if (row.kind === 'vpn' || (typeof row.topology_id === 'string' && row.topology_id.startsWith('vpn:'))) return row
     if (row.name == null || (row.object_family != null && row.object_family !== 'interface')) return row
     const candidates = inventoryByName.get(row.name)
     if (!candidates?.length) return row
@@ -43,6 +46,10 @@ export function interfaceTopologyRows(inventory: ReportRow[], topology: ReportRo
       'topology_relation_type', 'topology_issues', 'topology_relationships',
     ])
     for (const key in match) {
+      // Name-only fallback is useful for display but is not proof of a
+      // navigable identity. Preserve any identity already carried by topology.
+      if (key === 'object_id' && !(rowIdentity && Array.isArray(match.source_identity)) &&
+          (rowScope == null || (match.vdom ?? match.scope) == null)) continue
       if (Object.hasOwn(match, key) && key !== 'Source section' && !topologyFields.has(key)) merged[key] = match[key]
     }
     merged['Source section'] = row['Source section']
