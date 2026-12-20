@@ -158,7 +158,7 @@ def _format_bind_error(host: str, port: int, exc: OSError) -> str:
     return f"Failed to bind {host}:{port}: {exc}"
 
 
-def open_when_ready(url: str, stop: threading.Event) -> None:
+def open_when_ready(url: str, stop: threading.Event, *, browser_url: str | None = None) -> None:
     """Open the actual bound URL only after a successful app readiness request."""
     deadline = time.monotonic() + 30
     opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
@@ -166,7 +166,7 @@ def open_when_ready(url: str, stop: threading.Event) -> None:
         try:
             with opener.open(url + "api/capabilities", timeout=1) as response:
                 if response.status == 200 and not stop.is_set():
-                    webbrowser.open(url)
+                    webbrowser.open(browser_url or url)
                     return
         except OSError:
             pass
@@ -226,10 +226,14 @@ def run_waitress_server(
             if on_bound is not None:
                 on_bound(bound_port)
             if open_browser:
+                url = f"http://{host}:{bound_port}/"
+                token = app.config.get("LAN_CTC_HOST_TOKEN") if app.config.get("LAN_CTC_TEST_MODE") is True else None
+                kwargs = {"browser_url": url + "#fw-lan-ctc-host=" + token} if token else {}
                 threading.Thread(
                     target=open_when_ready,
-                    args=(f"http://{host}:{bound_port}/", stop_browser),
+                    args=(url, stop_browser),
                     daemon=True,
+                    **({"kwargs": kwargs} if kwargs else {}),
                 ).start()
         server.run()
     except KeyboardInterrupt:

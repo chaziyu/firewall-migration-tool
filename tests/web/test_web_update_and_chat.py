@@ -2,11 +2,9 @@
 
 from __future__ import annotations
 
-import base64
 import hashlib
 import io
 import json
-import sys
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -25,31 +23,6 @@ def test_unique_export_path_avoids_collisions(tmp_path: Path):
     second.write_bytes(b"2")
     third = desktop_downloads.unique_export_path(tmp_path, "edge_report", ".xlsx")
     assert third == tmp_path / "edge_report-2.xlsx"
-
-
-def test_desktop_api_download_file_saves_directly_without_dialog(tmp_path: Path, monkeypatch):
-    scripts_dir = Path(__file__).resolve().parents[2] / "scripts"
-    if str(scripts_dir) not in sys.path:
-        sys.path.insert(0, str(scripts_dir))
-    import desktop_launcher
-
-    monkeypatch.setattr(desktop_downloads, "get_downloads_dir", lambda: tmp_path)
-
-    class NeverDialogWindow:
-        def create_file_dialog(self, *_args, **_kwargs):
-            raise AssertionError("Manual Save dialog must not be opened by download_file")
-
-    api = desktop_launcher.DesktopApi()
-    api.attach_window(NeverDialogWindow())
-    payload = base64.b64encode(b"PK\x03\x04workbook").decode("ascii")
-
-    res1 = api.download_file("edge-fortigate-report.xlsx", payload)
-    res2 = api.download_file("edge-fortigate-report.xlsx", payload)
-    assert res1["saved"] is True
-    assert res1["filename"] == "edge-fortigate-report.xlsx"
-    assert Path(str(res1["path"])).read_bytes() == b"PK\x03\x04workbook"
-    assert res2["filename"] == "edge-fortigate-report-1.xlsx"
-    assert Path(str(res2["path"])).exists()
 
 
 def test_update_endpoints_enforce_cloud_guard_and_parse_release(tmp_path: Path, monkeypatch):
@@ -446,14 +419,17 @@ def test_gemini_rest_uses_header_key_not_query_param(monkeypatch):
     assert captured["headers"].get("x-goog-api-key") == "AIzaHeaderOnlyTestKey"
 
 
-def test_desktop_api_rejects_oversized_payloads(tmp_path: Path, monkeypatch):
-    scripts_dir = Path(__file__).resolve().parents[2] / "scripts"
-    if str(scripts_dir) not in sys.path:
-        sys.path.insert(0, str(scripts_dir))
-    import desktop_launcher
+def test_update_dns_failure_is_sanitized_and_retryable(monkeypatch, caplog):
+    import socket
 
-    monkeypatch.setattr(desktop_launcher, "MAX_DESKTOP_SAVE_BYTES", 16)
-    api = desktop_launcher.DesktopApi()
-    res = api.download_file("big.xlsx", base64.b64encode(b"x" * 64).decode("ascii"))
-    assert res["saved"] is False
-    assert "size limit" in str(res["error"]).lower()
+    monkeypatch.setattr(update_service, "APP_VERSION", "1.0.0")
+
+    def fail(*_args, **_kwargs):
+        raise update_service.urllib.error.URLError(socket.gaierror(11001, "getaddrinfo failed"))
+
+    monkeypatch.setattr(update_service.urllib.request, "urlopen", fail)
+    result = update_service.check_for_updates(is_loopback=True)
+    assert result["checked"] is False
+    assert result["error_code"] == "network_unavailable"
+    assert result["error"] == "Unable to reach update server. Try again."
+    assert "11001" in caplog.text

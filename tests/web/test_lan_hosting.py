@@ -332,3 +332,64 @@ def test_lan_launcher_does_not_prompt_for_port_or_dns(monkeypatch):
 
     monkeypatch.setattr("builtins.input", unexpected_prompt)
     assert launch_web.choose_lan() == ("192.168.56.10", "Ethernet")
+
+
+
+def test_lan_ctc_launcher_context_keeps_public_restrictions(monkeypatch):
+    captured = {}
+    def fake_run(app, **kwargs):
+        captured.update(app.config)
+        kwargs["on_bound"](54321)
+    monkeypatch.setattr("fwmigrate.web_support.lan_server.run_waitress_server", fake_run)
+    token = "B" * 43
+    result = CliRunner().invoke(cli, ["serve", "--lan", "--host", "192.168.56.10"],
+                               obj={"lan_ctc_test_token": token, "lan_ctc_host_token": "H" * 43})
+    assert result.exit_code == 0, result.output
+    assert captured["WEB_MODE"] == "public"
+    assert captured["LAN_LAB_MODE"] is True
+    assert captured["LAN_CTC_TEST_MODE"] is True
+    assert captured["LAN_CTC_TEST_TOKEN"] == token
+    assert captured["LAN_CTC_HOST_TOKEN"] == "H" * 43
+    assert captured["MAX_CONCURRENT_AI_REQUESTS"] == 3
+    assert "#fw-lan-ctc=" + token in result.output
+    assert "H" * 43 not in result.output
+
+
+def test_lan_ctc_bat_enables_test_mode_without_arguments():
+    from pathlib import Path
+
+    root = Path(__file__).resolve().parents[2]
+    launcher = root / "LAN Hosting CTC Test.bat"
+    assert launcher.is_file()
+    assert not (root / "LAN Hosting Web.bat").exists()
+    contents = launcher.read_text(encoding="utf-8")
+    assert r"scripts\web\launch_web.py lan --ctc-test" in contents
+    assert "--fast" in contents and "--rebuild" in contents
+
+
+
+def test_lan_ctc_ai_budget_does_not_consume_general_api_slots():
+    from flask import request
+    cfg = build_lan_app_config(host="192.168.56.10", lan_mode=True)
+    app = create_app({"TESTING": True, **cfg, "LAN_CTC_TEST_MODE": True,
+                      "LAN_CTC_TEST_TOKEN": "A" * 43, "LAN_CTC_HOST_TOKEN": "H" * 43,
+                      "MAX_CONCURRENT_REQUESTS": 4, "MAX_CONCURRENT_AI_REQUESTS": 3})
+    # Keep three request contexts alive to exercise admission and teardown without network calls.
+    from contextlib import ExitStack
+    from flask import g
+    url = "http://192.168.56.10:5050"
+    with ExitStack() as stack:
+        for _ in range(3):
+            stack.enter_context(app.app_context())
+            stack.enter_context(app.test_request_context("/api/chat", method="POST", base_url=url,
+                                                        headers={"X-FWMigrate-LAN-CTC": "A" * 43}))
+            # Separate application context per request, as in real worker threads.
+            assert request.path == "/api/chat"
+            assert app.preprocess_request() is None
+            assert g.api_processing_permit is not None
+        with app.app_context(), app.test_request_context("/api/chat/test", method="POST", base_url=url,
+                                      headers={"X-FWMigrate-LAN-CTC": "A" * 43}):
+            response = app.preprocess_request()
+            assert response.status_code == 429
+        with app.app_context(), app.test_request_context("/api/preview", method="POST", base_url=url):
+            assert app.preprocess_request() is None

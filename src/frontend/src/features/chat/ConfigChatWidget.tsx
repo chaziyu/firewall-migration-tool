@@ -1,6 +1,9 @@
 import { useEffect, useRef, useState } from 'react'
 import type { SourcePreviewData } from '../source/types'
 import { renderMarkdownBlocks } from './markdown'
+import { chatFetch, chatStatePath, workspaceChatStatePath } from './chatApi'
+import { CHAT_LABELS, CHAT_QUESTIONS } from './chatModes'
+import type { ChatMode, ToolChatSnapshot } from './workspaceChatContext'
 
 export interface ChatMessage {
   role: 'user' | 'assistant'
@@ -12,29 +15,45 @@ export interface KeyStatus {
   configured: boolean
   source: string | null
   masked: string | null
+  remembered?: boolean
 }
 
-type ChatSize = 'compact' | 'expanded' | 'overlay'
-
-const SUGGESTED_QUESTIONS = [
-  'Summarize interfaces, zones, and routing setup',
-  'Highlight top validation errors and unresolved references',
-  'Which policies permit wide/any traffic or lack inspection profiles?',
-]
+type Provider = 'gemini' | 'ctc'
+type Settings = {
+  provider?: Provider
+  ctc_available?: boolean
+  ctc_import_allowed?: boolean
+  ctc_imported?: boolean
+  ctc_insecure_http?: boolean
+  can_remember?: boolean
+  lan_ctc_test?: boolean
+  lan_ctc_host?: boolean
+  key_status?: KeyStatus
+  providers?: Record<Provider, KeyStatus>
+  ok?: boolean
+  error?: string
+  message?: string
+}
 
 export function ConfigChatWidget({
   vendor,
   filename,
   preview,
+  mode = preview ? 'report' : 'general',
+  snapshot,
   open,
   onOpenChange,
+  onStatusChange,
   hideFloatingTrigger = false,
 }: {
   vendor: string
   filename: string
-  preview: SourcePreviewData
+  preview?: SourcePreviewData
+  mode?: ChatMode
+  snapshot?: ToolChatSnapshot
   open?: boolean
   onOpenChange?: (open: boolean) => void
+  onStatusChange?: (status: 'idle' | 'processing' | 'unread') => void
   hideFloatingTrigger?: boolean
 }) {
   const [internalOpen, setInternalOpen] = useState(false)
@@ -44,94 +63,379 @@ export function ConfigChatWidget({
     if (onOpenChange) onOpenChange(resolved)
     else setInternalOpen(resolved)
   }
-  const [size, setSize] = useState<ChatSize>('compact')
   const [messages, setMessages] = useState<ChatMessage[]>([])
   const [question, setQuestion] = useState('')
   const [sending, setSending] = useState(false)
+  const [waitingForSession, setWaitingForSession] = useState(false)
+  const [unread, setUnread] = useState(false)
+  const openRef = useRef(isOpen)
+  const mounted = useRef(true)
+  const requestInFlight = useRef(false)
+  const loadedState = useRef<{ path: string; attempt: number } | null>(null)
+  const [elapsed, setElapsed] = useState(0)
+  const [timing, setTiming] = useState<{ context_ms: number; inference_ms: number; total_ms: number; context_chars: number; context_cache_hit: boolean } | null>(null)
   const [vendorMismatch, setVendorMismatch] = useState<string | null>(null)
   const [keyStatus, setKeyStatus] = useState<KeyStatus>({ configured: false, source: null, masked: null })
-  const [keyDrawerOpen, setKeyDrawerOpen] = useState(false)
+  const [settingsOpen, setSettingsOpen] = useState(false)
   const [keyInput, setKeyInput] = useState('')
+  const [provider, setProvider] = useState<Provider>('gemini')
+  const [ctcAvailable, setCtcAvailable] = useState(false)
+  const [ctcImportAllowed, setCtcImportAllowed] = useState(false)
+  const [ctcImported, setCtcImported] = useState(false)
+  const [ctcInsecureHttp, setCtcInsecureHttp] = useState(false)
+  const [canRemember, setCanRemember] = useState(false)
+  const [lanCtcTest, setLanCtcTest] = useState(false)
+  const [lanCtcHost, setLanCtcHost] = useState(false)
+  const [remember, setRemember] = useState(false)
+  const [settingsBusy, setSettingsBusy] = useState(false)
+  const [settingsReady, setSettingsReady] = useState(false)
+  const [settingsLoadAttempt, setSettingsLoadAttempt] = useState(0)
+  const [settingsMessage, setSettingsMessage] = useState('')
+  const settingsInFlight = useRef(false)
+  const sourcePreview = mode === 'report' ? preview : undefined
+  const revision = snapshot?.mode === mode ? snapshot.revision : 'empty'
+  const sourceIdentity = mode + ':' + (sourcePreview ? (sourcePreview.source_digest ?? sourcePreview.source_evidence?.source_text ?? '') + ':' + (sourcePreview.evidence_id ?? '') : revision)
+  const activeSource = useRef({ vendor, filename, sourceIdentity })
+  const chatVendor = sourcePreview?.vendor || vendor || 'firewall'
+  const chatFilename = filename || sourcePreview?.source_evidence?.source_name || 'config'
+  const statePath = sourcePreview ? chatStatePath(chatVendor, chatFilename, sourcePreview.source_digest, sourcePreview.evidence_id) : workspaceChatStatePath(mode, revision)
+  const providerLabel = provider === 'ctc' ? 'CTC Internal AI' : 'Google Gemini'
+
+  function applySettings(data: Settings) {
+    if (data.provider) setProvider(data.provider)
+    if (data.ctc_available !== undefined) setCtcAvailable(data.ctc_available)
+    if (data.ctc_import_allowed !== undefined) setCtcImportAllowed(data.ctc_import_allowed)
+    if (data.ctc_imported !== undefined) setCtcImported(data.ctc_imported)
+    if (data.ctc_insecure_http !== undefined) setCtcInsecureHttp(data.ctc_insecure_http)
+    if (data.can_remember !== undefined) setCanRemember(data.can_remember)
+    if (data.lan_ctc_test !== undefined) setLanCtcTest(data.lan_ctc_test)
+    if (data.lan_ctc_host !== undefined) setLanCtcHost(data.lan_ctc_host)
+    if (data.key_status) {
+      setKeyStatus(data.key_status)
+      setRemember(data.key_status.remembered || (!data.key_status.configured && data.can_remember === true))
+    }
+  }
   const messagesEndRef = useRef<HTMLDivElement>(null)
-  const inputRef = useRef<HTMLInputElement>(null)
+  const inputRef = useRef<HTMLTextAreaElement>(null)
+  const dialogRef = useRef<HTMLDialogElement>(null)
+  const readyToChat = settingsReady && keyStatus.configured && (provider !== 'ctc' || ctcAvailable)
+  const busy = sending || settingsBusy || waitingForSession
+  const showManualKey = provider === 'gemini' || (ctcAvailable && !ctcImportAllowed && !lanCtcTest)
 
   useEffect(() => {
-    let active = true
-    fetch('/api/chat')
-      .then(async (res) => {
-        if (!res.ok) return
-        const data = (await res.json()) as {
-          history?: ChatMessage[]
-          vendor_mismatch?: string | null
-          key_status?: KeyStatus
-        }
-        if (!active) return
-        if (data.vendor_mismatch) setVendorMismatch(data.vendor_mismatch)
-        if (data.key_status) {
-          setKeyStatus(data.key_status)
-          if (!data.key_status.configured) setKeyDrawerOpen(true)
-        }
-        if (Array.isArray(data.history) && data.history.length > 0) {
-          setMessages(data.history)
-        }
-      })
-      .catch(() => { /* Chat remains available for manual retry. */ })
-    return () => { active = false }
+    mounted.current = true
+    return () => { mounted.current = false }
   }, [])
+
+  useEffect(() => {
+    openRef.current = isOpen
+    if (isOpen) setUnread(false)
+  }, [isOpen])
+
+  useEffect(() => {
+    onStatusChange?.(sending || waitingForSession ? 'processing' : unread && !isOpen ? 'unread' : 'idle')
+  }, [onStatusChange, sending, waitingForSession, unread, isOpen])
+
+  useEffect(() => () => onStatusChange?.('idle'), [onStatusChange])
+
+  useEffect(() => {
+    // Opening an already initialized controller must not fetch or replace its
+    // history while a request is in flight. Explicit Retry/Refresh still works.
+    if (!isOpen || requestInFlight.current ||
+        (loadedState.current?.path === statePath && loadedState.current.attempt === settingsLoadAttempt)) return
+    let active = true
+    let retry: ReturnType<typeof setTimeout> | undefined
+    setSettingsReady(false)
+    setSettingsOpen(false)
+    setSettingsMessage('')
+    async function load() {
+      try {
+        const res = await chatFetch(statePath)
+        if (!active) return
+        if (res.status === 409) {
+          // A previous context or browser request may still own the session lock.
+          // Poll only the read-only state endpoint; never replay a prompt.
+          setWaitingForSession(true)
+          retry = setTimeout(() => void load(), 2000)
+          return
+        }
+        if (!res.ok) {
+          const error = await res.json().catch(() => ({})) as Settings
+          throw new Error(error.error || 'Could not load AI settings.')
+        }
+        const data = await res.json() as { history?: ChatMessage[]; vendor_mismatch?: string | null } & Settings
+        if (!active) return
+        applySettings(data)
+        setMessages(Array.isArray(data.history) ? data.history : [])
+        setVendorMismatch(data.vendor_mismatch ?? null)
+        loadedState.current = { path: statePath, attempt: settingsLoadAttempt }
+        setWaitingForSession(false)
+        setSettingsReady(true)
+      } catch (error: unknown) {
+        if (active) {
+          setWaitingForSession(false)
+          setSettingsMessage(error instanceof Error ? error.message : 'Could not load AI settings. Retry.')
+        }
+      }
+    }
+    void load()
+    return () => {
+      active = false
+      if (retry !== undefined) clearTimeout(retry)
+      setWaitingForSession(false)
+    }
+  }, [isOpen, settingsLoadAttempt, statePath])
 
   useEffect(() => {
     messagesEndRef.current?.scrollIntoView({ block: 'end' })
   }, [messages, sending, isOpen])
 
   useEffect(() => {
-    if (isOpen) inputRef.current?.focus()
+    if (!isOpen) return
+    const dialog = dialogRef.current
+    if (!dialog) return
+    const trigger = document.activeElement instanceof HTMLElement ? document.activeElement : null
+    if (!dialog.open) dialog.showModal()
+    return () => {
+      if (dialog.open) dialog.close()
+      if (trigger?.isConnected) trigger.focus()
+    }
   }, [isOpen])
 
-  async function saveApiKey(value: string) {
+  useEffect(() => {
+    if (isOpen && readyToChat && !settingsOpen) inputRef.current?.focus()
+  }, [isOpen, readyToChat, settingsOpen])
+
+  useEffect(() => {
+    activeSource.current = { vendor, filename, sourceIdentity }
+    setMessages([])
+    setQuestion('')
+    setTiming(null)
+    setVendorMismatch(null)
+  }, [vendor, filename, sourceIdentity])
+
+  useEffect(() => {
+    if (!sending) return
+    const start = performance.now()
+    setElapsed(0)
+    const timer = setInterval(() => setElapsed(Math.floor((performance.now() - start) / 1000)), 1000)
+    return () => clearInterval(timer)
+  }, [sending])
+
+  useEffect(() => {
+    const input = inputRef.current
+    if (!input) return
+    input.style.height = 'auto'
+    input.style.height = Math.min(input.scrollHeight + 2, 96) + 'px'
+  }, [question, isOpen, readyToChat])
+
+  async function saveApiKey(value: string | undefined, nextProvider: Provider = provider) {
+    if (!settingsReady || settingsInFlight.current || sending) return
+    settingsInFlight.current = true
+    setSettingsBusy(true)
+    setSettingsMessage('')
     try {
-      const res = await fetch('/api/chat/key', {
+      const res = await chatFetch('/api/chat/settings', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ api_key: value }),
+        body: JSON.stringify({ provider: nextProvider, api_key: value, remember: value ? remember : false }),
       })
-      if (!res.ok) return
-      const data = (await res.json()) as { key_status?: KeyStatus }
-      if (data.key_status) setKeyStatus(data.key_status)
+      const data = (await res.json()) as Settings
+      if (!res.ok || data.ok === false) {
+        setSettingsMessage(data.error || 'Could not save AI settings.')
+        return
+      }
+      applySettings(data)
       setKeyInput('')
-      if (value) setKeyDrawerOpen(false)
+      setMessages([])
+      setTiming(null)
+      setVendorMismatch(null)
+      setSettingsMessage(value === '' ? 'Saved credential removed.' : 'Settings saved.')
+      setSettingsOpen(false)
     } catch {
-      // Keep drawer open on failure.
+      setSettingsMessage('Could not save AI settings.')
+    } finally {
+      settingsInFlight.current = false
+      setSettingsBusy(false)
+    }
+  }
+
+  function selectProvider(next: Provider) {
+    setKeyInput('')
+    setSettingsMessage('')
+    if (next === 'ctc' && !ctcAvailable && (ctcImportAllowed || lanCtcTest)) {
+      // Show setup before a server-side provider can be selected.
+      setProvider('ctc')
+      setSettingsOpen(false)
+      setMessages([])
+      setTiming(null)
+      setVendorMismatch(null)
+      setKeyStatus({ configured: false, source: null, masked: null })
+      return
+    }
+    void saveApiKey(undefined, next)
+  }
+
+  async function importProvider(file: File) {
+    if (!ctcImportAllowed || settingsInFlight.current || sending || !settingsReady) return
+    settingsInFlight.current = true
+    setSettingsBusy(true)
+    setSettingsMessage('')
+    try {
+      if (!file.name.toLowerCase().endsWith('.json') || file.size < 1 || file.size > 16384) {
+        setSettingsMessage('Select a JSON provisioning file up to 16 KB.')
+        return
+      }
+      const payload: unknown = JSON.parse((await file.text()).replace(/^\uFEFF/, ''))
+      if (!payload || typeof payload !== 'object' || Array.isArray(payload)) {
+        setSettingsMessage('Invalid provider JSON.')
+        return
+      }
+      const profile = payload as { base_url?: unknown; model?: unknown }
+      if (typeof profile.base_url !== 'string' || typeof profile.model !== 'string' ||
+          profile.base_url.length > 2048 || profile.model.length > 256) {
+        setSettingsMessage('Invalid endpoint or model in provider JSON.')
+        return
+      }
+      const warning = profile.base_url.toLowerCase().startsWith('http://')
+        ? '\nHTTP is unencrypted. Use approved synthetic test data only.' : ''
+      if (!window.confirm((lanCtcTest ? 'Import shared CTC test settings for authorized LAN testers until server shutdown? LAN HTTP is unencrypted.' : 'Import or replace CTC provider settings for this Windows account?') + '\nEndpoint: ' +
+          profile.base_url + '\nModel: ' + profile.model + warning +
+          '\nOnly import a file supplied by your department.')) return
+      const res = await chatFetch('/api/chat/provisioning', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      })
+      const data = (await res.json()) as Settings
+      if (!res.ok || !data.ok) {
+        setSettingsMessage(data.error || 'Provider import failed.')
+        return
+      }
+      applySettings(data)
+      setKeyInput('')
+      setMessages([])
+      setTiming(null)
+      setVendorMismatch(null)
+      setSettingsOpen(false)
+      setSettingsMessage(lanCtcTest ? 'Shared test provider ready. Authorized testers can open Config Assistant without importing JSON.' : 'Provider imported and saved on this device. Test connection before sending data.')
+    } catch {
+      // Never echo file contents or parsing exceptions: the document contains a token.
+      setSettingsMessage('Provider import failed. Check the approved JSON file.')
+    } finally {
+      settingsInFlight.current = false
+      setSettingsBusy(false)
+    }
+  }
+
+  async function removeProvider() {
+    if (!ctcImported || settingsInFlight.current || sending || !settingsReady ||
+        !window.confirm(lanCtcTest ? 'Remove the shared CTC test provider for all authorized testers?' : 'Remove the imported CTC settings and saved token from this Windows account?')) return
+    settingsInFlight.current = true
+    setSettingsBusy(true)
+    try {
+      const res = await chatFetch('/api/chat/provisioning', { method: 'DELETE' })
+      const data = (await res.json()) as Settings
+      if (!res.ok || !data.ok) {
+        setSettingsMessage(data.error || 'Could not remove provider.')
+        return
+      }
+      applySettings(data)
+      setKeyInput('')
+      setMessages([])
+      setTiming(null)
+      setVendorMismatch(null)
+      setSettingsOpen(false)
+      setSettingsMessage('Imported provider and credential removed.')
+    } catch {
+      setSettingsMessage('Could not remove provider.')
+    } finally {
+      settingsInFlight.current = false
+      setSettingsBusy(false)
+    }
+  }
+
+  async function testConnection() {
+    if (settingsInFlight.current || sending) return
+    settingsInFlight.current = true
+    setSettingsBusy(true)
+    setSettingsMessage('')
+    try {
+      const res = await chatFetch('/api/chat/test', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ provider, api_key: keyInput.trim() || undefined }),
+      })
+      const data = (await res.json()) as Settings
+      setSettingsMessage(res.ok && data.ok ? 'Connection verified.' : data.error || 'Connection failed.')
+    } catch {
+      setSettingsMessage('Connection failed.')
+    } finally {
+      settingsInFlight.current = false
+      setSettingsBusy(false)
     }
   }
 
   async function clearConversation() {
+    if (!settingsReady || settingsInFlight.current || sending) return
+    settingsInFlight.current = true
+    setSettingsBusy(true)
     try {
-      await fetch('/api/chat', { method: 'DELETE' })
+      const res = await chatFetch('/api/chat', { method: 'DELETE' })
+      if (!res.ok) throw new Error()
+      setMessages([])
+      setTiming(null)
+      setQuestion('')
+      setVendorMismatch(null)
+      setSettingsMessage('')
     } catch {
-      // Clear local state regardless.
+      setSettingsMessage('Could not start a new chat. Retry.')
+    } finally {
+      settingsInFlight.current = false
+      setSettingsBusy(false)
     }
-    setMessages([])
   }
 
   async function sendQuestion(rawQuestion: string) {
     const trimmed = rawQuestion.trim()
-    if (!trimmed || sending) return
+    if (!trimmed || requestInFlight.current || busy || settingsInFlight.current || !settingsReady) return
+    if (!keyStatus.configured || (provider === 'ctc' && !ctcAvailable)) {
+      setSettingsOpen(true)
+      return
+    }
+    requestInFlight.current = true
     setQuestion('')
+    setTiming(null)
+    setElapsed(0)
     setSending(true)
     setMessages((prev) => [...prev, { role: 'user', content: trimmed }])
 
     try {
-      const res = await fetch('/api/chat', {
+      const base = {
+        question: trimmed,
+        provider,
+        vendor: chatVendor,
+        filename: chatFilename,
+        ...(sourcePreview ? {} : { workspace_mode: mode, context_revision: revision, context: snapshot?.mode === mode ? snapshot.fields : {} }),
+      }
+      const post = (context: Record<string, unknown>) => chatFetch('/api/chat', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          question: trimmed,
-          vendor: vendor || preview.vendor || 'firewall',
-          filename: filename || preview.source_evidence?.source_name || 'config',
-          source_text: preview.source_evidence?.source_text,
-          preview,
-        }),
+        body: JSON.stringify({ ...base, ...context }),
       })
+      // Normal path uses the session-authorized source identity. Only restore
+      // evidence once if that cache expires before inference begins.
+      let res = await post(!sourcePreview ? {} : sourcePreview.source_digest ? {
+        source_digest: sourcePreview.source_digest,
+        evidence_id: sourcePreview.evidence_id ?? undefined,
+        source_name: sourcePreview.source_evidence?.source_name ?? undefined,
+      } : sourcePreview.source_evidence ? { source: sourcePreview.source_evidence } : { preview: sourcePreview })
+      if (res.status === 410 && sourcePreview?.source_evidence) {
+        const failure = await res.json() as { code?: string }
+        if (!mounted.current || activeSource.current.sourceIdentity !== sourceIdentity) return
+        if (failure.code === 'chat_source_expired') res = await post({ source: sourcePreview.source_evidence })
+        else throw new Error('Source evidence expired. Reload the configuration.')
+      }
       const data = (await res.json()) as {
         ok?: boolean
         reply?: string
@@ -139,224 +443,209 @@ export function ConfigChatWidget({
         history?: ChatMessage[]
         vendor_mismatch?: string | null
         key_status?: KeyStatus
+        timing?: NonNullable<typeof timing>
       }
-      if (data.key_status) setKeyStatus(data.key_status)
+      if (!mounted.current || activeSource.current.vendor !== vendor || activeSource.current.filename !== filename || activeSource.current.sourceIdentity !== sourceIdentity) return
+      // Never silently switch to a different provider after an expired session.
+      if (res.ok) applySettings(data)
+      if (data.timing) setTiming(data.timing)
+      if (res.status === 409) {
+        loadedState.current = null
+        setQuestion(current => current || trimmed)
+        setSettingsMessage(data.error || 'AI session changed. Reload provider settings before retrying.')
+        setSettingsReady(false)
+        if (data.error?.startsWith('AI chat is busy')) setSettingsLoadAttempt(attempt => attempt + 1)
+      }
       if (data.vendor_mismatch !== undefined) setVendorMismatch(data.vendor_mismatch ?? null)
 
       if (!res.ok) {
         setMessages((prev) => [...prev, { role: 'assistant', content: `⚠️ ${data.error || 'Chat request failed.'}`, error: true }])
       } else if (data.ok === false) {
         setMessages((prev) => [...prev, { role: 'assistant', content: data.reply || '⚠️ Chat request failed.', error: true }])
-        if (!keyStatus.configured) setKeyDrawerOpen(true)
+        if (!keyStatus.configured) setSettingsOpen(true)
       } else if (Array.isArray(data.history)) {
         setMessages(data.history)
       } else if (data.reply) {
         setMessages((prev) => [...prev, { role: 'assistant', content: data.reply! }])
       }
     } catch (err) {
+      if (!mounted.current || activeSource.current.vendor !== vendor || activeSource.current.filename !== filename || activeSource.current.sourceIdentity !== sourceIdentity) return
       setMessages((prev) => [
         ...prev,
         { role: 'assistant', content: `⚠️ Network error: ${err instanceof Error ? err.message : 'Request failed'}`, error: true },
       ])
     } finally {
-      setSending(false)
-      inputRef.current?.focus()
+      requestInFlight.current = false
+      if (mounted.current && activeSource.current.sourceIdentity === sourceIdentity) {
+        setSending(false)
+        if (!openRef.current) setUnread(true)
+        else inputRef.current?.focus()
+      }
     }
   }
 
+  const importControl = (replace: boolean) => (
+    <label className="fw-chat-file-button">
+      {replace ? 'Replace provider JSON' : 'Import provider JSON'}
+      <input id="fw-chat-provider-file" type="file" accept=".json,application/json"
+        aria-label={replace ? 'Replace provider JSON' : 'Import provider JSON'}
+        disabled={busy || !settingsReady}
+        onChange={(e) => {
+          const file = e.currentTarget.files?.[0]
+          e.currentTarget.value = ''
+          if (file) void importProvider(file)
+        }} />
+    </label>
+  )
+
+  const manualKeyControl = (
+    <>
+      <label className="fw-chat-key-label" htmlFor="fw-chat-key-input">{provider === 'ctc' ? 'CTC API token' : 'Gemini API key'}</label>
+      <div className="fw-chat-key-form">
+        <input type="password" id="fw-chat-key-input" className="fw-chat-input"
+          placeholder={provider === 'ctc' ? 'Enter authorized API token' : 'Paste GEMINI_API_KEY (AIza...)'}
+          autoComplete="off" value={keyInput} disabled={busy}
+          onChange={(e) => setKeyInput(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter' && !e.nativeEvent.isComposing && e.nativeEvent.keyCode !== 229 && keyInput.trim()) {
+              e.preventDefault()
+              void saveApiKey(keyInput.trim())
+            }
+          }} />
+        <button type="button" className="fw-chat-btn-primary" disabled={busy || !keyInput.trim()}
+          onClick={() => void saveApiKey(keyInput.trim())}>Save</button>
+      </div>
+      {canRemember && <label className="fw-chat-key-hint">
+        <input type="checkbox" checked={remember} disabled={busy} onChange={(e) => setRemember(e.target.checked)} /> Remember on this device
+      </label>}
+      {keyStatus.configured && <button type="button" className="fw-chat-btn-secondary" disabled={busy}
+        onClick={() => void saveApiKey('')}>Clear credential</button>}
+    </>
+  )
+
   return (
     <>
-      {isOpen && size === 'overlay' && (
-        <div className="fw-chat-backdrop" onClick={() => setIsOpen(false)} aria-hidden="true" />
-      )}
       {!hideFloatingTrigger && (
-        <button
-          type="button"
-          id="fw-chat-fab"
-          className="fw-chat-fab"
-          aria-expanded={isOpen}
-          aria-label="Ask AI about this firewall config"
-          title="Ask AI about this firewall config"
-          onClick={() => setIsOpen((current) => !current)}
-        >
+        <button type="button" id="fw-chat-fab" className="fw-chat-fab" aria-expanded={isOpen}
+          aria-label="Ask AI about this workspace" title="Ask AI about this workspace"
+          onClick={() => setIsOpen((current) => !current)}>
           <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
             <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" />
           </svg>
         </button>
       )}
       {isOpen && (
-        <section
-          id="fw-chat-panel"
-          className={`fw-chat-panel size-${size}`}
-          aria-label="AI Config Assistant"
-        >
+        <dialog ref={dialogRef} id="fw-chat-panel" className="fw-chat-panel" aria-labelledby="fw-chat-title"
+          onCancel={(e) => { e.preventDefault(); setIsOpen(false) }}>
           <header className="fw-chat-header">
-            <div>
-              <div className="fw-chat-header-title">✨ Config Assistant</div>
-              <div className="fw-chat-header-sub">
-                {vendor || 'firewall'} · {filename || 'Loaded config'}
-              </div>
+            <div className="fw-chat-heading">
+              <h2 id="fw-chat-title" className="fw-chat-header-title">Firewall Assistant</h2>
+              <div className="fw-chat-header-sub" title={filename}>{CHAT_LABELS[mode]}{sourcePreview ? ` · ${chatFilename}` : snapshot?.mode === mode ? ' · Summary only' : ' · No result context'}</div>
             </div>
             <div className="fw-chat-controls">
-              <button
-                type="button"
-                id="fw-chat-key-toggle"
-                className={`fw-chat-icon-btn${keyStatus.configured ? ' has-key' : ''}${keyDrawerOpen ? ' active' : ''}`}
-                title={keyStatus.configured ? `Gemini API Key configured (${keyStatus.source}: ${keyStatus.masked})` : 'Configure Gemini API Key'}
-                onClick={() => setKeyDrawerOpen((open) => !open)}
-              >
-                🔑
+              <select id="fw-chat-provider" className="fw-chat-input fw-chat-provider-select" aria-label="AI provider" value={provider}
+                disabled={busy || !settingsReady} onChange={(e) => selectProvider(e.target.value as Provider)}>
+                <option value="gemini">Google Gemini</option>
+                <option value="ctc" disabled={!ctcAvailable && !ctcImportAllowed && !lanCtcTest}>CTC Internal AI{ctcAvailable ? '' : ctcImportAllowed ? ' (Setup required)' : lanCtcTest ? ' (Waiting for host)' : ' (Unavailable)'}</option>
+              </select>
+              <button type="button" id="fw-chat-clear" className="fw-chat-icon-btn" aria-label="New chat" title="New chat"
+                disabled={busy || !readyToChat} onClick={() => void clearConversation()}>
+                <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
               </button>
-              {([['compact', '◳', 'Compact'], ['expanded', '◰', 'Expanded'], ['overlay', '⛶', 'Overlay']] as const).map(
-                ([sz, icon, label]) => (
-                  <button
-                    key={sz}
-                    type="button"
-                    className={`fw-chat-icon-btn${size === sz ? ' active' : ''}`}
-                    title={label}
-                    aria-label={label}
-                    onClick={() => setSize(sz)}
-                  >
-                    {icon}
-                  </button>
-                ),
-              )}
-              <button
-                type="button"
-                id="fw-chat-clear"
-                className="fw-chat-icon-btn"
-                title="Clear conversation"
-                aria-label="Clear conversation"
-                onClick={() => void clearConversation()}
-              >
-                🗑
+              <button type="button" id="fw-chat-key-toggle" className="fw-chat-icon-btn" aria-label="Provider settings" title="Provider settings"
+                disabled={busy || !readyToChat} aria-expanded={settingsOpen && readyToChat} aria-controls="fw-chat-key-drawer"
+                onClick={() => { setSettingsMessage(''); setSettingsOpen((current) => !current) }}>
+                <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"/><circle cx="8" cy="6" r="2" fill="var(--surface)"/><circle cx="15" cy="12" r="2" fill="var(--surface)"/><circle cx="10" cy="18" r="2" fill="var(--surface)"/></svg>
               </button>
-              <button
-                type="button"
-                id="fw-chat-close"
-                className="fw-chat-icon-btn"
-                title="Close"
-                aria-label="Close chat assistant"
-                onClick={() => setIsOpen(false)}
-              >
-                ✕
-              </button>
+              <button type="button" id="fw-chat-close" className="fw-chat-icon-btn" aria-label="Close chat assistant"
+                title="Close (Esc)" onClick={() => setIsOpen(false)}>✕</button>
             </div>
           </header>
-
-          {keyDrawerOpen && (
+          {settingsOpen && readyToChat && (
             <div id="fw-chat-key-drawer" className="fw-chat-key-drawer">
-              <div className="fw-chat-key-row">
-                <span className="fw-chat-key-label">
-                  {keyStatus.configured ? '🔑 Gemini API Key' : '🔑 Gemini API Key Required'}
-                </span>
-                <span className={`fw-chat-key-badge${keyStatus.configured ? ' is-configured' : ''}`}>
-                  {keyStatus.configured ? `Active (${keyStatus.masked})` : 'Not configured'}
-                </span>
-              </div>
-              <div className="fw-chat-key-form">
-                <input
-                  type="password"
-                  id="fw-chat-key-input"
-                  className="fw-chat-input"
-                  placeholder="Paste GEMINI_API_KEY (AIza...)"
-                  autoComplete="off"
-                  value={keyInput}
-                  onChange={(e) => setKeyInput(e.target.value)}
-                  onKeyDown={(e) => {
-                    if (e.key === 'Enter' && !e.nativeEvent.isComposing && e.nativeEvent.keyCode !== 229 && keyInput.trim()) {
-                      e.preventDefault()
-                      void saveApiKey(keyInput.trim())
-                    }
-                  }}
-                />
-                <button
-                  type="button"
-                  className="fw-chat-btn-primary"
-                  onClick={() => { if (keyInput.trim()) void saveApiKey(keyInput.trim()) }}
-                >
-                  Save
-                </button>
-                <button
-                  type="button"
-                  className="fw-chat-btn-secondary"
-                  title="Clear session key"
-                  onClick={() => void saveApiKey('')}
-                >
-                  Clear
-                </button>
-              </div>
-              <div className="fw-chat-key-hint">
-                Stored in memory for your current session only — never saved to disk or shared with other users.
-              </div>
+              <div className="fw-chat-key-row"><strong>{providerLabel}</strong><span className="fw-chat-key-hint">{lanCtcTest && provider === 'ctc' ? 'Host-provisioned · Server memory only' : keyStatus.remembered ? 'Saved on this device' : 'Current session only'}</span></div>
+              {provider === 'ctc' && ctcImportAllowed ? (
+                <div className="fw-chat-settings-actions">
+                  {importControl(true)}
+                  <button type="button" className="fw-chat-btn-secondary" disabled={busy} onClick={() => void testConnection()}>Test connection</button>
+                  {ctcImported && <button type="button" className="fw-chat-btn-secondary fw-chat-danger" disabled={busy}
+                    onClick={() => void removeProvider()}>Remove provider</button>}
+                  {!ctcImported && <button type="button" className="fw-chat-btn-secondary" disabled={busy}
+                    onClick={() => void saveApiKey('')}>Clear credential</button>}
+                </div>
+              ) : <>
+                {showManualKey && manualKeyControl}
+                <button type="button" className="fw-chat-btn-secondary" disabled={busy} onClick={() => void testConnection()}>Test connection</button>
+              </>}
             </div>
           )}
-
-          {vendorMismatch && (
-            <div className="fw-chat-mismatch">{vendorMismatch}</div>
-          )}
-
-          <div className="fw-chat-privacy-notice" role="note">
-            Queries send a sanitized configuration summary (up to 250k chars) to Google Gemini.
+          {settingsMessage && <div className="fw-chat-settings-message" role="status">{settingsMessage}</div>}
+          {vendorMismatch && <div className="fw-chat-mismatch">{vendorMismatch}</div>}
+          <div className="fw-chat-privacy-notice" role={lanCtcTest || (provider === 'ctc' && ctcInsecureHttp) ? 'alert' : 'note'}>
+            {lanCtcTest ? 'LAN AI test mode · Unencrypted browser connection. Temporary test credentials and synthetic data only.' : provider === 'ctc' && ctcInsecureHttp
+              ? 'HTTP test mode · Token and config summary unencrypted. Use approved non-sensitive test data.'
+              : <>Questions and {sourcePreview ? 'redacted configuration summaries' : 'limited workspace metadata'} sent to {providerLabel} · Do not paste secrets.</>}
           </div>
-
-          <div className="fw-chat-messages">
-            {messages.length === 0 && !sending ? (
+          <div className="fw-chat-messages" aria-label="Conversation">
+            {!settingsReady ? (
+              <div className="fw-chat-setup">
+                <h3>{waitingForSession ? 'Waiting for the previous AI request…' : settingsMessage ? 'Could not load AI settings' : 'Loading AI settings…'}</h3>
+                {waitingForSession && <p role="status">Chat will reconnect automatically when the session is available.</p>}
+                {settingsMessage && <button type="button" className="fw-chat-btn-secondary"
+                  onClick={() => { setSettingsMessage(''); setSettingsLoadAttempt((attempt) => attempt + 1) }}>Retry</button>}
+              </div>
+            ) : !readyToChat ? (
+              <div className="fw-chat-setup">
+                <h3>Configure {providerLabel}</h3>
+                {provider === 'ctc' && ctcImportAllowed ? <>
+                  <p>{lanCtcTest ? 'Import approved test provider JSON once for authorized LAN testers. The shared credential stays in server memory until removal or shutdown.' : 'Import the JSON supplied by your department. The profile and token are protected on this device.'}</p>
+                  {importControl(false)}
+                  <span className="fw-chat-key-hint">JSON only · Maximum 16 KB · {lanCtcTest ? 'Shared test provider · RAM only' : 'Windows DPAPI'}</span>
+                </> : lanCtcTest && !lanCtcHost && provider === 'ctc' ? <>
+                  <p>Waiting for the host to import the shared CTC test provider.</p>
+                  <button type="button" className="fw-chat-btn-secondary" disabled={busy} onClick={() => setSettingsLoadAttempt(attempt => attempt + 1)}>Refresh provider</button>
+                </> : showManualKey ? <>
+                  <p>Enter your authorized API credential to start chatting.</p>
+                  {manualKeyControl}
+                </> : <p>CTC setup is unavailable in this deployment. Select Google Gemini or launch the authorized Windows application.</p>}
+              </div>
+            ) : messages.length === 0 && !sending ? (
               <div className="fw-chat-empty">
-                <p>Ask anything about policies, routes, VPNs, interfaces, security profiles, or validation findings in this config.</p>
+                <h3>How can I help?</h3>
+                <p>{sourcePreview ? 'Analyze the loaded configuration using extracted evidence.' : 'Ask for engineering guidance. Results are limited to available workspace metadata.'}</p>
                 <div className="fw-chat-suggestions">
-                  {SUGGESTED_QUESTIONS.map((suggestion) => (
-                    <button
-                      key={suggestion}
-                      type="button"
-                      className="fw-chat-suggestion-chip"
-                      onClick={() => void sendQuestion(suggestion)}
-                    >
-                      {suggestion}
-                    </button>
+                  {CHAT_QUESTIONS[mode].map((suggestion) => (
+                    <button key={suggestion} type="button" className="fw-chat-suggestion-chip" disabled={busy}
+                      onClick={() => void sendQuestion(suggestion)}>{suggestion}</button>
                   ))}
                 </div>
               </div>
             ) : (
               messages.map((msg, idx) => (
-                <div
-                  key={idx}
-                  className={`fw-chat-msg fw-chat-msg-${msg.role === 'user' ? 'user' : 'assistant'}${msg.error ? ' fw-chat-msg-error' : ''}`}
-                >
+                <div key={idx} className={`fw-chat-msg fw-chat-msg-${msg.role}${msg.error ? ' fw-chat-msg-error' : ''}`}>
                   {msg.role === 'user' ? msg.content : renderMarkdownBlocks(msg.content)}
                 </div>
               ))
             )}
-            {sending && (
-              <div className="fw-chat-msg fw-chat-msg-assistant">
-                Thinking…
-              </div>
-            )}
+            {sending && <div className="fw-chat-progress" role="status">Processing request… {elapsed}s</div>}
+            {timing && !sending && <div className="fw-chat-timing" title={`Context: ${timing.context_ms} ms · Provider: ${timing.inference_ms} ms · ${timing.context_chars.toLocaleString()} characters · Context cache: ${timing.context_cache_hit ? "hit" : "miss"}`}>Completed in {(timing.total_ms / 1000).toFixed(1)}s</div>}
             <div ref={messagesEndRef} />
           </div>
-
-          <form
-            className="fw-chat-input-bar"
-            onSubmit={(e) => {
-              e.preventDefault()
-              void sendQuestion(question)
-            }}
-          >
-            <input
-              ref={inputRef}
-              type="text"
-              className="fw-chat-input"
-              placeholder="Ask about this config..."
-              autoComplete="off"
-              disabled={sending}
-              value={question}
+          {readyToChat && <form className="fw-chat-input-bar" onSubmit={(e) => { e.preventDefault(); void sendQuestion(question) }}>
+            <textarea ref={inputRef} className="fw-chat-input" placeholder="Ask about this workspace..." aria-label="Question"
+              rows={1} title="Enter to send · Shift+Enter for new line" autoComplete="off" disabled={settingsBusy} value={question}
               onChange={(e) => setQuestion(e.target.value)}
-            />
-            <button type="submit" className="fw-chat-btn-primary" disabled={sending || !question.trim()}>
-              Send
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing && e.nativeEvent.keyCode !== 229) {
+                  e.preventDefault()
+                  void sendQuestion(question)
+                }
+              }} />
+            <button type="submit" className="fw-chat-btn-primary fw-chat-send" aria-label="Send question" title="Send (Enter)" disabled={busy || !question.trim()}>
+              <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M12 19V5m-6 6 6-6 6 6"/></svg>
             </button>
-          </form>
-        </section>
+          </form>}
+        </dialog>
       )}
     </>
   )
