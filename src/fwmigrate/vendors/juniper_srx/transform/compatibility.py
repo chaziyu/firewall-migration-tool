@@ -4,7 +4,7 @@ from .interface_topology import build_interface_topology
 from .policies import build_policy_relationships
 
 
-def build_compatibility_views(config, effective_lookup=None):
+def build_compatibility_views(config, effective_lookup=None, *, policy_views=None):
     views = {key: [] for key in ("interface_topology", "zone_memberships", "routing_instances", "address_books",
                                   "applications", "policies", "nat_rule_sets", "vpn_relationships", "dhcp",
                                   "access_profiles", "firewall_users", "apbr", "remote_access")}
@@ -21,7 +21,8 @@ def build_compatibility_views(config, effective_lookup=None):
                                       for name, book in context.address_books.items())
         views["applications"].extend({"context": scope, "name": name, "terms": [term.name for term in item.terms]}
                                      for name, item in context.applications.items())
-        policy_view = build_policy_relationships(context, scope, effective_lookup)
+        policy_view = (policy_views[scope] if policy_views is not None
+                       else build_policy_relationships(context, scope, effective_lookup))
         views["policies"].extend(row for group in policy_view["zone_policy_sets"] for row in group["policies"])
         views["policies"].extend(policy_view["global_policies"])
         for kind, sets in (("source", context.nat.source_rule_sets), ("destination", context.nat.destination_rule_sets),

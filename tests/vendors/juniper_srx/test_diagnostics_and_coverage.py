@@ -55,7 +55,7 @@ def test_unknown_legacy_and_dynamic_application_names_remain_unresolved():
     assert resolver.resolve_application("junos:HTTPS") == (False, False, None)
     assert resolver.is_unverified_application("junos-rdp")
     assert resolver.is_unverified_application("junos:HTTPS")
-    assert any(item.result == "UNRESOLVED" and item.reference in {"junos-rdp", "junos:HTTPS"}
+    assert any(item.result == "UNVERIFIED" and item.reference in {"junos-rdp", "junos:HTTPS"}
                for item in analysis.derived.dependencies)
     _, summary = audit_source("set system host-name srx\n")
     assert summary["application_catalog"]["complete"] is False

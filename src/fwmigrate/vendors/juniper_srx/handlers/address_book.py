@@ -49,6 +49,7 @@ def handle_address_book_command(cmd: JunosCommand, context: JuniperContextConfig
             )
             book.source_attributes.update({
                 "legacy_zone_local": True,
+                "legacy_zone": zone_name,
                 "source_hierarchy": f"security zones security-zone {zone_name} address-book",
                 "release_compatibility": "unverified; preserved for review",
             })

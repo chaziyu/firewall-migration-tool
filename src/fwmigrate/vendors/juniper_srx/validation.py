@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass
 from typing import Any
 
@@ -9,6 +10,7 @@ from fwmigrate.extraction.models import ExtractionStatus
 from fwmigrate.sanitization.secret_redaction import sanitize_raw_text
 
 from .derived import JuniperDerivedViews
+from .resolver import LEGACY_ADDRESS_COMPATIBILITY_REASON
 
 
 @dataclass(frozen=True)
@@ -28,6 +30,8 @@ class JuniperValidationIssue:
     expected_type: str | None = None
     resolution_status: str | None = None
     candidate_target_paths: tuple[str, ...] = ()
+    source_resolution: str | None = None
+    version_compatibility: str | None = None
 
 
 @dataclass(frozen=True)
@@ -62,9 +66,19 @@ def _context_parts(context: str | None) -> tuple[str | None, str | None]:
     return (kind, name) if name else ("root", "root")
 
 
+def _legacy_compatibility(version: str | None) -> str:
+    # Recorded config version is not a live observation; older versions
+    # remain unverified rather than asserting universal platform support.
+    match = re.fullmatch(r"(\d+)\.(\d+)(?:[A-Za-z0-9.\-]+)?", version or "")
+    if match and tuple(map(int, match.groups())) >= (12, 1):
+        return "UNSUPPORTED"
+    return "UNKNOWN"
+
+
 def validate_juniper_config(config: Any, derived: JuniperDerivedViews) -> JuniperValidationResult:
     """Report source/derived issues without changing either input."""
     issues: list[JuniperValidationIssue] = []
+    legacy_compatibility = _legacy_compatibility(getattr(config, "version", None))
     for item in derived.dependencies:
         if item.result not in {"UNRESOLVED", "AMBIGUOUS", "UNVERIFIED", "VERSION_UNSUPPORTED"}:
             continue
@@ -75,14 +89,24 @@ def validate_juniper_config(config: Any, derived: JuniperDerivedViews) -> Junipe
             "UNVERIFIED": "UNVERIFIED_REFERENCE",
             "VERSION_UNSUPPORTED": "VERSION_UNSUPPORTED_REFERENCE",
         }.get(item.result, "UNRESOLVED_REFERENCE")
+        legacy_match = (item.result == "UNVERIFIED" and item.reason == LEGACY_ADDRESS_COMPATIBILITY_REASON
+                        and len(item.candidate_target_paths) == 1)
+        message = item.reason or item.notes or f"Unresolved {item.expected_type}: {item.reference}"
+        if legacy_match:
+            reason_code = "LEGACY_ADDRESS_BOOK_COMPATIBILITY"
+            message = ("Address target identified in the source; legacy syntax is unsupported for the recorded Junos release."
+                       if legacy_compatibility == "UNSUPPORTED" else
+                       "Address target identified in the source; legacy syntax requires release compatibility verification.")
         issues.append(JuniperValidationIssue(
-            severity="warning" if uncertain else "error", category="reference",
-            message=item.reason or item.notes or f"Unresolved {item.expected_type}: {item.reference}",
+            severity="warning" if uncertain else "error", category="compatibility" if legacy_match else "reference",
+            message=message,
             context=item.source_context, object_name=item.source_object, code=reason_code,
             context_type=context_type, context_name=context_name, source_path=item.source_path,
             object_type=item.source_path.rsplit(" ", 1)[-1], field=item.source_field,
             reference=item.reference, expected_type=item.expected_type,
             resolution_status=item.result, candidate_target_paths=tuple(item.candidate_target_paths),
+            source_resolution="RESOLVED_IN_SOURCE" if legacy_match else item.result,
+            version_compatibility=legacy_compatibility if legacy_match else None,
         ))
     for item in derived.inheritance_view.get("issues", ()):
         status = str(item.get("status", "INHERITANCE_REVIEW")).upper()

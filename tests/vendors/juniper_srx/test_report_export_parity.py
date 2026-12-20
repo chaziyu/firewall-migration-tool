@@ -58,3 +58,92 @@ def test_vpn_and_administration_secrets_stay_redacted_in_web_and_full_excel():
 
     for secret in ("JUNIPER_TEST_PSK", "JUNIPER_TEST_PASSWORD", "JUNIPER_TEST_RADIUS_SECRET"):
         assert secret not in output
+
+
+def test_juniper_engineer_preview_keeps_native_scope_and_deferred_policy_parity():
+    reporter = JuniperSRXSourceReporter()
+    analysis = reporter.analyze_source(FIXTURE.read_text(encoding="utf-8"))
+    sections = reporter.build_preview(analysis)["sections"]
+    assert sections["policies"][0]["rule_order"] == 1
+    assert reporter.build_preview(analysis, detail_section="policies")["rows"] == sections["policies"]
+    assert "address_book" in sections["addresses"][0]
+    assert "associated_interface" not in sections["addresses"][0]
+    assert "applications" in sections["policies"][0]
+    assert "log_session_close" in sections["policies"][0]
+
+
+def test_juniper_topology_and_inheritance_preview_contract():
+    reporter = JuniperSRXSourceReporter()
+    source = """set interfaces ge-0/0/1 unit 0 family inet address 192.0.2.1/24
+set security zones security-zone trust interfaces ge-0/0/1.0
+set security zones security-zone trust host-inbound-traffic system-services ssh
+set security zones security-zone trust interfaces ge-0/0/1.0 host-inbound-traffic system-services ping
+"""
+    analysis = reporter.analyze_source(source)
+    preview = reporter.build_preview(analysis, defer_details=True)
+    topology = preview["sections"]["interface_topology"]
+    parent = next(row for row in topology if row["name"] == "ge-0/0/1")
+    child = next(row for row in topology if row["name"] == "ge-0/0/1.0")
+    assert child["scope"] == parent["scope"] == "root"
+    assert child["topology_parent_id"] == parent["topology_id"]
+    assert parent["topology_child_count"] == 1
+    interface = next(row for row in preview["sections"]["interfaces"] if row["name"] == child["name"])
+    assert interface["management_access"] == ["ping"]
+    for section in ("group_inheritance", "inheritance", "effective_objects"):
+        rows = reporter.build_preview(analysis, detail_section=section)["rows"]
+        assert isinstance(rows, list)
+        assert len(rows) == preview["deferred_sections"][section]
+
+
+def test_host_inbound_symbolic_exclusions_and_scope():
+    from fwmigrate.vendors.juniper_srx.transform.host_inbound import HostInboundIndex
+
+    objects = [
+        {"context": "root", "object_type": "interface", "name": "ge-0/0/1",
+         "attributes": {"units": {"0": {}}}},
+        {"context": "root", "object_type": "security-zone", "name": "trust",
+         "attributes": {"interfaces": ["ge-0/0/1.0"],
+                        "host_inbound_system_services": ["all"],
+                        "host_inbound_system_services_exclusions": ["ssh"]}},
+    ]
+    index = HostInboundIndex(objects, {})
+    assert index.for_interface("root", "ge-0/0/1.0")["management_access"] == ["all except ssh"]
+    assert index.for_interface("logical-system other", "ge-0/0/1.0")["management_access"] is None
+
+
+def test_juniper_extended_deferred_sections_match_full_preview():
+    reporter = JuniperSRXSourceReporter()
+    analysis = reporter.analyze_source(FIXTURE.read_text(encoding="utf-8"))
+    full = reporter.build_preview(analysis)
+    deferred = reporter.build_preview(analysis, defer_details=True)
+    for section in ("services", "service_groups", "idp_rules", "utm_profiles",
+                    "juniper_firewall_filters", "juniper_nat_pools", "juniper_dhcp_pools"):
+        rows = reporter.build_preview(analysis, detail_section=section)["rows"]
+        assert rows == full["sections"].get(section, [])
+        assert deferred["sections"][section] == []
+        assert deferred["deferred_sections"][section] == len(rows)
+    assert "inventory" not in deferred
+
+
+def test_juniper_dependency_prefix_index_preserves_old_count_semantics():
+    from types import SimpleNamespace
+    from fwmigrate.vendors.juniper_srx.source_analysis import (
+        _account_unresolved_dependencies, _dependency_belongs_to_section,
+    )
+
+    dependencies = [
+        SimpleNamespace(result="UNRESOLVED", source_context=None, source_path="security policies"),
+        SimpleNamespace(result="UNVERIFIED", source_context=None, source_path="security policies"),
+        SimpleNamespace(result="AMBIGUOUS", source_context="logical-system a", source_path="security policies"),
+        SimpleNamespace(result="RESOLVED", source_context=None, source_path="security policies"),
+        SimpleNamespace(result="UNRESOLVED", source_context=None, source_path="security policies-extra"),
+    ]
+    sections = [
+        SimpleNamespace(path="security", source_context=None),
+        SimpleNamespace(path="security policies", source_context=None),
+        SimpleNamespace(path="logical-systems a security policies", source_context="logical-system a"),
+    ]
+    expected = [sum(_dependency_belongs_to_section(dep, section) for dep in dependencies)
+                for section in sections]
+    _account_unresolved_dependencies(sections, dependencies)
+    assert [section.unresolved_dependencies for section in sections] == expected

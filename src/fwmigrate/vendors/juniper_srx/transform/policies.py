@@ -32,7 +32,7 @@ def build_policy_relationships(context, scope: str, effective_lookup=None) -> di
 
 
 def _policy_edges(edges, resolver, context, scope, policy):
-    def add(field, target_type, reference, resolved, relationship=None):
+    def add(field, target_type, reference, resolved, relationship=None, resolution_status=None):
         source_effective = resolver.policy_reference_is_effective(policy, field, reference)
         edges.append({"context": scope, "policy_scope": policy.policy_scope, "source_type": "security-policy",
                       "source_name": policy.name, "source_field": field,
@@ -40,17 +40,19 @@ def _policy_edges(edges, resolver, context, scope, policy):
                       "target_type": target_type, "target_name": reference, "resolved": bool(resolved),
                       "source_effective": source_effective,
                       "status": "INACTIVE_SOURCE" if not source_effective else
-                      "RESOLVED" if resolved else "UNRESOLVED"})
+                      (resolution_status or ("RESOLVED" if resolved else "UNRESOLVED"))})
     for field, references, zone, source in (("source-address", policy.source_addresses, policy.from_zone, True),
                                             ("destination-address", policy.destination_addresses, policy.to_zone, False)):
         for reference in references:
             result = resolver.resolve_global_policy(reference) if policy.policy_scope == "global" else (
                 resolver.resolve_policy_source(zone, reference) if source else resolver.resolve_policy_destination(zone, reference))
-            add(field, "address/address-set", reference, not result.is_unresolved)
+            add(field, "address/address-set", reference, not result.is_unresolved,
+                resolution_status=result.resolution_status)
     for reference in policy.applications:
         app, app_set, canonical = resolver.resolve_application(reference)
         add("application", "application-set" if app_set else "application", reference,
-            app or app_set or canonical is not None)
+            app or app_set or canonical is not None,
+            resolution_status="UNVERIFIED" if resolver.is_unverified_application(reference) else None)
     for field, reference, resolved in (("scheduler", policy.scheduler_name,
                                         resolver.resolve_scheduler(policy.scheduler_name) if policy.scheduler_name else None),):
         if reference:
