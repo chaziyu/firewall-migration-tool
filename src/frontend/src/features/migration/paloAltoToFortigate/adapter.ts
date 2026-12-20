@@ -4,6 +4,7 @@ import {
   buildOptionsFromValues,
   detectFieldRole,
   isMappingField,
+  matchesSelectedCategory,
   resolveSimpleStatus,
   sourceNameFromKey,
   statusLabelFor,
@@ -13,9 +14,9 @@ import {
 import * as paFgApi from './migrationApi'
 
 export const paloAltoToFortigateAdapter: MigrationAdapter = {
-  async prepare({ pairId, meta, source, matchValues }) {
+  async prepare({ pairId, meta, source, matchValues, targetSource }) {
     const baseOptions = buildOptionsFromValues(PA_FG_DEFAULT_OPTIONS, matchValues)
-    const result = await paFgApi.prepare(source, baseOptions)
+    const result = await paFgApi.prepare(source, baseOptions, targetSource)
     const fields: UnifiedMatchField[] = (result.requirements.decisions ?? [])
       .filter((req) => req.mode !== 'AUTO' && (req.value === null || req.value === undefined || String(req.value).trim() === '') && !matchValues[req.key]?.trim())
       .map((req) => {
@@ -47,13 +48,14 @@ export const paloAltoToFortigateAdapter: MigrationAdapter = {
     }
   },
 
-  async execute({ pairId, meta, source, prepared, matchValues }) {
+  async execute({ pairId, meta, source, prepared, matchValues, targetSource, selectedCategories }) {
     const review = prepared.raw as Awaited<ReturnType<typeof paFgApi.prepare>>
     const options = buildOptionsFromValues(PA_FG_DEFAULT_OPTIONS, matchValues) as Parameters<typeof paFgApi.approve>[1]
     const eligibleKeys = review.draft.configuration
-      .filter((r) => ['CREATE', 'REUSE'].includes(r.render_disposition) && !r.blocking_reasons.length)
+      .filter((r) => ['CREATE', 'REUSE'].includes(r.render_disposition) && !r.blocking_reasons.length && matchesSelectedCategory(r, selectedCategories))
       .map((r) => r.key)
     if (eligibleKeys.length === 0) {
+      if (selectedCategories !== undefined) throw new Error('Selected categories contain no ready items')
       const summary = summarizePlanItems(review.draft.configuration ?? [])
       const status = resolveSimpleStatus('NO_CHANGES', summary.convertedTotal, summary.excludedCount)
       return {
@@ -68,8 +70,8 @@ export const paloAltoToFortigateAdapter: MigrationAdapter = {
       }
     }
     const eligible = paFgApi.approvalSelection(review.draft.configuration, eligibleKeys)
-    const { approval } = await paFgApi.approve(source, options, null, review.draft, eligible)
-    const { artifact } = await paFgApi.build(source, options, null, approval)
+    const { approval } = await paFgApi.approve(source, options, targetSource ?? null, review.draft, eligible)
+    const { artifact } = await paFgApi.build(source, options, targetSource ?? null, approval)
     return buildCommandTextConversionResult(
       pairId,
       meta.targetLabel,
@@ -77,8 +79,8 @@ export const paloAltoToFortigateAdapter: MigrationAdapter = {
       artifact.command_count,
       artifact.commands.join('\n'),
       [
-        { id: 'commands', label: 'Download .conf', filename: 'fortigate_config.conf', primary: true, download: () => paFgApi.download(source, artifact, 'commands') },
-        { id: 'bundle', label: 'Download bundle (.zip)', filename: 'migration_palo_alto_to_fortigate.zip', download: () => paFgApi.download(source, artifact, 'bundle') },
+        { id: 'commands', label: 'Download .conf', filename: 'fortigate_config.conf', primary: true, download: (asBlob) => paFgApi.download(source, artifact, 'commands', asBlob) },
+        { id: 'bundle', label: 'Download bundle (.zip)', filename: 'migration_palo_alto_to_fortigate.zip', download: (asBlob) => paFgApi.download(source, artifact, 'bundle', asBlob) },
       ],
     )
   },

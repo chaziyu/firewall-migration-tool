@@ -30,6 +30,7 @@ class SRXMigrationOptions:
     interface_zones: dict[str, str] = field(default_factory=dict)
     routing_table: str = "inet.0"
     vlan_interfaces_available: bool = False
+    pool_return_routing: str | None = None
 
     def __post_init__(self):
         if self.source_scope is not None and (not isinstance(self.source_scope, str) or not self.source_scope.strip()):
@@ -40,6 +41,8 @@ class SRXMigrationOptions:
                 raise ValueError(f"{field_name} must be explicit text")
         if self.target_mode != "standalone" or self.target_version != "25.2R1":
             raise ValueError("Initial PAN-OS to SRX support is standalone Junos 25.2R1")
+        if self.pool_return_routing not in {None, "confirmed", "manual"}:
+            raise ValueError("pool_return_routing must be confirmed or manual")
         if type(self.vlan_interfaces_available) is not bool:
             raise ValueError("vlan_interfaces_available must be a boolean")
         parsed = {key: value if isinstance(value, SRXInterfaceMapping) else SRXInterfaceMapping(**value)

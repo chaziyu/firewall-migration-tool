@@ -13,6 +13,10 @@ interface PairSelectionProps {
   missingCount: number
   onSelectPair: (pairId: string) => void
   onConvertClick: () => void
+  reviewCurrent: boolean
+  selectedCategories?: string[]
+  sourceLabel: string
+  showAction?: boolean
 }
 
 export function PairSelection({
@@ -25,6 +29,10 @@ export function PairSelection({
   missingCount,
   onSelectPair,
   onConvertClick,
+  reviewCurrent,
+  selectedCategories,
+  sourceLabel,
+  showAction = true,
 }: PairSelectionProps) {
   const missingRequired = missingCount > 0
 
@@ -32,10 +40,10 @@ export function PairSelection({
     <div className={styles.targetBar}>
       <div className={styles.targetMeta}>
         <h3 className={styles.cardTitle}>
-          {hasSidebarSlot ? `Target: ${activeMeta.targetLabel}` : 'Target Platform'}
+          {sourceLabel} → {activeMeta.targetLabel}
         </h3>
         <p className={styles.muted}>
-          Baseline: {activeMeta.baseline} · Output: {activeMeta.format}
+          {activeMeta.baseline} · {activeMeta.format}
         </p>
       </div>
 
@@ -59,17 +67,17 @@ export function PairSelection({
         </div>
       )}
 
-      {phase === 'matching' && prepared && (
+      {showAction && phase === 'matching' && prepared && (
         <div className={styles.headerActions}>
-          <Badge variant={missingRequired ? 'warn' : 'allow'}>
-            {missingRequired ? `Missing ${missingCount}` : 'Ready · Auto-filled'}
+          <Badge variant={missingRequired || !reviewCurrent ? 'warn' : 'info'}>
+            {missingRequired ? `${missingCount} missing fields` : reviewCurrent ? 'Ready for review' : 'Mappings changed'}
           </Badge>
           <Button
             type="button"
-            disabled={missingRequired}
+            disabled={reviewCurrent && (missingRequired || selectedCategories?.length === 0)}
             onClick={onConvertClick}
           >
-            Convert to {activeMeta.targetLabel}
+            {reviewCurrent ? selectedCategories === undefined ? 'Generate config' : 'Generate selected config' : 'Revalidate mappings'}
           </Button>
         </div>
       )}

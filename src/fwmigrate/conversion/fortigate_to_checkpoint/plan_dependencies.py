@@ -12,6 +12,8 @@ _MANAGEMENT_PATHS = {
     "/web_api/add-service-tcp",
     "/web_api/add-service-udp",
     "/web_api/add-access-rule",
+    "/web_api/add-group",
+    "/web_api/add-service-group",
 }
 
 

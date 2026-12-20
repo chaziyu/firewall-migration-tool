@@ -1,6 +1,10 @@
-import { useMemo } from 'react'
+import { useMemo, useRef, useState } from 'react'
+import { reviewClassification } from '../adapters/normalization'
+import { configurationExport } from '../migrationWorkbook'
 import { Badge } from '../../../components/common/Badge'
 import { Button } from '../../../components/common/Button'
+import { ToolbarDisclosure } from '../../../components/templates/ToolbarDisclosure'
+import { TabBar } from '../../../components/templates/TabBar'
 import { DataTable, type DataTableColumn } from '../../../components/common/DataTable'
 import type { ResultSectionTable, ResultTableRow } from '../migrationResultTables'
 import { actionBadgeVariant, type ResultTab } from '../presentation/workflowHelpers'
@@ -32,8 +36,8 @@ interface ConversionResultsProps {
   onSelectSectionCategory: (category: string) => void
   onResultSearchChange: (value: string) => void
   onResultCategoryChange: (value: string) => void
-  onDownload: (item: UnifiedConversionResult['downloads'][number]) => void
-  onDownloadHtmlReport: () => void
+  onExport: (kind: 'configuration' | 'report' | 'package') => void
+  onExportCsv?: (rows: UnifiedResultItem[]) => void
   onEditMappings: () => void
   onCopyPreview: (text: string) => void
 }
@@ -58,11 +62,31 @@ export function ConversionResults({
   onSelectSectionCategory,
   onResultSearchChange,
   onResultCategoryChange,
-  onDownload,
-  onDownloadHtmlReport,
+  onExport,
+  onExportCsv,
   onEditMappings,
   onCopyPreview,
 }: ConversionResultsProps) {
+  const configuration = configurationExport(result)
+  const [excludedFilter, setExcludedFilter] = useState<'attention' | 'reference' | 'all'>('attention')
+  const shownExcluded = useMemo(() => filteredExcludedItems.filter(item => excludedFilter === 'all' || (excludedFilter === 'reference' ? reviewClassification(item) === 'Reference only' : reviewClassification(item) !== 'Reference only')), [filteredExcludedItems, excludedFilter])
+  const referenceCount = result.excludedItems.filter(item => reviewClassification(item) === 'Reference only').length
+  const [findQuery, setFindQuery] = useState('')
+  const [findStatus, setFindStatus] = useState('')
+  const previewRef = useRef<HTMLTextAreaElement>(null)
+  function findNext() {
+    const viewer = previewRef.current
+    if (!viewer || !findQuery) return
+    const text = viewer.value
+    const query = findQuery
+    const offset = viewer.selectionEnd
+    let index = text.indexOf(query, offset)
+    if (index < 0) index = text.indexOf(query)
+    if (index < 0) { setFindStatus('No match'); return }
+    viewer.focus()
+    viewer.setSelectionRange(index, index + query.length)
+    setFindStatus('Match at character ' + (index + 1).toLocaleString())
+  }
   const convertedColumns = useMemo<DataTableColumn<ResultTableRow>[]>(() => {
     if (!activeSection) return []
     const shortKeys = new Set(['type', 'action', 'log', 'metric', 'vr', 'protocol', 'ports'])
@@ -103,126 +127,54 @@ export function ConversionResults({
       key: 'disposition',
       label: 'Status',
       widthKind: 'short',
-      cellText: (item) => item.disposition,
-      renderCell: (_item, _idx, text) => <Badge variant="warn">{text}</Badge>,
+      cellText: reviewClassification,
+      renderCell: (item, _idx, text) => <Badge variant={reviewClassification(item) === 'Reference only' ? 'muted' : reviewClassification(item) === 'Needs input' ? 'warn' : 'deny'}>{text}</Badge>,
     },
     {
       key: 'detail',
       label: 'Reason',
       widthKind: 'content',
-      cellText: (item) => item.detail || '—',
+      cellText: (item) => [item.detail, item.attributes?.dependencies && Array.isArray(item.attributes.dependencies) ? 'Dependencies: ' + item.attributes.dependencies.join(', ') : ''].filter(Boolean).join('; ') || '—',
     },
   ], [])
 
   return (
-    <div className={styles.card}>
+    <div className={styles.card + ' ' + styles.resultWorkspace}>
       <div className={styles.cardHeader}>
         <div>
           <div className={styles.resultTitleRow}>
             <h4 className={styles.cardTitle}>{activeMeta.targetLabel}</h4>
-            <Badge variant={result.status === 'READY' ? 'allow' : result.status === 'PARTIAL' ? 'warn' : 'info'}>
-              {result.status === 'READY' ? 'Ready' : result.status === 'PARTIAL' ? 'Partial' : 'No changes'}
+            <Badge variant={result.status === 'PARTIAL' ? 'warn' : 'muted'}>
+              {result.status === 'READY' ? 'Offline candidate' : result.status === 'PARTIAL' ? 'Partial candidate' : 'No changes'}
             </Badge>
           </div>
-          <p className={styles.muted}>
-            Baseline: {activeMeta.baseline} · {activeMeta.format} · {result.statusLabel}
-          </p>
+          <p className={styles.muted}>{activeMeta.baseline} · {activeMeta.format} · {result.statusLabel}</p>
         </div>
         <div className={styles.headerActions}>
-          {result.downloads.map((item) => (
-            <Button
-              key={item.id}
-              type="button"
-              size="compact"
-              variant={item.primary ? 'primary' : 'secondary'}
-              disabled={downloadingId !== null}
-              onClick={() => onDownload(item)}
-            >
-              {downloadingId === item.id ? 'Downloading…' : item.label}
-            </Button>
-          ))}
-          <Button
-            type="button"
-            variant="secondary"
-            size="compact"
-            disabled={downloadingId !== null}
-            onClick={onDownloadHtmlReport}
-          >
-            HTML report (.html)
-          </Button>
-          {(prepared?.fields.length ?? 0) > 0 && (
-            <Button
-              type="button"
-              variant="secondary"
-              size="compact"
-              onClick={onEditMappings}
-            >
-              Edit mappings
-            </Button>
-          )}
+          {prepared && <Button type="button" variant="secondary" size="compact" onClick={onEditMappings}>Edit settings</Button>}
+          <ToolbarDisclosure label={downloadingId ? 'Exporting…' : 'Export'} align="end">
+            <div className={styles.exportMenu}>
+              <Button type="button" variant="secondary" size="compact" disabled={downloadingId !== null || !configuration} onClick={() => onExport('configuration')}>Configuration{configuration ? ' (' + configuration.filename.slice(configuration.filename.lastIndexOf('.')) + ')' : ''}</Button>
+              <Button type="button" variant="secondary" size="compact" disabled={downloadingId !== null} onClick={() => onExport('report')}>Migration Report (.xlsx)</Button>
+              <Button type="button" variant="secondary" size="compact" disabled={downloadingId !== null || !configuration} onClick={() => onExport('package')}>Migration Package (.zip)</Button>
+              {!configuration && <p className={styles.muted}>No generated configuration. Export the report to review remaining tasks.</p>}
+            </div>
+          </ToolbarDisclosure>
         </div>
       </div>
-
-      <div className={styles.kpiStrip} aria-label="Conversion metrics">
-        <button
-          type="button"
-          className={`${styles.kpiTile} ${resultTab === 'converted' ? styles.kpiTileActive : ''}`}
-          onClick={() => onSwitchResultTab('converted')}
-        >
-          <span className={styles.kpiLabel}>Converted</span>
-          <span className={styles.kpiValue}>{result.convertedTotal}</span>
-        </button>
-        <button
-          type="button"
-          className={`${styles.kpiTile} ${resultTab === 'excluded' ? styles.kpiTileActive : ''}`}
-          onClick={() => onSwitchResultTab('excluded')}
-        >
-          <span className={styles.kpiLabel}>Excluded / Manual</span>
-          <span className={styles.kpiValue}>{result.excludedCount}</span>
-        </button>
-        <button
-          type="button"
-          className={`${styles.kpiTile} ${resultTab === 'config' ? styles.kpiTileActive : ''}`}
-          onClick={() => onSwitchResultTab('config')}
-        >
-          <span className={styles.kpiLabel}>Commands / Files</span>
-          <span className={styles.kpiValue}>{result.commandCount}</span>
-        </button>
+      <div className={styles.headerActions}>
+        <p className={styles.muted}>Offline export only. Validate on the target before applying.</p>
+        <ToolbarDisclosure label="Export details">
+          {result.selectedCategories && <p className={styles.muted}>Selected: {result.selectedCategories.join(', ')}. Required dependencies may also be included.</p>}
+          <p className={styles.muted}>{result.statusLabel}</p>
+          {activeMeta.activationSteps?.length ? <><strong>Manual activation checklist</strong><ol>{activeMeta.activationSteps.map(step => <li key={step}>{step}</li>)}</ol></> : null}
+        </ToolbarDisclosure>
       </div>
-
-      <div className={styles.tabBar} role="tablist" aria-label="Conversion result details">
-        <button
-          type="button"
-          role="tab"
-          aria-selected={resultTab === 'converted'}
-          className={`${styles.tabButton} ${resultTab === 'converted' ? styles.tabButtonActive : ''}`}
-          onClick={() => onSwitchResultTab('converted')}
-        >
-          <span>Converted Items</span>
-          <span className={styles.tabCount}>{result.convertedItems.length}</span>
-        </button>
-        <button
-          type="button"
-          role="tab"
-          aria-selected={resultTab === 'excluded'}
-          className={`${styles.tabButton} ${resultTab === 'excluded' ? styles.tabButtonActive : ''}`}
-          onClick={() => onSwitchResultTab('excluded')}
-        >
-          <span>Manual / Excluded</span>
-          <span className={styles.tabCount}>{result.excludedItems.length}</span>
-        </button>
-        <button
-          type="button"
-          role="tab"
-          aria-selected={resultTab === 'config'}
-          className={`${styles.tabButton} ${resultTab === 'config' ? styles.tabButtonActive : ''}`}
-          onClick={() => onSwitchResultTab('config')}
-        >
-          <span>Generated Config</span>
-          <span className={styles.tabCount}>{result.commandCount}</span>
-        </button>
-      </div>
-
+      <TabBar ariaLabel="Conversion result details" activeId={resultTab} onChange={id => onSwitchResultTab(id as ResultTab)} tabs={[
+        { id: 'config', label: 'Generated config' },
+        { id: 'converted', label: 'Included items', count: result.convertedItems.length },
+        { id: 'excluded', label: 'Review records', count: result.excludedItems.length },
+      ]} />
       {resultTab === 'converted' && (
         convertedSections.length === 0 || !activeSection ? (
           <div className={styles.emptyState}>
@@ -230,7 +182,7 @@ export function ConversionResults({
           </div>
         ) : (
           <>
-            <div className={styles.sectionSubTabs} role="tablist" aria-label="Converted firewall sections">
+            <div className={styles.sectionSubTabs} role="group" aria-label="Converted firewall sections">
               {convertedSections.map((section) => {
                 const active = section.category === activeSection.category
                 return (
@@ -290,6 +242,7 @@ export function ConversionResults({
                 resizable
                 resetKey={`${activePairId}:${activeSection.category}:${resultSearch}`}
                 ariaLabel={activeSection.category}
+                wrapClassName={styles.resultTable}
               />
             )}
           </>
@@ -299,6 +252,7 @@ export function ConversionResults({
       {resultTab === 'excluded' && (
         <>
           {result.excludedReasons.length > 0 && (
+            <ToolbarDisclosure label="Exclusion reasons">
             <div className={styles.excludedSummary}>
               {result.excludedReasons.map((item) => (
                 <div key={item.label} className={styles.excludedChip}>
@@ -306,9 +260,13 @@ export function ConversionResults({
                 </div>
               ))}
             </div>
+            </ToolbarDisclosure>
           )}
 
           <div className={styles.resultToolbar}>
+            <select className={styles.categorySelect} aria-label="Review status" value={excludedFilter} onChange={e => setExcludedFilter(e.target.value as typeof excludedFilter)}>
+              <option value="attention">Action required</option><option value="reference">Reference only</option><option value="all">All records</option>
+            </select>
             <input
               type="search"
               className={styles.resultSearchInput}
@@ -328,21 +286,24 @@ export function ConversionResults({
                 <option key={cat} value={cat}>{cat}</option>
               ))}
             </select>
+            <Button type="button" variant="secondary" size="compact" aria-label="Download final review CSV"
+              disabled={!onExportCsv || downloadingId !== null || !shownExcluded.length}
+              title="Download all matching review records" onClick={() => onExportCsv?.(shownExcluded)}>CSV</Button>
             <span className={styles.resultCount}>
-              {filteredExcludedItems.length === excludedItems.length
+              {shownExcluded.length === excludedItems.length
                 ? `${excludedItems.length} items`
-                : `${filteredExcludedItems.length} of ${excludedItems.length} items`}
+                : `${shownExcluded.length} of ${excludedItems.length} items`}
             </span>
           </div>
 
-          {filteredExcludedItems.length === 0 ? (
+          {shownExcluded.length === 0 ? (
             <div className={styles.emptyState}>
               <p className={styles.muted}>
                 {excludedItems.length === 0
-                  ? 'No excluded or manual items.'
-                  : 'No items match the current search or category filter.'}
+                  ? 'No review records.'
+                  : 'No items match the current review filters.'}
               </p>
-              {(resultSearch || resultCategory) && (
+              {(resultSearch || resultCategory || excludedFilter !== 'all') && (
                 <Button
                   type="button"
                   variant="secondary"
@@ -350,6 +311,7 @@ export function ConversionResults({
                   onClick={() => {
                     onResultSearchChange('')
                     onResultCategoryChange('')
+                    setExcludedFilter('all')
                   }}
                 >
                   Clear filters
@@ -358,12 +320,13 @@ export function ConversionResults({
             </div>
           ) : (
             <DataTable
-              rows={filteredExcludedItems}
+              rows={shownExcluded}
               columns={excludedColumns}
               rowKey={(item, idx) => `${item.family}-${item.sourceName}-${idx}`}
               resizable
-              resetKey={`${activePairId}:excluded:${resultCategory}:${resultSearch}`}
+              resetKey={`${activePairId}:excluded:${excludedFilter}:${resultCategory}:${resultSearch}`}
               ariaLabel="Manual or excluded items"
+              wrapClassName={styles.resultTable}
             />
           )}
         </>
@@ -372,9 +335,9 @@ export function ConversionResults({
       {resultTab === 'config' && (
         <div className={styles.previewWrap}>
           <div className={styles.previewToolbar}>
-            <span className={styles.muted}>
-              Generated target output ({result.commandCount} commands/files)
-            </span>
+            <input type="search" className={styles.resultSearchInput} aria-label="Find in generated config" placeholder="Find in config (case sensitive)…" value={findQuery} onChange={e => {setFindQuery(e.target.value); setFindStatus('')}} onKeyDown={e => {if (e.key === 'Enter') {e.preventDefault(); findNext()}}} />
+            <Button type="button" variant="secondary" size="compact" disabled={!findQuery || !result.commandPreview} onClick={findNext}>Find next</Button>
+            <span className={styles.muted} role="status">{findStatus}</span>
             <Button
               type="button"
               variant="secondary"
@@ -386,6 +349,7 @@ export function ConversionResults({
             </Button>
           </div>
           <textarea
+            ref={previewRef}
             className={styles.previewBox}
             readOnly
             rows={14}
@@ -394,6 +358,7 @@ export function ConversionResults({
           />
         </div>
       )}
+      <footer className={styles.resultFooter}>{result.convertedTotal.toLocaleString()} included · {Math.max(0, result.excludedCount - referenceCount).toLocaleString()} action required · {referenceCount.toLocaleString()} reference only · {result.commandCount.toLocaleString()} commands / files</footer>
     </div>
   )
 }

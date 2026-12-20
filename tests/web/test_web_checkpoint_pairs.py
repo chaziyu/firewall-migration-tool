@@ -10,7 +10,7 @@ import zipfile
 
 import pytest
 
-from tests.support.web import cp_sample_bundle_text
+from tests.support.web import complete_checkpoint_scope, cp_sample_bundle_text
 
 
 CHECKPOINT_PAIR_CASES = (
@@ -33,7 +33,7 @@ CHECKPOINT_PAIR_CASES = (
 
 @pytest.fixture
 def cp_pair_payload():
-    source_text = cp_sample_bundle_text()
+    source_text = json.dumps(complete_checkpoint_scope(json.loads(cp_sample_bundle_text())))
 
     def build(options: dict[str, str]) -> dict:
         return {

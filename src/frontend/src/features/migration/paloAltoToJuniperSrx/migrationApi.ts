@@ -11,5 +11,5 @@ export const approve = (source: SourceEvidence, options: SRXOptions, draft: SRXR
   postMigrationJson<{ approval: Record<string, unknown> }>(`${prefix}/design/approve`, source, { options, draft, selected_items: selected, ...targetPayload(target) }, { targetSource: target?.source })
 export const build = (source: SourceEvidence, options: SRXOptions, approval: Record<string, unknown>, target?: DestinationEvidence | null) =>
   postMigrationJson<{ artifact: SRXArtifact }>(`${prefix}/build`, source, { options, approval, ...targetPayload(target) }, { targetSource: target?.source })
-export const download = (source: SourceEvidence, artifact: SRXArtifact, kind: 'commands' | 'bundle') =>
-  postMigrationBlob(`${prefix}/${kind}`, source, { artifact })
+export const download = (source: SourceEvidence, artifact: SRXArtifact, kind: 'commands' | 'bundle', asBlob = false) =>
+  postMigrationBlob(`${prefix}/${kind}`, source, { artifact }, { desktopTransfer: !asBlob })

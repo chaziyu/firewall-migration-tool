@@ -36,5 +36,5 @@ export const build = (
     ...targetPayload(target),
   }, { targetSource: target?.source })
 
-export const download = (source: SourceEvidence, artifact: CPFGArtifact, kind: 'commands' | 'bundle') =>
-  postMigrationBlob(`${prefix}/${kind}`, source, { artifact })
+export const download = (source: SourceEvidence, artifact: CPFGArtifact, kind: 'commands' | 'bundle', asBlob = false) =>
+  postMigrationBlob(`${prefix}/${kind}`, source, { artifact }, { desktopTransfer: !asBlob })

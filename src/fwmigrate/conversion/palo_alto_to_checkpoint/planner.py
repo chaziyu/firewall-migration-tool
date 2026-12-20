@@ -9,6 +9,7 @@ from .plan_dependencies import validate_plan
 from .planning.access_policy import defaults_proven, plan_access_rules
 from .planning.objects import item, plan_addresses, plan_services
 from .planning.package import plan_new_package
+from .planning.nat import plan_nat
 from .planning.source_scope import in_scope, select_source_scope
 from .requirements import build_mapping_requirements
 
@@ -37,16 +38,17 @@ class PaloAltoToCheckPointPlanner:
         traffic, manual = [], []
         if not defaults_proven(source, selected):
             traffic.append("EXPLICIT_UNLOGGED_DROP_DEFAULTS_REQUIRED")
-        for obj in (row for row in source.nat_rules if in_scope(row, selected)):
-            inactive = obj.disabled == "yes"
-            manual.append(item(obj, "inactive_nat" if inactive else "nat", blockers=(
-                "SOURCE_ITEM_EXPLICITLY_DISABLED_NOT_RENDERED" if inactive else "ACTIVE_OR_UNKNOWN_NAT_UNSUPPORTED",)))
-            if not inactive:
-                traffic.append("ACTIVE_OR_UNKNOWN_NAT_BLOCKS_POLICY_EQUIVALENCE")
+        nat_items = plan_nat(source, selected, options, objects, context)
+        manual.extend(nat_items)
+        active_nat = [row for row in nat_items if row.family == "nat"]
+        if any(row.blockers for row in active_nat):
+            traffic.append("ACTIVE_OR_UNKNOWN_NAT_BLOCKS_POLICY_EQUIVALENCE")
         ignored = [obj.source_path for obj in source.nat_rules if obj.disabled == "yes"]
         if any(row.unsupported and not any(row.source_path.startswith(path) for path in ignored)
                for row in source.source_inventory):
             traffic.append("UNSUPPORTED_SOURCE_EVIDENCE_BLOCKS_POLICY_PROOF")
+            manual = [replace(row, blockers=tuple(dict.fromkeys((*row.blockers, "UNSUPPORTED_SOURCE_EVIDENCE_BLOCKS_NAT_PROOF"))))
+                      if row.family in {"nat", "nat_policy"} else row for row in manual]
         for zone in (row for row in source.zones if in_scope(row, selected)):
             extra = zone.model_dump(exclude={"name", "source_path", "scope", "source_order", "explicit_fields",
                 "raw_extra", "network_type", "members", "description", "tags"})
@@ -54,6 +56,9 @@ class PaloAltoToCheckPointPlanner:
                 traffic.append("SOURCE_ZONE_BEHAVIOR_UNPROVEN")
         packages = plan_new_package(options.source_scope, options, context) if options.target_mode == "new" else []
         policies = plan_access_rules(source, derived, selected, options, objects, (*context, *traffic))
+        nat_keys = tuple(row.key for row in active_nat)
+        policies = [replace(row, dependencies=tuple(dict.fromkeys((*row.dependencies, *nat_keys))))
+                    if row.family == "policy" else row for row in policies]
         for obj in source.interfaces:
             manual.append(item(obj, "interface", blockers=("GAIA_INTERFACE_TOPOLOGY_AND_EVIDENCE_REQUIRED",)))
         for router in source.virtual_routers:
@@ -61,6 +66,8 @@ class PaloAltoToCheckPointPlanner:
                 manual.append(item(obj, "static_route", blockers=("GAIA_ROUTING_AND_EVIDENCE_REQUIRED",)))
         rows = [*objects, *packages, *policies, *manual]
         findings = [CPFinding("OFFLINE_MANAGEMENT_ONLY", "Gaia, zone assignment, activation and live acceptance remain manual.", blocking=False)]
+        if active_nat:
+            findings.append(CPFinding("NAT_GATEWAY_AND_RETURN_ROUTING_MANUAL", "Hide NAT is a reviewed Management candidate; verify target automatic NAT, gateway ownership, proxy ARP and return routing before installation.", blocking=False))
         if source.unknown_paths or source.extraction_issues:
             rows = [replace(row, blockers=(*row.blockers, "SOURCE_EXTRACTION_INCOMPLETE")) for row in rows]
             findings.append(CPFinding("SOURCE_EXTRACTION_INCOMPLETE", "Resolve incomplete source extraction before approval."))

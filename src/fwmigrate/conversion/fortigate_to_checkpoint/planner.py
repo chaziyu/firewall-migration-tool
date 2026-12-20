@@ -5,7 +5,7 @@ from .design.proposals import propose_new_target
 from .options import CPMigrationOptions
 from .planning.access_policy import plan_access_rules
 from .planning.gaia import plan_gaia_routes
-from .planning.objects import plan_addresses, plan_ipv6_addresses, plan_services
+from .planning.objects import plan_addresses, plan_ipv6_addresses, plan_services, plan_native_groups
 from .planning.package import plan_new_package
 from .requirements import build_mapping_requirements, source_vdoms
 
@@ -44,21 +44,20 @@ class FortiGateToCheckPointPlanner:
         items.extend(address_items)
         items.extend(plan_ipv6_addresses(source, derived, vdom, context_blockers))
         items.extend(service_items)
+        group_items, group_refs = plan_native_groups(source, derived, vdom, context_blockers, address_items,
+                                                     service_items, service_names, normalized_service_names)
+        items.extend(group_items)
         if options.target_mode == "new":
             items.extend(plan_new_package(vdom, options, context_blockers))
         policy_items, central_snat = plan_access_rules(
             source, derived, vdom, options, address_names, service_names,
-            normalized_service_names, source_inventory,
+            normalized_service_names, source_inventory, group_refs,
         )
         items.extend(policy_items)
         items.extend(plan_gaia_routes(source, vdom, options))
 
-        for group in source.address_groups:
-            if (group.vdom or "root") == vdom:
-                findings.append(CPFinding("ADDRESS_GROUP_EXPANDED_IN_RULES", "Static address groups are expanded into Check Point rule object lists; no Check Point group object is created.", vdom, "address_group", group.name, False))
-        for group in source.service_groups:
-            if (group.vdom or "root") == vdom:
-                findings.append(CPFinding("SERVICE_GROUP_EXPANDED_IN_RULES", "Static service groups are expanded into Check Point rule service lists; no Check Point service-group object is created.", vdom, "service_group", group.name, False))
+        if any(row.blockers for row in group_items):
+            findings.append(CPFinding("GROUP_COVERAGE_PARTIAL", "Unsupported group semantics or incomplete members remain manual; dependent policies are blocked.", vdom, "groups", None, False))
         if central_snat:
             findings.append(CPFinding("UNREPRESENTED_CENTRAL_SNAT", "FortiGate central SNAT source evidence is present and blocks dependent access-rule requests.", vdom, "nat", "central-snat-map", False))
         if any(row.family == "static_route" and row.blockers for row in items):

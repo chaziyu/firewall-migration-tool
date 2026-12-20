@@ -43,15 +43,22 @@ def _parse_port_expr(expr: str | None) -> list[tuple[int, int]] | None:
 def resolve_address_set(ctx, names, *, _seen: set[str] | None = None) -> tuple[IPv4Network, ...] | None:
     if not names:
         return None
-    if "any" in names:
-        return (IPv4Network("0.0.0.0/0"),)
     seen = _seen if _seen is not None else set()
-    by_addr = {obj.name: obj for obj in ctx.source.addresses if in_scope(obj, ctx.scope) and obj.name}
-    by_grp = {obj.name: obj for obj in ctx.source.address_groups if in_scope(obj, ctx.scope) and obj.name}
+    if len(seen) >= 32 or len(names) > 256:
+        return None
+    by_addr, by_grp = {}, {}
+    for collection, index in ((ctx.source.addresses, by_addr), (ctx.source.address_groups, by_grp)):
+        for obj in collection:
+            if in_scope(obj, ctx.scope) and obj.name:
+                index.setdefault(obj.name, []).append(obj)
+    if "any" in names:
+        return (IPv4Network("0.0.0.0/0"),) if list(names) == ["any"] and "any" not in by_addr and "any" not in by_grp else None
     result: list[IPv4Network] = []
     for name in names:
+        if len(by_addr.get(name, ())) + len(by_grp.get(name, ())) > 1:
+            return None
         if name in by_addr:
-            obj = by_addr[name]
+            obj = by_addr[name][0]
             if obj.raw_extra:
                 return None
             if obj.ip_netmask is not None:
@@ -75,13 +82,15 @@ def resolve_address_set(ctx, names, *, _seen: set[str] | None = None) -> tuple[I
         elif name in by_grp:
             if name in seen:
                 return None
-            grp = by_grp[name]
+            grp = by_grp[name][0]
             if grp.dynamic_filter is not None or not grp.static_members or grp.raw_extra:
                 return None
             nested = resolve_address_set(ctx, grp.static_members, _seen=seen | {name})
             if nested is None:
                 return None
             result.extend(nested)
+            if len(result) > 256:
+                return None
         else:
             try:
                 result.append(IPv4Network(name, strict=False))
@@ -93,15 +102,21 @@ def resolve_address_set(ctx, names, *, _seen: set[str] | None = None) -> tuple[I
 def resolve_service_set(ctx, names, *, _seen: set[str] | None = None) -> tuple[tuple[str, int, int], ...] | None:
     if not names:
         return None
-    if "any" in names:
-        return (("*", 1, 65535),)
-    if "application-default" in names:
-        return None
     seen = _seen if _seen is not None else set()
-    by_svc = {obj.name: obj for obj in ctx.source.services if in_scope(obj, ctx.scope) and obj.name}
-    by_grp = {obj.name: obj for obj in ctx.source.service_groups if in_scope(obj, ctx.scope) and obj.name}
+    if len(seen) >= 32 or len(names) > 256 or "application-default" in names:
+        return None
+    by_svc, by_grp = {}, {}
+    for collection, index in ((ctx.source.services, by_svc), (ctx.source.service_groups, by_grp)):
+        for obj in collection:
+            if in_scope(obj, ctx.scope) and obj.name:
+                index.setdefault(obj.name, []).append(obj)
+    if "any" in names:
+        return (("*", 1, 65535),) if list(names) == ["any"] and "any" not in by_svc and "any" not in by_grp else None
     result: list[tuple[str, int, int]] = []
     for name in names:
+        if (len(by_svc.get(name, ())) + len(by_grp.get(name, ())) > 1
+                or name in ctx.predefined_ports and (name in by_svc or name in by_grp)):
+            return None
         if name in ctx.predefined_ports:
             for expr in ctx.predefined_ports[name]:
                 parsed = _parse_port_expr(expr)
@@ -109,7 +124,7 @@ def resolve_service_set(ctx, names, *, _seen: set[str] | None = None) -> tuple[t
                     return None
                 result.extend(("tcp", s, e) for s, e in parsed)
         elif name in by_svc:
-            svc = by_svc[name]
+            svc = by_svc[name][0]
             if svc.raw_extra or (svc.tcp is None) == (svc.udp is None):
                 return None
             proto = "tcp" if svc.tcp is not None else "udp"
@@ -121,13 +136,15 @@ def resolve_service_set(ctx, names, *, _seen: set[str] | None = None) -> tuple[t
         elif name in by_grp:
             if name in seen:
                 return None
-            grp = by_grp[name]
+            grp = by_grp[name][0]
             if not grp.members or grp.raw_extra:
                 return None
             nested = resolve_service_set(ctx, grp.members, _seen=seen | {name})
             if nested is None:
                 return None
             result.extend(nested)
+            if len(result) > 256:
+                return None
         else:
             return None
     return tuple(result) if result else None
@@ -184,6 +201,10 @@ def nat_rules_overlap(ctx, earlier, later) -> OverlapResult:
 
 
 def nat_affects_policy(ctx, nat_rule, policy_rule) -> OverlapResult:
+    # Reverse static NAT has a different packet domain from its forward rule.
+    # Forward-only address/zone evidence cannot exclude that dependency.
+    if getattr(nat_rule.source_translation, "bi_directional", None) == "yes":
+        return OverlapResult.UNKNOWN
     nat_svc = [nat_rule.service] if nat_rule.service else None
     src_cmp = (OverlapResult.UNKNOWN if policy_rule.negate_source == "yes"
                else address_sets_overlap(resolve_address_set(ctx, nat_rule.source), resolve_address_set(ctx, policy_rule.source)))

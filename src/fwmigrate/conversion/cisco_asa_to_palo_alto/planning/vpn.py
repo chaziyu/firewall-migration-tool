@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from ipaddress import ip_address
+from ipaddress import IPv4Address
 from typing import Any
 
 from ..models import MigrationDecision, PlannedItem, PlanningStatus, TargetAction, ValidationStatus, stable_id
@@ -61,6 +61,22 @@ def _tunnel_has_vpn_filter(scoped: ScopedASAConfig, entry: Any, peer_ip: str) ->
     return False
 
 
+def _crypto_acl_blocker(aces):
+    """Only active, unrestricted IPv4 permit selectors map to address-only proxy IDs."""
+    active = [ace for ace in aces if not getattr(ace, "inactive", False)]
+    if not active:
+        return "Crypto ACL has no active selectors."
+    for ace in active:
+        if getattr(ace, "action", None) != "permit" or getattr(ace, "protocol", None) != "ip":
+            return "Ordered crypto ACL exclusions or protocol-specific selectors require manual translation."
+        if getattr(ace, "requires_manual_review", False) or any(getattr(ace, field, None) for field in (
+            "protocol_object", "source_port", "destination_port", "time_range", "user", "user_group",
+            "security_group", "source_security_group_value", "destination_security_group_value",
+        )):
+            return "Crypto ACL has additional match constraints requiring manual translation."
+    return None
+
+
 def _ike_ver(raw: Any) -> str:
     return "2" if "2" in str(raw or "1").lower() else "1"
 
@@ -112,16 +128,42 @@ def plan_vpn(
 
         src_if_name = getattr(entry.interface, "nameif", None) or getattr(entry.interface, "name", None)
         underlay = topology.bindings_by_nameif.get(src_if_name or "") or topology.bindings_by_hw.get(src_if_name or "")
+        def manual(reason, code="UNSUPPORTED_SOURCE_FEATURE"):
+            result.items.append(PlannedItem(
+                item_id=gw_id, family="vpn", section="ike-gateway", source_references=(vlabel,),
+                source_context=ctx, target_name=None, target_vsys=options.target_vsys,
+                planning_status=PlanningStatus.MANUAL_REQUIRED, target_action=TargetAction.NONE,
+                validation_status=ValidationStatus.BLOCKED, decision_codes=(code,), reasons=(reason,),
+            ))
+            result.decisions.append(MigrationDecision(
+                decision_id=stable_id("dec", "pan-vpn-manual", gw_id), code=code,
+                severity="blocker", source_context=ctx, source_reference=vlabel, affected_items=(gw_id,),
+                reason=reason, required_action="Review the source VPN and configure equivalent target semantics manually.",
+            ))
+
         if underlay is None:
+            manual(f"Crypto map '{vlabel}' has no mapped underlay interface.", "MISSING_INTERFACE_MAPPING")
             continue
         peers = tuple(entry.peers or ())
         if len(peers) != 1:
+            manual(f"Crypto map '{vlabel}' requires one static peer; failover/dynamic peers remain manual.")
             continue
         peer_ip = str(peers[0])
         try:
-            ip_address(peer_ip)
+            IPv4Address(peer_ip)
         except ValueError:
+            manual(f"Crypto map '{vlabel}' requires a static IPv4 peer.")
             continue
+        if entry.ikev2_proposals and entry.transform_sets:
+            manual(f"Crypto map '{vlabel}' mixes IKEv1 and IKEv2 proposals.")
+            continue
+        crypto_acl_name = entry.crypto_acl if isinstance(entry.crypto_acl, str) else getattr(entry.source_identity, "acl_name", None)
+        crypto_aces = sorted([r for r in scoped.access_rules if r.acl_name == crypto_acl_name], key=lambda r: (r.source_order or 10**9, r.id))
+        selector_blocker = _crypto_acl_blocker(crypto_aces)
+        if selector_blocker:
+            manual(selector_blocker)
+            continue
+        crypto_aces = [ace for ace in crypto_aces if not getattr(ace, "inactive", False)]
 
         ike_ver = "2" if entry.ikev2_proposals else "1"
         ike_pols = [p for p in scoped.ike_policies if _ike_ver(getattr(p, "version", "1")) == ike_ver]
@@ -137,11 +179,18 @@ def plan_vpn(
             )
             continue
 
-        pol = sorted(ike_pols, key=lambda p: (getattr(p, "number", None) or 10**9, getattr(p, "name", "")))[0]
+        if len(ike_pols) != 1 or len(entry.ikev2_proposals or ()) > 1 or len(entry.transform_sets or ()) > 1:
+            manual(f"Crypto map '{vlabel}' has multiple negotiation alternatives requiring peer-specific review.")
+            continue
+        pol = ike_pols[0]
+        if any(len(getattr(pol, field, ()) or ()) > 1 for field in ("encryption_algorithms", "integrity_algorithms", "hash_algorithms", "dh_groups")):
+            manual(f"Crypto map '{vlabel}' has multiple IKE algorithms requiring peer-specific review.")
+            continue
         enc = PANOS_IKE_ENCRYPTION.get((getattr(pol, "encryption", None) or (getattr(pol, "encryption_algorithms", ()) or [""])[0] or "").lower())
         hsh = PANOS_IKE_HASH.get((getattr(pol, "hash_algorithm", None) or getattr(pol, "integrity", None) or (getattr(pol, "hash_algorithms", ()) or [""])[0] or "").lower())
         dh = PANOS_DH_GROUPS.get(str(getattr(pol, "dh_group", None) or (getattr(pol, "dh_groups", ()) or [""])[0] or "").lower())
         if not enc or not hsh or not dh:
+            manual(f"Crypto map '{vlabel}' has unsupported IKE encryption, hash or DH parameters.")
             continue
 
         # IPsec crypto
@@ -151,11 +200,15 @@ def plan_vpn(
             ipsec_auth = PANOS_IPSEC_AUTH.get((getattr(ts, "authentication", None) or "").lower())
         elif ike_ver == "2" and entry.ikev2_proposals:
             pr = entry.ikev2_proposals[0]
+            if len(pr.encryption_algorithms or ()) != 1 or len(pr.integrity_algorithms or ()) != 1:
+                manual(f"Crypto map '{vlabel}' has multiple IPsec algorithms requiring peer-specific review.")
+                continue
             ipsec_enc = next((PANOS_IPSEC_ENCRYPTION.get(e.lower()) for e in (pr.encryption_algorithms or ()) if e.lower() in PANOS_IPSEC_ENCRYPTION), None)
             ipsec_auth = next((PANOS_IPSEC_AUTH.get(a.lower()) for a in (pr.integrity_algorithms or ()) if a.lower() in PANOS_IPSEC_AUTH), None)
         else:
             ipsec_enc = ipsec_auth = None
         if not ipsec_enc or not ipsec_auth:
+            manual(f"Crypto map '{vlabel}' has unsupported IPsec encryption or authentication parameters.")
             continue
 
         ike_prof = naming.allocate(source_context=ctx, source_kind="ike_crypto", raw_name=f"ike_{vlabel}", object_type="ike_crypto").target_name
@@ -238,9 +291,6 @@ def plan_vpn(
             )
         )
 
-        crypto_acl_name = entry.crypto_acl if isinstance(entry.crypto_acl, str) else getattr(entry.source_identity, "acl_name", None)
-        crypto_aces = sorted([r for r in scoped.access_rules if r.acl_name == crypto_acl_name], key=lambda r: (r.source_order or 10**9, r.id))
-
         tun_paths: list[tuple[str, ...]] = [
             ("network", "tunnel", "ipsec", tun_name, "auto-key", "ike-gateway", gw_name),
             ("network", "tunnel", "ipsec", tun_name, "auto-key", "ipsec-crypto-profile", ipsec_prof),
@@ -252,24 +302,31 @@ def plan_vpn(
         loc_space_acc: AddressSpace | None = None
         rem_space_acc: AddressSpace | None = None
 
+        selector_errors = []
+        route_destinations = set()
         for pidx, ace in enumerate(crypto_aces, start=1):
             if (getattr(ace, "action", "") or "").lower() != "permit":
                 continue
             _, _, loc_sp, _, lerr = resolve_endpoint_to_pan(getattr(ace, "source_endpoint", None), objects, naming, ctx=ctx, target_vsys=options.target_vsys)
             _, _, rem_sp, _, rerr = resolve_endpoint_to_pan(getattr(ace, "destination_endpoint", None), objects, naming, ctx=ctx, target_vsys=options.target_vsys)
             if lerr or rerr or loc_sp.is_unknown or rem_sp.is_unknown:
+                selector_errors.append(f"Unresolved crypto ACL selector: {ace.id}")
                 continue
             loc_space_acc = loc_sp if loc_space_acc is None else loc_space_acc.union(loc_sp)
             rem_space_acc = rem_sp if rem_space_acc is None else rem_space_acc.union(rem_sp)
-            for lcidr in loc_sp.to_cidrs():
+            for local_idx, lcidr in enumerate(loc_sp.to_cidrs(), 1):
                 local_cidrs_all.append(lcidr)
-                for rcidr in rem_sp.to_cidrs():
-                    pname = f"proxy_{pidx}"
+                for remote_idx, rcidr in enumerate(rem_sp.to_cidrs(), 1):
+                    pname = f"proxy_{pidx}_{local_idx}_{remote_idx}"
                     tun_paths.append(("network", "tunnel", "ipsec", tun_name, "auto-key", "proxy-id", pname, "local", lcidr))
                     tun_paths.append(("network", "tunnel", "ipsec", tun_name, "auto-key", "proxy-id", pname, "remote", rcidr))
             for rcidr in rem_sp.to_cidrs():
                 remote_cidrs_all.append(rcidr)
-                rt_name = f"vpn_{tun_name}_{pidx}"[:31]
+                if rcidr in route_destinations:
+                    continue
+                route_destinations.add(rcidr)
+                route_suffix = stable_id("pan_vrt_name", ctx, tun_name, rcidr)[-8:]
+                rt_name = f"vpn_{tun_name[:18]}_{route_suffix}"[:31]
                 rt_id = stable_id("pan_vrt", ctx, rt_name, rcidr)
                 vr_p = ("network", "virtual-router", options.virtual_router, "routing-table", "ip", "static-route", rt_name)
                 result.items.append(
@@ -298,11 +355,22 @@ def plan_vpn(
             PlannedItem(
                 item_id=tun_id, family="vpn", section="ipsec-tunnel", source_references=(vlabel,),
                 source_context=ctx, target_name=tun_name, target_vsys=options.target_vsys,
-                set_paths=tuple(tun_paths), planning_status=PlanningStatus.SUPPORTED,
-                target_action=TargetAction.CREATE, validation_status=ValidationStatus.VERIFIED,
+                set_paths=tuple(tun_paths) if not selector_errors else (),
+                planning_status=PlanningStatus.MANUAL_REQUIRED if selector_errors else PlanningStatus.SUPPORTED,
+                target_action=TargetAction.NONE if selector_errors else TargetAction.CREATE,
+                validation_status=ValidationStatus.BLOCKED if selector_errors else ValidationStatus.VERIFIED,
                 dependencies=tuple(dict.fromkeys(tun_deps)),
+                decision_codes=("UNRESOLVED_REFERENCE",) if selector_errors else (),
+                reasons=tuple(selector_errors),
             )
         )
+        if selector_errors:
+            result.decisions.append(MigrationDecision(
+                decision_id=stable_id("dec", "pan-vpn-selectors", tun_id), code="UNRESOLVED_REFERENCE",
+                severity="blocker", source_context=ctx, source_reference=vlabel, affected_items=(tun_id,),
+                reason="; ".join(selector_errors), required_action="Resolve all crypto ACL selectors before activating the tunnel.",
+            ))
+            continue
         result.vpn_selector_intents.append(
             {
                 "tun_id": tun_id,

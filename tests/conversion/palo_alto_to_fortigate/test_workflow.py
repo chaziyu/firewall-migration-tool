@@ -455,6 +455,7 @@ def test_multiple_dnat_vips_with_port_forwarding_and_mixed_destination_blocker()
         <address>
           <entry name="pub_web"><ip-netmask>198.51.100.10/32</ip-netmask></entry>
           <entry name="pub_api"><ip-netmask>198.51.100.11/32</ip-netmask></entry>
+          <entry name="pub_api_alias"><ip-netmask>198.51.100.11/32</ip-netmask></entry>
         </address>
         <service>
           <entry name="svc_8443"><protocol><tcp><port>8443</port></tcp></protocol></entry>
@@ -490,7 +491,7 @@ def test_multiple_dnat_vips_with_port_forwarding_and_mixed_destination_blocker()
             </entry>
             <entry name="allow-api-vip">
               <from><member>untrust</member></from><to><member>dmz</member></to>
-              <source><member>any</member></source><destination><member>pub_api</member></destination>
+              <source><member>any</member></source><destination><member>pub_api_alias</member></destination>
               <source-user><member>any</member></source-user><application><member>any</member></application>
               <service><member>any</member></service><category><member>any</member></category>
               <action>allow</action><rule-type>universal</rule-type>
@@ -529,9 +530,107 @@ def test_multiple_dnat_vips_with_port_forwarding_and_mixed_destination_blocker()
     assert web_vip["mappedport"] == ("443",)
 
     assert by_name[("nat", "dnat-api")]["render_disposition"] == "CREATE"
-    assert by_name[("policy", "allow-web-vip")]["render_disposition"] == "CREATE"
-    assert dict(by_name[("policy", "allow-web-vip")]["settings"])["match-vip-only"] == ("enable",)
+    web_policy = by_name[("policy", "allow-web-vip")]
+    assert web_policy["render_disposition"] == "CREATE"
+    web_settings = dict(web_policy["settings"])
+    assert web_settings["match-vip-only"] == ("enable",)
+    translated = next(row for row in rendered.report["items"]
+                      if row["family"] == "service" and row["target_name"] == web_settings["service"][0])
+    assert dict(translated["settings"])["tcp-portrange"] == ("443", "8443")
+    assert translated["key"] in web_policy["dependencies"]
     assert by_name[("policy", "allow-api-vip")]["render_disposition"] == "CREATE"
     assert dict(by_name[("policy", "allow-api-vip")]["settings"])["match-vip-only"] == ("enable",)
     assert by_name[("policy", "allow-mixed-any")]["render_disposition"] == "BLOCK"
     assert any("overlaps multiple destination NAT rules" in m for m in by_name[("policy", "allow-mixed-any")]["blocking_reasons"])
+
+    # A policy intended for direct access to the private host must not also
+    # become an unintended allow rule for the translated external VIP.
+    direct_xml = xml.replace('<member>pub_api_alias</member></destination>', '<member>10.20.20.10</member></destination>')
+    analysis = _analyze(direct_xml)
+    _, candidate, _ = run_migration_pipeline(analysis, opts)
+    direct = next(row for row in candidate.report["items"]
+                  if row["family"] == "policy" and row["source_name"] == "allow-api-vip")
+    assert direct["render_disposition"] == "BLOCK"
+    assert any("translated VIP host" in reason for reason in direct["blocking_reasons"])
+
+    shared_host = xml.replace("<translated-address>10.20.20.11</translated-address>",
+                              "<translated-address>10.20.20.10</translated-address>")
+    analysis = _analyze(shared_host)
+    _, candidate, _ = run_migration_pipeline(analysis, opts)
+    web_policy = next(row for row in candidate.report["items"]
+                      if row["family"] == "policy" and row["source_name"] == "allow-web-vip")
+    assert web_policy["render_disposition"] == "BLOCK"
+    assert any("Multiple VIPs share the mapped host" in reason for reason in web_policy["blocking_reasons"])
+
+
+def test_explicit_no_nat_precedes_overlapping_snat():
+    xml = """\
+<config version="11.1.0">
+  <devices>
+    <entry name="fw1">
+      <network><interface><ethernet>
+        <entry name="ethernet1/1"><layer3><ip><entry name="10.0.0.1/24"/></ip></layer3></entry>
+        <entry name="ethernet1/2"><layer3><ip><entry name="198.51.100.1/24"/></ip></layer3></entry>
+      </ethernet></interface></network>
+      <vsys><entry name="vsys1">
+        <import><network><interface><member>ethernet1/1</member><member>ethernet1/2</member></interface></network></import>
+        <address>
+          <entry name="net_a"><ip-netmask>10.1.0.0/24</ip-netmask></entry>
+          <entry name="net_b"><ip-netmask>10.2.0.0/24</ip-netmask></entry>
+          <entry name="snat_pool_obj"><ip-netmask>198.51.100.50/32</ip-netmask></entry>
+        </address>
+        <zone>
+          <entry name="trust"><network><layer3><member>ethernet1/1</member></layer3></network></entry>
+          <entry name="untrust"><network><layer3><member>ethernet1/2</member></layer3></network></entry>
+        </zone>
+        <rulebase>
+          <nat><rules>
+            <entry name="no-nat-a">
+              <from><member>trust</member></from><to><member>untrust</member></to>
+              <source><member>net_a</member></source><destination><member>any</member></destination>
+              <service>any</service><disabled>no</disabled>
+            </entry>
+            <entry name="good-snat-b">
+              <from><member>trust</member></from><to><member>untrust</member></to>
+              <source><member>any</member></source><destination><member>any</member></destination>
+              <service>any</service><disabled>no</disabled>
+              <source-translation><dynamic-ip-and-port><translated-address><member>snat_pool_obj</member></translated-address></dynamic-ip-and-port></source-translation>
+            </entry>
+          </rules></nat>
+          <security><rules>
+            <entry name="allow-a">
+              <from><member>trust</member></from><to><member>untrust</member></to>
+              <source><member>net_a</member></source><destination><member>any</member></destination>
+              <source-user><member>any</member></source-user><application><member>any</member></application>
+              <service><member>any</member></service><category><member>any</member></category>
+              <action>allow</action><rule-type>universal</rule-type>
+              <negate-source>no</negate-source><negate-destination>no</negate-destination>
+              <disabled>no</disabled><log-start>no</log-start><log-end>yes</log-end>
+            </entry>
+            <entry name="allow-b">
+              <from><member>trust</member></from><to><member>untrust</member></to>
+              <source><member>net_b</member></source><destination><member>any</member></destination>
+              <source-user><member>any</member></source-user><application><member>any</member></application>
+              <service><member>any</member></service><category><member>any</member></category>
+              <action>allow</action><rule-type>universal</rule-type>
+              <negate-source>no</negate-source><negate-destination>no</negate-destination>
+              <disabled>no</disabled><log-start>no</log-start><log-end>yes</log-end>
+            </entry>
+          </rules></security>
+        </rulebase>
+      </entry></vsys>
+    </entry>
+  </devices>
+</config>"""
+    analysis = _analyze(xml)
+    opts = _base_options(analysis, profile={"pool_return_routing": "confirmed", "traffic_baseline": "empty"})
+    _, rendered, _ = run_migration_pipeline(analysis, opts)
+    by_name = {(r["family"], r["source_name"]): r for r in rendered.report["items"]}
+
+    exemption = by_name[("nat", "no-nat-a")]
+    snat = by_name[("nat", "good-snat-b")]
+    assert exemption["render_disposition"] == "CREATE"
+    assert snat["render_disposition"] == "CREATE"
+    assert exemption["key"] in snat["dependencies"]
+    assert 'set nat "disable"' in rendered.text
+    assert rendered.text.index('set nat "disable"') < rendered.text.index('set nat "enable"')

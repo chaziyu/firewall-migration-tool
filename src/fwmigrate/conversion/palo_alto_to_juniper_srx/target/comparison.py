@@ -19,6 +19,8 @@ def _prefix(item):
         return ("security", "zones", "security-zone", item.target_name)
     if item.family == "static_route":
         return ("routing-options", "static", "route", str(settings["destination"]))
+    if item.family == "source_nat":
+        return ("security", "nat", "source", "rule-set", settings["rule_set"], "rule", item.target_name)
     if item.family == "policy":
         return ("security", "policies", "from-zone", settings["from_zone"], "to-zone", settings["to_zone"], "policy", item.target_name)
     return ()
@@ -39,6 +41,13 @@ def classify_target_reuse(plan, evidence: SRXTargetEvidence):
             result.append(item)
             continue
         reasons = [*evidence.global_blockers, *evidence.blockers_for(family)]
+        if item.family == "source_nat":
+            reasons.extend(evidence.blockers_for("policies"))
+            reasons.extend(evidence.blockers_for("static_routes"))
+            if any(path[:2] in {("security", "nat"), ("security", "policies")} or path[:1] == ("routing-instances",) for path in actual):
+                reasons.append("TARGET_NAT_POLICY_OR_ROUTING_CONTEXT_NOT_EMPTY")
+            if any(tuple(row.get("path") or ())[:2] in {("security", "nat"), ("security", "policies")} for row in evidence.inactive_hierarchies):
+                reasons.append("TARGET_NAT_OR_POLICY_INACTIVE_HIERARCHY")
         if item.family == "policy":
             reasons.extend(evidence.blockers_for("nat"))
             if any(path[:2] == ("security", "nat") for path in actual):

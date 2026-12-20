@@ -22,12 +22,16 @@ export type ResultSectionTable = {
 
 const SECTION_ORDER = [
   'Interfaces & Zones',
-  'Addresses & Groups',
-  'Services & Groups',
-  'Security Policies',
-  'NAT Rules',
+  'Objects',
+  'Services',
+  'Policies',
+  'NAT',
   'Routing',
-  'VPN & Schedules',
+  'VPN',
+  'Schedules',
+  'Security Profiles',
+  'Authentication',
+  'System',
 ]
 
 const IGNORED_SUMMARY_KEYS = new Set([
@@ -156,21 +160,24 @@ function buildSecurityPolicyRow(item: UnifiedResultItem): Record<string, string>
   const logEnd = pickValue(attrs, ['log_end'])
   const logStart = pickValue(attrs, ['log_start'])
   const logGeneric = pickValue(attrs, ['logtraffic', 'log', 'logging'])
-  const logText = logGeneric || (logEnd === 'Yes' ? 'Session End' : logStart === 'Yes' ? 'Session Start' : logEnd === 'No' && logStart === 'No' ? 'No' : '—')
+  const logText = logGeneric || (logEnd === 'Yes' && logStart === 'Yes' ? 'Session Start & End' : logEnd === 'Yes' ? 'Session End' : logStart === 'Yes' ? 'Session Start' : logEnd === 'No' && logStart === 'No' ? 'No' : '—')
 
   const srcNeg = attrs?.negate_source === true ? ' (negated)' : ''
   const dstNeg = attrs?.negate_destination === true ? ' (negated)' : ''
-  const sourceAddr = (pickValue(attrs, ['sources', 'source', 'source_addresses', 'srcaddr']) || 'any') + srcNeg
-  const destAddr = (pickValue(attrs, ['destinations', 'destination', 'destination_addresses', 'dstaddr']) || 'any') + dstNeg
+  const sourceAddr = (pickValue(attrs, ['sources', 'source', 'source_addresses', 'srcaddr']) || 'Not specified') + srcNeg
+  const destAddr = (pickValue(attrs, ['destinations', 'destination', 'destination_addresses', 'dstaddr']) || 'Not specified') + dstNeg
 
   return {
     rule: item.targetName,
-    from_zone: pickValue(attrs, ['from_zones', 'from', 'source_zones', 'srcintf']) || 'any',
+    from_zone: pickValue(attrs, ['from_zones', 'from', 'source_zones', 'srcintf']) || 'Not specified',
     source_addr: sourceAddr,
-    to_zone: pickValue(attrs, ['to_zones', 'to', 'destination_zones', 'dstintf']) || 'any',
+    to_zone: pickValue(attrs, ['to_zones', 'to', 'destination_zones', 'dstintf']) || 'Not specified',
     dest_addr: destAddr,
-    service: pickValue(attrs, ['services', 'service', 'applications']) || 'any',
-    action: pickValue(attrs, ['action']) || item.disposition,
+    service: pickValue(attrs, ['services', 'service', 'applications']) || 'Not specified',
+    action: pickValue(attrs, ['action']) || 'Not specified',
+    state: attrs?.disabled === true ? 'Disabled' : attrs?.disabled === false ? 'Enabled' : pickValue(attrs, ['status', 'enabled']) || 'Not specified',
+    schedule: pickValue(attrs, ['schedule']) || '—',
+    source_id: pickValue(attrs, ['source_policy_id', 'source_rule_id']) || '—',
     log: logText,
   }
 }
@@ -184,11 +191,14 @@ function buildNatRow(item: UnifiedResultItem): Record<string, string> {
     .filter(Boolean)
     .join(' · ') || '—'
 
-  const transSrc = pickValue(attrs, ['translated_addresses', 'source_interface_address', 'translation_interface', 'translated_source'])
+  const interfaceNat = attrs?.source_interface_address === true
+  const noSourceNat = attrs?.no_source_translation === true
+  const egress = pickValue(attrs, ['translation_interface', 'to_interface'])
+  const transSrc = noSourceNat ? 'No translation' : interfaceNat ? `Interface IP${egress ? ` (${egress})` : ''}` : pickValue(attrs, ['translated_addresses', 'translated_source'])
   const transDst = pickValue(attrs, ['destination_translated_address', 'translated_destination'])
   const transPort = pickValue(attrs, ['destination_translated_port', 'translated_port'])
   const translated = [
-    transSrc && `Src: ${transSrc}`,
+    transSrc && (!noSourceNat || (!transDst && !transPort)) && `Src: ${transSrc}`,
     transDst && `Dst: ${transDst}${transPort ? `:${transPort}` : ''}`,
     !transDst && transPort && `Port: ${transPort}`,
   ]
@@ -201,7 +211,8 @@ function buildNatRow(item: UnifiedResultItem): Record<string, string> {
 
   return {
     rule: item.targetName,
-    type: pickValue(attrs, ['source_translation_type', 'nat_type', 'type']) || 'NAT',
+    type: transDst || transPort ? (transSrc && !noSourceNat ? 'SNAT + DNAT' : 'DNAT') : noSourceNat ? 'No SNAT' : interfaceNat ? 'Interface SNAT' : pickValue(attrs, ['source_translation_type', 'nat_type', 'type']) || 'NAT',
+    source_id: pickValue(attrs, ['source_policy_id', 'source_rule_id']) || '—',
     original,
     translated,
     zones,
@@ -259,7 +270,7 @@ function sectionSchema(category: string): {
       mapRow: buildInterfacesRow,
     }
   }
-  if (category === 'Addresses & Groups') {
+  if (category === 'Objects') {
     return {
       columns: [
         { key: 'target', label: 'Target Name', mono: true },
@@ -271,7 +282,7 @@ function sectionSchema(category: string): {
       mapRow: buildAddressesRow,
     }
   }
-  if (category === 'Services & Groups') {
+  if (category === 'Services') {
     return {
       columns: [
         { key: 'target', label: 'Target Name', mono: true },
@@ -283,7 +294,7 @@ function sectionSchema(category: string): {
       mapRow: buildServicesRow,
     }
   }
-  if (category === 'Security Policies') {
+  if (category === 'Policies') {
     return {
       columns: [
         { key: 'rule', label: 'Rule Name', mono: true },
@@ -293,16 +304,20 @@ function sectionSchema(category: string): {
         { key: 'dest_addr', label: 'Destination', mono: true },
         { key: 'service', label: 'Service', mono: true },
         { key: 'action', label: 'Action', badge: 'action' },
+        { key: 'state', label: 'State' },
+        { key: 'schedule', label: 'Schedule' },
+        { key: 'source_id', label: 'Source ID' },
         { key: 'log', label: 'Log' },
       ],
       mapRow: buildSecurityPolicyRow,
     }
   }
-  if (category === 'NAT Rules') {
+  if (category === 'NAT') {
     return {
       columns: [
         { key: 'rule', label: 'Rule Name', mono: true },
         { key: 'type', label: 'Type' },
+        { key: 'source_id', label: 'Source ID' },
         { key: 'original', label: 'Original', mono: true },
         { key: 'translated', label: 'Translated', mono: true },
         { key: 'zones', label: 'Zones' },

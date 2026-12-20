@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from ipaddress import ip_address
+from ipaddress import IPv4Address
 from typing import Any
 
 from ..models import MigrationDecision, PlannedItem, PlanningStatus, TargetAction, ValidationStatus, stable_id
@@ -58,6 +58,22 @@ def _sysopt_permit_vpn_enabled(scoped: ScopedASAConfig) -> bool:
     return setting
 
 
+def _crypto_acl_blocker(aces):
+    """Only active, unrestricted IPv4 permit selectors map to address-only proxy IDs."""
+    active = [ace for ace in aces if not getattr(ace, "inactive", False)]
+    if not active:
+        return "Crypto ACL has no active selectors."
+    for ace in active:
+        if getattr(ace, "action", None) != "permit" or getattr(ace, "protocol", None) != "ip":
+            return "Ordered crypto ACL exclusions or protocol-specific selectors require manual translation."
+        if getattr(ace, "requires_manual_review", False) or any(getattr(ace, field, None) for field in (
+            "protocol_object", "source_port", "destination_port", "time_range", "user", "user_group",
+            "security_group", "source_security_group_value", "destination_security_group_value",
+        )):
+            return "Crypto ACL has additional match constraints requiring manual translation."
+    return None
+
+
 def _normalize_ike_version(raw: Any) -> str:
     s = str(raw or "1").strip().lower()
     if "2" in s:
@@ -74,8 +90,11 @@ def _select_ike_proposal(scoped: ScopedASAConfig, ike_version: str) -> tuple[str
     ]
     if not matching:
         return None, None, None, None, f"No ASA IKEv{ike_version} policy found."
-    # Deterministically pick lowest policy number
-    pol = sorted(matching, key=lambda p: (getattr(p, "number", None) or 10**9, getattr(p, "name", "")))[0]
+    if len(matching) != 1:
+        return None, None, None, None, "Multiple IKE policies require peer-specific proposal review."
+    pol = matching[0]
+    if any(len(getattr(pol, field, ()) or ()) > 1 for field in ("encryption_algorithms", "integrity_algorithms", "hash_algorithms", "dh_groups")):
+        return None, None, None, None, "Multiple IKE algorithms require peer-specific proposal review."
     enc_raw = (getattr(pol, "encryption", None) or (getattr(pol, "encryption_algorithms", ()) or [None])[0] or "").lower()
     hash_raw = (
         getattr(pol, "integrity", None)
@@ -101,6 +120,8 @@ def _select_ipsec_proposal(entry: Any, ike_version: str) -> tuple[str | None, st
         tsets = list(getattr(entry, "transform_sets", ()) or ())
         if not tsets:
             return None, None, "No IPsec transform-set attached to IKEv1 crypto map entry."
+        if len(tsets) != 1:
+            return None, None, "Multiple IPsec transform-sets require peer-specific proposal review."
         ts = tsets[0]
         enc_raw = (getattr(ts, "encryption", None) or "").lower()
         auth_raw = (getattr(ts, "authentication", None) or "").lower()
@@ -113,7 +134,11 @@ def _select_ipsec_proposal(entry: Any, ike_version: str) -> tuple[str | None, st
     props = list(getattr(entry, "ikev2_proposals", ()) or ())
     if not props:
         return None, None, "No IKEv2 IPsec proposal attached to crypto map entry."
+    if len(props) != 1:
+        return None, None, "Multiple IKEv2 IPsec proposals require peer-specific proposal review."
     prop = props[0]
+    if len(getattr(prop, "encryption_algorithms", ()) or ()) != 1 or len(getattr(prop, "integrity_algorithms", ()) or ()) != 1:
+        return None, None, "Multiple IPsec algorithms require peer-specific proposal review."
     encs = [SUPPORTED_IPSEC_ENCRYPTION.get(e.lower()) for e in (getattr(prop, "encryption_algorithms", ()) or ())]
     integs = [SUPPORTED_IPSEC_INTEGRITY.get(i.lower()) for i in (getattr(prop, "integrity_algorithms", ()) or ())]
     enc = next((e for e in encs if e), None)
@@ -238,7 +263,7 @@ def plan_vpn(
 
         peer_ip = str(peers[0])
         try:
-            ip_address(peer_ip)
+            IPv4Address(peer_ip)
         except ValueError:
             reason = f"Crypto map '{vpn_label}' peer '{peer_ip}' is not a valid static IP."
             blk = PlannedItem(
@@ -364,7 +389,7 @@ def plan_vpn(
             continue
 
         # Check Group Policy & VPN Filter
-        gp_name = getattr(tg, "default_group_policy", None) if tg is not None else None
+        gp_name = (getattr(tg, "default_group_policy", None) if tg is not None else None) or "DfltGrpPolicy"
         gp = next((g for g in scoped.group_policies if g.name == gp_name), None) if gp_name else None
         vpn_filter_acl = getattr(gp, "vpn_filter_acl", None) if gp is not None else None
 
@@ -446,6 +471,16 @@ def plan_vpn(
                 )
             )
             continue
+
+        selector_blocker = _crypto_acl_blocker(crypto_aces)
+        if selector_blocker:
+            result.decisions.append(MigrationDecision(
+                decision_id=stable_id("dec", "vpn-selector", p1_item_id), code="UNSUPPORTED_SOURCE_FEATURE",
+                severity="blocker", source_context=ctx, source_reference=vpn_label, affected_items=(p1_item_id,),
+                reason=selector_blocker, required_action="Review the ordered crypto ACL and reproduce its exact selector semantics.",
+            ))
+            continue
+        crypto_aces = [ace for ace in crypto_aces if not getattr(ace, "inactive", False)]
 
         # Check VPN security posture
         if not sysopt_permit and not vpn_filter_acl:

@@ -179,12 +179,12 @@ test('fortigate_to_palo_alto minimizes user matching and auto-converts when all 
   assert.equal(prepared.manualCount, 1)
   assert.equal(prepared.scopeFamilies.length, 3)
   assert.deepEqual(
-    prepared.scopeFamilies.find((f) => f.label === 'Addresses & Groups'),
-    { family: 'Addresses & Groups', label: 'Addresses & Groups', ready: 1, needsMapping: 0, manual: 0, total: 1 },
+    prepared.scopeFamilies.find((f) => f.label === 'Objects'),
+    { family: 'Objects', label: 'Objects', ready: 1, needsMapping: 0, manual: 0, total: 1 },
   )
   assert.deepEqual(
-    prepared.scopeFamilies.find((f) => f.label === 'VPN & Schedules'),
-    { family: 'VPN & Schedules', label: 'VPN & Schedules', ready: 0, needsMapping: 0, manual: 1, total: 1 },
+    prepared.scopeFamilies.find((f) => f.label === 'VPN'),
+    { family: 'VPN', label: 'VPN', ready: 0, needsMapping: 0, manual: 1, total: 1 },
   )
 
   const result = await adapter.executeUnifiedConversion('fortigate_to_palo_alto', { source_text: 'config' }, prepared, {})
@@ -194,7 +194,7 @@ test('fortigate_to_palo_alto minimizes user matching and auto-converts when all 
   assert.equal(result.convertedItems.length, 2)
   assert.equal(result.convertedItems[0].sourceName, 'net1')
   assert.equal(result.convertedItems[0].targetName, 'net1_pan')
-  assert.equal(result.convertedItems[0].category, 'Addresses & Groups')
+  assert.equal(result.convertedItems[0].category, 'Objects')
   assert.equal(result.convertedItems[0].disposition, 'CREATE')
   assert.equal(result.convertedItems[0].detail, 'Scope: vsys1')
   assert.equal(result.convertedItems[0].attributes.value, '10.0.0.0/24')
@@ -414,11 +414,11 @@ test('buildMigrationHtmlReport renders self-contained comparison HTML and escape
       pairId: 'fortigate_to_palo_alto',
       targetLabel: 'Palo Alto PAN-OS',
       status: 'PARTIAL',
-      statusLabel: 'Converted (partial — manual items excluded)',
-      convertedFamilies: [{ family: 'Addresses & Groups', label: 'Addresses & Groups', count: 1 }],
+      statusLabel: 'Partial candidate — review exclusions',
+      convertedFamilies: [{ family: 'Objects', label: 'Objects', count: 1 }],
       convertedItems: [
         {
-          category: 'Addresses & Groups',
+          category: 'Objects',
           family: 'address',
           sourceName: 'net_<script>1',
           targetName: 'net_pan_1',
@@ -428,7 +428,7 @@ test('buildMigrationHtmlReport renders self-contained comparison HTML and escape
           attributes: { address_type: 'ip-netmask', value: '10.0.0.1/32', target_vsys: 'vsys1' },
         },
         {
-          category: 'Security Policies',
+          category: 'Policies',
           family: 'security_rule',
           sourceName: 'allow1',
           targetName: 'allow1',
@@ -440,10 +440,10 @@ test('buildMigrationHtmlReport renders self-contained comparison HTML and escape
       ],
       convertedTotal: 2,
       excludedCount: 1,
-      excludedReasons: [{ label: 'VPN & Schedules', count: 1, reason: 'SSL-VPN requires manual IPSec setup' }],
+      excludedReasons: [{ label: 'VPN', count: 1, reason: 'SSL-VPN requires manual IPSec setup' }],
       excludedItems: [
         {
-          category: 'VPN & Schedules',
+          category: 'VPN',
           family: 'vpn',
           sourceName: 'sslvpn',
           targetName: '—',
@@ -495,7 +495,7 @@ test('buildConvertedSectionTables formats firewall sections and omits empty cate
   const tableMod = loadModuleGraph('src/features/migration/migrationResultTables.ts')
   const sections = tableMod.buildConvertedSectionTables([
     {
-      category: 'Security Policies',
+      category: 'Policies',
       family: 'security_rule',
       sourceName: '10',
       targetName: 'Allow_Web',
@@ -526,7 +526,7 @@ test('buildConvertedSectionTables formats firewall sections and omits empty cate
       },
     },
     {
-      category: 'Addresses & Groups',
+      category: 'Objects',
       family: 'address',
       sourceName: 'LAN_Net',
       targetName: 'LAN_Net',
@@ -535,7 +535,7 @@ test('buildConvertedSectionTables formats firewall sections and omits empty cate
       attributes: { address_type: 'ip-netmask', value: '192.168.1.0/24', target_vsys: 'vsys1' },
     },
     {
-      category: 'Services & Groups',
+      category: 'Services',
       family: 'service',
       sourceName: 'HTTPS',
       targetName: 'HTTPS',
@@ -544,7 +544,7 @@ test('buildConvertedSectionTables formats firewall sections and omits empty cate
       attributes: { protocol: 'tcp', destination_port: '443', target_vsys: 'vsys1' },
     },
     {
-      category: 'NAT Rules',
+      category: 'NAT',
       family: 'nat_rule',
       sourceName: 'nat_out',
       targetName: 'Outbound_NAT',
@@ -577,7 +577,7 @@ test('buildConvertedSectionTables formats firewall sections and omits empty cate
 
   assert.deepEqual(
     sections.map((s) => s.category),
-    ['Interfaces & Zones', 'Addresses & Groups', 'Services & Groups', 'Security Policies', 'NAT Rules', 'Routing'],
+    ['Interfaces & Zones', 'Objects', 'Services', 'Policies', 'NAT', 'Routing'],
   )
 
   const ifSec = sections[0]
@@ -588,7 +588,7 @@ test('buildConvertedSectionTables formats firewall sections and omits empty cate
   const polSec = sections[3]
   assert.deepEqual(
     polSec.columns.map((c) => c.label),
-    ['Rule Name', 'From Zone', 'Source', 'To Zone', 'Destination', 'Service', 'Action', 'Log'],
+    ['Rule Name', 'From Zone', 'Source', 'To Zone', 'Destination', 'Service', 'Action', 'State', 'Schedule', 'Source ID', 'Log'],
   )
   assert.equal(polSec.rows[0].cells.rule, 'Allow_Web')
   assert.equal(polSec.rows[0].cells.from_zone, 'trust')
@@ -728,7 +728,7 @@ test('cisco_asa_to_fortigate and cisco_asa_to_palo_alto prepare, preserve dotted
   assert.equal(fgRes.convertedTotal, 1)
   assert.equal(fgRes.excludedCount, 1)
   assert.equal(fgRes.status, 'PARTIAL')
-  assert.equal(fgRes.downloads[0].filename, 'candidate_config.conf')
+  assert.equal(fgRes.downloads[0].filename, 'candidate_config_PARTIAL.conf')
   const fgReviewCall = calls.at(-1)
   assert.equal(fgReviewCall.url, '/api/migration/cisco_asa_to_fortigate/review')
   assert.equal(fgReviewCall.body.options.source_context, 'ctx_a')
@@ -933,7 +933,7 @@ test('cisco_asa_to_cisco_ftd prepares, approves, builds, and provides bundle dow
     { manager_target: '192.0.2.10', domain_id: 'e276abec-e0f2-11e3-8169-6d9ed49b625f' },
   )
   assert.equal(result.convertedTotal, 1)
-  assert.equal(result.downloads[0].filename, 'migration_cisco_asa_to_cisco_ftd.zip')
+  assert.equal(result.downloads[0].filename, 'migration_cisco_asa_to_cisco_ftd_PARTIAL.zip')
   assert.equal(calls.length, 3)
 })
 
@@ -1092,4 +1092,220 @@ test('palo_alto_to_checkpoint and palo_alto_to_cisco_ftd prepare, approve, build
     await result.downloads[0].download()
     assert.equal(calls.length, 4)
   }
+})
+
+test('backend catalog filters unsupported pairs and preserves destination limits', () => {
+  const { availableMigrationPairs, partialExportFilename } = loadModuleGraph('src/features/migration/adapters/registry.ts')
+  const pair = { pair_id: 'palo_alto_to_fortigate', source_vendor: 'palo_alto', target_vendor: 'fortigate', export_available: true, destination_aware_available: true, supported_target_versions: ['7.4.6'] }
+  assert.equal(availableMigrationPairs([pair], 'palo_alto').length, 1)
+  assert.equal(availableMigrationPairs([pair], 'palo_alto')[0].targetUploadAvailable, true)
+  assert.equal(availableMigrationPairs([{ ...pair, export_available: false }], 'palo_alto').length, 0)
+  assert.equal(availableMigrationPairs([pair], 'checkpoint').length, 0)
+  assert.equal(partialExportFilename('candidate.conf'), 'candidate_PARTIAL.conf')
+  assert.equal(partialExportFilename('candidate_PARTIAL.conf'), 'candidate_PARTIAL.conf')
+})
+
+test('blocked items retain every reason and cannot be counted as generated', () => {
+  const { summarizePlanItems, resolveSimpleStatus } = loadModuleGraph('src/features/migration/adapters/normalization.ts')
+  const summary = summarizePlanItems([{ family: 'policy', render_disposition: 'CREATE', blockers: ['missing zone', 'missing route'], dependencies: ['route1'] }])
+  assert.equal(summary.convertedTotal, 0)
+  assert.equal(summary.excludedCount, 1)
+  assert.match(summary.excludedItems[0].detail, /missing zone; missing route/)
+  assert.equal(summary.excludedItems[0].disposition, 'BLOCK')
+  assert.equal(resolveSimpleStatus('BLOCKED', 0, 0), 'PARTIAL')
+})
+
+test('manual task CSV escapes spreadsheet formulas and retains reason codes', () => {
+  const { buildManualTasksCsv } = loadModuleGraph('src/features/migration/migrationReviewExports.ts')
+  const csv = buildManualTasksCsv([{ category: 'VPN', sourceName: '=SUM(1,2)', targetName: 'peer', disposition: 'BLOCK', detail: 'MANUAL_PSK_REQUIRED', attributes: { dependencies: ['route1'] } }])
+  assert.ok(csv.includes("'=SUM(1,2)"))
+  assert.ok(csv.includes('MANUAL_PSK_REQUIRED'))
+  assert.ok(csv.includes('route1'))
+  assert.ok(csv.includes('Supply the approved pre-shared key'))
+})
+
+test('destination contracts require explicit completeness and keep management scopes distinct', () => {
+  const { destinationSettings, destinationProfile } = loadModuleGraph('src/features/migration/destinationProfiles.ts')
+  const srx = destinationSettings('palo_alto_to_juniper_srx', 'root', [], '', '')
+  assert.deepEqual(srx.metadata.complete_families, [])
+  assert.equal(srx.values.target_context, 'root')
+  assert.throws(() => destinationSettings('palo_alto_to_juniper_srx', 'root', ['schedules'], '', ''))
+  assert.ok(destinationProfile('fortigate_to_juniper_srx').families.includes('schedules'))
+  assert.throws(() => destinationSettings('palo_alto_to_cisco_ftd', 'Global', [], 'manager', 'invalid'))
+  const cp = destinationSettings('fortigate_to_checkpoint', 'Domain-A', ['objects'], 'manager', '')
+  assert.equal(cp.values.target_mode, 'existing')
+  assert.equal(cp.values.management_domain, 'Domain-A')
+})
+
+test('selective scope expands dependencies and entire approval groups without accepting blocked siblings', () => {
+  const { expandGenericDispositionSelection } = loadModuleGraph('src/features/migration/adapters/normalization.ts')
+  const rows = [
+    { key:'a', family:'address', dependencies:[], render_disposition:'CREATE' },
+    { key:'p', family:'policy', dependencies:['a'], render_disposition:'CREATE', approval_group:'traffic' },
+    { key:'n', family:'nat', dependencies:['a'], render_disposition:'CREATE', approval_group:'traffic' },
+    { key:'s', family:'service', dependencies:[], render_disposition:'CREATE' },
+  ]
+  assert.deepEqual(expandGenericDispositionSelection(rows, ['Policies']), ['a','p','n'])
+  assert.deepEqual(expandGenericDispositionSelection(rows.map(row => row.key === 'n' ? {...row, blockers:['unproven']} : row)), ['a','s'])
+  assert.throws(() => expandGenericDispositionSelection(rows.map(row => row.key === 'n' ? {...row, blockers:['unproven']} : row), ['Policies']))
+})
+
+test('mapping proposals are pair-bound, allowlisted and cannot import approvals or unknown keys', () => {
+  const { buildMappingDocument, importMappingDocument } = loadModuleGraph('src/features/migration/migrationMappingDocument.ts')
+  const fields = [{key:'interfaces.wan1',groupKind:'mapping',fieldRole:'target_interface'},{key:'secret',groupKind:'mapping',fieldRole:'target_interface'},{key:'source_scope',groupKind:'global',fieldRole:'value'}]
+  const file = buildMappingDocument('palo_alto_to_fortigate', fields, {'interfaces.wan1':'port2',secret:'hidden',source_scope:'vsys1'})
+  assert.ok(!file.includes('hidden'))
+  assert.deepEqual(importMappingDocument(file, 'palo_alto_to_fortigate', fields).values, {'interfaces.wan1':'port2'})
+  assert.throws(() => importMappingDocument(file, 'fortigate_to_palo_alto', fields))
+  const injected = JSON.stringify({...JSON.parse(file), mappings:{'interfaces.wan1':'port3','__proto__.polluted':'yes','source_scope':'other'}})
+  const imported = importMappingDocument(injected, 'palo_alto_to_fortigate', fields)
+  assert.deepEqual(imported.values, {'interfaces.wan1':'port3'})
+  assert.equal(imported.ignored, 2)
+})
+
+test('review package stores native ZIP headers, file data and directory without modifying artifacts', async () => {
+  const { buildReviewPackage } = loadModuleGraph('src/features/migration/migrationReviewExports.ts')
+  const blob = buildReviewPackage({'README.txt':'123456789','manifest.json':'{}'})
+  const data = new DataView(await blob.arrayBuffer())
+  assert.equal(data.getUint32(0,true), 0x04034b50)
+  assert.equal(data.getUint32(14,true), 0xcbf43926)
+  const end = data.byteLength - 22
+  assert.equal(data.getUint32(end,true), 0x06054b50)
+  assert.equal(data.getUint16(end+10,true), 2)
+  assert.equal(data.getUint32(data.getUint32(end+16,true),true),0x02014b50)
+  assert.throws(() => buildReviewPackage({'../escape':'bad'}))
+})
+
+
+test('PAN conversion results surface concrete render blockers and skip disabled routes', () => {
+  const { summarizePlanItems } = loadModuleGraph('src/features/migration/adapters/normalization.ts')
+  const summary = summarizePlanItems([
+    { source_object_type: 'address_group', source_name: 'G', render_disposition: 'BLOCK',
+      export_category: 'PREREQUISITE', render_blockers: ['Blocked prerequisite: address A (root)'] },
+    { source_object_type: 'static_route', source_name: '8', render_disposition: 'BLOCK',
+      export_category: 'DISABLED_SOURCE', blocking_reasons: ['disabled source route'] },
+    { source_object_type: 'address', source_name: 'valid', render_disposition: 'CREATE',
+      blocking_reasons: [], warnings: ['Subnet normalized'] },
+  ])
+  assert.equal(summary.convertedTotal, 1)
+  assert.match(summary.excludedItems[0].detail, /Blocked prerequisite: address A/)
+  assert.equal(summary.excludedItems[1].disposition, 'SKIP')
+})
+
+
+test('review classification separates source evidence without changing approval', () => {
+  const { summarizePlanItems, groupReviewItems, reviewSummary, coverageReviewRows, friendlyFamilyLabel, expandGenericDispositionSelection } = loadModuleGraph('src/features/migration/adapters/normalization.ts')
+  const rows = [
+    { key:'a', family:'address', render_disposition:'CREATE', source_name:'server', dependencies:[] },
+    { key:'b', family:'interface', status:'NEEDS_INPUT', source_name:'wan', dependencies:[] },
+    { key:'c', family:'ssl_vpn_host_check_software', status:'UNSUPPORTED', source_name:'endpoint', review_usage:'UNKNOWN', dependencies:[] },
+    { key:'d', family:'source_sections', status:'UNSUPPORTED', source_name:'hardware', review_classification:'REFERENCE_ONLY', review_reason:'Platform-specific', dependencies:[] },
+    { key:'e', family:'source_sections', status:'UNSUPPORTED', source_name:'constraint1', review_group:{family:'waf_profile',name:'default'}, source_vdom:'root', dependencies:[] },
+    { key:'f', family:'source_sections', status:'UNSUPPORTED', source_name:'constraint2', review_group:{family:'waf_profile',name:'default'}, source_vdom:'root', dependencies:[] },
+  ]
+  const result = summarizePlanItems(rows)
+  const review = [...result.convertedItems, ...result.excludedItems]
+  assert.equal(review[0].reviewClassification, 'Ready')
+  assert.equal(review[1].reviewClassification, 'Needs input')
+  assert.equal(review[2].reviewClassification, 'Manual')
+  assert.equal(review[3].reviewClassification, 'Reference only')
+  assert.equal(review[2].category, 'Authentication')
+  assert.equal(friendlyFamilyLabel('wildcard_fqdns'), 'Objects')
+  assert.equal(friendlyFamilyLabel('vip_groups'), 'NAT')
+  const grouped = groupReviewItems(review)
+  assert.equal(grouped.length, 5)
+  assert.equal(grouped.at(-1).attributes.records.length, 2)
+  assert.equal(reviewSummary(grouped).reduce((n, row) => n + row.total, 0), 6)
+  assert.deepEqual(expandGenericDispositionSelection(rows.map(row => ({...row, render_disposition: row.render_disposition || 'BLOCK'})), ['Objects']), ['a'])
+  const inventory = coverageReviewRows({records: [
+    {source_path:'system np6xlite', source_name:'np6xlite_0', plan_item_keys:[], review_classification:'REFERENCE_ONLY'},
+    {source_path:'firewall address', source_name:'server', plan_item_keys:['a']},
+  ]})
+  assert.equal(inventory.length, 1)
+  assert.equal(summarizePlanItems(inventory).excludedItems[0].reviewClassification, 'Reference only')
+})
+
+
+test('FortiGate real decision IDs become typed option paths without losing dotted names', () => {
+  const { fortigateTargetFields, buildFortigateTargetOptions } = loadModuleGraph('src/features/migration/adapters/fortigateTargetOptions.ts')
+  const req = (scope, kind, name, field) => ({ key: JSON.stringify([scope, kind, name, field]), source_vdom: scope, source_kind: kind, source_name: name, target_field: field, label: field })
+  const base = { source_vdom: 'root', interfaces: {}, nat_evidence: {} }
+  const fields = fortigateTargetFields('asa', [
+    req('root', 'interface', 'vlan.10', 'asa_interface'), req('other', 'interface', 'port2', 'asa_interface'),
+    { ...req('root', 'nat', '42', 'nat_return_routing'), key: '["root","nat","42"]' },
+  ], {}, base)
+  assert.equal(fields.length, 4)
+  assert.ok(fields.every(f => f.required === false && f.autoSuggest === false))
+  const values = Object.fromEntries(fields.map(f => [f.key, ({ target_interface: 'GigabitEthernet0/1.10', nameif: 'inside', security_level: '100', value: 'false' })[f.fieldRole]]))
+  assert.deepEqual(buildFortigateTargetOptions('asa', base, values), {
+    source_vdom: 'root', interfaces: { root: { 'vlan.10': { interface: 'GigabitEthernet0/1.10', nameif: 'inside', security_level: 100 } } },
+    nat_evidence: { '["root","nat","42"]': { return_routing_confirmed: false } },
+  })
+  delete values[fields.find(f => f.fieldRole === 'security_level').key]
+  assert.deepEqual(buildFortigateTargetOptions('asa', base, values).interfaces, { root: {} })
+  const srxBase = { source_vdom: 'root', interfaces: {}, zones: {}, interface_zones: {} }
+  const srxFields = fortigateTargetFields('srx', [
+    req('root', 'interface', 'port.10', 'target_interface'), req('root', 'interface', 'port.10', 'target_zone'), req('root', 'zone', 'LAN', 'target_zone'), req('other', 'interface', 'port2', 'target_interface'),
+  ], {}, srxBase)
+  assert.equal(srxFields.length, 4)
+  const srxValues = Object.fromEntries(srxFields.map(f => [f.key, f.fieldRole === 'target_interface' ? 'ge-0/0/1' : f.fieldRole === 'unit' ? '10' : f.sourceName === 'LAN' ? 'lan' : 'inside']))
+  assert.deepEqual(buildFortigateTargetOptions('srx', srxBase, srxValues), {
+    source_vdom: 'root', interfaces: { root: { 'port.10': { target_interface: 'ge-0/0/1', unit: 10 } } }, zones: { root: { LAN: 'lan' } }, interface_zones: { root: { 'port.10': 'inside' } },
+  })
+  const cpFields = fortigateTargetFields('checkpoint', ['source_vdom', 'install_on'].map(field => ({ key: 'checkpoint:' + field, source_kind: 'target', target_field: field, label: field })), {}, {})
+  assert.deepEqual(cpFields.map(f => f.key), ['source_vdom', 'install_on'])
+  assert.deepEqual(buildFortigateTargetOptions('checkpoint', { target_mode: 'existing', install_on: [] }, { source_vdom: 'root', install_on: 'gw1, gw2' }), { target_mode: 'existing', source_vdom: 'root', install_on: ['gw1', 'gw2'] })
+})
+
+test('FortiGate ASA/SRX/Check Point approve and build using normalized prepared options and exclude blockers', async () => {
+  for (const [pair, expected] of [
+    ['fortigate_to_cisco_asa', { source_vdom: 'root', interfaces: { root: { 'port.10': { interface: 'GigabitEthernet0/1.10', nameif: 'inside', security_level: 100 } } } }],
+    ['fortigate_to_juniper_srx', { source_vdom: 'root', interfaces: { root: { 'port.10': { target_interface: 'ge-0/0/1', unit: 10 } } } }],
+    ['fortigate_to_checkpoint', { source_vdom: 'root', target_mode: 'new', management_api_version: '1.8.1', policy_package: 'fg-root' }],
+  ]) {
+    const items = [
+      { key: 'address', family: 'address', source_name: 'host', target_name: 'host', settings: {}, dependencies: [], blockers: [], render_disposition: 'CREATE' },
+      { key: 'blocked', family: 'interface', source_name: 'port2', target_name: '', settings: {}, dependencies: [], blockers: ['MISSING_MAPPING'], render_disposition: 'BLOCK' },
+    ]
+    const adapter = loadAdapter(async (_method, url, body) => {
+      if (url.endsWith('/design/prepare')) return { options: expected, draft: { digest: 'draft' }, requirements: [], report: { items, plan_status: 'PARTIAL', findings: [] } }
+      if (url.endsWith('/design/approve')) { assert.deepEqual(body.options, expected); assert.deepEqual(body.selected_items, ['address']); return { approval: { digest: 'approved' } } }
+      if (url.endsWith('/build')) { assert.deepEqual(body.options, expected); return { artifact: { command_count: 1, report: { items, plan_status: 'PARTIAL', findings: [] } } } }
+      if (url.endsWith('/command-preview')) return { text: 'candidate' }
+      if (url.endsWith('/artifact-preview')) return { files: { 'gaia_config.clish': { text: 'candidate' } } }
+      throw new Error('Unexpected URL ' + url)
+    })
+    const prepared = await adapter.prepareUnifiedMigration(pair, { source_text: 'config' }, {})
+    const result = await adapter.executeUnifiedConversion(pair, { source_text: 'config' }, prepared, {})
+    assert.equal(result.status, 'PARTIAL')
+    assert.ok(result.downloads.length)
+  }
+})
+
+
+test('coverage review accepts unnamed inventory rows and count-only reports without inventing records', () => {
+  const { coverageReviewRows, buildCommandTextConversionResult } = loadModuleGraph('src/features/migration/adapters/normalization.ts')
+  const record = { source_vdom: null, source_scope: 'global', source_path: 'system global', source_name: null, status: 'UNSUPPORTED' }
+  const rows = coverageReviewRows({ records: [record] })
+  assert.equal(rows.length, 1)
+  assert.equal(rows[0].source_name, 'system global')
+  assert.equal(record.source_name, null)
+  assert.deepEqual(coverageReviewRows({ manual_records: 2 }), [])
+  const result = buildCommandTextConversionResult('palo_alto_to_cisco_asa', 'ASA', { coverage: { manual_records: 2 }, plan_status: 'PARTIAL' }, 0, '', [])
+  assert.equal(result.status, 'PARTIAL')
+  assert.equal(result.excludedCount, 0)
+})
+
+test('review records CSV retains individual rows and safe review fields without raw evidence', () => {
+  const { buildReviewRecordsCsv } = loadModuleGraph('src/features/migration/migrationReviewExports.ts')
+  const row = { category: 'VPN', family: 'vpn', sourceName: '=SUM(1,2)', targetName: 'peer', scope: 'root', disposition: 'BLOCK',
+    detail: 'MANUAL_PSK_REQUIRED', attributes: { technical_reasons: ['MANUAL_PSK_REQUIRED'], dependencies: ['route1'], arbitrary: 'DO_NOT_EXPORT_RAW_JSON' },
+    commands: ['DO_NOT_EXPORT_COMMANDS'], reviewGroup: { family: 'vpn', name: 'group' } }
+  const csv = buildReviewRecordsCsv([row, { ...row, sourceName: 'second "record"' }, { ...row, sourceName: 'ready', disposition: 'CREATE', reviewClassification: 'Ready' }])
+  assert.ok(csv.startsWith('\uFEFF'))
+  assert.equal(csv.trimEnd().split('\r\n').length, 4)
+  assert.ok(csv.includes("'=SUM(1,2)") && csv.includes('second ""record""'))
+  assert.ok(csv.includes('MANUAL_PSK_REQUIRED') && csv.includes('route1'))
+  assert.ok(csv.includes('Supply the approved pre-shared key') && csv.includes('Validate the candidate against the target'))
+  assert.ok(!csv.includes('DO_NOT_EXPORT_RAW_JSON') && !csv.includes('DO_NOT_EXPORT_COMMANDS'))
 })

@@ -134,8 +134,8 @@ def classify_target_reuse(plan, evidence):
         disposition = None
         if item.family == "static_route":
             blockers.append("GAIA_DESTINATION_EVIDENCE_REQUIRED")
-        elif item.family in {"address", "address6", "service"}:
-            required = "services" if item.family == "service" else "objects"
+        elif item.family in {"address", "address6", "service", "address_group", "service_group"}:
+            required = "services" if item.family in {"service", "service_group"} else "objects"
             if required not in families or "nat" not in families:
                 blockers.append("TARGET_OBJECT_FAMILY_INCOMPLETE")
             else:

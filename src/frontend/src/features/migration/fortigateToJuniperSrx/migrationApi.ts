@@ -25,8 +25,8 @@ export const build = (source: SourceEvidence, options: SrxOptions, approval: Rec
 export const commandPreview = (artifact: SrxArtifact) =>
   postJson<{ text: string; command_sha256: string }>(`${prefix}/command-preview`, { artifact })
 
-export const download = (source: SourceEvidence, artifact: SrxArtifact, kind: 'commands' | 'bundle') =>
-  kind === 'bundle' ? postMigrationBlob(`${prefix}/${kind}`, source, { artifact }) : postBlob(`${prefix}/${kind}`, { artifact })
+export const download = (source: SourceEvidence, artifact: SrxArtifact, kind: 'commands' | 'bundle', asBlob = false) =>
+  kind === 'bundle' ? postMigrationBlob(`${prefix}/${kind}`, source, { artifact }, { desktopTransfer: !asBlob }) : postBlob(`${prefix}/${kind}`, { artifact }, { desktopTransfer: !asBlob })
 
 export const exportDecisions = (source: SourceEvidence, options: SrxOptions) =>
   postMigrationJson<{ document: Record<string, unknown> }>(`${prefix}/decisions/export`, source, { options })

@@ -8,7 +8,9 @@ from dataclasses import asdict, dataclass
 from pathlib import Path
 
 from . import cli_paths
-from ..plan_dependencies import target_identity
+from ..plan_dependencies import (target_identity, policy_fragment_groups, policy_order_predecessors,
+                                central_nat_groups, build_plan_dependency_index,
+                                expand_plan_dependents, route_fragment_groups)
 from fwmigrate.conversion.fortigate_to_palo_alto.models import PANMigrationPlan, PANMigrationStatus
 from fwmigrate.conversion.fortigate_to_palo_alto.target.plan_validation import PANRenderDisposition, item_key
 from fwmigrate.conversion.fortigate_to_palo_alto.validation import MigrationValidationResult, validate_plan
@@ -39,8 +41,42 @@ class PANSetRenderer:
             raise ValueError("validation result does not match this migration plan")
         validation = actual_validation
         allowed = validation.renderable_item_keys
-        dispositions = dispositions or {}
-        render_blockers = render_blockers or {}
+        dispositions = dict(dispositions or {})
+        render_blockers = {key: list(values) for key, values in (render_blockers or {}).items()}
+        # Low-level callers can supply dispositions independently of the
+        # approval pipeline. Never emit half of a partition in that case.
+        groups = (*policy_fragment_groups(plan), *route_fragment_groups(plan))
+        if central_nat_groups(plan):
+            index = build_plan_dependency_index(plan, None)
+            blocked = [key for key, value in dispositions.items() if value == PANRenderDisposition.BLOCK]
+            for group in central_nat_groups(plan).values():
+                blocked.extend(item_key(row) for row in group if _key(row) not in allowed or
+                               dispositions.get(item_key(row)) in {PANRenderDisposition.REUSE, PANRenderDisposition.CONFIGURE})
+            for key in expand_plan_dependents(index, blocked):
+                dispositions[key] = PANRenderDisposition.BLOCK
+                render_blockers.setdefault(key, []).append('CENTRAL_NAT_DEPENDENCY_BLOCKED')
+        predecessors = policy_order_predecessors(plan)
+        if groups:
+            changed = True
+            while changed:
+                changed = False
+                for group in groups:
+                    if any(dispositions.get(item_key(row)) == PANRenderDisposition.BLOCK or _key(row) not in allowed for row in group):
+                        for row in group:
+                            key = item_key(row)
+                            if dispositions.get(key) != PANRenderDisposition.BLOCK:
+                                dispositions[key] = PANRenderDisposition.BLOCK
+                                render_blockers.setdefault(key, []).append("ROUTE_FRAGMENT_GROUP_BLOCKED" if row.source_object_type == "static_route" else "POLICY_FRAGMENT_GROUP_BLOCKED")
+                                changed = True
+                # A later overlapping rule must not survive a removed predecessor.
+                for row in plan.security_rules:
+                    key = item_key(row)
+                    if dispositions.get(key) != PANRenderDisposition.BLOCK and any(
+                            dispositions.get(item_key(parent)) == PANRenderDisposition.BLOCK
+                            for parent in predecessors.get(key, ())):
+                        dispositions[key] = PANRenderDisposition.BLOCK
+                        render_blockers.setdefault(key, []).append("POLICY_PREDECESSOR_BLOCKED")
+                        changed = True
         decision_keys = decision_keys or {}
         disposition = lambda item: dispositions.get(item_key(item), PANRenderDisposition.CREATE
             if item.status is PANMigrationStatus.SUPPORTED else PANRenderDisposition.BLOCK)
@@ -147,6 +183,8 @@ def _exclusion_category(item, disposition, blockers, validation):
     """Explain exclusion without changing rendering or approval eligibility."""
     if disposition is not PANRenderDisposition.BLOCK:
         return 'INCLUDED'
+    if item.source_object_type == 'static_route' and item.disabled:
+        return 'DISABLED_SOURCE'
     if any(fragment in warning for warning in item.warnings for fragment in (
             'explicit source IPv4 address could not be parsed safely',
             'could not be parsed as a static IPv4 address',
@@ -199,9 +237,12 @@ def _report(plan, commands, validation, item_commands=None, dispositions=None, r
     exclusions = [_exclusion_category(item, disposition(item),
         render_blockers.get(item_key(item), ()), validation) for item in items]
     validation_codes = {}
+    validation_messages = {}
     for issue in validation.issues if validation else ():
         ref = issue.source
-        validation_codes.setdefault((ref.source_vdom, ref.source_kind, ref.source_name, ref.source_policy_id), []).append(issue.code)
+        identity = (ref.source_vdom, ref.source_kind, ref.source_name, ref.source_policy_id)
+        validation_codes.setdefault(identity, []).append(issue.code)
+        validation_messages.setdefault(identity, []).append(issue.message)
     return {"summary": {"counts": counts, "renderable": command_renderable,
                         "render_dispositions": disposition_counts, "satisfied": satisfied,
                         "command_renderable": command_renderable,
@@ -219,6 +260,8 @@ def _report(plan, commands, validation, item_commands=None, dispositions=None, r
                         **({'virtual_router': item.virtual_router} if item.source_object_type == 'static_route' else {}),
                         **({'source_contributors': [asdict(ref) for ref in item.source_contributors]} if item.source_object_type == 'zone' else {}),
                         "status": item.status.value, "warnings": list(item.warnings),
+                        "blocking_reasons": list(dict.fromkeys([*(item.warnings if item.status is not PANMigrationStatus.SUPPORTED else ()), *render_blockers.get(item_key(item), ()), *validation_messages.get((item.source_vdom, item.source_kind, item.source_name, item.source_policy_id), ())])) if disposition(item) is PANRenderDisposition.BLOCK else [],
+                        **({"configuration": asdict(item)} if item.source_object_type in {"ike_gateway", "ipsec_tunnel"} else {}),
                         "decision_keys": list(decision_keys.get(item_key(item), ())),
                         "render_disposition": disposition(item).value,
                         "export_category": category,

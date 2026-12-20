@@ -83,6 +83,48 @@ def policy_order_predecessors(plan: PANMigrationPlan):
     return predecessors
 
 
+def policy_fragment_groups(plan):
+    """Only split security rules share a source policy identity."""
+    groups = {}
+    for rule in plan.security_rules:
+        if rule.source_policy_id is not None:
+            identity = (rule.source_vdom, rule.target_vsys, rule.source_policy_id, rule.source_name)
+            groups.setdefault(identity, []).append(rule)
+    return tuple(tuple(rows) for rows in groups.values() if len(rows) > 1)
+
+
+def route_fragment_groups(plan):
+    """All expanded prefixes from one scoped source route are atomic."""
+    groups = {}
+    for route in plan.static_routes:
+        if route.source_policy_id is not None:
+            identity = (route.source_vdom, route.virtual_router, route.source_policy_id, route.source_name)
+            groups.setdefault(identity, []).append(route)
+    return tuple(tuple(rows) for rows in groups.values() if len(rows) > 1)
+
+
+def central_nat_groups(plan):
+    groups = {}
+    for rule in plan.nat_rules:
+        if rule.source_kind == "central_snat":
+            groups.setdefault((rule.source_vdom or "root", rule.target_vsys), []).append(rule)
+    return groups
+
+
+def central_nat_policy_dependencies(plan):
+    groups = central_nat_groups(plan)
+    result = {}
+    for rule in (*plan.security_rules, *plan.nat_rules):
+        if rule.source_kind == "central_snat" or getattr(rule, "disabled", False):
+            continue
+        parents = tuple(parent for (vdom, vsys), group in groups.items()
+                        if vdom == (rule.source_vdom or "root") or vsys is not None and vsys == rule.target_vsys
+                        for parent in group)
+        if parents:
+            result[item_key(rule)] = parents
+    return result
+
+
 def build_plan_dependency_index(plan: PANMigrationPlan, decisions) -> PANPlanDependencyIndex:
     items = tuple(_items(plan))
     keys = {id(item): item_key(item) for item in items}
@@ -95,6 +137,22 @@ def build_plan_dependency_index(plan: PANMigrationPlan, decisions) -> PANPlanDep
 
     dependents = {keys[id(item)]: [] for item in items}
     for child, parents in policy_order_predecessors(plan).items():
+        for parent in parents:
+            dependents[item_key(parent)].append(child)
+    # Mutual approval dependencies are intentional for fragments: selection
+    # and blocker propagation must treat the original source rule atomically.
+    # The actual renderer retains the source list order, not graph order.
+    for group in (*policy_fragment_groups(plan), *route_fragment_groups(plan)):
+        for first, second in zip(group, group[1:]):
+            dependents[item_key(first)].append(item_key(second))
+            dependents[item_key(second)].append(item_key(first))
+    # All central rules form an atomic group. Any active security rule in
+    # that scope depends on the complete ordered translation table.
+    for group in central_nat_groups(plan).values():
+        for first, second in zip(group, group[1:]):
+            dependents[item_key(first)].append(item_key(second))
+            dependents[item_key(second)].append(item_key(first))
+    for child, parents in central_nat_policy_dependencies(plan).items():
         for parent in parents:
             dependents[item_key(parent)].append(child)
     direct_decisions = {keys[id(item)]: [] for item in items}

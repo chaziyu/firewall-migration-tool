@@ -2,6 +2,7 @@
 
 from .models import CPPANMigrationDecision
 from .planning.source_scope import available_domains, source_scopes
+from ..checkpoint_ordered_layers import ALL_PACKAGE_LAYERS
 
 
 def build_mapping_requirements(config, options):
@@ -36,9 +37,9 @@ def build_mapping_requirements(config, options):
             source_kind="access_layer",
             source_name=options.access_layer or "",
             target_field="access_layer",
-            label="Check Point Access Layer",
-            value=options.access_layer or (layers[0] if len(layers) == 1 else ""),
-            choices=tuple(layers),
+            label="Check Point Access Layer / Package Scope",
+            value=options.access_layer or (layers[0] if len(layers) == 1 else ALL_PACKAGE_LAYERS if layers else ""),
+            choices=tuple(layers) + ((ALL_PACKAGE_LAYERS,) if len(layers) > 1 else ()),
         ),
         CPPANMigrationDecision(
             key="target_vsys",

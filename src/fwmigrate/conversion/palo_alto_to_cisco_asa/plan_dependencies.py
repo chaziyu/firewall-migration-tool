@@ -3,7 +3,7 @@
 from dataclasses import replace
 
 
-TRAFFIC = {"interface", "static_route", "policy", "default_behavior", "acl_binding", "security_controls", "activation"}
+TRAFFIC = {"interface", "static_route", "policy", "default_behavior", "acl_binding", "security_controls", "activation", "nat"}
 
 
 def validate_plan(plan):

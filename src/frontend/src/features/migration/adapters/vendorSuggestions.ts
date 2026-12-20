@@ -69,6 +69,7 @@ export function normalizeAsaPlanItems(items: asaFgApi.AsaMigrationPlanItem[]): P
       settings: (item.settings ?? item.canonical_fields) as Record<string, unknown> | undefined,
       blockers,
       reasons: item.reasons,
+      dependencies: item.dependencies,
     }
   })
 }
@@ -142,9 +143,9 @@ export function createAsaReviewAdapter(
   ext: 'conf' | 'set',
 ): MigrationAdapter {
   return {
-    async prepare({ pairId, meta, source, matchValues }) {
+    async prepare({ pairId, meta, source, matchValues, targetSource }) {
       const options = buildAsaPairOptions(pairId, matchValues)
-      const result = await api.review(source, options)
+      const result = await api.review(source, options, targetSource)
       const fields = extractAsaMatchFields(pairId, result, matchValues)
       const items = normalizeAsaPlanItems(result.plan?.items ?? [])
       const readyCount = items.filter((i) => ['CREATE', 'CONFIGURE', 'REUSE'].includes(i.render_disposition ?? '') && !(i.blockers?.length ?? 0)).length
@@ -162,9 +163,9 @@ export function createAsaReviewAdapter(
       }
     },
 
-    async execute({ pairId, meta, source, matchValues }) {
+    async execute({ pairId, meta, source, matchValues, targetSource }) {
       const options = buildAsaPairOptions(pairId, matchValues)
-      const review = await api.review(source, options)
+      const review = await api.review(source, options, targetSource)
       const items = normalizeAsaPlanItems(review.plan?.items ?? [])
       const summary = summarizePlanItems(items)
       const planStatus = review.deployment_ready ? 'READY' : (summary.convertedTotal > 0 ? 'PARTIAL' : 'BLOCKED')
@@ -180,8 +181,8 @@ export function createAsaReviewAdapter(
         commandCount: commands.length,
         commandPreview: commands.join('\n'),
         downloads: [
-          { id: 'commands', label: `Download .${ext}`, filename: primaryFilename, primary: true, download: () => api.download(source, options, 'commands') },
-          { id: 'bundle', label: 'Download bundle (.zip)', filename: `migration_${pairId}.zip`, download: () => api.download(source, options, 'bundle') },
+          { id: 'commands', label: `Download .${ext}`, filename: primaryFilename, primary: true, download: (asBlob) => api.download(source, options, 'commands', targetSource, asBlob) },
+          { id: 'bundle', label: 'Download bundle (.zip)', filename: `migration_${pairId}.zip`, download: (asBlob) => api.download(source, options, 'bundle', targetSource, asBlob) },
         ],
       }
     },

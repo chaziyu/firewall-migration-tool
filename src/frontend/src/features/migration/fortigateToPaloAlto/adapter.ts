@@ -2,28 +2,31 @@ import { postMigrationJson } from '../../../api/client'
 import type { MigrationAdapter, UnifiedMatchField } from '../adapters/contracts'
 import {
   detectFieldRole,
+  coverageReviewRows,
   isMappingField,
+  matchesSelectedCategory,
   resolveSimpleStatus,
   statusLabelFor,
   summarizePlanItems,
   summarizePreparedScope,
 } from '../adapters/normalization'
 import { buildPlan, downloadBundle, downloadCommands } from '../migrationApi'
-import { draftDependencies, readyConfigurationKeys, readyDecisionKeys } from '../reviewDrafts'
+import { draftDependencies, draftRowKey, readyConfigurationKeys, readyDecisionKeys } from '../reviewDrafts'
 import type { DecisionDocument, ReviewData } from '../reviewTypes'
 import type { DraftRow, MigrationDraft } from '../types'
 
 export const fortigateToPaloAltoAdapter: MigrationAdapter = {
-  async prepare({ pairId, meta, source, matchValues }) {
+  async prepare({ pairId, meta, source, matchValues, targetSource }) {
     const overrides = Object.fromEntries(
       Object.entries(matchValues)
         .filter(([, value]) => value.trim())
         .map(([key, value]) => [key, value.trim()]),
     )
     const result = await postMigrationJson<ReviewData & { draft: MigrationDraft }>('/api/migration/design/prepare', source, {
-      workflow_mode: 'OFFLINE_EXPORT',
+      workflow_mode: targetSource ? 'DESTINATION_AWARE' : 'OFFLINE_EXPORT',
+      ...(targetSource ? { reference_role: 'DESTINATION' } : {}),
       ...(Object.keys(overrides).length ? { draft_overrides: overrides } : {}),
-    })
+    }, { targetSource })
     const draftByDecisionKey = new Map(
       result.draft.decisions
         .filter((row) => row.decision_key)
@@ -68,14 +71,14 @@ export const fortigateToPaloAltoAdapter: MigrationAdapter = {
     }
   },
 
-  async execute({ pairId, meta, source, prepared }) {
+  async execute({ pairId, meta, source, prepared, targetSource, selectedCategories }) {
     const review = prepared.raw as ReviewData & { draft: MigrationDraft }
     const rows: DraftRow[] = [...review.draft.decisions, ...review.draft.configuration]
-    const selectedGroups = draftDependencies(
-      rows,
-      [...readyConfigurationKeys(rows, []), ...readyDecisionKeys(rows, [])],
-      [],
-    )
+    const ready = new Set(readyConfigurationKeys(rows, []))
+    const roots = selectedCategories === undefined ? [...ready, ...readyDecisionKeys(rows, [])] :
+      review.draft.configuration.filter((row) => ready.has(draftRowKey(row)) && matchesSelectedCategory(row, selectedCategories)).map(draftRowKey)
+    if (selectedCategories !== undefined && roots.length === 0) throw new Error('Selected categories contain no ready items')
+    const selectedGroups = draftDependencies(rows, roots, [])
     const approved = await postMigrationJson<{ decision_document: DecisionDocument }>('/api/migration/design/approve', source, {
       workflow_mode: review.draft.context.workflow_mode ?? 'OFFLINE_EXPORT',
       ...(review.draft.context.reference_role ? { reference_role: review.draft.context.reference_role } : {}),
@@ -86,17 +89,20 @@ export const fortigateToPaloAltoAdapter: MigrationAdapter = {
       selected_groups: selectedGroups,
       service_name_overrides: review.draft.context.service_names ?? {},
       conversion_settings: review.draft.context.conversion_settings ?? {},
-    })
-    const artifact = await buildPlan(source, approved.decision_document, null, undefined, 'offline')
+    }, { targetSource })
+    const artifact = await buildPlan(source, approved.decision_document, targetSource, undefined, targetSource ? 'destination' : 'offline')
     const configByItemKey = new Map<string, Record<string, unknown>>()
     for (const row of review.draft.configuration) {
       if (row.item_key && row.configuration) {
         configByItemKey.set(row.item_key, row.configuration)
       }
     }
-    const summary = summarizePlanItems((artifact.report.items ?? []) as Parameters<typeof summarizePlanItems>[0], configByItemKey)
+    const summary = summarizePlanItems([...((artifact.report.items ?? []) as Parameters<typeof summarizePlanItems>[0]), ...coverageReviewRows(artifact.report.coverage as { unplanned?: Parameters<typeof summarizePlanItems>[0] } | undefined)], configByItemKey)
     const status = resolveSimpleStatus(artifact.plan_status, summary.convertedTotal, summary.excludedCount)
     const partialSuffix = status === 'PARTIAL' ? '_PARTIAL' : ''
+    // Downloads retain only the worker reference in browser mode, not the
+    // unneeded raw report/command arrays captured by the download closures.
+    const downloadArtifact = artifact.artifact._browser_ref ? { artifact: { _browser_ref: artifact.artifact._browser_ref } } : artifact
     return {
       pairId,
       targetLabel: meta.targetLabel,
@@ -106,8 +112,8 @@ export const fortigateToPaloAltoAdapter: MigrationAdapter = {
       commandCount: artifact.artifact.command_count,
       commandPreview: artifact.artifact.commands.join('\n'),
       downloads: [
-        { id: 'commands', label: 'Download .set', filename: `palo_alto_config${partialSuffix}.set`, primary: true, download: () => downloadCommands(artifact) },
-        { id: 'bundle', label: 'Download bundle (.zip)', filename: `migration_fortigate_to_palo_alto${partialSuffix}.zip`, download: () => downloadBundle(artifact, source) },
+        { id: 'commands', label: 'Download .set', filename: `palo_alto_config${partialSuffix}.set`, primary: true, download: () => downloadCommands(downloadArtifact) },
+        { id: 'bundle', label: 'Download bundle (.zip)', filename: `migration_fortigate_to_palo_alto${partialSuffix}.zip`, download: () => downloadBundle(downloadArtifact, source) },
       ],
     }
   },

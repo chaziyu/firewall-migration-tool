@@ -271,3 +271,19 @@ object network LAN
     plan2, _, dep2 = _run_phase2(cfg2, snap_with_snat)
     assert any(d.code == "NAT_PRECEDENCE_CONFLICT" for d in plan2.decisions)
     assert dep2 == ""
+
+
+def test_public_vip_collision_with_disjoint_private_hosts():
+    from types import SimpleNamespace
+    from fwmigrate.conversion.cisco_asa_to_fortigate.models import PlanningStatus, ValidationStatus
+    from fwmigrate.conversion.cisco_asa_to_fortigate.semantics.address_space import AddressSpace
+    from fwmigrate.conversion.cisco_asa_to_fortigate.semantics.nat_overlap import NATMatchDomain, detect_nat_conflicts
+
+    public = AddressSpace.from_host("198.51.100.10")
+    any_addr = AddressSpace.any_v4()
+    def domain(key, order, private):
+        return NATMatchDomain(key, key, "object", order, "inside", "outside",
+            AddressSpace.from_host(private), public, any_addr, any_addr, nat_kind="static_nat")
+    ready = SimpleNamespace(planning_status=PlanningStatus.SUPPORTED, validation_status=ValidationStatus.VERIFIED)
+    _, conflicts = detect_nat_conflicts([domain("a", 1, "10.0.0.1"), domain("b", 2, "10.0.0.2")], {"a":ready, "b":ready})
+    assert any(item == "b" and code == "NAT_PRECEDENCE_CONFLICT" for item, code, _ in conflicts)

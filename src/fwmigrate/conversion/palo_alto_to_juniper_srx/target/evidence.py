@@ -16,7 +16,7 @@ _FAMILIES = {
 }
 _ITEM_FAMILY = {"address": "addresses", "address_group": "addresses", "service": "applications",
                 "service_group": "applications", "interface": "interfaces", "zone": "zones",
-                "static_route": "static_routes", "policy": "policies"}
+                "static_route": "static_routes", "policy": "policies", "source_nat": "nat"}
 
 
 @dataclass(frozen=True, slots=True)

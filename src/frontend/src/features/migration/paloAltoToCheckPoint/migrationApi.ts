@@ -11,4 +11,4 @@ export const approve = (source: SourceEvidence, options: CPOptions, draft: CPRev
   postMigrationJson<{ approval: Record<string, unknown> }>(`${prefix}/design/approve`, source, { options, draft, selected_items: selected, ...targetPayload(target) }, { targetSource: target?.source })
 export const build = (source: SourceEvidence, options: CPOptions, approval: Record<string, unknown>, target?: DestinationEvidence | null) =>
   postMigrationJson<{ artifact: CPArtifact }>(`${prefix}/build`, source, { options, approval, ...targetPayload(target) }, { targetSource: target?.source })
-export const download = (source: SourceEvidence, artifact: CPArtifact, kind: string) => postMigrationBlob(`${prefix}/${kind}`, source, { artifact })
+export const download = (source: SourceEvidence, artifact: CPArtifact, kind: string, asBlob = false) => postMigrationBlob(`${prefix}/${kind}`, source, { artifact }, { desktopTransfer: !asBlob })

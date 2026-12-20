@@ -1,5 +1,6 @@
 import type { ExportDownload } from '../../../platform/desktop/transfers'
 import type { SourceEvidence } from '../../../storage/workspaceTypes'
+import type { DestinationEvidence } from '../types'
 
 export type UnifiedFieldRole =
   | 'target_interface'
@@ -14,7 +15,12 @@ export type UnifiedMatchField = {
   label: string
   scope?: string
   value: string
+  /** False allows unrelated dependency-complete items to be exported. */
+  required?: boolean
+  /** False prevents generic defaults for explicit engineer evidence. */
+  autoSuggest?: boolean
   autoFilled?: boolean
+  suggestionReason?: string
   placeholder?: string
   choices?: string[]
   /** 'global' = top-level target settings (VDOM/VR/mode), 'mapping' = per-interface/zone row */
@@ -41,10 +47,16 @@ export type UnifiedScopeFamily = {
   ready: number
   needsMapping: number
   manual: number
+  referenceOnly?: number
   total: number
 }
 
+export type ReviewClassification = 'Ready' | 'Needs input' | 'Manual' | 'Reference only'
+
 export type UnifiedResultItem = {
+  reviewClassification?: ReviewClassification
+  reviewGroup?: { family: string; name: string }
+  sourceRecordCount?: number
   category: string
   family: string
   sourceName: string
@@ -73,7 +85,7 @@ export type UnifiedDownloadItem = {
   label: string
   filename: string
   primary?: boolean
-  download: () => Promise<ExportDownload>
+  download: (asBlob?: boolean) => Promise<ExportDownload>
 }
 
 export type UnifiedPreparedState = {
@@ -86,6 +98,7 @@ export type UnifiedPreparedState = {
   manualCount: number
   totalCount: number
   raw: unknown
+  reviewItems?: UnifiedResultItem[]
 }
 
 export type UnifiedConversionResult = {
@@ -99,6 +112,7 @@ export type UnifiedConversionResult = {
   excludedCount: number
   excludedReasons: UnifiedExcludedReason[]
   excludedItems: UnifiedResultItem[]
+  selectedCategories?: string[]
   commandCount: number
   commandPreview: string
   downloads: UnifiedDownloadItem[]
@@ -109,6 +123,8 @@ export type MigrationPrepareRequest = {
   meta: UnifiedPairMeta
   source: SourceEvidence
   matchValues: Record<string, string>
+  targetSource?: SourceEvidence | null
+  destination?: DestinationEvidence | null
 }
 
 export type MigrationExecuteRequest = {
@@ -117,6 +133,9 @@ export type MigrationExecuteRequest = {
   source: SourceEvidence
   prepared: UnifiedPreparedState
   matchValues: Record<string, string>
+  targetSource?: SourceEvidence | null
+  destination?: DestinationEvidence | null
+  selectedCategories?: string[]
 }
 
 export interface MigrationAdapter {
@@ -131,6 +150,11 @@ export type UnifiedPairMeta = {
   targetLabel: string
   baseline: string
   format: string
+  destinationComparison?: string | null
+  executionMode?: string | null
+  activationSteps?: string[]
+  targetUploadAvailable?: boolean
+  selectiveAvailable?: boolean
 }
 
 export const UNIFIED_PAIR_CATALOG: UnifiedPairMeta[] = [
@@ -152,23 +176,30 @@ export const UNIFIED_PAIR_CATALOG: UnifiedPairMeta[] = [
 
 export const FAMILY_LABELS: Array<[string, string[]]> = [
   ['Interfaces & Zones', ['interface', 'zone', 'vlan', 'virtual_router', 'vsys', 'vdom', 'management_interface', 'loopback', 'aggregate']],
-  ['Addresses & Groups', ['address', 'address_group', 'network_object', 'network_group']],
-  ['Services & Groups', ['service', 'service_group']],
-  ['Security Policies', ['security_rule', 'security_policy', 'policy', 'access_rule', 'acl']],
-  ['NAT Rules', ['nat_rule', 'nat_policy', 'nat']],
-  ['Routing', ['static_route', 'route', 'routing']],
-  ['VPN & Schedules', ['ipsec', 'vpn', 'ike', 'schedule']],
+  ['Objects', ['address', 'address_group', 'network_object', 'network_group', 'wildcard_fqdn', 'wildcard_fqdns', 'fqdn']],
+  ['Services', ['service', 'service_group', 'service_category', 'service_categories', 'application', 'application_group']],
+  ['Policies', ['security_rule', 'security_policy', 'policy', 'access_rule', 'acl', 'access_policy']],
+  ['NAT', ['nat_rule', 'nat_policy', 'nat', 'vip', 'vip_group', 'ip_pool', 'central_snat', 'source_nat', 'destination_nat']],
+  ['Routing', ['static_route', 'route', 'routing', 'sdwan', 'policy_route', 'router_settings']],
+  ['VPN', ['ipsec', 'vpn', 'ike', 'ssl_vpn', 'ike_gateway', 'ipsec_tunnel']],
+  ['Schedules', ['schedule', 'schedule_group']],
+  ['Security Profiles', ['ips_settings', 'protocol_options', 'waf_profile', 'security_profile', 'antivirus', 'webfilter', 'dnsfilter', 'profile_group', 'session_helper']],
+  ['Authentication', ['user', 'users/admin', 'user_group', 'admin', 'ssl_vpn_host_check_software', 'ldap', 'radius', 'tacacs', 'saml', 'auth', 'identity']],
+  ['System', ['system', 'source_section', 'source_sections', 'metadata', 'hardware', 'management_profile']],
 ]
 
 export type PlanItemLike = {
   item_key?: string
+  key?: string
+  dependencies?: string[]
   family?: string
   source_object_type?: string
   source_kind?: string
   render_disposition?: string
   status?: string
   operation?: string | null
-  source_name?: string
+  source_name?: string | null
+  source_policy_id?: number | string | null
   target_name?: string | null
   source_vdom?: string | null
   source_scope?: string | null
@@ -180,6 +211,18 @@ export type PlanItemLike = {
   commands?: string[]
   blockers?: string[]
   blocking_reasons?: string[]
+  render_blockers?: string[]
+  readiness?: string
+  review_classification?: string
+  review_reason?: string
+  review_usage?: string
+  review_consumers?: string[]
+  review_group?: { family: string; name: string }
+  source_path?: string
+  source_line?: number
+  parent_objects?: string[]
+  extraction_status?: string
+  plan_item_keys?: string[]
   reasons?: string[]
   warnings?: string[]
   export_category?: string

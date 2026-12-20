@@ -4,7 +4,7 @@ import { filterResultItems, type ResultTab } from '../presentation/workflowHelpe
 import type { UnifiedConversionResult } from '../adapters/contracts'
 
 export function useMigrationResults(result: UnifiedConversionResult | null) {
-  const [resultTab, setResultTab] = useState<ResultTab>('converted')
+  const [resultTab, setResultTab] = useState<ResultTab>('config')
   const [selectedSectionCategory, setSelectedSectionCategory] = useState('')
   const [resultSearch, setResultSearch] = useState('')
   const [resultCategory, setResultCategory] = useState('')
@@ -46,7 +46,7 @@ export function useMigrationResults(result: UnifiedConversionResult | null) {
   }
 
   function resetResultState() {
-    setResultTab('converted')
+    setResultTab('config')
     setSelectedSectionCategory('')
     setResultSearch('')
     setResultCategory('')

@@ -10,6 +10,7 @@ class PlanningContext:
     def __init__(self, source, derived, options, scope):
         self.source, self.derived, self.options, self.scope = source, derived, options, scope
         self.predefined_services = {}
+        self.dnat_services = {}
         self.predefined_ports = predefined_service_ports(source)
         families = {"address": "addresses", "address_group": "address_groups", "service": "services",
                     "service_group": "service_groups", "schedule": "schedules", "zone": "zones"}

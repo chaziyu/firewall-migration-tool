@@ -8,7 +8,7 @@ from .models import SRXMigrationPlan
 
 
 RENDER_FAMILY_ORDER = {"address": 0, "address_group": 1, "service": 2, "service_group": 3,
-                       "interface": 4, "zone": 5, "static_route": 6, "policy": 7}
+                       "interface": 4, "zone": 5, "static_route": 6, "source_nat": 7, "policy": 8}
 
 
 def validate_plan(plan: SRXMigrationPlan) -> SRXMigrationPlan:

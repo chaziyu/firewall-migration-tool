@@ -9,6 +9,7 @@ from .naming import DeterministicNamingRegistry, item_key
 from .objects import ObjectPlanResult, ref_uid_name
 from .services import ServicePlanResult, ensure_predefined_service
 from .source_scope import ScopedCheckPointConfig
+from ...checkpoint_static_match import resolve_index, special_any
 
 
 def _action_to_pan(action_ref: Any) -> str | None:
@@ -20,8 +21,6 @@ def _action_to_pan(action_ref: Any) -> str | None:
         return "allow"
     if lower == "drop":
         return "drop"
-    if lower == "reject":
-        return "reset-both"
     return None
 
 
@@ -30,16 +29,14 @@ def _resolve_addr_refs(
     objects: ObjectPlanResult,
 ) -> tuple[list[str], list[str], str | None]:
     if not refs:
-        return ["any"], [], None
+        return [], [], "POLICY_ADDRESS_MATCH_UNRESOLVED"
     names: list[str] = []
     deps: list[str] = []
     for ref in refs:
         uid, name = ref_uid_name(ref)
-        if (name or "").strip().lower() == "any":
+        if special_any(objects, uid, name):
             return ["any"], [], None
-        item = (objects.by_uid.get(uid) if uid else None) or (
-            objects.by_name.get(name.casefold()) if name else None
-        )
+        item = resolve_index(objects, uid, name)
         if item is None:
             return [], [], "POLICY_ADDRESS_UNRESOLVED"
         deps.append(item.key)
@@ -56,17 +53,15 @@ def _resolve_service_refs(
     target_vsys: str,
 ) -> tuple[list[str], list[str], str | None]:
     if not refs:
-        return ["any"], [], None
+        return [], [], "POLICY_SERVICE_MATCH_UNRESOLVED"
     names: list[str] = []
     deps: list[str] = []
     for ref in refs:
         uid, name = ref_uid_name(ref)
-        if (name or "").strip().lower() == "any":
+        if special_any(services, uid, name):
             return ["any"], [], None
-        item = (services.by_uid.get(uid) if uid else None) or (
-            services.by_name.get(name.casefold()) if name else None
-        )
-        if item is None and name:
+        item = resolve_index(services, uid, name)
+        if item is None and name and not uid and name.casefold() not in services.ambiguous_names and name.casefold() != 'any':
             item = ensure_predefined_service(
                 services, naming, scope_label=scope_label, target_vsys=target_vsys, name=name
             )
@@ -96,6 +91,8 @@ def plan_policies(
         ),
     )
 
+    active_orders = [getattr(rule, "rule_number", None) for rule in ordered if rule.enabled is not False]
+    order_known = all(type(value) is int and value > 0 for value in active_orders) and len(set(active_orders)) == len(active_orders)
     previous_key: str | None = None
     for idx, rule in enumerate(ordered):
         raw_name = getattr(rule, "name", None) or f"rule_{getattr(rule, 'rule_number', None) or (idx + 1)}"
@@ -123,6 +120,13 @@ def plan_policies(
         target_name = naming.allocate("policy", uid or f"{idx}:{raw_name}", raw_name, fallback="rule")
         deps: list[str] = [previous_key] if previous_key else []
         blockers: list[str] = []
+        if rule.enabled is not True:
+            blockers.append("POLICY_SOURCE_STATE_UNKNOWN")
+        if not order_known:
+            blockers.append("POLICY_SOURCE_ORDER_UNKNOWN")
+        blockers.extend(scoped.traffic_blockers)
+        if getattr(rule, "action_settings", None):
+            blockers.append("POLICY_ACTION_SETTINGS_UNVERIFIED")
         paths: list[tuple[str, ...]] = []
 
         if getattr(rule, "inline_layer", None):

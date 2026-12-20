@@ -1,4 +1,5 @@
 import { saveBlobWithFallback } from '../../platform/desktop/files'
+import { reviewClassification } from './adapters/normalization'
 import { buildConvertedSectionTables } from './migrationResultTables'
 import type {
   UnifiedConversionResult,
@@ -183,7 +184,7 @@ export function buildMigrationHtmlReport(params: MigrationHtmlReportParams): str
       <div class="table-wrap summary-gap">
         <table>
           <thead>
-            <tr><th>Category</th><th>Count</th><th>Primary Reason</th></tr>
+            <tr><th>Category</th><th>Count</th><th>Reasons</th></tr>
           </thead>
           <tbody>
             ${result.excludedReasons.map((item) => `
@@ -204,8 +205,8 @@ export function buildMigrationHtmlReport(params: MigrationHtmlReportParams): str
       <tr data-filter-row>
         <td>${escapeHtml(item.category)}</td>
         <td class="mono strong">${escapeHtml(item.sourceName)}</td>
-        <td><span class="pill pill-partial">${escapeHtml(item.disposition)}</span></td>
-        <td>${escapeHtml(item.detail)}</td>
+        <td><span class="pill pill-partial">${escapeHtml(reviewClassification(item))}</span></td>
+        <td>${escapeHtml(item.detail)}<div class="muted">${escapeHtml(item.disposition)}</div></td>
       </tr>
     `).join('')
     : '<tr><td colspan="4" class="muted">No excluded or manual items.</td></tr>'
@@ -278,7 +279,7 @@ export function buildMigrationHtmlReport(params: MigrationHtmlReportParams): str
       </div>
       <div class="kpi-grid">
         <div class="kpi"><span class="kpi-label">Converted Items</span><span class="kpi-val">${escapeHtml(result.convertedTotal)}</span></div>
-        <div class="kpi"><span class="kpi-label">Excluded / Manual</span><span class="kpi-val">${escapeHtml(result.excludedCount)}</span></div>
+        <div class="kpi"><span class="kpi-label">Review records</span><span class="kpi-val">${escapeHtml(result.excludedCount)}</span></div>
         <div class="kpi"><span class="kpi-label">Commands / Files</span><span class="kpi-val">${escapeHtml(result.commandCount)}</span></div>
         <div class="kpi"><span class="kpi-label">Mapped Inputs</span><span class="kpi-val">${escapeHtml(mappedInputCount)}</span></div>
       </div>
@@ -291,7 +292,7 @@ export function buildMigrationHtmlReport(params: MigrationHtmlReportParams): str
     <section class="card">
       <div class="tabs" role="tablist">
         <button type="button" class="tab-btn" role="tab" aria-selected="true" data-tab="converted">Converted Items (${escapeHtml(result.convertedItems.length)})</button>
-        <button type="button" class="tab-btn" role="tab" aria-selected="false" data-tab="excluded">Manual / Excluded (${escapeHtml(result.excludedItems.length)})</button>
+        <button type="button" class="tab-btn" role="tab" aria-selected="false" data-tab="excluded">Review records (${escapeHtml(result.excludedItems.length)})</button>
         <button type="button" class="tab-btn" role="tab" aria-selected="false" data-tab="config">Generated Config (${escapeHtml(result.commandCount)})</button>
       </div>
 
@@ -302,7 +303,7 @@ export function buildMigrationHtmlReport(params: MigrationHtmlReportParams): str
       <div data-panel="excluded" class="hidden">
         ${excludedSummaryHtml}
         <div class="toolbar">
-          <input type="search" class="search" placeholder="Filter excluded or manual items..." data-search="excluded" />
+          <input type="search" class="search" placeholder="Filter review records..." data-search="excluded" />
         </div>
         <div class="table-wrap">
           <table>

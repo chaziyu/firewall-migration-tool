@@ -1,12 +1,12 @@
 import type { MigrationAdapter } from '../adapters/contracts'
+import { buildFortigateTargetOptions, fortigateTargetFields } from '../adapters/fortigateTargetOptions'
 import {
   buildCommandTextConversionResult,
-  buildOptionsFromValues,
   buildStandardPreparedState,
-  extractGenericRequirements,
+  expandGenericDispositionSelection,
 } from '../adapters/normalization'
 import * as fgSrxApi from './migrationApi'
-import { expandSelection as expandFgSrxSelection, isReviewable as isFgSrxReviewable } from './reviewSelection'
+import { isReviewable as isFgSrxReviewable } from './reviewSelection'
 
 const DEFAULT_PREPARE_OPTIONS = {
   source_vdom: '',
@@ -20,23 +20,25 @@ const DEFAULT_PREPARE_OPTIONS = {
 }
 
 export const fortigateToJuniperSrxAdapter: MigrationAdapter = {
-  async prepare({ pairId, meta, source, matchValues }) {
-    const baseOptions = buildOptionsFromValues(DEFAULT_PREPARE_OPTIONS, matchValues)
-    const result = await fgSrxApi.prepare(source, baseOptions as Parameters<typeof fgSrxApi.prepare>[1])
-    const fields = extractGenericRequirements(result.requirements, matchValues)
+  async prepare({ pairId, meta, source, matchValues, destination }) {
+    const baseOptions = buildFortigateTargetOptions('srx', DEFAULT_PREPARE_OPTIONS, matchValues)
+    const result = await fgSrxApi.prepare(source, baseOptions as Parameters<typeof fgSrxApi.prepare>[1], destination)
+    const fields = fortigateTargetFields('srx', result.requirements, matchValues, (result.options ?? baseOptions) as unknown as Record<string, unknown>)
     const items = result.report.items ?? []
     return buildStandardPreparedState(pairId, meta.targetLabel, fields, items, result, {
       isReady: (item) => isFgSrxReviewable(item as Parameters<typeof isFgSrxReviewable>[0]),
     })
   },
 
-  async execute({ pairId, meta, source, prepared, matchValues }) {
+  async execute({ pairId, meta, source, prepared, matchValues, destination, selectedCategories }) {
     const review = prepared.raw as Awaited<ReturnType<typeof fgSrxApi.prepare>>
-    const options = buildOptionsFromValues((review.options ?? {}) as unknown as Record<string, unknown>, matchValues) as Parameters<typeof fgSrxApi.approve>[1]
+    // Use the normalized options signed into the prepared draft.
+    const options = (review.options ?? buildFortigateTargetOptions('srx', DEFAULT_PREPARE_OPTIONS, matchValues)) as Parameters<typeof fgSrxApi.approve>[1]
     const items = review.report.items ?? []
-    const eligible = expandFgSrxSelection(items, items.filter(isFgSrxReviewable).map((i) => i.key))
-    const { approval } = await fgSrxApi.approve(source, options, review.draft, eligible)
-    const { artifact } = await fgSrxApi.build(source, options, approval)
+    const eligible = expandGenericDispositionSelection(items.map(item => isFgSrxReviewable(item) ? item : { ...item, render_disposition: 'BLOCK' }), selectedCategories)
+    if (!eligible.length) throw new Error('No dependency-complete exportable items. Resolve inputs or review exclusions.')
+    const { approval } = await fgSrxApi.approve(source, options, review.draft, eligible, destination)
+    const { artifact } = await fgSrxApi.build(source, options, approval, destination)
     const preview = await fgSrxApi.commandPreview(artifact)
     return buildCommandTextConversionResult(
       pairId,
@@ -45,8 +47,8 @@ export const fortigateToJuniperSrxAdapter: MigrationAdapter = {
       artifact.command_count,
       preview.text,
       [
-        { id: 'commands', label: 'Download .set', filename: 'srx_config.set', primary: true, download: () => fgSrxApi.download(source, artifact, 'commands') },
-        { id: 'bundle', label: 'Download bundle (.zip)', filename: 'migration_fortigate_to_juniper_srx.zip', download: () => fgSrxApi.download(source, artifact, 'bundle') },
+        { id: 'commands', label: 'Download .set', filename: 'srx_config.set', primary: true, download: (asBlob) => fgSrxApi.download(source, artifact, 'commands', asBlob) },
+        { id: 'bundle', label: 'Download bundle (.zip)', filename: 'migration_fortigate_to_juniper_srx.zip', download: (asBlob) => fgSrxApi.download(source, artifact, 'bundle', asBlob) },
       ],
     )
   },
