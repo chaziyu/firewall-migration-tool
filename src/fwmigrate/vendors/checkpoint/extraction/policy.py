@@ -7,6 +7,7 @@ from ..model.common import CheckPointSourceObject
 from ..model.policy import (
     CPAccessLayer, CPAccessRule, CPAccessSection, CPNATRule, CPNATSection,
 )
+from ..model.security_policy import CPImpliedRule, CPMobileAccessRule
 from ..model.threat import CPHTTPSInspectionRule, CPThreatLayer, CPThreatRule, CPThreatRuleException, CPThreatSection
 from ..models import CheckPointResponse
 from .common import build_source_inventory, build_typed_object
@@ -27,6 +28,17 @@ def extract_threat_rulebase(response: CheckPointResponse):
 
 def extract_https_rulebase(response: CheckPointResponse):
     return _extract_structured(response, None, CPHTTPSInspectionRule, None, "https_inspection_rules")
+
+
+def extract_implied_rulebase(response: CheckPointResponse):
+    return _extract_structured(response, None, CPImpliedRule, None, "implied_rules")
+
+
+def extract_mobile_rulebase(response: CheckPointResponse):
+    return _extract_structured(response, None, CPMobileAccessRule, None, "mobile_access_rules")
+
+
+_SECTION_PATH_BUCKETS = {"https_inspection_rules", "implied_rules", "mobile_access_rules"}
 
 
 def _extract_structured(
@@ -56,6 +68,7 @@ def _extract_structured(
             "package", "package-uid", "parent-layer-uid", "parent-rule-uid",
             "implicit-cleanup-action", "shared", "firewall",
             "applications-and-url-filtering", "add-default-rule",
+            "backup-layer-order", "backup-ordering",
         ):
             if key in response.data:
                 root_layer[key] = response.data[key]
@@ -72,6 +85,7 @@ def _extract_structured(
         path: tuple[str, ...] = (),
         current_layer_uid: str | None = root_layer_uid,
         parent_rule_uid: str | None = None,
+        section_uids: tuple[str, ...] = (),
     ) -> None:
         nonlocal section_order
         for entry in entries:
@@ -79,16 +93,21 @@ def _extract_structured(
                 continue
             kind = str(entry.get("type") or "").lower()
             nested = entry.get("rulebase")
-            if section_model is not None and (kind.endswith("-section") or kind == "section"):
+            if (section_model is not None or rule_bucket in _SECTION_PATH_BUCKETS) and (
+                kind.endswith("-section") or kind == "section"
+            ):
                 section_order += 1
                 section_path = (*path, str(entry.get("name") or ""))
-                section = build_typed_object(current_response, entry, section_model, section_order)
-                results.append((section_bucket, section))
-                results.append(("policy_context", CPPolicyContextRecord(
-                    section, tuple(part for part in section_path if part)
-                )))
+                if section_model is not None:
+                    section = build_typed_object(current_response, entry, section_model, section_order)
+                    results.append((section_bucket, section))
+                    results.append(("policy_context", CPPolicyContextRecord(
+                        section, tuple(part for part in section_path if part)
+                    )))
                 if isinstance(nested, list):
-                    walk(nested, current_response, section_path, current_layer_uid, parent_rule_uid)
+                    uid = entry.get("uid")
+                    walk(nested, current_response, section_path, current_layer_uid, parent_rule_uid,
+                         (*section_uids, str(uid)) if uid else section_uids)
                 continue
             if isinstance(nested, list) and kind not in {"access-rule", "nat-rule", "threat-rule", "https-rule"}:
                 layer_uid = str(entry.get("uid") or "") or None
@@ -102,7 +121,7 @@ def _extract_structured(
                     layer_model = CPAccessLayer if kind == "access-layer" else CPThreatLayer
                     source_layer_response = layer_response.model_copy(update={"parent_layer_uid": None, "parent_rule_uid": None})
                     results.append(("access_layers" if kind == "access-layer" else "threat_layers", build_typed_object(source_layer_response, entry, layer_model, None)))
-                walk(nested, layer_response, path, layer_uid, parent_rule_uid)
+                walk(nested, layer_response, path, layer_uid, parent_rule_uid, section_uids)
                 continue
             rule_orders[str(current_layer_uid or "root")] += 1
             model = rule_model(entry) if not isinstance(rule_model, type) else rule_model
@@ -111,6 +130,8 @@ def _extract_structured(
                 results.append(("source_inventory", build_source_inventory(current_response, entry, order)))
                 continue
             bucket = "threat_rule_exceptions" if model is CPThreatRuleException else rule_bucket
+            if rule_bucket in _SECTION_PATH_BUCKETS and path:
+                entry = {**entry, "section-path": [part for part in path if part], "section-uids": list(section_uids)}
             rule = build_typed_object(current_response, entry, model, order)
             results.append((bucket, rule))
             results.append(("policy_context", CPPolicyContextRecord(

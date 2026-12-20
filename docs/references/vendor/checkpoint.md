@@ -71,6 +71,12 @@ Gaia Clish / appliance operating-system configuration
 
 Do not flatten management objects and Gaia configuration into one synthetic Check Point source object.
 
+## Configuration-only report analysis
+
+The shared Route Lookup lists matching Gaia static and explicitly prefixed connected networks, retaining source gateway/member scope, next-hop priority and configured state. It does not determine live route installation or a forwarding winner. Management-only interfaces do not establish a Gaia connected route. Dynamic routing and ClusterXL forwarding remain outside the modeled lookup.
+
+The shared address analysis uses scoped source-record identities, explicit static address definitions, and the existing Check Point reference resolver. Dual-stack objects, incomplete static definitions and dynamic/updatable objects are excluded from single-interval comparisons. Group membership and exclusion references represent dependencies, not effective IP membership. Absence of a reference is unverified because collection and supported-reference coverage may be incomplete. Rule navigation is available only when a source rule has a unique traversal occurrence.
+
 ## 1.3 Preserve Management Domain / policy-package ownership
 
 For every Management API object or rule, preserve its owning management Domain when applicable.
@@ -2219,3 +2225,101 @@ Before coding a Management API parser against these command families:
 ---
 
 ## End of selected reference
+
+
+## Experimental native backup intake
+
+Local/Desktop Read Config accepts TGZ, TAR.GZ and ZIP. A ZIP may contain the
+native member layout or one nested TGZ/TAR.GZ. A single enclosing directory is
+supported. ZIP64, encrypted selected members and ambiguous layouts are rejected.
+ZIP input uses a bounded, authenticated encrypted temporary file for random
+access. Its key stays in memory and the file is removed on close.
+TGZ members are streamed without extracting files. Public/LAN and browser
+runtime intake remain disabled. Auto Detect continues to route archives to TSF.
+Select Check Point and Native backup for a Check Point archive.
+
+The compressed limit is the smaller of the local source upload limit and 512 MiB.
+Expanded archive, nested SQL, member, row, line and retained evidence limits
+apply. The reader never executes SQL or restores a database.
+
+The reader supports config/db/initial and var/log/mgmt_backup_dump_gaia.gz.
+A management-only archive can also be read. Gaia configuration belongs to the
+backed-up appliance. Management objects, access and NAT rules, packages, gateway
+interfaces and VPN community evidence use the existing Check Point reporting
+pipeline. Source Inventory retains unmapped security records, table counts,
+revision conflicts and reference coverage. Raw FWSET and credentials are not exported.
+
+Access rules retain Content references and their explicit negation flag.
+The stored rule-number field can be zero for every rule. In that case the
+preview and Excel leave the source rule number blank. Parent links and
+positions are checked for conflicts, missing positions and unreachable
+placements. The position encoding remains unverified. Rules are displayed in
+the backup's row sequence, with their stored positions retained. This sequence
+does not establish installed policy order.
+
+Gateway software and OS versions are read only from a unique, same-domain
+gateway view linked by the original object ID. These are stored view values.
+The backup does not establish the current running version.
+
+Threat rulebases are reported separately from Access Control. Explicit
+source, destination, service, protected-scope and installation-target links
+are retained when present. Layer placement remains a candidate and package
+ownership is left unassigned when unverified. A rule's configured and
+effective enablement flags are retained separately. Threat exceptions retain
+their own rulebase and explicit references. Parent rule and profile attachment
+remain unassigned without evidence.
+
+HTTPS Inspection rules retain actions, services, site categories, blades,
+certificate references, targets and negation flags. Section identifiers are
+retained for unnamed sections. Implied and Mobile Access rules with explicit
+placements appear in separate preview sections and Excel sheets. Their source
+records remain in Source Inventory, including unplaced rules and policy objects.
+Implied position codes remain uninterpreted. Mobile profile and application
+rules retain their distinct source fields.
+
+The [R81.20 ordered and inline layer guide](https://sc1.checkpoint.com/documents/R81.20/WebAdminGuides/EN/CP_R81.20_SecurityManagement_AdminGuide/Content/Topics-SECMG/Ordered-Layers-and-Inline-Layers.htm)
+defines explicit, implied and implicit cleanup rules. Implied rules may be first,
+before the last explicit rule, or last. Backup position strings and numeric
+codes do not establish these positions. Traversal and NAT views label the backup
+sequence as unverified and omit effective NAT precedence.
+
+The [HTTPS Inspection guide](https://sc1.checkpoint.com/documents/R81.20/WebAdminGuides/EN/CP_R81.20_SecurityManagement_AdminGuide/Content/Topics-SECMG/HTTPS-Inspection.htm),
+[Threat Prevention exceptions guide](https://sc1.checkpoint.com/documents/R81.20/WebAdminGuides/EN/CP_R81.20_ThreatPrevention_AdminGuide/Content/Topics-TPG/Exception-Rules.htm)
+and [Mobile Access guide](https://sc1.checkpoint.com/documents/R81.20/WebAdminGuides/EN/CP_R81.20_MobileAccess_AdminGuide/CP_R81.20_MobileAccess_AdminGuide.pdf)
+describe inspection actions, exception attachments and mobile policy selectors.
+These guides do not establish the private database field mappings.
+
+Internal VPN community types do not establish star or mesh topology. Explicit
+gateway roles are retained from named fields or unbroken, scoped links with
+matching schema paths. Other links remain unverified evidence. A VTI is
+correlated with a community only when both devices resolve as members. This
+correlation does not establish a direct tunnel or routing mode.
+The [Site-to-Site VPN guide](https://sc1.checkpoint.com/documents/R81.20/WebAdminGuides/EN/CP_R81.20_SitetoSiteVPN_AdminGuide/Content/Topics-VPNSG/Getting-Started.htm)
+describes star, mesh and center routing options.
+Access Role objects retain explicit network, user, group and machine selectors
+and the stored selection modes. Directory branches remain source evidence.
+
+Semantic guidance comes from the [R81.20 Access Control columns](https://sc1.checkpoint.com/documents/R81.20/WebAdminGuides/EN/CP_R81.20_SecurityManagement_AdminGuide/Content/Topics-SECMG/The-Columns-of-the-Access-Control-Rule-Base.htm),
+[ordered and inline layers](https://sc1.checkpoint.com/documents/R81.20/WebAdminGuides/EN/CP_R81.20_SecurityManagement_AdminGuide/Content/Topics-SECMG/Ordered-Layers-and-Inline-Layers.htm),
+[NAT policy](https://sc1.checkpoint.com/documents/R81.20/WebAdminGuides/EN/CP_R81.20_SecurityManagement_AdminGuide/Content/Topics-SECMG/Configuring-NAT-Policy.htm)
+and [site-to-site VPN](https://sc1.checkpoint.com/documents/R81.20/WebAdminGuides/EN/CP_R81.20_SitetoSiteVPN_AdminGuide/Content/Topics-VPNSG/Check-Point-VPN.htm).
+The [Threat Prevention policy guide](https://sc1.checkpoint.com/documents/R81.20/WebAdminGuides/EN/CP_R81.20_ThreatPrevention_AdminGuide/Content/Topics-TPG/The_Threat_Prevention_Policy.htm)
+describes protected scope and profile actions. The [Access Roles guide](https://sc1.checkpoint.com/documents/R81.20/WebAdminGuides/EN/CP_R81.20_IdentityAwareness_AdminGuide/Content/Topics-IDAG/Configuring-Identity-Awareness-Creating-Access-Roles.htm)
+describes the separate selector categories.
+These guides describe policy behavior. They do not document the private CPM
+database schema or establish revision and position encoding.
+
+Revision selection uses an exclusive window as a candidate hypothesis and
+reports inclusive counts for comparison. Overlapping exclusive candidates are
+withheld. Boundary overlaps are counted and remain unverified candidates.
+Editing-session sentinels are evaluated for count-only tables as well. The
+[session flow guide](https://sc1.checkpoint.com/documents/R81.20/WebAdminGuides/EN/CP_R81.20_SecurityManagement_AdminGuide/Content/Topics-SECMG/Session-flow-for-Administrators.htm)
+distinguishes publishing from installation. Published and installed state,
+ordering, all shared-domain visibility, VPN membership, and additional security
+policies require comparison with a matching Management API or SmartConsole
+export. Legacy C/FWS and SQLite formats are not decoded. Missing typed data
+does not establish that a feature is unconfigured.
+
+Native backup snapshots remain PARTIAL. Management commands are marked
+NOT_ATTEMPTED for completeness purposes, so migration remains blocked until
+the source semantics are verified.

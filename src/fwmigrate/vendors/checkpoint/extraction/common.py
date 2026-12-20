@@ -141,7 +141,9 @@ def build_source_inventory(
     return CheckPointSourceRecord(
         uid=safe.get("uid"), name=safe.get("name"), type=safe.get("type"),
         source_plane=source_plane(response), command=response.command,
-        domain=response.domain, domain_uid=response.domain_uid,
+        domain=response.domain,
+        domain_uid=(safe.get("domainid") if response.command == "backup/management-inventory"
+                    else response.domain_uid),
         package=response.package, package_uid=response.package_uid,
         layer=response.layer, layer_uid=response.layer_uid,
         gateway=response.gateway, gateway_uid=response.gateway_uid,

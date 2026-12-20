@@ -585,3 +585,94 @@ def test_scoped_view_cluster_install_on_and_complete_evidence():
     assert view.layer_cleanups[0].action == "accept"
     assert view.completeness.complete is True
     assert any("ClusterXL" in issue for issue in view.issues)
+
+
+def test_preview_exposes_policy_fields_and_absent_collection_is_unknown():
+    from fwmigrate.vendors.checkpoint.derived import _derived_completeness
+    from fwmigrate.vendors.checkpoint.web_report import build_checkpoint_preview
+
+    source = _bundle([{
+        "command": "show-access-rulebase",
+        "data": {"uid": "layer-1", "name": "Network", "rulebase": [{
+            "uid": "rule-1", "name": "Disabled rule", "type": "access-rule",
+            "rule-number": 1, "enabled": False, "source-negate": True,
+        }]},
+    }])
+    result = CheckPointSourceReporter().analyze_source(source)
+    rows = build_checkpoint_preview(result, detail_section="policies")["rows"]
+    assert len(rows) == 1
+    assert rows[0]["enabled"] is False
+    assert rows[0]["source_negate"] is True
+    assert rows[0]["rule_uid"] == "rule-1"
+    diagnostic = CheckPointCollectionDiagnostic(
+        command="show-hosts", source_plane="management",
+        status=CollectionStatus.SUCCESS_WITH_DATA, complete=True,
+    )
+    coverage = _derived_completeness((diagnostic,), {"show-nat-rulebase"})
+    assert coverage.unknown is True
+    assert coverage.complete is False
+
+
+def test_indexed_reconciliation_preserves_order_and_conflicts():
+    from fwmigrate.vendors.checkpoint.extraction.reconcile import reconcile_append
+    from fwmigrate.vendors.checkpoint.model.address import CPHost
+
+    items = [
+        CPHost(uid="one", domain_uid="a", name="one", ipv4_address="192.0.2.1",
+               explicit_fields=("name", "ipv4_address")),
+        CPHost(uid="two", domain_uid="a", name="two", explicit_fields=("name",)),
+        CPHost(uid="one", domain_uid="a", name="one", comments="description",
+               explicit_fields=("name", "comments")),
+        CPHost(uid="one", domain_uid="a", name="one", ipv4_address="192.0.2.2",
+               explicit_fields=("name", "ipv4_address")),
+        CPHost(uid="one", domain_uid="b", name="one", explicit_fields=("name",)),
+    ]
+    scan, indexed, positions = [], [], {}
+    for item in items:
+        reconcile_append(scan, item)
+        reconcile_append(indexed, item, positions=positions)
+    assert indexed == scan
+    assert len(indexed) == 4
+    assert indexed[0].comments == "description"
+
+
+def test_checkpoint_deferred_sections_match_full_preview():
+    from fwmigrate.vendors.checkpoint.web_report import build_checkpoint_preview
+
+    source = _bundle([{
+        "command": "show-hosts", "data": {"objects": [
+            {"uid": "host-1", "name": "Host", "type": "host", "ipv4-address": "192.0.2.1"},
+        ]},
+    }])
+    result = CheckPointSourceReporter().analyze_source(source)
+    full = build_checkpoint_preview(result)
+    initial = build_checkpoint_preview(result, defer_details=True)
+    for key, count in initial["deferred_sections"].items():
+        assert initial["sections"][key] == []
+        assert count == len(full["sections"][key])
+        assert build_checkpoint_preview(result, detail_section=key)["rows"] == full["sections"][key]
+    assert initial["source"]["hosts"] == []
+    assert full["sections"]["addresses"][0]["address_kind"] == "ip_host"
+
+
+def test_checkpoint_direct_reference_preview_is_domain_scoped():
+    from fwmigrate.vendors.checkpoint.web_report import build_checkpoint_preview
+
+    source = _bundle([
+        {"command": "show-hosts", "domain": domain, "domain_uid": uid,
+         "data": {"objects": [{"uid": host, "name": "Shared Name", "type": "host",
+                                "ipv4-address": "192.0.2.1"}]}}
+        for domain, uid, host in (("A", "dom-a", "host-a"), ("B", "dom-b", "host-b"))
+    ] + [{
+        "command": "show-access-rulebase", "domain": "A", "domain_uid": "dom-a",
+        "data": {"uid": "layer-a", "name": "Network", "rulebase": [{
+            "uid": "rule-a", "name": "Only A", "type": "access-rule",
+            "rule-number": 1, "source": [{"uid": "host-a", "name": "Shared Name"}],
+        }]},
+    }])
+    result = CheckPointSourceReporter().analyze_source(source)
+    rows = build_checkpoint_preview(result, detail_section="addresses")["rows"]
+    by_uid = {row["uid"]: row for row in rows}
+    assert by_uid["host-a"]["reference_count"] == 1
+    assert by_uid["host-a"]["incoming_references"][0]["source_name"] == "Only A"
+    assert by_uid["host-b"]["reference_count"] == 0

@@ -58,6 +58,8 @@ class CPNATMigrationView:
     reconciled_owner_uid: str | None = None
     reconciled_rule_uids: tuple[str, ...] = ()
     effective_precedence: int | None = None
+    ordering_evidence: str | None = None
+    stored_position: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -154,13 +156,15 @@ def transform_nat(config: CheckPointConfig, references: CPReferenceIndex) -> CPN
             domain = rule.domain_uid or rule.domain
             package_key = rule.package_uid or rule.package
             scope_pkg = (_scope_key(domain), package_key)
-            precedence = precedence_counters.get(scope_pkg, 0) + 1
-            precedence_counters[scope_pkg] = precedence
+            backup_order = bool(rule.raw_extra.get("backup-ordering"))
+            precedence = None if backup_order else precedence_counters.get(scope_pkg, 0) + 1
+            if precedence is not None:
+                precedence_counters[scope_pkg] = precedence
             is_auto = _is_auto_nat_rule(rule)
             view = CPNATMigrationView(
                 "auto_generated_rule" if is_auto else "manual_rule",
                 rule.uid, rule.name, domain,
-                rule.order, rule.enabled,
+                None if backup_order else rule.order, rule.enabled,
                 _references(rule.original_source, rule, "original_source", references),
                 _references(rule.original_destination, rule, "original_destination", references),
                 _references(rule.original_service, rule, "original_service", references),
@@ -172,6 +176,8 @@ def transform_nat(config: CheckPointConfig, references: CPReferenceIndex) -> CPN
                 package_name=rule.package,
                 auto_generated=rule.auto_generated if rule.auto_generated is not None else is_auto,
                 effective_precedence=precedence,
+                ordering_evidence="unverified-backup-row-sequence" if backup_order else None,
+                stored_position=rule.raw_extra.get("backup-position") if backup_order else None,
             )
             view_issues = _reference_issues(view)
             view = replace(view, issues=view_issues)

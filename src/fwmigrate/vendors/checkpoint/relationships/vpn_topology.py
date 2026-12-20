@@ -16,6 +16,7 @@ class CPVPNCommunityTopology:
 @dataclass(frozen=True, slots=True)
 class CPVTITopology:
     vti: Any; owning_gateway: Any | None; peer: Any | None; matching_communities: tuple[Any, ...] = (); issues: tuple[CPBrokenReference, ...] = ()
+    correlation_basis: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -33,7 +34,12 @@ def _resolve_many(owner, values, index, kinds, field):
     good = []; bad = []
     for value in values or ():
         result = index.resolve(value, owner=owner, expected_kinds=kinds, source_field=field)
-        (good if isinstance(result, CPResolvedReference) else bad).append(result.target if isinstance(result, CPResolvedReference) else result)
+        if isinstance(result, CPResolvedReference) and result.target is not None:
+            good.append(result.target)
+        elif isinstance(result, CPResolvedReference):
+            bad.append(CPBrokenReference(owner, field, result.reference, tuple(kinds), "unresolved_device"))
+        elif isinstance(result, CPBrokenReference):
+            bad.append(result)
     return tuple(good), tuple(bad)
 
 
@@ -45,6 +51,9 @@ def build_vpn_topology(config: CheckPointConfig, references: CPReferenceIndex | 
         members, bad = _resolve_many(community, community.participating_gateways, references, device_kinds, "participating_gateways")
         centers, bad_center = _resolve_many(community, community.center, references, device_kinds, "center")
         satellites, bad_sat = _resolve_many(community, community.satellites, references, device_kinds, "satellites")
+        # Role lists are explicit membership evidence. Preserve their order and
+        # avoid duplicating devices also present in participating_gateways.
+        members = tuple({id(item): item for item in (*members, *centers, *satellites)}.values())
         issues.extend((*bad, *bad_center, *bad_sat)); communities.append(CPVPNCommunityTopology(community, community.community_type, members, centers, satellites, (*bad, *bad_center, *bad_sat), (*bad, *bad_center, *bad_sat)))
     vpn_domains = []
     for domain in config.vpn_domains:
@@ -57,8 +66,14 @@ def build_vpn_topology(config: CheckPointConfig, references: CPReferenceIndex | 
         owner_obj = owner.target if isinstance(owner, CPResolvedReference) else None
         peer_obj = peer.target if isinstance(peer, CPResolvedReference) else None
         vti_issues = tuple(item for item in (owner, peer) if isinstance(item, CPBrokenReference))
-        matching = tuple(item.community for item in communities if owner_obj in item.members and (peer_obj is None or peer_obj in item.members))
-        vtis.append(CPVTITopology(vti, owner_obj, peer_obj, matching, vti_issues)); issues.extend(vti_issues)
+        # Membership can correlate a VTI with a community. It cannot establish
+        # a direct tunnel or the community's routing mode.
+        matching = tuple(item.community for item in communities if owner_obj is not None and peer_obj is not None
+                         and owner_obj is not peer_obj
+                         and any(member is owner_obj for member in item.members)
+                         and any(member is peer_obj for member in item.members))
+        vtis.append(CPVTITopology(vti, owner_obj, peer_obj, matching, vti_issues,
+                                  "shared-community-membership" if matching else None)); issues.extend(vti_issues)
     return CPVPNTopology(tuple(communities), tuple(vtis), tuple(vpn_domains), tuple(issues))
 
 

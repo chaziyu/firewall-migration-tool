@@ -112,12 +112,20 @@ def build_policy_structure(config: CheckPointConfig, references: CPReferenceInde
                 package = resolved.target
                 if package and not any(item.package is package and item.layer is layer for item in package_layers):
                     package_layers.append(CPPackageLayerRelationship(package, layer))
+    context_by_id = {id(item.source): item.section_path for item in policy_context}
     sections = tuple(
-        CPSectionRelationship(_find_layer(config, section), section, _context_path(section, policy_context))
+        CPSectionRelationship(
+            _find_layer(config, section),
+            section,
+            context_by_id[id(section)] if id(section) in context_by_id else _context_path(section, policy_context),
+        )
         for section in config.access_sections
     )
     rule_sections = tuple(
-        CPRuleSectionRelationship(rule, _context_path(rule, policy_context))
+        CPRuleSectionRelationship(
+            rule,
+            context_by_id[id(rule)] if id(rule) in context_by_id else _context_path(rule, policy_context),
+        )
         for rule in config.access_rules
     )
     inline_layers = []

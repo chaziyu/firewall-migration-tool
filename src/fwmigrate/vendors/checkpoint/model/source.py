@@ -22,6 +22,7 @@ from .policy import (
 )
 from .schedule import CPTime, CPTimeGroup
 from .service import CPService, CPServiceGroup
+from .security_policy import CPImpliedRule, CPMobileAccessRule
 from .threat import (
     CPHTTPSInspectionRule, CPThreatLayer, CPThreatProfile, CPThreatRule,
     CPThreatRuleException, CPThreatSection,
@@ -81,6 +82,8 @@ class CheckPointConfig(BaseModel):
     threat_rules: list[CPThreatRule] = Field(default_factory=list)
     threat_rule_exceptions: list[CPThreatRuleException] = Field(default_factory=list)
     https_inspection_rules: list[CPHTTPSInspectionRule] = Field(default_factory=list)
+    implied_rules: list[CPImpliedRule] = Field(default_factory=list)
+    mobile_access_rules: list[CPMobileAccessRule] = Field(default_factory=list)
     gaia_interfaces: list[CPGaiaInterface] = Field(default_factory=list)
     gaia_static_routes: list[CPGaiaStaticRoute] = Field(default_factory=list)
     gaia_dhcp_servers: list[CPGaiaDHCPServer] = Field(default_factory=list)

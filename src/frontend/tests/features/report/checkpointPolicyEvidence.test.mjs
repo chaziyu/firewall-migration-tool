@@ -1,0 +1,18 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { reportSections } from '../../../src/features/report/presentation/sectionGrouping.ts'
+import { defaultColumns, fieldLabel } from '../../../src/features/report/presentation/columns.ts'
+
+test('Check Point security policy evidence is grouped and displays ordering status', () => {
+  const sections = {
+    https_inspection_rules: [{ name: 'HTTPS', action: 'Inspect', site_categories: ['Category'], backup_ordering: 'unverified' }],
+    implied_rules: [{ name: 'Implied', position_code: '17', backup_ordering: 'unverified' }],
+    mobile_access_rules: [{ name: 'Mobile', policy_kind: 'mobile-profile', backup_ordering: 'unverified' }],
+  }
+  const group = reportSections(sections, {}, 'checkpoint').find(item => item.label === 'Policies & NAT')
+  assert.deepEqual(group.subsections.map(item => item.key), Object.keys(sections))
+  assert.ok(defaultColumns(sections.https_inspection_rules, 'https_inspection_rules', 'checkpoint').includes('site_categories'))
+  assert.ok(defaultColumns(sections.implied_rules, 'implied_rules', 'checkpoint').includes('position_code'))
+  assert.ok(defaultColumns(sections.mobile_access_rules, 'mobile_access_rules', 'checkpoint').includes('backup_ordering'))
+  assert.equal(fieldLabel('backup_ordering'), 'Backup ordering')
+})

@@ -26,6 +26,7 @@ class CPAccessRole(CheckPointSourceObject):
     users: list[CheckPointObjectReference | str] | None = None
     groups: list[CheckPointObjectReference | str] | None = None
     machines: list[CheckPointObjectReference | str] | None = None
+    machines: list[CheckPointObjectReference | str] | None = None
     remote_access_client_selectors: list[CheckPointObjectReference | str] | None = None
     directory: CheckPointObjectReference | str | None = None
 

@@ -26,6 +26,7 @@ _SOURCE_LABELS = {
     "network": "Network", "subnet4": "IPv4 Subnet", "mask_length4": "IPv4 Mask Length",
     "subnet6": "IPv6 Subnet", "mask_length6": "IPv6 Mask Length",
     "ipv4_address_first": "IPv4 Range Start", "ipv4_address_last": "IPv4 Range End",
+    "ipv6_address_first": "IPv6 Range Start", "ipv6_address_last": "IPv6 Range End",
     "original_source": "Original Source", "original_destination": "Original Destination",
     "original_service": "Original Service", "translated_source": "Translated Source",
     "translated_destination": "Translated Destination", "translated_service": "Translated Service",
@@ -37,8 +38,11 @@ _SOURCE_LABELS = {
 _SOURCE_PREFERRED = {
     "Hosts": ("name", "domain", "domain_uid", "uid", "object_type", "ipv4_address", "ipv6_address", "comments", "nat_settings"),
     "Networks": ("name", "domain", "domain_uid", "uid", "object_type", "subnet4", "mask_length4", "subnet6", "mask_length6", "comments", "nat_settings"),
-    "Access Rules": ("name", "domain", "domain_uid", "uid", "package", "package_uid", "layer", "layer_uid", "order", "rule_number", "enabled", "source", "destination", "service", "action", "inline_layer", "install_on"),
+    "Access Rules": ("name", "domain", "domain_uid", "uid", "package", "package_uid", "layer", "layer_uid", "order", "rule_number", "enabled", "source", "destination", "service", "services_and_applications", "content", "content_negate", "action", "inline_layer", "install_on"),
     "NAT Rules": ("name", "domain", "domain_uid", "uid", "package", "package_uid", "layer", "layer_uid", "order", "rule_number", "enabled", "original_source", "original_destination", "original_service", "translated_source", "translated_destination", "translated_service", "method", "hide_behind", "install_on"),
+    "HTTPS Inspection": ("name", "domain", "uid", "layer", "section_path", "rule_number", "enabled", "source", "destination", "service", "site_categories", "action", "blades", "track", "install_on"),
+    "Implied Rules": ("name", "domain", "uid", "layer", "section_path", "position_code", "enabled", "source", "destination", "service", "action", "track", "install_on"),
+    "Mobile Access Rules": ("name", "domain", "uid", "layer", "section_path", "policy_kind", "rule_type", "condition", "enabled", "mobile_profile", "applications", "user_groups", "install_on"),
 }
 
 
@@ -90,6 +94,8 @@ def _source_rows(items: Any, headers: tuple[str, ...], validation: CheckPointVal
     for item in items:
         issues = (*validation.issues_for_uid(item.uid or ""), *validation.issues_for_object(type(item).__name__, item.name or ""))
         values = item.model_dump(mode="python", by_alias=False)
+        if item.raw_extra.get("backup-ordering"):
+            values["order"] = None
         row = {"Domain": item.domain or item.domain_uid, "UID": item.uid, "Object Type": item.object_type or type(item).__name__,
                "Source Plane": item.source_plane, "Source Command": item.command, "Package": item.package, "Layer": item.layer,
                "Source Explicit Fields": item.explicit_fields, "Additional Settings": _additional_settings(item)}
@@ -128,15 +134,40 @@ def _derived_completeness_rows(result: Any):
 
 def _derived_rows(result: Any, sheet: str):
     if sheet == "NAT Migration Views":
+        backup_rules = {(r.uid, r.domain_uid or r.domain): r for r in result.config.nat_rules
+                        if r.raw_extra.get("backup-ordering")}
+
+        def source_order(view):
+            rule = backup_rules.get((view.source_uid, view.domain))
+            return (rule.rule_number, None) if rule else (view.rule_order, view.effective_precedence)
+
         return [(v.source_kind, v.owner_name or v.source_name, v.translation_method,
                  _plain_value(v.original_source), _plain_value(v.original_destination), _plain_value(v.translated_source),
-                 "; ".join(i.message for i in v.issues)) for v in result.derived.nat.views]
+                 "; ".join(i.message for i in v.issues), v.domain, v.package_name, source_order(v)[0], v.enabled,
+                 _plain_value(v.original_service), _plain_value(v.translated_destination),
+                 _plain_value(v.translated_service), _plain_value(v.install_on), v.reconciled_owner_uid,
+                 _plain_value(v.reconciled_rule_uids), source_order(v)[1], v.ordering_evidence,
+                 v.stored_position) for v in result.derived.nat.views]
     if sheet == "Policy Traversal":
-        return [(e.package_name, e.layer_name, e.section_name, e.rule_name, e.rule_order, e.traversal_position,
-                 e.parent_rule_uid, e.inline_depth, "; ".join(i.message for i in e.issues)) for e in result.derived.policy_traversal.entries]
+        return [(e.package_name, e.layer_name, e.section_name, e.rule_name,
+                 e.source_rule.rule_number if e.source_rule.raw_extra.get("backup-ordering") else e.rule_order,
+                 e.traversal_position,
+                 e.parent_rule_uid, e.inline_depth, "; ".join(i.message for i in e.issues),
+                 e.domain, e.rule_uid, e.source_rule.enabled, _plain_value(e.source_rule.vpn),
+                 _plain_value(e.source_rule.track), _plain_value(e.source_rule.time),
+                 _plain_value(e.source_rule.install_on), e.source_rule.source_negate,
+                 e.source_rule.destination_negate, e.source_rule.service_negate,
+                 e.source_rule.content_negate,
+                 "source sequence" if e.ordering_verified else "unverified backup row sequence",
+                 e.source_rule.raw_extra.get("backup-position")) for e in result.derived.policy_traversal.entries]
     if sheet == "Interface Views":
         return [(v.device_name, v.device_kind, v.interface_name, v.resolved_zone_name, v.zone_assignment_source,
-                 v.management_source_present, v.gaia_source_present, "; ".join(i.message for i in v.issues)) for v in result.derived.interface_views.views]
+                 v.management_source_present, v.gaia_source_present, "; ".join(i.message for i in v.issues),
+                 v.explicit_ipv4, v.explicit_ipv6, getattr(v.gaia_source, "state", None),
+                 getattr(v.gaia_source, "parent_interface", None), getattr(v.gaia_source, "vlan_id", None),
+                 _plain_value(getattr(v.gaia_source, "bond_members", None)),
+                 getattr(v.gaia_source, "bond_mode", None),
+                 getattr(v.management_source, "anti_spoofing", None)) for v in result.derived.interface_views.views]
     if sheet == "VPN Views":
         return [(v.community_name, v.community_type, _plain_value(v.member_gateways), _plain_value(v.member_clusters),
                  _plain_value(v.member_interoperable_devices), _plain_value(v.center_members), _plain_value(v.satellite_members),

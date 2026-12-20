@@ -102,6 +102,12 @@ def transform_vpn(topology: CPVPNTopology, references: CPReferenceIndex) -> CPVP
         view_issues = [_issue(item) for item in community_topology.issues] if community_topology else []
         view_issues.extend(_issue(item) for relation in vti_topology for item in relation.issues)
         for relation in vti_topology:
+            if community and relation.correlation_basis == "shared-community-membership":
+                view_issues.append(CPVPNTransformIssue(
+                    "VTI and community share gateway membership; direct tunnel association is unverified.",
+                    relation.vti.uid, relation.vti.name, "matching_communities",
+                    relation.vti.name, "candidate",
+                ))
             if len(relation.matching_communities) > 1:
                 view_issues.append(CPVPNTransformIssue(
                     "VTI matches multiple VPN communities; community correlation is ambiguous.",
@@ -129,7 +135,7 @@ def transform_vpn(topology: CPVPNTopology, references: CPReferenceIndex) -> CPVP
             vpn_domains=domains,
             vtis=tuple(item.vti for item in vti_topology),
             vti_topology=vti_topology,
-            route_based=True if vti_topology else None,
+            route_based=True if vti_topology and community is None else None,
             ike_properties=community.ike_properties if community else None,
             ipsec_properties=community.ipsec_properties if community else None,
             community_source=community,

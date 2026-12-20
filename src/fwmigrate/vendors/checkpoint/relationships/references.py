@@ -81,6 +81,8 @@ class CPReferenceIndex:
     by_uid: dict[str, CheckPointSourceObject] = dataclass_field(default_factory=dict)
     by_scoped_uid: dict[tuple[str | None, str], tuple[CheckPointSourceObject, ...]] = dataclass_field(default_factory=dict)
     by_name: dict[tuple[str | None, str], tuple[CheckPointSourceObject, ...]] = dataclass_field(default_factory=dict)
+    _scopes_by_uid: dict[str, tuple[str | None, ...]] = dataclass_field(default_factory=dict)
+    _scopes_by_name: dict[str, tuple[str | None, ...]] = dataclass_field(default_factory=dict)
     kinds_by_object: dict[int, CPReferenceKind] = dataclass_field(default_factory=dict)
     duplicates: list[CPDuplicateObject] = dataclass_field(default_factory=list)
     memberships: tuple[CPMembership, ...] = ()
@@ -89,8 +91,13 @@ class CPReferenceIndex:
 
     def resolve(self, value: Any, *, owner: Any | None = None, expected_kinds: Iterable[CPReferenceKind] = (), source_field: str | None = None):
         key = _key(value); expected = tuple(expected_kinds); scope = _scope(owner) if isinstance(owner, CheckPointSourceObject) else None
-        if not key or key.casefold() in {"any", "original"}:
-            return CPResolvedReference(key or "", None, None, scope, "source_only", source_field)
+        ref_name = (
+            value.get("name") if isinstance(value, dict)
+            else value.name if isinstance(value, CheckPointObjectReference)
+            else getattr(value, "name", None)
+        )
+        if not key or key.casefold() in {"any", "original"} or (isinstance(ref_name, str) and ref_name.casefold() in {"any", "original"}):
+            return CPResolvedReference(ref_name or key or "", None, None, scope, "source_only", source_field)
 
         def resolve_candidates(candidates: tuple[CheckPointSourceObject, ...] | list[CheckPointSourceObject]):
             typed = [item for item in candidates if not expected or self.kind_of(item) in expected]
@@ -104,14 +111,30 @@ class CPReferenceIndex:
             return None
 
         if scope is not None:
+            reference_domain = (
+                value.get("domain") if isinstance(value, dict) else getattr(value, "domain", None)
+            )
+            if isinstance(reference_domain, dict):
+                reference_domain = reference_domain.get("uid")
+            if reference_domain and reference_domain != scope:
+                # An explicitly supplied domain permits an exact UID lookup
+                # there. A name or an unqualified cross-domain match does not.
+                result = resolve_candidates(self.by_scoped_uid.get((reference_domain, key), ()))
+                if result is not None:
+                    return result
+                return CPBrokenReference(owner, source_field or "", key, expected, "cross_scope", scope)
             uid_result = resolve_candidates(self.by_scoped_uid.get((scope, key), ()))
             if uid_result is not None:
                 return uid_result
             name_result = resolve_candidates(self.by_name.get((scope, key), ()))
             if name_result is not None:
                 return name_result
-            exists_other_scope = any(uid == key and candidate_scope != scope for candidate_scope, uid in self.by_scoped_uid)
-            exists_other_scope = exists_other_scope or any(name == key and candidate_scope != scope for candidate_scope, name in self.by_name)
+            if self._scopes_by_uid or self._scopes_by_name:
+                exists_other_scope = any(candidate_scope != scope for candidate_scope in self._scopes_by_uid.get(key, ()))
+                exists_other_scope = exists_other_scope or any(candidate_scope != scope for candidate_scope in self._scopes_by_name.get(key, ()))
+            else:
+                exists_other_scope = any(uid == key and candidate_scope != scope for candidate_scope, uid in self.by_scoped_uid)
+                exists_other_scope = exists_other_scope or any(name == key and candidate_scope != scope for candidate_scope, name in self.by_name)
             return CPBrokenReference(owner, source_field or "", key, expected, "cross_scope" if exists_other_scope else "missing", scope)
 
         exact = self.by_uid.get(key)
@@ -155,6 +178,14 @@ def build_reference_index(config: CheckPointConfig) -> CPReferenceIndex:
     index.by_uid = {uid: items[0] for uid, items in by_uid.items() if len(items) == 1}
     index.by_scoped_uid = {key: tuple(items) for key, items in by_scoped_uid.items()}
     index.by_name = {key: tuple(items) for key, items in by_name.items()}
+    scopes_by_uid: dict[str, list[str | None]] = {}
+    for candidate_scope, uid in by_scoped_uid:
+        scopes_by_uid.setdefault(uid, []).append(candidate_scope)
+    scopes_by_name: dict[str, list[str | None]] = {}
+    for candidate_scope, name in by_name:
+        scopes_by_name.setdefault(name, []).append(candidate_scope)
+    index._scopes_by_uid = {uid: tuple(scopes) for uid, scopes in scopes_by_uid.items()}
+    index._scopes_by_name = {name: tuple(scopes) for name, scopes in scopes_by_name.items()}
     index.duplicates = [
         CPDuplicateObject(uid, index.kind_of(items[0]), scope, tuple(items))
         for (scope, uid), items in by_scoped_uid.items() if len(items) > 1
@@ -192,8 +223,8 @@ def build_memberships(config: CheckPointConfig, index: CPReferenceIndex) -> tupl
     return tuple(result)
 
 
-def collect_broken_references(config: CheckPointConfig, index: CPReferenceIndex | None = None) -> tuple[CPBrokenReference, ...]:
-    index = index or build_reference_index(config); broken = []
+def iter_rule_references(config: CheckPointConfig, index: CPReferenceIndex):
+    """Yield the same scoped rule-reference resolutions used by validation."""
     rule_fields = {
         "source": (CPReferenceKind.HOST, CPReferenceKind.NETWORK, CPReferenceKind.ADDRESS_RANGE, CPReferenceKind.ADDRESS, CPReferenceKind.GROUP, CPReferenceKind.GROUP_WITH_EXCLUSION, CPReferenceKind.SECURITY_ZONE, CPReferenceKind.ACCESS_ROLE),
         "destination": (CPReferenceKind.HOST, CPReferenceKind.NETWORK, CPReferenceKind.ADDRESS_RANGE, CPReferenceKind.ADDRESS, CPReferenceKind.GROUP, CPReferenceKind.GROUP_WITH_EXCLUSION, CPReferenceKind.SECURITY_ZONE, CPReferenceKind.ACCESS_ROLE),
@@ -209,7 +240,12 @@ def collect_broken_references(config: CheckPointConfig, index: CPReferenceIndex 
         for field, expected in rule_fields.items():
             for value in getattr(owner, field, ()) or ():
                 item = index.resolve(value, owner=owner, expected_kinds=expected, source_field=field)
-                if isinstance(item, CPBrokenReference): broken.append(item)
+                yield owner, field, item
+
+
+def collect_broken_references(config: CheckPointConfig, index: CPReferenceIndex | None = None) -> tuple[CPBrokenReference, ...]:
+    index = index or build_reference_index(config)
+    broken = [item for _, _, item in iter_rule_references(config, index) if isinstance(item, CPBrokenReference)]
     specs = [
         *((item, "access_layers", item.access_layers, (CPReferenceKind.ACCESS_LAYER,)) for item in config.policy_packages),
         *((item, "permission_profiles", item.permission_profiles, (CPReferenceKind.PERMISSION_PROFILE,)) for item in config.administrators),
