@@ -4,7 +4,7 @@ import { Button } from '../../components/common/Button'
 import { getDesktopApi } from '../../platform/desktop/bridge'
 import { openFileWithDesktopApi } from '../../platform/desktop/files'
 
-export function FileUpload({ file, onChange, accept, title = 'Drop your configuration here', helpText, disabled = false, description, children, maxBytes, maxBytesForFile }: {
+export function FileUpload({ file, onChange, accept, title = 'Drop your configuration here', helpText, disabled = false, description, children, maxBytes, maxBytesForFile, browserPicker = false, onBrowse, validateFile }: {
   file: File | null
   onChange: (file: File | null) => void
   accept?: string
@@ -15,6 +15,9 @@ export function FileUpload({ file, onChange, accept, title = 'Drop your configur
   children?: ReactNode
   maxBytes?: number
   maxBytesForFile?: (file: File) => number
+  browserPicker?: boolean
+  onBrowse?: () => Promise<void>
+  validateFile?: (file: File) => string | null
 }) {
   const input = useRef<HTMLInputElement>(null)
   const inputId = useId()
@@ -22,6 +25,11 @@ export function FileUpload({ file, onChange, accept, title = 'Drop your configur
 
   function selectFile(selected: File | undefined) {
     if (!selected || disabled) return
+    const validationError = validateFile?.(selected)
+    if (validationError) {
+      setError(validationError)
+      return
+    }
     const limit = maxBytesForFile ? maxBytesForFile(selected) : maxBytes
     if (limit !== undefined && selected.size > limit) {
       setError(`This file exceeds the ${formatFileSize(limit)} upload limit. Choose a smaller file.`)
@@ -46,8 +54,13 @@ export function FileUpload({ file, onChange, accept, title = 'Drop your configur
 
   function handleBrowseClick() {
     if (disabled) return
+    if (onBrowse) {
+      setError(null)
+      void onBrowse().catch((err: unknown) => setError(err instanceof Error ? err.message : 'Could not open file'))
+      return
+    }
     const api = getDesktopApi()
-    if (!api?.open_file) {
+    if (browserPicker || !api?.open_file) {
       input.current?.click()
       return
     }

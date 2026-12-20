@@ -22,6 +22,7 @@ export {
   resetSourceSessionState,
 } from '../../api/client'
 import type { SourceEvidence } from '../../storage/workspaceTypes'
+import { uploadCheckpointBackup } from './checkpointBackupApi'
 import type {
   ConfigDiffResponse,
   ExposureProbeResponse,
@@ -172,6 +173,14 @@ function isVendorResponse(value: unknown): value is { sources: SourceVendorOptio
       && vendor.file_extensions.every((extension: unknown) => typeof extension === 'string'))
 }
 
+export async function previewCheckpointBackup(file: File): Promise<SourcePreviewData> {
+  const expectedEpoch = getSessionEpoch()
+  const result = await uploadCheckpointBackup(file)
+  assertCurrentSession(expectedEpoch)
+  rememberReturnedDigest(result.source_evidence, result)
+  return result
+}
+
 export function previewSource(file: File, vendor: SourceVendor) {
   const formData = new FormData()
   formData.append('file', file)
@@ -184,6 +193,9 @@ export function previewSource(file: File, vendor: SourceVendor) {
 }
 
 export async function fetchPreviewSection(vendor: SourceVendor, source: SourceEvidence, section: string, options?: { signal?: AbortSignal; evidenceId?: string | null }) {
+  if (source.format === 'fmc-backup-session-v1') {
+    return postJson<{ rows: Record<string, unknown>[] }>('/api/fmc-backup/section', { backup_id: source.backup_id, backup_revision_token: source.backup_revision_token, section }, options?.signal)
+  }
   return postSourceJson<{ rows: Record<string, unknown>[] }>('/api/preview/section', vendor, source, { section }, options)
 }
 
@@ -199,6 +211,12 @@ export interface IdentityReference {
 export function fetchIdentityReferences(vendor: SourceVendor, source: SourceEvidence, section: string, objectId: string, signal?: AbortSignal) {
   return postSourceJson<{ dependencies: IdentityReference[]; consumers: IdentityReference[] }>(
     '/api/preview/section', vendor, source, { section, identity_object_id: objectId }, { signal },
+  )
+}
+
+export function fetchPolicyRelationships(vendor: SourceVendor, source: SourceEvidence, section: string, objectId: string, signal?: AbortSignal) {
+  return postSourceJson<{ edges: import('../report/relationships/policyModel').ReferenceEdge[]; coverage: string; source_digest: string }>(
+    '/api/preview/section', vendor, source, { section, relationship_object_id: objectId }, { signal },
   )
 }
 
@@ -218,6 +236,11 @@ export function exportObjectAnalysis(vendor: SourceVendor, source: SourceEvidenc
 }
 
 export function downloadSourceWorkbook(vendor: SourceVendor, source: SourceEvidence, profile: 'fast' | 'full', signal?: AbortSignal) {
+  if (source.format === 'fmc-backup-session-v1') {
+    return postBlob('/api/fmc-backup/excel', { backup_id: source.backup_id, backup_revision_token: source.backup_revision_token, excel_profile: profile }, {
+      signal, contentTypes: ['application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', 'application/octet-stream'], requireNonEmpty: true,
+    })
+  }
   return postSourceBlob('/api/extract/excel', vendor, source, {
     excel_profile: profile,
   }, { signal, contentTypes: ['application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', 'application/octet-stream'], requireNonEmpty: true })

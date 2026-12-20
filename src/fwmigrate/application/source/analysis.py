@@ -37,8 +37,8 @@ class SourceAnalysisService:
         options: AnalysisOptions | None = None,
     ) -> dict[str, Any]:
         vendor = entry.source_vendor
-        if vendor not in ("fortigate", "palo_alto"):
-            raise ValidationError("Object analysis supports FortiGate and Palo Alto sources")
+        if vendor not in ("fortigate", "palo_alto", "checkpoint"):
+            raise ValidationError("Object analysis supports FortiGate, Palo Alto and Check Point sources")
         if analysis_type not in ("duplicates", "overlaps", "usage", "migration_readiness"):
             raise ValidationError("Unsupported object analysis")
 

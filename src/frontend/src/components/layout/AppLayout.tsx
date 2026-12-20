@@ -4,6 +4,7 @@ import { closeDialogWithTransition } from '../../utils/dialogTransitions'
 import { PageHeader, type WorkspaceTopbarActions } from './PageHeader'
 import { Sidebar, type SidebarWorkspaceMeta, type WorkspaceMode } from './Sidebar'
 import { WORKSPACE_MODES } from './workspaceModes'
+import { ToolHeaderContext } from './toolHeaderContext'
 import styles from './AppLayout.module.css'
 
 export function AppLayout({
@@ -42,6 +43,7 @@ export function AppLayout({
   const [collapsed, setCollapsed] = useState(defaultCollapsed)
   const [mobileOpen, setMobileOpen] = useState(false)
   const resetDialog = useRef<HTMLDialogElement>(null)
+  const [toolHeaderHost, setToolHeaderHost] = useState<HTMLDivElement | null>(null)
   const showSidebar = Boolean(workspaceMeta || onSelectMode)
 
   return (
@@ -71,8 +73,9 @@ export function AppLayout({
           onMenuClick={showSidebar ? () => setMobileOpen(true) : undefined}
           workspaceMeta={workspaceMeta}
           workspaceActions={workspaceActions}
+          toolHeaderRef={setToolHeaderHost}
         />
-        {children}
+        <ToolHeaderContext.Provider value={toolHeaderHost}>{children}</ToolHeaderContext.Provider>
       </main>
       <dialog
         ref={resetDialog}

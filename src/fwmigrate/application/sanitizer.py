@@ -29,7 +29,7 @@ def sanitized_filename(original_name: str, vendor: str) -> str:
 
 
 class SanitizerService:
-    """Runs Secrets-Only or Full-Anonymization config sanitization."""
+    """Runs secrets, identifier-only, or full configuration sanitization."""
 
     def __init__(self, deps: ApplicationDependencies) -> None:
         self.deps = deps

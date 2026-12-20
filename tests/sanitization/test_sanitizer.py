@@ -197,3 +197,35 @@ def test_paloalto_full_anonymize_and_xxe_rejection():
             SanitizeOptions(mode="secrets_only"),
             filename="bad.xml",
         )
+
+
+@pytest.mark.parametrize(
+    ("vendor", "filename", "source", "public_ip", "private_ip", "name", "comment"),
+    [
+        ("fortigate", "fg.conf", SAMPLE_FG_RAW, "203.10.20.1", "10.20.30.1", "AcmeCorp-HQ-FW", "Circuit ID 99123"),
+        ("palo_alto", "pa.xml", SAMPLE_PA_RAW, "203.10.20.10", "255.255.255.248", "AcmeCorp-PA820", "CHG-7788"),
+        ("cisco_asa", "asa.cfg", "hostname AcmeCorp-ASA\ninterface GigabitEthernet0/0\n nameif outside\n ip address 8.8.4.4 255.255.255.0\n description Customer ticket\n!\nroute outside 10.20.30.0 255.255.255.0 8.8.4.1\n", "8.8.4.4", "10.20.30.0", "AcmeCorp-ASA", "Customer ticket"),
+    ],
+)
+def test_identity_mode_preserves_ips_and_redacts_supported_identifiers(vendor, filename, source, public_ip, private_ip, name, comment):
+    result = sanitize_config(
+        source,
+        SanitizeOptions(mode="identifiers_only", shift_private_ips=True, mask_comments=False, custom_keywords=("AcmeCorp",)),
+        filename=filename,
+        vendor=vendor,
+    )
+    assert result.mode == "identifiers_only"
+    assert result.parser_valid
+    assert result.counts["public_ips"] == result.counts["private_ips"] == 0
+    assert "public_ips" not in result.mapping and "private_ips" not in result.mapping
+    assert public_ip in result.sanitized_text
+    assert private_ip in result.sanitized_text
+    assert name not in result.sanitized_text
+    assert comment not in result.sanitized_text
+
+
+def test_identity_numeric_keyword_does_not_rewrite_ipv4_literals():
+    source = 'config system interface\n edit "port1"\n set ip 10.20.30.1 255.255.255.0\n next\nend\n'
+    result = sanitize_config(source, SanitizeOptions(mode="identifiers_only", custom_keywords=("20",)), vendor="fortigate")
+    assert "10.20.30.1 255.255.255.0" in result.sanitized_text
+    assert result.counts["private_ips"] == 0

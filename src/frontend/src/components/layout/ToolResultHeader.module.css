@@ -1,0 +1,11 @@
+.header {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  min-width: 0;
+}
+.header :global(.fw-workspace-file) { max-width: min(320px, 100%); }
+:global(.fw-tool-header-slot) { display: contents; }
+/* The tool's actual source may differ from the loaded Read Config source. */
+:global(.page-header):has(:global(.fw-tool-header-slot .fw-tool-result-header)) :global(.fw-workspace-crumb > .fw-workspace-file) { display: none; }

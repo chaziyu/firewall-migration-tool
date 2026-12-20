@@ -118,7 +118,11 @@ def pan_edges(config, resolutions):
 
 def address_rows(entry):
     """Project only the fields needed for analysis, using inventory identities and semantics."""
-    if entry.source_vendor == "fortigate":
+    if entry.source_vendor == "checkpoint":
+        from fwmigrate.vendors.checkpoint.object_evidence import address_rows as checkpoint_rows
+
+        yield from checkpoint_rows(entry.analysis.config)
+    elif entry.source_vendor == "fortigate":
         from fwmigrate.vendors.fortigate.address_semantics import classify_address
 
         extracted = entry.analysis.extracted
@@ -161,7 +165,13 @@ def address_rows(entry):
 
 def build_usage(entry):
     analysis = entry.analysis
-    if entry.source_vendor == "fortigate":
+    if entry.source_vendor == "checkpoint":
+        from fwmigrate.vendors.checkpoint.object_evidence import reference_edges
+
+        edges = reference_edges(analysis.config, analysis.derived.references, analysis.derived.policy_traversal)
+        # Unsupported reference families and partial collections prevent a definitive unused claim.
+        complete = False
+    elif entry.source_vendor == "fortigate":
         config = analysis.extracted.config
         edges = fortigate_edges(config, analysis.derived.references)
         complete = bool(config.policies or config.central_snat)

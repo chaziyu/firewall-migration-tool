@@ -16,6 +16,7 @@ export type MigrationPairOption = {
   display_name: string
   api_prefix: string
   supported_formats: string[]
+  supported_target_versions?: string[]
   export_available: boolean
   destination_aware_available: boolean
   deployment_available: boolean
@@ -223,6 +224,8 @@ export type QuickAuditFinding = {
   category: string
   count: number
   details: string
+  summary?: string
+  affected_items?: string[]
 }
 
 export type QuickAuditSummary = {
@@ -241,6 +244,19 @@ export type OverviewAssessment = {
   posture: PostureInfo
 }
 
+export type InboundNatRisk = {
+  severity: string
+  name: string
+  vdom: string
+  interface: string
+  ip: string
+  mapped_ip: string
+  mapping: string
+  services: string
+  policies: string
+  note: string
+}
+
 export type SecurityAuditResponse = {
   success?: boolean
   vendor: string
@@ -249,6 +265,7 @@ export type SecurityAuditResponse = {
   exposure: ExposureFinding[]
   posture: PostureInfo
   hygiene: HygieneAnalysis
+  inbound_nat_risks?: InboundNatRisk[]
   quick_audit: QuickAuditSummary
 }
 
@@ -317,11 +334,15 @@ export type PolicyLookupResponse = {
 
 export type RouteLookupRequest = {
   dest_ip: string
+  gateway_context?: string
   vdom?: string
   virtual_router?: string
 }
 
 export type RouteCandidate = {
+  gateway_context?: string | null
+  scope?: string | null
+  configured_priority?: number | string | null
   vdom?: string
   virtual_router?: string
   routing_instance?: string
@@ -352,6 +373,7 @@ export type RouteLookupResponse = {
   winner?: RouteCandidate | null
   candidates?: RouteCandidate[]
   active_policy_routes?: number
+  candidate_interfaces?: string[]
   virtual_routers?: string[]
   selection_status?: string
   routing_instance_filter?: string | null
@@ -361,6 +383,7 @@ export type RouteLookupResponse = {
 }
 
 export type PacketTraceRequest = {
+  ingress_interface?: string
   src_ip: string
   dst_ip: string
   dst_port?: string
@@ -396,7 +419,15 @@ export type PacketTraceResponse = {
   error?: string
 }
 
+export type ConfigDiffField = { field: string; before: string | null; after: string | null }
+
 export type ConfigDiffRow = {
+  id?: string
+  category?: string
+  scope?: string
+  object_type?: string
+  fields?: ConfigDiffField[]
+  ambiguous_identity?: boolean
   change: 'Added' | 'Modified' | 'Removed' | string
   item: string
   details: string
@@ -419,9 +450,12 @@ export type ConfigDiffResponse = {
     added: number
     modified: number
     removed: number
+    moved?: number
+    review?: number
     total: number
   }
   domains: ConfigDiffDomain[]
+  coverage?: string[]
   mode?: string
   warning?: string
   truncated?: boolean
@@ -489,7 +523,7 @@ export type SslToIpsecResponse = {
   cutover_rows?: SslToIpsecCutoverRow[]
 }
 
-export type SanitizeMode = 'secrets_only' | 'full_anonymize'
+export type SanitizeMode = 'secrets_only' | 'identifiers_only' | 'full_anonymize'
 
 export type SanitizeCounts = {
   secrets: number

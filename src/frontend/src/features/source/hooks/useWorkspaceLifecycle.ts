@@ -11,6 +11,7 @@ const VENDOR_LABELS: Record<string, string> = {
   fortigate: 'FortiGate FortiOS',
   checkpoint: 'Check Point',
   cisco_asa: 'Cisco ASA',
+  cisco_ftd: 'Cisco FTD',
   juniper_srx: 'Juniper SRX',
 }
 
@@ -62,7 +63,7 @@ export function useWorkspaceLifecycle(params: {
 
   useEffect(() => {
     if (workspaceReady) {
-      void saveWorkspace({ preview }).catch((cause) => onError(`Workspace save failed: ${String(cause)}`))
+      void saveWorkspace({ preview: preview?.source_evidence?.format === 'fmc-backup-session-v1' ? null : preview }).catch((cause) => onError(`Workspace save failed: ${String(cause)}`))
     }
   }, [workspaceReady, preview, onError])
 

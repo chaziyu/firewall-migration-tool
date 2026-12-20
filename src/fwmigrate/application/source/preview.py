@@ -18,6 +18,9 @@ from fwmigrate.source_reporting.identity import (
 )
 from fwmigrate.source_reporting.security_profiles import PROFILE_KEYS, apply_projection, profile_projection
 from fwmigrate.source_reporting.web_report import normalize_web_report
+from fwmigrate.source_reporting.policy_relationships import (
+    fortigate_relationships, fortigate_sdwan_consumers, palo_alto_relationships, supported_relationship_section,
+)
 
 
 PROFILE_SECTIONS = {
@@ -29,6 +32,13 @@ DEFERRED_PREVIEW_SECTIONS_BY_VENDOR: dict[str, tuple[str, ...]] = {
     "fortigate": ("addresses", "address_groups", "services", "source_inventory", "policies", "certificates", *PROFILE_SECTIONS["fortigate"]),
     "palo_alto": ("addresses", "source_inventory", "policies", "unresolved_references", "certificates", *PROFILE_SECTIONS["palo_alto"]),
     "juniper_srx": (
+        "services",
+        "service_groups",
+        "idp_rules",
+        "utm_profiles",
+        "juniper_firewall_filters",
+        "juniper_nat_pools",
+        "juniper_dhcp_pools",
         "addresses",
         "address_groups",
         "source_inventory",
@@ -39,8 +49,21 @@ DEFERRED_PREVIEW_SECTIONS_BY_VENDOR: dict[str, tuple[str, ...]] = {
         "detailed_provenance",
     ),
     "cisco_asa": ("addresses", "source_inventory", "policies"),
-    "cisco_ftd": ("policies",),
-    "checkpoint": ("policies",),
+    "cisco_ftd": ("addresses", "address_groups", "policies", "unresolved_references", "generated_objects", "inspection_policies",
+                   "security_intelligence", "url_objects", "archived_vpn_evidence", "archived_ha_evidence",
+                   "archived_interface_evidence", "archived_acl_evidence", "system_settings", "fmc_coverage",
+                   "vpn_policy_settings", "network_discovery", "rule_classifications", "external_ca_metadata",
+                   "file_lists", "geolocation_configuration", "url_reputation",
+                   "intrusion_policies", "network_analysis_policies", "variable_sets",
+                   "inspection_settings", "intrusion_rule_overrides", "address_pools",
+                   "dns_policies", "file_policies", "decryption_policies",
+                   "security_intelligence_policies", "access_control_policies", "prefilter_policies",
+                   "prefilter_rules", "identity_policies", "realms",
+                   "url_categories", "security_zones", "ra_vpn_policies",
+                   "ra_vpn_connection_profiles", "group_policies", "ike_policies",
+                   "ipsec_proposals", "access_control_logging_settings",
+    ),
+    "checkpoint": ("policies", "addresses", "address_groups", "services", "service_groups", "nat", "checkpoint_vpn_inspector"),
 }
 
 
@@ -89,6 +112,35 @@ class SourcePreviewService:
         return {"dependencies": patch.get("identity_dependencies", []),
                 "consumers": patch.get("identity_consumers", [])}
 
+    def policy_relationships(self, entry, section: str, object_id: str) -> dict[str, Any]:
+        vendor = entry.source_vendor
+        if not supported_relationship_section(vendor, section):
+            raise ValidationError("Unsupported relationship section")
+        analysis = entry.analysis
+        if section in ("ha_config", "interfaces", "interface_topology", "management_profiles"):
+            from fwmigrate.source_reporting.system_relationships import fortigate_system_relationships, palo_alto_management_relationships
+            if vendor == "fortigate":
+                edges = fortigate_system_relationships(analysis.extracted.config, analysis.derived.references, section, object_id)
+            else:
+                edges = palo_alto_management_relationships(analysis.config, analysis.derived.reference_index, section, object_id)
+        elif section == "routes":
+            from fwmigrate.source_reporting.route_relationships import fortigate_route_relationships, palo_alto_route_relationships
+            if vendor == "fortigate":
+                edges = fortigate_route_relationships(analysis.extracted.config, analysis.derived.references, object_id)
+            else:
+                edges = palo_alto_route_relationships(analysis.config, analysis.derived.reference_resolutions,
+                                                      analysis.derived.topology_relationships, object_id)
+        elif vendor == "fortigate" and section == "sdwan":
+            edges = fortigate_sdwan_consumers(analysis.extracted.config, analysis.derived.references, object_id)
+        elif vendor == "fortigate":
+            edges = fortigate_relationships(
+                analysis.extracted.config, analysis.derived.references, section, object_id,
+                services=analysis.derived.services,
+            )
+        else:
+            edges = palo_alto_relationships(analysis.config, analysis.derived.reference_resolutions, section, object_id)
+        return {"edges": edges, "coverage": "available configured references", "source_digest": entry.source_digest}
+
     def _profiles(self, entry):
         vendor = entry.source_vendor
         def build():
@@ -133,7 +185,7 @@ class SourcePreviewService:
             metrics.add("web_preview_construction", (perf_counter() - started) * 1000)
 
         if use_defer:
-            if vendor == "juniper_srx":
+            if vendor in {"juniper_srx", "checkpoint"}:
                 report["deferred_sections"] = report.pop("deferred_sections", {})
             else:
                 summary = report["summary"]
@@ -142,7 +194,11 @@ class SourcePreviewService:
                     if key == "addresses":
                         deferred_sections["addresses"] = summary["objects"]["addresses"]
                     elif key == "address_groups":
-                        count = len(entry.analysis.extracted.config.address_groups)
+                        count = (
+                            summary["objects"].get("address_groups")
+                            if "address_groups" in summary.get("objects", {})
+                            else len(entry.analysis.extracted.config.address_groups)
+                        )
                         if count:
                             deferred_sections[key] = count
                     elif key == "services":
@@ -157,6 +213,10 @@ class SourcePreviewService:
                         deferred_sections["source_inventory"] = summary["records"]
                     elif key == "policies":
                         deferred_sections["policies"] = summary["objects"]["policies"]
+                    elif key == "generated_objects" and summary.get("generated_objects"):
+                        deferred_sections[key] = summary["generated_objects"]
+                    elif count := summary.get("backup_section_counts", {}).get(key):
+                        deferred_sections[key] = count
                 if vendor in PROFILE_SECTIONS:
                     config = entry.analysis.extracted.config if vendor == "fortigate" else entry.analysis.config
                     for key in ("certificates", *PROFILE_SECTIONS[vendor]):
@@ -180,6 +240,11 @@ class SourcePreviewService:
 
         reporter = self.deps.source_reporters.get(vendor)
         if vendor == "juniper_srx":
+            if section == "effective_objects" and entry.cache_key and self.deps.analysis_cache is not None:
+                return self.deps.analysis_cache.get_or_build_derived(
+                    *entry.cache_key, "juniper.preview.effective_objects",
+                    lambda: reporter.build_preview(entry.analysis, detail_section=section),
+                )
             return reporter.build_preview(entry.analysis, detail_section=section)
         response = reporter.build_preview(
             entry.analysis,

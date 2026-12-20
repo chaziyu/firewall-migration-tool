@@ -18,6 +18,7 @@ import {
 import type { WorkspaceTopbarActions } from '../components/layout/PageHeader'
 import type { SidebarWorkspaceMeta, WorkspaceMode } from '../components/layout/Sidebar'
 import { clearWorkspace, workspaceExpired } from '../storage/workspaceStore'
+import { resetWorkspaceChat } from '../features/chat/chatApi'
 import { preferences, updatePreferences } from '../storage/preferencesStore'
 import { useUserPreferences } from '../storage/useUserPreferences'
 import {
@@ -38,8 +39,9 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
   const [backendStartupState, setBackendStartupState] = useState<'starting' | 'ready' | 'failed'>('starting')
   const [capabilitiesAttempt, setCapabilitiesAttempt] = useState(0)
   const [liveDeviceAccess, setLiveDeviceAccess] = useState(false)
-  const [tsfMaxZipMb, setTsfMaxZipMb] = useState(500)
-  const [maxUploadMb, setMaxUploadMb] = useState(500)
+  const browserRuntime = import.meta.env.VITE_BROWSER_RUNTIME === '1'
+  const [tsfMaxZipMb, setTsfMaxZipMb] = useState(browserRuntime ? 1 : 500)
+  const [maxUploadMb, setMaxUploadMb] = useState(browserRuntime ? 16 : 500)
   const [workspaceMeta, setWorkspaceMeta] = useState<SidebarWorkspaceMeta | null>(null)
   const [workspaceActions, setWorkspaceActions] = useState<WorkspaceTopbarActions | null>(null)
   const [sidebarSlot, setSidebarSlot] = useState<SidebarSlot | null>(null)
@@ -50,7 +52,8 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     const controller = new AbortController()
-    const deadline = performance.now() + STARTUP_DEADLINE_MS
+    // The intercepted capability request waits for the worker's ready event.
+    const deadline = performance.now() + (browserRuntime ? 185_000 : STARTUP_DEADLINE_MS)
     let retryTimer: ReturnType<typeof window.setTimeout> | undefined
     let retryCount = 0
     let active = true
@@ -66,7 +69,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
         const requestTimer = window.setTimeout(() => {
           requestTimedOut = true
           requestController.abort()
-        }, Math.min(STARTUP_REQUEST_TIMEOUT_MS, remainingMs))
+        }, browserRuntime ? remainingMs : Math.min(STARTUP_REQUEST_TIMEOUT_MS, remainingMs))
         let response: Response
         try {
           response = await apiFetch('/api/capabilities', { signal: requestController.signal })
@@ -74,7 +77,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
           window.clearTimeout(requestTimer)
           controller.signal.removeEventListener('abort', abortRequest)
         }
-        if (response.status === 503) {
+        if (response.status === 503 && !browserRuntime) {
           await response.body?.cancel().catch(() => undefined)
           const delay = getCapabilityRetryDelay(
             performance.now(),
@@ -104,7 +107,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
         }
       } catch {
         if (!active || controller.signal.aborted) return
-        if (requestTimedOut && performance.now() < deadline && retryCount < MAX_CAPABILITY_RETRIES) {
+        if (!browserRuntime && requestTimedOut && performance.now() < deadline && retryCount < MAX_CAPABILITY_RETRIES) {
           const delay = getCapabilityRetryDelay(performance.now(), deadline, retryCount, 0)
           if (delay !== null) {
             retryCount += 1
@@ -123,12 +126,14 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
       controller.abort()
       if (retryTimer !== undefined) window.clearTimeout(retryTimer)
     }
-  }, [capabilitiesAttempt])
+  }, [capabilitiesAttempt, browserRuntime])
 
   const retryCapabilities = useCallback(() => {
+    // Explicit retry only: a failed browser worker must be restarted.
+    if (browserRuntime) { window.location.reload(); return }
     setBackendStartupState('starting')
     setCapabilitiesAttempt((attempt) => attempt + 1)
-  }, [])
+  }, [browserRuntime])
 
   useEffect(() => {
     const root = document.documentElement
@@ -156,6 +161,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
     setActiveMode('report')
     try {
       await clearWorkspace()
+      void resetWorkspaceChat()
       void apiFetch('/api/session/reset', { method: 'POST', keepalive: true }).catch(() => {
         /* Ignore if public mode or offline. */
       })

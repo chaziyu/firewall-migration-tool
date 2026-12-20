@@ -192,6 +192,7 @@ test('Sidebar renders unified monochrome section navigation and hides zero-recor
     },
   }))
   assert.ok(html.includes('aria-label="Firewall Tool home"'))
+  assert.match(html, /class="brand" href="\/" aria-label="Firewall Tool home"/)
   assert.ok(html.includes('>Firewall Tool</span>'))
   assert.ok(!html.includes('>MIGRATION TOOL<'))
   assert.ok(html.includes('Load new config'))
@@ -254,7 +255,7 @@ test('PageHeader renders AI Assistant topbar button and ConfigChatWidget hides f
     },
   }))
   assert.match(headerHtml, /<h1 class="fw-crumb-section">Overview<\/h1>/)
-  assert.ok(headerHtml.includes('>AI<'))
+  assert.ok(headerHtml.includes('>Ask AI<'))
 
   const chatHtml = renderToStaticMarkup(createElement(ConfigChatWidget, {
     vendor: 'FortiGate',
@@ -356,4 +357,30 @@ test('workspace mode navigation uses comfortable spacing without changing report
   assert.match(css, /\.fw-nav-list-modes \.fw-nav-btn \{[^}]*min-height: 38px;[^}]*padding: 8px var\(--space-3\);[^}]*font-size: 13px/)
   assert.match(css, /\.fw-nav-list-modes \.fw-nav-svg \{[^}]*width: 16px;[^}]*height: 16px/)
   assert.match(css, /\.fw-nav-btn \{[^}]*min-height: var\(--control-height-compact\)/)
+})
+
+test('PageHeader exposes Ask AI without source metadata or Excel actions', async () => {
+  const { PageHeader } = await vite.load('/src/components/layout/PageHeader.tsx')
+  const html = renderToStaticMarkup(createElement(PageHeader, {
+    page: { title: 'Portable CLI', description: '' }, hasSidebar: true,
+    workspaceActions: { canSearch: false, canExport: false, excelProfile: 'fast', exporting: false,
+      onToggleChat() {}, onOpenSearch() {}, onExcelProfileChange() {}, onExportExcel() {} },
+  }))
+  assert.ok(html.includes('>Ask AI<'))
+  assert.ok(!html.includes('Excel export profile'))
+})
+
+
+test('Ask AI header reflects processing and unread without disabling reopening', async () => {
+  const { PageHeader } = await vite.load('/src/components/layout/PageHeader.tsx')
+  for (const [chatStatus, marker] of [['processing', 'fw-ai-status-spinner'], ['unread', 'fw-ai-status-dot']]) {
+    const html = renderToStaticMarkup(createElement(PageHeader, {
+      page: { title: 'Read Config', description: '' }, hasSidebar: true,
+      workspaceActions: { canSearch: false, canExport: false, excelProfile: 'fast', exporting: false,
+        chatOpen: false, chatStatus, onToggleChat() {}, onOpenSearch() {}, onExcelProfileChange() {}, onExportExcel() {} },
+    }))
+    assert.ok(html.includes(marker))
+    assert.ok(html.includes('>Ask AI<'))
+    assert.ok(!html.includes('disabled=""'))
+  }
 })

@@ -5,7 +5,10 @@ import type { WorkspaceTopbarActions } from '../../components/layout/PageHeader'
 import type { WorkspaceMode } from '../../components/layout/Sidebar'
 import { useWorkspaceOptional } from '../../context/useWorkspace'
 import { getEvidenceIdentity } from './sourceApi'
+import { resetWorkspaceChat } from '../chat/chatApi'
+import { ToolChatContext, type ToolChatSnapshot } from '../chat/workspaceChatContext'
 import { SourceIntakeView } from './SourceIntakeView'
+import type { FmcSelectionState } from './FmcBackupSelection'
 import { WorkspaceRouter } from './WorkspaceRouter'
 import { useSourceIntake } from './hooks/useSourceIntake'
 import { useWorkbookExport } from './hooks/useWorkbookExport'
@@ -39,20 +42,42 @@ export function SourceConfiguration({
   const tsfMaxZipMb = tsfMaxZipMbProp ?? workspace?.tsfMaxZipMb ?? 500
   const maxUploadMb = maxUploadMbProp ?? workspace?.maxUploadMb ?? 500
   const handleViewChange = onViewChange ?? workspace?.setActiveMode
+  const changeView = useCallback((nextView: WorkflowView) => handleViewChange?.(nextView), [handleViewChange])
   const handleActionsChange = onWorkspaceActionsChange ?? workspace?.setWorkspaceActions
   const handleSidebarSlotChange = onSidebarSlotChange ?? workspace?.setSidebarSlot
 
   const maxConfigUploadBytes = maxUploadMb * 1024 * 1024
   const [searchOpen, setSearchOpen] = useState(false)
+  const [backupSelection, setBackupSelection] = useState<FmcSelectionState | null>(null)
   const [chatOpen, setChatOpen] = useState(false)
+  const [chatStarted, setChatStarted] = useState(false)
+  const [chatStatus, setChatStatus] = useState<'idle' | 'processing' | 'unread'>('idle')
+  const changeChatOpen = useCallback((open: boolean) => {
+    if (open) setChatStarted(true)
+    setChatOpen(open)
+  }, [])
+  const [toolChatSnapshot, setToolChatSnapshot] = useState<ToolChatSnapshot | null>(null)
+  const previousChatMode = useRef(view)
+  useEffect(() => {
+    if (previousChatMode.current !== view) {
+      previousChatMode.current = view
+      setChatOpen(false)
+      setChatStarted(false)
+      setChatStatus('idle')
+      void resetWorkspaceChat()
+    }
+  }, [view])
   const clearExternalRef = useRef<() => void>(() => undefined)
+  const clearExternal = useCallback(() => clearExternalRef.current(), [])
 
   const intake = useSourceIntake({
     liveDeviceAccess,
     view,
     onViewChange: handleViewChange,
-    onClearExternal: () => clearExternalRef.current(),
+    onClearExternal: clearExternal,
   })
+  const reopenBackup = intake.reopenBackup
+  const hasFmcReport = intake.preview?.source_evidence?.format === 'fmc-backup-session-v1' && Boolean(intake.backupCatalog)
 
   const previewId = useMemo(
     () => getEvidenceIdentity(intake.preview?.source_evidence, intake.preview?.source_digest),
@@ -98,6 +123,9 @@ export function SourceConfiguration({
       cancelExport()
       setSearchOpen(false)
       setChatOpen(false)
+      setChatStarted(false)
+      setChatStatus('idle')
+      void resetWorkspaceChat()
       handleSidebarSlotChange?.(null)
       lifecycle.clearPersistedDrafts()
     }
@@ -125,16 +153,15 @@ export function SourceConfiguration({
 
   useEffect(() => {
     if (!handleActionsChange) return
-    if (!intake.preview) {
-      handleActionsChange(null)
-      return
-    }
     handleActionsChange({
       canSearch,
+      canExport: Boolean(intake.preview),
       excelProfile,
       exporting,
       chatOpen,
-      onToggleChat: () => setChatOpen((current) => !current),
+      chatStatus,
+      onSelectFmcBackup: hasFmcReport ? reopenBackup : undefined,
+      onToggleChat: intake.preview?.source_evidence?.format === 'fmc-backup-session-v1' ? undefined : () => changeChatOpen(!chatOpen),
       onOpenSearch: () => setSearchOpen(true),
       onExcelProfileChange: setExcelProfile,
       onExportExcel: () => void exportWorkbook(),
@@ -146,6 +173,10 @@ export function SourceConfiguration({
     excelProfile,
     exporting,
     chatOpen,
+    chatStatus,
+    hasFmcReport,
+    reopenBackup,
+    changeChatOpen,
     setExcelProfile,
     exportWorkbook,
   ])
@@ -160,14 +191,21 @@ export function SourceConfiguration({
   const showIntake = !intake.preview && !intake.tsfSession && (view === 'report' || view === 'collect' || view === 'migration')
 
   return (
+    <ToolChatContext.Provider value={setToolChatSnapshot}>
     <main className="feature-content">
       {showIntake && (
         <SourceIntakeView
           view={view}
           file={intake.file}
+          nativeArchiveName={intake.nativeArchiveName}
+          onOpenNativeBackup={intake.openNativeBackup}
           loading={intake.loading}
           error={intake.error}
           tsfProgress={intake.tsfProgress}
+          backupCatalog={intake.backupCatalog}
+          backupSelection={backupSelection}
+          onBackupSelectionChange={setBackupSelection}
+          onSelectBackup={intake.selectBackup}
           maxUploadMb={maxUploadMb}
           tsfMaxZipMb={tsfMaxZipMb}
           maxConfigUploadBytes={maxConfigUploadBytes}
@@ -180,7 +218,8 @@ export function SourceConfiguration({
           onSelectCollectVendor={intake.setCollectVendorId}
           onCollected={intake.handleCollected}
           onSelectFile={intake.updateFile}
-          onRetry={() => void intake.analyse()}
+          onCancelArchive={intake.cancelArchive}
+          onRetry={() => void (intake.nativeArchiveName ? intake.openNativeBackup() : intake.analyse())}
           onSwitchView={(nextView) => handleViewChange?.(nextView)}
         />
       )}
@@ -198,7 +237,10 @@ export function SourceConfiguration({
         searchOpen={searchOpen}
         onCloseSearch={() => setSearchOpen(false)}
         chatOpen={chatOpen}
-        onChatOpenChange={setChatOpen}
+        chatStarted={chatStarted}
+        onChatStatusChange={setChatStatus}
+        toolChatSnapshot={toolChatSnapshot?.mode === view ? toolChatSnapshot : null}
+        onChatOpenChange={changeChatOpen}
         excelProfile={excelProfile}
         onExcelProfileChange={setExcelProfile}
         exporting={exporting}
@@ -206,7 +248,7 @@ export function SourceConfiguration({
         onDismissExportStatus={() => setExportStatus('')}
         exportError={exportError}
         onExport={() => void exportWorkbook()}
-        onViewChange={(nextView) => handleViewChange?.(nextView)}
+        onViewChange={changeView}
         onOpenSanitized={(nextFile) => {
           handleViewChange?.('report')
           intake.updateFile(nextFile, false)
@@ -216,5 +258,6 @@ export function SourceConfiguration({
 
       {intake.error && intake.preview && <ErrorBanner message={intake.error} />}
     </main>
+    </ToolChatContext.Provider>
   )
 }

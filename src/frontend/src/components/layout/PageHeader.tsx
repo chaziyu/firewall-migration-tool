@@ -1,16 +1,20 @@
+import type { Ref } from 'react'
 import { Button } from '../common/Button'
 import type { SidebarWorkspaceMeta } from './Sidebar'
 import styles from './Sidebar.module.css'
 
 export type WorkspaceTopbarActions = {
   canSearch: boolean
+  canExport?: boolean
   excelProfile: 'fast' | 'full'
   exporting: boolean
   chatOpen?: boolean
+  chatStatus?: 'idle' | 'processing' | 'unread'
   onToggleChat?: () => void
   onOpenSearch: () => void
   onExcelProfileChange: (profile: 'fast' | 'full') => void
   onExportExcel: () => void
+  onSelectFmcBackup?: () => void
 }
 
 export function PageHeader({
@@ -19,12 +23,14 @@ export function PageHeader({
   onMenuClick,
   workspaceMeta,
   workspaceActions,
+  toolHeaderRef,
 }: {
   page: { title: string; description: string }
   hasSidebar?: boolean
   onMenuClick?: () => void
   workspaceMeta?: SidebarWorkspaceMeta | null
   workspaceActions?: WorkspaceTopbarActions | null
+  toolHeaderRef?: Ref<HTMLDivElement>
 }) {
   return (
     <header className="page-header fw-workspace-bar">
@@ -55,6 +61,9 @@ export function PageHeader({
                   <span className="fw-workspace-file-name">{workspaceMeta.filename}</span>
                 </span>
               )}
+              {workspaceActions?.onSelectFmcBackup && (
+                <Button type="button" variant="secondary" size="compact" onClick={workspaceActions.onSelectFmcBackup}>Select another firewall</Button>
+              )}
             </div>
           ) : !hasSidebar ? (
             <div className={styles.landingBrand}>
@@ -72,6 +81,7 @@ export function PageHeader({
       </div>
 
       <div className="page-header-actions fw-topbar-actions">
+        {toolHeaderRef && <div className="fw-tool-header-slot" ref={toolHeaderRef} />}
         {workspaceMeta && workspaceActions && (
           <>
             {workspaceActions.canSearch && (
@@ -90,7 +100,7 @@ export function PageHeader({
                 <kbd className="fw-kbd">Ctrl+K</kbd>
               </Button>
             )}
-            <div className="fw-topbar-excel-group">
+            {workspaceActions.canExport !== false && <div className="fw-topbar-excel-group">
               <select
                 aria-label="Excel export profile"
                 className="fw-topbar-profile-select"
@@ -115,25 +125,27 @@ export function PageHeader({
                 </svg>
                 <span>{workspaceActions.exporting ? 'Exporting…' : 'Excel'}</span>
               </Button>
-            </div>
-            {workspaceActions.onToggleChat && (
+            </div>}
+          </>
+        )}
+            {workspaceActions?.onToggleChat && (
               <Button
                 variant="secondary"
                 className={`fw-topbar-btn${workspaceActions.chatOpen ? ' active' : ''}`}
                 type="button"
                 aria-expanded={Boolean(workspaceActions.chatOpen)}
-                aria-label="Ask AI about this firewall config"
-                title="AI Config Assistant"
+                aria-label={workspaceActions.chatStatus === 'processing' ? 'Ask AI — request processing' : workspaceActions.chatStatus === 'unread' ? 'Ask AI — new response' : 'Ask AI about the current workspace'}
+                title={workspaceActions.chatStatus === 'processing' ? 'AI is processing a request' : workspaceActions.chatStatus === 'unread' ? 'New AI response available' : 'Firewall AI Assistant'}
                 onClick={workspaceActions.onToggleChat}
               >
                 <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
                   <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" />
                 </svg>
-                <span>AI</span>
+                <span>Ask AI</span>
+                {workspaceActions.chatStatus === 'processing' && <span className="fw-ai-status-spinner" aria-hidden="true" />}
+                {workspaceActions.chatStatus === 'unread' && <span className="fw-ai-status-dot" aria-hidden="true" />}
               </Button>
             )}
-          </>
-        )}
       </div>
     </header>
   )

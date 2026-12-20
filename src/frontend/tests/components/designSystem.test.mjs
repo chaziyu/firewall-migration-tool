@@ -140,14 +140,11 @@ test('all CSS var(--*) references resolve to defined design tokens', async () =>
   )
 })
 
-test('App.css does not grow past its line-count ratchet', async () => {
-  const appCssPath = path.join(FRONTEND_SRC_DIR, 'App.css')
-  const content = await readFile(appCssPath, 'utf8')
-  const lineCount = content.split(/\r?\n/).length
-  assert.ok(
-    lineCount <= 50,
-    `App.css has ${lineCount} lines (limit: 50). Colocate new feature styles in *.module.css or feature CSS files instead of appending to App.css.`,
-  )
+test('App imports shared primitives directly without a retired global stylesheet', async () => {
+  const appSource = await readFile(path.join(FRONTEND_SRC_DIR, 'App.tsx'), 'utf8')
+  assert.match(appSource, /^import ['"]\.\/styles\/primitives\.css['"]/m)
+  assert.ok(!(await readdir(FRONTEND_SRC_DIR)).includes('App.css'),
+    'Do not recreate App.css; colocate feature styles in their owning modules.')
 })
 
 
@@ -163,4 +160,21 @@ test('ScrollableStrip exposes native horizontal navigation without redundant arr
   assert.equal(viewport.props['aria-label'], 'Subsections')
   assert.equal(viewport.props.children, 'Tabs')
   assert.equal(typeof viewport.props.onFocus, 'function')
+})
+
+test('segmented view modes use explicit pressed state and keep text labels', () => {
+  const { TabBar } = loadCjs('../src/components/templates/TabBar.tsx', {
+    'react/jsx-runtime': jsxRuntime, '../common/ScrollableStrip': { ScrollableStrip: 'ScrollableStrip' }, '../common/tabKeyboard': {},
+  })
+  let changed
+  const view = TabBar({ variant: 'segmented', activeId: 'diagram', ariaLabel: 'Topology view', onChange: id => { changed = id },
+    tabs: [{ id: 'table', label: 'Table', icon: 'table' }, { id: 'diagram', label: 'Diagram', icon: 'diagram' }] })
+  assert.equal(view.props.role, 'group')
+  assert.equal(view.props['aria-label'], 'Topology view')
+  assert.deepEqual(view.props.children.map(button => button.props['aria-pressed']), [false, true])
+  assert.deepEqual(view.props.children.map(button => button.props.children[1].props.children), ['Table', 'Diagram'])
+  assert.ok(view.props.children.every(button => button.props.children.length === 2), 'No trailing checkmark slot')
+  assert.equal(view.props.children[1].props.children[0].type, 'svg')
+  view.props.children[0].props.onClick()
+  assert.equal(changed, 'table')
 })

@@ -37,13 +37,25 @@
 - **Intra-domain imports**: Use relative imports within the same architectural domain (`fwmigrate.<domain>`). Same-domain nesting depth (such as `...contracts` or `...model`) is permitted.
 - **Cross-domain imports**: Use absolute `fwmigrate.*` imports when crossing architectural domains.
 - **Script imports**: Use absolute `scripts.*` imports between `scripts/` packages.
-- **Frozen desktop exception**: `scripts/desktop_launcher.py` and `scripts/desktop_server.py` retain `try: from desktop_runtime ... except ImportError: from scripts.desktop_runtime ...` (and `startup_trace` in `desktop_server.py`) for PyInstaller bundle compatibility.
+- **Frozen desktop exception**: `scripts/desktop_server.py` retains `try: from desktop_runtime ... except ImportError: from scripts.desktop_runtime ...` and its `startup_trace` fallback for PyInstaller bundle compatibility.
 ## Backend Consolidation Standards
 
 See [backend refactor baseline](../baselines/backend_refactor.md) for evidence and audit commands.
 
 - Keep the modular monolith, top-level packages and entry points. Do not add layers for symmetry.
 - Vendor reference layout: model/, extraction/, transform/, relationships/, validation/, export/, web_report/ as needed. Keep cohesive small modules as files; preserve CLI, XML and API ingestion differences.
+- Reporting packages expose their existing preview entry points from
+  `web_report/__init__.py`. Builders dispatch to vendor-specific presentation
+  sections. Extraction, derived views and Excel remain separate.
+- Compare the synthetic C7 reporting baseline with
+  `python -m scripts.benchmarks.reporting_parity --output <temporary-json> --compare scripts/benchmarks/baselines/c7_reporting.json`.
+  The baseline uses the original reporting modules at `8c88b7c` with the
+  Check Point backup changes present during the refactor. The two added Check
+  Point presentation sections were also applied to the baseline module.
+  Comparison preserves worksheet order, cell values, types and formulas.
+  It normalizes export generation time and process-local object IDs only.
+  Timings and Python allocation peaks are diagnostic measurements and depend
+  on system load. They are excluded from semantic equality.
 - Migration reference layout: pair-specific application/, design/, planning/, rendering/, target/, review/, models.py, options.py, planner.py and validation as needed. Do not create empty packages or force unlike semantics into common code.
 - Use snake_case modules/functions, PascalCase classes, UPPER_CASE constants, canonical vendor IDs (fortigate, palo_alto, cisco_asa, cisco_ftd, juniper_srx, checkpoint), and avoid redundant parent prefixes. Preserve existing public API names until reviewed.
 - Use responsibility prefixes: parse_ syntax; extract_ source state; resolve_ references; derive_ derived state; evaluate_ semantics; validate_ detection only; build_ views; plan_ migration; render_ target syntax; export_ files; collect_ acquisition; fetch_ remote; load_ local.

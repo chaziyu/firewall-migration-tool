@@ -185,7 +185,7 @@ def test_serve_selects_mode_from_bind_address(host, mode, monkeypatch):
             calls.append(kwargs)
 
     def factory(config):
-        assert config == {'WEB_MODE': mode}
+        assert config == ({'WEB_MODE': mode, 'LOCAL_AI_TOKEN': None} if mode == 'local' else {'WEB_MODE': mode})
         return App()
 
     def fake_waitress(app, *, host, port, threads=4):

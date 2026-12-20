@@ -735,3 +735,10 @@
   from { opacity: 0; transform: translateX(calc(-1 * var(--motion-drawer-distance))); }
   to { opacity: 1; transform: translateX(0); }
 }
+
+/* Fixed-size, non-disruptive AI activity indicators. */
+.fw-ai-status-spinner, .fw-ai-status-dot { display: inline-block; flex: 0 0 8px; width: 8px; height: 8px; border-radius: 50%; box-sizing: border-box; }
+.fw-ai-status-spinner { border: 1.5px solid currentColor; border-inline-end-color: transparent; animation: fw-ai-status-spin .9s linear infinite; }
+.fw-ai-status-dot { background: currentColor; }
+@keyframes fw-ai-status-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .fw-ai-status-spinner { animation: none; } }

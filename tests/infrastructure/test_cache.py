@@ -410,3 +410,16 @@ def test_pending_put_cannot_republish_after_invalidation(monkeypatch, invalidate
         pending.result(timeout=5)
     assert cache.get("fortigate", "digest") == "new"
     assert cache.stats()["entries"] == 1
+
+
+def test_release_derived_preserves_core_and_rebuilds_only_derived():
+    cache = AnalysisCache(max_entries=2, max_bytes=1024 * 1024)
+    core = {"source": "synthetic"}
+    cache.put("fortigate", "digest", core)
+    cache.get_or_build_derived("fortigate", "digest", "preview", lambda: {"rows": [1, 2, 3]})
+    assert cache.stats()["derived_cache_bytes"] > 0
+    assert cache.release_derived() == 1
+    assert cache.stats()["derived_cache_bytes"] == 0
+    assert cache.get("fortigate", "digest") is core
+    assert cache.release_derived() == 0
+    assert cache.get_or_build_derived("fortigate", "digest", "preview", lambda: {"rows": [4]}) == {"rows": [4]}
