@@ -224,3 +224,11 @@ Default interface inventory order is natural name order (port1, port2, port10). 
 ### Security policy default columns
 
 Keep complete vendor schemas and safe fields available in the column chooser, search, inspector and exports. Default access/security policy columns prioritize rule position/identity, traffic selectors, action and state (plus FortiGate NAT). Reveal additional match restrictions when reported and non-universal, and scope/policy context when ambiguous. Never cap columns at the expense of match semantics; keep existing saved choices and reset behaviour. Do not apply these defaults to NAT or specialized policy tables. Normalize status polarity only for presentation; preserve raw evidence.
+
+### SSL-to-IPsec migration workspace
+
+Use Review, Parameters, Migration CLI and Cutover tabs, with one active panel and persistent VDOM selector. Group existing warnings by topic without inferring blocking severity or dropping distinct evidence. Reuse MetricGrid, PropertyTable and DataTable; keep prose-heavy guidance in natural-height tables. CLI uses a searchable numbered preview and the shared workspace fill contract; partial phase views are previews only, and copy/download always use the complete original draft. Keep offline placeholders explicit and never imply migration readiness from a zero warning or policy count.
+
+### SSL-to-IPsec two-step migration form
+
+Use Configure and Output only. Inline configuration rows replace metric tiles and repeated warning cards. Keep source findings, advanced recommendations and policy selection collapsed. Generate a fresh scoped backend draft for edited parameters; never export a stale result. Output includes full CLI, parameters, FortiClient and cutover guidance. Authentication remains source-derived; draft policies remain disabled until manually validated.

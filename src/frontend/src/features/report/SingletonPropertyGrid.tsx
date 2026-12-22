@@ -55,6 +55,7 @@ function SingletonSubTable({ table, subsection }: { table: SingletonTableGroup; 
       <h4 className="fw-singleton-title">{table.title}</h4>
       <DataTable
         rows={sortedRows}
+        layout="flow"
         columns={columns}
         rowKey={(_, idx) => `${table.key}-${idx}`}
         resizable

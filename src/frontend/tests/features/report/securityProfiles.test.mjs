@@ -88,3 +88,41 @@ test('switching source snapshot resets category and empty-tab selections', () =>
   assert.ok(!reset.some(node => node.props.id === 'category-More'))
   assert.equal(reset.find(node => node.props.id === 'subsection-tab-ips_sensors').props['aria-selected'], true)
 })
+
+
+test('IPS settings render actual values rather than one-field inventory summaries', async () => {
+  const { SingletonPropertyGrid } = await vite.load('/src/features/report/SingletonPropertyGrid.tsx')
+  const { isScopedSettingsSection } = await vite.load('/src/features/report/presentation/singleton.ts')
+  for (const row of [{ vdom: 'root', proxy_inline_ips: 'disable' }, { vdom: 'root', additional_settings: { proxy_inline_ips: 'disable' } }]) {
+    const html = renderToStaticMarkup(createElement(SingletonPropertyGrid, { row, subsection: 'ips_settings', vendor: 'fortigate' }))
+    assert.match(html, /Proxy-mode inline IPS/)
+    assert.match(html, /Disabled/)
+    assert.doesNotMatch(html, /1 fields/)
+  }
+  for (const key of ['ips_settings', 'antivirus_settings', 'router_settings', 'system_ike']) assert.equal(isScopedSettingsSection(key, 'fortigate'), true)
+  for (const key of ['ips_sensors', 'antivirus_profiles', 'nac_policies']) assert.equal(isScopedSettingsSection(key, 'fortigate'), false)
+  assert.equal(isScopedSettingsSection('ips_settings', undefined), false)
+  assert.equal(isScopedSettingsSection('ips_settings'), false)
+})
+
+
+test('IPS settings navigation uses scoped property grids and retains inventory presentation for sensors', () => {
+  const harness = createHookHarness()
+  const { SourceReport } = loadSourceReport(harness.hooks)
+  const data = { vendor: 'fortigate', sections: {
+    ips_sensors: [{ name: 'default', vdom: 'root' }],
+    ips_settings: [{ vdom: 'root', proxy_inline_ips: 'disable' }, { vdom: 'tenant', proxy_inline_ips: 'enable' }],
+  } }
+  const render = () => { harness.resetCursor(); return nodes(SourceReport({ data, activeSection: 'Security Profiles', exportStatus: '' })) }
+  const settingsTab = render().find(node => node.props.id === 'subsection-tab-ips_settings')
+  assert.ok(settingsTab)
+  settingsTab.props.onClick()
+  let tree = render()
+  const settingsScope = tree.find(node => node.props['aria-label'] === 'Filter settings scope')
+  assert.ok(settingsScope)
+  assert.equal(tree.some(node => node.props.placeholder === 'Filter rows...'), false)
+  settingsScope.props.onChange({ target: { value: 'tenant' } })
+  tree = render()
+  assert.equal(tree.find(node => node.props['aria-label'] === 'Filter settings scope').props.value, 'tenant')
+  assert.equal(tree.some(node => node.props.placeholder === 'Filter rows...'), false)
+})

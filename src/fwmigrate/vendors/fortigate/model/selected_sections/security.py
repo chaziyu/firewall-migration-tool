@@ -20,6 +20,10 @@ class FGIPSSettings(BaseModel):
     vdom: str | None = "root"
     ips_packet_quota: int | None = None
     packet_log_history: int | None = None
+    packet_log_memory: int | None = None
+    packet_log_post_attack: int | None = None
+    ha_session_pickup: str | None = None
+    proxy_inline_ips: str | None = None
     raw_extra: dict[str, Any] = Field(default_factory=dict)
     explicit_fields: set[str] = Field(default_factory=set)
 

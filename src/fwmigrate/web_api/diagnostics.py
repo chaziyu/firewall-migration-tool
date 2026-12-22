@@ -150,7 +150,7 @@ def register_diagnostic_routes(app) -> None:
                 raise ValueError("SSL-VPN to IPSec assistant supports fortigate only")
             vdom = str(payload.get("vdom") or "").strip() or None
             entry = analyze_request_source(payload, "fortigate", use_cache=True)
-            return jsonify(get_service().run_ssl_to_ipsec(entry, vdom=vdom))
+            return jsonify(get_service().run_ssl_to_ipsec(entry, vdom=vdom, overrides=payload.get("overrides")))
         except ConfigurationDecodeError:
             return jsonify({"success": False, "error": "Configuration file is not valid UTF-8."}), 400
         except (SourceSizeError, SourceCacheExpiredError):

@@ -261,7 +261,12 @@ export function singletonPropertyGroups(
     }
   }
 
-  if (vendor === 'fortigate' && subsection === 'ha_config') {
+  if (vendor === 'fortigate' && subsection === 'ips_settings') {
+    applyGroupedScalars([
+      ['IPS settings', ['vdom', 'proxy_inline_ips', 'ha_session_pickup']],
+      ['Packet logging', ['ips_packet_quota', 'packet_log_history', 'packet_log_memory', 'packet_log_post_attack']],
+    ], 'Other IPS settings')
+  } else if (vendor === 'fortigate' && subsection === 'ha_config') {
     const hbdev = safe.hbdev
     const tokens = typeof hbdev === 'string' ? hbdev.trim().split(/\s+/) : []
     if (tokens.length >= 2 && tokens.length % 2 === 0 && tokens.every((token, index) => index % 2 === 0 ? token.length > 0 : /^\d+$/.test(token))) {
@@ -392,6 +397,15 @@ const SINGLETON_TAB_LABELS: Readonly<Record<string, string>> = {
   fortiguard: 'FortiGuard', log_settings: 'Settings', log_threat_weights: 'Threat Weights',
   log_memory_settings: 'Memory', log_disk_settings: 'Disk', juniper_chassis_cluster: 'Chassis Cluster',
   ssl_vpn_settings: 'SSL VPN Settings',
+  ips_settings: 'IPS Settings', antivirus_settings: 'Antivirus Settings',
+  router_settings: 'Router Settings', system_ike: 'IKE Settings',
+}
+
+/** These FortiOS sections are configuration blocks, not named inventories.
+ * NAC policies deliberately excluded: they combine named rules and settings.
+ */
+export function isScopedSettingsSection(section: string, vendor?: string): boolean {
+  return vendor === 'fortigate' && ['ips_settings', 'antivirus_settings', 'router_settings', 'system_ike'].includes(section)
 }
 
 /** Explicit configuration families, not arbitrary one-row inventories. */
@@ -408,6 +422,9 @@ const SINGLETON_FIELD_LABELS: Readonly<Record<string, string>> = {
   admin_lockout_threshold: 'Admin lockout threshold', gui_date_time_source: 'GUI date/time source',
   gui_auto_upgrade_setup_warning: 'GUI auto-upgrade setup warning', gui_device_latitude: 'GUI device latitude',
   gui_device_longitude: 'GUI device longitude', gui_ipv6: 'GUI IPv6', proxy_auth_timeout: 'Proxy authentication timeout',
+  proxy_inline_ips: 'Proxy-mode inline IPS', ha_session_pickup: 'HA session pickup preference',
+  ips_packet_quota: 'Packet log disk quota', packet_log_history: 'Packet log history',
+  packet_log_memory: 'Packet log memory', packet_log_post_attack: 'Post-attack packet capture',
   sip_nat_trace: 'SIP NAT trace', h323_direct_model: 'H.323 direct model',
   hbdev: 'Heartbeat interfaces', password_configured: 'Password configured',
   expire_status: 'Password expiration', expire_day: 'Expiration period',
@@ -432,12 +449,15 @@ export function singletonDisplayValue(field: SingletonPropertyField, subsection:
   let value = inventoryDisplayText(key, raw, subsection, raw)
   if (raw === '[REDACTED]') value = 'Redacted'
   else if (key.endsWith('_configured') && (positive || negative)) value = positive ? 'Configured' : 'Not configured'
-  else if (key === 'expire_day' || key === 'expire_days') {
+  else if (subsection === 'ips_settings' && /^(ips_packet_quota|packet_log_history|packet_log_memory|packet_log_post_attack)$/.test(key) && /^\d+$/.test(raw)) {
+    const unit = key === 'ips_packet_quota' ? 'MB' : key === 'packet_log_memory' ? 'kB' : raw === '1' ? 'packet' : 'packets'
+    value = raw + ' ' + unit
+  } else if (key === 'expire_day' || key === 'expire_days') {
     if (/^\d+$/.test(raw)) value = raw + (raw === '1' ? ' day' : ' days')
   } else if (booleanGroup && /^disable_/.test(key) && (positive || negative)) {
     label = field.label.replace(/^disable[\s-]+/i, '')
     value = positive ? 'Disabled' : 'Enabled'
-  } else if (/^(enable|enabled|disable|disabled)$/.test(normalized) && (booleanGroup || /^(gui_|admin_https_redirect$|management_port_use_admin_sport$|sip_nat_trace$|h323_direct_model$|override$|session_pickup$|expire_status$|reuse_password$|status$)/.test(key))) {
+  } else if (/^(enable|enabled|disable|disabled)$/.test(normalized) && (booleanGroup || /^(gui_|proxy_inline_ips$|admin_https_redirect$|management_port_use_admin_sport$|sip_nat_trace$|h323_direct_model$|override$|session_pickup$|expire_status$|reuse_password$|status$)/.test(key))) {
     value = positive ? 'Enabled' : 'Disabled'
   }
   if (subsection === 'system_password_policies' && key === 'status') label = 'Policy status'

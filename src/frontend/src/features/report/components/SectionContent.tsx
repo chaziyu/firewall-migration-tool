@@ -218,8 +218,14 @@ export function SectionContent({
           <VpnInspectorView rows={filteredRows} vendor={data.vendor} />
         ) : isSingletonGrid ? (
           <>
-            <SingletonPropertyGrid row={filteredRows[0]} subsection={activeObjectSection} vendor={data.vendor} />
-            {(data.vendor === 'fortigate' || data.vendor === 'palo_alto') && isSystemRelationshipSection(data.vendor, activeObjectSection) &&
+            {(filteredRows.length ? filteredRows : []).map((row, index) => (
+              <div key={String(row.object_id ?? '') + ':' + index} className="fw-singleton-grid-wrap">
+                {filteredRows.length > 1 && <h3 className="fw-singleton-title">{String(row.scope ?? row.vdom ?? 'Unreported scope')}</h3>}
+                <SingletonPropertyGrid row={row} subsection={activeObjectSection} vendor={data.vendor} />
+              </div>
+            ))}
+            {!filteredRows.length && <p className="report-empty">No reported settings match the selected scope.</p>}
+            {filteredRows.length === 1 && (data.vendor === 'fortigate' || data.vendor === 'palo_alto') && isSystemRelationshipSection(data.vendor, activeObjectSection) &&
               <RelationshipInspector key={String(data.source_digest ?? '') + ':' + activeObjectSection + ':' + String(filteredRows[0].object_id ?? '')}
                 vendor={data.vendor} section={activeObjectSection} row={filteredRows[0]} sourceEvidence={data.source_evidence} navigate={onNavigateObject} />}
           </>

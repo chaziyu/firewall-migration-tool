@@ -153,7 +153,7 @@ class DiagnosticsService:
             content=xlsx_bytes,
         )
 
-    def run_ssl_to_ipsec(self, entry: AnalysisResult, *, vdom: str | None = None) -> dict[str, Any]:
+    def run_ssl_to_ipsec(self, entry: AnalysisResult, *, vdom: str | None = None, overrides: dict[str, Any] | None = None) -> dict[str, Any]:
         if entry.source_vendor != "fortigate":
             raise ValidationError("SSL-VPN to IPSec assistant supports fortigate only")
         from fwmigrate.vendors.fortigate.ssl_to_ipsec import analyze_fortigate_ssl_to_ipsec
@@ -162,5 +162,6 @@ class DiagnosticsService:
             entry.analysis.extracted.config,
             metadata=entry.analysis.extracted.source_metadata,
             vdom=vdom,
+            overrides=overrides,
         )
         return {"success": True, **result}

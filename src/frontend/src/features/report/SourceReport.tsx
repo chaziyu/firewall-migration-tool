@@ -3,7 +3,7 @@ import { shortLabels } from './securityProfiles/categories'
 import { identityNavigation, identityTabLabels } from './identity/categories'
 import { lazy, Suspense, useMemo, useState } from 'react'
 import { fieldLabel, reportCounts, sectionLegend } from './presentation/columns'
-import { singletonTabLabel } from './presentation/singleton'
+import { singletonTabLabel, isScopedSettingsSection } from './presentation/singleton'
 import { SYSTEM_LOG_CATEGORIES, isSystemInventorySection, systemTabLabels } from './presentation/sectionGrouping'
 import { RouteLookupPanel } from './RouteLookupPanel'
 import { ObjectAnalysisPanel } from './objects/ObjectAnalysisPanel'
@@ -316,7 +316,8 @@ export function SourceReport({
     return effectiveSubsections.find((section) => section.key === item)?.count ?? 0
   }
   const visibleObjectTabs = activeSection === 'Objects' ? groupObjectTabs(objectTabs) : objectTabs
-  const isSingletonGrid =
+  const scopedSettings = isScopedSettingsSection(activeObjectSection, data.vendor)
+  const isSingletonGrid = scopedSettings || (
     (activeSection === 'System & Logs' || activeObjectSection === 'ssl_vpn_settings')
     && !isSystemInventorySection(activeObjectSection)
     && activeObjectSection !== 'config_warnings'
@@ -324,7 +325,7 @@ export function SourceReport({
     && filters.filteredRows.length === 1
     && !filters.search
     && (activeObjectSection === 'ssl_vpn_settings' || !filters.effectiveScope)
-    && filters.activeSubtype === 'all'
+    && filters.activeSubtype === 'all')
   const tabLabel = (item: string) => {
     if (item === 'policy_lookup') return 'Policy Lookup'
     if (item === 'route_lookup') return 'Route Lookup'
@@ -332,7 +333,7 @@ export function SourceReport({
     if (item === 'config_warnings') return `Config Findings (${validationRows.length.toLocaleString()})`
     if (item === 'sdwan') { const count = tabRawCount(item); return count == null ? 'SD-WAN' : `SD-WAN (${count})` }
     const count = activeObjectSection === item && (!deferred?.[item] || Array.isArray(sectionResults[item])) ? subsectionCount : (tabRawCount(item) ?? 0)
-    const compactSingletonLabel = (activeSection === 'System & Logs' || item === 'ssl_vpn_settings') ? singletonTabLabel(item, tabRawCount(item) ?? 0) : undefined
+    const compactSingletonLabel = (activeSection === 'System & Logs' || item === 'ssl_vpn_settings' || isScopedSettingsSection(item, data.vendor)) ? singletonTabLabel(item, tabRawCount(item) ?? 0) : undefined
     if (compactSingletonLabel) return systemMapping ? (systemTabLabels[item] ?? compactSingletonLabel) : compactSingletonLabel
     const label = (systemMapping && systemTabLabels[item]) || (data.vendor === 'juniper_srx' && JUNIPER_SECTION_LABELS[item]) || (identityMapping && identityTabLabels[item]) || COMPACT_TAB_LABELS[item] || shortLabels[item] || subsectionLabel(item)
     return `${data.vendor === 'fortigate' && item === 'nat' ? 'Source NAT' : data.vendor === 'fortigate' && item === 'vpn_tunnels' ? 'Phase 1' : label} (${count})`
