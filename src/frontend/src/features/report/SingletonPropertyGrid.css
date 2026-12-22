@@ -57,12 +57,12 @@
 
 .fw-singleton-flag-value-on {
   color: var(--text-main);
-  font-weight: 600;
+  font-weight: 400;
 }
 
 .fw-singleton-flag-value-off {
   color: var(--text-muted);
-  font-weight: 600;
+  font-weight: 400;
 }
 
 .fw-singleton-table-card {
@@ -70,7 +70,7 @@
 }
 
 .fw-singleton-datatable-wrap {
-  max-height: 360px;
+  min-width: 0;
 }
 
 .fw-singleton-empty-heading {

@@ -36,6 +36,23 @@ const COMPACT_TAB_LABELS: Record<string, string> = {
   router_ospf: 'OSPF',
   router_ospf6: 'OSPFv3',
   router_rip: 'RIP',
+  vpn_inspector: 'VPN Inspector',
+  vpn_phase2: 'Phase 2',
+  ssl_vpn_settings: 'SSL VPN Settings',
+  ssl_vpn_bookmarks: 'SSL VPN Bookmarks',
+  ssl_vpn_portals: 'SSL VPN Portals',
+  ssl_vpn_host_check_software: 'SSL VPN Host Checks',
+  switch_8021x_policies: '802.1X Policies',
+  switch_local_access_policies: 'Local Access',
+  switch_lldp_profiles: 'LLDP Profiles',
+  switch_qos_policies: 'QoS Policies',
+  physical_switches: 'Switches',
+  system_global: 'Global Settings',
+  system_dns: 'DNS',
+  system_ntp: 'NTP',
+  ha_config: 'HA',
+  ha_configs: 'HA',
+  automation_stitches: 'Stitches',
 }
 
 export function SourceReport({
@@ -273,7 +290,7 @@ export function SourceReport({
   ]
   const subsectionLabel = (key: string) => (
     key === 'vpn_inspector'
-      ? (data.vendor === 'palo_alto' ? 'IPSec Inspector' : 'Site-to-Site Inspector')
+      ? 'VPN Inspector'
       : key === 'policy_lookup'
         ? 'Policy Lookup'
         : key === 'route_lookup'
@@ -285,7 +302,6 @@ export function SourceReport({
               : fieldLabel(key)
   )
   const tabRawCount = (item: string): number | null => {
-    if (deferred?.[item] !== undefined) return deferred[item]
     if (item === 'object_analysis' || item === 'policy_lookup' || item === 'route_lookup' || item === 'ssl_to_ipsec') return null
     if (item === 'config_warnings') return validationRows.length
     if (item === 'sdwan') {
@@ -293,7 +309,7 @@ export function SourceReport({
       return sdwanRows.reduce((sum, entry) => sum + (Array.isArray(entry.services) ? entry.services.length : 0), 0) || (sdwanRows.length ? null : 0)
     }
     if (item === 'interface_topology' && activeSection === 'Interfaces & Network') return filters.unifiedRows.length
-    return effectiveSubsections.find((section) => section.key === item)?.rows.length ?? 0
+    return effectiveSubsections.find((section) => section.key === item)?.count ?? 0
   }
   const visibleObjectTabs = activeSection === 'Objects' ? groupObjectTabs(objectTabs) : objectTabs
   const isSingletonGrid =
@@ -312,9 +328,9 @@ export function SourceReport({
     if (item === 'ssl_to_ipsec') return 'SSL-to-IPSec Assistant'
     if (item === 'config_warnings') return `Config Findings (${validationRows.length.toLocaleString()})`
     if (item === 'sdwan') { const count = tabRawCount(item); return count == null ? 'SD-WAN' : `SD-WAN (${count})` }
-    const count = activeObjectSection === item && (!deferred?.[item] || sectionResults[item]) ? subsectionCount : (tabRawCount(item) ?? 0)
-    const label = (data.vendor === 'juniper_srx' && JUNIPER_SECTION_LABELS[item]) || (identityMapping && identityTabLabels[item]) || shortLabels[item] || COMPACT_TAB_LABELS[item] || subsectionLabel(item)
-    return `${data.vendor === 'fortigate' && item === 'nat' ? 'Source NAT' : label} (${count})`
+    const count = activeObjectSection === item && (!deferred?.[item] || Array.isArray(sectionResults[item])) ? subsectionCount : (tabRawCount(item) ?? 0)
+    const label = (data.vendor === 'juniper_srx' && JUNIPER_SECTION_LABELS[item]) || (identityMapping && identityTabLabels[item]) || COMPACT_TAB_LABELS[item] || shortLabels[item] || subsectionLabel(item)
+    return `${data.vendor === 'fortigate' && item === 'nat' ? 'Source NAT' : data.vendor === 'fortigate' && item === 'vpn_tunnels' ? 'Phase 1' : label} (${count})`
   }
 
   const pendingTargetIndex = pendingUserGroupTarget && activeSection === 'Users & Auth' && activeObjectSection === 'user_groups'
@@ -428,7 +444,6 @@ export function SourceReport({
               : profileNavigation ? subsectionChoices : undefined}
             visibleObjectTabs={visibleObjectTabs}
             activeObjectSection={activeObjectSection}
-            legendItems={interfaceLegend ? [] : legendItems}
             tabRawCount={tabRawCount}
             tabLabel={tabLabel}
             onSelectSubsection={(item) => { setAnalysisSource(null); setRouteSource(null); setSourceSection(item) }}

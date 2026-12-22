@@ -268,7 +268,6 @@
   width: 100%;
   min-width: 0;
   max-width: 100%;
-  max-height: 55vh;
   overflow: auto;
   border: 1px solid var(--line-divider);
   border-radius: var(--radius-sm);
@@ -602,15 +601,6 @@
 .globalGrid { grid-template-columns:repeat(auto-fit,minmax(min(220px,100%),1fr)); }
 .mappingTable tbody td { padding-block:var(--space-1); }
 .resultTable { min-width:0; }
-@media (min-width:761px) and (min-height:600px) {
-  :global(.app-content:has(.fw-convert-result)) { display:flex; flex-direction:column; box-sizing:border-box; height:calc(100dvh / var(--app-zoom,1)); overflow-y:auto; }
-  :global(.app-content:has(.fw-convert-result) > .page-header) { flex:0 0 auto; width:100%; }
-  :global(.feature-content:has(.fw-convert-result)), :global(.workflow-panel:has(.fw-convert-result)), :global(.fw-convert-result), .resultWorkspace, .previewWrap { display:flex; flex-direction:column; flex:1 1 auto; min-height:0; min-width:0; }
-  .resultWorkspace > :not(.previewWrap):not(.resultTable), .previewToolbar { flex:0 0 auto; }
-  .previewBox, .resultTable { flex:1 1 0; min-height:120px; max-height:none; overflow:auto; overscroll-behavior:contain; scrollbar-gutter:stable; }
-  .previewBox { resize:none; }
-  :global(.fw-convert-detail) .tableScroll { max-height:calc(100dvh / var(--app-zoom,1) - 250px); min-height:100px; overscroll-behavior:contain; }
-}
 
 /* Flat conversion review; shared tables own their geometry and scroll behavior. */
 .reviewPanel { display:flex; flex-direction:column; gap:var(--space-4); min-width:0; }
@@ -621,3 +611,7 @@
 .targetNotes > p { margin-block-start:var(--space-2); }
 .editableTable .inputCompact { height:26px; max-width:100%; min-width:0; }
 .planAttributes { white-space:pre-wrap; overflow-wrap:anywhere; font-family:var(--font-mono); font-size:var(--font-size-small); margin:0; }
+
+/* Only the active conversion result receives the shell's remaining space. */
+.previewBox { min-width: 0; max-width: 100%; resize: vertical; }
+:global(.app-content[data-workspace-layout="fit"]) .previewBox { resize: none; }

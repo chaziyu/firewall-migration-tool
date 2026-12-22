@@ -3,7 +3,7 @@ import { FilterToolbar } from '../../../components/templates/FilterToolbar'
 import { ToolbarDisclosure } from '../../../components/templates/ToolbarDisclosure'
 import { DataTable, type DataTableColumn } from '../../../components/common/DataTable'
 import { downloadCsvRows, estimateColumnWidthPx } from '../presentation/columns'
-import { inventoryCellTone, columnWidth, isMonoColumn } from '../reportFormatting'
+import { inventoryCellTone, inventoryDisplayText, columnWidth, isMonoColumn } from '../reportFormatting'
 import { ReportDetails } from '../ReportDetails'
 import type { SdwanColumn, SdwanTableRow } from '../presentation/sdwan'
 
@@ -92,6 +92,7 @@ export function SdwanDataTable({
         headerTitle: col.label,
         widthPx: estimateColumnWidthPx(col.key, filtered, {
           label: col.label,
+          flatStatus: true,
           getValue: (row) => row[col.key],
         }),
         widthKind: columnWidth(col.key),
@@ -101,7 +102,8 @@ export function SdwanDataTable({
         isMuted: (row) => row[col.key] == null || row[col.key] === '' || row[col.key] === '—',
         renderCell: (row, _idx, text) => {
           const tone = inventoryCellTone(col.key, row[col.key], 'sdwan')
-          return tone ? <span className={`inventory-tone-${tone}`}>{text}</span> : text
+          const shown = inventoryDisplayText(col.key, row[col.key], 'sdwan', text)
+          return tone ? <span className={`inventory-tone-${tone}`}>{shown}</span> : shown
         },
       })),
     [visibleColumns, filtered],
@@ -174,6 +176,7 @@ export function SdwanDataTable({
         </>}
       />
       <DataTable
+        layout="fill"
         rows={filtered}
         totalCount={rows.length}
         columns={tableColumns}

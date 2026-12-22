@@ -2,7 +2,7 @@ import { useMemo } from 'react'
 import { DataTable, type DataTableColumn } from '../../components/common/DataTable'
 import { estimateColumnWidthPx, fieldLabel, tableColumnLabel } from './presentation/columns'
 import {
-  cellBadgeVariant,
+  inventoryDisplayText,
   coverageStatusLabel,
   isCoverageSection,
   cellSummary,
@@ -12,7 +12,6 @@ import {
   interfaceDisabledCell,
   interfaceReviewLabel,
   isInterfaceSection,
-  isFlatInventorySection,
   inventoryCellTone,
   inventoryReviewLabel,
   isMonoColumn,
@@ -70,7 +69,6 @@ export function SourceRowsTable({
 }) {
   const hasSort = Boolean(onSort)
   const interfaceView = topology || isInterfaceSection(subsection)
-  const flatInventory = isFlatInventorySection(subsection)
   const issueColumn = columns.includes('name') ? 'name' : columns[0]
   const topologyConnectors = useMemo(() => {
     if (!topology) return new Map<string, { width: number; path: string }>()
@@ -120,10 +118,13 @@ export function SourceRowsTable({
     const label = topology && key === 'name' ? 'Interface' : tableColumnLabel(key)
     return [key, estimateColumnWidthPx(key, rows, {
       label,
-      flatStatus: interfaceView || flatInventory || isCoverageSection(subsection),
-      getValue: (row: ReportRowRecord) => (topology && key === 'name' ? row.display_name ?? row.name : row[key]),
+      flatStatus: true,
+      getValue: (row: ReportRowRecord) => {
+        const value = topology && key === 'name' ? row.display_name ?? row.name : row[key]
+        return inventoryDisplayText(key, value, subsection)
+      },
     })]
-  })), [columns, rows, topology, interfaceView, flatInventory, subsection])
+  })), [columns, rows, topology, subsection])
   const tableColumns = useMemo<DataTableColumn<ReportRowRecord>[]>(() => columns.map((key) => {
     const label = topology && key === 'name' ? 'Interface' : tableColumnLabel(key)
     const fullLabel = topology && key === 'name' ? 'Interface' : fieldLabel(key)
@@ -172,7 +173,7 @@ export function SourceRowsTable({
             {issueLabel && <span className="interface-issue-text" title={issueLabel}>{issueLabel === 'Topology issue' ? 'Issue' : issueLabel}<span className="visually-hidden">{issueLabel === 'Topology issue' ? ' (topology)' : ' (extraction coverage)'}</span></span>}
           </div>
         }
-        const shownText = topology && key === 'ip' && !(Array.isArray(value) && !value.length) ? cellSummary(interfaceAddressDisplay(value)) : summaryText
+        const shownText = inventoryDisplayText(key, value, subsection, topology && key === 'ip' && !(Array.isArray(value) && !value.length) ? cellSummary(interfaceAddressDisplay(value)) : summaryText)
         if (topology && !issueLabel && ['alias', 'description', 'security_zone', 'sdwan_zone', 'vdom', 'scope', 'role', 'vrf'].includes(key)) return <span className="topology-secondary-cell">{shownText}</span>
         if (isCoverageSection(subsection) && ['status', 'extraction_status'].includes(key)) {
           const status = String(value ?? '').toUpperCase()
@@ -184,20 +185,17 @@ export function SourceRowsTable({
           if (issueLabel) return <>{shownText}{' '}<span className="interface-issue-text" title={issueLabel}>{issueLabel}</span></>
           return interfaceDisabledCell(key, value) ? <span className="interface-disabled-text">{shownText}</span> : shownText
         }
-        if (flatInventory) {
-          const tone = inventoryCellTone(key, value, subsection)
-          const review = key === issueColumn ? inventoryReviewLabel(row, columns) : null
-          const content = tone ? <span className={`inventory-tone-${tone}`}>{shownText}</span> : shownText
-          return review ? <>{content}{' '}<span className={`inventory-tone-${review.tone} inventory-review-text`}>({review.text})</span></> : content
-        }
-        const badgeVariant = cellBadgeVariant(key, value, subsection)
-        return badgeVariant ? <span className={`fw-badge fw-badge-${badgeVariant}`}>{shownText}</span> : shownText
+        const tone = inventoryCellTone(key, value, subsection)
+        const review = !isCoverageSection(subsection) && key === issueColumn ? inventoryReviewLabel(row, columns) : null
+        const content = tone ? <span className={`inventory-tone-${tone}`}>{shownText}</span> : shownText
+        return review ? <>{content}{' '}<span className={`inventory-tone-${review.tone} inventory-review-text`}>({review.text})</span></> : content
       },
     }
-  }), [columns, estimatedWidths, topology, hasSort, collapsedTopologyIds, onToggleTopology, onSelect, topologyConnectors, subsection, interfaceView, flatInventory, issueColumn])
+  }), [columns, estimatedWidths, topology, hasSort, collapsedTopologyIds, onToggleTopology, onSelect, topologyConnectors, subsection, interfaceView, issueColumn])
 
   return (
     <DataTable
+      layout="fill"
       rows={rows}
       totalCount={totalCount}
       columns={tableColumns}

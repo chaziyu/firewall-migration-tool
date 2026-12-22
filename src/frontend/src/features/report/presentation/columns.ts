@@ -3,10 +3,9 @@ import {
   asRows,
   cellSummary,
   isMonoColumn,
+  hasReportedValue,
   interfaceRowAccent,
   isInterfaceSection,
-  isFlatInventorySection,
-  rowSemanticClass,
   safeValue,
   sensitiveKey,
   type ReportRow,
@@ -244,26 +243,7 @@ export function sectionLegend(subsection: string, rows: ReportRow[]): Array<{ la
     if (accents.has('issue')) items.push({ label: 'Issue', variant: 'warn' })
     return items
   }
-  if (isFlatInventorySection(sub)) return []
-  if (sub.includes('polic') || sub.includes('rule')) {
-    return [
-      { label: 'Allow / Accept', variant: 'success' },
-      { label: 'Deny / Drop / Disabled', variant: 'danger' },
-    ]
-  }
-  if (sub === 'source_inventory' || sub === 'extraction_coverage') return []
-  if (sub === 'wireless_vaps') {
-    return [
-      { label: 'Enabled SSID', variant: 'default' },
-      { label: 'Disabled SSID', variant: 'danger' },
-    ]
-  }
-  const hasDanger = rows.some((r) => rowSemanticClass(r, subsection) === 'row-danger')
-  const hasWarn = rows.some((r) => rowSemanticClass(r, subsection) === 'row-warn')
-  const items: Array<{ label: string; variant: string }> = []
-  if (hasWarn) items.push({ label: 'Attention / Partial', variant: 'warn' })
-  if (hasDanger) items.push({ label: 'Disabled / Blocked', variant: 'danger' })
-  return items
+  return []
 }
 
 export function rowColumns(rows: ReportRow[], subsection = '', vendor = '') {
@@ -351,7 +331,25 @@ const profileFields: Record<string, string[]> = {
 }
 
 export function defaultColumns(rows: ReportRow[], subsection = '', vendor = '', precomputedColumns?: string[]) {
-  const columns = precomputedColumns ?? rowColumns(rows, subsection, vendor)
+  const available = precomputedColumns ?? rowColumns(rows, subsection, vendor)
+  // Routing singleton schemas contain optional fields which are often null.
+  // Other named vendor schemas retain intentional evidence columns, including
+  // missing policy selectors and interface status. Generic optional columns
+  // are selected only when reported, but stay available in the column chooser.
+  const routingSingleton = vendor === 'fortigate' && ['router_bgp', 'router_ospf', 'router_ospf6', 'router_rip', 'router_multicast', 'router_settings'].includes(subsection)
+  const columns = routingSingleton
+    ? available.filter(key => rows.some(row => hasReportedValue(row[key])))
+    : available
+  if (routingSingleton) {
+    const preferred = FORTIGATE_COLUMNS[subsection] ?? []
+    const context = ['vdom', 'scope'].filter(key => columns.includes(key) && new Set(rows.map(row => row[key])).size > 1)
+    const business = columns.filter(key => !['vdom', 'scope', 'explicit_fields', 'unset_fields', 'additional_settings', 'source_path', 'cli_scope', 'cli_vdom'].includes(key))
+    const populatedPreferred = business.filter(key => preferred.includes(key))
+    const other = business.filter(key => !populatedPreferred.includes(key))
+    // Nested-only and unset-only evidence remains accessible.
+    const visible = [...context, ...populatedPreferred, ...other].slice(0, 8)
+    return visible.length ? visible : columns.length ? columns.slice(0, 4) : available.slice(0, 1)
+  }
   if (subsection === 'extraction_coverage') return columns.filter(key => !['unknown_paths', 'semantic_unknowns'].includes(key)).slice(0, 8)
   if (vendor === 'juniper_srx' && JUNIPER_COLUMNS[subsection] && !(subsection === 'interface_topology' && columns.includes('security_zone'))) {
     return JUNIPER_COLUMNS[subsection].filter(key => columns.includes(key))
@@ -422,7 +420,11 @@ export function defaultColumns(rows: ReportRow[], subsection = '', vendor = '', 
       : vendor === 'checkpoint' ? CHECKPOINT_COLUMNS[subsection]
         : undefined
   const selected = preferred ? columns.filter((key) => preferred.includes(key)) : []
-  return filterVdom(selected.length ? selected : columns.slice(0, 8))
+  if (selected.length) return filterVdom(selected)
+  // Essential decision/identity fields remain visible even when unreported.
+  const required = new Set(['name', 'id', 'policy_id', 'rule_id', 'route_id', 'type', 'kind', 'vdom', 'scope', 'status', 'effective_status', 'action', 'effective_action', 'enabled', 'disabled', 'source_addresses', 'destination_addresses', 'source_interfaces', 'destination_interfaces', 'services', 'resolution_status', 'extraction_status'])
+  const populated = columns.filter(key => required.has(key) || rows.some(row => hasReportedValue(row[key])))
+  return filterVdom(populated.length ? populated.slice(0, 8) : columns.slice(0, 1))
 }
 
 export function restoreColumnSelection(saved: string[] | undefined, available: string[], preferred: string[]): string[] {

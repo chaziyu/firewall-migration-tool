@@ -177,7 +177,7 @@ export function TopologyDiagram({ rows, scope, scopes, onScopeChange, onOpen, vi
         <p>{overview.visible} of {overview.total} records · {overview.links} hierarchy links · {overview.groups.length} groups{(query || kind) && ' · includes matching context'}</p></div>
       </div>
       <div className={styles.workspace} onKeyDown={event => { if (selected && event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); clearSelection() } }}>
-        <div className={styles.canvas}>
+        <div className={styles.canvas} data-workspace-viewport="fill">
           {pagesCount > 1 && <div className={styles.pager}><button type="button" className="secondary-button button-compact" disabled={!currentPage} onClick={() => setGroupPage(currentPage - 1)}>Previous groups</button><small>Groups {currentPage * GROUP_PAGE + 1}–{Math.min((currentPage + 1) * GROUP_PAGE, overview.groups.length)} of {overview.groups.length}</small><button type="button" className="secondary-button button-compact" disabled={currentPage + 1 >= pagesCount} onClick={() => setGroupPage(currentPage + 1)}>Next groups</button></div>}
           {overview.cyclic > 0 && <p role="status" className={styles.note}>{overview.cyclic} records have cyclic hierarchy links; those links are withheld.</p>}
           {!shown.length ? <p role="status" className={styles.empty}>No matching topology records.</p> : <div className={styles.groups} style={{ zoom: zoom / 100 }}>

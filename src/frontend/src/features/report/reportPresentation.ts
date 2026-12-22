@@ -1,7 +1,8 @@
 export {
   asRecord,
   asRows,
-  cellBadgeVariant,
+  inventoryCellTone,
+  inventoryDisplayText,
   cellSummary,
   cellTooltip,
   columnWidth,

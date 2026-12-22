@@ -2008,3 +2008,23 @@ end
             assert row['SNAT Type'] is None
             assert 'Ambiguous policy identity' in row['Review Reasons']
         assert workbook['NAT Rules'].max_row == 5
+
+
+@pytest.mark.parametrize("profile", [ExcelExportProfile.FAST, ExcelExportProfile.FULL])
+def test_empty_routing_containers_do_not_export_phantom_configuration_rows(profile):
+    reporter = FortiGateSourceReporter()
+    analysis = reporter.analyze_source("config router bgp\nend\nconfig router ospf\nend\n")
+    output = io.BytesIO()
+    reporter.export_excel(analysis, output, profile=profile)
+    output.seek(0)
+    workbook = load_workbook(output, read_only=True)
+    try:
+        # Workbook schemas may retain an empty sheet, but no VDOM-only data row.
+        for sheet_name in ("BGP Configuration", "OSPF Configuration"):
+            if sheet_name in workbook.sheetnames:
+                rows = list(workbook[sheet_name].iter_rows(min_row=4, values_only=True))
+                assert not any(any(value is not None for value in row) for row in rows)
+        assert not analysis.extracted.config.router_bgp
+        assert not analysis.extracted.config.router_ospf
+    finally:
+        workbook.close()

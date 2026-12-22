@@ -99,7 +99,7 @@ export function MigrationPlanReview({ section, items, reviewCurrent, selectiveAv
             title={!reviewCurrent ? 'Revalidate changed inputs before exporting' : 'Download all matching review records'}
             onClick={() => onExportCsv?.(filteredRecords)}>CSV</Button>} />
         {filtered.some(item => (item.sourceRecordCount ?? 1) > 1) && <p className={styles.muted}>Related source records are grouped; totals count original records. Select a row to inspect its evidence.</p>}
-        <DataTable rows={filtered} columns={columns} rowKey={(_, index) => index} ariaLabel="Planned conversion items" resizable
+        <DataTable layout="fill" rows={filtered} columns={columns} rowKey={(_, index) => index} ariaLabel="Planned conversion items" resizable
           resetKey={JSON.stringify([query, filter, category])} selectedRow={selectedItem} onRowClick={setSelected} emptyMessage="No planned items match the current filter." />
         {selectedItem && <PlanItemDetails item={selectedItem} onClose={() => setSelected(null)} />}
       </>}

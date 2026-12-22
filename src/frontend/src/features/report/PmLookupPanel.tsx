@@ -116,7 +116,7 @@ export function PmLookupPanel({
 
   function renderChecklistTable(rows: PmChecklistRow[]) {
     return (
-      <div className="report-table-wrap" tabIndex={0} role="region" aria-label="Preventive Maintenance checklist">
+      <div className="report-table-wrap" data-workspace-viewport="fill" tabIndex={0} role="region" aria-label="Preventive Maintenance checklist">
         <table className="report-table fw-table report-static-table fw-pm-checklist-table">
           <colgroup>
             <col style={{ width: '58px' }} />

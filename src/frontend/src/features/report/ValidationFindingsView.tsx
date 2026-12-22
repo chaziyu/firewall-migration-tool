@@ -126,7 +126,7 @@ export function ValidationTable({ rows, selected, onSelect, onNavigate, grouped 
     columns.push({ key: 'scope', label: 'Scope', widthPx: 110, cellText: row => text(row.scope ?? row.vdom) })
   }
   if (!grouped) columns.push({ key: 'message', label: 'Finding', widthPx: 550, cellText: row => text(row.message), cellTitle: row => text(row.message) })
-  return <DataTable rows={rows} columns={columns} rowKey={(row, index) => `${row.code ?? ''}-${row.object_name ?? ''}-${index}`}
+  return <DataTable layout="fill" rows={rows} columns={columns} rowKey={(row, index) => `${row.code ?? ''}-${row.object_name ?? ''}-${index}`}
     selectedRow={selected} onRowClick={onSelect} resizable ariaLabel="Configuration findings"
     wrapClassName="report-table-wrap" tableClassName="report-table fw-table"
     emptyMessage="No findings match the current filters." />

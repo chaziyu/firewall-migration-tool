@@ -88,15 +88,14 @@ export function OverviewSection({
     { label: 'Interfaces', value: counts.interfaces, section: 'Interfaces & Network', objectSection: 'interface_topology' },
   ]
   const schedulesGroup = sections.find((item) => item.label === 'Objects')?.subsections.find((s) => s.key === 'schedules')
-  overviewMetrics.push({ label: 'Schedules', value: schedulesGroup ? schedulesGroup.rows.length : null, section: 'Objects', objectSection: 'schedules' })
+  overviewMetrics.push({ label: 'Schedules', value: schedulesGroup ? schedulesGroup.count : null, section: 'Objects', objectSection: 'schedules' })
   const natGroup = sections.find((item) => item.label === 'Policies & NAT')?.subsections.find((s) => s.key === 'nat')
-  overviewMetrics.push({ label: 'NAT', value: natGroup ? natGroup.rows.length : null, section: 'Policies & NAT', objectSection: 'nat' })
+  overviewMetrics.push({ label: 'NAT', value: natGroup ? natGroup.count : null, section: 'Policies & NAT', objectSection: 'nat' })
   const routesGroup = sections.find((item) => item.label === 'Interfaces & Network')?.subsections.find((s) => s.key === 'routes')
-  overviewMetrics.push({ label: 'Routes', value: routesGroup ? routesGroup.rows.length : null, section: 'Interfaces & Network', objectSection: 'routes' })
+  overviewMetrics.push({ label: 'Routes', value: routesGroup ? routesGroup.count : null, section: 'Interfaces & Network', objectSection: 'routes' })
   const vpnGroup = sections.find((item) => item.label === 'VPN')
   overviewMetrics.push({ label: 'VPN', value: reportSectionRowCount(vpnGroup), section: 'VPN' })
-  const unresolved = data.deferred_sections?.unresolved_references
-    ?? (Array.isArray(sectionsData.unresolved_references) ? sectionsData.unresolved_references.length : null)
+  const unresolved = sections.find(item => item.label === 'Diagnostics & Coverage')?.subsections.find(item => item.key === 'unresolved_references')?.count ?? null
   const unsupportedCount = summary.unsupported_count != null || summary.source_only_count != null
     ? Number(summary.unsupported_count ?? summary.source_only_count ?? 0)
     : null

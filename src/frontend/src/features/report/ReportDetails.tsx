@@ -4,7 +4,7 @@ import { SecurityProfileDetails, SecurityProfileReferences } from './securityPro
 import { useInspectorDialog } from '../../components/common/useInspectorDialog'
 import drawerStyles from '../../components/common/InspectorDrawer.module.css'
 import { detailGroups, fieldLabel } from './presentation/columns'
-import { cellBadgeVariant, compactValue, inventoryCellTone, isFlatInventorySection, isInterfaceSection, interfaceDisabledCell, referenceReviewTone, isMonoColumn, safeValue, type ReportRow } from './reportFormatting'
+import { compactValue, inventoryCellTone, inventoryDisplayText, isMonoColumn, safeValue, type ReportRow } from './reportFormatting'
 import './ReportDetails.css'
 import { AddressGroupExplorer } from './objects/AddressGroupExplorer'
 import type { SourceEvidence } from '../../storage/workspaceTypes'
@@ -38,17 +38,11 @@ function ReportValue({ value, fieldKey = '', subsection = '' }: { value: unknown
   if (value !== null && typeof value === 'object' && Object.keys(value).length) {
     return <details className="report-nested fw-expander"><summary>{compactValue(value)}</summary><dl className="finding-nested">{Object.entries(value).map(([key, item]) => <div key={key}><dt>{Array.isArray(value) ? `Entry ${Number(key) + 1}` : fieldLabel(key)}</dt><dd><ReportValue value={item} fieldKey={key} subsection={subsection} /></dd></div>)}</dl></details>
   }
-  const tone = interfaceDisabledCell(fieldKey, value) ? 'muted'
-    : isInterfaceSection(subsection) ? null
-    : isFlatInventorySection(subsection) ? inventoryCellTone(fieldKey, value, subsection)
-    : ['resolution_status', 'reference_status', 'membership_status'].includes(fieldKey) ? referenceReviewTone(value)
-    : cellBadgeVariant(fieldKey, value, subsection)
-  if (tone && !['info', 'purple'].includes(tone)) {
-    const normalStatus = tone === 'allow' && !['action', 'effective_action'].includes(fieldKey)
-    return <span className={`report-detail-value${normalStatus ? '' : ' inventory-tone-' + tone}`}>{compactValue(value)}</span>
-  }
+  const tone = inventoryCellTone(fieldKey, value, subsection)
+  const displayed = inventoryDisplayText(fieldKey, value, subsection, compactValue(value))
+  if (tone) return <span className={`report-detail-value inventory-tone-${tone}`}>{displayed}</span>
   const prose = typeof value === 'string' && (value.includes('\n') || /comment|description|message|notes?|remark|banner|script|command/i.test(fieldKey))
-  return <span className={`report-detail-value${isMonoColumn(fieldKey) ? ' fw-cell-mono' : ''}${prose ? ' report-prose' : ''}`}>{compactValue(value)}</span>
+  return <span className={`report-detail-value${isMonoColumn(fieldKey) ? ' fw-cell-mono' : ''}${prose ? ' report-prose' : ''}`}>{displayed}</span>
 }
 
 type FieldGroups = ReturnType<typeof detailGroups>

@@ -4,7 +4,7 @@ import { useInspectorDialog } from '../../../components/common/useInspectorDialo
 import drawerStyles from '../../../components/common/InspectorDrawer.module.css'
 import { KeyValueGrid } from '../../../components/common/KeyValueGrid'
 import { TabBar } from '../../../components/templates/TabBar'
-import { asRecord, asRows, cellSummary } from '../reportFormatting'
+import { asRecord, asRows, cellSummary, inventoryDisplayText } from '../reportFormatting'
 import {
   findingBadgeVariant,
   formatNatLabel,
@@ -122,7 +122,7 @@ export function VpnTunnelDrawer({
                 return (
                   <div key={grp.code} className="vpn-inspector-finding-item">
                     <span className={`inventory-tone-${findingBadgeVariant(finding.severity) === 'info' ? 'muted' : findingBadgeVariant(finding.severity)}`}>
-                      {finding.severity.toUpperCase()}
+                      {inventoryDisplayText('severity', finding.severity, 'vpn_inspector')}
                     </span>
                     <strong title={finding.code}>{finding.code.replaceAll('_', ' ').toLowerCase()}</strong>
                     <span>{finding.message}</span>
@@ -136,7 +136,7 @@ export function VpnTunnelDrawer({
                 <details key={grp.code} className="fw-vpn-finding-group">
                   <summary className="fw-vpn-finding-group-summary">
                     <span className={`inventory-tone-${findingBadgeVariant(grp.severity) === 'info' ? 'muted' : findingBadgeVariant(grp.severity)}`}>
-                      {grp.severity.toUpperCase()}
+                      {inventoryDisplayText('severity', grp.severity, 'vpn_inspector')}
                     </span>
                     <strong title={grp.code}>{grp.code.replaceAll('_', ' ').toLowerCase()}</strong>
                     <span>{summaryText}</span>

@@ -6,7 +6,6 @@ interface SectionNavigationProps {
   categoryMapping?: Record<string, string[]>
   visibleObjectTabs: string[]
   activeObjectSection: string
-  legendItems: Array<{ label: string; variant: string }>
   tabRawCount: (item: string) => number | null
   tabLabel: (item: string) => string
   onSelectSubsection: (item: string) => void
@@ -17,7 +16,6 @@ export function SectionNavigation({
   categoryMapping,
   visibleObjectTabs,
   activeObjectSection,
-  legendItems,
   tabRawCount,
   tabLabel,
   onSelectSubsection,
@@ -61,18 +59,7 @@ export function SectionNavigation({
           label: tabLabel(item),
         }))}
       />}
-      {legendItems.length > 0 && (
-        <div className="fw-legend-bar">
-          <div className="fw-legend" aria-label="Table color legend">
-            {legendItems.map((item) => (
-              <span key={item.label} className={`fw-legend-item fw-legend-${item.variant}`}>
-                <span className="fw-legend-swatch" aria-hidden="true" />
-                {item.label}
-              </span>
-            ))}
-          </div>
-        </div>
-      )}
+
     </div>
   )
 }

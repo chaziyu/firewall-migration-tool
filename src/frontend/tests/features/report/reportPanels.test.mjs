@@ -811,8 +811,11 @@ test('VPN inspector subsection and labels integrate cleanly in reportPresentatio
     vendor: 'fortigate',
   }))
   assert.ok(tableHtml.includes('vpn-hq'))
-  assert.ok(tableHtml.includes('fw-vpn-health-dot'))
-  assert.ok(!tableHtml.includes('fw-badge'), 'VPN inventory uses health text and indicators without pills')
+  assert.ok(!tableHtml.includes('fw-vpn-health-dot'))
+  assert.match(tableHtml, /inventory-tone-warn[^>]*>Warning</)
+  assert.match(tableHtml, /inventory-tone-allow[^>]*>Healthy</)
+  assert.ok(!tableHtml.includes('>WARNING<'))
+  assert.ok(!tableHtml.includes('fw-badge'), 'VPN inventory uses consistent health text without pills')
   assert.ok(!tableHtml.includes('fw-vpn-drawer'), 'Drawer stays closed until a tunnel is selected')
 
   const drawerHtml = renderToStaticMarkup(createElement(VpnInspectorView, {

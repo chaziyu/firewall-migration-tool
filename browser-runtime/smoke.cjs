@@ -225,6 +225,50 @@ const assert = require('node:assert/strict');
     await target.waitFor({state: 'detached'});
     assert.equal(page.url(), projectUrl);
     assert.equal(await page.locator('[data-browser-recovery]').count(), 0);
+    // Verify the actual report rather than only testing CSS on the landing page.
+    await page.setViewportSize({width:1366,height:768});
+    await page.getByRole('tab', {name: /^Objects(?:\s|\(|$)/}).first().click();
+    const addressesTab = page.locator('[id="subsection-tab-addresses"]');
+    if (await addressesTab.count()) await addressesTab.click();
+    await page.locator('[data-workspace-viewport="fill"][data-shared-table="true"]:visible').first().waitFor({state:'visible', timeout:120000});
+    for (const [width,height] of [[1920,1080],[1366,768],[1024,768],[768,1024],[390,844],[844,390]]) {
+      await page.setViewportSize({width,height});
+      await page.waitForFunction(() => {
+        const main = document.querySelector('.app-content');
+        const table = main?.querySelector('[data-workspace-viewport="fill"][data-shared-table="true"]');
+        if (!main || !table || !main.dataset.workspaceLayout) return false;
+        const fit = main.dataset.workspaceLayout === 'fit';
+        if (table.dataset.tableLayout !== (fit ? 'fill' : 'flow')) return false;
+        return fit
+          ? document.documentElement.scrollHeight <= innerHeight + 2 && main.scrollHeight <= main.clientHeight + 2 && table.clientHeight > 0
+          : table.scrollHeight <= table.clientHeight + 2;
+      }, null, {timeout:15000});
+      const geometry = await page.evaluate(() => {
+        const main = document.querySelector('.app-content');
+        const header = main.querySelector('.page-header');
+        const leading = header.querySelector('.page-header-leading').getBoundingClientRect();
+        const actions = header.querySelector('.page-header-actions').getBoundingClientRect();
+        const bounds = header.getBoundingClientRect();
+        const style = getComputedStyle(header);
+        const innerLeft = bounds.left + parseFloat(style.paddingLeft);
+        const innerRight = bounds.right - parseFloat(style.paddingRight);
+        return {
+          mode:main.dataset.workspaceLayout,
+          overflowX:document.documentElement.scrollWidth - innerWidth,
+          headerWidthGap: Math.abs(main.clientWidth - header.offsetWidth),
+          leadingGap: Math.abs(leading.left - innerLeft),
+          actionsGap: Math.abs(actions.right - innerRight),
+          groupsOverlap: leading.right > actions.left + 2 && leading.bottom > actions.top + 2 && actions.bottom > leading.top + 2,
+        };
+      });
+      assert.ok(geometry.overflowX <= 2, 'Unexpected page-level horizontal overflow at ' + width + 'x' + height);
+      assert.ok(geometry.headerWidthGap <= 2, 'Header must fill the workspace at ' + width + 'x' + height);
+      assert.ok(geometry.leadingGap <= 2, 'Header title must align left at ' + width + 'x' + height);
+      assert.ok(geometry.actionsGap <= 2, 'Header actions must align right at ' + width + 'x' + height);
+      assert.ok(!geometry.groupsOverlap, 'Header groups must not overlap at ' + width + 'x' + height);
+      if (width >= 1366) assert.equal(geometry.mode, 'fit', 'Desktop primary table must own scrolling');
+    }
+    if (viewport) await page.setViewportSize(viewport);
     const cached = await page.evaluate(async () => {
       if (!('caches' in globalThis)) return [];
       const urls = [];

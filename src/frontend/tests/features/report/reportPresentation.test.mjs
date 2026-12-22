@@ -15,7 +15,7 @@ test('configuration summary renders 8 tiles once, preserves missing and zero val
   const render = (data) => renderToStaticMarkup(createElement(SourceReport, {
     data, excelProfile: 'fast', onExcelProfileChange() { }, exporting: false, exportStatus: '', onExport() { },
   }))
-  const data = { vendor: 'fortigate', summary: { objects: { policies: 1724, interfaces: 83, addresses: 6000, address_groups: 100, services: 100, service_groups: 56 }, unsupported_count: 2 }, sections: { schedules: [], nat: [{}, {}], routes: [{}], vpn_tunnels: [{}], unresolved_references: [] } }
+  const data = { vendor: 'fortigate', summary: { objects: { policies: 1724, interfaces: 83, addresses: 6000, address_groups: 100, services: 100, service_groups: 56 }, unsupported_count: 2 }, sections: { schedules: [], nat: [{ name: 'nat1' }, { name: 'nat2' }], routes: [{ id: 1 }], vpn_tunnels: [{ name: 'vpn1' }], unresolved_references: [] } }
   const beforeData = structuredClone(data)
   const html = render(data)
   const strip = html.match(/<div class="[^"]*fw-summary-strip[^"]*"[\s\S]*?<\/section>/)[0]
@@ -36,7 +36,7 @@ test('configuration summary renders 8 tiles once, preserves missing and zero val
   const missing = render({ vendor: 'fortigate' })
   const missingStrip = missing.match(/<div class="[^"]*fw-summary-strip[^"]*"[\s\S]*?<\/section>/)[0]
   assert.equal((missingStrip.match(/>—</g) ?? []).length, 8)
-  assert.match(render({ vendor: 'fortigate', sections: { unresolved_references: [{}] } }), /fw-summary-tile is-warning/)
+  assert.match(render({ vendor: 'fortigate', sections: { unresolved_references: [{ reference: 'missing' }] } }), /fw-summary-tile is-warning/)
   assert.deepEqual(data, beforeData)
   const { SourceOverview } = await vite.load('/src/features/source/SourceOverview.tsx')
   for (const count of [0, 1, 2]) {
@@ -56,7 +56,7 @@ test('configuration summary renders 8 tiles once, preserves missing and zero val
 test('summary buttons retain their section and subsection destinations', () => {
   const { hooks, resetCursor } = createHookHarness()
   const exports = loadSourceReport(hooks)
-  const data = { sections: { policies: [], addresses: [], address_groups: [{}], interfaces: [{}], schedules: [], nat: [], routes: [], unresolved_references: [] } }
+  const data = { sections: { policies: [{ policy_id: 1 }], addresses: [{ name: 'host' }], address_groups: [{ name: 'group' }], interfaces: [{ name: 'port1' }], schedules: [{ name: 'always' }], nat: [{ name: 'nat' }], routes: [{ id: 1 }], unresolved_references: [{ reference: 'missing' }] } }
   let activeSection = 'Overview'
   function render() {
     resetCursor()
@@ -86,7 +86,7 @@ test('summary buttons retain their section and subsection destinations', () => {
 })
 
 test('each section is reachable once; inventory, topology, plural policies, and VPN retain their boundaries', () => {
-  const sections = { policies: [{ policy_id: 1 }, { policy_id: 1 }], security_policies: [], interfaces: [{ name: 'same', vdom: 'a' }, { name: 'same', vdom: 'b' }], interface_topology: [{ name: 'same' }], policy_vpn_phase1: [{}], unknown_section: [null, 'unsupported', { unknown: [] }], metadata: { complete: false }, validation: [] }
+  const sections = { policies: [{ policy_id: 1 }, { policy_id: 1 }], security_policies: [], interfaces: [{ name: 'same', vdom: 'a' }, { name: 'same', vdom: 'b' }], interface_topology: [{ name: 'same' }], policy_vpn_phase1: [{ name: 'phase1' }], unknown_section: [null, 'unsupported', { unknown: [] }], metadata: { complete: false }, validation: [] }
   const groups = reportSections(sections)
   assert.deepEqual(groups.flatMap((group) => group.subsections.map((section) => section.key)).sort(), Object.keys(sections).filter((key) => key !== 'validation').sort())
   assert.equal(groups.find((group) => group.label === 'Policies & NAT').rows.length, 2)
@@ -96,7 +96,7 @@ test('each section is reachable once; inventory, topology, plural policies, and 
   assert.equal(interfaces.subsections[1].rows.length, 1)
   assert.equal(groups.some((group) => group.label === 'Topology'), false)
   assert.equal(groups.find((group) => group.label === 'VPN').rows.length, 1)
-  assert.equal(groups.find((group) => group.label === 'Other Configurations').rows.length, 4)
+  assert.equal(groups.find((group) => group.label === 'Other Configurations').rows.length, 2)
   assert.equal(groups.find((group) => group.label === 'Interfaces & Network').rows[1].vdom, 'b')
   assert.deepEqual(reportSections({ 'Security Policies': [] })[0].label, 'Policies & NAT')
 })
@@ -115,7 +115,7 @@ test('combined interface views retain separate rows and counts, including empty 
   assert.equal(reportSectionRowCount(reportSections({ interface_topology: sections.interface_topology })[0]), null)
   assert.equal(reportSectionRowCount(undefined), null)
   assert.equal(reportSectionRowCount(reportSections({ 'Interface Topology': [], Interfaces: [] })[0]), 0)
-  assert.equal(reportSectionRowCount(reportSections({ routes: [{}] })[0]), 1)
+  assert.equal(reportSectionRowCount(reportSections({ routes: [{}] })[0]), 0)
   assert.deepEqual(sections, before)
 })
 
@@ -500,8 +500,8 @@ test('FortiGate restored sections and inspection details retain full nested sour
   assert.deepEqual(fields.find(([key]) => key === 'services')[1], [])
   assert.ok(!JSON.stringify(fields).includes('SECRET_SENTINEL'))
   const sections = reportSections({
-    zones: [{}], user_groups: [{}], admin_profiles: [{}], ips_sensors: [{}],
-    external_resources: [{}], ssl_vpn_settings: [{ authentication_rules: [{ id: 1, groups: ['staff'] }] }]
+    zones: [{ name: 'zone' }], user_groups: [{ name: 'group' }], admin_profiles: [{ name: 'admin' }], ips_sensors: [{ name: 'sensor' }],
+    external_resources: [{ name: 'resource' }], ssl_vpn_settings: [{ authentication_rules: [{ id: 1, groups: ['staff'] }] }]
   })
   assert.equal(sections.find((group) => group.label === 'Interfaces & Network').rows.length, 1)
   assert.equal(sections.find((group) => group.label === 'Users & Auth').rows.length, 2)
@@ -542,16 +542,16 @@ test('restored table columns discard removed fields, keep the identity column, a
   assert.deepEqual(restoreColumnSelection(['removed_field'], available, preferred), preferred)
 })
 
-test('semantic badges, row classes, legends, and monospace column helpers classify firewall objects accurately', () => {
-  assert.equal(presentation.cellBadgeVariant('action', 'accept'), 'allow')
-  assert.equal(presentation.cellBadgeVariant('action', 'deny'), 'deny')
-  assert.equal(presentation.cellBadgeVariant('status', 'enable'), 'allow')
-  assert.equal(presentation.cellBadgeVariant('status', 'disable'), 'deny')
-  assert.equal(presentation.cellBadgeVariant('disabled', 'yes'), 'deny')
-  assert.equal(presentation.cellBadgeVariant('disabled', 'no'), 'allow')
-  assert.equal(presentation.cellBadgeVariant('kind', 'vlan'), 'purple')
-  assert.equal(presentation.cellBadgeVariant('kind', 'aggregate'), 'info')
-  assert.equal(presentation.cellBadgeVariant('kind', 'zone'), 'muted')
+test('semantic text, interface accents and monospace column helpers classify firewall objects accurately', () => {
+  assert.equal(presentation.inventoryCellTone('action', 'accept', 'policies'), 'allow')
+  assert.equal(presentation.inventoryCellTone('action', 'deny', 'policies'), 'deny')
+  assert.equal(presentation.inventoryCellTone('status', 'enable'), null)
+  assert.equal(presentation.inventoryCellTone('status', 'disable'), 'muted')
+  assert.equal(presentation.inventoryCellTone('disabled', 'yes'), 'muted')
+  assert.equal(presentation.inventoryCellTone('disabled', 'no'), null)
+  assert.equal(presentation.inventoryCellTone('kind', 'vlan'), null)
+  assert.equal(presentation.inventoryCellTone('kind', 'aggregate'), null)
+  assert.equal(presentation.inventoryCellTone('kind', 'zone'), null)
   assert.equal(presentation.isMonoColumn('ip'), true)
   assert.equal(presentation.isMonoColumn('destination'), true)
   assert.equal(presentation.isMonoColumn('comments'), false)
@@ -593,8 +593,8 @@ test('interface inventory uses three accents, actual legend categories, and no o
       { label: 'Issue', variant: 'warn' },
     ])
     assert.deepEqual(presentation.sectionLegend(subsection, [{ kind: 'aggregate', issues: ['review'] }]), [{ label: 'Issue', variant: 'warn' }])
-    assert.equal(presentation.cellBadgeVariant('kind', 'vlan', subsection), null)
-    assert.equal(presentation.cellBadgeVariant('status', 'disabled', subsection), null)
+    assert.equal(presentation.inventoryCellTone('kind', 'vlan', subsection), null)
+    assert.equal(presentation.inventoryCellTone('status', 'disabled', subsection), 'muted')
     const { SourceRowsTable } = await vite.load('/src/features/report/SourceRowsTable.tsx')
     const html = renderToStaticMarkup(createElement(SourceRowsTable, {
       rows: cases.map(([row]) => row), columns: ['name', 'kind', 'status'],
@@ -628,26 +628,26 @@ test('reviewed configuration sections use neutral rows and scoped semantic text'
     { name: 'review-rule', action: 'monitor', status: 'enabled', issues: ['unresolved reference'] },
   ]
   const policyHtml = render('policies', policyRows, ['name', 'action', 'status'])
-  assert.match(policyHtml, /inventory-tone-allow[^>]*>accept</)
-  assert.match(policyHtml, /inventory-tone-deny[^>]*>deny</)
-  assert.match(policyHtml, /inventory-tone-muted[^>]*>disabled</)
+  assert.match(policyHtml, /inventory-tone-allow[^>]*>Allow</)
+  assert.match(policyHtml, /inventory-tone-deny[^>]*>Deny</)
+  assert.match(policyHtml, /inventory-tone-muted[^>]*>Disabled</)
   assert.match(policyHtml, /inventory-review-text[^>]*>\(Issue\)</)
   assert.ok(!policyHtml.includes('fw-badge'))
   assert.ok(!/row-(success|danger|warn)/.test(policyHtml))
-  for (const subsection of ['addresses', 'address_groups', 'services', 'nat', 'routes', 'sdwan_rules', 'vpn_tunnels', 'juniper_nat_pools', 'juniper_address_books', 'ra_vpn_policies']) {
+  for (const subsection of ['addresses', 'address_groups', 'services', 'nat', 'routes', 'sdwan_rules', 'vpn_tunnels', 'juniper_nat_pools', 'juniper_address_books', 'ra_vpn_policies', 'local_users', 'administrators', 'wids_profiles', 'automation_stitches', 'system_global', 'ips_sensors', 'future_vendor_section']) {
     const rows = [{ name: 'normal', type: 'tunnel', action: 'deny', status: 'disabled' }, { name: 'review', resolution_status: 'ambiguous' }]
     const html = render(subsection, rows, ['name', 'type', 'action', 'status', 'resolution_status'])
     assert.ok(!html.includes('fw-badge'), subsection)
     assert.ok(!html.includes('inventory-tone-deny'), subsection)
     assert.ok(html.includes('inventory-tone-muted'), subsection)
-    assert.match(html, /inventory-tone-warn[^>]*>ambiguous</, subsection)
+    assert.match(html, /inventory-tone-warn[^>]*>Ambiguous</, subsection)
     assert.ok(!html.includes('Reference review'), subsection)
     assert.ok(render(subsection, rows, ['name', 'type']).includes('Reference review'), subsection)
     assert.deepEqual(presentation.sectionLegend(subsection, rows), [])
     assert.equal(presentation.rowSemanticClass(rows[0], subsection), '')
   }
-  assert.equal(presentation.cellBadgeVariant('status', 'disable', 'wireless_wtps'), 'deny')
-  assert.equal(presentation.rowSemanticClass({ status: 'disable' }, 'wireless_wtps'), 'row-danger')
+  assert.equal(presentation.inventoryCellTone('status', 'disable', 'wireless_wtps'), 'muted')
+  assert.equal(presentation.rowSemanticClass({ status: 'disable' }, 'wireless_wtps'), '')
 })
 
 test('extended FortiGate and PAN-OS subsections route properly and preserve safe auth metadata', () => {
@@ -976,16 +976,13 @@ test('WiFi & Switch groups all seven FCR-parity tabs in order with NAC moved out
   assert.equal(defaultColumns([{ name: 'port-1', guest_vlan: 'guest' }], 'switch_port_policies', 'fortigate').includes('guest_vlan'), true)
   assert.equal(defaultColumns([{ name: 'nac-1', assign_vlan: '200' }], 'nac_policies', 'fortigate').includes('assign_vlan'), true)
 
-  assert.equal(presentation.cellBadgeVariant('ap_scan', 'enable'), 'allow')
-  assert.equal(presentation.cellBadgeVariant('admin', 'disable'), 'deny')
-  assert.equal(presentation.cellBadgeVariant('mac_auth_bypass', 'disable'), 'muted')
-  assert.equal(presentation.rowSemanticClass({ wtp_id: 'AP1', admin: 'disable' }, 'wireless_wtps'), 'row-danger')
+  assert.equal(presentation.inventoryCellTone('ap_scan', 'enable'), null)
+  assert.equal(presentation.inventoryCellTone('admin', 'disable'), 'muted')
+  assert.equal(presentation.inventoryCellTone('mac_auth_bypass', 'disable'), 'muted')
+  assert.equal(presentation.rowSemanticClass({ wtp_id: 'AP1', admin: 'disable' }, 'wireless_wtps'), '')
   assert.deepEqual(
     presentation.sectionLegend('wireless_vaps', [{ name: 'vap-1', status: 'disable' }]),
-    [
-      { label: 'Enabled SSID', variant: 'default' },
-      { label: 'Disabled SSID', variant: 'danger' },
-    ],
+    [],
   )
 })
 
@@ -1319,8 +1316,8 @@ test('coverage status filters preserve distinct vendor states and hide technical
   assert.equal(tabs.find(tab => tab.id === 'EXTRACTED').label, 'Extracted')
   assert.equal(tabs.find(tab => tab.id === 'MODEL_GAP').count, 1)
   assert.equal(presentation.rowSubtypeId('source_inventory', { extraction_status: 'TYPED' }), 'TYPED')
-  assert.equal(presentation.cellBadgeVariant('status', 'EXTRACTED', 'extraction_coverage'), null)
-  assert.equal(presentation.cellBadgeVariant('status', 'PARTIAL', 'extraction_coverage'), null)
+  assert.equal(presentation.inventoryCellTone('status', 'EXTRACTED', 'extraction_coverage'), null)
+  assert.equal(presentation.inventoryCellTone('status', 'PARTIAL', 'extraction_coverage'), 'warn')
   assert.ok(!defaultColumns(rows, 'extraction_coverage', 'palo_alto').includes('unknown_paths'))
   assert.ok(rowColumns(rows, 'extraction_coverage', 'palo_alto').includes('unknown_paths'))
 })
@@ -1357,4 +1354,77 @@ test('PAN-OS interface quick view prioritizes management access and routing cont
     assert.ok(!defaultColumns([rows[0]], section, 'palo_alto').includes('tag'))
     assert.equal(fieldLabel('interface_management_access'), 'Management access')
   }
+})
+
+
+test('empty structural placeholders are excluded across vendors without dropping explicit evidence', () => {
+  for (const vendor of ['fortigate', 'palo_alto', 'juniper_srx', 'cisco_asa', 'cisco_ftd', 'checkpoint']) {
+    const input = { routes: [null, {}, { value: null }, { children: [{}, null] }, { name: 'route' }, { id: 0 }, { enabled: false }], router_bgp: {}, router_ospf: null, router_ospf6: [{ router_id: null }], source_inventory: [{ source_path: 'router ospf', extraction_status: 'EMPTY_SECTION' }] }
+    const before = structuredClone(input)
+    const groups = reportSections(input, {}, vendor)
+    const find = key => groups.flatMap(group => group.subsections).find(part => part.key === key)
+    assert.equal(find('routes').count, 3, vendor)
+    for (const key of ['router_bgp', 'router_ospf', 'router_ospf6']) assert.equal(find(key).count, 0, vendor)
+    assert.equal(find('source_inventory').count, 1)
+    assert.deepEqual(input, before)
+  }
+})
+
+test('only confirmed empty FortiGate routing placeholders are excluded and unknown scopes survive', () => {
+  const sections = {
+    router_bgp: [{ vdom: 'root', bgp_as: null, explicit_fields: [], additional_settings: {} }, { vdom: 'branch', bgp_as: null }, { vdom: 'other', bgp_as: 0 }, { vdom: 'root', neighbors: [{ ip: '192.0.2.1' }] }],
+    source_inventory: [{ source_path: 'router bgp', vdom: 'root', extraction_status: 'EMPTY_SECTION' }],
+  }
+  const group = reportSections(sections, {}, 'fortigate').find(item => item.label === 'Interfaces & Network')
+  assert.equal(group.subsections[0].rows.length, 3)
+  assert.equal(group.subsections[0].rows[0].vdom, 'branch')
+  assert.equal(group.subsections[0].rows[1].bgp_as, 0)
+  assert.ok(defaultColumns([{ vdom: 'root', bgp_as: 0, router_id: null, ebgp_multipath: false }], 'router_bgp', 'fortigate').includes('ebgp_multipath'))
+  assert.ok(!defaultColumns([{ vdom: 'root', bgp_as: 0, router_id: null }], 'router_bgp', 'fortigate').includes('router_id'))
+  assert.ok(rowColumns([{ vdom: 'root', bgp_as: 0, router_id: null }], 'router_bgp', 'fortigate').includes('router_id'))
+})
+
+test('deferred completion replaces stale advertised counts and nested tables exclude placeholders', () => {
+  const before = reportSections({ routes: [] }, {}, 'fortigate', { routes: 5 })
+  assert.equal(before[0].totalRows, 5)
+  const after = reportSections({ routes: [] }, { routes: [{}] }, 'fortigate', { routes: 5 })
+  assert.equal(after[0].totalRows, 0)
+  const groups = presentation.singletonPropertyGroups({ neighbors: [{}, { ip: null }, { ip: '192.0.2.1', enabled: false }, { id: 0 }] }, 'router_bgp', 'fortigate')
+  assert.equal(groups.tables[0].rows.length, 2)
+  assert.ok(groups.tables[0].rows.some(row => row.enabled === 'false'))
+  assert.ok(groups.tables[0].rows.some(row => row.id === '0'))
+})
+
+
+test('neutral presentation is the default for all vendor inventories, preserving raw values', async () => {
+  const { inventoryCellTone, inventoryDisplayText } = presentation
+  assert.equal(inventoryDisplayText('status', 'enable', 'automation_stitches'), 'Enabled')
+  assert.equal(inventoryDisplayText('ap_scan', 'enable', 'wids_profiles'), 'Enabled')
+  assert.equal(inventoryDisplayText('health', 'WARNING', 'vpn_inspector'), 'Warning')
+  assert.equal(inventoryDisplayText('account_status', 'Unverified', 'local_users'), 'Unverified')
+  assert.equal(inventoryCellTone('account_status', 'Unverified', 'local_users'), 'muted')
+  assert.equal(inventoryCellTone('mfa_summary', 'Email', 'local_users'), null)
+  assert.equal(inventoryCellTone('certificate_status', 'Expired', 'certificates'), 'deny')
+  assert.equal(inventoryCellTone('reference_status', 'unverified', 'local_users'), 'warn')
+  assert.equal(inventoryDisplayText('name', 'WARNING', 'local_users'), 'WARNING')
+  assert.equal(inventoryDisplayText('comment', 'enable', 'wids_profiles'), 'enable')
+  assert.equal(inventoryDisplayText('action', 'reject', 'policies'), 'Reject')
+  assert.equal(inventoryDisplayText('action', 'accept', 'policies'), 'Allow')
+  assert.equal(inventoryDisplayText('action', 'accept', 'future_vendor_section'), 'accept')
+  assert.equal(inventoryDisplayText('status', 'constructor', 'future_vendor_section'), 'constructor')
+  assert.equal(inventoryDisplayText('actions', [{ action: 'Notify' }, { name: 'Log' }], 'automation_stitches'), 'Notify, Log')
+  assert.equal(inventoryDisplayText('actions', [{ field: 'value' }], 'automation_stitches'), '1 action')
+  const { SourceRowsTable } = await vite.load('/src/features/report/SourceRowsTable.tsx')
+  const rows = [{ name: 'WARNING', status: 'disable', account_status: 'Unverified', ap_scan: 'enable', actions: [{ action: 'Notify' }] }]
+  const original = structuredClone(rows)
+  for (const subsection of ['local_users', 'wids_profiles', 'automation_stitches', 'security_profiles', 'system_settings', 'future_vendor_section']) {
+    const html = renderToStaticMarkup(createElement(SourceRowsTable, { rows, columns: ['name', 'status', 'account_status', 'ap_scan', 'actions'], selected: null, hasSource: true, topology: false, subsection, onSelect() {} }))
+    assert.match(html, /inventory-tone-muted[^>]*>Disabled</)
+    assert.match(html, /inventory-tone-muted[^>]*>Unverified</)
+    assert.ok(html.includes('Enabled'))
+    assert.ok(html.includes('WARNING'))
+    assert.ok(!/fw-badge|row-danger|row-success|row-warn/.test(html))
+    assert.deepEqual(presentation.sectionLegend(subsection, rows), [])
+  }
+  assert.deepEqual(rows, original)
 })

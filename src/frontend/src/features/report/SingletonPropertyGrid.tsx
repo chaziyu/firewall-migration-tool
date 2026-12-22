@@ -3,11 +3,11 @@ import { DataTable, type DataTableColumn } from '../../components/common/DataTab
 import { KeyValueGrid } from '../../components/common/KeyValueGrid'
 import { estimateColumnWidthPx, fieldLabel } from './presentation/columns'
 import { singletonPropertyGroups, type SingletonTableGroup } from './presentation/singleton'
-import { isMonoColumn, type ReportRow } from './reportFormatting'
+import { inventoryCellTone, inventoryDisplayText, isMonoColumn, type ReportRow } from './reportFormatting'
 
 const POSITIVE_BOOLEAN_VALUE = /^(yes|true|enable|enabled|on)$/i
 
-function SingletonSubTable({ table }: { table: SingletonTableGroup }) {
+function SingletonSubTable({ table, subsection }: { table: SingletonTableGroup; subsection: string }) {
   const [sortCol, setSortCol] = useState<string | null>(null)
   const [sortAsc, setSortAsc] = useState(true)
 
@@ -20,12 +20,17 @@ function SingletonSubTable({ table }: { table: SingletonTableGroup }) {
           label,
           mono: isMonoColumn(col),
           sortable: true,
-          widthPx: estimateColumnWidthPx(col, table.rows, { label }),
+          widthPx: estimateColumnWidthPx(col, table.rows, { label, flatStatus: true }),
           cellText: (entry) => entry[col] || '—',
           isMuted: (entry) => !entry[col] || entry[col] === '—',
+          renderCell: (entry, _idx, text) => {
+            const tone = inventoryCellTone(col, entry[col], subsection)
+            const shown = inventoryDisplayText(col, entry[col], subsection, text)
+            return tone ? <span className={`inventory-tone-${tone}`}>{shown}</span> : shown
+          },
         }
       }),
-    [table.columns, table.rows],
+    [table.columns, table.rows, subsection],
   )
 
   const sortedRows = useMemo(() => {
@@ -103,7 +108,7 @@ export function SingletonPropertyGrid({
                       const isOn = isDisableFlag ? !rawIsPositive : rawIsPositive
                       const displayValue = isDisableFlag
                         ? (rawIsPositive ? 'Disabled' : 'Enabled')
-                        : field.value
+                        : inventoryDisplayText('status', field.value, subsection, field.value)
                       return (
                         <span key={field.key} className="fw-singleton-flag-item">
                           <span className="fw-singleton-flag-label">{displayLabel}</span>
@@ -119,7 +124,11 @@ export function SingletonPropertyGrid({
                     className={isWide ? 'fw-singleton-kv fw-singleton-kv-wide' : 'fw-singleton-kv'}
                     items={group.fields.map((field) => ({
                       label: field.label,
-                      value: field.value,
+                      value: (() => {
+                        const tone = inventoryCellTone(field.key, field.value, subsection)
+                        const shown = inventoryDisplayText(field.key, field.value, subsection, field.value)
+                        return tone ? <span className={`inventory-tone-${tone}`}>{shown}</span> : shown
+                      })(),
                       mono: field.mono,
                       wide: field.wide,
                     }))}
@@ -132,7 +141,7 @@ export function SingletonPropertyGrid({
       )}
 
       {tables.map((table) => (
-        <SingletonSubTable key={table.key} table={table} />
+        <SingletonSubTable key={table.key} table={table} subsection={subsection} />
       ))}
 
       {metadataFields.length > 0 && (

@@ -119,13 +119,12 @@ export function useActiveSubsectionState(params: {
     supportsSecurityAudit,
     validationRows,
   } = params
-  const deferred = data.deferred_sections
   const active = sections.find(({ label: sectionLabel }) => sectionLabel === activeSection)
   const effectiveSubsections = useMemo(() => {
     const rawSubsections = active?.subsections ?? []
     const hasInterfaceInventory = rawSubsections.some(item => item.key === 'interfaces' && item.rows.length > 0)
     const available = rawSubsections.filter(item =>
-      item.rows.length > 0 || (deferred?.[item.key] ?? 0) > 0
+      item.count > 0
       || (activeSection === 'Interfaces & Network' && item.key === 'interface_topology' && hasInterfaceInventory),
     )
     if (data.vendor === 'fortigate' && activeSection === 'WiFi & Switch') {
@@ -135,7 +134,7 @@ export function useActiveSubsectionState(params: {
         ...available.filter(item => !order.includes(item.key))]
     }
     return available
-  }, [active, activeSection, data.vendor, deferred])
+  }, [active, activeSection, data.vendor])
 
   const sourceSections = effectiveSubsections.map((item) => item.key)
   const defaultNetworkChoice = activeSection === 'Interfaces & Network' && !subsectionChoices[activeSection] && sourceSections.includes('interface_topology')
@@ -228,7 +227,7 @@ export function useWorkspaceReportSync(params: {
 
   const reportTabs = useMemo(
     () => {
-      const hasSection = (label: string) => sections.some((item) => item.label === label && item.subsections.some((part) => part.rows.length > 0 || deferred?.[part.key]))
+      const hasSection = (label: string) => sections.some((item) => item.label === label && item.subsections.some((part) => part.count > 0))
       return [
         'Overview',
         ...(supportsSecurityAudit ? ['Security Audit'] : []),
@@ -247,7 +246,7 @@ export function useWorkspaceReportSync(params: {
         ...(showConvertSection ? ['Convert / Migrate'] : []),
       ]
     },
-    [sections, deferred, supportsSecurityAudit, supportsPmLookup, showConvertSection, showPortableCliSection, validationRowsLength],
+    [sections, supportsSecurityAudit, supportsPmLookup, showConvertSection, showPortableCliSection, validationRowsLength],
   )
 
   useEffect(() => {

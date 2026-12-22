@@ -4,7 +4,7 @@ import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { createHookHarness, createSharedVite, loadSourceReport, nodes } from '../../support/testHelpers.mjs'
 import {
-  cellBadgeVariant,
+  inventoryCellTone,
   defaultColumns,
   detailGroups,
   restoreColumnSelection,
@@ -176,17 +176,17 @@ test('Identity default columns stay compact, preserve false/0/disabled, hide emp
   assert.deepEqual(restoreColumnSelection(undefined, allCols, defaults), defaults)
 })
 
-test('Identity status badges and row highlighting avoid red rows for disabled accounts', () => {
-  assert.equal(cellBadgeVariant('account_status', 'Enabled', 'local_users'), 'allow')
-  assert.equal(cellBadgeVariant('account_status', 'Disabled', 'local_users'), 'muted')
-  assert.equal(cellBadgeVariant('account_status', 'Unverified', 'local_users'), 'muted')
-  assert.equal(cellBadgeVariant('account_status', 'N/A', 'local_users'), 'muted')
-  assert.equal(cellBadgeVariant('mfa_summary', 'Disabled', 'local_users'), 'muted')
-  assert.equal(cellBadgeVariant('certificate_status', 'Within Validity Period', 'certificates'), 'allow')
-  assert.equal(cellBadgeVariant('certificate_status', 'Expiring Soon', 'certificates'), 'warn')
-  assert.equal(cellBadgeVariant('certificate_status', 'Not Yet Valid', 'certificates'), 'warn')
-  assert.equal(cellBadgeVariant('certificate_status', 'Expired', 'certificates'), 'deny')
-  assert.equal(cellBadgeVariant('certificate_status', 'Unverified', 'certificates'), 'muted')
+test('Identity status text preserves neutral disabled accounts and certificate warnings', () => {
+  assert.equal(inventoryCellTone('account_status', 'Enabled', 'local_users'), null)
+  assert.equal(inventoryCellTone('account_status', 'Disabled', 'local_users'), 'muted')
+  assert.equal(inventoryCellTone('account_status', 'Unverified', 'local_users'), 'muted')
+  assert.equal(inventoryCellTone('account_status', 'N/A', 'local_users'), 'muted')
+  assert.equal(inventoryCellTone('mfa_summary', 'Disabled', 'local_users'), 'muted')
+  assert.equal(inventoryCellTone('certificate_status', 'Within Validity Period', 'certificates'), null)
+  assert.equal(inventoryCellTone('certificate_status', 'Expiring Soon', 'certificates'), 'warn')
+  assert.equal(inventoryCellTone('certificate_status', 'Not Yet Valid', 'certificates'), 'warn')
+  assert.equal(inventoryCellTone('certificate_status', 'Expired', 'certificates'), 'deny')
+  assert.equal(inventoryCellTone('certificate_status', 'Unverified', 'certificates'), 'muted')
 
   // Disabled accounts do not get red row background
   assert.equal(rowSemanticClass({ status: 'disable', disabled: 'yes' }, 'local_users'), '')

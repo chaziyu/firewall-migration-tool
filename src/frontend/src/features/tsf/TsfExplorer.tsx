@@ -288,7 +288,7 @@ export function TsfExplorer({
 
           {status?.content_error && <ErrorBanner message={status.content_error} />}
 
-          <div className={onSidebarSlotChange ? 'tsf-viewer-wrap' : 'tsf-split'}>
+          <div className={onSidebarSlotChange ? 'tsf-viewer-wrap' : 'tsf-split'} data-workspace-viewport="split">
             {!onSidebarSlotChange && archiveTreePanel}
 
             <TsfFileViewer

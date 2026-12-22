@@ -236,6 +236,7 @@ export function ConversionResults({
               </div>
             ) : (
               <DataTable
+                layout="fill"
                 rows={filteredSectionRows}
                 columns={convertedColumns}
                 rowKey={(row) => row.id}
@@ -320,6 +321,7 @@ export function ConversionResults({
             </div>
           ) : (
             <DataTable
+                layout="fill"
               rows={shownExcluded}
               columns={excludedColumns}
               rowKey={(item, idx) => `${item.family}-${item.sourceName}-${idx}`}
@@ -351,6 +353,7 @@ export function ConversionResults({
           <textarea
             ref={previewRef}
             className={styles.previewBox}
+            data-workspace-viewport="fill"
             readOnly
             rows={14}
             aria-label="Generated conversion output"

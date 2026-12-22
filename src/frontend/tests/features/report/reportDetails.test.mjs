@@ -182,17 +182,19 @@ test('All Fields searches sanitized fields and preserves zero and false', () => 
 
 test('inspector uses subsection-aware text instead of type and state pills', () => {
   const { ReportValue } = loadDetails()
-  const check = (subsection, fieldKey, value, tone) => {
+  const check = (subsection, fieldKey, value, tone, displayed = String(value)) => {
     const rendered = ReportValue({ subsection, fieldKey, value })
     assert.ok(!String(rendered.props.className).includes('fw-badge'))
     if (tone) assert.ok(byClass(rendered, 'inventory-tone-' + tone).length)
     else assert.ok(!String(rendered.props.className).includes('inventory-tone-'))
-    assert.equal(text(rendered), String(value))
+    assert.equal(text(rendered), displayed)
   }
   check('interfaces', 'kind', 'vlan', null)
-  check('interfaces', 'status', 'disabled', 'muted')
-  check('policies', 'action', 'deny', 'deny')
-  check('policies', 'status', 'enable', null)
-  check('addresses', 'resolution_status', 'ambiguous', 'warn')
-  check('certificates', 'certificate_status', 'expired', 'deny')
+  check('interfaces', 'status', 'disabled', 'muted', 'Disabled')
+  check('policies', 'action', 'deny', 'deny', 'Deny')
+  check('policies', 'status', 'enable', null, 'Enabled')
+  check('addresses', 'resolution_status', 'ambiguous', 'warn', 'Ambiguous')
+  check('certificates', 'certificate_status', 'expired', 'deny', 'Expired')
+  check('local_users', 'account_status', 'Unverified', 'muted')
+  check('automation_stitches', 'status', 'disable', 'muted', 'Disabled')
 })

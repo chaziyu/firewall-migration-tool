@@ -1,5 +1,7 @@
 import {
   asRecord,
+  hasReportedValue,
+  hasInventoryContent,
   isMonoColumn,
   safeValue,
   sensitiveKey,
@@ -25,10 +27,7 @@ const SINGLETON_HIDDEN_KEYS = new Set([
 ])
 
 function isEmptySingletonValue(value: unknown): boolean {
-  if (value == null || value === '') return true
-  if (Array.isArray(value)) return value.length === 0
-  if (typeof value === 'object') return Object.keys(value).length === 0
-  return false
+  return !hasReportedValue(value)
 }
 
 function cleanSingletonValue(value: unknown): unknown {
@@ -331,7 +330,7 @@ export function singletonPropertyGroups(
   }
   for (const key of objectArrayKeys) {
     const items = (cleanSingletonValue(safe[key]) as unknown[])
-      .filter(isPlainRecord)
+      .filter(isPlainRecord).filter(hasInventoryContent)
     if (!items.length) continue
     const colOrder: string[] = []
     const colSeen = new Set<string>()
