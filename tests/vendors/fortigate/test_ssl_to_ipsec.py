@@ -253,3 +253,58 @@ end
     assert corp_res["primary_pool"] == "CORP_POOL"
     assert corp_res["wan_intf"] == "wan-corp"
     assert [p["name"] for p in corp_res["ssl_policies"]] == ["Corp_SSL"]
+
+
+def test_confirmed_settings_regenerate_draft_and_keep_cloned_policies_disabled():
+    import pytest
+
+    source = """config system interface
+    edit wan2
+        set vdom root
+    next
+end
+config firewall address
+    edit pool2
+        set type iprange
+        set start-ip 10.10.10.1
+        set end-ip 10.10.10.20
+    next
+end
+config user group
+    edit staff
+        set member alice
+    next
+end
+config vpn ssl settings
+    set source-interface wan1
+end
+config firewall policy
+    edit 10
+        set srcintf ssl.root
+        set dstintf lan
+        set action accept
+        set srcaddr all
+        set dstaddr all
+        set service ALL
+        set schedule always
+    next
+end
+"""
+    extracted = extract_fortigate_config(parse_fortigate_config(source))
+    options = {"tunnel_name": "RemoteVPN", "wan_intf": "wan2", "primary_pool": "pool2", "primary_group": "staff", "policy_ids": ["10"]}
+    result = analyze_fortigate_ssl_to_ipsec(extracted.config, overrides=options)
+    assert result["target_settings"]["wan_intf"] == "wan2"
+    assert 'set interface "wan2"' in result["cli_draft"]
+    assert 'set ipv4-name "pool2"' in result["cli_draft"]
+    assert 'set authusrgrp "staff"' in result["cli_draft"]
+    assert 'set phase1name "RemoteVPN"' in result["cli_draft"]
+    assert 'set srcintf "RemoteVPN"' in result["cli_draft"]
+    assert "set status disable" in result["cli_draft"]
+    assert result["unresolved_settings"] == []
+    without = analyze_fortigate_ssl_to_ipsec(extracted.config, overrides={**options, "policy_ids": []})
+    assert "config firewall policy" not in without["cli_draft"]
+    assert len(without["source_policies"]) == 1
+    assert "policies" in without["unresolved_settings"]
+    for invalid in ({"wan_intf": "other"}, {"policy_ids": ["99"]}, {"tunnel_name": "x\ny"}):
+        with pytest.raises(ValueError):
+            analyze_fortigate_ssl_to_ipsec(extracted.config, overrides=invalid)

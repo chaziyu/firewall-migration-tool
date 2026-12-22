@@ -1,11 +1,14 @@
 import {
   asRecord,
+  hasReportedValue,
+  hasInventoryContent,
   isMonoColumn,
   safeValue,
   sensitiveKey,
   type ReportRow,
 } from '../reportFormatting.ts'
 import { fieldLabel } from './columns.ts'
+import { inventoryDisplayText } from '../reportFormatting.ts'
 
 const FORTIOS_TIMEZONES: Record<string, string> = {
   '55': '(GMT+8:00) Beijing, Hong Kong, Urumqi',
@@ -25,10 +28,7 @@ const SINGLETON_HIDDEN_KEYS = new Set([
 ])
 
 function isEmptySingletonValue(value: unknown): boolean {
-  if (value == null || value === '') return true
-  if (Array.isArray(value)) return value.length === 0
-  if (typeof value === 'object') return Object.keys(value).length === 0
-  return false
+  return !hasReportedValue(value)
 }
 
 function cleanSingletonValue(value: unknown): unknown {
@@ -118,6 +118,7 @@ const SYSTEM_GLOBAL_GROUPS: Array<[string, string[]]> = [
     'admintimeout', 'admin_port', 'admin_sport', 'admin_ssh_port', 'admin_ssh_grace_time',
     'admin_lockout_threshold', 'admin_lockout_duration', 'admin_password_policy',
     'admin_https_ssl_versions', 'admin_telnet_port', 'strong_crypto', 'gui_https_redirect',
+    'management_port_use_admin_sport', 'admin_https_redirect', 'admin_server_cert',
   ]],
 ]
 
@@ -129,6 +130,7 @@ const SYSTEM_SETTINGS_GROUPS: Array<[string, string[]]> = [
 ]
 
 const SINGLETON_METADATA_KEYS = new Set([
+  'object_id',
   'scope',
   'scope_name',
   'scope_type',
@@ -226,9 +228,9 @@ export function singletonPropertyGroups(
     const value = formatSingletonFieldValue(key, val, vendor)
     return {
       key,
-      label: fieldLabel(key),
+      label: singletonFieldLabel(key),
       value,
-      mono: isMonoColumn(key) || /^(timezone|admintimeout|admin_.*port|primary|secondary|server|source_ip|hostname|login_banner)$/i.test(key),
+      mono: isMonoColumn(key) || /^(admin_.*port|primary|secondary|server|source_ip|hostname|login_banner)$/i.test(key),
       wide: value.includes('\n') || value.length > 96,
     }
   }
@@ -259,8 +261,30 @@ export function singletonPropertyGroups(
     }
   }
 
-  if (subsection === 'system_global') {
-    applyGroupedScalars(SYSTEM_GLOBAL_GROUPS, 'Logging & Management')
+  if (vendor === 'fortigate' && subsection === 'ips_settings') {
+    applyGroupedScalars([
+      ['IPS settings', ['vdom', 'proxy_inline_ips', 'ha_session_pickup']],
+      ['Packet logging', ['ips_packet_quota', 'packet_log_history', 'packet_log_memory', 'packet_log_post_attack']],
+    ], 'Other IPS settings')
+  } else if (vendor === 'fortigate' && subsection === 'ha_config') {
+    const hbdev = safe.hbdev
+    const tokens = typeof hbdev === 'string' ? hbdev.trim().split(/\s+/) : []
+    if (tokens.length >= 2 && tokens.length % 2 === 0 && tokens.every((token, index) => index % 2 === 0 ? token.length > 0 : /^\d+$/.test(token))) {
+      const index = scalarKeys.indexOf('hbdev')
+      if (index >= 0) {
+        scalarKeys.splice(index, 1)
+        tables.push({ key: 'hbdev', title: 'Heartbeat interfaces', columns: ['interface', 'priority'], rows: tokens.filter((_, i) => i % 2 === 0).map((name, i) => ({ interface: name, priority: tokens[i * 2 + 1] })) })
+      }
+    }
+    applyGroupedScalars([['High availability', ['mode', 'group_name', 'group_id', 'priority', 'override', 'session_pickup', 'password_configured', 'vdom']]], 'Other HA settings')
+  } else if (vendor === 'fortigate' && subsection === 'system_password_policies') {
+    applyGroupedScalars([
+      ['Password policy', ['status', 'apply_to', 'minimum_length', 'reuse_password', 'min_change_characters', 'vdom']],
+      ['Expiration', ['expire_status', 'expire_day']],
+      ['Complexity', ['min_lower_case_letter', 'min_upper_case_letter', 'min_non_alphanumeric', 'min_number']],
+    ], 'Other password settings')
+  } else if (subsection === 'system_global') {
+    applyGroupedScalars(SYSTEM_GLOBAL_GROUPS, 'Other global settings')
   } else if (subsection === 'system_settings') {
     applyGroupedScalars(SYSTEM_SETTINGS_GROUPS, 'Other System Settings')
   } else if (subsection === 'ssl_vpn_settings') {
@@ -326,12 +350,17 @@ export function singletonPropertyGroups(
       fields.push(toItem(k, v))
     }
     if (fields.length) {
-      groups.push(withBooleanGroupFlag(fieldLabel(key), fields))
+      if (vendor === 'fortigate' && subsection === 'system_settings') {
+        const gui = fields.filter(field => /^gui[_-]/i.test(field.key) && BOOLEAN_SINGLETON_VALUE.test(field.value.trim()))
+        const rest = fields.filter(field => !gui.includes(field))
+        if (gui.length) groups.push(withBooleanGroupFlag('GUI feature visibility', gui.map(field => ({ ...field, label: singletonFieldLabel(field.key.replace(/^gui[_-]/i, '')) }))))
+        if (rest.length) groups.push(withBooleanGroupFlag(fieldLabel(key), rest))
+      } else groups.push(withBooleanGroupFlag(fieldLabel(key), fields))
     }
   }
   for (const key of objectArrayKeys) {
     const items = (cleanSingletonValue(safe[key]) as unknown[])
-      .filter(isPlainRecord)
+      .filter(isPlainRecord).filter(hasInventoryContent)
     if (!items.length) continue
     const colOrder: string[] = []
     const colSeen = new Set<string>()
@@ -359,4 +388,78 @@ export function singletonPropertyGroups(
   }
 
   return { groups, tables, metadataFields, emptyFields }
+}
+
+const SINGLETON_TAB_LABELS: Readonly<Record<string, string>> = {
+  system_global: 'Global', system_dns: 'DNS', system_ntp: 'NTP',
+  system_settings: 'Settings', ssh_settings: 'SSH', ha_config: 'HA', ha_configs: 'HA',
+  system_password_policies: 'Password Policy', snmp_sysinfo: 'SNMP System',
+  fortiguard: 'FortiGuard', log_settings: 'Settings', log_threat_weights: 'Threat Weights',
+  log_memory_settings: 'Memory', log_disk_settings: 'Disk', juniper_chassis_cluster: 'Chassis Cluster',
+  ssl_vpn_settings: 'SSL VPN Settings',
+  ips_settings: 'IPS Settings', antivirus_settings: 'Antivirus Settings',
+  router_settings: 'Router Settings', system_ike: 'IKE Settings',
+}
+
+/** These FortiOS sections are configuration blocks, not named inventories.
+ * NAC policies deliberately excluded: they combine named rules and settings.
+ */
+export function isScopedSettingsSection(section: string, vendor?: string): boolean {
+  return vendor === 'fortigate' && ['ips_settings', 'antivirus_settings', 'router_settings', 'system_ike'].includes(section)
+}
+
+/** Explicit configuration families, not arbitrary one-row inventories. */
+export function singletonTabLabel(section: string, count: number): string | undefined {
+  return count === 1 ? SINGLETON_TAB_LABELS[section] : undefined
+}
+
+const SINGLETON_FIELD_LABELS: Readonly<Record<string, string>> = {
+  admintimeout: 'Admin idle timeout', admin_port: 'Admin HTTP port', admin_sport: 'Admin HTTPS port',
+  admin_ssh_port: 'Admin SSH port', admin_telnet_port: 'Admin Telnet port',
+  management_port_use_admin_sport: 'Management port uses admin HTTPS port',
+  admin_https_redirect: 'HTTPS redirect', gui_https_redirect: 'GUI HTTPS redirect',
+  admin_server_cert: 'Admin server certificate', admin_lockout_duration: 'Admin lockout duration',
+  admin_lockout_threshold: 'Admin lockout threshold', gui_date_time_source: 'GUI date/time source',
+  gui_auto_upgrade_setup_warning: 'GUI auto-upgrade setup warning', gui_device_latitude: 'GUI device latitude',
+  gui_device_longitude: 'GUI device longitude', gui_ipv6: 'GUI IPv6', proxy_auth_timeout: 'Proxy authentication timeout',
+  proxy_inline_ips: 'Proxy-mode inline IPS', ha_session_pickup: 'HA session pickup preference',
+  ips_packet_quota: 'Packet log disk quota', packet_log_history: 'Packet log history',
+  packet_log_memory: 'Packet log memory', packet_log_post_attack: 'Post-attack packet capture',
+  sip_nat_trace: 'SIP NAT trace', h323_direct_model: 'H.323 direct model',
+  hbdev: 'Heartbeat interfaces', password_configured: 'Password configured',
+  expire_status: 'Password expiration', expire_day: 'Expiration period',
+  expire_days: 'Expiration period', reuse_password: 'Password reuse',
+  dns_database: 'DNS database', load_balance: 'Load balancing', dos_policy: 'DoS policy',
+  explicit_proxy: 'Explicit proxy', dynamic_routing: 'Dynamic routing',
+  policy_based_ipsec: 'Policy-based IPsec', ips: 'IPS', waf_profile: 'WAF profile',
+  allow_unnamed_policy: 'Unnamed policy', multiple_interface_policy: 'Multiple interface policy',
+}
+
+function singletonFieldLabel(key: string) {
+  return SINGLETON_FIELD_LABELS[key.toLowerCase().replace(/-/g, '_')] ?? fieldLabel(key)
+}
+
+export function singletonDisplayValue(field: SingletonPropertyField, subsection: string, booleanGroup = false) {
+  const key = field.key.toLowerCase().replace(/-/g, '_')
+  const raw = field.value.trim()
+  const normalized = raw.toLowerCase()
+  const positive = /^(yes|true|enable|enabled|on)$/.test(normalized)
+  const negative = /^(no|false|disable|disabled|off)$/.test(normalized)
+  let label = field.label
+  let value = inventoryDisplayText(key, raw, subsection, raw)
+  if (raw === '[REDACTED]') value = 'Redacted'
+  else if (key.endsWith('_configured') && (positive || negative)) value = positive ? 'Configured' : 'Not configured'
+  else if (subsection === 'ips_settings' && /^(ips_packet_quota|packet_log_history|packet_log_memory|packet_log_post_attack)$/.test(key) && /^\d+$/.test(raw)) {
+    const unit = key === 'ips_packet_quota' ? 'MB' : key === 'packet_log_memory' ? 'kB' : raw === '1' ? 'packet' : 'packets'
+    value = raw + ' ' + unit
+  } else if (key === 'expire_day' || key === 'expire_days') {
+    if (/^\d+$/.test(raw)) value = raw + (raw === '1' ? ' day' : ' days')
+  } else if (booleanGroup && /^disable_/.test(key) && (positive || negative)) {
+    label = field.label.replace(/^disable[\s-]+/i, '')
+    value = positive ? 'Disabled' : 'Enabled'
+  } else if (/^(enable|enabled|disable|disabled)$/.test(normalized) && (booleanGroup || /^(gui_|proxy_inline_ips$|admin_https_redirect$|management_port_use_admin_sport$|sip_nat_trace$|h323_direct_model$|override$|session_pickup$|expire_status$|reuse_password$|status$)/.test(key))) {
+    value = positive ? 'Enabled' : 'Disabled'
+  }
+  if (subsection === 'system_password_policies' && key === 'status') label = 'Policy status'
+  return { label, value }
 }

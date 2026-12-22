@@ -1,4 +1,4 @@
-import { useRef, useState, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { Button } from '../common/Button'
 import { closeDialogWithTransition } from '../../utils/dialogTransitions'
 import { PageHeader, type WorkspaceTopbarActions } from './PageHeader'
@@ -6,6 +6,7 @@ import { Sidebar, type SidebarWorkspaceMeta, type WorkspaceMode } from './Sideba
 import { WORKSPACE_MODES } from './workspaceModes'
 import { ToolHeaderContext } from './toolHeaderContext'
 import styles from './AppLayout.module.css'
+import { observeWorkspaceViewport } from './workspaceViewport'
 
 export function AppLayout({
   children,
@@ -43,6 +44,8 @@ export function AppLayout({
   const [collapsed, setCollapsed] = useState(defaultCollapsed)
   const [mobileOpen, setMobileOpen] = useState(false)
   const resetDialog = useRef<HTMLDialogElement>(null)
+  const mainRef = useRef<HTMLElement>(null)
+  useEffect(() => mainRef.current ? observeWorkspaceViewport(mainRef.current) : undefined, [])
   const [toolHeaderHost, setToolHeaderHost] = useState<HTMLDivElement | null>(null)
   const showSidebar = Boolean(workspaceMeta || onSelectMode)
 
@@ -66,7 +69,7 @@ export function AppLayout({
           onToggleTheme={onToggleTheme}
         />
       )}
-      <main className="app-content fw-main">
+      <main ref={mainRef} className="app-content fw-main">
         <PageHeader
           page={showSidebar && !workspaceMeta ? { ...page, title: WORKSPACE_MODES.find(mode => mode.id === (activeMode ?? 'report'))?.label ?? page.title } : page}
           hasSidebar={showSidebar}

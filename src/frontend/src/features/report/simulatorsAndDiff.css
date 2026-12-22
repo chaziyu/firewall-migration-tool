@@ -2,13 +2,15 @@
 .fw-sim-result {
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: var(--space-3);
+  min-width: 0;
 }
 
 .fw-sim-form {
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: var(--space-2);
+  min-width: 0;
 }
 
 .fw-sim-grid {
@@ -21,9 +23,10 @@
   display: flex;
   flex-direction: column;
   gap: 4px;
-  font-size: 12px;
-  font-weight: 600;
-  color: var(--text-muted);
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--text-label);
+  min-width: 0;
 }
 
 .fw-sim-field input,
@@ -215,15 +218,49 @@
 .fw-compare-modified, .fw-compare-moved, .fw-compare-review { color:var(--fw-warn); }
 .fw-compare-item { border:0; background:none; color:var(--color-primary); padding:0; text-align:start; font:inherit; cursor:pointer; overflow-wrap:anywhere; }
 .fw-compare-item:hover { text-decoration:underline; }
-.fw-compare-details { flex:0 0 auto; max-height:min(32vh,280px); overflow:auto; padding:var(--space-2); border:1px solid var(--line); border-radius:var(--radius-sm); font-size:var(--font-size-small); overflow-wrap:anywhere; }
+.fw-compare-details { flex:0 0 auto; min-width:0; padding:var(--space-2); border:1px solid var(--line); border-radius:var(--radius-sm); font-size:var(--font-size-small); overflow-wrap:anywhere; }
 .fw-compare-details dl { margin:var(--space-2) 0 0; }
 .fw-compare-details dl > div { display:grid; grid-template-columns:minmax(100px,1fr) repeat(2,minmax(0,2fr)); gap:var(--space-2); border-top:1px solid var(--line); padding-block:var(--space-1); }
 .fw-compare-details dt { font-weight:600; }
 .fw-compare-details dd { margin:0; white-space:pre-wrap; }
-@media (min-width:761px) and (min-height:600px) {
- .app-content:has(.fw-compare-complete) { display:flex; flex-direction:column; box-sizing:border-box; height:calc(100dvh / var(--app-zoom,1)); overflow-y:auto; }
- .app-content:has(.fw-compare-complete) > .page-header { flex:0 0 auto; width:100%; }
- .feature-content:has(.fw-compare-complete), .workflow-panel:has(.fw-compare-complete), .source-report:has(.fw-compare-complete), .source-report > [role="tabpanel"]:has(.fw-compare-complete), .fw-overview-flat:has(.fw-compare-complete), .fw-compare-complete, .fw-compare-complete .fw-compare-table { display:flex; flex-direction:column; flex:1 1 auto; min-height:0; min-width:0; }
- .fw-overview-flat:has(.fw-compare-complete) > :not(.fw-compare-complete), .fw-compare-complete > :not(.fw-compare-table) { flex:0 0 auto; }
- .fw-compare-table > .fw-compare-table-scroll { flex:1 1 0; min-height:100px; max-height:none; overflow:auto; scrollbar-gutter:stable; overscroll-behavior:contain; }
+
+
+/* Diagnostic tools use the same table tokens as read-only property groups.
+   Natural-height prose rows are intentional: no virtualization or clipping. */
+.fw-trace-form { container-type: inline-size; }
+.fw-trace-form .fw-sim-grid { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(0, .55fr) minmax(0, .55fr); gap: var(--space-2); }
+.fw-trace-actions { justify-content: space-between; align-items: flex-end; }
+.fw-trace-actions > .fw-sim-field { flex: 0 1 240px; }
+.fw-trace-actions > button { margin-inline-start: auto; min-height: var(--control-height-compact); box-sizing: border-box; }
+.fw-sim-result-heading, .fw-sim-section-heading { margin: 0; font-size: max(15px, var(--section-heading-size)); font-weight: 600; overflow-wrap: anywhere; }
+.fw-sim-section-heading { color: var(--text-heading); }
+.fw-sim-evidence-label { font-size: var(--font-size-small); color: var(--text-label); }
+.fw-sim-verdict-reason { overflow-wrap: anywhere; }
+.fw-sim-inspect-value { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); min-width: 0; }
+.fw-sim-inspect { margin-inline-start: 4px; white-space: normal; }
+.fw-trace-path { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); list-style: none; padding: 0; margin: 0; gap: 1px; border: 1px solid var(--table-outer-border); background: var(--table-border); border-radius: var(--radius-sm); overflow: clip; }
+.fw-trace-path > li { min-width: 0; padding: 8px 10px; display: flex; flex-direction: column; gap: 3px; background: var(--surface); overflow-wrap: anywhere; }
+.fw-trace-path small { font-size: var(--font-size-small); color: var(--text-label); }
+.fw-trace-path strong { font-weight: 500; font-size: 13px; color: var(--text-heading); }
+.fw-sim-inline-notice { border-inline-start: 2px solid var(--fw-warn); padding: 4px 10px; color: var(--text-heading); font-size: 13px; line-height: 1.45; overflow-wrap: anywhere; }
+.fw-sim-inline-notice strong { font-weight: 600; }
+.fw-sim-inline-notice ul { margin: 3px 0 0; padding-inline-start: 18px; }
+.fw-sim-processing { min-width: 0; display: flex; flex-direction: column; gap: var(--space-2); }
+.fw-sim-prose-table { min-width: 0; border: 1px solid var(--table-outer-border); border-radius: var(--radius-sm); overflow: clip; }
+.fw-sim-prose-table table { width: 100%; table-layout: fixed; border-collapse: collapse; font-size: 13px; }
+.fw-trace-stage-col { width: 25%; }
+.fw-trace-outcome-col { width: 26%; }
+.fw-sim-prose-table th, .fw-sim-prose-table td { text-align: start; vertical-align: top; height: auto; padding: 7px 10px; white-space: normal; overflow-wrap: anywhere; line-height: 1.5; border-inline-end: 1px solid var(--table-border); border-block-end: 1px solid var(--table-border); }
+.fw-sim-prose-table th { font-weight: 500; color: var(--text-label); background: var(--surface-muted); }
+.fw-sim-prose-table td { color: var(--text-heading); background: var(--surface); }
+.fw-sim-prose-table tr > :last-child { border-inline-end: 0; }
+.fw-sim-prose-table tbody tr:last-child > * { border-block-end: 0; }
+.fw-trace-stage-number { color: var(--text-label); font-variant-numeric: tabular-nums; }
+.fw-sim-result { container-type: inline-size; }
+@container (max-width: 720px) {
+  .fw-trace-form .fw-sim-grid, .fw-trace-path { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@container (max-width: 420px) {
+  .fw-trace-form .fw-sim-grid, .fw-trace-path { grid-template-columns: minmax(0, 1fr); }
+  .fw-sim-prose-table th, .fw-sim-prose-table td { padding: 6px; }
 }

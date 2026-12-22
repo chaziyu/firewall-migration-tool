@@ -10,6 +10,7 @@ import type { Finding, SectionViewState } from '../types'
 import { CertificateLifecycle } from '../identity/CertificateLifecycle'
 
 interface ReportFiltersProps {
+  interfaceLegend?: ReactNode
   viewControl?: ReactNode
   onOpenRouteLookup?: () => void
   onOpenObjectAnalysis?: () => void
@@ -42,6 +43,7 @@ interface ReportFiltersProps {
 }
 
 export function ReportFilters({
+  interfaceLegend,
   viewControl,
   onOpenRouteLookup,
   onOpenObjectAnalysis,
@@ -99,12 +101,24 @@ export function ReportFilters({
           }))}
         />
       )}
+      {isSingletonGrid && (() => {
+        const settingsScopes = [...new Set(subsectionRows.map(row => String(row.scope ?? row.vdom ?? '')).filter(Boolean))]
+        return (settingsScopes.length > 1 || effectiveScope && !settingsScopes.includes(effectiveScope)) ? (
+          <div className="report-toolbar">
+            <label>Scope <select aria-label="Filter settings scope" value={settingsScopes.includes(effectiveScope) ? effectiveScope : ''} onChange={event => onScopeChange(event.target.value)}>
+              <option value="">All scopes</option>
+              {settingsScopes.map(item => <option key={item} value={item}>{item}</option>)}
+            </select></label>
+            {effectiveScope && !settingsScopes.includes(effectiveScope) && <button type="button" className="secondary-button button-compact" onClick={() => onScopeChange('')}>Show all scopes</button>}
+          </div>
+        ) : null
+      })()}
       {!isSingletonGrid && (
         <FilterToolbar
           query={search}
           onQueryChange={onSearchChange}
           placeholder={unifiedInterfaces ? 'Filter topology rows...' : 'Filter rows...'}
-          filters={<ToolbarDisclosure label={`Filters${effectiveScope || effectiveContext || searchCol !== '__all__' ? ` (${Number(Boolean(effectiveScope)) + Number(Boolean(effectiveContext)) + Number(searchCol !== '__all__')})` : ''}`}>
+          filters={<><ToolbarDisclosure label={`Filters${effectiveScope || effectiveContext || searchCol !== '__all__' ? ` (${Number(Boolean(effectiveScope)) + Number(Boolean(effectiveContext)) + Number(searchCol !== '__all__')})` : ''}`}>
             <label>Search column
             <select aria-label="Search column scope" className="fw-table-col-select" value={searchCol} onChange={(event) => onUpdateView({ searchCol: event.target.value })}>
               <option value="__all__">All columns</option>
@@ -116,7 +130,7 @@ export function ReportFilters({
               onClearFilters()
               if (activeObjectSection === 'certificates') onSelectSubtype('all')
             }}>Clear filters</button>
-          </ToolbarDisclosure>}
+          </ToolbarDisclosure>{interfaceLegend}</>}
           actions={<>
             {viewControl}
             {onOpenRouteLookup && <button type="button" className="secondary-button button-compact" onClick={onOpenRouteLookup}>Route Lookup</button>}

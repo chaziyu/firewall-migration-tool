@@ -1,6 +1,6 @@
 /* Unified App Shell, Sidebar & Workspace Header Bar */
 .app-layout {
-  min-height: calc(100vh / var(--app-zoom, 1));
+  min-height: calc(100dvh / var(--app-zoom, 1));
   width: 100%;
   display: flex;
   overflow-x: clip;
@@ -29,7 +29,7 @@
   flex: 0 0 auto;
   position: sticky;
   top: 0;
-  height: calc(100vh / var(--app-zoom, 1));
+  height: calc(100dvh / var(--app-zoom, 1));
   padding: 0 12px 10px;
   display: flex;
   flex-direction: column;
@@ -362,6 +362,27 @@
   flex-shrink: 0;
 }
 
+.fw-nav-list:not(.fw-nav-list-modes) .fw-nav-count {
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  text-align: end;
+  font-variant-numeric: tabular-nums;
+}
+.fw-nav-list:not(.fw-nav-list-modes) .fw-nav-btn.active {
+  border-color: transparent;
+}
+.fw-nav-list:not(.fw-nav-list-modes) .fw-nav-btn:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: -2px;
+}
+@media (forced-colors: active) {
+  .fw-nav-list:not(.fw-nav-list-modes) .fw-nav-btn.active {
+    border-color: Highlight;
+  }
+}
+
 .fw-nav-count-danger {
   color: var(--fw-deny);
   background: var(--fw-deny-soft);
@@ -411,6 +432,10 @@
 
 /* Compact 1-Line Workspace Header Bar */
 .page-header {
+  /* Auto inline margins must not shrink the header in a column flex shell. */
+  width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
   max-width: var(--content-width);
   margin: 0 auto;
   padding: var(--space-6) var(--page-gutter) var(--space-5);
@@ -431,6 +456,8 @@
 }
 
 .page-header-leading {
+  flex: 1 1 auto;
+  max-width: 100%;
   display: flex;
   align-items: flex-start;
   gap: 14px;
@@ -566,8 +593,11 @@
 }
 
 .page-header-actions {
+  flex: 0 1 auto;
+  margin-inline-start: auto;
   display: flex;
   align-items: center;
+  justify-content: flex-end;
   flex-wrap: wrap;
   gap: 10px;
   min-width: 0;
@@ -742,3 +772,49 @@
 .fw-ai-status-dot { background: currentColor; }
 @keyframes fw-ai-status-spin { to { transform: rotate(360deg); } }
 @media (prefers-reduced-motion: reduce) { .fw-ai-status-spinner { animation: none; } }
+
+/* One measured workspace boundary. Only the path to the active primary
+   viewport shrinks; headers, tabs, filters and footers keep natural size. */
+.app-layout:has(> .app-content[data-workspace-layout="fit"]) {
+  box-sizing: border-box;
+  block-size: calc(100dvh / var(--app-zoom, 1));
+  min-block-size: 0;
+  overflow: clip;
+}
+.app-content[data-workspace-layout="fit"] {
+  display: flex;
+  flex-direction: column;
+  box-sizing: border-box;
+  block-size: 100%;
+  min-block-size: 0;
+  min-inline-size: 0;
+  overflow: hidden;
+}
+.app-content[data-workspace-layout="fit"] [data-workspace-path] {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 0;
+  min-block-size: 0;
+  min-inline-size: 0;
+  align-items: stretch;
+}
+.app-content[data-workspace-layout="fit"] .feature-content[data-workspace-path] {
+  padding-block-end: var(--space-3);
+  gap: var(--space-2);
+}
+.app-content[data-workspace-layout="fit"] > :not([data-workspace-path], [data-workspace-viewport], dialog, [hidden]),
+.app-content[data-workspace-layout="fit"] [data-workspace-path] > :not([data-workspace-path], [data-workspace-viewport], dialog, [hidden]) { flex: 0 0 auto; }
+.app-content[data-workspace-layout="fit"] [data-workspace-active-viewport] {
+  flex: 1 1 0;
+  min-block-size: 0;
+  min-inline-size: 0;
+  max-block-size: none;
+  overflow: auto;
+  overscroll-behavior: contain;
+  scrollbar-gutter: stable;
+}
+.app-content[data-workspace-layout="fit"] [data-workspace-active-viewport="split"] { overflow: hidden; scrollbar-gutter: auto; }
+.app-content[data-workspace-layout="flow"] { overflow-x: clip; }
+
+/* Ignore fallback-only pagination while measuring a candidate fit layout. */
+.app-content[data-workspace-layout="fit"] [data-workspace-flow-pager] { display: none; }

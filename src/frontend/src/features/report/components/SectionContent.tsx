@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useState, type ReactNode } from 'react'
 import { TabBar } from '../../../components/templates/TabBar'
 import { TopologyDiagram } from '../relationships/NetworkDiagram'
 import { RelationshipInspector } from '../relationships/RelationshipInspector'
@@ -19,6 +19,7 @@ import type { Finding } from '../types'
 import { ReportFilters } from './ReportFilters'
 
 interface SectionContentProps {
+  interfaceLegend?: ReactNode
   onOpenRouteLookup?: () => void
   onOpenObjectAnalysis?: () => void
   data: SourcePreviewData
@@ -74,6 +75,7 @@ interface SectionContentProps {
 }
 
 export function SectionContent({
+  interfaceLegend,
   onOpenRouteLookup,
   onOpenObjectAnalysis,
   data,
@@ -132,6 +134,7 @@ export function SectionContent({
   const topologySupported = activeObjectSection === 'interface_topology' && (data.vendor === 'fortigate' || data.vendor === 'palo_alto')
   const diagram = topologySupported && topologyView === 'diagram'
   const viewControl = topologySupported ? <TabBar variant="segmented" selectionMode="filter" ariaLabel="Topology view" activeId={topologyView} onChange={id => { onClearSelection(); setTopologyView(id === 'diagram' ? 'diagram' : 'table') }} tabs={[{ id: 'table', label: 'Table', icon: 'table' }, { id: 'diagram', label: 'Diagram', icon: 'diagram' }]} /> : undefined
+  if (!activeObjectSection) return <div className="report-filter-stack"><p className="report-empty">No reported configuration records in this section.</p>{onOpenRouteLookup && <button type="button" className="secondary-button button-compact" onClick={onOpenRouteLookup}>Route Lookup</button>}{onOpenObjectAnalysis && <button type="button" className="secondary-button button-compact" onClick={onOpenObjectAnalysis}>Object Analysis</button>}</div>
   return (
     <div key={`${activeSection}:${activeObjectSection}`} className="fw-panel-enter" role="tabpanel" id={`subsection-panel-${encodeURIComponent(activeObjectSection)}`} aria-labelledby={`subsection-tab-${encodeURIComponent(activeObjectSection)}`}>
       {activeObjectSection === 'config_warnings' ? (
@@ -177,6 +180,7 @@ export function SectionContent({
           </div>
         )}
         {!diagram && <ReportFilters
+          interfaceLegend={interfaceLegend}
           viewControl={viewControl}
           onOpenRouteLookup={onOpenRouteLookup}
           onOpenObjectAnalysis={onOpenObjectAnalysis}
@@ -208,14 +212,20 @@ export function SectionContent({
           onClearFilters={onClearFilters}
         />}
         {diagram ? <>
-          <TopologyDiagram key={data.source_digest} rows={subsectionRows} scope={effectiveScope} scopes={scopes} onScopeChange={onScopeChange} onOpen={onSelectRow} viewControl={viewControl} onOpenRouteLookup={onOpenRouteLookup} />
+          <TopologyDiagram key={data.source_digest} rows={subsectionRows} scope={effectiveScope} scopes={scopes} onScopeChange={onScopeChange} onOpen={onSelectRow} viewControl={viewControl} interfaceLegend={interfaceLegend} onOpenRouteLookup={onOpenRouteLookup} />
           {currentSelected && <ReportDetails sourceEvidence={data.source_evidence} row={currentSelected} subsection={activeObjectSection} vendor={data.vendor} onNavigateObject={onNavigateObject} onClose={onClearSelection} />}
         </> : activeObjectSection === 'vpn_inspector' ? (
           <VpnInspectorView rows={filteredRows} vendor={data.vendor} />
         ) : isSingletonGrid ? (
           <>
-            <SingletonPropertyGrid row={filteredRows[0]} subsection={activeObjectSection} vendor={data.vendor} />
-            {(data.vendor === 'fortigate' || data.vendor === 'palo_alto') && isSystemRelationshipSection(data.vendor, activeObjectSection) &&
+            {(filteredRows.length ? filteredRows : []).map((row, index) => (
+              <div key={String(row.object_id ?? '') + ':' + index} className="fw-singleton-grid-wrap">
+                {filteredRows.length > 1 && <h3 className="fw-singleton-title">{String(row.scope ?? row.vdom ?? 'Unreported scope')}</h3>}
+                <SingletonPropertyGrid row={row} subsection={activeObjectSection} vendor={data.vendor} />
+              </div>
+            ))}
+            {!filteredRows.length && <p className="report-empty">No reported settings match the selected scope.</p>}
+            {filteredRows.length === 1 && (data.vendor === 'fortigate' || data.vendor === 'palo_alto') && isSystemRelationshipSection(data.vendor, activeObjectSection) &&
               <RelationshipInspector key={String(data.source_digest ?? '') + ':' + activeObjectSection + ':' + String(filteredRows[0].object_id ?? '')}
                 vendor={data.vendor} section={activeObjectSection} row={filteredRows[0]} sourceEvidence={data.source_evidence} navigate={onNavigateObject} />}
           </>

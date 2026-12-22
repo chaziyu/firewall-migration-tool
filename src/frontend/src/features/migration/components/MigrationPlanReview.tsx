@@ -1,10 +1,11 @@
 import { useMemo, useState } from 'react'
 import { DataTable, type DataTableColumn } from '../../../components/common/DataTable'
-import { Badge } from '../../../components/common/Badge'
+import { StatusText } from '../../../components/common/StatusText'
 import { Button } from '../../../components/common/Button'
 import { FilterToolbar } from '../../../components/templates/FilterToolbar'
 import { useInspectorDialog } from '../../../components/common/useInspectorDialog'
 import drawerStyles from '../../../components/common/InspectorDrawer.module.css'
+import { migrationStatusTone } from '../presentation/workflowHelpers'
 import { groupReviewItems, reviewClassification } from '../adapters/normalization'
 import type { UnifiedResultItem } from '../adapters/contracts'
 import styles from '../UnifiedMigrationWorkflow.module.css'
@@ -15,7 +16,7 @@ const columns: DataTableColumn<UnifiedResultItem>[] = [
   { key: 'sourceName', label: 'Source', widthPx: 260, mono: true, cellText: item => item.sourceName + (item.scope ? ' (' + item.scope + ')' : '') },
   { key: 'targetName', label: 'Target', widthPx: 200, mono: true },
   { key: 'category', label: 'Category', widthPx: 150 },
-  { key: 'disposition', label: 'Status', widthPx: 125, cellText: reviewClassification, renderCell: (item, _, text) => <Badge variant={reviewClassification(item) === 'Ready' ? 'allow' : reviewClassification(item) === 'Reference only' ? 'muted' : reviewClassification(item) === 'Needs input' ? 'warn' : 'deny'}>{text}</Badge> },
+  { key: 'disposition', label: 'Status', widthPx: 125, cellText: reviewClassification, renderCell: (item, _, text) => <StatusText tone={migrationStatusTone(text, item.disposition)}>{text}</StatusText> },
   { key: 'detail', label: 'Reason', widthKind: 'content', cellText: item => item.detail || '—' },
 ]
 
@@ -98,7 +99,7 @@ export function MigrationPlanReview({ section, items, reviewCurrent, selectiveAv
             title={!reviewCurrent ? 'Revalidate changed inputs before exporting' : 'Download all matching review records'}
             onClick={() => onExportCsv?.(filteredRecords)}>CSV</Button>} />
         {filtered.some(item => (item.sourceRecordCount ?? 1) > 1) && <p className={styles.muted}>Related source records are grouped; totals count original records. Select a row to inspect its evidence.</p>}
-        <DataTable rows={filtered} columns={columns} rowKey={(_, index) => index} ariaLabel="Planned conversion items" resizable
+        <DataTable layout="fill" rows={filtered} columns={columns} rowKey={(_, index) => index} ariaLabel="Planned conversion items" resizable
           resetKey={JSON.stringify([query, filter, category])} selectedRow={selectedItem} onRowClick={setSelected} emptyMessage="No planned items match the current filter." />
         {selectedItem && <PlanItemDetails item={selectedItem} onClose={() => setSelected(null)} />}
       </>}

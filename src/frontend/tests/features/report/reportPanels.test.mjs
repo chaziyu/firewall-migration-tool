@@ -168,10 +168,12 @@ test('PmLookupPanel renders triage sorting and neutral accent rows without top h
   assert.ok(!html.includes('PM Excel'))
   assert.ok(!html.includes('⬇ CSV'))
   assert.ok(!html.includes('Copy Finding'))
-  assert.ok(html.includes('fw-pm-row-pass'))
+  assert.ok(!html.includes('fw-pm-row-pass'))
+  assert.match(html, /inventory-tone-neutral[^>]*>Pass</)
   assert.ok(html.includes('fw-pm-row-fail'))
   assert.ok(html.includes('fw-pm-row-warn'))
-  assert.ok(html.includes('fw-pm-row-info'))
+  assert.ok(!html.includes('fw-pm-row-info'))
+  assert.match(html, /inventory-tone-muted[^>]*>Info</)
   assert.ok(!html.includes('row-success'))
   assert.ok(html.includes('Yes (Onboard SSD)'))
 })
@@ -197,7 +199,7 @@ test('PmLookupPanel sorts in triage order and filters rows', () => {
 
   let tree = render()
   assert.equal(tree.filter((n) => n.type === 'tr').length, 5) // header + 4 rows
-  const bodyRows = tree.filter((n) => n.type === 'tr' && String(n.props?.className ?? '').startsWith('fw-pm-row-'))
+  const bodyRows = tree.filter((n) => n.type === 'tr' && nodes(n).some(child => child.type === 'td'))
   assert.deepEqual(
     bodyRows.map((tr) => nodes(tr).find((n) => n.type === 'td')?.props?.children),
     ['3.1', '6.5', '6.7', '1.1'],
@@ -213,28 +215,36 @@ test('PmLookupPanel sorts in triage order and filters rows', () => {
   assert.ok(tree.some((n) => n.type === 'td' && n.props.children === '3.1'))
 })
 
-test('SslToIpsecPanel renders readiness alerts, policies table, draft CLI, and empty state', async () => {
+test('SslToIpsecPanel starts in compact review and keeps VDOM selection accessible', async () => {
   const { SslToIpsecPanel } = await vite.load('/src/features/report/SslToIpsecPanel.tsx')
   const html = renderToStaticMarkup(createElement(SslToIpsecPanel, {
-    vendor: 'fortigate',
-    sourceEvidence: { vendor: 'fortigate', source_text: '' },
-    initialData: SAMPLE_SSL_TO_IPSEC,
+    vendor: 'fortigate', sourceEvidence: { vendor: 'fortigate', source_text: '' }, initialData: SAMPLE_SSL_TO_IPSEC,
   }))
-  assert.ok(html.includes('SSL-VPN → Dial-up IPSec (IKEv2) Assistant'))
-  assert.ok(html.includes('1 Review Item(s)'))
-  assert.ok(html.includes('Fortinet_Factory'))
+  for (const value of ['SSL-to-IPsec Migration', 'Migration settings', 'Fortinet_Factory', 'Migration notes', 'Select SSL-VPN VDOM', 'Configure', 'Output', 'Preview migration']) assert.ok(html.includes(value), value)
+  assert.ok(!html.includes('Copy full CLI'))
   assert.ok(html.includes('SSL_To_LAN'))
-  assert.ok(html.includes('row-success'))
-  assert.ok(html.includes('Copy CLI'))
-  assert.ok(html.includes('RA-IPSec-IKEv2'))
-  assert.ok(html.includes('Select SSL-VPN VDOM'))
-
+  assert.ok(html.includes('unverified proposal'))
   const emptyHtml = renderToStaticMarkup(createElement(SslToIpsecPanel, {
-    vendor: 'fortigate',
-    sourceEvidence: { vendor: 'fortigate', source_text: '' },
-    initialData: { has_ssl_vpn: false, vdom: null, vdoms: [], model: 'FGT60F', firmware: '7.4.9' },
+    vendor: 'fortigate', sourceEvidence: { vendor: 'fortigate', source_text: '' },
+    initialData: { has_ssl_vpn: false, vdom: 'root', vdoms: ['root', 'corp'], model: 'FGT60F', firmware: '7.4.9' },
   }))
   assert.ok(emptyHtml.includes('No active SSL-VPN configuration detected'))
+  assert.ok(emptyHtml.includes('Select SSL-VPN VDOM'))
+})
+
+test('SSL-to-IPsec grouping preserves distinct warning evidence and CLI previews preserve original text', async () => {
+  const { groupMigrationWarnings, migrationCliViews } = await vite.load('/src/features/report/presentation/sslToIpsecWorkspace.ts')
+  const warnings = ['No listening interface reported', 'No explicit SSL VPN listener found', 'No firewall policies found', 'Unknown future warning']
+  const groups = groupMigrationWarnings([...warnings, warnings[0]])
+  assert.deepEqual(groups.flatMap(group => group.items), warnings)
+  assert.equal(groups[0].title, 'Listener interface')
+  const cli = '# draft\nconfig vpn ipsec phase1-interface\n    edit "x"\n    next\nend\n\nconfig vpn ipsec phase2-interface\nend'
+  const views = migrationCliViews(cli)
+  assert.equal(views[0].text, cli)
+  assert.deepEqual(views.map(view => view.id), ['full', 'phase1', 'phase2'])
+  assert.equal(views[1].text, 'config vpn ipsec phase1-interface\n    edit "x"\n    next\nend')
+  assert.equal(views[1].startLine, 2)
+  assert.deepEqual(migrationCliViews('config vpn ipsec phase1-interface').map(view => view.id), ['full'])
 })
 
 test('SourceReport exposes SSL-to-IPSec Assistant under VPN only for FortiGate', () => {
@@ -294,7 +304,7 @@ test('Phase 3 panels render forms and results cleanly for FortiGate and Palo Alt
     sourceEvidence: { vendor: 'fortigate', source_text: '' },
     sections: fgSections,
   }))
-  assert.ok(polHtml.includes('Policy Match Simulator'))
+  assert.ok(polHtml.includes('Policy Lookup'))
   assert.ok(polHtml.includes('Evaluate Policy'))
   assert.ok(polHtml.includes('Z_LAN'))
 
@@ -303,7 +313,7 @@ test('Phase 3 panels render forms and results cleanly for FortiGate and Palo Alt
     sourceEvidence: { vendor: 'palo_alto', source_text: '' },
     sections: paSections,
   }))
-  assert.ok(routeHtml.includes('Longest-Prefix-Match (LPM) Route Lookup'))
+  assert.ok(routeHtml.includes('Route Lookup'))
   assert.ok(routeHtml.includes('Lookup Route'))
   assert.ok(routeHtml.includes('default'))
 
@@ -312,8 +322,10 @@ test('Phase 3 panels render forms and results cleanly for FortiGate and Palo Alt
     sourceEvidence: { vendor: 'fortigate', source_text: '' },
     sections: fgSections,
   }))
-  assert.ok(traceHtml.includes('End-to-End Packet Flow Simulator'))
+  assert.ok(traceHtml.includes('Packet Trace'))
   assert.ok(traceHtml.includes('Trace Packet'))
+  assert.ok(traceHtml.includes('Auto (reverse route)'))
+  assert.doesNotMatch(traceHtml, /Check return path symmetry|type="checkbox"/)
 
   const diffHtml = renderToStaticMarkup(createElement(ConfigDiffPanel, {
     vendor: 'palo_alto',
@@ -635,7 +647,8 @@ test('LifecycleCard renders initial snapshot card and badge cleanly via SSR', as
   const html = renderToStaticMarkup(createElement(LifecycleCard, { lifecycle: SAMPLE_LIFECYCLE }))
   assert.ok(html.includes('id="fg_lifecycle_card"'))
   assert.ok(html.includes('id="fg_lifecycle_badge"'))
-  assert.ok(html.includes('fw-badge-allow'))
+  assert.ok(html.includes('inventory-tone-neutral'))
+  assert.ok(!html.includes('fw-badge-allow'))
   assert.ok(html.includes('FortiGate-60F'))
   assert.ok(html.includes('Fetching live data…'))
 
@@ -807,7 +820,11 @@ test('VPN inspector subsection and labels integrate cleanly in reportPresentatio
     vendor: 'fortigate',
   }))
   assert.ok(tableHtml.includes('vpn-hq'))
-  assert.ok(tableHtml.includes('fw-vpn-health-dot'))
+  assert.ok(!tableHtml.includes('fw-vpn-health-dot'))
+  assert.match(tableHtml, /inventory-tone-warn[^>]*>Warning</)
+  assert.match(tableHtml, /inventory-tone-allow[^>]*>Healthy</)
+  assert.ok(!tableHtml.includes('>WARNING<'))
+  assert.ok(!tableHtml.includes('fw-badge'), 'VPN inventory uses consistent health text without pills')
   assert.ok(!tableHtml.includes('fw-vpn-drawer'), 'Drawer stays closed until a tunnel is selected')
 
   const drawerHtml = renderToStaticMarkup(createElement(VpnInspectorView, {
@@ -915,4 +932,139 @@ test('overview summary requests assessment without running the full security aud
   render()
   harness.flushEffects()
   assert.equal(overviewCalls, 1)
+})
+
+
+test('SSL-to-IPsec configuration regenerates the draft and invalidates stale output', async () => {
+  const harness = createHookHarness()
+  const model = await vite.load('/src/features/report/presentation/sslToIpsecWorkspace.ts')
+  const requests = []
+  const { SslToIpsecPanel } = loadCjs('../src/features/report/SslToIpsecPanel.tsx', {
+    react: harness.hooks,
+    'react/jsx-runtime': jsxRuntime,
+    '../source/sourceApi': { fetchSslToIpsec: async (_vendor, _source, _vdom, options) => {
+      requests.push(options)
+      return { ...SAMPLE_SSL_TO_IPSEC, target_settings: { tunnel_name: options.tunnel_name ?? 'RA-IPSec-IKEv2' }, cli_draft: 'new draft' }
+    } },
+    '../../platform/desktop/files': {},
+    './presentation/columns': {},
+    './reportFormatting': { interfaceDisabledCell: () => false, policyActionTone: () => 'allow' },
+    '../../components/common/ErrorBanner': { ErrorBanner: 'ErrorBanner' },
+    '../../components/common/LoadingState': { LoadingState: 'LoadingState' },
+    '../../components/common/Toast': { Toast: 'Toast' },
+    '../../components/common/PropertyTable': { PropertyTable: 'PropertyTable' },
+    '../../components/common/DataTable': { DataTable: 'DataTable' },
+    '../../components/common/CliDraftViewer': { CliDraftViewer: 'CliDraftViewer' },
+    '../../components/templates/TabBar': { TabBar: 'TabBar' },
+    './presentation/sslToIpsecWorkspace': model,
+  })
+  const props = { vendor: 'fortigate', sourceEvidence: { vendor: 'fortigate', source_text: '' }, initialData: SAMPLE_SSL_TO_IPSEC }
+  const render = () => { harness.resetCursor(); return nodes(SslToIpsecPanel(props)) }
+  const tab = tree => tree.find(node => node.type === 'TabBar' && node.props.ariaLabel === 'SSL-to-IPsec views')
+  let tree = render()
+  assert.equal(tab(tree).props.activeId, 'configure')
+  assert.ok(!tree.some(node => node.type === 'CliDraftViewer'))
+  await tree.find(node => node.type === 'button' && node.props.children === 'Preview migration').props.onClick()
+  await Promise.resolve()
+  tree = render()
+  assert.equal(tab(tree).props.activeId, 'output')
+  assert.equal(tree.find(node => node.type === 'CliDraftViewer').props.text, 'new draft')
+  assert.deepEqual(requests[0].policy_ids, ['10'])
+  tab(tree).props.onChange('configure')
+  tree = render()
+  assert.ok(!tree.some(node => node.type === 'CliDraftViewer'))
+  assert.equal(requests.length, 1)
+})
+
+
+test('packet trace presents Local-In as a local destination and preserves complete stage evidence', async () => {
+  const { PacketTraceResult } = await vite.load('/src/features/report/components/PacketTraceResult.tsx')
+  const result = {
+    vendor: 'fortigate', valid: true, verdict: 'LOCAL-IN', src: '192.0.2.10', dst: '192.0.2.1:443',
+    ingress: 'lan', egress: 'mgmt (Local-In)', policy: 'HTTPS configured; access unverified',
+    nat: 'None', return_path: 'Configured reverse route; unverified',
+    warnings: ['Learned routes are unavailable in this backup.'],
+    steps: [{ step: '1', stage: 'Local-In (To Firewall)', outcome: 'Long outcome that must remain readable in full', details: 'Complete configured access evidence.', tone: 'warn' }],
+  }
+  const html = renderToStaticMarkup(createElement(PacketTraceResult, {
+    result, sections: { interfaces: [{ name: 'mgmt' }, { name: 'lan' }] },
+  }))
+  assert.match(html, /Local-In — access unverified/)
+  assert.match(html, /Local destination interface/)
+  assert.doesNotMatch(html, /Egress candidate/)
+  assert.match(html, /Long outcome that must remain readable in full/)
+  assert.match(html, /Complete configured access evidence/)
+  assert.match(html, /Learned routes are unavailable/)
+  assert.match(html, /View interface/)
+  assert.equal((html.match(/<tbody>/g) ?? []).length, 1)
+})
+
+test('packet trace presentation distinguishes deny, unresolved and L2 results without inventing stages', async () => {
+  const { packetTracePresentation, packetTraceInspectorTargets } = await vite.load('/src/features/report/presentation/packetTraceResult.ts')
+  const base = { vendor: 'fortigate', valid: true }
+  assert.equal(packetTracePresentation({ ...base, verdict: 'DENY', egress: 'mgmt (Local-In)' }).title, 'Local-In — denied by modeled configuration')
+  assert.equal(packetTracePresentation({ ...base, verdict: 'INDETERMINATE', egress: 'mgmt (Local-In)' }).local, true)
+  assert.equal(packetTracePresentation({ ...base, verdict: 'DROP', egress: 'No Route' }).title, 'No configured route found')
+  assert.equal(packetTracePresentation({ ...base, verdict: 'L2 DIRECT' }).l2, true)
+  assert.equal(packetTracePresentation({ ...base, verdict: 'ALLOW' }).tone, 'allow')
+  const trace = { ...base, verdict: 'ALLOW', policy: '#10 — Allow LAN (accept)', ingress: 'lan', egress: 'wan1' }
+  const sections = { policies: [{ policy_id: 10, name: 'Allow LAN', vdom: 'root' }, { policy_id: 10, name: 'Allow LAN', vdom: 'corp' }], interfaces: [{ name: 'lan', vdom: 'root' }] }
+  assert.equal(packetTraceInspectorTargets(trace, sections).policy, undefined)
+  assert.equal(packetTraceInspectorTargets(trace, sections, 'root').policy.row.vdom, 'root')
+  assert.equal(packetTraceInspectorTargets(trace, sections, 'corp').ingress, undefined)
+  assert.equal(packetTraceInspectorTargets({ ...trace, policy: '#10 — Different (accept)' }, sections, 'root').policy, undefined)
+  assert.equal(packetTraceInspectorTargets(trace, {}).policy, undefined)
+})
+
+
+test('packet trace requests return-path evaluation without a checkbox', async () => {
+  const harness = createHookHarness()
+  const requests = []
+  const { PacketTracePanel } = loadCjs('../src/features/report/PacketTracePanel.tsx', {
+    react: harness.hooks,
+    'react/jsx-runtime': jsxRuntime,
+    './components/PacketTraceResult': { PacketTraceResult: 'PacketTraceResult' },
+    '../../components/templates': { ToolRunnerTemplate: 'ToolRunnerTemplate' },
+    '../source/sourceApi': { runPacketTrace: async (_vendor, _source, request) => {
+      requests.push(request)
+      return { vendor: 'fortigate', valid: true, verdict: 'INDETERMINATE' }
+    } },
+    './simulatorOptions': { extractSimulatorOptions: () => ({ vdoms: ['root'], interfaces: ['wan1'], virtualRouters: [] }), extractTraceIngressOptions: () => [{ name: 'wan1', disabled: false, verified: true }] },
+  })
+  const props = { vendor: 'fortigate', sourceEvidence: { vendor: 'fortigate', source_text: '' }, sections: {} }
+  const render = () => { harness.resetCursor(); return PacketTracePanel(props) }
+  let tree = nodes(render().props.inputPanel)
+  tree.find(node => node.props?.placeholder === 'e.g. 10.10.10.25').props.onChange({ target: { value: '192.0.2.10' } })
+  tree.find(node => node.props?.placeholder === 'e.g. 8.8.8.8').props.onChange({ target: { value: '198.51.100.1' } })
+  tree = nodes(render().props.inputPanel)
+  assert.ok(!tree.some(node => node.props?.type === 'checkbox'))
+  await tree.find(node => node.type === 'form').props.onSubmit({ preventDefault() {} })
+  assert.equal(requests.length, 1)
+  assert.equal(requests[0].check_return, true)
+})
+
+
+test('packet trace options reflect backend eligibility and VDOM scope', async () => {
+  const { extractTraceIngressOptions } = await vite.load('/src/features/report/simulatorOptions.ts')
+  const sections = { interfaces: [
+    { name: 'PPPoE_V621', vdom: 'root', trace_ingress: { eligible: false, reason: 'Parent wan1 unavailable: Administratively disabled' } },
+    { name: 'PPPoE_V500', vdom: 'root', trace_ingress: { eligible: true } },
+    { name: 'duplicate', vdom: 'root', trace_ingress: { eligible: true } },
+    { name: 'duplicate', vdom: 'tenant', trace_ingress: { eligible: true } },
+    { name: 'zone', type: 'zone' },
+    { name: 'legacy', vdom: 'root' },
+  ] }
+  const all = extractTraceIngressOptions(sections)
+  assert.equal(all.find(row => row.name === 'duplicate').disabled, true)
+  assert.equal(all.find(row => row.name === 'PPPoE_V621').disabled, true)
+  assert.match(all.find(row => row.name === 'PPPoE_V621').reason, /Parent wan1/)
+  assert.equal(all.find(row => row.name === 'legacy').verified, false)
+  assert.equal(all.some(row => row.name === 'zone'), false)
+  const tenant = extractTraceIngressOptions(sections, 'tenant')
+  assert.deepEqual(tenant.map(row => row.name), ['duplicate'])
+  assert.equal(tenant[0].disabled, false)
+  const { PacketTracePanel } = await vite.load('/src/features/report/PacketTracePanel.tsx')
+  const html = renderToStaticMarkup(createElement(PacketTracePanel, { vendor: 'fortigate', sourceEvidence: { vendor: 'fortigate', source_text: '' }, sections }))
+  assert.match(html, /<option[^>]*disabled[^>]*>PPPoE_V621/)
+  assert.match(html, /Unavailable interfaces/)
 })

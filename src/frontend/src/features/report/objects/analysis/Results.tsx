@@ -67,7 +67,7 @@ export function UncertainEvidence({ context }: Props) {
   </details>
 }
 
-const common = { wrapClassName: styles.table, virtualThreshold: 101 }
+const common = { wrapClassName: styles.table, layout: 'fill' as const, virtualThreshold: 101, flowPageSize: 100 }
 const addressValue = (row: Address) => row.normalized_value || row.address_kind
 function compactScope(scope: string) {
   return scope.startsWith('vsys:') ? scope.split(':')[1] || scope : scope
