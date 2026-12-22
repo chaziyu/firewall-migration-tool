@@ -406,7 +406,7 @@
   gap: 10px;
 }
 
-.source-report .fw-overview-aside .lifecycle-card-header .fw-badge {
+.source-report .fw-overview-aside .lifecycle-card-header .lifecycle-status {
   flex-shrink: 0;
 }
 
@@ -560,7 +560,7 @@
   font-weight: 500;
 }
 
-.source-report .fw-summary-meta-pill {
+.source-report .fw-summary-meta-text {
   font-family: var(--font-mono);
   font-size: 11.5px;
   color: var(--text-muted);

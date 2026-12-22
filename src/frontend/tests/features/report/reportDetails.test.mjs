@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import * as jsxRuntime from 'react/jsx-runtime'
 import { createHookHarness, nodes, loadCjs } from '../../support/testHelpers.mjs'
 import * as presentation from '../../../src/features/report/reportPresentation.ts'
+import * as formatting from '../../../src/features/report/reportFormatting.ts'
 
 function loadDetails() {
   const harness = createHookHarness()
@@ -17,7 +18,7 @@ function loadDetails() {
     '../../components/common/InspectorDrawer.module.css': objectStyles,
     '../../components/templates/TabBar': { TabBar: 'TabBar' },
     './presentation/columns': presentation,
-    './reportFormatting': presentation,
+    './reportFormatting': formatting,
     './reportPresentation': presentation,
     './identity/IdentityReferences': { IdentityReferences: 'IdentityReferences' },
     './securityProfiles/SecurityProfileDetails': { SecurityProfileDetails: 'SecurityProfileDetails', SecurityProfileReferences: 'SecurityProfileReferences' },
@@ -177,4 +178,21 @@ test('All Fields searches sanitized fields and preserves zero and false', () => 
   nodes(tree).find(n => n.props['aria-label'] === 'Find configuration field').props.onChange({ target: { value: '' } })
   nodes(tree).find(n => n.props.type === 'checkbox').props.onChange({ target: { checked: true } })
   assert.ok(text(render()).includes('Empty / not reported fields'))
+})
+
+test('inspector uses subsection-aware text instead of type and state pills', () => {
+  const { ReportValue } = loadDetails()
+  const check = (subsection, fieldKey, value, tone) => {
+    const rendered = ReportValue({ subsection, fieldKey, value })
+    assert.ok(!String(rendered.props.className).includes('fw-badge'))
+    if (tone) assert.ok(byClass(rendered, 'inventory-tone-' + tone).length)
+    else assert.ok(!String(rendered.props.className).includes('inventory-tone-'))
+    assert.equal(text(rendered), String(value))
+  }
+  check('interfaces', 'kind', 'vlan', null)
+  check('interfaces', 'status', 'disabled', 'muted')
+  check('policies', 'action', 'deny', 'deny')
+  check('policies', 'status', 'enable', null)
+  check('addresses', 'resolution_status', 'ambiguous', 'warn')
+  check('certificates', 'certificate_status', 'expired', 'deny')
 })

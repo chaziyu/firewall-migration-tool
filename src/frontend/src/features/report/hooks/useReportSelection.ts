@@ -5,7 +5,7 @@ import type { PmChecklistResponse, SecurityAuditResponse, SourcePreviewData } fr
 import { useWorkspaceOptional } from '../../../context/useWorkspace'
 import { fieldLabel } from '../presentation/columns'
 import { activeSubsection, FORTIGATE_CORE_WIFI_SWITCH_TABS, reportSectionRowCount } from '../presentation/sectionGrouping'
-import { EMPTY_ROWS, VENDOR_DISPLAY_NAMES, type Finding } from '../types'
+import { VENDOR_DISPLAY_NAMES, type Finding } from '../types'
 
 interface UseReportSelectionParams {
   data: SourcePreviewData
@@ -41,7 +41,6 @@ export function useReportSelection({
   const [scope, setScope] = useState('')
   const [subsectionChoices, setSubsectionChoices] = useState<Record<string, string>>({})
   const [subtypeChoices, setSubtypeChoices] = useState<Record<string, string>>({})
-  const [showEmptyTabs, setShowEmptyTabs] = useState<Record<string, boolean>>({})
   const [selectedRow, setSelectedRow] = useState<Finding | null>(null)
   const [pendingUserGroupTarget, setPendingUserGroupTarget] = useState<{ name: string; vdom: string } | null>(null)
   const [pendingObjectTarget, setPendingObjectTarget] = useState<{ objectId: string; section: string; sourceIdentity: string } | null>(null)
@@ -56,7 +55,6 @@ export function useReportSelection({
     setSubtypeChoices({})
     setScope('')
     setPendingUserGroupTarget(null)
-    setShowEmptyTabs({})
     setSelectedRow(null)
     setPendingObjectTarget(null)
   }
@@ -91,8 +89,6 @@ export function useReportSelection({
     setSubsectionChoices,
     subtypeChoices,
     setSubtypeChoices,
-    showEmptyTabs,
-    setShowEmptyTabs,
     selectedRow,
     setSelectedRow,
     pendingUserGroupTarget,
@@ -125,57 +121,47 @@ export function useActiveSubsectionState(params: {
   } = params
   const deferred = data.deferred_sections
   const active = sections.find(({ label: sectionLabel }) => sectionLabel === activeSection)
-  const isFortiGateWifiSwitch = data.vendor === 'fortigate' && activeSection === 'WiFi & Switch'
-  const isFortiGateNetwork = data.vendor === 'fortigate' && activeSection === 'Interfaces & Network'
-
   const effectiveSubsections = useMemo(() => {
     const rawSubsections = active?.subsections ?? []
-    if (isFortiGateWifiSwitch) {
-      const byKey = new Map(rawSubsections.map((item) => [item.key, item]))
-      const core = FORTIGATE_CORE_WIFI_SWITCH_TABS.map((key) => byKey.get(key) ?? { key, rows: EMPTY_ROWS })
-      const coreSet = new Set<string>(FORTIGATE_CORE_WIFI_SWITCH_TABS)
-      const extras = rawSubsections.filter((item) => !coreSet.has(item.key) && item.rows.length > 0)
-      return [...core, ...extras]
+    const hasInterfaceInventory = rawSubsections.some(item => item.key === 'interfaces' && item.rows.length > 0)
+    const available = rawSubsections.filter(item =>
+      item.rows.length > 0 || (deferred?.[item.key] ?? 0) > 0
+      || (activeSection === 'Interfaces & Network' && item.key === 'interface_topology' && hasInterfaceInventory),
+    )
+    if (data.vendor === 'fortigate' && activeSection === 'WiFi & Switch') {
+      const order: readonly string[] = FORTIGATE_CORE_WIFI_SWITCH_TABS
+      const byKey = new Map(available.map(item => [item.key, item]))
+      return [...order.flatMap(key => { const item = byKey.get(key); return item ? [item] : [] }),
+        ...available.filter(item => !order.includes(item.key))]
     }
-    if (isFortiGateNetwork && !rawSubsections.some((item) => item.key === 'sdwan')) {
-      const next = [...rawSubsections]
-      const topoIndex = next.findIndex((item) => item.key === 'interface_topology')
-      const ifaceIndex = next.findIndex((item) => item.key === 'interfaces')
-      const insertAt = topoIndex >= 0 ? topoIndex + 1 : ifaceIndex >= 0 ? ifaceIndex + 1 : 0
-      next.splice(insertAt, 0, { key: 'sdwan', rows: EMPTY_ROWS })
-      return next
-    }
-    return rawSubsections
-  }, [active, isFortiGateWifiSwitch, isFortiGateNetwork])
+    return available
+  }, [active, activeSection, data.vendor, deferred])
 
   const sourceSections = effectiveSubsections.map((item) => item.key)
   const defaultNetworkChoice = activeSection === 'Interfaces & Network' && !subsectionChoices[activeSection] && sourceSections.includes('interface_topology')
     ? 'interface_topology'
     : (subsectionChoices[activeSection] ?? '')
 
-  const subsection = useMemo(() => activeSubsection(
+  const subsection = activeSubsection(
     effectiveSubsections,
-    defaultNetworkChoice || effectiveSubsections.find((item) => item.rows.length || deferred?.[item.key])?.key || '',
-  ), [effectiveSubsections, defaultNetworkChoice, deferred])
+    sourceSections.includes(defaultNetworkChoice) ? defaultNetworkChoice : effectiveSubsections[0]?.key ?? '',
+  )
 
   const virtualToolTab =
     activeSection === 'Objects' && subsectionChoices.Objects === 'object_analysis' && data.source_evidence &&
       (data.vendor === 'fortigate' || data.vendor === 'palo_alto') ? 'object_analysis' :
-    supportsDiagnosticTools && activeSection === 'Policies & NAT' && subsectionChoices[activeSection] === 'policy_lookup'
+    supportsDiagnosticTools && activeSection === 'Policies & NAT' && (subsectionChoices[activeSection] === 'policy_lookup' || !subsection)
       ? 'policy_lookup'
-      : supportsSecurityAudit && data.vendor === 'fortigate' && activeSection === 'VPN' && subsectionChoices[activeSection] === 'ssl_to_ipsec'
+      : supportsSecurityAudit && data.vendor === 'fortigate' && activeSection === 'VPN' && (subsectionChoices[activeSection] === 'ssl_to_ipsec' || !subsection)
           ? 'ssl_to_ipsec'
-          : activeSection === 'Diagnostics & Coverage' && (
-            subsectionChoices[activeSection] === 'config_warnings'
-            || (!subsectionChoices[activeSection] && !subsection && validationRows.length > 0)
+          : activeSection === 'Diagnostics & Coverage' && validationRows.length > 0 && (
+            subsectionChoices[activeSection] === 'config_warnings' || !subsection
           )
             ? 'config_warnings'
             : ''
 
   return {
     active,
-    isFortiGateWifiSwitch,
-    isFortiGateNetwork,
     effectiveSubsections,
     sourceSections,
     subsection,

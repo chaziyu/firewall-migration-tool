@@ -4,7 +4,7 @@ import { SecurityProfileDetails, SecurityProfileReferences } from './securityPro
 import { useInspectorDialog } from '../../components/common/useInspectorDialog'
 import drawerStyles from '../../components/common/InspectorDrawer.module.css'
 import { detailGroups, fieldLabel } from './presentation/columns'
-import { cellBadgeVariant, compactValue, isMonoColumn, safeValue, type ReportRow } from './reportFormatting'
+import { cellBadgeVariant, compactValue, inventoryCellTone, isFlatInventorySection, isInterfaceSection, interfaceDisabledCell, referenceReviewTone, isMonoColumn, safeValue, type ReportRow } from './reportFormatting'
 import './ReportDetails.css'
 import { AddressGroupExplorer } from './objects/AddressGroupExplorer'
 import type { SourceEvidence } from '../../storage/workspaceTypes'
@@ -16,7 +16,7 @@ import { supportsPolicyRelationships } from './relationships/policyModel'
 import { RelationshipViewer } from './relationships/RelationshipViewer'
 import { checkpointVpnRelationships } from './relationships/model'
 
-function ReportValue({ value, fieldKey = '' }: { value: unknown; fieldKey?: string }) {
+function ReportValue({ value, fieldKey = '', subsection = '' }: { value: unknown; fieldKey?: string; subsection?: string }) {
   if (Array.isArray(value) && value.length && value.every((item) => item === null || typeof item !== 'object')) {
     const visible = value.slice(0, 5)
     const remaining = value.slice(5)
@@ -32,31 +32,36 @@ function ReportValue({ value, fieldKey = '' }: { value: unknown; fieldKey?: stri
         <span>{compactValue(record.area)}{record.channel ? ` · ${record.channel}` : ''}</span>
         <span>{compactValue(record.configured_access)}</span>
       </div>
-      return <details key={index}><summary>{label}</summary><dl className="finding-nested">{Object.entries(record).map(([key, nested]) => <div key={key}><dt>{fieldLabel(key)}</dt><dd><ReportValue value={nested} fieldKey={key} /></dd></div>)}</dl></details>
+      return <details key={index}><summary>{label}</summary><dl className="finding-nested">{Object.entries(record).map(([key, nested]) => <div key={key}><dt>{fieldLabel(key)}</dt><dd><ReportValue value={nested} fieldKey={key} subsection={subsection} /></dd></div>)}</dl></details>
     })}</div>
   }
   if (value !== null && typeof value === 'object' && Object.keys(value).length) {
-    return <details className="report-nested fw-expander"><summary>{compactValue(value)}</summary><dl className="finding-nested">{Object.entries(value).map(([key, item]) => <div key={key}><dt>{Array.isArray(value) ? `Entry ${Number(key) + 1}` : fieldLabel(key)}</dt><dd><ReportValue value={item} fieldKey={key} /></dd></div>)}</dl></details>
+    return <details className="report-nested fw-expander"><summary>{compactValue(value)}</summary><dl className="finding-nested">{Object.entries(value).map(([key, item]) => <div key={key}><dt>{Array.isArray(value) ? `Entry ${Number(key) + 1}` : fieldLabel(key)}</dt><dd><ReportValue value={item} fieldKey={key} subsection={subsection} /></dd></div>)}</dl></details>
   }
-  const badge = fieldKey ? cellBadgeVariant(fieldKey, value) : null
-  if (badge) {
-    return <span className={`report-detail-value fw-badge fw-badge-${badge}`}>{compactValue(value)}</span>
+  const tone = interfaceDisabledCell(fieldKey, value) ? 'muted'
+    : isInterfaceSection(subsection) ? null
+    : isFlatInventorySection(subsection) ? inventoryCellTone(fieldKey, value, subsection)
+    : ['resolution_status', 'reference_status', 'membership_status'].includes(fieldKey) ? referenceReviewTone(value)
+    : cellBadgeVariant(fieldKey, value, subsection)
+  if (tone && !['info', 'purple'].includes(tone)) {
+    const normalStatus = tone === 'allow' && !['action', 'effective_action'].includes(fieldKey)
+    return <span className={`report-detail-value${normalStatus ? '' : ' inventory-tone-' + tone}`}>{compactValue(value)}</span>
   }
   const prose = typeof value === 'string' && (value.includes('\n') || /comment|description|message|notes?|remark|banner|script|command/i.test(fieldKey))
   return <span className={`report-detail-value${isMonoColumn(fieldKey) ? ' fw-cell-mono' : ''}${prose ? ' report-prose' : ''}`}>{compactValue(value)}</span>
 }
 
 type FieldGroups = ReturnType<typeof detailGroups>
-function renderFieldSections(groups: FieldGroups) {
+function renderFieldSections(groups: FieldGroups, subsection: string) {
   return <>{groups.map(group => <section className="report-detail-group inspector-flat-section" key={group.title}>
     <h4>{group.title}</h4>
     <dl className="finding-details">{group.fields.map(([key, value]) => <div key={key} className="fw-kv-row">
-      <dt className="fw-kv-row-label">{fieldLabel(key)}</dt><dd className="fw-kv-row-val"><ReportValue value={value} fieldKey={key} /></dd>
+      <dt className="fw-kv-row-label">{fieldLabel(key)}</dt><dd className="fw-kv-row-val"><ReportValue value={value} fieldKey={key} subsection={subsection} /></dd>
     </div>)}</dl>
   </section>)}</>
 }
 
-function AllFields({ groups }: { groups: FieldGroups }) {
+function AllFields({ groups, subsection = '' }: { groups: FieldGroups; subsection?: string }) {
   const [query, setQuery] = useState('')
   const [showEmpty, setShowEmpty] = useState(false)
   const [page, setPage] = useState(0)
@@ -84,7 +89,7 @@ function AllFields({ groups }: { groups: FieldGroups }) {
       <button type="button" className="text-button" aria-pressed={source} onClick={() => setSource(v => !v)}>{source ? 'View fields' : 'View report JSON'}</button>
     </div>
     <p className="inspector-caption" role="status">{count.toLocaleString()} matching fields · Sanitized report data</p>
-    {!count ? <p>No matching fields.</p> : source ? <pre className="inspector-source">{JSON.stringify(Object.fromEntries(visible.flatMap(g => g.fields)), null, 2)}</pre> : renderFieldSections(visible)}
+    {!count ? <p>No matching fields.</p> : source ? <pre className="inspector-source">{JSON.stringify(Object.fromEntries(visible.flatMap(g => g.fields)), null, 2)}</pre> : renderFieldSections(visible, subsection)}
     {count > size && <div className="inspector-field-tools"><button type="button" className="secondary-button button-compact" disabled={!offset} onClick={() => setPage(offset / size - 1)}>Previous</button><span>{offset + 1}–{Math.min(offset + size, count)} of {count}</span><button type="button" className="secondary-button button-compact" disabled={offset + size >= count} onClick={() => setPage(offset / size + 1)}>Next</button></div>}
   </section>
 }
@@ -163,8 +168,8 @@ export function ReportDetails({ sourceEvidence, row, subsection = '', vendor = '
       {(finding || activeTab === 'details') && <>
         {target && <button type="button" className="finding-object-link" onClick={onNavigate}>View {target.label.toLowerCase()} object →</button>}
         {profile ? <SecurityProfileDetails row={row} vendor={vendor} subsection={subsection} onRelationships={() => changeTab('relationships')} />
-          : renderFieldSections(finding ? groups : mainGroups.length ? mainGroups : groups.filter(g => g.title !== 'Empty / not reported fields'))}
-        {target && <section className="finding-object-target"><h4>{target.label} object</h4>{target.rows.length ? target.rows.map((value, index) => <ReportValue key={index} value={safeValue(value)} />) : <p>No matching object was included in this report.</p>}</section>}
+          : renderFieldSections(finding ? groups : mainGroups.length ? mainGroups : groups.filter(g => g.title !== 'Empty / not reported fields'), subsection)}
+        {target && <section className="finding-object-target"><h4>{target.label} object</h4>{target.rows.length ? target.rows.map((value, index) => <ReportValue key={index} value={safeValue(value)} subsection={subsection} />) : <p>No matching object was included in this report.</p>}</section>}
       </>}
       {!finding && activeTab === 'relationships' && <div className="inspector-relationship-content" key={key}>
         {genericRelationships && supportedVendor && <RelationshipInspector inline vendor={vendor} section={subsection} row={row} sourceEvidence={sourceEvidence} navigate={onNavigateObject} />}
@@ -184,7 +189,7 @@ export function ReportDetails({ sourceEvidence, row, subsection = '', vendor = '
       </div>}
       {!finding && activeTab === 'analysis' && addressAnalysis && (vendor === 'fortigate' || vendor === 'palo_alto' || vendor === 'checkpoint') && typeof row.object_id === 'string' && sourceEvidence && onNavigateObject &&
         <ObjectAnalysisDetails key={key} mode="overlaps" id={row.object_id} vendor={vendor} sourceEvidence={sourceEvidence} onNavigateObject={onNavigateObject} />}
-      {!finding && activeTab === 'fields' && <AllFields key={key} groups={groups} />}
+      {!finding && activeTab === 'fields' && <AllFields key={key} groups={groups} subsection={subsection} />}
     </div>
     {!finding && tabs.filter(t => t.id !== activeTab).map(t => <div key={t.id} hidden role="tabpanel" id={t.ariaControls} aria-labelledby={t.domId} />)}
   </dialog>

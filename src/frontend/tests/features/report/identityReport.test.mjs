@@ -192,9 +192,9 @@ test('Identity status badges and row highlighting avoid red rows for disabled ac
   assert.equal(rowSemanticClass({ status: 'disable', disabled: 'yes' }, 'local_users'), '')
   assert.equal(rowSemanticClass({ status: 'disable' }, 'guest_users'), '')
   assert.equal(rowSemanticClass({ status: 'disable' }, 'administrators'), '')
-  // Existing policy-deny and interface-disabled rendering remains intact
-  assert.equal(rowSemanticClass({ action: 'deny' }, 'policies'), 'row-danger')
-  assert.equal(rowSemanticClass({ status: 'disable' }, 'interfaces'), 'row-danger')
+  // Policy actions are coloured in the cell, not the row; disabled interfaces remain neutral.
+  assert.equal(rowSemanticClass({ action: 'deny' }, 'policies'), '')
+  assert.equal(rowSemanticClass({ status: 'disable' }, 'interfaces'), '')
 })
 
 test('CertificateLifecycle renders status counts and subtype tabs classify all certificate states', async () => {

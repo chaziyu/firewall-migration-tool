@@ -9,6 +9,12 @@ import {
   cellTooltip,
   columnWidth,
   interfaceAddressDisplay,
+  interfaceDisabledCell,
+  interfaceReviewLabel,
+  isInterfaceSection,
+  isFlatInventorySection,
+  inventoryCellTone,
+  inventoryReviewLabel,
   isMonoColumn,
   rowSemanticClass,
   topologyRowIdentity,
@@ -63,6 +69,9 @@ export function SourceRowsTable({
   onToggleTopology?: (id: string) => void
 }) {
   const hasSort = Boolean(onSort)
+  const interfaceView = topology || isInterfaceSection(subsection)
+  const flatInventory = isFlatInventorySection(subsection)
+  const issueColumn = columns.includes('name') ? 'name' : columns[0]
   const topologyConnectors = useMemo(() => {
     if (!topology) return new Map<string, { width: number; path: string }>()
     const byId = new Map(rows.map((row, index) => [topologyRowIdentity(row, index), row]))
@@ -111,9 +120,10 @@ export function SourceRowsTable({
     const label = topology && key === 'name' ? 'Interface' : tableColumnLabel(key)
     return [key, estimateColumnWidthPx(key, rows, {
       label,
+      flatStatus: interfaceView || flatInventory || isCoverageSection(subsection),
       getValue: (row: ReportRowRecord) => (topology && key === 'name' ? row.display_name ?? row.name : row[key]),
     })]
-  })), [columns, rows, topology])
+  })), [columns, rows, topology, interfaceView, flatInventory, subsection])
   const tableColumns = useMemo<DataTableColumn<ReportRowRecord>[]>(() => columns.map((key) => {
     const label = topology && key === 'name' ? 'Interface' : tableColumnLabel(key)
     const fullLabel = topology && key === 'name' ? 'Interface' : fieldLabel(key)
@@ -142,6 +152,7 @@ export function SourceRowsTable({
       },
       renderCell: (row, _idx, summaryText) => {
         const value = topology && key === 'name' ? row.display_name ?? row.name : row[key]
+        const issueLabel = interfaceView && key === issueColumn ? interfaceReviewLabel(row) : ''
         if (row.usage_status && (key === 'policy_references' || key === 'rule_references')) {
           return <button type="button" className="table-cell-action" aria-label={`${fieldLabel(key)} · ${row.name} · ${summaryText}`}
             onClick={event => { event.stopPropagation(); onSelect(row) }}>{summaryText}</button>
@@ -158,23 +169,32 @@ export function SourceRowsTable({
               {row.name == null ? summaryText : String(row.name)}
             </button>
             {childCount > 0 && <span className="topology-child-count">{childCount}</span>}
+            {issueLabel && <span className="interface-issue-text" title={issueLabel}>{issueLabel === 'Topology issue' ? 'Issue' : issueLabel}<span className="visually-hidden">{issueLabel === 'Topology issue' ? ' (topology)' : ' (extraction coverage)'}</span></span>}
           </div>
         }
         const shownText = topology && key === 'ip' && !(Array.isArray(value) && !value.length) ? cellSummary(interfaceAddressDisplay(value)) : summaryText
-        if (topology && ['alias', 'description', 'security_zone', 'sdwan_zone', 'vdom', 'scope', 'role', 'vrf'].includes(key)) return <span className="topology-secondary-cell">{shownText}</span>
+        if (topology && !issueLabel && ['alias', 'description', 'security_zone', 'sdwan_zone', 'vdom', 'scope', 'role', 'vrf'].includes(key)) return <span className="topology-secondary-cell">{shownText}</span>
         if (isCoverageSection(subsection) && ['status', 'extraction_status'].includes(key)) {
           const status = String(value ?? '').toUpperCase()
           const tone = status === 'PARSE_ERROR' ? 'danger' : ['PARTIAL', 'SOURCE_ONLY', 'MODEL_GAP', 'TYPED_WITH_RAW_EXTRA', 'UNSUPPORTED', 'UNKNOWN'].includes(status) ? 'warn' : ''
           return tone ? <span className={'fw-coverage-status-' + tone}>{shownText}</span> : shownText
         }
         if (isCoverageSection(subsection) && typeof value === 'number') return <span className="fw-coverage-number">{shownText}</span>
-        const badgeVariant = topology && key === 'status'
-          ? (['disable', 'disabled'].includes(String(value ?? '').trim().toLowerCase()) ? 'deny' : ['enable', 'enabled'].includes(String(value ?? '').trim().toLowerCase()) ? 'allow' : null)
-          : cellBadgeVariant(key, value, subsection)
+        if (interfaceView) {
+          if (issueLabel) return <>{shownText}{' '}<span className="interface-issue-text" title={issueLabel}>{issueLabel}</span></>
+          return interfaceDisabledCell(key, value) ? <span className="interface-disabled-text">{shownText}</span> : shownText
+        }
+        if (flatInventory) {
+          const tone = inventoryCellTone(key, value, subsection)
+          const review = key === issueColumn ? inventoryReviewLabel(row, columns) : null
+          const content = tone ? <span className={`inventory-tone-${tone}`}>{shownText}</span> : shownText
+          return review ? <>{content}{' '}<span className={`inventory-tone-${review.tone} inventory-review-text`}>({review.text})</span></> : content
+        }
+        const badgeVariant = cellBadgeVariant(key, value, subsection)
         return badgeVariant ? <span className={`fw-badge fw-badge-${badgeVariant}`}>{shownText}</span> : shownText
       },
     }
-  }), [columns, estimatedWidths, topology, hasSort, collapsedTopologyIds, onToggleTopology, onSelect, topologyConnectors, subsection])
+  }), [columns, estimatedWidths, topology, hasSort, collapsedTopologyIds, onToggleTopology, onSelect, topologyConnectors, subsection, interfaceView, flatInventory, issueColumn])
 
   return (
     <DataTable
@@ -185,14 +205,14 @@ export function SourceRowsTable({
       resizable
       selectedRow={selected}
       onRowClick={(row) => onSelect(row)}
-      rowClassName={(row) => rowSemanticClass(row, subsection)}
+      rowClassName={(row) => rowSemanticClass(row, topology ? 'interface_topology' : subsection)}
       sortCol={sortCol}
       sortAsc={sortAsc}
       onSort={onSort}
       emptyMessage={hasSource ? 'No rows match the current filters.' : emptyMessage ?? emptySubsectionMessage(subsection)}
       ariaLabel="Source report rows"
       wrapClassName="report-table-wrap"
-      tableClassName="report-table fw-table"
+      tableClassName={`report-table fw-table${interfaceView ? ' interface-inventory-table' : ''}`}
       resetKey={columns.join('|')}
     />
   )

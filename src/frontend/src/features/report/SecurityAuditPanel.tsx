@@ -11,11 +11,11 @@ import { LoadingState } from '../../components/common/LoadingState'
 import { TabBar } from '../../components/templates/TabBar'
 import { ToolbarDisclosure } from '../../components/templates/ToolbarDisclosure'
 import { FilterToolbar } from '../../components/templates/FilterToolbar'
-import { auditSeverityBadge, certStatusBadge, sortCertificates } from './presentation/securityAudit'
+import { auditSeverityTone, certificateStatusTone, sortCertificates } from './presentation/securityAudit'
 export { PublicExposureCard } from './components/PublicExposureCard'
 
 const FINDING_COLUMNS: DataTableColumn<QuickAuditFinding>[] = [
-  { key: 'severity', label: 'Severity', widthPx: 100, renderCell: row => <span className={`fw-badge fw-badge-${auditSeverityBadge(row.severity)}`}>{row.severity}</span> },
+  { key: 'severity', label: 'Severity', widthPx: 100, renderCell: row => <span className={`inventory-tone-${auditSeverityTone(row.severity)}`}>{row.severity}</span> },
   { key: 'category', label: 'Finding', widthPx: 280 },
   { key: 'count', label: 'Count', widthPx: 80, renderCell: row => <span className="audit-number">{row.count}</span> },
   { key: 'details', label: 'Affected / Summary', widthPx: 500,
@@ -29,7 +29,7 @@ const FINDING_COLUMNS: DataTableColumn<QuickAuditFinding>[] = [
 export function QuickFindingDetails({ row }: { row: QuickAuditFinding }) {
   return <div className="audit-finding-details">
     <div className="audit-finding-meta">
-      <span className={`fw-badge fw-badge-${auditSeverityBadge(row.severity)}`}>{row.severity}</span>
+      <span className={`inventory-tone-${auditSeverityTone(row.severity)}`}>{row.severity}</span>
       <span>{row.count} affected</span>
     </div>
     {row.summary && <p>{row.summary}</p>}
@@ -43,7 +43,7 @@ export function QuickFindingDetails({ row }: { row: QuickAuditFinding }) {
 }
 
 const NAT_COLUMNS: DataTableColumn<InboundNatRisk>[] = [
-  { key: 'severity', label: 'Severity', widthPx: 90, renderCell: row => <span className={`fw-badge fw-badge-${auditSeverityBadge(row.severity)}`}>{row.severity}</span> },
+  { key: 'severity', label: 'Severity', widthPx: 90, renderCell: row => <span className={`inventory-tone-${auditSeverityTone(row.severity)}`}>{row.severity}</span> },
   { key: 'name', label: 'VIP', widthPx: 220, mono: true },
   { key: 'vdom', label: 'VDOM', widthPx: 90 },
   { key: 'interface', label: 'Ingress', widthPx: 110 },
@@ -56,7 +56,7 @@ const NAT_COLUMNS: DataTableColumn<InboundNatRisk>[] = [
 ]
 
 const CERTIFICATE_COLUMNS: DataTableColumn<CertificateRow>[] = [
-  { key: 'status', label: 'Status', widthPx: 115, renderCell: row => <span className={`fw-badge fw-badge-${certStatusBadge(row.status)}`}>{row.status}</span> },
+  { key: 'status', label: 'Status', widthPx: 115, renderCell: row => <span className={`inventory-tone-${certificateStatusTone(row.status)}`}>{row.status}</span> },
   { key: 'name', label: 'Name', widthPx: 190, mono: true },
   { key: 'store', label: 'Store / Scope', widthPx: 120 },
   { key: 'common_name', label: 'Common Name', widthPx: 200, mono: true },
@@ -67,7 +67,7 @@ const CERTIFICATE_COLUMNS: DataTableColumn<CertificateRow>[] = [
 ]
 
 const HYGIENE_COLUMNS: DataTableColumn<HygieneIssue>[] = [
-  { key: 'severity', label: 'Severity', widthPx: 100, renderCell: row => <span className={`fw-badge fw-badge-${auditSeverityBadge(row.severity)}`}>{row.severity}</span> },
+  { key: 'severity', label: 'Severity', widthPx: 100, renderCell: row => <span className={`inventory-tone-${auditSeverityTone(row.severity)}`}>{row.severity}</span> },
   { key: 'finding', label: 'Finding', widthPx: 240 },
   { key: 'target', label: 'Target', widthPx: 280, mono: true },
   { key: 'details', label: 'Details', widthPx: 360 },

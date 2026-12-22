@@ -41,14 +41,12 @@
   gap: 8px;
 }
 
-.fw-singleton-flag-pill {
+.fw-singleton-flag-item {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  padding: 4px 10px;
-  border: 1px solid var(--line);
-  border-radius: var(--radius-sm);
-  background: var(--surface-muted);
+  padding: 2px 0;
+  margin-inline-end: 12px;
   font-size: var(--font-size-small);
 }
 
@@ -58,7 +56,7 @@
 }
 
 .fw-singleton-flag-value-on {
-  color: var(--fw-allow);
+  color: var(--text-main);
   font-weight: 600;
 }
 

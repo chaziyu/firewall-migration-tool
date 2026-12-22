@@ -1,6 +1,6 @@
 import { useDeferredValue, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { FilterToolbar } from '../../../components/templates/FilterToolbar'
-import type { ReportRow } from '../reportFormatting'
+import { interfaceDisabledCell, interfaceReviewLabel, interfaceRowAccent, type ReportRow } from '../reportFormatting'
 import { networkText, topologyModel, topologyNodes, type TopologyNode } from './networkModel'
 import { relationshipStatusLabel, type RelationshipGroup } from './model'
 import { buildTopologyOverview, topologyGroupPage, topologyRecordLabel, topologyAddress, topologyScope, TOPOLOGY_PAGE_SIZE, type OverviewNode, type TopologyGroup } from './topologyOverview'
@@ -8,17 +8,13 @@ import styles from './TopologyOverview.module.css'
 
 const GROUP_PAGE = 6
 const compactText = (value: unknown) => networkText(value)
-function kindTone(kind: string) {
-  return kind === 'Aggregate' || kind === 'Switch' ? 'aggregate' : kind === 'VLAN / sub-interface' || kind === 'VPN / tunnel' ? 'logical' : kind === 'Zone' ? 'zone' : 'physical'
-}
-
 function DiagramNode({ node, selected, related, onSelect }: { node: OverviewNode; selected: boolean; related: boolean; onSelect: (id: string, trigger: HTMLButtonElement) => void }) {
   const address = topologyAddress(node.row.ip ?? node.row.ipv4_addresses ?? node.row.ipv6_address)
-  const disabled = ['disable', 'disabled'].includes(compactText(node.row.status).toLowerCase()) || node.row.disabled === true || node.row.disabled === 'yes'
-  const issue = !!compactText(node.row.topology_issues) || !!compactText(node.row.issues)
-  return <button type="button" className={styles.node} data-kind={kindTone(node.kind)} data-related={related} data-disabled={disabled} data-issue={issue}
+  const disabled = ['status', 'effective_status', 'admin', 'admin_status', 'disabled', 'enabled'].some(key => interfaceDisabledCell(key, node.row[key]))
+  const issue = interfaceReviewLabel(node.row)
+  return <button type="button" className={styles.node} data-accent={interfaceRowAccent(node.row) ?? undefined} data-related={related}
     aria-pressed={selected} onClick={event => onSelect(node.id, event.currentTarget)} title={node.detail || node.label}>
-    <span className={styles.nodeTitle}><strong>{node.label}</strong><small>{topologyRecordLabel(node)}{disabled ? ' · Disabled' : ''}{issue ? ' · Topology issue' : ''}</small></span>
+    <span className={styles.nodeTitle}><strong>{node.label}</strong><small>{topologyRecordLabel(node)}{disabled ? ' · Disabled' : ''}{issue ? ' · ' + issue : ''}</small></span>
     {address && <small className={styles.address}>{address}</small>}
   </button>
 }
@@ -100,9 +96,9 @@ function TopologyDetailsOverlay({ children, onClose }: { children: ReactNode; on
   </aside>
 }
 
-export function TopologyDiagram({ rows, scope, scopes, onScopeChange, onOpen, viewControl, onOpenRouteLookup }: {
+export function TopologyDiagram({ rows, scope, scopes, onScopeChange, onOpen, viewControl, interfaceLegend, onOpenRouteLookup }: {
   rows: ReportRow[]; scope: string; scopes: string[]; onScopeChange: (scope: string) => void; onOpen: (row: ReportRow) => void
-  viewControl?: ReactNode; onOpenRouteLookup?: () => void
+  viewControl?: ReactNode; interfaceLegend?: ReactNode; onOpenRouteLookup?: () => void
 }) {
   const [query, setQuery] = useState('')
   const deferred = useDeferredValue(query)
@@ -166,7 +162,7 @@ export function TopologyDiagram({ rows, scope, scopes, onScopeChange, onOpen, vi
     return <FilterToolbar query={query} onQueryChange={changeQuery} placeholder="Find interface, scope or IP…"
       filters={<><select className={styles.select} aria-label="Topology scope" value={scope} onChange={e => changeScope(e.target.value)}>
         <option value="">All scopes</option>{scopeOptions.map(s => <option key={s}>{s}</option>)}</select>
-        <select className={styles.select} aria-label="Interface type" value={kind} onChange={e => changeKind(e.target.value)}><option value="">All interface types</option>{overview.kinds.map(k => <option key={k}>{k}</option>)}</select></>}
+        <select className={styles.select} aria-label="Interface type" value={kind} onChange={e => changeKind(e.target.value)}><option value="">All interface types</option>{overview.kinds.map(k => <option key={k}>{k}</option>)}</select>{interfaceLegend}</>}
       actions={<>{!inModal && viewControl}{!inModal && onOpenRouteLookup && <button type="button" className="secondary-button button-compact" onClick={onOpenRouteLookup}>Route Lookup</button>}
         <div className={styles.zoom} role="group" aria-label="Diagram zoom">
           <button type="button" aria-label="Zoom out" title="Zoom out" disabled={zoom <= 80} onClick={() => setZoom(z => Math.max(80, z - 10))}>−</button>

@@ -3,6 +3,9 @@ import {
   asRows,
   cellSummary,
   isMonoColumn,
+  interfaceRowAccent,
+  isInterfaceSection,
+  isFlatInventorySection,
   rowSemanticClass,
   safeValue,
   sensitiveKey,
@@ -198,7 +201,7 @@ function columnWidthBounds(key: string): [number, number] {
 export function estimateColumnWidthPx(
   key: string,
   rows: ReportRow[],
-  options?: { label?: string; getValue?: (row: ReportRow) => unknown },
+  options?: { label?: string; getValue?: (row: ReportRow) => unknown; flatStatus?: boolean },
 ): number {
   const [minPx, maxPx] = columnWidthBounds(key)
   const sampleLimit = Math.min(rows.length, 200)
@@ -218,7 +221,7 @@ export function estimateColumnWidthPx(
   }
 
   const charWidth = isMonoColumn(key) ? 6.6 : 6.2
-  const badgePad = BADGE_POTENTIAL_KEYS.has(key.toLowerCase()) ? 12 : 0
+  const badgePad = !options?.flatStatus && BADGE_POTENTIAL_KEYS.has(key.toLowerCase()) ? 12 : 0
   const contentPx = charLen * charWidth + 14 + badgePad
 
   const label = options?.label ?? tableColumnLabel(key)
@@ -233,15 +236,15 @@ export function estimateColumnWidthPx(
 export function sectionLegend(subsection: string, rows: ReportRow[]): Array<{ label: string; variant: string }> {
   if (!rows.length) return []
   const sub = subsection.toLowerCase()
-  if (sub === 'interfaces' || sub === 'interface_topology') {
-    return [
-      { label: 'Zone', variant: 'muted' },
-      { label: 'Switch / Aggregate', variant: 'info' },
-      { label: 'VLAN / Tunnel / Sub-interface', variant: 'purple' },
-      { label: 'Topology Issue', variant: 'warn' },
-      { label: 'Disabled', variant: 'danger' },
-    ]
+  if (isInterfaceSection(sub)) {
+    const accents = new Set(rows.map(interfaceRowAccent))
+    const items: Array<{ label: string; variant: string }> = []
+    if (accents.has('aggregate')) items.push({ label: 'Aggregate / Switch', variant: 'info' })
+    if (accents.has('vlan')) items.push({ label: 'VLAN / Sub-interface', variant: 'purple' })
+    if (accents.has('issue')) items.push({ label: 'Issue', variant: 'warn' })
+    return items
   }
+  if (isFlatInventorySection(sub)) return []
   if (sub.includes('polic') || sub.includes('rule')) {
     return [
       { label: 'Allow / Accept', variant: 'success' },

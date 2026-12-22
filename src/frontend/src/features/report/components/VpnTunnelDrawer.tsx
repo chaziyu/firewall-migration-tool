@@ -121,7 +121,7 @@ export function VpnTunnelDrawer({
                 const finding = grp.items[0]
                 return (
                   <div key={grp.code} className="vpn-inspector-finding-item">
-                    <span className={`fw-badge fw-badge-${findingBadgeVariant(finding.severity)}`}>
+                    <span className={`inventory-tone-${findingBadgeVariant(finding.severity) === 'info' ? 'muted' : findingBadgeVariant(finding.severity)}`}>
                       {finding.severity.toUpperCase()}
                     </span>
                     <strong title={finding.code}>{finding.code.replaceAll('_', ' ').toLowerCase()}</strong>
@@ -135,7 +135,7 @@ export function VpnTunnelDrawer({
               return (
                 <details key={grp.code} className="fw-vpn-finding-group">
                   <summary className="fw-vpn-finding-group-summary">
-                    <span className={`fw-badge fw-badge-${findingBadgeVariant(grp.severity)}`}>
+                    <span className={`inventory-tone-${findingBadgeVariant(grp.severity) === 'info' ? 'muted' : findingBadgeVariant(grp.severity)}`}>
                       {grp.severity.toUpperCase()}
                     </span>
                     <strong title={grp.code}>{grp.code.replaceAll('_', ' ').toLowerCase()}</strong>

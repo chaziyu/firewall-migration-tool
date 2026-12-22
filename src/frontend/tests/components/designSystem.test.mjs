@@ -48,6 +48,13 @@ test('common design-system primitives render expected semantic markup and classe
   assert.equal(badge.props.children, 'Allow')
   assert.equal(Badge({ children: 'Default' }).props.className, 'fw-badge fw-badge-muted')
 
+  const StatusText = loadCommon('StatusText.tsx', 'StatusText')
+  const status = StatusText({ children: 'Review', tone: 'warn', className: 'extra' })
+  assert.equal(status.type, 'span')
+  assert.equal(status.props.className, 'inventory-tone-warn extra')
+  assert.equal(status.props.children, 'Review')
+  assert.equal(StatusText({ children: 'Ready' }).props.className, 'inventory-tone-neutral')
+
   const AlertBox = loadCommon('AlertBox.tsx', 'AlertBox')
   const warn = AlertBox({ children: 'Check cert', tone: 'warn', title: 'Notice' })
   assert.equal(warn.type, 'div')

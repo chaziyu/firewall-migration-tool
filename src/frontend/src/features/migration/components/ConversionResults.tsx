@@ -1,13 +1,13 @@
 import { useMemo, useRef, useState } from 'react'
 import { reviewClassification } from '../adapters/normalization'
 import { configurationExport } from '../migrationWorkbook'
-import { Badge } from '../../../components/common/Badge'
+import { StatusText } from '../../../components/common/StatusText'
 import { Button } from '../../../components/common/Button'
 import { ToolbarDisclosure } from '../../../components/templates/ToolbarDisclosure'
 import { TabBar } from '../../../components/templates/TabBar'
 import { DataTable, type DataTableColumn } from '../../../components/common/DataTable'
 import type { ResultSectionTable, ResultTableRow } from '../migrationResultTables'
-import { actionBadgeVariant, type ResultTab } from '../presentation/workflowHelpers'
+import { actionBadgeVariant, migrationStatusTone, type ResultTab } from '../presentation/workflowHelpers'
 import type {
   UnifiedConversionResult,
   UnifiedPairMeta,
@@ -102,9 +102,9 @@ export function ConversionResults({
           : 'content',
       cellText: (row) => row.cells[col.key] ?? '—',
       renderCell: col.badge === 'action'
-        ? (_row, _idx, text) => <Badge variant={actionBadgeVariant(text)}>{text}</Badge>
+        ? (_row, _idx, text) => <StatusText tone={actionBadgeVariant(text) === 'info' ? 'neutral' : actionBadgeVariant(text) as 'allow' | 'deny'}>{text}</StatusText>
         : col.badge === 'status'
-          ? (_row, _idx, text) => <Badge variant="allow">{text}</Badge>
+          ? (_row, _idx, text) => <StatusText tone={migrationStatusTone(text)}>{text}</StatusText>
           : undefined,
     }))
   }, [activeSection])
@@ -128,7 +128,7 @@ export function ConversionResults({
       label: 'Status',
       widthKind: 'short',
       cellText: reviewClassification,
-      renderCell: (item, _idx, text) => <Badge variant={reviewClassification(item) === 'Reference only' ? 'muted' : reviewClassification(item) === 'Needs input' ? 'warn' : 'deny'}>{text}</Badge>,
+      renderCell: (item, _idx, text) => <StatusText tone={migrationStatusTone(text, item.disposition)}>{text}</StatusText>,
     },
     {
       key: 'detail',
@@ -144,9 +144,9 @@ export function ConversionResults({
         <div>
           <div className={styles.resultTitleRow}>
             <h4 className={styles.cardTitle}>{activeMeta.targetLabel}</h4>
-            <Badge variant={result.status === 'PARTIAL' ? 'warn' : 'muted'}>
+            <StatusText tone={result.status === 'PARTIAL' ? 'warn' : result.status === 'READY' ? 'neutral' : 'muted'}>
               {result.status === 'READY' ? 'Offline candidate' : result.status === 'PARTIAL' ? 'Partial candidate' : 'No changes'}
-            </Badge>
+            </StatusText>
           </div>
           <p className={styles.muted}>{activeMeta.baseline} · {activeMeta.format} · {result.statusLabel}</p>
         </div>

@@ -362,6 +362,27 @@
   flex-shrink: 0;
 }
 
+.fw-nav-list:not(.fw-nav-list-modes) .fw-nav-count {
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  text-align: end;
+  font-variant-numeric: tabular-nums;
+}
+.fw-nav-list:not(.fw-nav-list-modes) .fw-nav-btn.active {
+  border-color: transparent;
+}
+.fw-nav-list:not(.fw-nav-list-modes) .fw-nav-btn:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: -2px;
+}
+@media (forced-colors: active) {
+  .fw-nav-list:not(.fw-nav-list-modes) .fw-nav-btn.active {
+    border-color: Highlight;
+  }
+}
+
 .fw-nav-count-danger {
   color: var(--fw-deny);
   background: var(--fw-deny-soft);

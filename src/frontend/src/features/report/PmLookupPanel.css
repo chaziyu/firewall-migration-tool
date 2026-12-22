@@ -18,14 +18,6 @@
   box-shadow: inset 3px 0 0 var(--fw-warn);
 }
 
-.source-report .report-table.fw-pm-checklist-table tbody tr.fw-pm-row-info td:first-child {
-  box-shadow: inset 3px 0 0 var(--fw-info);
-}
-
-.source-report .report-table.fw-pm-checklist-table tbody tr.fw-pm-row-pass td:first-child {
-  box-shadow: inset 3px 0 0 var(--fw-allow);
-}
-
 .source-report .fw-pm-panel .report-table-wrap {
   height: auto;
   max-height: none;

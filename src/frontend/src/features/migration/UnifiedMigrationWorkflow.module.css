@@ -99,7 +99,7 @@
   color: var(--text-muted);
 }
 
-.scopePills {
+.scopeCounts {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -590,9 +590,9 @@
 .reviewRow { display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:var(--space-2); padding-block:var(--space-3); border-bottom:1px solid var(--line-divider); }
 .reviewRow > div { flex:1 1 220px; min-width:0; overflow-wrap:anywhere; }
 .reviewRow h4 { margin-bottom:var(--space-1); }
-.readyText { color:var(--fw-allow); font-weight:600; }
+.readyText { color:var(--text-main); font-weight:600; }
 .reviewText { color:var(--fw-warn); font-weight:600; margin:0; }
-.scopePills { column-gap:var(--space-4); font-variant-numeric:tabular-nums; }
+.scopeCounts { column-gap:var(--space-4); font-variant-numeric:tabular-nums; }
 .detailHeader { display:flex; align-items:center; flex-wrap:wrap; gap:var(--space-3); }
 .exportMenu { display:flex; flex-direction:column; align-items:stretch; gap:var(--space-2); }
 .resultWorkspace { gap:var(--space-2); }

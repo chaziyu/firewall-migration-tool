@@ -110,7 +110,7 @@ export function LifecycleCard({
               {card.title}
             </h3>
           </div>
-          <span id={card.badge.id} className={`fw-badge fw-badge-${card.badge.variant}`}>
+          <span id={card.badge.id} className={`lifecycle-status inventory-tone-${card.badge.variant === 'warn' || card.badge.variant === 'deny' ? card.badge.variant : card.badge.variant === 'allow' ? 'neutral' : 'muted'}`}>
             {card.badge.text}
           </span>
         </div>

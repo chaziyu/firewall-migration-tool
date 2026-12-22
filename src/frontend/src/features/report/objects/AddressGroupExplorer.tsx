@@ -24,7 +24,7 @@ export function AddressGroupExplorer({ row, onNavigateObject }: {
     <p>
       {Number(row.configured_member_count ?? 0).toLocaleString()} configured members ·{' '}
       {Number(row.resolved_member_count ?? 0).toLocaleString()} resolved ·{' '}
-      {Number(row.unresolved_member_count ?? 0).toLocaleString()} unresolved
+      <span className={Number(row.unresolved_member_count ?? 0) > 0 ? 'inventory-tone-warn' : undefined}>{Number(row.unresolved_member_count ?? 0).toLocaleString()} unresolved</span>
     </p>
     {relationships.length > 0
       ? <RelationshipViewer key={String(row.object_id ?? row.name ?? '') + ':' + String(row.scope ?? row.vdom ?? '')} model={groupRelationships(row)} navigate={onNavigateObject} />

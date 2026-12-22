@@ -16,13 +16,6 @@ function verdictBadgeVariant(verdict: string | undefined): 'allow' | 'deny' | 'i
   return 'warn'
 }
 
-function stepToneClass(tone: string): string {
-  if (tone === 'success') return 'row-success'
-  if (tone === 'warn') return 'row-warn'
-  if (tone === 'danger') return 'row-danger'
-  return ''
-}
-
 function stepBadgeVariant(tone: string): 'allow' | 'warn' | 'deny' | 'info' {
   if (tone === 'success') return 'allow'
   if (tone === 'warn') return 'warn'
@@ -172,7 +165,7 @@ export function PacketTracePanel({
           </div>
           <div className="fw-sim-verdict-reason">{result.policy}</div>
         </div>
-        <span className={`fw-badge fw-badge-${verdictBadgeVariant(result.verdict)}`}>
+        <span className={`inventory-tone-${verdictBadgeVariant(result.verdict) === 'info' ? 'neutral' : verdictBadgeVariant(result.verdict)}`}>
           {result.verdict}
         </span>
       </div>
@@ -206,12 +199,11 @@ export function PacketTracePanel({
               widthPx: 100,
               widthKind: 'short',
               cellText: (st) => st.outcome,
-              renderCell: (st) => <span className={`fw-badge fw-badge-${stepBadgeVariant(st.tone)}`}>{st.outcome}</span>,
+              renderCell: (st) => <span className={`inventory-tone-${stepBadgeVariant(st.tone) === 'info' ? 'neutral' : stepBadgeVariant(st.tone)}`}>{st.outcome}</span>,
             },
             { key: 'details', label: 'Details', widthPx: 280, cellText: (st) => st.details },
           ]}
           rowKey={(st) => `${st.step}-${st.stage}`}
-          rowClassName={(st) => stepToneClass(st.tone)}
           ariaLabel="Packet trace stages"
           wrapClassName="report-table-wrap"
           tableClassName="report-table fw-table"

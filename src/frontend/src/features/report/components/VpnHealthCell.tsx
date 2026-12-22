@@ -11,7 +11,7 @@ export function VpnHealthCell({ health }: { health: unknown }) {
     )
   }
   return (
-    <span className={`fw-badge fw-badge-${healthBadgeVariant(normalized)}`}>
+    <span className={`inventory-tone-${healthBadgeVariant(normalized)}`}>
       {normalized.toUpperCase()}
     </span>
   )

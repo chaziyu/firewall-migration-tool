@@ -101,9 +101,9 @@ export function WhereUsedSearchContent({
       {result && (
         <div className="where-used-results">
           <div className="where-used-meta">
-            <div className="where-used-badges">
-              <span className="fw-badge fw-badge-info">Mode: {result.query_type.toUpperCase()}</span>
-              <span className={`fw-badge ${result.total_matches > 0 ? 'fw-badge-allow' : 'fw-badge-muted'}`}>
+            <div className="where-used-summary">
+              <span className="inventory-tone-muted">Mode: {result.query_type.toUpperCase()}</span>
+              <span className="inventory-tone-neutral">
                 {result.total_matches} {result.total_matches === 1 ? 'match' : 'matches'}
               </span>
             </div>
@@ -117,9 +117,9 @@ export function WhereUsedSearchContent({
           {result.resolved_objects.length > 0 && (
             <div className="where-used-resolved">
               <strong>Resolved objects ({result.resolved_objects.length}):</strong>
-              <div className="where-used-pills">
+              <div className="where-used-objects">
                 {result.resolved_objects.map((name) => (
-                  <span key={name} className="fw-badge fw-badge-purple">{name}</span>
+                  <span key={name} className="fw-mono">{name}</span>
                 ))}
               </div>
             </div>

@@ -927,6 +927,70 @@ body:has(.finding-inspector[open]) {
   user-select: none;
 }
 
+.source-report .inventory-review-text { font-size: var(--font-size-small); font-weight: 400; }
+
+/* Interface inventory only: passive, flat legend and three semantic accents.
+   Shared badges, other table legends and row colours remain unchanged. */
+.source-report .interface-inventory-legend {
+  gap: 4px 12px;
+  margin: 0;
+  min-width: 0;
+  font-size: var(--font-size-small);
+}
+
+/* Keep the native scroll affordance, but reduce its height on WebView2/Chromium. */
+.source-report .report-navigation-stack [role="tablist"] {
+  scrollbar-width: thin;
+  scrollbar-color: var(--text-muted) transparent;
+}
+@supports selector(::-webkit-scrollbar) {
+  .source-report .report-navigation-stack [role="tablist"] {
+    scrollbar-width: auto;
+    scrollbar-color: auto;
+  }
+  .source-report .report-navigation-stack [role="tablist"]::-webkit-scrollbar {
+    height: 5px;
+  }
+}
+
+.source-report .interface-inventory-legend .fw-legend-item {
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  color: var(--text-muted);
+  font-weight: 400;
+}
+
+.source-report .interface-inventory-legend .fw-legend-swatch {
+  width: 8px;
+  height: 8px;
+  border-radius: 1px;
+}
+
+.source-report .interface-inventory-table tbody tr.row-interface-aggregate td:first-child {
+  box-shadow: inset 3px 0 0 var(--fw-info);
+}
+
+.source-report .interface-inventory-table tbody tr.row-interface-vlan td:first-child {
+  box-shadow: inset 3px 0 0 var(--fw-purple);
+}
+
+.source-report .interface-inventory-table tbody tr.row-interface-issue td:first-child {
+  box-shadow: inset 3px 0 0 var(--fw-warn);
+}
+
+.source-report .interface-inventory-table .interface-disabled-text {
+  color: var(--text-muted);
+}
+
+.source-report .interface-inventory-table .interface-issue-text {
+  color: var(--fw-warn);
+  font-size: var(--font-size-small);
+  font-weight: 400;
+  flex: 0 0 auto;
+}
+
 .source-report .topology-name-cell {
   position: relative;
   display: flex;
@@ -1022,10 +1086,6 @@ button.topology-secondary-cell:hover {
   margin-left: 2px;
   color: inherit;
   font-size: var(--font-size-small);
-}
-
-.fw-legend-bar .fw-empty-tabs-toggle {
-  margin-left: auto;
 }
 
 .fw-table-toolbar-right {

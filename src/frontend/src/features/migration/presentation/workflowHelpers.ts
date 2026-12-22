@@ -38,3 +38,13 @@ export function filterResultItems(items: UnifiedResultItem[], query: string, cat
     )
   })
 }
+
+/** Presentation only: do not promote operation labels into success verdicts. */
+export function migrationStatusTone(value: string, disposition = ''): 'neutral' | 'muted' | 'warn' | 'deny' {
+  const status = value.trim().toLowerCase().replace(/[_-]+/g, ' ')
+  const technical = disposition.trim().toLowerCase().replace(/[_-]+/g, ' ')
+  if (['reference only', 'disabled', 'disable', 'skipped', 'skip', 'no changes', 'not reported', '—'].includes(status)) return 'muted'
+  if (['unsupported', 'blocked', 'block', 'failed', 'error', 'invalid'].includes(status) || ['unsupported', 'blocked', 'block', 'failed', 'error'].includes(technical)) return 'deny'
+  if (['needs input', 'needs mapping', 'missing', 'manual', 'partial', 'partial candidate', 'conflict', 'pending', 'review'].includes(status)) return 'warn'
+  return 'neutral'
+}

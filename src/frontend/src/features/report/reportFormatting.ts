@@ -148,8 +148,136 @@ export function isCoverageSection(subsection: string): boolean {
   return subsection === 'extraction_coverage' || subsection === 'source_inventory'
 }
 
+export function isInterfaceSection(subsection: string): boolean {
+  return subsection === 'interfaces' || subsection === 'interface_topology'
+}
+
+export function interfaceReviewLabel(row: ReportRow): string {
+  const hasIssues = (value: unknown) => Array.isArray(value) ? value.length > 0
+    : typeof value === 'string' && !['', '—', 'none', '[]'].includes(value.trim().toLowerCase())
+  if (hasIssues(row.topology_issues) || hasIssues(row.issues)) return 'Topology issue'
+  if (['PARTIAL', 'SOURCE_ONLY'].includes(String(row.extraction_status ?? '').trim().toUpperCase())) return 'Review'
+  return ''
+}
+
+export function interfaceDisabledCell(key: string, value: unknown): boolean {
+  const val = String(value ?? '').trim().toLowerCase()
+  if (key === 'disabled') return ['yes', 'true', '1', 'disable', 'disabled'].includes(val)
+  if (key === 'enabled') return ['no', 'false', '0', 'disable', 'disabled'].includes(val)
+  return ['status', 'effective_status', 'admin', 'admin_status'].includes(key)
+    && ['disable', 'disabled', 'false'].includes(val)
+}
+
+export function interfaceRowAccent(row: ReportRow): 'aggregate' | 'vlan' | 'issue' | null {
+  if (interfaceReviewLabel(row)) return 'issue'
+  const kind = String(row.kind ?? row.interface_family ?? row.type ?? row.object_family ?? '').trim().toLowerCase()
+  const normalized = kind.replace(/[-_\s]/g, '')
+  // Tunnels, VPN definitions, zones and loopbacks are not VLANs, even when
+  // a vendor supplies additional numeric or logical-interface metadata.
+  if (['zone', 'vpn', 'ipsec', 'tunnel', 'loopback'].some(value => normalized.includes(value))) return null
+  if (normalized.includes('switch') || normalized.includes('aggregate') || ['redundant', 'ae', 'bond', 'bonding', 'portchannel', 'lag', 'lacp'].includes(normalized)) return 'aggregate'
+  const hasVlanTag = [row.vlanid, row.vlan_id, row.tag].some(value =>
+    (typeof value === 'number' || typeof value === 'string' && /^\d+$/.test(value.trim()))
+    && Number.isInteger(Number(value)) && Number(value) >= 1 && Number(value) <= 4094)
+  if (normalized.includes('vlan') || normalized.includes('subinterface') || normalized === 'sub' || hasVlanTag) return 'vlan'
+  return null
+}
+
+// Scope the neutral inventory treatment to reviewed configuration sections.
+const POLICY_ACTION_SECTIONS = new Set([
+  'policies', 'security_policies', 'security_rules', 'default_security_rules',
+  'proxy_policies', 'auth_policies', 'local_in_policies', 'access_control_policies',
+  'access_rules', 'https_inspection_rules', 'implied_rules', 'mobile_access_rules',
+  'fortigate_auth_rules', 'authentication_rules', 'app_override_rules',
+  'dos_policies', 'dos_rules', 'decryption_rules', 'tunnel_inspect_rules',
+  'prefilter_rules', 'archived_acl_evidence', 'juniper_firewall_filters',
+])
+const FLAT_INVENTORY_SECTIONS = new Set([
+  ...POLICY_ACTION_SECTIONS,
+  'nat', 'nat_rules', 'translations', 'central_snat', 'vips', 'vip_groups', 'ip_pools',
+  'proxy_addresses', 'policy_packages', 'access_layers', 'dos_policy_anomalies',
+  'shaping_policies', 'auth_schemes', 'qos_rules', 'pbf_rules', 'prefilter_policies',
+  'juniper_nat_pools', 'juniper_nat_proxy',
+  'addresses', 'addresses_ipv6', 'address_groups', 'address6_templates', 'wildcard_fqdns',
+  'services', 'service_groups', 'service_categories', 'internet_service_names',
+  'schedules', 'schedule_groups', 'time_ranges', 'network_objects', 'network_groups',
+  'protocol_port_objects', 'generated_objects', 'url_objects', 'protocol_options',
+  'per_ip_shapers', 'traffic_shapers', 'virtual_servers', 'ldb_monitors',
+  'applications', 'application_groups', 'regions', 'external_lists', 'custom_url_categories',
+  'data_patterns', 'custom_threats', 'tags', 'device_objects', 'hip_objects', 'hip_profiles',
+  'session_ttl_ports', 'session_helpers', 'external_resources', 'firewall_regions', 'vendor_macs', 'sdn_proxies',
+  'file_lists', 'geolocation_configuration', 'url_categories', 'security_zones', 'juniper_address_books',
+  'routes', 'static_routes', 'routing_instances', 'virtual_routers', 'logical_routers',
+  'router_settings', 'router_bgp', 'router_ospf', 'router_ospf6', 'router_rip',
+  'policy_routes', 'prefix_lists', 'route_maps', 'aspath_lists', 'community_lists',
+  'router_multicast', 'multicast_addresses', 'multicast_policies',
+  'juniper_apbr_path_groups', 'juniper_apbr_sla_rules',
+  'sdwan', 'sdwan_rules', 'vpn_inspector', 'vpn_tunnels', 'vpn_phase2',
+  'archived_vpn_evidence', 'policy_vpn_phase1', 'policy_vpn_phase2', 'ipsec_profiles',
+  'ssl_vpn_settings', 'ssl_vpn_realms', 'ssl_vpn_bookmarks', 'ssl_vpn_portals',
+  'ssl_vpn_clients', 'ssl_vpn_host_check_software', 'ike_gateways', 'ike_crypto_profiles',
+  'ipsec_crypto_profiles', 'ipsec_tunnels', 'gre_tunnels', 'globalprotect_portals',
+  'globalprotect_gateways', 'gp_clientless_apps', 'gp_clientless_app_groups', 'gp_mdms',
+  'kmip_servers', 'system_ike', 'vpn_communities', 'vpn_domains', 'vtis', 'checkpoint_vpn_inspector',
+  'vpn_policy_settings', 'ra_vpn_policies', 'ra_vpn_connection_profiles', 'group_policies',
+  'ike_policies', 'ipsec_proposals', 'address_pools', 'juniper_ike_policies', 'juniper_ike_proposals',
+  'juniper_ipsec_policies', 'juniper_ipsec_proposals', 'juniper_remote_access', 'juniper_traffic_selectors',
+])
+
+export function isFlatInventorySection(subsection: string): boolean {
+  return FLAT_INVENTORY_SECTIONS.has(subsection)
+}
+
+type InventoryTone = 'allow' | 'deny' | 'warn' | 'muted' | null
+
+const normalizedInventoryValue = (value: unknown) => String(value ?? '').trim().toLowerCase().replace(/[ -]+/g, '_')
+export function referenceReviewTone(value: unknown): InventoryTone {
+  return ['unresolved', 'ambiguous', 'missing', 'missing_from_source', 'unverified', 'review', 'review_required', 'partial', 'source_only', 'version_unsupported'].includes(normalizedInventoryValue(value)) ? 'warn' : null
+}
+
+export function policyActionTone(value: unknown): InventoryTone {
+  const action = normalizedInventoryValue(value)
+  if (['accept', 'allow', 'pass', 'exempt', 'trust', 'permit'].includes(action)) return 'allow'
+  if (['deny', 'drop', 'block', 'reject', 'discard'].includes(action) || action.startsWith('reset')) return 'deny'
+  return null
+}
+
+export function inventoryCellTone(key: string, value: unknown, subsection: string): InventoryTone {
+  if (!isFlatInventorySection(subsection)) return null
+  const col = key.toLowerCase()
+  const val = normalizedInventoryValue(value)
+  if (POLICY_ACTION_SECTIONS.has(subsection) && ['action', 'effective_action'].includes(col)) return policyActionTone(value)
+  if (interfaceDisabledCell(col, value)) return 'muted'
+  if (['resolution_status', 'reference_status', 'membership_status', 'membership', 'zone_resolution'].includes(col)) return referenceReviewTone(value)
+  if (col === 'extraction_status') {
+    if (['parse_error', 'invalid', 'failed', 'error'].includes(val)) return 'deny'
+    return ['partial', 'source_only', 'model_gap', 'unsupported', 'unknown', 'typed_with_raw_extra'].includes(val) ? 'warn' : null
+  }
+  if (['status', 'effective_status'].includes(col)) {
+    if (['invalid', 'parse_error', 'failed', 'error'].includes(val)) return 'deny'
+    return referenceReviewTone(value)
+  }
+  if (['unresolved_member_count', 'unresolved_reference_count', 'unresolved_count'].includes(col) && Number(value) > 0) return 'warn'
+  if (['issues', 'topology_issues', 'relationship_issues'].includes(col) && Array.isArray(value) && value.length) return 'warn'
+  return null
+}
+
+// Preserve visible text evidence when a user hides the underlying issue column.
+export function inventoryReviewLabel(row: ReportRow, visibleColumns: readonly string[] = []): { text: string; tone: 'warn' | 'deny' } | null {
+  const hidden = (keys: string[]) => !keys.some(key => visibleColumns.includes(key))
+  const extraction = normalizedInventoryValue(row.extraction_status)
+  const status = normalizedInventoryValue(row.status)
+  if (['parse_error', 'invalid', 'failed', 'error'].includes(extraction) && hidden(['extraction_status'])
+    || ['parse_error', 'invalid', 'failed', 'error'].includes(status) && hidden(['status'])) return { text: 'Invalid / failed', tone: 'deny' }
+  if (['resolution_status', 'reference_status', 'membership_status', 'zone_resolution'].some(key => hidden([key]) && referenceReviewTone(row[key]) === 'warn')
+    || ['unresolved_member_count', 'unresolved_reference_count', 'unresolved_count'].some(key => hidden([key]) && Number(row[key]) > 0)) return { text: 'Reference review', tone: 'warn' }
+  if (['partial', 'source_only', 'model_gap', 'unsupported', 'unknown', 'typed_with_raw_extra'].includes(extraction) && hidden(['extraction_status'])) return { text: 'Coverage review', tone: 'warn' }
+  if (['issues', 'topology_issues', 'relationship_issues'].some(key => hidden([key]) && Array.isArray(row[key]) && (row[key] as unknown[]).length > 0)) return { text: 'Issue', tone: 'warn' }
+  return null
+}
+
 export function cellBadgeVariant(key: string, value: unknown, subsection = ''): 'allow' | 'deny' | 'warn' | 'info' | 'purple' | 'muted' | null {
-  if (value == null || typeof value === 'object') return null
+  if (isInterfaceSection(subsection) || isFlatInventorySection(subsection) || value == null || typeof value === 'object') return null
   const col = key.toLowerCase()
   const val = String(value).trim().toLowerCase()
   if (!val) return null
@@ -190,18 +318,19 @@ export function cellBadgeVariant(key: string, value: unknown, subsection = ''): 
 }
 
 export function rowSemanticClass(row: ReportRow, subsection = ''): string {
+  if (isInterfaceSection(subsection)) {
+    const accent = interfaceRowAccent(row)
+    return accent ? `row-interface-${accent}` : ''
+  }
+  if (isFlatInventorySection(subsection)) return ''
   if (isCoverageSection(subsection) || ['local_users', 'guest_users', 'administrators'].includes(subsection)) return ''
   const status = String(row.effective_status ?? row.status ?? '').trim().toLowerCase()
   const admin = String(row.admin ?? '').trim().toLowerCase()
   const disabled = String(row.disabled ?? '').trim().toLowerCase()
   const action = String(row.effective_action ?? row.action ?? '').trim().toLowerCase()
-  const kind = String(row.kind ?? row.type ?? '').trim().toLowerCase()
   const extraction = String(row.extraction_status ?? '').trim().toUpperCase()
 
-  const topologyWarning = subsection === 'interface_topology'
-    && ((Array.isArray(row.topology_issues) && row.topology_issues.length > 0) || (Array.isArray(row.issues) && row.issues.length > 0))
-  if (topologyWarning) return 'row-warn'
-  if (status === 'disable' || status === 'disabled' || admin === 'disable' || admin === 'disabled' || (subsection !== 'interface_topology' && (row.status === false || disabled === 'yes' || row.disabled === true))) {
+  if (status === 'disable' || status === 'disabled' || admin === 'disable' || admin === 'disabled' || (row.status === false || disabled === 'yes' || row.disabled === true)) {
     return 'row-danger'
   }
   if (action === 'deny' || action === 'drop' || action === 'block' || action.startsWith('reset')) {
@@ -209,11 +338,6 @@ export function rowSemanticClass(row: ReportRow, subsection = ''): string {
   }
   if ((Array.isArray(row.issues) && row.issues.length > 0) || extraction === 'PARTIAL' || extraction === 'SOURCE_ONLY') {
     return 'row-warn'
-  }
-  if (subsection === 'interfaces' || subsection === 'interface_topology') {
-    if (kind === 'zone') return 'row-zone'
-    if (kind.includes('switch') || kind === 'aggregate' || kind === 'redundant' || kind === 'ae') return 'row-info'
-    if (kind.includes('vlan') || kind.includes('sub') || kind === 'tunnel' || row.vlanid != null || row.tag != null) return 'row-sub'
   }
   if (action === 'accept' || action === 'allow' || action === 'pass' || action === 'exempt') {
     return 'row-success'

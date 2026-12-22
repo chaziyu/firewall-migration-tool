@@ -239,7 +239,7 @@ export function OverviewSection({
           <section className="fw-overview-panel" aria-labelledby="ha-overview-title">
             <div className="fw-overview-panel-head fw-overview-inline-heading">
               <h3 className="fw-overview-panel-title" id="ha-overview-title">High Availability</h3>
-              {haInfo.enabled && <span className={`fw-badge fw-badge-${haInfo.badgeVariant}`}>{haInfo.badgeText}</span>}
+              {haInfo.enabled && <span className="inventory-tone-muted">{haInfo.badgeText}</span>}
             </div>
               <KeyValueGrid bordered horizontal className="fw-overview-properties" items={[
                 ...(haInfo.enabled && !haInfo.items.some(item => item.label === 'Mode') ? [{ label: 'Cluster', value: haInfo.title }] : []),
@@ -275,7 +275,7 @@ export function OverviewSection({
           <div className="fw-overview-panel-head">
             <h3 className="fw-overview-panel-title" id="configuration-summary-title">Configuration summary</h3>
             {unsupportedCount !== null && sectionsData.unresolved_references != null && (
-              <span className="fw-summary-meta-pill">
+              <span className="fw-summary-meta-text">
                 Unsupported / source-only: {unsupportedCount.toLocaleString()}
               </span>
             )}

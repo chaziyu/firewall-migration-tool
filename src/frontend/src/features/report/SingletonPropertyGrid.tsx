@@ -105,7 +105,7 @@ export function SingletonPropertyGrid({
                         ? (rawIsPositive ? 'Disabled' : 'Enabled')
                         : field.value
                       return (
-                        <span key={field.key} className="fw-singleton-flag-pill">
+                        <span key={field.key} className="fw-singleton-flag-item">
                           <span className="fw-singleton-flag-label">{displayLabel}</span>
                           <span className={isOn ? 'fw-singleton-flag-value-on' : 'fw-singleton-flag-value-off'}>
                             {displayValue}
@@ -171,7 +171,7 @@ export function SingletonPropertyGrid({
           <div className="ui-collapsible-body">
             <div className="fw-singleton-empty-list">
               {emptyFields.map((key) => (
-                <span key={key} className="fw-badge fw-badge-muted">
+                <span key={key} className="inventory-tone-muted">
                   {fieldLabel(key)}
                 </span>
               ))}

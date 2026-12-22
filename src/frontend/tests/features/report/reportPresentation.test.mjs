@@ -282,7 +282,7 @@ test('FortiGate topology columns and address display keep source semantics', asy
   assert.equal(presentation.interfaceAddressDisplay('192.0.2.1 255.0.255.0'), '192.0.2.1 255.0.255.0')
   assert.equal(presentation.interfaceAddressDisplay('999.0.2.1 255.255.255.0'), '999.0.2.1 255.255.255.0')
   assert.equal(presentation.rowSemanticClass({ status: 'down', kind: 'physical' }, 'interface_topology'), '')
-  assert.equal(presentation.rowSemanticClass({ status: 'disabled', issues: ['review'], kind: 'physical' }, 'interface_topology'), 'row-warn')
+  assert.equal(presentation.rowSemanticClass({ status: 'disabled', issues: ['review'], kind: 'physical' }, 'interface_topology'), 'row-interface-issue')
   const { SourceRowsTable } = await vite.load('/src/features/report/SourceRowsTable.tsx')
   const html = renderToStaticMarkup(createElement(SourceRowsTable, {
     rows, columns: ['name', 'alias', 'ip'], selected: null, hasSource: true, topology: true,
@@ -556,17 +556,98 @@ test('semantic badges, row classes, legends, and monospace column helpers classi
   assert.equal(presentation.isMonoColumn('destination'), true)
   assert.equal(presentation.isMonoColumn('comments'), false)
 
-  assert.equal(presentation.rowSemanticClass({ status: 'disable', kind: 'physical' }, 'interfaces'), 'row-danger')
-  assert.equal(presentation.rowSemanticClass({ status: 'enable', kind: 'zone' }, 'interfaces'), 'row-zone')
-  assert.equal(presentation.rowSemanticClass({ status: 'enable', kind: 'aggregate' }, 'interfaces'), 'row-info')
-  assert.equal(presentation.rowSemanticClass({ status: 'enable', kind: 'vlan', vlanid: 10 }, 'interfaces'), 'row-sub')
-  assert.equal(presentation.rowSemanticClass({ action: 'accept' }, 'policies'), 'row-success')
-  assert.equal(presentation.rowSemanticClass({ action: 'deny' }, 'policies'), 'row-danger')
+  assert.equal(presentation.rowSemanticClass({ status: 'disable', kind: 'physical' }, 'interfaces'), '')
+  assert.equal(presentation.rowSemanticClass({ status: 'enable', kind: 'zone' }, 'interfaces'), '')
+  assert.equal(presentation.rowSemanticClass({ status: 'enable', kind: 'aggregate' }, 'interfaces'), 'row-interface-aggregate')
+  assert.equal(presentation.rowSemanticClass({ status: 'enable', kind: 'vlan', vlanid: 10 }, 'interfaces'), 'row-interface-vlan')
+  assert.equal(presentation.rowSemanticClass({ action: 'accept' }, 'policies'), '')
+  assert.equal(presentation.rowSemanticClass({ action: 'deny' }, 'policies'), '')
 
-  const ifaceLegend = presentation.sectionLegend('interfaces', [{ name: 'port1' }])
-  assert.equal(ifaceLegend.length, 5)
+  assert.deepEqual(presentation.sectionLegend('interfaces', [{ name: 'port1' }]), [])
   const policyLegend = presentation.sectionLegend('policies', [{ name: 'rule1' }])
-  assert.equal(policyLegend.length, 2)
+  assert.deepEqual(policyLegend, [])
+})
+
+test('interface inventory uses three accents, actual legend categories, and no ordinary cell badges', async () => {
+  const cases = [
+    [{ name: 'port1', kind: 'physical', status: 'disable' }, ''],
+    [{ name: 'zone1', kind: 'zone' }, ''],
+    [{ name: 'vpn1', kind: 'tunnel', tag: 10 }, ''],
+    [{ name: 'lo0', kind: 'loopback' }, ''],
+    [{ name: 'bond0', kind: 'bonding' }, 'row-interface-aggregate'],
+    [{ name: 'switch1', kind: 'hard-switch' }, 'row-interface-aggregate'],
+    [{ name: 'ae1', kind: 'aggregate', status: 'disabled' }, 'row-interface-aggregate'],
+    [{ name: 'ethernet1/1.10', kind: 'layer3', tag: 10 }, 'row-interface-vlan'],
+    [{ name: 'port2', kind: 'physical', vlanid: 0 }, ''],
+    [{ name: 'port3', kind: 'physical', vlanid: '' }, ''],
+    [{ name: 'vlan20', kind: 'sub-interface' }, 'row-interface-vlan'],
+    [{ name: 'vlan30', kind: 'vlan', status: 'disabled', topology_issues: ['Unresolved parent'] }, 'row-interface-issue'],
+    [{ name: 'vlan40', kind: 'vlan', issues: [] }, 'row-interface-vlan'],
+    [{ name: 'port4', kind: 'physical', extraction_status: 'PARTIAL' }, 'row-interface-issue'],
+  ]
+  for (const subsection of ['interfaces', 'interface_topology']) {
+    for (const [row, expected] of cases) assert.equal(presentation.rowSemanticClass(row, subsection), expected, row.name)
+    assert.deepEqual(presentation.sectionLegend(subsection, cases.map(([row]) => row)), [
+      { label: 'Aggregate / Switch', variant: 'info' },
+      { label: 'VLAN / Sub-interface', variant: 'purple' },
+      { label: 'Issue', variant: 'warn' },
+    ])
+    assert.deepEqual(presentation.sectionLegend(subsection, [{ kind: 'aggregate', issues: ['review'] }]), [{ label: 'Issue', variant: 'warn' }])
+    assert.equal(presentation.cellBadgeVariant('kind', 'vlan', subsection), null)
+    assert.equal(presentation.cellBadgeVariant('status', 'disabled', subsection), null)
+    const { SourceRowsTable } = await vite.load('/src/features/report/SourceRowsTable.tsx')
+    const html = renderToStaticMarkup(createElement(SourceRowsTable, {
+      rows: cases.map(([row]) => row), columns: ['name', 'kind', 'status'],
+      selected: null, hasSource: true, topology: subsection === 'interface_topology',
+      subsection, onSelect() {},
+    }))
+    assert.ok(html.includes('interface-inventory-table'))
+    assert.ok(html.includes('row-interface-aggregate'))
+    assert.ok(html.includes('row-interface-vlan'))
+    assert.ok(html.includes('row-interface-issue'))
+    assert.ok(html.includes('interface-disabled-text'))
+    assert.ok(html.includes('interface-issue-text'))
+    assert.ok(!html.includes('fw-badge'))
+    const hiddenName = renderToStaticMarkup(createElement(SourceRowsTable, {
+      rows: [{ name: 'vlan1', alias: 'Servers', kind: 'vlan', topology_issues: ['Missing parent'] }],
+      columns: ['alias', 'kind'], selected: null, hasSource: true,
+      topology: subsection === 'interface_topology', subsection, onSelect() {},
+    }))
+    assert.ok(hiddenName.includes('interface-issue-text'), 'issue stays visible when the name column is hidden')
+  }
+})
+
+test('reviewed configuration sections use neutral rows and scoped semantic text', async () => {
+  const { SourceRowsTable } = await vite.load('/src/features/report/SourceRowsTable.tsx')
+  const render = (subsection, rows, columns) => renderToStaticMarkup(createElement(SourceRowsTable, {
+    rows, columns, selected: null, hasSource: true, topology: false, subsection, onSelect() {},
+  }))
+  const policyRows = [
+    { name: 'allow-rule', action: 'accept', status: 'disabled' },
+    { name: 'deny-rule', action: 'deny', status: 'enabled' },
+    { name: 'review-rule', action: 'monitor', status: 'enabled', issues: ['unresolved reference'] },
+  ]
+  const policyHtml = render('policies', policyRows, ['name', 'action', 'status'])
+  assert.match(policyHtml, /inventory-tone-allow[^>]*>accept</)
+  assert.match(policyHtml, /inventory-tone-deny[^>]*>deny</)
+  assert.match(policyHtml, /inventory-tone-muted[^>]*>disabled</)
+  assert.match(policyHtml, /inventory-review-text[^>]*>\(Issue\)</)
+  assert.ok(!policyHtml.includes('fw-badge'))
+  assert.ok(!/row-(success|danger|warn)/.test(policyHtml))
+  for (const subsection of ['addresses', 'address_groups', 'services', 'nat', 'routes', 'sdwan_rules', 'vpn_tunnels', 'juniper_nat_pools', 'juniper_address_books', 'ra_vpn_policies']) {
+    const rows = [{ name: 'normal', type: 'tunnel', action: 'deny', status: 'disabled' }, { name: 'review', resolution_status: 'ambiguous' }]
+    const html = render(subsection, rows, ['name', 'type', 'action', 'status', 'resolution_status'])
+    assert.ok(!html.includes('fw-badge'), subsection)
+    assert.ok(!html.includes('inventory-tone-deny'), subsection)
+    assert.ok(html.includes('inventory-tone-muted'), subsection)
+    assert.match(html, /inventory-tone-warn[^>]*>ambiguous</, subsection)
+    assert.ok(!html.includes('Reference review'), subsection)
+    assert.ok(render(subsection, rows, ['name', 'type']).includes('Reference review'), subsection)
+    assert.deepEqual(presentation.sectionLegend(subsection, rows), [])
+    assert.equal(presentation.rowSemanticClass(rows[0], subsection), '')
+  }
+  assert.equal(presentation.cellBadgeVariant('status', 'disable', 'wireless_wtps'), 'deny')
+  assert.equal(presentation.rowSemanticClass({ status: 'disable' }, 'wireless_wtps'), 'row-danger')
 })
 
 test('extended FortiGate and PAN-OS subsections route properly and preserve safe auth metadata', () => {
@@ -1048,6 +1129,7 @@ test('estimateColumnWidthPx adapts to content, shrinks empty columns, and ignore
   const intfWidth = estimateColumnWidthPx('source_interfaces', rows)
   const addrWidth = estimateColumnWidthPx('source_addresses', rows)
   const actionWidth = estimateColumnWidthPx('action', rows)
+  assert.ok(estimateColumnWidthPx('action', rows, { flatStatus: true }) <= actionWidth)
 
   assert.ok(idWidth >= 40 && idWidth <= 65, `Expected compact ID width, got ${idWidth}`)
   assert.equal(emptyNameWidth, 60)

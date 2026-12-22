@@ -23,8 +23,8 @@ Core tokens to use:
 
 Before adding custom CSS classes, check and reuse:
 - **Layout & Navigation (`src/components/templates/`)**: `ExplorerTemplate`, `ToolRunnerTemplate`, `StepWorkflowTemplate`, `TabBar`, `FilterToolbar`, `ToolbarDisclosure`, `MetricGrid`
-- **Content & Primitives (`src/components/common/`)**: `SectionHeader`, `ContentSection`, `KeyValueGrid`, `FormGrid`, `StructuredList`, `DataTable`, `AlertBox`, `CollapsibleSection`, `ScrollableStrip`, `Button`, `Badge`, `ErrorBanner`, `LoadingState`, `Toast`, `useInspectorDialog`
-- Global utility classes in `src/styles/primitives.css`: `.panel`, `.field`, `.action-row`, `.primary-button`, `.secondary-button`, `.outline-button`, `.text-button`, `.button-compact`, `.ui-section*`, `.ui-form-grid*`, `.ui-structured-*`, `.ui-alert*`, `.ui-collapsible*`, `.ui-kv-*`, `.fw-badge*`, `.fw-legend*`, `.fw-kv-row*`, `.fw-expander*`, `.fw-mono`, `.loading-state`, `.error-banner`, `.visually-hidden`
+- **Content & Primitives (`src/components/common/`)**: `SectionHeader`, `ContentSection`, `KeyValueGrid`, `FormGrid`, `StructuredList`, `DataTable`, `AlertBox`, `CollapsibleSection`, `ScrollableStrip`, `Button`, `StatusText`, `Badge`, `ErrorBanner`, `LoadingState`, `Toast`, `useInspectorDialog`
+- Global utility classes in `src/styles/primitives.css`: `.panel`, `.field`, `.action-row`, `.primary-button`, `.secondary-button`, `.outline-button`, `.text-button`, `.button-compact`, `.ui-section*`, `.ui-form-grid*`, `.ui-structured-*`, `.ui-alert*`, `.ui-collapsible*`, `.ui-kv-*`, `.inventory-tone-*`, `.fw-badge*`, `.fw-legend*`, `.fw-kv-row*`, `.fw-expander*`, `.fw-mono`, `.loading-state`, `.error-banner`, `.visually-hidden`
 
 ## 3. CSS Ownership & Stylesheet Architecture (Keep `App.css` Retired)
 
@@ -143,6 +143,14 @@ High Availability uses the same bordered horizontal key-value grid as other Over
 
 Diagnostics coverage and source inventory use counted status filters instead of combined legends. Preserve raw backend classifications and export values; display sentence-case labels, neutral successful states, muted absent states and semantic text for review or parse failures. Hide unknown path columns by default in extraction coverage, retaining column selection and details. Empty coverage lists render as a dash.
 
+### Interface inventory colour restraint
+
+Only interface inventory and interface topology views use the three-accent convention: blue for switch/aggregate, purple for VLAN/sub-interface, and amber for reported issues or partial-source review. Issue/review takes precedence. Use a 3px leading table-cell accent or topology-node border, not coloured row fills or pill badges. Keep type and status as ordinary text; explicitly disabled status is muted, not treated as a failure. Tunnels, VPN records, loopbacks, zones and physical interfaces remain neutral unless a reported issue exists. Render a flat, non-interactive legend only for accent categories present in the section. Retain explicit issue text and hierarchy controls, selected/hover states, existing row geometry, and both themes. Other report sections keep their existing semantics and styling.
+
+### Neutral configuration inventories
+
+Policies, NAT, objects, routing, SD-WAN and VPN use neutral table rows. Remove legends for explicit action/status columns. Colour only policy actions (allow green, deny red), reported reference or coverage review (amber) and explicit invalid/failed evidence (red). Disabled configuration is muted; ordinary types, NAT direction, routing protocol, tunnel type and normal states are plain text. Do not infer a fault from a deny policy, blackhole route or static configuration status. Preserve explicit text for warnings even when issue columns are hidden. SD-WAN membership uncertainty uses amber; VPN configuration health retains its established findings and evidence. Identity and other unreviewed specialist inventory tables retain their existing presentation until separately reviewed.
+
 ### Sanitization workspace
 
 Reuse the shared file upload, form, metric, subsection, filter and fixed-height table components. Collapse setup after a successful run; Edit settings clears the old result before another run. Keep desktop result panes bounded with the same flex/min-height chain as report inventory, using natural scrolling for constrained viewports. Use theme-aware code surfaces and wrap long lines. Hide raw removed lines and original diff context in the UI; original redaction mappings and map exports require explicit opt-in. Full anonymization exports use a neutral filename. This is presentation-level confidentiality, not an API authorization or leak-scan guarantee; preserve sanitizer processing and API contracts.
@@ -182,3 +190,13 @@ Use two visible states (review and results), with target selection in the existi
 ### Supported formats
 
 The shared upload landing uses an adaptive supported-format grid (auto-fit, 170px preferred minimum, bounded by the container width). Available vendors fill desktop rows without reserved slots and wrap at narrower widths. Keep the existing card typography and spacing; do not hardcode the vendor count.
+
+### Semantic status text across workspaces
+
+Use `StatusText` or the shared `.inventory-tone-*` text utilities for passive values. Normal configuration and operation states are neutral; disabled or unavailable states are muted; amber marks uncertainty, missing input and review; red marks explicit failures, unsupported dispositions or critical findings. Green/red policy actions describe decisions, not errors in themselves. Preserve the three interface accents and their conditional legend. Do not use colour alone or turn passive statuses into controls. Keep `Badge` and legacy legend/row rules only where still used by existing specialist views.
+
+Security audit, validation, exposure, lifecycle and inspector views retain labels and evidence; use text severity and reserve colour for actual findings. Configuration exposure and observed reachability stay separate; valid certificates and healthy lifecycle results do not need pills. Conversion review retains exact classifications, approval and partial-export safeguards; operations such as CREATE or REUSE are neutral, not deployment success. TSF retains real utilization charts and health findings; diagnostic lookup shows the final outcome and meaningful step text without full-row fills. Maintain fixed table geometry, sorting, filtering, existing exports, hierarchy controls, accessibility and both themes. Flat inventory widths omit decorative badge padding while untouched legacy tables retain it.
+
+### Report navigation density
+
+Hide confirmed empty source subsections automatically; never render an empty-tab toggle. Retain positive deferred counts and configured records, including SD-WAN settings with no service rules. Choose an available subsection when a saved choice becomes empty. Keep functional tools available independently of configuration row counts, and use Diagnostics & Coverage for absence, unsupported records and extraction evidence. Move the interface legend into the wrapping filter toolbar (including the diagram). Report sidebar counts are plain right-aligned text; preserve semantic audit/PM count colours and a visible inset keyboard focus ring. Keep native subsection scrolling, with a compact scrollbar in WebView2/Chromium.

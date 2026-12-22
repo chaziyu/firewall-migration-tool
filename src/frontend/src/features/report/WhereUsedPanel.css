@@ -54,8 +54,8 @@
   flex-wrap: wrap;
 }
 
-.where-used-badges,
-.where-used-pills {
+.where-used-summary,
+.where-used-objects {
   display: flex;
   gap: 6px;
   flex-wrap: wrap;

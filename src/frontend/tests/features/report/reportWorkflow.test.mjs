@@ -709,7 +709,7 @@ test('FortiGate WiFi & Switch hides empty (0) tabs without a Show empty tabs tog
   assert.equal(toggleBtn, undefined)
 })
 
-test('FortiGate Interfaces & Network hides SD-WAN (0) behind toggle and shows SD-WAN when populated', async () => {
+test('FortiGate Interfaces & Network hides empty SD-WAN permanently and shows populated settings', async () => {
   const { hooks, resetCursor, isPending, clearPending } = createHookHarness()
   const exports = loadSourceReport(hooks, { overrides: { './ReportDetails': { ReportDetails: 'ReportDetails' } } })
 
@@ -738,13 +738,8 @@ test('FortiGate Interfaces & Network hides SD-WAN (0) behind toggle and shows SD
 
   let emptyRendered = renderTree(emptyData)
   assert.equal(emptyRendered.find((node) => node.props.id === 'subsection-tab-sdwan'), undefined)
-  const emptyToggle = emptyRendered.find((node) => node.type === 'button' && String(node.props.children ?? '').includes('empty tabs'))
-  assert.equal(String(emptyToggle.props.children), '+ Show empty tabs (1)')
-  emptyToggle.props.onClick()
-  emptyRendered = renderTree(emptyData)
-  const sdwanTabEmpty = emptyRendered.find((node) => node.props.id === 'subsection-tab-sdwan')
-  assert.ok(sdwanTabEmpty, 'SD-WAN (0) appears after toggling empty tabs')
-  assert.equal(String(sdwanTabEmpty.props.children), 'SD-WAN (0)')
+  assert.equal(emptyRendered.find(node => node.type === 'button' && String(node.props.children ?? '').includes('empty tabs')), undefined)
+  assert.ok(emptyRendered.some(node => node.props.id === 'subsection-tab-interfaces'))
 
   const sdwanRows = [{
     vdom: 'root',
@@ -769,6 +764,15 @@ test('FortiGate Interfaces & Network hides SD-WAN (0) behind toggle and shows SD
   const sdwanViewNode = tree.find((node) => node.type === 'SdwanView')
   assert.ok(sdwanViewNode, 'Selecting SD-WAN tab should mount SdwanView')
   assert.equal(sdwanViewNode.props.rows.length, 1)
+  const noRules = renderTree({ ...sdwanData, sections: { ...sdwanData.sections, sdwan: sdwanRows.map(row => ({ ...row, services: [] })) } })
+  assert.equal(String(noRules.find(node => node.props.id === 'subsection-tab-sdwan').props.children), 'SD-WAN')
+  // A remembered tab must not resurrect a now-empty subsection; a deferred count must remain navigable.
+  const fallback = renderTree({ ...emptyData, sections: { ...emptyData.sections, sdwan: [], zones: [], routes: [] }, deferred_sections: { routes: 3 } })
+  assert.equal(fallback.find(node => node.props.id === 'subsection-tab-sdwan'), undefined)
+  assert.equal(fallback.find(node => node.props.id === 'subsection-tab-zones'), undefined)
+  assert.equal(fallback.find(node => node.props.id === 'subsection-tab-interfaces').props['aria-selected'], true)
+  assert.equal(String(fallback.find(node => node.props.id === 'subsection-tab-routes').props.children), 'Routes (3)')
+  assert.ok(!fallback.some(node => node.type === 'button' && String(node.props.children ?? '').includes('empty tabs')))
   const { SdwanView } = await vite.load('/src/features/report/SdwanView.tsx')
   const html = renderToStaticMarkup(createElement(SdwanView, { rows: sdwanRows, scope: '' }))
   assert.ok(html.includes('Configured SD-WAN topology'))
