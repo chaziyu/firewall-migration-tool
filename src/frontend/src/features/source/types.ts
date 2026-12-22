@@ -403,6 +403,8 @@ export type PacketTraceStep = {
 }
 
 export type PacketTraceResponse = {
+  ingress_candidates?: string[]
+  trace_vdom?: string | null
   success?: boolean
   vendor: string
   valid: boolean

@@ -1,6 +1,6 @@
 import { useMemo, useState, type FormEvent } from 'react'
 import { DataTable, type DataTableColumn } from '../../components/common/DataTable'
-import { KeyValueGrid } from '../../components/common/KeyValueGrid'
+import { PropertyTable } from '../../components/common/PropertyTable'
 import { ToolRunnerTemplate } from '../../components/templates'
 import type { SourceEvidence } from '../../storage/workspaceTypes'
 import { runRouteLookup } from '../source/sourceApi'
@@ -120,9 +120,10 @@ export function RouteLookupPanel({
 
   const resultPanel = result && result.valid ? (
     <div className="fw-sim-result" aria-label="Route lookup result">
+      <h3 className="fw-sim-section-heading">Route result</h3>
       {isJuniper || isCheckpoint ? (
         <>
-          <div className="fw-sim-note-warn" role="status">{result.warning}</div>
+          <div className="fw-sim-inline-notice" role="status">{result.warning}</div>
           <div className="fw-sim-verdict-row">
             <div>
               <div className="fw-sim-verdict-label">Configured route candidates for <span className="fw-mono">{result.dest_ip}</span></div>
@@ -158,7 +159,7 @@ export function RouteLookupPanel({
       ) : (
         <>
       {(result.active_policy_routes ?? 0) > 0 && (
-        <div className="fw-sim-note-warn" role="status">
+        <div className="fw-sim-inline-notice" role="status">
           Note: {result.active_policy_routes} active Policy Route(s) exist and are evaluated before static/connected routes on FortiGate.
         </div>
       )}
@@ -188,7 +189,7 @@ export function RouteLookupPanel({
         ]),
       ]} />}
       {winner && !uncertain && (
-        <KeyValueGrid bordered items={[
+        <PropertyTable items={[
           ...(winner.virtual_router ? [{ label: 'Router', value: winner.virtual_router, mono: true }] : []),
           ...(winner.vdom ? [{ label: 'VDOM', value: winner.vdom, mono: true }] : []),
           { label: 'Destination', value: winner.destination, mono: true },
@@ -227,10 +228,10 @@ export function RouteLookupPanel({
     <section className="fw-route-lookup" aria-label="Route Lookup">
       {onClose && <div className="fw-route-context"><h2>Route Lookup</h2><span>Configuration-wide</span><button type="button" className="secondary-button button-compact" onClick={onClose}>× Close Lookup</button></div>}
     <ToolRunnerTemplate
-      title={onClose ? undefined : "Longest-Prefix-Match (LPM) Route Lookup"}
+      title={onClose ? undefined : "Route Lookup"}
       description={isCheckpoint ? 'Review Gaia static and connected network candidates. Operational forwarding is not inferred.' : isJuniper
         ? 'Review configured Junos static route candidates. Operational route installation and forwarding selection are not inferred.'
-        : `Resolve the winning connected or static route for a destination IP against ${isFortiGate ? 'FortiGate interfaces & static routes' : isCiscoAsa ? 'Cisco ASA configured routes' : 'PAN-OS Virtual / Logical Routers'}.`}
+        : 'Find the best matching configured route. Live route installation is not verified.'}
       inputPanel={inputPanel}
       resultPanel={resultPanel}
       loading={loading}

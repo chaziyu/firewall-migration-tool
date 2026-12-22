@@ -247,3 +247,46 @@ end
     assert "wan1" in result["return_path"]
     assert "Local-In" in result["egress"]
     assert not any("Strict RPF would drop" in w for w in result["warnings"])
+
+
+def test_ingress_eligibility_reasons_and_reverse_candidates():
+    from fwmigrate.vendors.fortigate.exposure_context import ExposureContext
+
+    cfg = extract_fortigate_config(parse_fortigate_config(_FG_TRACE_CONF)).config
+    wan = next(i for i in cfg.interfaces if i.name == "wan1")
+    lan = next(i for i in cfg.interfaces if i.name == "internal")
+    ctx = ExposureContext(cfg)
+    assert ctx.ingress_selection("wan1", "root")[1] is None
+    assert "outside" in ctx.ingress_selection("wan1", "tenant")[1]
+    assert "Unknown" in ctx.ingress_selection("missing")[1]
+    result = trace_fortigate_packet(cfg, src_ip="203.0.113.5", dst_ip="8.8.8.8", ingress_interface="internal")
+    assert result["valid"] is True
+    assert result["trace_vdom"] == "root"
+    assert "wan1" in result["ingress_candidates"]
+    wan.status = "down"
+    assert ctx.ingress_reason(wan) == "Administratively disabled"
+    lan.interface = "wan1"
+    assert "Parent wan1 unavailable" in ctx.ingress_reason(lan)
+    rejected = trace_fortigate_packet(cfg, src_ip="203.0.113.5", dst_ip="8.8.8.8", ingress_interface="internal")
+    assert rejected["valid"] is False
+    assert "Parent wan1 unavailable" in rejected["error"]
+
+
+def test_ingress_eligibility_aggregate_and_duplicate_scope():
+    from fwmigrate.vendors.fortigate.exposure_context import ExposureContext
+
+    cfg = extract_fortigate_config(parse_fortigate_config(_FG_TRACE_CONF)).config
+    wan = next(i for i in cfg.interfaces if i.name == "wan1")
+    lan = next(i for i in cfg.interfaces if i.name == "internal")
+    lan.members = ["wan1"]
+    wan.status = "down"
+    ctx = ExposureContext(cfg)
+    assert ctx.ingress_reason(lan) == "All configured members unavailable"
+    wan.status = "up"
+    assert ctx.ingress_reason(lan) is None
+    duplicate = wan.model_copy(update={"vdom": "tenant"})
+    cfg.interfaces.append(duplicate)
+    ctx = ExposureContext(cfg)
+    assert "Ambiguous" in ctx.ingress_selection("wan1")[1]
+    assert ctx.ingress_selection("wan1", "root")[1] is None
+    assert ctx.ingress_selection("wan1", "tenant")[1] is None
