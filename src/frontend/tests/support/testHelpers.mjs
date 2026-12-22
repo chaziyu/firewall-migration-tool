@@ -144,11 +144,15 @@ export function createSourceReportMocks(hooks, overrides = {}) {
     react: hooks,
     'react/jsx-runtime': jsxRuntime,
   }).KeyValueGrid
+  const PropertyTable = loadCjs('../src/components/common/PropertyTable.tsx', {
+    'react/jsx-runtime': jsxRuntime,
+  }).PropertyTable
   const SingletonPropertyGrid = loadCjs('../src/features/report/SingletonPropertyGrid.tsx', {
     react: hooks,
     'react/jsx-runtime': jsxRuntime,
     '../../components/common/DataTable': { DataTable },
     '../../components/common/KeyValueGrid': { KeyValueGrid },
+    '../../components/common/PropertyTable': { PropertyTable },
     './presentation/columns': presentation,
     './presentation/singleton': presentation,
     './reportFormatting': reportShared,
@@ -204,6 +208,7 @@ export function createSourceReportMocks(hooks, overrides = {}) {
   const identity = loadCjs('../src/features/report/identity/categories.ts', {})
   const baseMocks = {
     '../../../components/common/KeyValueGrid': { KeyValueGrid },
+    '../../../components/common/PropertyTable': { PropertyTable },
     '../../../components/common/ScrollableStrip': { ScrollableStrip: 'div' },
     '../../../components/templates/TabBar': { TabBar },
     '../../../components/templates/ToolbarDisclosure': { ToolbarDisclosure: 'details' },

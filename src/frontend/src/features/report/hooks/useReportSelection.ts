@@ -4,7 +4,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import type { PmChecklistResponse, SecurityAuditResponse, SourcePreviewData } from '../../source/types'
 import { useWorkspaceOptional } from '../../../context/useWorkspace'
 import { fieldLabel } from '../presentation/columns'
-import { activeSubsection, FORTIGATE_CORE_WIFI_SWITCH_TABS, reportSectionRowCount } from '../presentation/sectionGrouping'
+import { activeSubsection, FORTIGATE_CORE_WIFI_SWITCH_TABS, reportSectionRowCount, SYSTEM_LOG_CATEGORIES } from '../presentation/sectionGrouping'
 import { VENDOR_DISPLAY_NAMES, type Finding } from '../types'
 
 interface UseReportSelectionParams {
@@ -60,9 +60,10 @@ export function useReportSelection({
   }
 
   function setSourceSection(value: string, section = activeSection) {
-    const mapping = identityNavigation(section, data.vendor)
+    const system = section === 'System & Logs'
+    const mapping = system ? SYSTEM_LOG_CATEGORIES : identityNavigation(section, data.vendor)
     const category = categoryOf(value, mapping)
-    const choiceKey = mapping ? `identity:${data.vendor}:${category}` : category
+    const choiceKey = mapping ? `${system ? 'system' : 'identity'}:${data.vendor}:${category}` : category
     setSubsectionChoices((current) => ({ ...current, ...(choiceKey ? { [choiceKey]: value } : {}), [section]: value }))
     setSelectedRow(null)
   }
@@ -132,6 +133,11 @@ export function useActiveSubsectionState(params: {
       const byKey = new Map(available.map(item => [item.key, item]))
       return [...order.flatMap(key => { const item = byKey.get(key); return item ? [item] : [] }),
         ...available.filter(item => !order.includes(item.key))]
+    }
+    if (activeSection === 'System & Logs') {
+      const order = Object.values(SYSTEM_LOG_CATEGORIES).flat()
+      const byKey = new Map(available.map(item => [item.key, item]))
+      return [...order.flatMap(key => { const item = byKey.get(key); return item ? [item] : [] }), ...available.filter(item => !order.includes(item.key))]
     }
     return available
   }, [active, activeSection, data.vendor])

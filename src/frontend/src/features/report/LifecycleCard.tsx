@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { KeyValueGrid } from '../../components/common/KeyValueGrid'
+import { PropertyTable } from '../../components/common/PropertyTable'
 import type { LifecycleCardData } from '../source/types'
 import { fetchLifecycleStatus } from '../source/sourceApi'
 import './Overview.css'
@@ -114,7 +114,7 @@ export function LifecycleCard({
             {card.badge.text}
           </span>
         </div>
-        {overview ? <KeyValueGrid bordered horizontal items={rows.map(row => ({
+        {overview ? <PropertyTable columns="single" className="fw-overview-properties" items={rows.map(row => ({
           label: row.label,
           value: <><span className={isMutedLifecycleValue(row.value) ? 'fw-overview-missing' : undefined}>{row.value}</span>
             {row.detail && <span className="lifecycle-row-detail">{row.detail}</span>}</>,

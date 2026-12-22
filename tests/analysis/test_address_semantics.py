@@ -63,3 +63,29 @@ def test_panos_invalid_ranges_and_wildcards_remain_distinct():
     assert invalid.definition_status is DefinitionStatus.INVALID
     assert wildcard.address_kind is AddressKind.IP_WILDCARD
     assert wildcard.definition_status is DefinitionStatus.UNVERIFIED
+
+
+def test_fortigate_omitted_ipv4_subnet_uses_documented_default_without_mutation():
+    for version in ("6.4.10", "7.2.0", "7.4.10", "7.6.1", "7.6.6"):
+        for name in ("all", "FIREWALL_AUTH_PORTAL_ADDRESS", "FABRIC_DEVICE", "Wildcard_isakmp_4500"):
+            item = FGAddress(name=name, raw_extra={"uuid": "test"})
+            before = item.model_dump()
+            result = classify_fortigate(item, fortios_version=version)
+            assert result.address_kind is AddressKind.IP_SUBNET
+            assert result.normalized_value == "0.0.0.0/0"
+            assert result.source_value is None
+            assert result.type_origin is ValueOrigin.VENDOR_DEFAULT
+            assert f"FG-{version}-ADDRESS-SUBNET-DEFAULT" in result.evidence_ids
+            assert item.model_dump() == before
+
+
+def test_fortigate_missing_version_or_conflicting_selector_never_assumes_any():
+    for item, version in (
+        (FGAddress(name="unknown"), None),
+        (FGAddress(name="unknown"), "99.1.1"),
+        (FGAddress(name="fqdn", fqdn="example.test"), "7.6.1"),
+        (FGAddress(name="future", raw_extra={"future-selector": "x"}), "7.6.1"),
+        (FGAddress(name="invalid", type="ipmask", subnet="bad"), "7.6.1"),
+        (FGAddress(name="reported", type="ipmask", explicit_fields={"subnet"}), "7.6.1"),
+    ):
+        assert classify_fortigate(item, fortios_version=version).normalized_value != "0.0.0.0/0"

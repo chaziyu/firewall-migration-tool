@@ -4,6 +4,7 @@ import { TabBar } from '../../../components/templates/TabBar'
 interface SectionNavigationProps {
   categoryChoices?: Record<string, string>
   categoryMapping?: Record<string, string[]>
+  hideCategoryCounts?: boolean
   visibleObjectTabs: string[]
   activeObjectSection: string
   tabRawCount: (item: string) => number | null
@@ -14,6 +15,7 @@ interface SectionNavigationProps {
 export function SectionNavigation({
   categoryChoices,
   categoryMapping,
+  hideCategoryCounts = false,
   visibleObjectTabs,
   activeObjectSection,
   tabRawCount,
@@ -42,7 +44,7 @@ export function SectionNavigation({
               id: key,
               domId: multi ? 'category-' + encodeURIComponent(group.label) : 'subsection-tab-' + encodeURIComponent(key),
               ariaControls: 'subsection-panel-' + encodeURIComponent(key),
-              label: categoryOf(key, categoryMapping) ? (hasUnknown ? group.label : `${group.label} (${count})`) : tabLabel(key),
+              label: hideCategoryCounts ? (multi ? group.label : tabLabel(key)) : categoryOf(key, categoryMapping) ? (hasUnknown ? group.label : `${group.label} (${count})`) : tabLabel(key),
             }
           })}
         />

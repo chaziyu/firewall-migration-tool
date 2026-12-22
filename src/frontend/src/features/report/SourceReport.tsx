@@ -3,6 +3,8 @@ import { shortLabels } from './securityProfiles/categories'
 import { identityNavigation, identityTabLabels } from './identity/categories'
 import { lazy, Suspense, useMemo, useState } from 'react'
 import { fieldLabel, reportCounts, sectionLegend } from './presentation/columns'
+import { singletonTabLabel } from './presentation/singleton'
+import { SYSTEM_LOG_CATEGORIES, isSystemInventorySection, systemTabLabels } from './presentation/sectionGrouping'
 import { RouteLookupPanel } from './RouteLookupPanel'
 import { ObjectAnalysisPanel } from './objects/ObjectAnalysisPanel'
 import { JUNIPER_SECTION_LABELS } from './schemas/juniper'
@@ -280,8 +282,10 @@ export function SourceReport({
     : filters.subsectionRows.length
 
   const identityMapping = identityNavigation(activeSection, data.vendor)
-  const profileNavigation = (data.vendor === 'fortigate' || data.vendor === 'palo_alto') &&
-    (activeSection === 'Security Profiles' || activeSection === 'System & Logs')
+  const systemMapping = activeSection === 'System & Logs' ? SYSTEM_LOG_CATEGORIES : undefined
+  const categoryMapping = systemMapping ?? identityMapping
+  const categoryNamespace = systemMapping ? 'system' : 'identity'
+  const profileNavigation = (data.vendor === 'fortigate' || data.vendor === 'palo_alto') && activeSection === 'Security Profiles'
   const objectTabs = [
     ...sourceSections,
     ...(supportsDiagnosticTools && activeSection === 'Policies & NAT' ? ['policy_lookup'] : []),
@@ -314,8 +318,7 @@ export function SourceReport({
   const visibleObjectTabs = activeSection === 'Objects' ? groupObjectTabs(objectTabs) : objectTabs
   const isSingletonGrid =
     (activeSection === 'System & Logs' || activeObjectSection === 'ssl_vpn_settings')
-    && activeObjectSection !== 'fctems'
-    && !activeObjectSection.startsWith('automation_')
+    && !isSystemInventorySection(activeObjectSection)
     && activeObjectSection !== 'config_warnings'
     && (activeObjectSection === 'ssl_vpn_settings' || filters.subsectionRows.length === 1)
     && filters.filteredRows.length === 1
@@ -329,7 +332,9 @@ export function SourceReport({
     if (item === 'config_warnings') return `Config Findings (${validationRows.length.toLocaleString()})`
     if (item === 'sdwan') { const count = tabRawCount(item); return count == null ? 'SD-WAN' : `SD-WAN (${count})` }
     const count = activeObjectSection === item && (!deferred?.[item] || Array.isArray(sectionResults[item])) ? subsectionCount : (tabRawCount(item) ?? 0)
-    const label = (data.vendor === 'juniper_srx' && JUNIPER_SECTION_LABELS[item]) || (identityMapping && identityTabLabels[item]) || COMPACT_TAB_LABELS[item] || shortLabels[item] || subsectionLabel(item)
+    const compactSingletonLabel = (activeSection === 'System & Logs' || item === 'ssl_vpn_settings') ? singletonTabLabel(item, tabRawCount(item) ?? 0) : undefined
+    if (compactSingletonLabel) return systemMapping ? (systemTabLabels[item] ?? compactSingletonLabel) : compactSingletonLabel
+    const label = (systemMapping && systemTabLabels[item]) || (data.vendor === 'juniper_srx' && JUNIPER_SECTION_LABELS[item]) || (identityMapping && identityTabLabels[item]) || COMPACT_TAB_LABELS[item] || shortLabels[item] || subsectionLabel(item)
     return `${data.vendor === 'fortigate' && item === 'nat' ? 'Source NAT' : data.vendor === 'fortigate' && item === 'vpn_tunnels' ? 'Phase 1' : label} (${count})`
   }
 
@@ -438,9 +443,10 @@ export function SourceReport({
         <>
           <div className={`report-inventory-host${analysisOpen ? ' report-analysis-active' : ''}`}>
           <SectionNavigation
-            categoryMapping={identityMapping}
-            categoryChoices={identityMapping
-              ? Object.fromEntries([...Object.keys(identityMapping), 'Other'].map(label => [label, subsectionChoices[`identity:${data.vendor}:${label}`]]))
+            categoryMapping={categoryMapping}
+            hideCategoryCounts={Boolean(systemMapping)}
+            categoryChoices={categoryMapping
+              ? Object.fromEntries([...Object.keys(categoryMapping), 'Other'].map(label => [label, subsectionChoices[`${categoryNamespace}:${data.vendor}:${label}`]]))
               : profileNavigation ? subsectionChoices : undefined}
             visibleObjectTabs={visibleObjectTabs}
             activeObjectSection={activeObjectSection}

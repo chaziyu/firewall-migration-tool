@@ -103,7 +103,7 @@
 
 .fw-overview-panel-title {
   margin: 0;
-  font-size: var(--section-heading-size);
+  font-size: max(15px, var(--section-heading-size));
   font-weight: 600;
   color: var(--text-heading);
 }
@@ -591,7 +591,7 @@
 
 .fw-overview-content {
   display: grid;
-  gap: var(--space-5);
+  gap: var(--space-4);
   padding-block: var(--space-3);
   min-width: 0;
 }
@@ -640,22 +640,9 @@
   flex-wrap: wrap;
 }
 
-.fw-overview-content .ui-kv-grid.fw-overview-properties {
-  grid-template-columns: minmax(0, 1fr);
-}
-
-.fw-overview-content .ui-kv-item dd {
-  font-family: var(--font-ui);
-  font-size: 13px;
-  font-weight: 400;
-  line-height: 1.35;
-  overflow-wrap: anywhere;
-}
-
-.fw-overview-content .ui-kv-item dd.ui-kv-mono,
 .fw-overview-technical {
   font-family: var(--font-mono);
-  font-size: 12px;
+  font-size: var(--font-size-small);
 }
 
 .fw-overview-detail {
@@ -724,12 +711,6 @@
   gap: var(--space-2);
 }
 .fw-overview-content .fw-overview-status-strip .audit-ok { color: var(--text-muted); }
-@container (max-width: 360px) {
-  .fw-overview-content .ui-kv-grid-horizontal > .ui-kv-item {
-    grid-template-columns: minmax(0, 1fr);
-    gap: var(--space-1);
-  }
-}
 
 /* Coverage states emphasize exceptions, not successful extraction. */
 .fw-coverage-status-warn { color: var(--fw-warn); font-weight: 500; }

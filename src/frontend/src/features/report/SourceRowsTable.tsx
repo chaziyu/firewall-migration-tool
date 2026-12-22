@@ -115,7 +115,7 @@ export function SourceRowsTable({
     return guides
   }, [rows, topology])
   const estimatedWidths = useMemo(() => Object.fromEntries(columns.map((key) => {
-    const label = topology && key === 'name' ? 'Interface' : tableColumnLabel(key)
+    const label = topology && key === 'name' ? 'Interface' : tableColumnLabel(key, subsection)
     return [key, estimateColumnWidthPx(key, rows, {
       label,
       flatStatus: true,
@@ -126,7 +126,7 @@ export function SourceRowsTable({
     })]
   })), [columns, rows, topology, subsection])
   const tableColumns = useMemo<DataTableColumn<ReportRowRecord>[]>(() => columns.map((key) => {
-    const label = topology && key === 'name' ? 'Interface' : tableColumnLabel(key)
+    const label = topology && key === 'name' ? 'Interface' : tableColumnLabel(key, subsection)
     const fullLabel = topology && key === 'name' ? 'Interface' : fieldLabel(key)
     return {
       key,

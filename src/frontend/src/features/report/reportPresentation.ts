@@ -20,6 +20,9 @@ export { csvEscape } from './reportCsv.ts'
 export { VALIDATION_TARGETS, validationTarget } from './validationTargets.ts'
 export {
   FORTIGATE_CORE_WIFI_SWITCH_TABS,
+  SYSTEM_LOG_CATEGORIES,
+  isSystemInventorySection,
+  systemTabLabels,
   rowSubtypeId,
   subtypeFilterTabs,
   normalizeSectionRows,
@@ -28,6 +31,8 @@ export {
   activeSubsection,
 } from './presentation/sectionGrouping.ts'
 export {
+  compareInterfaceNames,
+  compareTopologySiblings,
   interfaceTopologyRows,
   interfaceTopologyViewRows,
 } from './presentation/topology.ts'
@@ -56,6 +61,7 @@ export {
   systemOverviewItems,
   haOverviewInfo,
   extendedSystemOverviewItems,
+  overviewPropertyItems,
   applianceHeroInfo,
 } from './presentation/systemOverview.ts'
 export {
@@ -64,4 +70,6 @@ export {
   type SingletonPropertyGroup,
   type SingletonTableGroup,
   singletonPropertyGroups,
+  singletonDisplayValue,
+  singletonTabLabel,
 } from './presentation/singleton.ts'

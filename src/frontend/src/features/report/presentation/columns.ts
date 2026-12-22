@@ -11,6 +11,7 @@ import {
   type ReportRow,
 } from '../reportFormatting.ts'
 import { JUNIPER_COLUMNS, JUNIPER_DETAILS } from '../schemas/juniper.ts'
+import { isPolicyDefaultSection, policyColumnOrder, policyDefaultColumns } from '../schemas/policyColumns.ts'
 import { writeCsvRows } from '../reportCsv.ts'
 import { identityDefaultColumns, identityFieldLabels } from '../identity/columns.ts'
 import {
@@ -147,8 +148,15 @@ export function fieldLabel(key: string) {
   return labels[key] ?? key.replace(/_/g, ' ').replace(/\b\w/g, (letter) => letter.toUpperCase())
 }
 
-export function tableColumnLabel(key: string): string {
-  return TABLE_COLUMN_LABELS[key] ?? fieldLabel(key)
+const POLICY_TABLE_LABELS: Record<string, string> = {
+  rule_order: '#', position: '#', collection_order: '#', source_interfaces: 'From', destination_interfaces: 'To',
+  from_zones: 'From Zone', to_zones: 'To Zone', source_zones: 'From Zone', destination_zones: 'To Zone',
+  source_addresses: 'Source', destination_addresses: 'Destination', effective_action: 'Action',
+  effective_status: 'Status', enabled: 'Status', disabled: 'Status', inactive: 'Status', effective_state: 'Status',
+  services: 'Service', applications: 'Application', application: 'Application',
+}
+export function tableColumnLabel(key: string, subsection = ''): string {
+  return (['policies', 'security_policies', 'security_rules', 'access_rules', 'access_control_policies'].includes(subsection) ? POLICY_TABLE_LABELS[key] : undefined) ?? TABLE_COLUMN_LABELS[key] ?? fieldLabel(key)
 }
 
 const ID_WIDTH_KEYS = new Set([
@@ -159,13 +167,13 @@ const ID_WIDTH_KEYS = new Set([
 ])
 
 const BADGE_FLAG_WIDTH_KEYS = new Set([
-  'action', 'status', 'disabled', 'vdom', 'scope', 'pfs', 'nat', 'role', 'kind', 'type',
+  'action', 'effective_action', 'status', 'effective_status', 'effective_state', 'enabled', 'disabled', 'inactive', 'vdom', 'scope', 'pfs', 'nat', 'role', 'kind', 'type',
   'protocol', 'logtraffic', 'schedule', 'admin', 'arp_reply', 'mode', 'address_family',
   'ike_version', 'extraction_status', 'health',
 ])
 
 const INTERFACE_ZONE_WIDTH_KEYS = new Set([
-  'source_interfaces', 'destination_interfaces', 'srcintf', 'dstintf', 'from_zones', 'to_zones',
+  'source_interfaces', 'destination_interfaces', 'srcintf', 'dstintf', 'from_zones', 'to_zones', 'source_zones', 'destination_zones',
   'interface', 'extintf', 'device', 'input_device', 'output_device', 'associated_interface',
   'parent', 'zone', 'zones',
 ])
@@ -271,7 +279,9 @@ export function rowColumns(rows: ReportRow[], subsection = '', vendor = '') {
   const keys = [...seen]
   if (!keys.length && rows.length) return ['Source section']
   if (rows[0]?.usage_status && keys.includes('name')) return ['name', ...keys.filter(key => key !== 'name')]
-  const identity = subsection === 'interface_topology'
+  const identity = isPolicyDefaultSection(subsection, vendor)
+    ? policyColumnOrder(vendor)
+    : subsection === 'interface_topology'
     ? ['name', 'display_name', 'alias', 'description', 'vdom', 'domain_id', 'device_name', 'device_id', 'scope', 'kind', 'role', 'ip', 'vlanid', 'tag', 'zone', 'security_zone', 'sdwan_zone', 'vrf', 'status', 'allowaccess', 'issues', 'topology_issues', 'prefix', 'parent', 'members', 'aggregate', 'physical_interfaces', 'path', 'topology_path', 'topology_id', 'topology_parent_id', 'topology_child_count', 'topology_depth']
     : (vendor === 'palo_alto' && PANOS_COLUMNS[subsection])
       || (vendor === 'fortigate' && FORTIGATE_COLUMNS[subsection])
@@ -331,7 +341,8 @@ const profileFields: Record<string, string[]> = {
 }
 
 export function defaultColumns(rows: ReportRow[], subsection = '', vendor = '', precomputedColumns?: string[]) {
-  const available = precomputedColumns ?? rowColumns(rows, subsection, vendor)
+  const available = (precomputedColumns ?? rowColumns(rows, subsection, vendor)).filter(key => key !== 'schema_version')
+  if (isPolicyDefaultSection(subsection, vendor)) return policyDefaultColumns(rows, available, vendor)
   // Routing singleton schemas contain optional fields which are often null.
   // Other named vendor schemas retain intentional evidence columns, including
   // missing policy selectors and interface status. Generic optional columns
@@ -408,10 +419,6 @@ export function defaultColumns(rows: ReportRow[], subsection = '', vendor = '', 
     return columns.filter((key) => selected.has(key) && INTERFACE_DEFAULT_COLUMNS.has(key))
   }
   if (vendor === 'palo_alto' && PANOS_COLUMNS[subsection]) return filterVdom(columns.filter((key) => PANOS_COLUMNS[subsection].includes(key)))
-  if (vendor === 'fortigate' && subsection === 'policies' && !columns.includes('effective_action') && !columns.includes('effective_status')) {
-    return filterVdom(['policy_id', 'name', 'vdom', 'source_interfaces', 'source_addresses', 'destination_interfaces',
-      'destination_addresses', 'services', 'action', 'status'].filter(key => columns.includes(key)))
-  }
   if (vendor === 'fortigate' && subsection === 'ssl_vpn_portals' && !columns.includes('resolved_ip_pools')) {
     return filterVdom(columns.filter(key => key === 'ip_pools' || FORTIGATE_COLUMNS.ssl_vpn_portals.includes(key)))
   }

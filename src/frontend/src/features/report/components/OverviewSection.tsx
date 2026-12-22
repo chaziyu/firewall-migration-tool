@@ -4,10 +4,10 @@ import { LifecycleCard } from '../LifecycleCard'
 import { PublicExposureCard } from './PublicExposureCard'
 import { reportCounts } from '../presentation/columns'
 import { reportSectionRowCount } from '../presentation/sectionGrouping'
-import { applianceHeroInfo, extendedSystemOverviewItems, haOverviewInfo } from '../presentation/systemOverview'
+import { applianceHeroInfo, extendedSystemOverviewItems, haOverviewInfo, overviewPropertyItems, type SystemOverviewItem } from '../presentation/systemOverview'
 import { asRecord, safeValue, type ReportRow } from '../reportFormatting'
 import { TabBar } from '../../../components/templates/TabBar'
-import { KeyValueGrid } from '../../../components/common/KeyValueGrid'
+import { PropertyTable } from '../../../components/common/PropertyTable'
 import { LoadingState } from '../../../components/common/LoadingState'
 import { VENDOR_DISPLAY_NAMES, type Finding, type OverviewMetric } from '../types'
 
@@ -74,7 +74,9 @@ export function OverviewSection({
   const exposure = assessment?.exposure ?? null
   const systemItems = extendedSystemOverviewItems(data, assessment, activeLifecycle)
   const filteredSystemItems = systemItems.filter((item) => !HERO_DUPLICATE_LABELS.has(item.label))
-  const displaySystemItems = filteredSystemItems.length > 0 ? filteredSystemItems : systemItems
+  const displayItems = overviewPropertyItems(filteredSystemItems.length > 0 ? filteredSystemItems : systemItems)
+  const connectivityItems = displayItems.filter(item => item.label === 'Internet Connectivity')
+  const displaySystemItems = displayItems.filter(item => item.label !== 'Internet Connectivity')
   const scopeList = Array.isArray(summary.scopes) && summary.scopes.length > 0 ? summary.scopes.join(', ') : null
   const haInfo = haOverviewInfo(data)
   const heroInfo = applianceHeroInfo(data, vendorDisplayName, activeLifecycle)
@@ -112,6 +114,18 @@ export function OverviewSection({
     for (const item of overviewMetrics) {
       if (item.value === 0 && item.label !== 'Unresolved Refs') item.value = null
     }
+  }
+
+  function propertyItems(items: SystemOverviewItem[]) {
+    return items.map(item => ({
+      label: item.label,
+      value: <>
+        <span className={item.value == null ? 'fw-overview-missing' : /(?:\bIP\b|DNS|Serial Number|Gateway|IPv6)/i.test(item.label) ? 'fw-overview-technical' : undefined}>
+          {item.value ?? (['Internet Connectivity', 'Local Hard Disk'].includes(item.label) && supportsAssessment ? (overviewLoading ? 'Checking…' : overviewError ? 'Unavailable' : 'Not reported') : 'Not reported')}
+        </span>
+        {item.detail && <span className="fw-overview-detail">{item.detail}</span>}
+      </>,
+    }))
   }
 
   function renderOverviewMetric(item: OverviewMetric) {
@@ -222,15 +236,7 @@ export function OverviewSection({
         <div className="fw-overview-assessment-grid">
         <section className="fw-overview-panel" aria-labelledby="system-overview-title">
           <h3 className="fw-overview-panel-title" id="system-overview-title">System &amp; Network</h3>
-          <KeyValueGrid bordered horizontal className="fw-overview-properties" items={displaySystemItems.map(item => ({
-            label: item.label,
-            value: <>
-              <span className={item.value == null ? 'fw-overview-missing' : /(?:\bIP\b|DNS|Serial Number|Gateway|IPv6)/i.test(item.label) ? 'fw-overview-technical' : undefined}>
-                {item.value ?? (['Internet Connectivity', 'Local Hard Disk'].includes(item.label) && supportsAssessment ? (overviewLoading ? 'Checking…' : overviewError ? 'Unavailable' : 'Not reported') : 'Not reported')}
-              </span>
-              {item.detail && <span className="fw-overview-detail">{item.detail}</span>}
-            </>,
-          }))} />
+          <PropertyTable columns="single" className="fw-overview-properties" items={propertyItems(displaySystemItems)} />
         </section>
 
         <div className="fw-overview-supporting">
@@ -240,7 +246,7 @@ export function OverviewSection({
               <h3 className="fw-overview-panel-title" id="ha-overview-title">High Availability</h3>
               {haInfo.enabled && <span className="inventory-tone-muted">{haInfo.badgeText}</span>}
             </div>
-              <KeyValueGrid bordered horizontal className="fw-overview-properties" items={[
+              <PropertyTable columns="single" className="fw-overview-properties" items={[
                 ...(haInfo.enabled && !haInfo.items.some(item => item.label === 'Mode') ? [{ label: 'Cluster', value: haInfo.title }] : []),
                 ...(haInfo.enabled && !haInfo.items.some(item => item.label === 'Group Name' || item.label === 'Group ID') && haInfo.subtitle
                   ? [{ label: 'Group', value: haInfo.subtitle.replace(/^Group(?: ID)?:\s*/, '') }] : []),
@@ -255,6 +261,13 @@ export function OverviewSection({
         )}
 
         {activeLifecycle && <LifecycleCard lifecycle={activeLifecycle} onLifecycleResolved={onLifecycleResolved} overview />}
+        {connectivityItems.length > 0 && (
+          <section className="fw-overview-panel" aria-labelledby="connectivity-overview-title">
+            <h3 className="fw-overview-panel-title" id="connectivity-overview-title">Internet Connectivity</h3>
+            <PropertyTable columns="single" className="fw-overview-properties" items={propertyItems(connectivityItems.map(item => ({ ...item, label: 'Configured connectivity', value: item.value ?? (supportsAssessment && overviewLoading ? 'Checking…' : supportsAssessment && overviewError ? 'Unavailable' : null) })))} />
+            <p className="fw-overview-detail">Configuration-based assessment; live reachability is not verified.</p>
+          </section>
+        )}
         </div>
         </div>
 

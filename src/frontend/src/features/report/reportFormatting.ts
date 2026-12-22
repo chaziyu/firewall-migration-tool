@@ -238,6 +238,24 @@ function isConfigurationStateField(key: string): boolean {
   return CONFIG_STATE_FIELDS.has(key) || key.endsWith('_status')
 }
 
+function policyStatusLabel(key: string, value: unknown, subsection: string): string | undefined {
+  if (!POLICY_ACTION_SECTIONS.has(subsection) || !['enabled', 'disabled', 'inactive', 'status', 'effective_status', 'effective_state', 'nat'].includes(key)) return undefined
+  const val = normalizedInventoryValue(value)
+  if (key === 'nat') {
+    if (['true', 'yes', '1', 'enable', 'enabled', 'on'].includes(val)) return 'On'
+    if (['false', 'no', '0', 'disable', 'disabled', 'off'].includes(val)) return 'Off'
+    return undefined
+  }
+  // Textual states are already explicit; boolean disabled/inactive fields have inverse polarity.
+  if (['enable', 'enabled', 'active'].includes(val)) return 'Enabled'
+  if (['disable', 'disabled', 'inactive'].includes(val)) return 'Disabled'
+  if (['true', 'yes', '1', 'false', 'no', '0'].includes(val)) {
+    const positive = ['true', 'yes', '1'].includes(val)
+    return (['disabled', 'inactive'].includes(key) ? !positive : positive) ? 'Enabled' : 'Disabled'
+  }
+  return undefined
+}
+
 /** Display-only labels. Never case-fold names, CLI values or arbitrary prose. */
 export function inventoryDisplayText(key: string, value: unknown, subsection = '', fallback = cellSummary(value)): string {
   const col = key.toLowerCase()
@@ -250,6 +268,8 @@ export function inventoryDisplayText(key: string, value: unknown, subsection = '
     return fallback
   }
   const val = normalizedInventoryValue(value)
+  const policyState = policyStatusLabel(col, value, subsection)
+  if (policyState) return policyState
   if (isCoverageSection(subsection) && ['status', 'extraction_status'].includes(col)) return coverageStatusLabel(value)
   if (POLICY_ACTION_SECTIONS.has(subsection) && ['action', 'effective_action'].includes(col)) return Object.hasOwn(POLICY_ACTION_LABELS, val) ? POLICY_ACTION_LABELS[val] : fallback
   if (isConfigurationStateField(col) || ['health', 'severity', 'certificate_status'].includes(col)) return Object.hasOwn(DISPLAY_STATE_LABELS, val) ? DISPLAY_STATE_LABELS[val] : fallback
@@ -284,6 +304,7 @@ export function inventoryCellTone(key: string, value: unknown, subsection = ''):
     if (['not_present', 'empty_section', 'ignored'].includes(val)) return 'muted'
     return ['partial', 'source_only', 'model_gap', 'unsupported', 'unknown', 'typed_with_raw_extra'].includes(val) ? 'warn' : null
   }
+  if (policyStatusLabel(col, value, subsection) === 'Disabled') return 'muted'
   if (interfaceDisabledCell(col, value)) return 'muted'
   if (isConfigurationStateField(col)) {
     if (['disable', 'disabled', 'unverified', 'unknown', 'not_reported', 'not_configured', 'n/a', 'not_applicable'].includes(val)) return 'muted'

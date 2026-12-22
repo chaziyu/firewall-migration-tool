@@ -435,3 +435,41 @@ export function reportSectionRowCount(section: ReturnType<typeof reportSections>
 export function activeSubsection(subsections: Array<{ key: string; rows: ReportRow[] }>, requested: string) {
   return subsections.find((item) => item.key === requested) ?? subsections.find((item) => item.rows.length > 0) ?? subsections[0]
 }
+
+
+/** UI-only functional groups. Keep raw section identifiers and ownership unchanged. */
+export const SYSTEM_LOG_CATEGORIES: Record<string, string[]> = {
+  General: ['system_global', 'system_dns', 'system_ntp', 'system_settings', 'fortiguard', 'device_setup_settings', 'system_storages', 'panorama_scopes', 'fctems', 'affinity_interrupts', 'serial_ports'],
+  'Admin Access': ['ssh_settings', 'system_password_policies'],
+  HA: ['ha_config', 'ha_configs', 'juniper_chassis_cluster', 'juniper_redundancy_groups', 'archived_ha_evidence'],
+  Monitoring: ['snmp_sysinfo', 'snmp_communities', 'snmp_users', 'snmptrap_server_profiles', 'netflow_server_profiles'],
+  Logging: ['log_settings', 'syslog_settings', 'fortianalyzer_settings', 'log_fortiguard_settings', 'log_memory_settings', 'log_disk_settings', 'log_threat_weights', 'log_forwarding_profiles', 'log_setting_categories', 'syslog_server_profiles', 'access_control_logging_settings'],
+  Automation: ['automation_stitches', 'automation_triggers', 'automation_actions'],
+  'Server Profiles': ['email_server_profiles', 'http_server_profiles', 'scp_server_profiles', 'ssh_server_profiles'],
+}
+
+const SYSTEM_INVENTORY_SECTIONS = new Set([
+  'automation_stitches', 'automation_triggers', 'automation_actions', 'fctems',
+  'snmp_communities', 'snmp_users', 'juniper_redundancy_groups', 'archived_ha_evidence',
+  'panorama_scopes', 'system_storages', 'affinity_interrupts', 'serial_ports',
+  'log_forwarding_profiles', 'log_setting_categories', 'syslog_server_profiles', 'snmptrap_server_profiles',
+  'netflow_server_profiles', 'email_server_profiles', 'http_server_profiles', 'scp_server_profiles', 'ssh_server_profiles',
+])
+
+export function isSystemInventorySection(section: string): boolean {
+  return SYSTEM_INVENTORY_SECTIONS.has(section)
+}
+
+export const systemTabLabels: Record<string, string> = {
+  system_global: 'Global', system_dns: 'DNS', system_ntp: 'NTP', system_settings: 'Settings',
+  device_setup_settings: 'Device Setup', system_storages: 'Storage', panorama_scopes: 'Panorama Scopes',
+  ssh_settings: 'SSH', system_password_policies: 'Password Policy', ha_config: 'HA Configuration', ha_configs: 'HA Configuration',
+  juniper_chassis_cluster: 'Chassis Cluster', juniper_redundancy_groups: 'Redundancy Groups', archived_ha_evidence: 'Archived HA Evidence',
+  snmp_sysinfo: 'SNMP System', snmp_communities: 'SNMP Communities', snmp_users: 'SNMP Users',
+  snmptrap_server_profiles: 'SNMP Trap Profiles', netflow_server_profiles: 'NetFlow Profiles',
+  log_settings: 'Settings', syslog_settings: 'Syslog', fortianalyzer_settings: 'FortiAnalyzer',
+  log_fortiguard_settings: 'FortiCloud', log_memory_settings: 'Memory', log_disk_settings: 'Disk',
+  log_threat_weights: 'Threat Weights', log_forwarding_profiles: 'Forwarding Profiles', log_setting_categories: 'Log Categories',
+  syslog_server_profiles: 'Syslog Profiles', access_control_logging_settings: 'Access Control Logging',
+  automation_stitches: 'Stitches', automation_triggers: 'Triggers', automation_actions: 'Actions',
+}

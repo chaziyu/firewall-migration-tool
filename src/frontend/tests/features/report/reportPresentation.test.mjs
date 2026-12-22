@@ -1,5 +1,6 @@
 import test, { before, after } from 'node:test'
 import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
 import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import * as presentation from '../../../src/features/report/reportPresentation.ts'
@@ -196,8 +197,8 @@ test('FortiGate topology keeps hierarchy while searching, sorting siblings, and 
   const branchRoot = { name: 'a-agg', vdom: 'branch', kind: 'aggregate', topology_id: 'i3', topology_parent_id: null }
   const rows = [root, port1, vlan, vpn, branchRoot]
   const expanded = interfaceTopologyViewRows(rows, rows, { searching: false, collapsedIds: new Set() })
-  assert.deepEqual(expanded, rows)
-  assert.deepEqual(interfaceTopologyViewRows(rows, rows, { searching: false, collapsedIds: new Set(['i0']) }), [root, branchRoot])
+  assert.deepEqual(expanded, [branchRoot, root, port1, vlan, vpn])
+  assert.deepEqual(interfaceTopologyViewRows(rows, rows, { searching: false, collapsedIds: new Set(['i0']) }), [branchRoot, root])
   assert.deepEqual(interfaceTopologyViewRows(rows, [vlan], { searching: true, collapsedIds: new Set(['i0']) }), [root, port1, vlan])
   assert.deepEqual(interfaceTopologyViewRows(rows, rows, { searching: false, collapsedIds: new Set(), sortKey: 'name', ascending: true }), [branchRoot, root, port1, vlan, vpn])
 })
@@ -383,7 +384,7 @@ test('cached search preserves source and validation filtering across scopes and 
 test('preferred columns are vendor/subsection specific; all safe late fields stay selectable without changing rule order', () => {
   const rows = [{ policy_id: 9, vdom: 'root', name: 'first', source_addresses: ['all'], nat: false, password: 'synthetic-secret' }, { policy_id: 1, late_field: 0, status: null }]
   const before = structuredClone(rows)
-  assert.deepEqual(defaultColumns(rows, 'policies', 'fortigate'), ['policy_id', 'name', 'source_addresses', 'status'])
+  assert.deepEqual(defaultColumns(rows, 'policies', 'fortigate'), ['policy_id', 'name', 'source_addresses', 'nat', 'status'])
   const multiVdomRows = [{ policy_id: 9, vdom: 'root', name: 'first', source_addresses: ['all'], status: null }, { policy_id: 1, vdom: 'branch', status: null }]
   assert.deepEqual(defaultColumns(multiVdomRows, 'policies', 'fortigate'), ['policy_id', 'name', 'vdom', 'source_addresses', 'status'])
   assert.ok(rowColumns(rows, 'policies', 'fortigate').includes('late_field'))
@@ -446,8 +447,7 @@ test('Cisco FTD columns preserve policy rule and source scope identity', () => {
     source_interfaces: ['inside-zone'], destination_interfaces: ['dmz-zone'], services: ['HTTPS'], action: 'ALLOW',
   }
   assert.deepEqual(defaultColumns([row], 'policies', 'cisco_ftd'), [
-    'policy_id', 'policy_name', 'rule_id', 'name', 'position', 'domain_id', 'device_name',
-    'source_interfaces', 'source_addresses', 'destination_interfaces', 'destination_addresses', 'services', 'action',
+    'position', 'name', 'source_interfaces', 'source_addresses', 'destination_interfaces', 'destination_addresses', 'services', 'action',
   ])
   const scope = detailGroups(row, 'policies', 'cisco_ftd').find((group) => group.title === 'Source scope')
   assert.deepEqual(scope.fields, [
@@ -796,7 +796,7 @@ test('SourceReport Overview renders System Overview and HA without Validation ca
   }))
   assert.ok(html.includes('id="system-overview-title"'), 'Overview renders System & Network')
   assert.ok(!html.includes('fw-overview-validation-panel'), 'Overview omits Validation card')
-  for (const expected of ['myinfuatforti1', '103.230.127.147/255.255.255.0', '1.1.1.1', 'Secondary: 8.8.8.8', 'FG100E4Q17003638', '7.2.13', '>Serial Number<']) {
+  for (const expected of ['myinfuatforti1', '103.230.127.147/24', '1.1.1.1', '>Secondary DNS<', '8.8.8.8', '>WAN Interface<', 'FG100E4Q17003638', '7.2.13', '>Serial Number<']) {
     assert.ok(html.includes(expected), `Missing expected value: ${expected}`)
   }
   for (const dupLabel of ['>Hostname<', '>Model<', '>Firmware Version<']) {
@@ -1070,7 +1070,8 @@ test('System & Logs singletons render KeyValueGrid with FortiOS decoding while m
     excelProfile: 'fast', onExcelProfileChange() { }, exporting: false, exportStatus: '', onExport() { },
   }))
   assert.ok(!threatHtml.includes('More ('))
-  assert.ok(threatHtml.includes('Threat weight settings (1)'))
+  assert.match(threatHtml, />Logging<\/button>/)
+  assert.ok(!threatHtml.includes('Logging ('))
 
   const threatViewHtml = renderToStaticMarkup(createElement(SourceReport, {
     data: {
@@ -1245,9 +1246,9 @@ test('singletonPropertyGroups and SingletonPropertyGrid group system_settings by
   assert.ok(!snmpField.value.includes('Entry:'))
 
   const html = renderToStaticMarkup(createElement(SingletonPropertyGrid, { row, subsection: 'system_settings', vendor: 'panos' }))
-  assert.ok(html.includes('ui-kv-item-wide'))
-  assert.ok(html.includes('>Http</span><span class="fw-singleton-flag-value-off">Disabled</span>'))
-  assert.ok(html.includes('>Https</span><span class="fw-singleton-flag-value-on">Enabled</span>'))
+  assert.ok(html.includes('fw-property-row-wide'))
+  assert.match(html, /<dt>Http<\/dt><dd[^>]*>Disabled<\/dd>/)
+  assert.match(html, /<dt>Https<\/dt><dd[^>]*>Enabled<\/dd>/)
   assert.ok(html.includes('fw-singleton-datatable-wrap'))
   assert.ok(!html.includes('fw-singleton-subtable'))
 })
@@ -1427,4 +1428,180 @@ test('neutral presentation is the default for all vendor inventories, preserving
     assert.deepEqual(presentation.sectionLegend(subsection, rows), [])
   }
   assert.deepEqual(rows, original)
+})
+
+test('compact FortiGate singleton preserves scope and redaction and groups HA heartbeat evidence', async () => {
+  const { SingletonPropertyGrid } = await vite.load('/src/features/report/SingletonPropertyGrid.tsx')
+  const settings = { vdom: 'root', sip_nat_trace: 'disable', additional_settings: { gui_dns_database: 'enable', gui_ips: 'enable', other: 'raw-value' } }
+  const html = renderToStaticMarkup(createElement(SingletonPropertyGrid, { row: settings, subsection: 'system_settings', vendor: 'fortigate' }))
+  assert.match(html, /GUI feature visibility/)
+  assert.match(html, /<dt>DNS database<\/dt><dd[^>]*>Enabled<\/dd>/)
+  assert.match(html, /<dt>SIP NAT trace<\/dt><dd[^>]*>Disabled<\/dd>/)
+  assert.match(html, /raw-value/)
+  const ha = presentation.singletonPropertyGroups({ object_id: 'opaque-id', vdom: 'root', hbdev: 'ha1 50 ha2 50', password_configured: false }, 'ha_config', 'fortigate')
+  assert.deepEqual(ha.tables[0].rows, [{ interface: 'ha1', priority: '50' }, { interface: 'ha2', priority: '50' }])
+  assert.equal(ha.metadataFields[0].value, 'opaque-id')
+  const malformed = presentation.singletonPropertyGroups({ hbdev: 'ha1 ha2' }, 'ha_config', 'fortigate')
+  assert.equal(malformed.tables.length, 0)
+  assert.equal(malformed.groups[0].fields[0].value, 'ha1 ha2')
+  const password = renderToStaticMarkup(createElement(SingletonPropertyGrid, { row: { status: 'enable', expire_day: 45, reuse_password: '[REDACTED]', password: 'secret' }, subsection: 'system_password_policies', vendor: 'fortigate' }))
+  assert.match(password, /45 days/)
+  assert.match(password, /Redacted/)
+  assert.doesNotMatch(password, /secret/)
+})
+
+
+test('System & Logs categories preserve raw keys and distinguish inventories from configuration', async () => {
+  const { navigationGroups } = await vite.load('/src/features/report/securityProfiles/categories.ts')
+  const { SYSTEM_LOG_CATEGORIES, isSystemInventorySection } = presentation
+  const keys = ['automation_actions', 'system_global', 'system_dns', 'snmp_users', 'ha_config', 'log_settings', 'email_server_profiles', 'future_system_config']
+  const groups = navigationGroups(keys, { General: 'system_dns' }, SYSTEM_LOG_CATEGORIES)
+  assert.deepEqual(groups.map(group => group.label), ['General', 'HA', 'Monitoring', 'Logging', 'Automation', 'Server Profiles', 'Other'])
+  assert.equal(groups[0].target, 'system_dns')
+  assert.deepEqual(groups.flatMap(group => group.items).sort(), [...keys].sort())
+  assert.equal(new Set(Object.values(SYSTEM_LOG_CATEGORIES).flat()).size, Object.values(SYSTEM_LOG_CATEGORIES).flat().length)
+  assert.equal(isSystemInventorySection('snmp_users'), true)
+  assert.equal(isSystemInventorySection('automation_actions'), true)
+  assert.equal(isSystemInventorySection('system_dns'), false)
+  const juniper = navigationGroups(['juniper_chassis_cluster', 'juniper_redundancy_groups'], {}, SYSTEM_LOG_CATEGORIES)
+  assert.equal(juniper.length, 1)
+  assert.equal(juniper[0].label, 'HA')
+})
+
+test('global singleton labels retain source values and group management properties', () => {
+  const model = presentation.singletonPropertyGroups({ hostname: 'fw1', admin_sport: 8443, management_port_use_admin_sport: 'disable', admin_https_redirect: 'disable', admin_server_cert: 'self-sign' }, 'system_global', 'fortigate')
+  const admin = model.groups.find(group => group.title === 'Admin Access & Timeouts')
+  assert.equal(admin.fields.find(field => field.key === 'admin_sport').label, 'Admin HTTPS port')
+  assert.equal(presentation.singletonDisplayValue(admin.fields.find(field => field.key === 'admin_https_redirect'), 'system_global').value, 'Disabled')
+  assert.equal(admin.fields.find(field => field.key === 'management_port_use_admin_sport').value, 'disable')
+})
+
+
+test('singleton property tables keep paired fields and span incomplete or wide rows', async () => {
+  const { SingletonPropertyGrid } = await vite.load('/src/features/report/SingletonPropertyGrid.tsx')
+  const html = renderToStaticMarkup(createElement(SingletonPropertyGrid, {
+    row: { first: 'one', second: 'two', third: 'three', banner: 'long line\\n'.repeat(20), final: 'last' },
+    subsection: 'example',
+  }))
+  assert.match(html, /<dl class="fw-property-table" data-property-columns="auto">/)
+  assert.match(html, /class="fw-property-row"><dt>First<\/dt>/)
+  assert.match(html, /class="fw-property-row"><dt>Second<\/dt>/)
+  assert.match(html, /class="fw-property-row fw-property-row-full"><dt>Third<\/dt>/)
+  assert.match(html, /class="fw-property-row fw-property-row-full fw-property-row-wide"><dt>Banner<\/dt>/)
+  assert.match(html, /class="fw-property-row fw-property-row-full"><dt>Final<\/dt>/)
+  assert.doesNotMatch(html, /data-workspace-viewport|data-virtualized/)
+})
+
+
+test('singleton property table shares inventory table border and surface tokens', () => {
+  const propertyCss = readFileSync(new URL('../../../src/components/common/PropertyTable.css', import.meta.url), 'utf8')
+  const tableCss = readFileSync(new URL('../../../src/components/common/DataTable.module.css', import.meta.url), 'utf8')
+  const rule = propertyCss.match(/\.fw-property-table\s*\{([^}]*)\}/)?.[1] ?? ''
+  assert.match(rule, /border:\s*1px solid var\(--table-outer-border\)/)
+  assert.match(rule, /background:\s*var\(--table-border\)/)
+  assert.match(rule, /gap:\s*1px/)
+  assert.match(tableCss, /border:\s*1px solid var\(--table-outer-border\)/)
+  assert.match(tableCss, /border-right:\s*1px solid var\(--table-border\)/)
+  assert.match(propertyCss, /\.fw-property-row > dt\s*\{[^}]*background:\s*var\(--surface-muted\)/)
+})
+
+
+test('Overview property formatting preserves raw source evidence and qualifies connectivity', () => {
+  const raw = [
+    { label: 'WAN IP / Netmask', value: '192.0.2.2/255.255.255.0', detail: 'Interface: wan1' },
+    { label: 'Primary DNS', value: '1.1.1.1', detail: 'Secondary: 8.8.8.8' },
+    { label: 'Internet Connectivity', value: 'Connected (Direct Public IP)', detail: 'public WAN evidence' },
+  ]
+  const snapshot = structuredClone(raw)
+  const result = presentation.overviewPropertyItems(raw)
+  assert.deepEqual(raw, snapshot)
+  assert.deepEqual(result.map(({ label, value }) => [label, value]), [
+    ['WAN IP / Prefix', '192.0.2.2/24'], ['WAN Interface', 'wan1'],
+    ['Primary DNS', '1.1.1.1'], ['Secondary DNS', '8.8.8.8'],
+    ['Internet Connectivity', 'Direct public IP configured'],
+  ])
+  assert.equal(result.at(-1).detail, 'public WAN evidence')
+  const invalid = { label: 'WAN IP / Netmask', value: '192.0.2.2/255.0.255.0', detail: 'wan2: 192.0.2.3' }
+  assert.deepEqual(presentation.overviewPropertyItems([invalid]), [invalid])
+})
+
+test('interface display sorting is natural across vendor naming conventions', () => {
+  for (const names of [
+    ['port1', 'port2', 'port10'],
+    ['ethernet1/1', 'ethernet1/2', 'ethernet1/10'],
+    ['GigabitEthernet1/1', 'GigabitEthernet1/2', 'GigabitEthernet1/10'],
+    ['ge-0/0/1', 'ge-0/0/2', 'ge-0/0/10'],
+    ['eth1', 'eth2', 'eth10'],
+  ]) {
+    const rows = [names[2], names[0], names[1]].map(name => ({ name }))
+    const before = structuredClone(rows)
+    assert.deepEqual([...rows].sort(presentation.compareInterfaceNames).map(row => row.name), names)
+    assert.deepEqual(rows, before)
+  }
+})
+
+test('default topology order sorts roots naturally and numeric logical children without flattening', () => {
+  const rows = [
+    { name: 'port10', topology_id: 'p10' },
+    { name: 'Zulu', kind: 'vlan', vlanid: 10, topology_id: 'v10', topology_parent_id: 'p2' },
+    { name: 'port2', topology_id: 'p2' },
+    { name: 'Alpha', kind: 'vlan', vlanid: 20, topology_id: 'v20', topology_parent_id: 'p2' },
+    { name: 'port1', topology_id: 'p1' },
+    { name: 'Beta', kind: 'vlan', vlanid: '10', topology_id: 'v10b', topology_parent_id: 'p2' },
+    { name: 'vpn1', kind: 'vpn', tag: 1, topology_id: 'vpn', topology_parent_id: 'p2' },
+    { name: 'port2.0', unit: 0, topology_id: 'u0', topology_parent_id: 'p2' },
+    { name: 'port2.3', kind: 'subinterface', topology_id: 'u3', topology_parent_id: 'p2' },
+    { name: 'port2.11', kind: 'subinterface', topology_id: 'u11', topology_parent_id: 'p2' },
+  ]
+  const before = structuredClone(rows)
+  const ids = items => items.map(row => row.topology_id)
+  const opts = { searching: false, collapsedIds: new Set() }
+  assert.deepEqual(ids(interfaceTopologyViewRows(rows, rows, opts)), ['p1', 'p2', 'vpn', 'u0', 'u3', 'v10b', 'v10', 'u11', 'v20', 'p10'])
+  assert.deepEqual(ids(interfaceTopologyViewRows(rows, rows, { ...opts, collapsedIds: new Set(['p2']) })), ['p1', 'p2', 'p10'])
+  assert.deepEqual(ids(interfaceTopologyViewRows(rows, [rows[1], rows[3]], { ...opts, searching: true })), ['p2', 'v10', 'v20'])
+  assert.deepEqual(ids(interfaceTopologyViewRows(rows, rows, { ...opts, sortKey: 'name', ascending: false })).slice(0, 2), ['p10', 'p2'])
+  assert.deepEqual(rows, before)
+})
+
+
+test('policy defaults preserve active match restrictions and hide technical metadata across vendors', () => {
+  const common = { name: 'Rule', source_addresses: ['any'], destination_addresses: ['any'], services: ['HTTPS'], action: 'allow' }
+  const examples = [
+    ['fortigate', { ...common, rule_order: 1, policy_id: 5, vdom: 'root', effective_action: 'accept', effective_status: 'enable', nat: false, internet_service: 'enable', internet_service_name: ['Microsoft-Web'], internet_service_catalog: { large: true }, schedule: 'always', logtraffic: 'all' },
+      ['rule_order', 'policy_id', 'internet_service', 'internet_service_name', 'nat', 'effective_action', 'effective_status'], ['vdom', 'action', 'internet_service_catalog', 'schedule', 'logtraffic']],
+    ['palo_alto', { ...common, rule_order: 1, scope: 'vsys1', application: ['ssl'], disabled: false, target: ['fw-a'], source_user: ['alice'], category: ['any'] },
+      ['application', 'services', 'disabled', 'target', 'source_user'], ['scope', 'category']],
+    ['juniper_srx', { ...common, rule_order: 1, policy_scope: 'zone', applications: ['junos-https'], dynamic_applications: ['example'], effective_state: 'active', scope: 'root' },
+      ['applications', 'dynamic_applications', 'effective_state'], ['scope']],
+    ['cisco_ftd', { ...common, position: 1, rule_id: 'uuid', policy_id: 'internal', policy_name: 'ACP', device_name: 'FW', source_ports: ['1024'], applications: ['SSL'], urls: ['example.com'], users: ['group'], unsupported_conditions: ['unverified'], enabled: true, acl_evidence: {} },
+      ['position', 'source_ports', 'applications', 'urls', 'users', 'unsupported_conditions', 'enabled'], ['rule_id', 'policy_id', 'acl_evidence', 'policy_name']],
+    ['cisco_asa', { ...common, policy_id: 1, interface: 'outside', direction: 'in', protocol: 'tcp', inactive: false, schedule: 'BusinessHours', binding: 'global:outside' },
+      ['policy_id', 'interface', 'direction', 'protocol', 'inactive', 'schedule'], ['binding']],
+    ['checkpoint', { ...common, policy_id: 1, layer: 'Network', package: 'Standard', enabled: false, vpn: ['Community'], install_on: ['Gateway'], time: ['WorkHours'], source_negate: true, rule_uid: 'uuid' },
+      ['policy_id', 'vpn', 'install_on', 'time', 'source_negate', 'enabled'], ['rule_uid', 'package']],
+  ]
+  for (const [vendor, row, required, optional] of examples) {
+    const original = structuredClone(row)
+    const all = rowColumns([row], 'policies', vendor)
+    const defaults = defaultColumns([row], 'policies', vendor, all)
+    for (const key of required) assert.ok(defaults.includes(key), vendor + ': missing ' + key)
+    for (const key of optional) {
+      assert.ok(!defaults.includes(key), vendor + ': unexpected ' + key)
+      assert.ok(all.includes(key), vendor + ': hidden field inaccessible ' + key)
+    }
+    assert.equal(new Set(defaults).size, defaults.length)
+    assert.deepEqual(row, original)
+  }
+  const ftd = [{ ...common, position: 1, policy_name: 'ACP A', device_name: 'FW1' }, { ...common, position: 1, policy_name: 'ACP B', device_name: 'FW2', source_ports: ['any'] }]
+  assert.ok(defaultColumns(ftd, 'policies', 'cisco_ftd').includes('policy_name'))
+  assert.ok(defaultColumns(ftd, 'policies', 'cisco_ftd').includes('device_name'))
+  assert.ok(!defaultColumns(ftd, 'policies', 'cisco_ftd').includes('source_ports'))
+  assert.equal(tableColumnLabel('source_addresses', 'policies'), 'Source')
+  assert.equal(tableColumnLabel('disabled', 'policies'), 'Status')
+  const format = presentation.inventoryDisplayText
+  assert.equal(format('disabled', false, 'policies'), 'Enabled')
+  assert.equal(format('enabled', false, 'policies'), 'Disabled')
+  assert.equal(format('inactive', true, 'policies'), 'Disabled')
+  assert.equal(format('nat', false, 'policies'), 'Off')
+  assert.equal(format('disabled', null, 'policies'), '—')
 })

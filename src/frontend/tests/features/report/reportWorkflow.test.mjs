@@ -1007,7 +1007,7 @@ test('FortiGate subsection navigation uses concise labels while retaining source
   const examples = [
     { section: 'VPN', sections: { vpn_inspector: [{ name: 'vpn1' }], vpn_tunnels: [{ name: 'vpn1' }], vpn_phase2: [{ name: 'p2' }] }, labels: { vpn_inspector: 'VPN Inspector (1)', vpn_tunnels: 'Phase 1 (1)', vpn_phase2: 'Phase 2 (1)' } },
     { section: 'WiFi & Switch', sections: { physical_switches: [{ name: 'sw1' }], switch_8021x_policies: [{ name: 'dot1x' }], switch_lldp_profiles: [{ name: 'lldp' }], switch_qos_policies: [{ name: 'qos' }] }, labels: { physical_switches: 'Switches (1)', switch_8021x_policies: '802.1X Policies (1)', switch_lldp_profiles: 'LLDP Profiles (1)', switch_qos_policies: 'QoS Policies (1)' } },
-    { section: 'System & Logs', sections: { system_global: [{ hostname: 'fw1' }], system_dns: [{ primary: '192.0.2.1' }], system_ntp: [{ server: '192.0.2.2' }] }, labels: { system_global: 'Global Settings (1)', system_dns: 'DNS (1)', system_ntp: 'NTP (1)' } },
+    { section: 'System & Logs', sections: { system_global: [{ hostname: 'fw1' }], system_dns: [{ primary: '192.0.2.1' }], system_ntp: [{ server: '192.0.2.2' }] }, labels: { system_global: 'Global', system_dns: 'DNS', system_ntp: 'NTP' } },
   ]
   for (const example of examples) {
     const harness = createHookHarness()
@@ -1027,4 +1027,44 @@ test('FortiGate subsection navigation uses concise labels while retaining source
       assert.equal(String(tab.props.children), expected)
     }
   }
+})
+
+
+test('System & Logs category navigation restores the last selected subsection and hides empty categories', () => {
+  const harness = createHookHarness()
+  const { SourceReport } = loadSourceReport(harness.hooks)
+  const data = { vendor: 'fortigate', sections: {
+    system_global: [{ hostname: 'fw1' }], system_dns: [{ primary: '192.0.2.1' }],
+    system_ntp: [], snmp_sysinfo: [{ name: 'fw1' }], snmp_users: [{ name: 'monitor' }],
+    automation_stitches: [{ name: 'stitch1' }], automation_actions: [{ name: 'action1' }],
+  } }
+  function render() {
+    let tree
+    let attempts = 0
+    do {
+      assert.ok(++attempts < 25)
+      harness.clearPending()
+      harness.resetCursor()
+      tree = nodes(SourceReport({ data, activeSection: 'System & Logs', exportStatus: '' }))
+    } while (harness.isPending())
+    return tree
+  }
+  const tab = (tree, id) => tree.find(node => node.props.id === id)
+  let tree = render()
+  assert.ok(tab(tree, 'category-General'))
+  assert.equal(tab(tree, 'category-General').props.children, 'General')
+  assert.equal(tab(tree, 'subsection-tab-system_global').props['aria-selected'], true)
+  assert.equal(tab(tree, 'subsection-tab-system_ntp'), undefined)
+  assert.equal(tab(tree, 'category-Logging'), undefined)
+  tab(tree, 'subsection-tab-system_dns').props.onClick()
+  tree = render()
+  tab(tree, 'category-Monitoring').props.onClick()
+  tree = render()
+  assert.equal(tab(tree, 'subsection-tab-snmp_users').props.children, 'SNMP Users (1)')
+  tab(tree, 'subsection-tab-snmp_users').props.onClick()
+  tree = render()
+  assert.equal(tab(tree, 'subsection-tab-snmp_users').props['aria-selected'], true)
+  tab(tree, 'category-General').props.onClick()
+  tree = render()
+  assert.equal(tab(tree, 'subsection-tab-system_dns').props['aria-selected'], true)
 })
