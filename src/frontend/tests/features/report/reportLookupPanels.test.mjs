@@ -1,0 +1,279 @@
+import test, { before, after } from 'node:test'
+import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
+import { createElement } from 'react'
+import { renderToStaticMarkup } from 'react-dom/server'
+import * as jsxRuntime from 'react/jsx-runtime'
+import * as presentation from '../../../src/features/report/reportPresentation.ts'
+import {
+  fieldLabel,
+  isLifecycleCardData,
+  reportSections,
+} from '../../../src/features/report/reportPresentation.ts'
+import {
+  createHookHarness,
+  createSharedVite,
+  loadCjs,
+  loadSourceReport,
+  nodes,
+} from '../../support/testHelpers.mjs'
+
+const vite = createSharedVite()
+before(() => vite.beforeHook())
+after(() => vite.afterHook())
+
+import { SAMPLE_PM, SAMPLE_SSL_TO_IPSEC, SAMPLE_AUDIT, SAMPLE_LIFECYCLE, reportProps } from './reportPanelFixtures.mjs'
+
+test('Phase 3 panels render forms and results cleanly for FortiGate and Palo Alto', async () => {
+  const { PolicyLookupPanel } = await vite.load('/src/features/report/PolicyLookupPanel.tsx')
+  const { RouteLookupPanel } = await vite.load('/src/features/report/RouteLookupPanel.tsx')
+  const { PacketTracePanel } = await vite.load('/src/features/report/PacketTracePanel.tsx')
+  const { ConfigDiffPanel } = await vite.load('/src/features/report/ConfigDiffPanel.tsx')
+
+  const fgSections = {
+    interfaces: [{ name: 'internal', vdom: 'root' }, { name: 'wan1', vdom: 'root' }],
+    zones: [{ name: 'Z_LAN' }],
+    policies: [{ policy_id: 1, vdom: 'root' }],
+  }
+  const paSections = {
+    interfaces: [{ name: 'ethernet1/1' }],
+    zones: [{ name: 'trust' }, { name: 'untrust' }],
+    virtual_routers: [{ name: 'default' }],
+    security_rules: [{ name: 'Allow', vsys: 'vsys1' }],
+  }
+
+  const polHtml = renderToStaticMarkup(createElement(PolicyLookupPanel, {
+    vendor: 'fortigate',
+    sourceEvidence: { vendor: 'fortigate', source_text: '' },
+    sections: fgSections,
+  }))
+  assert.ok(polHtml.includes('Policy Lookup'))
+  assert.ok(polHtml.includes('Evaluate Policy'))
+  assert.ok(polHtml.includes('Z_LAN'))
+
+  const routeHtml = renderToStaticMarkup(createElement(RouteLookupPanel, {
+    vendor: 'palo_alto',
+    sourceEvidence: { vendor: 'palo_alto', source_text: '' },
+    sections: paSections,
+  }))
+  assert.ok(routeHtml.includes('Route Lookup'))
+  assert.ok(routeHtml.includes('Lookup Route'))
+  assert.ok(routeHtml.includes('default'))
+
+  const traceHtml = renderToStaticMarkup(createElement(PacketTracePanel, {
+    vendor: 'fortigate',
+    sourceEvidence: { vendor: 'fortigate', source_text: '' },
+    sections: fgSections,
+  }))
+  assert.ok(traceHtml.includes('Packet Trace'))
+  assert.ok(traceHtml.includes('Trace Packet'))
+  assert.ok(traceHtml.includes('Auto (reverse route)'))
+  assert.doesNotMatch(traceHtml, /Check return path symmetry|type="checkbox"/)
+
+  const diffHtml = renderToStaticMarkup(createElement(ConfigDiffPanel, {
+    vendor: 'palo_alto',
+    sourceEvidence: { vendor: 'palo_alto', source_text: '' },
+    currentFilename: 'fw-baseline.xml',
+  }))
+  assert.ok(diffHtml.includes('fw-compare-baseline-row'))
+  assert.ok(diffHtml.includes('fw-compare-upload'))
+  assert.ok(diffHtml.includes('Drop comparison configuration here'))
+  assert.ok(!diffHtml.includes('fw-diff-snapshots'))
+  assert.ok(!diffHtml.includes('Firewall-Aware Structural Config Diff'))
+  assert.ok(diffHtml.includes('fw-baseline.xml'))
+  assert.ok(!diffHtml.includes('Compare Configs'))
+  assert.ok(diffHtml.includes('Automatically compares on selection'))
+  assert.ok(!diffHtml.includes('Retry comparison'))
+
+  const juniperDiffHtml = renderToStaticMarkup(createElement(ConfigDiffPanel, {
+    vendor: 'juniper_srx',
+    sourceEvidence: { vendor: 'juniper_srx', source_text: '' },
+    currentFilename: 'fw-baseline.set',
+  }))
+  assert.ok(juniperDiffHtml.includes('fw-compare-baseline-row'))
+  assert.ok(!juniperDiffHtml.includes('Typed Junos Configuration Diff'))
+  assert.ok(juniperDiffHtml.includes('.set,.txt,.conf'))
+  assert.ok(juniperDiffHtml.includes('coverage is limited to supported configuration evidence'))
+})
+
+test('SourceReport wires Overview sub-tabs, Policy Lookup tab, and Route Lookup tab for FG/PA', () => {
+  const { hooks, resetCursor } = createHookHarness()
+  const modExports = loadSourceReport(hooks)
+
+  const fgData = {
+    vendor: 'fortigate',
+    source_evidence: { vendor: 'fortigate', source_text: 'config system global', source_name: 'edge.conf' },
+    sections: {
+      policies: [{ policy_id: 1, name: 'Allow' }],
+      interfaces: [{ name: 'port1' }],
+    },
+  }
+  let activeSection = 'Overview'
+  const render = () => {
+    resetCursor()
+    return nodes(modExports.SourceReport({
+      data: fgData,
+      activeSection,
+      onSectionChange(next) { activeSection = next },
+      exportStatus: '',
+    }))
+  }
+
+  let tree = render()
+  const traceTab = tree.find((n) => n.props?.role === 'tab' && n.props?.children === 'Trace Packet')
+  const diffTab = tree.find((n) => n.props?.role === 'tab' && n.props?.children === 'Compare Config')
+  assert.ok(traceTab && diffTab)
+
+  traceTab.props.onClick()
+  tree = render()
+  assert.ok(tree.some((n) => n.type === 'PacketTracePanel'))
+
+  diffTab.props.onClick()
+  tree = render()
+  assert.ok(tree.some((n) => n.type === 'ConfigDiffPanel'))
+
+  activeSection = 'Policies & NAT'
+  tree = render()
+  const polTab = tree.find((n) => n.props?.role === 'tab' && n.props?.children === 'Policy Lookup')
+  assert.ok(polTab)
+  polTab.props.onClick()
+  tree = render()
+  assert.ok(tree.some((n) => n.type === 'PolicyLookupPanel'))
+  assert.ok(!tree.some((n) => n.props?.className === 'report-toolbar fw-table-toolbar'))
+
+  activeSection = 'Interfaces & Network'
+  tree = render()
+  assert.ok(!tree.some(n => n.props?.role === 'tab' && n.props?.children === 'Route Lookup'))
+  const routeAction = tree.find(n => n.type === 'button' && n.props?.children === 'Route Lookup') ?? tree.find(n => typeof n.props?.onOpenRouteLookup === 'function')
+  assert.ok(routeAction)
+  ;(routeAction.props.onOpenRouteLookup ?? routeAction.props.onClick)()
+  tree = render()
+  assert.ok(tree.some((n) => n.type === 'RouteLookupPanel'))
+})
+
+test('SourceReport exposes Juniper Config Diff and configuration-only Route Lookup without packet trace', () => {
+  const { hooks, resetCursor } = createHookHarness()
+  const { SourceReport } = loadSourceReport(hooks)
+  const data = {
+    vendor: 'juniper_srx',
+    source_evidence: { vendor: 'juniper_srx', source_text: 'set system host-name edge', source_name: 'edge.set' },
+    sections: { interfaces: [{ name: 'ge-0/0/0' }] },
+  }
+  let activeSection = 'Overview'
+  const render = () => {
+    resetCursor()
+    return nodes(SourceReport({
+      data,
+      activeSection,
+      onSectionChange(next) { activeSection = next },
+      exportStatus: '',
+    }))
+  }
+
+  let tree = render()
+  assert.ok(tree.some((node) => node.props?.role === 'tab' && node.props?.children === 'Compare Config'))
+  assert.ok(!tree.some((node) => node.props?.role === 'tab' && node.props?.children === 'Trace Packet'))
+  const diffTab = tree.find((node) => node.props?.role === 'tab' && node.props?.children === 'Compare Config')
+  diffTab.props.onClick()
+  tree = render()
+  assert.ok(tree.some((node) => node.type === 'ConfigDiffPanel'))
+
+  activeSection = 'Interfaces & Network'
+  tree = render()
+  assert.ok(!tree.some(n => n.props?.role === 'tab' && n.props?.children === 'Route Lookup'))
+  const routeAction = tree.find(n => n.type === 'button' && n.props?.children === 'Route Lookup') ?? tree.find(n => typeof n.props?.onOpenRouteLookup === 'function')
+  assert.ok(routeAction)
+  ;(routeAction.props.onOpenRouteLookup ?? routeAction.props.onClick)()
+  tree = render()
+  assert.ok(tree.some((node) => node.type === 'RouteLookupPanel'))
+})
+
+test('packet trace presents Local-In as a local destination and preserves complete stage evidence', async () => {
+  const { PacketTraceResult } = await vite.load('/src/features/report/components/PacketTraceResult.tsx')
+  const result = {
+    vendor: 'fortigate', valid: true, verdict: 'LOCAL-IN', src: '192.0.2.10', dst: '192.0.2.1:443',
+    ingress: 'lan', egress: 'mgmt (Local-In)', policy: 'HTTPS configured; access unverified',
+    nat: 'None', return_path: 'Configured reverse route; unverified',
+    warnings: ['Learned routes are unavailable in this backup.'],
+    steps: [{ step: '1', stage: 'Local-In (To Firewall)', outcome: 'Long outcome that must remain readable in full', details: 'Complete configured access evidence.', tone: 'warn' }],
+  }
+  const html = renderToStaticMarkup(createElement(PacketTraceResult, {
+    result, sections: { interfaces: [{ name: 'mgmt' }, { name: 'lan' }] },
+  }))
+  assert.match(html, /Local-In — access unverified/)
+  assert.match(html, /Local destination interface/)
+  assert.doesNotMatch(html, /Egress candidate/)
+  assert.match(html, /Long outcome that must remain readable in full/)
+  assert.match(html, /Complete configured access evidence/)
+  assert.match(html, /Learned routes are unavailable/)
+  assert.match(html, /View interface/)
+  assert.equal((html.match(/<tbody>/g) ?? []).length, 1)
+})
+
+test('packet trace presentation distinguishes deny, unresolved and L2 results without inventing stages', async () => {
+  const { packetTracePresentation, packetTraceInspectorTargets } = await vite.load('/src/features/report/presentation/packetTraceResult.ts')
+  const base = { vendor: 'fortigate', valid: true }
+  assert.equal(packetTracePresentation({ ...base, verdict: 'DENY', egress: 'mgmt (Local-In)' }).title, 'Local-In — denied by modeled configuration')
+  assert.equal(packetTracePresentation({ ...base, verdict: 'INDETERMINATE', egress: 'mgmt (Local-In)' }).local, true)
+  assert.equal(packetTracePresentation({ ...base, verdict: 'DROP', egress: 'No Route' }).title, 'No configured route found')
+  assert.equal(packetTracePresentation({ ...base, verdict: 'L2 DIRECT' }).l2, true)
+  assert.equal(packetTracePresentation({ ...base, verdict: 'ALLOW' }).tone, 'allow')
+  const trace = { ...base, verdict: 'ALLOW', policy: '#10 — Allow LAN (accept)', ingress: 'lan', egress: 'wan1' }
+  const sections = { policies: [{ policy_id: 10, name: 'Allow LAN', vdom: 'root' }, { policy_id: 10, name: 'Allow LAN', vdom: 'corp' }], interfaces: [{ name: 'lan', vdom: 'root' }] }
+  assert.equal(packetTraceInspectorTargets(trace, sections).policy, undefined)
+  assert.equal(packetTraceInspectorTargets(trace, sections, 'root').policy.row.vdom, 'root')
+  assert.equal(packetTraceInspectorTargets(trace, sections, 'corp').ingress, undefined)
+  assert.equal(packetTraceInspectorTargets({ ...trace, policy: '#10 — Different (accept)' }, sections, 'root').policy, undefined)
+  assert.equal(packetTraceInspectorTargets(trace, {}).policy, undefined)
+})
+
+test('packet trace requests return-path evaluation without a checkbox', async () => {
+  const harness = createHookHarness()
+  const requests = []
+  const { PacketTracePanel } = loadCjs('../src/features/report/PacketTracePanel.tsx', {
+    react: harness.hooks,
+    'react/jsx-runtime': jsxRuntime,
+    './components/PacketTraceResult': { PacketTraceResult: 'PacketTraceResult' },
+    '../../components/templates': { ToolRunnerTemplate: 'ToolRunnerTemplate' },
+    '../source/sourceApi': { runPacketTrace: async (_vendor, _source, request) => {
+      requests.push(request)
+      return { vendor: 'fortigate', valid: true, verdict: 'INDETERMINATE' }
+    } },
+    './simulatorOptions': { extractSimulatorOptions: () => ({ vdoms: ['root'], interfaces: ['wan1'], virtualRouters: [] }), extractTraceIngressOptions: () => [{ name: 'wan1', disabled: false, verified: true }] },
+  })
+  const props = { vendor: 'fortigate', sourceEvidence: { vendor: 'fortigate', source_text: '' }, sections: {} }
+  const render = () => { harness.resetCursor(); return PacketTracePanel(props) }
+  let tree = nodes(render().props.inputPanel)
+  tree.find(node => node.props?.placeholder === 'e.g. 10.10.10.25').props.onChange({ target: { value: '192.0.2.10' } })
+  tree.find(node => node.props?.placeholder === 'e.g. 8.8.8.8').props.onChange({ target: { value: '198.51.100.1' } })
+  tree = nodes(render().props.inputPanel)
+  assert.ok(!tree.some(node => node.props?.type === 'checkbox'))
+  await tree.find(node => node.type === 'form').props.onSubmit({ preventDefault() {} })
+  assert.equal(requests.length, 1)
+  assert.equal(requests[0].check_return, true)
+})
+
+test('packet trace options reflect backend eligibility and VDOM scope', async () => {
+  const { extractTraceIngressOptions } = await vite.load('/src/features/report/simulatorOptions.ts')
+  const sections = { interfaces: [
+    { name: 'PPPoE_V621', vdom: 'root', trace_ingress: { eligible: false, reason: 'Parent wan1 unavailable: Administratively disabled' } },
+    { name: 'PPPoE_V500', vdom: 'root', trace_ingress: { eligible: true } },
+    { name: 'duplicate', vdom: 'root', trace_ingress: { eligible: true } },
+    { name: 'duplicate', vdom: 'tenant', trace_ingress: { eligible: true } },
+    { name: 'zone', type: 'zone' },
+    { name: 'legacy', vdom: 'root' },
+  ] }
+  const all = extractTraceIngressOptions(sections)
+  assert.equal(all.find(row => row.name === 'duplicate').disabled, true)
+  assert.equal(all.find(row => row.name === 'PPPoE_V621').disabled, true)
+  assert.match(all.find(row => row.name === 'PPPoE_V621').reason, /Parent wan1/)
+  assert.equal(all.find(row => row.name === 'legacy').verified, false)
+  assert.equal(all.some(row => row.name === 'zone'), false)
+  const tenant = extractTraceIngressOptions(sections, 'tenant')
+  assert.deepEqual(tenant.map(row => row.name), ['duplicate'])
+  assert.equal(tenant[0].disabled, false)
+  const { PacketTracePanel } = await vite.load('/src/features/report/PacketTracePanel.tsx')
+  const html = renderToStaticMarkup(createElement(PacketTracePanel, { vendor: 'fortigate', sourceEvidence: { vendor: 'fortigate', source_text: '' }, sections }))
+  assert.match(html, /<option[^>]*disabled[^>]*>PPPoE_V621/)
+  assert.match(html, /Unavailable interfaces/)
+})

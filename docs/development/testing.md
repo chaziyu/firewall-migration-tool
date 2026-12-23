@@ -18,7 +18,7 @@ Frontend (from src/frontend): `npm test`, `npm run lint`, `npm run build`.
 - Architecture boundaries: six domain suites in `tests/architecture/`, using `tests/support/architecture.py`.
 - Backend: domain-organized suites under `tests/`; use shared fixtures and prefer DI.
 - Pytest markers: native, fallback, parity, integration, slow, packaging. See `pyproject.toml` for authoritative configuration.
-- Frontend: Node tests under `src/frontend/tests/`, including design-system, transport, workspace and migration workflows.
+- Frontend: Node tests under `src/frontend/tests/`, grouped by feature. Report tests separate overview, topology, inventory, deferred loading, navigation, table workflows and specialized panels. Migration tests separate directional pair workflows, review/export contracts and approval/scope rules. Shared synthetic panel and migration fixtures stay in their feature directories. Use `npm test` to discover every `*.test.mjs` suite, or `node --test tests/features/report/reportTopology.test.mjs` for a focused check from `src/frontend`.
 
 ## GitHub Actions
 
