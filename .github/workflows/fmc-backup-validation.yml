@@ -1,14 +1,6 @@
 name: FMC backup synthetic validation
 
 on:
-  push:
-    branches: [feature/vpn-object-relationships]
-    paths:
-      - 'src/fwmigrate/**/fmc_backup*.py'
-      - 'src/fwmigrate/**/backup_*.py'
-      - 'src/fwmigrate/vendors/cisco_ftd/**'
-      - 'tests/**/test_fmc_backup*.py'
-      - '.github/workflows/fmc-backup-validation.yml'
   workflow_dispatch:
 
 permissions:
