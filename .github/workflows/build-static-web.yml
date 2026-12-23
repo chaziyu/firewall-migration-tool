@@ -20,9 +20,34 @@ on:
         type: number
         default: 12000
   workflow_dispatch:
-  push:
-    tags:
-      - 'v*'
+    inputs:
+      pack_zip:
+        description: Build static ZIP
+        type: boolean
+        default: true
+      upload_release_artifact:
+        description: Upload ZIP and checksum
+        type: boolean
+        default: true
+      upload_pages_artifact:
+        description: Upload Pages artifact
+        type: boolean
+        default: false
+      smoke_address_count:
+        description: Number of synthetic addresses
+        type: number
+        default: 12000
+  pull_request:
+    branches: [main]
+    paths:
+      - 'browser-runtime/**'
+      - 'src/**'
+      - 'scripts/deployment/windows-server/**'
+      - '.github/workflows/build-static-web.yml'
+      - '.github/workflows/release-desktop.yml'
+      - 'pyproject.toml'
+      - '.python-version'
+      - '.node-version'
 
 permissions:
   contents: read
@@ -57,7 +82,7 @@ jobs:
       - name: Build static web artifact
         shell: bash
         run: |
-          if [ "${{ inputs.pack_zip || github.event_name != 'workflow_call' }}" = "true" ]; then
+          if [ "${{ inputs.pack_zip == true || github.event_name == 'pull_request' }}" = "true" ]; then
             python browser-runtime/build.py --pack-zip --zip-out dist-release/FirewallMigrationTool-Web.zip
           else
             python browser-runtime/build.py
@@ -90,7 +115,7 @@ jobs:
           BROWSER_ENGINE=webkit node browser-runtime/smoke.cjs
 
       - name: Upload static web release package
-        if: ${{ inputs.upload_release_artifact || github.event_name != 'workflow_call' }}
+        if: ${{ inputs.upload_release_artifact == true || github.event_name == 'pull_request' }}
         uses: actions/upload-artifact@v4
         with:
           name: FirewallMigrationTool-Web
