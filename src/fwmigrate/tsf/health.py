@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from pathlib import Path
 import re
+from fwmigrate.tsf.ha_fields import ha_value
 
 MAX_FILE = 20 * 1024 * 1024
 MAX_TOTAL = 64 * 1024 * 1024
@@ -33,11 +34,13 @@ def severity(pct: float, warn: float = 70, critical: float = 90) -> str:
     return "Critical" if pct >= critical else "Warning" if pct >= warn else "Healthy"
 
 
-def parse_lines(lines, source: str, initial: str = ""):
+def parse_lines(lines, source: str, initial: str = "", snapshot_reader=None):
     command = initial
     local = False
     group = False
     for line_no, line in enumerate(lines, 1):
+        if snapshot_reader is not None:
+            snapshot_reader.feed(line, line_no)
         heading = COMMAND.match(line)
         if heading:
             command = " ".join(heading.group(1).lower().split())
@@ -109,8 +112,8 @@ def parse_lines(lines, source: str, initial: str = ""):
                     "Healthy" if m[1].strip().lower() == "synchronized" else "Warning",
                 )
             m = re.match(r"\s*State:\s*(.+)", line)
-            if local and m:
-                yield row("Local HA state", m[1])
+            if local and m and (state := ha_value("State", m[1])):
+                yield row("Local HA state", state[0])
         elif command == "show high-availability state-synchronization":
             m = re.match(r"\s*State Synchronization Status:\s*(.+)", line)
             if m:
@@ -152,7 +155,7 @@ def parse_lines(lines, source: str, initial: str = ""):
                 yield row("Process / " + m[1], m[2], "Warning")
 
 
-def analyze(state) -> tuple[list[dict], int, int]:
+def analyze(state, *, snapshots=None) -> tuple[list[dict], int, int]:
     """Scan selected TSF diagnostic files and return (rows, scanned_count, skipped_count)."""
     root = Path(state.session_root).resolve()
     observations: dict[str, list[dict]] = {}
@@ -180,7 +183,8 @@ def analyze(state) -> tuple[list[dict], int, int]:
                     skipped += 1
                     continue
             with path.open("r", encoding="utf-8", errors="replace") as fh:
-                for record in parse_lines(fh, entry.rel_path, initial):
+                reader = snapshots.source(entry.rel_path) if snapshots is not None and name.startswith("techsupport") else None
+                for record in parse_lines(fh, entry.rel_path, initial, reader):
                     bucket = observations.setdefault(record["Metric"], [])
                     if len(bucket) < 20 and not any(x["Value"] == record["Value"] for x in bucket):
                         bucket.append(record)

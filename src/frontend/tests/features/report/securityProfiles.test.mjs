@@ -14,8 +14,8 @@ test('profile tabs restore the last More subsection, retain counts and hide empt
   const harness = createHookHarness()
   const { SourceReport } = loadSourceReport(harness.hooks)
   const data = { vendor: 'fortigate', sections: {
-    ips_sensors: [{}], ips_settings: [], file_filter_profiles: [{}], waf_profiles: [{}, {}],
-    webfilter_profiles: [], automation_stitches: [{}], automation_actions: [{}],
+    ips_sensors: [{ name: 'ips1' }], ips_settings: [], file_filter_profiles: [{ name: 'ff1' }], waf_profiles: [{ name: 'waf1' }, { name: 'waf2' }],
+    webfilter_profiles: [], automation_stitches: [{ name: 'as1' }], automation_actions: [{ name: 'aa1' }],
   } }
   const render = (activeSection = 'Security Profiles') => {
     harness.resetCursor()
@@ -75,8 +75,8 @@ test('details preserve rule order, hide sensitive values and omit nested relatio
 test('switching source snapshot resets category and empty-tab selections', () => {
   const harness = createHookHarness()
   const { SourceReport } = loadSourceReport(harness.hooks)
-  const first = { vendor: 'fortigate', source_digest: 'sha-1', sections: { ips_sensors: [{}], file_filter_profiles: [{}], waf_profiles: [{}] } }
-  const second = { vendor: 'fortigate', source_digest: 'sha-2', sections: { ips_sensors: [{}], file_filter_profiles: [], waf_profiles: [] } }
+  const first = { vendor: 'fortigate', source_digest: 'sha-1', sections: { ips_sensors: [{ name: 'ips1' }], file_filter_profiles: [{ name: 'ff1' }], waf_profiles: [{ name: 'waf1' }] } }
+  const second = { vendor: 'fortigate', source_digest: 'sha-2', sections: { ips_sensors: [{ name: 'ips1' }], file_filter_profiles: [], waf_profiles: [] } }
   const render = data => {
     harness.resetCursor()
     return nodes(SourceReport({ data, activeSection: 'Security Profiles', exportStatus: '' }))

@@ -1,19 +1,24 @@
-/* Only loaded in the generated Pages build. Never forward an API request to the network. */
+/* Only loaded in the generated static web build. Never forward an API request to the network. */
 (() => {
   'use strict';
   const script = document.currentScript;
   const originalFetch = globalThis.fetch.bind(globalThis);
-  // Cache only static runtime assets. Never block startup on registration.
+  const workerUrl = new URL('python-worker.mjs', script.src);
+  // static-cache.js lives at the app root (two levels above engine/<hash>/bootstrap.js).
+  const swUrl = new URL('../../static-cache.js', script.src);
   if ('serviceWorker' in navigator && globalThis.isSecureContext) {
-    navigator.serviceWorker.register(new URL('../static-cache.js', script.src)).catch(() => {});
+    navigator.serviceWorker.register(swUrl).catch(() => {});
   }
+
   const pending = new Map();
   let sequence = 0;
+  let workerGeneration = 0;
   const markerKey = 'fwmigrate-browser-operation-v1';
   const stages = new Set(['startup', 'preview', 'migration', 'export', 'analysis']);
   const operations = new Map();
   const timings = [];
   let startupInProgress = true;
+
   const readMarker = () => { try { return sessionStorage.getItem(markerKey); } catch { return null; } };
   const writeMarker = () => {
     try {
@@ -23,6 +28,7 @@
     } catch { /* Storage is optional; do not block the runtime. */ }
   };
   const clearMarker = () => { try { sessionStorage.removeItem(markerKey); } catch {} };
+
   const previousStage = readMarker();
   const navigation = performance.getEntriesByType('navigation')[0];
   if (stages.has(previousStage) && navigation?.type !== 'back_forward') {
@@ -35,28 +41,46 @@
     };
     if (document.body) show(); else document.addEventListener('DOMContentLoaded', show, {once: true});
   }
+
   // Only fixed stage names and numeric timings; no paths, filenames, configs,
   // credentials or response bodies are retained or transmitted.
   const stageOf = path => path.startsWith('/api/migration') || path === '/api/migrate' ? 'migration' :
     path.startsWith('/api/preview') ? 'preview' : path.startsWith('/api/extract') ? 'export' : 'analysis';
-  Object.defineProperty(globalThis, 'fwmigrateBrowserDiagnostics', {value: () => timings.map(row => ({...row}))});
-  writeMarker();
-  let worker;
+  Object.defineProperty(globalThis, 'fwmigrateBrowserDiagnostics', {
+    value: () => timings.map(row => ({...row})),
+  });
+
+  let worker = null;
   let failed = false;
-  let resolveReady, rejectReady;
-  const ready = new Promise((resolve, reject) => { resolveReady = resolve; rejectReady = reject; });
-  ready.catch(() => {});
-  const failure = () => {
-    if (failed) return;
-    failed = true;
-    worker?.terminate();
-    startupInProgress = false;
-    operations.clear();
-    writeMarker();
-    const error = new Error('Local Python runtime unavailable. Reload the page to retry.');
-    rejectReady(error);
+  let ready = null;
+  let resolveReady = null;
+  let rejectReady = null;
+  let startupTimeout = null;
+
+  const clearStartupTimeout = () => {
+    if (startupTimeout !== null) {
+      clearTimeout(startupTimeout);
+      startupTimeout = null;
+    }
+  };
+
+  const rejectAllPending = error => {
     for (const item of pending.values()) item.reject(error);
     pending.clear();
+    operations.clear();
+  };
+
+  const failure = (gen) => {
+    if (gen !== workerGeneration || failed) return;
+    failed = true;
+    clearStartupTimeout();
+    worker?.terminate();
+    worker = null;
+    startupInProgress = false;
+    rejectAllPending(new Error('Local Python runtime unavailable. Reload the page to retry.'));
+    writeMarker();
+    const error = new Error('Local Python runtime unavailable. Reload the page to retry.');
+    rejectReady?.(error);
     const show = () => {
       const notice = document.createElement('p');
       notice.setAttribute('role', 'alert');
@@ -65,16 +89,83 @@
     };
     if (document.body) show(); else document.addEventListener('DOMContentLoaded', show, {once: true});
   };
+
+  const spawnWorker = () => {
+    const gen = ++workerGeneration;
+    failed = false;
+    startupInProgress = true;
+    clearStartupTimeout();
+    ready = new Promise((resolve, reject) => { resolveReady = resolve; rejectReady = reject; });
+    ready.catch(() => {});
+    writeMarker();
+    try {
+      const instance = new Worker(workerUrl, {type: 'module'});
+      worker = instance;
+      instance.addEventListener('error', () => failure(gen));
+      instance.addEventListener('messageerror', () => failure(gen));
+      instance.addEventListener('message', ({data}) => {
+        if (gen !== workerGeneration) return;
+        if (data.type === 'ready') {
+          clearStartupTimeout();
+          if (data.metrics) timings.push({stage: 'startup', ...data.metrics});
+          startupInProgress = false;
+          writeMarker();
+          resolveReady();
+          return;
+        }
+        if (data.type === 'failed') { failure(gen); return; }
+        const stage = operations.get(data.id);
+        operations.delete(data.id);
+        writeMarker();
+        if (stage && data.metrics) {
+          timings.push({stage, ...data.metrics, status: data.status});
+          if (timings.length > 40) timings.shift();
+        }
+        const item = pending.get(data.id);
+        if (!item) return;
+        pending.delete(data.id);
+        if (data.error) { item.resolve(responseError('Local API request failed.', 500)); return; }
+        try {
+          const empty = [204, 205, 304].includes(data.status);
+          item.resolve(new Response(empty ? null : data.body,
+            {status: data.status, headers: data.headers}));
+        } catch (error) { item.reject(error); }
+      });
+      startupTimeout = setTimeout(() => failure(gen), 180000);
+    } catch {
+      failure(gen);
+    }
+  };
+
+  // Explicit workspace reset terminates the worker to reclaim WASM linear memory,
+  // then starts a fresh worker immediately for the next configuration.
+  Object.defineProperty(globalThis, 'fwmigrateResetBrowserWorker', {
+    value: () => {
+      clearStartupTimeout();
+      const prev = worker;
+      worker = null;
+      workerGeneration += 1;
+      rejectAllPending(new DOMException('Workspace reset', 'AbortError'));
+      rejectReady?.(new DOMException('Workspace reset', 'AbortError'));
+      prev?.terminate();
+      timings.length = 0;
+      clearMarker();
+      spawnWorker();
+      return true;
+    },
+  });
+
   const responseError = (message, status = 503) => new Response(
     JSON.stringify({success: false, ok: false, error: message}),
     {status, headers: {'Content-Type': 'application/json', 'Cache-Control': 'no-store'}}
   );
+
   globalThis.fetch = async (input, init) => {
     const request = new Request(input, init);
     const url = new URL(request.url);
     const api = url.origin === location.origin && /^\/api(?:\/|$)/.test(url.pathname);
     if (!api) {
-      // This experimental static app never needs to send uploads to a remote server.
+      // Static web mode never forwards uploads or API requests to a remote server.
       if (url.origin !== location.origin || !['GET', 'HEAD'].includes(request.method)) {
         return responseError('Network requests are unavailable in the static build.', 403);
       }
@@ -83,14 +174,24 @@
     request.signal.throwIfAborted();
     try { await ready; } catch { return responseError('Local Python runtime is unavailable.'); }
     request.signal.throwIfAborted();
-    if (failed) return responseError('Local Python runtime is unavailable.');
+    if (failed || !worker) return responseError('Local Python runtime is unavailable.');
     const body = await request.arrayBuffer();
     request.signal.throwIfAborted();
-    if (body.byteLength > 64 * 1024 * 1024) return responseError('Browser request exceeds 64 MiB. Use the desktop application.', 413);
+    if (body.byteLength > 64 * 1024 * 1024) {
+      return responseError('Browser request exceeds 64 MiB. Use the desktop application.', 413);
+    }
     const id = ++sequence;
+    const activeWorker = worker;
     return new Promise((resolve, reject) => {
       const cleanup = () => request.signal.removeEventListener('abort', abort);
-      const abort = () => { pending.delete(id); cleanup(); reject(new DOMException('Request aborted', 'AbortError')); };
+      const abort = () => {
+        pending.delete(id);
+        operations.delete(id);
+        writeMarker();
+        cleanup();
+        try { activeWorker.postMessage({type: 'cancel', id}); } catch {}
+        reject(new DOMException('Request aborted', 'AbortError'));
+      };
       pending.set(id, {
         resolve: value => { cleanup(); resolve(value); },
         reject: error => { cleanup(); reject(error); },
@@ -100,48 +201,22 @@
       try {
         operations.set(id, stageOf(url.pathname));
         writeMarker();
-        worker.postMessage({id, path: url.pathname + url.search, method: request.method,
+        activeWorker.postMessage({id, path: url.pathname + url.search, method: request.method,
           headers: [...request.headers], body}, [body]);
       } catch (error) {
-        operations.delete(id); writeMarker();
-        pending.delete(id); cleanup(); reject(error);
+        operations.delete(id);
+        writeMarker();
+        pending.delete(id);
+        cleanup();
+        reject(error);
       }
     });
   };
-  try {
-    worker = new Worker(new URL('python-worker.mjs', script.src), {type: 'module'});
-    worker.addEventListener('error', failure);
-    worker.addEventListener('messageerror', failure);
-    worker.addEventListener('message', ({data}) => {
-      if (data.type === 'ready') {
-        if (data.metrics) timings.push({stage: 'startup', ...data.metrics});
-        startupInProgress = false; writeMarker(); resolveReady(); return;
-      }
-      if (data.type === 'failed') { failure(); return; }
-      const stage = operations.get(data.id);
-      operations.delete(data.id);
-      writeMarker();
-      if (stage && data.metrics) {
-        timings.push({stage, ...data.metrics, status: data.status});
-        if (timings.length > 40) timings.shift();
-      }
-      const item = pending.get(data.id);
-      if (!item) return;
-      pending.delete(data.id);
-      if (data.error) { item.resolve(responseError('Local API request failed.', 500)); return; }
-      try {
-        const empty = [204, 205, 304].includes(data.status);
-        item.resolve(new Response(empty ? null : data.body,
-          {status: data.status, headers: data.headers}));
-      } catch (error) { item.reject(error); }
-    });
-    setTimeout(() => { if (!failed) ready.then(() => {}, failure); }, 0);
-    const timeout = setTimeout(failure, 180000);
-    ready.then(() => clearTimeout(timeout), () => clearTimeout(timeout));
-    addEventListener('pagehide', event => {
-      clearMarker();
-      if (!event.persisted) worker.terminate();
-    });
-    addEventListener('pageshow', event => { if (event.persisted) writeMarker(); });
-  } catch { failure(); }
+
+  spawnWorker();
+  addEventListener('pagehide', event => {
+    clearMarker();
+    if (!event.persisted) worker?.terminate();
+  });
+  addEventListener('pageshow', event => { if (event.persisted) writeMarker(); });
 })();

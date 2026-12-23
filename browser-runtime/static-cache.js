@@ -1,23 +1,39 @@
-/* The build prepends the version and exact asset allowlist. */
-const PREFIX = 'fwmigrate-static-' + self.registration.scope + ':';
-const CACHE = PREFIX + RUNTIME_VERSION;
-const allowed = new Set(STATIC_ASSETS.map(path => new URL(path, self.registration.scope).href));
+/* The build prepends CACHE_BUCKETS with independent per-tier versions and exact allowlists. */
+const scopePrefix = 'fwmigrate-static-' + self.registration.scope + ':';
+const activeBuckets = new Map();
+const assetToBucket = new Map();
+
+for (const bucket of CACHE_BUCKETS) {
+  const cacheName = scopePrefix + bucket.name + ':' + bucket.version;
+  activeBuckets.set(cacheName, bucket);
+  for (const path of bucket.assets) {
+    assetToBucket.set(new URL(path, self.registration.scope).href, cacheName);
+  }
+}
+
 self.addEventListener('install', event => event.waitUntil(self.skipWaiting()));
 self.addEventListener('activate', event => event.waitUntil((async () => {
   try {
+    // Only delete obsolete versions of each tier. Updating engine/ never evicts
+    // cached runtime/ (Pyodide WASM) or packages/ (pure-Python dependencies).
     for (const key of await caches.keys()) {
-      if (key.startsWith(PREFIX) && key !== CACHE) await caches.delete(key);
+      if (key.startsWith(scopePrefix) && !activeBuckets.has(key)) {
+        await caches.delete(key);
+      }
     }
-  } catch { /* Storage is optional. */ }
+  } catch { /* Storage is optional; never block activation. */ }
   await self.clients.claim();
 })()));
+
 self.addEventListener('fetch', event => {
   const request = event.request;
-  if (request.method !== 'GET' || !allowed.has(request.url)) return;
+  if (request.method !== 'GET') return;
+  const cacheName = assetToBucket.get(request.url);
+  if (!cacheName) return;
   event.respondWith((async () => {
     let cache;
     try {
-      cache = await caches.open(CACHE);
+      cache = await caches.open(cacheName);
       const hit = await cache.match(request);
       if (hit) return hit;
     } catch {}

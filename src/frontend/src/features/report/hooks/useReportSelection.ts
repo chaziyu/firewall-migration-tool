@@ -37,7 +37,7 @@ export function useReportSelection({
     initialSection === 'Convert / Migrate' && showConvertSection ? 'Convert / Migrate' : 'Overview'
   ))
   const activeSection = controlledActiveSection ?? internalActiveSection
-  const [overviewTab, setOverviewTab] = useState<'summary' | 'packet_trace' | 'config_diff'>('summary')
+  const [overviewTab, setOverviewTab] = useState<'summary' | 'packet_trace' | 'config_diff' | 'related_cves'>('summary')
   const [scope, setScope] = useState('')
   const [subsectionChoices, setSubsectionChoices] = useState<Record<string, string>>({})
   const [subtypeChoices, setSubtypeChoices] = useState<Record<string, string>>({})

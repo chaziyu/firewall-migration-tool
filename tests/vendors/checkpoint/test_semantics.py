@@ -676,3 +676,128 @@ def test_checkpoint_direct_reference_preview_is_domain_scoped():
     assert by_uid["host-a"]["reference_count"] == 1
     assert by_uid["host-a"]["incoming_references"][0]["source_name"] == "Only A"
     assert by_uid["host-b"]["reference_count"] == 0
+
+
+def test_builtin_targets_external_identities_and_gateway_endpoints_resolve_cleanly():
+    source = _bundle([
+        {
+            "command": "show-simple-gateways",
+            "domain": "SMC User",
+            "domain_uid": "dom-user",
+            "data": {"objects": [{"uid": "gw-1", "name": "GW-1", "type": "simple-gateway"}]},
+        },
+        {
+            "command": "show-simple-clusters",
+            "domain": "SMC User",
+            "domain_uid": "dom-user",
+            "data": {"objects": [{"uid": "cl-1", "name": "CL-1", "type": "simple-cluster"}]},
+        },
+        {
+            "command": "show-service-groups",
+            "domain": "IPS Data",
+            "domain_uid": "a0bbbc99-adef-4ef8-bb6d-cebcebcebceb",
+            "data": {"objects": [{"uid": "svc-ips", "name": "IPS_Group", "type": "service-group"}]},
+        },
+        {
+            "command": "show-access-roles",
+            "domain": "SMC User",
+            "domain_uid": "dom-user",
+            "data": {
+                "objects": [
+                    {
+                        "uid": "role-1",
+                        "name": "AD-Role",
+                        "type": "access-role",
+                        "users": [{"uid": "ad-u1", "name": "user1", "type": "ad-user"}],
+                        "groups": [{"uid": "ad-g1", "name": "group1", "type": "ad-group"}],
+                    }
+                ]
+            },
+        },
+        {
+            "command": "show-access-rulebase",
+            "domain": "SMC User",
+            "domain_uid": "dom-user",
+            "data": {
+                "uid": "layer-1",
+                "name": "Network",
+                "rulebase": [
+                    {
+                        "uid": "rule-1",
+                        "name": "BGP and targets",
+                        "type": "access-rule",
+                        "rule-number": 1,
+                        "source": [{"uid": "cl-1", "name": "CL-1"}],
+                        "destination": [{"uid": "gw-1", "name": "GW-1"}],
+                        "service": [
+                            {"uid": "svc-ips", "name": "IPS_Group"},
+                            {"uid": "97aeb36a-9aea-11d5-bd16-0090272ccb30", "name": "Any"},
+                        ],
+                        "install-on": [
+                            {"uid": "6c488338-8eec-4103-ad21-cd461ac2c476", "name": "Policy Targets"}
+                        ],
+                    }
+                ],
+            },
+        },
+        {
+            "command": "show-https-rulebase",
+            "domain": "SMC User",
+            "domain_uid": "dom-user",
+            "data": {
+                "uid": "https-layer-1",
+                "name": "Default Outbound Layer",
+                "rulebase": [
+                    {
+                        "uid": "https-1",
+                        "name": "HTTPS Rule",
+                        "type": "https-rule",
+                        "destination": [{"uid": "f99b1488-7510-11e2-8668-87656188709b", "name": "Internet"}],
+                        "install-on": [{"uid": "213f0a22-49da-4719-94b3-f2d74623f3fb", "name": "Policy HTTPS Targets"}],
+                    }
+                ],
+            },
+        },
+    ])
+    result = CheckPointSourceReporter().analyze_source(source)
+    assert result.derived.broken_references == ()
+
+
+def test_show_objects_dispatches_verified_types_and_separates_inventory_telemetry():
+    from fwmigrate.vendors.checkpoint.web_report import build_checkpoint_preview
+
+    source = _bundle([
+        {
+            "command": "show-objects",
+            "domain": "Check Point Data",
+            "domain_uid": "a0bbbc99-adef-4ef8-bb6d-defdefdefdef",
+            "data": {
+                "objects": [
+                    {"uid": "dyn-1", "name": "LocalMachine", "type": "dynamic-net-obj"},
+                    {"uid": "sch-1", "name": "Midnight", "type": "scheduled-event"},
+                    {"uid": "gtp-1", "name": "gtp_v2_default", "type": "gtp-v2"},
+                    {"uid": "cit-1", "name": "Citrix_ICA_printing", "type": "tcp-citrix"},
+                    {"uid": "sub-1", "name": "Pointcast", "type": "tcp-subservice"},
+                    {"uid": "unk-1", "name": "predefined_interface_container", "type": "predefined-interface-container"},
+                ]
+            },
+        },
+        {
+            "command": "backup/management-inventory",
+            "data": {
+                "objects": [
+                    {"uid": "s1", "name": "auditlogschema", "type": "backup-cpm-skipped-schema"},
+                    {"uid": "u1", "name": "rulebaseentitylocalinstance_data", "type": "backup-policy-unresolved-owner"},
+                ]
+            },
+        },
+    ])
+    result = CheckPointSourceReporter().analyze_source(source)
+    assert len(result.config.dynamic_addresses) == 1
+    assert len(result.config.times) == 1
+    assert len(result.config.services) == 3
+
+    preview = build_checkpoint_preview(result)
+    assert len(preview["source_inventory"]) == 3
+    unsupported_types = {row["object_type"] for row in preview["unsupported"]["inventory"]}
+    assert unsupported_types == {"predefined-interface-container", "backup-policy-unresolved-owner"}

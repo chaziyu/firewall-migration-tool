@@ -62,7 +62,7 @@ export function policyDefaultColumns(rows: ReportRow[], available: string[], ven
   const has = (key: string) => present.has(key)
   const restricted = (key: string, universal: readonly string[] = ANY) => has(key) && rows.some(row => restricts(row[key], universal))
   const activeFlag = (key: string) => has(key) && rows.some(row => flag(row[key]))
-  const context = (CONTEXT_FIELDS[vendor] ?? []).filter(key => has(key) && ambiguousContext(rows, key))
+  const context = (CONTEXT_FIELDS[vendor] ?? []).filter(key => has(key) && ambiguousContext(rows, key) && !(vendor === 'fortigate' && key === 'vdom' && rows.every(row => !hasReportedValue(row.vdom) || String(row.vdom).trim().toLowerCase() === 'root')))
   const core = [...(POLICY_CORE[vendor] ?? [])]
   if (vendor === 'fortigate') {
     for (const [preferred, fallback] of [['effective_action', 'action'], ['effective_status', 'status']]) {
@@ -78,6 +78,9 @@ export function policyDefaultColumns(rows: ReportRow[], available: string[], ven
   }
   if (vendor === 'checkpoint' && has('layer') && rows.some(row => flag(row.inline_depth) || hasReportedValue(row.inline_layer))) {
     if (!context.includes('layer')) context.push('layer')
+  }
+  if (vendor === 'checkpoint' && has('policy_id') && !rows.some(row => hasReportedValue(row.policy_id))) {
+    core.splice(core.indexOf('policy_id'), 1)
   }
   const matches = COMMON_SELECTORS.filter(key => restricted(key))
   const flags = NEGATION_FIELDS.filter(activeFlag)
@@ -103,14 +106,12 @@ export function policyDefaultColumns(rows: ReportRow[], available: string[], ven
   if (vendor === 'juniper_srx' && restricted('dynamic_applications')) extra.push('dynamic_applications')
   if (vendor === 'cisco_ftd') {
     for (const key of ['applications', 'unsupported_conditions']) if (restricted(key, key === 'unsupported_conditions' ? [] : ANY)) extra.push(key)
+    for (const key of ['native_rule_id', 'acl_status', 'acl_evidence']) if (has(key) && rows.some(row => hasReportedValue(row[key]))) extra.push(key)
   }
   if (vendor === 'checkpoint') {
     for (const key of ['vpn', 'install_on', 'inline_layer']) {
       // An installation target can be meaningful even when named 'Policy Targets'.
       if (restricted(key, key === 'install_on' || key === 'inline_layer' ? [] : ANY)) extra.push(key)
-    }
-    for (const key of ['backup_ordering', 'backup_position', 'backup_effectively_enabled', 'backup_placement_enabled']) {
-      if (rows.some(row => hasReportedValue(row.backup_ordering)) && has(key)) extra.push(key)
     }
   }
   // Context after rule identity. Restrictions before the decision.

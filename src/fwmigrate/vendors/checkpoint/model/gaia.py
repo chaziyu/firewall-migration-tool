@@ -6,10 +6,31 @@ from .common import CheckPointObjectReference, CheckPointSourceObject
 
 
 class CPGaiaInterface(CheckPointSourceObject):
+    routing_instance: str | None = None
     ipv4_address: str | None = None
     ipv6_address: str | None = None
     mask_length: int | None = None
+    ipv6_mask_length: int | None = None
     state: str | None = None
+    link_speed: str | None = None
+    speed: str | None = None
+    duplex: str | None = None
+    duplicity: str | None = None
+    auto_negotiation: bool | None = None
+    mtu: int | None = None
+    label: str | None = None
+    depend_on: str | None = None
+    monitor_mode: bool | None = None
+    original_macaddr: str | None = None
+    bond_group: str | None = None
+    bond_member_of: str | None = None
+    bond_ports: dict[str, bool | None] | None = None
+    bond_lacp_rate: str | None = None
+    bond_xmit_hash_policy: str | None = None
+    bond_mii_interval: int | None = None
+    bond_up_delay: int | None = None
+    bond_down_delay: int | None = None
+    bond_primary: str | None = None
     zone: CheckPointObjectReference | str | None = None
     topology: str | None = None
     vlan_id: int | None = None
@@ -35,6 +56,7 @@ class CPGaiaRouteNextHop(CheckPointSourceObject):
 
 
 class CPGaiaStaticRoute(CheckPointSourceObject):
+    routing_instance: str | None = None
     address_family: str | None = None
     ipv4_destination: str | None = None
     ipv6_destination: str | None = None

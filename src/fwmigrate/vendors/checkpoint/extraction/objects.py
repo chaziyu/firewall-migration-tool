@@ -101,6 +101,11 @@ _TYPE_DISPATCH: dict[str, Dispatch] = {
     "application-site-category": (CPApplication, "applications", frozenset({"application-category", "application-site-category"})),
     "time": (CPTime, "times", frozenset({"time"})),
     "time-group": (CPTimeGroup, "time_groups", frozenset({"time-group"})),
+    "scheduled-event": (CPTime, "times", frozenset({"scheduled-event"})),
+    "dynamic-net-obj": (CPDynamicAddress, "dynamic_addresses", frozenset({"dynamic-net-obj"})),
+    "gtp-v2": (CPService, "services", frozenset({"gtp-v2"})),
+    "tcp-citrix": (CPService, "services", frozenset({"tcp-citrix"})),
+    "tcp-subservice": (CPService, "services", frozenset({"tcp-subservice"})),
 }
 
 

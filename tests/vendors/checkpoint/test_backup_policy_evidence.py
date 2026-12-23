@@ -3,7 +3,9 @@
 import io
 
 from fwmigrate.collection.checkpoint.backup_mgmt import _build_eli_tree, build_management_responses
-from fwmigrate.collection.checkpoint.backup_sql import _scan, _select_revisions
+from fwmigrate.collection.checkpoint.backup_sql import (
+    MAX_SCHEMA_COLUMN_NAMES_TOTAL, MAX_SCHEMA_TABLE_BLOCKS, _scan, _select_revisions, read_management_bundle,
+)
 from fwmigrate.vendors.checkpoint.extraction.policy import (
     extract_https_rulebase, extract_implied_rulebase, extract_mobile_rulebase, extract_threat_rulebase,
 )
@@ -218,3 +220,121 @@ def test_missing_package_layer_link_is_preserved_as_unresolved():
     assert package["access-layers"][0]["backup-layer-link-status"] == "missing-in-scope"
     assert any(d.get("target_uid") == uid(4) for d in diagnostics)
     assert not any(r["command"] == "show-access-rulebase" for r in responses)
+
+
+def test_policy_coverage_reconciles_scoped_rules_and_shared_package_links():
+    active = {
+        "policypackage_data": [row(1, accesspolicycontainer=uid(3)), row(2, accesspolicycontainer=uid(3))],
+        "accesspolicycontainer_data": [row(3, accesspolicy=uid(4), natpolicy=uid(5))],
+        "accesspolicy_data": [row(4)],
+        "natpolicy_data": [row(5, rulebase=uid(6))],
+        "natrulebase_data": [row(6)],
+        "accessctrlrulebase_data": [row(7)],
+        "ct_policy_with_layers_layers_data": [{"domainid": DOMAIN, "owner_id": uid(4),
+                                               "layers": uid(7), "layer_order": "0"}],
+        "accessctrlrule_data": [row(8), row(9), row(10), row(13)],
+        "natrule_data": [row(11), {"domainid": "other", "objid": uid(12)}],
+        "ct_nat_rule_original_src_data": [
+            {"domainid": DOMAIN, "owner_id": uid(11), "originalsrc": uid(20)},
+            {"domainid": DOMAIN, "owner_id": uid(12), "originalsrc": uid(20)},
+        ],
+        "rulebaseentitylocalinstance_data": [
+            row(30, owner=uid(7), entity=uid(8), entitytype="RULE"),
+            row(31, owner=uid(7), entity=uid(99), entitytype="RULE"),
+            row(32, owner=uid(7), entity=uid(9), entitytype="RULE", parenteli=uid(98)),
+            row(35, owner=uid(7), entity=uid(8), entitytype="RULE"),
+            row(33, owner=uid(6), entity=uid(11), entitytype="RULE"),
+            row(34, owner=uid(70), entity=uid(10), entitytype="RULE"),
+        ],
+    }
+    diagnostics = []
+    responses = build_management_responses(active, diagnostics=diagnostics)
+    packages = next(r for r in responses if r["command"] == "show-packages")["data"]["objects"]
+    assert all(p["backup-nat-rulebase-uid"] == uid(6) for p in packages)
+    scope = next(d for d in diagnostics if d["type"] == "backup-policy-scope-coverage" and d["name"] == "access")
+    assert scope["package_uids"] == [uid(1), uid(2)]
+    assert scope["counts"] == {"placements": 4, "placed": 2, "emitted": 1,
+                                "emitted_rule_placements": 2, "placed_not_emitted": 1, "unresolved_placements": 2}
+    domain = next(d for d in diagnostics if d["type"] == "backup-policy-domain-coverage" and d["name"] == "access")
+    assert domain["counts"] == {"rule_identities": 4, "rule_placements": 4, "emitted_rule_placements": 2,
+                                "unemitted_rule_placements": 2, "placed": 3,
+                                "emitted": 1, "unplaced": 1, "placed_not_emitted": 2}
+    unmatched = next(d for d in diagnostics if d["type"] == "backup-nat-unmatched-owner")
+    assert unmatched["domainid"] == DOMAIN and unmatched["owner_uid"] == uid(12)
+    assert unmatched["counts"] == {"original-source": 1}
+
+
+def test_cpm_schema_coverage_counts_skipped_evidence_without_retaining_values():
+    revision = f"{DOMAIN}\t0\t1\t10\tf"
+    dump = (
+        "\\connect cpm\n"
+        f"COPY domainversion (domainid, currentversion) FROM stdin;\n{DOMAIN}\t5\n\\.\n"
+        "COPY accessctrlrule_data (objid, domainid, dlesession, fromversion, toversion, deleted, unused_flag) FROM stdin;\n"
+        f"{uid(1)}\t{revision}\tsecret-value\n\\.\n"
+        "COPY dleobjectderef_data (objid, domainid, dlesession, fromversion, toversion, deleted) FROM stdin;\n\\.\n"
+        "COPY networkinterface_data (objid, password, interface_name) FROM stdin;\n"
+        "secret-value\tsecret-value\tsecret-value\n\\.\n"
+        "COPY abstractauditlogbase (message) FROM stdin;\nsecret-value\n\\.\n"
+        "COPY password_private_key (token) FROM stdin;\nsecret-value\n\\.\n"
+        "COPY unrecognized_empty (field) FROM stdin;\n\\.\n"
+        'COPY public."opaque$identifier" (field) FROM stdin;\nsecret-value\nsecret-value\n\\.\n'
+    ).encode()
+    summary, _ = read_management_bundle(io.BytesIO(dump))
+    assert "secret-value" not in str(summary)
+    coverage = next(r for r in summary if r["type"] == "backup-cpm-schema-coverage")
+    assert coverage["counts"]["empty_skipped_schema_blocks"] == 1
+    assert coverage["counts"]["unparsed_copy_blocks"] == 1
+    assert coverage["counts"]["unparsed_copy_rows"] == 2
+    rows = [r for r in summary if r["type"] == "backup-cpm-skipped-schema"]
+    network = next(r for r in rows if r["name"] == "networkinterface_data")
+    assert network["classification"] == "configuration-candidate" and network["table_skipped"]
+    assert network["sensitive_column_count"] == 1 and "password" not in network["skipped_columns"]
+    assert next(r for r in rows if r["name"] == "abstractauditlogbase")["classification"] == "metadata"
+    assert any(r["table_name_redacted"] for r in rows)
+    unparsed = next(r for r in rows if r["name"] == "unparsed-copy-schema")
+    assert unparsed["rows"] == 2 and unparsed["schema_kind"] == "quoted-identifier"
+    assert "opaque$identifier" not in str(summary)
+    rule = next(r for r in rows if r["name"] == "accessctrlrule_data")
+    assert not rule["table_skipped"] and rule["skipped_columns"] == ["unused_flag"]
+
+
+def test_source_policy_fields_are_retained_without_inferred_order_or_links():
+    active = {
+        "policypackage_data": [row(1, accesspolicycontainer=uid(2), comments="Package comment",
+                                   usethreatpolicy="t", threatpolicy=uid(19))],
+        "accesspolicycontainer_data": [row(2, accesspolicy=uid(3))],
+        "accesspolicy_data": [row(3)],
+        "accessctrlrulebase_data": [row(4, comments="Layer comment", dataawarenesson="f")],
+        "ct_policy_with_layers_layers_data": [{"domainid": DOMAIN, "owner_id": uid(3), "layers": uid(4), "layer_order": "0"}],
+        "accessctrlrule_data": [row(5, useaccounting="t", numhierarchical="1.2", vpnmode="private-value")],
+        "rulebaseentitylocalinstance_data": [row(6, owner=uid(4), entity=uid(5), entitytype="RULE",
+                                                policypackageid=uid(1), overrideenabled="t")],
+    }
+    responses = build_management_responses(active)
+    package = next(r for r in responses if r["command"] == "show-packages")["data"]["objects"][0]
+    layer = next(r for r in responses if r["command"] == "show-access-rulebase")["data"]
+    rule = layer["rulebase"][0]
+    assert package["comments"] == "Package comment" and package["backup-policy-links"] == {"threatpolicy": uid(19)}
+    assert package["backup-source-fields"] == {"usethreatpolicy": "t"}
+    assert layer["comments"] == "Layer comment" and layer["backup-source-fields"] == {"dataawarenesson": "f"}
+    assert rule["backup-source-fields"] == {"useaccounting": "t", "numhierarchical": "1.2", "vpnmode": "[UNREPORTED]"}
+    assert "private-value" not in str(responses)
+    assert rule["backup-ordering"] == "unverified" and rule["backup-placement-package-uid"] == uid(1)
+    assert rule["backup-placement-override-enabled"] is True
+
+
+def test_cpm_schema_limits_do_not_spend_budget_on_empty_blocks():
+    required = (
+        "COPY domainversion (domainid, currentversion) FROM stdin;\n\\.\n"
+        "COPY accessctrlrule_data (domainid, dlesession, fromversion, toversion, deleted) FROM stdin;\n\\.\n"
+        "COPY dleobjectderef_data (domainid, dlesession, fromversion, toversion, deleted) FROM stdin;\n\\.\n"
+    )
+    columns = ", ".join(f"field{i}" for i in range(20))
+    empty = "".join(f"COPY empty{i} ({columns}) FROM stdin;\n\\.\n" for i in range(MAX_SCHEMA_TABLE_BLOCKS + 1))
+    full = "".join(f"COPY table{i} ({columns}) FROM stdin;\nvalue\n\\.\n" for i in range(MAX_SCHEMA_TABLE_BLOCKS + 1))
+    coverage = {}
+    _scan(io.BytesIO((required + empty + full).encode()), coverage=coverage)
+    assert len(coverage["tables"]) == MAX_SCHEMA_TABLE_BLOCKS
+    assert coverage["omitted_table_blocks"] == 1 and coverage["omitted_rows"] == 1
+    assert coverage["column_names_retained"] == MAX_SCHEMA_COLUMN_NAMES_TOTAL
+    assert coverage["skipped_table_blocks"] == MAX_SCHEMA_TABLE_BLOCKS + 1

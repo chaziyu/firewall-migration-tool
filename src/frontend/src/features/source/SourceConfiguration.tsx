@@ -10,6 +10,7 @@ import { ToolChatContext, type ToolChatSnapshot } from '../chat/workspaceChatCon
 import { SourceIntakeView } from './SourceIntakeView'
 import type { FmcSelectionState } from './FmcBackupSelection'
 import { WorkspaceRouter } from './WorkspaceRouter'
+import type { SourcePreviewData } from './types'
 import { useSourceIntake } from './hooks/useSourceIntake'
 import { useWorkbookExport } from './hooks/useWorkbookExport'
 import { useWorkspaceLifecycle } from './hooks/useWorkspaceLifecycle'
@@ -189,6 +190,19 @@ export function SourceConfiguration({
 
   const activeCollectVendor = intake.collectVendors?.find((item) => item.vendor_id === intake.collectVendorId) ?? intake.collectVendors?.[0]
   const showIntake = !intake.preview && !intake.tsfSession && (view === 'report' || view === 'collect' || view === 'migration')
+  const openTsfConfiguration = (preview: SourcePreviewData) => {
+    intake.setVendor('palo_alto')
+    intake.setPreview({ ...preview, vendor: 'palo_alto', acquisition: 'TSF embedded configuration' })
+    changeView('report')
+  }
+  const returnToTsf = () => {
+    cancelExport()
+    setSearchOpen(false)
+    setChatOpen(false)
+    setChatStarted(false)
+    intake.setPreview(null)
+    changeView('report')
+  }
 
   return (
     <ToolChatContext.Provider value={setToolChatSnapshot}>
@@ -249,6 +263,8 @@ export function SourceConfiguration({
         exportError={exportError}
         onExport={() => void exportWorkbook()}
         onViewChange={changeView}
+        onOpenTsfConfiguration={openTsfConfiguration}
+        onReturnToTsf={returnToTsf}
         onOpenSanitized={(nextFile) => {
           handleViewChange?.('report')
           intake.updateFile(nextFile, false)

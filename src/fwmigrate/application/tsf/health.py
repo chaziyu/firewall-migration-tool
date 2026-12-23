@@ -9,9 +9,11 @@ from fwmigrate.source_reporting.lifecycle import build_paloalto_lifecycle_card
 
 
 def evaluate_tsf_health(idx: Any) -> dict[str, Any]:
+    from fwmigrate.tsf.cli_snapshots import SnapshotCollector
     from fwmigrate.tsf.health import analyze as analyze_health
 
-    rows, scanned, skipped = analyze_health(idx)
+    snapshots = SnapshotCollector()
+    rows, scanned, skipped = analyze_health(idx, snapshots=snapshots)
     lifecycle = None
     panos_row = next(
         (r for r in rows if r.get("Metric") == "PAN-OS version" and r.get("Value") not in ("", "Unknown")),
@@ -35,4 +37,5 @@ def evaluate_tsf_health(idx: Any) -> dict[str, Any]:
         "scanned": scanned,
         "skipped": skipped,
         "lifecycle": lifecycle,
+        "snapshots": snapshots.result(),
     }

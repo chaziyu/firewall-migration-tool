@@ -750,8 +750,13 @@ end
         assert row["packet_log_memory"] == 256
         assert row["packet_log_post_attack"] == 0
         assert "preserve-me" in str(row["additional_settings"])
-    rows = export_sheet_rows("fortigate", source, "IPS Settings")
-    assert any("proxy-inline-ips" in str(row.get("Setting")) and row.get("Value") == "disable" for row in rows)
+    rows = export_sheet_rows("fortigate", source, "FortiGate Source Inventory")
+    assert any(
+        row.get("Domain") == "ips settings"
+        and "proxy-inline-ips" in str(row.get("Setting"))
+        and row.get("Value") == "disable"
+        for row in rows
+    )
 
 
 def test_ips_settings_vdom_scope_and_missing_values():

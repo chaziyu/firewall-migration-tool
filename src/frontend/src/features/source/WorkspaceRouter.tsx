@@ -57,6 +57,8 @@ export type WorkspaceRouterProps = {
   onExport: () => void
   onViewChange: (view: WorkspaceMode) => void
   onOpenSanitized: (file: File) => void
+  onOpenTsfConfiguration: (preview: SourcePreviewData) => void
+  onReturnToTsf: () => void
   onSidebarSlotChange?: (slot: { content: ReactNode; widthPx?: number | null } | null) => void
 }
 
@@ -86,6 +88,8 @@ export function WorkspaceRouter({
   onExport,
   onViewChange,
   onOpenSanitized,
+  onOpenTsfConfiguration,
+  onReturnToTsf,
   onSidebarSlotChange,
 }: WorkspaceRouterProps) {
   // The migration workspace publishes sidebar content in an effect. Keep the
@@ -115,14 +119,24 @@ export function WorkspaceRouter({
       )}
 
       {tsfSession && (
+        <div hidden={Boolean(preview)}>
         <div className="workflow-panel">
           <Suspense fallback={<LoadingState label="Loading TSF Explorer…" />}>
             <TsfExplorer
               key={tsfSession.sessionId}
               session={tsfSession}
+              active={!preview}
+              onOpenConfiguration={onOpenTsfConfiguration}
               onSidebarSlotChange={onSidebarSlotChange}
             />
           </Suspense>
+        </div>
+        </div>
+      )}
+
+      {tsfSession && preview && (
+        <div className="fw-landing-actions">
+          <Button type="button" variant="secondary" autoFocus onClick={onReturnToTsf}>Return to TSF Explorer</Button>
         </div>
       )}
 

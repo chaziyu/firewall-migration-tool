@@ -96,10 +96,34 @@ def ref_names(values):
             label := (
                 value
                 if isinstance(value, str)
-                else getattr(value, "name", None) or getattr(value, "uid", None)
+                else (
+                    value.get("resolved_name") or value.get("name") or value.get("uid") or value.get("reference") or value.get("resolved_uid")
+                    if isinstance(value, dict)
+                    else getattr(value, "name", None) or getattr(value, "uid", None)
+                )
             )
         )
     ]
+
+
+def build_domain_names(config: Any) -> dict[str, str]:
+    return {
+        domain.uid: domain.name
+        for domain in getattr(config, "domains", ())
+        if getattr(domain, "uid", None) and getattr(domain, "name", None)
+    }
+
+
+def display_scope(
+    domain: str | None,
+    domain_uid: str | None,
+    domain_names: dict[str, str],
+) -> str | None:
+    if domain:
+        return domain_names.get(domain, domain)
+    if domain_uid:
+        return domain_names.get(domain_uid, domain_uid)
+    return None
 
 
 def reference_fields(item, *, incoming_for):
