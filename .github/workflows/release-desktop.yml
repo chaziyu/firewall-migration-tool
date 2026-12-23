@@ -254,12 +254,7 @@ jobs:
         shell: pwsh
         run: |
           $entry = (Get-Content -LiteralPath "web-release-assets/SHA256SUMS.txt" -Raw).Trim()
-          if ($entry -notmatch '^([0-9a-f]{64})  FirewallMigrationTool-Web\.zip
-        shell: pwsh
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: ./scripts/release/publish.ps1 -Tag "${{ needs.check-release.outputs.tag }}" -Commit "${{ needs.check-release.outputs.commit }}" -Repository "${{ github.repository }}"
-) { throw "Invalid web checksum entry." }
+          if ($entry -notmatch '^([0-9a-f]{64})  FirewallMigrationTool-Web\.zip$') { throw "Invalid web checksum entry." }
           $expected = $Matches[1]
           $actual = (Get-FileHash -LiteralPath "web-release-assets/FirewallMigrationTool-Web.zip" -Algorithm SHA256).Hash.ToLowerInvariant()
           if ($actual -ne $expected) { throw "Static ZIP checksum mismatch." }
