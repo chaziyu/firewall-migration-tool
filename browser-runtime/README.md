@@ -21,8 +21,7 @@ Open http://127.0.0.1:8765/ for a local static build. The CI workflow separately
 `build.py` splits the artifact into independently cached immutable tiers so updating `src/fwmigrate/` never invalidates Pyodide WASM or pure-Python package caches:
 
 - `runtime/pyodide-<version>/`: pinned Pyodide WASM core and essential built wheels (`lxml`, `pillow`, and `charset-normalizer` excluded after import audit).
-- `packages/core-<hash>.zip`: core pure-Python runtime dependencies (`flask`, `werkzeug`, `blinker`, `itsdangerous`, `tzdata`). `reportlab` and `python-docx` are excluded (TSF-only).
-- `packages/export-<hash>.zip`: deferred export dependencies (`openpyxl`, `et-xmlfile`), loaded lazily on first non-fast export.
+- `packages/core-<hash>.zip`: core pure-Python dependencies, including `openpyxl` and `et-xmlfile` required by shared reporting imports. `reportlab` and `python-docx` are excluded (TSF-only).
 - `engine/<hash>/`: `application.zip`, `bootstrap.js`, `python-worker.mjs`, `wsgi_adapter.py`, `migration_transport.py`, and `manifest.json`.
 - `version.json` and `web.config`: root release metadata and IIS static hosting configuration.
 
@@ -30,7 +29,7 @@ The optional Service Worker caches only exact allowlisted URLs in per-tier bucke
 
 The worker initializes with `BROWSER_RUNTIME=True` in `create_app()`, skipping unsupported route registrations (`tsf`, `update`, `chat`, `fmc_backup`, `checkpoint_backup`) while preserving fail-closed 403 responses in `wsgi_adapter.py`. File selection is available during startup. Calling `Reset Workspace` invokes `fwmigrateResetBrowserWorker()` to terminate the worker (reclaiming WebAssembly linear memory) and start a fresh worker. Request abort signals forward `{type: 'cancel', id}` to skip queued work before Python executes.
 
-Run `python browser-runtime/build.py --pack-zip` to emit `FirewallMigrationTool-Web.zip` and `SHA256SUMS.txt` for [Windows Server IIS deployment](../docs/deployment/windows-server.md).
+Run `python browser-runtime/build.py --pack-zip` to emit `FirewallMigrationTool-Web.zip` and `SHA256SUMS.txt` for [Windows Server IIS deployment](../docs/deployment/windows_server.md).
 
 ## Memory and migration transport
 

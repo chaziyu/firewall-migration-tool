@@ -1,6 +1,4 @@
 let python;
-let exportPackagesPromise = null;
-let exportPackagesLoaded = false;
 let manifest;
 const cancelledIds = new Set();
 
@@ -14,40 +12,6 @@ const asset = async name => {
 
 // Linear memory capacity is diagnostic only; it is not the browser process RSS.
 const heapBytes = () => python?._module?.HEAPU8?.buffer?.byteLength ?? null;
-
-// Only fetch and unpack deferred export packages (openpyxl) on first export.
-const needsExportPackages = (path, body) => {
-  const route = path.split('?', 1)[0].replace(/\/$/, '');
-  if (route === '/api/extract/excel') {
-    try {
-      const parsed = JSON.parse(new TextDecoder().decode(body));
-      // Fast Excel uses stdlib fast_xlsx.py and does not require openpyxl.
-      return parsed?.excel_profile !== 'fast';
-    } catch {
-      return true;
-    }
-  }
-  return route.startsWith('/api/extract/') ||
-    route.endsWith('/bundle') ||
-    route === '/api/migration/download';
-};
-
-const ensureExportPackages = async () => {
-  if (exportPackagesLoaded || !manifest?.packages?.export?.url) return;
-  if (!exportPackagesPromise) {
-    exportPackagesPromise = (async () => {
-      const archive = await asset(manifest.packages.export.url).then(r => r.arrayBuffer());
-      python.FS.mkdirTree('/export-packages');
-      python.unpackArchive(archive, 'zip', {extractDir: '/export-packages'});
-      python.runPython("import sys; p = '/export-packages'; p in sys.path or sys.path.insert(0, p)");
-      exportPackagesLoaded = true;
-    })().catch(error => {
-      exportPackagesPromise = null;
-      throw error;
-    });
-  }
-  await exportPackagesPromise;
-};
 
 const init = async () => {
   const started = performance.now();
@@ -104,9 +68,6 @@ self.onmessage = ({data}) => {
     const {id, body, ...request} = data;
     const started = performance.now();
     const before = heapBytes();
-    if (needsExportPackages(request.path || '', body)) {
-      await ensureExportPackages();
-    }
     if (cancelledIds.delete(id)) {
       return;
     }
