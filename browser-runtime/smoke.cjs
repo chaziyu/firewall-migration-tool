@@ -160,6 +160,18 @@ const assert = require('node:assert/strict');
     }
     assert.equal(await strip.locator('input[value="fmc_backup"], input[value="tsf"]').count(), 0);
     assert.ok(!(await page.locator('.dropzone').innerText()).includes('FMC TAR'));
+    // Safari's system picker can disable unknown extensions when accept is set.
+    // All static configuration choices must leave the picker unrestricted.
+    for (const vendor of ['fortigate', 'palo_alto', 'checkpoint', 'cisco_asa', 'juniper_srx']) {
+      await strip.locator('label:has(input[value="' + vendor + '"])').click();
+      assert.equal(await page.locator('#source-configuration input[type=file]').getAttribute('accept'), null);
+    }
+    await strip.locator('label:has(input[value="fortigate"])').click();
+    const configInput = page.locator('#source-configuration input[type=file]');
+    await configInput.setInputFiles({name:'invalid.pdf', mimeType:'application/pdf', buffer:Buffer.from('not a configuration')});
+    await page.locator('#source-configuration .file-upload [role=alert]').waitFor({state:'visible'});
+    assert.match(await page.locator('#source-configuration .file-upload [role=alert]').innerText(), /does not match FortiGate/);
+    await strip.locator('label:has(input[value="auto"])').click();
     if (viewport) await page.setViewportSize(viewport);
     // The brand link must stay inside the project site, not navigate to the host root.
     const home = page.getByRole('link', {name: 'Firewall Tool home'});
