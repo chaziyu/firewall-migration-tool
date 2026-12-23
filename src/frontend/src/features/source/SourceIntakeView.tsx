@@ -12,7 +12,6 @@ import { CHECKPOINT_BACKUP_MAX_BYTES } from './checkpointBackupApi'
 import { FileUpload } from './FileUpload'
 import { FmcBackupSelection, type FmcSelectionState } from './FmcBackupSelection'
 import { FMC_BACKUP_MAX_BYTES, type FmcBackupCatalog } from './fmcBackupApi'
-import { browserArchiveRuntime, BROWSER_FMC_BYTES, BROWSER_TSF_BYTES } from './browserArchive'
 import type { CollectionResult } from './LiveCollection'
 import type { SourceVendor, SourceVendorOption } from './types'
 import { VendorSelect } from './VendorSelect'
@@ -86,11 +85,11 @@ export function SourceIntakeView({
   const sourceGroup = useId()
   const checkpointGroup = useId()
   const browserRuntime = import.meta.env.VITE_BROWSER_RUNTIME === '1'
-  const fmcEnabled = liveDeviceAccess || browserArchiveRuntime
+  const fmcEnabled = liveDeviceAccess && !browserRuntime
   const nativeFmcAvailable = liveDeviceAccess && Boolean(getDesktopApi()?.open_fmc_backup && onOpenNativeBackup)
   const checkpointEnabled = liveDeviceAccess && !browserRuntime
-  const fmcLimit = browserArchiveRuntime ? BROWSER_FMC_BYTES : FMC_BACKUP_MAX_BYTES
-  const tsfLimit = browserArchiveRuntime ? BROWSER_TSF_BYTES : tsfMaxZipMb * 1024 * 1024
+  const fmcLimit = FMC_BACKUP_MAX_BYTES
+  const tsfLimit = tsfMaxZipMb * 1024 * 1024
   const fileSelectionDisabled = browserRuntime ? backendStartupState === 'failed' : backendStartupState !== 'ready'
   const fortigatePairs = UNIFIED_PAIR_CATALOG.filter((item) => item.sourceVendor === 'fortigate')
   const paloAltoPairs = UNIFIED_PAIR_CATALOG.filter((item) => item.sourceVendor === 'palo_alto')
@@ -105,20 +104,20 @@ export function SourceIntakeView({
     { id: 'cisco_asa', label: 'Cisco ASA', formats: '.cfg · .txt · .conf', accept: '.cfg,.txt,.conf,.json', logo: ciscoAsaLogo },
     { id: 'juniper_srx', label: 'Juniper SRX', formats: '.set · .txt · .conf', accept: '.set,.txt,.conf,.json', logo: juniperLogo },
     ...(fmcEnabled ? [{ id: 'fmc_backup' as const, label: 'Cisco FMC', formats: '.tar (experimental)', accept: '.tar' }] : []),
-    { id: 'tsf', label: 'PA TSF', formats: '.zip · .tgz · .tar.gz', accept: '.zip,.tgz,.tar.gz', logo: panOsLogo },
+    ...(!browserRuntime ? [{ id: 'tsf' as const, label: 'PA TSF', formats: '.zip · .tgz · .tar.gz', accept: '.zip,.tgz,.tar.gz', logo: panOsLogo }] : []),
   ]
   const choice = choices.find(item => item.id === sourceChoice) ?? choices[0]
   const cpNative = choice.id === 'checkpoint' && checkpointEnabled && checkpointBackup
   const selectedLimit = choice.id === 'fmc_backup' ? fmcLimit : choice.id === 'tsf' ? tsfLimit
     : cpNative ? Math.min(CHECKPOINT_BACKUP_MAX_BYTES, maxConfigUploadBytes) : maxConfigUploadBytes
   const accept = cpNative ? '.zip,.tgz,.tar.gz' : choice.accept
-  const sourceTitle = choice.id === 'auto' ? 'Drop a config file or backup archive here'
+  const sourceTitle = choice.id === 'auto' ? (browserRuntime ? 'Choose a configuration file' : 'Drop a config file or backup archive here')
     : choice.id === 'fmc_backup' ? 'Drop FMC backup archive here'
     : choice.id === 'tsf' ? 'Drop PAN-OS technical support archive here'
     : cpNative ? 'Drop a Check Point native backup here' : 'Drop ' + choice.label + ' configuration here'
   const sourceHelp = choice.id === 'auto'
-    ? `Auto-detects vendor · Configs up to ${maxUploadMb} MB · TSF up to ${browserArchiveRuntime ? '512' : tsfMaxZipMb} MiB${fmcEnabled ? ` · FMC TAR up to ${browserArchiveRuntime ? '2' : '4'} GiB` : ''}`
-    : choice.id === 'fmc_backup' ? `.tar · Up to ${browserArchiveRuntime ? '2' : '4'} GiB`
+    ? `Auto-detects vendor · Configs up to ${maxUploadMb} MB${browserRuntime ? '' : ` · TSF up to ${tsfMaxZipMb} MiB`}${fmcEnabled ? ' · FMC TAR up to 4 GiB' : ''}`
+    : choice.id === 'fmc_backup' ? '.tar · Up to 4 GiB'
     : cpNative ? `.zip · .tgz · .tar.gz · Up to ${Math.floor(selectedLimit / 1024 ** 2)} MiB`
     : `${choice.id === 'checkpoint' ? 'initial · .json · .txt · .cfg' : choice.formats} · Up to ${Math.floor(selectedLimit / 1024 ** 2)} MiB`
   function changeSource(next: ReadSourceChoice) {
@@ -159,7 +158,7 @@ export function SourceIntakeView({
     }
     return (
       <section key="report" id="source-configuration" className="source-configuration fw-landing-panel fw-panel-enter" aria-label="Source configuration">
-        <p className="fw-landing-desc">Inspect and audit firewall configurations or archives.</p>
+        <p className="fw-landing-desc">{browserRuntime ? 'Inspect and audit firewall configurations locally.' : 'Inspect and audit firewall configurations or archives.'}</p>
 
         {browserRuntime && backendStartupState === 'starting' && !loading && <p className="fw-landing-desc" role="status">Starting local runtime… You can select a file now.</p>}
         {backendStartupState !== 'ready' && !(browserRuntime && backendStartupState === 'starting') && (
@@ -210,7 +209,9 @@ export function SourceIntakeView({
           disabled={fileSelectionDisabled || loading}
           browserPicker
           onBrowse={choice.id === 'fmc_backup' && nativeFmcAvailable ? onOpenNativeBackup : undefined}
-          validateFile={selected => acceptsReadSourceFile(choice.id, selected.name, cpNative) ? null
+          validateFile={selected => browserRuntime && ['tsf', 'fmc_backup'].includes(detectUploadKind(selected.name))
+            ? 'Backup archives require the desktop application. Choose an exported configuration file.'
+            : acceptsReadSourceFile(choice.id, selected.name, cpNative) ? null
             : 'This file does not match ' + choice.label + '. Select a supported format or use Auto Detect.'}
           maxBytes={selectedLimit}
           maxBytesForFile={choice.id === 'auto' ? selected =>

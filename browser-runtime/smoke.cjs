@@ -100,14 +100,17 @@ const assert = require('node:assert/strict');
     await notice.getByRole('button',{name:'Close',exact:true}).click();
     await notice.waitFor({state:'hidden'});
     // Read Config uses a responsive source selector, not a single-row format strip.
-    // The last row may be incomplete because FMC availability is runtime-dependent.
+    // Column counts follow available workspace width rather than the viewport alone.
     const strip = page.locator('.fw-read-source-options .fw-supported-chips');
     await strip.waitFor({state:'visible'});
     const viewport = page.viewportSize();
-    for (const {width, height, columns} of [
-      {width:1920, height:900, columns:4},
-      {width:1000, height:900, columns:2},
-      {width:390, height:844, columns:1},
+    for (const {width, height} of [
+      {width:1920, height:900},
+      {width:1194, height:834},
+      {width:1000, height:900},
+      {width:768, height:1024},
+      {width:390, height:844},
+      {width:320, height:568},
     ]) {
       await page.setViewportSize({width, height});
       const layout = await strip.evaluate(grid => {
@@ -125,6 +128,8 @@ const assert = require('node:assert/strict');
         }
         return {
           count:cards.length,
+          columns: getComputedStyle(grid).gridTemplateColumns.split(' ').length,
+          width: bounds.width,
           rows:rows.map(row => ({
             count:row.count,
             leftGap:row.left-bounds.left,
@@ -136,12 +141,25 @@ const assert = require('node:assert/strict');
       });
       const context = `Read Config source grid at ${width}px: ${JSON.stringify(layout)}`;
       assert.ok(layout.count > 0 && layout.contained, context);
+      const columns = layout.width > 760 ? 4 : layout.width > 540 ? 3 : layout.width > 270 ? 2 : 1;
+      assert.equal(layout.columns, columns, context);
+      if (width <= 390) assert.equal(columns, 2, context);
+      assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 2), context);
+      if (width <= 900) {
+        await page.getByRole('button', {name:'Open navigation menu'}).click();
+        const drawer = page.getByRole('complementary', {name:'Mobile navigation'});
+        assert.ok(await drawer.isVisible(), context);
+        await drawer.getByRole('button', {name:'Close navigation menu'}).click();
+        assert.equal(await drawer.count(), 0, context);
+      }
       const expectedRows = Array.from({length:Math.ceil(layout.count/columns)},
         (_, index) => Math.min(columns,layout.count-index*columns));
       assert.deepEqual(layout.rows.map(row => row.count), expectedRows, context);
       assert.ok(layout.rows.every(row => Math.abs(row.leftGap)<2 &&
         (row.count!==columns || Math.abs(row.rightGap)<2)), context);
     }
+    assert.equal(await strip.locator('input[value="fmc_backup"], input[value="tsf"]').count(), 0);
+    assert.ok(!(await page.locator('.dropzone').innerText()).includes('FMC TAR'));
     if (viewport) await page.setViewportSize(viewport);
     // The brand link must stay inside the project site, not navigate to the host root.
     const home = page.getByRole('link', {name: 'Firewall Tool home'});
