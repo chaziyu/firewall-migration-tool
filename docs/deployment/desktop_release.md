@@ -12,15 +12,11 @@ Distribute the standard generic installer only. Department users import the appr
 
 ## Publish a release
 
-When explicitly requested:
+The authoritative version is `project.version` in `pyproject.toml`. Push an approved version bump to main to trigger the [Desktop and Static Web Release workflow](../../.github/workflows/release-desktop.yml). It skips existing version tags, builds the EXE and static ZIP in parallel, and publishes only after both builds and their acceptance/checksum gates succeed. Changes to the release workflow also evaluate the current version, allowing an unpublished version to be built when the workflow is corrected.
 
-1. Bump `project.version` in `pyproject.toml` (patch unless specified) and verify the version tag does not already exist locally or remotely.
-2. Commit and push main; verify clean local HEAD equals origin/main.
-3. Set `UPDATE_MANIFEST_PRIVATE_KEY_PATH` or the supported signing configuration. Keep keys outside the repository and build caches. Stop if the required key is missing.
-4. Run `Publish Desktop Release.bat` for the cached production build, desktop smoke acceptance, signed SHA256SUMS.txt and GitHub release publication.
-5. Verify installer, manifest and signature in the resulting release. Never bypass signing or acceptance gates.
+Use manual workflow dispatch with action `build` for artifact-only verification or `publish` on main to retry an unpublished release. Production mode is the default. Do not run the local publication script concurrently with GitHub Actions. Keep the required manifest signing key configured securely in GitHub Actions; never bypass signing or acceptance. Optional Authenticode signing is unchanged. The web ZIP has a separate SHA256SUMS-Web.txt; the signed desktop updater manifest remains unchanged.
 
-Optional Authenticode settings: `FWMIGRATE_SIGNING_CERT_PATH` and `FWMIGRATE_SIGNING_CERT_PASSWORD`. Use the manual [Desktop and Static Web Release workflow](../../.github/workflows/release-desktop.yml) to build both artifacts from the same commit and publish them together. The web ZIP has a separate SHA256SUMS-Web.txt; the signed desktop updater manifest remains unchanged.
+Verify both artifacts and their checksums in the resulting GitHub Release. IIS deployment remains manual.
 
 ## Acceptance
 
