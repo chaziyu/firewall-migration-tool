@@ -25,7 +25,7 @@ def test_release_workflow_requires_smoke_verification_before_manifest_sign_or_pu
     assert smoke_index < names.index("Generate SHA256SUMS.txt after installer signing")
     assert smoke_index < names.index("Sign release manifest")
     assert smoke_index < names.index("Verify signed manifest with the Windows updater")
-    assert workflow["jobs"]["publish-release"]["needs"] == ["check-release", "build-desktop"]
+    assert workflow["jobs"]["publish-release"]["needs"] == ["check-release", "build-desktop", "build-static-web"]
     assert workflow["jobs"]["build-desktop"]["needs"] == "check-release"
     assert "Recheck tag and publish GitHub Release" in str(workflow["jobs"]["publish-release"])
     assert "WINDOWS_CERTIFICATE_PFX_BASE64" not in str(job.get("env", {}))
@@ -165,13 +165,17 @@ def test_workflows_operate_independently_without_cross_workflow_polling() -> Non
     workflows = WORKFLOW.parent
     assert not (workflows / "full-regression.yml").exists()
     release = yaml.safe_load((workflows / "release-desktop.yml").read_text(encoding="utf-8"))
-    assert set(release["jobs"]) == {"check-release", "build-desktop", "publish-release"}
+    assert set(release["jobs"]) == {"check-release", "build-desktop", "build-static-web", "publish-release"}
 
     ci = yaml.safe_load((workflows / "ci.yml").read_text(encoding="utf-8"))
     assert set(ci["jobs"]) == {"validate"}
 
-    docker_wf = yaml.safe_load((workflows / "build-docker.yml").read_text(encoding="utf-8"))
-    assert set(docker_wf["jobs"]) == {"docker"}
+    assert not (workflows / "build-docker.yml").exists()
+    assert not (workflows / "documentation.yml").exists()
+    assert "scripts.audits.audit_documentation" in str(ci["jobs"]["validate"])
+    assert release["jobs"]["build-static-web"]["uses"] == "./.github/workflows/build-static-web.yml"
+    assert release["jobs"]["build-static-web"]["with"]["pack_zip"] is True
+    assert "Verify static ZIP checksum" in str(release["jobs"]["publish-release"])
 
 
 def test_publish_release_uses_powershell_on_ubuntu() -> None:

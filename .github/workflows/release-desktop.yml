@@ -1,10 +1,10 @@
-name: Desktop Release
+name: Desktop and Static Web Release
 
 on:
   workflow_dispatch:
     inputs:
       action:
-        description: Build artifacts or publish the new version
+        description: Build EXE and static ZIP or publish both
         required: true
         type: choice
         options:
@@ -194,7 +194,6 @@ jobs:
           "%RUNNER_TEMP%\verify_release_manifest.exe"
 
       - name: Upload build artifacts
-        if: github.ref == 'refs/heads/main'
         uses: actions/upload-artifact@v4
         with:
           name: windows-desktop-${{ needs.check-release.outputs.tag }}
@@ -209,8 +208,17 @@ jobs:
         shell: pwsh
         run: Remove-Item -LiteralPath (Join-Path $env:RUNNER_TEMP "fwmigrate-release-signing.pfx") -Force -ErrorAction SilentlyContinue
 
+  build-static-web:
+    needs: check-release
+    if: needs.check-release.outputs.should_build == 'true'
+    uses: ./.github/workflows/build-static-web.yml
+    with:
+      pack_zip: true
+      upload_release_artifact: true
+      upload_pages_artifact: false
+
   publish-release:
-    needs: [check-release, build-desktop]
+    needs: [check-release, build-desktop, build-static-web]
     if: github.ref == 'refs/heads/main' && needs.check-release.outputs.should_release == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -237,6 +245,21 @@ jobs:
             if ($actual -ne $Matches[1]) { throw "Installer checksum mismatch: $($Matches[2])" }
           }
           if (-not (Test-Path -LiteralPath "release-assets/SHA256SUMS.txt.sig" -PathType Leaf)) { throw "Signed manifest signature is missing." }
+      - name: Download verified static web artifacts
+        uses: actions/download-artifact@v4
+        with:
+          name: FirewallMigrationTool-Web
+          path: web-release-assets
+      - name: Verify static ZIP checksum
+        shell: pwsh
+        run: |
+          $entry = (Get-Content -LiteralPath "web-release-assets/SHA256SUMS.txt" -Raw).Trim()
+          if ($entry -notmatch '^([0-9a-f]{64})  FirewallMigrationTool-Web\.zip$') { throw "Invalid web checksum entry." }
+          $expected = $Matches[1]
+          $actual = (Get-FileHash -LiteralPath "web-release-assets/FirewallMigrationTool-Web.zip" -Algorithm SHA256).Hash.ToLowerInvariant()
+          if ($actual -ne $expected) { throw "Static ZIP checksum mismatch." }
+          Copy-Item -LiteralPath "web-release-assets/FirewallMigrationTool-Web.zip" -Destination "release-assets/"
+          Copy-Item -LiteralPath "web-release-assets/SHA256SUMS.txt" -Destination "release-assets/SHA256SUMS-Web.txt"
       - name: Recheck tag and publish GitHub Release
         shell: pwsh
         env:

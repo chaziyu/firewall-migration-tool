@@ -20,7 +20,7 @@ When explicitly requested:
 4. Run `Publish Desktop Release.bat` for the cached production build, desktop smoke acceptance, signed SHA256SUMS.txt and GitHub release publication.
 5. Verify installer, manifest and signature in the resulting release. Never bypass signing or acceptance gates.
 
-Optional Authenticode settings: `FWMIGRATE_SIGNING_CERT_PATH` and `FWMIGRATE_SIGNING_CERT_PASSWORD`. Use the manual [Desktop Release workflow](../../.github/workflows/release-desktop.yml) as the cloud fallback.
+Optional Authenticode settings: `FWMIGRATE_SIGNING_CERT_PATH` and `FWMIGRATE_SIGNING_CERT_PASSWORD`. Use the manual [Desktop and Static Web Release workflow](../../.github/workflows/release-desktop.yml) to build both artifacts from the same commit and publish them together. The web ZIP has a separate SHA256SUMS-Web.txt; the signed desktop updater manifest remains unchanged.
 
 ## Acceptance
 
