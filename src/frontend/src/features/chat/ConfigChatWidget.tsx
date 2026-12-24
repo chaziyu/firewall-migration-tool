@@ -18,16 +18,22 @@ export interface KeyStatus {
   remembered?: boolean
 }
 
-type Provider = 'gemini' | 'ctc'
+type CapabilityChecks = { connection?: boolean; thinking_requested?: boolean; reasoning_observed?: boolean; sampling_sent?: boolean; tools_verified?: boolean; structured_verified?: boolean }
+
 type Settings = {
-  provider?: Provider
   ctc_available?: boolean
   ctc_import_allowed?: boolean
   ctc_imported?: boolean
   ctc_insecure_http?: boolean
+  ctc_reasoning_effort?: string | null
+  ctc_inference_profile?: string | null
+  ctc_agent_enabled?: boolean
+  ctc_capabilities?: CapabilityChecks
+  capabilities?: CapabilityChecks
+  ctc_generation_tokens?: number | null
+  ctc_detailed_generation_tokens?: number | null
   can_remember?: boolean
   key_status?: KeyStatus
-  providers?: Record<Provider, KeyStatus>
   ok?: boolean
   error?: string
   message?: string
@@ -71,16 +77,28 @@ export function ConfigChatWidget({
   const requestInFlight = useRef(false)
   const loadedState = useRef<{ path: string; attempt: number } | null>(null)
   const [elapsed, setElapsed] = useState(0)
-  const [timing, setTiming] = useState<{ context_ms: number; inference_ms: number; total_ms: number; context_chars: number; context_cache_hit: boolean } | null>(null)
+  const [timing, setTiming] = useState<{
+    context_ms: number; inference_ms: number; total_ms: number; context_chars: number; context_cache_hit: boolean
+    request_chars?: number; generation_budget?: number; reasoning_requested?: string; reasoning_sent?: string
+    context_route?: string; context_budget_chars?: number | null
+    reasoning_fallback?: boolean; finish_reason?: string; prompt_tokens?: number; completion_tokens?: number
+    reasoning_tokens?: number; total_tokens?: number; truncated?: boolean
+    inference_profile?: string; temperature_sent?: number; top_p_sent?: number | null; top_k_sent?: number | null
+    reasoning_observed?: boolean; inference_rounds?: number; tool_calls?: number; consistency_warnings?: number
+  } | null>(null)
   const [vendorMismatch, setVendorMismatch] = useState<string | null>(null)
   const [keyStatus, setKeyStatus] = useState<KeyStatus>({ configured: false, source: null, masked: null })
   const [settingsOpen, setSettingsOpen] = useState(false)
   const [keyInput, setKeyInput] = useState('')
-  const [provider, setProvider] = useState<Provider>('gemini')
   const [ctcAvailable, setCtcAvailable] = useState(false)
   const [ctcImportAllowed, setCtcImportAllowed] = useState(false)
   const [ctcImported, setCtcImported] = useState(false)
   const [ctcInsecureHttp, setCtcInsecureHttp] = useState(false)
+  const [reasoningEffort, setReasoningEffort] = useState<string | null>(null)
+  const [inferenceProfile, setInferenceProfile] = useState<string | null>(null)
+  const [capabilities, setCapabilities] = useState<CapabilityChecks>({})
+  const [agentEnabled, setAgentEnabled] = useState(false)
+  const [generationBudget, setGenerationBudget] = useState<string | null>(null)
   const [canRemember, setCanRemember] = useState(false)
   const [remember, setRemember] = useState(false)
   const [settingsBusy, setSettingsBusy] = useState(false)
@@ -95,14 +113,18 @@ export function ConfigChatWidget({
   const chatVendor = sourcePreview?.vendor || vendor || 'firewall'
   const chatFilename = filename || sourcePreview?.source_evidence?.source_name || 'config'
   const statePath = sourcePreview ? chatStatePath(chatVendor, chatFilename, sourcePreview.source_digest, sourcePreview.evidence_id) : workspaceChatStatePath(mode, revision)
-  const providerLabel = provider === 'ctc' ? 'CTC Internal AI' : 'Google Gemini'
+  const providerLabel = 'CTC Internal AI'
 
   function applySettings(data: Settings) {
-    if (data.provider) setProvider(data.provider)
     if (data.ctc_available !== undefined) setCtcAvailable(data.ctc_available)
     if (data.ctc_import_allowed !== undefined) setCtcImportAllowed(data.ctc_import_allowed)
     if (data.ctc_imported !== undefined) setCtcImported(data.ctc_imported)
     if (data.ctc_insecure_http !== undefined) setCtcInsecureHttp(data.ctc_insecure_http)
+    if (data.ctc_reasoning_effort !== undefined) setReasoningEffort(data.ctc_reasoning_effort)
+    if (data.ctc_inference_profile !== undefined) setInferenceProfile(data.ctc_inference_profile)
+    if (data.ctc_capabilities !== undefined) setCapabilities(data.ctc_capabilities)
+    if (data.ctc_agent_enabled !== undefined) setAgentEnabled(data.ctc_agent_enabled)
+    if (data.ctc_generation_tokens !== undefined) setGenerationBudget(data.ctc_generation_tokens == null ? null : `${data.ctc_generation_tokens.toLocaleString()} / ${data.ctc_detailed_generation_tokens?.toLocaleString() ?? "—"}`)
     if (data.can_remember !== undefined) setCanRemember(data.can_remember)
     if (data.key_status) {
       setKeyStatus(data.key_status)
@@ -112,9 +134,9 @@ export function ConfigChatWidget({
   const messagesEndRef = useRef<HTMLDivElement>(null)
   const inputRef = useRef<HTMLTextAreaElement>(null)
   const dialogRef = useRef<HTMLDialogElement>(null)
-  const readyToChat = settingsReady && keyStatus.configured && (provider !== 'ctc' || ctcAvailable)
+  const readyToChat = settingsReady && keyStatus.configured && ctcAvailable
   const busy = sending || settingsBusy || waitingForSession
-  const showManualKey = provider === 'gemini' || (ctcAvailable && !ctcImportAllowed)
+  const showManualKey = ctcAvailable && !ctcImportAllowed
 
   useEffect(() => {
     mounted.current = true
@@ -223,7 +245,7 @@ export function ConfigChatWidget({
     input.style.height = Math.min(input.scrollHeight + 2, 96) + 'px'
   }, [question, isOpen, readyToChat])
 
-  async function saveApiKey(value: string | undefined, nextProvider: Provider = provider) {
+  async function saveApiKey(value: string | undefined) {
     if (!settingsReady || settingsInFlight.current || sending) return
     settingsInFlight.current = true
     setSettingsBusy(true)
@@ -232,7 +254,7 @@ export function ConfigChatWidget({
       const res = await chatFetch('/api/chat/settings', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ provider: nextProvider, api_key: value, remember: value ? remember : false }),
+        body: JSON.stringify({ api_key: value, remember: value ? remember : false }),
       })
       const data = (await res.json()) as Settings
       if (!res.ok || data.ok === false) {
@@ -252,22 +274,6 @@ export function ConfigChatWidget({
       settingsInFlight.current = false
       setSettingsBusy(false)
     }
-  }
-
-  function selectProvider(next: Provider) {
-    setKeyInput('')
-    setSettingsMessage('')
-    if (next === 'ctc' && !ctcAvailable && ctcImportAllowed) {
-      // Show setup before a server-side provider can be selected.
-      setProvider('ctc')
-      setSettingsOpen(false)
-      setMessages([])
-      setTiming(null)
-      setVendorMismatch(null)
-      setKeyStatus({ configured: false, source: null, masked: null })
-      return
-    }
-    void saveApiKey(undefined, next)
   }
 
   async function importProvider(file: File) {
@@ -358,10 +364,11 @@ export function ConfigChatWidget({
       const res = await chatFetch('/api/chat/test', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ provider, api_key: keyInput.trim() || undefined }),
+        body: JSON.stringify({ api_key: keyInput.trim() || undefined, capabilities: inferenceProfile === 'gemma' && agentEnabled }),
       })
       const data = (await res.json()) as Settings
-      setSettingsMessage(res.ok && data.ok ? 'Connection verified.' : data.error || 'Connection failed.')
+      if (data.capabilities) setCapabilities(data.capabilities)
+      setSettingsMessage(res.ok && data.ok ? (data.capabilities ? 'Capability probe completed.' : 'Connection verified.') : data.error || 'Connection failed.')
     } catch {
       setSettingsMessage('Connection failed.')
     } finally {
@@ -393,7 +400,7 @@ export function ConfigChatWidget({
   async function sendQuestion(rawQuestion: string) {
     const trimmed = rawQuestion.trim()
     if (!trimmed || requestInFlight.current || busy || settingsInFlight.current || !settingsReady) return
-    if (!keyStatus.configured || (provider === 'ctc' && !ctcAvailable)) {
+    if (!keyStatus.configured || !ctcAvailable) {
       setSettingsOpen(true)
       return
     }
@@ -407,7 +414,6 @@ export function ConfigChatWidget({
     try {
       const base = {
         question: trimmed,
-        provider,
         vendor: chatVendor,
         filename: chatFilename,
         ...(sourcePreview ? {} : { workspace_mode: mode, context_revision: revision, context: snapshot?.mode === mode ? snapshot.fields : {} }),
@@ -494,10 +500,10 @@ export function ConfigChatWidget({
 
   const manualKeyControl = (
     <>
-      <label className="fw-chat-key-label" htmlFor="fw-chat-key-input">{provider === 'ctc' ? 'CTC API token' : 'Gemini API key'}</label>
+      <label className="fw-chat-key-label" htmlFor="fw-chat-key-input">CTC API token</label>
       <div className="fw-chat-key-form">
         <input type="password" id="fw-chat-key-input" className="fw-chat-input"
-          placeholder={provider === 'ctc' ? 'Enter authorized API token' : 'Paste GEMINI_API_KEY (AIza...)'}
+          placeholder="Enter authorized API token"
           autoComplete="off" value={keyInput} disabled={busy}
           onChange={(e) => setKeyInput(e.target.value)}
           onKeyDown={(e) => {
@@ -533,15 +539,10 @@ export function ConfigChatWidget({
           onCancel={(e) => { e.preventDefault(); setIsOpen(false) }}>
           <header className="fw-chat-header">
             <div className="fw-chat-heading">
-              <h2 id="fw-chat-title" className="fw-chat-header-title">Firewall Assistant</h2>
+              <h2 id="fw-chat-title" className="fw-chat-header-title">CTC AI</h2>
               <div className="fw-chat-header-sub" title={filename}>{CHAT_LABELS[mode]}{sourcePreview ? ` · ${chatFilename}` : snapshot?.mode === mode ? ' · Summary only' : ' · No result context'}</div>
             </div>
             <div className="fw-chat-controls">
-              <select id="fw-chat-provider" className="fw-chat-input fw-chat-provider-select" aria-label="AI provider" value={provider}
-                disabled={busy || !settingsReady} onChange={(e) => selectProvider(e.target.value as Provider)}>
-                <option value="gemini">Google Gemini</option>
-                <option value="ctc" disabled={!ctcAvailable && !ctcImportAllowed}>CTC Internal AI{ctcAvailable ? '' : ctcImportAllowed ? ' (Setup required)' : ' (Unavailable)'}</option>
-              </select>
               <button type="button" id="fw-chat-clear" className="fw-chat-icon-btn" aria-label="New chat" title="New chat"
                 disabled={busy || !readyToChat} onClick={() => void clearConversation()}>
                 <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
@@ -558,7 +559,10 @@ export function ConfigChatWidget({
           {settingsOpen && readyToChat && (
             <div id="fw-chat-key-drawer" className="fw-chat-key-drawer">
               <div className="fw-chat-key-row"><strong>{providerLabel}</strong><span className="fw-chat-key-hint">{keyStatus.remembered ? 'Saved on this device' : 'Current session only'}</span></div>
-              {provider === 'ctc' && ctcImportAllowed ? (
+              {reasoningEffort && <div className="fw-chat-key-hint">{inferenceProfile === 'gemma' ? 'Gemma native thinking: ' + (reasoningEffort === 'off' ? 'disabled' : 'requested') : 'Reasoning request: ' + (reasoningEffort === 'off' ? 'omitted' : reasoningEffort + ' (provider support not verified)')}</div>}
+              {inferenceProfile === 'gemma' && <div className="fw-chat-key-hint">{!agentEnabled ? 'Single-inference mode · Agent tools disabled' : capabilities.connection ? 'Probe — reasoning observed: ' + (capabilities.reasoning_observed ? 'yes' : 'not reported') + ' · Tools: ' + (capabilities.tools_verified ? 'verified' : 'not verified') + ' · JSON: ' + (capabilities.structured_verified ? 'verified' : 'not verified') : 'Test connection to verify optional investigation tools.'}</div>}
+              {generationBudget && <div className="fw-chat-key-hint">Generation budget: {generationBudget} tokens</div>}
+              {ctcImportAllowed ? (
                 <div className="fw-chat-settings-actions">
                   {importControl(true)}
                   <button type="button" className="fw-chat-btn-secondary" disabled={busy} onClick={() => void testConnection()}>Test connection</button>
@@ -575,8 +579,8 @@ export function ConfigChatWidget({
           )}
           {settingsMessage && <div className="fw-chat-settings-message" role="status">{settingsMessage}</div>}
           {vendorMismatch && <div className="fw-chat-mismatch">{vendorMismatch}</div>}
-          <div className="fw-chat-privacy-notice" role={provider === 'ctc' && ctcInsecureHttp ? 'alert' : 'note'}>
-            {provider === 'ctc' && ctcInsecureHttp
+          <div className="fw-chat-privacy-notice" role={ctcInsecureHttp ? 'alert' : 'note'}>
+            {ctcInsecureHttp
               ? 'HTTP test mode · Token and config summary unencrypted. Use approved non-sensitive test data.'
               : <>Questions and {sourcePreview ? 'redacted configuration summaries' : 'limited workspace metadata'} sent to {providerLabel} · Do not paste secrets.</>}
           </div>
@@ -591,14 +595,14 @@ export function ConfigChatWidget({
             ) : !readyToChat ? (
               <div className="fw-chat-setup">
                 <h3>Configure {providerLabel}</h3>
-                {provider === 'ctc' && ctcImportAllowed ? <>
+                {ctcImportAllowed ? <>
                   <p>Import the JSON supplied by your department. The profile and token are protected on this device.</p>
                   {importControl(false)}
                   <span className="fw-chat-key-hint">JSON only · Maximum 16 KB · Windows DPAPI</span>
                 </> : showManualKey ? <>
                   <p>Enter your authorized API credential to start chatting.</p>
                   {manualKeyControl}
-                </> : <p>CTC setup is unavailable in this deployment. Select Google Gemini or launch the authorized Windows application.</p>}
+                </> : <p>CTC setup is unavailable in this deployment. Launch the authorized Windows application.</p>}
               </div>
             ) : messages.length === 0 && !sending ? (
               <div className="fw-chat-empty">
@@ -619,7 +623,21 @@ export function ConfigChatWidget({
               ))
             )}
             {sending && <div className="fw-chat-progress" role="status">Processing request… {elapsed}s</div>}
-            {timing && !sending && <div className="fw-chat-timing" title={`Context: ${timing.context_ms} ms · Provider: ${timing.inference_ms} ms · ${timing.context_chars.toLocaleString()} characters · Context cache: ${timing.context_cache_hit ? "hit" : "miss"}`}>Completed in {(timing.total_ms / 1000).toFixed(1)}s</div>}
+             {timing && !sending && <div className="fw-chat-timing" title={[
+               `Context: ${timing.context_ms} ms · Inference: ${timing.inference_ms} ms`,
+               timing.context_route ? `Context route: ${timing.context_route}` : '',
+               `Config: ${timing.context_chars.toLocaleString()} chars${timing.context_budget_chars == null ? '' : ` / ${timing.context_budget_chars.toLocaleString()} budget`} · Cache: ${timing.context_route === 'general' ? 'skipped' : timing.context_cache_hit ? 'hit' : 'miss'}`,
+               timing.request_chars != null ? `Request: ${timing.request_chars.toLocaleString()} chars` : '',
+               timing.generation_budget != null ? `Budget: ${timing.generation_budget.toLocaleString()} tokens` : '',
+               timing.reasoning_sent != null ? `Reasoning requested: ${timing.reasoning_requested ?? 'unknown'} · Sent: ${timing.reasoning_sent}${timing.reasoning_fallback ? ' (fallback)' : ''}` : '',
+               timing.inference_profile ? `Profile: ${timing.inference_profile} · Temperature: ${timing.temperature_sent ?? 'default'} · Top P: ${timing.top_p_sent ?? 'default'} · Top K: ${timing.top_k_sent ?? 'default'}` : '',
+               timing.reasoning_observed != null ? `Reasoning output observed: ${timing.reasoning_observed ? 'yes' : 'not reported'}` : '',
+               timing.inference_rounds != null ? `Inference rounds: ${timing.inference_rounds} · Tool calls: ${timing.tool_calls ?? 0} · Consistency warnings: ${timing.consistency_warnings ?? 0}` : '',
+               timing.prompt_tokens != null ? `Input tokens: ${timing.prompt_tokens.toLocaleString()}` : '',
+               timing.completion_tokens != null ? `Completion tokens: ${timing.completion_tokens.toLocaleString()}` : '',
+               timing.reasoning_tokens != null ? `Reasoning tokens: ${timing.reasoning_tokens.toLocaleString()}` : '',
+               timing.finish_reason ? `Finish: ${timing.finish_reason}` : '',
+             ].filter(Boolean).join('\n')}>{timing.truncated || timing.finish_reason === 'length' ? 'Generation limit reached in' : 'Finished in'} {(timing.total_ms / 1000).toFixed(1)}s</div>}
             <div ref={messagesEndRef} />
           </div>
           {readyToChat && <form className="fw-chat-input-bar" onSubmit={(e) => { e.preventDefault(); void sendQuestion(question) }}>
