@@ -1,7 +1,7 @@
 import type { CveRecord, CveReferenceResponse } from './cveApi'
 
-const MONITOR_URL = 'https://chaziyu.github.io/security-cve-monitor/'
-const PUBLISHED = MONITOR_URL + 'data/published/'
+const MONITOR_URL = 'https://security-cve-monitor.23120943.workers.dev/'
+const PUBLISHED = 'https://security-cve-api.23120943.workers.dev/'
 const MAX_MANIFEST = 64 * 1024
 const MAX_INDEX = 5 * 1024 * 1024
 const FRESH_MS = 15 * 60 * 1000
@@ -49,12 +49,23 @@ function normalizeRecord(value: unknown): CveRecord | null {
   }
 }
 
+class CveHttpError extends Error {
+  readonly status: number
+  constructor(status: number) {
+    super('CVE Monitor returned HTTP ' + status + '.')
+    this.status = status
+  }
+}
+
 async function readJson(url: string, limit: number, signal: AbortSignal): Promise<Record<string, unknown>> {
   const response = await fetch(url, {
     method: 'GET', credentials: 'omit', redirect: 'error', referrerPolicy: 'no-referrer',
     cache: 'no-cache', signal,
   })
-  if (!response.ok) throw new Error('CVE Monitor returned HTTP ' + response.status + '.')
+  if (!response.ok) {
+    await response.body?.cancel()
+    throw new CveHttpError(response.status)
+  }
   if (!response.headers.get('content-type')?.includes('application/json')) throw new Error('Invalid CVE Monitor response.')
   if (Number(response.headers.get('content-length')) > limit || !response.body) {
     await response.body?.cancel()
@@ -92,31 +103,41 @@ export async function fetchBrowserCves(options: { refresh?: boolean; signal?: Ab
   options.signal?.addEventListener('abort', abort, { once: true })
   const timer = setTimeout(abort, 20000)
   try {
-    const manifest = await readJson(PUBLISHED + 'manifest.json', MAX_MANIFEST, controller.signal)
-    const release = manifest.release
-    if (manifest.schemaVersion !== 1 || typeof release !== 'string' || !/^[A-Za-z0-9_-]{8,128}$/.test(release)
-      || (manifest.indexBytes != null && (typeof manifest.indexBytes !== 'number' || !Number.isInteger(manifest.indexBytes)
-        || manifest.indexBytes <= 0 || manifest.indexBytes > MAX_INDEX))) {
-      throw new Error('Invalid or oversized CVE Monitor manifest.')
-    }
-    const checkedAt = new Date().toISOString()
-    if (cached?.release === release) {
-      cached = { ...cached, checkedAt, status: 'cached', stale: false, error: null }
+    for (let attempt = 0; attempt < 2; attempt++) {
+      const manifest = await readJson(PUBLISHED + 'manifest.json', MAX_MANIFEST, controller.signal)
+      const release = manifest.release
+      if (manifest.schemaVersion !== 1 || typeof release !== 'string' || !/^[a-f0-9]{64}$/.test(release)
+        || (manifest.indexBytes != null && (typeof manifest.indexBytes !== 'number' || !Number.isInteger(manifest.indexBytes)
+          || manifest.indexBytes <= 0 || manifest.indexBytes > MAX_INDEX))) {
+        throw new Error('Invalid or oversized CVE Monitor manifest.')
+      }
+      const checkedAt = new Date().toISOString()
+      if (cached?.release === release) {
+        cached = { ...cached, checkedAt, status: 'cached', stale: false, error: null }
+        return cached
+      }
+      let index: Record<string, unknown>
+      try {
+        index = await readJson(PUBLISHED + 'releases/' + release + '/index.json', MAX_INDEX, controller.signal)
+      } catch (error) {
+        // A new deployment may remove the release between manifest and index requests.
+        if (attempt === 0 && error instanceof CveHttpError && [404, 410].includes(error.status)) continue
+        throw error
+      }
+      if (index.schemaVersion !== 2 || index.release !== release || !Array.isArray(index.records)) {
+        throw new Error('Invalid CVE Monitor release index.')
+      }
+      const records = index.records.map(normalizeRecord).filter((row): row is CveRecord => row !== null)
+      if (index.records.length && !records.length) throw new Error('CVE Monitor index contains no valid records.')
+      options.signal?.throwIfAborted()
+      cached = {
+        status: 'fresh', release, schemaVersion: 2, generatedAt: optional(index.generatedAt, 64),
+        coverageStart: optional(index.coverageStart, 64), checkedAt, monitorUrl: MONITOR_URL,
+        stale: false, error: null, records,
+      }
       return cached
     }
-    const index = await readJson(PUBLISHED + 'releases/' + release + '/index.json', MAX_INDEX, controller.signal)
-    if (index.schemaVersion !== 2 || index.release !== release || !Array.isArray(index.records)) {
-      throw new Error('Invalid CVE Monitor release index.')
-    }
-    const records = index.records.map(normalizeRecord).filter((row): row is CveRecord => row !== null)
-    if (index.records.length && !records.length) throw new Error('CVE Monitor index contains no valid records.')
-    options.signal?.throwIfAborted()
-    cached = {
-      status: 'fresh', release, schemaVersion: 2, generatedAt: optional(index.generatedAt, 64),
-      coverageStart: optional(index.coverageStart, 64), checkedAt, monitorUrl: MONITOR_URL,
-      stale: false, error: null, records,
-    }
-    return cached
+    throw new Error('CVE Monitor release unavailable.')
   } catch (error) {
     options.signal?.throwIfAborted()
     const message = controller.signal.aborted ? 'CVE Monitor request timed out.' :

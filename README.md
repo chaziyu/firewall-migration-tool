@@ -2,9 +2,9 @@
 
 Inspect firewall configurations, troubleshoot network and security settings, export vendor-native reports, collect live configuration snapshots, and plan cross-vendor migrations.
 
-Available as a server-hosted web application, Windows desktop application, CLI, and experimental browser-local web application.
+Two supported deployment editions: Windows Desktop and browser-local Static Web. A loopback development launcher and CLI remain available from source.
 
-**[Open Web App](https://firewall-migration-tool.onrender.com/)** · **[Browser-local Web (experimental)](https://chaziyu.github.io/firewall-migration-tool/)** · **[Download Windows Installer](https://github.com/chaziyu/firewall-migration-tool/releases/latest)** · **[Documentation](docs/README.md)**
+**[Open Static Web](https://chaziyu.github.io/firewall-migration-tool/)** · **[Download Windows Installer](https://github.com/chaziyu/firewall-migration-tool/releases/latest)** · **[Documentation](docs/README.md)**
 
 ## Features
 
@@ -17,11 +17,7 @@ Available as a server-hosted web application, Windows desktop application, CLI, 
 
 ## Quick Start
 
-### Online Web
-
-Open the [web application](https://firewall-migration-tool.onrender.com/) in a browser. No installation is required. Live device collection is unavailable in public mode.
-
-### Browser-local Web (experimental)
+### Static Web
 
 Open the [GitHub Pages application](https://chaziyu.github.io/firewall-migration-tool/). Python runs in a browser worker; no separate migration server is required. The build is intended for synthetic testing and has browser-specific memory limits. AI (including CTC AI), live device collection, TSF and desktop update checks are unavailable. To use CTC AI, download the Windows desktop app or run Local Mode Web.bat, connect to CTC LAN/VPN and import your approved provider JSON in Ask AI. Check the sidebar build identifier against the latest successful Pages deployment; a failed build leaves the previous version online. See the [browser runtime guide](browser-runtime/README.md) for supported workflows and limitations.
 
@@ -29,7 +25,7 @@ Open the [GitHub Pages application](https://chaziyu.github.io/firewall-migration
 
 Download and run the latest Windows installer from [GitHub Releases](https://github.com/chaziyu/firewall-migration-tool/releases/latest). No separate Python or Node.js installation is required. Configuration processing runs locally and the application supports update checks.
 
-### Local Web from Source
+### Local development from source
 
 Clone the repository and run [Local Mode Web.bat](Local%20Mode%20Web.bat) on Windows.
 
@@ -67,10 +63,10 @@ All 14 directional migration pairs produce reviewed offline exports only in the 
 
 ## Security & Limitations
 
-- Public web and LAN modes do not permit live device collection.
+- Static Web does not permit live device collection. Desktop and loopback development retain authorized local collection.
 - Prefer local or desktop processing for sensitive configurations. Use sanitized inputs when sharing data.
 - AI assistant requests may send supplied context to the external API provider; review its data-handling requirements before submitting sensitive information.
-- The unauthenticated LAN lab launcher is for synthetic data only. Anyone who can reach the listener can use it. Do not expose it to the internet or use it for production.
+- The development server accepts loopback HTTP only. LAN/public Python hosting is not supported.
 - Migration artifacts are not a guarantee of equivalent device behavior. Review findings, unresolved references and unsupported settings; back up the target, validate and apply artifacts manually.
 
 ## Documentation
@@ -85,4 +81,4 @@ All 14 directional migration pairs produce reviewed offline exports only in the 
 
 ### Local CI
 
-Run `Run Local CI.bat` before pushing changes. Choose quick, full regression or an individual scope; use `--scope full` for noninteractive execution. Reports (`Local CI Results - *.txt`) contain command output and failure summaries. Desktop, Docker and performance scopes are optional; `all` includes them. See the [development guide](docs/development/README.md).
+Run `Run Local CI.bat` before pushing changes. Choose quick, full regression or an individual scope; use `--scope full` for noninteractive execution. Reports (`Local CI Results - *.txt`) contain command output and failure summaries. Desktop and performance scopes are optional; `all` includes them. See the [development guide](docs/development/README.md).
