@@ -6,6 +6,7 @@ import ipaddress
 import json
 import os
 import threading
+import time
 from collections import OrderedDict
 import urllib.error
 import urllib.parse
@@ -29,6 +30,15 @@ class CtcProvider:
     generation_tokens: int = DEFAULT_GENERATION_TOKENS
     detailed_generation_tokens: int = DETAILED_GENERATION_TOKENS
     context_chars: int = DEFAULT_CONTEXT_CHARS
+    inference_profile: str = "auto"
+    temperature: float | None = None
+    top_p: float | None = None
+    top_k: int | None = None
+    agent_enabled: bool = True
+
+    @property
+    def gemma_native(self) -> bool:
+        return self.inference_profile == "gemma" or (self.inference_profile == "auto" and "gemma-4" in self.model.lower())
 
     @property
     def insecure_http(self) -> bool:
@@ -53,7 +63,8 @@ def _private_ipv4_literal(host: str) -> bool:
 
 
 _PROVIDER_FIELDS = frozenset({"enabled", "base_url", "model", "timeout", "allow_http", "reasoning_effort",
-                              "generation_tokens", "detailed_generation_tokens", "context_chars"})
+                              "generation_tokens", "detailed_generation_tokens", "context_chars",
+                              "inference_profile", "temperature", "top_p", "top_k", "agent_enabled"})
 
 
 def provider_config_path() -> Path | None:
@@ -128,7 +139,22 @@ def parse_provider_config(config: dict) -> CtcProvider | None:
         return None
     if not (256 <= generation <= detailed <= 32768 and 4000 <= context <= MAX_CONTEXT_CHARS):
         return None
-    return CtcProvider(url, model, timeout, reasoning, generation, detailed, context)
+    profile = str(config.get("inference_profile", "auto")).lower()
+    agent = str(config.get("agent_enabled", 1))
+    if profile not in {"auto", "legacy", "gemma"} or agent not in {"0", "1"}:
+        return None
+    try:
+        temperature = float(config["temperature"]) if "temperature" in config else None
+        top_p = float(config["top_p"]) if "top_p" in config else None
+        top_k = int(str(config["top_k"])) if "top_k" in config else None
+    except (ValueError, TypeError):
+        return None
+    if ((temperature is not None and not 0 <= temperature <= 2)
+            or (top_p is not None and not 0 < top_p <= 1)
+            or (top_k is not None and not 1 <= top_k <= 1024)):
+        return None
+    return CtcProvider(url, model, timeout, reasoning, generation, detailed, context,
+                       profile, temperature, top_p, top_k, agent == "1")
 
 
 def parse_provisioning(payload: object) -> tuple[dict, CtcProvider, str]:
@@ -162,6 +188,11 @@ def parse_provisioning(payload: object) -> tuple[dict, CtcProvider, str]:
                 "timeout": provider.timeout, "allow_http": int(provider.insecure_http),
                 "reasoning_effort": provider.reasoning_effort, "generation_tokens": provider.generation_tokens,
                 "detailed_generation_tokens": provider.detailed_generation_tokens, "context_chars": provider.context_chars}
+    metadata.update(inference_profile=provider.inference_profile, agent_enabled=int(provider.agent_enabled))
+    for field in ("temperature", "top_p", "top_k"):
+        value = getattr(provider, field)
+        if value is not None:
+            metadata[field] = value
     return metadata, provider, key
 
 
@@ -180,7 +211,7 @@ def effective_reasoning_effort(provider: CtcProvider) -> str:
         return "off" if (provider.identity, provider.reasoning_effort) in _rejected_reasoning else provider.reasoning_effort
 
 
-def _reasoning_rejected(exc: urllib.error.HTTPError) -> bool:
+def _parameter_rejected(exc: urllib.error.HTTPError, fields: tuple[str, ...]) -> bool:
     if exc.code not in (400, 422) or exc.fp is None:
         return False
     try:
@@ -191,7 +222,7 @@ def _reasoning_rejected(exc: urllib.error.HTTPError) -> bool:
         message = str(error.get("message", "")).lower()
         code = str(error.get("code", "")).lower()
         param = str(error.get("param", "")).lower()
-        return (param == "reasoning_effort" or "reasoning_effort" in message) and (
+        return any(field == param or field in message for field in fields) and (
             code in {"unsupported_parameter", "unknown_parameter", "unrecognized_parameter"}
             or any(word in message for word in ("unsupported", "not supported", "unknown parameter", "unrecognized", "unexpected"))
         )
@@ -199,11 +230,31 @@ def _reasoning_rejected(exc: urllib.error.HTTPError) -> bool:
         return False
 
 
+def _reasoning_rejected(exc: urllib.error.HTTPError) -> bool:
+    return _parameter_rejected(exc, ("reasoning_effort",))
+
+
+_rejected_native: OrderedDict[tuple, None] = OrderedDict()
+
+
+def _native_key(provider: CtcProvider) -> tuple:
+    return (provider.identity, provider.inference_profile, provider.temperature,
+            provider.top_p, provider.top_k, provider.reasoning_effort)
+
+
+def _remember_rejection(cache: OrderedDict, key: tuple) -> None:
+    with _reasoning_lock:
+        cache[key] = None
+        cache.move_to_end(key)
+        while len(cache) > 32:
+            cache.popitem(last=False)
+
+
 class CtcResponseError(ValueError):
     """Safe, fixed response category; never contains upstream text."""
 
 
-def _completion(body: object, diagnostics: dict) -> str:
+def _completion(body: object, diagnostics: dict, tool_calls_out: list | None = None) -> str:
     if not isinstance(body, dict):
         raise CtcResponseError("AI provider returned malformed JSON response.")
     usage = body.get("usage")
@@ -227,30 +278,64 @@ def _completion(body: object, diagnostics: dict) -> str:
     content = message.get("content") if isinstance(message, dict) else None
     if reason == "content_filter":
         raise CtcResponseError("AI provider filtered the response.")
+    if isinstance(message, dict) and message.get("tool_calls"):
+        calls = message["tool_calls"]
+        if (tool_calls_out is None or reason != "tool_calls" or not isinstance(calls, list)
+                or not 1 <= len(calls) <= 6):
+            raise CtcResponseError("AI provider requested an unsupported tool call.")
+        tool_calls_out.extend(calls)
+        return ""
     if reason in ("tool_calls", "function_call"):
         raise CtcResponseError("AI provider requested an unsupported tool call.")
     if not isinstance(content, str) or not content.strip():
         if reason == "length":
             raise CtcResponseError("AI generation limit reached before a final answer. Increase the supported token budget or reduce reasoning effort.")
         raise CtcResponseError("AI provider returned no final answer.")
+    # A missing reasoning parser must not expose raw model thought channels.
+    if any(marker in content for marker in ("<|channel>", "<|think|>", "<channel|>", "<|tool_call>")):
+        raise CtcResponseError("AI provider returned unparsed model channels. Check the server reasoning/tool parser.")
     diagnostics["truncated"] = reason == "length"
     return content.strip()
 
 
-def call_ctc(*, provider: CtcProvider, api_key: str, messages: list[dict[str, str]],
-             max_tokens: int | None = None, diagnostics: dict | None = None) -> str:
+def call_ctc(*, provider: CtcProvider, api_key: str, messages: list[dict],
+             max_tokens: int | None = None, diagnostics: dict | None = None,
+             tools: list | None = None, tool_calls_out: list | None = None,
+             response_format: dict | None = None, deadline: float | None = None) -> str:
     max_tokens = provider.generation_tokens if max_tokens is None else max_tokens
     metrics = diagnostics if diagnostics is not None else {}
+    native = provider.gemma_native
+    with _reasoning_lock:
+        native_rejected = _native_key(provider) in _rejected_native
     payload = {
-        "model": provider.model, "messages": messages, "temperature": 0.1,
+        "model": provider.model, "messages": messages,
+        "temperature": provider.temperature if provider.temperature is not None else (1.0 if native else 0.1),
         "max_tokens": max_tokens, "stream": False,
     }
     effort = effective_reasoning_effort(provider)
     metrics.update(generation_budget=max_tokens, reasoning_requested=provider.reasoning_effort,
-                   reasoning_sent="off", reasoning_fallback=False, request_chars=sum(len(row["content"]) for row in messages))
-    if effort != "off" and max_tokens > 16:
-        payload["reasoning_effort"] = effort
-        metrics["reasoning_sent"] = effort
+                   reasoning_sent="off", reasoning_fallback=False,
+                   request_chars=len(json.dumps(messages, ensure_ascii=False)),
+                   inference_profile="gemma" if native else "legacy")
+    if native and not native_rejected:
+        payload["top_p"] = provider.top_p if provider.top_p is not None else 0.95
+        payload["top_k"] = provider.top_k if provider.top_k is not None else 64
+        payload["chat_template_kwargs"] = {"enable_thinking": effort != "off" and max_tokens > 16}
+        metrics["reasoning_sent"] = "native" if payload["chat_template_kwargs"]["enable_thinking"] else "off"
+    elif not native:
+        if provider.top_p is not None:
+            payload["top_p"] = provider.top_p
+        if provider.top_k is not None:
+            payload["top_k"] = provider.top_k
+        if effort != "off" and max_tokens > 16:
+            payload["reasoning_effort"] = effort
+            metrics["reasoning_sent"] = effort
+    else:
+        metrics["reasoning_fallback"] = True
+    if tools:
+        payload.update(tools=tools, tool_choice="auto")
+    if response_format is not None:
+        payload["response_format"] = response_format
     # Never forward credentials to a redirect target or an inherited HTTP proxy.
     opener = urllib.request.build_opener(_NoRedirect(), urllib.request.ProxyHandler({}))
 
@@ -261,7 +346,10 @@ def call_ctc(*, provider: CtcProvider, api_key: str, messages: list[dict[str, st
             headers={"Content-Type": "application/json", "Authorization": "Bearer " + api_key},
             method="POST",
         )
-        with opener.open(req, timeout=provider.timeout) as response:
+        timeout = provider.timeout if deadline is None else min(provider.timeout, deadline - time.monotonic())
+        if timeout <= 0:
+            raise TimeoutError("AI request deadline reached.")
+        with opener.open(req, timeout=timeout) as response:
             data = response.read(2_000_001)
             if len(data) > 2_000_000:
                 raise CtcResponseError("AI provider response exceeded the size limit.")
@@ -273,19 +361,30 @@ def call_ctc(*, provider: CtcProvider, api_key: str, messages: list[dict[str, st
     try:
         body = send()
     except urllib.error.HTTPError as exc:
-        if "reasoning_effort" not in payload or not _reasoning_rejected(exc):
+        if native and "chat_template_kwargs" in payload:
+            if not _parameter_rejected(exc, ("chat_template_kwargs", "enable_thinking", "top_k", "top_p")):
+                raise
+            exc.close()
+            _remember_rejection(_rejected_native, _native_key(provider))
+            for field in ("chat_template_kwargs", "top_p", "top_k"):
+                payload.pop(field, None)
+        elif "reasoning_effort" in payload and _reasoning_rejected(exc):
+            exc.close()
+            _remember_rejection(_rejected_reasoning, (provider.identity, provider.reasoning_effort))
+            del payload["reasoning_effort"]
+        else:
             raise
-        exc.close()
-        with _reasoning_lock:
-            key = (provider.identity, provider.reasoning_effort)
-            _rejected_reasoning[key] = None
-            _rejected_reasoning.move_to_end(key)
-            while len(_rejected_reasoning) > 32:
-                _rejected_reasoning.popitem(last=False)
-        del payload["reasoning_effort"]
         metrics.update(reasoning_sent="off", reasoning_fallback=True)
         body = send()
-    return _completion(body, metrics)
+    metrics["temperature_sent"] = payload["temperature"]
+    metrics["top_p_sent"] = payload.get("top_p")
+    metrics["top_k_sent"] = payload.get("top_k")
+    if native and isinstance(body, dict):
+        choices = body.get("choices")
+        message = choices[0].get("message") if isinstance(choices, list) and choices and isinstance(choices[0], dict) else None
+        metrics["reasoning_observed"] = bool(isinstance(message, dict) and
+                                             (message.get("reasoning") or message.get("reasoning_content")))
+    return _completion(body, metrics, tool_calls_out)
 
 
 def provider_error(exc: Exception) -> str:
