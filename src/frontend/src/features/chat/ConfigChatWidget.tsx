@@ -27,6 +27,7 @@ type Settings = {
   ctc_insecure_http?: boolean
   ctc_reasoning_effort?: string | null
   ctc_inference_profile?: string | null
+  ctc_agent_enabled?: boolean
   ctc_capabilities?: CapabilityChecks
   capabilities?: CapabilityChecks
   ctc_generation_tokens?: number | null
@@ -96,6 +97,7 @@ export function ConfigChatWidget({
   const [reasoningEffort, setReasoningEffort] = useState<string | null>(null)
   const [inferenceProfile, setInferenceProfile] = useState<string | null>(null)
   const [capabilities, setCapabilities] = useState<CapabilityChecks>({})
+  const [agentEnabled, setAgentEnabled] = useState(false)
   const [generationBudget, setGenerationBudget] = useState<string | null>(null)
   const [canRemember, setCanRemember] = useState(false)
   const [remember, setRemember] = useState(false)
@@ -121,6 +123,7 @@ export function ConfigChatWidget({
     if (data.ctc_reasoning_effort !== undefined) setReasoningEffort(data.ctc_reasoning_effort)
     if (data.ctc_inference_profile !== undefined) setInferenceProfile(data.ctc_inference_profile)
     if (data.ctc_capabilities !== undefined) setCapabilities(data.ctc_capabilities)
+    if (data.ctc_agent_enabled !== undefined) setAgentEnabled(data.ctc_agent_enabled)
     if (data.ctc_generation_tokens !== undefined) setGenerationBudget(data.ctc_generation_tokens == null ? null : `${data.ctc_generation_tokens.toLocaleString()} / ${data.ctc_detailed_generation_tokens?.toLocaleString() ?? "—"}`)
     if (data.can_remember !== undefined) setCanRemember(data.can_remember)
     if (data.key_status) {
@@ -361,7 +364,7 @@ export function ConfigChatWidget({
       const res = await chatFetch('/api/chat/test', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ api_key: keyInput.trim() || undefined, capabilities: inferenceProfile === 'gemma' }),
+        body: JSON.stringify({ api_key: keyInput.trim() || undefined, capabilities: inferenceProfile === 'gemma' && agentEnabled }),
       })
       const data = (await res.json()) as Settings
       if (data.capabilities) setCapabilities(data.capabilities)
@@ -557,7 +560,7 @@ export function ConfigChatWidget({
             <div id="fw-chat-key-drawer" className="fw-chat-key-drawer">
               <div className="fw-chat-key-row"><strong>{providerLabel}</strong><span className="fw-chat-key-hint">{keyStatus.remembered ? 'Saved on this device' : 'Current session only'}</span></div>
               {reasoningEffort && <div className="fw-chat-key-hint">{inferenceProfile === 'gemma' ? 'Gemma native thinking: ' + (reasoningEffort === 'off' ? 'disabled' : 'requested') : 'Reasoning request: ' + (reasoningEffort === 'off' ? 'omitted' : reasoningEffort + ' (provider support not verified)')}</div>}
-              {inferenceProfile === 'gemma' && <div className="fw-chat-key-hint">{capabilities.connection ? 'Probe — reasoning observed: ' + (capabilities.reasoning_observed ? 'yes' : 'not reported') + ' · Tools: ' + (capabilities.tools_verified ? 'verified' : 'not verified') + ' · JSON: ' + (capabilities.structured_verified ? 'verified' : 'not verified') : 'Test connection to verify native capabilities and enable supported investigation tools.'}</div>}
+              {inferenceProfile === 'gemma' && <div className="fw-chat-key-hint">{!agentEnabled ? 'Single-inference mode · Agent tools disabled' : capabilities.connection ? 'Probe — reasoning observed: ' + (capabilities.reasoning_observed ? 'yes' : 'not reported') + ' · Tools: ' + (capabilities.tools_verified ? 'verified' : 'not verified') + ' · JSON: ' + (capabilities.structured_verified ? 'verified' : 'not verified') : 'Test connection to verify optional investigation tools.'}</div>}
               {generationBudget && <div className="fw-chat-key-hint">Generation budget: {generationBudget} tokens</div>}
               {ctcImportAllowed ? (
                 <div className="fw-chat-settings-actions">

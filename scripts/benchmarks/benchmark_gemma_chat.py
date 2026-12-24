@@ -21,7 +21,8 @@ PROFILES = {
     "a": ("gemma", "0.1", "0", "0.95", "64"),
     "b": ("gemma", "0.6", "0", "0.95", "64"),
     "c": ("gemma", "1.0", "0", "0.95", "64"),
-    "d": ("gemma", "1.0", "1", "0.95", "64"),
+    "d": ("gemma", "0.6", "1", "0.95", "64"),
+    "final": ("gemma", "0.6", "0", "0.95", "64"),
 }
 SYNTHETIC = b"""config system global
     set hostname synthetic-benchmark
@@ -82,8 +83,8 @@ def profile_env(profile, agent_temperature):
     kind, temp, agent, top_p, top_k = PROFILES[profile]
     if profile == "d":
         temp = str(agent_temperature)
-    return dict(zip(("INFERENCE_PROFILE", "TEMPERATURE", "AGENT_ENABLED", "TOP_P", "TOP_K", "REASONING_EFFORT"),
-                    (kind, temp, agent, top_p, top_k, "high")))
+    return dict(zip(("INFERENCE_PROFILE", "TEMPERATURE", "AGENT_ENABLED", "TOP_P", "TOP_K", "REASONING_EFFORT", "SKILLS_ENABLED"),
+                    (kind, temp, agent, top_p, top_k, "high", "1" if profile in {"d", "final"} else "0")))
 
 
 def apply_profile(profile, agent_temperature):
@@ -158,9 +159,9 @@ def main():
     parser.add_argument("--vendor", default="fortigate",
                         choices=("fortigate", "palo_alto", "cisco_asa", "juniper_srx", "checkpoint"))
     parser.add_argument("--mapped-ip")
-    parser.add_argument("--profiles", nargs="+", choices=tuple(PROFILES), default=list(PROFILES))
+    parser.add_argument("--profiles", nargs="+", choices=tuple(PROFILES), default=["final"])
     parser.add_argument("--repeat", type=int, default=1, choices=range(1, 4))
-    parser.add_argument("--agent-temperature", type=float, choices=(0.1, 0.6, 1.0), default=1.0)
+    parser.add_argument("--agent-temperature", type=float, choices=(0.1, 0.6, 1.0), default=0.6)
     parser.add_argument("--interactive", action="store_true")
     parser.add_argument("--show-answers", action="store_true")
     args = parser.parse_args()

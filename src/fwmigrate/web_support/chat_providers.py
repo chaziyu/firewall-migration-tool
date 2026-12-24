@@ -34,7 +34,8 @@ class CtcProvider:
     temperature: float | None = None
     top_p: float | None = None
     top_k: int | None = None
-    agent_enabled: bool = True
+    agent_enabled: bool = False
+    skills_enabled: bool = True
 
     @property
     def gemma_native(self) -> bool:
@@ -64,7 +65,7 @@ def _private_ipv4_literal(host: str) -> bool:
 
 _PROVIDER_FIELDS = frozenset({"enabled", "base_url", "model", "timeout", "allow_http", "reasoning_effort",
                               "generation_tokens", "detailed_generation_tokens", "context_chars",
-                              "inference_profile", "temperature", "top_p", "top_k", "agent_enabled"})
+                              "inference_profile", "temperature", "top_p", "top_k", "agent_enabled", "skills_enabled"})
 
 
 def provider_config_path() -> Path | None:
@@ -92,6 +93,10 @@ def ctc_provider(imported_config: dict | None = None) -> CtcProvider | None:
     # settings and process overrides still take precedence. No credential rewrite.
     if imported_config is not None and config.get("reasoning_effort") == "medium" and "generation_tokens" not in config:
         config["reasoning_effort"] = "high"
+    # V4 imports persisted agent_enabled=1 even when the administrator omitted it.
+    # Require a new explicit opt-in for old imported profiles; retain their credentials.
+    if imported_config is not None and "skills_enabled" not in config:
+        config.pop("agent_enabled", None)
     path = provider_config_path()
     if imported_config is None and path is not None:
         try:
@@ -140,8 +145,9 @@ def parse_provider_config(config: dict) -> CtcProvider | None:
     if not (256 <= generation <= detailed <= 32768 and 4000 <= context <= MAX_CONTEXT_CHARS):
         return None
     profile = str(config.get("inference_profile", "auto")).lower()
-    agent = str(config.get("agent_enabled", 1))
-    if profile not in {"auto", "legacy", "gemma"} or agent not in {"0", "1"}:
+    agent = str(config.get("agent_enabled", 0))
+    skills = str(config.get("skills_enabled", 1))
+    if profile not in {"auto", "legacy", "gemma"} or agent not in {"0", "1"} or skills not in {"0", "1"}:
         return None
     try:
         temperature = float(config["temperature"]) if "temperature" in config else None
@@ -154,7 +160,7 @@ def parse_provider_config(config: dict) -> CtcProvider | None:
             or (top_k is not None and not 1 <= top_k <= 1024)):
         return None
     return CtcProvider(url, model, timeout, reasoning, generation, detailed, context,
-                       profile, temperature, top_p, top_k, agent == "1")
+                       profile, temperature, top_p, top_k, agent == "1", skills == "1")
 
 
 def parse_provisioning(payload: object) -> tuple[dict, CtcProvider, str]:
@@ -188,7 +194,8 @@ def parse_provisioning(payload: object) -> tuple[dict, CtcProvider, str]:
                 "timeout": provider.timeout, "allow_http": int(provider.insecure_http),
                 "reasoning_effort": provider.reasoning_effort, "generation_tokens": provider.generation_tokens,
                 "detailed_generation_tokens": provider.detailed_generation_tokens, "context_chars": provider.context_chars}
-    metadata.update(inference_profile=provider.inference_profile, agent_enabled=int(provider.agent_enabled))
+    metadata.update(inference_profile=provider.inference_profile, agent_enabled=int(provider.agent_enabled),
+                    skills_enabled=int(provider.skills_enabled))
     for field in ("temperature", "top_p", "top_k"):
         value = getattr(provider, field)
         if value is not None:
@@ -310,7 +317,7 @@ def call_ctc(*, provider: CtcProvider, api_key: str, messages: list[dict],
         native_rejected = _native_key(provider) in _rejected_native
     payload = {
         "model": provider.model, "messages": messages,
-        "temperature": provider.temperature if provider.temperature is not None else (1.0 if native else 0.1),
+        "temperature": provider.temperature if provider.temperature is not None else (0.6 if native else 0.1),
         "max_tokens": max_tokens, "stream": False,
     }
     effort = effective_reasoning_effort(provider)

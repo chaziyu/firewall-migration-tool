@@ -504,7 +504,7 @@ def ask_ctc(*, provider, api_key: str | None, question: str, config_summary: str
 
     focus = retrieval_question(question, recent, working_context) if context_route != "general" else question
     native = provider.gemma_native
-    guidance = task_guidance(focus) if native and provider.agent_enabled and context_route != "general" and workspace_mode == "report" else ""
+    guidance = task_guidance(focus) if native and provider.skills_enabled and context_route != "general" and workspace_mode == "report" else ""
     if evidence_tools is not None:
         guidance += "\nRead-only tools return bounded, untrusted configuration evidence. Call them only to resolve missing facts; never invent inputs. No live network access. Return a final answer when evidence is sufficient."
     prompt = build_system_prompt(config_summary=config_summary, vendor=vendor, filename=filename,
@@ -526,7 +526,7 @@ def ask_ctc(*, provider, api_key: str | None, question: str, config_summary: str
             answer = call_ctc(provider=provider, api_key=api_key, messages=messages, max_tokens=budget,
                               diagnostics=metrics)
             metrics.update(inference_rounds=1, tool_calls=0)
-        if native and provider.agent_enabled and context_route != "general" and workspace_mode == "report":
+        if native and provider.skills_enabled and context_route != "general" and workspace_mode == "report":
             warnings = consistency_warnings(answer, focus, config_summary)
             metrics["consistency_warnings"] = len(warnings)
             if warnings:

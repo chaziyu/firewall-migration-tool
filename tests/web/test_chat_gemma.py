@@ -35,11 +35,12 @@ def test_native_profile_payload(monkeypatch):
                                    diagnostics=metrics) == "OK"
     payload = requests[0]
     assert payload["chat_template_kwargs"] == {"enable_thinking": True}
-    assert (payload["temperature"], payload["top_p"], payload["top_k"]) == (1.0, 0.95, 64)
+    assert (payload["temperature"], payload["top_p"], payload["top_k"]) == (0.6, 0.95, 64)
     assert "reasoning_effort" not in payload
     assert metrics["reasoning_observed"] is True
     assert "not returned" not in json.dumps(metrics)
     assert gemma(inference_profile="legacy").gemma_native is False
+    assert not gemma().agent_enabled and gemma().skills_enabled
 
 
 def test_native_rejection_retries_once(monkeypatch):
@@ -146,6 +147,43 @@ def test_skill_warnings_and_benchmark_redaction():
     assert chat_skills.consistency_warnings("VPN change has zero impact.", "VPN")
     assert chat_skills.consistency_warnings("Delivery", "DNAT", "Mapped destination ownership check")
     assert profile_env("a", 0.6)["AGENT_ENABLED"] == "0"
+    assert profile_env("a", 0.6)["SKILLS_ENABLED"] == "0"
+    assert profile_env("final", 0.6)["AGENT_ENABLED"] == "0"
+    assert profile_env("final", 0.6)["SKILLS_ENABLED"] == "1"
     assert profile_env("d", 0.6)["TEMPERATURE"] == "0.6"
     assert questions("192.0.2.5")[0][0] == "isolated"
     assert metrics_only({"reply":"private", "timing":{"total_ms":1,"untrusted":"private"}}) == {"total_ms":1}
+
+
+def test_final_profile_skills_work_without_agent(monkeypatch):
+    from fwmigrate.web_support import chat_service
+
+    calls = []
+    def fake(**kwargs):
+        calls.append(kwargs)
+        return "VPN changes have zero impact."
+
+    monkeypatch.setattr(chat_providers, "call_ctc", fake)
+    metrics = {}
+    ok, answer = chat_service.ask_ctc(
+        provider=gemma(), api_key="synthetic-token", question="Will changing VIPs affect VPN?",
+        config_summary="Synthetic configuration", vendor="fortigate", filename="synthetic.conf",
+        chat_history=[], diagnostics=metrics,
+    )
+    assert ok and len(calls) == 1
+    assert "outer IKE/IPsec endpoints" in calls[0]["messages"][0]["content"]
+    assert "Consistency warning" in answer
+    assert metrics["inference_rounds"] == 1 and metrics["tool_calls"] == 0
+
+
+def test_old_imported_profile_defaults_to_tools_off(monkeypatch):
+    monkeypatch.delenv("FWMIGRATE_AI_CTC_AGENT_ENABLED", raising=False)
+    monkeypatch.delenv("FWMIGRATE_AI_CTC_SKILLS_ENABLED", raising=False)
+    old = {"enabled": 1, "base_url": "https://inference.example.invalid/api",
+           "model": "synthetic/gemma-4", "agent_enabled": 1}
+    provider = chat_providers.ctc_provider(old)
+    assert provider and not provider.agent_enabled and provider.skills_enabled
+    explicit = chat_providers.ctc_provider({**old, "skills_enabled": 1})
+    assert explicit and explicit.agent_enabled
+    monkeypatch.setenv("FWMIGRATE_AI_CTC_AGENT_ENABLED", "1")
+    assert chat_providers.ctc_provider(old).agent_enabled
