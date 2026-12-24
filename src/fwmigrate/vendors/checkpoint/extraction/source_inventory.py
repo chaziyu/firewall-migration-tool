@@ -32,4 +32,45 @@ class CheckPointSourceRecord(BaseModel):
     explicit_fields: tuple[str, ...] = ()
 
 
-__all__ = ["CheckPointSourceRecord"]
+_PROMOTED_OR_TELEMETRY_INVENTORY_TYPES = frozenset({
+    "gaia-show-evidence",
+    "gaia-system",
+    "gaia-pwcontrol",
+    "gaia-dns",
+    "gaia-ntp",
+    "gaia-hosts",
+    "gaia-syslog",
+    "gaia-snmp",
+    "gaia-aaa",
+    "gaia-backup-scheduled",
+    "gaia-snapshot-scheduled",
+    "gaia-routing-options",
+    "backup-cpm-skipped-schema",
+    "backup-cpm-schema-coverage",
+    "backup-candidate-table-count",
+    "backup-candidate-security-record",
+    "backup-reference-coverage",
+    "backup-policy-placement-coverage",
+    "backup-policy-scope-coverage",
+    "backup-policy-domain-coverage",
+    "backup-native-evidence",
+    "backup-native-evidence-diagnostics",
+    "backup-reference-definition-evidence",
+    "backup-reference-definition-evidence-overflow",
+    "backup-application-reference-coverage",
+    "backup-revision-conflict",
+    "backup-candidate-management-relationship",
+    "backup-policy-ambiguous-placement",
+    "backup-policy-unresolved-owner",
+    "backup-policy-unresolved-owner-overflow",
+    "backup-nat-unmatched-owner",
+    "backup-nat-unmatched-owner-overflow",
+})
+
+
+def is_unsupported_inventory_item(item: CheckPointSourceRecord) -> bool:
+    """Distinguish diagnostic evidence from unmodeled source configuration."""
+    return item.object_type not in _PROMOTED_OR_TELEMETRY_INVENTORY_TYPES
+
+
+__all__ = ["CheckPointSourceRecord", "is_unsupported_inventory_item"]

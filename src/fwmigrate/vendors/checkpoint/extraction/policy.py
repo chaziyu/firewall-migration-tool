@@ -103,7 +103,11 @@ def _extract_structured(
                 section_order += 1
                 section_path = (*path, str(entry.get("name") or ""))
                 if section_model is not None:
-                    section = build_typed_object(current_response, entry, section_model, section_order)
+                    # Children are represented by the separately extracted rules and sections.
+                    # Keep malformed/non-list values as source evidence.
+                    section_value = ({k: v for k, v in entry.items() if k != "rulebase"}
+                                     if isinstance(nested, list) else entry)
+                    section = build_typed_object(current_response, section_value, section_model, section_order)
                     results.append((section_bucket, section))
                     results.append(("policy_context", CPPolicyContextRecord(
                         section, tuple(part for part in section_path if part)
@@ -124,7 +128,8 @@ def _extract_structured(
                 if section_model is not None and kind in {"access-layer", "threat-layer", "threat-protection-layer"}:
                     layer_model = CPAccessLayer if kind == "access-layer" else CPThreatLayer
                     source_layer_response = layer_response.model_copy(update={"parent_layer_uid": None, "parent_rule_uid": None})
-                    results.append(("access_layers" if kind == "access-layer" else "threat_layers", build_typed_object(source_layer_response, entry, layer_model, None)))
+                    layer_value = {k: v for k, v in entry.items() if k != "rulebase"}
+                    results.append(("access_layers" if kind == "access-layer" else "threat_layers", build_typed_object(source_layer_response, layer_value, layer_model, None)))
                 walk(nested, layer_response, path, layer_uid, parent_rule_uid, section_uids)
                 continue
             rule_orders[str(current_layer_uid or "root")] += 1
