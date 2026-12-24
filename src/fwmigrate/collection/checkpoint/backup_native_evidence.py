@@ -84,6 +84,7 @@ class _Evidence:
     rule_uids: list[bytes] | None = None
     interface_rows: dict | None = None
     interface_skips: dict | None = None
+    interface_counts: dict | None = None
 
 
 class _RuleUIDScanner:
@@ -198,8 +199,6 @@ def _read_evidence(stream: BinaryIO, size: int, uid_budget: int,
 
     def consume_lines(lines):
         nonlocal uid_complete
-        if interface_scan is not None:
-            interface_scan.consume(lines)
         if NATIVE is None:
             for line in lines:
                 consume(line)
@@ -220,6 +219,8 @@ def _read_evidence(stream: BinaryIO, size: int, uid_budget: int,
             raise CollectionError("Incomplete Check Point native evidence.")
         remaining -= len(chunk)
         digest.update(chunk)
+        if interface_scan is not None:
+            interface_scan.consume_bytes(chunk)
         if native_syntax is None and chunk.strip():
             native_syntax = chunk.lstrip().startswith(b"(")
         lines = (pending + chunk).split(b"\n")
@@ -227,15 +228,8 @@ def _read_evidence(stream: BinaryIO, size: int, uid_budget: int,
         if skip_line and lines:
             lines = lines[1:]
             skip_line = False
-        if interface_scan is not None and any(len(line) > _MAX_LINE_BYTES for line in lines):
-            interface_scan.invalidate()
-            # Do not parse a discontinuous member as a complete object tree.
-            interface_scan.rows = None
         consume_lines([line for line in lines if len(line) <= _MAX_LINE_BYTES])
         if len(pending) > _MAX_LINE_BYTES:
-            if interface_scan is not None:
-                interface_scan.invalidate()
-                interface_scan.rows = None
             pending = b""
             skip_line = True
     if pending and not skip_line:
@@ -247,7 +241,8 @@ def _read_evidence(stream: BinaryIO, size: int, uid_budget: int,
     return _Evidence(digest.digest(), fields, uids if uid_complete else None, size, bool(native_syntax),
                      rule_scan.uids if rule_scan is not None else None,
                      interface_scan.rows if interface_scan is not None else None,
-                     dict(interface_scan.skips) if interface_scan is not None else None)
+                     dict(interface_scan.skips) if interface_scan is not None else None,
+                     dict(interface_scan.counts) if interface_scan is not None else None)
 
 
 def _recognized(kind: str, evidence: _Evidence) -> bool:
@@ -338,6 +333,7 @@ class NativeEvidence:
                             and previous.interface_rows is not None
                             and len(previous.interface_rows) <= interface_budget else None,
                             previous.interface_skips,
+                            previous.interface_counts,
                         )
                         break
                 if evidence is None:
@@ -504,13 +500,18 @@ class NativeEvidence:
                 if evidence.digest not in unique or unique[evidence.digest] is None:
                     unique[evidence.digest] = evidence.interface_rows
         counts = reconcile_native_interfaces(responses, unique.values())
-        skips = Counter()
+        skips, scanned = Counter(), Counter()
+        seen = set()
         for members in self._members.values():
             evidence = members.get("objects")
-            if evidence is not None:
+            if evidence is not None and evidence.digest not in seen:
+                seen.add(evidence.digest)
                 skips.update(evidence.interface_skips or {})
+                scanned.update(evidence.interface_counts or {})
         if skips:
             counts["scanner_skips"] = dict(skips)
+        if scanned:
+            counts["scanner_counts"] = dict(scanned)
         return counts
 
     def diagnostics(self) -> dict:
