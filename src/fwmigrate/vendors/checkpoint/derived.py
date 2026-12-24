@@ -92,8 +92,13 @@ def build_checkpoint_derived_views(
     broken = (*collect_broken_references(config, references), *policy_structure.issues,
               *interface_topology.issues, *identity.issues, *vpn_topology.issues)
     unique_broken = []
+    buckets = {}
     for issue in broken:
-        if issue not in unique_broken:
+        key = (issue.source_field, issue.reference, issue.expected_kinds,
+               issue.status, issue.scope, issue.message)
+        matches = buckets.setdefault(key, [])
+        if issue not in matches:
+            matches.append(issue)
             unique_broken.append(issue)
     broken_references = tuple(unique_broken)
 
@@ -170,7 +175,7 @@ def _derived_completeness(
     if any(item.startswith("gaia/") for item in dependencies) and gaia_manifest and len(attempted_plane) > 1:
         missing.update(item for item in dependencies if item.startswith("gaia/") and item not in present)
     incomplete = tuple(sorted(set(incomplete) | missing))
-    unknown = not collection or any(item.status.value == "UNKNOWN" for item in collection)
+    unknown = not relevant or any(item.status.value == "UNKNOWN" for item in collection)
     if not unknown and relevant and not incomplete:
         unknown = False
     return DerivedSourceCompleteness(not incomplete and not unknown, incomplete, unknown)

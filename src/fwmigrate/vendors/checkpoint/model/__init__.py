@@ -18,6 +18,7 @@ from .policy import (
 )
 from .schedule import CPTime, CPTimeGroup
 from .service import CPService, CPServiceGroup
+from .security_policy import CPImpliedRule, CPMobileAccessRule
 from .threat import CPHTTPSInspectionRule, CPThreatLayer, CPThreatProfile, CPThreatRule, CPThreatRuleException, CPThreatSection
 from .vpn import CPVPNCommunity, CPVPNDomain
 from .zone import CPSecurityZone
@@ -27,6 +28,7 @@ from .source import CheckPointConfig
 __all__ = [
     "CPAccessLayer", "CPAccessRule", "CPAccessSection", "CPAccessRole", "CPAddress",
     "CPManualNATRule",
+    "CPImpliedRule", "CPMobileAccessRule",
     "CPAdministrator", "CPAddressRange", "CPCluster", "CPHTTPSInspectionRule",
     "CPDNSDomain", "CPDynamicAddress", "CPGaiaDHCPPool", "CPGaiaDHCPServer",
     "CPGaiaDHCPSubnet", "CPGaiaInterface", "CPGaiaRBAUserAssignment", "CPGaiaRBARole",

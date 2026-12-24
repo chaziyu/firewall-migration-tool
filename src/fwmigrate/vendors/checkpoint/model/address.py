@@ -17,6 +17,8 @@ class CPAddress(CheckPointSourceObject):
     mask_length6: int | None = None
     ipv4_address_first: str | None = Field(default=None, alias="ipv4-address-first")
     ipv4_address_last: str | None = Field(default=None, alias="ipv4-address-last")
+    ipv6_address_first: str | None = Field(default=None, alias="ipv6-address-first")
+    ipv6_address_last: str | None = Field(default=None, alias="ipv6-address-last")
     fqdn: str | None = None
 
 

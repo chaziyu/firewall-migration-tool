@@ -12,7 +12,7 @@ from .common import source_plane
 from .gaia import extract_gaia_records
 from .objects import extract_object_records
 from .policy import (
-    extract_access_rulebase, extract_https_rulebase, extract_nat_rulebase,
+    extract_access_rulebase, extract_https_rulebase, extract_implied_rulebase, extract_mobile_rulebase, extract_nat_rulebase,
     extract_threat_rulebase,
 )
 from ..policy_context import CPPolicyContextRecord
@@ -28,6 +28,9 @@ _POLICY_EXTRACTORS = {
     "show-threat-rule-exception-rulebase": extract_threat_rulebase,
     "show-https-rulebase": extract_https_rulebase,
     "show-https-inspection-rulebase": extract_https_rulebase,
+    "backup/implied-rulebase": extract_implied_rulebase,
+    "backup/mobile-applications-rulebase": extract_mobile_rulebase,
+    "backup/mobile-profile-rulebase": extract_mobile_rulebase,
 }
 
 
@@ -38,6 +41,7 @@ def extract_checkpoint_config(
     config = CheckPointConfig()
     collection: list[CheckPointCollectionDiagnostic] = []
     source_objects = []
+    reconciliation_positions: dict[str, dict[tuple[type, str, str | None], list[int]]] = {}
     policy_context: list[CPPolicyContextRecord] = []
     groups = group_response_pages(bundle)
     safety = build_rulebase_safety_map(bundle)
@@ -81,7 +85,7 @@ def extract_checkpoint_config(
             if destination is None:
                 source_objects.append(item)
             else:
-                reconcile_append(destination, item)
+                reconcile_append(destination, item, positions=reconciliation_positions.setdefault(bucket, {}))
 
     for diagnostic in collection:
         manifest_matches = [

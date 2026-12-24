@@ -37,6 +37,7 @@ class CPPolicyTraversalEntry:
     traversal_position: int
     source_rule: CPAccessRule
     issues: tuple[CPPolicyTraversalIssue, ...] = ()
+    ordering_verified: bool = True
 
 
 @dataclass(frozen=True, slots=True)
@@ -70,6 +71,7 @@ def build_policy_traversal(structure: CPPolicyStructure) -> CPPolicyTraversalRes
               active: frozenset[str]) -> None:
         rules = [rule for rule in structure.rules if belongs_to_layer(rule, layer)]
         for rule in rules:
+            backup_order = bool(rule.raw_extra.get("backup-ordering"))
             represented_rules.add(id(rule))
             path = section_path_by_rule.get(id(rule), ())
             section = next((item.section for item in structure.sections
@@ -100,10 +102,10 @@ def build_policy_traversal(structure: CPPolicyStructure) -> CPPolicyTraversalRes
                 package.uid, package.name, layer.uid, layer.name,
                 section.uid if section else None,
                 section.name if section else (path[-1] if path else None), path,
-                rule.uid, rule.name, rule.order if rule.order is not None else rule.rule_number,
+                rule.uid, rule.name, None if backup_order else rule.order if rule.order is not None else rule.rule_number,
                 depth, parent_rule.uid if parent_rule else None,
                 parent_layer.uid if parent_layer else None, len(entries) + 1, rule,
-                tuple(rule_issues),
+                tuple(rule_issues), ordering_verified=not backup_order,
             ))
             if child_layer and not rule_issues:
                 visit(child_layer, package, depth + 1, rule, layer, active | {child_key})
@@ -136,13 +138,13 @@ def build_policy_traversal(structure: CPPolicyStructure) -> CPPolicyTraversalRes
             path,
             rule.uid,
             rule.name,
-            rule.order if rule.order is not None else rule.rule_number,
+            None if rule.raw_extra.get("backup-ordering") else rule.order if rule.order is not None else rule.rule_number,
             0,
             rule.parent_rule_uid,
             rule.parent_layer_uid,
             len(entries) + 1,
             rule,
-            (issue,),
+            (issue,), ordering_verified=not bool(rule.raw_extra.get("backup-ordering")),
         ))
 
     return CPPolicyTraversalResult(tuple(entries), tuple(issues))

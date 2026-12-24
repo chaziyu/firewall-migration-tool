@@ -1,0 +1,1265 @@
+"""Reconstruct Check Point management objects and policies from CPM COPY tables."""
+
+from __future__ import annotations
+
+from collections import Counter, defaultdict
+import ipaddress
+import re
+from typing import Any
+
+from fwmigrate.collection.contracts import CollectionError
+from fwmigrate.sanitization.secret_redaction import sanitize_raw_text
+
+from .backup_fwset import FWSETParseError, parse_fwset
+
+_BUILTIN_DOMAIN_PRIORITY = {
+    "41e821a0-3720-11e3-aa6e-0800200c9fde": 0,  # SMC User (LOCALDOMAIN)
+    "1e294ce0-367a-11e3-aa6e-0800200c9a66": 1,  # Global
+    "a0bbbc99-adef-4ef8-bb6d-defdefdefdef": 2,  # Check Point Data
+    "a0eebc99-afed-4ef8-bb6d-fedfedfedfed": 3,  # System Data
+}
+
+_PRIMARY_OBJECT_TABLES = frozenset({
+    "network_objects",
+    "services",
+    "times",
+    "communities",
+    "globals",
+    "cluster_members",
+    "identity_roles",
+})
+
+_UUID = re.compile(r"[0-9a-fA-F]{8}-(?:[0-9a-fA-F]{4}-){3}[0-9a-fA-F]{12}")
+MAX_SECURITY_REFERENCE_OCCURRENCES = 100_000
+
+
+def _uid(value: Any) -> str | None:
+    if not isinstance(value, str):
+        return None
+    value = value.strip()
+    if value.startswith("{") and value.endswith("}"):
+        value = value[1:-1]
+    return value.lower() if _UUID.fullmatch(value) else None
+
+
+def _source_uid(row: dict[str, Any]) -> str | None:
+    return _uid(row.get("checkpointobjid")) or _uid(row.get("objid"))
+
+# Map (cpmitype, cpmitable) -> (command, api_type)
+_OBJECT_DISPATCH: dict[tuple[str, str], tuple[str, str]] = {
+    ("host", "network_objects"): ("show-hosts", "host"),
+    ("network", "network_objects"): ("show-networks", "network"),
+    ("machines_range", "network_objects"): ("show-address-ranges", "address-range"),
+    ("address_range", "network_objects"): ("show-address-ranges", "address-range"),
+    ("multicast_address_range", "network_objects"): ("show-address-ranges", "multicast-address-range"),
+    ("domain", "network_objects"): ("show-dns-domains", "dns-domain"),
+    ("group", "network_objects"): ("show-groups", "group"),
+    ("group_with_exclusion", "network_objects"): ("show-groups-with-exclusion", "group-with-exclusion"),
+    ("security_zone_obj", "network_objects"): ("show-security-zones", "security-zone"),
+    ("dynamic_object", "network_objects"): ("show-dynamic-objects", "dynamic-object"),
+    ("gateway_ckp", "network_objects"): ("show-gateways-and-servers", "simple-gateway"),
+    ("gateway", "network_objects"): ("show-gateways-and-servers", "simple-gateway"),
+    ("simple_gateway", "network_objects"): ("show-gateways-and-servers", "simple-gateway"),
+    ("gateway_plain", "network_objects"): ("show-gateways-and-servers", "simple-gateway"),
+    ("checkpoint_host", "network_objects"): ("show-gateways-and-servers", "simple-gateway"),
+    ("cluster_member", "network_objects"): ("show-gateways-and-servers", "simple-gateway"),
+    ("gateway_cluster", "network_objects"): ("show-simple-clusters", "simple-cluster"),
+    ("simple_cluster", "network_objects"): ("show-simple-clusters", "simple-cluster"),
+    ("vsx_cluster", "network_objects"): ("show-simple-clusters", "simple-cluster"),
+    ("externally_managed", "network_objects"): ("show-interoperable-devices", "interoperable-device"),
+    ("interoperable_device", "network_objects"): ("show-interoperable-devices", "interoperable-device"),
+    ("tcp", "services"): ("show-services-tcp", "service-tcp"),
+    ("udp", "services"): ("show-services-udp", "service-udp"),
+    ("icmp", "services"): ("show-services-icmp", "service-icmp"),
+    ("icmp6", "services"): ("show-services-icmp6", "service-icmp6"),
+    ("icmpv6", "services"): ("show-services-icmp6", "service-icmp6"),
+    ("sctp", "services"): ("show-services-sctp", "service-sctp"),
+    ("other", "services"): ("show-services-other", "service-other"),
+    ("rpc", "services"): ("show-services-rpc", "service-rpc"),
+    ("dce_rpc", "services"): ("show-services-dce-rpc", "service-dce-rpc"),
+    ("dcerpc", "services"): ("show-services-dce-rpc", "service-dce-rpc"),
+    ("group", "services"): ("show-service-groups", "service-group"),
+    ("time", "times"): ("show-times", "time"),
+    ("time_group", "times"): ("show-time-groups", "time-group"),
+    ("intranet_community", "communities"): ("show-vpn-communities", "vpn-community"),
+    ("sr_community", "communities"): ("show-vpn-communities", "vpn-community"),
+    ("remote_access_community", "communities"): ("show-vpn-communities", "vpn-community"),
+    ("identity_role", "identity_roles"): ("show-access-roles", "access-role"),
+}
+
+
+def _safe_fwset(raw: str | None) -> dict[str, Any] | None:
+    if not raw:
+        return {}
+    try:
+        parsed = parse_fwset(raw)
+    except FWSETParseError:
+        return None
+    if isinstance(parsed, dict):
+        return parsed
+    if isinstance(parsed, list):
+        return {"_items": parsed}
+    return {}
+
+
+def _prefix_len_v4(netmask: str | None) -> int | None:
+    if not netmask or not isinstance(netmask, str):
+        return None
+    try:
+        return ipaddress.IPv4Network(f"0.0.0.0/{netmask.strip()}").prefixlen
+    except ValueError:
+        return None
+
+
+def _prefix_len_v6(netmask6: str | None) -> int | None:
+    if not netmask6 or not isinstance(netmask6, str):
+        return None
+    val = netmask6.strip()
+    if val.isdigit():
+        num = int(val)
+        return num if 0 <= num <= 128 else None
+    try:
+        return ipaddress.IPv6Network(f"::/{val}").prefixlen
+    except ValueError:
+        return None
+
+
+def _extract_fwset_refs(value: Any) -> list[dict[str, str]]:
+    """Collect ReferenceObject entries from a parsed FWSET value."""
+    refs: list[dict[str, str]] = []
+
+    def walk(node: Any) -> None:
+        if isinstance(node, dict):
+            if node.get("_type") == "ReferenceObject" or ("Uid" in node and "Name" in node):
+                uid = _uid(node.get("Uid")) or ""
+                name = str(node.get("Name") or "").strip()
+                if uid or name:
+                    refs.append({"uid": uid, "name": name or uid, "table": str(node.get("Table") or "")})
+                return
+            for child in node.values():
+                if isinstance(child, (dict, list)):
+                    walk(child)
+        elif isinstance(node, list):
+            for item in node:
+                walk(item)
+
+    walk(value)
+    return refs
+
+
+def _normalize_api_type(cpmitype: str | None, cpmitable: str | None) -> str:
+    ct = (cpmitype or "").strip().lower()
+    tbl = (cpmitable or "").strip().lower()
+    mapped = _OBJECT_DISPATCH.get((ct, tbl))
+    if mapped:
+        return mapped[1]
+    if ct:
+        return ct.replace("_", "-")
+    return "unknown"
+
+
+class _ObjectIndex:
+    """Domain-aware UID index across active dleobjectderef_data and dbindexnetworkobject_data."""
+
+    def __init__(
+        self,
+        deref_rows: list[dict[str, Any]],
+        net_rows: list[dict[str, Any]],
+        domains_by_id: dict[str, dict[str, Any]],
+        port_rows: list[dict[str, Any]] = (),
+        gateway_views: list[dict[str, Any]] = (),
+    ) -> None:
+        self.domains_by_id = domains_by_id
+        self.by_scoped_uid: dict[tuple[str, str], dict[str, Any]] = {}
+        self.by_uid: dict[str, list[dict[str, Any]]] = defaultdict(list)
+        self.net_by_scoped_uid: dict[tuple[str, str], dict[str, Any]] = {}
+        self.ports_by_owner: dict[tuple[str, str], list[dict[str, Any]]] = defaultdict(list)
+        self.gateway_views_by_owner: dict[tuple[str, str], list[dict[str, Any]]] = defaultdict(list)
+        self.primary_rows: list[dict[str, Any]] = []
+
+        for row in net_rows:
+            uid = row.get("objid")
+            dom = row.get("domainid") or ""
+            if uid:
+                self.net_by_scoped_uid[(dom, uid)] = row
+        for row in port_rows:
+            if row.get("ownerid"):
+                self.ports_by_owner[(row.get("domainid") or "", row["ownerid"])].append(row)
+        for row in gateway_views:
+            if row.get("originalobjid"):
+                self.gateway_views_by_owner[(row.get("domainid") or "", row["originalobjid"])].append(row)
+
+        for row in deref_rows:
+            uid = row.get("objid")
+            dom = row.get("domainid") or ""
+            tbl = (row.get("cpmitable") or "").strip().lower()
+            if not uid:
+                continue
+            is_primary = tbl in _PRIMARY_OBJECT_TABLES
+            key = (dom, uid)
+            existing = self.by_scoped_uid.get(key)
+            if existing is None or (is_primary and (existing.get("cpmitable") or "").lower() not in _PRIMARY_OBJECT_TABLES):
+                self.by_scoped_uid[key] = row
+        for row in list(self.by_scoped_uid.values()):
+            uid = row["objid"]
+            dom = row.get("domainid") or ""
+            for alias in {uid, _source_uid(row)} - {None}:
+                self.by_uid[alias].append(row)
+                self.by_scoped_uid.setdefault((dom, alias), row)
+            tbl = (row.get("cpmitable") or "").strip().lower()
+            if tbl in _PRIMARY_OBJECT_TABLES and (row.get("cpmitype") or "").strip():
+                self.primary_rows.append(row)
+
+    def lookup(self, uid: str, domain_id: str | None = None) -> dict[str, Any] | None:
+        uid = _uid(uid) or ""
+        if domain_id:
+            row = self.by_scoped_uid.get((domain_id, uid))
+            if row is not None:
+                return row
+        # Only known global and Check Point data domains can supply shared
+        # candidates. A unique match in an arbitrary domain is insufficient.
+        candidates = [
+            row for row in self.by_uid.get(uid, ())
+            if _BUILTIN_DOMAIN_PRIORITY.get(row.get("domainid") or "", 99) in (1, 2, 3)
+        ]
+        return candidates[0] if len(candidates) == 1 else None
+
+    def resolve_ref(
+        self,
+        uid: str,
+        domain_id: str | None = None,
+        *,
+        name_hint: str | None = None,
+    ) -> dict[str, Any]:
+        uid_norm = _uid(uid) or str(uid).strip().lower()
+        if uid_norm == "97aeb369-9aea-11d5-bd16-0090272ccb30":
+            return {"uid": uid_norm, "name": "Any", "type": "CpmiAnyObject"}
+        if uid_norm == "97aeb368-9aea-11d5-bd16-0090272ccb30":
+            return {"uid": uid_norm, "name": "Original", "type": "Original"}
+        row = self.lookup(uid_norm, domain_id)
+        if row is None:
+            return {"uid": uid_norm, "name": name_hint or uid_norm, "type": "unknown"}
+        result = {
+            "uid": _source_uid(row) or uid_norm,
+            "name": row.get("name") or name_hint or uid_norm,
+            "type": _normalize_api_type(row.get("cpmitype"), row.get("cpmitable")),
+        }
+        if domain_id and row.get("domainid") != domain_id:
+            result["domain"] = self.domain_meta(row.get("domainid"))
+        return result
+
+    def domain_meta(self, domain_id: str | None) -> dict[str, str] | None:
+        if not domain_id:
+            return None
+        dom = self.domains_by_id.get(domain_id)
+        if dom is None:
+            return {"uid": domain_id, "name": domain_id}
+        return {"uid": domain_id, "name": dom.get("name") or domain_id}
+
+
+def _build_api_object(row: dict[str, Any], index: _ObjectIndex) -> tuple[str, dict[str, Any]] | None:
+    uid = row.get("objid")
+    if not uid:
+        return None
+    ct = (row.get("cpmitype") or "").strip().lower()
+    tbl = (row.get("cpmitable") or "").strip().lower()
+    dispatch = _OBJECT_DISPATCH.get((ct, tbl))
+    command = dispatch[0] if dispatch else "show-objects"
+    api_type = dispatch[1] if dispatch else _normalize_api_type(ct, tbl)
+
+    dom_id = row.get("domainid")
+    parsed_fw = _safe_fwset(row.get("fwset"))
+    fw = parsed_fw or {}
+    net = index.net_by_scoped_uid.get((dom_id or "", uid)) or {}
+
+    obj: dict[str, Any] = {
+        "uid": _source_uid(row) or uid,
+        "name": row.get("name") or fw.get("name") or uid,
+        "type": api_type,
+    }
+    if parsed_fw is None:
+        obj["backup-fwset-status"] = "unparsed"
+    dom_meta = index.domain_meta(dom_id)
+    if dom_meta:
+        obj["domain"] = dom_meta
+    if fw.get("comments"):
+        obj["comments"] = sanitize_raw_text(str(fw["comments"]))
+    if fw.get("color"):
+        obj["color"] = str(fw["color"])
+
+    if api_type == "host":
+        ip4 = fw.get("ipaddr") or net.get("ipaddr")
+        ip6 = fw.get("ipaddr6") or net.get("ipaddr6")
+        if isinstance(ip4, str) and ip4:
+            obj["ipv4-address"] = ip4
+        if isinstance(ip6, str) and ip6:
+            obj["ipv6-address"] = ip6
+    elif api_type == "network":
+        ip4 = fw.get("ipaddr") or net.get("ipaddr")
+        mask4 = fw.get("netmask") or net.get("netmask")
+        ip6 = fw.get("ipaddr6") or net.get("ipaddr6")
+        mask6 = fw.get("netmask6") or net.get("netmask6")
+        if isinstance(ip4, str) and ip4:
+            obj["subnet4"] = ip4
+        plen4 = _prefix_len_v4(mask4 if isinstance(mask4, str) else None)
+        if plen4 is not None:
+            obj["mask-length4"] = plen4
+        if isinstance(ip6, str) and ip6:
+            obj["subnet6"] = ip6
+        plen6 = _prefix_len_v6(mask6 if isinstance(mask6, str) else None)
+        if plen6 is not None:
+            obj["mask-length6"] = plen6
+    elif api_type in ("address-range", "multicast-address-range"):
+        first4 = fw.get("ipaddr_first")
+        last4 = fw.get("ipaddr_last")
+        if isinstance(first4, str) and first4:
+            obj["ipv4-address-first"] = first4
+        if isinstance(last4, str) and last4:
+            obj["ipv4-address-last"] = last4
+        for key, target in (("ipaddr_first6", "ipv6-address-first"), ("ipaddr_last6", "ipv6-address-last")):
+            if isinstance(fw.get(key), str) and fw[key]:
+                obj[target] = fw[key]
+    elif api_type == "dns-domain":
+        fqdn = fw.get("fully_qualified_domain_name")
+        if isinstance(fqdn, str) and fqdn:
+            obj["domain-name"] = fqdn
+            obj["fqdn"] = fqdn
+    elif api_type in ("group", "service-group", "time-group"):
+        raw_refs = _extract_fwset_refs(fw.get("_items") or fw.get("members") or fw)
+        obj["members"] = [
+            index.resolve_ref(ref["uid"], dom_id, name_hint=ref["name"])
+            for ref in raw_refs
+            if ref["uid"]
+        ]
+    elif api_type == "group-with-exclusion":
+        inc = _extract_fwset_refs(fw.get("include"))
+        exc = _extract_fwset_refs(fw.get("except"))
+        if inc:
+            obj["include"] = index.resolve_ref(inc[0]["uid"], dom_id, name_hint=inc[0]["name"])
+        if exc:
+            obj["except"] = index.resolve_ref(exc[0]["uid"], dom_id, name_hint=exc[0]["name"])
+    elif api_type in ("service-tcp", "service-udp"):
+        obj["protocol"] = "tcp" if api_type == "service-tcp" else "udp"
+        if fw.get("port") is not None:
+            obj["port"] = str(fw["port"])
+        else:
+            ranges = []
+            for port in index.ports_by_owner.get((dom_id or "", uid), ()):
+                start, end = port.get("startport"), port.get("endport")
+                if (isinstance(start, str) and isinstance(end, str) and start.isdigit()
+                        and end.isdigit() and 0 <= int(start) <= int(end) <= 65535):
+                    ranges.append(start if start == end else f"{start}-{end}")
+            if ranges:
+                obj["port"] = ",".join(ranges)
+        if fw.get("src_port") is not None:
+            obj["source-port"] = str(fw["src_port"])
+        if isinstance(fw.get("timeout"), str) and fw["timeout"].isdigit():
+            obj["session-timeout"] = int(fw["timeout"])
+    elif api_type == "service-icmp":
+        obj["protocol"] = "icmp"
+        if fw.get("icmp_type") is not None:
+            obj["icmp-type"] = fw["icmp_type"]
+        if fw.get("icmp_code") is not None:
+            obj["icmp-code"] = fw["icmp_code"]
+    elif api_type.startswith("service-"):
+        if fw.get("port") is not None:
+            obj["port"] = str(fw["port"])
+        if fw.get("protocol") is not None:
+            obj["ip-protocol"] = str(fw["protocol"])
+        if fw.get("match_exp") is not None:
+            obj["match"] = str(fw["match_exp"])
+    elif api_type in ("simple-gateway", "simple-cluster", "interoperable-device"):
+        ip4 = fw.get("ipaddr") or fw.get("mgmt_ip") or net.get("ipaddr")
+        if isinstance(ip4, str) and ip4:
+            obj["ipv4-address"] = ip4
+            obj["address"] = ip4
+        views = index.gateway_views_by_owner.get((dom_id or "", uid), ())
+        if len(views) == 1:
+            view = views[0]
+            if view.get("versionname"):
+                obj["software-version"] = view["versionname"]
+            if view.get("osname"):
+                obj["operating-system"] = view["osname"]
+            if view.get("versionname") or view.get("osname"):
+                obj["version-source"] = "native-backup-gateway-view"
+        interfaces = fw.get("interfaces")
+        if isinstance(interfaces, dict):
+            mapped_interfaces = []
+            for interface in interfaces.values():
+                if not isinstance(interface, dict):
+                    continue
+                name = interface.get("name") or interface.get("officialname")
+                if not isinstance(name, str) or not name:
+                    continue
+                item = {"name": name}
+                for key, target in (("ipaddr", "ipv4-address"), ("netmask", "ipv4-network-mask"),
+                                    ("ipaddr6", "ipv6-address")):
+                    if isinstance(interface.get(key), str) and interface[key]:
+                        item[target] = interface[key]
+                zone = _extract_fwset_refs(interface.get("security_zone"))
+                if len(zone) == 1 and zone[0]["uid"]:
+                    item["security-zone"] = index.resolve_ref(zone[0]["uid"], dom_id, name_hint=zone[0]["name"])
+                anti_spoofing = {"t": True, "f": False, "true": True, "false": False}.get(
+                    str(interface.get("antispoof") or "").lower()
+                )
+                if anti_spoofing is not None:
+                    item["anti-spoofing"] = anti_spoofing
+                mapped_interfaces.append(item)
+            if mapped_interfaces:
+                obj["interfaces"] = mapped_interfaces
+        if api_type == "simple-cluster":
+            members = _extract_fwset_refs(fw.get("cluster_members") or fw.get("_items"))
+            if members:
+                obj["members"] = [
+                    index.resolve_ref(ref["uid"], dom_id, name_hint=ref["name"])
+                    for ref in members if ref["uid"]
+                ]
+    elif api_type == "access-role":
+        for field, output in (("locations", "networks"), ("users", "users"), ("machines", "machines")):
+            selection = fw.get(field)
+            if not isinstance(selection, dict):
+                continue
+            if isinstance(selection.get("restrict_to"), str):
+                obj[f"backup-{field}-selection"] = selection["restrict_to"]
+            refs = _extract_fwset_refs(selection.get("specific_identity_entities"))
+            for ref in refs:
+                if not ref["uid"]:
+                    continue
+                resolved = index.resolve_ref(ref["uid"], dom_id, name_hint=ref["name"])
+                if field == "users" and ref["table"] == "ad_groups":
+                    obj.setdefault("groups", []).append(resolved)
+                elif field == "users" and ref["table"] != "ad_users":
+                    obj.setdefault("backup-user-selectors", []).append({**resolved, "source-table": ref["table"]})
+                else:
+                    obj.setdefault(output, []).append(resolved)
+        clients = _extract_fwset_refs(fw.get("allowed_clients"))
+        for ref in clients:
+            if ref["uid"]:
+                obj.setdefault("remote-access-client-selectors", []).append(
+                    index.resolve_ref(ref["uid"], dom_id, name_hint=ref["name"])
+                )
+    elif api_type == "vpn-community":
+        # Internal community types do not establish the VPN topology.
+        obj["backup-community-type"] = ct
+        for field, target in (("gateways", "participating-gateways"), ("center_gateways", "center"),
+                              ("satellite_gateways", "satellites")):
+            refs = _extract_fwset_refs(fw.get(field))
+            if refs:
+                obj[target] = [index.resolve_ref(ref["uid"], dom_id, name_hint=ref["name"])
+                               for ref in refs if ref["uid"]]
+        for field in ("meshed_in_center", "routing_mode", "route_through_center"):
+            value = fw.get(field)
+            if isinstance(value, str) and re.fullmatch(r"[a-zA-Z0-9_-]{1,64}", value):
+                obj["backup-" + field.replace("_", "-")] = value
+        for key, target, fields in (
+            ("ike_p1", "ike_properties", ("ike_p1_rekey_time", "ike_p1_enc_alg", "ike_p1_hash_alg",
+                                         "ike_p1_dh_grp", "ike_p1_use_standard_proposal")),
+            ("ike_p2", "ipsec_properties", ("ike_p2_rekey_time", "ike_p2_enc_alg", "ike_p2_hash_alg",
+                                          "ike_p2_pfs_dh_grp", "ike_p2_use_pfs", "ike_p2_rekey_kbytes")),
+        ):
+            properties = fw.get(key)
+            if isinstance(properties, dict):
+                safe = {field: properties[field] for field in fields
+                        if isinstance(properties.get(field), (str, int, bool))}
+                if safe:
+                    obj[target] = safe
+
+    return command, obj
+
+
+def _build_eli_tree(
+    elis: list[dict[str, Any]],
+    sections_by_id: dict[str, dict[str, Any]],
+    rules_by_id: dict[str, dict[str, Any]],
+    section_type: str,
+    build_rule_fn,
+    *,
+    diagnostics: dict[str, int] | None = None,
+) -> list[dict[str, Any]]:
+    """Reconstruct parent links while retaining the source row sequence."""
+    by_parent_eli: dict[str | None, list[dict[str, Any]]] = defaultdict(list)
+    id_counts = Counter(eli.get("objid") for eli in elis if eli.get("objid"))
+    by_id = {eli["objid"]: eli for eli in elis if id_counts.get(eli.get("objid")) == 1}
+
+    def count(reason):
+        if diagnostics is not None:
+            diagnostics[reason] = diagnostics.get(reason, 0) + 1
+
+    for eli in elis:
+        if not eli.get("objid") or id_counts[eli["objid"]] != 1:
+            count("duplicate_or_missing_placement_id")
+            continue
+        parent = eli.get("parenteli")
+        if parent and parent not in by_id:
+            count("orphan_parent")
+            continue
+        if parent:
+            parent_entity = by_id[parent].get("entity")
+            if eli.get("parententity") and eli["parententity"] != parent_entity:
+                count("parent_entity_mismatch")
+                continue
+        elif eli.get("parententity") and eli.get("owner") and eli["parententity"] != eli["owner"]:
+            count("root_entity_mismatch")
+            continue
+        by_parent_eli[parent].append(eli)
+
+    for bucket in by_parent_eli.values():
+        positions = set()
+        for item in bucket:
+            position = item.get("position_")
+            if not position:
+                count("missing_position")
+            elif position in positions:
+                count("duplicate_position")
+            else:
+                positions.add(position)
+        # The position encoding has not been verified against a policy export.
+        # Keep COPY row sequence for display and retain each position as evidence.
+
+    rule_counter = 0
+
+    visited: set[str] = set()
+
+    def walk(parent_eli_id: str | None, depth: int = 0) -> list[dict[str, Any]]:
+        nonlocal rule_counter
+        if depth > 64:
+            count("placement_depth_limit")
+            return []
+        entries: list[dict[str, Any]] = []
+        for eli in by_parent_eli.get(parent_eli_id, ()):
+            placement_id = eli.get("objid")
+            if not placement_id or placement_id in visited:
+                continue
+            visited.add(placement_id)
+            etype = (eli.get("entitytype") or "").upper()
+            if etype in {"PLACE_HOLDER", "PLACEHOLDER"}:
+                count("placeholder_placement")
+                continue
+            entity_id = eli.get("entity")
+            if not entity_id:
+                count("missing_entity")
+                continue
+            if entity_id in sections_by_id and entity_id in rules_by_id:
+                count("ambiguous_entity")
+                continue
+            if (etype == "RULE" and entity_id in sections_by_id) or (etype == "SECTION" and entity_id in rules_by_id):
+                count("entity_type_mismatch")
+                continue
+            placement_evidence = {
+                "backup-placement-uid": placement_id,
+                "backup-owner-uid": eli.get("owner"),
+                "backup-parent-placement-uid": eli.get("parenteli"),
+                "backup-parent-entity-uid": eli.get("parententity"),
+            }
+            if etype == "SECTION" or entity_id in sections_by_id:
+                sec = sections_by_id.get(entity_id)
+                if sec is None:
+                    count("missing_section")
+                    continue
+                children = walk(placement_id, depth + 1)
+                entries.append({"uid": entity_id, "name": sec.get("name"), "type": section_type,
+                                "rulebase": children, **placement_evidence})
+            else:
+                rule_row = rules_by_id.get(entity_id)
+                if rule_row is None:
+                    count("missing_rule")
+                    continue
+                rule_counter += 1
+                entries.append({**build_rule_fn(rule_row, eli, rule_counter), **placement_evidence})
+        return entries
+
+    tree = walk(None)
+    unreachable = len(set(by_id) - visited)
+    if diagnostics is not None and unreachable:
+        diagnostics["unreachable_placement"] = diagnostics.get("unreachable_placement", 0) + unreachable
+    return tree
+
+
+def _scoped_rows(rows):
+    return {(row.get("domainid"), row["objid"]): row for row in rows if row.get("objid")}
+
+
+def _domain_rows(rows, domain):
+    return {uid: row for (scope, uid), row in rows.items() if scope == domain}
+
+
+def _flag(value):
+    return True if value == "t" else False if value == "f" else None
+
+
+def _number(value):
+    return int(value) if isinstance(value, str) and value.isdecimal() else None
+
+
+def _rule_number(value):
+    number = _number(value)
+    return number if number and number > 0 else None
+
+
+def build_management_responses(
+    active: dict[str, list[dict[str, Any]]], *, diagnostics: list[dict] | None = None,
+) -> list[dict[str, Any]]:
+    """Transform active revision-filtered CPM rows into checkpoint-export-v1 responses."""
+    domains_by_id = {
+        row["objid"]: row for row in active.get("domainbase_data", ()) if row.get("objid")
+    }
+    index = _ObjectIndex(
+        active.get("dleobjectderef_data", []),
+        active.get("dbindexnetworkobject_data", []),
+        domains_by_id,
+        active.get("port_data", []),
+        active.get("gatewayview_data", []),
+    )
+    if diagnostics is not None and "link_data" in active:
+        counts = defaultdict(int)
+        for link in active["link_data"]:
+            domain = link.get("domainid")
+            for field in ("sourceobjectid", "destinationobjectid"):
+                uid = link.get(field)
+                if uid and index.lookup(uid, domain):
+                    status = "resolved"
+                elif uid and index.by_uid.get(uid):
+                    status = "cross_scope_or_ambiguous"
+                else:
+                    status = "missing"
+                counts[f"{field}_{status}"] += 1
+            if link.get("broken") == "t":
+                counts["source_marked_broken"] += 1
+        diagnostics.append({
+            "type": "backup-reference-coverage", "name": "link_data",
+            "counts": dict(counts), "semantics": "candidate-identity-matches",
+        })
+
+    responses: list[dict[str, Any]] = []
+
+    # 1. Domains
+    if domains_by_id:
+        responses.append({
+            "command": "show-domains",
+            "data": {
+                "objects": [
+                    {
+                        "uid": row["objid"],
+                        "name": row.get("name") or row["objid"],
+                        "type": "domain",
+                        "domain-type": row.get("domaintype"),
+                    }
+                    for row in domains_by_id.values()
+                ]
+            },
+        })
+
+    # 2. Typed objects from primary tables + any referenced objects
+    by_command: dict[str, list[dict[str, Any]]] = defaultdict(list)
+    emitted_keys: set[tuple[str, str]] = set()
+    community_links = defaultdict(list)
+    link_schemas = {row["objid"]: row for row in active.get("linkschema", ()) if row.get("objid")}
+    community_ids = {(row.get("domainid"), row.get("objid")) for row in index.primary_rows
+                     if row.get("cpmitable") == "communities"}
+    for link in active.get("link_data", ()):
+        key = (link.get("domainid"), link.get("sourceobjectid"))
+        if key in community_ids:
+            target = _uid(link.get("destinationobjectid"))
+            schema = link_schemas.get(link.get("linkschemaid"), {})
+            community_links[key].append({
+                "target": index.resolve_ref(target, key[0]) if target else None,
+                "schema-id": link.get("linkschemaid"), "field-path": link.get("fieldpath"),
+                "schema-field-path": schema.get("sourcefieldspath"),
+                "schema-source-class": schema.get("sourceobjectclassname"),
+                "broken": _flag(link.get("broken")), "role": "unverified",
+            })
+    for row in index.primary_rows:
+        built = _build_api_object(row, index)
+        if built is None:
+            continue
+        cmd, obj = built
+        links = community_links.get((row.get("domainid"), row.get("objid")))
+        if links:
+            role_fields = {"gateways": "participating-gateways", "participatingGateways": "participating-gateways",
+                           "centerGateways": "center", "satelliteGateways": "satellites"}
+            for link in links:
+                field = role_fields.get(link["schema-field-path"])
+                target = link["target"]
+                if (field and link["broken"] is not True and target
+                        and target.get("type") in {"simple-gateway", "simple-cluster", "interoperable-device"}):
+                    values = obj.setdefault(field, [])
+                    if not any(value.get("uid") == target.get("uid") for value in values):
+                        values.append(target)
+                    link["role"] = field
+            obj["backup-community-links"] = links
+        by_command[cmd].append(obj)
+        emitted_keys.add((row.get("domainid") or "", row["objid"]))
+
+    # Index actions, layers, sections, rules, NAT fields
+    actions_by_id = _scoped_rows(active.get("rulebaseaction_data", ()))
+    if diagnostics is not None:
+        reference_count = 0
+        for record in diagnostics:
+            if record.get("type") != "backup-candidate-security-record":
+                continue
+            domain = record.get("domainid")
+            references = {}
+            for field, value in record.get("source_fields", {}).items():
+                values = value if isinstance(value, list) else [value]
+                refs = []
+                for item in values:
+                    uid = _uid(item)
+                    if not uid:
+                        continue
+                    reference_count += 1
+                    if reference_count > MAX_SECURITY_REFERENCE_OCCURRENCES:
+                        raise CollectionError("Check Point security policy references exceed the record limit.")
+                    action = actions_by_id.get((domain, uid)) if field in {"action", "ruleactionsetting_action"} else None
+                    refs.append({"uid": uid, "name": action.get("displayname") or action.get("name") or uid,
+                                 "type": "rulebase-action"} if action else index.resolve_ref(uid, domain))
+                if refs:
+                    references[field] = refs
+            if references:
+                record["reference_candidates"] = references
+    containers_by_id = _scoped_rows(active.get("accesspolicycontainer_data", ()))
+    access_policies_by_id = _scoped_rows(active.get("accesspolicy_data", ()))
+    layers_by_id = _scoped_rows(active.get("accessctrlrulebase_data", ()))
+    access_sections_by_id = _scoped_rows(active.get("accessctrlsection_data", ()))
+    access_rules_by_id = _scoped_rows(active.get("accessctrlrule_data", ()))
+    nat_policies_by_id = _scoped_rows(active.get("natpolicy_data", ()))
+    nat_rulebases_by_id = _scoped_rows(active.get("natrulebase_data", ()))
+    nat_sections_by_id = _scoped_rows(active.get("natsection_data", ()))
+    nat_rules_by_id = _scoped_rows(active.get("natrule_data", ()))
+    threat_layers = _scoped_rows(active.get("threatrulebase_data", ()))
+    threat_sections = _scoped_rows(active.get("threatrulebasesection_data", ()))
+    threat_rules = _scoped_rows(active.get("threatrule_data", ()))
+    threat_profiles = _scoped_rows(active.get("threatpreventionprofile_data", ()))
+    exception_layers = _scoped_rows(active.get("threatexceptionrulebase_data", ()))
+    exception_rules = _scoped_rows(active.get("threatexceptionrule_data", ()))
+    https_layers = _scoped_rows(active.get("tlsinspectionrulebase_data", ()))
+    https_sections = _scoped_rows(active.get("tlsrulebasesection_data", ()))
+    https_rules = _scoped_rows(active.get("tlsrule_data", ()))
+
+    policy_layers_map: dict[tuple, list[tuple[int | None, str]]] = defaultdict(list)
+    for row in active.get("ct_policy_with_layers_layers_data", ()):
+        owner = row.get("owner_id")
+        layer_id = row.get("layers")
+        if owner and layer_id:
+            order = _number(row.get("layer_order"))
+            policy_layers_map[(row.get("domainid"), owner)].append((order, layer_id))
+    for (domain, owner), items in policy_layers_map.items():
+        orders = [order for order, _ in items]
+        layer_ids = [layer_id for _, layer_id in items]
+        if None in orders or len(set(orders)) != len(orders) or len(set(layer_ids)) != len(layer_ids):
+            if diagnostics is not None:
+                diagnostics.append({
+                    "type": "backup-layer-order-conflict", "name": "ct_policy_with_layers_layers_data",
+                    "domainid": domain, "owner_uid": owner, "semantics": "unverified-layer-order",
+                })
+        else:
+            items.sort(key=lambda pair: pair[0])
+
+    elis_by_owner: dict[tuple, list[dict[str, Any]]] = defaultdict(list)
+    for eli in active.get("rulebaseentitylocalinstance_data", ()):
+        owner = eli.get("owner")
+        if owner:
+            elis_by_owner[(eli.get("domainid"), owner)].append(eli)
+
+    # NAT relation tables: owner_id -> list of target UIDs
+    nat_field_map = {
+        "ct_nat_rule_original_src_data": ("originalsrc", "original-source"),
+        "ct_nat_rule_original_dst_data": ("originaldst", "original-destination"),
+        "ct_nat_rule_original_svc_data": ("originalsvc", "original-service"),
+        "ct_nat_rule_translated_src_data": ("translatedsrc", "translated-source"),
+        "ct_nat_rule_translated_dst_data": ("translateddst", "translated-destination"),
+        "ct_nat_rule_translated_svc_data": ("translatedsvc", "translated-service"),
+        "ct_nat_rule_install_on_targets_data": ("installontargets", "install-on"),
+    }
+    nat_relations: dict[tuple, dict[str, list[str]]] = defaultdict(lambda: defaultdict(list))
+    for tbl, (col, api_field) in nat_field_map.items():
+        for row in active.get(tbl, ()):
+            owner = row.get("owner_id")
+            val = row.get(col)
+            if owner and val:
+                nat_relations[(row.get("domainid"), owner)][api_field].append(val)
+
+    threat_field_map = {
+        "ct_threat_rule_src_field_srcs_data": ("owner_id", "srcs", "source"),
+        "ct_threat_rule_dst_field_dsts_data": ("owner_id", "dsts", "destination"),
+        "ct_threat_rule_svc_field_svcs_data": ("owner_id", "svcs", "service"),
+        "ct_threat_rule_scope_field_scope_data": ("owner_id", "scope", "protected-scope"),
+        "threatrule_installontargets_data": ("threatrule_objid", "installontargets", "install-on"),
+        "ct_threat_exception_rule_src_field_srcs_data": ("owner_id", "srcs", "source"),
+        "ct_threat_exception_rule_dst_field_dsts_data": ("owner_id", "dsts", "destination"),
+        "ct_threat_exception_rule_svc_field_svcs_data": ("owner_id", "svcs", "service"),
+        "ct_threat_exception_rule_scope_field_scope_data": ("owner_id", "scope", "protected-scope"),
+        "threatexceptionrule_installontargets_data": ("threatexceptionrule_objid", "installontargets", "install-on"),
+    }
+    threat_relations: dict[tuple, dict[str, list[str]]] = defaultdict(lambda: defaultdict(list))
+    for table, (owner_field, value_field, target) in threat_field_map.items():
+        for row in active.get(table, ()):
+            owner, value = row.get(owner_field), _uid(row.get(value_field))
+            if owner and value:
+                threat_relations[(row.get("domainid"), owner)][target].append(value)
+
+    # 3. Packages + Access & NAT rulebases
+    packages_payload: list[dict[str, Any]] = []
+    emitted_access_layers: set[tuple[str | None, str]] = set()
+    emitted_nat_rulebases: set[tuple[str | None, str]] = set()
+    placement_diagnostics: dict[str, int] = {}
+
+    def missing_policy_link(domain, owner, field, target):
+        if diagnostics is not None and target:
+            diagnostics.append({"type": "backup-policy-link", "name": field, "domainid": domain,
+                                "owner_uid": owner, "target_uid": target, "status": "missing-in-scope",
+                                "semantics": "unverified"})
+
+    def build_access_rule(rule_row: dict[str, Any], eli: dict[str, Any], rule_num: int) -> dict[str, Any]:
+        dom_id = rule_row.get("domainid")
+        enabled = _flag(eli.get("enabled"))
+        if _flag(eli.get("effectivelyenabled")) is False:
+            enabled = False
+        action_id = rule_row.get("ruleactionsetting_action")
+        action_row = actions_by_id.get((dom_id, action_id))
+        if action_row is None:
+            shared = [row for (scope, uid), row in actions_by_id.items()
+                      if uid == action_id and _BUILTIN_DOMAIN_PRIORITY.get(scope or "", 99) in (1, 2, 3)]
+            action_row = shared[0] if len(shared) == 1 else None
+        action_val: Any = (
+            {
+                "uid": action_id,
+                "name": action_row.get("displayname") or action_row.get("name") or action_id,
+                "type": "rulebase-action",
+            }
+            if action_id and action_row
+            else (index.resolve_ref(action_id, dom_id) if action_id else None)
+        )
+        track_id = rule_row.get("track")
+        track_val = index.resolve_ref(track_id, dom_id) if track_id else None
+
+        def refs(field_name: str) -> list[dict[str, Any]] | None:
+            raw_list = rule_row.get(field_name)
+            if not isinstance(raw_list, list):
+                return None
+            return [index.resolve_ref(uid, dom_id) for uid in raw_list]
+
+        rule_obj: dict[str, Any] = {
+            "uid": rule_row["objid"],
+            "name": rule_row.get("name") or "",
+            "type": "access-rule",
+            "rule-number": _rule_number(rule_row.get("num")),
+            "backup-source-rule-number": rule_row.get("num"),
+            "backup-position": eli.get("position_"),
+            "backup-ordering": "unverified",
+            "backup-placement-enabled": _flag(eli.get("enabled")),
+            "backup-effectively-enabled": _flag(eli.get("effectivelyenabled")),
+            "enabled": enabled,
+            "source": refs("srcs"),
+            "destination": refs("dsts"),
+            "service": refs("svcs"),
+            "content": refs("datatypes"),
+            "source-negate": _flag(rule_row.get("src_negated")),
+            "destination-negate": _flag(rule_row.get("dst_negated")),
+            "service-negate": _flag(rule_row.get("svc_negated")),
+            "content-negate": _flag(rule_row.get("datatypes_negated")),
+            "backup-application-negate": _flag(rule_row.get("app_negated")),
+            "action": action_val,
+            "track": track_val,
+            "vpn": refs("vpn"),
+            "time": refs("timeobjects"),
+            "install-on": refs("installontargets"),
+        }
+        apps = refs("applications")
+        if apps:
+            rule_obj["services-and-applications"] = apps
+        if rule_row.get("comments"):
+            rule_obj["comments"] = rule_row["comments"]
+        inline_id = rule_row.get("inlinelayer")
+        if inline_id:
+            inline_layer = layers_by_id.get((dom_id, inline_id))
+            rule_obj["inline-layer"] = {
+                "uid": inline_id,
+                "name": inline_layer.get("name") if inline_layer else inline_id,
+                "type": "access-layer",
+            }
+        return rule_obj
+
+    def build_nat_rule(rule_row: dict[str, Any], eli: dict[str, Any], rule_num: int) -> dict[str, Any]:
+        uid = rule_row["objid"]
+        dom_id = rule_row.get("domainid")
+        enabled = _flag(eli.get("enabled"))
+        if _flag(eli.get("effectivelyenabled")) is False:
+            enabled = False
+        rels = nat_relations.get((dom_id, uid), {})
+        method = (rule_row.get("natmethod") or "").strip().lower() or None
+        nat_obj: dict[str, Any] = {
+            "uid": uid,
+            "name": rule_row.get("name") or "",
+            "type": "nat-rule",
+            "rule-number": _rule_number(rule_row.get("num")),
+            "backup-source-rule-number": rule_row.get("num"),
+            "backup-position": eli.get("position_"),
+            "backup-ordering": "unverified",
+            "backup-placement-enabled": _flag(eli.get("enabled")),
+            "backup-effectively-enabled": _flag(eli.get("effectivelyenabled")),
+            "enabled": enabled,
+            "method": method,
+            "auto-generated": _flag(rule_row.get("autogenerated")),
+            "original-source": [index.resolve_ref(u, dom_id) for u in rels.get("original-source", ())],
+            "original-destination": [index.resolve_ref(u, dom_id) for u in rels.get("original-destination", ())],
+            "original-service": [index.resolve_ref(u, dom_id) for u in rels.get("original-service", ())],
+            "translated-source": [index.resolve_ref(u, dom_id) for u in rels.get("translated-source", ())],
+            "translated-destination": [index.resolve_ref(u, dom_id) for u in rels.get("translated-destination", ())],
+            "translated-service": [index.resolve_ref(u, dom_id) for u in rels.get("translated-service", ())],
+            "install-on": [index.resolve_ref(u, dom_id) for u in rels.get("install-on", ())],
+        }
+        if rule_row.get("comments"):
+            nat_obj["comments"] = rule_row["comments"]
+        return nat_obj
+
+    def build_threat_rule(rule_row: dict[str, Any], eli: dict[str, Any], rule_num: int) -> dict[str, Any]:
+        domain = rule_row.get("domainid")
+        relations = threat_relations.get((domain, rule_row["objid"]), {})
+        action_id = _uid(rule_row.get("action"))
+        profile = threat_profiles.get((domain, action_id))
+        enabled = _flag(eli.get("enabled"))
+        if _flag(eli.get("effectivelyenabled")) is False:
+            enabled = False
+        obj = {
+            "uid": rule_row["objid"], "name": rule_row.get("name") or "", "type": "threat-rule",
+            "rule-number": _rule_number(rule_row.get("num")), "enabled": enabled,
+            "backup-source-rule-number": rule_row.get("num"),
+            "backup-position": eli.get("position_"), "backup-ordering": "unverified",
+            "backup-placement-enabled": _flag(eli.get("enabled")),
+            "backup-effectively-enabled": _flag(eli.get("effectivelyenabled")),
+            "source-negate": _flag(rule_row.get("src_negated")),
+            "destination-negate": _flag(rule_row.get("dst_negated")),
+            "service-negate": _flag(rule_row.get("svc_negated")),
+            "protected-scope-negate": _flag(rule_row.get("scope_negated")),
+            "action": index.resolve_ref(action_id, domain) if action_id else None,
+            "track": index.resolve_ref(rule_row["track"], domain) if _uid(rule_row.get("track")) else None,
+        }
+        if profile:
+            obj["profile"] = profile.get("name") or action_id
+        for field, values in relations.items():
+            obj[field] = [index.resolve_ref(uid, domain) for uid in values]
+        return obj
+
+    def build_https_rule(rule_row: dict[str, Any], eli: dict[str, Any], rule_num: int) -> dict[str, Any]:
+        domain = rule_row.get("domainid")
+        action_id = _uid(rule_row.get("action"))
+        action = actions_by_id.get((domain, action_id))
+        if action is None and action_id:
+            shared = [row for (scope, uid), row in actions_by_id.items()
+                      if uid == action_id and _BUILTIN_DOMAIN_PRIORITY.get(scope or "", 99) in (1, 2, 3)]
+            action = shared[0] if len(shared) == 1 else None
+        enabled = _flag(eli.get("enabled"))
+        if _flag(eli.get("effectivelyenabled")) is False:
+            enabled = False
+        obj = {
+            "uid": rule_row["objid"], "name": rule_row.get("name") or "", "type": "https-rule",
+            "rule-number": _rule_number(rule_row.get("num")), "enabled": enabled,
+            "backup-source-rule-number": rule_row.get("num"), "backup-position": eli.get("position_"),
+            "backup-ordering": "unverified", "backup-placement-enabled": _flag(eli.get("enabled")),
+            "backup-effectively-enabled": _flag(eli.get("effectivelyenabled")),
+            "source-negate": _flag(rule_row.get("src_negated")),
+            "destination-negate": _flag(rule_row.get("dst_negated")),
+            "service-negate": _flag(rule_row.get("svc_negated")),
+            "site-category-negate": _flag(rule_row.get("app_negated")),
+            "action": ({"uid": action_id, "name": action.get("displayname") or action.get("name") or action_id,
+                        "type": "rulebase-action"} if action else
+                       index.resolve_ref(action_id, domain) if action_id else None),
+        }
+        for field, target in (("srcs", "source"), ("dsts", "destination"), ("svcs", "service"),
+                              ("sitecategories", "site-categories"), ("blades", "blades"),
+                              ("installontargets", "install-on")):
+            values = rule_row.get(field)
+            if isinstance(values, list):
+                obj[target] = [index.resolve_ref(uid, domain) for uid in values]
+        for field in ("track", "certificate"):
+            uid = _uid(rule_row.get(field))
+            if uid:
+                obj[field] = index.resolve_ref(uid, domain)
+        return obj
+
+    def build_exception_rule(rule_row, eli, rule_num):
+        normalized = {**rule_row, "src_negated": rule_row.get("srcs_negated"),
+                      "dst_negated": rule_row.get("dsts_negated"), "svc_negated": rule_row.get("svcs_negated")}
+        return {**build_threat_rule(normalized, eli, rule_num), "type": "threat-exception-rule",
+                "backup-protection-site-negate": _flag(rule_row.get("protection_site_negated")),
+                "backup-has-blade-exceptions": _flag(rule_row.get("hasbladeexceptions"))}
+
+    def policy_evidence(rule_row, eli, kind):
+        enabled = _flag(eli.get("enabled"))
+        if _flag(eli.get("effectivelyenabled")) is False:
+            enabled = False
+        return {"uid": rule_row["objid"], "name": rule_row.get("name") or "", "type": kind,
+                "rule-number": _rule_number(rule_row.get("num")), "enabled": enabled,
+                "backup-source-rule-number": rule_row.get("num"), "backup-position": eli.get("position_"),
+                "backup-ordering": "unverified", "backup-placement-enabled": _flag(eli.get("enabled")),
+                "backup-effectively-enabled": _flag(eli.get("effectivelyenabled"))}
+
+    def build_implied_rule(rule_row, eli, rule_num):
+        domain = rule_row.get("domainid")
+        obj = policy_evidence(rule_row, eli, "implied-rule")
+        action_id = _uid(rule_row.get("ruleactionsetting_action"))
+        action = actions_by_id.get((domain, action_id))
+        obj.update({"position-code": rule_row.get("impliedposition"),
+                    "source-negate": _flag(rule_row.get("negatesrcs")),
+                    "destination-negate": _flag(rule_row.get("negatedsts")),
+                    "service-negate": _flag(rule_row.get("negateservices")),
+                    "action": ({"uid": action_id, "name": action.get("displayname") or action.get("name") or action_id,
+                                "type": "rulebase-action"} if action else
+                               index.resolve_ref(action_id, domain) if action_id else None)})
+        for field, target in (("srcs", "source"), ("dsts", "destination"), ("services", "service"),
+                              ("vpn", "vpn"), ("installontargets", "install-on")):
+            if isinstance(rule_row.get(field), list):
+                obj[target] = [index.resolve_ref(uid, domain) for uid in rule_row[field]]
+        if _uid(rule_row.get("track")):
+            obj["track"] = index.resolve_ref(rule_row["track"], domain)
+        return obj
+
+    def build_mobile_rule(rule_row, eli, rule_num, kind):
+        domain = rule_row.get("domainid")
+        obj = policy_evidence(rule_row, eli, "mobile-access-rule")
+        obj.update({"policy-kind": kind, "rule-type": rule_row.get("type"), "condition": rule_row.get("condition"),
+                    "implied": _flag(rule_row.get("implied"))})
+        profile = _uid(rule_row.get("mobileprofile"))
+        if profile:
+            obj["mobile-profile"] = index.resolve_ref(profile, domain)
+        for field, target in (("applications", "applications"), ("usergroups", "user-groups"),
+                              ("installontargets", "install-on")):
+            if isinstance(rule_row.get(field), list):
+                obj[target] = [index.resolve_ref(uid, domain) for uid in rule_row[field]]
+        return obj
+
+    for pkg in active.get("policypackage_data", ()):
+        pkg_uid = pkg.get("objid")
+        if not pkg_uid:
+            continue
+        pkg_name = pkg.get("name") or pkg_uid
+        pkg_dom_id = pkg.get("domainid")
+        dom_meta = index.domain_meta(pkg_dom_id)
+        container = containers_by_id.get((pkg_dom_id, pkg.get("accesspolicycontainer")))
+        if pkg.get("accesspolicycontainer") and container is None:
+            missing_policy_link(pkg_dom_id, pkg_uid, "access-policy-container", pkg["accesspolicycontainer"])
+        access_policy_id = container.get("accesspolicy") if container else None
+        nat_policy_id = container.get("natpolicy") if container else None
+        if access_policy_id and (pkg_dom_id, access_policy_id) not in access_policies_by_id:
+            missing_policy_link(pkg_dom_id, pkg_uid, "access-policy", access_policy_id)
+        if nat_policy_id and (pkg_dom_id, nat_policy_id) not in nat_policies_by_id:
+            missing_policy_link(pkg_dom_id, pkg_uid, "nat-policy", nat_policy_id)
+
+        pkg_layers: list[dict[str, Any]] = []
+        if access_policy_id:
+            for layer_order, layer_id in policy_layers_map.get((pkg_dom_id, access_policy_id), ()):
+                layer_row = layers_by_id.get((pkg_dom_id, layer_id))
+                if layer_row is None:
+                    pkg_layers.append({"uid": layer_id, "name": layer_id, "type": "access-layer",
+                                       "backup-layer-order": layer_order, "backup-ordering": "unverified",
+                                       "backup-layer-link-status": "missing-in-scope"})
+                    missing_policy_link(pkg_dom_id, access_policy_id, "access-layer", layer_id)
+                    continue
+                layer_name = layer_row.get("name") or layer_id
+                pkg_layers.append({"uid": layer_id, "name": layer_name, "type": "access-layer",
+                                   "backup-layer-order": layer_order, "backup-ordering": "unverified"})
+                if (pkg_dom_id, layer_id) not in emitted_access_layers:
+                    emitted_access_layers.add((pkg_dom_id, layer_id))
+                    rulebase = _build_eli_tree(
+                        elis_by_owner.get((pkg_dom_id, layer_id), []),
+                        _domain_rows(access_sections_by_id, pkg_dom_id),
+                        _domain_rows(access_rules_by_id, pkg_dom_id),
+                        "access-section",
+                        build_access_rule,
+                        diagnostics=placement_diagnostics,
+                    )
+                    responses.append({
+                        "command": "show-access-rulebase",
+                        "domain": dom_meta["name"] if dom_meta else None,
+                        "domain_uid": pkg_dom_id,
+                        "package": pkg_name,
+                        "package_uid": pkg_uid,
+                        "layer": layer_name,
+                        "layer_uid": layer_id,
+                        "data": {
+                            "uid": layer_id,
+                            "name": layer_name,
+                            "package": pkg_name,
+                            "package-uid": pkg_uid,
+                            "backup-layer-order": layer_order,
+                            "backup-ordering": "unverified",
+                            "firewall": _flag(layer_row.get("firewallon")),
+                            "applications-and-url-filtering": _flag(layer_row.get("applicationssiteson")),
+                            "shared": _flag(layer_row.get("sharedlayer")),
+                            "implicit-cleanup-action": {"t": "drop", "f": "accept"}.get(layer_row.get("implicitcleanupdrop")),
+                            "rulebase": rulebase,
+                        },
+                    })
+
+        if nat_policy_id:
+            nat_pol = nat_policies_by_id.get((pkg_dom_id, nat_policy_id))
+            nat_rb_id = nat_pol.get("rulebase") if nat_pol else None
+            if nat_rb_id and (pkg_dom_id, nat_rb_id) not in nat_rulebases_by_id:
+                missing_policy_link(pkg_dom_id, nat_policy_id, "nat-rulebase", nat_rb_id)
+                nat_rb_id = None
+            if nat_rb_id and (pkg_dom_id, nat_rb_id) not in emitted_nat_rulebases:
+                emitted_nat_rulebases.add((pkg_dom_id, nat_rb_id))
+                nat_rb_row = nat_rulebases_by_id.get((pkg_dom_id, nat_rb_id), {})
+                nat_name = nat_rb_row.get("name") or nat_pol.get("name") or pkg_name
+                nat_rulebase = _build_eli_tree(
+                    elis_by_owner.get((pkg_dom_id, nat_rb_id), []),
+                    _domain_rows(nat_sections_by_id, pkg_dom_id),
+                    _domain_rows(nat_rules_by_id, pkg_dom_id),
+                    "nat-section",
+                    build_nat_rule,
+                    diagnostics=placement_diagnostics,
+                )
+                responses.append({
+                    "command": "show-nat-rulebase",
+                    "domain": dom_meta["name"] if dom_meta else None,
+                    "domain_uid": pkg_dom_id,
+                    "package": pkg_name,
+                    "package_uid": pkg_uid,
+                    "data": {
+                        "uid": nat_rb_id,
+                        "name": nat_name,
+                        "package": pkg_name,
+                        "package-uid": pkg_uid,
+                        "rulebase": nat_rulebase,
+                    },
+                })
+
+        pkg_targets = pkg.get("installationtargets")
+        targets = (
+            [index.resolve_ref(u, pkg_dom_id) for u in pkg_targets]
+            if isinstance(pkg_targets, list)
+            else []
+        )
+        pkg_obj: dict[str, Any] = {
+            "uid": pkg_uid,
+            "name": pkg_name,
+            "type": "package",
+            "access": _flag(pkg.get("useaccesspolicy")),
+            "nat-policy": _flag(pkg.get("usenatpolicy")),
+            "access-layers": pkg_layers,
+            "installation-targets": targets,
+            "backup-access-policy-uid": access_policy_id,
+            "backup-nat-policy-uid": nat_policy_id,
+        }
+        if dom_meta:
+            pkg_obj["domain"] = dom_meta
+        packages_payload.append(pkg_obj)
+
+    if packages_payload:
+        responses.append({"command": "show-packages", "data": {"objects": packages_payload}})
+
+    # Emit any remaining access layers (e.g. inline layers not directly listed in ct_policy_with_layers)
+    for (dom_id, layer_id), layer_row in layers_by_id.items():
+        if (dom_id, layer_id) in emitted_access_layers:
+            continue
+        elis = elis_by_owner.get((dom_id, layer_id))
+        if not elis:
+            continue
+        dom_meta = index.domain_meta(dom_id)
+        layer_name = layer_row.get("name") or layer_id
+        rulebase = _build_eli_tree(
+            elis,
+            _domain_rows(access_sections_by_id, dom_id),
+            _domain_rows(access_rules_by_id, dom_id),
+            "access-section",
+            build_access_rule,
+            diagnostics=placement_diagnostics,
+        )
+        responses.append({
+            "command": "show-access-rulebase",
+            "domain": dom_meta["name"] if dom_meta else None,
+            "domain_uid": dom_id,
+            "layer": layer_name,
+            "layer_uid": layer_id,
+            "data": {
+                "uid": layer_id,
+                "name": layer_name,
+                "rulebase": rulebase,
+            },
+        })
+
+    # Threat layers have their own rulebases. Package association is not inferred.
+    for (domain, layer_id), layer in threat_layers.items():
+        placements = elis_by_owner.get((domain, layer_id))
+        if not placements:
+            continue
+        name = layer.get("name") or layer_id
+        tree = _build_eli_tree(
+            placements, _domain_rows(threat_sections, domain), _domain_rows(threat_rules, domain),
+            "threat-section", build_threat_rule, diagnostics=placement_diagnostics,
+        )
+        dom_meta = index.domain_meta(domain)
+        responses.append({
+            "command": "show-threat-rulebase", "domain": dom_meta["name"] if dom_meta else None,
+            "domain_uid": domain, "layer": name, "layer_uid": layer_id,
+            "data": {"uid": layer_id, "name": name, "rulebase": [
+                {"uid": layer_id, "name": name, "type": "threat-layer", "rulebase": tree},
+            ]},
+        })
+
+    # HTTPS inspection has its own rulebase and action semantics.
+    for (domain, layer_id), layer in https_layers.items():
+        placements = elis_by_owner.get((domain, layer_id))
+        if not placements:
+            continue
+        name = layer.get("name") or layer_id
+        tree = _build_eli_tree(
+            placements, _domain_rows(https_sections, domain), _domain_rows(https_rules, domain),
+            "https-section", build_https_rule, diagnostics=placement_diagnostics,
+        )
+        dom_meta = index.domain_meta(domain)
+        responses.append({"command": "show-https-rulebase", "domain": dom_meta["name"] if dom_meta else None,
+                          "domain_uid": domain, "layer": name, "layer_uid": layer_id,
+                          "data": {"uid": layer_id, "name": name, "rulebase": tree,
+                                   "backup-layer-type": layer.get("tlsinspectionlayertype"),
+                                   "shared": _flag(layer.get("sharedlayer"))}})
+
+    # Exception rulebases remain separate until their parent policy is explicit.
+    for (domain, layer_id), layer in exception_layers.items():
+        placements = elis_by_owner.get((domain, layer_id))
+        if not placements:
+            continue
+        tree = _build_eli_tree(placements, {}, _domain_rows(exception_rules, domain),
+                              "threat-section", build_exception_rule, diagnostics=placement_diagnostics)
+        dom_meta = index.domain_meta(domain)
+        name = layer.get("name") or layer_id
+        responses.append({"command": "show-threat-rule-exception-rulebase", "domain": dom_meta["name"] if dom_meta else None,
+                          "domain_uid": domain, "layer": name, "layer_uid": layer_id,
+                          "data": {"uid": layer_id, "name": name, "rulebase": tree}})
+
+    # These backup-only responses preserve explicit placements without claiming
+    # a published policy or an official Management API response shape.
+    for layer_table, section_table, rule_table, command, kind in (
+        ("impliedrulebase_data", "impliedsection_data", "impliedrule_data", "backup/implied-rulebase", "implied"),
+        ("mobileapplicationsrulebase_data", "mobileapplicationsrulebasesection_data", "mobileapplicationsrule_data",
+         "backup/mobile-applications-rulebase", "mobile-applications"),
+        ("mobileprofilerulebase_data", "mobileprofilerulebasesections_data", "mobileprofilerule_data",
+         "backup/mobile-profile-rulebase", "mobile-profile"),
+    ):
+        sections = _scoped_rows(active.get(section_table, ()))
+        rules = _scoped_rows(active.get(rule_table, ()))
+        for (domain, layer_id), layer in _scoped_rows(active.get(layer_table, ())).items():
+            placements = elis_by_owner.get((domain, layer_id))
+            if not placements:
+                continue
+            builder = build_implied_rule if kind == "implied" else (
+                lambda row, eli, number, kind=kind: build_mobile_rule(row, eli, number, kind)
+            )
+            tree = _build_eli_tree(placements, _domain_rows(sections, domain), _domain_rows(rules, domain),
+                                   kind + "-section", builder, diagnostics=placement_diagnostics)
+            dom_meta = index.domain_meta(domain)
+            name = layer.get("name") or layer_id
+            responses.append({"command": command, "domain": dom_meta["name"] if dom_meta else None,
+                              "domain_uid": domain, "layer": name, "layer_uid": layer_id,
+                              "data": {"uid": layer_id, "name": name, "rulebase": tree}})
+
+    # Emit object commands in deterministic order
+    for cmd in sorted(by_command):
+        responses.append({"command": cmd, "data": {"objects": by_command[cmd]}})
+
+    if diagnostics is not None and placement_diagnostics:
+        diagnostics.append({
+            "type": "backup-policy-placement-coverage", "name": "rulebaseentitylocalinstance_data",
+            "counts": placement_diagnostics, "semantics": "position-encoding-unverified",
+        })
+    return responses

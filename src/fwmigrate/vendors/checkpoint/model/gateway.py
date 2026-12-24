@@ -23,6 +23,9 @@ class CPGateway(CheckPointSourceObject):
     gateway_type: str | None = None
     management_identity: str | None = None
     address: str | None = None
+    software_version: str | None = Field(default=None, alias="software-version")
+    operating_system: str | None = Field(default=None, alias="operating-system")
+    version_source: str | None = Field(default=None, alias="version-source")
     interfaces: list[CPGatewayInterface] | None = None
     topology: dict | None = None
     zone: CheckPointObjectReference | str | None = None
