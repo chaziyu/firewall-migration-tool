@@ -1,7 +1,8 @@
 param(
     [switch]$DryRun,
     [switch]$BuildOnly,
-    [switch]$PublishOnly
+    [switch]$PublishOnly,
+    [switch]$ReplaceExisting
 )
 
 $ErrorActionPreference = "Stop"
@@ -47,7 +48,9 @@ try {
     $metadataPath = Join-Path $installerDir "build\release-metadata.json"
 
     Write-Host "==> [1-3/11] Validating clean Git tree, remote main parity, and tag $tag..."
-    Invoke-Checked $python @("scripts\release\validate_release.py", "--check-git", "--version", $version)
+    $gitCheckArgs = @("scripts\release\validate_release.py", "--check-git", "--version", $version)
+    if ($ReplaceExisting -or $BuildOnly) { $gitCheckArgs += "--allow-existing-tag" }
+    Invoke-Checked $python $gitCheckArgs
     $commit = (& git rev-parse HEAD).Trim().ToLowerInvariant()
     if ($LASTEXITCODE -ne 0 -or $commit -notmatch '^[0-9a-f]{40}$') {
         throw "Failed to resolve local HEAD commit SHA."
@@ -137,7 +140,8 @@ try {
     }
 
     if ($DryRun) {
-        Write-Host "[dry-run] Would create draft GitHub Release $tag at $commit with:"
+        Write-Host "[dry-run] Would stage and verify GitHub Release $tag at $commit with:"
+        if ($ReplaceExisting) { Write-Host "[dry-run] Would replace the existing prototype release and move the tag after validation." }
         Write-Host "  - $installerPath"
         Write-Host "  - $checksumPath"
         if (Test-Path -LiteralPath $sigPath -PathType Leaf) { Write-Host "  - $sigPath" }
@@ -145,31 +149,10 @@ try {
         exit 0
     }
 
-    $gh = (Get-Command gh -ErrorAction SilentlyContinue).Source
-    if (-not $gh) {
-        throw "GitHub CLI (gh) was not found. Install gh and authenticate with 'gh auth login'."
-    }
-
-    Write-Host "==> [9/11] Creating draft GitHub Release $tag..."
-    Invoke-Checked $gh @("release", "create", $tag, $installerPath, $checksumPath, $sigPath, "--target", $commit, "--title", $tag, "--generate-notes", "--draft")
-
-    Write-Host "==> [10/11] Verifying uploaded release assets..."
-    $releaseJson = & $gh release view $tag --json "assets,isDraft"
-    if ($LASTEXITCODE -ne 0) {
-        throw "Failed to inspect draft release $tag."
-    }
-    $releaseInfo = $releaseJson | ConvertFrom-Json
-    $assetNames = @($releaseInfo.assets | ForEach-Object { $_.name })
-    $expectedAssets = @("FirewallMigrationTool-Setup-$version.exe", "SHA256SUMS.txt", "SHA256SUMS.txt.sig")
-    foreach ($expectedAsset in $expectedAssets) {
-        if ($assetNames -notcontains $expectedAsset) {
-            throw "Draft release $tag is missing expected asset: $expectedAsset"
-        }
-    }
-
-    Write-Host "==> [11/11] Publishing GitHub Release $tag..."
-    Invoke-Checked $gh @("release", "edit", $tag, "--draft=false")
-    Write-Host "Published GitHub Release $tag ($commit)."
+    Write-Host "==> [9-11/11] Staging, verifying and publishing GitHub Release $tag..."
+    $publishArgs = @("-m", "scripts.release.publish_local_release", "--version", $version, "--commit", $commit, "--installer-dir", $installerDir, "--metadata", $metadataPath)
+    if ($ReplaceExisting) { $publishArgs += "--replace-existing" }
+    Invoke-Checked $python $publishArgs
 } finally {
     Pop-Location
 }

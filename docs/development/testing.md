@@ -24,13 +24,12 @@ Frontend (from src/frontend): `npm test`, `npm run lint`, `npm run build`.
 
 | Workflow | Scope |
 | --- | --- |
-| [CI](../../.github/workflows/ci.yml) | Lightweight Python compilation, TOML/JSON/YAML validation and Markdown link audit on main pushes and PRs. |
-| [Regression](../../.github/workflows/regression.yml) | Manual scoped backend, native parity, fallback, frontend, desktop and performance verification. |
-| [Desktop and Static Web Release](../../.github/workflows/release-desktop.yml) | Automatic release on main metadata changes for an unpublished version; manual build/publish also supported. |
-| [Build Static Web](../../.github/workflows/build-static-web.yml) | Standalone or reusable static ZIP build and browser checks. |
+| [CI](../../.github/workflows/ci.yml) | Lightweight Python compilation and TOML/JSON/YAML validation on main pushes and PRs. |
+| [Regression](../../.github/workflows/regression.yml) | Manual scoped backend (including documentation audit and release tests), native parity, fallback (including FMC), frontend, desktop and performance verification. |
+| [Build Static Web](../../.github/workflows/build-static-web.yml) | Reusable Pages build and browser checks; no independent trigger. |
 | [GitHub Pages](../../.github/workflows/pages.yml) | Main-branch browser packaging, transport unit tests, review CSV component checks, Chromium smoke tests and gated static deployment. |
 
-Workflow YAML is authoritative; historical CI descriptions are not current policy.
+[Lifecycle snapshot review](../../.github/workflows/refresh-lifecycle.yml) is manual only. Desktop publication is local via the [desktop release procedure](../deployment/desktop_release.md). Workflow YAML is authoritative; historical CI descriptions are not current policy.
 
 ### Browser-runtime verification
 

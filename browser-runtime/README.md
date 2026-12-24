@@ -14,7 +14,7 @@ python browser-runtime/build.py
 python -m http.server 8765 --bind 127.0.0.1 --directory dist-web
 ```
 
-Open http://127.0.0.1:8765/ for a local static build. The CI workflow separately mounts the artifact at the project subdirectory and checks navigation there. Do not open the site using file://. The generated `dist-web/` directory is ignored by Git; regenerate it with the build script instead of committing deployment output.
+Open http://127.0.0.1:8765/ for a local static build. The Pages build separately mounts the artifact at the project subdirectory and checks navigation there. Do not open the site using file://. The generated `dist-web/` directory is ignored by Git; regenerate it with the build script instead of committing deployment output.
 
 ## Startup and caching
 

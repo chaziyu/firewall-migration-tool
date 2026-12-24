@@ -204,6 +204,7 @@ def validate_release_artifacts(
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--check-git", action="store_true", help="Verify clean tree, remote main match, and tag availability.")
+    parser.add_argument("--allow-existing-tag", action="store_true", help="Permit a prototype rebuild or explicit replacement.")
     parser.add_argument("--validate-artifacts", action="store_true", help="Validate installer, checksums, signature, and metadata.")
     parser.add_argument("--write-metadata", action="store_true", help="Write release-metadata.json for built artifacts.")
     parser.add_argument("--installer-dir", type=Path, default=ROOT / "installer")
@@ -219,7 +220,8 @@ def main(argv: list[str] | None = None) -> int:
     if args.check_git:
         ensure_clean_working_tree(ROOT)
         commit = verify_commit_matches_remote_main(ROOT)
-        ensure_tag_available(tag, ROOT)
+        if not args.allow_existing_tag:
+            ensure_tag_available(tag, ROOT)
         print(f"Git release checks passed: {tag} @ {commit}")
 
     if args.write_metadata:
@@ -243,7 +245,7 @@ def main(argv: list[str] | None = None) -> int:
             expected_version=version,
             expected_commit=args.commit,
             require_signature=not args.no_signature,
-            metadata_path=args.metadata if args.metadata.is_file() else None,
+            metadata_path=args.metadata,
         )
         print(f"Validated release artifacts for {tag}: {installer_path.name}")
 

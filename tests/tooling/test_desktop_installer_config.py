@@ -42,7 +42,7 @@ def test_acceptance_build_isolates_shortcuts_native_state_and_build_outputs() ->
     installer = INSTALLER_SCRIPT.read_text(encoding="utf-8")
     launcher = _read_native_launcher_sources("utilities/paths.h")
     helper = _read_native_launcher_sources("updater/updater_context.h")
-    entrypoint = (INSTALLER_SCRIPT.parents[2] / "Build Desktop App.bat").read_text(encoding="utf-8")
+    entrypoint = (INSTALLER_SCRIPT.parents[2] / "scripts/build/desktop.ps1").read_text(encoding="utf-8")
     pipeline = (INSTALLER_SCRIPT.parents[2] / "scripts/build/desktop-pipeline.cmd").read_text(encoding="utf-8")
 
     assert 'AppInstallDir "{localappdata}\\Programs\\Firewall Migration Tool Acceptance"' in installer
@@ -51,16 +51,16 @@ def test_acceptance_build_isolates_shortcuts_native_state_and_build_outputs() ->
     assert 'kWindowClassName[] = L"FirewallMigrationToolAcceptanceMainWindow"' in launcher
     assert 'kAppDataFolder[] = L"FirewallMigrationToolAcceptance"' in launcher
     assert 'FWMIGRATE_ACCEPTANCE_BUILD' in helper
-    assert "desktop.ps1" in entrypoint
+    assert "desktop-pipeline.cmd" in entrypoint
     assert 'FWMIGRATE_ACCEPTANCE_BUILD' in pipeline and 'installer\\acceptance-build' in pipeline
 
 
 def test_canonical_desktop_entrypoint_uses_three_hybrid_build_modes() -> None:
-    entrypoint = (INSTALLER_SCRIPT.parents[2] / "Build Desktop App.bat").read_text(encoding="utf-8")
+    entrypoint = (INSTALLER_SCRIPT.parents[2] / "scripts/build/desktop.ps1").read_text(encoding="utf-8")
     root = INSTALLER_SCRIPT.parents[2]
     pipeline = (root / "scripts/build/desktop-pipeline.cmd").read_text(encoding="utf-8")
     iss = INSTALLER_SCRIPT.read_text(encoding="utf-8")
-    assert "desktop.ps1" in entrypoint
+    assert "desktop-pipeline.cmd" in entrypoint
     assert "fast" in pipeline and "production" in pipeline and "release" in pipeline
     assert "Compression=lzma2/fast" in iss
     assert "FastCompression" not in iss and "FastCompression" not in pipeline
@@ -69,6 +69,7 @@ def test_canonical_desktop_entrypoint_uses_three_hybrid_build_modes() -> None:
     assert "native_launcher_sources.rsp" in pipeline
     assert "native_updater_sources.rsp" in pipeline
     assert not (root / "Build Desktop App (Nuitka).bat").exists()
+    assert not (root / "Build Desktop App.bat").exists()
     for manifest in ("native_launcher_sources.rsp", "native_updater_sources.rsp"):
         for line in (root / "scripts/build" / manifest).read_text(encoding="utf-8").splitlines():
             source = line.strip('"').replace("\\", "/")
