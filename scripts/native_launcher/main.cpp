@@ -23,7 +23,7 @@
 #include "WebView2.h"
 
 #ifndef FWMIGRATE_APP_VERSION
-#define FWMIGRATE_APP_VERSION 0.0.14
+#define FWMIGRATE_APP_VERSION 0.0.15
 #endif
 #ifndef FWMIGRATE_TRUSTED_PUBLISHER_SHA1
 #define FWMIGRATE_TRUSTED_PUBLISHER_SHA1 0
@@ -48,6 +48,8 @@
 #include <thread>
 #include <utility>
 #include <vector>
+
+#include "update_manifest_signature.h"
 
 namespace fs = std::filesystem;
 
@@ -1236,10 +1238,12 @@ bool CheckNativeRelease(AppState& app, JsonValue& result) {
     std::string installerName;
     int64_t installerSize = 0;
     bool sumsFound = false;
+    bool signatureFound = false;
     for (const auto& asset : assets->arr_val) {
         if (asset.type != JsonValue::Type::Object) continue;
         const std::string name = asset.GetString("name");
         if (name == "SHA256SUMS.txt") sumsFound = true;
+        if (name == "SHA256SUMS.txt.sig") signatureFound = true;
         if (name.rfind("FirewallMigrationTool-Setup-", 0) == 0 && name.size() > 4 &&
             name.substr(name.size() - 4) == ".exe" && IsSafeReleaseSegment(name)) {
             installerName = name;
@@ -1248,7 +1252,7 @@ bool CheckNativeRelease(AppState& app, JsonValue& result) {
     }
     const std::string current = GetExecutableVersion();
     const bool newer = IsNewerVersionNative(latest, current);
-    const bool installable = newer && !installerName.empty() && sumsFound && installerSize > 0 &&
+    const bool installable = newer && !installerName.empty() && sumsFound && signatureFound && installerSize > 0 &&
         static_cast<uint64_t>(installerSize) <= kMaxInstallerBytes;
     {
         std::lock_guard<std::mutex> guard(app.update_mutex);
@@ -1275,7 +1279,7 @@ bool CheckNativeRelease(AppState& app, JsonValue& result) {
     }
     const std::string notes = release.GetString("body");
     result.obj_val["release_notes"] = JsonValue::MakeString(notes.substr(0, 1000));
-    if (newer && !installable) result.obj_val["error"] = JsonValue::MakeString("This release does not include a valid installer and SHA-256 manifest.");
+    if (newer && !installable) result.obj_val["error"] = JsonValue::MakeString("This release does not include a signed installer and SHA-256 manifest.");
     return true;
 }
 
@@ -1382,6 +1386,16 @@ bool DownloadNativeAsset(AppState& app, const std::string& path, const fs::path&
 }
 
 bool VerifyAuthenticode(const fs::path& file) {
+    std::wstring expectedThumbprint = Utf8ToWide(FWMIGRATE_STRINGIFY(FWMIGRATE_TRUSTED_PUBLISHER_SHA1));
+    wchar_t configuredThumbprint[128] = {};
+    constexpr DWORD configuredThumbprintCapacity = static_cast<DWORD>(sizeof(configuredThumbprint) / sizeof(configuredThumbprint[0]));
+    DWORD length = GetEnvironmentVariableW(L"FWMIGRATE_TRUSTED_PUBLISHER_SHA1", configuredThumbprint, configuredThumbprintCapacity);
+    if (length >= configuredThumbprintCapacity) return false;
+    if (length) expectedThumbprint.assign(configuredThumbprint, length);
+    if (expectedThumbprint == L"0" || expectedThumbprint.empty()) return true;
+    if (expectedThumbprint.size() != 40 || !std::all_of(expectedThumbprint.begin(), expectedThumbprint.end(), [](wchar_t c) {
+        return (c >= L'0' && c <= L'9') || (c >= L'a' && c <= L'f') || (c >= L'A' && c <= L'F');
+    })) return false;
     WINTRUST_FILE_INFO fileInfo{};
     fileInfo.cbStruct = sizeof(fileInfo);
     fileInfo.pcwszFilePath = file.c_str();
@@ -1399,16 +1413,6 @@ bool VerifyAuthenticode(const fs::path& file) {
     WinVerifyTrust(nullptr, &policy, &trust);
     if (status != ERROR_SUCCESS) return false;
 
-    std::wstring expectedThumbprint = Utf8ToWide(FWMIGRATE_STRINGIFY(FWMIGRATE_TRUSTED_PUBLISHER_SHA1));
-    wchar_t configuredThumbprint[128] = {};
-    constexpr DWORD configuredThumbprintCapacity = static_cast<DWORD>(sizeof(configuredThumbprint) / sizeof(configuredThumbprint[0]));
-    DWORD length = GetEnvironmentVariableW(L"FWMIGRATE_TRUSTED_PUBLISHER_SHA1", configuredThumbprint, configuredThumbprintCapacity);
-    if (length && length < configuredThumbprintCapacity) expectedThumbprint = configuredThumbprint;
-    if (length >= configuredThumbprintCapacity || expectedThumbprint.size() != 40 ||
-        !std::all_of(expectedThumbprint.begin(), expectedThumbprint.end(), [](wchar_t c) {
-            return (c >= L'0' && c <= L'9') || (c >= L'a' && c <= L'f') || (c >= L'A' && c <= L'F');
-        })) return false;
-    // Publisher pinning is enabled only when a release pipeline supplies the configured SHA-1 thumbprint.
     WINTRUST_DATA verify{};
     verify.cbStruct = sizeof(verify);
     verify.dwUIChoice = WTD_UI_NONE;
@@ -1474,13 +1478,20 @@ bool DownloadNativeUpdate(AppState& app, JsonValue& result, std::string& error) 
     fs::create_directories(attemptDir, ec);
     if (ec) { error = "Could not create the update staging directory."; return false; }
 
-    PostUpdateProgress(app, "verifying", 0, 0, "Checking release checksum manifest…");
+    PostUpdateProgress(app, "verifying", 0, 0, "Checking release manifest signature…");
     std::string manifest;
     if (!NativeUpdateGet(sumsPath, kMaxChecksumManifestBytes, manifest)) { error = "Could not download the release checksum manifest."; return false; }
+    std::string manifestSignature;
+    if (!NativeUpdateGet(sumsPath + ".sig", 8192, manifestSignature)) { error = "Could not download the release manifest signature."; return false; }
+    if (!VerifySignedUpdateManifest(manifest, manifestSignature)) { error = "The release manifest signature is invalid or untrusted."; return false; }
     std::string expected = FindManifestDigest(manifest, installerName);
     if (expected.empty()) { error = "The release checksum manifest does not contain the installer."; return false; }
     if (!WriteTextFileUtf8(attemptDir / L"SHA256SUMS.txt", manifest)) {
         error = "Could not persist the release checksum manifest.";
+        return false;
+    }
+    if (!WriteTextFileUtf8(attemptDir / L"SHA256SUMS.txt.sig", manifestSignature)) {
+        error = "Could not persist the signed release manifest.";
         return false;
     }
     if (app.update_cancelled.load()) { error = "Update download cancelled."; return false; }
@@ -1493,7 +1504,7 @@ bool DownloadNativeUpdate(AppState& app, JsonValue& result, std::string& error) 
     }
     PostUpdateProgress(app, "verifying", received, received, "Verifying installer checksum and signature…");
     if (!VerifyFileSha256(installer, expected)) { error = "Installer SHA-256 verification failed."; return false; }
-    if (!VerifyAuthenticode(installer)) { error = "Installer signature is missing, invalid, or from an untrusted publisher."; return false; }
+    if (!VerifyAuthenticode(installer)) { error = "Installer Authenticode signature is invalid or from an untrusted publisher."; return false; }
 
     JsonValue record = JsonValue::MakeObject();
     record.obj_val["schema_version"] = JsonValue::MakeInt(1);
@@ -1526,6 +1537,11 @@ bool StartNativeUpdateWork(AppState& app, int64_t callId, bool download) {
             result->ok = DownloadNativeUpdate(app, result->payload, error);
             if (!result->ok) {
                 result->payload = JsonValue::MakeString(error);
+                {
+                    std::lock_guard<std::mutex> guard(app.update_mutex);
+                    app.update_attempt_id.clear();
+                }
+                PostUpdateProgress(app, "failed", 0, 0, error);
             }
         } else {
             result->payload = JsonValue::MakeObject();

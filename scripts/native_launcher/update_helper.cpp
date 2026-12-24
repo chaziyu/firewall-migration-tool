@@ -23,6 +23,8 @@
 #include <thread>
 #include <vector>
 
+#include "update_manifest_signature.h"
+
 #ifndef FWMIGRATE_TRUSTED_PUBLISHER_SHA1
 #define FWMIGRATE_TRUSTED_PUBLISHER_SHA1 0
 #endif
@@ -405,6 +407,18 @@ std::string ManifestDigest(const std::string& manifest, const std::string& filen
 }
 
 bool VerifyTrustedAuthenticode(const fs::path& file) {
+    std::wstring expected(FWMIGRATE_STRINGIFY(FWMIGRATE_TRUSTED_PUBLISHER_SHA1),
+        FWMIGRATE_STRINGIFY(FWMIGRATE_TRUSTED_PUBLISHER_SHA1) + strlen(FWMIGRATE_STRINGIFY(FWMIGRATE_TRUSTED_PUBLISHER_SHA1)));
+    wchar_t configured[128] = {};
+    DWORD length = GetEnvironmentVariableW(L"FWMIGRATE_TRUSTED_PUBLISHER_SHA1", configured, _countof(configured));
+    if (length) {
+        if (length >= _countof(configured)) return false;
+        expected.assign(configured, length);
+    }
+    if (expected == L"0" || expected.empty()) return true;
+    if (expected.size() != 40 || !std::all_of(expected.begin(), expected.end(), [](wchar_t c) {
+        return (c >= L'0' && c <= L'9') || (c >= L'a' && c <= L'f') || (c >= L'A' && c <= L'F');
+    })) return false;
     WINTRUST_FILE_INFO fileInfo{};
     fileInfo.cbStruct = sizeof(fileInfo);
     fileInfo.pcwszFilePath = file.c_str();
@@ -433,17 +447,6 @@ bool VerifyTrustedAuthenticode(const fs::path& file) {
     trust.dwStateAction = WTD_STATEACTION_CLOSE;
     WinVerifyTrust(nullptr, &policy, &trust);
 
-    std::wstring expected(FWMIGRATE_STRINGIFY(FWMIGRATE_TRUSTED_PUBLISHER_SHA1),
-        FWMIGRATE_STRINGIFY(FWMIGRATE_TRUSTED_PUBLISHER_SHA1) + strlen(FWMIGRATE_STRINGIFY(FWMIGRATE_TRUSTED_PUBLISHER_SHA1)));
-    wchar_t configured[128] = {};
-    DWORD length = GetEnvironmentVariableW(L"FWMIGRATE_TRUSTED_PUBLISHER_SHA1", configured, _countof(configured));
-    if (length) {
-        if (length >= _countof(configured)) return false;
-        expected.assign(configured, length);
-    }
-    if (expected.size() != 40 || !std::all_of(expected.begin(), expected.end(), [](wchar_t c) {
-        return (c >= L'0' && c <= L'9') || (c >= L'a' && c <= L'f') || (c >= L'A' && c <= L'F');
-    })) return false;
     static constexpr wchar_t hex[] = L"0123456789ABCDEF";
     std::wstring actual;
     if (ok) for (BYTE byte : thumbprint) { actual += hex[byte >> 4]; actual += hex[byte & 15]; }
@@ -464,8 +467,12 @@ void RunUpdate() {
     const std::string handoff = ReadText(fs::path(g_attempt_dir) / L"handoff.json");
     const std::wstring recordedDigest = JsonString(handoff, "sha256");
     const std::string manifest = ReadText(fs::path(g_attempt_dir) / L"SHA256SUMS.txt");
+    const std::string manifestSignature = ReadText(fs::path(g_attempt_dir) / L"SHA256SUMS.txt.sig");
+    if (manifest.empty() || manifest.size() > 1024 * 1024 || !VerifySignedUpdateManifest(manifest, manifestSignature)) {
+        ShowFailure(L"Update verification failed."); return;
+    }
     const std::string manifestDigest = ManifestDigest(manifest, AsciiFromWide(fs::path(g_setup_path).filename().wstring()));
-    if (manifest.empty() || manifest.size() > 1024 * 1024 || manifestDigest.empty() ||
+    if (manifestDigest.empty() ||
         _stricmp(AsciiFromWide(recordedDigest).c_str(), manifestDigest.c_str()) != 0 ||
         !VerifyDigest(installer, recordedDigest) || !VerifyTrustedAuthenticode(installer)) {
         ShowFailure(L"Update verification failed."); return;

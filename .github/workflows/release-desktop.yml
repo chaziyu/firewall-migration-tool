@@ -151,6 +151,12 @@ jobs:
           [System.IO.File]::WriteAllText((Join-Path (Get-Location) "installer\SHA256SUMS.txt"), ($lines -join "`n") + "`n", $utf8NoBom)
           Get-Content "installer\SHA256SUMS.txt"
 
+      - name: Sign release manifest
+        shell: pwsh
+        env:
+          UPDATE_MANIFEST_PRIVATE_KEY_PEM: ${{ secrets.UPDATE_MANIFEST_PRIVATE_KEY_PEM }}
+        run: uv run --python 3.14 python scripts/sign_release_manifest.py
+
       - name: Upload build artifacts
         uses: actions/upload-artifact@v4
         with:
@@ -158,6 +164,7 @@ jobs:
           path: |
             installer/FirewallMigrationTool-Setup-*.exe
             installer/SHA256SUMS.txt
+            installer/SHA256SUMS.txt.sig
           if-no-files-found: error
 
       - name: Tag and publish GitHub Release
@@ -168,7 +175,8 @@ jobs:
         run: |
           $tag = "${{ needs.check-release.outputs.tag }}"
           $files = @(Get-ChildItem "installer\FirewallMigrationTool-Setup-*.exe" | ForEach-Object { $_.FullName }) + @(
-            "installer\SHA256SUMS.txt"
+            "installer\SHA256SUMS.txt",
+            "installer\SHA256SUMS.txt.sig"
           )
           gh release create $tag @files --target "${{ github.sha }}" --title $tag --generate-notes
 
