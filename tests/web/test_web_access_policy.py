@@ -21,33 +21,12 @@ def test_local_mode_cannot_trust_proxy_headers(setting):
         create_app({'TESTING': True, 'WEB_MODE': 'local', setting: 1})
 
 
-@pytest.mark.parametrize('route', DEVICE_ROUTES)
-def test_public_proxy_cannot_enable_device_access(route):
-    client = create_app({'TESTING': True, 'TRUSTED_PROXY_FOR': 1,
-                         'TRUSTED_PROXY_PROTO': 1}).test_client()
-    response = client.post(route, json={}, headers={
-        'X-Forwarded-For': '127.0.0.1', 'X-Forwarded-Proto': 'https',
-    })
-    assert response.status_code == 403
-
-
-def test_forwarded_host_port_and_prefix_are_not_trusted():
-    client = create_app({'TESTING': True, 'TRUSTED_PROXY_FOR': 1,
-                         'TRUSTED_PROXY_PROTO': 1}).test_client()
-    headers = {'X-Forwarded-Host': 'localhost', 'X-Forwarded-Port': '5000',
-               'X-Forwarded-Prefix': '/trusted', 'X-Forwarded-Proto': 'https'}
+def test_forwarded_headers_cannot_change_host_or_remote_address():
+    client = create_app({'TESTING': True, 'WEB_MODE': 'local'}).test_client()
+    headers = {'X-Forwarded-For': '127.0.0.1', 'X-Forwarded-Host': 'localhost'}
+    assert client.get('/api/vendors', headers=headers,
+                      environ_overrides={'REMOTE_ADDR': '192.0.2.1'}).status_code == 403
     assert client.get('/api/vendors', base_url='http://attacker.example', headers=headers).status_code == 400
-    headers['Origin'] = 'https://attacker.example'
-    assert client.post('/api/preview', headers=headers).status_code == 403
-
-
-def test_public_hostname_requires_explicit_configuration(monkeypatch):
-    monkeypatch.delenv('FWMIGRATE_ALLOWED_HOSTS', raising=False)
-    monkeypatch.delenv('RENDER_EXTERNAL_HOSTNAME', raising=False)
-    host = 'https://firewall-migration-tool.onrender.com'
-    assert create_app({'TESTING': True}).test_client().get('/api/vendors', base_url=host).status_code == 400
-    monkeypatch.setenv('RENDER_EXTERNAL_HOSTNAME', 'firewall-migration-tool.onrender.com')
-    assert create_app({'TESTING': True}).test_client().get('/api/vendors', base_url=host).status_code == 200
 
 
 @pytest.mark.parametrize('remote_addr', ['127.0.0.1', '::1', '198.51.100.20'])
@@ -147,16 +126,6 @@ def test_same_origin_and_local_vite_requests(mode, allow_dev, origin, status):
     client = create_app({'TESTING': True, 'WEB_MODE': mode, 'ALLOW_DEV_ORIGINS': allow_dev}).test_client()
     # Missing source returns 400 only after the browser request guard accepts it.
     assert client.post('/api/preview', headers={'Origin': origin}).status_code == status
-
-
-def test_public_https_origin_and_custom_hostname(monkeypatch):
-    monkeypatch.setenv('FWMIGRATE_ALLOWED_HOSTS', 'reports.example.com')
-    client = create_app({'TESTING': True}).test_client()
-    assert client.get('/api/vendors', base_url='https://reports.example.com').status_code == 200
-    assert client.post('/api/preview', base_url='https://reports.example.com',
-                       headers={'Origin': 'https://reports.example.com'}).status_code == 400
-    assert client.post('/api/preview', base_url='https://reports.example.com',
-                       headers={'Origin': 'http://reports.example.com'}).status_code == 403
 
 
 def test_public_mode_still_processes_uploads_and_downloads_without_login():

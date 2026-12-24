@@ -24,7 +24,6 @@ def initialize(origin):
         "WEB_MODE": "public",
         "BROWSER_RUNTIME": True,
         "ALLOWED_HOSTS": [urlsplit(origin).hostname],
-        "REQUIRE_WEB_AUTH": False,
         "API_RATE_LIMIT_PER_MINUTE": 300,
         "MAX_CONCURRENT_REQUESTS": 1,
         "MAX_CONCURRENT_EXPORTS": 1,

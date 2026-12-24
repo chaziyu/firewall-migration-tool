@@ -9,7 +9,6 @@ import logging
 from flask import Flask, Request as FlaskRequest, current_app, jsonify, request
 from flask.json.provider import DefaultJSONProvider
 from werkzeug.exceptions import HTTPException
-from werkzeug.middleware.proxy_fix import ProxyFix
 
 try:
     import orjson as _orjson
@@ -194,27 +193,14 @@ def create_app(test_config=None):
     app.config.setdefault('WEB_MODE', os.environ.get('FWMIGRATE_WEB_MODE', 'public'))
     if app.config['WEB_MODE'] not in {'public', 'local'}:
         raise ValueError('WEB_MODE must be public or local')
+    # The restricted profile is shared by the in-process browser adapter and
+    # bounded processing tests; it is not a supported HTTP hosting mode.
     for setting in ('TRUSTED_PROXY_FOR', 'TRUSTED_PROXY_PROTO'):
         value = app.config.get(setting, os.environ.get('FWMIGRATE_' + setting, '0'))
-        if not ((type(value) is int and value >= 0) or
-                (isinstance(value, str) and value.isascii() and value.isdecimal())):
-            raise ValueError(f'{setting} must be a nonnegative integer')
-        app.config[setting] = int(value)
-    if app.config['TRUSTED_PROXY_FOR'] or app.config['TRUSTED_PROXY_PROTO']:
-        if app.config['WEB_MODE'] == 'local':
-            raise ValueError('Proxy trust is not supported in local mode')
-        app.wsgi_app = ProxyFix(
-            app.wsgi_app, x_for=app.config['TRUSTED_PROXY_FOR'],
-            x_proto=app.config['TRUSTED_PROXY_PROTO'], x_host=0, x_port=0, x_prefix=0,
-        )
+        if type(value) not in (int, str) or str(value) != '0':
+            raise ValueError('Proxy trust is not supported')
     if not app.config.get('ALLOWED_HOSTS'):
-        hosts = os.environ.get('FWMIGRATE_ALLOWED_HOSTS', '')
-        app.config['ALLOWED_HOSTS'] = [host.strip().lower() for host in hosts.split(',') if host.strip()] or [
-            'localhost', '127.0.0.1', '::1',
-        ]
-        render_host = os.environ.get('RENDER_EXTERNAL_HOSTNAME')
-        if render_host:
-            app.config['ALLOWED_HOSTS'].append(render_host.strip().lower())
+        app.config['ALLOWED_HOSTS'] = ['localhost', '127.0.0.1', '::1']
     is_local_mode = app.config['WEB_MODE'] == 'local'
     from fwmigrate.analysis.maintenance.lifecycle import configure_persistent_lifecycle_cache
     lifecycle_cache_dir = app.config.get('LIFECYCLE_CACHE_DIR')
@@ -309,45 +295,6 @@ def create_app(test_config=None):
         max_source_bytes=app.config['MAX_SOURCE_BYTES'],
         object_reuse_classifier=classify_target_object_reuse,
     )
-
-    require_web_auth = app.config.get('REQUIRE_WEB_AUTH')
-    if require_web_auth is None:
-        require_web_auth = str(os.environ.get('FWMIGRATE_REQUIRE_WEB_AUTH', '')).strip().lower() in {
-            '1', 'true', 'yes', 'on',
-        }
-    web_username = str(
-        app.config.get('WEB_AUTH_USERNAME')
-        or os.environ.get('FWMIGRATE_WEB_USERNAME')
-        or 'fwmigrate'
-    )
-    web_password = app.config.get('WEB_AUTH_PASSWORD') or os.environ.get('FWMIGRATE_WEB_PASSWORD')
-    # Only explicit LAN lab mode suppresses inherited hosted credentials.
-    # Regular public deployment authentication remains unchanged.
-    if app.config.get('LAN_LAB_MODE') is True and app.config['WEB_MODE'] == 'public':
-        require_web_auth = False
-        web_password = None
-    if require_web_auth and not web_password:
-        raise RuntimeError(
-            'Hosted web authentication is required but FWMIGRATE_WEB_PASSWORD is not configured'
-        )
-
-    if web_password:
-        expected_password = str(web_password)
-
-        @app.before_request
-        def _authenticate_hosted_web():
-            authorization = request.authorization
-            if (
-                authorization is not None
-                and authorization.type == 'basic'
-                and secrets.compare_digest(authorization.username or '', web_username)
-                and secrets.compare_digest(authorization.password or '', expected_password)
-            ):
-                return None
-            response = jsonify({'error': 'Authentication required'})
-            response.status_code = 401
-            response.headers['WWW-Authenticate'] = 'Basic realm="Firewall Migration Tool"'
-            return response
 
     @app.after_request
     def _security_headers(response):

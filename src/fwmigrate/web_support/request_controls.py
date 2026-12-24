@@ -24,6 +24,7 @@ from fwmigrate.infrastructure.artifact_storage import (
 def live_device_access_allowed(app):
     return (
         app.config['WEB_MODE'] == 'local'
+        and not app.config.get('BROWSER_RUNTIME', False)
         and request.remote_addr in {'127.0.0.1', '::1'}
         and urlsplit(request.host_url).hostname in {'localhost', '127.0.0.1', '::1'}
     )
@@ -141,6 +142,8 @@ def register_request_controls(app):
 
     @app.before_request
     def protect_browser_requests():
+        if not app.config.get('BROWSER_RUNTIME', False) and request.remote_addr not in {'127.0.0.1', '::1'}:
+            return jsonify({'success': False, 'error': 'Only loopback HTTP requests are supported'}), 403
         # Exact hostname checks also cover Flask 3.0 and IPv6 loopback.
         hostname = urlsplit('//' + get_host(request.environ)).hostname
         if hostname not in app.config['ALLOWED_HOSTS']:
