@@ -166,39 +166,51 @@ _JSON_TABLES = frozenset(("accessctrlrule_data", "policypackage_data", "impliedr
 _ACTIONS = frozenset(("accept", "drop", "reject", "encrypt", "inspect", "ask", "inform", "bypass"))
 
 
+_COPY_ESCAPES = {98: b"\b", 102: b"\f", 110: b"\n", 114: b"\r", 116: b"\t", 118: b"\v"}
+_CONTROL_CHAR = re.compile(r"[\x00-\x1f]")
+_JSON_FIELDS = _JSON_REFS | _SECURITY_JSON_REFS
+_ENUM_FIELDS = frozenset({"type", "condition", "implied", "impliedposition", "entrancesinparentlayer",
+                          "sourcefieldspath", "sourceobjectclassname"})
+
+
 def _copy_text(raw: bytes) -> str | None:
-    """Decode PostgreSQL text COPY nulls and backslash escapes, not SQL literals."""
+    """Decode COPY escapes, copying contiguous literal bytes in C."""
     if raw == b"\\N":
         return None
-    if b"\\" not in raw:
+    slash = raw.find(b"\\")
+    if slash < 0:
         return raw.decode("utf-8", errors="strict")
     output = bytearray()
-    i = 0
-    escapes = {98: 8, 102: 12, 110: 10, 114: 13, 116: 9, 118: 11}
-    while i < len(raw):
-        value = raw[i]
-        i += 1
-        if value != 92:
-            output.append(value)
-            continue
-        if i == len(raw):
+    start = 0
+    n = len(raw)
+    while slash >= 0:
+        output.extend(raw[start:slash])
+        i = slash + 1
+        if i == n:
             raise CollectionError("Malformed Check Point COPY escape.")
         value = raw[i]
         i += 1
         if 48 <= value <= 55:
-            digits = bytes([value])
-            while len(digits) < 3 and i < len(raw) and 48 <= raw[i] <= 55:
-                digits += bytes([raw[i]])
-                i += 1
-            output.append(int(digits, 8) & 255)
-        elif value == 120 and i < len(raw) and raw[i] in b"0123456789abcdefABCDEF":
-            digits = b""
-            while len(digits) < 2 and i < len(raw) and raw[i] in b"0123456789abcdefABCDEF":
-                digits += bytes([raw[i]])
-                i += 1
-            output.append(int(digits, 16))
+            end = i
+            while end < min(i + 2, n) and 48 <= raw[end] <= 55:
+                end += 1
+            output.append(int(raw[i - 1:end], 8) & 255)
+            i = end
+        elif value == 120 and i < n and raw[i] in b"0123456789abcdefABCDEF":
+            end = i + 1
+            if end < n and raw[end] in b"0123456789abcdefABCDEF":
+                end += 1
+            output.append(int(raw[i:end], 16))
+            i = end
         else:
-            output.append(escapes.get(value, value))
+            replacement = _COPY_ESCAPES.get(value)
+            if replacement is None:
+                output.append(value)
+            else:
+                output.extend(replacement)
+        start = i
+        slash = raw.find(b"\\", start)
+    output.extend(raw[start:])
     return output.decode("utf-8", errors="strict")
 
 
@@ -210,7 +222,7 @@ def _compact(field: str, raw: bytes, *, retain_fwset: bool = False, json_refs: b
     if field == "installationtargets" and raw.isdigit() and len(raw) <= 12:
         # The native package target mode can be an integer, not a reference list.
         return raw.decode("ascii")
-    if json_refs and field in (_JSON_REFS | _SECURITY_JSON_REFS):
+    if json_refs and field in _JSON_FIELDS:
         # Retain only UUID occurrences, not opaque JSON strings or values.
         if len(raw) > 1024**2:
             raise CollectionError("Check Point rule reference field exceeds the size limit.")
@@ -248,14 +260,13 @@ def _compact(field: str, raw: bytes, *, retain_fwset: bool = False, json_refs: b
     value = _copy_text(raw)
     if value is None:
         return None
-    if field in {"type", "condition", "implied", "impliedposition", "entrancesinparentlayer",
-                 "sourcefieldspath", "sourceobjectclassname"}:
+    if field in _ENUM_FIELDS:
         return value if re.fullmatch(r"[A-Za-z0-9_.-]{1,80}", value) else None
     if field == "comments":
         value = sanitize_raw_text(value)
     if _UUID.fullmatch(value):
         return value.lower()
-    return value if len(value) <= 512 and not any(ord(c) < 32 for c in value) else None
+    return value if len(value) <= 512 and not _CONTROL_CHAR.search(value) else None
 
 
 def _schema_coverage_row(name: str, raw_columns: bytes, wanted: set[str]) -> dict | None:
@@ -309,6 +320,8 @@ def _scan(stream: BinaryIO, *, include_fwset: bool = False, coverage: dict | Non
     current_db: str | None = None
     columns = []
     indexes = []
+    json_table = False
+    count_only = False
     deref_meta: tuple[int, int, int] | None = None
     expanded = 0
     retained = 0
@@ -368,19 +381,17 @@ def _scan(stream: BinaryIO, *, include_fwset: bool = False, coverage: dict | Non
                         and cells[i_sess] in (b"0", b"-1")
                         and cells[i_tbl] in _FWSET_TABLES
                     )
-                retained += sum(
-                    len(cells[i]) if ((selected in _JSON_TABLES and field in (_JSON_REFS | _SECURITY_JSON_REFS))
-                                      or (field == "fwset" and retain_fwset))
-                    else (0 if field == "fwset" else min(len(cells[i]), 4096))
-                    for i, field in indexes
-                )
+                # The column plan fixes the retention accounting mode once per COPY block.
+                retained += sum(len(cells[i]) if mode == 1 or (mode == 2 and retain_fwset)
+                                else (0 if mode == 2 else min(len(cells[i]), 4096))
+                                for i, _, mode in indexes)
                 if retained > MAX_RETAINED_BYTES:
                     raise CollectionError("Check Point management evidence exceeds memory limits.")
                 row = {
-                    field: _compact(field, cells[i], retain_fwset=retain_fwset, json_refs=selected in _JSON_TABLES)
-                    for i, field in indexes
+                    field: _compact(field, cells[i], retain_fwset=retain_fwset, json_refs=json_table)
+                    for i, field, _ in indexes
                 }
-                if selected in _COUNT_ONLY:
+                if count_only:
                     buckets[selected][tuple(row.get(field) for field in _REVISION_BUCKET_FIELDS)] += 1
                 else:
                     rows[selected].append(row)
@@ -430,7 +441,10 @@ def _scan(stream: BinaryIO, *, include_fwset: bool = False, coverage: dict | Non
             wanted = _FIELDS.get(name, set()) | required | {"editingsession", "opid"}
             if not include_fwset:
                 wanted = wanted - {"fwset"}
-            indexes = [(i, col) for i, col in enumerate(columns) if col in wanted]
+            json_table = selected in _JSON_TABLES
+            count_only = selected in _COUNT_ONLY
+            indexes = [(i, col, 2 if col == "fwset" else 1 if json_table and col in _JSON_FIELDS else 0)
+                       for i, col in enumerate(columns) if col in wanted]
             if name == "dleobjectderef_data" and include_fwset and "cpmitable" in columns:
                 deref_meta = (
                     columns.index("deleted"),
@@ -447,27 +461,38 @@ def _scan(stream: BinaryIO, *, include_fwset: bool = False, coverage: dict | Non
     return rows, totals, buckets
 
 
-def _revision_state(row, versions, *, inclusive=False, compare_without_editing=False):
-    if row.get("deleted") == "t":
-        return "deleted"
-    if row.get("deleted") != "f":
-        return "invalid"
-    # Some relationship tables store the editing-session sentinel as a
-    # PostgreSQL array, for example {-1}.
-    if row.get("dlesession") not in ("0", "-1") or (
-        not compare_without_editing and row.get("editingsession") not in (None, "0", "-1", "{0}", "{-1}")
-    ):
-        return "unpublished"
+def _revision_flags(row, versions):
+    """Return strict state, inclusive candidate and candidate without editing filter."""
+    deleted = row.get("deleted")
+    if deleted == "t":
+        return "deleted", False, False, "deleted"
+    if deleted != "f":
+        return "invalid", False, False, "invalid"
+    if row.get("dlesession") not in ("0", "-1"):
+        return "unpublished", False, False, "unpublished"
+    editing_ok = row.get("editingsession") in (None, "0", "-1", "{0}", "{-1}")
     try:
         version = versions[row["domainid"]]
         start, end = int(row["fromversion"]), int(row["toversion"])
     except (KeyError, ValueError, TypeError):
-        return "invalid"
+        return ("invalid" if editing_ok else "unpublished"), False, False, "invalid"
     if start > end:
-        return "invalid"
-    if start <= version <= end if inclusive else start <= version < end:
-        return "candidate"
-    return "historical"
+        return ("invalid" if editing_ok else "unpublished"), False, False, "invalid"
+    exclusive = start <= version < end
+    inclusive = start <= version <= end
+    window_state = "candidate" if exclusive else "historical"
+    return (window_state if editing_ok else "unpublished"), editing_ok and inclusive, exclusive, window_state
+
+
+def _revision_state(row, versions, *, inclusive=False, compare_without_editing=False):
+    state, inclusive_candidate, _, window_state = _revision_flags(row, versions)
+    if compare_without_editing:
+        if inclusive:
+            # Preserve the public helper's combined diagnostic mode.
+            copy = dict(row, editingsession=None)
+            return _revision_state(copy, versions, inclusive=True)
+        return window_state
+    return "candidate" if inclusive and inclusive_candidate else state
 
 
 def _revision(row, versions, *, inclusive=False):
@@ -523,23 +548,32 @@ def _select_revisions(rows, totals, buckets):
             continue
         if table in _COUNT_ONLY:
             counts = buckets[table]
-            exclusive = sum(n for values, n in counts.items()
-                            if _revision(dict(zip(_REVISION_BUCKET_FIELDS, values)), versions))
-            inclusive = sum(n for values, n in counts.items()
-                            if _revision(dict(zip(_REVISION_BUCKET_FIELDS, values)), versions, inclusive=True))
-            without_editing = sum(
-                n for values, n in counts.items()
-                if _revision_state(dict(zip(_REVISION_BUCKET_FIELDS, values)), versions,
-                                   compare_without_editing=True) == "candidate"
-            )
+            exclusive = inclusive = without_editing = 0
+            for values, n in counts.items():
+                state, incl, loose, _ = _revision_flags(dict(zip(_REVISION_BUCKET_FIELDS, values)), versions)
+                exclusive += n * (state == "candidate")
+                inclusive += n * incl
+                without_editing += n * loose
         else:
-            states = Counter(_revision_state(row, versions) for row in rows[table])
-            candidates = [row for row in rows[table] if _revision(row, versions)]
-            identities = Counter((row.get("domainid"), row.get("objid"))
-                                 for row in candidates if row.get("objid"))
-            inclusive_rows = [row for row in rows[table] if _revision(row, versions, inclusive=True)]
-            inclusive_ids = Counter((row.get("domainid"), row.get("objid"))
-                                    for row in inclusive_rows if row.get("objid"))
+            states = Counter()
+            candidates = []
+            identities = Counter()
+            inclusive_ids = Counter()
+            inclusive = without_editing = 0
+            for row in rows[table]:
+                state, incl, loose, _ = _revision_flags(row, versions)
+                states[state] += 1
+                uid = row.get("objid")
+                key = (row.get("domainid"), uid)
+                if state == "candidate":
+                    candidates.append(row)
+                    if uid:
+                        identities[key] += 1
+                if incl:
+                    inclusive += 1
+                    if uid:
+                        inclusive_ids[key] += 1
+                without_editing += loose
             # Keep the exclusive-window candidate for partial reporting. Record
             # boundary overlaps separately until the endpoint convention is verified.
             conflicts = {key for key, count in identities.items() if count > 1}
@@ -547,11 +581,6 @@ def _select_revisions(rows, totals, buckets):
             active[table] = [row for row in candidates
                              if (row.get("domainid"), row.get("objid")) not in conflicts]
             exclusive = len(candidates)
-            inclusive = len(inclusive_rows)
-            without_editing = sum(
-                _revision_state(row, versions, compare_without_editing=True) == "candidate"
-                for row in rows[table]
-            )
             if conflicts:
                 summary.extend({
                     "type": "backup-revision-conflict", "name": table,
