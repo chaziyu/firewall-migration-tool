@@ -49,6 +49,7 @@ _PROMOTED_OR_TELEMETRY_INVENTORY_TYPES = frozenset({
     "backup-cpm-schema-coverage",
     "backup-candidate-table-count",
     "backup-candidate-security-record",
+    "backup-candidate-interface-record",
     "backup-reference-coverage",
     "backup-policy-placement-coverage",
     "backup-policy-scope-coverage",
