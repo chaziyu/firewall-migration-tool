@@ -72,4 +72,5 @@ export {
   singletonPropertyGroups,
   singletonDisplayValue,
   singletonTabLabel,
+  isScopedSettingsSection,
 } from './presentation/singleton.ts'

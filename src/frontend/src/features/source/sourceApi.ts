@@ -405,8 +405,9 @@ export function fetchSslToIpsec(
   vendor: SourceVendor,
   source: SourceEvidence,
   vdom?: string,
+  overrides?: import('./types').SslToIpsecOverrides,
 ): Promise<SslToIpsecResponse> {
-  return postSourceJson<SslToIpsecResponse>('/api/source/ssl-to-ipsec', vendor, source, vdom ? { vdom } : {})
+  return postSourceJson<SslToIpsecResponse>('/api/source/ssl-to-ipsec', vendor, source, { ...(vdom ? { vdom } : {}), ...(overrides ? { overrides } : {}) })
 }
 
 export function sanitizeLoadedConfig(

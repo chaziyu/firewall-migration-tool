@@ -4,7 +4,11 @@ from __future__ import annotations
 
 from .shared import SectionSpec, _fields, register_section
 
-register_section(SectionSpec(source_path="ips settings", integer_fields=_fields("ips-packet-quota", "packet-log-history")))
+register_section(SectionSpec(
+    source_path="ips settings",
+    integer_fields=_fields("ips-packet-quota", "packet-log-history", "packet-log-memory", "packet-log-post-attack"),
+    scalar_fields=_fields("ha-session-pickup", "proxy-inline-ips"),
+))
 
 register_section(SectionSpec(
     source_path="firewall central-snat-map",

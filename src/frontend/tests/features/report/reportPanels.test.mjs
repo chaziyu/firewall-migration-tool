@@ -215,29 +215,36 @@ test('PmLookupPanel sorts in triage order and filters rows', () => {
   assert.ok(tree.some((n) => n.type === 'td' && n.props.children === '3.1'))
 })
 
-test('SslToIpsecPanel renders readiness alerts, policies table, draft CLI, and empty state', async () => {
+test('SslToIpsecPanel starts in compact review and keeps VDOM selection accessible', async () => {
   const { SslToIpsecPanel } = await vite.load('/src/features/report/SslToIpsecPanel.tsx')
   const html = renderToStaticMarkup(createElement(SslToIpsecPanel, {
-    vendor: 'fortigate',
-    sourceEvidence: { vendor: 'fortigate', source_text: '' },
-    initialData: SAMPLE_SSL_TO_IPSEC,
+    vendor: 'fortigate', sourceEvidence: { vendor: 'fortigate', source_text: '' }, initialData: SAMPLE_SSL_TO_IPSEC,
   }))
-  assert.ok(html.includes('SSL-VPN → Dial-up IPSec (IKEv2) Assistant'))
-  assert.ok(html.includes('1 Review Item(s)'))
-  assert.ok(html.includes('Fortinet_Factory'))
+  for (const value of ['SSL-to-IPsec Migration', 'Migration settings', 'Fortinet_Factory', 'Migration notes', 'Select SSL-VPN VDOM', 'Configure', 'Output', 'Preview migration']) assert.ok(html.includes(value), value)
+  assert.ok(!html.includes('Copy full CLI'))
   assert.ok(html.includes('SSL_To_LAN'))
-  assert.ok(!html.includes('row-success'))
-  assert.match(html, /inventory-tone-allow[^>]*>ACCEPT</)
-  assert.ok(html.includes('Copy CLI'))
-  assert.ok(html.includes('RA-IPSec-IKEv2'))
-  assert.ok(html.includes('Select SSL-VPN VDOM'))
-
+  assert.ok(html.includes('unverified proposal'))
   const emptyHtml = renderToStaticMarkup(createElement(SslToIpsecPanel, {
-    vendor: 'fortigate',
-    sourceEvidence: { vendor: 'fortigate', source_text: '' },
-    initialData: { has_ssl_vpn: false, vdom: null, vdoms: [], model: 'FGT60F', firmware: '7.4.9' },
+    vendor: 'fortigate', sourceEvidence: { vendor: 'fortigate', source_text: '' },
+    initialData: { has_ssl_vpn: false, vdom: 'root', vdoms: ['root', 'corp'], model: 'FGT60F', firmware: '7.4.9' },
   }))
   assert.ok(emptyHtml.includes('No active SSL-VPN configuration detected'))
+  assert.ok(emptyHtml.includes('Select SSL-VPN VDOM'))
+})
+
+test('SSL-to-IPsec grouping preserves distinct warning evidence and CLI previews preserve original text', async () => {
+  const { groupMigrationWarnings, migrationCliViews } = await vite.load('/src/features/report/presentation/sslToIpsecWorkspace.ts')
+  const warnings = ['No listening interface reported', 'No explicit SSL VPN listener found', 'No firewall policies found', 'Unknown future warning']
+  const groups = groupMigrationWarnings([...warnings, warnings[0]])
+  assert.deepEqual(groups.flatMap(group => group.items), warnings)
+  assert.equal(groups[0].title, 'Listener interface')
+  const cli = '# draft\nconfig vpn ipsec phase1-interface\n    edit "x"\n    next\nend\n\nconfig vpn ipsec phase2-interface\nend'
+  const views = migrationCliViews(cli)
+  assert.equal(views[0].text, cli)
+  assert.deepEqual(views.map(view => view.id), ['full', 'phase1', 'phase2'])
+  assert.equal(views[1].text, 'config vpn ipsec phase1-interface\n    edit "x"\n    next\nend')
+  assert.equal(views[1].startLine, 2)
+  assert.deepEqual(migrationCliViews('config vpn ipsec phase1-interface').map(view => view.id), ['full'])
 })
 
 test('SourceReport exposes SSL-to-IPSec Assistant under VPN only for FortiGate', () => {
@@ -923,4 +930,46 @@ test('overview summary requests assessment without running the full security aud
   render()
   harness.flushEffects()
   assert.equal(overviewCalls, 1)
+})
+
+
+test('SSL-to-IPsec configuration regenerates the draft and invalidates stale output', async () => {
+  const harness = createHookHarness()
+  const model = await vite.load('/src/features/report/presentation/sslToIpsecWorkspace.ts')
+  const requests = []
+  const { SslToIpsecPanel } = loadCjs('../src/features/report/SslToIpsecPanel.tsx', {
+    react: harness.hooks,
+    'react/jsx-runtime': jsxRuntime,
+    '../source/sourceApi': { fetchSslToIpsec: async (_vendor, _source, _vdom, options) => {
+      requests.push(options)
+      return { ...SAMPLE_SSL_TO_IPSEC, target_settings: { tunnel_name: options.tunnel_name ?? 'RA-IPSec-IKEv2' }, cli_draft: 'new draft' }
+    } },
+    '../../platform/desktop/files': {},
+    './presentation/columns': {},
+    './reportFormatting': { interfaceDisabledCell: () => false, policyActionTone: () => 'allow' },
+    '../../components/common/ErrorBanner': { ErrorBanner: 'ErrorBanner' },
+    '../../components/common/LoadingState': { LoadingState: 'LoadingState' },
+    '../../components/common/Toast': { Toast: 'Toast' },
+    '../../components/common/PropertyTable': { PropertyTable: 'PropertyTable' },
+    '../../components/common/DataTable': { DataTable: 'DataTable' },
+    '../../components/common/CliDraftViewer': { CliDraftViewer: 'CliDraftViewer' },
+    '../../components/templates/TabBar': { TabBar: 'TabBar' },
+    './presentation/sslToIpsecWorkspace': model,
+  })
+  const props = { vendor: 'fortigate', sourceEvidence: { vendor: 'fortigate', source_text: '' }, initialData: SAMPLE_SSL_TO_IPSEC }
+  const render = () => { harness.resetCursor(); return nodes(SslToIpsecPanel(props)) }
+  const tab = tree => tree.find(node => node.type === 'TabBar' && node.props.ariaLabel === 'SSL-to-IPsec views')
+  let tree = render()
+  assert.equal(tab(tree).props.activeId, 'configure')
+  assert.ok(!tree.some(node => node.type === 'CliDraftViewer'))
+  await tree.find(node => node.type === 'button' && node.props.children === 'Preview migration').props.onClick()
+  await Promise.resolve()
+  tree = render()
+  assert.equal(tab(tree).props.activeId, 'output')
+  assert.equal(tree.find(node => node.type === 'CliDraftViewer').props.text, 'new draft')
+  assert.deepEqual(requests[0].policy_ids, ['10'])
+  tab(tree).props.onChange('configure')
+  tree = render()
+  assert.ok(!tree.some(node => node.type === 'CliDraftViewer'))
+  assert.equal(requests.length, 1)
 })

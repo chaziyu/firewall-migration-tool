@@ -8,6 +8,7 @@ parameters, draft Phase 1 / Phase 2 / Policy CLI, and cutover checklists.
 
 from __future__ import annotations
 
+import re
 from typing import Any
 
 from .model.policy import FGPolicy
@@ -129,6 +130,7 @@ def analyze_fortigate_ssl_to_ipsec(
     *,
     metadata: Any | None = None,
     vdom: str | None = None,
+    overrides: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Audit FortiGate SSL-VPN configuration and produce a Dial-up IPSec migration draft."""
     model = (getattr(metadata, "hardware_model", None) or "").strip() or "FortiGate"
@@ -144,7 +146,11 @@ def analyze_fortigate_ssl_to_ipsec(
             "firmware": firmware,
         }
 
+    if overrides is not None and (not isinstance(overrides, dict) or set(overrides) - {"tunnel_name", "wan_intf", "primary_pool", "primary_group", "policy_ids"}):
+        raise ValueError("Invalid migration settings")
     requested_vdom = _norm_vdom(vdom) if vdom else None
+    if overrides is not None and requested_vdom and requested_vdom not in vdoms:
+        raise ValueError("Selected VDOM is not available")
     active_vdom = requested_vdom if (requested_vdom and requested_vdom in vdoms) else vdoms[0]
 
     vdom_settings = [s for s in config.ssl_vpn_settings if _norm_vdom(s.vdom) == active_vdom]
@@ -237,6 +243,27 @@ def analyze_fortigate_ssl_to_ipsec(
         _append_unique(ip_pools, portal.ip_pools)
     primary_pool = ip_pools[0] if ip_pools else "SSLVPN_TUNNEL_ADDR1"
 
+    # Only source-scoped objects are offered for explicit overrides. Unresolved
+    # source references and guessed defaults remain visible but unconfirmed.
+    interfaces = sorted({i.name for i in config.interfaces if _norm_vdom(i.vdom) == active_vdom and not _is_ssl_interface(i.name)})
+    pools = sorted({a.name for a in config.addresses if _norm_vdom(a.vdom) == active_vdom and a.address_family == "ipv4" and a.type == "iprange" and a.start_ip and a.end_ip})
+    groups = sorted({g.name for g in user_groups})
+    if auth_mode == "saml":
+        groups = [g for g in groups if any(m in detected_saml for m in group_members_map.get(g, []))]
+    candidates = {"wan_intf": interfaces, "primary_pool": pools, "primary_group": groups}
+    choices = overrides or {}
+    def selected(key: str, fallback: str) -> str:
+        value = choices.get(key, "")
+        if not isinstance(value, str):
+            raise ValueError("Invalid migration selection")
+        if not value:
+            return fallback
+        if value not in candidates[key] or any(c in value for c in ('\\', '"', '\n', '\r', '\x00')):
+            raise ValueError("Migration selection is not a supported source object")
+        return value
+
+    wan_intf = selected("wan_intf", wan_intf)
+    primary_pool = selected("primary_pool", primary_pool)
     split_addrs: list[str] = []
     for portal in vdom_portals:
         _append_unique(split_addrs, portal.split_tunneling_routing_address)
@@ -320,9 +347,32 @@ def analyze_fortigate_ssl_to_ipsec(
         "IPSec uses UDP 500 & UDP 4500 (NAT-T) by default; ensure upstream ISP/firewalls permit them, or enable IPSec over TCP 443 ('set transport tcp' in FortiOS 7.4.2+) for restrictive networks."
     )
 
-    tunnel_name = "RA-IPSec-IKEv2"
-    p2_name = "RA-IPSec-P2"
-    primary_group = referenced_groups[0] if referenced_groups else "SSL_VPN_USERS"
+    tunnel_name = choices.get("tunnel_name") or "RA-IPSec-IKEv2"
+    if not isinstance(tunnel_name, str) or not re.fullmatch(r"[A-Za-z0-9_-]{1,15}", tunnel_name):
+        raise ValueError("Tunnel name must contain 1–15 letters, digits, hyphens or underscores")
+    p2_name = "RA-IPSec-P2" if tunnel_name == "RA-IPSec-IKEv2" else tunnel_name + "-P2"
+    primary_group = selected("primary_group", referenced_groups[0] if referenced_groups else "SSL_VPN_USERS")
+    if overrides is not None:
+        if any(t.name == tunnel_name and _norm_vdom(t.vdom) == active_vdom for t in config.ipsec_phase1) or any(t.name == p2_name and _norm_vdom(t.vdom) == active_vdom for t in config.ipsec_phase2):
+            raise ValueError("The selected tunnel or Phase 2 name already exists")
+        if tunnel_name in interfaces:
+            raise ValueError("The selected tunnel name is already an interface")
+    selected_ids = choices.get("policy_ids")
+    if selected_ids is not None:
+        if not isinstance(selected_ids, list) or any(not isinstance(i, str) for i in selected_ids):
+            raise ValueError("Invalid policy selection")
+        available_ids = {str(p.policy_id) for p in ssl_policies if p.policy_id is not None}
+        if not set(selected_ids).issubset(available_ids):
+            raise ValueError("Selected policy is not in the SSL VPN source scope")
+    included_policies = [p for p in ssl_policies if selected_ids is None or str(p.policy_id) in selected_ids]
+    unresolved = []
+    for key, value in (("wan_intf", wan_intf), ("primary_pool", primary_pool), ("primary_group", primary_group)):
+        if key == "primary_group" and auth_mode == "cert":
+            continue
+        if value not in candidates[key]:
+            unresolved.append(key)
+    if not included_policies:
+        unresolved.append("policies")
     cert_to_use = "<UPLOAD_CA_SIGNED_CERT>" if is_factory_cert else servercert
 
     auth_label = {
@@ -350,7 +400,7 @@ def analyze_fortigate_ssl_to_ipsec(
         {
             "parameter": "Authentication",
             "recommended_value": auth_label,
-            "notes": f"Groups: {', '.join(referenced_groups) or 'None detected'}",
+            "notes": f"Groups: {', '.join(referenced_groups) or 'None detected'}; target group: {primary_group}",
         },
         {
             "parameter": "Server Certificate",
@@ -393,7 +443,7 @@ def analyze_fortigate_ssl_to_ipsec(
     ]
 
     if auth_mode == "saml":
-        saml_name = detected_saml[0]
+        saml_name = next((m for m in group_members_map.get(primary_group, []) if m in detected_saml), detected_saml[0])
         cli_lines.extend(
             [
                 "# 1. Bind SAML server on the WAN underlay interface (FortiOS 7.2.4+ / 7.4+)",
@@ -500,15 +550,15 @@ def analyze_fortigate_ssl_to_ipsec(
     )
 
     policy_rows: list[dict[str, Any]] = []
-    if ssl_policies:
+    if included_policies:
         cli_lines.extend(
             [
                 "# 4. Cloned Firewall Policies (ssl.root -> Dial-up IPSec Tunnel)",
-                "# Uses 'edit 0' so existing SSL-VPN policies remain untouched during parallel cutover.",
+                "# Uses 'edit 0'; clones are disabled until full policy semantics and placement are manually validated.",
                 "config firewall policy",
             ]
         )
-        for pol in ssl_policies:
+        for pol in included_policies:
             prof_cli, prof_labels = _policy_profile_lines(pol)
             policy_rows.append(_format_policy_row(pol, prof_labels))
 
@@ -527,6 +577,8 @@ def analyze_fortigate_ssl_to_ipsec(
             if pol.dstintf:
                 cli_lines.append(f"        set dstintf {_quote_list(pol.dstintf)}")
             cli_lines.append(f"        set action {action}")
+            # Never enable a disabled source rule during a parallel migration.
+            cli_lines.append("        set status disable")
             cli_lines.append(f'        set srcaddr {_quote_list(pol.srcaddr) or "\"all\""}')
             cli_lines.append(f'        set dstaddr {_quote_list(pol.dstaddr) or "\"all\""}')
             cli_lines.append(f'        set service {_quote_list(pol.service) or "\"ALL\""}')
@@ -558,7 +610,7 @@ def analyze_fortigate_ssl_to_ipsec(
         {
             "step": "2",
             "phase": "Build Parallel",
-            "action": f"Apply Phase 1 ({tunnel_name}), Phase 2 ({p2_name}), and cloned policies alongside SSL-VPN.",
+            "action": f"Apply Phase 1 ({tunnel_name}) and Phase 2 ({p2_name}) alongside SSL-VPN. Cloned policies are disabled: review full match semantics, placement and profiles before enabling.",
         },
         {
             "step": "3",
@@ -579,6 +631,10 @@ def analyze_fortigate_ssl_to_ipsec(
 
     return {
         "has_ssl_vpn": True,
+        "migration_options": candidates,
+        "target_settings": {"tunnel_name": tunnel_name, "wan_intf": wan_intf, "primary_pool": primary_pool, "primary_group": primary_group},
+        "source_policies": [_format_policy_row(p, _policy_profile_lines(p)[1]) for p in ssl_policies],
+        "unresolved_settings": unresolved,
         "vdom": active_vdom,
         "vdoms": vdoms,
         "model": model,

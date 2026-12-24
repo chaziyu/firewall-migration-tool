@@ -71,3 +71,16 @@ def test_ssl_to_ipsec_endpoint_fortigate_and_validation():
     bad_resp = client.post("/api/source/ssl-to-ipsec", data="not json", content_type="application/json")
     assert bad_resp.status_code == 400
     assert bad_resp.get_json()["success"] is False
+
+
+def test_ssl_to_ipsec_regenerates_selected_tunnel_and_validates_overrides():
+    client = create_app({"TESTING": True, "WEB_MODE": "public"}).test_client()
+    payload = {"source_vendor": "fortigate", "source": {"vendor": "fortigate", "source_text": _FG_SSL_CONF}, "overrides": {"tunnel_name": "NewVPN", "policy_ids": []}}
+    response = client.post("/api/source/ssl-to-ipsec", json=payload)
+    assert response.status_code == 200
+    data = response.get_json()
+    assert 'set phase1name "NewVPN"' in data["cli_draft"]
+    assert "config firewall policy" not in data["cli_draft"]
+    assert len(data["source_policies"]) == 1
+    payload["overrides"] = {"policy_ids": ["999"]}
+    assert client.post("/api/source/ssl-to-ipsec", json=payload).status_code == 400

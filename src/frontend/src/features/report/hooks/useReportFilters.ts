@@ -2,6 +2,7 @@ import { useCallback, useDeferredValue, useMemo, useState } from 'react'
 import type { SourcePreviewData } from '../../source/types'
 import { defaultColumns, restoreColumnSelection, rowColumns } from '../presentation/columns'
 import { rowSubtypeId, subtypeFilterTabs } from '../presentation/sectionGrouping'
+import { isScopedSettingsSection } from '../presentation/singleton'
 import { compareInterfaceNames, interfaceTopologyRows, interfaceTopologyViewRows } from '../presentation/topology'
 import { cellSummary, reportSearchText } from '../reportFormatting'
 import { numericAddressKey } from '../objects/objectTypes'
@@ -146,6 +147,11 @@ export function useReportFilters({
   }
 
   const filteredRows = useMemo(() => {
+    // Settings have no inventory search, subtype or sort controls. A saved
+    // inventory preference must not hide reported configuration properties.
+    if (isScopedSettingsSection(activeObjectSection, data.vendor)) {
+      return subsectionRows.filter(row => !effectiveScope || String(row.scope ?? row.vdom ?? '') === effectiveScope)
+    }
     const query = deferredSearch.toLowerCase()
     const matchesSearch = (row: Finding) => {
       if (!query) return true

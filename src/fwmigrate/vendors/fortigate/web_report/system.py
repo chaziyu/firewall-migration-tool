@@ -174,7 +174,10 @@ def build_system_sections(
         "session_ttl_ports": _source_rows(config.session_ttl_ports, ("id", "protocol", "start_port", "end_port", "timeout", "vdom")),
         "session_helpers": _source_rows(config.session_helpers, ("id", "name", "vdom", "protocol", "port")),
         "profile_groups": [] if defer_details else build_deferred_system_section(config, derived, "profile_groups"),
-        "ips_settings": _source_rows(config.ips_settings, ("vdom", "ips_packet_quota", "packet_log_history")),
+        "ips_settings": _source_rows(config.ips_settings, (
+            "vdom", "proxy_inline_ips", "ha_session_pickup", "ips_packet_quota",
+            "packet_log_history", "packet_log_memory", "packet_log_post_attack",
+        )),
         "kmip_servers": _source_rows(
             config.kmip_servers,
             ("name", "vdom", "interface", "interface_select_method", "source_ip", "source_port", "username", "password_configured", "ssl_min_proto_version", "server_identity_check", "server_list"),

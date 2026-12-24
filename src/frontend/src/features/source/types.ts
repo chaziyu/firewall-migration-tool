@@ -495,7 +495,19 @@ export type SslToIpsecCutoverRow = {
   action: string
 }
 
+export type SslToIpsecOverrides = {
+  tunnel_name?: string
+  wan_intf?: string
+  primary_pool?: string
+  primary_group?: string
+  policy_ids?: string[]
+}
+
 export type SslToIpsecResponse = {
+  migration_options?: { wan_intf: string[]; primary_pool: string[]; primary_group: string[] }
+  target_settings?: { tunnel_name: string; wan_intf: string; primary_pool: string; primary_group: string }
+  source_policies?: SslToIpsecPolicyRow[]
+  unresolved_settings?: string[]
   success?: boolean
   has_ssl_vpn: boolean
   vdom: string | null

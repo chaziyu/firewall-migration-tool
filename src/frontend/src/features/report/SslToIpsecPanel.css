@@ -1,59 +1,50 @@
-/* Phase 4 FortiGate SSL-VPN -> Dial-up IPSec Assistant */
-.fw-ssl-ipsec-panel {
+/* SSL-to-IPsec uses shared workspace scroll ownership and table tokens. */
+.fw-ssl-ipsec-panel,
+.fw-ssl-ipsec-body,
+.fw-ssl-ipsec-section {
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  min-width: 0;
+  min-height: 0;
+  gap: var(--space-3);
 }
-
-.fw-ssl-ipsec-header-right {
+.fw-ssl-ipsec-header,
+.fw-ssl-ipsec-toolbar,
+.fw-ssl-ipsec-header-right,
+.fw-ssl-ipsec-cli-actions {
   display: flex;
   align-items: center;
-  gap: 10px;
   flex-wrap: wrap;
+  gap: var(--space-2);
 }
-
-.fw-ssl-ipsec-vdom-select {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  font-size: 12px;
+.fw-ssl-ipsec-header,
+.fw-ssl-ipsec-toolbar { justify-content: space-between; }
+.fw-ssl-ipsec-header h3,
+.fw-ssl-ipsec-section h4,
+.fw-ssl-ipsec-toolbar h4 {
+  margin: 0;
+  font-size: max(15px, var(--section-heading-size));
   font-weight: 600;
-  color: var(--text-muted);
-}
-
-.fw-ssl-ipsec-vdom-select select {
-  padding: 4px 8px;
-  border: 1px solid var(--line-strong);
-  border-radius: var(--radius-sm);
-  background: var(--surface);
-  color: var(--text-main);
-  font-size: 12px;
-}
-
-.fw-ssl-ipsec-alerts {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-
-.fw-ssl-ipsec-alert {
-  padding: 9px 12px;
-  border-radius: var(--radius-sm);
-  font-size: 12.5px;
-  line-height: 1.45;
   color: var(--text-heading);
 }
+.fw-ssl-ipsec-panel p { margin: 0; color: var(--text-label); font-size: var(--font-size-small); line-height: 1.45; }
+.fw-ssl-ipsec-vdom-select { display: inline-flex; align-items: center; gap: var(--space-2); color: var(--text-label); }
+.fw-ssl-ipsec-vdom-select select { max-width: 100%; background: var(--surface); color: var(--text-heading); border: 1px solid var(--table-border); border-radius: var(--radius-sm); padding: 4px 8px; }
+.fw-ssl-ipsec-findings { border: 1px solid var(--table-outer-border); border-radius: var(--radius-sm); background: var(--surface); min-width: 0; }
+.fw-ssl-ipsec-findings:empty { display: none; }
+.fw-ssl-ipsec-finding { padding: var(--space-2) var(--space-3); overflow-wrap: anywhere; }
+.fw-ssl-ipsec-finding + .fw-ssl-ipsec-finding { border-top: 1px solid var(--table-border); }
+.fw-ssl-ipsec-finding-title { display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-2); justify-content: space-between; }
+.fw-ssl-ipsec-finding ul, .fw-ssl-ipsec-notes { margin: 4px 0 0; padding-inline-start: 20px; line-height: 1.5; font-size: var(--font-size-small); }
+.fw-ssl-ipsec-prose-table { overflow-x: auto; min-width: 0; border: 1px solid var(--table-outer-border); border-radius: var(--radius-sm); }
+.fw-ssl-ipsec-prose-table table { width: 100%; table-layout: auto; border-collapse: collapse; }
+.fw-ssl-ipsec-prose-table th, .fw-ssl-ipsec-prose-table td { white-space: normal; overflow-wrap: anywhere; vertical-align: top; padding: 7px 10px; border-bottom: 1px solid var(--table-border); border-inline-end: 1px solid var(--table-border); }
+.fw-ssl-ipsec-prose-table th { text-align: start; background: var(--surface-muted); color: var(--text-label); }
+.fw-ssl-ipsec-prose-table td { background: var(--surface); color: var(--text-heading); }
+.fw-ssl-ipsec-prose-table tr:last-child > * { border-bottom: 0; }
+.fw-ssl-ipsec-prose-table tr > :last-child { border-inline-end: 0; }
 
-.fw-ssl-ipsec-alert-warn {
-  border: 1px solid var(--fw-warn);
-  background: var(--fw-warn-soft);
-}
-
-.fw-ssl-ipsec-alert-info {
-  border: 1px solid var(--line-strong);
-  background: var(--surface-muted);
-}
-
+/* Entry point in the separate SSL VPN settings section. */
 .fw-ssl-ipsec-callout {
   display: flex;
   align-items: center;
@@ -69,44 +60,7 @@
   color: var(--text-main);
 }
 
-.fw-ssl-ipsec-cli-actions {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  flex-shrink: 0;
-}
-
-.fw-ssl-ipsec-cli {
-  margin: 0;
-  padding: 12px 14px;
-  border: 1px solid var(--line);
-  border-radius: var(--radius-sm);
-  background: var(--surface-muted);
-  color: var(--text-heading);
-  font-family: var(--font-mono, ui-monospace, SFMono-Regular, Menlo, Consolas, monospace);
-  font-size: 12px;
-  line-height: 1.5;
-  overflow-x: auto;
-}
-
-.fw-ssl-ipsec-details {
-  background: var(--surface);
-}
-
-.fw-ssl-ipsec-details-body {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-}
-
-.fw-ssl-ipsec-details-actions {
-  display: flex;
-  justify-content: flex-end;
-}
-
-.fw-ssl-ipsec-subhead {
-  margin: 4px 0 0;
-  font-size: 12.5px;
-  font-weight: 600;
-  color: var(--text-heading);
-}
+.fw-ssl-ipsec-field { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.fw-ssl-ipsec-field small { color: var(--text-label); font-size: var(--font-size-small); line-height: 1.35; }
+.fw-ssl-ipsec-form .fw-property-value { width: 100%; }
+.fw-ssl-ipsec-form input, .fw-ssl-ipsec-form select { box-sizing: border-box; width: 100%; min-width: 0; max-width: 100%; background: var(--surface); color: var(--text-heading); border: 1px solid var(--table-border); border-radius: var(--radius-sm); padding: 6px 8px; }
