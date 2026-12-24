@@ -97,15 +97,7 @@ def register_chat_routes(app) -> None:
         saved = chat_credentials.load()
         stamp = saved_stamp(saved)
         first = not sess.hydrated
-        if first:
-            entry = saved.get("gemini")
-            if isinstance(entry, dict) and entry.get("identity") == "gemini":
-                key = entry.get("key")
-                if isinstance(key, str) and key:
-                    sess.gemini_api_key = key
-            if saved.get("selected") == "ctc":
-                sess.provider = "ctc"
-            sess.hydrated = True
+        sess.hydrated = True
         if first or stamp != sess.ctc_saved_stamp:
             entry = saved.get("ctc")
             old_identity = sess.ctc_identity
@@ -116,33 +108,27 @@ def register_chat_routes(app) -> None:
                 if isinstance(key, str) and key:
                     sess.ctc_api_key = key
                     sess.ctc_identity = ctc.identity
-            if not first:
-                if saved.get("selected") == "ctc" and sess.ctc_api_key:
-                    sess.provider = "ctc"
-                elif sess.provider == "ctc" and not sess.ctc_api_key and saved.get("selected") == "gemini":
-                    sess.provider = "gemini"
-                if old_identity or sess.ctc_api_key:
-                    sess.chat_history = []
+            if not first and (old_identity or sess.ctc_api_key):
+                sess.chat_history = []
+                sess.context_cache.clear()
             sess.ctc_saved_stamp = stamp
         return ctc
 
     def status(sess, local, remember, ctc):
-        from fwmigrate.web_support import chat_credentials, chat_service
+        from fwmigrate.web_support import chat_credentials
 
-        gemini = chat_service.get_api_key_status(sess.gemini_api_key, allow_env_fallback=local)
         ctc_key = active_ctc_key(sess, ctc)
         ctc_status = {"configured": bool(ctc_key), "source": "session" if ctc_key else None,
                       "masked": "****" if ctc_key else None}
         saved = chat_credentials.load() if remember else {}
-        for name, value, identity in (("gemini", gemini, "gemini"), ("ctc", ctc_status, ctc.identity if ctc else None)):
-            entry = saved.get(name)
-            value["remembered"] = bool(identity and isinstance(entry, dict) and entry.get("identity") == identity
-                                       and entry.get("key") == getattr(sess, name + "_api_key"))
-        return {"provider": sess.provider, "providers": {"gemini": gemini, "ctc": ctc_status},
+        entry = saved.get("ctc")
+        ctc_status["remembered"] = bool(ctc and ctc_key and isinstance(entry, dict)
+                                        and entry.get("identity") == ctc.identity and entry.get("key") == ctc_key)
+        return {"provider": "ctc", "providers": {"ctc": ctc_status},
                 "ctc_available": ctc is not None, "ctc_insecure_http": bool(ctc and ctc.insecure_http),
                 "can_remember": remember, "ctc_import_allowed": remember,
                 "ctc_imported": isinstance(saved.get("ctc_config"), dict),
-                "key_status": gemini if sess.provider == "gemini" else ctc_status}
+                "key_status": ctc_status}
 
     def respond(sess, created, data, code=200):
         response = make_response(jsonify(data), code)
@@ -198,9 +184,9 @@ def register_chat_routes(app) -> None:
             return busy(sess, created)
         try:
             ctc = hydrate(sess, remember, ctc)
-            provider = payload.get("provider", "gemini" if request.path.endswith("/key") else sess.provider)
+            provider = payload.get("provider", "ctc")
             clearing = request.method == "DELETE" or payload.get("api_key") == "" or payload.get("clear") is True
-            if provider not in ("gemini", "ctc") or (provider == "ctc" and not ctc and not clearing):
+            if provider != "ctc" or (not ctc and not clearing):
                 return respond(sess, created, {"ok": False, "error": "AI provider is unavailable in this deployment."}, 403)
             raw = payload.get("api_key")
             if raw is not None and (not isinstance(raw, str) or len(raw) > 4096 or any(c in raw for c in "\r\n")):
@@ -209,25 +195,20 @@ def register_chat_routes(app) -> None:
             if persist and not remember:
                 return respond(sess, created, {"ok": False, "error": "Persistent credentials require authenticated desktop or Local Mode Web on Windows."}, 403)
             clear = clearing
-            attr = provider + "_api_key"
-            old = getattr(sess, attr)
-            identity = (ctc.identity if ctc else "") if provider == "ctc" else "gemini"
+            old = sess.ctc_api_key
+            identity = ctc.identity if ctc else ""
             key = None if clear else (raw.strip() if raw is not None else old)
-            if provider == "ctc" and raw is None and sess.ctc_identity != identity:
+            if raw is None and sess.ctc_identity != identity:
                 key = None
             try:
                 if remember and (clear or raw is not None or persist):
                     chat_credentials.save(provider, key if persist and not clear else None, identity)
-                elif remember:
-                    chat_credentials.select(provider)
             except OSError:
                 return respond(sess, created, {"ok": False, "error": "Could not update Windows credential storage."}, 500)
-            if sess.provider != provider or raw is not None or old != key:
-                sess.chat_history = []
-            setattr(sess, attr, key)
-            if provider == "ctc":
-                sess.ctc_identity = identity
-            sess.provider = provider
+            if raw is not None or old != key:
+                clear_context(sess)
+            sess.ctc_api_key = key
+            sess.ctc_identity = identity
             if remember:
                 sess.ctc_saved_stamp = saved_stamp(chat_credentials.load())
             return respond(sess, created, {"ok": True, **status(sess, local, remember, ctc)})
@@ -250,7 +231,6 @@ def register_chat_routes(app) -> None:
                     chat_credentials.remove_provisioning()
                 except OSError:
                     return respond(sess, created, {"ok": False, "error": "Could not remove local provider settings."}, 500)
-                sess.provider = "gemini"
                 sess.ctc_api_key = None
                 sess.ctc_identity = ""
                 ctc = chat_providers.ctc_provider()
@@ -269,7 +249,6 @@ def register_chat_routes(app) -> None:
                 except OSError:
                     return respond(sess, created, {"ok": False, "error": "Could not protect provider settings using Windows DPAPI."}, 500)
                 ctc = imported
-                sess.provider = "ctc"
                 sess.ctc_api_key = key
                 sess.ctc_identity = imported.identity
             if remember:
@@ -284,7 +263,7 @@ def register_chat_routes(app) -> None:
 
     @app.route("/api/chat/test", methods=["POST"])
     def chat_test():
-        from fwmigrate.web_support import chat_providers, chat_service
+        from fwmigrate.web_support import chat_providers
 
         sess, created, local, remember, ctc = context()
         if not sess.lock.acquire(blocking=False):
@@ -294,26 +273,18 @@ def register_chat_routes(app) -> None:
             payload = request.get_json(silent=True) or {}
             if not isinstance(payload, dict):
                 return respond(sess, created, {"ok": False, "error": "Invalid request."}, 400)
-            provider = payload.get("provider", sess.provider)
+            provider = payload.get("provider", "ctc")
             raw = payload.get("api_key")
             if raw is not None and (not isinstance(raw, str) or len(raw) > 4096 or any(c in raw for c in "\r\n")):
                 return respond(sess, created, {"ok": False, "error": "Invalid API credential."}, 400)
-            if provider not in ("gemini", "ctc") or (provider == "ctc" and not ctc):
+            if provider != "ctc" or not ctc:
                 return respond(sess, created, {"ok": False, "error": "Provider unavailable."}, 403)
             try:
-                if provider == "ctc":
-                    key = raw or active_ctc_key(sess, ctc)
-                    if not key:
-                        return respond(sess, created, {"ok": False, "error": "Enter an authorized CTC token."}, 400)
-                    chat_providers.call_ctc(provider=ctc, api_key=key,
-                                            messages=[{"role": "user", "content": "Reply OK."}], max_tokens=16)
-                else:
-                    key, _ = chat_service._resolve_api_key(raw or sess.gemini_api_key, allow_env_fallback=local)
-                    if not key:
-                        raise ValueError("Gemini not configured")
-                    if not chat_service._call_gemini(api_key=key, system_prompt="Reply OK.",
-                                                     contents=[{"role": "user", "parts": [{"text": "Reply OK."}]}]):
-                        raise ValueError("Empty model reply")
+                key = raw or active_ctc_key(sess, ctc)
+                if not key:
+                    return respond(sess, created, {"ok": False, "error": "Enter an authorized CTC token."}, 400)
+                chat_providers.call_ctc(provider=ctc, api_key=key,
+                                        messages=[{"role": "user", "content": "Reply OK."}], max_tokens=16)
                 data = {"ok": True, "message": "Connection verified."}
             except Exception as exc:
                 data = {"ok": False, "error": chat_providers.provider_error(exc)}
@@ -340,7 +311,7 @@ def register_chat_routes(app) -> None:
             return busy(sess, created)
         try:
             ctc = hydrate(sess, remember, ctc)
-            if payload.get("provider", sess.provider) != sess.provider:
+            if payload.get("provider", "ctc") != "ctc":
                 return respond(sess, created, {"ok": False, "error": "AI provider changed. Reopen chat settings before sending.",
                                               **status(sess, local, remember, ctc)}, 409)
             started = perf_counter()
@@ -445,18 +416,13 @@ def register_chat_routes(app) -> None:
                         chat_history=sess.chat_history, vendor_mismatch=sess.vendor_mismatch)
             if workspace_mode is not None:
                 args["workspace_mode"] = workspace_mode
-            if sess.provider == "ctc":
-                if not ctc or sess.ctc_identity != ctc.identity:
-                    return respond(sess, created, {"ok": False, "error": "CTC AI is unavailable or its configuration changed."}, 403)
-                ok, reply = chat_service.ask_ctc(provider=ctc, api_key=active_ctc_key(sess, ctc), **args)
-            else:
-                ok, reply = chat_service.ask_gemini(api_key_override=sess.gemini_api_key,
-                                                   allow_env_fallback=local, **args)
+            if not ctc or sess.ctc_identity != ctc.identity:
+                return respond(sess, created, {"ok": False, "error": "CTC AI is unavailable or its configuration changed."}, 403)
+            ok, reply = chat_service.ask_ctc(provider=ctc, api_key=active_ctc_key(sess, ctc), **args)
             inference_ms = (perf_counter() - inference_started) * 1000
             if ok:
                 # A provider must never echo the active credential into chat history.
-                active_key = active_ctc_key(sess, ctc) if sess.provider == "ctc" else chat_service._resolve_api_key(
-                    sess.gemini_api_key, allow_env_fallback=local)[0]
+                active_key = active_ctc_key(sess, ctc)
                 if active_key:
                     reply = reply.replace(active_key, "[REDACTED]")
                 sess.chat_history.extend([{"role": "user", "content": question},

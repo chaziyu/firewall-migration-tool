@@ -18,16 +18,13 @@ export interface KeyStatus {
   remembered?: boolean
 }
 
-type Provider = 'gemini' | 'ctc'
 type Settings = {
-  provider?: Provider
   ctc_available?: boolean
   ctc_import_allowed?: boolean
   ctc_imported?: boolean
   ctc_insecure_http?: boolean
   can_remember?: boolean
   key_status?: KeyStatus
-  providers?: Record<Provider, KeyStatus>
   ok?: boolean
   error?: string
   message?: string
@@ -76,7 +73,6 @@ export function ConfigChatWidget({
   const [keyStatus, setKeyStatus] = useState<KeyStatus>({ configured: false, source: null, masked: null })
   const [settingsOpen, setSettingsOpen] = useState(false)
   const [keyInput, setKeyInput] = useState('')
-  const [provider, setProvider] = useState<Provider>('gemini')
   const [ctcAvailable, setCtcAvailable] = useState(false)
   const [ctcImportAllowed, setCtcImportAllowed] = useState(false)
   const [ctcImported, setCtcImported] = useState(false)
@@ -95,10 +91,9 @@ export function ConfigChatWidget({
   const chatVendor = sourcePreview?.vendor || vendor || 'firewall'
   const chatFilename = filename || sourcePreview?.source_evidence?.source_name || 'config'
   const statePath = sourcePreview ? chatStatePath(chatVendor, chatFilename, sourcePreview.source_digest, sourcePreview.evidence_id) : workspaceChatStatePath(mode, revision)
-  const providerLabel = provider === 'ctc' ? 'CTC Internal AI' : 'Google Gemini'
+  const providerLabel = 'CTC Internal AI'
 
   function applySettings(data: Settings) {
-    if (data.provider) setProvider(data.provider)
     if (data.ctc_available !== undefined) setCtcAvailable(data.ctc_available)
     if (data.ctc_import_allowed !== undefined) setCtcImportAllowed(data.ctc_import_allowed)
     if (data.ctc_imported !== undefined) setCtcImported(data.ctc_imported)
@@ -112,9 +107,9 @@ export function ConfigChatWidget({
   const messagesEndRef = useRef<HTMLDivElement>(null)
   const inputRef = useRef<HTMLTextAreaElement>(null)
   const dialogRef = useRef<HTMLDialogElement>(null)
-  const readyToChat = settingsReady && keyStatus.configured && (provider !== 'ctc' || ctcAvailable)
+  const readyToChat = settingsReady && keyStatus.configured && ctcAvailable
   const busy = sending || settingsBusy || waitingForSession
-  const showManualKey = provider === 'gemini' || (ctcAvailable && !ctcImportAllowed)
+  const showManualKey = ctcAvailable && !ctcImportAllowed
 
   useEffect(() => {
     mounted.current = true
@@ -223,7 +218,7 @@ export function ConfigChatWidget({
     input.style.height = Math.min(input.scrollHeight + 2, 96) + 'px'
   }, [question, isOpen, readyToChat])
 
-  async function saveApiKey(value: string | undefined, nextProvider: Provider = provider) {
+  async function saveApiKey(value: string | undefined) {
     if (!settingsReady || settingsInFlight.current || sending) return
     settingsInFlight.current = true
     setSettingsBusy(true)
@@ -232,7 +227,7 @@ export function ConfigChatWidget({
       const res = await chatFetch('/api/chat/settings', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ provider: nextProvider, api_key: value, remember: value ? remember : false }),
+        body: JSON.stringify({ api_key: value, remember: value ? remember : false }),
       })
       const data = (await res.json()) as Settings
       if (!res.ok || data.ok === false) {
@@ -252,22 +247,6 @@ export function ConfigChatWidget({
       settingsInFlight.current = false
       setSettingsBusy(false)
     }
-  }
-
-  function selectProvider(next: Provider) {
-    setKeyInput('')
-    setSettingsMessage('')
-    if (next === 'ctc' && !ctcAvailable && ctcImportAllowed) {
-      // Show setup before a server-side provider can be selected.
-      setProvider('ctc')
-      setSettingsOpen(false)
-      setMessages([])
-      setTiming(null)
-      setVendorMismatch(null)
-      setKeyStatus({ configured: false, source: null, masked: null })
-      return
-    }
-    void saveApiKey(undefined, next)
   }
 
   async function importProvider(file: File) {
@@ -358,7 +337,7 @@ export function ConfigChatWidget({
       const res = await chatFetch('/api/chat/test', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ provider, api_key: keyInput.trim() || undefined }),
+        body: JSON.stringify({ api_key: keyInput.trim() || undefined }),
       })
       const data = (await res.json()) as Settings
       setSettingsMessage(res.ok && data.ok ? 'Connection verified.' : data.error || 'Connection failed.')
@@ -393,7 +372,7 @@ export function ConfigChatWidget({
   async function sendQuestion(rawQuestion: string) {
     const trimmed = rawQuestion.trim()
     if (!trimmed || requestInFlight.current || busy || settingsInFlight.current || !settingsReady) return
-    if (!keyStatus.configured || (provider === 'ctc' && !ctcAvailable)) {
+    if (!keyStatus.configured || !ctcAvailable) {
       setSettingsOpen(true)
       return
     }
@@ -407,7 +386,6 @@ export function ConfigChatWidget({
     try {
       const base = {
         question: trimmed,
-        provider,
         vendor: chatVendor,
         filename: chatFilename,
         ...(sourcePreview ? {} : { workspace_mode: mode, context_revision: revision, context: snapshot?.mode === mode ? snapshot.fields : {} }),
@@ -494,10 +472,10 @@ export function ConfigChatWidget({
 
   const manualKeyControl = (
     <>
-      <label className="fw-chat-key-label" htmlFor="fw-chat-key-input">{provider === 'ctc' ? 'CTC API token' : 'Gemini API key'}</label>
+      <label className="fw-chat-key-label" htmlFor="fw-chat-key-input">CTC API token</label>
       <div className="fw-chat-key-form">
         <input type="password" id="fw-chat-key-input" className="fw-chat-input"
-          placeholder={provider === 'ctc' ? 'Enter authorized API token' : 'Paste GEMINI_API_KEY (AIza...)'}
+          placeholder="Enter authorized API token"
           autoComplete="off" value={keyInput} disabled={busy}
           onChange={(e) => setKeyInput(e.target.value)}
           onKeyDown={(e) => {
@@ -533,15 +511,10 @@ export function ConfigChatWidget({
           onCancel={(e) => { e.preventDefault(); setIsOpen(false) }}>
           <header className="fw-chat-header">
             <div className="fw-chat-heading">
-              <h2 id="fw-chat-title" className="fw-chat-header-title">Firewall Assistant</h2>
+              <h2 id="fw-chat-title" className="fw-chat-header-title">CTC AI</h2>
               <div className="fw-chat-header-sub" title={filename}>{CHAT_LABELS[mode]}{sourcePreview ? ` · ${chatFilename}` : snapshot?.mode === mode ? ' · Summary only' : ' · No result context'}</div>
             </div>
             <div className="fw-chat-controls">
-              <select id="fw-chat-provider" className="fw-chat-input fw-chat-provider-select" aria-label="AI provider" value={provider}
-                disabled={busy || !settingsReady} onChange={(e) => selectProvider(e.target.value as Provider)}>
-                <option value="gemini">Google Gemini</option>
-                <option value="ctc" disabled={!ctcAvailable && !ctcImportAllowed}>CTC Internal AI{ctcAvailable ? '' : ctcImportAllowed ? ' (Setup required)' : ' (Unavailable)'}</option>
-              </select>
               <button type="button" id="fw-chat-clear" className="fw-chat-icon-btn" aria-label="New chat" title="New chat"
                 disabled={busy || !readyToChat} onClick={() => void clearConversation()}>
                 <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
@@ -558,7 +531,7 @@ export function ConfigChatWidget({
           {settingsOpen && readyToChat && (
             <div id="fw-chat-key-drawer" className="fw-chat-key-drawer">
               <div className="fw-chat-key-row"><strong>{providerLabel}</strong><span className="fw-chat-key-hint">{keyStatus.remembered ? 'Saved on this device' : 'Current session only'}</span></div>
-              {provider === 'ctc' && ctcImportAllowed ? (
+              {ctcImportAllowed ? (
                 <div className="fw-chat-settings-actions">
                   {importControl(true)}
                   <button type="button" className="fw-chat-btn-secondary" disabled={busy} onClick={() => void testConnection()}>Test connection</button>
@@ -575,8 +548,8 @@ export function ConfigChatWidget({
           )}
           {settingsMessage && <div className="fw-chat-settings-message" role="status">{settingsMessage}</div>}
           {vendorMismatch && <div className="fw-chat-mismatch">{vendorMismatch}</div>}
-          <div className="fw-chat-privacy-notice" role={provider === 'ctc' && ctcInsecureHttp ? 'alert' : 'note'}>
-            {provider === 'ctc' && ctcInsecureHttp
+          <div className="fw-chat-privacy-notice" role={ctcInsecureHttp ? 'alert' : 'note'}>
+            {ctcInsecureHttp
               ? 'HTTP test mode · Token and config summary unencrypted. Use approved non-sensitive test data.'
               : <>Questions and {sourcePreview ? 'redacted configuration summaries' : 'limited workspace metadata'} sent to {providerLabel} · Do not paste secrets.</>}
           </div>
@@ -591,14 +564,14 @@ export function ConfigChatWidget({
             ) : !readyToChat ? (
               <div className="fw-chat-setup">
                 <h3>Configure {providerLabel}</h3>
-                {provider === 'ctc' && ctcImportAllowed ? <>
+                {ctcImportAllowed ? <>
                   <p>Import the JSON supplied by your department. The profile and token are protected on this device.</p>
                   {importControl(false)}
                   <span className="fw-chat-key-hint">JSON only · Maximum 16 KB · Windows DPAPI</span>
                 </> : showManualKey ? <>
                   <p>Enter your authorized API credential to start chatting.</p>
                   {manualKeyControl}
-                </> : <p>CTC setup is unavailable in this deployment. Select Google Gemini or launch the authorized Windows application.</p>}
+                </> : <p>CTC setup is unavailable in this deployment. Launch the authorized Windows application.</p>}
               </div>
             ) : messages.length === 0 && !sending ? (
               <div className="fw-chat-empty">

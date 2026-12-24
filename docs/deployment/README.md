@@ -20,7 +20,7 @@ Download the signed installer from [GitHub Releases](https://github.com/chaziyu/
 
 Chat history is bounded to 20 recent messages in server memory. Closing and reopening Config Assistant or refreshing a restored workspace retrieves history only for the same source digest, evidence identity, vendor and filename. Explicit workspace reset, new upload/live collection, New chat, or provider changes clear the conversation without deleting provider credentials. Browser shutdown cannot reliably notify the server; inactive sessions expire after 30 minutes, and desktop/server shutdown discards in-memory history. Legacy previews without a stable source identity do not restore history on reopening. No conversation is persisted to disk.
 
-Google Gemini remains the default. CTC Internal AI is an optional OpenAI-compatible inference provider for authenticated desktop and Local Mode Web on Windows. Static Web cannot import or use it.
+CTC Internal AI is the only supported OpenAI-compatible inference provider for authenticated desktop and Local Mode Web on Windows. Static Web cannot import or use it.
 
 ### Department provisioning (recommended)
 
@@ -40,7 +40,7 @@ Keep one complete provisioning JSON in an approved department-restricted company
 ```
 
 1. Launch the standard desktop EXE or open the browser automatically launched by Local Mode Web.bat. No separate private installer is needed.
-2. Open AI Chat settings, select CTC Internal AI and import the JSON (maximum 16 KiB). Confirm the displayed destination and model; never import a file from an untrusted source.
+2. Open AI Chat settings, import the JSON (maximum 16 KiB). Confirm the displayed destination and model; never import a file from an untrusted source.
 3. Test connection using the synthetic prompt, then use only data permitted by corporate policy. The imported configuration and token are automatically stored in one atomic current-user DPAPI-encrypted record at `%LOCALAPPDATA%\FirewallMigrationTool\ai\credentials.dat`. Neither the original JSON nor plaintext token is written by the application. The downloaded file remains outside the application's control; delete local plaintext copies in accordance with company policy.
 4. Reopen the EXE or restart Local Mode Web to restore the profile under the same Windows account. Import a replacement for token rotation or endpoint changes; use Remove provider to delete the imported profile and token. Existing legacy provider.json metadata may remain; remove it manually if no longer needed.
 
@@ -50,4 +50,4 @@ The browser launched by Local Mode Web receives a fresh process-bound capability
 
 Imports permit only literal RFC1918 IPv4 endpoints; hostname-based imports require a future managed allowlist or signature policy. HTTPS certificate verification is mandatory unless `allow_http: 1` explicitly enables temporary private-network HTTP testing. No redirects or inherited proxies are accepted. HTTP exposes tokens and prompts in transit; use only approved test credentials and non-sensitive synthetic data. Department sharing access does not revoke downloaded copies or tokens; revoke tokens at the inference service.
 
-Legacy non-secret `%LOCALAPPDATA%\FirewallMigrationTool\ai\provider.json` is still supported as a fallback. Environment variables from [the example](../../.env.example) are optional explicit overrides, not automatically loaded from .env. Conflicting overrides reject import; saved tokens are bound to endpoint and model. No automatic Gemini fallback. Structured summaries use existing redaction but arbitrary names/comments may still be confidential. Never commit real provisioning JSON, credentials or customer data to GitHub or include them in an installer.
+Legacy non-secret `%LOCALAPPDATA%\FirewallMigrationTool\ai\provider.json` is still supported as a fallback. Environment variables from [the example](../../.env.example) are optional explicit overrides, not automatically loaded from .env. Conflicting overrides reject import; saved tokens are bound to endpoint and model. No external AI provider fallback. Legacy Gemini credentials are ignored and removed on the next credential-store write. Structured summaries use existing redaction but arbitrary names/comments may still be confidential. Never commit real provisioning JSON, credentials or customer data to GitHub or include them in an installer.

@@ -3,29 +3,20 @@
 from __future__ import annotations
 
 import json
-import os
 import re
 import secrets
 import threading
 import time
-import tomllib
-import urllib.error
-import urllib.parse
-import urllib.request
 from collections import OrderedDict
 from dataclasses import dataclass, field
-from pathlib import Path
 from typing import Any
 
-MODEL = os.environ.get("GEMINI_MODEL", "gemini-2.5-flash")
 MAX_SUMMARY_CHARS = 50_000
 MAX_HISTORY_CHARS = 24_000
 DEFAULT_OUTPUT_TOKENS = 2048
-TEMPERATURE = 0.1
 MAX_OUTPUT_TOKENS = 4096
 SESSION_TTL_SECONDS = 30 * 60
 MAX_SESSIONS = 32
-ROOT_DIR = Path(__file__).resolve().parents[3]
 
 
 @dataclass
@@ -33,10 +24,8 @@ class ChatSession:
     session_id: str
     created_at: float = field(default_factory=time.time)
     last_accessed: float = field(default_factory=time.time)
-    gemini_api_key: str | None = field(default=None, repr=False)
     ctc_api_key: str | None = field(default=None, repr=False)
     ctc_identity: str = ""
-    provider: str = "gemini"
     hydrated: bool = False
     trusted_credentials: bool = False
     ctc_saved_stamp: str = ""
@@ -377,45 +366,6 @@ def build_config_summary(
     return joined
 
 
-def _resolve_api_key(session_key: str | None = None, *, allow_env_fallback: bool = True) -> tuple[str | None, str | None]:
-    if session_key and session_key.strip():
-        return session_key.strip(), "session"
-    if not allow_env_fallback:
-        return None, None
-    env_key = os.environ.get("GEMINI_API_KEY") or os.environ.get("GOOGLE_API_KEY")
-    if env_key and env_key.strip():
-        return env_key.strip(), "local-env"
-    secrets_toml = ROOT_DIR / ".streamlit" / "secrets.toml"
-    if secrets_toml.exists():
-        try:
-            data = tomllib.loads(secrets_toml.read_text(encoding="utf-8"))
-            val = data.get("GEMINI_API_KEY") or data.get("GOOGLE_API_KEY")
-            if val and str(val).strip():
-                return str(val).strip(), "local-secrets"
-        except Exception:
-            pass
-    dotenv = ROOT_DIR / ".env"
-    if dotenv.exists():
-        try:
-            for line in dotenv.read_text(encoding="utf-8").splitlines():
-                stripped = line.strip()
-                if stripped.startswith(("GEMINI_API_KEY=", "GOOGLE_API_KEY=")):
-                    val = stripped.split("=", 1)[1].strip().strip('"').strip("'")
-                    if val:
-                        return val, "local-.env"
-        except Exception:
-            pass
-    return None, None
-
-
-def get_api_key_status(session_key: str | None = None, *, allow_env_fallback: bool = True) -> dict[str, Any]:
-    key, source = _resolve_api_key(session_key, allow_env_fallback=allow_env_fallback)
-    if not key:
-        return {"configured": False, "source": None, "masked": None}
-    masked = f"{key[:4]}...{key[-4:]}" if len(key) > 8 else "****"
-    return {"configured": True, "source": source, "masked": masked}
-
-
 def build_system_prompt(
     *,
     config_summary: str,
@@ -461,126 +411,6 @@ def build_system_prompt(
         "inline code and bullets without decorative emojis or escaped Markdown markers. State coverage limitations where relevant.\n\n"
         f"=== CONFIG SUMMARY ===\n{config_summary}\n=== END CONFIG SUMMARY ==="
     )
-
-
-def _call_gemini_rest(
-    *,
-    api_key: str,
-    system_prompt: str,
-    contents: list[dict[str, Any]],
-    model: str = MODEL,
-    timeout: float = 45.0,
-    max_tokens: int = MAX_OUTPUT_TOKENS,
-) -> str:
-    encoded_model = urllib.parse.quote(model, safe="")
-    url = f"https://generativelanguage.googleapis.com/v1beta/models/{encoded_model}:generateContent"
-    payload = {
-        "system_instruction": {"parts": [{"text": system_prompt}]},
-        "contents": contents,
-        "generationConfig": {
-            "temperature": TEMPERATURE,
-            "maxOutputTokens": max_tokens,
-        },
-    }
-    req = urllib.request.Request(
-        url,
-        data=json.dumps(payload).encode("utf-8"),
-        headers={
-            "Content-Type": "application/json",
-            "x-goog-api-key": api_key,
-        },
-        method="POST",
-    )
-    with urllib.request.urlopen(req, timeout=timeout) as resp:
-        body = json.loads(resp.read().decode("utf-8", errors="replace"))
-    candidates = body.get("candidates") or []
-    if not candidates:
-        return ""
-    parts = ((candidates[0].get("content") or {}).get("parts")) or []
-    return "\n".join(str(part.get("text") or "") for part in parts if part.get("text")).strip()
-
-
-def _call_gemini_sdk(
-    *,
-    api_key: str,
-    system_prompt: str,
-    contents: list[dict[str, Any]],
-    model: str = MODEL,
-    max_tokens: int = MAX_OUTPUT_TOKENS,
-) -> str | None:
-    try:
-        from google import genai
-        from google.genai import types as genai_types
-    except ImportError:
-        return None
-    client = genai.Client(api_key=api_key)
-    response = client.models.generate_content(
-        model=model,
-        contents=contents,
-        config=genai_types.GenerateContentConfig(
-            system_instruction=system_prompt,
-            temperature=TEMPERATURE,
-            max_output_tokens=max_tokens,
-        ),
-    )
-    return (response.text or "").strip()
-
-
-def _call_gemini(
-    *,
-    api_key: str,
-    system_prompt: str,
-    contents: list[dict[str, Any]],
-    max_tokens: int = MAX_OUTPUT_TOKENS,
-) -> str:
-    sdk_text = _call_gemini_sdk(api_key=api_key, system_prompt=system_prompt, contents=contents, max_tokens=max_tokens)
-    if sdk_text is not None:
-        return sdk_text
-    return _call_gemini_rest(api_key=api_key, system_prompt=system_prompt, contents=contents, max_tokens=max_tokens)
-
-
-def ask_gemini(
-    *,
-    question: str,
-    config_summary: str,
-    vendor: str,
-    filename: str,
-    chat_history: list[dict[str, str]],
-    vendor_mismatch: str | None = None,
-    api_key_override: str | None = None,
-    allow_env_fallback: bool = True,
-    workspace_mode: str = "report",
-) -> tuple[bool, str]:
-    """Return (success, reply_or_error_message)."""
-    api_key, _ = _resolve_api_key(api_key_override, allow_env_fallback=allow_env_fallback)
-    if not api_key:
-        return (
-            False,
-            "⚠️ No Gemini API key configured for this session. Click the 🔑 key button in the chat header to enter your Gemini API key.",
-        )
-
-    system_prompt = build_system_prompt(
-        config_summary=config_summary,
-        vendor=vendor,
-        filename=filename,
-        vendor_mismatch=vendor_mismatch,
-        workspace_mode=workspace_mode,
-    )
-    contents = []
-    for item in bounded_history(chat_history):
-        role = "model" if item.get("role") == "assistant" else "user"
-        contents.append({"role": role, "parts": [{"text": str(item.get("content") or "")}]})
-    contents.append({"role": "user", "parts": [{"text": question}]})
-
-    try:
-        text = _call_gemini(api_key=api_key, system_prompt=system_prompt, contents=contents, max_tokens=output_token_budget(question))
-        if not text:
-            return False, "⚠️ Gemini returned an empty response."
-        return True, text
-    except Exception as exc:
-        from fwmigrate.web_support.chat_providers import provider_error
-
-        return False, provider_error(exc)
 
 
 def ask_ctc(*, provider, api_key: str | None, question: str, config_summary: str, vendor: str,

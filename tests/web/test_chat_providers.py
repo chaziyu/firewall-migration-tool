@@ -68,7 +68,7 @@ def test_local_web_ctc_isolation_and_no_fallback(provisioned, monkeypatch):
         return "Synthetic answer"
 
     monkeypatch.setattr(chat_providers, "call_ctc", fake_ctc)
-    monkeypatch.setattr(chat_service, "_call_gemini", lambda **_kw: pytest.fail("unexpected cloud fallback"))
+    assert first.post("/api/chat/settings", base_url=LOCAL, json={"provider": "gemini", "api_key": "synthetic"}).status_code == 403
     assert first.post("/api/chat/settings", base_url=LOCAL,
                       json={"provider": "ctc", "api_key": "synthetic-token", "remember": True}).status_code == 403
     saved = first.post("/api/chat/settings", base_url=LOCAL,
@@ -140,11 +140,13 @@ def test_real_dpapi_roundtrip(tmp_path, monkeypatch):
     path = tmp_path / "FirewallMigrationTool" / "ai" / "credentials.dat"
     assert key.encode() not in path.read_bytes()
     assert chat_credentials.load()["ctc"]["key"] == key
-    chat_credentials.save("gemini", "synthetic-gemini", "gemini")
+    legacy = chat_credentials.load()
+    legacy["gemini"] = {"key": "synthetic-legacy", "identity": "gemini"}
+    chat_credentials._write(legacy)
     assert chat_credentials.load()["ctc"]["key"] == key
     chat_credentials.save("ctc", None, "synthetic-provider")
     assert "ctc" not in chat_credentials.load()
-    assert chat_credentials.load()["gemini"]["key"] == "synthetic-gemini"
+    assert "gemini" not in chat_credentials.load()
 
 
 @pytest.mark.parametrize("url,allowed", [
@@ -329,19 +331,19 @@ def test_focused_context_prioritizes_findings_and_reports_omissions():
     assert len(chat_service.bounded_history(history)) == 6
 
 
-def test_chat_uses_authorized_source_digest_and_reuses_focused_context(monkeypatch):
+def test_chat_uses_authorized_source_digest_and_reuses_focused_context(provisioned, monkeypatch):
     chat_service.chat_store.clear_all()
-    monkeypatch.setenv("GEMINI_API_KEY", "synthetic-gemini-test")
     prompts = []
-    monkeypatch.setattr(chat_service, "_call_gemini", lambda **kwargs: prompts.append(kwargs) or "OK")
+    monkeypatch.setattr(chat_providers, "call_ctc", lambda **kwargs: prompts.append(kwargs) or "OK")
     app = create_app({"TESTING": True, "WEB_MODE": "local"})
     client = app.test_client()
+    assert client.post("/api/chat/settings", base_url=LOCAL, json={"api_key": "synthetic-token"}).status_code == 200
     upload = client.post("/api/preview", base_url=LOCAL, data={
         "file": (io.BytesIO(b"config system global\n    set hostname FG-SYNTHETIC\nend\n"), "synthetic.conf"),
         "source_vendor": "fortigate", "defer_details": "true",
     }).get_json()
     assert upload["success"]
-    payload = {"vendor": "fortigate", "filename": "synthetic.conf", "provider": "gemini",
+    payload = {"vendor": "fortigate", "filename": "synthetic.conf", "provider": "ctc",
                "source_digest": upload["source_digest"], "evidence_id": upload.get("evidence_id"),
                "question": "Summarize validation findings"}
     first = client.post("/api/chat", base_url=LOCAL, json=payload)
@@ -375,27 +377,26 @@ def test_chat_uses_authorized_source_digest_and_reuses_focused_context(monkeypat
 
 
 
-def test_workspace_reset_discards_inflight_chat_without_losing_credentials(monkeypatch):
+def test_workspace_reset_discards_inflight_chat_without_losing_credentials(provisioned, monkeypatch):
     from concurrent.futures import ThreadPoolExecutor
     from threading import Event
 
     chat_service.chat_store.clear_all()
-    monkeypatch.setenv("GEMINI_API_KEY", "synthetic-gemini-test")
     entered, release = Event(), Event()
 
-    def fake_gemini(**kwargs):
+    def fake_ctc(**kwargs):
         entered.set()
         assert release.wait(5)
         return "Discarded answer"
 
-    monkeypatch.setattr(chat_service, "_call_gemini", fake_gemini)
+    monkeypatch.setattr(chat_providers, "call_ctc", fake_ctc)
     app = create_app({"TESTING": True, "WEB_MODE": "local"})
     client = app.test_client()
-    client.get("/api/chat", base_url=LOCAL)
+    assert client.post("/api/chat/settings", base_url=LOCAL, json={"api_key": "synthetic-token"}).status_code == 200
     sid = client.get_cookie("fwmigrate_chat_sid", domain="127.0.0.1").value
     other = app.test_client()
     other.set_cookie("fwmigrate_chat_sid", sid, domain="127.0.0.1")
-    payload = {"vendor": "fortigate", "filename": "synthetic.conf", "provider": "gemini",
+    payload = {"vendor": "fortigate", "filename": "synthetic.conf", "provider": "ctc",
                "question": "Explain policies", "preview": {"sections": {"policies": [{"name": "test"}]}}}
     try:
         with ThreadPoolExecutor(max_workers=1) as pool:
