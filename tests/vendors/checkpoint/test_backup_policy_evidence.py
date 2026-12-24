@@ -338,3 +338,25 @@ def test_cpm_schema_limits_do_not_spend_budget_on_empty_blocks():
     assert coverage["omitted_table_blocks"] == 1 and coverage["omitted_rows"] == 1
     assert coverage["column_names_retained"] == MAX_SCHEMA_COLUMN_NAMES_TOTAL
     assert coverage["skipped_table_blocks"] == MAX_SCHEMA_TABLE_BLOCKS + 1
+
+
+def test_section_children_are_extracted_without_duplicate_rulebase_payload():
+    from fwmigrate.vendors.checkpoint.extraction.policy import extract_access_rulebase
+
+    response = CheckPointResponse(command="show-access-rulebase", data={
+        "uid": uid(1), "rulebase": [
+            {"uid": uid(2), "name": "Parent", "type": "access-section",
+             "backup-position": ".1", "rulebase": [
+                 {"uid": uid(3), "name": "Child", "type": "access-rule", "enabled": True},
+             ]},
+        ],
+    })
+    records = extract_access_rulebase(response)
+    section = next(item for kind, item in records if kind == "access_sections")
+    rule = next(item for kind, item in records if kind == "access_rules")
+    assert section.uid == uid(2)
+    assert section.raw_extra["backup-position"] == ".1"
+    assert "rulebase" not in section.raw_extra
+    assert rule.uid == uid(3)
+    assert rule.enabled is True
+    assert len(response.data["rulebase"][0]["rulebase"]) == 1
