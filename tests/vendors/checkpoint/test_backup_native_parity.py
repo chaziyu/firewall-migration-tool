@@ -161,6 +161,10 @@ def test_interface_structural_kernel_parity(native, monkeypatch, chunk_size, bud
         b"(:prefix_network_objects (: " + valid + b"))",
         b"(:network_objects (: " + valid + b" : (unterminated \")))",
         b"(" * 4097,
+        b"(:network_objects (: (:interfaces ()) : (:interfaces ( \n\t )) "
+        b": (:interfacesX (abc)) : (:prefix:interfaces (abc)) "
+        b': (:comments (" :InTeRfAcEs (not-empty)")) : ' + valid + b"))",
+        b"(:network_objects (: (:interfaces ( \v\f abc)) : (:interfaces \n( ))) )",
     ]
     # Large malformed fixtures need not run byte by byte; the smaller
     # fixtures above already exercise split markers and escapes.
@@ -184,3 +188,28 @@ def test_native_interface_kernel_rejects_unbounded_inputs(native):
         native.scan_interface_boundaries(b"x" * (1024 * 1024 + 1), (0, -1, False, -1, False, False), b"")
     with pytest.raises(ValueError, match="interface scan state"):
         native.scan_interface_boundaries(b"(", (4097, -1, False, -1, False, False), b"")
+
+
+
+@pytest.mark.parametrize("raw", [
+    b"(:interfaces ())", b"(:InTeRfAcEs ( \v\t\r\n\f ))",
+    b"(:interfaces (x))", b"(:interfaces(\n x))",
+    b"(:interfacesX (x))", b"(prefix:interfaces (x))",
+    b'(:comments (" :interfaces (x)"))',
+    b"(prefix:interfaces (x) :interfaces (y))",
+    b"(:interfaces ( ) :interfaces (x))",
+])
+def test_interface_prefilter_preserves_original_lexical_grammar(native, raw):
+    import re
+
+    expected = bool(re.search(rb"(?i)(?<![^\s()]):interfaces\s*\(\s*(?![\s)])", raw))
+    assert backup_native_interfaces._has_marker(
+        backup_native_interfaces._INTERFACES, raw.lower()
+    ) == expected
+    data = b"(:network_objects (: " + raw + b"))"
+    state = (0, -1, False, -1, False, False)
+    original_state, original_events, original_invalid = native.scan_interface_boundaries(data, state, b"")
+    filtered_state, filtered_events, filtered_invalid = native.scan_interface_candidates(data, state, b"")
+    assert filtered_state == original_state and filtered_invalid == original_invalid
+    assert [kind for kind, _ in original_events] == [2, 0, 1]
+    assert [kind for kind, _ in filtered_events] == ([2, 0, 1] if expected else [2, 3])
