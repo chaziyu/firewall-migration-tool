@@ -2,7 +2,7 @@
 
 ## Local builds
 
-Run `Build Desktop App.bat [fast|production|release]` from the repository root. The script delegates to `scripts/build/desktop.ps1`; consult that script for mode behavior. The hybrid build compiles selected hotspots with Nuitka, packages the backend with PyInstaller, builds the native WebView2 launcher and creates an Inno Setup installer.
+Run `powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts/build/desktop.ps1 -Mode production` from the repository root. Other supported modes are `fast` and `release`. The hybrid build compiles selected hotspots with Nuitka, packages the backend with PyInstaller, builds the native WebView2 launcher and creates an Inno Setup installer.
 
 Local builds do not require the GitHub update-manifest signing key. See [desktop architecture](../architecture/desktop.md) for runtime design.
 
@@ -16,7 +16,13 @@ The authoritative version is `project.version` in `pyproject.toml`. Push an appr
 
 Use manual workflow dispatch with action `build` for artifact-only verification or `publish` on main to retry an unpublished release. Production mode is the default. Do not run the local publication script concurrently with GitHub Actions. Keep the required manifest signing key configured securely in GitHub Actions; never bypass signing or acceptance. Optional Authenticode signing is unchanged. The web ZIP has a separate SHA256SUMS-Web.txt; the signed desktop updater manifest remains unchanged.
 
-Verify both artifacts and their checksums in the resulting GitHub Release. IIS deployment remains manual.
+### Local desktop prototype publication
+
+From a clean checkout matching remote main, run `Publish Desktop Release.bat --replace-existing` to rebuild and explicitly replace the current version tag and its desktop release. Configure the existing local updater-manifest signing key and authenticate GitHub CLI first. Use `--build-only` to prepare signed artifacts without publishing, or `--publish-only --replace-existing` to publish prepared artifacts for the exact current commit. Use `--dry-run --replace-existing` to validate without changing GitHub.
+
+Replacement stages and verifies the new signed installer and checksums in a draft before moving the tag with a Git lease. It then replaces the previous release and publishes the verified draft. GitHub does not provide an atomic transaction for these operations; if interrupted, inspect the reported staging draft and tag before retrying. Do not use this option for immutable releases, or concurrently with another publisher. This local path publishes desktop assets only and removes any old static ZIP rather than distributing a stale web build. The ordinary GitHub workflow continues to publish both editions for new versions. Same-version builds require manual reinstall; the updater only accepts a newer version.
+
+Verify both artifacts and their checksums for a combined GitHub Release. IIS deployment remains manual.
 
 ## Acceptance
 
