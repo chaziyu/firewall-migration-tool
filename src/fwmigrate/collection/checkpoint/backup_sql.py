@@ -139,8 +139,6 @@ _FIELDS = {
     "networktopologysettings_data": {"objid", "checkpointobjid", "topologycalculationtype"},
     "networkantispoofingsettings_data": {"objid", "checkpointobjid", "performantispoofing",
                                          "antispoofingaction", "antispoofingtrackingaction", "excludepackets"},
-    "jt_gateway_network_topology_settings_data": {"owner_id", "gatewaynetwork_objid", "topologysettings_objid"},
-    "jt_gateway_network_anti_spoofing_settings_data": {"owner_id", "gatewaynetwork_objid", "antispoofingsettings_objid"},
     "threatrulebasesection_data": {"objid", "checkpointobjid", "name"},
     "ct_threat_rule_src_field_srcs_data": {"owner_id", "srcs"},
     "ct_threat_rule_dst_field_dsts_data": {"owner_id", "dsts"},
@@ -783,6 +781,23 @@ def read_management_bundle(stream: BinaryIO) -> tuple[list[dict], list[dict]]:
                     "counts": {key: value for key, value in coverage.items() if key != "tables"},
                     "semantics": "schema-identifiers-and-counts-only"})
     summary.extend(coverage["tables"])
+    # These normalized tables have explicit attributes but do not establish
+    # that a gateway owner is a reported gateway (it may be a host).
+    # Keep bounded source records without merging into managed interfaces.
+    for table in ("gatewaynetwork_data", "networkinterface_data",
+                  "networktopologysettings_data", "networkantispoofingsettings_data"):
+        for row in active.get(table, ()):
+            if len(summary) >= MAX_INVENTORY:
+                raise CollectionError("Check Point candidate inventory exceeds the record limit.")
+            summary.append({
+                "type": "backup-candidate-interface-record",
+                "name": row.get("name") or table, "uid": row.get("objid"),
+                "domainid": row.get("domainid"), "source_table": table,
+                "semantics": "candidate-fields-not-verified-interface-ownership",
+                "source_fields": {key: value for key, value in row.items()
+                                  if key in _FIELDS[table] - {"objid", "checkpointobjid", "name"}
+                                  and value is not None},
+            })
     placements = defaultdict(list)
     owners = {(row.get("domainid"), row.get("objid")): (table, row.get("name"))
               for table in ("impliedrulebase_data", "mobileapplicationsrulebase_data", "mobileprofilerulebase_data",
