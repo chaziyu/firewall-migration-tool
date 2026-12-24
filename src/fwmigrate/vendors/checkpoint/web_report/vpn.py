@@ -22,6 +22,10 @@ def build_vpn_inspector_rows(*, derived, ref_names, reference_fields, domain_nam
                     else None
                 ),
                 "community_type": view.community_type,
+                "backup_community_type": getattr(community, "backup_community_type", None),
+                "backup_routing_mode": getattr(community, "backup_routing_mode", None),
+                "backup_meshed_in_center": getattr(community, "backup_meshed_in_center", None),
+                "backup_route_through_center": getattr(community, "backup_route_through_center", None),
                 "community_uid": view.community_uid,
                 "gateways": ref_names(view.member_gateways),
                 "clusters": ref_names(view.member_clusters),

@@ -170,7 +170,8 @@ def test_backup_threat_rule_keeps_its_own_layer_and_protected_scope():
         "threatrulebase_data": [{"objid": LAYER_UID, "domainid": DOMAIN_LOCAL, "name": "Threat layer"}],
         "threatrulebasesection_data": [{"objid": SEC_UID, "domainid": DOMAIN_LOCAL, "name": "Threat section"}],
         "threatrule_data": [{"objid": RULE_UID, "domainid": DOMAIN_LOCAL, "name": "Inspect",
-                             "num": "0", "action": SVC_UID, "scope_negated": "f"}],
+                             "num": "0", "action": SVC_UID, "scope_negated": "f",
+                             "exceptions": MISSING_UID, "packetcapture": "f", "ruletype": "0"}],
         "threatpreventionprofile_data": [{"objid": SVC_UID, "domainid": DOMAIN_LOCAL, "name": "Profile"}],
         "ct_threat_rule_scope_field_scope_data": [{"owner_id": RULE_UID, "domainid": DOMAIN_LOCAL, "scope": HOST_UID}],
         "ct_threat_rule_src_field_srcs_data": [{"owner_id": RULE_UID, "domainid": DOMAIN_LOCAL, "srcs": NET_UID}],
@@ -201,6 +202,9 @@ def test_backup_threat_rule_keeps_its_own_layer_and_protected_scope():
     assert rule.service[0].uid == GRP_UID
     assert rule.install_on[0].uid == HOST_UID
     assert rule.protected_scope_negate is False
+    assert rule.raw_extra["backup-threat-source-fields"] == {
+        "exceptions": MISSING_UID, "packetcapture": False, "ruletype": 0,
+    }
     assert not any(r["command"] == "show-access-rulebase" for r in responses)
 
 
@@ -598,9 +602,10 @@ def test_reference_definition_diagnostics_do_not_restore_excluded_objects():
     assert active["dleobjectderef_data"] == [unknown]
 
 
-def test_application_classification_keeps_services_and_extracts_scoped_categories():
+@pytest.mark.parametrize("native_class", ["appfw_category", "app_fw_category"])
+def test_application_classification_keeps_services_and_extracts_scoped_categories(native_class):
     app = {"objid": HOST_UID, "domainid": DOMAIN_LOCAL, "cpmitable": "appfw_objects",
-           "cpmitype": "appfw_category"}
+           "cpmitype": native_class}
     service = {"objid": SVC_UID, "domainid": DOMAIN_LOCAL, "cpmitable": "services", "cpmitype": "tcp"}
     index = _ObjectIndex([app, service], [], {}, app_rows=[app, service])
     assert index.resolve_ref(SVC_UID, DOMAIN_LOCAL)["type"] == "service-tcp"
@@ -613,6 +618,110 @@ def test_application_classification_keeps_services_and_extracts_scoped_categorie
     categories = next(r["data"]["objects"] for r in responses
                       if r["command"] == "show-application-site-categories")
     assert [c["uid"] for c in categories] == [HOST_UID]
+    assert categories[0]["type"] == "application-site-category"
+    assert categories[0]["backup-application-class"] == native_class
+    assert not any(r["command"] == "show-application-sites" for r in responses)
     profiles = next(r["data"]["objects"] for r in responses if r["command"] == "show-threat-profiles")
     assert profiles[0]["backup-profile-semantics"] == "candidate-identity-only"
     assert "settings" not in profiles[0]
+
+
+@pytest.mark.parametrize("native_class", ["appfw_category", "app_fw_category"])
+def test_cross_domain_application_candidates_preserve_owner_and_do_not_grant_visibility(native_class):
+    from fwmigrate.vendors.checkpoint.extraction.common import build_typed_object
+    from fwmigrate.vendors.checkpoint.model.source import CPApplication, CPDomain, CheckPointConfig
+    from fwmigrate.vendors.checkpoint.model.threat import CPHTTPSInspectionRule
+    from fwmigrate.vendors.checkpoint.models import CheckPointResponse
+    from fwmigrate.vendors.checkpoint.relationships.references import (
+        CPBrokenReference, CPReferenceKind, build_reference_index,
+    )
+
+    app_domain = "8bf4ac51-2df7-40e1-9bce-bedbedbedbed"
+    other_domain = "40000000-0000-0000-0000-000000000002"
+    app = {"objid": HOST_UID, "domainid": app_domain,
+           "cpmitable": "appfw_objects", "cpmitype": native_class}
+    domains = [{"objid": uid, "name": uid} for uid in (DOMAIN_LOCAL, app_domain, other_domain)]
+    active = {
+        "domainbase_data": domains,
+        "globaldomainassignment_data": [
+            {"objid": PKG_UID, "assigneddomain": DOMAIN_LOCAL, "globaldomain": app_domain,
+             "globaldomainversionid": "5", "assignmentstatus": "0"},
+        ],
+        "dleobjectderef_data": [app], "dbindexappfwobject_data": [app],
+        "tlsrule_data": [
+            {"objid": RULE_UID, "domainid": DOMAIN_LOCAL, "sitecategories": [HOST_UID]},
+            {"objid": SEC_UID, "domainid": other_domain, "sitecategories": [HOST_UID]},
+        ],
+    }
+    diagnostics = []
+    responses = build_management_responses(active, diagnostics=diagnostics)
+    response = CheckPointResponse.model_validate(next(r for r in responses
+                                             if r["command"] == "show-application-site-categories"))
+    candidate = response.data["objects"][0]
+    assert candidate["domain"]["uid"] == app_domain
+    assert candidate["type"] == "application-site-category"
+    assert candidate["backup-application-class"] == native_class
+    assert candidate["backup-visibility"] == "cross-domain-candidate-only"
+    assert {x["assignment-evidence"] for x in candidate["backup-cross-domain-references"]} == {
+        "assignment-candidate", "no-explicit-assignment",
+    }
+    assert not any(x["visibility-verified"] for x in candidate["backup-cross-domain-references"])
+    item = build_typed_object(response, candidate, CPApplication)
+    index = build_reference_index(CheckPointConfig(applications=[item]))
+    for owner_domain in (DOMAIN_LOCAL, other_domain):
+        owner = CPHTTPSInspectionRule(domain_uid=owner_domain)
+        result = index.resolve(HOST_UID, owner=owner, expected_kinds=(CPReferenceKind.APPLICATION_SITE,))
+        assert isinstance(result, CPBrokenReference)
+        assert result.status == "cross_scope"
+        result = index.resolve({"uid": HOST_UID, "domain": app_domain}, owner=owner)
+        assert isinstance(result, CPBrokenReference)
+    assert index.resolve(HOST_UID, owner=CPHTTPSInspectionRule(domain_uid=app_domain)).target == item
+    domain_response = CheckPointResponse.model_validate(next(r for r in responses if r["command"] == "show-domains"))
+    domain = next(x for x in domain_response.data["objects"] if x["uid"] == DOMAIN_LOCAL)
+    domain_item = build_typed_object(domain_response, domain, CPDomain)
+    assert domain_item.backup_global_domain_assignments[0]["assignmentstatus"] == "0"
+    # A distinct non-application match makes the UID ambiguous, not a candidate.
+    active["dleobjectderef_data"].append({"objid": HOST_UID, "domainid": other_domain,
+                                       "cpmitable": "network_objects", "cpmitype": "host"})
+    assert not any(r["command"] == "show-application-site-categories"
+                   for r in build_management_responses(active))
+
+
+def test_explicit_vpn_routing_fields_and_interface_attributes_are_preserved():
+    from fwmigrate.vendors.checkpoint.extraction.common import build_typed_object
+    from fwmigrate.vendors.checkpoint.model.gateway import CPGateway
+    from fwmigrate.vendors.checkpoint.model.vpn import CPVPNCommunity
+    from fwmigrate.vendors.checkpoint.models import CheckPointResponse
+
+    row = {"objid": HOST_UID, "domainid": DOMAIN_LOCAL, "cpmitype": "intranet_community",
+           "cpmitable": "communities", "fwset": ":topology (meshed) :routing_mode (domain_based) "
+                   ":meshed_in_center (false) :route_through_center (false)"}
+    _, community = _build_api_object(row, _ObjectIndex([row], [], {}))
+    item = build_typed_object(CheckPointResponse(command="show-vpn-communities", data={}), community, CPVPNCommunity)
+    assert item.backup_routing_mode == "domain_based"
+    assert item.backup_meshed_in_center == "false"
+    assert item.participating_gateways is None and item.vpn_domain is None
+
+    _, gateway = _build_api_object({
+        "objid": NET_UID, "domainid": DOMAIN_LOCAL, "cpmitype": "gateway",
+        "cpmitable": "network_objects",
+        "fwset": ":interfaces (: ( :interface_name (eth0.10) :ipaddr (192.0.2.1)"
+                 " :vlan_id (10) :mtu (1500) :vpn_trusted (false)))",
+    }, _ObjectIndex([], [], {}))
+    item = build_typed_object(CheckPointResponse(command="show-gateways-and-servers", data={}), gateway, CPGateway)
+    assert item.interfaces[0].name == "eth0.10"
+    assert item.interfaces[0].backup_mtu == 1500
+    assert item.interfaces[0].backup_interface_settings["vlan_id"] == 10
+    assert item.interfaces[0].backup_interface_settings["vpn_trusted"] is False
+
+
+def test_nat_flag_disagreement_is_evidence_not_activation():
+    _, host = _build_api_object({
+        "objid": HOST_UID, "domainid": DOMAIN_LOCAL, "cpmitype": "host",
+        "cpmitable": "network_objects",
+        "fwset": ":add_adtr_rule (false) :nat (:generate_nat_rules (true) :netobj_adtr_method (static))",
+    }, _ObjectIndex([], [], {}))
+    assert host["backup-object-nat-enabled"] is False
+    assert host["backup-generate-nat-rules"] is True
+    assert host["backup-nat-flag-evidence"] == "stored-flags-differ-semantics-unverified"
+    assert "nat-settings" not in host

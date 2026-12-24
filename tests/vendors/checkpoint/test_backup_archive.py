@@ -528,3 +528,20 @@ def test_prepared_native_snapshot_matches_external_roundtrip():
     assert "synthetic-secret" not in validated.source_text
     with pytest.raises(ValueError, match="metadata"):
         prepare_collected_snapshot(replace(source, metadata={"unexpected": "invalid"}))
+
+
+def test_normalized_network_interface_evidence_does_not_create_gateway():
+    from fwmigrate.collection.checkpoint.backup_sql import read_management_bundle
+
+    block = (
+        "COPY networkinterface_data (objid, name, gatewayowner, gatewaynetwork, ipv4address, "
+        "ipv4masklength, mtu, state, antispoof, domainid, dlesession, fromversion, toversion, deleted) FROM stdin;\n"
+        f"{RULE}\teth0\t{OBJECT}\t{RULE}\t192.0.2.1\t24\t1500\ton\tf\t{REVISION}\n\\.\n"
+    ).encode()
+    inventory, responses = read_management_bundle(io.BytesIO(_dump() + block))
+    record = next(x for x in inventory if x["type"] == "backup-candidate-interface-record")
+    assert record["source_fields"]["gatewayowner"] == OBJECT
+    assert record["source_fields"]["ipv4address"] == "192.0.2.1"
+    assert record["source_fields"]["mtu"] == "1500"
+    assert record["semantics"] == "candidate-fields-not-verified-interface-ownership"
+    assert not any(r["command"] == "show-gateways-and-servers" for r in responses)

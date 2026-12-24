@@ -169,7 +169,7 @@ def _fwset_entries(value: Any):
         for item in value:
             yield from _fwset_entries(item)
     elif isinstance(value, dict):
-        if any(key in value for key in ("officialname", "name", "ipaddr", "ipaddr6")):
+        if any(key in value for key in ("officialname", "name", "interface_name", "ipaddr", "ipaddr6")):
             yield value
         else:
             for key, item in value.items():
@@ -286,6 +286,7 @@ class _ObjectIndex:
             "appfw_application": "application",
             "appfw_site": "application-site",
             "appfw_category": "application-site-category",
+            "app_fw_category": "application-site-category",
             "appfw_application_group": "application-site-group",
         }.get(source_class, "application")
 
@@ -380,7 +381,7 @@ def _build_api_object(row: dict[str, Any], index: _ObjectIndex) -> tuple[str, di
                     index.resolve_ref(ref["uid"], dom_id, name_hint=ref["name"])
                     for ref in targets if ref["uid"]
                 ]
-        if nat_flag is not False and isinstance(nat, dict):
+        if isinstance(nat, dict) and (nat_flag is not False or _fwset_flag(nat.get("generate_nat_rules")) is True):
             source_nat = {}
             for field in ("generate_nat_rules", "communicate_with_server_behind_nat", "netobj_adtr_method"):
                 value = _fwset_scalar(nat.get(field))
@@ -388,6 +389,11 @@ def _build_api_object(row: dict[str, Any], index: _ObjectIndex) -> tuple[str, di
                     source_nat[field] = value
             if source_nat:
                 obj["backup-nat-source-fields"] = source_nat
+            generate = _fwset_flag(nat.get("generate_nat_rules"))
+            if generate is not None:
+                obj["backup-generate-nat-rules"] = generate
+                if nat_flag is not None and generate != nat_flag:
+                    obj["backup-nat-flag-evidence"] = "stored-flags-differ-semantics-unverified"
 
     if api_type == "host":
         ip4 = fw.get("ipaddr") or net.get("ipaddr")
@@ -542,7 +548,7 @@ def _build_api_object(row: dict[str, Any], index: _ObjectIndex) -> tuple[str, di
         if isinstance(interfaces, (dict, list)):
             mapped_interfaces = []
             for interface in _fwset_entries(interfaces):
-                name = interface.get("name") or interface.get("officialname")
+                name = interface.get("name") or interface.get("officialname") or interface.get("interface_name")
                 if not isinstance(name, str) or not name:
                     continue
                 item = {"name": name}
@@ -576,6 +582,15 @@ def _build_api_object(row: dict[str, Any], index: _ObjectIndex) -> tuple[str, di
                 for field in ("clusterinterface", "monitoredbycluster", "primaryvip", "vpntrusted"):
                     if (flag := _fwset_flag(interface.get(field))) is not None:
                         settings[field] = flag
+                # Explicit fields in the scoped object's own interface branch.
+                if (vlan := _number(interface.get("vlan_id"))) is not None and 0 <= vlan <= 4094:
+                    settings["vlan_id"] = vlan
+                mac = interface.get("macaddress")
+                if isinstance(mac, str) and re.fullmatch(r"(?:[0-9a-fA-F]{2}[:-]){5}[0-9a-fA-F]{2}", mac):
+                    settings["macaddress"] = mac
+                trusted = _fwset_flag(interface.get("vpn_trusted"))
+                if trusted is not None:
+                    settings["vpn_trusted"] = trusted
                 if settings:
                     item["backup-interface-settings"] = settings
                 mapped_interfaces.append(item)
@@ -992,6 +1007,20 @@ def build_management_responses(
         })
 
     responses: list[dict[str, Any]] = []
+    # Assignment rows establish candidate relationships only. Status/version
+    # encodings and effective publication are not proven by these rows.
+    domain_assignments = defaultdict(list)
+    for row in active.get("globaldomainassignment_data", ()):
+        assigned, global_domain = _uid(row.get("assigneddomain")), _uid(row.get("globaldomain"))
+        if assigned not in domains_by_id or global_domain not in domains_by_id or assigned == global_domain:
+            continue
+        evidence = {"assigned-domain": assigned, "global-domain": global_domain,
+                    "semantics": "candidate-assignment-not-effective-visibility"}
+        for key in ("objid", "globaldomainversionid", "assignmentstatus", "globalobjects"):
+            value = row.get(key)
+            if _uid(value) or (isinstance(value, str) and re.fullmatch(r"-?[0-9]{1,12}", value)):
+                evidence[key] = value
+        domain_assignments[assigned].append(evidence)
 
     # 1. Domains
     if domains_by_id:
@@ -1004,6 +1033,8 @@ def build_management_responses(
                         "name": row.get("name") or row["objid"],
                         "type": "domain",
                         "domain-type": row.get("domaintype"),
+                        **({"backup-global-domain-assignments": domain_assignments[row["objid"]]}
+                           if row["objid"] in domain_assignments else {}),
                     }
                     for row in domains_by_id.values()
                 ]
@@ -1355,6 +1386,16 @@ def build_management_responses(
         }
         if profile:
             obj["profile"] = profile.get("name") or action_id
+        source_fields = {}
+        for field in ("enableeventapp", "enableforensics", "ipsrule", "packetcapture", "performanceoptimized"):
+            if (flag := _flag(rule_row.get(field))) is not None:
+                source_fields[field] = flag
+        if (rule_type := _number(rule_row.get("ruletype"))) is not None:
+            source_fields["ruletype"] = rule_type
+        if (exception_uid := _uid(rule_row.get("exceptions"))) is not None:
+            source_fields["exceptions"] = exception_uid
+        if source_fields:
+            obj["backup-threat-source-fields"] = source_fields
         for field, values in relations.items():
             obj[field] = [index.resolve_ref(uid, domain) for uid in values]
         return obj
@@ -1727,6 +1768,8 @@ def build_management_responses(
 
     # Retain only application identities actually referenced by candidate rules.
     app_evidence = Counter()
+    cross_domain_evidence = defaultdict(Counter)
+    emitted_applications = {}
     for table, fields in (("accessctrlrule_data", ("applications", "svcs")),
                           ("mobileapplicationsrule_data", ("applications",)),
                           ("tlsrule_data", ("sitecategories", "svcs"))):
@@ -1736,16 +1779,36 @@ def build_management_responses(
                 if not isinstance(values, list):
                     continue
                 for uid in values:
-                    candidate = index.lookup(uid, row.get("domainid"))
-                    if candidate is None:
-                        if any(index.application_type(item) for item in index.by_uid.get(uid, ())):
+                    owner = row.get("domainid")
+                    candidate = index.lookup(uid, owner)
+                    candidate_only = candidate is None
+                    if candidate_only:
+                        matches = index.by_uid.get(uid, ())
+                        applications = [item for item in matches if index.application_type(item)]
+                        if applications:
                             app_evidence["unresolved_scope"] += 1
-                        continue
+                        # Only a unique, explicitly classified index-backed definition
+                        # may be inventoried. Do not resolve the rule across domains.
+                        if (len(matches) != 1 or len(applications) != 1
+                                or (owner, uid) in index.ambiguous_aliases):
+                            continue
+                        candidate = applications[0]
+                        if ((candidate.get("cpmitable") or "").strip().lower() != "appfw_objects"
+                                or candidate.get("domainid") not in domains_by_id
+                                or owner not in domains_by_id or candidate.get("domainid") == owner):
+                            continue
                     application_type = index.application_type(candidate)
                     if not application_type:
                         continue
-                    app_evidence["scoped_reference_occurrences"] += 1
                     key = (candidate.get("domainid") or "", candidate["objid"])
+                    if candidate_only:
+                        assigned = any(item["global-domain"] == key[0]
+                                       for item in domain_assignments.get(owner, ()))
+                        status = "assignment-candidate" if assigned else "no-explicit-assignment"
+                        cross_domain_evidence[key][(owner, status)] += 1
+                        app_evidence["cross_domain_identity_occurrences"] += 1
+                    else:
+                        app_evidence["scoped_reference_occurrences"] += 1
                     if key in emitted_keys:
                         continue
                     application = {
@@ -1755,14 +1818,25 @@ def build_management_responses(
                         "backup-application-class": candidate.get("cpmitype"),
                         "backup-application-identity": "index-corroborated",
                     }
+                    if candidate_only:
+                        application["backup-visibility"] = "cross-domain-candidate-only"
                     if domain := index.domain_meta(candidate.get("domainid")):
                         application["domain"] = domain
                     command = {"application-site-category": "show-application-site-categories",
                                "application-site-group": "show-application-site-groups"}.get(
                                    application_type, "show-application-sites")
                     by_command[command].append(application)
+                    emitted_applications[key] = application
                     emitted_keys.add(key)
                     app_evidence["emitted_identities"] += 1
+    for key, evidence in cross_domain_evidence.items():
+        if key in emitted_applications:
+            emitted_applications[key]["backup-visibility"] = "cross-domain-candidate-only"
+            emitted_applications[key]["backup-cross-domain-references"] = [
+                {"referencing-domain": owner, "assignment-evidence": status,
+                 "reference-occurrences": count, "visibility-verified": False}
+                for (owner, status), count in sorted(evidence.items())
+            ]
     if diagnostics is not None and app_evidence:
         diagnostics.append({"type": "backup-application-reference-coverage",
                             "name": "Referenced application identities", "counts": dict(app_evidence),

@@ -17,6 +17,8 @@ class CPGatewayInterface(CheckPointSourceObject):
     topology_settings: dict | None = Field(default=None, alias="topology-settings")
     anti_spoofing: bool | None = Field(default=None, alias="anti-spoofing")
     anti_spoofing_settings: dict | None = Field(default=None, alias="anti-spoofing-settings")
+    backup_mtu: int | None = Field(default=None, alias="backup-mtu")
+    backup_interface_settings: dict | None = Field(default=None, alias="backup-interface-settings")
 
 
 class CPGateway(CheckPointSourceObject):
