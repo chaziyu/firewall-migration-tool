@@ -35,6 +35,7 @@ Keep one complete provisioning JSON in an approved department-restricted company
   "model": "approved-model-id",
   "api_key": "REPLACE_WITH_APPROVED_DEDICATED_TOKEN",
   "timeout": 300,
+  "reasoning_effort": "medium",
   "allow_http": 0
 }
 ```
@@ -51,3 +52,6 @@ The browser launched by Local Mode Web receives a fresh process-bound capability
 Imports permit only literal RFC1918 IPv4 endpoints; hostname-based imports require a future managed allowlist or signature policy. HTTPS certificate verification is mandatory unless `allow_http: 1` explicitly enables temporary private-network HTTP testing. No redirects or inherited proxies are accepted. HTTP exposes tokens and prompts in transit; use only approved test credentials and non-sensitive synthetic data. Department sharing access does not revoke downloaded copies or tokens; revoke tokens at the inference service.
 
 Legacy non-secret `%LOCALAPPDATA%\FirewallMigrationTool\ai\provider.json` is still supported as a fallback. Environment variables from [the example](../../.env.example) are optional explicit overrides, not automatically loaded from .env. Conflicting overrides reject import; saved tokens are bound to endpoint and model. No external AI provider fallback. Legacy Gemini credentials are ignored and removed on the next credential-store write. Structured summaries use existing redaction but arbitrary names/comments may still be confidential. Never commit real provisioning JSON, credentials or customer data to GitHub or include them in an installer.
+
+
+Reasoning defaults to `medium` for chat requests. Provisioning accepts `low`, `medium`, `high` or `off`. A minimal connection test does not establish model support. An explicit unsupported-parameter response permits one retry without the field; that endpoint/model/effort combination omits it until process restart. Successful requests do not prove the inference server honours the field. Do not increase effort or token budgets without measuring the approved model's latency and context limits.

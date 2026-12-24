@@ -5,6 +5,8 @@ from __future__ import annotations
 import ipaddress
 import json
 import os
+import threading
+from collections import OrderedDict
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -17,6 +19,7 @@ class CtcProvider:
     base_url: str
     model: str
     timeout: float
+    reasoning_effort: str = "medium"
 
     @property
     def insecure_http(self) -> bool:
@@ -40,7 +43,7 @@ def _private_ipv4_literal(host: str) -> bool:
     return any(address in network for network in _HTTP_PRIVATE_NETWORKS)
 
 
-_PROVIDER_FIELDS = frozenset({"enabled", "base_url", "model", "timeout", "allow_http"})
+_PROVIDER_FIELDS = frozenset({"enabled", "base_url", "model", "timeout", "allow_http", "reasoning_effort"})
 
 
 def provider_config_path() -> Path | None:
@@ -99,7 +102,10 @@ def parse_provider_config(config: dict) -> CtcProvider | None:
             return None
     except ValueError:
         return None
-    return CtcProvider(url, model, timeout)
+    reasoning = str(config.get("reasoning_effort", "medium")).strip().lower()
+    if reasoning not in {"off", "low", "medium", "high"}:
+        return None
+    return CtcProvider(url, model, timeout, reasoning)
 
 
 def parse_provisioning(payload: object) -> tuple[dict, CtcProvider, str]:
@@ -130,7 +136,8 @@ def parse_provisioning(payload: object) -> tuple[dict, CtcProvider, str]:
     if not isinstance(key, str) or not 1 <= len(key) <= 4096 or not key.isascii() or any(c.isspace() or ord(c) < 33 or ord(c) == 127 for c in key):
         raise ValueError("Invalid or missing API token.")
     metadata = {"enabled": 1, "base_url": provider.base_url, "model": provider.model,
-                "timeout": provider.timeout, "allow_http": int(provider.insecure_http)}
+                "timeout": provider.timeout, "allow_http": int(provider.insecure_http),
+                "reasoning_effort": provider.reasoning_effort}
     return metadata, provider, key
 
 
@@ -139,25 +146,75 @@ class _NoRedirect(urllib.request.HTTPRedirectHandler):
         return None
 
 
+# Bounded process-local negative capability cache. Never cache tokens or prompts.
+_rejected_reasoning: OrderedDict[tuple[str, str], None] = OrderedDict()
+_reasoning_lock = threading.Lock()
+
+
+def effective_reasoning_effort(provider: CtcProvider) -> str:
+    with _reasoning_lock:
+        return "off" if (provider.identity, provider.reasoning_effort) in _rejected_reasoning else provider.reasoning_effort
+
+
+def _reasoning_rejected(exc: urllib.error.HTTPError) -> bool:
+    if exc.code not in (400, 422) or exc.fp is None:
+        return False
+    try:
+        body = json.loads(exc.read(8192))
+        error = body.get("error", {})
+        if not isinstance(error, dict):
+            return False
+        message = str(error.get("message", "")).lower()
+        code = str(error.get("code", "")).lower()
+        param = str(error.get("param", "")).lower()
+        return (param == "reasoning_effort" or "reasoning_effort" in message) and (
+            code in {"unsupported_parameter", "unknown_parameter", "unrecognized_parameter"}
+            or any(word in message for word in ("unsupported", "not supported", "unknown parameter", "unrecognized", "unexpected"))
+        )
+    except (ValueError, OSError, AttributeError):
+        return False
+
+
 def call_ctc(*, provider: CtcProvider, api_key: str, messages: list[dict[str, str]],
              max_tokens: int = 2048) -> str:
     payload = {
         "model": provider.model, "messages": messages, "temperature": 0.1,
         "max_tokens": max_tokens, "stream": False,
     }
-    req = urllib.request.Request(
-        provider.base_url + "/chat/completions",
-        data=json.dumps(payload).encode("utf-8"),
-        headers={"Content-Type": "application/json", "Authorization": "Bearer " + api_key},
-        method="POST",
-    )
+    effort = effective_reasoning_effort(provider)
+    # A minimal connection probe is not a reasoning capability check.
+    if effort != "off" and max_tokens > 16:
+        payload["reasoning_effort"] = effort
     # Never forward credentials to a redirect target or an inherited HTTP proxy.
     opener = urllib.request.build_opener(_NoRedirect(), urllib.request.ProxyHandler({}))
-    with opener.open(req, timeout=provider.timeout) as response:
-        data = response.read(2_000_001)
-        if len(data) > 2_000_000:
-            raise ValueError("AI response too large")
-        body = json.loads(data)
+
+    def send():
+        req = urllib.request.Request(
+            provider.base_url + "/chat/completions",
+            data=json.dumps(payload).encode("utf-8"),
+            headers={"Content-Type": "application/json", "Authorization": "Bearer " + api_key},
+            method="POST",
+        )
+        with opener.open(req, timeout=provider.timeout) as response:
+            data = response.read(2_000_001)
+            if len(data) > 2_000_000:
+                raise ValueError("AI response too large")
+            return json.loads(data)
+
+    try:
+        body = send()
+    except urllib.error.HTTPError as exc:
+        if "reasoning_effort" not in payload or not _reasoning_rejected(exc):
+            raise
+        exc.close()
+        with _reasoning_lock:
+            key = (provider.identity, provider.reasoning_effort)
+            _rejected_reasoning[key] = None
+            _rejected_reasoning.move_to_end(key)
+            while len(_rejected_reasoning) > 32:
+                _rejected_reasoning.popitem(last=False)
+        del payload["reasoning_effort"]
+        body = send()
     reply = body["choices"][0]["message"]["content"]
     if not isinstance(reply, str) or not reply.strip():
         raise ValueError("Empty model reply")

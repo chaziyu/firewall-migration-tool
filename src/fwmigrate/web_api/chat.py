@@ -115,7 +115,7 @@ def register_chat_routes(app) -> None:
         return ctc
 
     def status(sess, local, remember, ctc):
-        from fwmigrate.web_support import chat_credentials
+        from fwmigrate.web_support import chat_credentials, chat_providers
 
         ctc_key = active_ctc_key(sess, ctc)
         ctc_status = {"configured": bool(ctc_key), "source": "session" if ctc_key else None,
@@ -126,6 +126,7 @@ def register_chat_routes(app) -> None:
                                         and entry.get("identity") == ctc.identity and entry.get("key") == ctc_key)
         return {"provider": "ctc", "providers": {"ctc": ctc_status},
                 "ctc_available": ctc is not None, "ctc_insecure_http": bool(ctc and ctc.insecure_http),
+                "ctc_reasoning_effort": chat_providers.effective_reasoning_effort(ctc) if ctc else None,
                 "can_remember": remember, "ctc_import_allowed": remember,
                 "ctc_imported": isinstance(saved.get("ctc_config"), dict),
                 "key_status": ctc_status}

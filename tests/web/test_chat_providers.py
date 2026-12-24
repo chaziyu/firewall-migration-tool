@@ -45,6 +45,7 @@ def test_ctc_transport_uses_fixed_endpoint_and_bearer_header(provisioned, monkey
     assert captured["auth"] == "Bearer synthetic-token"
     assert captured["payload"]["model"] == "synthetic-model"
     assert captured["payload"]["stream"] is False
+    assert captured["payload"]["reasoning_effort"] == "medium"
     assert "synthetic-token" not in json.dumps(captured["payload"])
 
 
@@ -425,3 +426,37 @@ def test_follow_up_retains_vip_context_and_prioritizes_mapped_address():
     rows.append({"name": "target", "mappedip": ["192.0.2.5"]})
     assert chat_service._rank_rows(rows, "vips", focus)[0]["name"] == "target"
     assert chat_service.retrieval_question("Summarize routing", history) == "Summarize routing"
+
+
+def test_reasoning_falls_back_only_on_explicit_rejection(provisioned, monkeypatch):
+    captured = []
+    monkeypatch.setattr(chat_providers, "_rejected_reasoning", chat_providers.OrderedDict())
+
+    class Opener:
+        def open(self, request, timeout):
+            payload = json.loads(request.data)
+            captured.append(payload)
+            if "reasoning_effort" in payload:
+                error = {"error": {"param": "reasoning_effort", "code": "unsupported_parameter"}}
+                raise urllib.error.HTTPError(request.full_url, 400, "bad request", {},
+                                             io.BytesIO(json.dumps(error).encode()))
+            return io.BytesIO(b'{"choices":[{"message":{"content":"OK"}}]}')
+
+    monkeypatch.setattr(chat_providers.urllib.request, "build_opener", lambda *_args: Opener())
+    provider = chat_providers.ctc_provider()
+    assert provider is not None
+    args = {"provider": provider, "api_key": "synthetic-token", "messages": [{"role": "user", "content": "Hello"}]}
+    assert chat_providers.call_ctc(**args) == "OK"
+    assert chat_providers.call_ctc(**args) == "OK"
+    assert captured[0]["reasoning_effort"] == "medium"
+    assert all("reasoning_effort" not in row for row in captured[1:])
+    assert len(captured) == 3
+    assert chat_providers.effective_reasoning_effort(provider) == "off"
+
+
+def test_reasoning_provisioning_validation(imported_profile):
+    for effort in ("low", "medium", "high", "off"):
+        metadata, provider, _ = chat_providers.parse_provisioning({**imported_profile, "reasoning_effort": effort})
+        assert metadata["reasoning_effort"] == provider.reasoning_effort == effort
+    with pytest.raises(ValueError):
+        chat_providers.parse_provisioning({**imported_profile, "reasoning_effort": "invalid"})

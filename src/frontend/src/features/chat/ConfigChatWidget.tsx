@@ -23,6 +23,7 @@ type Settings = {
   ctc_import_allowed?: boolean
   ctc_imported?: boolean
   ctc_insecure_http?: boolean
+  ctc_reasoning_effort?: string | null
   can_remember?: boolean
   key_status?: KeyStatus
   ok?: boolean
@@ -77,6 +78,7 @@ export function ConfigChatWidget({
   const [ctcImportAllowed, setCtcImportAllowed] = useState(false)
   const [ctcImported, setCtcImported] = useState(false)
   const [ctcInsecureHttp, setCtcInsecureHttp] = useState(false)
+  const [reasoningEffort, setReasoningEffort] = useState<string | null>(null)
   const [canRemember, setCanRemember] = useState(false)
   const [remember, setRemember] = useState(false)
   const [settingsBusy, setSettingsBusy] = useState(false)
@@ -98,6 +100,7 @@ export function ConfigChatWidget({
     if (data.ctc_import_allowed !== undefined) setCtcImportAllowed(data.ctc_import_allowed)
     if (data.ctc_imported !== undefined) setCtcImported(data.ctc_imported)
     if (data.ctc_insecure_http !== undefined) setCtcInsecureHttp(data.ctc_insecure_http)
+    if (data.ctc_reasoning_effort !== undefined) setReasoningEffort(data.ctc_reasoning_effort)
     if (data.can_remember !== undefined) setCanRemember(data.can_remember)
     if (data.key_status) {
       setKeyStatus(data.key_status)
@@ -531,6 +534,7 @@ export function ConfigChatWidget({
           {settingsOpen && readyToChat && (
             <div id="fw-chat-key-drawer" className="fw-chat-key-drawer">
               <div className="fw-chat-key-row"><strong>{providerLabel}</strong><span className="fw-chat-key-hint">{keyStatus.remembered ? 'Saved on this device' : 'Current session only'}</span></div>
+              {reasoningEffort && <div className="fw-chat-key-hint">Reasoning request: {reasoningEffort === 'off' ? 'omitted' : reasoningEffort + ' (provider support not verified)'}</div>}
               {ctcImportAllowed ? (
                 <div className="fw-chat-settings-actions">
                   {importControl(true)}
