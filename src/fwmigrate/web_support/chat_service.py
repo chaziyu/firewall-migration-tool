@@ -11,7 +11,7 @@ from collections import OrderedDict
 from dataclasses import dataclass, field
 from typing import Any
 
-from fwmigrate.web_support.chat_analysis import entity_pattern, matched_vip_rows, related_policy_keys
+from fwmigrate.web_support.chat_analysis import entity_pattern, matched_vip_rows, related_policy_keys, vip_relationship_evidence
 from fwmigrate.web_support.chat_context import earlier_user_context, is_detailed, requested_policy_ids
 
 MAX_SUMMARY_CHARS = 50_000
@@ -342,14 +342,6 @@ def build_config_summary(
             if non_zero:
                 out.append(f"Object counts: {non_zero}")
 
-    if analysis_evidence:
-        out.append("\n[Configuration-only analysis] — not live status or a reachability guarantee")
-        for line in _fmt_rows(analysis_evidence, max_rows=16):
-            if len("\n".join(out)) + len(line) > 9000:
-                out.append("  ... additional analysis evidence omitted")
-                break
-            out.append(line)
-
     sections = (preview or {}).get("sections") or {}
     deferred = (preview or {}).get("deferred_sections") or {}
     if isinstance(sections, dict):
@@ -362,15 +354,26 @@ def build_config_summary(
         # not raw source inventory. Keep counts separate from row samples.
         if not selected:
             selected = [key for key in sections if sections.get(key) and key not in {"source_inventory", "extraction_coverage"}][:8]
-        selected = selected[:16]
         # VIP/policy evidence is decisive for exposure questions, even when VPN keywords match first.
         if requested_policy_ids(question) or re.search(r"\b(vip[s]?|dnat|port.forward\w*|expos\w*)\b", question, re.I):
             preferred = ("vips", "policies", "security_rules", "nat", "nat_rules", "interfaces", "routes")
             selected = [key for key in preferred if key in selected] + [key for key in selected if key not in preferred]
+        selected = selected[:16]
         related = matched_vip_rows(sections.get("vips") or [], question) if vendor == "fortigate" else []
         policy_keys = related_policy_keys(related)
-        counts = [f"{key}={len(value)}" for key, value in sections.items() if isinstance(value, list) and value]
-        out.append("Available section counts (not all rows included): " + ", ".join(counts)[:4000])
+        evidence = vip_relationship_evidence(related, question) + (analysis_evidence or [])
+        if evidence:
+            out.append("\n[Relationships and configuration-only analysis] — not live status or a reachability guarantee")
+            evidence_limit = min(9000, budget // 3)
+            used = 0
+            for line in _fmt_rows(evidence, max_rows=24):
+                if used + len(line) + 1 > evidence_limit:
+                    out.append("  ... additional analysis evidence omitted")
+                    break
+                out.append(line)
+                used += len(line) + 1
+        counts = [f"{key}={len(value)}" for key, value in sections.items() if isinstance(value, list) and value and key in selected]
+        out.append("Selected section counts (not all rows included): " + ", ".join(counts)[:1000])
         remaining = max(0, budget - len("\n".join(out)) - min(3000, budget // 5))
         for index, key in enumerate(selected):
             value = sections.get(key)

@@ -8,8 +8,8 @@ from typing import Any
 
 
 def entity_pattern(question: str) -> re.Pattern | None:
-    terms = list(dict.fromkeys(term for term in re.findall(r"[\w.:-]{3,}", question)
-                               if any(c.isdigit() or c in "-_." for c in term)))[:48]
+    terms = list(dict.fromkeys(term.rstrip(".") for term in re.findall(r"[\w.:-]{3,}", question)
+                               if any(c.isdigit() or c in "-_." for c in term.rstrip("."))))[:48]
     if not terms:
         return None
     return re.compile(r"(?<![\w.])(?:" + "|".join(re.escape(term) for term in terms) + r")(?![\w.])", re.I)
@@ -45,6 +45,55 @@ def _concrete_ip(value: Any) -> str | None:
         return str(ip_address(str(value)))
     except ValueError:
         return None
+
+
+def _literal_mapped_ips(vip: dict) -> list[str]:
+    raw = vip.get("mappedip")
+    values = raw if isinstance(raw, (list, tuple)) else [raw]
+    return list(dict.fromkeys(ip for value in values if (ip := _concrete_ip(value))))
+
+
+def vip_relationship_evidence(vips: list[dict[str, Any]], question: str) -> list[dict[str, Any]]:
+    """Present typed VIP relationships and conditional local-delivery implications.
+
+    User text is quoted as unverified evidence rather than converted into a
+    device inventory. This deliberately does not infer ownership from routes,
+    subnet membership, object names, or statements made by the model.
+    """
+    records = []
+    for vip in vips[:8]:
+        mapping = {key: vip[key] for key in (
+            "name", "vdom", "extip", "extintf", "mappedip", "mapped_addr", "portforward",
+            "protocol", "extport", "mappedport", "service", "status", "type", "vip_policy_ids",
+        ) if key in vip}
+        records.append({"analysis": "VIP mapping and policy references", "provenance": "parsed configuration",
+                        **mapping, "limit": "References alone do not establish an effective allow. Omitted fields are unknown."})
+        for dest in _literal_mapped_ips(vip)[:4]:
+            # Require a literal mapped destination mention and an ownership cue
+            # in the same clause; never treat it as verified ownership.
+            pattern = re.compile(r"(?<![\w.])" + re.escape(dest) + r"(?![\w.]|\.\d)")
+            clauses = re.split(r"[\n;]|\.\s+(?=[A-Z])", question)
+            candidates = []
+            for clause in clauses:
+                if not pattern.search(clause):
+                    continue
+                if not re.search(r"\b(?:owns?|owned|belongs to|assigned to|port[- ]channel|interface\s+(?:ip|address)|(?:ip|address)\s+of)\b", clause, re.I):
+                    continue
+                snippet = clause.strip()[:360]
+                if snippet and snippet not in candidates:
+                    candidates.append(snippet)
+                if len(candidates) == 2:
+                    break
+            if candidates:
+                records.append({
+                    "analysis": "Mapped destination ownership check",
+                    "provenance": "parsed VIP destination plus unverified user statements",
+                    "name": vip.get("name"), "vdom": vip.get("vdom"), "destination": dest,
+                    "user_statements": candidates,
+                    "conditional_delivery": "If the address is owned by the stated device, ordinary delivery is local, not transit to a downstream device. A connected subnet or next hop alone does not establish ownership.",
+                    "unknowns": "Actual device ownership, forwarding exceptions, live policy match, downstream VPN termination and service dependencies.",
+                })
+    return records
 
 
 def _labelled_ip(question: str, label: str) -> str | None:
@@ -127,9 +176,8 @@ def build_analysis_evidence(entry, deps, sections: dict[str, Any], question: str
     service = SimulatorsService(deps)
     for vip in vips:
         vdom = str(vip.get("vdom") or "root")
-        for mapped in (vip.get("mappedip") or []):
-            dest = _concrete_ip(mapped)
-            if not dest or (vdom, dest) in seen or len(seen) >= 4:
+        for dest in _literal_mapped_ips(vip):
+            if (vdom, dest) in seen or len(seen) >= 4:
                 continue
             seen.add((vdom, dest))
             route = service.route_lookup(entry, {"dest_ip": dest, "vdom": vdom})

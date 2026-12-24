@@ -608,3 +608,26 @@ def test_report_hypothetical_omits_source_and_prior_history(provisioned, monkeyp
     assert third["ok"] and third["timing"]["context_route"] == "focused"
     assert all("192.0.2.5" not in message["content"] for message in prompts[-1]["messages"])
     chat_service.chat_store.clear_all()
+
+
+def test_vip_relationships_preserve_ownership_provenance_and_scope():
+    from fwmigrate.web_support.chat_analysis import vip_relationship_evidence
+
+    vip = {"name": "synthetic-vip", "vdom": "edge", "extip": "198.51.100.5",
+           "mappedip": ["192.0.2.5"], "portforward": "disable", "vip_policy_ids": [3, 22]}
+    evidence = vip_relationship_evidence([vip], "Given that 192.0.2.5 is the distribution switch port-channel IP, can SSH reach it?")
+    assert evidence[0]["provenance"] == "parsed configuration"
+    assert evidence[0]["vdom"] == "edge" and evidence[0]["vip_policy_ids"] == [3, 22]
+    assert evidence[1]["destination"] == "192.0.2.5"
+    assert "unverified user statements" in evidence[1]["provenance"]
+    assert "ordinary delivery is local" in evidence[1]["conditional_delivery"]
+    assert len(vip_relationship_evidence([vip], "The route uses 192.0.2.5 as next hop")) == 1
+    assert len(vip_relationship_evidence([vip], "Router B owns 192.0.2.50")) == 1
+
+
+def test_entity_ip_match_ignores_sentence_punctuation():
+    from fwmigrate.web_support.chat_analysis import entity_pattern
+
+    pattern = entity_pattern("The mapped address is 192.0.2.5.")
+    assert pattern.search("192.0.2.5")
+    assert not pattern.search("192.0.2.50")
