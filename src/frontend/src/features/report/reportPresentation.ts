@@ -12,11 +12,35 @@ export function asRows(value: unknown): ReportRow[] {
   return Array.isArray(value) ? value.filter((row): row is ReportRow => row !== null && typeof row === 'object' && !Array.isArray(row)) : []
 }
 export function safeValue(value: unknown, key = ''): unknown {
-  if (sensitiveKey(key, value)) return undefined
-  if (Array.isArray(value)) return value.map((item) => safeValue(item)).filter((item) => item !== undefined)
-  if (value !== null && typeof value === 'object') return Object.fromEntries(Object.entries(value)
-    .filter(([name, item]) => !sensitiveKey(name, item)).map(([name, item]) => [name, safeValue(item, name)]))
-  return value
+  if (key && sensitiveKey(key, value)) return undefined
+  if (value === null || typeof value !== 'object') return value
+  if (Array.isArray(value)) {
+    let changed = false
+    const result: unknown[] = []
+    for (let i = 0; i < value.length; i++) {
+      const item = value[i]
+      const next = safeValue(item)
+      if (next !== item) changed = true
+      if (next !== undefined) result.push(next)
+      else changed = true
+    }
+    return changed ? result : value
+  }
+  let changed = false
+  const record = value as ReportRow
+  const result: ReportRow = {}
+  for (const name in record) {
+    if (!Object.hasOwn(record, name)) continue
+    const item = record[name]
+    if (sensitiveKey(name, item)) {
+      changed = true
+      continue
+    }
+    const next = safeValue(item, name)
+    if (next !== item) changed = true
+    result[name] = next
+  }
+  return changed ? result : value
 }
 
 // Rows remain immutable for the lifetime of a source preview.
@@ -24,7 +48,7 @@ const reportSearchIndex = new WeakMap<ReportRow, string>()
 export function reportSearchText(row: ReportRow): string {
   const cached = reportSearchIndex.get(row)
   if (cached !== undefined) return cached
-  const text = JSON.stringify(safeValue(row)).toLowerCase()
+  const text = JSON.stringify(row, (key, value) => (key && sensitiveKey(key, value) ? undefined : value)).toLowerCase()
   reportSearchIndex.set(row, text)
   return text
 }
@@ -71,19 +95,38 @@ export function reportSectionRowCount(section: ReturnType<typeof reportSections>
 }
 
 export function interfaceTopologyRows(inventory: ReportRow[], topology: ReportRow[]) {
+  const topologyByName = new Map<unknown, number>()
+  for (const item of topology) {
+    if (item.name != null) topologyByName.set(item.name, (topologyByName.get(item.name) ?? 0) + 1)
+  }
+  const inventoryByName = new Map<unknown, ReportRow[]>()
+  for (const item of inventory) {
+    if (item.name == null) continue
+    let list = inventoryByName.get(item.name)
+    if (!list) { list = []; inventoryByName.set(item.name, list) }
+    list.push(item)
+  }
   return topology.map((row) => {
     if (row.name == null) return row
+    const candidates = inventoryByName.get(row.name)
+    if (!candidates?.length) return row
     const rowScope = row.vdom ?? row.scope
-    const topologyNameRows = topology.filter((item) => item.name === row.name)
-    const inventoryNameRows = inventory.filter((item) => item.name === row.name)
-    const matches = inventory.filter((item) => {
-      if (item.name !== row.name) return false
+    const uniqueByName = topologyByName.get(row.name) === 1 && candidates.length === 1
+    let match: ReportRow | null = null
+    for (const item of candidates) {
       const itemScope = item.vdom ?? item.scope
-      if (rowScope != null && itemScope != null) return rowScope === itemScope
-      return topologyNameRows.length === 1 && inventoryNameRows.length === 1
-    })
-    if (matches.length !== 1) return row
-    return { ...row, ...Object.fromEntries(Object.entries(matches[0]).filter(([key]) => key !== 'Source section')), 'Source section': row['Source section'] }
+      const matched = rowScope != null && itemScope != null ? rowScope === itemScope : uniqueByName
+      if (!matched) continue
+      if (match !== null) return row
+      match = item
+    }
+    if (!match) return row
+    const merged: ReportRow = { ...row }
+    for (const key in match) {
+      if (Object.hasOwn(match, key) && key !== 'Source section') merged[key] = match[key]
+    }
+    merged['Source section'] = row['Source section']
+    return merged
   })
 }
 
@@ -135,7 +178,7 @@ const CISCO_FTD_COLUMNS: Record<string, string[]> = {
 }
 
 const FORTIGATE_COLUMNS: Record<string, string[]> = {
-  policies: ['policy_id', 'name', 'vdom', 'source_interfaces', 'source_addresses', 'destination_interfaces', 'destination_addresses', 'services', 'action', 'status'],
+  policies: ['policy_id', 'name', 'vdom', 'source_interfaces', 'source_addresses', 'destination_interfaces', 'destination_addresses', 'services', 'action', 'schedule', 'logtraffic', 'status'],
   interfaces: ['name', 'vdom', 'kind', 'ip', 'parent', 'members', 'role', 'status'],
   interface_topology: ['display_name', 'name', 'vdom', 'kind', 'ip', 'parent'],
   addresses: ['name', 'vdom', 'type', 'value', 'associated_interface'],
@@ -205,7 +248,23 @@ export function columnWidth(key: string) {
   return 'content'
 }
 export function rowColumns(rows: ReportRow[], subsection = '', vendor = '') {
-  const keys = [...new Set(rows.flatMap(Object.keys))].filter((key) => key !== 'Source section' && key !== 'review' && key !== 'unset_fields' && !(subsection === 'interface_topology' && key === 'display_name') && !(vendor === 'palo_alto' && key === 'policy_id') && !(subsection !== 'source_inventory' && (key === 'cli_vdom' || key === 'cli_scope')) && rows.some((row) => Object.hasOwn(row, key) && !sensitiveKey(key, row[key])))
+  const seen = new Set<string>()
+  for (const row of rows) {
+    for (const key of Object.keys(row)) {
+      if (
+        seen.has(key)
+        || key === 'Source section'
+        || key === 'review'
+        || key === 'unset_fields'
+        || (subsection === 'interface_topology' && key === 'display_name')
+        || (vendor === 'palo_alto' && key === 'policy_id')
+        || (subsection !== 'source_inventory' && (key === 'cli_vdom' || key === 'cli_scope'))
+        || sensitiveKey(key, row[key])
+      ) continue
+      seen.add(key)
+    }
+  }
+  const keys = [...seen]
   if (!keys.length && rows.length) return ['Source section']
   const identity = vendor === 'palo_alto' && PANOS_COLUMNS[subsection] || (subsection === 'interface_topology'
     ? ['name', 'display_name', 'vdom', 'domain_id', 'device_name', 'device_id', 'scope', 'kind', 'role', 'ip', 'vlanid', 'zone', 'virtual_routers', 'vrf', 'status', 'issues', 'prefix', 'parent', 'members', 'aggregate', 'physical_interfaces', 'path', 'topology_path']
@@ -219,8 +278,8 @@ const INTERFACE_DEFAULT_COLUMNS = new Set([
   'name', 'vdom', 'domain_id', 'device_name', 'device_id', 'scope',
   'kind', 'role', 'ip', 'vlanid', 'zone', 'virtual_routers', 'vrf', 'status', 'issues',
 ])
-export function defaultColumns(rows: ReportRow[], subsection = '', vendor = '') {
-  const columns = rowColumns(rows, subsection, vendor)
+export function defaultColumns(rows: ReportRow[], subsection = '', vendor = '', precomputedColumns?: string[]) {
+  const columns = precomputedColumns ?? rowColumns(rows, subsection, vendor)
   if (vendor === 'palo_alto' && PANOS_COLUMNS[subsection]) return columns.filter((key) => PANOS_COLUMNS[subsection].includes(key))
   if (subsection === 'interface_topology') return columns.filter((key) => INTERFACE_DEFAULT_COLUMNS.has(key))
   const preferred = vendor === 'fortigate' ? FORTIGATE_COLUMNS[subsection]
@@ -231,13 +290,33 @@ export function defaultColumns(rows: ReportRow[], subsection = '', vendor = '') 
   return selected.length ? selected : columns.slice(0, 8)
 }
 export function cellSummary(value: unknown): string {
-  const safe = safeValue(value)
-  if (safe == null) return 'Not reported'
-  if (Array.isArray(safe) && safe.length) {
-    const shown = safe.slice(0, 2).map((item) => Array.isArray(item) || (item !== null && typeof item === 'object') ? compactValue(item) : cellSummary(item))
-    return `${shown.join(', ')}${safe.length > 2 ? ` +${safe.length - 2} more` : ''}`
+  if (value == null) return 'Not reported'
+  if (typeof value !== 'object') return compactValue(value)
+  if (Array.isArray(value)) {
+    const defined: unknown[] = []
+    for (const item of value) {
+      if (item !== undefined) defined.push(item)
+    }
+    if (!defined.length) return '(empty list)'
+    const shown = defined.slice(0, 2).map((item) => {
+      if (item !== null && typeof item === 'object') return compactValue(safeValue(item))
+      return cellSummary(item)
+    })
+    return `${shown.join(', ')}${defined.length > 2 ? ` +${defined.length - 2} more` : ''}`
   }
-  return compactValue(safe)
+  return compactValue(safeValue(value))
+}
+export function cellTooltip(value: unknown, summaryText: string): string {
+  if (value == null) return 'This value was not reported. No default is inferred. See details for the exact value.'
+  if (Array.isArray(value) && value.length > 2) {
+    const defined = value.filter((item) => item !== undefined)
+    if (defined.length > 2) {
+      const limit = 25
+      const shown = defined.slice(0, limit).map((item) => (item !== null && typeof item === 'object' ? compactValue(safeValue(item)) : cellSummary(item)))
+      return `${shown.join(', ')}${defined.length > limit ? ` (+${defined.length - limit} more — open Details)` : ''}`
+    }
+  }
+  return summaryText
 }
 const FORTIGATE_DETAILS: Record<string, Array<[string, string[]]>> = {
   policies: [
