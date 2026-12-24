@@ -415,7 +415,22 @@ def serve_local() -> None:
     import webbrowser
 
     url = "http://127.0.0.1:8765/"
-    handler = partial(SimpleHTTPRequestHandler, directory=str(OUT))
+    class StaticHandler(SimpleHTTPRequestHandler):
+        # Windows MIME registry entries can label .mjs as text/plain or
+        # application/octet-stream, which browsers reject for module workers.
+        extensions_map = {
+            **SimpleHTTPRequestHandler.extensions_map,
+            ".js": "text/javascript",
+            ".mjs": "text/javascript",
+            ".wasm": "application/wasm",
+            ".json": "application/json",
+        }
+
+        def end_headers(self):
+            self.send_header("Cache-Control", "no-cache")
+            super().end_headers()
+
+    handler = partial(StaticHandler, directory=str(OUT))
     with ThreadingHTTPServer(("127.0.0.1", 8765), handler) as server:
         print(f"Static Web: {url} (Ctrl+C to stop)", flush=True)
         try:

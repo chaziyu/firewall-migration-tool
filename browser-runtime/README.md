@@ -66,7 +66,7 @@ The Pages gate runs browser migration transport unit tests, targeted review CSV 
 
 - README or 404 instead of the app: check Pages Source is GitHub Actions and project-subpath navigation.
 - Old UI or old error wording: check the last successful deployment and sidebar build identifier; reopen the page and reselect the file after a successful deployment.
-- Runtime startup failure: use explicit retry. If a reload interruption marker survives, it identifies the previous operation class, not proof of a crash.
+- Runtime startup failure: use explicit retry. For local Windows builds use the launcher (explicit JavaScript module and WASM MIME types); if an older service worker cached incompatible responses, test in a fresh InPrivate window or clear site data for 127.0.0.1:8765. Check DevTools Console for worker initialization errors. If a reload interruption marker survives, it identifies the previous operation class, not proof of a crash.
 - HTTP 413: response guards can report a fixed operation class and response size; use a smaller test configuration or native desktop for workloads beyond the browser budget.
 
 The bounded in-memory `fwmigrateBrowserDiagnostics()` function reports operation classes, timings, response sizes and optional WASM linear-memory capacity, not total browser RSS. The recovery sessionStorage marker stores only an operation class. Neither diagnostic mechanism stores or transmits customer payloads or filenames, and it does not persist configurations for recovery. Report only measured results and use synthetic data for shared diagnostics.

@@ -27,6 +27,8 @@ htmlcov/
 /dist/
 /installer/
 /dist-web/
+/browser-runtime/.cache/
+/FirewallMigrationTool-Web.zip
 /src/frontend/dist/
 pip-wheel-metadata/
 

@@ -87,7 +87,11 @@ sys.meta_path.insert(0, _LazyExcelPackages())
 };
 
 const ready = init();
-ready.catch(() => self.postMessage({type: 'failed'}));
+ready.catch(error => {
+  // Startup errors contain no uploaded configuration; expose the stage in DevTools.
+  console.error('Static Web runtime initialization failed:', error);
+  self.postMessage({type: 'failed'});
+});
 let queue = Promise.resolve();
 const mounts = new Map();
 function releaseMounts(activePath) {
