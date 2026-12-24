@@ -135,7 +135,7 @@ def test_installer_paths_are_unified_across_packaging_configs():
 
 def test_nuitka_native_extensions_reuse_authoritative_manifest():
     expected = build_native_exts.native_extension_modules()
-    assert len(expected) == len(set(expected)) == 7
+    assert len(expected) == len(set(expected)) == 8
     assert build_nuitka_modules.NATIVE_EXTENSIONS == expected
     assert "fwmigrate.analysis.objects._reference_graph_native" in build_nuitka_modules.NATIVE_EXTENSIONS
 

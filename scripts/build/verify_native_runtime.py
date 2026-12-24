@@ -18,6 +18,7 @@ from scripts.build.build_native_exts import native_extension_modules
 
 
 _REQUIRED_CALLABLES = {
+    "fwmigrate.collection.checkpoint._checkpoint_native": ("copy_text", "fwset_tokens", "scan_fields", "compact_copy_rows", "scan_rule_lines"),
     "fwmigrate.tsf._tsf_native": (
         "search_files",
         "is_binary",
@@ -75,6 +76,7 @@ _REQUIRED_CALLABLES = {
     ),
 }
 _FEATURES = {
+    "fwmigrate.collection.checkpoint._checkpoint_native": "checkpoint_backup",
     "fwmigrate.source_reporting._fast_xlsx_native": "excel_rows",
     "fwmigrate.analysis.objects._reference_graph_native": "reference_graph",
     "fwmigrate.vendors.fortigate._fortigate_native": "fortigate_extraction",

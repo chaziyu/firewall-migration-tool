@@ -101,7 +101,8 @@ test('columns use the whole subsection and cells preserve empty, false, unknown,
   const rows = [{ name: 'one', password: 'synthetic-secret', members: [] }, { name: 'two', late_field: false, password_configured: true }]
   assert.deepEqual(rowColumns(rows), ['name', 'members', 'late_field', 'password_configured'])
   assert.equal(compactValue([]), '(empty list)')
-  assert.equal(compactValue(''), '(empty string)')
+  assert.equal(compactValue(''), '—')
+  assert.equal(cellSummary(''), '—')
   assert.equal(compactValue(false), 'false')
   assert.equal(compactValue(undefined), 'Unknown / not reported')
   assert.equal(compactValue(Array(1000).fill('member')), '1000 items')

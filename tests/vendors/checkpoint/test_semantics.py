@@ -800,4 +800,8 @@ def test_show_objects_dispatches_verified_types_and_separates_inventory_telemetr
     preview = build_checkpoint_preview(result)
     assert len(preview["source_inventory"]) == 3
     unsupported_types = {row["object_type"] for row in preview["unsupported"]["inventory"]}
-    assert unsupported_types == {"predefined-interface-container", "backup-policy-unresolved-owner"}
+    # Unresolved-owner records are retained diagnostic evidence, not unsupported objects.
+    assert unsupported_types == {"predefined-interface-container"}
+    assert {row["object_type"] for row in preview["source_inventory"]} == {
+        "predefined-interface-container", "backup-cpm-skipped-schema", "backup-policy-unresolved-owner",
+    }

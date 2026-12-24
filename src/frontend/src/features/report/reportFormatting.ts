@@ -102,7 +102,7 @@ export function reportSearchText(row: ReportRow): string {
 export function compactValue(value: unknown): string {
   if (value === undefined) return 'Unknown / not reported'
   if (value === null) return 'Null / not reported'
-  if (value === '') return '(empty string)'
+  if (value === '') return '—'
   if (Array.isArray(value)) return value.length ? `${value.length} items` : '(empty list)'
   if (typeof value === 'object') {
     const count = Object.keys(value).length
@@ -357,6 +357,7 @@ export function cellSummary(value: unknown): string {
 }
 
 export function cellTooltip(value: unknown, summaryText: string): string {
+  if (value === '') return 'Empty string in source configuration.'
   if (value == null) return 'Not reported in source configuration. No default is inferred. Open drawer for full record.'
   if (summaryText === '—' && typeof value === 'object') return 'Empty object (0 reported fields).'
   if (Array.isArray(value) && value.length > 2) {

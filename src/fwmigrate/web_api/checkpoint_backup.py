@@ -1,13 +1,14 @@
 """Local-only native Check Point backup intake."""
 
+from time import perf_counter
+
 from flask import jsonify, request
 from werkzeug.exceptions import HTTPException
 
-from fwmigrate.application.contracts import SourceInput
 from fwmigrate.application.source.intake import SourceIntakeService
 from fwmigrate.application.source.preview import SourcePreviewService
 from fwmigrate.collection.contracts import CollectionError
-from fwmigrate.collection.snapshot import make_snapshot
+from fwmigrate.collection.snapshot import prepare_collected_snapshot
 from fwmigrate.web_support.request_controls import live_device_access_allowed
 from fwmigrate.web_support.request_source import _source_session_id, build_app_dependencies
 
@@ -26,12 +27,33 @@ def register_checkpoint_backup_routes(app):
         if size is None or not 0 < size <= limit:
             return jsonify(success=False, error="Check Point backup exceeds the upload limit or has no length."), 413
         try:
-            snapshot = make_snapshot(read_checkpoint_backup(request.stream))
+            start = perf_counter()
+            collected = read_checkpoint_backup(request.stream)
+            archive_end = perf_counter()
+            snapshot, validated = prepare_collected_snapshot(collected)
+            del collected
+            snapshot_end = perf_counter()
             deps = build_app_dependencies()
-            entry = SourceIntakeService(deps).analyze(SourceInput(
-                vendor="checkpoint", evidence=snapshot, session_id=_source_session_id(), use_cache=True,
-            ))
-            return jsonify(SourcePreviewService(deps).build_preview(entry, defer_details=True))
+            entry = SourceIntakeService(deps).analyze_text(
+                validated.vendor_id, validated.source_text,
+                source_name=validated.source_name, collection_status=validated.status,
+                evidence=snapshot, session_id=_source_session_id(), use_cache=True,
+            )
+            analysis_end = perf_counter()
+            response = jsonify(SourcePreviewService(deps).build_preview(entry, defer_details=True))
+            end = perf_counter()
+            # Standard local DevTools timing, without archive names, paths or payloads.
+            response.headers["Server-Timing"] = ", ".join(
+                f"{name};dur={(finish - begin) * 1000:.2f}"
+                for name, begin, finish in (
+                    ("archive", start, archive_end),
+                    ("snapshot", archive_end, snapshot_end),
+                    ("analysis", snapshot_end, analysis_end),
+                    ("preview", analysis_end, end),
+                    ("total", start, end),
+                )
+            )
+            return response
         except CollectionError as exc:
             return jsonify(success=False, error=str(exc)), 400
         except HTTPException:

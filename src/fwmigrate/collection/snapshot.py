@@ -167,11 +167,29 @@ def make_snapshot(source: CollectedSource) -> dict:
     return snapshot
 
 
+def prepare_collected_snapshot(source: CollectedSource) -> tuple[dict, CollectedSource]:
+    """Prepare a server-collected source without serializing and sanitizing it again.
+
+    Only accepts a CollectedSource, never a client-supplied snapshot mapping.
+    make_snapshot enforces the serialized size, redaction and coverage checks;
+    the shared validator still checks all envelope fields.
+    """
+    snapshot = make_snapshot(source)
+    return snapshot, _parse_snapshot_data(snapshot, prepared=True)
+
+
 def parse_snapshot(raw: bytes) -> CollectedSource:
     if len(raw) > MAX_BYTES:
         raise ValueError("Snapshot exceeds the size limit.")
     try:
         data = json.loads(raw)
+    except (TypeError, json.JSONDecodeError) as exc:
+        raise ValueError("Malformed collection snapshot.") from exc
+    return _parse_snapshot_data(data)
+
+
+def _parse_snapshot_data(data, *, prepared=False) -> CollectedSource:
+    try:
         if not isinstance(data, dict) or data.get("format") != FORMAT:
             raise ValueError("Unsupported snapshot format or version.")
         vendor = data["vendor_id"]
@@ -226,6 +244,10 @@ def parse_snapshot(raw: bytes) -> CollectedSource:
             raise ValueError("Snapshot warnings are invalid.")
         from fwmigrate.sanitization.secret_redaction import sanitize_raw_text
 
+        if prepared:
+            # This mapping was created by make_snapshot in this process.
+            # External snapshots always use the untrusted path below.
+            return CollectedSource(vendor, source, name, method, status, metadata, parsed_parts, tuple(warnings))
         safe_source = sanitize_source(vendor, source)
         if vendor == "cisco_asa":
             status, parsed_parts = _mark_asa_partial(status, parsed_parts, _asa_coverage_issue(safe_source, metadata, parsed_parts))

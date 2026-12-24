@@ -346,19 +346,21 @@ def test_enhanced_fwset_fields_preserve_explicit_flags_and_source_semantics():
 
 
 def test_candidate_package_targets_tracking_and_referenced_applications():
-    app_uid = "20000000-0000-0000-0000-000000000001"
-    unused_uid = "20000000-0000-0000-0000-000000000002"
-    track_uid = "20000000-0000-0000-0000-000000000003"
+    # Application identities must not collide with the gateway/address fixtures.
+    app_uid = "40000000-0000-0000-0000-000000000001"
+    unused_uid = "40000000-0000-0000-0000-000000000002"
+    track_uid = "40000000-0000-0000-0000-000000000003"
     active = {
         "policypackage_data": [{"objid": PKG_UID, "domainid": DOMAIN_LOCAL, "installationtargets": "2"}],
         "policy_specific_gateways_data": [{"owner_id": PKG_UID, "domainid": DOMAIN_LOCAL, "specificgateways": HOST_UID}],
         "policy_exclude_gateways_data": [{"owner_id": PKG_UID, "domainid": DOMAIN_LOCAL, "excludegateways": NET_UID}],
         "dleobjectderef_data": [
             {"objid": HOST_UID, "domainid": DOMAIN_LOCAL, "cpmitype": "gateway", "cpmitable": "network_objects"},
-            {"objid": app_uid, "domainid": DOMAIN_LOCAL, "name": "Referenced", "cpmitype": "app"},
-            {"objid": unused_uid, "domainid": DOMAIN_LOCAL, "name": "Unused", "cpmitype": "app"},
+            {"objid": app_uid, "domainid": DOMAIN_LOCAL, "name": "Referenced", "cpmitype": "appfw_application", "cpmitable": "appfw_objects"},
+            {"objid": unused_uid, "domainid": DOMAIN_LOCAL, "name": "Unused", "cpmitype": "appfw_application", "cpmitable": "appfw_objects"},
         ],
-        "dbindexappfwobject_data": [{"objid": uid, "domainid": DOMAIN_LOCAL} for uid in (app_uid, unused_uid)],
+        # Even if the application index also lists the gateway, its type must remain a gateway.
+        "dbindexappfwobject_data": [{"objid": uid, "domainid": DOMAIN_LOCAL} for uid in (app_uid, unused_uid, HOST_UID)],
         "accessctrlrulebase_data": [{"objid": LAYER_UID, "domainid": DOMAIN_LOCAL, "name": "Layer"}],
         "accessctrlrule_data": [{"objid": RULE_UID, "domainid": DOMAIN_LOCAL, "applications": [app_uid],
                                  "track": track_uid}],
@@ -370,6 +372,7 @@ def test_candidate_package_targets_tracking_and_referenced_applications():
     responses = build_management_responses(active)
     package = next(r["data"]["objects"][0] for r in responses if r["command"] == "show-packages")
     assert package["installation-targets"][0]["uid"] == HOST_UID
+    assert package["installation-targets"][0]["type"] == "simple-gateway"
     assert package["backup-installation-target-mode"] == "2"
     assert package["backup-excluded-installation-targets"][0]["uid"] == NET_UID
     applications = next(r["data"]["objects"] for r in responses if r["command"] == "show-application-sites")
