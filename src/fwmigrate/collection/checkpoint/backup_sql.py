@@ -14,6 +14,7 @@ from typing import BinaryIO
 from fwmigrate.collection.contracts import CollectionError
 from fwmigrate.sanitization.secret_redaction import sanitize_raw_text
 
+from .backup_kernels import NATIVE
 from .backup_mgmt import build_management_responses
 
 MAX_SQL_BYTES = 2 * 1024**3
@@ -174,6 +175,17 @@ _ENUM_FIELDS = frozenset({"type", "condition", "implied", "impliedposition", "en
 
 
 def _copy_text(raw: bytes) -> str | None:
+    if NATIVE is None:
+        return _copy_text_python(raw)
+    try:
+        return NATIVE.copy_text(raw)
+    except UnicodeDecodeError:
+        raise
+    except ValueError as exc:
+        raise CollectionError("Malformed Check Point COPY escape.") from exc
+
+
+def _copy_text_python(raw: bytes) -> str | None:
     """Decode COPY escapes, copying contiguous literal bytes in C."""
     if raw == b"\\N":
         return None
