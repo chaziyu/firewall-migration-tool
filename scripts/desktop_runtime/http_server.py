@@ -98,6 +98,8 @@ def _bind_local_server(wsgi_app: Any, port: int) -> Any:
     if not 1 <= threads <= 32:
         raise ValueError("FWMIGRATE_DESKTOP_HTTP_THREADS must be an integer from 1 to 32")
 
+    from fwmigrate.collection.cisco_ftd.fmc.backup_archive import BackupLimits
+
     server = create_server(
         wsgi_app,
         host="127.0.0.1",
@@ -105,7 +107,7 @@ def _bind_local_server(wsgi_app: Any, port: int) -> Any:
         threads=threads,
         connection_limit=64,
         channel_timeout=60,
-        max_request_body_size=_waitress_max_request_body_size(),
+        max_request_body_size=max(_waitress_max_request_body_size(), BackupLimits().archive_bytes),
         trusted_proxy=None,
         expose_tracebacks=False,
         channel_request_lookahead=0,

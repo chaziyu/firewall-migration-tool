@@ -332,7 +332,13 @@ bool RestoreInstalledVersion(const std::wstring& installDir, bool allUsers) {
         return false;
     }
     std::error_code ec;
-    fs::remove_all(installDir, ec);
+    // A just-exited installer or scanner can briefly hold the new files open.
+    for (int attempt = 0; attempt < 21; ++attempt) {
+        fs::remove_all(installDir, ec);
+        if (!ec || (ec.value() != ERROR_SHARING_VIOLATION &&
+                    ec.value() != ERROR_ACCESS_DENIED && ec.value() != ERROR_DIR_NOT_EMPTY)) break;
+        if (attempt < 20) Sleep(250);
+    }
     if (ec) {
         g_state.update_stage = L"rollback_remove_install_failed";
         RecordUpdaterDiagnosticEvent("rollback_failed", "rollback_remove_install_failed");

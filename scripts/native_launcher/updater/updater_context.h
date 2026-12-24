@@ -44,6 +44,10 @@ struct UpdaterState {
     HWND window = nullptr;
     HWND log_btn = nullptr;
     HWND close_btn = nullptr;
+    // Owned per-window icons; rebuilt on DPI changes, not on paint.
+    HICON window_icon = nullptr;
+    HICON small_icon = nullptr;
+    HICON brand_icon = nullptr;
     HFONT font_heading = nullptr;
     HFONT font_body = nullptr;
     HBRUSH bg_brush = nullptr;

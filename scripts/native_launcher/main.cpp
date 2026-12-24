@@ -141,28 +141,13 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int) {
 
     UINT sysDpi = GetDpiForSystem();
     if (sysDpi == 0) sysDpi = 96;
-    int workW = std::max(1, static_cast<int>(workArea.right - workArea.left));
-    int workH = std::max(1, static_cast<int>(workArea.bottom - workArea.top));
-    int maxLogicalW = std::max(1, MulDiv(workW, 96, static_cast<int>(sysDpi)));
-    int maxLogicalH = std::max(1, MulDiv(workH, 96, static_cast<int>(sysDpi)));
-
-    int logicalW = app.window_state.has_saved_size
-        ? std::clamp(app.window_state.width, std::min(800, maxLogicalW), maxLogicalW)
-        : std::max(1, std::min(1440, static_cast<int>(maxLogicalW * 0.88)));
-    int logicalH = app.window_state.has_saved_size
-        ? std::clamp(app.window_state.height, std::min(600, maxLogicalH), maxLogicalH)
-        : std::max(1, std::min(900, static_cast<int>(maxLogicalH * 0.85)));
-
-    app.window_state.width = logicalW;
-    app.window_state.height = logicalH;
+    const auto geometry = ComputeInitialWindowGeometry(app.window_state,
+        workArea.left, workArea.top, workArea.right, workArea.bottom, sysDpi);
+    app.window_state.width = geometry.logical_width;
+    app.window_state.height = geometry.logical_height;
     const std::string savedTheme = LoadDesktopPreferences().GetString("theme");
     app.theme_preference_explicit = savedTheme == "light" || savedTheme == "dark";
     app.dark_theme = savedTheme == "dark" || (savedTheme != "light" && IsSystemDarkMode());
-
-    int physW = std::min(workW, MulDiv(logicalW, static_cast<int>(sysDpi), 96));
-    int physH = std::min(workH, MulDiv(logicalH, static_cast<int>(sysDpi), 96));
-    int posX = workArea.left + std::max(0, (workW - physW) / 2);
-    int posY = workArea.top + std::max(0, (workH - physH) / 2);
 
     app.icon = LoadIconW(hInstance, MAKEINTRESOURCEW(1));
     app.bg_brush = CreateSolidBrush(app.dark_theme ? RGB(15, 23, 42) : RGB(248, 250, 252));
@@ -189,10 +174,10 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int) {
         kWindowClassName,
         kWindowTitle,
         WS_OVERLAPPEDWINDOW,
-        posX,
-        posY,
-        physW,
-        physH,
+        geometry.x,
+        geometry.y,
+        geometry.width,
+        geometry.height,
         nullptr,
         nullptr,
         hInstance,

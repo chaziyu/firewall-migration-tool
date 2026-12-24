@@ -253,7 +253,9 @@ if defined FWMIGRATE_TRUSTED_PUBLISHER_SHA1 set "SIGNER_DEFINE=/DFWMIGRATE_TRUST
 cl.exe /nologo /O2 /MT /EHsc /utf-8 /std:c++17 /DUNICODE /D_UNICODE /DNDEBUG /I "%NATIVE_OBJ_DIR%" /I "%ROOT%\scripts\native_launcher" %ACCEPTANCE_BUILD_DEFINE% %SIGNER_DEFINE% /I "%WEBVIEW2_INC%" /Fo"%NATIVE_OBJ_DIR%\\" /Fe"%STAGE_DIR%\FirewallMigrationTool.exe" @scripts\build\native_launcher_sources.rsp "%NATIVE_OBJ_DIR%\resource.res" /link /SUBSYSTEM:WINDOWS "%WEBVIEW2_LIB%" user32.lib gdi32.lib shell32.lib ole32.lib oleaut32.lib shlwapi.lib advapi32.lib crypt32.lib bcrypt.lib winhttp.lib wintrust.lib version.lib
 if errorlevel 1 goto :failed
 if not exist "%NATIVE_OBJ_DIR%\updater" mkdir "%NATIVE_OBJ_DIR%\updater"
-cl.exe /nologo /O2 /MT /EHsc /utf-8 /std:c++17 /DUNICODE /D_UNICODE /DNDEBUG /I "%ROOT%\scripts\native_launcher" %ACCEPTANCE_BUILD_DEFINE% %SIGNER_DEFINE% /Fo"%NATIVE_OBJ_DIR%\updater\\" /Fe"%STAGE_DIR%\FirewallMigrationToolUpdater.exe" @scripts\build\native_updater_sources.rsp /link /SUBSYSTEM:WINDOWS user32.lib gdi32.lib shell32.lib advapi32.lib bcrypt.lib comctl32.lib crypt32.lib wintrust.lib version.lib uxtheme.lib
+rc.exe /nologo /i "%NATIVE_OBJ_DIR%" /fo "%NATIVE_OBJ_DIR%\updater_resource.res" "%ROOT%\scripts\native_launcher\updater_resource.rc"
+if errorlevel 1 goto :failed
+cl.exe /nologo /O2 /MT /EHsc /utf-8 /std:c++17 /DUNICODE /D_UNICODE /DNDEBUG /I "%ROOT%\scripts\native_launcher" %ACCEPTANCE_BUILD_DEFINE% %SIGNER_DEFINE% /Fo"%NATIVE_OBJ_DIR%\updater\\" /Fe"%STAGE_DIR%\FirewallMigrationToolUpdater.exe" @scripts\build\native_updater_sources.rsp "%NATIVE_OBJ_DIR%\updater_resource.res" /link /SUBSYSTEM:WINDOWS user32.lib gdi32.lib shell32.lib advapi32.lib bcrypt.lib comctl32.lib crypt32.lib wintrust.lib version.lib uxtheme.lib
 if errorlevel 1 goto :failed
 
 cd /d "%ROOT%"

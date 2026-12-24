@@ -33,11 +33,43 @@ class _DesktopOpenFileStore:
         self._max_entries = max_entries
         self._lock = threading.Lock()
         self._entries: dict[str, tuple[Path, float]] = {}
+        self._fmc_entries: dict[str, tuple[Path, float, tuple[int, int, int, int]]] = {}
 
     def _prune_locked(self, now: float) -> None:
         expired = [tok for tok, (_, expires_at) in self._entries.items() if expires_at <= now]
         for tok in expired:
             del self._entries[tok]
+
+    def register_fmc(self, path: Path) -> str:
+        from fwmigrate.collection.cisco_ftd.fmc.backup_archive import BackupLimits, file_identity
+
+        path = path.resolve(strict=True)
+        identity = file_identity(path)
+        if path.suffix.lower() != ".tar" or not path.is_file() or not 0 < identity[2] <= BackupLimits().archive_bytes:
+            raise ValueError("Invalid FMC TAR file")
+        now = time.monotonic()
+        with self._lock:
+            self._fmc_entries = {key: value for key, value in self._fmc_entries.items() if value[1] > now}
+            while len(self._fmc_entries) >= self._max_entries:
+                del self._fmc_entries[next(iter(self._fmc_entries))]
+            token = secrets.token_urlsafe(24)
+            self._fmc_entries[token] = (path, now + self._ttl_seconds, identity)
+        return token
+
+    def consume_fmc(self, token: str):
+        from fwmigrate.collection.cisco_ftd.fmc.backup_archive import file_identity
+
+        with self._lock:
+            entry = self._fmc_entries.pop(token, None)
+        if entry is None:
+            return None
+        path, expiry, identity = entry
+        try:
+            if expiry > time.monotonic() and file_identity(path) == identity and path.is_file():
+                return path, identity
+        except OSError:
+            pass
+        return None
 
     def register(self, path: Path) -> str:
         """Register a local file path and return a short-lived one-time token."""
@@ -170,7 +202,7 @@ class _DesktopTransferStore:
             raise
 
     def consume(self, token: str) -> Path | None:
-        """Legacy pywebview only consumes staged uploads."""
+        """Consume a staged file, rejecting and closing stream-only transfers."""
         entry = self.consume_transfer(token)
         if isinstance(entry, _ArtifactTransfer):
             entry.close()

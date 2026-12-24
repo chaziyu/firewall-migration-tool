@@ -372,7 +372,8 @@ void ApplyShellFileTypes(IFileDialog* dialog, const std::vector<FilterSpecW>& fi
 
 JsonValue HandleOpenFile(AppState& app, const JsonValue& params) {
     JsonValue res = JsonValue::MakeObject();
-    std::string accept = params.GetString("accept");
+    const bool fmcArchive = params.GetString("purpose") == "fmc";
+    std::string accept = fmcArchive ? ".tar" : params.GetString("accept");
 
     IFileOpenDialog* dlg = nullptr;
     HRESULT hr = CoCreateInstance(CLSID_FileOpenDialog, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&dlg));
@@ -439,7 +440,12 @@ JsonValue HandleOpenFile(AppState& app, const JsonValue& params) {
         return res;
     }
 
-    uint64_t maxOpenBytes = GetMaxDesktopOpenBytes();
+    uint64_t maxOpenBytes = fmcArchive ? 4ULL * 1024 * 1024 * 1024 : GetMaxDesktopOpenBytes();
+    if (fmcArchive && (fileSize == 0 || !EndsWithCaseInsensitive(target.filename().wstring(), L".tar"))) {
+        res.obj_val["selected"] = JsonValue::MakeBool(false);
+        res.obj_val["error"] = JsonValue::MakeString("Select a non-empty FMC TAR archive.");
+        return res;
+    }
     if (fileSize > maxOpenBytes) {
         res.obj_val["selected"] = JsonValue::MakeBool(false);
         res.obj_val["cancelled"] = JsonValue::MakeBool(false);
@@ -450,10 +456,10 @@ JsonValue HandleOpenFile(AppState& app, const JsonValue& params) {
     }
 
     std::string filename = WideToUtf8(target.filename().wstring());
-    if (fileSize > kMaxDesktopInlineOpenBytes) {
+    if (fmcArchive || fileSize > kMaxDesktopInlineOpenBytes) {
         std::string token;
         std::string err;
-        if (!RegisterLargeDesktopOpenFile(app.backend_port, app.desktop_token, target, token, err)) {
+        if (!RegisterLargeDesktopOpenFile(app.backend_port, app.desktop_token, target, token, err, fmcArchive)) {
             res.obj_val["selected"] = JsonValue::MakeBool(false);
             res.obj_val["cancelled"] = JsonValue::MakeBool(false);
             res.obj_val["error"] = JsonValue::MakeString(err);
@@ -462,7 +468,11 @@ JsonValue HandleOpenFile(AppState& app, const JsonValue& params) {
         res.obj_val["selected"] = JsonValue::MakeBool(true);
         res.obj_val["cancelled"] = JsonValue::MakeBool(false);
         res.obj_val["filename"] = JsonValue::MakeString(filename);
-        res.obj_val["download_url"] = JsonValue::MakeString("/_desktop_open/" + token);
+        if (fmcArchive) {
+            res.obj_val["fmc_file_token"] = JsonValue::MakeString(token);
+        } else {
+            res.obj_val["download_url"] = JsonValue::MakeString("/_desktop_open/" + token);
+        }
         return res;
     }
 

@@ -10,6 +10,11 @@ import sys
 
 REQUIRED_OUTCOMES = frozenset({
     "interactive_windows_session",
+    "native_desktop_state_and_dialog_cancellation",
+    "native_atomic_transfer_verified",
+    "native_window_geometry_restored",
+    "native_backend_recovery_verified",
+    "webview_security_settings_verified",
     "package_a_built",
     "package_b_built",
     "package_c_built",

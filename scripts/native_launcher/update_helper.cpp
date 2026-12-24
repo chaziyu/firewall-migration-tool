@@ -219,7 +219,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
     RECT initialWin{};
     ComputeRelativeWindowRect(nullptr, sysDpi, 0, initialWin, true);
     g_state.window = CreateWindowExW(
-        WS_EX_TOPMOST, wc.lpszClassName, L"Firewall Migration Tool Update",
+        WS_EX_TOPMOST, wc.lpszClassName, L"Firewall Tool Update",
         WS_CAPTION | WS_SYSMENU,
         initialWin.left, initialWin.top,
         initialWin.right - initialWin.left, initialWin.bottom - initialWin.top,

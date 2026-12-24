@@ -39,7 +39,8 @@ bool RegisterLargeDesktopOpenFile(
     const std::string& desktopToken,
     const fs::path& filePath,
     std::string& outToken,
-    std::string& outError);
+    std::string& outError,
+    bool fmcArchive = false);
 
 bool ProbeAuthenticatedBackend(uint16_t port, const std::string& desktopToken);
 
