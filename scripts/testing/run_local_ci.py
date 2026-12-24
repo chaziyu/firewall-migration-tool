@@ -140,7 +140,7 @@ class Runner:
             return
         self.env["FWMIGRATE_ACCEPTANCE_BUILD"] = "1"
         try:
-            ok = self.run("Desktop production acceptance build", ["cmd.exe", "/d", "/c", "Build Desktop App.bat", "production"])
+            ok = self.run("Desktop production acceptance build", ["powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", "scripts/build/desktop.ps1", "-Mode", "production"])
         finally:
             self.env.pop("FWMIGRATE_ACCEPTANCE_BUILD", None)
         if ok:
