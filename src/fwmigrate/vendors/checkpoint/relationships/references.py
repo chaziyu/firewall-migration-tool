@@ -143,6 +143,11 @@ class CPReferenceIndex:
             typed = [item for item in candidates if not expected or self.kind_of(item) in expected]
             if len(typed) == 1:
                 target = typed[0]
+                # Inventory-only native application candidates must not become
+                # verified cross-domain references through the shared fallback.
+                if ((getattr(target, "backup_visibility", None) or target.raw_extra.get("backup-visibility"))
+                        == "cross-domain-candidate-only" and scope != _scope(target)):
+                    return CPBrokenReference(owner, source_field or "", key, expected, "cross_scope", scope)
                 return CPResolvedReference(key, target, self.kind_of(target), scope, "resolved", source_field)
             if candidates and not typed:
                 return CPBrokenReference(owner, source_field or "", key, expected, "wrong_type", scope)
@@ -188,7 +193,7 @@ class CPReferenceIndex:
         if exact is not None:
             if expected and self.kind_of(exact) not in expected:
                 return CPBrokenReference(owner, source_field or "", key, expected, "wrong_type", scope)
-            return CPResolvedReference(key, exact, self.kind_of(exact), scope, "resolved", source_field)
+            return resolve_candidates((exact,))
         uid_candidates = [item for (candidate_scope, uid), items in self.by_scoped_uid.items() if uid == key for item in items]
         if uid_candidates:
             result = resolve_candidates(uid_candidates)

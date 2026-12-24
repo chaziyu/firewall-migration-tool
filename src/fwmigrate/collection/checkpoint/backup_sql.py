@@ -127,7 +127,18 @@ _FIELDS = {
     "threatrule_data": {
         "objid", "checkpointobjid", "name", "action", "track", "num",
         "src_negated", "dst_negated", "svc_negated", "scope_negated",
+        "exceptions", "enableeventapp", "enableforensics", "ipsrule",
+        "packetcapture", "performanceoptimized", "ruletype",
     },
+    "networkinterface_data": {"objid", "checkpointobjid", "name", "gatewayowner", "gatewaynetwork",
+                              "ipv4address", "ipv4masklength", "ipv6address", "ipv6masklength", "mtu",
+                              "parentinterfacename", "linkduplex", "linkspeed", "state",
+                              "antispoof", "clusterinterface", "monitoredbycluster", "primaryvip", "vpntrusted"},
+    "gatewaynetwork_data": {"objid", "checkpointobjid", "name", "gatewayowner",
+                            "clusternetworksyncorder", "clusternetworktype", "hasvip", "monitored", "syncnetwork"},
+    "networktopologysettings_data": {"objid", "checkpointobjid", "topologycalculationtype"},
+    "networkantispoofingsettings_data": {"objid", "checkpointobjid", "performantispoofing",
+                                         "antispoofingaction", "antispoofingtrackingaction", "excludepackets"},
     "threatrulebasesection_data": {"objid", "checkpointobjid", "name"},
     "ct_threat_rule_src_field_srcs_data": {"owner_id", "srcs"},
     "ct_threat_rule_dst_field_dsts_data": {"owner_id", "dsts"},
@@ -770,6 +781,23 @@ def read_management_bundle(stream: BinaryIO) -> tuple[list[dict], list[dict]]:
                     "counts": {key: value for key, value in coverage.items() if key != "tables"},
                     "semantics": "schema-identifiers-and-counts-only"})
     summary.extend(coverage["tables"])
+    # These normalized tables have explicit attributes but do not establish
+    # that a gateway owner is a reported gateway (it may be a host).
+    # Keep bounded source records without merging into managed interfaces.
+    for table in ("gatewaynetwork_data", "networkinterface_data",
+                  "networktopologysettings_data", "networkantispoofingsettings_data"):
+        for row in active.get(table, ()):
+            if len(summary) >= MAX_INVENTORY:
+                raise CollectionError("Check Point candidate inventory exceeds the record limit.")
+            summary.append({
+                "type": "backup-candidate-interface-record",
+                "name": row.get("name") or table, "uid": row.get("objid"),
+                "domainid": row.get("domainid"), "source_table": table,
+                "semantics": "candidate-fields-not-verified-interface-ownership",
+                "source_fields": {key: value for key, value in row.items()
+                                  if key in _FIELDS[table] - {"objid", "checkpointobjid", "name"}
+                                  and value is not None},
+            })
     placements = defaultdict(list)
     owners = {(row.get("domainid"), row.get("objid")): (table, row.get("name"))
               for table in ("impliedrulebase_data", "mobileapplicationsrulebase_data", "mobileprofilerulebase_data",
