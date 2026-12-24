@@ -496,3 +496,53 @@ def test_r80_30_style_copy_and_full_reconstruction():
     assert nat.method == "hide"
     assert nat.original_source[0].name == "Net_B"
     assert nat.translated_source[0].name == "Host_A"
+
+
+@pytest.mark.parametrize(("raw", "expected"), [
+    (b"\\N", None), (b"plain", "plain"), (b"\\\\N", "\\N"),
+    (b"a\\nb\\tc\\rd\\be\\ff\\vg", "a\nb\tc\rd\be\ff\vg"),
+    (b"\\101\\x42\\x4z\\q", "AB\x04zq"),
+    (b"\\303\\251", "é"), (b"\\777", None),
+    (b"\\x", "x"), (b"\\1a\\12b", "\x01a\nb"),
+])
+def test_copy_chunk_decoder_preserves_escapes(raw, expected):
+    from fwmigrate.collection.checkpoint.backup_sql import _copy_text
+
+    if raw == b"\\777":
+        with pytest.raises(UnicodeDecodeError):
+            _copy_text(raw)
+    else:
+        assert _copy_text(raw) == expected
+
+
+def test_copy_chunk_decoder_rejects_trailing_escape():
+    from fwmigrate.collection.checkpoint.backup_sql import _copy_text
+    from fwmigrate.collection.contracts import CollectionError
+
+    with pytest.raises(CollectionError):
+        _copy_text(b"literal\\")
+
+
+def test_fwset_token_scanner_preserves_whitespace_and_bare_flags():
+    assert parse_fwset(':flag :value (alpha:beta) :quoted ("x y") :password (secret)') == {
+        "flag": True, "value": "alpha:beta", "quoted": "x y", "password": "[REDACTED]",
+    }
+
+
+def test_revision_single_pass_preserves_all_candidate_counts():
+    base = {"domainid": DOMAIN_LOCAL, "objid": HOST_UID, "dlesession": "0",
+            "fromversion": "1", "toversion": "10", "deleted": "f"}
+    rows = [base, dict(base, toversion="5"), dict(base, objid=NET_UID, editingsession="42"),
+            dict(base, objid=GRP_UID, dlesession="42"), dict(base, objid=SVC_UID, deleted="t")]
+    active, summary = _select_revisions(
+        {"domainversion": [{"domainid": DOMAIN_LOCAL, "currentversion": "5"}], "test": rows},
+        {"domainversion": 1, "test": len(rows)}, {},
+    )
+    assert active["test"] == [base]
+    count = summary[-1]
+    assert count["exclusive_candidate_rows"] == 1
+    assert count["inclusive_candidate_rows"] == 2
+    assert count["candidate_rows_without_editing_filter"] == 2
+    assert count["editing_filter_excluded_candidate_rows"] == 1
+    assert count["boundary_conflicting_identities"] == 1
+    assert count["revision_states"] == {"candidate": 1, "historical": 1, "unpublished": 2, "deleted": 1}
