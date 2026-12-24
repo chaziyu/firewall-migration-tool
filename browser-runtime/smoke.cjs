@@ -8,8 +8,16 @@ const assert = require('node:assert/strict');
   try {
     const page = await browser.newPage();
     const forbidden = [];
+    const cveRoot = 'https://chaziyu.github.io/security-cve-monitor/data/published/';
+    const cveRelease = 'smoke-release';
+    const cveManifest = cveRoot + 'manifest.json';
+    const cveIndex = cveRoot + 'releases/' + cveRelease + '/index.json';
+    const cveRequests = [];
+    await page.route(cveManifest, route => route.fulfill({json:{schemaVersion:1, release:cveRelease}, headers:{'Access-Control-Allow-Origin':'*'}}));
+    await page.route(cveIndex, route => route.fulfill({json:{schemaVersion:2, release:cveRelease, records:[{id:'CVE-2026-12345', vendorId:'fortinet', title:'FortiOS synthetic advisory', cvss:8.1}]}, headers:{'Access-Control-Allow-Origin':'*'}}));
     page.on('request', request => {
       const url = new URL(request.url());
+      if ([cveManifest, cveIndex].includes(url.href) && request.method() === 'GET') { cveRequests.push(url.href); return; }
       if (url.protocol.startsWith('http') && (url.origin !== 'http://127.0.0.1:8765' ||
           url.pathname.startsWith('/api/') || request.method() !== 'GET')) forbidden.push(url.pathname);
     });
@@ -264,6 +272,17 @@ const assert = require('node:assert/strict');
       nextProfile, {timeout:10000});
     await page.keyboard.press('Escape');
     await profile.waitFor({state:'hidden'});
+    await page.setViewportSize({width:1366,height:768});
+    await page.getByRole('tab', {name:/^Overview(?:\s|\(|$)/}).first().click();
+    await page.getByRole('tab', {name:'Related CVEs',exact:true}).click();
+    await page.getByText('CVE-2026-12345', {exact:true}).waitFor({state:'visible'});
+    assert.deepEqual(cveRequests, [cveManifest, cveIndex]);
+    const deniedCve = await page.evaluate(async url => [
+      (await fetch(url + '?data=synthetic')).status,
+      (await fetch(url, {method:'POST', body:'synthetic'})).status,
+      (await fetch('https://example.com/')).status,
+    ], cveManifest);
+    assert.deepEqual(deniedCve, [403,403,403]);
     if (viewport) await page.setViewportSize(viewport);
     const cached = await page.evaluate(async () => {
       if (!('caches' in globalThis)) return [];

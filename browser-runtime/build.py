@@ -358,7 +358,7 @@ def build(*, skip_frontend: bool = False, pack_zip: bool = False, zip_out: Path 
     html = html.replace('href="/favicon.svg"', 'href="./favicon.svg"')
     policy = (
         "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; "
-        "worker-src 'self'; connect-src 'self'; style-src 'self' 'unsafe-inline'; "
+        "worker-src 'self'; connect-src 'self' https://chaziyu.github.io/security-cve-monitor/data/published/; style-src 'self' 'unsafe-inline'; "
         "img-src 'self' data: blob:; font-src 'self' data:; "
         "object-src 'none'; base-uri 'self'; form-action 'none'"
     )
