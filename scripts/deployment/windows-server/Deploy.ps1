@@ -23,8 +23,10 @@ if (-not (Test-Path $ZipPath)) {
 
 $zipFile = Get-Item $ZipPath
 if (-not $Sha256SumsPath) {
-    $candidate = Join-Path $zipFile.DirectoryName "SHA256SUMS.txt"
-    if (Test-Path $candidate) { $Sha256SumsPath = $candidate }
+    foreach ($name in @("SHA256SUMS-Web.txt", "SHA256SUMS.txt")) {
+        $candidate = Join-Path $zipFile.DirectoryName $name
+        if (Test-Path $candidate) { $Sha256SumsPath = $candidate; break }
+    }
 }
 
 if ($Sha256SumsPath -and (Test-Path $Sha256SumsPath)) {

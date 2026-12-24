@@ -14,11 +14,14 @@ The Static Web Edition runs entirely inside the engineer's browser (Edge or Chro
 | `web.config` | Server config | IIS MIME types, compression, cache and security headers |
 | `assets/`, `fonts/` | `public, max-age=31536000, immutable` | Vite hashed JS, CSS, and font bundles |
 | `runtime/pyodide-<ver>/` | `public, max-age=31536000, immutable` | Versioned Pyodide WASM core and built wheels |
-| `packages/core-<hash>.zip` | `public, max-age=31536000, immutable` | Core pure-Python dependencies |
-| `packages/export-<hash>.zip` | `public, max-age=31536000, immutable` | Deferred export dependencies (`openpyxl`) |
+| `packages/core-<hash>.zip` | `public, max-age=31536000, immutable` | Core pure-Python dependencies including OpenPyXL |
 | `engine/<hash>/` | `public, max-age=31536000, immutable` | Application engine (`application.zip`), worker, and adapters |
 
-## Initial Server Setup
+## Manual hosting (recommended)
+
+Download the static ZIP and checksum from the GitHub Actions artifact or approved GitHub Release. The release checksum is named `SHA256SUMS-Web.txt`; standalone builds use `SHA256SUMS.txt`. Verify the ZIP with `Get-FileHash -Algorithm SHA256`, extract into a dedicated directory, and point an IIS static site or virtual directory at the directory containing `index.html`. Apply company HTTPS and access policies, then test preview and Excel export using synthetic data. For updates, back up the previous site and coordinate a maintenance window; engineers should finish work and reopen the application. Automated updates and custom deployment scripts are not required.
+
+## Initial Server Setup (optional scripts)
 
 Run from an elevated PowerShell prompt on Windows Server with IIS (`Web-Server`, `Web-Static-Content`, `Web-Stat-Compression`, and optionally `Web-Windows-Auth`) installed:
 

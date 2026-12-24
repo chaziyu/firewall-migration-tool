@@ -52,6 +52,16 @@ const assert = require('node:assert/strict');
         })});
       if (!exportResponse.ok) throw new Error('Excel: ' + exportResponse.status);
       const bytes = new Uint8Array(await exportResponse.arrayBuffer());
+      const fullResponse = await fetch('/api/extract/excel', {method: 'POST',
+        headers: {'Content-Type': 'application/json'}, body: JSON.stringify({
+          source_vendor: 'fortigate', source_digest: data.source_digest,
+          evidence_id: data.evidence_id, source_name: 'synthetic.conf', excel_profile: 'full',
+        })});
+      if (!fullResponse.ok) throw new Error('Full Excel: ' + fullResponse.status);
+      const fullBytes = new Uint8Array(await fullResponse.arrayBuffer());
+      if (fullBytes[0] !== 80 || fullBytes[1] !== 75 || fullBytes[2] !== 3 || fullBytes[3] !== 4) {
+        throw new Error('Full Excel ZIP signature missing');
+      }
       const denied = await fetch('/api/collection/test', {method: 'POST'});
       const ai = [];
       for (const [path, method] of [

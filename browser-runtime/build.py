@@ -37,7 +37,7 @@ BUILT = [
     "typing-extensions",
 ]
 
-# Pure-Python packages split by startup vs export usage.
+# Pure-Python dependencies required by shared runtime and reporting imports.
 # Excluded: reportlab and python-docx (TSF-only; TSF is blocked in static web mode).
 PURE_CORE = [
     "flask",
@@ -45,8 +45,6 @@ PURE_CORE = [
     "werkzeug>=3.1",
     "blinker>=1.9",
     "itsdangerous>=2.2",
-]
-PURE_EXPORT = [
     "openpyxl",
     "et-xmlfile>=2",
 ]
@@ -295,7 +293,7 @@ def build(*, skip_frontend: bool = False, pack_zip: bool = False, zip_out: Path 
     runtime_hash = _hash_directory(runtime_dir)
     runtime_assets = [path.relative_to(OUT).as_posix() for path in sorted(runtime_dir.rglob("*")) if path.is_file()]
 
-    # 2. Independently cached pure-Python package tiers (core vs deferred export).
+    # 2. Independently cached pure-Python dependencies.
     staging = OUT / "_staging"
     staging.mkdir(parents=True)
     packages_dir = OUT / "packages"
@@ -303,12 +301,9 @@ def build(*, skip_frontend: bool = False, pack_zip: bool = False, zip_out: Path 
     core_rel, core_sha, core_bytes, core_wheels = _build_pure_package_zip(
         PURE_CORE, specs, staging, "core", packages_dir
     )
-    export_rel, export_sha, export_bytes, export_wheels = _build_pure_package_zip(
-        PURE_EXPORT, specs, staging, "export", packages_dir
-    )
     shutil.rmtree(staging, ignore_errors=True)
-    packages_hash = _sha256_bytes(f"{core_sha}:{export_sha}".encode("utf-8"))[:20]
-    package_assets = [core_rel, export_rel]
+    packages_hash = core_sha[:20]
+    package_assets = [core_rel]
 
     # 3. Independently cached application engine tier.
     engine_stage = OUT / "_engine_stage"
@@ -325,7 +320,6 @@ def build(*, skip_frontend: bool = False, pack_zip: bool = False, zip_out: Path 
         "built": BUILT,
         "packages": {
             "core": {"url": f"../../{core_rel}", "sha256": core_sha, "bytes": core_bytes, "wheels": core_wheels},
-            "export": {"url": f"../../{export_rel}", "sha256": export_sha, "bytes": export_bytes, "wheels": export_wheels},
         },
         "application": {"sha256": app_zip_sha, "bytes": app_zip_bytes},
         "excludedDependencies": ["lxml", "pillow", "charset-normalizer", "reportlab", "python-docx"],
@@ -396,13 +390,13 @@ def build(*, skip_frontend: bool = False, pack_zip: bool = False, zip_out: Path 
         "totalBytes": total_bytes,
         "runtimePath": runtime_rel,
         "enginePath": engine_rel,
-        "packages": {"core": core_rel, "export": export_rel},
+        "packages": {"core": core_rel},
     }
     (OUT / "version.json").write_text(json.dumps(version_meta, indent=2) + "\n", encoding="utf-8")
 
     print(f"Static artifact: {total_bytes:,} bytes ({total_bytes / (1024 * 1024):.2f} MiB)")
     print(f"  runtime : {runtime_rel} ({runtime_hash[:12]})")
-    print(f"  packages: {core_rel} ({core_bytes:,} B), {export_rel} ({export_bytes:,} B)")
+    print(f"  packages: {core_rel} ({core_bytes:,} B)")
     print(f"  engine  : {engine_rel} (app={app_zip_bytes:,} B)")
 
     if pack_zip:

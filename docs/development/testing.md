@@ -24,11 +24,10 @@ Frontend (from src/frontend): `npm test`, `npm run lint`, `npm run build`.
 
 | Workflow | Scope |
 | --- | --- |
-| [CI](../../.github/workflows/ci.yml) | Lightweight Python compilation and TOML/JSON/YAML validation on main pushes and PRs; ignores pure documentation changes. |
+| [CI](../../.github/workflows/ci.yml) | Lightweight Python compilation, TOML/JSON/YAML validation and Markdown link audit on main pushes and PRs. |
 | [Regression](../../.github/workflows/regression.yml) | Manual scoped backend, native parity, fallback, frontend, desktop, Docker and performance verification. |
-| [Build Docker](../../.github/workflows/build-docker.yml) | Path-filtered Docker build and smoke/publish workflow. |
-| [Desktop Release](../../.github/workflows/release-desktop.yml) | Manual release checks, Windows build and publication. |
-| [Documentation](../../.github/workflows/documentation.yml) | Lightweight Markdown path/link checks, no backend build. |
+| [Desktop and Static Web Release](../../.github/workflows/release-desktop.yml) | Manual parallel EXE and static ZIP builds, verified publication. |
+| [Build Static Web](../../.github/workflows/build-static-web.yml) | Standalone or reusable static ZIP build and browser checks. |
 | [Experimental Pages](../../.github/workflows/pages.yml) | Feature-branch-only browser packaging, transport unit tests, review CSV component checks, Chromium/WebKit smoke tests and gated static deployment. |
 
 Workflow YAML is authoritative; historical CI descriptions are not current policy.

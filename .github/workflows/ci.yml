@@ -3,14 +3,8 @@ name: CI
 on:
   push:
     branches: [main]
-    paths-ignore:
-      - 'docs/**'
-      - '**.md'
   pull_request:
     branches: [main]
-    paths-ignore:
-      - 'docs/**'
-      - '**.md'
   workflow_dispatch:
 
 permissions:
@@ -37,3 +31,5 @@ jobs:
         run: python -m compileall -q src tests scripts
       - name: Validate TOML, JSON, YAML, and workflow files
         run: python scripts/testing/validate_repository.py
+      - name: Audit documentation
+        run: python -m scripts.audits.audit_documentation
