@@ -179,7 +179,7 @@ def test_workflows_operate_independently_without_cross_workflow_polling() -> Non
     assert set(release["jobs"]) == {"check-release", "build-desktop", "build-static-web", "publish-release"}
 
     ci = yaml.safe_load((workflows / "ci.yml").read_text(encoding="utf-8"))
-    assert set(ci["jobs"]) == {"validate"}
+    assert set(ci["jobs"]) == {"validate", "checkpoint-native"}
 
     assert not (workflows / "build-docker.yml").exists()
     assert not (workflows / "documentation.yml").exists()
