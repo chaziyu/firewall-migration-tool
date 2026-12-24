@@ -1159,6 +1159,15 @@ def build_management_responses(
     threat_rules = _scoped_rows(active.get("threatrule_data", ()))
     threat_profiles = _scoped_rows(active.get("threatpreventionprofile_data", ()))
     exception_layers = _scoped_rows(active.get("threatexceptionrulebase_data", ()))
+    # Match the explicit threatrule.exceptions reference to a selected
+    # exception rulebase identity, not to exception groups or names.
+    exception_layer_matches = defaultdict(list)
+    exception_layer_scopes = defaultdict(set)
+    for row in active.get("threatexceptionrulebase_data", ()):
+        uid, scope = _uid(row.get("objid")), _uid(row.get("domainid"))
+        if uid and scope:
+            exception_layer_matches[(scope, uid)].append(row)
+            exception_layer_scopes[uid].add(scope)
     exception_rules = _scoped_rows(active.get("threatexceptionrule_data", ()))
     https_layers = _scoped_rows(active.get("tlsinspectionrulebase_data", ()))
     https_sections = _scoped_rows(active.get("tlsrulebasesection_data", ()))
@@ -1394,6 +1403,28 @@ def build_management_responses(
             source_fields["ruletype"] = rule_type
         if (exception_uid := _uid(rule_row.get("exceptions"))) is not None:
             source_fields["exceptions"] = exception_uid
+            scope = _uid(domain)
+            candidates = exception_layer_matches.get((scope, exception_uid), ())
+            evidence = {
+                "source-field": "threatrule_data.exceptions",
+                "target-table": "threatexceptionrulebase_data",
+                "target-uid": exception_uid,
+                "semantics": "revision-selected-candidate-not-installed-policy",
+            }
+            if not scope:
+                evidence["status"] = "scope-unverified"
+            elif len(candidates) == 1:
+                evidence["status"] = "same-domain-rulebase-candidate"
+                evidence["target-domain-uid"] = scope
+                if candidates[0].get("name"):
+                    evidence["target-name"] = candidates[0]["name"]
+            elif candidates:
+                evidence["status"] = "ambiguous-in-domain"
+            elif exception_layer_scopes.get(exception_uid):
+                evidence["status"] = "other-domain-only"
+            else:
+                evidence["status"] = "missing-rulebase-in-selected-revisions"
+            obj["backup-exception-rulebase-evidence"] = evidence
         if source_fields:
             obj["backup-threat-source-fields"] = source_fields
         for field, values in relations.items():

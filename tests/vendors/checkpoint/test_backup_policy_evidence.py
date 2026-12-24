@@ -128,6 +128,52 @@ def test_https_and_exception_rulebases_keep_fields_and_scope():
     assert rule.package is None
 
 
+def test_threat_rule_exception_reference_matches_scoped_rulebase_without_inventing_rules():
+    other_domain = "41e821a0-3720-11e3-aa6e-0800200c9fdf"
+    active = {
+        "threatrulebase_data": [row(1, name="Threat")],
+        "threatrule_data": [
+            row(2, exceptions=uid(10)), row(3, exceptions=uid(11)),
+            row(4, exceptions=uid(12)), row(5, exceptions=uid(13)),
+            row(6), row(7, exceptions="invalid"),
+        ],
+        "threatexceptionrulebase_data": [
+            row(10, name="Empty exception rulebase"),
+            {**row(11), "domainid": other_domain},
+            row(12), row(12),
+        ],
+        # An exception group identity does not establish rulebase ownership.
+        "threatexceptionsgroup_data": [row(13)],
+        "rulebaseentitylocalinstance_data": [
+            row(20 + n, owner=uid(1), entity=uid(n), entitytype="RULE")
+            for n in range(2, 8)
+        ],
+    }
+    responses = build_management_responses(active)
+    response = next(r for r in responses if r["command"] == "show-threat-rulebase")
+    rules = {
+        item.uid: item for bucket, item in extract_threat_rulebase(CheckPointResponse.model_validate(response))
+        if bucket == "threat_rules"
+    }
+    evidence = rules[uid(2)].backup_exception_rulebase_evidence
+    assert evidence == {
+        "source-field": "threatrule_data.exceptions",
+        "target-table": "threatexceptionrulebase_data",
+        "target-uid": uid(10),
+        "target-domain-uid": DOMAIN,
+        "target-name": "Empty exception rulebase",
+        "status": "same-domain-rulebase-candidate",
+        "semantics": "revision-selected-candidate-not-installed-policy",
+    }
+    assert rules[uid(2)].raw_extra["backup-threat-source-fields"]["exceptions"] == uid(10)
+    assert rules[uid(3)].backup_exception_rulebase_evidence["status"] == "other-domain-only"
+    assert rules[uid(4)].backup_exception_rulebase_evidence["status"] == "ambiguous-in-domain"
+    assert rules[uid(5)].backup_exception_rulebase_evidence["status"] == "missing-rulebase-in-selected-revisions"
+    assert rules[uid(6)].backup_exception_rulebase_evidence is None
+    assert rules[uid(7)].backup_exception_rulebase_evidence is None
+    assert not any(r["command"] == "show-threat-rule-exception-rulebase" for r in responses)
+
+
 def test_vpn_roles_are_membership_and_vti_correlation_requires_both_devices():
     first = CPGateway(uid=uid(1), name="Center", domain_uid=DOMAIN)
     second = CPGateway(uid=uid(2), name="Satellite", domain_uid=DOMAIN)
