@@ -56,7 +56,7 @@ def _peak_bytes():
         return None
 
 
-def _worker(archive, mode, excel, profile):
+def _worker(archive, mode, excel, profile, prepared=False):
     sys.path.insert(0, str(ROOT / "src"))
     result = {"mode": mode, "status": "failed"}
     timings = defaultdict(lambda: [0, 0.0])
@@ -91,12 +91,17 @@ def _worker(archive, mode, excel, profile):
             from fwmigrate.collection.checkpoint import backup_archive, backup_mgmt, backup_sql
             from fwmigrate.collection.checkpoint.backup_kernels import NATIVE
             from fwmigrate.collection.checkpoint.backup_native_evidence import NativeEvidence
-            from fwmigrate.collection.snapshot import make_snapshot, parse_snapshot
+            from fwmigrate.collection.snapshot import make_snapshot, parse_snapshot, prepare_collected_snapshot
             from fwmigrate.vendors.checkpoint import source_report
 
             result["native_available"] = NATIVE is not None
+            result["native_api_version"] = getattr(NATIVE, "API_VERSION", None)
+            result["native_batch_available"] = callable(getattr(NATIVE, "compact_copy_rows", None))
+            result["native_rule_scan_available"] = callable(getattr(NATIVE, "scan_rule_lines", None))
             if (mode == "native") != (NATIVE is not None):
                 raise RuntimeError("Requested Check Point kernel mode is unavailable.")
+            if mode == "native" and not (result["native_batch_available"] and result["native_rule_scan_available"]):
+                raise RuntimeError("Rebuild the Check Point native extension for the current API.")
             for module, name, label in (
                 (backup_sql, "_scan", "copy_scan"),
                 (backup_sql, "_select_revisions", "revision_selection"),
@@ -115,10 +120,14 @@ def _worker(archive, mode, excel, profile):
             canonical = json.dumps(json.loads(collected.source_text), sort_keys=True, separators=(",", ":"))
             result["_source_digest"] = hashlib.sha256(canonical.encode()).hexdigest()
             del canonical
-            snapshot = stage("snapshot_create_seconds", lambda: make_snapshot(collected))
-            data = stage("snapshot_json_seconds", lambda: json.dumps(snapshot).encode())
-            restored = stage("snapshot_validation_seconds", lambda: parse_snapshot(data))
-            del collected, snapshot, data
+            if prepared:
+                snapshot, restored = stage("prepared_snapshot_seconds", lambda: prepare_collected_snapshot(collected))
+            else:
+                snapshot = stage("snapshot_create_seconds", lambda: make_snapshot(collected))
+                data = stage("snapshot_json_seconds", lambda: json.dumps(snapshot).encode())
+                restored = stage("snapshot_validation_seconds", lambda: parse_snapshot(data))
+                del data
+            del collected, snapshot
             reporter = source_report.CheckPointSourceReporter()
             analysis = stage("analysis_seconds", lambda: reporter.analyze_source(restored.source_text))
             stage("deferred_preview_seconds", lambda: reporter.build_preview(analysis, defer_details=True))
@@ -153,11 +162,12 @@ def main(argv=None):
     parser.add_argument("--output", type=Path)
     parser.add_argument("--repeat", type=int, default=3)
     parser.add_argument("--excel", action="store_true")
-    parser.add_argument("--profile", action="store_true", help="Measure per-field COPY overhead (slower).")
+    parser.add_argument("--profile", action="store_true", help="Measure Python per-field COPY overhead (slower; native batch fields are not individually timed).")
+    parser.add_argument("--prepared", action="store_true", help="Measure the new server-collected snapshot path rather than portable snapshot roundtrip.")
     parser.add_argument("--worker", choices=("python", "native"), help=argparse.SUPPRESS)
     args = parser.parse_args(argv)
     if args.worker:
-        result = _worker(args.archive, args.worker, args.excel, args.profile)
+        result = _worker(args.archive, args.worker, args.excel, args.profile, args.prepared)
         print(json.dumps(result))
         return 0 if result["status"] == "completed" else 1
     if not args.output or not 1 <= args.repeat <= 10 or not args.archive.is_file():
@@ -176,6 +186,8 @@ def main(argv=None):
                 command.append("--excel")
             if args.profile:
                 command.append("--profile")
+            if args.prepared:
+                command.append("--prepared")
             process = subprocess.run(command, cwd=ROOT, env=env, capture_output=True, text=True, check=False)
             try:
                 sample = json.loads(process.stdout)
@@ -190,10 +202,12 @@ def main(argv=None):
         group = [sample for sample in samples if sample["mode"] == mode and sample["status"] == "completed"]
         medians[mode] = {
             field: round(statistics.median(sample[field] for sample in group), 3)
-            for field in ("total_seconds", "archive_read_seconds", "analysis_seconds", "full_excel_seconds")
-            if group and all(field in sample for sample in group)
+            for field in ("total_seconds", "archive_read_seconds", "analysis_seconds", "full_excel_seconds",
+                          "prepared_snapshot_seconds", "process_peak_working_set_bytes")
+            if group and all(isinstance(sample.get(field), (int, float)) for sample in group)
         }
     report = {"format": "checkpoint-native-ab-v1", "repeat": args.repeat, "profile": args.profile,
+              "prepared_snapshot": args.prepared,
               "all_completed": completed, "source_bundle_identical": parity,
               "medians": medians, "samples": samples,
               "note": "Isolated parser runs; excludes upload transport and session cache. Function timings overlap."}
