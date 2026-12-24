@@ -3,7 +3,7 @@ from copy import deepcopy
 import pytest
 
 from fwmigrate.web import create_app
-from tests.approved_design import approved_payload
+from tests.support.web import approved_payload
 from types import SimpleNamespace
 
 

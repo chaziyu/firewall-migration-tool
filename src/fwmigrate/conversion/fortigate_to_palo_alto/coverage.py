@@ -154,7 +154,7 @@ def _unmodeled_source_records(source, inventory):
     """Account for native extraction evidence without exporting its values."""
     if inventory is None:
         return
-    from ...vendors.fortigate.extraction.coverage import (
+    from fwmigrate.vendors.fortigate.extraction.coverage import (
         build_typed_source_identity_index, build_typed_source_inventory,
         extraction_status, find_typed_source_object, supports_path,
     )

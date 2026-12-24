@@ -97,6 +97,8 @@ def plan_interfaces(source: Any, options: Any) -> tuple[PlannedInterface, ...]:
             blockers.append(f"missing Palo Alto virtual-router mapping for VDOM {vdom!r}")
 
         kind = (item.type or "").casefold()
+        if (item.fortilink or "").casefold() == "enable":
+            blockers.append("FortiLink switch-management semantics are unsupported; this interface cannot be converted as a generic data-plane interface")
         is_vlan = item.vlanid is not None or kind == "vlan"
         parent_target = None
         interface_family = None
@@ -137,7 +139,7 @@ def plan_interfaces(source: Any, options: Any) -> tuple[PlannedInterface, ...]:
                 blockers.append("target aggregate identifier must be ae1 through ae16")
             if item.interface:
                 blockers.append("aggregate interface cannot have a source parent")
-            lacp_mode = item.raw_extra.get("lacp-mode")
+            lacp_mode = item.lacp_mode
             if lacp_mode not in ("active", "passive", "static"):
                 blockers.append("aggregate requires an explicit supported lacp-mode; absent mode is not a default")
                 lacp_mode = None
@@ -237,7 +239,7 @@ def plan_interfaces(source: Any, options: Any) -> tuple[PlannedInterface, ...]:
             notes.append('Source bandwidth-monitoring display setting is retained as source-only evidence')
         if item.raw_extra.get('secondary-IP') == 'enable' and item.secondary_ips:
             known_metadata.add('secondary-IP')
-        if set(item.raw_extra) - known_metadata - ({"lacp-mode"} if kind == "aggregate" else set()):
+        if set(item.raw_extra) - known_metadata:
             blockers.append("interface contains preserved unsupported source semantics")
 
         for field, value in (

@@ -1,0 +1,260 @@
+import { useDeferredValue, useMemo, useState } from 'react'
+import type { SourcePreviewData } from '../../source/types'
+import { defaultColumns, restoreColumnSelection, rowColumns } from '../presentation/columns'
+import { rowSubtypeId, subtypeFilterTabs } from '../presentation/sectionGrouping'
+import { interfaceTopologyRows, interfaceTopologyViewRows } from '../presentation/topology'
+import { cellSummary, reportSearchText, topologyRowIdentity } from '../reportFormatting'
+import { numericAddressKey } from '../objects/objectTypes'
+import {
+  EMPTY_ADDRESS_KINDS,
+  EMPTY_ROWS,
+  EMPTY_TOPOLOGY_IDS,
+  SORT_COLLATOR,
+  type Finding,
+  type SectionViewState,
+} from '../types'
+import { resetPreference, updatePreferences } from '../../../storage/preferencesStore'
+import { useUserPreferences } from '../../../storage/useUserPreferences'
+
+interface UseReportFiltersParams {
+  data: SourcePreviewData
+  sourceIdentity: string
+  sections: ReturnType<typeof import('../presentation/sectionGrouping').reportSections>
+  activeSection: string
+  activeObjectSection: string
+  subsectionRowsRaw: Finding[]
+  pendingUserGroupTarget: { name: string; vdom: string } | null
+  setSelectedRow: (row: Finding | null) => void
+  scope: string
+  setScope: (scope: string) => void
+  subtypeChoices: Record<string, string>
+}
+
+export function useReportFilters({
+  data,
+  sourceIdentity,
+  sections,
+  activeSection,
+  activeObjectSection,
+  subsectionRowsRaw,
+  pendingUserGroupTarget,
+  setSelectedRow,
+  scope,
+  setScope,
+  subtypeChoices,
+}: UseReportFiltersParams) {
+  const [views, setViews] = useState<Record<string, SectionViewState>>({})
+  const [collapsedTopologyState, setCollapsedTopologyState] = useState<{ key: string; ids: Set<string> }>({ key: '', ids: new Set() })
+  const [addressFilters, setAddressFilters] = useState<Record<string, string[]>>({})
+  const userPreferences = useUserPreferences()
+
+  const unifiedInterfaces = activeSection === 'Interfaces & Network' && activeObjectSection === 'interface_topology'
+  const topologyStateKey = `${data.source_digest ?? ''}:${activeObjectSection}`
+  const collapsedTopologyIds = collapsedTopologyState.key === topologyStateKey ? collapsedTopologyState.ids : EMPTY_TOPOLOGY_IDS
+
+  const unifiedRows = useMemo(() => {
+    const subsections = sections.find((item) => item.label === activeSection)?.subsections
+    return interfaceTopologyRows(
+      subsections?.find((item) => item.key === 'interfaces')?.rows ?? EMPTY_ROWS,
+      subsections?.find((item) => item.key === 'interface_topology')?.rows ?? EMPTY_ROWS,
+    )
+  }, [sections, activeSection])
+
+  const subsectionRows = unifiedInterfaces ? unifiedRows : subsectionRowsRaw
+  const subtypeTabs = useMemo(() => subtypeFilterTabs(activeObjectSection, subsectionRows), [activeObjectSection, subsectionRows])
+  const activeSubtype = subtypeTabs.some((item) => item.id === subtypeChoices[activeObjectSection]) ? subtypeChoices[activeObjectSection] : 'all'
+  const isAddressSection = activeObjectSection === 'addresses' || activeObjectSection === 'addresses_ipv6'
+  const addressFilterKey = `${sourceIdentity}:${activeObjectSection}`
+  const activeAddressKinds = addressFilters[addressFilterKey] ?? EMPTY_ADDRESS_KINDS
+
+  const scopes = useMemo(() => {
+    const rowsForScope = activeSection === 'Diagnostics & Coverage'
+      ? [subsectionRows]
+      : sections.find(({ label }) => label === activeSection)?.subsections.map((item) => item.rows) ?? []
+    const seen = new Set<string>()
+    for (const sectionRows of rowsForScope) {
+      for (const row of sectionRows) {
+        const item = String(row.scope ?? row.vdom ?? '')
+        if (item) seen.add(item)
+      }
+    }
+    return [...seen].sort()
+  }, [activeSection, sections, subsectionRows])
+
+  const view = views[activeObjectSection] ?? { search: '' }
+  const search = view.search
+  const deferredSearch = useDeferredValue(search)
+  const searchCol = view.searchCol ?? '__all__'
+  const sortCol = view.sortCol ?? null
+  const sortAsc = view.sortAsc ?? true
+  const effectiveScope = scopes.includes(scope) ? scope : ''
+  const allColumns = useMemo(() => rowColumns(subsectionRows, activeObjectSection, data.vendor), [subsectionRows, activeObjectSection, data.vendor])
+  const preferredColumns = useMemo(() => defaultColumns(subsectionRows, activeObjectSection, data.vendor, allColumns), [subsectionRows, activeObjectSection, data.vendor, allColumns])
+  const preferenceKey = `${data.vendor ?? ''}:${activeObjectSection}`
+  const savedColumns = userPreferences.report_columns[preferenceKey]
+  const restoredColumns = restoreColumnSelection(savedColumns, allColumns, preferredColumns)
+  const columns = view.columns ?? restoredColumns
+
+  function updateView(change: Partial<SectionViewState>) {
+    if (Object.hasOwn(change, 'columns')) {
+      if (change.columns === undefined) void resetPreference(`report_columns:${preferenceKey}`)
+      else if (change.columns.length) void updatePreferences({ report_columns: { [preferenceKey]: change.columns } })
+    }
+    const viewChange = { ...change }
+    delete viewChange.columns
+    if (Object.keys(viewChange).length) setViews((current) => ({ ...current, [activeObjectSection]: { ...view, ...viewChange } }))
+    setSelectedRow(null)
+  }
+  function setSearch(value: string) { updateView({ search: value }) }
+  function toggleSort(col: string) {
+    if (sortCol === col) {
+      setViews((current) => ({ ...current, [activeObjectSection]: { ...view, sortAsc: !sortAsc } }))
+    } else {
+      setViews((current) => ({ ...current, [activeObjectSection]: { ...view, sortCol: col, sortAsc: true } }))
+    }
+  }
+  function changeScope(value: string) { setScope(value); setSelectedRow(null) }
+  function resetObjectView(section: string) {
+    setViews((current) => ({
+      ...current, [section]: { ...current[section], search: '', searchCol: '__all__' },
+    }))
+    setAddressFilters((current) => ({ ...current, [`${sourceIdentity}:${section}`]: [] }))
+  }
+
+  function resetUserGroupView() {
+    setViews((current) => ({
+      ...current,
+      user_groups: { ...current.user_groups, search: '', searchCol: '__all__', sortCol: null, sortAsc: true },
+    }))
+  }
+
+  const filteredRows = useMemo(() => {
+    const query = deferredSearch.toLowerCase()
+    const matchesSearch = (row: Finding) => {
+      if (!query) return true
+      if (searchCol && searchCol !== '__all__' && columns.includes(searchCol)) {
+        return cellSummary(row[searchCol]).toLowerCase().includes(query) || String(row[searchCol] ?? '').toLowerCase().includes(query)
+      }
+      return reportSearchText(row).includes(query)
+    }
+    let rows = subsectionRows.filter((row) => {
+      if (pendingUserGroupTarget && activeSection === 'Users & Auth' && activeObjectSection === 'user_groups'
+        && row.name === pendingUserGroupTarget.name && row.vdom === pendingUserGroupTarget.vdom) return true
+      if (effectiveScope && String(row.scope ?? row.vdom ?? '') !== effectiveScope) return false
+      if (!unifiedInterfaces && activeObjectSection && row['Source section'] !== activeObjectSection) return false
+      if (isAddressSection && activeAddressKinds.length && !activeAddressKinds.includes(rowSubtypeId(activeObjectSection, row))) return false
+      if (!isAddressSection && !unifiedInterfaces && activeSubtype !== 'all' && rowSubtypeId(activeObjectSection, row) !== activeSubtype) return false
+      return unifiedInterfaces || matchesSearch(row)
+    })
+    const sortKeys = new Map<Finding, { value: string; number: number; ip: ReturnType<typeof numericAddressKey> | null }>()
+    const sortKey = (row: Finding) => {
+      const cached = sortKeys.get(row)
+      if (cached) return cached
+      const raw = sortCol ? row[sortCol] : ''
+      const value = sortCol === 'ip' && unifiedInterfaces ? String(row.ip ?? '')
+        : sortCol === 'name' && unifiedInterfaces ? String(row.name ?? '')
+        : raw == null ? '' : typeof raw === 'object' ? cellSummary(raw) : String(raw)
+      const key = {
+        value,
+        number: value === '' ? Number.NaN : Number(value),
+        ip: isAddressSection && (sortCol === 'normalized_value' || sortCol === 'value') ? numericAddressKey(value) : null,
+      }
+      sortKeys.set(row, key)
+      return key
+    }
+    const compareRows = (left: Finding, right: Finding) => {
+      const direction = sortAsc ? 1 : -1
+      const a = sortKey(left)
+      const b = sortKey(right)
+      if (a.ip && b.ip) return (a.ip.version - b.ip.version || (a.ip.value < b.ip.value ? -1 : a.ip.value > b.ip.value ? 1 : 0)) * direction
+      return !Number.isNaN(a.number) && !Number.isNaN(b.number)
+        ? (a.number - b.number) * direction
+        : SORT_COLLATOR.compare(a.value, b.value) * direction
+    }
+    if (unifiedInterfaces) {
+      const matchingRows = rows.filter((row) => (activeSubtype === 'all' || rowSubtypeId(activeObjectSection, row) === activeSubtype) && matchesSearch(row))
+      rows = interfaceTopologyViewRows(rows, matchingRows, {
+        searching: Boolean(query),
+        collapsedIds: collapsedTopologyIds,
+        sortKey: sortCol && columns.includes(sortCol) ? sortCol : null,
+        ascending: sortAsc,
+      })
+    } else if (sortCol && columns.includes(sortCol)) {
+      rows.sort(compareRows)
+    }
+    return rows
+  }, [subsectionRows, effectiveScope, activeObjectSection, activeSection, activeSubtype, activeAddressKinds, isAddressSection, deferredSearch, searchCol, sortCol, sortAsc, columns, unifiedInterfaces, pendingUserGroupTarget, collapsedTopologyIds])
+
+  const { topologyParents, topologyParentIds, allTopologyCollapsed } = useMemo(() => {
+    const parents: Finding[] = []
+    const ids: string[] = []
+    subsectionRows.forEach((row, index) => {
+      if (Number(row.topology_child_count ?? 0) > 0) {
+        parents.push(row)
+        ids.push(topologyRowIdentity(row, index))
+      }
+    })
+    const allCollapsed = ids.length > 0 && ids.every((id) => collapsedTopologyIds.has(id))
+    return { topologyParents: parents, topologyParentIds: ids, allTopologyCollapsed: allCollapsed }
+  }, [subsectionRows, collapsedTopologyIds])
+
+  function toggleTopology(id: string) {
+    setCollapsedTopologyState((state) => {
+      const current = state.key === topologyStateKey ? state.ids : EMPTY_TOPOLOGY_IDS
+      const next = new Set(current)
+      if (next.has(id)) next.delete(id)
+      else next.add(id)
+      return { key: topologyStateKey, ids: next }
+    })
+  }
+
+  function toggleAllTopology() {
+    setCollapsedTopologyState({
+      key: topologyStateKey,
+      ids: allTopologyCollapsed ? new Set() : new Set(topologyParentIds),
+    })
+  }
+
+  function setSelectedAddressKinds(kinds: string[]) {
+    setAddressFilters((current) => ({ ...current, [addressFilterKey]: kinds }))
+    setSelectedRow(null)
+  }
+
+  function clearFilters() {
+    updateView({ search: '', searchCol: '__all__', sortCol: null })
+    changeScope('')
+    setAddressFilters((current) => ({ ...current, [addressFilterKey]: [] }))
+  }
+
+  return {
+    unifiedInterfaces,
+    unifiedRows,
+    subsectionRows,
+    collapsedTopologyIds,
+    topologyParents,
+    allTopologyCollapsed,
+    toggleTopology,
+    toggleAllTopology,
+    subtypeTabs,
+    activeSubtype,
+    isAddressSection,
+    activeAddressKinds,
+    setSelectedAddressKinds,
+    scopes,
+    effectiveScope,
+    changeScope,
+    search,
+    searchCol,
+    sortCol,
+    sortAsc,
+    allColumns,
+    columns,
+    updateView,
+    setSearch,
+    toggleSort,
+    clearFilters,
+    filteredRows,
+    resetObjectView,
+    resetUserGroupView,
+  }
+}

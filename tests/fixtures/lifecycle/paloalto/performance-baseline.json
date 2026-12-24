@@ -1,0 +1,20 @@
+{
+  "date": "2026-12-15",
+  "method": "Python perf_counter; lifecycle evaluation of PAN-OS 11.1.16-h6; no hardware model supplied",
+  "pre_implementation_offline_evaluation": {
+    "iterations": 100,
+    "median_ms": 0.014,
+    "p95_ms": 0.028
+  },
+  "post_implementation": {
+    "offline_evaluation": {"iterations": 100, "median_ms": 0.078, "p95_ms": 0.102},
+    "captured_response_cold_refresh": {"iterations": 30, "median_ms": 2.353, "p95_ms": 6.352},
+    "memory_cached_evaluation": {"iterations": 100, "median_ms": 0.307, "p95_ms": 0.449},
+    "live_endoflife_date_fetch": {"iterations": 1, "elapsed_ms": 595.329}
+  },
+  "notes": [
+    "Cold refresh parsing used the captured endoflife.date response fixture with network latency excluded.",
+    "The single live fetch includes network latency and is a single sample.",
+    "No packaged EXE startup benchmark was run in this task."
+  ]
+}

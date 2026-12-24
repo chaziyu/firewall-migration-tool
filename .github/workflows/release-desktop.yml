@@ -1,22 +1,31 @@
 name: Desktop Release
 
 on:
-  push:
-    branches:
-      - main
   workflow_dispatch:
     inputs:
-      desktop_build:
-        description: Desktop build pipeline
+      action:
+        description: Build artifacts or publish the new version
         required: true
         type: choice
         options:
-          - pyinstaller
-          - nuitka
-        default: pyinstaller
+          - build
+          - publish
+        default: build
+      mode:
+        description: Desktop build mode
+        required: true
+        type: choice
+        options:
+          - production
+          - release
+        default: production
 
 permissions:
-  contents: write
+  contents: read
+
+concurrency:
+  group: desktop-release-${{ github.ref }}
+  cancel-in-progress: false
 
 jobs:
   check-release:
@@ -26,6 +35,7 @@ jobs:
       tag: ${{ steps.meta.outputs.tag }}
       should_build: ${{ steps.meta.outputs.should_build }}
       should_release: ${{ steps.meta.outputs.should_release }}
+      commit: ${{ steps.meta.outputs.commit }}
     steps:
       - name: Checkout
         uses: actions/checkout@v6
@@ -40,29 +50,41 @@ jobs:
           TAG="v${VERSION}"
           echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
           echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
+          echo "commit=${GITHUB_SHA}" >> "$GITHUB_OUTPUT"
+
+          if [ "$GITHUB_REF" != "refs/heads/main" ]; then
+            if [ "${{ inputs.action }}" = "publish" ]; then
+              echo "Release publication is restricted to main." >&2
+              exit 1
+            fi
+            echo "should_build=true" >> "$GITHUB_OUTPUT"
+            echo "should_release=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
 
           if git rev-parse -q --verify "refs/tags/${TAG}" >/dev/null || [ -n "$(git ls-remote --tags origin "refs/tags/${TAG}")" ]; then
             echo "Tag ${TAG} already exists."
-            echo "should_release=false" >> "$GITHUB_OUTPUT"
-            if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
-              echo "should_build=true" >> "$GITHUB_OUTPUT"
-            else
-              echo "should_build=false" >> "$GITHUB_OUTPUT"
+            if [ "${{ inputs.action }}" = "publish" ]; then
+              echo "Refusing duplicate release publication for ${TAG}." >&2
+              exit 1
             fi
+            echo "should_release=false" >> "$GITHUB_OUTPUT"
+            echo "should_build=true" >> "$GITHUB_OUTPUT"
           else
             echo "New version ${TAG} detected."
             echo "should_build=true" >> "$GITHUB_OUTPUT"
-            echo "should_release=true" >> "$GITHUB_OUTPUT"
+            if [ "${{ inputs.action }}" = "publish" ]; then
+              echo "should_release=true" >> "$GITHUB_OUTPUT"
+            else
+              echo "should_release=false" >> "$GITHUB_OUTPUT"
+            fi
           fi
 
   build-desktop:
     needs: check-release
     if: needs.check-release.outputs.should_build == 'true'
     runs-on: windows-latest
-    timeout-minutes: 30
-    env:
-      FWMIGRATE_SIGNING_CERT_BASE64: ${{ secrets.WINDOWS_CERTIFICATE_PFX_BASE64 }}
-      FWMIGRATE_SIGNING_CERT_PASSWORD: ${{ secrets.WINDOWS_CERTIFICATE_PASSWORD }}
+    timeout-minutes: 90
     steps:
       - name: Checkout
         uses: actions/checkout@v6
@@ -71,6 +93,9 @@ jobs:
         uses: astral-sh/setup-uv@v5
         with:
           enable-cache: true
+          cache-dependency-glob: |
+            pyproject.toml
+            scripts/build/desktop-requirements.txt
 
       - name: Install Python 3.14 via uv
         shell: pwsh
@@ -92,40 +117,33 @@ jobs:
             choco install innosetup -y --no-progress
           )
 
+      - name: Cache pinned WebView2 SDK
+        uses: actions/cache@v4
+        with:
+          path: .tools/webview2
+          key: webview2-${{ runner.os }}-1.0.2903.40
+
       - name: Prepare optional signing identity
-        if: env.FWMIGRATE_SIGNING_CERT_BASE64 != ''
+        if: github.ref == 'refs/heads/main'
         shell: pwsh
-        run: |
-          $pfxPath = Join-Path $env:RUNNER_TEMP "fwmigrate-release-signing.pfx"
-          $bytes = [Convert]::FromBase64String($env:FWMIGRATE_SIGNING_CERT_BASE64)
-          [System.IO.File]::WriteAllBytes($pfxPath, $bytes)
-          $certificate = [System.Security.Cryptography.X509Certificates.X509Certificate2]::new(
-            $pfxPath,
-            $env:FWMIGRATE_SIGNING_CERT_PASSWORD,
-            [System.Security.Cryptography.X509Certificates.X509KeyStorageFlags]::EphemeralKeySet
-          )
-          if (-not $certificate.HasPrivateKey) { throw "Signing certificate has no private key." }
-          "FWMIGRATE_TRUSTED_PUBLISHER_SHA1=$($certificate.Thumbprint.ToUpperInvariant())" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
-          "FWMIGRATE_SIGNING_CERT_PATH=$pfxPath" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
-          $signtool = Get-ChildItem "${env:ProgramFiles(x86)}\Windows Kits\10\bin\*\x64\signtool.exe" | Sort-Object FullName -Descending | Select-Object -First 1
-          if (-not $signtool) { throw "Windows SDK signtool.exe was not found." }
-          $signtool.DirectoryName | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+        env:
+          FWMIGRATE_SIGNING_CERT_BASE64: ${{ secrets.WINDOWS_CERTIFICATE_PFX_BASE64 }}
+          FWMIGRATE_SIGNING_CERT_PASSWORD: ${{ secrets.WINDOWS_CERTIFICATE_PASSWORD }}
+        run: ./scripts/release/signing_identity.ps1
 
       - name: Build Windows installer
         shell: cmd
         env:
-          DESKTOP_BUILD: ${{ inputs.desktop_build || 'pyinstaller' }}
-        run: |
-          if /I "%DESKTOP_BUILD%"=="nuitka" (
-            call "Build Desktop App (Nuitka).bat" release
-          ) else (
-            call "Build Desktop App.bat" installer
-          )
+          FWMIGRATE_SIGNING_CERT_PASSWORD: ${{ github.ref == 'refs/heads/main' && secrets.WINDOWS_CERTIFICATE_PASSWORD || '' }}
+        run: call "Build Desktop App.bat" "${{ inputs.mode }}"
 
       - name: Sign Windows installer
-        if: env.FWMIGRATE_SIGNING_CERT_BASE64 != ''
+        if: github.ref == 'refs/heads/main'
         shell: pwsh
+        env:
+          FWMIGRATE_SIGNING_CERT_PASSWORD: ${{ secrets.WINDOWS_CERTIFICATE_PASSWORD }}
         run: |
+          if (-not $env:FWMIGRATE_SIGNING_CERT_PATH) { Write-Host "Skipping optional Authenticode signing."; exit 0 }
           $signtool = (Get-Command signtool.exe).Source
           $installers = @(Get-ChildItem "installer\FirewallMigrationTool-Setup-*.exe")
           if ($installers.Count -eq 0) { throw "No installer was built to sign." }
@@ -136,28 +154,47 @@ jobs:
             if ($LASTEXITCODE -ne 0) { throw "Installer signature verification failed: $($installer.Name)" }
           }
 
-      - name: Generate SHA256SUMS.txt
+      - name: Remove signing identity before smoke verification
+        if: always()
         shell: pwsh
         run: |
-          $targets = @(Get-ChildItem "installer\FirewallMigrationTool-Setup-*.exe" -ErrorAction SilentlyContinue)
-          if ($targets.Count -eq 0) {
-            throw "No built Windows installer found in installer\."
-          }
-          $lines = foreach ($file in $targets) {
-            $hash = (Get-FileHash -LiteralPath $file.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
-            "$hash  $($file.Name)"
-          }
-          $utf8NoBom = [System.Text.UTF8Encoding]::new($false)
-          [System.IO.File]::WriteAllText((Join-Path (Get-Location) "installer\SHA256SUMS.txt"), ($lines -join "`n") + "`n", $utf8NoBom)
-          Get-Content "installer\SHA256SUMS.txt"
+          $pfxPath = Join-Path $env:RUNNER_TEMP "fwmigrate-release-signing.pfx"
+          if (Test-Path -LiteralPath $pfxPath) { Remove-Item -LiteralPath $pfxPath -Force -ErrorAction Stop }
+          "FWMIGRATE_SIGNING_CERT_PATH=" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+          "FWMIGRATE_TRUSTED_PUBLISHER_SHA1=" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+
+      - name: Check WebView2 runtime for desktop smoke
+        shell: pwsh
+        run: ./scripts/acceptance/check_webview2.ps1
+
+      - name: Run minimal desktop smoke verification
+        shell: pwsh
+        run: .\.venv\Scripts\python.exe scripts/acceptance/desktop_smoke.py
+
+      - name: Generate SHA256SUMS.txt after installer signing
+        if: github.ref == 'refs/heads/main'
+        shell: pwsh
+        run: .\.venv\Scripts\python.exe scripts/release/generate_checksums.py --installer-dir installer
 
       - name: Sign release manifest
+        if: github.ref == 'refs/heads/main'
         shell: pwsh
         env:
-          UPDATE_MANIFEST_PRIVATE_KEY_PEM: ${{ secrets.UPDATE_MANIFEST_PRIVATE_KEY_PEM }}
-        run: uv run --python 3.14 python scripts/sign_release_manifest.py
+          UPDATE_MANIFEST_PRIVATE_KEY_PEM: ${{ secrets.UPDATE_MANIFEST_PRIVATE_KEY_PEM_V2 }}
+        run: .\.venv\Scripts\python.exe scripts/release/sign_release_manifest.py
+
+      - name: Verify signed manifest with the Windows updater
+        if: github.ref == 'refs/heads/main'
+        shell: cmd
+        run: |
+          for /f "usebackq delims=" %%I in (`"%ProgramFiles(x86)%\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath`) do call "%%I\VC\Auxiliary\Build\vcvars64.bat"
+          cd /d "%RUNNER_TEMP%" || exit /b 1
+          cl /nologo /EHsc /std:c++17 "%GITHUB_WORKSPACE%\tests\tooling\verify_release_manifest.cpp" bcrypt.lib crypt32.lib || exit /b 1
+          cd /d "%GITHUB_WORKSPACE%\installer" || exit /b 1
+          "%RUNNER_TEMP%\verify_release_manifest.exe"
 
       - name: Upload build artifacts
+        if: github.ref == 'refs/heads/main'
         uses: actions/upload-artifact@v4
         with:
           name: windows-desktop-${{ needs.check-release.outputs.tag }}
@@ -167,20 +204,41 @@ jobs:
             installer/SHA256SUMS.txt.sig
           if-no-files-found: error
 
-      - name: Tag and publish GitHub Release
-        if: needs.check-release.outputs.should_release == 'true'
-        shell: pwsh
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          $tag = "${{ needs.check-release.outputs.tag }}"
-          $files = @(Get-ChildItem "installer\FirewallMigrationTool-Setup-*.exe" | ForEach-Object { $_.FullName }) + @(
-            "installer\SHA256SUMS.txt",
-            "installer\SHA256SUMS.txt.sig"
-          )
-          gh release create $tag @files --target "${{ github.sha }}" --title $tag --generate-notes
-
       - name: Remove temporary signing certificate
         if: always()
         shell: pwsh
         run: Remove-Item -LiteralPath (Join-Path $env:RUNNER_TEMP "fwmigrate-release-signing.pfx") -Force -ErrorAction SilentlyContinue
+
+  publish-release:
+    needs: [check-release, build-desktop]
+    if: github.ref == 'refs/heads/main' && needs.check-release.outputs.should_release == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - name: Checkout exact release commit
+        uses: actions/checkout@v6
+        with:
+          ref: ${{ needs.check-release.outputs.commit }}
+      - name: Download verified build artifacts
+        uses: actions/download-artifact@v4
+        with:
+          name: windows-desktop-${{ needs.check-release.outputs.tag }}
+          path: release-assets
+      - name: Verify final installer checksums
+        shell: pwsh
+        run: |
+          $manifest = Get-Content -LiteralPath "release-assets/SHA256SUMS.txt"
+          if (-not $manifest) { throw "Checksum manifest is empty." }
+          foreach ($line in $manifest) {
+            if ($line -notmatch '^([0-9a-f]{64})  (FirewallMigrationTool-Setup-[^/\\]+\.exe)$') { throw "Invalid checksum entry." }
+            $actual = (Get-FileHash -LiteralPath (Join-Path "release-assets" $Matches[2]) -Algorithm SHA256).Hash.ToLowerInvariant()
+            if ($actual -ne $Matches[1]) { throw "Installer checksum mismatch: $($Matches[2])" }
+          }
+          if (-not (Test-Path -LiteralPath "release-assets/SHA256SUMS.txt.sig" -PathType Leaf)) { throw "Signed manifest signature is missing." }
+      - name: Recheck tag and publish GitHub Release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: ./scripts/release/publish.ps1 -Tag "${{ needs.check-release.outputs.tag }}" -Commit "${{ needs.check-release.outputs.commit }}" -Repository "${{ github.repository }}"

@@ -32,6 +32,9 @@ class CiscoInterface(CiscoSourceModel):
     ip_mode: Optional[str] = None
     standby_ip: Optional[str] = None
     dhcp_setroute: bool = False
+    pppoe_setroute: bool = False
+    pppoe_vpdn_group: Optional[str] = None
+    pppoe_route_distance: Optional[int] = None
     ipv6_addresses: List["CiscoIPv6Address"] = Field(default_factory=list)
     ipv6_autoconfig: bool = False
     ipv6_dhcp: bool = False

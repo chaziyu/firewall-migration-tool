@@ -1,4 +1,4 @@
-from tests.approved_design import approved_migrate, approved_payload
+from tests.support.web import approved_migrate, approved_payload
 import hashlib
 import io
 import zipfile
@@ -139,7 +139,7 @@ def test_preview_and_download_block_empty_migration_artifact():
 
 
 def test_all_reuse_migration_is_ready_with_an_empty_artifact():
-    from tests.approved_design import TARGET
+    from tests.support.web import TARGET
     minimal_fortigate = b'config firewall address\n    edit "host-a"\n        set subnet 192.0.2.10 255.255.255.255\n    next\nend\n'
     client = create_app({"TESTING": True, "WEB_MODE": "local"}).test_client()
     source = client.post('/api/preview', data={'file': (io.BytesIO(minimal_fortigate), 'source.conf')}).get_json()['source_evidence']

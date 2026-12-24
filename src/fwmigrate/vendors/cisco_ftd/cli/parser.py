@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import re
 import ipaddress
-from fwmigrate.extraction.sanitize import sanitize_raw_text
+from fwmigrate.sanitization.secret_redaction import sanitize_raw_text
 from .section_scanner import scan_cisco_ftd_sections
 from ..model import (
     CiscoFTDConfig, CiscoFTDInterface, CiscoFTDIPv6Address,

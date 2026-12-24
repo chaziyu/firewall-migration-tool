@@ -1,0 +1,1 @@
+"""FortiGate configuration extraction package."""

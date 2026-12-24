@@ -5,7 +5,8 @@ import { UpdateChecker } from './UpdateChecker'
 import { ZoomControl } from './ZoomControl'
 import styles from './Sidebar.module.css'
 
-export type WorkspaceMode = 'report' | 'collect' | 'migration' | 'sanitize' | 'portable_cli'
+import { WORKSPACE_MODES, type WorkspaceMode } from './workspaceModes'
+export type { WorkspaceMode } from './workspaceModes'
 
 export type SidebarReportSection = {
   label: string
@@ -50,21 +51,13 @@ const SECTION_ICON_PATHS: Record<string, string> = {
   'System & Logs': 'M4 6h16v12H4zM8 10h8M8 14h5',
   'TSF Explorer': 'M3 7a2 2 0 0 1 2-2h5l2 2h7a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7Z',
   'Diagnostics & Coverage': 'M9 4h6M9 4a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2V6a2 2 0 0 0-2-2M9 10h6M9 14h4',
-  'Additional sections': 'M12 4v16M4 12h16',
+  'Other Configurations': 'M12 4v16M4 12h16',
   'Read Config': 'M6 4h9l4 4v12H6zM14 4v4h4M9 12h6M9 16h4',
   'Live Collect': 'M4 6h16v10H4zM8 20h8M12 16v4M8 11l2 2-2 2M12.5 14H16',
   'Convert Config': 'M7 7h11l-3-3m3 3-3 3M17 17H6l3 3m-3-3 3-3',
   'Sanitize Config': 'M12 3 5 6v6c0 4.5 3 7.8 7 9 4-1.2 7-4.5 7-9V6l-7-3Zm-3 9h6',
   'Portable CLI': 'M8 9l3 3-3 3m5 0h3M5 4h14a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2Z',
 }
-
-const WORKSPACE_MODES: Array<{ id: WorkspaceMode; label: string; badge?: string }> = [
-  { id: 'report', label: 'Read Config' },
-  { id: 'collect', label: 'Live Collect' },
-  { id: 'migration', label: 'Convert Config' },
-  { id: 'sanitize', label: 'Sanitize Config' },
-  { id: 'portable_cli', label: 'Portable CLI' },
-]
 
 function SectionIcon({ label }: { label: string }) {
   const path = SECTION_ICON_PATHS[label] ?? 'M6 4h9l4 4v12H6z'
@@ -150,17 +143,14 @@ function renderSidebarBody({
   return (
     <>
       <div className={styles.sidebarHeader}>
-        <a className="brand" href="/" aria-label="Firewall Migration Tool home" title="Firewall Migration Tool">
+        <a className="brand" href="/" aria-label="Firewall Tool home" title="Firewall Tool">
           <span className="brand-mark" aria-hidden="true">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round">
               <path d="M4 7h16m-4-4 4 4-4 4M20 17H4m4 4-4-4 4-4" />
             </svg>
           </span>
           {!collapsed && (
-            <span className="brand-wordmark">
-              <span>Firewall</span>
-              <small>MIGRATION TOOL</small>
-            </span>
+            <span className="brand-wordmark">Firewall Tool</span>
           )}
         </a>
         {onToggleCollapse && (
@@ -196,7 +186,7 @@ function renderSidebarBody({
       ) : !collapsed && onSelectMode && (
         <div className="fw-nav-group fw-nav-group-sections">
           <div className="fw-nav-label">Workspace Mode</div>
-          <nav className="fw-nav-list" role="tablist" aria-orientation="vertical" aria-label="Workspace mode navigation">
+          <nav className="fw-nav-list fw-nav-list-modes" role="tablist" aria-orientation="vertical" aria-label="Workspace mode navigation">
             {WORKSPACE_MODES.map((item, index) => {
               const isActive = activeMode === item.id
               return (

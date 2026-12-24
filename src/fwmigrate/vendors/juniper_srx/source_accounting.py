@@ -1,7 +1,7 @@
 """Juniper native command accounting for source reports."""
 
 from fwmigrate.extraction.models import ExtractionStatus, SourceCommand, SourceInventoryItem, SourceSectionResult, UnsupportedItem
-from fwmigrate.extraction.sanitize import sanitize_raw_text
+from fwmigrate.sanitization.secret_redaction import sanitize_raw_text
 from .tokenizer import JunosCommand, JunosOperation
 
 

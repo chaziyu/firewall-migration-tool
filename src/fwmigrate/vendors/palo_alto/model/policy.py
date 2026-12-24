@@ -31,6 +31,7 @@ class PANSecurityRule(BaseModel):
     category: list[str] | None = None
     source_hip: list[str] | None = None
     destination_hip: list[str] | None = None
+    hip_profiles: list[str] | None = None
 
     negate_source: str | None = None
     negate_destination: str | None = None

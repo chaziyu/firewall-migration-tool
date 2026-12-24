@@ -10,6 +10,7 @@ from typing import Any, Iterable
 class ASAReferenceKind(str, Enum):
     INTERFACE = "interface"
     TRAFFIC_ZONE = "traffic_zone"
+    NAME_ALIAS = "name_alias"
     NETWORK_OBJECT = "network_object"
     NETWORK_GROUP = "network_group"
     SERVICE_OBJECT = "service_object"
@@ -113,7 +114,8 @@ def build_group_relationships(config: Any, references: ASAReferenceIndex) -> ASA
     collections = (
         ("network_groups", {"network_object": ASAReferenceKind.NETWORK_OBJECT,
                             "network_group": ASAReferenceKind.NETWORK_GROUP,
-                            "nested_group": ASAReferenceKind.NETWORK_GROUP}),
+                            "nested_group": ASAReferenceKind.NETWORK_GROUP,
+                            "name_alias": ASAReferenceKind.NAME_ALIAS}),
         ("protocol_groups", {"protocol_group": ASAReferenceKind.PROTOCOL_GROUP}),
         ("icmp_type_groups", {"icmp_group": ASAReferenceKind.ICMP_GROUP}),
         ("user_groups", {"user_group": ASAReferenceKind.USER_GROUP}),
@@ -213,6 +215,7 @@ class ASAReferenceIndex:
     def group_address_families(self, context: str | None) -> dict[str, str | None]:
         objects = {item.name: item for item in self.items(context, ASAReferenceKind.NETWORK_OBJECT)}
         groups = {item.name: item for item in self.items(context, ASAReferenceKind.NETWORK_GROUP)}
+        aliases = {item.name: item for item in self.items(context, ASAReferenceKind.NAME_ALIAS)}
         resolved: dict[str, str | None] = {}
         visiting: set[str] = set()
 
@@ -225,6 +228,9 @@ class ASAReferenceIndex:
                 kind = get("type"); value = get("value", "")
                 if kind in {"host", "inline_network"}:
                     family = get("address_family")
+                elif kind == "name_alias":
+                    target = aliases.get(value); family = getattr(target, "address_family", None) or get("address_family")
+                    uncertain |= family is None
                 elif kind == "network_object":
                     target = objects.get(value); family = getattr(target, "address_family", None)
                     uncertain |= target is None or family is None
@@ -262,6 +268,7 @@ def build_asa_reference_index(config: Any) -> ASAReferenceIndex:
 
     collections = (
         ("interfaces", ASAReferenceKind.INTERFACE), ("traffic_zones", ASAReferenceKind.TRAFFIC_ZONE),
+        ("name_aliases", ASAReferenceKind.NAME_ALIAS),
         ("network_objects", ASAReferenceKind.NETWORK_OBJECT), ("network_groups", ASAReferenceKind.NETWORK_GROUP),
         ("service_objects", ASAReferenceKind.SERVICE_OBJECT), ("service_groups", ASAReferenceKind.SERVICE_GROUP),
         ("protocol_groups", ASAReferenceKind.PROTOCOL_GROUP), ("icmp_type_groups", ASAReferenceKind.ICMP_GROUP),

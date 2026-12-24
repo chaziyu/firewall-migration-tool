@@ -8,11 +8,13 @@
 .field input[type='file'] { max-width: 100%; }
 .field small, .field > small { color: var(--text-muted); font-weight: 500; }
 .text-button { border: 0; padding: 0; background: none; color: var(--color-primary); font: inherit; cursor: pointer; }
-.primary-button { min-height: var(--control-height); padding: 10px 16px; border: 1px solid transparent; border-radius: var(--radius-sm); background: var(--color-primary); color: var(--color-on-primary); font: inherit; font-weight: 700; }
-.primary-button:hover:not(:disabled) { background: var(--color-primary-hover); }
+.primary-button { min-height: var(--control-height); padding: 10px 16px; border: 1px solid transparent; border-radius: var(--radius-sm); background: var(--button-primary-fill); color: var(--button-primary-text); font: inherit; font-weight: 700; }
+.primary-button:hover:not(:disabled) { background: var(--button-primary-hover); }
+:root[data-theme='dark'] :is(.primary-button, .secondary-button, .outline-button):disabled { opacity: 1; background: var(--surface-muted); color: var(--text-muted); border-color: var(--line); }
+:root[data-theme='dark'] :is(.secondary-button, .outline-button):not(:disabled) { border-color: var(--line-strong); }
 .outline-button { border: 1px solid var(--line); background: transparent; color: var(--text-main); }
-:where(.field, .review-work-field, .report-toolbar, .validation-filters, .excel-profile-control, .excel-profile, .report-pager, .report-section-select) :is(input:not([type='checkbox']), select, textarea) { border-color: var(--line-strong); }
-:where(.field, .review-work-field, .report-toolbar, .validation-filters) :is(input:not([type='checkbox']), select, textarea):focus-visible { border-color: var(--color-primary); }
+:where(.field, .review-work-field, .report-toolbar, .excel-profile-control, .excel-profile, .report-pager, .report-section-select) :is(input:not([type='checkbox']), select, textarea) { border-color: var(--line-strong); }
+:where(.field, .review-work-field, .report-toolbar) :is(input:not([type='checkbox']), select, textarea):focus-visible { border-color: var(--color-primary); }
 
 /* Class selectors also support existing native buttons and summary controls. */
 :where(.primary-button, .secondary-button, .outline-button, .text-button) {
@@ -34,7 +36,7 @@
 :where(.primary-button, .secondary-button, .outline-button, .text-button):disabled { opacity: .55; }
 :where(.primary-button, .secondary-button, .outline-button, .text-button):active:not(:disabled) { box-shadow: inset 0 0 0 1px currentColor; }
 :where(.primary-button, .secondary-button, .outline-button, .text-button):focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 3px; }
-.button-compact { min-height: var(--control-height-compact); padding: 6px var(--space-3); }
+.button-compact { box-sizing: border-box; min-height: var(--control-height-compact); padding: 4px var(--space-2); font-size: 12px; line-height: 1.5; }
 @media (pointer: coarse) {
   :is(.button-compact, .text-button) { min-height: var(--control-height); }
 }
@@ -82,21 +84,20 @@
 
 .ui-kv-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
-  gap: var(--space-2);
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, max(180px, calc((100% - 3 * var(--space-3)) / 4))), 1fr));
+  gap: var(--space-2) var(--space-3);
   margin: 0;
 }
 .ui-kv-item {
-  padding: var(--space-2) var(--space-3);
-  border: 1px solid var(--line);
-  border-radius: var(--radius-sm);
-  background: var(--surface-muted);
+  min-width: 0;
+  min-height: 36px;
+  padding: 0;
 }
+.ui-kv-item-wide { grid-column: 1 / -1; }
 .ui-kv-item dt {
-  font-size: 11px;
-  font-weight: 600;
+  font-size: 12px;
+  font-weight: 500;
   color: var(--text-muted);
-  text-transform: uppercase;
 }
 .ui-kv-item dd {
   margin: 2px 0 0;
@@ -104,19 +105,251 @@
   color: var(--text-heading);
   word-break: break-word;
 }
-.ui-kv-mono { font-family: var(--font-mono); }
-
-/* Lightweight GPU-composited micro-interactions and transitions */
-:where(.primary-button, .secondary-button, .outline-button, .fw-topbar-btn, .fw-subtab-btn) {
-  transition:
-    background-color var(--duration-fast) var(--ease-standard),
-    border-color var(--duration-fast) var(--ease-standard),
-    color var(--duration-fast) var(--ease-standard),
-    transform var(--duration-fast) var(--ease-standard);
+.ui-kv-mono {
+  font-family: var(--font-mono);
+  font-size: 12px;
 }
 
-:where(.primary-button, .secondary-button, .outline-button, .fw-topbar-btn, .fw-subtab-btn):active:not(:disabled) {
-  transform: scale(0.98);
+/* Continuous property grid: one-pixel rules, no individual card surfaces.
+   The 1px track gap is occupied by the adjacent cell outlines. */
+.ui-kv-grid.ui-kv-grid-bordered {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, max(220px, calc((100% - 3px) / 4))), 1fr));
+  gap: 1px;
+  align-items: stretch;
+  border: 1px solid var(--table-outer-border);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  overflow: hidden;
+}
+.ui-kv-grid-bordered > .ui-kv-item {
+  box-sizing: border-box;
+  min-height: 52px;
+  padding: var(--property-padding-block) var(--property-padding-inline);
+  outline: 1px solid var(--table-border);
+}
+.ui-kv-grid-bordered .ui-kv-item dd {
+  font-size: 13px;
+  font-weight: 400;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+.ui-kv-grid-bordered .ui-kv-item dd.ui-kv-mono {
+  font-size: 12px;
+}
+
+/* Horizontal property lists: natural height, no vacant grid cells. */
+.ui-kv-grid.ui-kv-grid-horizontal {
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0;
+}
+.ui-kv-grid-horizontal > .ui-kv-item {
+  display: grid;
+  grid-template-columns: minmax(100px, 36%) minmax(0, 1fr);
+  align-items: baseline;
+  gap: var(--space-3);
+  min-height: 36px;
+  padding: var(--space-2) var(--space-3);
+  outline: none;
+}
+.ui-kv-grid-horizontal.ui-kv-grid-bordered > .ui-kv-item + .ui-kv-item {
+  border-top: 1px solid var(--table-border);
+}
+.ui-kv-grid-horizontal > .ui-kv-item > :is(dt, dd) {
+  min-width: 0;
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.ui-section {
+  display: grid;
+  gap: var(--space-2);
+  min-width: 0;
+}
+.ui-section + .ui-section {
+  margin-top: var(--panel-gap);
+}
+.ui-section-divided {
+  padding-top: var(--panel-gap);
+  border-top: 1px solid var(--line-divider);
+}
+.ui-section-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--space-2);
+  margin-bottom: var(--space-2);
+}
+.ui-section-heading-group {
+  min-width: 0;
+}
+.ui-section-title {
+  margin: 0;
+  font-size: var(--section-heading-size);
+  font-weight: 600;
+  line-height: 1.35;
+  color: var(--text-heading);
+}
+.ui-section-desc {
+  margin: 2px 0 0;
+  font-size: 12px;
+  color: var(--text-muted);
+}
+.ui-section-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  flex-shrink: 0;
+}
+
+.ui-form-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, max(220px, calc((100% - 2 * var(--space-3)) / 3))), 1fr));
+  gap: var(--space-3);
+  align-items: end;
+}
+.ui-form-grid > label,
+.ui-form-grid .ui-form-field {
+  min-width: 0;
+  display: grid;
+  gap: var(--space-1);
+  margin: 0;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--text-muted);
+}
+.ui-form-grid :is(input:not([type='checkbox']):not([type='radio']), select, textarea) {
+  box-sizing: border-box;
+  width: 100%;
+  min-height: var(--control-height-compact);
+  padding: 4px var(--space-2);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-sm);
+  background: var(--bg-input);
+  color: var(--text-main);
+  font-family: var(--font-ui);
+  font-size: var(--font-size-small);
+  font-weight: 400;
+}
+.ui-form-grid :is(input:not([type='checkbox']):not([type='radio']), select, textarea):focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 1px;
+  border-color: var(--color-primary);
+}
+
+.ui-structured-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  border-top: 1px solid var(--line-divider);
+}
+.ui-structured-row {
+  border-bottom: 1px solid var(--line-divider);
+}
+.ui-structured-static,
+.ui-structured-btn {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  width: 100%;
+  min-height: 30px;
+  padding: 6px var(--space-2);
+  box-sizing: border-box;
+  background: transparent;
+  border: 0;
+  text-align: left;
+  font: inherit;
+  color: var(--text-main);
+}
+.ui-structured-btn {
+  cursor: pointer;
+}
+.ui-structured-btn:hover {
+  background: var(--surface-muted);
+}
+.ui-structured-btn:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: -2px;
+}
+.ui-structured-main {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.ui-structured-label {
+  font-size: var(--font-size-small);
+  font-weight: 500;
+  color: var(--text-heading);
+}
+.ui-structured-meta {
+  font-size: 12px;
+  color: var(--text-muted);
+}
+.ui-structured-value {
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  font-size: var(--font-size-small);
+  font-variant-numeric: tabular-nums;
+  color: var(--text-main);
+}
+
+/* Control feedback is shared in index.css; never scale table controls. */
+
+/* Reusable enter/exit motion for native dialogs that use the top layer. */
+.fw-dialog-transition {
+  --fw-dialog-enter-transform: none;
+  opacity: 0;
+  transform: var(--fw-dialog-enter-transform);
+  transition-property: opacity, transform, display, overlay;
+  transition-duration: var(--duration-base);
+  transition-timing-function: var(--ease-out);
+  transition-behavior: allow-discrete;
+}
+
+.fw-dialog-transition:where([open]:not([data-closing])) {
+  opacity: 1;
+  transform: none;
+}
+
+@starting-style {
+  .fw-dialog-transition:where([open]:not([data-closing])) {
+    opacity: 0;
+    transform: var(--fw-dialog-enter-transform);
+  }
+}
+
+.fw-dialog-transition::backdrop {
+  opacity: 0;
+  transition-property: opacity, display, overlay;
+  transition-duration: var(--duration-base);
+  transition-timing-function: var(--ease-out);
+  transition-behavior: allow-discrete;
+}
+
+.fw-dialog-transition:where([open]:not([data-closing]))::backdrop {
+  opacity: 1;
+}
+
+@starting-style {
+  .fw-dialog-transition:where([open]:not([data-closing]))::backdrop {
+    opacity: 0;
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .fw-dialog-transition {
+    --fw-dialog-enter-transform: translateY(var(--motion-distance));
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .fw-dialog-transition,
+  .fw-dialog-transition::backdrop {
+    transition-duration: 100ms;
+  }
 }
 
 @media (prefers-reduced-motion: no-preference) {
@@ -133,12 +366,16 @@
   .fw-qs-modal {
     animation: fwModalPopIn var(--duration-base) var(--ease-out);
   }
+
+  .loading-state, .error-banner, .ui-alert {
+    animation: fwContentFadeIn var(--duration-fast) var(--ease-standard);
+  }
 }
 
 @keyframes fwPopoverDropIn {
   from {
     opacity: 0;
-    transform: translateY(-4px);
+    transform: translateY(calc(-1 * var(--motion-distance)));
   }
   to {
     opacity: 1;
@@ -158,11 +395,11 @@
 @keyframes fwModalPopIn {
   from {
     opacity: 0;
-    transform: translateY(-6px) scale(0.98);
+    transform: translateY(calc(-1 * var(--motion-distance)));
   }
   to {
     opacity: 1;
-    transform: translateY(0) scale(1);
+    transform: translateY(0);
   }
 }
 
@@ -321,12 +558,12 @@
 .fw-badge-link {
   cursor: pointer;
   font-family: inherit;
-  transition: filter 0.12s, transform 0.12s;
+  transition: background-color var(--duration-fast) var(--ease-standard), color var(--duration-fast) var(--ease-standard);
 }
 
 .fw-badge-link:hover {
-  filter: brightness(0.95);
-  transform: translateY(-1px);
+  text-decoration: underline;
+  text-underline-offset: 2px;
 }
 
 .fw-legend {
@@ -418,35 +655,24 @@
   background: var(--fw-allow);
 }
 
-@keyframes fw-panel-enter {
-  from {
-    opacity: 0;
-    transform: translateY(8px);
-  }
-  to {
-    opacity: 1;
-    transform: translateY(0);
+/* Entry only: no page-sized transforms, animated height or remounts.
+   Explorer panels containing tables appear immediately. */
+@media (prefers-reduced-motion: no-preference) {
+  .fw-panel-enter:not(:has([data-shared-table])) {
+    animation: fwContentFadeIn var(--duration-base) var(--ease-out);
   }
 }
 
-.fw-panel-enter {
-  animation: fw-panel-enter 220ms cubic-bezier(0.22, 1, 0.36, 1);
-}
-
-.fw-tab-btn,
 .vendor-card {
   transition:
-    background-color 150ms ease,
-    border-color 150ms ease,
-    color 150ms ease,
-    box-shadow 150ms ease,
-    transform 150ms ease;
+    background-color var(--duration-fast) var(--ease-standard),
+    border-color var(--duration-fast) var(--ease-standard),
+    box-shadow var(--duration-fast) var(--ease-standard);
 }
 
 .fw-collapse {
   display: grid;
   grid-template-rows: 0fr;
-  transition: grid-template-rows 180ms ease;
 }
 
 .fw-collapse[data-open='true'] {
@@ -461,7 +687,6 @@
   .fw-panel-enter {
     animation: none;
   }
-  .fw-tab-btn,
   .vendor-card,
   .fw-collapse {
     transition: none;

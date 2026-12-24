@@ -5,7 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Any
 
-from ...source_reporting.options import ExcelExportProfile
+from fwmigrate.source_reporting.options import ExcelExportProfile
 
 from .derived import CheckPointDerivedViews, build_checkpoint_derived_views
 from .loader import load_checkpoint_input
@@ -52,7 +52,11 @@ class CheckPointSourceReporter:
     def build_preview(self, analysis: CheckPointSourceResult, **options: Any) -> dict[str, Any]:
         from .web_report import build_checkpoint_preview
 
-        return build_checkpoint_preview(analysis)
+        return build_checkpoint_preview(
+            analysis,
+            defer_details=bool(options.get("defer_details")),
+            detail_section=options.get("detail_section"),
+        )
 
     def export_excel(self, analysis: CheckPointSourceResult, output: Any, profile: ExcelExportProfile | str = ExcelExportProfile.FULL, **options: Any) -> Any:
         from .export.excel import export_checkpoint_excel

@@ -9,11 +9,11 @@ from typing import Any
 from .derived import FTDDerivedViews, build_ftd_derived_views
 from .model import CiscoFTDConfig
 from .cli.parser import CiscoFTDParser
-from .source_accounting import account_cli_sections, project_collection_completeness, source_count
+from .source_accounting import account_cli_sections, account_fmc_snapshot, project_collection_completeness, source_count
 from .source_inventory import build_ftd_source_inventory
 from .validation import FTDValidationResult, validate_ftd_config
 from fwmigrate.extraction.models import ExtractionStatus, SourceSectionResult
-from fwmigrate.extraction.sanitize import sanitize_raw_text
+from fwmigrate.sanitization.secret_redaction import sanitize_raw_text
 
 
 def _sanitize(value: Any) -> Any:
@@ -50,16 +50,23 @@ def _text_source(text: str) -> CiscoFTDConfig:
 def extract_cisco_ftd_source(text: str) -> FTDSourceResult:
     from .fdm.fdm_adapter import CiscoFDMBundleParser, is_fdm_bundle
     from .fmc.fmc_adapter import CiscoFMCBundleParser, is_fmc_bundle
+    from .ingestion import detect_fmc_source_format, read_fmc_snapshot
 
-    if is_fmc_bundle(text):
-        config = CiscoFMCBundleParser(text).parse_source()
-        collection_status = config.collection_metadata.status
-        sections = [SourceSectionResult(path="fmc/source", source_context=config.source_metadata.get("domain_name"),
-                                         status=(ExtractionStatus.UNKNOWN if collection_status == "UNKNOWN" else
-                                                 ExtractionStatus.PARTIAL if collection_status in {"PARTIAL", "FAILED"} else
-                                                 ExtractionStatus.EXTRACTED),
-                                         object_count_source=source_count(config), object_count_parsed=source_count(config),
-                                         object_count_extracted=source_count(config))]
+    fmc_payload: dict[str, Any] | None = None
+    fmc_format = detect_fmc_source_format(text)
+    if fmc_format is not None or is_fmc_bundle(text):
+        snapshot_read = read_fmc_snapshot(text)
+        fmc_payload = snapshot_read.payload
+        config = CiscoFMCBundleParser(snapshot_read.bundle_json, payload=fmc_payload).parse_source()
+        if snapshot_read.collected is not None:
+            meta = snapshot_read.collected.metadata
+            if meta.get("fmc_version") and "fmc_version" not in config.source_metadata:
+                config.source_metadata["fmc_version"] = meta["fmc_version"]
+            if meta.get("configuration_state") and "configuration_state" not in config.source_metadata:
+                config.source_metadata["configuration_state"] = meta["configuration_state"]
+            if meta.get("scope") and "scope" not in config.source_metadata:
+                config.source_metadata["scope"] = meta["scope"]
+        sections = []
     elif is_fdm_bundle(text):
         config = CiscoFDMBundleParser(text).parse_source()
         collection_status = config.collection_metadata.status
@@ -75,9 +82,16 @@ def extract_cisco_ftd_source(text: str) -> FTDSourceResult:
         config = _text_source(text)
         sections = account_cli_sections(text, config)
     config = _sanitize(deepcopy(config))
-    project_collection_completeness(config, sections)
     derived = build_ftd_derived_views(config)
+    inventory_items = build_ftd_source_inventory(config)
+    if config.source_plane == "fmc-rest-bundle":
+        sections, fmc_summary = account_fmc_snapshot(
+            fmc_payload, config, derived, inventory_count=len(inventory_items)
+        )
+        config.source_metadata["completeness_dimensions"] = fmc_summary["dimensions"]
+        config.source_metadata["extraction_accounting"] = fmc_summary["accounting"]
+    project_collection_completeness(config, sections)
     validation = validate_ftd_config(config, derived)
-    return FTDSourceResult(config, sections, build_ftd_source_inventory(config), config.unsupported_evidence, derived, validation)
+    return FTDSourceResult(config, sections, inventory_items, config.unsupported_evidence, derived, validation)
 
 

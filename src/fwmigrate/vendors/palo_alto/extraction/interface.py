@@ -75,8 +75,29 @@ def _interface_options(node: ET.Element | None, explicit: set[str]) -> dict:
     return fields
 
 
+def _adjust_tcp_mss(element: ET.Element | None) -> dict[str, object] | None:
+    node = element.find("adjust-tcp-mss") if element is not None else None
+    if node is None:
+        return None
+    captured = sanitize_panos_attributes(structured_xml_capture(node))
+    return captured if isinstance(captured, dict) else {}
+
+
+def _sdwan_extra(node: ET.Element | None) -> dict[str, object]:
+    settings = node.find("sdwan-link-settings") if node is not None else None
+    if settings is None:
+        return {}
+    extra = raw_extra(settings, {"enable", "ipv6-enable", "sdwan-interface-profile", "upstream-nat"})
+    upstream = settings.find("upstream-nat")
+    if upstream is not None and len(upstream):
+        up_extra = raw_extra(upstream, {"enable", "static-ip"})
+        if up_extra:
+            extra["upstream-nat"] = up_extra
+    return extra
+
+
 def _mode_extra(element: ET.Element, modes: set[str]) -> dict[str, object]:
-    known = {"layer3": {"interface-management-profile", "mtu", "ip", "ipv6", "units", "aggregate-group"}, "layer2": {"units", "lacp", "vlan", "aggregate-group"}, "virtual-wire": {"virtual-wire"}, "tap": set(), "ha": set(), "decrypt-mirror": set()}
+    known = {"layer3": {"interface-management-profile", "mtu", "ip", "ipv6", "units", "aggregate-group", "adjust-tcp-mss"}, "layer2": {"units", "lacp", "vlan", "aggregate-group"}, "virtual-wire": {"virtual-wire"}, "tap": set(), "ha": set(), "decrypt-mirror": set()}
     result = {}
     for mode in modes:
         node = element.find(mode)
@@ -118,8 +139,22 @@ def extract_interface(element: ET.Element, path: tuple[str, ...], context: PANWa
         netflow = element.find("netflow-profile")
         if netflow is not None and not netflow.attrib and not len(netflow):
             explicit.add("netflow_profile")
+            extra.pop("netflow-profile", None)
+        adjust_mss = _adjust_tcp_mss(element)
+        if adjust_mss is not None:
+            explicit.add("adjust_tcp_mss")
+            extra.pop("adjust-tcp-mss", None)
         options = _interface_options(element, explicit)
-        return PANInterfaceUnit(name=element.get("name"), parent=context.interface_name, interface_family=context.interface_family, **common, tag=value(element, "tag"), ipv4_addresses=_ipv4(element), ipv6_addresses=_ipv6(element), management_profile=value(element, "interface-management-profile"), netflow_profile=value(element, "netflow-profile") if netflow is not None and not netflow.attrib and not len(netflow) else None, sdwan_enabled=sdwan_enabled, ipv6_sdwan_enabled=ipv6_sdwan_enabled, sdwan_interface_profile=sdwan_profile, upstream_nat=upstream_nat, raw_extra=extra, explicit_fields=explicit, **options)
+        if "ndp_proxy_enabled" in options and not raw_extra(element.find("ndp-proxy"), {"enabled"}):
+            extra.pop("ndp-proxy", None)
+        if "lldp_enable" in options and not raw_extra(element.find("lldp"), {"enable"}):
+            extra.pop("lldp", None)
+        if sdwan_fields:
+            if (sdwan_rem := _sdwan_extra(element)):
+                extra["sdwan-link-settings"] = sdwan_rem
+            else:
+                extra.pop("sdwan-link-settings", None)
+        return PANInterfaceUnit(name=element.get("name"), parent=context.interface_name, interface_family=context.interface_family, **common, tag=value(element, "tag"), comment=value(element, "comment"), ipv4_addresses=_ipv4(element), ipv6_addresses=_ipv6(element), management_profile=value(element, "interface-management-profile"), netflow_profile=value(element, "netflow-profile") if netflow is not None and not netflow.attrib and not len(netflow) else None, adjust_tcp_mss=adjust_mss, sdwan_enabled=sdwan_enabled, ipv6_sdwan_enabled=ipv6_sdwan_enabled, sdwan_interface_profile=sdwan_profile, upstream_nat=upstream_nat, raw_extra=extra, explicit_fields=explicit, **options)
     if not spec.name.startswith("interface_") or not context.interface_family:
         return None
     modes = {child.tag for child in element if child.tag in {"layer3", "layer2", "virtual-wire", "tap", "ha", "decrypt-mirror"}}
@@ -131,6 +166,9 @@ def extract_interface(element: ET.Element, path: tuple[str, ...], context: PANWa
     netflow = layer3.find("netflow-profile") if layer3 is not None else None
     if netflow is not None and not netflow.attrib and not len(netflow):
         explicit.add("netflow_profile")
+        layer_extra_clean_netflow = True
+    else:
+        layer_extra_clean_netflow = False
     if layer3 is not None:
         explicit.update(field for field in ("management_profile", "mtu", "ipv4_addresses", "ipv6_addresses") if layer3.find({"management_profile": "interface-management-profile", "mtu": "mtu", "ipv4_addresses": "ip", "ipv6_addresses": "ipv6"}[field]) is not None)
     mgmt_profile = value(layer3, "interface-management-profile")
@@ -140,7 +178,11 @@ def extract_interface(element: ET.Element, path: tuple[str, ...], context: PANWa
             explicit.add("management_profile")
     extra.update(_mode_extra(element, modes))
     layer_extra = extra.get("layer3", {})
+    if layer_extra_clean_netflow:
+        layer_extra.pop("netflow-profile", None)
     options = _interface_options(layer3, explicit)
+    if "ndp_proxy_enabled" in options and layer3 is not None and not raw_extra(layer3.find("ndp-proxy"), {"enabled"}):
+        layer_extra.pop("ndp-proxy", None)
     top_lldp = value(element.find("lldp"), "enable")
     if top_lldp is not None and "lldp_enable" in options and top_lldp != options["lldp_enable"]:
         extra["lldp"] = sanitize_panos_attributes(structured_xml_capture(element.find("lldp")))
@@ -148,13 +190,23 @@ def extract_interface(element: ET.Element, path: tuple[str, ...], context: PANWa
         options["lldp_enable"] = None
     elif top_lldp is not None and "lldp_enable" not in options:
         options["lldp_enable"] = top_lldp
+    elif "lldp_enable" in options and layer3 is not None and not raw_extra(layer3.find("lldp"), {"enable"}):
+        layer_extra.pop("lldp", None)
+    sdwan_enabled, ipv6_sdwan_enabled, sdwan_profile, upstream_nat, sdwan_fields = _sdwan_link_settings(element)
+    explicit.update(sdwan_fields)
+    if sdwan_fields and layer3 is not None and layer3.find("sdwan-link-settings") is not None:
+        if (sdwan_rem := _sdwan_extra(layer3)):
+            layer_extra["sdwan-link-settings"] = sdwan_rem
+        else:
+            layer_extra.pop("sdwan-link-settings", None)
     if layer_extra:
         extra["layer3"] = layer_extra
     else:
         extra.pop("layer3", None)
-    sdwan_enabled, ipv6_sdwan_enabled, sdwan_profile, upstream_nat, sdwan_fields = _sdwan_link_settings(element)
-    explicit.update(sdwan_fields)
     aggregate = _scalar_or_member(element, "aggregate-group") or _scalar_or_member(layer3, "aggregate-group") or _scalar_or_member(element.find("layer2"), "aggregate-group")
     if aggregate:
         explicit.add("aggregate-group")
-    return PANInterface(name=element.get("name"), **common, interface_family=context.interface_family, aggregate_group=aggregate, mode=next(iter(modes)) if len(modes) == 1 else sorted(modes) if modes else None, comment=value(element, "comment"), link_state=value(element, "link-state"), speed=value(element, "speed"), duplex=value(element, "duplex"), management_profile=mgmt_profile, netflow_profile=value(layer3, "netflow-profile") if netflow is not None and not netflow.attrib and not len(netflow) else None, mtu=value(layer3, "mtu"), ipv4_addresses=_ipv4(layer3), ipv6_addresses=_ipv6(layer3), vlan=value(element, "vlan"), sdwan_enabled=sdwan_enabled, ipv6_sdwan_enabled=ipv6_sdwan_enabled, sdwan_interface_profile=sdwan_profile, upstream_nat=upstream_nat, raw_extra=extra, explicit_fields=explicit, **options)
+    adjust_mss = _adjust_tcp_mss(layer3)
+    if adjust_mss is not None:
+        explicit.add("adjust_tcp_mss")
+    return PANInterface(name=element.get("name"), **common, interface_family=context.interface_family, aggregate_group=aggregate, mode=next(iter(modes)) if len(modes) == 1 else sorted(modes) if modes else None, comment=value(element, "comment"), link_state=value(element, "link-state"), speed=value(element, "speed"), duplex=value(element, "duplex"), management_profile=mgmt_profile, netflow_profile=value(layer3, "netflow-profile") if netflow is not None and not netflow.attrib and not len(netflow) else None, adjust_tcp_mss=adjust_mss, mtu=value(layer3, "mtu"), ipv4_addresses=_ipv4(layer3), ipv6_addresses=_ipv6(layer3), vlan=value(element, "vlan"), sdwan_enabled=sdwan_enabled, ipv6_sdwan_enabled=ipv6_sdwan_enabled, sdwan_interface_profile=sdwan_profile, upstream_nat=upstream_nat, raw_extra=extra, explicit_fields=explicit, **options)

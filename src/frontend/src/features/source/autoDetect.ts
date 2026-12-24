@@ -1,4 +1,46 @@
-export type DetectedUploadKind = 'fortigate' | 'palo_alto' | 'checkpoint' | 'cisco_asa' | 'juniper_srx' | 'tsf' | 'unknown'
+export type DetectedUploadKind =
+  | 'fortigate'
+  | 'palo_alto'
+  | 'checkpoint'
+  | 'cisco_asa'
+  | 'cisco_ftd'
+  | 'juniper_srx'
+  | 'tsf'
+  | 'unknown'
+
+const SNAPSHOT_VENDOR_KINDS: Array<[string, DetectedUploadKind]> = [
+  ['cisco_ftd', 'cisco_ftd'],
+  ['checkpoint', 'checkpoint'],
+  ['cisco_asa', 'cisco_asa'],
+  ['fortigate', 'fortigate'],
+  ['palo_alto', 'palo_alto'],
+  ['juniper_srx', 'juniper_srx'],
+]
+
+export function detectUploadKindFromContent(filename: string, sampleText?: string): DetectedUploadKind {
+  const sample = (sampleText ?? '').trimStart()
+  if (sample.startsWith('{')) {
+    if (sample.includes('"fwmigrate-collection-snapshot-v1"')) {
+      for (const [vendorId, kind] of SNAPSHOT_VENDOR_KINDS) {
+        if (sample.includes(`"${vendorId}"`)) return kind
+      }
+    }
+    if (
+      sample.includes('"cisco-fmc-rest-export-v1"') ||
+      ((sample.includes('"fmc-rest-api"') || sample.includes('"cisco-fmc-rest-api"')) &&
+        (sample.includes('"access_policies"') ||
+          sample.includes('"nat_policies"') ||
+          sample.includes('"objects"') ||
+          sample.includes('"devices"')))
+    ) {
+      return 'cisco_ftd'
+    }
+    if (sample.includes('"checkpoint-export-v1"') || sample.includes('"responses"')) {
+      return 'checkpoint'
+    }
+  }
+  return detectUploadKind(filename)
+}
 
 export function detectUploadKind(filename: string): DetectedUploadKind {
   const base = filename.trim().replace(/^.*[\\/]/, '').toLowerCase()

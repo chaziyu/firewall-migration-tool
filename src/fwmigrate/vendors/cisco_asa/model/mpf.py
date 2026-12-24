@@ -104,6 +104,7 @@ class CiscoPolicyMapClass(CiscoSourceModel):
     police_actions: List[CiscoMPFPoliceAction] = Field(default_factory=list)
     ips_actions: List["CiscoIPSAction"] = Field(default_factory=list)
     tcp_map: Optional[str] = None
+    user_statistics_accounting: Optional[bool] = None
     raw_lines: List[str] = Field(default_factory=list)
     extraction_status: str = "PARTIAL"
     requires_manual_review: bool = True

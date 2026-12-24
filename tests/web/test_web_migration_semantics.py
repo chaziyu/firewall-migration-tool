@@ -3,7 +3,7 @@ import zipfile
 
 import pytest
 
-from tests.web.test_web_migration_design import approve, prepare, setup
+from tests.support.web import approve, prepare, setup
 
 
 INTERFACES = '''config system interface

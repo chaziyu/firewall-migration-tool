@@ -17,7 +17,23 @@ def _scalar_or_member(element: ET.Element, tag: str) -> str | None:
 
 def extract_ipsec_tunnel(element: ET.Element, path: tuple[str, ...], context: PANWalkContext, source_order: int, spec: PANPathSpec) -> PANIPsecTunnel:
     extra, explicit = source_fields(element, spec)
+    manual_key = element.find("manual-key")
+    manual_local = manual_key.find("local-address") if manual_key is not None else None
+    manual_interface = value(manual_local, "interface")
+    manual_local_ip = value(manual_local, "ip")
+    manual_floating_ip = value(manual_local, "floating-ip")
+    for field, node in (("manual_key_interface", "interface"), ("manual_key_local_ip", "ip"),
+                        ("manual_key_local_floating_ip", "floating-ip")):
+        if manual_local is not None and manual_local.find(node) is not None:
+            explicit.add(field)
+    if manual_local is not None:
+        unknown = raw_extra(manual_local, {"interface", "ip", "floating-ip"})
+        if unknown:
+            extra["manual-key"] = {"local-address": unknown}
     auto_key = element.find("auto-key")
+    key_type = "manual" if manual_key is not None and auto_key is None else "auto" if auto_key is not None and manual_key is None else None
+    if key_type is not None:
+        explicit.add("key_type")
     gateways = auto_key.find("ike-gateway") if auto_key is not None else None
     gateway_names = ([child.get("name") if child.tag == "entry" else (child.text or "").strip()
                       for child in gateways if child.tag in {"entry", "member"}]
@@ -45,7 +61,9 @@ def extract_ipsec_tunnel(element: ET.Element, path: tuple[str, ...], context: PA
         explicit.add("ipsec_crypto_profile")
     return PANIPsecTunnel(
         name=element.get("name"), source_path="/".join(path), scope=context.scope, source_order=source_order,
-        tunnel_interface=_scalar_or_member(element, "tunnel-interface"), disabled=value(element, "disabled"), ipsec_crypto_profile=crypto_profile,
+        tunnel_interface=_scalar_or_member(element, "tunnel-interface"), disabled=value(element, "disabled"), key_type=key_type,
+        manual_key_interface=manual_interface, manual_key_local_ip=manual_local_ip,
+        manual_key_local_floating_ip=manual_floating_ip, ipsec_crypto_profile=crypto_profile,
         **monitor_values, globalprotect_satellite=value(element, "global-protect-satellite"),
         ike_gateways=gateway_names, raw_extra=extra, explicit_fields=explicit,
     )

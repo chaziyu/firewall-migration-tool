@@ -5,7 +5,7 @@ import zipfile
 from flask import Response, jsonify, request, send_file
 
 from fwmigrate.source_reporting import source_reporters
-from fwmigrate.web_support.artifact_signing import verify_envelope
+from fwmigrate.application.migration.artifact_integrity import verify_envelope
 from fwmigrate.web_support.request_source import analyze_request_source, _require_complete_collection
 
 
@@ -29,7 +29,7 @@ def register_palo_alto_to_fortigate_routes(app):
                 if action == "commands":
                     return Response(command_text.encode("utf-8"), mimetype="text/plain",
                                     headers={"Content-Disposition": 'attachment; filename="fortigate_config.conf"'})
-                entry = analyze_request_source(payload, "palo_alto")
+                entry = analyze_request_source(payload, "palo_alto", use_cache=True)
                 _require_complete_collection(entry)
                 if entry.source_digest != artifact["report"]["source_digest"]:
                     raise ValueError("Bundle source differs from the approved artifact")
@@ -41,7 +41,7 @@ def register_palo_alto_to_fortigate_routes(app):
                 bundle.seek(0)
                 return send_file(bundle, mimetype="application/zip", as_attachment=True, download_name="migration_palo_alto_to_fortigate.zip")
 
-            entry = analyze_request_source(payload, "palo_alto")
+            entry = analyze_request_source(payload, "palo_alto", use_cache=True)
             _require_complete_collection(entry)
             options = payload.get("options", {})
             if not isinstance(options, dict):
@@ -49,8 +49,8 @@ def register_palo_alto_to_fortigate_routes(app):
             if action == "decisions/import":
                 return jsonify({"success": True, "options": import_decisions(payload.get("document"), entry.source_digest)})
             target = None
-            if payload.get("target_source") is not None:
-                target = analyze_request_source(payload, "fortigate", target=True)
+            if payload.get("target_source") is not None or payload.get("target_source_digest") is not None:
+                target = analyze_request_source(payload, "fortigate", target=True, use_cache=True)
                 _require_complete_collection(target)
             kwargs = {"target": target.analysis if target else None, "target_digest": target.source_digest if target else None}
             if action == "decisions/export":

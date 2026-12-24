@@ -12,45 +12,98 @@ from pathlib import Path
 from typing import Any
 
 try:
-    from desktop_launcher import (
+    from startup_trace import record_startup_event
+except ImportError:
+    from scripts.startup_trace import record_startup_event
+
+try:
+    from desktop_runtime import (
         _DesktopOpenFileStore,
+        _DesktopTransferStore,
         _LazyFlaskWSGI,
-        _QuietWSGIRequestHandler,
-        _ThreadedWSGIServer,
+        _WaitressServerAdapter,
+        _bind_local_server,
         _configure_environment,
         _resolve_frontend_dist,
+        _wait_for_frontend_index,
+        _waitress_max_request_body_size,
+        start_flask_boot_thread,
     )
 except ImportError:
-    from scripts.desktop_launcher import (
+    from scripts.desktop_runtime import (
         _DesktopOpenFileStore,
+        _DesktopTransferStore,
         _LazyFlaskWSGI,
-        _QuietWSGIRequestHandler,
-        _ThreadedWSGIServer,
+        _WaitressServerAdapter,
+        _bind_local_server,
         _configure_environment,
         _resolve_frontend_dist,
+        _wait_for_frontend_index,
+        _waitress_max_request_body_size,
+        start_flask_boot_thread,
     )
 
+__all__ = [
+    "_WaitressServerAdapter",
+    "_bind_local_server",
+    "_wait_for_frontend_index",
+    "_waitress_max_request_body_size",
+    "main",
+]
 
-def _bind_local_server(wsgi_app: Any, port: int) -> _ThreadedWSGIServer:
-    server = _ThreadedWSGIServer(("127.0.0.1", port), _QuietWSGIRequestHandler)
-    server.set_app(wsgi_app)
-    return server
 
+class _DesktopActivity:
+    """Keep the backend busy through response streaming and detached TSF extraction."""
 
-def _wait_for_frontend_index(index_path: Path, stop_event: threading.Event, timeout: float = 30.0) -> bool:
-    deadline = time.monotonic() + timeout
-    while not stop_event.is_set() and time.monotonic() < deadline:
+    def __init__(self, app: Any) -> None:
+        self.app = app
+        self.lock = threading.Lock()
+        self.resumed = threading.Event()
+        self.active = 0
+        self.idle = False
+        self.last_work = time.monotonic()
+
+    def poll(self) -> None:
+        with self.lock:
+            if self.active or self.idle:
+                return
+            if any(t.name.startswith("tsf-extract-") for t in threading.enumerate()):
+                self.last_work = time.monotonic()
+            elif time.monotonic() - self.last_work >= 30:
+                self.idle = True
+                print("DESKTOP IDLE", flush=True)
+
+    def __call__(self, environ: dict[str, Any], start_response: Any) -> Any:
+        if environ.get("PATH_INFO") == "/api/capabilities" and environ.get("REQUEST_METHOD") == "GET":
+            return self.app(environ, start_response)
+        return self._stream(environ, start_response)
+
+    def _stream(self, environ: dict[str, Any], start_response: Any) -> Any:
+        with self.lock:
+            if self.idle:
+                self.resumed.clear()
+                print("DESKTOP BUSY", flush=True)
+                # Bound the wait if the launcher is shutting down or unresponsive.
+                self.resumed.wait(timeout=2)
+                self.idle = False
+            self.active += 1
         try:
-            with index_path.open("rb") as index_file:
-                if index_file.read(1):
-                    return True
-        except OSError:
-            stop_event.wait(0.1)
-    return False
+            response = self.app(environ, start_response)
+            try:
+                for chunk in response:
+                    yield chunk
+            finally:
+                if hasattr(response, "close"):
+                    response.close()
+        finally:
+            with self.lock:
+                self.active -= 1
+                self.last_work = time.monotonic()
 
 
 def main(argv: list[str] | None = None) -> int:
     """Bind the loopback HTTP server immediately and initialize Flask in parallel."""
+    record_startup_event("python_entry")
     parser = argparse.ArgumentParser(description="Run headless Firewall Migration Tool desktop backend.")
     parser.add_argument("--port", type=int, default=0, help="TCP port to bind on 127.0.0.1 (0 = auto).")
     parser.add_argument("--browser-mode", action="store_true", help="Allow an external browser to use the loopback server.")
@@ -74,26 +127,22 @@ def main(argv: list[str] | None = None) -> int:
     flask_ready = threading.Event()
     flask_state: dict[str, Any] = {}
     open_file_store = _DesktopOpenFileStore()
+    transfer_store = _DesktopTransferStore()
     wsgi_app = _LazyFlaskWSGI(
         dist_dir,
         flask_ready,
         flask_state,
         open_file_store=open_file_store,
+        transfer_store=transfer_store,
         desktop_token=desktop_token,
         require_desktop_token=not args.browser_mode,
     )
 
-    def _boot_flask() -> None:
-        try:
-            from fwmigrate.web import create_app
-
-            flask_state["app"] = create_app()
-        except BaseException as exc:  # pragma: no cover - surfaced on request
-            flask_state["error"] = exc
-        finally:
-            flask_ready.set()
-
-    server = _bind_local_server(wsgi_app, args.port)
+    activity = None
+    if os.environ.pop("FWMIGRATE_DESKTOP_ACTIVITY", None) == "1" and args.ready_stdout and not args.browser_mode:
+        activity = _DesktopActivity(wsgi_app)
+    server = _bind_local_server(activity or wsgi_app, args.port)
+    record_startup_event("http_bound")
     stop_event = threading.Event()
 
     def _request_stop(*_args: Any) -> None:
@@ -109,7 +158,7 @@ def main(argv: list[str] | None = None) -> int:
 
     server_thread = threading.Thread(target=server.serve_forever, name="fwmigrate-http", daemon=True)
     server_thread.start()
-    threading.Thread(target=_boot_flask, name="fwmigrate-flask-boot", daemon=True).start()
+    start_flask_boot_thread(flask_ready, flask_state, record_event=record_startup_event)
 
     url = f"http://127.0.0.1:{server.server_port}/"
     if args.ready_stdout and not args.browser_mode:
@@ -117,6 +166,8 @@ def main(argv: list[str] | None = None) -> int:
         if not _wait_for_frontend_index(index_path, stop_event):
             print(f"Desktop frontend was not ready: {index_path}", file=sys.stderr, flush=True)
             stop_event.set()
+        else:
+            record_startup_event("frontend_index_available")
     if args.ready_stdout and (args.browser_mode or not stop_event.is_set()):
         print(f"READY {url}", flush=True)
 
@@ -131,6 +182,8 @@ def main(argv: list[str] | None = None) -> int:
                 try:
                     while True:
                         chunk = stdin.read(1)
+                        if chunk == "R" and activity:
+                            activity.resumed.set()
                         if chunk == "":
                             break
                 except Exception:
@@ -142,6 +195,8 @@ def main(argv: list[str] | None = None) -> int:
 
     try:
         while not stop_event.wait(timeout=0.5):
+            if activity and flask_ready.is_set():
+                activity.poll()
             if not server_thread.is_alive():
                 break
     except KeyboardInterrupt:
@@ -161,6 +216,8 @@ def main(argv: list[str] | None = None) -> int:
             server.server_close()
         except Exception:
             pass
+        if server_thread.is_alive():
+            server_thread.join(timeout=6.0)
 
     return 0
 

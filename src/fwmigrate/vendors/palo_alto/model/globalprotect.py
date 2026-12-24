@@ -13,6 +13,14 @@ class PANGlobalProtectPortalGateway(PANNestedSourceModel):
 
 class PANGlobalProtectPortalClientConfig(PANNestedSourceModel):
     name: str | None = None
+    os: list[str] | None = None
+    source_user: list[str] | None = None
+    save_user_credentials: str | None = None
+    portal_2fa: str | None = None
+    internal_gateway_2fa: str | None = None
+    manual_only_gateway_2fa: str | None = None
+    auto_discovery_external_gateway_2fa: str | None = None
+    mdm_enrollment_port: str | None = None
     internal_host_detection_ip: str | None = None
     internal_host_detection_hostname: str | None = None
     authentication_override: dict[str, Any] | None = None
@@ -43,6 +51,7 @@ class PANGlobalProtectPortal(PANNamedSourceModel):
     client_authentication: list[PANGlobalProtectGatewayClientAuth] | None = None
     client_configs: list[PANGlobalProtectPortalClientConfig] | None = None
     clientless_vpn: PANGlobalProtectClientlessVPN | None = None
+    satellite_config: dict[str, Any] | None = None
 
 
 class PANGlobalProtectGatewayClientAuth(PANNestedSourceModel):
@@ -50,10 +59,16 @@ class PANGlobalProtectGatewayClientAuth(PANNestedSourceModel):
     operating_system: str | None = None
     authentication_profile: str | None = None
     auto_retrieve_passcode: str | None = None
+    username_label: str | None = None
+    password_label: str | None = None
+    authentication_message: str | None = None
+    user_credential_or_client_cert_required: str | None = None
 
 
 class PANGlobalProtectRemoteUserTunnel(PANNestedSourceModel):
     name: str | None = None
+    os: list[str] | None = None
+    source_user: list[str] | None = None
     ip_pools: list[str] | None = None
     authentication_server_ip_pools: list[str] | None = None
     split_tunneling: dict[str, Any] | None = None
@@ -71,3 +86,10 @@ class PANGlobalProtectGateway(PANNamedSourceModel):
     certificate_profile: str | None = None
     client_authentication: list[PANGlobalProtectGatewayClientAuth] | None = None
     remote_user_tunnels: list[PANGlobalProtectRemoteUserTunnel] | None = None
+    roles: dict[str, Any] | None = None
+
+
+class PANGlobalProtectTunnelBinding(PANNamedSourceModel):
+    """Network-tunnel subtree binding for a configured GlobalProtect gateway."""
+
+    tunnel_interface: str | None = None

@@ -264,7 +264,7 @@ export function ConfigChatWidget({
                   value={keyInput}
                   onChange={(e) => setKeyInput(e.target.value)}
                   onKeyDown={(e) => {
-                    if (e.key === 'Enter' && keyInput.trim()) {
+                    if (e.key === 'Enter' && !e.nativeEvent.isComposing && e.nativeEvent.keyCode !== 229 && keyInput.trim()) {
                       e.preventDefault()
                       void saveApiKey(keyInput.trim())
                     }
@@ -361,3 +361,4 @@ export function ConfigChatWidget({
     </>
   )
 }
+import './ConfigChatWidget.css'

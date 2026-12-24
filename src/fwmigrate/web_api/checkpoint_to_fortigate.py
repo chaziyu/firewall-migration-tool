@@ -7,8 +7,12 @@ import zipfile
 from flask import Response, jsonify, request, send_file
 
 from fwmigrate.source_reporting import source_reporters
-from fwmigrate.web_support.artifact_signing import verify_envelope
-from fwmigrate.web_support.request_source import _require_complete_collection, analyze_request_source
+from fwmigrate.application.migration.artifact_integrity import verify_envelope
+from fwmigrate.web_support.request_source import (
+    _require_complete_collection,
+    analyze_request_source,
+    resolve_entry_source_text,
+)
 
 
 @lru_cache(maxsize=1)
@@ -43,7 +47,7 @@ def register_checkpoint_to_fortigate_routes(app):
                         mimetype="text/plain",
                         headers={"Content-Disposition": 'attachment; filename="fortigate_config.conf"'},
                     )
-                entry = analyze_request_source(payload, "checkpoint")
+                entry = analyze_request_source(payload, "checkpoint", use_cache=True)
                 if entry.source_digest != artifact["source_digest"]:
                     raise ValueError("Bundle source differs from the approved artifact")
                 workbook, bundle = io.BytesIO(), io.BytesIO()
@@ -61,7 +65,7 @@ def register_checkpoint_to_fortigate_routes(app):
                     download_name="migration_checkpoint_to_fortigate.zip",
                 )
 
-            entry = analyze_request_source(payload, "checkpoint")
+            entry = analyze_request_source(payload, "checkpoint", use_cache=True)
             options = payload.get("options", {})
             if not isinstance(options, dict):
                 raise ValueError("Target mapping options must be an object")
@@ -75,10 +79,10 @@ def register_checkpoint_to_fortigate_routes(app):
             target = None
             target_source_text = None
             target_metadata = payload.get("target_metadata")
-            if payload.get("target_source") is not None:
-                target = analyze_request_source(payload, "fortigate", target=True)
+            if payload.get("target_source") is not None or payload.get("target_source_digest") is not None:
+                target = analyze_request_source(payload, "fortigate", target=True, use_cache=True)
                 _require_complete_collection(target)
-                target_source_text = target.evidence["source_text"]
+                target_source_text = resolve_entry_source_text(target)
             elif target_metadata is not None:
                 raise ValueError("FortiGate target metadata requires an uploaded target configuration")
             kwargs = {

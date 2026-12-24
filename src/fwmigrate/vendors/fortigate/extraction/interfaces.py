@@ -7,6 +7,7 @@ from ..model.interface import (
     FGInterface,
     FGInterfaceIPv6,
     FGInterfaceSecondaryIP,
+    FGSoftwareSwitch,
 )
 from ..nodes import (
     EditNode,
@@ -27,6 +28,7 @@ class InterfaceConfig(Protocol):
     """Minimal destination required by interface extraction."""
 
     interfaces: list[FGInterface]
+    software_switches: list[FGSoftwareSwitch]
 
 
 def extract_interfaces(
@@ -87,6 +89,23 @@ def extract_interfaces(
         config.interfaces.append(
             FGInterface(**attributes)
         )
+
+
+def extract_software_switches(tree: SectionIndex, config: InterfaceConfig) -> None:
+    """Extract explicit software-switch members with their source VDOM."""
+    grouped: dict[tuple[str | None, str, str], list[EditNode]] = {}
+    for source in iter_section_edits(tree, "system switch-interface"):
+        grouped.setdefault((source.vdom, source.cli_scope, source.edit.name), []).append(source.edit)
+    for (vdom, _cli_scope, name), edits in grouped.items():
+        evaluation = evaluate_edit_sequence("system switch-interface", edits)
+        values = source_model_kwargs(
+            evaluation,
+            model_type=FGSoftwareSwitch,
+            name=name,
+            vdom=vdom,
+            field_map={"member": "members", "intra-switch-policy": "intra_switch_policy"},
+        )
+        config.software_switches.append(FGSoftwareSwitch(**values))
 
 
 def _extract_secondary_ips(

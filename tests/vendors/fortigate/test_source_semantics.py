@@ -1,5 +1,7 @@
 import os
 
+import pytest
+
 from fwmigrate.vendors.fortigate.command_evaluator import CommandEvaluation
 from fwmigrate.vendors.fortigate import command_evaluator
 from fwmigrate.vendors.fortigate.extraction import common
@@ -23,6 +25,7 @@ end
     assert interface.ip == "192.0.2.10 255.255.255.0"
 
 
+@pytest.mark.native
 def test_native_parser_entry_point_delegates_and_returns_tree(monkeypatch):
     import pytest
 
@@ -259,6 +262,8 @@ def test_user_group_membership_preserves_missing_empty_and_command_state():
         assert ('members' in group.explicit_fields) == (expected is not None)
 
 
+@pytest.mark.native
+@pytest.mark.parity
 def test_native_command_evaluation_matches_python_and_uses_fast_path(monkeypatch):
     import pytest
 
@@ -307,6 +312,7 @@ def test_native_command_evaluation_matches_python_and_uses_fast_path(monkeypatch
     assert commands == original
 
 
+@pytest.mark.native
 def test_native_command_evaluation_declines_whole_unsupported_sequence_without_mutation():
     import pytest
 
@@ -351,6 +357,8 @@ def test_native_command_evaluation_declines_whole_unsupported_sequence_without_m
         ) is NotImplemented
 
 
+@pytest.mark.native
+@pytest.mark.parity
 def test_native_command_evaluation_declines_malformed_integer_and_python_fallback_preserves_it(monkeypatch):
     import pytest
 
@@ -366,6 +374,7 @@ def test_native_command_evaluation_declines_malformed_integer_and_python_fallbac
     assert result.untyped_values == {"unparsed_priority": "not-an-int"}
 
 
+@pytest.mark.fallback
 def test_command_evaluation_falls_back_when_native_method_is_absent(monkeypatch):
     commands = [CommandNode("set", "members", ["alice"])]
     monkeypatch.setattr(command_evaluator, "_NATIVE_EVALUATE_COMMANDS", None)
@@ -375,6 +384,7 @@ def test_command_evaluation_falls_back_when_native_method_is_absent(monkeypatch)
     assert result.values == {"members": ["alice"]}
 
 
+@pytest.mark.fallback
 def test_command_evaluation_keeps_generators_on_python_path(monkeypatch):
     def fail_if_called(*_args):
         raise AssertionError("native path used for generator")

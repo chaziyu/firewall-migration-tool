@@ -2,16 +2,29 @@
 
 from __future__ import annotations
 
+from collections import Counter, defaultdict
+from functools import lru_cache
 from typing import TYPE_CHECKING, Any
+from fwmigrate.analysis.maintenance.lifecycle import evaluate_cisco_asa_lifecycle
+from fwmigrate.source_reporting.address_presentation import project_address
+from fwmigrate.source_reporting.lifecycle import build_cisco_asa_lifecycle_card
+from fwmigrate.source_reporting.object_relationships import cisco_asa_address_references
+from .address_semantics import asa_object_id, classify_address
 from .presentation_schema import SOURCE_SECTIONS
 from .presentation import has_source_evidence, management_records, safe_value, source_value
+from .vpn_inspector import build_cisco_asa_vpn_inspector
 
 if TYPE_CHECKING:
     from .source_report import ASASourceResult
 
 
+@lru_cache(maxsize=64)
+def _split_fields(allowed: str) -> tuple[str, ...]:
+    return tuple(allowed.split())
+
+
 def _source_record(item: Any, allowed: str) -> dict[str, Any]:
-    return {field: safe_value(source_value(item, field)) for field in allowed.split()}
+    return {field: safe_value(source_value(item, field)) for field in _split_fields(allowed)}
 
 
 def _name(value: Any) -> Any:
@@ -34,10 +47,121 @@ def _webvpn_attribute_names(value: Any) -> tuple[str, ...]:
     return ()
 
 
-def build_asa_preview(result: ASASourceResult) -> dict[str, Any]:
+def build_asa_preview(
+    result: ASASourceResult,
+    *,
+    defer_details: bool = False,
+    detail_section: str | None = None,
+    **_: Any,
+) -> dict[str, Any]:
     config, derived = result.config, result.derived
+
+    def _build_inventory_rows() -> list[dict[str, Any]]:
+        return [
+            {
+                "domain": item.domain,
+                "source_path": item.source_path,
+                "source_id": item.source_id,
+                "status": item.status.value,
+                "requires_manual_review": item.requires_manual_review,
+                "notes": safe_value(item.notes),
+            }
+            for item in result.inventory_items
+        ]
+
+    if detail_section == "source_inventory":
+        return {"rows": _build_inventory_rows()}
+
+    def _build_policy_rows() -> list[dict[str, Any]]:
+        bindings_by_acl: dict[tuple[str | None, str | None], list[Any]] = defaultdict(list)
+        for binding in derived.acl_relationships.bindings:
+            bindings_by_acl[(binding.source_context, binding.acl_name)].append(binding)
+        rows: list[dict[str, Any]] = []
+        for rule in config.access_rules:
+            matching = bindings_by_acl.get((rule.source_context, rule.acl_name))
+            src_endpoint = rule.source_endpoint
+            dst_endpoint = rule.destination_endpoint
+            src_addrs = [src_endpoint.value] if src_endpoint and src_endpoint.value else []
+            dst_addrs = [dst_endpoint.value] if dst_endpoint and dst_endpoint.value else []
+            services = [value for value in (rule.service, rule.protocol_object) if value]
+            inactive = source_value(rule, "inactive")
+            review = list(rule.review_reasons)
+            for binding in matching or (None,):
+                rows.append({
+                    "policy_id": rule.source_order,
+                    "name": rule.acl_name,
+                    "acl_name": rule.acl_name,
+                    "source_order": rule.source_order,
+                    "source_sequence": rule.source_sequence,
+                    "acl_type": rule.acl_type,
+                    "action": rule.action,
+                    "protocol": rule.protocol,
+                    "source_addresses": list(src_addrs),
+                    "destination_addresses": list(dst_addrs),
+                    "services": list(services),
+                    "schedule": rule.time_range,
+                    "binding": (
+                        f"{binding.scope}:{binding.interface}"
+                        if binding and binding.interface
+                        else binding.scope
+                        if binding
+                        else "unbound"
+                    ),
+                    "direction": binding.direction if binding else None,
+                    "interface": binding.interface if binding else None,
+                    "scope": rule.source_context,
+                    "inactive": inactive,
+                    "review": list(review),
+                })
+        return rows
+
+    if detail_section == "policies":
+        return {"rows": _build_policy_rows()}
+
+    def _build_address_rows() -> tuple[list[dict[str, Any]], Counter, Counter]:
+        incoming_refs = cisco_asa_address_references(config, derived.references)
+        addr_occurrences: dict[tuple[str | None, str], int] = {}
+        rows: list[dict[str, Any]] = []
+        kind_counts: Counter = Counter()
+        scope_counts: Counter = Counter()
+        for item in config.network_objects:
+            occ_key = (item.source_context, item.name)
+            occ = addr_occurrences.get(occ_key, 0)
+            addr_occurrences[occ_key] = occ + 1
+            semantics = classify_address(item)
+            obj_id = asa_object_id("network_objects", item.source_context, item.name, occ)
+            kind_counts[semantics.address_kind.value] += 1
+            scope_counts[item.source_context or "global"] += 1
+            rows.append({
+                "name": item.name,
+                "value": item.value,
+                "type": item.type,
+                "address_family": item.address_family,
+                "review": [],
+                "scope": item.source_context,
+                **project_address(
+                    vendor="cisco_asa",
+                    identity=("cisco_asa", item.source_context, "network_objects", item.name, occ),
+                    name=item.name,
+                    scope_id=item.source_context,
+                    source_section="network_objects",
+                    source_path=None,
+                    source_type=item.type,
+                    configured_family=item.address_family,
+                    semantics=semantics,
+                ),
+                "incoming_references": incoming_refs.get(obj_id, []),
+            })
+        return rows, kind_counts, scope_counts
+
+    if detail_section == "addresses":
+        rows, _, _ = _build_address_rows()
+        return {"rows": rows}
     source = {}
     for section, spec in SOURCE_SECTIONS.items():
+        if defer_details and section == "Network Objects":
+            source["network_objects"] = []
+            continue
         records = getattr(config, spec[0], ()) or ()
         singleton = bool(getattr(type(records), "model_fields", None))
         if singleton:
@@ -78,7 +202,7 @@ def build_asa_preview(result: ASASourceResult) -> dict[str, Any]:
         "other_source": source,
     }
     source["routing"]["static_routes"] = [_source_record(item, "source_context interface destination mask gateway administrative_distance address_family routing_context track_id tunneled raw_options raw_line") for item in config.static_routes]
-    bindings = derived.acl_relationships.bindings
+    policies = [] if defer_details else _build_policy_rows()
     interfaces_by_key = {(item.source_context, item.name): item for item in config.interfaces}
     interfaces = []
     for item in derived.interface_topology.interfaces:
@@ -93,24 +217,6 @@ def build_asa_preview(result: ASASourceResult) -> dict[str, Any]:
             "status": original.extraction_status if original else "DERIVED",
             "review": list(item.issues), "scope": item.source_context,
         })
-    policies = []
-    for rule in config.access_rules:
-        matching = [binding for binding in bindings
-                    if binding.source_context == rule.source_context and binding.acl_name == rule.acl_name]
-        for binding in matching or (None,):
-            policies.append({
-                "policy_id": rule.source_order, "name": rule.acl_name, "acl_name": rule.acl_name,
-                "source_order": rule.source_order, "source_sequence": rule.source_sequence,
-                "acl_type": rule.acl_type, "action": rule.action, "protocol": rule.protocol,
-                "source_addresses": [rule.source_endpoint.value] if rule.source_endpoint and rule.source_endpoint.value else [],
-                "destination_addresses": [rule.destination_endpoint.value] if rule.destination_endpoint and rule.destination_endpoint.value else [],
-                "services": [value for value in (rule.service, rule.protocol_object) if value],
-                "schedule": rule.time_range, "binding": (f"{binding.scope}:{binding.interface}" if binding and binding.interface else binding.scope if binding else "unbound"),
-                "direction": binding.direction if binding else None,
-                "interface": binding.interface if binding else None,
-                "scope": rule.source_context, "inactive": source_value(rule, "inactive"),
-                "review": list(rule.review_reasons),
-            })
     nat_rows = [{
         "policy_id": item.source_order, "policy_name": item.source_rule.name or item.source_rule.raw_line,
         "translation_type": item.translation_semantics, "translated_addresses": [value for value in
@@ -153,30 +259,90 @@ def build_asa_preview(result: ASASourceResult) -> dict[str, Any]:
         "expected_kinds": [issue.reference_kind.value],
     } for issue in derived.relationship_issues]
     scopes = sorted({item.source_context for item in (*config.interfaces, *config.access_rules, *config.nat_rules, *config.static_routes) if item.source_context})
+    if defer_details:
+        address_rows = []
+        address_kind_counts = Counter()
+        address_scope_counts = Counter()
+        for item in config.network_objects:
+            semantics = classify_address(item)
+            address_kind_counts[semantics.address_kind.value] += 1
+            address_scope_counts[item.source_context or "global"] += 1
+        source["addresses"] = []
+    else:
+        address_rows, address_kind_counts, address_scope_counts = _build_address_rows()
+
+    incoming_refs = cisco_asa_address_references(config, derived.references)
+
+    grp_occurrences: dict[tuple[str | None, str], int] = {}
+    address_group_rows = []
+    for item in config.network_groups:
+        occ_key = (item.source_context, item.name)
+        occ = grp_occurrences.get(occ_key, 0)
+        grp_occurrences[occ_key] = occ + 1
+        obj_id = asa_object_id("network_groups", item.source_context, item.name, occ)
+        address_group_rows.append({
+            "object_id": obj_id,
+            "name": item.name,
+            "members": _source_group_members(item),
+            "address_family": item.address_family,
+            "review": item.review_reasons,
+            "scope": item.source_context,
+            "incoming_references": incoming_refs.get(obj_id, []),
+        })
+
+    svc_occurrences: dict[tuple[str | None, str], int] = {}
+    service_rows = []
+    for item in config.service_objects:
+        occ_key = (item.source_context, item.name)
+        occ = svc_occurrences.get(occ_key, 0)
+        svc_occurrences[occ_key] = occ + 1
+        obj_id = asa_object_id("service_objects", item.source_context, item.name, occ)
+        refs = incoming_refs.get(obj_id, [])
+        for port in (item.ports or (None,)):
+            service_rows.append({
+                "object_id": obj_id,
+                "name": item.name,
+                "protocol": port.protocol if port else None,
+                "port": port.destination.values if port and port.destination else [],
+                "source_port": port.source.values if port and port.source else None,
+                "review": item.review_reasons,
+                "scope": item.source_context,
+                "incoming_references": refs,
+            })
+
+    sgrp_occurrences: dict[tuple[str | None, str], int] = {}
+    service_group_rows = []
+    for item in config.service_groups:
+        occ_key = (item.source_context, item.name)
+        occ = sgrp_occurrences.get(occ_key, 0)
+        sgrp_occurrences[occ_key] = occ + 1
+        obj_id = asa_object_id("service_groups", item.source_context, item.name, occ)
+        service_group_rows.append({
+            "object_id": obj_id,
+            "name": item.name,
+            "members": _source_group_members(item),
+            "protocol": item.protocol,
+            "review": item.review_reasons,
+            "scope": item.source_context,
+            "incoming_references": incoming_refs.get(obj_id, []),
+        })
+
     sections = {
         "interfaces": interfaces,
         "interface_topology": interfaces,
-        "addresses": [{"name": item.name, "value": item.value, "type": item.type,
-                       "address_family": item.address_family, "review": [], "scope": item.source_context}
-                      for item in config.network_objects],
-        "address_groups": [{"name": item.name, "members": _source_group_members(item),
-                             "address_family": item.address_family, "review": item.review_reasons,
-                             "scope": item.source_context} for item in config.network_groups],
-        "services": [{"name": item.name, "protocol": port.protocol if port else None,
-                       "port": port.destination.values if port and port.destination else [],
-                       "source_port": port.source.values if port and port.source else None,
-                       "review": item.review_reasons, "scope": item.source_context}
-                      for item in config.service_objects for port in (item.ports or (None,))],
-        "service_groups": [{"name": item.name, "members": _source_group_members(item),
-                            "protocol": item.protocol, "review": item.review_reasons,
-                            "scope": item.source_context} for item in config.service_groups],
+        "addresses": address_rows,
+        "address_groups": address_group_rows,
+        "services": service_rows,
+        "service_groups": service_group_rows,
         "schedules": [{"name": item.name, "clauses": safe_value(item.clauses),
                        "review": item.review_reasons, "scope": item.source_context} for item in config.time_ranges],
         "policies": policies, "nat": nat_rows, "routes": route_rows,
+        "vpn_inspector": build_cisco_asa_vpn_inspector(config, derived),
         "vpn_tunnels": vpn_rows, "vpn_phase2": [], "validation": validation_rows,
         "unresolved_references": unresolved_rows,
     }
     sections["ipsec_profiles"] = source["vpn"]["ipsec_profiles"]
+    lifecycle_result = evaluate_cisco_asa_lifecycle(config.version)
     return {
         "vendor": "cisco_asa", "hostname": config.hostname,
         "serial_number": config.serial_number,
@@ -185,6 +351,15 @@ def build_asa_preview(result: ASASourceResult) -> dict[str, Any]:
                     "address_groups": len(config.network_groups), "services": len(config.service_objects),
                     "service_groups": len(config.service_groups), "policies": len(config.access_rules),
                     "nat": len(nat_rows), "routes": len(route_rows)},
+                    "address_inventory": {
+                        "total": len(config.network_objects),
+                        "loaded": len(address_rows),
+                        "by_kind": dict(address_kind_counts),
+                        "by_scope": dict(address_scope_counts),
+                        "completeness": "deferred" if defer_details else "complete",
+                    },
+                    "records": len(result.inventory_items),
+                    "lifecycle": build_cisco_asa_lifecycle_card(lifecycle_result),
                     "validation": {"issue_count": len(validation_rows),
                                    "severity_counts": {"error": sum(row["severity"] == "error" for row in validation_rows),
                                                        "warning": sum(row["severity"] == "warning" for row in validation_rows)}},
@@ -197,9 +372,7 @@ def build_asa_preview(result: ASASourceResult) -> dict[str, Any]:
         "sections": sections,
         "source": source,
         "source_sections": [safe_value(item) for item in result.source_sections],
-        "inventory": [{"domain": item.domain, "source_path": item.source_path, "source_id": item.source_id,
-                       "status": item.status.value, "requires_manual_review": item.requires_manual_review,
-                       "notes": safe_value(item.notes)} for item in result.inventory_items],
+        "inventory": [] if defer_details else _build_inventory_rows(),
         "unsupported": [{"source_path": item.source_path, "source_name": item.source_name,
                          "reason": item.reason, "raw_capture": safe_value(item.raw_capture or "")}
                         for item in result.unsupported_items],

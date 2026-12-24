@@ -3,7 +3,7 @@
 import xml.etree.ElementTree as ET
 from typing import Any
 
-from ...extraction.sanitize import is_sensitive_key, sanitize_raw_text, sanitize_source_value
+from fwmigrate.sanitization.secret_redaction import is_sensitive_key, sanitize_raw_text, sanitize_source_value
 
 
 def is_panos_metadata(key: str, value: Any) -> bool:
@@ -71,10 +71,10 @@ def _is_metadata_node(element: ET.Element, ancestors: tuple[str, ...]) -> bool:
     return False
 
 
-def sanitize_panos_element(root: ET.Element) -> bool:
+def sanitize_panos_element(root: ET.Element, *, ancestors: tuple[str, ...] = ()) -> bool:
     """Redact sensitive PAN-OS XML leaves/attributes in one pass; return whether anything changed."""
     changed = False
-    stack: list[tuple[ET.Element, tuple[str, ...]]] = [(root, ())]
+    stack: list[tuple[ET.Element, tuple[str, ...]]] = [(root, ancestors)]
     while stack:
         element, ancestors = stack.pop()
         tag = element.tag

@@ -1,7 +1,9 @@
 import { useRef, useState, type ReactNode } from 'react'
 import { Button } from '../common/Button'
+import { closeDialogWithTransition } from '../../utils/dialogTransitions'
 import { PageHeader, type WorkspaceTopbarActions } from './PageHeader'
 import { Sidebar, type SidebarWorkspaceMeta, type WorkspaceMode } from './Sidebar'
+import { WORKSPACE_MODES } from './workspaceModes'
 import styles from './AppLayout.module.css'
 
 export function AppLayout({
@@ -64,7 +66,7 @@ export function AppLayout({
       )}
       <main className="app-content fw-main">
         <PageHeader
-          page={page}
+          page={showSidebar && !workspaceMeta ? { ...page, title: WORKSPACE_MODES.find(mode => mode.id === (activeMode ?? 'report'))?.label ?? page.title } : page}
           hasSidebar={showSidebar}
           onMenuClick={showSidebar ? () => setMobileOpen(true) : undefined}
           workspaceMeta={workspaceMeta}
@@ -74,21 +76,31 @@ export function AppLayout({
       </main>
       <dialog
         ref={resetDialog}
-        className={styles.resetDialog}
+        className={`${styles.resetDialog} fw-dialog-transition`}
         aria-labelledby="workspace-reset-title"
         aria-describedby="workspace-reset-description"
+        onCancel={(event) => {
+          event.preventDefault()
+          if (resetDialog.current) void closeDialogWithTransition(resetDialog.current)
+        }}
       >
         <h2 id="workspace-reset-title">Load a new configuration?</h2>
         <p id="workspace-reset-description">This will clear the current session in this window.</p>
         <div className={`action-row ${styles.dialogActions}`}>
-          <Button type="button" variant="secondary" onClick={() => resetDialog.current?.close()}>
+          <Button
+            type="button"
+            variant="secondary"
+            onClick={() => {
+              if (resetDialog.current) void closeDialogWithTransition(resetDialog.current)
+            }}
+          >
             Cancel
           </Button>
           <Button
             type="button"
             disabled={resetting || !workspaceMeta}
             onClick={() => {
-              resetDialog.current?.close()
+              if (resetDialog.current) void closeDialogWithTransition(resetDialog.current)
               setMobileOpen(false)
               onNewWorkspace()
             }}

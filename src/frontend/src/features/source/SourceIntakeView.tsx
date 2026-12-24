@@ -1,12 +1,14 @@
+import { lazy, Suspense } from 'react'
 import { AlertBox } from '../../components/common/AlertBox'
 import { Button } from '../../components/common/Button'
 import { ErrorBanner } from '../../components/common/ErrorBanner'
+import { LinearProgress } from '../../components/common/LinearProgress'
 import { LoadingState } from '../../components/common/LoadingState'
 import type { WorkspaceMode } from '../../components/layout/Sidebar'
-import { UNIFIED_PAIR_CATALOG } from '../migration/unifiedMigrationAdapter'
+import { UNIFIED_PAIR_CATALOG } from '../migration/adapters/contracts'
 import { detectUploadKind } from './autoDetect'
 import { FileUpload } from './FileUpload'
-import { LiveCollection, type CollectionResult } from './LiveCollection'
+import type { CollectionResult } from './LiveCollection'
 import type { SourceVendor, SourceVendorOption } from './types'
 import { VendorSelect } from './VendorSelect'
 import panOsLogo from '../../assets/vendors/pan-os.png'
@@ -15,8 +17,12 @@ import checkpointLogo from '../../assets/vendors/checkpoint.png'
 import ciscoAsaLogo from '../../assets/vendors/cisco-asa.png'
 import juniperLogo from '../../assets/vendors/juniper.png'
 
+const LiveCollection = lazy(() => import('./LiveCollection').then(module => ({ default: module.LiveCollection })))
+
 export type SourceIntakeViewProps = {
   view: 'report' | 'collect' | 'migration'
+  backendStartupState: 'starting' | 'ready' | 'failed'
+  onRetryBackend: () => void
   file: File | null
   loading: boolean
   error: string | null
@@ -37,6 +43,8 @@ export type SourceIntakeViewProps = {
 
 export function SourceIntakeView({
   view,
+  backendStartupState,
+  onRetryBackend,
   file,
   loading,
   error,
@@ -62,15 +70,21 @@ export function SourceIntakeView({
   if (view === 'report') {
     return (
       <section key="report" id="source-configuration" className="source-configuration fw-landing-panel fw-panel-enter" aria-label="Source configuration">
-        <div className="fw-landing-header">
-          <div className="fw-landing-eyebrow">Mode 1 · Read Config</div>
-          <h2 className="fw-landing-title">Inspect firewall configurations</h2>
-          <p className="fw-landing-desc">
-            Audit policies, objects, interfaces, VPNs, and security posture from an exported config or TSF archive.
-          </p>
-        </div>
+        <p className="fw-landing-desc">Inspect and audit firewall configurations or TSF archives.</p>
+
+        {backendStartupState !== 'ready' && (
+          <AlertBox tone={backendStartupState === 'failed' ? 'warn' : 'info'} title={backendStartupState === 'failed' ? 'Backend unavailable' : 'Starting local backend'}>
+            <p>{backendStartupState === 'failed'
+              ? 'Configuration analysis is unavailable. Retry the authenticated backend connection to continue.'
+              : 'The workspace is ready. Upload and collection actions will be available when backend startup completes.'}</p>
+            {backendStartupState === 'failed' && (
+              <Button type="button" variant="secondary" onClick={onRetryBackend}>Retry backend connection</Button>
+            )}
+          </AlertBox>
+        )}
 
         <FileUpload
+          disabled={backendStartupState !== 'ready'}
           maxBytes={maxConfigUploadBytes}
           maxBytesForFile={(selected) =>
             detectUploadKind(selected.name) === 'tsf'
@@ -84,18 +98,7 @@ export function SourceIntakeView({
         >
           {loading ? (
             tsfProgress ? (
-              <div className="tsf-upload-progress" role="status" aria-live="polite">
-                <div className="tsf-progress-track">
-                  <div
-                    className="tsf-progress-fill"
-                    style={{ width: `${Math.round(Math.max(0.03, Math.min(1, tsfProgress.progress)) * 100)}%` }}
-                  />
-                </div>
-                <div className="tsf-progress-meta">
-                  <span>{tsfProgress.message}</span>
-                  <span>{Math.round(tsfProgress.progress * 100)}%</span>
-                </div>
-              </div>
+              <LinearProgress value={tsfProgress.progress} label="Archive processing" detail={tsfProgress.message} />
             ) : (
               <LoadingState label="Detecting vendor and preparing configuration inventory…" />
             )
@@ -125,15 +128,18 @@ export function SourceIntakeView({
   if (view === 'collect') {
     return (
       <section key="collect" id="live-collection-panel" className="source-configuration fw-landing-panel fw-panel-enter" aria-label="Live device collection">
-        <div className="fw-landing-header">
-          <div className="fw-landing-eyebrow">Mode 2 · Live Collect</div>
-          <h2 className="fw-landing-title">Collect configuration from a live firewall</h2>
-          <p className="fw-landing-desc">
-            Connect read-only to a supported firewall appliance to retrieve its running configuration, open the full analysis report, and save a reusable JSON snapshot.
-          </p>
-        </div>
+        <p className="fw-landing-desc">Connect read-only to a supported firewall to retrieve its running configuration, inspect it and save a reusable JSON snapshot.</p>
 
-        {!liveDeviceAccess ? (
+        {backendStartupState === 'starting' ? (
+          <AlertBox tone="info" title="Starting local backend">
+            <p>Live collection will be available when backend startup completes.</p>
+          </AlertBox>
+        ) : backendStartupState === 'failed' ? (
+          <AlertBox tone="warn" title="Backend unavailable">
+            <p>Live collection cannot start until the authenticated backend connection is restored.</p>
+            <Button type="button" variant="secondary" onClick={onRetryBackend}>Retry backend connection</Button>
+          </AlertBox>
+        ) : !liveDeviceAccess ? (
           <div className="fw-mode-notice">
             <AlertBox tone="info" title="Available in Local / Desktop mode only">
               <p>
@@ -161,10 +167,9 @@ export function SourceIntakeView({
               onChange={onSelectCollectVendor}
               vendors={collectVendors}
             />
-            <LiveCollection
-              vendor={activeCollectVendor}
-              onCollected={onCollected}
-            />
+            <Suspense fallback={<LoadingState label="Loading collection tools…" />}>
+              <LiveCollection vendor={activeCollectVendor} onCollected={onCollected} />
+            </Suspense>
           </div>
         )}
       </section>
@@ -173,13 +178,7 @@ export function SourceIntakeView({
 
   return (
     <section key="migration" id="convert-config-panel" className="source-configuration fw-landing-panel fw-panel-enter" aria-label="Convert configuration">
-      <div className="fw-landing-header">
-        <div className="fw-landing-eyebrow">Mode 3 · Convert Config</div>
-        <h2 className="fw-landing-title">Convert firewall configurations</h2>
-        <p className="fw-landing-desc">
-          Upload a FortiGate, Palo Alto PAN-OS, or Cisco ASA configuration to jump straight into target platform selection, interface/zone mapping, and target CLI/JSON generation.
-        </p>
-      </div>
+      <p className="fw-landing-desc">Upload a source configuration to select a target platform, map interfaces and zones, and generate target CLI or JSON.</p>
 
       <div className="fw-migration-pairs-grid" aria-label="Supported migration pairs">
         <div className="vendor-card">
@@ -243,7 +242,19 @@ export function SourceIntakeView({
         </div>
       </div>
 
+      {backendStartupState !== 'ready' && (
+        <AlertBox tone={backendStartupState === 'failed' ? 'warn' : 'info'} title={backendStartupState === 'failed' ? 'Backend unavailable' : 'Starting local backend'}>
+          <p>{backendStartupState === 'failed'
+            ? 'Migration preparation needs a ready backend connection. Retry before selecting a source configuration.'
+            : 'The migration workspace is ready. Source upload will be available when backend startup completes.'}</p>
+          {backendStartupState === 'failed' && (
+            <Button type="button" variant="secondary" onClick={onRetryBackend}>Retry backend connection</Button>
+          )}
+        </AlertBox>
+      )}
+
       <FileUpload
+        disabled={backendStartupState !== 'ready'}
         maxBytes={maxConfigUploadBytes}
         file={file}
         onChange={(nextFile) => onSelectFile(nextFile, true)}

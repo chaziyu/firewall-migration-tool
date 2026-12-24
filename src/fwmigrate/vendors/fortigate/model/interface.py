@@ -57,6 +57,16 @@ class FGInterface(BaseModel):
     dedicated_to: str | None = None
     mode: str | None = None
     status: str | None = None
+    # Explicit FortiLink and 802.3ad source settings.  These describe
+    # configuration only; they do not imply live link state.
+    fortilink: str | None = None
+    fortilink_split_interface: str | None = None
+    fortilink_neighbor_detect: str | None = None
+    fortilink_backup_link: int | None = None
+    auto_auth_extension_device: str | None = None
+    lacp_mode: str | None = None
+    lacp_speed: str | None = None
+    min_links: int | None = None
     mtu_override: str | None = None
     dhcp_relay_service: str | None = None
     netflow_sampler: str | None = None
@@ -64,6 +74,11 @@ class FGInterface(BaseModel):
     src_check: str | None = None
     secondary_ip: str | None = None
     ip_managed_by_fortiipam: str | None = None
+    device_identification: str | None = None
+    vlanforward: str | None = None
+    monitor_bandwidth: str | None = None
+    lldp_transmission: str | None = None
+    lldp_reception: str | None = None
 
     # Addressing
     ip: str | None = None
@@ -98,5 +113,16 @@ class FGInterface(BaseModel):
     # Network context
     vrf: int | None = None
 
+    raw_extra: dict[str, Any] = Field(default_factory=dict)
+    explicit_fields: set[str] = Field(default_factory=set)
+
+
+class FGSoftwareSwitch(BaseModel):
+    """Explicit membership and policy for `config system switch-interface`."""
+
+    name: str
+    vdom: str | None = None
+    members: list[str] = Field(default_factory=list)
+    intra_switch_policy: str | None = None
     raw_extra: dict[str, Any] = Field(default_factory=dict)
     explicit_fields: set[str] = Field(default_factory=set)

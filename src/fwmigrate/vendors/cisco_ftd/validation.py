@@ -29,7 +29,9 @@ class FTDValidationResult:
 def validate_ftd_config(config: CiscoFTDConfig, derived: FTDDerivedViews) -> FTDValidationResult:
     issues = [FTDValidationIssue("error",
         "ambiguous-reference" if item.status == "AMBIGUOUS" else
-        "wrong-kind-reference" if item.status == "WRONG_KIND" else "unresolved-reference",
+        "wrong-kind-reference" if item.status == "WRONG_KIND" else
+        "out-of-scope-reference" if item.status == "OUT_OF_SCOPE" else
+        "unverified-reference" if item.status == "UNVERIFIED" else "unresolved-reference",
         f"{item.reason.replace('-', ' ').capitalize()} FTD reference {item.reference} in {item.field}; "
         f"expected {' | '.join(item.expected_kinds)}; found {' | '.join(item.found_kinds) or 'none'} "
         f"in domain/scope {item.domain_id or item.scope or 'source'}",
@@ -301,6 +303,72 @@ def validate_ftd_config(config: CiscoFTDConfig, derived: FTDDerivedViews) -> FTD
             domain_id=record.domain_id,
             device_id=record.device_id or record.source_attributes.get("device_id"),
         ))
+    for item in config.native_resources:
+        enriched.append(
+            FTDValidationIssue(
+                "warning",
+                "unsupported-native-resource",
+                f"Preserved unsupported FMC resource '{item.name or item.source_id or 'unknown'}' "
+                f"({item.source_attributes.get('resource_type', 'unknown')}) without semantic interpretation.",
+                config.source_plane,
+                item.name or item.source_id,
+                source_id=item.source_id,
+                source_context=item.source_context,
+                domain_id=item.domain_id,
+            )
+        )
+    if derived.device_scope is not None:
+        for item in derived.device_scope.unverified_assignments:
+            enriched.append(
+                FTDValidationIssue(
+                    "warning",
+                    "unverified-device-applicability",
+                    f"Unverified policy assignment ({item.get('reason', 'unknown')})",
+                    config.source_plane,
+                    str(item.get("policy_id") or item.get("assignment_id") or ""),
+                    domain_id=derived.device_scope.domain_id,
+                )
+            )
+    if derived.object_overrides is not None:
+        for obj in derived.object_overrides.objects.values():
+            if obj.incomplete_reasons:
+                enriched.append(
+                    FTDValidationIssue(
+                        "warning",
+                        "incomplete-override-evidence",
+                        f"Incomplete override evidence for '{obj.object_name or obj.object_id}': {', '.join(obj.incomplete_reasons)}",
+                        config.source_plane,
+                        obj.object_name or obj.object_id,
+                        source_id=obj.object_id,
+                        domain_id=obj.owner_domain_id,
+                    )
+                )
+    if derived.acp_inheritance is not None:
+        for pol in derived.acp_inheritance.policies.values():
+            if pol.effective_order_status == "unknown":
+                enriched.append(
+                    FTDValidationIssue(
+                        "warning",
+                        "unknown-acp-inheritance",
+                        f"Effective ACP rule order is unknown for '{pol.policy_name or pol.policy_id}': {', '.join(pol.unknown_reasons)}",
+                        config.source_plane,
+                        pol.policy_name or pol.policy_id,
+                        source_id=pol.policy_id,
+                    )
+                )
+    if derived.nat_ordering is not None:
+        for pol in derived.nat_ordering.policies.values():
+            if pol.auto_order_status == "unknown":
+                enriched.append(
+                    FTDValidationIssue(
+                        "warning",
+                        "unknown-nat-ordering",
+                        f"Auto NAT evaluation order is unknown for '{pol.policy_name or pol.policy_id}': {', '.join(pol.unknown_reasons)}",
+                        config.source_plane,
+                        pol.policy_name or pol.policy_id,
+                        source_id=pol.policy_id,
+                    )
+                )
     return FTDValidationResult(tuple(enriched))
 
 

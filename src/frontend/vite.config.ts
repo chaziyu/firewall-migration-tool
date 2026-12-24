@@ -7,13 +7,6 @@ export default defineConfig({
   build: {
     sourcemap: false,
     reportCompressedSize: false,
-    rolldownOptions: {
-      output: {
-        manualChunks(id) {
-          if (id.includes('node_modules')) return 'vendor'
-        },
-      },
-    },
   },
 
   server: {

@@ -675,3 +675,26 @@ class PANUserIDSetting(PANNamedSourceModel):
 class PANLogSettingCategory(PANNamedSourceModel):
     category: str | None = None
     match_list: list[dict[str, Any]] | None = None
+
+
+class PANSSLDecryptSetting(PANNamedSourceModel):
+    forward_trust_certificate: dict[str, Any] | None = None
+    forward_untrust_certificate: dict[str, Any] | None = None
+    trusted_root_ca: list[str] | None = None
+    ssl_exclude_cert: list[dict[str, Any]] | None = None
+
+
+class PANCertificateProfile(PANNamedSourceModel):
+    username_field: dict[str, Any] | None = None
+    domain: str | None = None
+    use_crl: str | None = None
+    use_ocsp: str | None = None
+    crl_receive_timeout: str | None = None
+    ocsp_receive_timeout: str | None = None
+    cert_status_timeout: str | None = None
+    ca_certificates: list[dict[str, Any]] | None = None
+
+
+class PANGlobalProtectAppCryptoProfile(PANNamedSourceModel):
+    encryption: list[str] | None = None
+    authentication: list[str] | None = None

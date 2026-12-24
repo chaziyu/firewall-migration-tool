@@ -2,14 +2,21 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
 
+from .fmc.resolution.report_views import build_fmc_resolved_views
 from .reporting_counts import count_acp_rules, count_nat_rules
 
 if TYPE_CHECKING:
     from .source_report import FTDSourceResult
 
 
-def build_ftd_preview(result: FTDSourceResult) -> dict[str, Any]:
+def build_ftd_preview(
+    result: FTDSourceResult,
+    *,
+    defer_details: bool = False,
+    detail_section: str | None = None,
+) -> dict[str, Any]:
     config = result.config
+
     def value(item):
         if item is None:
             return None
@@ -50,61 +57,109 @@ def build_ftd_preview(result: FTDSourceResult) -> dict[str, Any]:
             "parent_policy_name": attributes.get("parent_policy_name") or getattr(item, "policy_name", None),
         }
 
+    def build_acp_policy_rows() -> list[dict[str, Any]]:
+        rows: list[dict[str, Any]] = []
+        for policy in config.access_control_policies:
+            policy_id = policy.source_id
+            policy_name = source_name(policy)
+            for index, rule in enumerate(policy.rules or (), 1):
+                details = scope_details(rule)
+                rows.append({
+                    "policy_id": policy_id,
+                    "policy_name": policy_name,
+                    "rule_id": rule.source_id,
+                    "position": rule.position,
+                    "collection_order": rule.collection_order or index,
+                    "name": source_name(rule),
+                    "source_addresses": [ref(x) for x in rule.source_networks or ()],
+                    "destination_addresses": [ref(x) for x in rule.destination_networks or ()],
+                    "source_interfaces": [ref(x) for x in rule.source_zones or ()],
+                    "destination_interfaces": [ref(x) for x in rule.destination_zones or ()],
+                    "services": [ref(x) for x in rule.destination_ports or ()],
+                    "schedule": ref(rule.time_range),
+                    "action": rule.action,
+                    "section": rule.section,
+                    "category": rule.category,
+                    "source_plane": rule.source_plane,
+                    "scope": scope(rule),
+                    "scope_details": details,
+                    **details,
+                })
+        return rows
+
+    if detail_section == "policies":
+        return {"rows": build_acp_policy_rows()}
+
     interfaces = [{"name": item.name, "display_name": item.nameif or item.name,
                    "kind": item.interface_type, "ip": [item.ip] if item.ip else [],
                    "zone": [], "parent": item.parent_interface, "aggregate": item.etherchannel_id,
                    "physical_interfaces": [], "status": "SHUTDOWN" if item.shutdown else "EXTRACTED",
                    "scope": None, "source_plane": config.source_plane}
                   for item in config.interfaces]
-    interfaces.extend({"name": source_name(item), "display_name": source_name(item), "kind": item.interface_type,
-                       "ip": [item.address] if item.address else [], "zone": [ref(item.zone)] if item.zone else [],
-                       "status": "EXTRACTED", "scope": scope(item), "scope_details": scope_details(item),
-                       **scope_details(item), "source_plane": item.source_plane}
-                      for item in (*config.device_interfaces, *config.source_interfaces))
-    addresses = [{"name": source_name(item), "value": value(item.value), "type": item.address_type,
-                  "address_family": item.address_family, "scope": scope(item),
-                  "scope_details": scope_details(item), **scope_details(item), "source_plane": item.source_plane}
-                 for item in config.network_addresses]
-    address_groups = [{"name": source_name(item),
-                       "members": [ref(value) for value in (*(item.members or ()), *(item.literal_members or ()))],
-                       "scope": scope(item), "scope_details": scope_details(item), **scope_details(item),
-                       "source_plane": item.source_plane} for item in config.network_groups]
-    services = [{"name": source_name(item), "protocol": item.protocol,
-                 "port": item.ports or item.port or item.end_port,
-                 "scope": scope(item), "scope_details": scope_details(item), **scope_details(item),
-                 "source_plane": item.source_plane} for item in config.protocol_port_objects]
-    service_groups = [{"name": source_name(item), "members": [ref(member) for member in item.members or ()],
-                       "scope": scope(item), "scope_details": scope_details(item), **scope_details(item),
-                       "source_plane": item.source_plane} for item in config.port_object_groups]
-    schedules = [{"name": source_name(item), "value": value(item), "scope": scope(item),
-                  "scope_details": scope_details(item), **scope_details(item), "source_plane": item.source_plane}
-                 for item in config.time_ranges]
-    policies = []
-    for policy in config.access_control_policies:
-        for index, rule in enumerate(policy.rules or (), 1):
-            policies.append({"policy_id": policy.source_id, "policy_name": source_name(policy),
-                             "rule_id": rule.source_id, "position": rule.position,
-                             "collection_order": rule.collection_order or index,
-                             "name": source_name(rule), "source_addresses": [ref(x) for x in rule.source_networks or ()],
-                             "destination_addresses": [ref(x) for x in rule.destination_networks or ()],
-                             "source_interfaces": [ref(x) for x in rule.source_zones or ()],
-                             "destination_interfaces": [ref(x) for x in rule.destination_zones or ()],
-                             "services": [ref(x) for x in rule.destination_ports or ()],
-                             "schedule": ref(rule.time_range), "action": rule.action,
-                             "section": rule.section, "category": rule.category,
-                             "source_plane": rule.source_plane, "scope": scope(rule), "scope_details": scope_details(rule),
-                             **scope_details(rule)})
+    for item in (*config.device_interfaces, *config.source_interfaces):
+        details = scope_details(item)
+        interfaces.append({
+            "name": source_name(item), "display_name": source_name(item), "kind": item.interface_type,
+            "ip": [item.address] if item.address else [], "zone": [ref(item.zone)] if item.zone else [],
+            "status": "EXTRACTED", "scope": scope(item), "scope_details": details,
+            **details, "source_plane": item.source_plane,
+        })
+    addresses = []
+    for item in config.network_addresses:
+        details = scope_details(item)
+        addresses.append({
+            "name": source_name(item), "value": value(item.value), "type": item.address_type,
+            "address_family": item.address_family, "scope": scope(item),
+            "scope_details": details, **details, "source_plane": item.source_plane,
+        })
+    address_groups = []
+    for item in config.network_groups:
+        details = scope_details(item)
+        address_groups.append({
+            "name": source_name(item),
+            "members": [ref(member) for member in (*(item.members or ()), *(item.literal_members or ()))],
+            "scope": scope(item), "scope_details": details, **details,
+            "source_plane": item.source_plane,
+        })
+    services = []
+    for item in config.protocol_port_objects:
+        details = scope_details(item)
+        services.append({
+            "name": source_name(item), "protocol": item.protocol,
+            "port": item.ports or item.port or item.end_port,
+            "scope": scope(item), "scope_details": details, **details,
+            "source_plane": item.source_plane,
+        })
+    service_groups = []
+    for item in config.port_object_groups:
+        details = scope_details(item)
+        service_groups.append({
+            "name": source_name(item), "members": [ref(member) for member in item.members or ()],
+            "scope": scope(item), "scope_details": details, **details,
+            "source_plane": item.source_plane,
+        })
+    schedules = []
+    for item in config.time_ranges:
+        details = scope_details(item)
+        schedules.append({
+            "name": source_name(item), "value": value(item), "scope": scope(item),
+            "scope_details": details, **details, "source_plane": item.source_plane,
+        })
+    policies = [] if defer_details else build_acp_policy_rows()
     nat_rows = []
     for policy in config.nat_policies:
+        synthetic = policy.source_attributes.get("synthetic_container")
+        policy_id = None if synthetic else policy.source_id
+        policy_name = None if synthetic else source_name(policy)
         for collection, rules in (("manual-before-auto", policy.manual_rules_before_auto),
                                   ("auto", policy.auto_rules), ("manual-after-auto", policy.manual_rules_after_auto),
                                   ("unclassified-manual", policy.unclassified_manual_rules), ("fdm", policy.rules)):
             for rule in rules or ():
                 translated = [ref(getattr(rule, field, None)) for field in
                               ("translated_source", "translated_destination", "translated_network")]
-                synthetic = policy.source_attributes.get("synthetic_container")
-                nat_rows.append({"policy_id": None if synthetic else policy.source_id,
-                                 "policy_name": None if synthetic else source_name(policy),
+                details = scope_details(rule)
+                nat_rows.append({"policy_id": policy_id,
+                                 "policy_name": policy_name,
                                  "rule_id": rule.source_id, "name": source_name(rule),
                                  "position": getattr(rule, "position", None),
                                  "sequence": getattr(rule, "sequence", None),
@@ -113,7 +168,7 @@ def build_ftd_preview(result: FTDSourceResult) -> dict[str, Any]:
                                  "egress_interfaces": [ref(rule.destination_interface)] if getattr(rule, "destination_interface", None) else [],
                                  "source_kind": collection, "source_plane": rule.source_plane,
                                  "source_order": getattr(rule, "observed_collection_order", None), "scope": scope(rule),
-                                 "scope_details": scope_details(rule), **scope_details(rule)})
+                                 "scope_details": details, **details})
     route_sources = {
         (route.source_id, route.device_id, route.virtual_router): route
         for route in config.routes if route.source_id is not None
@@ -138,14 +193,17 @@ def build_ftd_preview(result: FTDSourceResult) -> dict[str, Any]:
             "scope": scope(source_route) if source_route is not None else item.device_id or item.virtual_router,
             "scope_details": details, **details,
         })
-    vpn_tunnels = [{"kind": "Site-to-site", "name": source_name(item), "peer": value(item),
-                    "source_plane": item.source_plane, "scope": scope(item), "scope_details": scope_details(item),
-                    **scope_details(item)}
-                   for item in config.s2s_vpn_topologies]
-    vpn_tunnels.extend({"kind": "Site-to-site endpoint", "name": source_name(item), "peer": value(item),
-                        "source_plane": item.source_plane, "scope": scope(item), "scope_details": scope_details(item),
-                        **scope_details(item)}
-                       for item in config.s2s_vpn_endpoints)
+    vpn_tunnels = []
+    for item in config.s2s_vpn_topologies:
+        details = scope_details(item)
+        vpn_tunnels.append({"kind": "Site-to-site", "name": source_name(item), "peer": value(item),
+                            "source_plane": item.source_plane, "scope": scope(item), "scope_details": details,
+                            **details})
+    for item in config.s2s_vpn_endpoints:
+        details = scope_details(item)
+        vpn_tunnels.append({"kind": "Site-to-site endpoint", "name": source_name(item), "peer": value(item),
+                            "source_plane": item.source_plane, "scope": scope(item), "scope_details": details,
+                            **details})
     validation = [{"severity": item.severity, "domain": item.category, "object_name": item.source_object,
                    "source_id": item.source_id, "field": None, "message": item.message,
                    "source_context": item.source_context, "domain_id": item.domain_id,
@@ -158,13 +216,21 @@ def build_ftd_preview(result: FTDSourceResult) -> dict[str, Any]:
                    "domain_id": item.domain_id, "device_id": item.device_id,
                    "scope": item.domain_id or item.device_id or item.scope}
                   for item in result.derived.unresolved_references]
-    scopes = sorted({row["scope"] for rows in (interfaces, addresses, address_groups, services, service_groups, policies, nat_rows, routes, vpn_tunnels)
-                     for row in rows if row.get("scope")})
+    scope_values = {row["scope"] for rows in (interfaces, addresses, address_groups, services, service_groups, policies, nat_rows, routes, vpn_tunnels)
+                    for row in rows if row.get("scope")}
+    if defer_details:
+        for policy in config.access_control_policies:
+            for rule in policy.rules or ():
+                if (rule_scope := scope(rule)):
+                    scope_values.add(rule_scope)
+    scopes = sorted(scope_values)
     sections = {"interfaces": interfaces, "interface_topology": interfaces, "addresses": addresses,
                 "address_groups": address_groups, "services": services, "service_groups": service_groups,
                 "schedules": schedules, "policies": policies, "nat": nat_rows, "routes": routes,
                 "vpn_tunnels": vpn_tunnels, "vpn_phase2": [], "validation": validation,
                 "unresolved_references": unresolved}
+    resolved_views = build_fmc_resolved_views(result) if config.source_plane == "fmc-rest-bundle" else None
+    acp_rule_count = count_acp_rules(config)
     return {
         "vendor": "cisco_ftd",
         "input_source_type": config.input_source_type,
@@ -185,7 +251,7 @@ def build_ftd_preview(result: FTDSourceResult) -> dict[str, Any]:
             "security_intelligence_policies": len(config.security_intelligence_policies),
             "access_policy_inheritance_settings": len(config.access_policy_inheritance_settings),
             "policy_assignments": len(config.policy_assignments),
-            "acp_rules": count_acp_rules(config),
+            "acp_rules": acp_rule_count,
             "nat_policies": len(config.nat_policies),
             "nat_rules": count_nat_rules(config),
             "time_ranges": len(config.time_ranges), "intrusion_policies": len(config.intrusion_policies),
@@ -226,7 +292,7 @@ def build_ftd_preview(result: FTDSourceResult) -> dict[str, Any]:
             "dhcp_relay_settings": len(config.dhcp_relay_settings),
             "objects": {"interfaces": len(interfaces), "addresses": len(addresses),
                         "address_groups": len(address_groups), "services": len(services),
-                        "service_groups": len(service_groups), "policies": len(policies),
+                        "service_groups": len(service_groups), "policies": acp_rule_count,
                         "nat": len(nat_rows), "routes": len(routes)},
             "validation": {"issue_count": len(validation),
                            "severity_counts": {"error": sum(item["severity"] == "error" for item in validation),
@@ -234,6 +300,7 @@ def build_ftd_preview(result: FTDSourceResult) -> dict[str, Any]:
             "scopes": scopes,
         },
         "source_metadata": config.source_metadata,
+        "fmc_resolution": resolved_views,
         "capability_coverage": config.source_metadata.get("coverage", {}),
         "source_plane_completeness": result.derived.source_plane_completeness,
         "collection_completeness": {

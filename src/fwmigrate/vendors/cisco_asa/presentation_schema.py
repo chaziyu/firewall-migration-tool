@@ -3,6 +3,7 @@
 SOURCE_SECTIONS = {
     "Interfaces": ("interfaces", "name source_context interface_type nameif description ip_mode ip mask ipv6_addresses security_level mtu routing_context vrf vlan_id parent_interface channel_group channel_group_mode redundant_interface_members bridge_group management_only shutdown tunnel_source tunnel_destination ipsec_profile ipsec_policy_acl extraction_status requires_manual_review review_reasons raw_extra"),
     "Zones": ("traffic_zones", "name source_context members interfaces raw_extra requires_manual_review review_reasons"),
+    "Name Aliases": ("name_aliases", "name ip_address address_family description source_context source_order raw_line"),
     "Network Objects": ("network_objects", "name source_context type value address_family description raw_extra requires_manual_review review_reasons"),
     "Network Groups": ("network_groups", "name source_context member_entries description raw_extra requires_manual_review review_reasons"),
     "Service Objects": ("service_objects", "name source_context ports description raw_lines raw_extra requires_manual_review review_reasons"),
@@ -76,7 +77,7 @@ DERIVED_SECTIONS = {
 }
 
 SHEET_ORDER = (
-    "Summary", "Review Required", "Source Inventory", "Interfaces", "Zones",
+    "Summary", "Review Required", "Source Inventory", "Interfaces", "Zones", "Name Aliases",
     "Network Objects", "Network Groups", "Service Objects", "Service Groups", "Time Ranges",
     "ACL Rules", "ACL Remarks", "ACL Bindings", "NAT Rules", "Source NAT Pools", "Published Services - VIPs",
     "Class Maps", "Policy Maps", "Service Policies", "IPS Actions", "DHCP Global Settings", "DHCP Servers", "DHCP Reservations", "DHCP Relays",

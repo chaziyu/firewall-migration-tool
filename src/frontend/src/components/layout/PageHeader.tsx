@@ -26,10 +26,8 @@ export function PageHeader({
   workspaceMeta?: SidebarWorkspaceMeta | null
   workspaceActions?: WorkspaceTopbarActions | null
 }) {
-  const isEmptyLandingHeader = hasSidebar && !workspaceMeta
-
   return (
-    <header className={`page-header fw-workspace-bar${isEmptyLandingHeader ? ' fw-workspace-bar-empty' : ''}`}>
+    <header className="page-header fw-workspace-bar">
       <div className="page-header-leading">
         {onMenuClick && (
           <Button
@@ -48,10 +46,13 @@ export function PageHeader({
         <div className="fw-crumb-wrap">
           {workspaceMeta ? (
             <div className="fw-workspace-crumb" aria-label="Active workspace">
-              <span className="fw-crumb-section">{workspaceMeta.activeSection || 'Overview'}</span>
+              <h1 className="fw-crumb-section">{workspaceMeta.activeSection || 'Overview'}</h1>
               {workspaceMeta.filename && (
                 <span className="fw-workspace-file" title={workspaceMeta.filename}>
-                  {workspaceMeta.filename}
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                    <path d="M13 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V10zM13 3v7h7M8 14h8M8 17h6" />
+                  </svg>
+                  <span className="fw-workspace-file-name">{workspaceMeta.filename}</span>
                 </span>
               )}
             </div>
@@ -64,7 +65,9 @@ export function PageHeader({
               </span>
               <h1>{page.title}</h1>
             </div>
-          ) : null}
+          ) : (
+            <h1 className="fw-crumb-section">{page.title}</h1>
+          )}
         </div>
       </div>
 

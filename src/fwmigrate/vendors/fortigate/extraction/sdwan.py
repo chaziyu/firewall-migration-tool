@@ -28,6 +28,7 @@ class SDWANConfig(Protocol):
     """Minimal destination required by SD-WAN extraction."""
 
     sdwans: list[FGSDWAN]
+    virtual_wan_links: list[FGSDWAN]
 
 
 def extract_sdwan(
@@ -35,14 +36,20 @@ def extract_sdwan(
     config: SDWANConfig,
 ) -> None:
     """
-    Extract FortiGate SD-WAN source configuration.
+    Extract FortiGate SD-WAN and legacy virtual-wan-link source configurations.
 
     One FGSDWAN object is created for each VDOM containing
-    `config system sdwan`.
+    `config system sdwan` or `config system virtual-wan-link`.
     """
+    _extract_sdwan_section(tree, config.sdwans, "system sdwan")
+    _extract_sdwan_section(tree, config.virtual_wan_links, "system virtual-wan-link")
 
-    section_path = "system sdwan"
 
+def _extract_sdwan_section(
+    tree: SectionIndex,
+    destination: list[FGSDWAN],
+    section_path: str,
+) -> None:
     for source in iter_section_configs(
         tree,
         section_path,
@@ -68,20 +75,20 @@ def extract_sdwan(
 
             elif child.name == "members":
                 sdwan.members.extend(
-                    _extract_members(child)
+                    _extract_members(child, section_path=f"{section_path} members")
                 )
 
             elif child.name == "health-check":
                 sdwan.health_checks.extend(
-                    _extract_health_checks(child)
+                    _extract_health_checks(child, section_path=f"{section_path} health-check")
                 )
 
             elif child.name == "service":
                 sdwan.services.extend(
-                    _extract_services(child)
+                    _extract_services(child, section_path=f"{section_path} service")
                 )
 
-        config.sdwans.append(sdwan)
+        destination.append(sdwan)
 
 
 def _extract_zones(
@@ -112,10 +119,10 @@ def _extract_zones(
 
 def _extract_members(
     section: ConfigNode,
+    *,
+    section_path: str = "system sdwan members",
 ) -> list[FGSDWANMember]:
     result: list[FGSDWANMember] = []
-
-    section_path = "system sdwan members"
 
     for edit in section.edits:
         evaluation = evaluate_edit(
@@ -152,10 +159,10 @@ def _extract_members(
 
 def _extract_health_checks(
     section: ConfigNode,
+    *,
+    section_path: str = "system sdwan health-check",
 ) -> list[FGSDWANHealthCheck]:
     result: list[FGSDWANHealthCheck] = []
-
-    section_path = "system sdwan health-check"
 
     for edit in section.edits:
         evaluation = evaluate_edit(
@@ -167,6 +174,7 @@ def _extract_health_checks(
             evaluation,
             model_type=FGSDWANHealthCheck,
             name=edit.name,
+            secret_flags={"password": "password_configured"},
         )
 
         sla_entries: list[FGSDWANHealthCheckSLA] = []
@@ -195,10 +203,10 @@ def _extract_health_checks(
 
 def _extract_services(
     section: ConfigNode,
+    *,
+    section_path: str = "system sdwan service",
 ) -> list[FGSDWANService]:
     result: list[FGSDWANService] = []
-
-    section_path = "system sdwan service"
 
     for edit in section.edits:
         evaluation = evaluate_edit(

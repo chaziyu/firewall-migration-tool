@@ -56,6 +56,7 @@ SHEET_ORDER: tuple[str, ...] = (
 
     # Network / topology
     "Interfaces",
+    "Topology Relationships",
     "Management Profiles",
     "Interface Imports",
     "Zones",
@@ -198,6 +199,14 @@ SHEET_HEADERS: dict[str, tuple[str, ...]] = {
         "Review Reasons",
         "Source Explicit Fields",
         "Additional Settings",
+        "Address Kind",
+        "Normalized Value",
+        "Effective Type",
+        "Type Origin",
+        "Definition Status",
+        "Resolution Status",
+        "Object ID",
+        "Evidence IDs",
     ),
 
     "Address Groups": (
@@ -213,6 +222,7 @@ SHEET_HEADERS: dict[str, tuple[str, ...]] = {
         "Review Reasons",
         "Source Explicit Fields",
         "Additional Settings",
+        "Object ID",
     ),
 
     "Services": (
@@ -453,6 +463,11 @@ SHEET_HEADERS: dict[str, tuple[str, ...]] = {
         "Zone",
         "Virtual Router",
         "Topology Issues",
+        "Topology ID",
+        "Topology Parent ID",
+        "Topology Child Count",
+        "Topology Depth",
+        "Topology Relationships",
         "Description",
         "SD-WAN Enabled",
         "IPv6 SD-WAN Enabled",
@@ -468,6 +483,12 @@ SHEET_HEADERS: dict[str, tuple[str, ...]] = {
         "Review Reasons",
         "Source Explicit Fields",
         "Additional Settings",
+    ),
+
+    "Topology Relationships": (
+        "Relationship Type", "Status", "Source Kind", "Source Name", "Source ID", "Source Scope",
+        "Source Path", "Source Field", "Target Kind", "Target Name", "Target ID", "Target Scope",
+        "Target Path", "Reason",
     ),
 
     "Zones": (
@@ -938,6 +959,9 @@ SHEET_HEADERS: dict[str, tuple[str, ...]] = {
         "Tunnel Interface",
         "Key Type",
         "IKE Gateways",
+        "Manual Key Interface",
+        "Manual Key Local IP",
+        "Manual Key Floating IP",
         "IPsec Crypto Profile",
         "Tunnel Monitor",
         "GlobalProtect Satellite",
@@ -990,6 +1014,14 @@ SHEET_HEADERS: dict[str, tuple[str, ...]] = {
     "GP Portal Client Configs": (
         "Portal",
         "Config Name",
+        "OS",
+        "Source User",
+        "Save User Credentials",
+        "Portal 2FA",
+        "Internal Gateway 2FA",
+        "Manual Only Gateway 2FA",
+        "Auto Discovery External Gateway 2FA",
+        "MDM Enrollment Port",
         "Internal Host Detection IP",
         "Internal Host Detection Hostname",
         "Authentication Override",
@@ -1054,6 +1086,10 @@ SHEET_HEADERS: dict[str, tuple[str, ...]] = {
         "OS",
         "Authentication Profile",
         "Auto Retrieve Passcode",
+        "Username Label",
+        "Password Label",
+        "Authentication Message",
+        "User Credential Or Client Cert Required",
         "Scope Type",
         "Scope Name",
         "Analysis Status",

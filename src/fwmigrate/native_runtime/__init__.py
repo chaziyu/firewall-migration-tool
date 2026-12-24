@@ -11,6 +11,7 @@ _FEATURE_ENV = {
     "palo_alto_extraction": "FWMIGRATE_NATIVE_PAN_EXTRACTION",
     "excel_rows": "FWMIGRATE_NATIVE_EXCEL_ROWS",
     "excel_batch": "FWMIGRATE_NATIVE_EXCEL_BATCH",
+    "reference_graph": "FWMIGRATE_NATIVE_REFERENCE_GRAPH",
 }
 _STATUS: dict[str, dict[str, object]] = {}
 
@@ -34,6 +35,13 @@ def _enabled(feature: str | None) -> bool:
     if value in {"0", "false", "no", "off"}:
         return False
     raise ValueError(f"{env_name} must be a boolean value")
+
+
+def feature_enabled(feature: str) -> bool:
+    """Return whether an optional native capability is enabled by configuration."""
+    if feature not in _FEATURE_ENV:
+        raise ValueError(f"Unknown native feature: {feature}")
+    return _enabled(feature)
 
 
 def load_extension(module_name: str, *, feature: str | None = None) -> ModuleType | None:
@@ -70,4 +78,4 @@ def native_status() -> dict[str, dict[str, object]]:
     return {name: dict(value) for name, value in _STATUS.items()}
 
 
-__all__ = ["load_extension", "native_status"]
+__all__ = ["feature_enabled", "load_extension", "native_status"]

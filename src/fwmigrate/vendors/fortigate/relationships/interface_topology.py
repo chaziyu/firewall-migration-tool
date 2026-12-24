@@ -9,6 +9,7 @@ from .references import (
     ReferenceIndex,
     ReferenceKind,
     build_reference_index,
+    resolve_scoped_reference,
 )
 
 
@@ -37,6 +38,14 @@ class InterfaceTopologyEntry:
 
     # Final physical/terminal interfaces.
     physical_interfaces: tuple[str, ...]
+
+    # Direct source membership is distinct from set-interface ancestry and
+    # the transitively resolved physical leaves.
+    members: tuple[str, ...]
+
+    relationship_type: str | None
+
+    fortilink: str
 
     issues: tuple[str, ...]
 
@@ -70,16 +79,24 @@ class InterfaceTopology:
         ...
     ]
 
+    fortios_version: str | None = None
+
 
 def build_interface_topology(
     config: FGConfig,
     *,
     references: ReferenceIndex | None = None,
+    source_metadata=None,
 ) -> InterfaceTopology:
     references = (
         references
         or build_reference_index(config)
     )
+    ambiguous_interface_keys = {
+        (item.vdom, item.name)
+        for item in getattr(references, "duplicates", ())
+        if item.kind == ReferenceKind.INTERFACE
+    }
 
     scoped_interfaces: dict[tuple[str, str], list[int]] = {}
     for index, item in enumerate(config.interfaces):
@@ -97,6 +114,34 @@ def build_interface_topology(
             continue
         for port in switch.ports:
             switch_members.setdefault((switch.vdom, port.name), []).append(switch.name)
+    software_members: dict[tuple[str, str], list[str]] = {}
+    for switch in config.software_switches:
+        if switch.vdom is None:
+            continue
+        for member in _deduplicate(switch.members):
+            software_members.setdefault((switch.vdom, member), []).append(switch.name)
+
+    members_by_owner: dict[tuple[str, str], tuple[str, ...]] = {}
+    relationship_by_owner: dict[tuple[str, str], str] = {}
+    for interface in config.interfaces:
+        owner = (interface.vdom, interface.name)
+        if interface.members:
+            members_by_owner[owner] = tuple(_deduplicate(interface.members))
+            relationship_by_owner[owner] = "aggregate" if _is_aggregate(interface) else "member"
+    for switch in config.software_switches:
+        if switch.vdom is None:
+            continue
+        owner = (switch.vdom, switch.name)
+        if owner not in members_by_owner:
+            members_by_owner[owner] = tuple(_deduplicate(switch.members))
+            relationship_by_owner[owner] = "software_switch"
+    for switch in config.virtual_switches:
+        if switch.vdom is None:
+            continue
+        owner = (switch.vdom, switch.name)
+        if owner not in members_by_owner:
+            members_by_owner[owner] = tuple(_deduplicate([port.name for port in switch.ports]))
+            relationship_by_owner[owner] = "hardware_switch"
     security_zones: dict[tuple[str, str], list[str]] = {}
     for zone in config.zones:
         if zone.vdom is None:
@@ -119,6 +164,7 @@ def build_interface_topology(
         parent_names = [item.interface] if item.interface else []
         parent_names.extend(aggregate_members.get((item.vdom, item.name), ()))
         parent_names.extend(switch_members.get((item.vdom, item.name), ()))
+        parent_names.extend(software_members.get((item.vdom, item.name), ()))
         candidates: list[int] = []
         for parent_name in dict.fromkeys(parent_names):
             matches = scoped_interfaces.get((item.vdom, parent_name), [])
@@ -185,6 +231,10 @@ def build_interface_topology(
                 (),
             ),
             physical_cache=physical_cache,
+            ambiguous_interface_keys=ambiguous_interface_keys,
+            members=members_by_owner.get((interface.vdom, interface.name), ()),
+            relationship_type=relationship_by_owner.get((interface.vdom, interface.name)),
+            members_by_owner=members_by_owner,
         )
         for index, interface in enumerate(config.interfaces)
     )
@@ -267,6 +317,7 @@ def build_interface_topology(
     return InterfaceTopology(
         interfaces=interfaces,
         vpns=tuple(vpns),
+        fortios_version=getattr(source_metadata, "fortios_version", None),
     )
 
 
@@ -284,6 +335,10 @@ def _resolve_interface(
         tuple[str, str],
         tuple[tuple[str, ...], tuple[str, ...]],
     ],
+    ambiguous_interface_keys: set[tuple[str, str]],
+    members: tuple[str, ...],
+    relationship_type: str | None,
+    members_by_owner: dict[tuple[str, str], tuple[str, ...]],
 ) -> InterfaceTopologyEntry:
     path: list[str] = [
         interface.name
@@ -317,16 +372,14 @@ def _resolve_interface(
         seen.add(parent_name)
         path.append(parent_name)
 
-        parent = references.get(
-            ReferenceKind.INTERFACE,
-            vdom=interface.vdom,
-            name=parent_name,
+        parent_status, parent = resolve_scoped_reference(
+            references, kind=ReferenceKind.INTERFACE, vdom=interface.vdom, name=parent_name,
         )
 
-        if parent is None:
+        if parent_status != "Resolved":
             issues.append(
                 "Parent interface "
-                f"{parent_name!r} was not found."
+                f"{parent_name!r} was {'ambiguous' if parent_status == 'Ambiguous' else 'not found'}."
             )
             break
 
@@ -363,9 +416,12 @@ def _resolve_interface(
             references,
             seen=set(),
             cache=physical_cache,
+            ambiguous_interface_keys=ambiguous_interface_keys,
+            members_by_owner=members_by_owner,
         )
     )
-    if not any("cycle detected" in message.lower() for message in physical_issues):
+    if ((interface.vdom, interface.name) not in ambiguous_interface_keys
+            and not any("cycle detected" in message.lower() for message in physical_issues)):
         physical_cache[(interface.vdom, interface.name)] = (
             tuple(physical_interfaces),
             tuple(physical_issues),
@@ -378,7 +434,7 @@ def _resolve_interface(
     return InterfaceTopologyEntry(
         vdom=interface.vdom,
         name=interface.name,
-        kind=_interface_kind(interface),
+        kind=_interface_kind(interface, relationship_type),
         parent=interface.interface,
         hierarchy_parent=hierarchy_parent,
         hierarchy_parent_index=hierarchy_parent_index,
@@ -391,6 +447,9 @@ def _resolve_interface(
                 physical_interfaces
             )
         ),
+        members=members,
+        relationship_type=relationship_type,
+        fortilink=("enabled" if (interface.fortilink or "").lower() == "enable" else "disabled" if (interface.fortilink or "").lower() == "disable" else "unknown"),
         issues=tuple(
             _deduplicate(issues)
         ),
@@ -406,6 +465,8 @@ def _resolve_physical_interfaces(
         tuple[str, str],
         tuple[tuple[str, ...], tuple[str, ...]],
     ],
+    ambiguous_interface_keys: set[tuple[str, str]],
+    members_by_owner: dict[tuple[str, str], tuple[str, ...]],
 ) -> tuple[list[str], list[str]]:
     if interface.name in seen:
         return (
@@ -416,7 +477,9 @@ def _resolve_physical_interfaces(
             ],
         )
 
-    cached = cache.get((interface.vdom, interface.name))
+    cache_key = (interface.vdom, interface.name)
+    cache_allowed = cache_key not in ambiguous_interface_keys
+    cached = cache.get(cache_key) if cache_allowed else None
     if cached is not None:
         return (
             list(cached[0]),
@@ -428,27 +491,21 @@ def _resolve_physical_interfaces(
         interface.name,
     }
 
-    # Aggregate/redundant interface.
-    if _is_aggregate(interface):
+    # Aggregate, hardware-switch, and software-switch member edges all
+    # originate in explicit configuration and stay scoped to the interface.
+    configured_members = members_by_owner.get((interface.vdom, interface.name), ())
+    if configured_members:
         physical: list[str] = []
         issues: list[str] = []
-
-        if not interface.members:
-            issues.append(
-                "Aggregate/redundant interface has no configured members."
+        for member_name in configured_members:
+            member_status, member = resolve_scoped_reference(
+                references, kind=ReferenceKind.INTERFACE, vdom=interface.vdom, name=member_name,
             )
 
-        for member_name in interface.members:
-            member = references.get(
-                ReferenceKind.INTERFACE,
-                vdom=interface.vdom,
-                name=member_name,
-            )
-
-            if member is None:
+            if member_status != "Resolved":
                 issues.append(
                     "Aggregate member "
-                    f"{member_name!r} was not found."
+                    f"{member_name!r} was {'ambiguous' if member_status == 'Ambiguous' else 'not found'}."
                 )
                 continue
 
@@ -458,6 +515,8 @@ def _resolve_physical_interfaces(
                     references,
                     seen=seen,
                     cache=cache,
+                    ambiguous_interface_keys=ambiguous_interface_keys,
+                    members_by_owner=members_by_owner,
                 )
             )
 
@@ -474,21 +533,25 @@ def _resolve_physical_interfaces(
             issues,
         )
 
+    if _is_aggregate(interface):
+        return ([], ["Aggregate/redundant interface has no configured members."])
+
+    if (interface.type or "").lower() == "switch":
+        return ([], ["Switch interface has no resolved configured members."])
+
     # VLAN / logical child.
     if interface.interface:
-        parent = references.get(
-            ReferenceKind.INTERFACE,
-            vdom=interface.vdom,
-            name=interface.interface,
+        parent_status, parent = resolve_scoped_reference(
+            references, kind=ReferenceKind.INTERFACE, vdom=interface.vdom, name=interface.interface,
         )
 
-        if parent is None:
+        if parent_status != "Resolved":
             return (
                 [],
                 [
                     "Parent interface "
                     f"{interface.interface!r} "
-                    "was not found."
+                    f"was {'ambiguous' if parent_status == 'Ambiguous' else 'not found'}."
                 ],
             )
 
@@ -497,6 +560,8 @@ def _resolve_physical_interfaces(
             references,
             seen=seen,
             cache=cache,
+            ambiguous_interface_keys=ambiguous_interface_keys,
+            members_by_owner=members_by_owner,
         )
 
     # Terminal interface.
@@ -517,12 +582,10 @@ def _resolve_physical_interfaces(
             [],
         )
 
-    return (
-        [
-            interface.name
-        ],
-        [],
-    )
+    physical = [interface.name]
+    if cache_allowed:
+        cache[cache_key] = (tuple(physical), ())
+    return physical, []
 
 
 def _is_aggregate(
@@ -544,13 +607,19 @@ def _is_aggregate(
 
 def _interface_kind(
     interface: FGInterface,
+    relationship_type: str | None = None,
 ) -> str:
+    if relationship_type in {"hardware_switch", "software_switch"}:
+        return relationship_type
     interface_type = (
         interface.type or ""
     ).lower()
 
     if _is_aggregate(interface):
         return "aggregate"
+
+    if interface_type == "switch":
+        return "switch"
 
     if (
         interface.vlanid is not None

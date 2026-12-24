@@ -25,7 +25,7 @@ def register_cisco_asa_to_fortigate_routes(app):
         try:
             if not isinstance(payload, dict):
                 raise ValueError("A JSON object is required")
-            entry = analyze_request_source(payload, "cisco_asa")
+            entry = analyze_request_source(payload, "cisco_asa", use_cache=True)
             _require_complete_collection(entry)
             options = payload.get("options", {})
             if not isinstance(options, dict):
@@ -33,8 +33,8 @@ def register_cisco_asa_to_fortigate_routes(app):
 
             target = None
             target_digest = None
-            if payload.get("target_source") is not None:
-                t_entry = analyze_request_source(payload, "fortigate", target=True)
+            if payload.get("target_source") is not None or payload.get("target_source_digest") is not None:
+                t_entry = analyze_request_source(payload, "fortigate", target=True, use_cache=True)
                 _require_complete_collection(t_entry)
                 target = t_entry.analysis
                 target_digest = t_entry.source_digest

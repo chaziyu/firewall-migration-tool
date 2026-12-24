@@ -1,8 +1,8 @@
 """Repeat-upload and workspace-reset stress test against a running local server.
 
 Usage:
-    python scripts/browser/stress_upload.py --file path/to/config.conf --runs 20
-    python scripts/browser/stress_upload.py --dir path/to/configs/ --runs 20
+    python -m scripts.browser.stress_upload --file path/to/config.conf --runs 20
+    python -m scripts.browser.stress_upload --dir path/to/configs/ --runs 20
 """
 
 from __future__ import annotations

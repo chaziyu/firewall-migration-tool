@@ -7,8 +7,9 @@ collector.
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass
-from typing import Dict, Mapping
+from typing import Dict, List, Mapping, Optional, Tuple
 
 
 @dataclass(frozen=True)
@@ -20,8 +21,12 @@ class R81CommandSpec:
     required: bool = False
     details_level_full: bool = False
     page_limit: int = 500
+    max_page_limit: int = 500
     use_object_dictionary: bool = False
     minimum_api_version: str | None = None
+    maximum_api_version: str | None = None
+    object_dictionary_min_api_version: str | None = None
+    supported_selectors: Tuple[str, ...] = ()
 
 
 R81_COMMAND_REGISTRY: Dict[str, R81CommandSpec] = {
@@ -90,16 +95,16 @@ R81_COMMAND_REGISTRY: Dict[str, R81CommandSpec] = {
     "show-threat-profiles": R81CommandSpec("show-threat-profiles", details_level_full=True),
     "show-access-rulebase": R81CommandSpec(
         "show-access-rulebase", expected_response_shape="rulebase", scope_type="ACCESS_LAYER", required=True,
-        details_level_full=True, use_object_dictionary=True, minimum_api_version="1.8"
+        details_level_full=True, use_object_dictionary=True, object_dictionary_min_api_version="1.8"
     ),
     "show-nat-rulebase": R81CommandSpec(
         "show-nat-rulebase", expected_response_shape="rulebase", scope_type="PACKAGE", required=True,
-        details_level_full=True, use_object_dictionary=True, minimum_api_version="1.8"
+        details_level_full=True, use_object_dictionary=True, object_dictionary_min_api_version="1.8"
     ),
     "show-threat-layers": R81CommandSpec("show-threat-layers", expected_response_shape="threat-layers", details_level_full=True),
     "show-threat-rulebase": R81CommandSpec(
         "show-threat-rulebase", expected_response_shape="rulebase", scope_type="THREAT_LAYER", details_level_full=True,
-        use_object_dictionary=True, minimum_api_version="1.8"
+        use_object_dictionary=True, object_dictionary_min_api_version="1.8"
     ),
     "show-threat-rule-exception-rulebase": R81CommandSpec(
         "show-threat-rule-exception-rulebase", expected_response_shape="rulebase", scope_type="THREAT_EXCEPTION", details_level_full=True,
@@ -107,7 +112,7 @@ R81_COMMAND_REGISTRY: Dict[str, R81CommandSpec] = {
     # Official R81 HTTPS Inspection rulebase command.
     "show-https-rulebase": R81CommandSpec(
         "show-https-rulebase", expected_response_shape="rulebase", scope_type="DOMAIN", details_level_full=True,
-        use_object_dictionary=True, minimum_api_version="1.8"
+        use_object_dictionary=True, object_dictionary_min_api_version="1.8"
     ),
 }
 
@@ -125,3 +130,70 @@ LEGACY_COMMAND_ALIASES: Mapping[str, str] = {
 def canonical_r81_command(command: str) -> str:
     """Return the canonical live R81 command for a normalized command name."""
     return LEGACY_COMMAND_ALIASES.get(command, command)
+
+
+def parse_api_version(version: Optional[str]) -> Tuple[int, ...]:
+    """Parse a Check Point Management API version string (e.g. '1.9.1') into an integer tuple."""
+    if not version:
+        return ()
+    match = re.search(r"\d+(?:\.\d+)*", str(version))
+    if not match:
+        return ()
+    return tuple(int(piece) for piece in match.group(0).split("."))
+
+
+def compare_api_versions(left: Optional[str], right: Optional[str]) -> int:
+    """Compare two API version strings. Returns -1, 0, or 1."""
+    a, b = parse_api_version(left), parse_api_version(right)
+    if not a and not b:
+        return 0
+    width = max(len(a), len(b))
+    pa = a + (0,) * (width - len(a))
+    pb = b + (0,) * (width - len(b))
+    return -1 if pa < pb else (1 if pa > pb else 0)
+
+
+_API_VERSION_TO_RELEASE: Tuple[Tuple[str, str], ...] = (
+    ("2.0", "R82"),
+    ("1.9", "R81.20"),
+    ("1.8.1", "R81.10"),
+    ("1.8", "R81"),
+    ("1.7", "R80.40"),
+    ("1.6", "R80.30"),
+    ("1.5", "R80.20"),
+    ("1.1", "R80.10"),
+)
+
+
+def infer_release_from_api_version(api_version: Optional[str]) -> Optional[str]:
+    """Map a negotiated Check Point Management API version to its release family."""
+    parsed = parse_api_version(api_version)
+    if not parsed:
+        return None
+    for min_ver, release in _API_VERSION_TO_RELEASE:
+        if compare_api_versions(api_version, min_ver) >= 0:
+            return release
+    return None
+
+
+def is_command_supported_for_version(spec: R81CommandSpec, api_version: Optional[str]) -> bool:
+    """Return whether a command spec is supported for the negotiated API version."""
+    if not api_version:
+        return True
+    if spec.minimum_api_version and compare_api_versions(api_version, spec.minimum_api_version) < 0:
+        return False
+    if spec.maximum_api_version and compare_api_versions(api_version, spec.maximum_api_version) > 0:
+        return False
+    return True
+
+
+def validate_command_spec(spec: R81CommandSpec) -> List[str]:
+    """Validate a command spec against documented Check Point Management API constraints."""
+    issues: List[str] = []
+    if not spec.command.startswith("show-"):
+        issues.append(f"{spec.command}: live collection command must be read-only (show-*)")
+    if spec.page_limit < 1 or spec.page_limit > spec.max_page_limit:
+        issues.append(f"{spec.command}: page_limit {spec.page_limit} outside 1..{spec.max_page_limit}")
+    if spec.scope_type not in {"GLOBAL", "DOMAIN", "PACKAGE", "ACCESS_LAYER", "THREAT_LAYER", "THREAT_EXCEPTION"}:
+        issues.append(f"{spec.command}: unknown scope_type {spec.scope_type}")
+    return issues

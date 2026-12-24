@@ -2,19 +2,20 @@
 
 from __future__ import annotations
 
-import io
 import logging
+from threading import Lock
 
-from flask import jsonify, request, send_file
+from flask import jsonify, request
 from werkzeug.exceptions import HTTPException
 
+from fwmigrate.application.diagnostics_contracts import SUPPORTED_DIAGNOSTIC_VENDORS
+from fwmigrate.web_support.downloads import artifact_response
 from fwmigrate.web_support.public_errors import safe_validation_message
-from fwmigrate.web_support.reporting import ConfigurationDecodeError, SourceSizeError, _safe_vendor_filename
+from fwmigrate.web_support.reporting import ConfigurationDecodeError, SourceSizeError
 from fwmigrate.web_support.request_controls import limit_export_response, live_device_access_allowed
 from fwmigrate.web_support.request_source import SourceCacheExpiredError, analyze_request_source
 
 _LOGGER = logging.getLogger(__name__)
-_SUPPORTED_VENDORS = frozenset({"fortigate", "palo_alto"})
 
 
 def _parse_audit_request():
@@ -22,35 +23,50 @@ def _parse_audit_request():
     if not isinstance(payload, dict):
         raise ValueError("Diagnostic request must be a JSON object")
     vendor = str(payload.get("source_vendor") or "").strip().lower()
-    if vendor not in _SUPPORTED_VENDORS:
-        raise ValueError("Security diagnostics support fortigate and palo_alto only")
+    if vendor not in SUPPORTED_DIAGNOSTIC_VENDORS:
+        raise ValueError("Security diagnostics support fortigate, palo_alto, cisco_asa, and juniper_srx only")
     entry = analyze_request_source(payload, vendor, use_cache=True)
     return vendor, entry
 
 
 def register_diagnostic_routes(app) -> None:
+    service = None
+    service_lock = Lock()
+
+    def get_service():
+        nonlocal service
+        if service is None:
+            with service_lock:
+                if service is None:
+                    from fwmigrate.application.diagnostics import DiagnosticsService
+
+                    service = DiagnosticsService(analysis_cache=app.extensions.get("analysis_cache"))
+        return service
+
+    @app.route("/api/source/overview", methods=["POST"])
+    def source_overview():
+        """Analyze public exposure and system posture without the full audit."""
+        try:
+            _vendor, entry = _parse_audit_request()
+            return jsonify(get_service().run_overview(entry))
+        except ConfigurationDecodeError:
+            return jsonify({"success": False, "error": "Configuration file is not valid UTF-8."}), 400
+        except (SourceSizeError, SourceCacheExpiredError):
+            raise
+        except ValueError as exc:
+            return jsonify({"success": False, "error": safe_validation_message(exc, "Invalid overview request")}), 400
+        except HTTPException:
+            raise
+        except Exception:
+            _LOGGER.exception("Overview assessment failed")
+            return jsonify({"success": False, "error": "Overview assessment failed"}), 500
+
     @app.route("/api/source/audit", methods=["POST"])
     def source_security_audit():
         """Run static security audit (certs, exposure, posture, hygiene, quick audit)."""
         try:
-            vendor, entry = _parse_audit_request()
-            if vendor == "fortigate":
-                from fwmigrate.vendors.fortigate.security_audit import build_fortigate_security_audit
-
-                audit = build_fortigate_security_audit(
-                    entry.analysis.extracted.config,
-                    entry.analysis.derived,
-                    metadata=entry.analysis.extracted.source_metadata,
-                )
-            else:
-                from fwmigrate.vendors.palo_alto.security_audit import build_paloalto_security_audit
-
-                audit = build_paloalto_security_audit(
-                    entry.analysis.config,
-                    entry.analysis.derived,
-                )
-            audit.pop("vpn_health", None)
-            return jsonify({"success": True, **audit})
+            _vendor, entry = _parse_audit_request()
+            return jsonify(get_service().run_security_audit(entry))
         except ConfigurationDecodeError:
             return jsonify({"success": False, "error": "Configuration file is not valid UTF-8."}), 400
         except (SourceSizeError, SourceCacheExpiredError):
@@ -69,20 +85,9 @@ def register_diagnostic_routes(app) -> None:
         if not live_device_access_allowed(app):
             return jsonify({"success": False, "error": "Live exposure probing is disabled on this server."}), 403
         try:
-            from fwmigrate.source_reporting.exposure import probe_exposure_targets
-
-            vendor, entry = _parse_audit_request()
-            if vendor == "fortigate":
-                from fwmigrate.vendors.fortigate.security_audit import find_fortigate_exposure
-
-                findings = find_fortigate_exposure(entry.analysis.extracted.config)
-            else:
-                from fwmigrate.vendors.palo_alto.security_audit import find_paloalto_exposure
-
-                findings = find_paloalto_exposure(entry.analysis.config, entry.analysis.derived)
+            _vendor, entry = _parse_audit_request()
             connect_fn = app.config.get("EXPOSURE_PROBE_CONNECT_FN")
-            probe_result = probe_exposure_targets(findings, connect_fn=connect_fn)
-            return jsonify({"success": True, "vendor": vendor, **probe_result})
+            return jsonify(get_service().run_exposure_probe(entry, connect_fn=connect_fn))
         except ConfigurationDecodeError:
             return jsonify({"success": False, "error": "Configuration file is not valid UTF-8."}), 400
         except (SourceSizeError, SourceCacheExpiredError):
@@ -97,25 +102,10 @@ def register_diagnostic_routes(app) -> None:
 
     @app.route("/api/source/pm-lookup", methods=["POST"])
     def source_pm_lookup():
-        """Run backup-config Preventive Maintenance (PM) Lookup for FortiGate or Palo Alto."""
+        """Run backup-config Preventive Maintenance (PM) Lookup."""
         try:
-            vendor, entry = _parse_audit_request()
-            if vendor == "fortigate":
-                from fwmigrate.source_reporting.pm_checklist import evaluate_fortigate_pm_checklist
-
-                result = evaluate_fortigate_pm_checklist(
-                    entry.analysis.extracted.config,
-                    entry.analysis.derived,
-                    metadata=entry.analysis.extracted.source_metadata,
-                )
-            else:
-                from fwmigrate.source_reporting.pm_checklist import evaluate_paloalto_pm_checklist
-
-                result = evaluate_paloalto_pm_checklist(
-                    entry.analysis.config,
-                    entry.analysis.derived,
-                )
-            return jsonify({"success": True, **result})
+            _vendor, entry = _parse_audit_request()
+            return jsonify({"success": True, **get_service().evaluate_pm_lookup(entry)})
         except ConfigurationDecodeError:
             return jsonify({"success": False, "error": "Configuration file is not valid UTF-8."}), 400
         except (SourceSizeError, SourceCacheExpiredError):
@@ -133,31 +123,9 @@ def register_diagnostic_routes(app) -> None:
     def source_pm_lookup_export():
         """Export PM Lookup checklist evaluation to a formatted single-sheet Excel workbook."""
         try:
-            from fwmigrate.source_reporting.pm_checklist import (
-                evaluate_fortigate_pm_checklist,
-                evaluate_paloalto_pm_checklist,
-                export_pm_checklist_excel,
-            )
-
-            vendor, entry = _parse_audit_request()
-            if vendor == "fortigate":
-                result = evaluate_fortigate_pm_checklist(
-                    entry.analysis.extracted.config,
-                    entry.analysis.derived,
-                    metadata=entry.analysis.extracted.source_metadata,
-                )
-            else:
-                result = evaluate_paloalto_pm_checklist(
-                    entry.analysis.config,
-                    entry.analysis.derived,
-                )
-            xlsx_bytes = export_pm_checklist_excel(result)
-            return send_file(
-                io.BytesIO(xlsx_bytes),
-                mimetype="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-                as_attachment=True,
-                download_name=f"{_safe_vendor_filename(vendor)}_pm_lookup.xlsx",
-            )
+            _vendor, entry = _parse_audit_request()
+            artifact = get_service().export_pm_lookup_excel(entry)
+            return artifact_response(artifact)
         except ConfigurationDecodeError:
             return jsonify({"success": False, "error": "Configuration file is not valid UTF-8."}), 400
         except (SourceSizeError, SourceCacheExpiredError):
@@ -174,8 +142,6 @@ def register_diagnostic_routes(app) -> None:
     def source_ssl_to_ipsec():
         """Run FortiGate SSL-VPN -> Dial-up IPSec (IKEv2) readiness audit & CLI draft."""
         try:
-            from fwmigrate.vendors.fortigate.ssl_to_ipsec import analyze_fortigate_ssl_to_ipsec
-
             payload = request.get_json(silent=True, cache=False)
             if not isinstance(payload, dict):
                 raise ValueError("SSL-to-IPSec request must be a JSON object")
@@ -184,12 +150,7 @@ def register_diagnostic_routes(app) -> None:
                 raise ValueError("SSL-VPN to IPSec assistant supports fortigate only")
             vdom = str(payload.get("vdom") or "").strip() or None
             entry = analyze_request_source(payload, "fortigate", use_cache=True)
-            result = analyze_fortigate_ssl_to_ipsec(
-                entry.analysis.extracted.config,
-                metadata=entry.analysis.extracted.source_metadata,
-                vdom=vdom,
-            )
-            return jsonify({"success": True, **result})
+            return jsonify(get_service().run_ssl_to_ipsec(entry, vdom=vdom))
         except ConfigurationDecodeError:
             return jsonify({"success": False, "error": "Configuration file is not valid UTF-8."}), 400
         except (SourceSizeError, SourceCacheExpiredError):

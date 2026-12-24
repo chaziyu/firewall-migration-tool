@@ -1,14 +1,9 @@
 import { useMemo, useState } from 'react'
 import { DataTable, type DataTableColumn } from '../../components/common/DataTable'
 import { KeyValueGrid } from '../../components/common/KeyValueGrid'
-import {
-  estimateColumnWidthPx,
-  fieldLabel,
-  isMonoColumn,
-  singletonPropertyGroups,
-  type ReportRow,
-  type SingletonTableGroup,
-} from './reportPresentation'
+import { estimateColumnWidthPx, fieldLabel } from './presentation/columns'
+import { singletonPropertyGroups, type SingletonTableGroup } from './presentation/singleton'
+import { isMonoColumn, type ReportRow } from './reportFormatting'
 
 const POSITIVE_BOOLEAN_VALUE = /^(yes|true|enable|enabled|on)$/i
 
@@ -50,7 +45,6 @@ function SingletonSubTable({ table }: { table: SingletonTableGroup }) {
         rows={sortedRows}
         columns={columns}
         rowKey={(_, idx) => `${table.key}-${idx}`}
-        wrapRows
         resizable
         sortCol={sortCol}
         sortAsc={sortAsc}
@@ -121,7 +115,7 @@ export function SingletonPropertyGrid({
                     })}
                   </div>
                 ) : (
-                  <KeyValueGrid
+                  <KeyValueGrid bordered
                     className={isWide ? 'fw-singleton-kv fw-singleton-kv-wide' : 'fw-singleton-kv'}
                     items={group.fields.map((field) => ({
                       label: field.label,
@@ -153,7 +147,7 @@ export function SingletonPropertyGrid({
             </span>
           </summary>
           <div className="ui-collapsible-body">
-            <KeyValueGrid
+            <KeyValueGrid bordered
               className="fw-singleton-kv fw-singleton-kv-wide"
               items={metadataFields.map((field) => ({
                 label: field.label,

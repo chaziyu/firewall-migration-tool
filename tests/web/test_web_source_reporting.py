@@ -8,6 +8,8 @@ from openpyxl import load_workbook
 
 from fwmigrate.web import create_app, source_reporters
 from fwmigrate.vendors.fortigate.source_report import FortiGateSourceReporter
+from fwmigrate.source_reporting.web_report import normalize_web_report
+from fwmigrate.web_support.request_source import analyze_request_source
 
 
 def test_malformed_secret_bearing_source_returns_safe_client_errors():
@@ -19,6 +21,51 @@ def test_malformed_secret_bearing_source_returns_safe_client_errors():
         assert response.status_code == 400
         assert b"ERROR_SECRET_SENTINEL" not in response.data
         assert b"input_value" not in response.data
+
+
+def test_streamed_excel_download_holds_and_releases_artifact_budget():
+    artifact_limit = 8 * 1024 * 1024
+    app = create_app({
+        "TESTING": True,
+        "MAX_EXPORT_ARTIFACT_BYTES": artifact_limit,
+        "MAX_EXPORT_ARTIFACT_STORAGE_BYTES": artifact_limit,
+        "EXPORT_ARTIFACT_SPOOL_THRESHOLD_BYTES": 1024,
+    })
+    response = app.test_client().post(
+        "/api/extract/excel",
+        data={
+            "source_vendor": "fortigate",
+            "file": (io.BytesIO(FORTIGATE_SOURCE.encode()), "sample.conf"),
+        },
+        content_type="multipart/form-data",
+        buffered=False,
+    )
+
+    assert response.status_code == 200
+    budget = app.extensions["artifact_storage_budget"]
+    assert budget.reserved_bytes == artifact_limit
+    response.close()
+    assert budget.reserved_bytes == 0
+
+
+def test_excel_artifact_limit_returns_413_and_releases_budget():
+    app = create_app({
+        "TESTING": True,
+        "MAX_EXPORT_ARTIFACT_BYTES": 1024,
+        "MAX_EXPORT_ARTIFACT_STORAGE_BYTES": 1024,
+        "EXPORT_ARTIFACT_SPOOL_THRESHOLD_BYTES": 512,
+    })
+    response = app.test_client().post(
+        "/api/extract/excel",
+        data={
+            "source_vendor": "fortigate",
+            "file": (io.BytesIO(FORTIGATE_SOURCE.encode()), "sample.conf"),
+        },
+        content_type="multipart/form-data",
+    )
+
+    assert response.status_code == 413
+    assert app.extensions["artifact_storage_budget"].reserved_bytes == 0
 
 
 PALO_SOURCE = '<config><shared><address><entry name="web"><ip-netmask>203.0.113.10</ip-netmask><future-password>palo-web-secret</future-password></entry></address></shared></config>'
@@ -111,6 +158,10 @@ def test_progressive_preview_matches_full_and_restores_expired_source(vendor, fi
         response = client.post("/api/preview/section", json=request)
         assert response.status_code == 200
         initial["sections"][section] = response.get_json()["rows"]
+        if vendor == "palo_alto" and section == "unresolved_references":
+            assert initial["unresolved_references"] == []
+            assert response.get_json()["unresolved_references"] == full["unresolved_references"]
+            initial["unresolved_references"] = response.get_json()["unresolved_references"]
 
         assert restored_client.post("/api/preview/section", json=request).status_code == 410
         request.pop("source_digest")
@@ -118,8 +169,59 @@ def test_progressive_preview_matches_full_and_restores_expired_source(vendor, fi
         assert response.status_code == 200
         assert response.get_json()["rows"] == initial["sections"][section]
         restored_client = create_app({"TESTING": True}).test_client()
-    assert set(deferred) == {"addresses", "source_inventory"}
+    expected_deferred = {"addresses", "policies", "source_inventory"}
+    if vendor == "fortigate":
+        expected_deferred.update({"address_groups", "services"})
+    if vendor == "palo_alto":
+        expected_deferred.add("security_profile_groups")
+        if full["sections"]["unresolved_references"]:
+            expected_deferred.add("unresolved_references")
+        # The compact preview intentionally omits the legacy capped inventory.
+        assert initial["records"] == []
+        assert initial["records_returned"] == 0
+        for key in ("records", "records_returned", "records_truncated"):
+            initial[key] = full[key]
+        # Non-resolved structured evidence can exist even when there are no
+        # legacy UNRESOLVED strings (e.g. an ambiguous resolution).
+        if "unresolved_references" not in deferred:
+            assert initial["unresolved_references"] == []
+            result = client.post("/api/preview/section", json={
+                "source_vendor": vendor, "source_digest": initial["source_digest"],
+                "section": "unresolved_references",
+            })
+            assert result.status_code == 200
+            assert result.get_json()["unresolved_references"] == full["unresolved_references"]
+            initial["unresolved_references"] = result.get_json()["unresolved_references"]
+    assert set(deferred) == expected_deferred
     assert initial == full
+
+
+def test_on_demand_address_analysis_is_paged_and_keeps_unknown_coverage_conservative():
+    source = '<config><shared><address>' + ''.join((
+        '<entry name="host"><ip-netmask>192.0.2.10</ip-netmask></entry>',
+        '<entry name="same-host"><ip-range>192.0.2.10-192.0.2.10</ip-range></entry>',
+        '<entry name="network"><ip-netmask>192.0.2.0/24</ip-netmask></entry>',
+    )) + '</address></shared></config>'
+    client = create_app({'TESTING': True}).test_client()
+    base = {'source_vendor': 'palo_alto', 'source': {'vendor': 'palo_alto', 'source_text': source}}
+
+    duplicates = client.post('/api/source-objects/analysis', json={**base, 'analysis_type': 'duplicates'})
+    assert duplicates.status_code == 200
+    findings = duplicates.get_json()['results']
+    assert any(row['duplicate_kind'] == 'equivalent_address_set' for row in findings)
+
+    overlaps = client.post('/api/source-objects/analysis', json={**base, 'analysis_type': 'overlaps', 'limit': 1})
+    assert overlaps.status_code == 200
+    page = overlaps.get_json()
+    assert len(page['results']) == 1 and page['has_more'] is True
+
+    usage = client.post('/api/source-objects/analysis', json={**base, 'analysis_type': 'usage'})
+    assert usage.status_code == 200
+    assert {row['usage_status'] for row in usage.get_json()['results']} == {'unverified'}
+
+    readiness = client.post('/api/source-objects/analysis', json={**base, 'analysis_type': 'migration_readiness'})
+    assert readiness.status_code == 200
+    assert {row['migration_readiness'] for row in readiness.get_json()['results']} == {'unverified'}
 
 
 @pytest.mark.parametrize(("vendor", "fixture"), [
@@ -145,6 +247,137 @@ def test_policy_section_preserves_rows_and_can_restore_source(vendor, fixture):
     restored = restored_client.post("/api/preview/section", json={**request, "source": full["source_evidence"]})
     assert restored.status_code == 200
     assert restored.get_json()["rows"] == full["sections"]["policies"]
+
+
+@pytest.mark.parametrize(("vendor", "filename", "source", "expected_deferred"), [
+    (
+        "cisco_asa",
+        "asa_policies.cfg",
+        "\n".join((
+            "hostname asa-gw",
+            "interface GigabitEthernet0/0",
+            " nameif outside",
+            " security-level 0",
+            " ip address 198.51.100.1 255.255.255.0",
+            "object network WEB",
+            " host 203.0.113.10",
+            "access-list OUT_IN extended permit tcp any object WEB eq 443",
+            "access-group OUT_IN in interface outside",
+        )).encode(),
+        {"addresses", "policies", "source_inventory"},
+    ),
+    (
+        "cisco_ftd",
+        "ftd_policies.json",
+        json.dumps({
+            "format": "cisco-fmc-rest-export-v1",
+            "source": "fmc-rest-api",
+            "domain": {"id": "dom-1", "name": "Global"},
+            "devices": [{"id": "dev-1", "name": "FTD01", "resources": {"ftd_interfaces": []}}],
+            "objects": {
+                "networkaddresses": [{"id": "n1", "name": "WEB", "type": "Host", "value": "203.0.113.10"}],
+                "securityzones": [{"id": "z1", "name": "OUTSIDE", "type": "SecurityZone"}],
+            },
+            "access_policies": [{
+                "id": "acp-1",
+                "name": "EdgeACP",
+                "rules": [{
+                    "id": "r1",
+                    "name": "AllowHTTPS",
+                    "position": 1,
+                    "action": "ALLOW",
+                    "sourceZones": {"objects": [{"id": "z1", "name": "OUTSIDE", "type": "SecurityZone"}]},
+                    "destinationNetworks": {"objects": [{"id": "n1", "name": "WEB", "type": "Host"}]},
+                }],
+            }],
+        }).encode(),
+        {"policies"},
+    ),
+    (
+        "checkpoint",
+        "cp_policies.json",
+        json.dumps({
+            "format": "checkpoint-export-v1",
+            "responses": [
+                {"command": "show-hosts", "data": {"objects": [
+                    {"uid": "h1", "name": "WEB", "type": "host", "ipv4-address": "203.0.113.10"},
+                ]}},
+                {"command": "show-packages", "data": {"packages": [
+                    {"uid": "p1", "name": "Standard", "access-layers": [{"uid": "l1", "name": "Network"}]},
+                ]}},
+                {"command": "show-access-rulebase", "data": {
+                    "uid": "l1",
+                    "name": "Network",
+                    "rulebase": [{
+                        "uid": "r1",
+                        "name": "Rule1",
+                        "rule-number": 1,
+                        "type": "access-rule",
+                        "enabled": True,
+                        "source": ["h1"],
+                        "destination": ["h1"],
+                        "service": [],
+                        "action": "act-allow",
+                    }],
+                    "objects-dictionary": [
+                        {"uid": "h1", "name": "WEB", "type": "host", "ipv4-address": "203.0.113.10"},
+                        {"uid": "act-allow", "name": "Accept", "type": "RulebaseAction"},
+                    ],
+                }},
+            ],
+        }).encode(),
+        {"policies"},
+    ),
+])
+def test_multivendor_progressive_policy_preview_matches_full_and_restores(vendor, filename, source, expected_deferred):
+    client = create_app({"TESTING": True}).test_client()
+
+    def preview(**options):
+        response = client.post("/api/preview", data={
+            "source_vendor": vendor, "file": (io.BytesIO(source), filename), **options,
+        })
+        assert response.status_code == 200
+        return response.get_json()
+
+    full, initial = preview(), preview(defer_details="true")
+    deferred = initial.pop("deferred_sections")
+    assert set(deferred) == expected_deferred
+    assert initial["summary"]["objects"] == full["summary"]["objects"]
+    assert initial["summary"]["scopes"] == full["summary"]["scopes"]
+
+    restored_client = create_app({"TESTING": True}).test_client()
+    for section, count in deferred.items():
+        is_asa_inventory = vendor == "cisco_asa" and section == "source_inventory"
+        if is_asa_inventory:
+            assert initial["inventory"] == []
+            expected_rows = full["inventory"]
+        else:
+            assert initial["sections"][section] == []
+            expected_rows = full["sections"][section]
+        assert count == len(expected_rows) > 0
+        request = {"source_vendor": vendor, "source_digest": initial["source_digest"], "section": section}
+        response = client.post("/api/preview/section", json=request)
+        assert response.status_code == 200
+        rows = response.get_json()["rows"]
+        assert rows == expected_rows
+        if is_asa_inventory:
+            initial["inventory"] = rows
+        else:
+            initial["sections"][section] = rows
+
+        assert restored_client.post("/api/preview/section", json=request).status_code == 410
+        request.pop("source_digest")
+        restored = restored_client.post("/api/preview/section", json={**request, "source": initial["source_evidence"]})
+        assert restored.status_code == 200
+        assert restored.get_json()["rows"] == rows
+        restored_client = create_app({"TESTING": True}).test_client()
+
+    if vendor == "cisco_asa":
+        assert initial["source"]["addresses"] == []
+        initial["source"]["addresses"] = full["source"]["addresses"]
+        assert initial["summary"]["address_inventory"]["completeness"] == "deferred"
+        initial["summary"]["address_inventory"] = full["summary"]["address_inventory"]
+    assert initial == full
 
 
 def test_juniper_deferred_preview_loads_large_sections_from_cached_analysis():
@@ -375,6 +608,31 @@ def test_source_preview_and_excel_use_opaque_cached_fortigate_analysis():
     assert workbook.mimetype == "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
     sheets = load_workbook(io.BytesIO(workbook.data), read_only=True).sheetnames
     assert "Interfaces" in sheets
+
+
+def test_cached_and_uncached_fortigate_source_reports_are_equivalent():
+    app = create_app({"TESTING": True})
+
+    def analyze(use_cache):
+        with app.test_request_context(
+            "/api/preview",
+            method="POST",
+            data={"file": (io.BytesIO(FORTIGATE_SOURCE.encode()), "source.conf")},
+        ):
+            return analyze_request_source({}, "fortigate", use_cache=use_cache).analysis
+
+    cached = analyze(use_cache=True)
+    uncached = analyze(use_cache=False)
+    reporter = source_reporters.get("fortigate")
+    cached_report = normalize_web_report(
+        reporter.build_preview(cached, include_source_commands=False), "fortigate",
+    )
+    uncached_report = normalize_web_report(
+        reporter.build_preview(uncached, include_source_commands=False), "fortigate",
+    )
+
+    assert cached_report == uncached_report
+    assert app.extensions["analysis_cache"].stats()["loads"] == 1
 
 
 def test_source_is_reanalyzed_for_each_request_and_survives_restart(monkeypatch):
@@ -782,4 +1040,351 @@ def test_orjson_provider_handles_standard_and_fallback_types():
         assert resp.mimetype == "application/json"
         assert resp.get_json() == {"ok": True, "2": "two", "ts": "Tue, 08 Dec 2026 10:00:00 GMT"}
 
+
+
+
+@pytest.mark.parametrize("vendor", ["fortigate", "palo_alto"])
+def test_address_workspace_nested_references_and_exports(vendor):
+    source = """config firewall address
+    edit host
+        set subnet 192.0.2.1 255.255.255.255
+    next
+    edit other
+        set subnet 192.0.2.2 255.255.255.255
+    next
+end
+config firewall addrgrp
+    edit inner
+        set member host
+    next
+    edit outer
+        set member inner
+    next
+end
+config firewall policy
+    edit 1
+        set name rule
+        set srcaddr outer
+        set dstaddr all
+    next
+end
+config firewall central-snat-map
+    edit 2
+        set orig-addr host
+        set dst-addr host
+    next
+end
+""" if vendor == "fortigate" else """<config><devices><entry name="localhost.localdomain"><vsys><entry name="vsys1">
+<address><entry name="host"><ip-netmask>192.0.2.1</ip-netmask></entry>
+<entry name="other"><ip-netmask>192.0.2.2</ip-netmask></entry></address>
+<address-group><entry name="inner"><static><member>host</member></static></entry>
+<entry name="outer"><static><member>inner</member></static></entry></address-group>
+<rulebase><security><rules><entry name="rule"><source><member>outer</member></source>
+<destination><member>any</member></destination></entry></rules></security>
+<nat><rules><entry name="translation"><source><member>host</member></source>
+<destination><member>host</member></destination></entry></rules></nat></rulebase>
+</entry></vsys></entry></devices></config>"""
+    client = create_app({"TESTING": True}).test_client()
+    base = {"source_vendor": vendor, "source": {"vendor": vendor, "source_text": source}}
+
+    def query(**options):
+        response = client.post("/api/source-objects/analysis", json={**base, "analysis_type": "usage", **options})
+        assert response.status_code == 200, response.data[:200]
+        return response
+
+    page = query(limit=1).get_json()
+    assert page["summary"] == {"referenced": 1, "no_references_found": 1}, page
+    host = page["results"][0]
+    assert host["direct_count"] == 2 and host["direct_reference_occurrences"] == 3
+    assert host["indirect_count"] == 2
+    detail = query(focus=host["object_id"]).get_json()["results"][0]
+    assert {e["source_section"] for e in detail["indirect"]} == {"address_groups", "policies"}
+    assert query(offset=1).get_json()["results"][0]["name"] == "other"
+    preview = client.post("/api/preview", data={"source_vendor": vendor, "file": (
+        io.BytesIO(source.encode()), "test.conf" if vendor == "fortigate" else "test.xml")}).get_json()
+    original = next(r for r in preview["sections"]["addresses"] if r["name"] == "host")
+    for key in ("object_id", "address_kind", "normalized_value", "scope_id"):
+        assert original[key] == host[key]
+    for edge in detail["direct"] + detail["indirect"]:
+        assert edge["source_object_id"] in {r["object_id"] for r in preview["sections"][edge["source_section"]]}
+    assert page["source_digest"] == preview["source_digest"]
+    changed = query(source={"vendor": vendor, "source_text": source.replace("192.0.2.1", "198.51.100.7")}).get_json()
+    assert changed["source_digest"] != page["source_digest"]
+    assert "198.51.100.7" in changed["results"][0]["normalized_value"]
+    assert query(limit=1).get_json() == page
+    for mode in ("duplicates", "overlaps", "usage"):
+        csv = query(analysis_type=mode, export="csv").data
+        assert b"Analysis coverage" in csv
+        workbook = load_workbook(io.BytesIO(query(analysis_type=mode, export="xlsx").data), read_only=True)
+        assert workbook.sheetnames == [mode.title(), "Analysis Coverage"]
+        if mode == "usage":
+            assert len(list(workbook.active.values)) == 3
+        workbook.close()
+
+
+def _test_cert_pem(*, cn: str, days_before: int, days_after: int) -> str:
+    from datetime import datetime, timedelta, timezone
+    from cryptography import x509
+    from cryptography.hazmat.primitives import hashes, serialization
+    from cryptography.hazmat.primitives.asymmetric import rsa
+    from cryptography.x509.oid import NameOID
+
+    key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+    now = datetime.now(timezone.utc)
+    subject = issuer = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, cn)])
+    cert = (
+        x509.CertificateBuilder()
+        .subject_name(subject)
+        .issuer_name(issuer)
+        .public_key(key.public_key())
+        .serial_number(x509.random_serial_number())
+        .not_valid_before(now + timedelta(days=days_before))
+        .not_valid_after(now + timedelta(days=days_after))
+        .add_extension(x509.SubjectAlternativeName([x509.DNSName(f"{cn}.example.test")]), critical=False)
+        .sign(key, hashes.SHA256())
+    )
+    return cert.public_bytes(serialization.Encoding.PEM).decode()
+
+
+def test_fortigate_identity_projection_certificates_and_references():
+    from pathlib import Path
+
+    base_conf = Path("tests/fixtures/fortigate/identity_authentication_full.conf").read_text(encoding="utf-8")
+    valid_pem = _test_cert_pem(cn="valid.example", days_before=-10, days_after=90)
+    expiring_pem = _test_cert_pem(cn="expiring.example", days_before=-10, days_after=10)
+    expired_pem = _test_cert_pem(cn="expired.example", days_before=-40, days_after=-5)
+    future_pem = _test_cert_pem(cn="future.example", days_before=10, days_after=90)
+    source = (
+        "#config-version=FG200F-7.4.6-FW-build2726-241205:opmode=0:vdom=0:user=admin\n"
+        + base_conf
+        + f"""
+config user local
+    edit "ldap_user"
+        set type ldap
+        set ldap-server "ldap"
+        set two-factor fortitoken
+        set fortitoken "FTK2111111111111"
+        set passwd ENC SECRET_PASSWD_VALUE
+    next
+    edit "broken_ldap"
+        set status disable
+        set type ldap
+        set ldap-server "missing_ldap"
+        set two-factor disable
+    next
+end
+config user fortitoken
+    edit "FTK2111111111111"
+        set status active
+    next
+end
+config system accprofile
+    edit "NetAdmin"
+        set netgrp read-write
+        set fwgrp read-write
+        set sysgrp read
+    next
+end
+config system admin
+    edit "netadmin"
+        set accprofile "NetAdmin"
+        set remote-auth enable
+        set remote-group "users"
+        set trusthost1 192.168.10.0 255.255.255.0
+        set password ENC ADMIN_SECRET_VALUE
+    next
+    edit "openadmin"
+        set accprofile "super_admin"
+        set trusthost1 0.0.0.0 0.0.0.0
+    next
+end
+config firewall policy
+    edit 1
+        set name "allow_users"
+        set srcintf "port1"
+        set dstintf "port2"
+        set srcaddr "all"
+        set dstaddr "all"
+        set action accept
+        set schedule "always"
+        set service "ALL"
+        set groups "users"
+    next
+end
+config vpn certificate local
+    edit "ValidCert"
+        set certificate "{valid_pem.strip()}"
+        set private-key "-----BEGIN RSA PRIVATE KEY-----\nNEVER_EXPOSE_KEY\n-----END RSA PRIVATE KEY-----"
+    next
+    edit "ExpiringCert"
+        set certificate "{expiring_pem.strip()}"
+    next
+    edit "ExpiredCert"
+        set certificate "{expired_pem.strip()}"
+    next
+    edit "FutureCert"
+        set certificate "{future_pem.strip()}"
+    next
+    edit "MissingCert"
+    next
+end
+"""
+    )
+    client = create_app({"TESTING": True}).test_client()
+    base = {"source_vendor": "fortigate", "source": {"vendor": "fortigate", "source_text": source}}
+    preview = client.post(
+        "/api/preview",
+        data={"source_vendor": "fortigate", "defer_details": "true", "file": (io.BytesIO(source.encode()), "fg.conf")},
+    ).get_json()
+    assert preview["success"] is True, preview
+    assert "certificates" in preview["deferred_sections"]
+
+    users = {row["name"]: row for row in preview["sections"]["local_users"]}
+    assert users["ldap_user"]["authentication_summary"] == "LDAP · ldap"
+    assert users["ldap_user"]["account_status"] == "Enabled"
+    assert "7.4.6" in users["ldap_user"]["account_status_evidence"]
+    assert users["ldap_user"]["mfa_summary"] == "FortiToken"
+    assert users["broken_ldap"]["authentication_summary"] == "LDAP · Unresolved"
+    assert users["broken_ldap"]["account_status"] == "Disabled"
+    assert users["broken_ldap"]["mfa_summary"] == "Disabled"
+
+    admins = {row["name"]: row for row in preview["sections"]["administrators"]}
+    assert admins["netadmin"]["access_profile"] == "NetAdmin"
+    assert admins["netadmin"]["access_profile_status"] == "Resolved"
+    assert admins["netadmin"]["authentication_summary"] == "LDAP · ldap"
+    assert admins["netadmin"]["trusted_hosts_summary"] == "Restricted"
+    assert admins["netadmin"]["configured_trusted_hosts"] == ["192.168.10.0/24"]
+    assert any(p["area"] == "Network" and p["configured_access"] == "Read / Write" for p in admins["netadmin"]["configured_permissions"])
+    assert admins["openadmin"]["trusted_hosts_summary"] == "Unrestricted"
+
+    # Secrets must never appear anywhere in preview JSON
+    preview_text = str(preview)
+    assert "SECRET_PASSWD_VALUE" not in preview_text
+    assert "ADMIN_SECRET_VALUE" not in preview_text
+    assert "NEVER_EXPOSE_KEY" not in preview_text
+
+    # Deferred certificates section loads with X.509 metadata and validity statuses
+    certs_resp = client.post(
+        "/api/preview/section",
+        json={**base, "section": "certificates"},
+    )
+    assert certs_resp.status_code == 200
+    certs = {row["name"]: row for row in certs_resp.get_json()["rows"]}
+    assert certs["ValidCert"]["certificate_status"] == "Within Validity Period"
+    assert certs["ValidCert"]["common_name"] == "valid.example"
+    assert certs["ValidCert"]["sha256_fingerprint"]
+    assert certs["ExpiringCert"]["certificate_status"] == "Expiring Soon"
+    assert certs["ExpiredCert"]["certificate_status"] == "Expired"
+    assert certs["FutureCert"]["certificate_status"] == "Not Yet Valid"
+    assert certs["MissingCert"]["certificate_status"] == "Unverified"
+    assert "NEVER_EXPOSE_KEY" not in str(certs_resp.get_json())
+
+    # On-demand identity references resolution
+    group = next(row for row in preview["sections"]["user_groups"] if row["name"] == "users")
+    assert group["identity_reference_count"] >= 2
+    refs_resp = client.post(
+        "/api/preview/section",
+        json={
+            **base,
+            "section": "user_groups",
+            "identity_object_id": group["object_id"],
+        },
+    )
+    assert refs_resp.status_code == 200
+    refs = refs_resp.get_json()
+    assert any(dep["configured_name"] == "local" and dep["resolution_status"] == "Resolved" for dep in refs["dependencies"])
+    assert any(con["section"] == "policies" for con in refs["consumers"])
+
+
+def test_palo_alto_identity_projection_and_references():
+    valid_pem = _test_cert_pem(cn="pan.example", days_before=-5, days_after=60)
+    source = f"""<config>
+  <shared>
+    <certificate>
+      <entry name="PanCert">
+        <public-key>{valid_pem}</public-key>
+        <private-key>PAN_PRIVATE_KEY_SECRET</private-key>
+      </entry>
+      <entry name="NoKeyCert" />
+    </certificate>
+    <server-profile>
+      <ldap><entry name="Corp-LDAP"><server><entry name="dc1"><address>10.1.1.10</address></entry></server><bind-password>LDAP_BIND_SECRET</bind-password></entry></ldap>
+      <mfa><entry name="Okta-MFA"><mfa-vendor-type>okta</mfa-vendor-type></entry></mfa>
+    </server-profile>
+    <authentication-profile>
+      <entry name="Corp-Auth">
+        <method><ldap><server-profile>Corp-LDAP</server-profile></ldap></method>
+        <multi-factor-auth><mfa-enable>yes</mfa-enable><mfa-server-profile>Okta-MFA</mfa-server-profile></multi-factor-auth>
+      </entry>
+    </authentication-profile>
+  </shared>
+  <devices><entry name="localhost.localdomain"><vsys><entry name="vsys1">
+    <local-user-database>
+      <user><entry name="pan_user"><phash>PAN_PHASH_SECRET</phash><disabled>no</disabled></entry></user>
+    </local-user-database>
+  </entry></vsys></entry></devices>
+  <mgt-config>
+    <users>
+      <entry name="secadmin">
+        <authentication-profile>Corp-Auth</authentication-profile>
+        <role-type>custom</role-type>
+        <custom-admin-role>CustomSecRole</custom-admin-role>
+      </entry>
+    </users>
+    <admin-role>
+      <entry name="CustomSecRole">
+        <role><device><webui><network>enable</network></webui></device></role>
+      </entry>
+    </admin-role>
+  </mgt-config>
+</config>"""
+    client = create_app({"TESTING": True}).test_client()
+    base = {"source_vendor": "palo_alto", "source": {"vendor": "palo_alto", "source_text": source}}
+    preview = client.post(
+        "/api/preview",
+        data={"source_vendor": "palo_alto", "defer_details": "true", "file": (io.BytesIO(source.encode()), "pan.xml")},
+    ).get_json()
+    assert preview["success"] is True, preview
+
+    users = {row["name"]: row for row in preview["sections"]["local_users"]}
+    assert users["pan_user"]["authentication_summary"] == "Local Password"
+    assert users["pan_user"]["account_status"] == "Enabled"
+
+    profiles = {row["name"]: row for row in preview["sections"]["authentication_profiles"]}
+    assert profiles["Corp-Auth"]["authentication_summary"] == "LDAP · Corp-LDAP"
+    assert profiles["Corp-Auth"]["mfa_summary"] == "External"
+
+    admins = {row["name"]: row for row in preview["sections"]["administrators"]}
+    assert admins["secadmin"]["access_profile"] == "CustomSecRole"
+    assert admins["secadmin"]["authentication_summary"] == "LDAP · Corp-LDAP"
+    assert admins["secadmin"]["mfa_summary"] == "External"
+
+    preview_text = str(preview)
+    assert "PAN_PRIVATE_KEY_SECRET" not in preview_text
+    assert "PAN_PHASH_SECRET" not in preview_text
+    assert "LDAP_BIND_SECRET" not in preview_text
+
+    certs_resp = client.post(
+        "/api/preview/section",
+        json={**base, "section": "certificates"},
+    )
+    certs = {row["name"]: row for row in certs_resp.get_json()["rows"]}
+    assert certs["PanCert"]["certificate_status"] == "Within Validity Period"
+    assert certs["PanCert"]["certificate_type"] == "Local"
+    assert certs["NoKeyCert"]["certificate_status"] == "Unverified"
+    assert "PAN_PRIVATE_KEY_SECRET" not in str(certs_resp.get_json())
+
+    auth_prof = profiles["Corp-Auth"]
+    refs_resp = client.post(
+        "/api/preview/section",
+        json={
+            **base,
+            "section": "authentication_profiles",
+            "identity_object_id": auth_prof["object_id"],
+        },
+    )
+    refs = refs_resp.get_json()
+    assert any(dep["configured_name"] == "Corp-LDAP" and dep["resolution_status"] == "Resolved" for dep in refs["dependencies"])
+    assert any(dep["configured_name"] == "Okta-MFA" and dep["resolution_status"] == "Resolved" for dep in refs["dependencies"])
+    assert any(con["configured_name"] == "secadmin" for con in refs["consumers"])
 

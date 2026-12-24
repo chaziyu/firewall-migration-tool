@@ -1,0 +1,26 @@
+name: Lifecycle snapshot review
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '23 3 * * 1'
+permissions:
+  contents: read
+jobs:
+  refresh:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.14'
+      - name: Fetch and validate candidate snapshots
+        env:
+          PYTHONPATH: src
+        run: python scripts/maintenance/refresh_lifecycle.py --write
+      - name: Upload candidate snapshots for review
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: lifecycle-candidate
+          path: src/fwmigrate/analysis/maintenance/lifecycle_data/*.json

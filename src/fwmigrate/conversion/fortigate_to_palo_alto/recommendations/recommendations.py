@@ -8,7 +8,7 @@ import json
 from typing import Any, Iterable
 
 from fwmigrate.conversion.fortigate_to_palo_alto.decisions import PANMigrationDecisionSet, make_decision_key, decision_value as decision_value
-from fwmigrate.conversion.fortigate_to_palo_alto.target.target_candidates import PANTargetCandidate, build_target_candidates, target_vsys_value
+from fwmigrate.conversion.fortigate_to_palo_alto.target.candidates import PANTargetCandidate, build_target_candidates, target_vsys_value
 
 
 class PANRecommendationMethod(str, Enum):

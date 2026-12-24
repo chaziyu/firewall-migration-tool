@@ -6,7 +6,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from fwmigrate.extraction.models import ExtractionStatus
-from fwmigrate.extraction.sanitize import sanitize_raw_text
+from fwmigrate.sanitization.secret_redaction import sanitize_raw_text
 
 from .derived import JuniperDerivedViews
 
@@ -26,6 +26,8 @@ class JuniperValidationIssue:
     field: str | None = None
     reference: str | None = None
     expected_type: str | None = None
+    resolution_status: str | None = None
+    candidate_target_paths: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -64,26 +66,99 @@ def validate_juniper_config(config: Any, derived: JuniperDerivedViews) -> Junipe
     """Report source/derived issues without changing either input."""
     issues: list[JuniperValidationIssue] = []
     for item in derived.dependencies:
-        if item.result != "UNRESOLVED":
+        if item.result not in {"UNRESOLVED", "AMBIGUOUS", "UNVERIFIED", "VERSION_UNSUPPORTED"}:
             continue
         context_type, context_name = _context_parts(item.source_context)
+        uncertain = item.result in {"AMBIGUOUS", "UNVERIFIED", "VERSION_UNSUPPORTED"}
+        reason_code = {
+            "AMBIGUOUS": "AMBIGUOUS_REFERENCE",
+            "UNVERIFIED": "UNVERIFIED_REFERENCE",
+            "VERSION_UNSUPPORTED": "VERSION_UNSUPPORTED_REFERENCE",
+        }.get(item.result, "UNRESOLVED_REFERENCE")
         issues.append(JuniperValidationIssue(
-            severity="error", category="reference",
-            message=item.notes or f"Unresolved {item.expected_type}: {item.reference}",
-            context=item.source_context, object_name=item.source_object, code="UNRESOLVED_REFERENCE",
+            severity="warning" if uncertain else "error", category="reference",
+            message=item.reason or item.notes or f"Unresolved {item.expected_type}: {item.reference}",
+            context=item.source_context, object_name=item.source_object, code=reason_code,
             context_type=context_type, context_name=context_name, source_path=item.source_path,
             object_type=item.source_path.rsplit(" ", 1)[-1], field=item.source_field,
             reference=item.reference, expected_type=item.expected_type,
+            resolution_status=item.result, candidate_target_paths=tuple(item.candidate_target_paths),
         ))
     for item in derived.inheritance_view.get("issues", ()):
         status = str(item.get("status", "INHERITANCE_REVIEW")).upper()
         context_type, context_name = _context_parts(item.get("context"))
+        is_cluster_macro = status == "CLUSTER_DYNAMIC_GROUP"
         issues.append(JuniperValidationIssue(
-            severity="error", category="inheritance", message=status.replace("_", " ").title(),
+            severity="warning" if is_cluster_macro else "error", category="inheritance",
+            message=(
+                "Dynamic chassis-cluster group '${node}' resolves to node0/node1 at runtime"
+                if is_cluster_macro
+                else status.replace("_", " ").title()
+            ),
             context=item.get("context"), object_name=" ".join(item.get("target_path") or ()),
             code=status, context_type=context_type, context_name=context_name,
             source_path=" ".join(item.get("target_path") or ()), object_type="configuration-group",
         ))
+    for context in config.iter_contexts():
+        context_label = None if context.context_type == "root" else f"{context.context_type} {context.name}"
+        context_type, context_name = _context_parts(context_label)
+        for book in context.address_books.values():
+            collisions = set(book.addresses).intersection(book.address_sets)
+            for name in sorted(collisions):
+                issues.append(JuniperValidationIssue(
+                    "error", "address-book",
+                    f"Address and address-set names collide in address book {book.name}: {name}",
+                    context_label, name, "ADDRESS_BOOK_NAME_COLLISION", context_type, context_name,
+                    f"security address-book {book.name}", "address-book", "name", name,
+                ))
+            for name in sorted((set(book.addresses) | set(book.address_sets)) & {"any", "any-ipv4", "any-ipv6"}):
+                issues.append(JuniperValidationIssue(
+                    "error", "address-book",
+                    f"Reserved predefined address name cannot be defined: {name}",
+                    context_label, name, "RESERVED_ADDRESS_NAME", context_type, context_name,
+                    f"security address-book {book.name}", "address-book", "name", name,
+                ))
+            for start_name in book.address_sets:
+                active: set[str] = set()
+                visited: set[str] = set()
+
+                def visit(set_name: str) -> bool:
+                    if set_name in active:
+                        return True
+                    if set_name in visited:
+                        return False
+                    active.add(set_name)
+                    cycle_found = any(
+                        member.member_type == "address-set" and member.name in book.address_sets
+                        and visit(member.name)
+                        for member in book.address_sets[set_name].members
+                    )
+                    active.remove(set_name)
+                    visited.add(set_name)
+                    return cycle_found
+
+                if visit(start_name):
+                    issues.append(JuniperValidationIssue(
+                        "warning", "address-book",
+                        f"Nested address-set cycle detected in address book {book.name}",
+                        context_label, start_name, "ADDRESS_SET_CYCLE", context_type, context_name,
+                        f"security address-book {book.name} address-set", "address-set", "members",
+                    ))
+        attached_books_by_zone: dict[str, list[str]] = {}
+        for book in context.address_books.values():
+            if book.source_attributes.get("legacy_zone_local"):
+                continue
+            for zone in book.attached_zones:
+                attached_books_by_zone.setdefault(zone, []).append(book.name)
+        for zone, books in attached_books_by_zone.items():
+            if len(books) > 1:
+                issues.append(JuniperValidationIssue(
+                    "error", "address-book",
+                    f"Zone {zone} is attached to multiple address books: {', '.join(sorted(books))}",
+                    context_label, zone, "MULTIPLE_ADDRESS_BOOK_ATTACHMENTS", context_type, context_name,
+                    "security address-book", "security-zone", "attach zone", zone,
+                    expected_type="one user-defined address book",
+                ))
     for command in config.unsupported_commands:
         status = command.extraction_status or ExtractionStatus.UNSUPPORTED
         if status not in (ExtractionStatus.UNSUPPORTED, ExtractionStatus.PARTIAL, ExtractionStatus.SOURCE_ONLY,

@@ -105,3 +105,20 @@ def test_portable_cli_api_rejects_non_fortigate_input():
     assert resp.status_code == 400
     assert resp.json["success"] is False
     assert "FortiGate" in resp.json["error"]
+
+
+def test_portable_cli_api_keeps_parser_errors_as_bad_requests():
+    app = create_app({"TESTING": True, "WEB_MODE": "local"})
+    client = app.test_client()
+
+    resp = client.post(
+        "/api/fortigate/portable-cli",
+        data={
+            "file": (io.BytesIO(b'config firewall address\n    edit "unterminated\n'), "broken.conf"),
+        },
+        content_type="multipart/form-data",
+    )
+
+    assert resp.status_code == 400
+    assert resp.json["success"] is False
+    assert resp.json["error"]

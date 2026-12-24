@@ -3,7 +3,7 @@ from copy import deepcopy
 
 import pytest
 from fwmigrate import web
-from tests.approved_design import approved_migrate
+from tests.support.web import approved_migrate
 
 MINIMAL_FORTIGATE = (
     b'config system interface\n'

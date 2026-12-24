@@ -1,3 +1,4 @@
+import type { ExportDownload } from '../../platform/desktop/transfers'
 import { apiFetch, postBlob, postForm, postJson, RequestError } from '../../api/client'
 import type {
   TsfEventsSearchResponse,
@@ -123,7 +124,7 @@ export function exportTsfHealthReport(
   sessionId: string,
   format: 'excel' | 'word' | 'pdf',
   customer: string,
-): Promise<Blob> {
+): Promise<ExportDownload> {
   return postBlob('/api/tsf/health/export', { session_id: sessionId, format, customer }, { requireNonEmpty: true })
 }
 
@@ -181,7 +182,7 @@ export function exportTsfLogReport(
   format: 'excel' | 'word' | 'pdf',
   customer: string,
   filters: { categories?: string[]; levels?: string[]; query?: string },
-): Promise<Blob> {
+): Promise<ExportDownload> {
   return postBlob(
     '/api/tsf/logs/export',
     { scan_id: scanId, format, customer, ...filters },

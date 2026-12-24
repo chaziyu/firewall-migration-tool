@@ -108,7 +108,7 @@ def parse_conversion_settings(value):
 
 def bind_vip_external_zones(plan, settings, target=None, device=None):
     """Verify explicit target choices against planned zones or selected destination evidence."""
-    from .target_suggestions import _device
+    from .suggestions import _device
     references = set()
     for vdom, mappings in settings.get('vip_external_zones', {}).items():
         for name, zone in mappings.items():

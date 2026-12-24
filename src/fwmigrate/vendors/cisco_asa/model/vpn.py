@@ -127,6 +127,7 @@ class CiscoGroupPolicy(CiscoSourceRecord):
     split_tunnel_acl: Optional[str] = None
     vpn_access_hours: Optional[str] = None
     vpn_filter_acl: Optional[str] = None
+    vpn_filter_cleared: bool = False
     vpn_simultaneous_logins: Optional[int] = None
     wins_servers: List[str] = Field(default_factory=list)
     webvpn_attributes: Dict[str, Any] = Field(default_factory=dict)
@@ -143,6 +144,7 @@ class CiscoTrustpointRecord(BaseModel):
     source_context: Optional[str] = None
     enrollment: Optional[str] = None
     subject_name: Optional[str] = None
+    fqdn: Optional[str] = None
     keypair_reference: Optional[str] = None
     revocation_check: List[str] = Field(default_factory=list)
     validation_settings: List[str] = Field(default_factory=list)
@@ -165,6 +167,10 @@ class CiscoWebVPNConfig(CiscoSourceRecord):
     client_images: List[str] = Field(default_factory=list)
     client_profiles: List[str] = Field(default_factory=list)
     trustpoint_references: List[str] = Field(default_factory=list)
+    hsts_enabled: Optional[bool] = None
+    hsts_max_age: Optional[int] = None
+    hsts_include_sub_domains: Optional[bool] = None
+    hsts_preload: Optional[bool] = None
 
 
 class CiscoVPNAddressAssignment(CiscoSourceRecord):

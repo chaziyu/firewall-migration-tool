@@ -2,24 +2,78 @@
 
 from __future__ import annotations
 
-from dataclasses import asdict, is_dataclass
+from dataclasses import fields
 from enum import Enum
+from functools import lru_cache
 from typing import TYPE_CHECKING, Any
 
-from fwmigrate.extraction.sanitize import sanitize_source_attributes
+from fwmigrate.sanitization.secret_redaction import (
+    REDACTED_PLACEHOLDER,
+    _RAW_TEXT_KEYS,
+    _normalize_kebab_key,
+    is_sensitive_key,
+    sanitize_raw_text,
+)
 from .export.excel_schema import SOURCE_SHEETS
 
 if TYPE_CHECKING:
     from .source_report import CheckPointSourceResult
 
+_PRIMITIVES = frozenset((str, int, float, bool))
+
+
+@lru_cache(maxsize=256)
+def _dataclass_field_names(cls: type[Any]) -> tuple[str, ...]:
+    return tuple(field.name for field in fields(cls))
+
+
+@lru_cache(maxsize=4096)
+def _key_meta(key: str) -> tuple[bool, bool, bool]:
+    norm = _normalize_kebab_key(key)
+    return norm.endswith(("configured", "present")), is_sensitive_key(key), norm in _RAW_TEXT_KEYS
+
+
+def _sanitize_raw_projected(value: Any) -> Any:
+    if isinstance(value, str):
+        return sanitize_raw_text(value)
+    if isinstance(value, list):
+        return [_sanitize_raw_projected(item) for item in value]
+    return value
+
+
+def _project_dict(value: dict[Any, Any]) -> dict[str, Any]:
+    has_generator_id = "gid" in value
+    projected: dict[str, Any] = {}
+    for raw_key, item in value.items():
+        key_str = raw_key if type(raw_key) is str else str(raw_key)
+        if has_generator_id and key_str.lower() == "sid" and type(item) is int:
+            projected[key_str] = item
+            continue
+        is_flag, sensitive, is_raw_text = _key_meta(key_str)
+        if isinstance(item, bool) and is_flag:
+            projected[key_str] = item
+        elif sensitive:
+            projected[key_str] = REDACTED_PLACEHOLDER
+        else:
+            child = _project(item)
+            projected[key_str] = _sanitize_raw_projected(child) if is_raw_text else child
+    return projected
+
 
 def _project(value: Any) -> Any:
-    if isinstance(value, Enum): return value.value
-    if hasattr(value, "model_dump"): value = value.model_dump(mode="python", by_alias=False)
-    elif is_dataclass(value): value = asdict(value)
-    if isinstance(value, dict): return sanitize_source_attributes({str(k): _project(v) for k, v in value.items()})
-    if isinstance(value, (list, tuple, set)): return [_project(v) for v in value]
-    if isinstance(value, (str, int, float, bool)) or value is None: return value
+    value_type = type(value)
+    if value is None or value_type in _PRIMITIVES:
+        return value
+    if isinstance(value, Enum):
+        return value.value
+    if value_type is dict or isinstance(value, dict):
+        return _project_dict(value)
+    if value_type is list or value_type is tuple or value_type is set or isinstance(value, (list, tuple, set)):
+        return [_project(item) for item in value]
+    if hasattr(value, "model_dump"):
+        return _project_dict(value.model_dump(mode="python", by_alias=False))
+    if hasattr(value_type, "__dataclass_fields__"):
+        return _project_dict({name: getattr(value, name) for name in _dataclass_field_names(value_type)})
     return str(value)
 
 
@@ -211,12 +265,48 @@ def _build_gaia_sections(config: Any, source_inventory: tuple[Any, ...], ref_nam
     return out
 
 
-def build_checkpoint_preview(result: CheckPointSourceResult) -> dict[str, Any]:
+def build_checkpoint_preview(
+    result: CheckPointSourceResult,
+    *,
+    defer_details: bool = False,
+    detail_section: str | None = None,
+) -> dict[str, Any]:
     config, derived = result.config, result.derived
-    source = {field: [_project(item) for item in getattr(config, field)] for field in SOURCE_SHEETS.values()}
+
     def ref_names(values):
         return [label for value in values or () if (label :=
                 (value if isinstance(value, str) else getattr(value, "name", None) or getattr(value, "uid", None)))]
+
+    def build_policy_rows() -> list[dict[str, Any]]:
+        rows: list[dict[str, Any]] = []
+        for entry in derived.policy_traversal.entries:
+            rule = entry.source_rule
+            action_list = ref_names((rule.action,)) if rule.action is not None else ()
+            inline_list = ref_names((rule.inline_layer,)) if rule.inline_layer is not None else ()
+            rows.append(_project_dict({
+                "policy_id": entry.rule_order,
+                "name": entry.rule_name,
+                "source_addresses": ref_names(rule.source),
+                "destination_addresses": ref_names(rule.destination),
+                "services": ref_names((*(rule.service or ()), *(rule.services_and_applications or ()))),
+                "action": action_list[0] if action_list else None,
+                "source_order": entry.rule_order,
+                "package": entry.package_name,
+                "layer": entry.layer_name,
+                "section": entry.section_name,
+                "inline_layer": inline_list[0] if inline_list else None,
+                "inline_depth": entry.inline_depth,
+                "traversal_position": entry.traversal_position,
+                "domain": entry.domain,
+                "scope": entry.domain,
+                "review": [_project(i) for i in entry.issues],
+            }))
+        return rows
+
+    if detail_section == "policies":
+        return {"rows": build_policy_rows()}
+
+    source = {field: [_project(item) for item in getattr(config, field)] for field in SOURCE_SHEETS.values()}
 
     nat = [{"source_kind": v.source_kind, "source_owner": v.owner_name or v.source_name,
             "translation_classification": v.translation_method, "original_source": _refs(v.original_source),
@@ -273,19 +363,8 @@ def build_checkpoint_preview(result: CheckPointSourceResult) -> dict[str, Any]:
                       for item in config.service_groups]
     schedules = [{"name": item.name, "value": _project(item), "scope": item.domain}
                  for item in (*config.times, *config.time_groups)]
-    policies = []
-    for entry in derived.policy_traversal.entries:
-        rule = entry.source_rule
-        policies.append({"policy_id": entry.rule_order, "name": entry.rule_name,
-                         "source_addresses": ref_names(rule.source), "destination_addresses": ref_names(rule.destination),
-                         "services": ref_names((*(rule.service or ()), *(rule.services_and_applications or ()))),
-                         "action": ref_names((rule.action,))[0] if rule.action is not None else None,
-                         "source_order": entry.rule_order, "package": entry.package_name,
-                         "layer": entry.layer_name, "section": entry.section_name,
-                         "inline_layer": ref_names((rule.inline_layer,))[0] if rule.inline_layer is not None else None,
-                         "inline_depth": entry.inline_depth, "traversal_position": entry.traversal_position,
-                         "domain": entry.domain, "scope": entry.domain,
-                         "review": [_project(i) for i in entry.issues]})
+    policies = [] if defer_details else build_policy_rows()
+    policy_count = len(derived.policy_traversal.entries)
     routes = []
     for route in config.gaia_static_routes:
         for hop in route.next_hops or (None,):
@@ -320,43 +399,56 @@ def build_checkpoint_preview(result: CheckPointSourceResult) -> dict[str, Any]:
     for key, rows in _build_gaia_sections(config, result.source_inventory, ref_names).items():
         if rows:
             sections[key] = rows
-    return _project({
+    return {
         "vendor": "checkpoint",
-        "summary": {"source_objects": sum(len(getattr(config, field)) for field in SOURCE_SHEETS.values()),
-                    "derived_views": len(nat) + len(traversal) + len(interfaces) + len(vpn),
-                    "validation_findings": len(result.validation.issues),
-                    "incomplete_collections": len(derived.collection_incomplete),
-                    "source_inventory_evidence": len(result.source_inventory),
-                    "unsupported_source_inventory": len(unsupported_inventory),
-                    "scope_ambiguous": bool(getattr(result.scope, "ambiguous", False)),
-                    "capabilities": {"SD-WAN": "No direct R81.00 equivalent"},
-                    "derived_source_complete": {
-                        "nat": derived.nat_completeness.complete,
-                        "policy": derived.policy_completeness.complete,
-                        "interfaces": derived.interface_completeness.complete,
-                        "vpn": derived.vpn_completeness.complete,
-                    },
-                    "derived_source_coverage_unknown": {
-                        "nat": derived.nat_completeness.unknown,
-                        "policy": derived.policy_completeness.unknown,
-                        "interfaces": derived.interface_completeness.unknown,
-                        "vpn": derived.vpn_completeness.unknown,
-                    },
-                    "objects": {"interfaces": len(interfaces), "addresses": len(addresses),
-                                "address_groups": len(address_groups), "services": len(services),
-                                "service_groups": len(service_groups), "policies": len(policies),
-                                "nat": len(nat), "routes": len(routes)},
-                    "validation": {"issue_count": len(validation),
-                                   "severity_counts": {"error": sum(item.severity == "error" for item in result.validation.issues),
-                                                       "warning": sum(item.severity == "warning" for item in result.validation.issues)}},
-                    "scopes": scopes},
+        "summary": {
+            "source_objects": sum(len(getattr(config, field)) for field in SOURCE_SHEETS.values()),
+            "derived_views": len(nat) + len(traversal) + len(interfaces) + len(vpn),
+            "validation_findings": len(result.validation.issues),
+            "incomplete_collections": len(derived.collection_incomplete),
+            "source_inventory_evidence": len(result.source_inventory),
+            "unsupported_source_inventory": len(unsupported_inventory),
+            "scope_ambiguous": bool(getattr(result.scope, "ambiguous", False)),
+            "capabilities": {"SD-WAN": "No direct R81.00 equivalent"},
+            "derived_source_complete": {
+                "nat": derived.nat_completeness.complete,
+                "policy": derived.policy_completeness.complete,
+                "interfaces": derived.interface_completeness.complete,
+                "vpn": derived.vpn_completeness.complete,
+            },
+            "derived_source_coverage_unknown": {
+                "nat": derived.nat_completeness.unknown,
+                "policy": derived.policy_completeness.unknown,
+                "interfaces": derived.interface_completeness.unknown,
+                "vpn": derived.vpn_completeness.unknown,
+            },
+            "objects": {
+                "interfaces": len(interfaces),
+                "addresses": len(addresses),
+                "address_groups": len(address_groups),
+                "services": len(services),
+                "service_groups": len(service_groups),
+                "policies": policy_count,
+                "nat": len(nat),
+                "routes": len(routes),
+            },
+            "validation": {
+                "issue_count": len(validation),
+                "severity_counts": {
+                    "error": sum(item.severity == "error" for item in result.validation.issues),
+                    "warning": sum(item.severity == "warning" for item in result.validation.issues),
+                },
+            },
+            "scopes": _project(scopes),
+        },
         "collection": [_project(item) for item in result.collection],
-        "scope": _project(result.scope), "source": source,
+        "scope": _project(result.scope),
+        "source": source,
         "derived": {
-            "nat": nat,
-            "policy_traversal": traversal,
-            "interfaces": interfaces,
-            "vpn": vpn,
+            "nat": _project(nat),
+            "policy_traversal": _project(traversal),
+            "interfaces": _project(interfaces),
+            "vpn": _project(vpn),
             "completeness": {
                 "nat": _project(derived.nat_completeness),
                 "policy": _project(derived.policy_completeness),
@@ -365,13 +457,15 @@ def build_checkpoint_preview(result: CheckPointSourceResult) -> dict[str, Any]:
             },
             "unresolved_references": [_project(i) for i in derived.broken_references],
         },
-        "validation": [_project(i) for i in result.validation.issues],
+        "validation": validation,
         "source_inventory": [_project(i) for i in result.source_inventory],
-        "unsupported": {"inventory": [_project(i) for i in unsupported_inventory],
-                        "collections": [_project(i) for i in result.collection if not i.complete]},
+        "unsupported": {
+            "inventory": [_project(i) for i in unsupported_inventory],
+            "collections": [_project(i) for i in result.collection if not i.complete],
+        },
         "source_metadata": _project(result.source_metadata),
-        "sections": sections,
-    })
+        "sections": _project(sections),
+    }
 
 
 __all__ = ["build_checkpoint_preview"]

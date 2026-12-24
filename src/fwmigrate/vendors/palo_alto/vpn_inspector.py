@@ -5,9 +5,11 @@ from __future__ import annotations
 from collections import defaultdict
 from typing import Any
 
-from ...source_reporting.ip_match import weak_crypto_findings
+from fwmigrate.analysis.objects.ip_match import weak_crypto_findings
+from .identity import source_identity
 from .model.source import PANOSConfig
 from .source_model import PANOSDerivedViews, PANScope, pan_scope_identity
+from .relationships.topology import pan_topology_object_id
 
 
 def _scope_str(scope: PANScope | None) -> str:
@@ -18,98 +20,84 @@ def _is_yes(value: Any) -> bool:
     return str(value or "").strip().lower() in {"yes", "true", "1", "disabled", "disable"}
 
 
-def _resolve_named(
-    name: str | None,
-    scope: str,
-    by_scope: dict[tuple[str, str], Any],
-    by_name: dict[str, Any],
-) -> Any | None:
-    if not name:
+def _visible_object(index, family: str, name: str | None, owner, objects):
+    if not name or index is None:
         return None
-    return by_scope.get((scope, name)) or by_name.get(name)
+    candidates = index.candidates(family, name, owner.scope)
+    if len(candidates) != 1:
+        return None
+    candidate = candidates[0]
+    matches = [item for item in objects if item.name == candidate.name and item.source_path == candidate.source_path
+               and _scope_str(item.scope) == pan_scope_identity(candidate.scope)]
+    return matches[0] if len(matches) == 1 else None
 
 
 def build_paloalto_vpn_inspector(config: PANOSConfig, derived: PANOSDerivedViews) -> list[dict[str, Any]]:
     """Build stitched 4-layer IPSec inspector rows for all PAN-OS IPSec tunnels."""
-    ike_gw_scoped: dict[tuple[str, str], Any] = {}
-    ike_gw_global: dict[str, Any] = {}
-    for gw in config.ike_gateways:
-        if gw.name:
-            ike_gw_scoped[(_scope_str(gw.scope), gw.name)] = gw
-            ike_gw_global.setdefault(gw.name, gw)
+    reference_index = derived.reference_index
+    topology_by_id = {item.topology_id: item for item in derived.interface_topology}
+    interfaces_by_id = {
+        pan_topology_object_id("interface", item): item
+        for item in (*config.interfaces, *config.interface_units)
+    }
+    gateways_by_id = {pan_topology_object_id("ike-gateway", item): item for item in config.ike_gateways}
+    relationships_by_source: dict[str, list[Any]] = defaultdict(list)
+    for edge in derived.topology_relationships:
+        relationships_by_source[edge.source_id].append(edge)
 
-    ike_crypto_scoped: dict[tuple[str, str], Any] = {}
-    ike_crypto_global: dict[str, Any] = {}
-    for prof in config.ike_crypto_profiles:
-        if prof.name:
-            ike_crypto_scoped[(_scope_str(prof.scope), prof.name)] = prof
-            ike_crypto_global.setdefault(prof.name, prof)
-
-    ipsec_crypto_scoped: dict[tuple[str, str], Any] = {}
-    ipsec_crypto_global: dict[str, Any] = {}
-    for prof in config.ipsec_crypto_profiles:
-        if prof.name:
-            ipsec_crypto_scoped[(_scope_str(prof.scope), prof.name)] = prof
-            ipsec_crypto_global.setdefault(prof.name, prof)
-
-    topo_scoped: dict[tuple[str, str], Any] = {}
-    topo_global: dict[str, Any] = {}
-    for item in derived.interface_topology:
-        topo_scoped[(item.scope, item.interface)] = item
-        topo_global.setdefault(item.interface, item)
-
-    iface_scoped: dict[tuple[str, str], Any] = {}
-    iface_global: dict[str, Any] = {}
-    for iface in (*config.interfaces, *config.interface_units):
-        if iface.name:
-            iface_scoped[(_scope_str(iface.scope), iface.name)] = iface
-            iface_global.setdefault(iface.name, iface)
-
-    zones_by_member: dict[str, set[str]] = defaultdict(set)
-    for zone in config.zones:
-        if not zone.name:
-            continue
-        for member in zone.members or ():
-            zones_by_member[member].add(zone.name)
-
-    routes_by_iface: dict[str, list[dict[str, Any]]] = defaultdict(list)
-    vrs_by_iface: dict[str, set[str]] = defaultdict(set)
-
+    routes_by_interface_id: dict[str, list[dict[str, Any]]] = defaultdict(list)
     for vr in config.virtual_routers:
-        for intf in vr.interfaces or ():
-            if vr.name:
-                vrs_by_iface[intf].add(vr.name)
         for route in vr.static_routes or ():
-            if route.interface:
-                routes_by_iface[route.interface].append({
-                    "route_id": route.name,
-                    "router": vr.name,
-                    "destination": route.destination,
-                    "gateway": route.nexthop_ip_address or route.nexthop,
-                    "device": route.interface,
-                    "distance": route.admin_distance,
+            candidates = reference_index.interface_candidates(route.interface, route.scope) if route.interface and reference_index else ()
+            if len(candidates) != 1:
+                continue
+            target = candidates[0]
+            interface = next((item for item in (*config.interfaces, *config.interface_units)
+                              if item.name == route.interface and item.source_path == target.source_path
+                              and _scope_str(item.scope) == pan_scope_identity(target.scope)), None)
+            if interface is not None:
+                routes_by_interface_id[pan_topology_object_id("interface", interface)].append({
+                    "route_id": route.name, "router": vr.name, "destination": route.destination,
+                    "gateway": route.nexthop_ip_address or route.nexthop, "device": route.interface,
+                    "distance": route.admin_distance, "scope": _scope_str(route.scope),
                 })
-
     for lr in config.logical_routers:
         for vrf in lr.vrfs or ():
             router_label = f"{lr.name}/{vrf.name}" if vrf.name else lr.name
             for route in vrf.static_routes or ():
-                if route.interface:
-                    if router_label:
-                        vrs_by_iface[route.interface].add(router_label)
-                    routes_by_iface[route.interface].append({
-                        "route_id": route.name,
-                        "router": router_label,
-                        "destination": route.destination,
-                        "gateway": route.nexthop_ip_address or route.nexthop,
-                        "device": route.interface,
-                        "distance": route.admin_distance,
+                candidates = reference_index.interface_candidates(route.interface, route.scope) if route.interface and reference_index else ()
+                if len(candidates) != 1:
+                    continue
+                target = candidates[0]
+                interface = next((item for item in (*config.interfaces, *config.interface_units)
+                                  if item.name == route.interface and item.source_path == target.source_path
+                                  and _scope_str(item.scope) == pan_scope_identity(target.scope)), None)
+                if interface is not None:
+                    routes_by_interface_id[pan_topology_object_id("interface", interface)].append({
+                        "route_id": route.name, "router": router_label, "destination": route.destination,
+                        "gateway": route.nexthop_ip_address or route.nexthop, "device": route.interface,
+                        "distance": route.admin_distance, "scope": _scope_str(route.scope),
                     })
+
+    resolved_zone_refs_by_owner: dict[Any, set[tuple[str, str]]] = {}
+    for item in derived.reference_resolutions:
+        if (
+            item.owner_field in {"from_zones", "to_zones"}
+            and item.status == "RESOLVED"
+            and item.resolved_target_scope is not None
+            and item.reference_name is not None
+        ):
+            resolved_zone_refs_by_owner.setdefault(item.owner_identity, set()).add(
+                (_scope_str(item.resolved_target_scope), item.reference_name)
+            )
+    rule_identities = [(rule, source_identity(rule)) for rule in config.security_rules]
 
     rows: list[dict[str, Any]] = []
     for tunnel in config.ipsec_tunnels:
         sc = _scope_str(tunnel.scope)
         t_intf = tunnel.tunnel_interface
+        tunnel_id = pan_topology_object_id("ipsec-tunnel", tunnel)
+        tunnel_relationships = relationships_by_source.get(tunnel_id, ())
 
         # Layer 1: IKE Gateways, Crypto Profiles, Proxy IDs
         gw_details: list[dict[str, Any]] = []
@@ -118,12 +106,15 @@ def build_paloalto_vpn_inspector(config: PANOSConfig, derived: PANOSDerivedViews
         weak_algos: list[str] = []
         any_gw_disabled = False
 
-        for gw_name in tunnel.ike_gateways or ():
-            gw = _resolve_named(gw_name, sc, ike_gw_scoped, ike_gw_global)
+        gateway_edges = [edge for edge in tunnel_relationships if edge.relation_type == "ipsec-ike-gateway"]
+        for gw_name, gateway_edge in zip(tunnel.ike_gateways or (), gateway_edges):
+            gw = gateways_by_id.get(gateway_edge.target_id) if gateway_edge.status == "RESOLVED" else None
             if gw is None:
-                gw_details.append({"name": gw_name, "resolved": False})
+                gw_details.append({"name": gw_name, "resolved": False, "resolution_status": gateway_edge.status,
+                                   "resolution_reason": gateway_edge.reason})
                 continue
-            gw_disabled = _is_yes((gw.raw_extra or {}).get("disabled") if isinstance(gw.raw_extra, dict) else None)
+            gateway_id = gateway_edge.target_id
+            gw_disabled = _is_yes(gw.disabled if gw.disabled is not None else ((gw.raw_extra or {}).get("disabled") if isinstance(gw.raw_extra, dict) else None))
             if gw_disabled:
                 any_gw_disabled = True
             if gw.ike_version:
@@ -132,19 +123,31 @@ def build_paloalto_vpn_inspector(config: PANOSConfig, derived: PANOSDerivedViews
                 peer_addrs.append(gw.peer_address)
             crypto_name = gw.ikev2_crypto_profile if str(gw.ike_version or "").startswith("ikev2") else gw.ikev1_crypto_profile
             crypto_name = crypto_name or gw.ikev2_crypto_profile or gw.ikev1_crypto_profile
-            ike_prof = _resolve_named(crypto_name, sc, ike_crypto_scoped, ike_crypto_global)
+            ike_prof = _visible_object(reference_index, "ike-crypto-profile", crypto_name, gw, config.ike_crypto_profiles)
             if ike_prof is not None:
                 weak_algos.extend(weak_crypto_findings(
                     [*(ike_prof.encryption_algorithms or ()), *(ike_prof.authentication_algorithms or ())],
                     ike_prof.dh_groups or (),
                 ))
+            local_edge = next((edge for edge in relationships_by_source.get(gateway_id, ())
+                               if edge.relation_type == "ike-local-interface"), None)
+            local_topology = topology_by_id.get(local_edge.target_id) if local_edge and local_edge.status == "RESOLVED" else None
             gw_details.append({
                 "name": gw.name,
                 "resolved": True,
+                "resolution_status": gateway_edge.status,
                 "disabled": gw_disabled,
                 "ike_version": gw.ike_version,
                 "local_interface": gw.local_interface,
                 "local_ip": gw.local_ip,
+                "local_endpoint_status": local_edge.status if local_edge else "SOURCE_ONLY",
+                "local_endpoint": {
+                    "interface": local_topology.interface if local_topology else gw.local_interface,
+                    "physical_interfaces": list(local_topology.physical_interfaces) if local_topology else [],
+                    "topology_path": list(local_topology.path) if local_topology else [],
+                    "aggregate": local_topology.aggregate if local_topology else None,
+                    "relationship_type": local_edge.relation_type if local_edge and local_topology else None,
+                },
                 "peer_address": gw.peer_address,
                 "authentication_method": gw.authentication_method,
                 "ike_crypto_profile": crypto_name,
@@ -154,7 +157,8 @@ def build_paloalto_vpn_inspector(config: PANOSConfig, derived: PANOSDerivedViews
                 "nat_traversal": gw.nat_traversal,
             })
 
-        ipsec_prof = _resolve_named(tunnel.ipsec_crypto_profile, sc, ipsec_crypto_scoped, ipsec_crypto_global)
+        ipsec_prof = _visible_object(reference_index, "ipsec-crypto-profile", tunnel.ipsec_crypto_profile,
+                                     tunnel, config.ipsec_crypto_profiles)
         if ipsec_prof is not None:
             weak_algos.extend(weak_crypto_findings(
                 [*(ipsec_prof.esp_encryption or ()), *(ipsec_prof.esp_authentication or ()), *(ipsec_prof.ah_authentication or ())],
@@ -175,19 +179,29 @@ def build_paloalto_vpn_inspector(config: PANOSConfig, derived: PANOSDerivedViews
         ]
 
         # Layer 2: Tunnel Interface, Zone & VR Binding
-        topo = _resolve_named(t_intf, sc, topo_scoped, topo_global)
-        iface_obj = _resolve_named(t_intf, sc, iface_scoped, iface_global)
-        bound_zones = sorted({
-            *(topo.zones if topo else ()),
-            *(zones_by_member.get(t_intf, set()) if t_intf else ()),
-        })
-        bound_vrs = sorted({
-            *(topo.virtual_routers if topo else ()),
-            *(vrs_by_iface.get(t_intf, set()) if t_intf else ()),
-        })
+        tunnel_interface_edge = next((edge for edge in tunnel_relationships
+                                      if edge.relation_type == "ipsec-tunnel-interface"), None)
+        manual_endpoint_edge = next((edge for edge in tunnel_relationships
+                                     if edge.relation_type == "ipsec-manual-local-interface"), None)
+        topo = topology_by_id.get(tunnel_interface_edge.target_id) if tunnel_interface_edge and tunnel_interface_edge.status == "RESOLVED" else None
+        iface_obj = interfaces_by_id.get(tunnel_interface_edge.target_id) if tunnel_interface_edge and tunnel_interface_edge.status == "RESOLVED" else None
+        manual_endpoint = topology_by_id.get(manual_endpoint_edge.target_id) if manual_endpoint_edge and manual_endpoint_edge.status == "RESOLVED" else None
+        bound_zones = sorted(set(topo.zones if topo else ()))
+        bound_vrs = sorted(set(topo.virtual_routers if topo else ()))
+        bound_zone_keys = set()
+        if topo and iface_obj:
+            device = (iface_obj.scope.device_serial or iface_obj.scope.device_name) if iface_obj.scope else None
+            for zone in config.zones:
+                zone_device = (zone.scope.device_serial or zone.scope.device_name) if zone.scope else None
+                imported_zone = bool(zone.scope and zone.scope.vsys and zone.scope.vsys in topo.imported_vsys)
+                same_scope = _scope_str(zone.scope) == topo.scope
+                if zone.name in bound_zones and zone_device == device and (imported_zone or same_scope):
+                    bound_zone_keys.add((_scope_str(zone.scope), zone.name))
         binding = {
             "tunnel_interface": t_intf,
-            "tunnel_interface_found": iface_obj is not None or topo is not None,
+            "tunnel_interface_found": iface_obj is not None and topo is not None,
+            "tunnel_interface_status": tunnel_interface_edge.status if tunnel_interface_edge else "SOURCE_ONLY",
+            "tunnel_interface_topology_id": topo.topology_id if topo else None,
             "tunnel_ip": ", ".join(getattr(iface_obj, "ipv4_addresses", None) or ()) or None,
             "zones": bound_zones,
             "virtual_routers": bound_vrs,
@@ -195,16 +209,13 @@ def build_paloalto_vpn_inspector(config: PANOSConfig, derived: PANOSDerivedViews
         }
 
         # Layer 3: Static Routes pointing to tunnel interface
-        route_rows = list(routes_by_iface.get(t_intf, ())) if t_intf else []
+        route_rows = list(routes_by_interface_id.get(tunnel_interface_edge.target_id, ())) if tunnel_interface_edge and tunnel_interface_edge.status == "RESOLVED" else []
 
         # Layer 4: Security Rules matching bound zone(s)
-        zone_set = set(bound_zones)
         policy_rows: list[dict[str, Any]] = []
-        if zone_set:
-            for rule in config.security_rules:
-                from_z = set(rule.from_zones or ())
-                to_z = set(rule.to_zones or ())
-                if (from_z & zone_set) or (to_z & zone_set):
+        if bound_zone_keys:
+            for rule, rule_id in rule_identities:
+                if resolved_zone_refs_by_owner.get(rule_id, set()) & bound_zone_keys:
                     policy_rows.append({
                         "name": rule.name,
                         "scope": _scope_str(rule.scope),
@@ -223,7 +234,24 @@ def build_paloalto_vpn_inspector(config: PANOSConfig, derived: PANOSDerivedViews
         for nat in config.nat_rules:
             if _is_yes(nat.disabled) or nat.source_translation is None:
                 continue
-            egress_match = (t_intf and nat.to_interface == t_intf) or bool(zone_set and (set(nat.to_zones or ()) & zone_set))
+            nat_interface_candidates = reference_index.interface_candidates(nat.to_interface, nat.scope) if nat.to_interface and reference_index else ()
+            nat_interface_match = False
+            if len(nat_interface_candidates) == 1:
+                candidate = nat_interface_candidates[0]
+                nat_interface_match = any(
+                    item.name == nat.to_interface and item.source_path == candidate.source_path
+                    and _scope_str(item.scope) == pan_scope_identity(candidate.scope)
+                    and pan_topology_object_id("interface", item) == (tunnel_interface_edge.target_id if tunnel_interface_edge else None)
+                    for item in (*config.interfaces, *config.interface_units)
+                )
+            nat_zone_match = any(
+                item.owner_identity == source_identity(nat)
+                and item.owner_field == "to_zones" and item.status == "RESOLVED"
+                and item.resolved_target_scope is not None
+                and (_scope_str(item.resolved_target_scope), item.reference_name) in bound_zone_keys
+                for item in derived.reference_resolutions
+            )
+            egress_match = nat_interface_match or nat_zone_match
             if egress_match:
                 nat_exposures.append({
                     "kind": "Source NAT",
@@ -326,6 +354,15 @@ def build_paloalto_vpn_inspector(config: PANOSConfig, derived: PANOSDerivedViews
             "policy_count": len(policy_rows),
             "finding_count": len(findings),
             "phase1": {
+                "key_type": tunnel.key_type,
+                "manual_key_endpoint": {
+                    "interface": manual_endpoint.interface if manual_endpoint else tunnel.manual_key_interface,
+                    "local_ip": tunnel.manual_key_local_ip,
+                    "floating_ip": tunnel.manual_key_local_floating_ip,
+                    "physical_interfaces": list(manual_endpoint.physical_interfaces) if manual_endpoint else [],
+                    "topology_path": list(manual_endpoint.path) if manual_endpoint else [],
+                    "resolution_status": manual_endpoint_edge.status if manual_endpoint_edge else ("SOURCE_ONLY" if tunnel.key_type == "manual" else None),
+                } if tunnel.key_type == "manual" else None,
                 "ike_gateways": gw_details,
                 "ipsec_crypto_profile": tunnel.ipsec_crypto_profile,
                 "ipsec_esp_encryption": list(ipsec_prof.esp_encryption or ()) if ipsec_prof else [],

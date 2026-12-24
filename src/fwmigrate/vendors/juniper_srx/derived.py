@@ -6,7 +6,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from .relationships import build_juniper_dependencies
-from .transforms import (
+from .transform import (
     build_apbr_graph,
     build_compatibility_views,
     build_effective_object_views,
@@ -16,8 +16,8 @@ from .transforms import (
     build_secure_connect_graph,
     build_vpn_graph,
 )
-from .transforms.effective_lookup import EffectiveJunosLookup
-from .transforms.resolution import resolve_junos_configuration
+from .transform.effective_lookup import EffectiveJunosLookup
+from .transform.resolution import resolve_junos_configuration
 
 
 @dataclass(frozen=True)

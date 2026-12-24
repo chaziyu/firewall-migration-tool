@@ -1,0 +1,143 @@
+import type { SourcePreviewData } from '../../source/types'
+import { ObjectFilterBar } from '../objects/ObjectFilterBar'
+import { downloadCsvRows, fieldLabel } from '../presentation/columns'
+import { asRecord } from '../reportFormatting'
+import { TabBar } from '../../../components/templates/TabBar'
+import { FilterToolbar } from '../../../components/templates/FilterToolbar'
+import { ToolbarDisclosure } from '../../../components/templates/ToolbarDisclosure'
+import type { Finding, SectionViewState } from '../types'
+import { CertificateLifecycle } from '../identity/CertificateLifecycle'
+
+interface ReportFiltersProps {
+  onOpenRouteLookup?: () => void
+  onOpenObjectAnalysis?: () => void
+  data: SourcePreviewData
+  activeObjectSection: string
+  subsectionRows: Finding[]
+  filteredRows: Finding[]
+  isAddressSection: boolean
+  activeAddressKinds: string[]
+  onSelectedKindsChange: (kinds: string[]) => void
+  subtypeTabs: Array<{ id: string; label: string; count: number }>
+  activeSubtype: string
+  onSelectSubtype: (id: string) => void
+  isSingletonGrid: boolean
+  unifiedInterfaces: boolean
+  search: string
+  onSearchChange: (value: string) => void
+  searchCol: string
+  columns: string[]
+  allColumns: string[]
+  scopes: string[]
+  effectiveScope: string
+  onScopeChange: (value: string) => void
+  sortCol: string | null
+  onUpdateView: (change: Partial<SectionViewState>) => void
+  onClearFilters: () => void
+  topologyParentsCount: number
+  allTopologyCollapsed: boolean
+  onToggleAllTopology: () => void
+}
+
+export function ReportFilters({
+  onOpenRouteLookup,
+  onOpenObjectAnalysis,
+  data,
+  activeObjectSection,
+  subsectionRows,
+  filteredRows,
+  isAddressSection,
+  activeAddressKinds,
+  onSelectedKindsChange,
+  subtypeTabs,
+  activeSubtype,
+  onSelectSubtype,
+  isSingletonGrid,
+  unifiedInterfaces,
+  search,
+  onSearchChange,
+  searchCol,
+  columns,
+  allColumns,
+  scopes,
+  effectiveScope,
+  onScopeChange,
+  sortCol,
+  onUpdateView,
+  onClearFilters,
+  topologyParentsCount,
+  allTopologyCollapsed,
+  onToggleAllTopology,
+}: ReportFiltersProps) {
+  const summary = asRecord(data.summary)
+  const deferred = data.deferred_sections
+
+  return (
+    <div className="report-filter-stack">
+      {isAddressSection && <ObjectFilterBar
+        rows={subsectionRows}
+        selectedKinds={activeAddressKinds}
+        onSelectedKindsChange={onSelectedKindsChange}
+        totalCount={Number(asRecord(summary.address_inventory).total ?? (subsectionRows.length + (deferred?.[activeObjectSection] ?? 0)))}
+      />}
+      {activeObjectSection === 'certificates' && subtypeTabs.length > 0 && (
+        <CertificateLifecycle options={subtypeTabs} value={activeSubtype} onChange={onSelectSubtype} />
+      )}
+      {!isAddressSection && activeObjectSection !== 'certificates' && subtypeTabs.length > 0 && (
+        <TabBar
+          compact
+          selectionMode="filter"
+          ariaLabel="Object type filters"
+          activeId={activeSubtype}
+          onChange={onSelectSubtype}
+          tabs={subtypeTabs.map((sub) => ({
+            id: sub.id,
+            label: `${sub.label} (${sub.count.toLocaleString()})`,
+          }))}
+        />
+      )}
+      {!isSingletonGrid && (
+        <FilterToolbar
+          query={search}
+          onQueryChange={onSearchChange}
+          placeholder={unifiedInterfaces ? 'Filter topology rows...' : 'Filter rows...'}
+          filters={<ToolbarDisclosure label={`Filters${effectiveScope || searchCol !== '__all__' ? ` (${Number(Boolean(effectiveScope)) + Number(searchCol !== '__all__')})` : ''}`}>
+            <label>Search column
+            <select aria-label="Search column scope" className="fw-table-col-select" value={searchCol} onChange={(event) => onUpdateView({ searchCol: event.target.value })}>
+              <option value="__all__">All columns</option>
+              {columns.map((col) => <option key={col} value={col}>{fieldLabel(col)}</option>)}
+            </select></label>
+            {scopes.length > 0 && <label>Scope<select aria-label="Filter report scope" value={effectiveScope} onChange={(event) => onScopeChange(event.target.value)}><option value="">All scopes</option>{scopes.map((item) => <option key={item} value={item}>{item}</option>)}</select></label>}
+            <button type="button" className="filter-clear" disabled={!search && !effectiveScope && !sortCol && searchCol === '__all__' && !activeAddressKinds.length && (activeObjectSection !== 'certificates' || activeSubtype === 'all')} onClick={() => {
+              onClearFilters()
+              if (activeObjectSection === 'certificates') onSelectSubtype('all')
+            }}>Clear filters</button>
+          </ToolbarDisclosure>}
+          actions={<>
+            {onOpenRouteLookup && <button type="button" className="secondary-button button-compact" onClick={onOpenRouteLookup}>Route Lookup</button>}
+            {onOpenObjectAnalysis && <button type="button" className="secondary-button button-compact" onClick={onOpenObjectAnalysis}>Object Analysis</button>}
+            {unifiedInterfaces && topologyParentsCount > 0 && <button type="button" className="secondary-button button-compact" onClick={onToggleAllTopology}>{allTopologyCollapsed ? 'Expand All' : 'Collapse All'}</button>}
+            <ToolbarDisclosure label={`Columns (${columns.length})`} align="end">{allColumns.map((key, index) => <label key={key}><input type="checkbox" checked={columns.includes(key)} disabled={index === 0} onChange={(event) => onUpdateView({ columns: allColumns.filter((column) => column === allColumns[0] || (column === key ? event.target.checked : columns.includes(column))) })} />{fieldLabel(key)}</label>)}<button className="filter-clear" type="button" onClick={() => onUpdateView({ columns: undefined })}>Reset columns</button></ToolbarDisclosure>
+            <button
+              type="button"
+              className="secondary-button button-compact fw-csv-btn"
+              onClick={() => downloadCsvRows(
+                data.vendor === 'palo_alto' && activeObjectSection === 'interface_topology'
+                  ? [...new Set([...columns, 'topology_id', 'topology_parent_id', 'topology_child_count', 'topology_depth', 'topology_relation_type', 'topology_issues', 'topology_relationships'])].filter((key) => filteredRows.some((row) => Object.hasOwn(row, key)))
+                  : columns,
+                filteredRows,
+                `${data.vendor || 'firewall'}_${activeObjectSection || 'report'}.csv`,
+              )}
+              title="Export filtered rows to CSV"
+            >
+              CSV
+            </button>
+
+          </>}
+        />
+      )}
+    </div>
+  )
+}
+
+;(ReportFilters as { __reportExpandable?: boolean }).__reportExpandable = true

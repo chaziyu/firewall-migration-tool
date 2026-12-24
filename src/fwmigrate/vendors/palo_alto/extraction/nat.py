@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import xml.etree.ElementTree as ET
 
-from fwmigrate.extraction.sanitize import sanitize_source_attributes
+from fwmigrate.sanitization.secret_redaction import sanitize_source_attributes
 
 from ..model import PANDestinationTranslation, PANDNSRewrite, PANDynamicDestinationTranslation, PANDynamicIPAndPortTranslation, PANDynamicIPTranslation, PANStaticIPTranslation, PANNATRule
 from ..schema_registry import PANPathSpec
@@ -108,4 +108,4 @@ def extract_nat(element: ET.Element, path: tuple[str, ...], context: PANWalkCont
         )
         if wrapper_extra:
             extra["source-translation"] = wrapper_extra
-    return PANNATRule(name=element.get("name"), source_path="/".join(path), scope=context.scope, source_order=source_order, rulebase_position=context.rulebase_position, from_zones=values(element, "from"), to_zones=values(element, "to"), source=values(element, "source"), destination=values(element, "destination"), service=value(element, "service"), disabled=value(element, "disabled"), active_active_device_binding=value(element, "active-active-device-binding"), nat_type=value(element, "nat-type"), to_interface=value(element, "to-interface"), tags=values(element, "tag"), description=value(element, "description"), source_translation=source_translation, destination_translation=_destination(element), dynamic_destination_translation=_dynamic_destination(element), raw_extra=extra, explicit_fields=explicit)
+    return PANNATRule(name=element.get("name"), source_path="/".join(path), scope=context.scope, source_order=source_order, rulebase_position=context.rulebase_position, from_zones=values(element, "from"), to_zones=values(element, "to"), source=values(element, "source"), destination=values(element, "destination"), service=value(element, "service"), disabled=value(element, "disabled"), active_active_device_binding=value(element, "active-active-device-binding"), nat_type=value(element, "nat-type"), to_interface=value(element, "to-interface"), tags=values(element, "tag"), group_tag=value(element, "group-tag"), description=value(element, "description"), source_translation=source_translation, destination_translation=_destination(element), dynamic_destination_translation=_dynamic_destination(element), raw_extra=extra, explicit_fields=explicit)

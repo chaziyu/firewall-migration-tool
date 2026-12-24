@@ -1,4 +1,4 @@
-import { postBlob, postJson } from '../../../api/client'
+import { postMigrationBlob, postMigrationJson } from '../../../api/client'
 import type { SourceEvidence } from '../../../storage/workspaceTypes'
 import type { AsaMigrationReview } from '../ciscoAsaToFortigate/migrationApi'
 
@@ -15,29 +15,21 @@ export const review = (
   options: Record<string, unknown>,
   targetSource?: SourceEvidence | null,
 ) =>
-  postJson<AsaMigrationReview>(`${prefix}/review`, {
-    source,
-    options,
-    ...(targetSource ? { target_source: targetSource } : {}),
-  })
+  postMigrationJson<AsaMigrationReview>(`${prefix}/review`, source, { options }, { targetSource })
 
 export const commandPreview = (
   source: SourceEvidence,
   options: Record<string, unknown>,
   targetSource?: SourceEvidence | null,
 ) =>
-  postJson<{
+  postMigrationJson<{
     success: boolean
     candidate_text: string
     candidate_sha256: string
     deployable_text?: string | null
     deployable_sha256?: string | null
     deployment_ready: boolean
-  }>(`${prefix}/command-preview`, {
-    source,
-    options,
-    ...(targetSource ? { target_source: targetSource } : {}),
-  })
+  }>(`${prefix}/command-preview`, source, { options }, { targetSource })
 
 export const download = (
   source: SourceEvidence,
@@ -45,8 +37,7 @@ export const download = (
   kind: 'commands' | 'bundle',
   targetSource?: SourceEvidence | null,
 ) =>
-  postBlob(`${prefix}/${kind}`, {
-    source,
+  postMigrationBlob(`${prefix}/${kind}`, source, {
     options,
     ...(targetSource ? { target_source: targetSource } : {}),
   })

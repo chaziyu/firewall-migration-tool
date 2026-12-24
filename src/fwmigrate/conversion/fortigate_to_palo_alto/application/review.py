@@ -12,9 +12,9 @@ from ..review.review_context import build_review_context
 from ..review.review_evidence import build_review_evidence
 from ..review.review_workflow import build_review_workflow
 from ..review.review_suggestions import apply_review_suggestions
-from ..target.target_evidence import reconcile_target_evidence, target_evidence_changed
-from ..target.target_suggestions import discover_target_candidates, suggest_from_target
-from ..target.target_validation import validate_against_target
+from ..target.evidence import reconcile_target_evidence, target_evidence_changed
+from ..target.suggestions import discover_target_candidates, suggest_from_target
+from ..target.validation import validate_against_target
 from dataclasses import replace
 
 from ..decisions import PANMigrationDecisionSet

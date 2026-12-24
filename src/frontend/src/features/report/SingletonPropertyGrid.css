@@ -6,16 +6,13 @@
 
 .fw-singleton-cards-grid {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-columns: minmax(0, 1fr);
   gap: 12px;
   align-items: start;
 }
 
 .fw-singleton-card {
-  border: 1px solid var(--line);
-  border-radius: var(--radius-md);
-  background: var(--surface);
-  padding: 14px 16px;
+  min-width: 0;
   display: flex;
   flex-direction: column;
   gap: 8px;
@@ -27,73 +24,13 @@
 
 .fw-singleton-title {
   margin: 0;
-  font-size: 11.5px;
-  font-weight: 700;
-  text-transform: uppercase;
-  letter-spacing: 0.05em;
-  color: var(--text-muted);
-  padding-bottom: 8px;
-  border-bottom: 1px solid var(--line-divider);
-}
-
-.fw-singleton-kv {
-  grid-template-columns: 1fr;
-  gap: 0;
-}
-
-.fw-singleton-kv-wide {
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 0 24px;
-}
-
-.fw-singleton-kv .ui-kv-item {
-  padding: 7px 0;
-  border: 0;
-  border-bottom: 1px solid var(--line-divider);
-  border-radius: 0;
-  background: transparent;
-  display: flex;
-  justify-content: space-between;
-  align-items: baseline;
-  gap: 12px;
-}
-
-.fw-singleton-kv .ui-kv-item:last-child {
-  border-bottom: 0;
-}
-
-.fw-singleton-kv .ui-kv-item dt {
-  flex: 0 0 auto;
-  font-size: 11px;
+  font-size: var(--section-heading-size);
   font-weight: 600;
-  color: var(--text-muted);
-  text-transform: uppercase;
-  letter-spacing: 0.03em;
-}
-
-.fw-singleton-kv .ui-kv-item dd {
-  margin: 0;
-  text-align: right;
-  font-size: var(--font-size-small);
   color: var(--text-heading);
-  word-break: break-word;
-}
-
-.fw-singleton-kv .ui-kv-item-wide {
-  grid-column: 1 / -1;
-  flex-direction: column;
-  align-items: stretch;
-  gap: 6px;
 }
 
 .fw-singleton-kv .ui-kv-item-wide dd {
-  text-align: left;
   white-space: pre-wrap;
-  background: var(--surface-muted);
-  border: 1px solid var(--line);
-  border-radius: var(--radius-sm);
-  padding: 10px 12px;
-  line-height: 1.5;
   max-height: 240px;
   overflow-y: auto;
 }

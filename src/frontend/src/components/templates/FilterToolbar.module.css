@@ -1,17 +1,20 @@
 .toolbar {
+  container-type: inline-size;
+  min-height: 36px;
+  min-width: 0;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: var(--space-2);
+  gap: 6px;
 }
 
 .left {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: var(--space-2);
-  flex: 1 1 280px;
+  gap: 6px;
+  flex: 1 1 240px;
   min-width: 0;
 }
 
@@ -19,9 +22,9 @@
   position: relative;
   display: flex;
   align-items: center;
-  flex: 1 1 220px;
-  max-width: 380px;
-  min-width: 180px;
+  flex: 1 1 180px;
+  max-width: 320px;
+  min-width: min(180px, 100%);
 }
 
 .searchInput {
@@ -33,7 +36,7 @@
   background: var(--bg-input);
   color: var(--text-main);
   font-family: var(--font-ui);
-  font-size: var(--font-size-small);
+  font-size: 12px;
 }
 
 .searchInput:focus-visible {
@@ -47,8 +50,8 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 22px;
-  height: 22px;
+  width: 24px;
+  height: 24px;
   border: none;
   border-radius: var(--radius-sm);
   background: transparent;
@@ -73,12 +76,19 @@
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: var(--space-2);
+  gap: 6px;
 }
 
 .actions {
+  min-width: 0;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: var(--space-2);
+  gap: 6px;
+}
+
+@container (max-width: 460px) {
+  .left { flex-basis: 100%; }
+  .searchWrap { max-width: none; }
+  .actions { margin-inline-start: auto; }
 }

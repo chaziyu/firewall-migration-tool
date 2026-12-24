@@ -5,7 +5,8 @@ import { WorkspaceProvider } from './context/WorkspaceContext'
 import { useWorkspace } from './context/useWorkspace'
 import { SourceConfiguration } from './features/source/SourceConfiguration'
 import { useEffect } from 'react'
-import { getDesktopApi } from './utils/desktop'
+import { getDesktopApi } from './platform/desktop/bridge'
+import { markStartupMilestone } from './utils/startupTelemetry.js'
 
 const landingPage = {
   title: 'Firewall Migration Tool',
@@ -35,16 +36,32 @@ function AppShell() {
 
   useEffect(() => {
     let sent = false
+    let scheduled = false
+    let firstFrame = 0
+    let secondFrame = 0
     const notify = () => {
-      if (sent) return
+      if (sent || scheduled) return
       const api = getDesktopApi()
       if (!api?.app_rendered) return
-      sent = true
-      void api.app_rendered()
+      scheduled = true
+      firstFrame = window.requestAnimationFrame(() => {
+        secondFrame = window.requestAnimationFrame(() => {
+          const readyApi = getDesktopApi()
+          scheduled = false
+          if (sent || !readyApi?.app_rendered) return
+          sent = true
+          markStartupMilestone('first_paint')
+          void readyApi.app_rendered()
+        })
+      })
     }
     notify()
     window.addEventListener('pywebviewready', notify)
-    return () => window.removeEventListener('pywebviewready', notify)
+    return () => {
+      window.removeEventListener('pywebviewready', notify)
+      if (firstFrame) window.cancelAnimationFrame(firstFrame)
+      if (secondFrame) window.cancelAnimationFrame(secondFrame)
+    }
   }, [])
 
   return (

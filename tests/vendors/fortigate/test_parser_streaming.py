@@ -4,6 +4,8 @@ from itertools import product
 
 import pytest
 
+pytestmark = pytest.mark.fallback
+
 from fwmigrate.vendors.fortigate.nodes import UnknownCommandNode
 from fwmigrate.vendors.fortigate import parser as parser_module
 from fwmigrate.vendors.fortigate.parser import (
@@ -19,6 +21,13 @@ from fwmigrate.vendors.fortigate.tokenizer import (
 _BACKENDS = [("python", None)]
 if parser_module._fortigate_native is not None:
     _BACKENDS.append(("native", parser_module._fortigate_native))
+
+
+def _backend_params():
+    return [
+        pytest.param(name, marks=[pytest.mark.native, pytest.mark.parity] if name == "native" else ())
+        for name, _ in _BACKENDS
+    ]
 
 
 def _parse_with_backend(monkeypatch, backend):
@@ -264,7 +273,7 @@ def test_next_token_handles_direct_consumption_lookahead_and_eof():
     assert parser.next_token() is None
 
 
-@pytest.mark.parametrize("backend_name", [name for name, _ in _BACKENDS])
+@pytest.mark.parametrize("backend_name", _backend_params())
 def test_vdom_edit_accepts_implicit_end_and_preserves_following_section(monkeypatch, backend_name):
     backend = dict(_BACKENDS)[backend_name]
     parse = _parse_with_backend(monkeypatch, backend)
@@ -296,7 +305,7 @@ def test_vdom_edit_accepts_implicit_end_and_preserves_following_section(monkeypa
     assert (tree.configs[2].name, tree.configs[2].start_line_number) == ("router static", 12)
 
 
-@pytest.mark.parametrize("backend_name", [name for name, _ in _BACKENDS])
+@pytest.mark.parametrize("backend_name", _backend_params())
 @pytest.mark.parametrize(
     "source",
     [

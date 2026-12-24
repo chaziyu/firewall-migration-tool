@@ -16,7 +16,16 @@ try:
 except ImportError:  # pragma: no cover - stdlib fallback when optional wheel is absent
     _orjson = None
 
-from fwmigrate.web_support.analysis_cache import AnalysisCache, SealedSourceStore, cache_settings_from_app
+from fwmigrate.application.source.session import SourceSessionCoordinator
+from fwmigrate.infrastructure.cache import (
+    AnalysisCache,
+    SealedSourceStore,
+    SourceSessionStore,
+    cache_byte_limits_from_app,
+    cache_concurrency_limit_from_app,
+    cache_estimate_object_limit_from_app,
+    cache_settings_from_app,
+)
 from fwmigrate.web_support.request_controls import live_device_access_allowed, register_request_controls
 from fwmigrate.web_support.request_source import SourceCacheExpiredError
 from fwmigrate.web_support.public_errors import safe_validation_message
@@ -166,6 +175,13 @@ def create_app(test_config=None):
 
     if test_config:
         app.config.update(test_config)
+    app.config['SECRET_KEY'] = (
+        app.config.get('SECRET_KEY')
+        or os.environ.get('FWMIGRATE_SESSION_SECRET')
+        or secrets.token_hex(32)
+    )
+    app.config['SESSION_COOKIE_HTTPONLY'] = True
+    app.config.setdefault('SESSION_COOKIE_SAMESITE', 'Lax')
     app.config.setdefault('FRONTEND_DIST_DIR', os.environ.get('FWMIGRATE_FRONTEND_DIST_DIR') or frontend_dist)
     app.config.setdefault('WEB_MODE', os.environ.get('FWMIGRATE_WEB_MODE', 'public'))
     if app.config['WEB_MODE'] not in {'public', 'local'}:
@@ -192,6 +208,14 @@ def create_app(test_config=None):
         if render_host:
             app.config['ALLOWED_HOSTS'].append(render_host.strip().lower())
     is_local_mode = app.config['WEB_MODE'] == 'local'
+    from fwmigrate.analysis.maintenance.lifecycle import configure_persistent_lifecycle_cache
+    lifecycle_cache_dir = app.config.get('LIFECYCLE_CACHE_DIR')
+    if is_local_mode and not lifecycle_cache_dir:
+        from pathlib import Path
+        root = os.environ.get('LOCALAPPDATA') or os.environ.get('XDG_DATA_HOME')
+        lifecycle_cache_dir = (Path(root) / 'FirewallMigrationTool' / 'lifecycle'
+                               if root else Path.home() / '.local' / 'share' / 'fwmigrate' / 'lifecycle')
+    configure_persistent_lifecycle_cache(lifecycle_cache_dir if is_local_mode else None)
     app.config.setdefault(
         'ALLOW_DEV_ORIGINS',
         str(os.environ.get('FWMIGRATE_ALLOW_DEV_ORIGIN', '')).strip().lower() in {'1', 'true', 'yes', 'on'},
@@ -224,12 +248,51 @@ def create_app(test_config=None):
     default_tsf_max_mb = '500' if app.config['WEB_MODE'] == 'local' else '100'
     app.config.setdefault('TSF_MAX_ZIP_MB', int(os.environ.get('FWMIGRATE_TSF_MAX_ZIP_MB', default_tsf_max_mb)))
     app.config.setdefault('TSF_SESSION_TTL_HOURS', int(os.environ.get('FWMIGRATE_TSF_SESSION_TTL_HOURS', '6')))
+    app.config.setdefault(
+        'MAX_CONCURRENT_TSF_JOBS',
+        int(os.environ.get('FWMIGRATE_MAX_CONCURRENT_TSF_JOBS', '2' if is_local_mode else '1')),
+    )
     if os.environ.get('TSF_SESSIONS_DIR'):
         app.config.setdefault('TSF_SESSIONS_DIR', os.environ.get('TSF_SESSIONS_DIR'))
     register_request_controls(app)
     cache_max, cache_ttl = cache_settings_from_app(app)
-    app.extensions['analysis_cache'] = AnalysisCache(max_entries=cache_max, ttl_seconds=cache_ttl)
-    app.extensions['sealed_source_store'] = SealedSourceStore(max_entries=cache_max, ttl_seconds=cache_ttl)
+    analysis_max_bytes, source_max_bytes = cache_byte_limits_from_app(app)
+    max_concurrent_loads = cache_concurrency_limit_from_app(app)
+    max_estimate_objects = cache_estimate_object_limit_from_app(app)
+    app.extensions['analysis_cache'] = AnalysisCache(
+        max_entries=cache_max,
+        max_bytes=analysis_max_bytes,
+        ttl_seconds=cache_ttl,
+        max_concurrent_loads=max_concurrent_loads,
+        max_estimate_objects=max_estimate_objects,
+    )
+    app.extensions['sealed_source_store'] = SealedSourceStore(
+        max_entries=cache_max,
+        max_bytes=source_max_bytes,
+        ttl_seconds=cache_ttl,
+    )
+    app.extensions['source_session_store'] = SourceSessionStore(ttl_seconds=cache_ttl)
+    app.extensions['source_session_coordinator'] = SourceSessionCoordinator(
+        analysis_cache=app.extensions['analysis_cache'],
+        sealed_source_store=app.extensions['sealed_source_store'],
+        source_session_store=app.extensions['source_session_store'],
+    )
+    from fwmigrate.application.dependencies import build_application_dependencies
+    from fwmigrate.collection import source_collectors
+    from fwmigrate.conversion.workflow_registry import migration_workflows
+
+    app.extensions['application_dependencies'] = build_application_dependencies(
+        source_reporters=source_reporters,
+        source_collectors=app.config.get('SOURCE_COLLECTOR_REGISTRY') or source_collectors,
+        migration_planners=migration_planners,
+        migration_workflows=migration_workflows,
+        analysis_cache=app.extensions['analysis_cache'],
+        sealed_source_store=app.extensions['sealed_source_store'],
+        source_session_store=app.extensions['source_session_store'],
+        session_coordinator=app.extensions['source_session_coordinator'],
+        max_source_bytes=app.config['MAX_SOURCE_BYTES'],
+        object_reuse_classifier=classify_target_object_reuse,
+    )
 
     require_web_auth = app.config.get('REQUIRE_WEB_AUTH')
     if require_web_auth is None:
@@ -242,6 +305,11 @@ def create_app(test_config=None):
         or 'fwmigrate'
     )
     web_password = app.config.get('WEB_AUTH_PASSWORD') or os.environ.get('FWMIGRATE_WEB_PASSWORD')
+    # Only explicit LAN lab mode suppresses inherited hosted credentials.
+    # Regular public deployment authentication remains unchanged.
+    if app.config.get('LAN_LAB_MODE') is True and app.config['WEB_MODE'] == 'public':
+        require_web_auth = False
+        web_password = None
     if require_web_auth and not web_password:
         raise RuntimeError(
             'Hosted web authentication is required but FWMIGRATE_WEB_PASSWORD is not configured'
@@ -337,12 +405,19 @@ def create_app(test_config=None):
     def reset_local_session():
         if not live_device_access_allowed(app):
             return jsonify({'success': False, 'error': 'Session reset is only allowed in local/desktop mode.'}), 403
-        analysis_cache = app.extensions.get('analysis_cache')
-        if analysis_cache is not None:
-            analysis_cache.clear()
-        sealed_store = app.extensions.get('sealed_source_store')
-        if sealed_store is not None:
-            sealed_store.clear()
+        coordinator = app.extensions.get('source_session_coordinator')
+        if coordinator is not None:
+            coordinator.clear_all()
+        else:
+            analysis_cache = app.extensions.get('analysis_cache')
+            if analysis_cache is not None:
+                analysis_cache.clear()
+            sealed_store = app.extensions.get('sealed_source_store')
+            if sealed_store is not None:
+                sealed_store.clear()
+            source_sessions = app.extensions.get('source_session_store')
+            if source_sessions is not None:
+                source_sessions.clear()
         tsf_cleanup = app.extensions.get('tsf_cleanup_all')
         if callable(tsf_cleanup):
             tsf_cleanup()

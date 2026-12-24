@@ -27,7 +27,7 @@ from .decisions import (
     make_decision_key,
 )
 from .planner import FortiGateToPaloAltoPlanner
-from .target.target_validation import PANTargetFinding, validate_against_target
+from .target.validation import PANTargetFinding, validate_against_target
 from .recommendations.support_guidance import PANSupportGuidance, build_support_guidance
 from .recommendations import (
     PANMigrationRecommendation,
@@ -35,7 +35,7 @@ from .recommendations import (
     PANRecommendationMethod,
     PANRecommendationReadiness,
 )
-from .target.target_candidates import PANTargetCandidate, PANTargetCandidateMatchClass
+from .target.candidates import PANTargetCandidate, PANTargetCandidateMatchClass
 from .recommendations.recommendation_engine import build_recommendations
 from .pipeline import (
     PANAutomationMode,

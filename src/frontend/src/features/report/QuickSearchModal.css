@@ -1,17 +1,14 @@
 /* Global Ctrl+K Quick Search Modal — anchored at top right */
-.fw-qs-backdrop {
-  position: fixed;
-  inset: 0;
-  z-index: 1100;
-  background: rgba(15, 23, 42, 0.24);
-}
-
 .fw-qs-dialog {
   position: fixed;
   top: 58px;
   right: 16px;
   left: auto;
   width: min(680px, calc(100vw - 32px));
+  margin: 0;
+  padding: 0;
+  color: var(--text-main);
+  max-width: calc(100vw - 32px);
   max-height: calc(100dvh - 76px);
   display: flex;
   flex-direction: column;
@@ -20,7 +17,12 @@
   border-radius: 10px;
   box-shadow: var(--shadow-popover);
   overflow: hidden;
+  inset: 58px 16px auto auto;
+  z-index: 1100;
 }
+
+.fw-qs-dialog:modal { overscroll-behavior: contain; }
+.fw-qs-dialog::backdrop { background: rgba(15, 23, 42, 0.24); overflow: hidden; overscroll-behavior: contain; }
 
 .fw-qs-header {
   display: flex;

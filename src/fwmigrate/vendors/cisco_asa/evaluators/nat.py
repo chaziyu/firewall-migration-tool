@@ -2,11 +2,10 @@
 
 from __future__ import annotations
 
-import ipaddress
 import re
 from typing import Optional
 from fwmigrate.vendors.cisco_asa.model.nat import CiscoNATRule
-from fwmigrate.extraction.sanitize import sanitize_raw_text
+from fwmigrate.sanitization.secret_redaction import sanitize_raw_text
 from . import _mark_explicit
 
 
@@ -163,6 +162,16 @@ class NATEvaluator:
                 rule.description = " ".join(tail[index + 1:]) or None
                 _mark_explicit(rule, "description")
                 index = len(tail)
+            elif lower == "service" and owning_object and rule.original_service is None and index + 3 < len(tail):
+                rule.service_protocol = tail[index + 1].lower()
+                rule.original_service = tail[index + 2]
+                rule.translated_service = tail[index + 3]
+                _mark_explicit(rule, "service_protocol", "original_service", "translated_service")
+                index += 4
+            elif lower == "service" and not owning_object and rule.service_operand_1 is None and index + 2 < len(tail):
+                rule.service_operand_1, rule.service_operand_2 = tail[index + 1:index + 3]
+                _mark_explicit(rule, "service_operand_1", "service_operand_2")
+                index += 3
             elif lower in option_names:
                 rule.options.append(lower)
                 _mark_explicit(rule, "options")
@@ -187,21 +196,6 @@ class NATEvaluator:
         rule.unidirectional = "unidirectional" in rule.options
         rule.inactive = "inactive" in rule.options
         rule.net_to_net = "net-to-net" in rule.options
-
-        if not owning_object:
-            for field in ("real_source", "mapped_source", "mapped_destination", "real_destination"):
-                value = getattr(rule, field)
-                if not value or value.lower() in {"any", "interface", "original", "translated"}:
-                    continue
-                try:
-                    ipaddress.ip_address(value)
-                except ValueError:
-                    continue
-                rule.extraction_status = "PARSE_ERROR"
-                rule.requires_manual_review = True
-                rule.review_reasons.append(f"Inline IP address is not supported for manual NAT operand {field}")
-                rule.raw_extra.setdefault("unsupported_inline_addresses", []).append(value)
-                break
 
         if sequence == 0 and len(tail) >= 2 and tail[0].lower() == "access-list":
             rule.access_list = tail[1]

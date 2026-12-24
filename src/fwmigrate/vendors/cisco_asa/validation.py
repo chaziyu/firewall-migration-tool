@@ -54,7 +54,13 @@ def _object_intervals(value: str | None, context: str | None, derived: ASADerive
         return (direct,)
     resolved = derived.references.resolve(context, ASAReferenceKind.NETWORK_OBJECT, value)
     target = resolved.target
-    if target is None or not getattr(target, "value", None):
+    if target is None:
+        alias = derived.references.resolve(context, ASAReferenceKind.NAME_ALIAS, value).target
+        if alias is not None and getattr(alias, "ip_address", None):
+            interval = _ip_interval(str(alias.ip_address))
+            return (interval,) if interval is not None else ()
+        return ()
+    if not getattr(target, "value", None):
         return ()
     object_type = getattr(target, "type", None)
     object_value = str(target.value)

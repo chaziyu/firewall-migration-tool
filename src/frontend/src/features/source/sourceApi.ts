@@ -1,4 +1,26 @@
-import { apiFetch, postBlob, postForm, postJson, RequestError } from '../../api/client'
+import type { Mode, Query, Response as AnalysisResponse } from '../report/objects/analysis/types'
+import type { ExportDownload } from '../../platform/desktop/transfers'
+import {
+  apiFetch,
+  assertCurrentSession,
+  deleteSourceDigest,
+  getSessionEpoch,
+  getSourceDigest,
+  isSourceExpiredError,
+  postBlob,
+  postForm,
+  postJson,
+  postJsonDeduplicated,
+  rememberSourceDigest,
+} from '../../api/client'
+export {
+  getSessionEpoch,
+  getSourceDigest,
+  postMigrationBlob,
+  postMigrationJson,
+  rememberSourceDigest,
+  resetSourceSessionState,
+} from '../../api/client'
 import type { SourceEvidence } from '../../storage/workspaceTypes'
 import type {
   ConfigDiffResponse,
@@ -17,6 +39,7 @@ import type {
   SanitizeRequestOptions,
   SanitizeResponse,
   SecurityAuditResponse,
+  OverviewAssessment,
   SourcePreviewData,
   SourceVendor,
   SourceVendorOption,
@@ -25,33 +48,29 @@ import type {
 } from './types'
 export { loadMigrationPairs } from '../migration/pairApi'
 
-const sourceDigestRegistry = new WeakMap<object, string>()
 const sourceEvidenceIds = new WeakMap<object, number>()
+const sourceEvidenceKeys = new WeakMap<object, string>()
 let nextSourceEvidenceId = 1
 
-export function getEvidenceIdentity(evidence: SourceEvidence | null | undefined, digest?: string | null): string {
-  if (digest) return digest
-  if (!evidence || typeof evidence !== 'object') return ''
+export function getEvidenceIdentity(evidence: SourceEvidence | null | undefined, digest?: string | null, evidenceId?: string | null): string {
+  if (digest && evidenceId) return `${digest}:${evidenceId}`
+  if (digest && evidenceId !== null) return digest
+  if (!evidence || typeof evidence !== 'object') return digest ?? ''
   let id = sourceEvidenceIds.get(evidence)
   if (id === undefined) {
     id = nextSourceEvidenceId++
     sourceEvidenceIds.set(evidence, id)
   }
-  return `source-${id}`
+  return digest ? `${digest}:source-${id}` : `source-${id}`
 }
 
-export function rememberSourceDigest(source: SourceEvidence | null | undefined, digest: string | null | undefined): void {
-  if (source && typeof source === 'object' && typeof digest === 'string' && /^[0-9a-f]{64}$/.test(digest)) {
-    sourceDigestRegistry.set(source, digest)
+function rememberReturnedDigest(source: SourceEvidence | null | undefined, result: unknown): void {
+  if (result && typeof result === 'object' && 'source_digest' in result && typeof result.source_digest === 'string') {
+    rememberSourceDigest(source, result.source_digest)
+    if (source && 'evidence_id' in result && typeof result.evidence_id === 'string') {
+      sourceEvidenceKeys.set(source, result.evidence_id)
+    }
   }
-}
-
-function getSourceDigest(source: SourceEvidence | null | undefined): string | undefined {
-  return source && typeof source === 'object' ? sourceDigestRegistry.get(source) : undefined
-}
-
-function isSourceExpiredError(error: unknown): boolean {
-  return error instanceof RequestError && (error.status === 410 || error.details.error_code === 'source_expired')
 }
 
 async function postSourceJson<T>(
@@ -59,23 +78,41 @@ async function postSourceJson<T>(
   vendor: SourceVendor,
   source: SourceEvidence,
   extra: Record<string, unknown> = {},
-  options: { signal?: AbortSignal } = {},
+  options: { signal?: AbortSignal; evidenceId?: string | null } = {},
 ): Promise<T> {
+  const expectedEpoch = getSessionEpoch()
   const digest = getSourceDigest(source)
   if (!digest) {
-    return postJson<T>(path, { source_vendor: vendor, source, ...extra }, options.signal)
+    const result = await postJson<T>(path, { source_vendor: vendor, source, ...extra }, options.signal)
+    assertCurrentSession(expectedEpoch)
+    rememberReturnedDigest(source, result)
+    return result
   }
+  const evidenceId = options.evidenceId ?? sourceEvidenceKeys.get(source)
+  const dedupeKey = JSON.stringify([expectedEpoch, vendor, digest, evidenceId ?? null, source.source_name ?? null, extra])
   try {
-    return await postJson<T>(path, {
+    const result = await postJsonDeduplicated<T>(path, {
       source_vendor: vendor,
       source_digest: digest,
+      ...(evidenceId ? { evidence_id: evidenceId } : {}),
       ...(source.source_name ? { source_name: source.source_name } : {}),
       ...extra,
-    }, options.signal)
+    }, dedupeKey, options.signal)
+    assertCurrentSession(expectedEpoch)
+    return result
   } catch (error) {
+    assertCurrentSession(expectedEpoch)
     if (!isSourceExpiredError(error)) throw error
-    sourceDigestRegistry.delete(source)
-    return postJson<T>(path, { source_vendor: vendor, source, ...extra }, options.signal)
+    deleteSourceDigest(source)
+    const rehydrated = await postJsonDeduplicated<T>(
+      path,
+      { source_vendor: vendor, source, ...extra },
+      `${dedupeKey}:rehydrate`,
+      options.signal,
+    )
+    assertCurrentSession(expectedEpoch)
+    rememberReturnedDigest(source, rehydrated)
+    return rehydrated
   }
 }
 
@@ -85,22 +122,32 @@ async function postSourceBlob(
   source: SourceEvidence,
   extra: Record<string, unknown>,
   options: Parameters<typeof postBlob>[2],
-): Promise<Blob> {
+): Promise<ExportDownload> {
+  const expectedEpoch = getSessionEpoch()
   const digest = getSourceDigest(source)
+  const evidenceId = sourceEvidenceKeys.get(source)
   if (!digest) {
-    return postBlob(path, { source_vendor: vendor, source, ...extra }, options)
+    const blob = await postBlob(path, { source_vendor: vendor, source, ...extra }, options)
+    assertCurrentSession(expectedEpoch)
+    return blob
   }
   try {
-    return await postBlob(path, {
+    const blob = await postBlob(path, {
       source_vendor: vendor,
       source_digest: digest,
+      ...(evidenceId ? { evidence_id: evidenceId } : {}),
       ...(source.source_name ? { source_name: source.source_name } : {}),
       ...extra,
     }, options)
+    assertCurrentSession(expectedEpoch)
+    return blob
   } catch (error) {
+    assertCurrentSession(expectedEpoch)
     if (!isSourceExpiredError(error)) throw error
-    sourceDigestRegistry.delete(source)
-    return postBlob(path, { source_vendor: vendor, source, ...extra }, options)
+    deleteSourceDigest(source)
+    const blob = await postBlob(path, { source_vendor: vendor, source, ...extra }, options)
+    assertCurrentSession(expectedEpoch)
+    return blob
   }
 }
 
@@ -131,13 +178,43 @@ export function previewSource(file: File, vendor: SourceVendor) {
   formData.append('source_vendor', vendor)
   formData.append('defer_details', 'true')
   return postForm<SourcePreviewData>('/api/preview', formData).then((result) => {
-    rememberSourceDigest(result.source_evidence, result.source_digest)
+    rememberReturnedDigest(result.source_evidence, result)
     return result
   })
 }
 
-export function fetchPreviewSection(vendor: SourceVendor, source: SourceEvidence, section: string, options?: { signal?: AbortSignal }) {
+export async function fetchPreviewSection(vendor: SourceVendor, source: SourceEvidence, section: string, options?: { signal?: AbortSignal; evidenceId?: string | null }) {
   return postSourceJson<{ rows: Record<string, unknown>[] }>('/api/preview/section', vendor, source, { section }, options)
+}
+
+export interface IdentityReference {
+  configured_name: string
+  reference_field: string
+  resolution_status?: string
+  section?: string | null
+  object_id?: string | null
+  scope?: string | null
+}
+
+export function fetchIdentityReferences(vendor: SourceVendor, source: SourceEvidence, section: string, objectId: string, signal?: AbortSignal) {
+  return postSourceJson<{ dependencies: IdentityReference[]; consumers: IdentityReference[] }>(
+    '/api/preview/section', vendor, source, { section, identity_object_id: objectId }, { signal },
+  )
+}
+
+export function fetchObjectAnalysis<M extends Mode>(
+  vendor: SourceVendor, source: SourceEvidence, analysisType: M, options: Query & { signal?: AbortSignal } = {},
+) {
+  const { signal, ...pagination } = options
+  return postSourceJson<AnalysisResponse<M>>(
+    '/api/source-objects/analysis', vendor, source,
+    { analysis_type: analysisType, ...pagination }, { signal },
+  )
+}
+
+export function exportObjectAnalysis(vendor: SourceVendor, source: SourceEvidence, mode: Mode, query: Query, format: 'csv' | 'xlsx', signal: AbortSignal) {
+  return postSourceBlob('/api/source-objects/analysis', vendor, source, { ...query, analysis_type: mode, export: format },
+    { signal, contentTypes: [format === 'csv' ? 'text/csv' : 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'], requireNonEmpty: true })
 }
 
 export function downloadSourceWorkbook(vendor: SourceVendor, source: SourceEvidence, profile: 'fast' | 'full', signal?: AbortSignal) {
@@ -155,11 +232,13 @@ export function importCollectionSnapshot(file: File) {
     preview: SourcePreviewData
     collection: { status: string; warnings: string[] }
   }>('/api/collection/snapshot/import', formData).then((result) => {
-    rememberSourceDigest(result.snapshot, result.preview?.source_digest)
-    rememberSourceDigest(result.preview?.source_evidence, result.preview?.source_digest)
+    rememberReturnedDigest(result.snapshot, result.preview)
+    rememberReturnedDigest(result.preview?.source_evidence, result.preview)
     return result
   })
 }
+
+const lifecycleRequests = new Map<string, Promise<LifecycleCardData>>()
 
 export async function fetchLifecycleStatus(
   params: LifecycleRefreshParams,
@@ -174,12 +253,29 @@ export async function fetchLifecycleStatus(
     if (params.version) query.set('version', params.version)
     if (typeof params.exact === 'boolean') query.set('exact', params.exact ? 'true' : 'false')
   }
-  const response = await apiFetch(`/api/lifecycle?${query.toString()}`, { signal })
-  const data = (await response.json()) as { success?: boolean; error?: string; lifecycle?: LifecycleCardData }
-  if (!response.ok || data.success === false || !data.lifecycle) {
-    throw new Error(data.error || 'Could not refresh lifecycle status')
+  const key = query.toString()
+  let pending = lifecycleRequests.get(key)
+  if (!pending) {
+    pending = (async () => {
+      const response = await apiFetch(`/api/lifecycle?${key}`)
+      const data = (await response.json()) as { success?: boolean; error?: string; lifecycle?: LifecycleCardData }
+      if (!response.ok || data.success === false || !data.lifecycle) {
+        throw new Error(data.error || 'Could not refresh lifecycle status')
+      }
+      return data.lifecycle
+    })()
+    lifecycleRequests.set(key, pending)
+    void pending.finally(() => {
+      if (lifecycleRequests.get(key) === pending) lifecycleRequests.delete(key)
+    }).catch(() => undefined)
   }
-  return data.lifecycle
+  if (!signal) return pending
+  if (signal.aborted) throw new DOMException('Request aborted', 'AbortError')
+  return new Promise<LifecycleCardData>((resolve, reject) => {
+    const abort = () => reject(new DOMException('Request aborted', 'AbortError'))
+    signal.addEventListener('abort', abort, { once: true })
+    pending.then(resolve, reject).finally(() => signal.removeEventListener('abort', abort))
+  })
 }
 
 export function searchWhereUsed(
@@ -188,6 +284,14 @@ export function searchWhereUsed(
   query: string,
 ): Promise<WhereUsedResponse> {
   return postSourceJson<WhereUsedResponse>('/api/source/where-used', vendor, source, { query })
+}
+
+export function fetchOverviewAssessment(
+  vendor: SourceVendor,
+  source: SourceEvidence,
+  options?: { signal?: AbortSignal; evidenceId?: string | null },
+): Promise<OverviewAssessment> {
+  return postSourceJson<OverviewAssessment>('/api/source/overview', vendor, source, {}, options)
 }
 
 export function fetchSecurityAudit(
@@ -216,7 +320,7 @@ export function downloadPmLookupExcel(
   vendor: SourceVendor,
   source: SourceEvidence,
   signal?: AbortSignal,
-): Promise<Blob> {
+): Promise<ExportDownload> {
   return postSourceBlob('/api/source/pm-lookup/export', vendor, source, {}, {
     signal,
     contentTypes: ['application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', 'application/octet-stream'],
@@ -264,7 +368,7 @@ export async function runConfigDiff(
       return await postForm<ConfigDiffResponse>('/api/source/config-diff', formData)
     } catch (error) {
       if (!isSourceExpiredError(error)) throw error
-      sourceDigestRegistry.delete(source)
+      deleteSourceDigest(source)
     }
   }
   const formData = new FormData()

@@ -74,6 +74,7 @@ class PANNATRule(BaseModel):
     nat_type: str | None = None
     to_interface: str | None = None
     tags: list[str] | None = None
+    group_tag: str | None = None
     description: str | None = None
     source_translation: PANDynamicIPAndPortTranslation | PANDynamicIPTranslation | PANStaticIPTranslation | None = None
     destination_translation: PANDestinationTranslation | None = None

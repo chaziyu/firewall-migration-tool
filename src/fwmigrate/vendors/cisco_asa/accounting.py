@@ -12,7 +12,7 @@ from fwmigrate.extraction.models import (
     SourceSectionResult,
     UnsupportedItem,
 )
-from fwmigrate.extraction.sanitize import sanitize_raw_text
+from fwmigrate.sanitization.secret_redaction import sanitize_raw_text
 
 
 _SEVERITY = {

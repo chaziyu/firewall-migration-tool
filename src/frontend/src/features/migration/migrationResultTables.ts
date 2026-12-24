@@ -1,4 +1,4 @@
-import type { UnifiedResultItem } from './unifiedMigrationAdapter'
+import type { UnifiedResultItem } from './adapters/contracts'
 
 export type ResultTableColumn = {
   key: string

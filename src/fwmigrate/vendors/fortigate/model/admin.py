@@ -107,6 +107,8 @@ class FGAdministrator(BaseModel):
 
     # Login restriction.
     schedule: str | None = None
+    wildcard: str | None = None
+    password_expire: str | None = None
 
     # Credential presence only.
     password_configured: bool = False

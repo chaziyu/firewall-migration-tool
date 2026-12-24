@@ -5,7 +5,9 @@ from __future__ import annotations
 from collections import defaultdict
 from typing import Any
 
-from ...source_reporting.ip_match import (
+from fwmigrate.analysis.objects.ip_index import IPIntervalIndex
+from fwmigrate.analysis.objects.reference_graph import ReferenceGraphIndex
+from fwmigrate.analysis.objects.ip_match import (
     ParsedQuery,
     parse_where_used_query,
     query_matches_ip_text,
@@ -17,6 +19,58 @@ from .source_model import PANScope, pan_scope_identity
 
 def _scope_str(scope: PANScope | None) -> str:
     return pan_scope_identity(scope) if scope else "<unscoped>"
+
+
+def _get_pa_ip_index(config: PANOSConfig, derived_cache=None, cache_key=None) -> tuple[IPIntervalIndex, list[tuple[int, str, str]]]:
+    def _build() -> tuple[IPIntervalIndex, list[tuple[int, str, str]]]:
+        records: list[tuple[int, str]] = []
+        meta: list[tuple[int, str, str]] = []
+        for idx, addr in enumerate(config.addresses):
+            if addr.ip_netmask:
+                records.append((idx, addr.ip_netmask))
+            if addr.ip_range:
+                records.append((idx, addr.ip_range))
+            if addr.ip_wildcard:
+                records.append((idx, addr.ip_wildcard))
+            meta.append((idx, (addr.name or "").lower(), (addr.fqdn or "").lower()))
+        return IPIntervalIndex.build(records), meta
+
+    if derived_cache is not None and cache_key is not None:
+        return derived_cache.get_or_build_derived(*cache_key, "palo_alto.where_used.ip", _build)
+    return _build()
+
+
+def _pa_node_key(scope: str, name: str) -> str:
+    return f"{scope}\x00{name}"
+
+
+def _parse_pa_node_key(node_id: str) -> tuple[str, str]:
+    scope, _, name = node_id.partition("\x00")
+    return scope, name
+
+
+def _get_pa_group_graph(config: PANOSConfig, derived_cache=None, cache_key=None) -> ReferenceGraphIndex:
+    def _build() -> ReferenceGraphIndex:
+        nodes: list[tuple[str, str, str, str, bool]] = []
+        edges: list[tuple[str, str, str, str, str]] = []
+        for grp in config.address_groups:
+            if not grp.name:
+                continue
+            sc = _scope_str(grp.scope)
+            src_id = _pa_node_key(sc, grp.name)
+            nodes.append((src_id, sc, "address_group", grp.name, True))
+            inheritable = _is_inheritable_scope(grp.scope)
+            for member in grp.static_members or ():
+                edges.append((src_id, _pa_node_key(sc, member), "addrgrp_member", "static_members", "resolved"))
+                edges.append((src_id, _pa_node_key("__shared__", member), "addrgrp_member", "static_members", "resolved"))
+                if inheritable:
+                    edges.append((_pa_node_key("__shared__", grp.name), _pa_node_key(sc, member), "addrgrp_member", "static_members", "resolved"))
+                    edges.append((_pa_node_key("__shared__", grp.name), _pa_node_key("__shared__", member), "addrgrp_member", "static_members", "resolved"))
+        return ReferenceGraphIndex.build(nodes, edges)
+
+    if derived_cache is not None and cache_key is not None:
+        return derived_cache.get_or_build_derived(*cache_key, "palo_alto.where_used.groups", _build)
+    return _build()
 
 
 def _is_inheritable_scope(scope: PANScope | None) -> bool:
@@ -47,7 +101,8 @@ def _match_refs(
         if resolved:
             reasons.append(f"object '{ref}' ({resolved})")
         else:
-            direct = query_matches_ip_text(query, ref) or query_matches_name(query, ref)
+            ip_hit = query_matches_ip_text(query, ref) if ("." in ref or ":" in ref) else None
+            direct = ip_hit or query_matches_name(query, ref)
             if direct:
                 reasons.append(f"'{ref}' ({direct})")
     return reasons
@@ -65,7 +120,7 @@ def _dict_strings(mapping: dict[str, Any] | None) -> list[str]:
     return out
 
 
-def search_paloalto_where_used(config: PANOSConfig, query_text: str) -> dict[str, Any]:
+def search_paloalto_where_used(config: PANOSConfig, query_text: str, *, derived_cache=None, cache_key=None) -> dict[str, Any]:
     """Resolve IP/CIDR/range/object references across Palo Alto PAN-OS configuration layers."""
     query = parse_where_used_query(query_text)
     matched_by_scope: dict[str, dict[str, str]] = defaultdict(dict)
@@ -81,7 +136,19 @@ def search_paloalto_where_used(config: PANOSConfig, query_text: str) -> dict[str
 
     # 1. Direct address matches
     addr_rows: list[dict[str, Any]] = []
-    for addr in config.addresses:
+    ip_index, addr_meta = _get_pa_ip_index(config, derived_cache, cache_key)
+    if query.mode in {"ip", "cidr", "range"}:
+        ip_hits = set(ip_index.query_ip(query.raw))
+        needle = query.needle_lower
+        candidate_indices = sorted(
+            idx for idx, name_low, fqdn_low in addr_meta
+            if idx in ip_hits or (needle and (needle in name_low or needle in fqdn_low))
+        )
+        candidate_addrs = [config.addresses[idx] for idx in candidate_indices]
+    else:
+        candidate_addrs = config.addresses
+
+    for addr in candidate_addrs:
         sc = _scope_str(addr.scope)
         reasons: list[str] = []
         if addr.name and (r := query_matches_name(query, addr.name)):
@@ -108,6 +175,7 @@ def search_paloalto_where_used(config: PANOSConfig, query_text: str) -> dict[str
             })
 
     # 2. Recursive upward address-group expansion (cycle-safe)
+    group_graph = _get_pa_group_graph(config, derived_cache, cache_key)
     group_reasons: dict[tuple[str, str], list[str]] = defaultdict(list)
     for grp in config.address_groups:
         sc = _scope_str(grp.scope)
@@ -115,22 +183,43 @@ def search_paloalto_where_used(config: PANOSConfig, query_text: str) -> dict[str
             group_reasons[(sc, grp.name)].append(r)
             record_match(grp.scope, grp.name, r)
 
-    changed = True
-    while changed:
-        changed = False
-        for grp in config.address_groups:
-            if not grp.name:
-                continue
-            sc = _scope_str(grp.scope)
-            for member in grp.static_members or ():
-                resolved = _lookup_match(member, sc, matched_by_scope, matched_shared)
-                if resolved:
-                    msg = f"contains member '{member}' ({resolved})"
-                    if msg not in group_reasons[(sc, grp.name)]:
-                        group_reasons[(sc, grp.name)].append(msg)
-                    if grp.name not in matched_by_scope[sc]:
-                        record_match(grp.scope, grp.name, msg)
-                        changed = True
+    seed_ids = [
+        _pa_node_key(sc, name)
+        for sc, names in matched_by_scope.items()
+        for name in names
+    ]
+    seed_ids.extend(_pa_node_key("__shared__", name) for name in matched_shared)
+    if seed_ids:
+        deps_per_seed = group_graph.get_dependencies(
+            seed_ids,
+            direction="reverse",
+            edge_types=("addrgrp_member",),
+        )
+        reachable_groups: set[tuple[str, str]] = set()
+        for deps in deps_per_seed:
+            for dep_id in deps:
+                sc_dep, name_dep = _parse_pa_node_key(dep_id)
+                if sc_dep != "__shared__":
+                    reachable_groups.add((sc_dep, name_dep))
+        if reachable_groups:
+            candidate_groups = [
+                grp for grp in config.address_groups
+                if grp.name and (_scope_str(grp.scope), grp.name) in reachable_groups
+            ]
+            changed = True
+            while changed:
+                changed = False
+                for grp in candidate_groups:
+                    sc = _scope_str(grp.scope)
+                    for member in grp.static_members or ():
+                        resolved = _lookup_match(member, sc, matched_by_scope, matched_shared)
+                        if resolved:
+                            msg = f"contains member '{member}' ({resolved})"
+                            if msg not in group_reasons[(sc, grp.name)]:
+                                group_reasons[(sc, grp.name)].append(msg)
+                            if grp.name not in matched_by_scope[sc]:
+                                record_match(grp.scope, grp.name, msg)
+                                changed = True
 
     for grp in config.address_groups:
         sc = _scope_str(grp.scope)

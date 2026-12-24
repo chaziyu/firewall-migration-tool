@@ -2,21 +2,43 @@ from __future__ import annotations
 
 from .identity import source_identity
 
-from dataclasses import asdict, is_dataclass
+from dataclasses import fields
+from functools import lru_cache
 from collections import defaultdict
 from typing import Any
 
 from .source_model import PANScope, pan_scope_identity
 from .source_report import PaloAltoSourceResult
-from ...source_reporting.lifecycle import (
-    build_paloalto_lifecycle_card,
-    evaluate_paloalto_lifecycle,
-)
+from fwmigrate.analysis.maintenance.lifecycle import evaluate_paloalto_lifecycle
+from fwmigrate.source_reporting.lifecycle import build_paloalto_lifecycle_card
 from .vpn_inspector import build_paloalto_vpn_inspector
 from .relationships.address_interfaces import address_interface_associations
+from .address_semantics import classify_address
+from fwmigrate.source_reporting.address_presentation import address_object_id, project_address
+from fwmigrate.source_reporting.object_relationships import palo_alto_address_references, palo_alto_group_references
+from .relationships.topology import pan_topology_object_id
 
 
 _PREVIEW_RECORD_LIMIT = 200
+
+
+_EMPTY_SCOPE_FIELDS = {
+    "scope": "<unscoped>",
+    "scope_type": None,
+    "scope_name": None,
+    "device_name": None,
+    "device_serial": None,
+    "device_group": None,
+    "parent_device_group": None,
+    "vsys": None,
+    "template": None,
+    "template_stack": None,
+}
+
+
+@lru_cache(maxsize=256)
+def _dataclass_field_names(cls: type[Any]) -> tuple[str, ...]:
+    return tuple(f.name for f in fields(cls))
 
 
 def _scope_id(scope: PANScope | None) -> str:
@@ -24,20 +46,33 @@ def _scope_id(scope: PANScope | None) -> str:
 
 
 def _jsonable(value: Any) -> Any:
-    if hasattr(value, "model_dump"):
-        return value.model_dump()
-    if is_dataclass(value):
-        return {key: _jsonable(item) for key, item in asdict(value).items()}
+    if value is None or isinstance(value, (str, int, float, bool)):
+        return value
     if isinstance(value, dict):
         return {key: _jsonable(item) for key, item in value.items()}
     if isinstance(value, (list, tuple)):
         return [_jsonable(item) for item in value]
+    if hasattr(value, "model_dump"):
+        return value.model_dump()
+    value_type = type(value)
+    if hasattr(value_type, "__dataclass_fields__"):
+        return {name: _jsonable(getattr(value, name)) for name in _dataclass_field_names(value_type)}
     return value
 
 
 def build_panos_preview(
     analysis: PaloAltoSourceResult, *, defer_details: bool = False, detail_section: str | None = None,
 ) -> dict[str, Any]:
+    if detail_section == "unresolved_references":
+        # Keep legacy Diagnostics rows and the structured reference evidence
+        # available through the same on-demand request.
+        return {
+            "rows": list(analysis.derived.unresolved_references),
+            "unresolved_references": [
+                _jsonable(item) for item in analysis.derived.reference_resolutions if item.status != "RESOLVED"
+            ],
+        }
+
     config = analysis.config
     records = config.source_inventory
     identity_reviews = defaultdict(list)
@@ -52,21 +87,30 @@ def build_panos_preview(
         if issue.source_path is None:
             review_fallbacks[(scope_id, issue.source_name)].append(issue.message)
 
+    scope_cache: dict[int, dict[str, Any]] = {}
+
     def scope_fields(item: Any) -> dict[str, Any]:
         scope = item if isinstance(item, PANScope) else getattr(item, "scope", None)
-        return {
-            "scope": _scope_id(scope),
-            "scope_type": scope.kind if scope else None,
-            "scope_name": scope.name if scope else None,
-            "device_name": scope.device_name if scope else None,
-            "device_serial": scope.device_serial if scope else None,
-            "device_group": scope.device_group if scope else None,
-            "parent_device_group": scope.parent_device_group if scope else None,
-            "vsys": scope.vsys if scope else None,
-            "template": scope.template_provenance.get("template") if scope else None,
-            "template_stack": scope.template_stack if scope else None,
-            "rulebase_position": getattr(item, "rulebase_position", None),
-        }
+        if scope is None:
+            base = _EMPTY_SCOPE_FIELDS
+        else:
+            cache_key = id(scope)
+            base = scope_cache.get(cache_key)
+            if base is None:
+                base = {
+                    "scope": _scope_id(scope),
+                    "scope_type": scope.kind,
+                    "scope_name": scope.name,
+                    "device_name": scope.device_name,
+                    "device_serial": scope.device_serial,
+                    "device_group": scope.device_group,
+                    "parent_device_group": scope.parent_device_group,
+                    "vsys": scope.vsys,
+                    "template": scope.template_provenance.get("template"),
+                    "template_stack": scope.template_stack,
+                }
+                scope_cache[cache_key] = base
+        return {**base, "rulebase_position": getattr(item, "rulebase_position", None)}
 
     def build_inventory_rows():
         return [{"extraction_status": analysis.accounting.inventory_status(record),
@@ -85,52 +129,147 @@ def build_panos_preview(
                   (review_fallbacks.get((scope_id, name), []) if path is None else []))]
 
     def source_row(item: Any) -> dict[str, Any]:
-        fields = item.model_dump(mode="json", exclude={"scope", "raw_extra", "explicit_fields"})
+        fields = item.model_dump(mode="json", exclude={"scope", "raw_extra", "explicit_fields", "public_key"})
         identity = source_identity(item)
         scope = scope_fields(item)
         # Child metadata uses the same report key as parent metadata; keep the API alias.
         for name in ("client_authentication", "client_configs"):
             for child in fields.get(name) or ():
                 child["additional_settings"] = child["raw_extra"]
-        return {**fields,
-                "source_identity": list(identity),
-                "additional_settings": item.raw_extra, "explicit_fields": sorted(item.explicit_fields),
-                "review": review(item, identity, scope["scope"]), **scope}
+        fields["source_identity"] = list(identity)
+        fields["additional_settings"] = item.raw_extra
+        fields["explicit_fields"] = sorted(item.explicit_fields)
+        fields["review"] = review(item, identity, scope["scope"])
+        fields.update(scope)
+        return fields
 
     def rule_rows(items):
         positions = defaultdict(int)
         for item in items:
-            key = (_scope_id(item.scope), item.rulebase_position)
+            scope_id = _scope_id(item.scope)
+            key = (scope_id, item.rulebase_position)
             positions[key] += 1
             # Keep the old API alias; the UI uses source_order and rule_uuid instead.
-            yield {**source_row(item), "policy_id": item.source_order, "rule_order": positions[key],
-                   "rule_uuid": item.raw_extra.get("@attributes", {}).get("uuid")}
+            row = source_row(item)
+            row["policy_id"] = item.source_order
+            row["rule_order"] = positions[key]
+            row["rule_uuid"] = item.raw_extra.get("@attributes", {}).get("uuid")
+            yield row
 
-    address_interfaces = {} if defer_details else address_interface_associations(config)
-    addresses = [] if defer_details else [
-        {
-            **source_row(item),
-            "name": item.name,
-            "value": item.ip_netmask or item.ip_range or item.ip_wildcard or item.fqdn,
-            "type": next((field for field in ("ip_netmask", "ip_range", "ip_wildcard", "fqdn") if getattr(item, field)), None),
-            "address_family": "IPv6" if ":" in (item.ip_netmask or item.ip_range or item.ip_wildcard or "") else "IPv4" if item.ip_netmask or item.ip_range or item.ip_wildcard else None,
-            "associated_interface": ", ".join(address_interfaces.get(source_identity(item)[:4], ())) or None,
-        }
-        for item in config.addresses
-    ]
+    def build_policy_rows() -> list[dict[str, Any]]:
+        rows: list[dict[str, Any]] = []
+        for row in rule_rows(config.security_rules):
+            row["object_id"] = address_object_id(("palo_alto", "policy", *row["source_identity"]))
+            row["source_interfaces"] = row["from_zones"]
+            row["destination_interfaces"] = row["to_zones"]
+            row["source_addresses"] = row["source"]
+            row["destination_addresses"] = row["destination"]
+            row["services"] = row["service"]
+            rows.append(row)
+        return rows
+
+    def vulnerability_rows() -> list[dict[str, Any]]:
+        return [
+            {**source_row(item), "rules": len(item.rules or ()),
+             "exceptions": len(item.exceptions or ()),
+             "rule_details": [rule.model_dump(mode="json") for rule in item.rules or ()],
+             "exception_details": [rule.model_dump(mode="json") for rule in item.exceptions or ()]}
+            for item in config.vulnerability_profiles
+        ]
+
+    deferred_profile_sections = {
+        "security_profile_groups", "vulnerability_profiles", "antivirus_profiles", "anti_spyware_profiles",
+        "url_filtering_profiles", "wildfire_profiles", "file_blocking_profiles", "data_filtering_profiles",
+        "dos_protection_profiles", "decryption_profiles", "certificates",
+    }
+    deferred_rule_sections = {"default_security_rules", "decryption_rules", "dos_rules"}
+    if detail_section == "vulnerability_profiles":
+        return {"rows": vulnerability_rows()}
+    if detail_section in deferred_profile_sections:
+        return {"rows": [source_row(item) for item in getattr(config, detail_section)]}
+    if detail_section in deferred_rule_sections:
+        return {"rows": list(rule_rows(getattr(config, detail_section)))}
+    if detail_section == "policies":
+        return {"rows": build_policy_rows()}
+
+    address_kind_counts = defaultdict(int)
+    address_scope_counts = defaultdict(int)
+    if defer_details:
+        addresses = []
+        for item in config.addresses:
+            address_kind_counts[classify_address(item).address_kind.value] += 1
+            address_scope_counts[_scope_id(item.scope)] += 1
+    else:
+        address_interfaces = address_interface_associations(config)
+        address_references = palo_alto_address_references(config, analysis.derived.reference_resolutions)
+        addresses = []
+        for item in config.addresses:
+            identity = source_identity(item)
+            semantics = classify_address(item)
+            pan_identity = ("palo_alto", *identity)
+            obj_id = address_object_id(pan_identity)
+            scope_str = _scope_id(item.scope)
+            address_kind_counts[semantics.address_kind.value] += 1
+            address_scope_counts[scope_str] += 1
+            row = source_row(item)
+            row["object_id"] = obj_id
+            row["incoming_references"] = address_references.get(obj_id, [])
+            row.update(project_address(
+                vendor="palo_alto",
+                identity=pan_identity,
+                name=item.name or "",
+                scope_id=scope_str,
+                source_section="address",
+                source_path=item.source_path,
+                source_type=semantics.effective_vendor_type,
+                configured_family=None,
+                semantics=semantics,
+            ))
+            val = item.ip_netmask or item.ip_range or item.ip_wildcard or item.fqdn
+            row["name"] = item.name
+            row["value"] = val
+            row["type"] = next((field for field in ("ip_netmask", "ip_range", "ip_wildcard", "fqdn") if getattr(item, field)), None)
+            row["address_family"] = (
+                "IPv6" if ":" in (item.ip_netmask or item.ip_range or item.ip_wildcard or "")
+                else "IPv4" if (item.ip_netmask or item.ip_range or item.ip_wildcard)
+                else None
+            )
+            row["associated_interface"] = ", ".join(address_interfaces.get(identity[:4], ())) or None
+            addresses.append(row)
     if detail_section == "addresses":
         return {"rows": addresses}
-    address_groups = [{**source_row(item), "members": item.static_members, "address_family": None, "exclude_members": []} for item in config.address_groups]
+    group_references = palo_alto_group_references(config, analysis.derived.reference_resolutions)
+    address_groups = []
+    for item in config.address_groups:
+        edges = group_references.get((_scope_id(item.scope), item.name or ""), [])
+        dynamic = item.dynamic_filter is not None
+        row = source_row(item)
+        row["object_id"] = address_object_id(("palo_alto", *row["source_identity"]))
+        row["members"] = item.static_members
+        row["address_family"] = None
+        row["exclude_members"] = []
+        row["group_type"] = "dynamic" if dynamic else "static" if item.static_members is not None else "unknown"
+        row["relationship_members"] = edges
+        row["configured_member_count"] = len(item.static_members or ())
+        row["resolved_member_count"] = sum(edge["resolution_status"] == "resolved" for edge in edges)
+        row["unresolved_member_count"] = sum(edge["resolution_status"] != "resolved" for edge in edges)
+        row["membership_completeness"] = "runtime_dependent" if dynamic else "source_configured"
+        address_groups.append(row)
     services = []
     for item in config.services:
         protocol = item.tcp or item.udp
-        services.append({**source_row(item), "protocol": "tcp" if item.tcp else "udp" if item.udp else None,
-                         "port": protocol.port if protocol else None, "source_port": protocol.source_port if protocol else None,
-                         "generated": False})
-    service_groups = [{**source_row(item), "generated": False} for item in config.service_groups]
-    policies = [{**row, "source_interfaces": row["from_zones"], "destination_interfaces": row["to_zones"],
-                 "source_addresses": row["source"], "destination_addresses": row["destination"],
-                 "services": row["service"]} for row in rule_rows(config.security_rules)]
+        row = source_row(item)
+        row["protocol"] = "tcp" if item.tcp else "udp" if item.udp else None
+        row["port"] = protocol.port if protocol else None
+        row["source_port"] = protocol.source_port if protocol else None
+        row["generated"] = False
+        services.append(row)
+    service_groups = []
+    for item in config.service_groups:
+        row = source_row(item)
+        row["generated"] = False
+        service_groups.append(row)
+    policies = [] if defer_details else build_policy_rows()
     nat_rows = []
     for item, row in zip(config.nat_rules, rule_rows(config.nat_rules)):
         source_translation = item.source_translation
@@ -151,6 +290,7 @@ def build_panos_preview(
             or item.nat_type
         )
         nat_rows.append({
+            "object_id": address_object_id(("palo_alto", "nat", *source_identity(item))),
             **row,
             "policy_name": item.name,
             "source_addresses": item.source,
@@ -162,72 +302,107 @@ def build_panos_preview(
             "source_translation_ip": getattr(source_translation, "ip", None),
             "egress_interfaces": [item.to_interface] if item.to_interface else item.to_zones,
         })
-    interface_by_key = {
-        (_scope_id(item.scope), item.name): item
+    interface_by_identity = {
+        source_identity(item): item
         for item in [*config.interfaces, *config.interface_units]
         if item.name
     }
-    interface_rows = []
+    topology_relationships = analysis.derived.topology_relationships
+    relationships_by_id: dict[str, list[dict[str, Any]]] = defaultdict(list)
+    for edge in topology_relationships:
+        edge_row = {f.name: getattr(edge, f.name) for f in fields(edge)}
+        relationships_by_id[edge.source_id].append(edge_row)
+        if edge.target_id:
+            relationships_by_id[edge.target_id].append(edge_row)
+    interface_rows: list[dict[str, Any]] = []
+    interface_depths: dict[str, int] = {}
     for item in analysis.derived.interface_topology:
-        source = interface_by_key.get((item.scope, item.interface))
-        interface_rows.append({**(source_row(source) if source else {"scope": item.scope}),
-                               "name": item.interface, "display_name": item.interface, "kind": item.kind,
-                               "ip": getattr(source, "ipv4_addresses", None), "zone": item.zones, "parent": item.parent,
-                               "virtual_routers": item.virtual_routers, "imported_vsys": item.imported_vsys,
-                               "aggregate": item.aggregate, "physical_interfaces": item.physical_interfaces,
-                               "status": "EXTRACTED", "review": item.issues,
-                               "_scope": item.scope,
-                               "_attached_tunnels": item.attached_tunnels})
-    topology_rows = {(row["_scope"], row["name"]): row for row in interface_rows}
-    children = defaultdict(list)
-    for key, row in topology_rows.items():
-        parent = row["parent"]
-        if parent and (key[0], parent) in topology_rows:
-            children[(key[0], parent)].append(key)
-    ranks = {"aggregate": 0, "physical": 1, "vlan": 2, "logical": 3, "tunnel": 4}
-    rendered: list[dict[str, Any]] = []
-    visited: set[tuple[str, str]] = set()
-
-    def emit(key: tuple[str, str], prefix: str = "") -> None:
-        if key in visited:
-            return
-        visited.add(key)
-        row = topology_rows[key]
-        symbol = {"aggregate": "◆", "physical": "●", "vlan": "▣", "tunnel": "◇", "logical": "◇"}.get(row["kind"], "◇")
-        row = {**row, "display_name": f"{prefix}{symbol} {row['name']}"}
-        row.pop("_scope", None)
-        tunnels = row.pop("_attached_tunnels", ())
-        rendered.append(row)
-        child_keys = sorted(children.get(key, ()), key=lambda child: (ranks.get(topology_rows[child]["kind"], 9), child[1]))
-        total = len(child_keys) + len(tunnels)
-        for index, child in enumerate(child_keys, 1):
-            last = index == total
-            emit(child, prefix + ("└─ " if last else "├─ "))
-        for index, tunnel in enumerate(tunnels, len(child_keys) + 1):
-            rendered.append({"display_name": f"{prefix}{'└─ ' if index == total else '├─ '}◈ {tunnel}", "name": tunnel,
-                             "kind": "vpn", "parent": key[1], "zone": None, "status": "EXTRACTED", "review": [], "scope": row.get("scope")})
-
-    for key in sorted(topology_rows, key=lambda value: (ranks.get(topology_rows[value]["kind"], 9), value[1])):
-        if not topology_rows[key]["parent"] or (key[0], topology_rows[key]["parent"]) not in topology_rows:
-            emit(key)
-    for key in topology_rows:
-        emit(key)
-    interface_rows = rendered
+        source = interface_by_identity.get(item.source_identity)
+        row = {**(source_row(source) if source else {"scope": item.scope}),
+               "name": item.interface, "display_name": item.interface, "kind": item.kind,
+               "object_family": item.object_family,
+               "ip": item.ipv4_addresses, "zone": item.zones, "parent": item.parent,
+               "virtual_routers": item.virtual_routers, "imported_vsys": item.imported_vsys,
+               "aggregate": item.aggregate, "declared_aggregate": item.declared_aggregate,
+               "aggregate_members": item.aggregate_members,
+               "physical_interfaces": item.physical_interfaces,
+               "status": "SOURCE_ONLY" if item.object_family == "interface-placeholder" else "EXTRACTED",
+               "topology_id": item.topology_id, "topology_parent_id": item.topology_parent_id,
+               "topology_child_count": item.topology_child_count, "topology_depth": item.topology_depth,
+               "topology_relation_type": item.parent_relation,
+               "topology_issues": item.issues, "review": item.issues,
+               "topology_relationships": relationships_by_id.get(item.topology_id, [])}
+        interface_rows.append(row)
+        interface_depths[item.topology_id] = item.topology_depth
     topology_by_key = {
         (item.scope, item.interface): item
         for item in analysis.derived.interface_topology
     }
     vpn_tunnels = []
+    topology_rows_by_id = {row["topology_id"]: row for row in interface_rows}
     for item in config.ipsec_tunnels:
         topology = topology_by_key.get((_scope_id(item.scope), item.tunnel_interface))
+        tunnel_id = pan_topology_object_id("ipsec-tunnel", item)
+        binding = next((edge for edge in topology_relationships
+                        if edge.source_id == tunnel_id and edge.relation_type == "ipsec-tunnel-interface"), None)
+        parent_id = binding.target_id if binding and binding.status == "RESOLVED" else None
+        issues = tuple(edge.reason or edge.status.lower() for edge in topology_relationships
+                       if edge.source_id == tunnel_id and edge.status != "RESOLVED")
+        vpn_row = {
+            **source_row(item), "name": item.name, "display_name": item.name,
+            "kind": "vpn", "object_family": "ipsec-tunnel", "interface": item.tunnel_interface,
+            "ike_gateways": item.ike_gateways, "ipsec_crypto_profile": item.ipsec_crypto_profile,
+            "key_type": item.key_type, "manual_key_interface": item.manual_key_interface,
+            "manual_key_local_ip": item.manual_key_local_ip,
+            "manual_key_local_floating_ip": item.manual_key_local_floating_ip,
+            "topology_id": tunnel_id, "topology_parent_id": parent_id,
+            "topology_child_count": 0,
+            "topology_depth": interface_depths.get(parent_id, -1) + 1 if parent_id else 0,
+            "topology_relation_type": binding.relation_type if binding and parent_id else None,
+            "topology_issues": issues,
+            "topology_relationships": relationships_by_id.get(tunnel_id, []),
+            "parent": topology.interface if topology and parent_id else None,
+            "physical_interfaces": (), "topology_path": topology.path if topology else (),
+        }
+        interface_rows.append(vpn_row)
+        if parent_id in topology_rows_by_id:
+            topology_rows_by_id[parent_id]["topology_child_count"] += 1
         vpn_tunnels.append({
             **source_row(item),
             "name": item.name,
             "interface": item.tunnel_interface,
             "ike_gateways": item.ike_gateways,
             "ipsec_crypto_profile": item.ipsec_crypto_profile,
+            "key_type": item.key_type, "manual_key_interface": item.manual_key_interface,
+            "manual_key_local_ip": item.manual_key_local_ip,
+            "manual_key_local_floating_ip": item.manual_key_local_floating_ip,
             "topology_path": topology.path if topology else (),
+            "topology_id": tunnel_id,
+            "topology_relationships": relationships_by_id.get(tunnel_id, []),
         })
+    for gateway in config.globalprotect_gateways:
+        gateway_id = pan_topology_object_id("globalprotect-gateway", gateway)
+        gateway_edges = [edge for edge in topology_relationships if edge.source_id == gateway_id]
+        tunnel_edge = next((edge for edge in gateway_edges if edge.relation_type == "globalprotect-tunnel-interface"), None)
+        if not gateway_edges and str(gateway.tunnel_mode or "").strip().lower() not in {"yes", "true", "1"}:
+            continue
+        parent_id = tunnel_edge.target_id if tunnel_edge and tunnel_edge.status == "RESOLVED" else None
+        parent = topology_rows_by_id.get(parent_id)
+        issues = tuple(edge.reason or edge.status.lower() for edge in gateway_edges if edge.status != "RESOLVED")
+        gp_row = {
+            **source_row(gateway), "name": gateway.name, "display_name": gateway.name,
+            "kind": "vpn", "object_family": "globalprotect-gateway", "interface": tunnel_edge.target_name if tunnel_edge else None,
+            "topology_id": gateway_id, "topology_parent_id": parent_id,
+            "topology_child_count": 0,
+            "topology_depth": interface_depths.get(parent_id, -1) + 1 if parent_id else 0,
+            "topology_relation_type": tunnel_edge.relation_type if tunnel_edge and parent_id else None,
+            "topology_issues": issues, "topology_relationships": relationships_by_id.get(gateway_id, []),
+            "parent": parent.get("name") if parent else None,
+            "physical_interfaces": (), "topology_path": parent.get("topology_path", ()) if parent else (),
+        }
+        interface_rows.append(gp_row)
+        if parent_id in topology_rows_by_id:
+            topology_rows_by_id[parent_id]["topology_child_count"] += 1
     routes = []
     for router in config.virtual_routers:
         for item in router.static_routes or ():
@@ -247,8 +422,37 @@ def build_panos_preview(
                         "source_identity": list(item.source_identity),
                         "field": item.field, "message": item.message, **scope_fields(item.source_scope)}
                        for item in analysis.validation.issues]
-    object_counts = {"interfaces": sum(row.get("kind") != "vpn" for row in interface_rows), "addresses": len(config.addresses), "address_groups": len(address_groups),
-                     "services": len(services), "service_groups": len(service_groups), "policies": len(policies),
+    relationship_section_families = {
+        "zones": "zone", "virtual_routers": "virtual-router", "logical_routers": "logical-router",
+        "interface_imports": "interface-import", "ike_gateways": "ike-gateway",
+        "ipsec_tunnels": "ipsec-tunnel", "globalprotect_portals": "globalprotect-portal",
+        "globalprotect_gateways": "globalprotect-gateway",
+        "globalprotect_tunnel_bindings": "globalprotect-gateway-tunnel-binding",
+        "sdwan_interface_profiles": "sdwan-interface-profile", "vlans": "vlan",
+        "virtual_wires": "virtual-wire", "gre_tunnels": "gre-tunnel", "ha_configs": "ha-config",
+    }
+
+    def source_rows_with_relationships(section_name: str) -> list[dict[str, Any]]:
+        family = relationship_section_families.get(section_name)
+        result = []
+        for item in getattr(config, section_name):
+            row = source_row(item)
+            if family:
+                object_id = pan_topology_object_id(family, item)
+                edges = relationships_by_id.get(object_id, ())
+                if edges:
+                    row.update({"topology_id": object_id, "topology_relationships": edges,
+                                "topology_issues": tuple(edge.get("reason") or str(edge.get("status", "")).lower() for edge in edges
+                                                          if edge.get("status") not in {"RESOLVED", "SOURCE_ONLY"})})
+            result.append(row)
+        return result
+    object_counts = {"interfaces": len(config.interfaces) + len(config.interface_units),
+                     "topology_nodes": len(interface_rows),
+                     "interface_placeholders": sum(row.get("object_family") == "interface-placeholder" for row in interface_rows),
+                     "vpn_topology_nodes": sum(row.get("object_family") in {"ipsec-tunnel", "globalprotect-gateway"} for row in interface_rows),
+                     "topology_relationships": len(topology_relationships),
+                     "addresses": len(config.addresses), "address_groups": len(address_groups),
+                     "services": len(services), "service_groups": len(service_groups), "policies": len(config.security_rules),
                      "nat": len(nat_rows), "routes": len(routes), "vulnerability_profiles": len(config.vulnerability_profiles),
                      "dhcp_servers": len(config.dhcp_servers), "sdwan_rules": len(config.sdwan_rules),
                      "administrators": len(config.administrators), "ike_gateways": len(config.ike_gateways),
@@ -256,6 +460,7 @@ def build_panos_preview(
                      "ipsec_crypto_profiles": len(config.ipsec_crypto_profiles),
                      "ipsec_tunnels": len(config.ipsec_tunnels), "globalprotect_portals": len(config.globalprotect_portals),
                      "globalprotect_gateways": len(config.globalprotect_gateways),
+                     "globalprotect_tunnel_bindings": len(config.globalprotect_tunnel_bindings),
                      "local_users": len(config.local_users), "local_user_groups": len(config.local_user_groups),
                      "group_mappings": len(config.group_mappings),
                      "sdwan_interface_profiles": len(config.sdwan_interface_profiles),
@@ -349,6 +554,13 @@ def build_panos_preview(
         "detail_version": config.detail_version,
         "summary": {
             "objects": object_counts,
+            "address_inventory": {
+                "total": len(config.addresses),
+                "loaded": len(config.addresses),
+                "by_kind": dict(address_kind_counts),
+                "by_scope": dict(address_scope_counts),
+                "completeness": "unknown",
+            },
             "lifecycle": build_paloalto_lifecycle_card(lifecycle_result),
             "vdoms": vdoms,
             "scopes": vdoms,
@@ -406,9 +618,9 @@ def build_panos_preview(
         },
         "extraction_coverage": coverage,
         "records_total": len(records),
-        "records_returned": min(len(records), _PREVIEW_RECORD_LIMIT),
-        "records_truncated": len(records) > _PREVIEW_RECORD_LIMIT,
-        "records": [
+        "records_returned": 0 if defer_details else min(len(records), _PREVIEW_RECORD_LIMIT),
+        "records_truncated": bool(records) if defer_details else len(records) > _PREVIEW_RECORD_LIMIT,
+        "records": [] if defer_details else [
             {
                 "extraction_status": analysis.accounting.inventory_status(record),
                 "kind": record.kind,
@@ -420,15 +632,15 @@ def build_panos_preview(
             }
             for record in records[:_PREVIEW_RECORD_LIMIT]
         ],
-        "unresolved_references": [_jsonable(item) for item in analysis.derived.reference_resolutions if item.status != "RESOLVED"],
+        "unresolved_references": [] if defer_details else [_jsonable(item) for item in analysis.derived.reference_resolutions if item.status != "RESOLVED"],
         "validation": [_jsonable(issue) for issue in analysis.validation.issues],
         "sections": {
             "applications": [source_row(item) for item in config.custom_applications],
-            **{name: [source_row(item) for item in getattr(config, name)] for name in (
+            **{name: [] if defer_details and name in deferred_profile_sections else source_rows_with_relationships(name) for name in (
                 "tags", "schedules", "zones", "security_profile_groups", "admin_roles",
                 "dhcp_servers", "sdwan_rules", "administrators", "local_users", "local_user_groups",
                 "group_mappings", "ike_gateways", "ike_crypto_profiles", "ipsec_crypto_profiles",
-                "ipsec_tunnels", "globalprotect_portals", "globalprotect_gateways",
+                "ipsec_tunnels", "globalprotect_portals", "globalprotect_gateways", "globalprotect_tunnel_bindings",
                 "sdwan_interface_profiles", "sdwan_path_quality_profiles", "sdwan_traffic_distribution_profiles",
                 "sdwan_saas_quality_profiles", "sdwan_error_correction_profiles",
                 "management_profiles", "interface_imports", "virtual_routers", "logical_routers",
@@ -455,12 +667,12 @@ def build_panos_preview(
             )},
             "qos_rules": list(rule_rows(config.qos_rules)),
             "pbf_rules": list(rule_rows(config.pbf_rules)),
-            "decryption_rules": list(rule_rows(config.decryption_rules)),
+            "decryption_rules": [] if defer_details else list(rule_rows(config.decryption_rules)),
             "tunnel_inspect_rules": list(rule_rows(config.tunnel_inspect_rules)),
             "app_override_rules": list(rule_rows(config.app_override_rules)),
             "authentication_rules": list(rule_rows(config.authentication_rules)),
-            "dos_rules": list(rule_rows(config.dos_rules)),
-            "default_security_rules": list(rule_rows(config.default_security_rules)),
+            "dos_rules": [] if defer_details else list(rule_rows(config.dos_rules)),
+            "default_security_rules": [] if defer_details else list(rule_rows(config.default_security_rules)),
             "extraction_coverage": coverage,
             "source_inventory": inventory_rows,
             "interfaces": interface_rows,
@@ -478,11 +690,7 @@ def build_panos_preview(
                             "tunnel": tunnel.name, "additional_settings": proxy.raw_extra, **scope_fields(tunnel)}
                            for tunnel in config.ipsec_tunnels for proxy in tunnel.proxy_ids or ()],
             "validation": validation_rows,
-            "unresolved_references": [_jsonable(item) for item in analysis.derived.unresolved_references],
-            "vulnerability_profiles": [{**source_row(item), "rules": len(item.rules or ()),
-                                         "exceptions": len(item.exceptions or ()),
-                                         "rule_details": [rule.model_dump(mode="json") for rule in item.rules or ()],
-                                         "exception_details": [rule.model_dump(mode="json") for rule in item.exceptions or ()]}
-                                        for item in config.vulnerability_profiles],
+            "unresolved_references": [] if defer_details else [_jsonable(item) for item in analysis.derived.unresolved_references],
+            "vulnerability_profiles": [] if defer_details else vulnerability_rows(),
         },
     }

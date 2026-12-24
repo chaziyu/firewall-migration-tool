@@ -6,15 +6,19 @@ import io
 import pytest
 from openpyxl import load_workbook
 
-from fwmigrate.source_reporting import lifecycle
+from fwmigrate.analysis.maintenance import lifecycle as lifecycle_eval
 from fwmigrate.web import create_app
 
 
 @pytest.fixture(autouse=True)
-def _reset_cache():
-    lifecycle.clear_lifecycle_cache()
+def _reset_cache(monkeypatch):
+    monkeypatch.delenv("DISABLE_ONLINE_CHECKS", raising=False)
+    monkeypatch.delenv("FWMIGRATE_DISABLE_ONLINE_CHECKS", raising=False)
+    monkeypatch.setattr(lifecycle_eval, "_persistent_cache_path", None)
+    monkeypatch.setattr(lifecycle_eval, "urlopen", lambda *args, **kwargs: (_ for _ in ()).throw(OSError("Network disabled in web tests")))
+    lifecycle_eval.clear_lifecycle_cache()
     yield
-    lifecycle.clear_lifecycle_cache()
+    lifecycle_eval.clear_lifecycle_cache()
 
 
 FORTIGATE_CONFIG = """#config-version=FGT60F-7.4.13-FW-build2999-260101:opmode=0:vdom=0:user=admin
@@ -58,9 +62,9 @@ def test_preview_includes_nonblocking_lifecycle_without_network(monkeypatch):
     def _fail_network(*_args, **_kwargs):
         raise AssertionError("Preview must not perform outbound HTTP calls")
 
-    monkeypatch.setattr(lifecycle, "_fetch_endoflife_branches", _fail_network)
-    monkeypatch.setattr(lifecycle, "_fetch_fortinet_rss_latest", _fail_network)
-    monkeypatch.setattr(lifecycle, "_fetch_panos_endoflife_branches", _fail_network)
+    monkeypatch.setattr(lifecycle_eval, "_fetch_endoflife_branches", _fail_network)
+    monkeypatch.setattr(lifecycle_eval, "_fetch_fortinet_rss_latest", _fail_network)
+    monkeypatch.setattr(lifecycle_eval, "_fetch_panos_endoflife_branches", _fail_network)
 
     client = create_app({"TESTING": True}).test_client()
 
@@ -97,6 +101,7 @@ def test_preview_includes_nonblocking_lifecycle_without_network(monkeypatch):
         "vendor": "palo_alto",
         "version": "11.1.4-h1",
         "exact": True,
+        "model": "",
     }
 
     pa_schema_resp = client.post(
@@ -107,18 +112,19 @@ def test_preview_includes_nonblocking_lifecycle_without_network(monkeypatch):
     assert pa_schema_resp.status_code == 200
     pa_schema_card = pa_schema_resp.get_json()["summary"]["lifecycle"]
     assert pa_schema_card["refresh_params"]["exact"] is False
-    assert "XML schema version" in pa_schema_card["rows"][0]["value"]
+    current_version = next(row["value"] for row in pa_schema_card["rows"] if row["label"] == "Current PAN-OS")
+    assert "XML schema version" in current_version
 
 
 def test_get_lifecycle_endpoint_fetches_live_and_rejects_unknown_vendor(monkeypatch):
     monkeypatch.setattr(
-        lifecycle,
+        lifecycle_eval,
         "_fetch_endoflife_branches",
         lambda: {"7.4": {"release_date": "2023-05-11", "eoes": "2027-05-11", "eos": "2028-11-11", "latest": "7.4.99"}},
     )
-    monkeypatch.setattr(lifecycle, "_fetch_fortinet_rss_latest", lambda: {"7.4": "7.4.99"})
+    monkeypatch.setattr(lifecycle_eval, "_fetch_fortinet_rss_latest", lambda: {"7.4": "7.4.99"})
     monkeypatch.setattr(
-        lifecycle,
+        lifecycle_eval,
         "_fetch_panos_endoflife_branches",
         lambda: {"11.1": {"release_date": "2023-11-03", "eos": "2027-05-03", "latest": "11.1.99", "latest_date": "2026-11-24"}},
     )
@@ -129,13 +135,23 @@ def test_get_lifecycle_endpoint_fetches_live_and_rejects_unknown_vendor(monkeypa
     assert fg_live.status_code == 200
     fg_card = fg_live.get_json()["lifecycle"]
     assert fg_card["needs_live_refresh"] is False
-    assert fg_card["badge"]["text"] == "Patch Available (7.4.99)"
+    assert fg_card["badge"]["text"] == "Hardware Unverified"
 
     pa_live = client.get("/api/lifecycle?vendor=palo_alto&version=11.1.4-h1&exact=true")
     assert pa_live.status_code == 200
     pa_card = pa_live.get_json()["lifecycle"]
     assert pa_card["needs_live_refresh"] is False
-    assert pa_card["badge"]["text"] == "Patch Available (11.1.99)"
+    assert pa_card["badge"]["text"] == "Hardware Compatibility Unverified"
+    assert pa_card["badge"]["variant"] == "muted"
+    assert pa_card["data_freshness"] == "fresh"
+
+    pa_model = client.get(
+        "/api/lifecycle?vendor=palo_alto&model=PA220&version=10.2.10-h4&exact=true"
+    ).get_json()["lifecycle"]
+    assert pa_model["hardware_status"] == "active"
+    assert pa_model["compatibility_status"] == "compatible"
+    assert pa_model["rows"]
+    assert pa_model["last_successful_update"]
 
     bad = client.get("/api/lifecycle?vendor=cisco_asa")
     assert bad.status_code == 400
@@ -145,9 +161,9 @@ def test_excel_export_writes_offline_lifecycle_rows_without_network(monkeypatch)
     def _fail_network(*_args, **_kwargs):
         raise AssertionError("Excel export must not perform outbound HTTP calls")
 
-    monkeypatch.setattr(lifecycle, "_fetch_endoflife_branches", _fail_network)
-    monkeypatch.setattr(lifecycle, "_fetch_fortinet_rss_latest", _fail_network)
-    monkeypatch.setattr(lifecycle, "_fetch_panos_endoflife_branches", _fail_network)
+    monkeypatch.setattr(lifecycle_eval, "_fetch_endoflife_branches", _fail_network)
+    monkeypatch.setattr(lifecycle_eval, "_fetch_fortinet_rss_latest", _fail_network)
+    monkeypatch.setattr(lifecycle_eval, "_fetch_panos_endoflife_branches", _fail_network)
 
     client = create_app({"TESTING": True}).test_client()
 
@@ -182,3 +198,13 @@ def test_excel_export_writes_offline_lifecycle_rows_without_network(monkeypatch)
     pa_wb.close()
     assert any(row[0] == "Lifecycle & Firmware" and row[1] == "Current PAN-OS" and "11.1.4-h1" in str(row[2])
                for row in pa_summary if len(row) >= 3)
+
+
+def test_persistent_lifecycle_cache_is_local_deployment_only(tmp_path, monkeypatch):
+    from fwmigrate.analysis.maintenance import lifecycle as lifecycle_eval
+    configured = []
+    monkeypatch.setattr(lifecycle_eval, "configure_persistent_lifecycle_cache", configured.append)
+    create_app({"TESTING": True, "WEB_MODE": "public"})
+    assert configured[-1] is None
+    create_app({"TESTING": True, "WEB_MODE": "local", "LIFECYCLE_CACHE_DIR": str(tmp_path)})
+    assert configured[-1] == str(tmp_path)

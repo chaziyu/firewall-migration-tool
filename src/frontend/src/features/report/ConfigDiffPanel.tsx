@@ -1,10 +1,12 @@
-import { useState, type FormEvent } from 'react'
+import { useRef, useState } from 'react'
 import { DataTable } from '../../components/common/DataTable'
 import { ToolRunnerTemplate } from '../../components/templates'
 import type { SourceEvidence } from '../../storage/workspaceTypes'
+import { FileUpload } from '../source/FileUpload'
+import '../source/SourceConfiguration.css'
 import { runConfigDiff } from '../source/sourceApi'
 import type { ConfigDiffResponse } from '../source/types'
-import { downloadCsvRows } from './reportPresentation'
+import { downloadCsvRows } from './presentation/columns'
 
 type ChangeFilter = 'all' | 'added' | 'modified' | 'removed'
 
@@ -32,53 +34,68 @@ export function ConfigDiffPanel({
   currentFilename: string
 }) {
   const isFortiGate = vendor === 'fortigate'
-  const acceptExt = isFortiGate ? '.conf,.cfg,.txt' : '.xml'
+  const isCiscoAsa = vendor === 'cisco_asa'
+  const isJuniper = vendor === 'juniper_srx'
+  const acceptExt = isFortiGate || isCiscoAsa ? '.conf,.cfg,.txt' : isJuniper ? '.set,.txt,.conf' : '.xml'
   const [compareFile, setCompareFile] = useState<File | null>(null)
   const [filter, setFilter] = useState<ChangeFilter>('all')
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [result, setResult] = useState<ConfigDiffResponse | null>(null)
 
-  async function handleSubmit(event: FormEvent) {
-    event.preventDefault()
-    if (!compareFile) return
-    setLoading(true)
+  const requestId = useRef(0)
+
+  async function compare(file: File | null) {
+    const id = ++requestId.current
+    setCompareFile(file)
+    setResult(null)
     setError(null)
-    try {
-      const res = await runConfigDiff(vendor, sourceEvidence, compareFile)
-      setResult(res)
-      setFilter('all')
-    } catch (err: unknown) {
-      setError(err instanceof Error ? err.message : 'Config diff failed')
-    } finally {
+    setFilter('all')
+    if (!file) {
       setLoading(false)
+      return
+    }
+    setLoading(true)
+    try {
+      const res = await runConfigDiff(vendor, sourceEvidence, file)
+      if (id === requestId.current) setResult(res)
+    } catch (err: unknown) {
+      if (id === requestId.current) setError(err instanceof Error ? err.message : 'Config diff failed')
+    } finally {
+      if (id === requestId.current) setLoading(false)
     }
   }
 
   const inputPanel = (
-    <form className="fw-sim-form" aria-label="Firewall-aware structural config diff" onSubmit={(e) => void handleSubmit(e)}>
-      <div className="fw-diff-upload">
-        <label className="fw-sim-field fw-diff-file-field">
-          <span>Comparison Config File ({acceptExt})</span>
-          <input
-            type="file"
-            accept={acceptExt}
-            onChange={(e) => setCompareFile(e.target.files?.[0] ?? null)}
-          />
-        </label>
-        <button type="submit" className="primary-button button-compact" disabled={loading || !compareFile}>
-          {loading ? 'Comparing…' : 'Compare Configs'}
-        </button>
+    <div className="fw-sim-form" role="group" aria-label="Firewall-aware structural config diff">
+      <div className="fw-diff-snapshots">
+        <section className="fw-diff-baseline" aria-label="Baseline configuration">
+          <span className="fw-diff-snapshot-label">Baseline configuration</span>
+          <div className="selected-file-header">
+            <span className="selected-file-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7"><path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9Zm0 0v6h6M8 13h8M8 17h5" /></svg></span>
+            <span className="selected-file-details"><strong title={currentFilename}>{currentFilename}</strong><small>Current snapshot</small></span>
+          </div>
+        </section>
+        <section className="fw-diff-comparison" aria-label="Comparison configuration">
+          <span className="fw-diff-snapshot-label">Comparison configuration</span>
+          <FileUpload file={compareFile} disabled={loading} accept={acceptExt} title="Drop comparison config here" helpText={`Supported formats: ${acceptExt.split(',').join(', ')} · Automatically compares on selection`} onChange={(file) => void compare(file)} />
+        </section>
       </div>
-    </form>
+      {error && compareFile && !loading && <div className="fw-sim-actions">
+        <button type="button" className="secondary-button button-compact" onClick={() => void compare(compareFile)}>Retry comparison</button>
+      </div>}
+    </div>
   )
 
   const resultPanel = result ? (
-    !result.has_diff ? (
-      <div className="fw-sim-note-success" role="status">
-        No structural differences found between <strong className="fw-mono">{result.before_name}</strong> and <strong className="fw-mono">{result.after_name}</strong> across Policies, NAT, Routes, VPNs, and Interfaces.
-      </div>
-    ) : (
+    <>
+      {result.warning && <div className="fw-sim-note-warn" role="status">{result.warning}</div>}
+      {result.truncated && <div className="fw-sim-note-warn" role="status">Only the first 2,000 change rows are displayed. Summary totals include all compared typed fields.</div>}
+      {!result.has_diff ? (
+        <div className="fw-sim-note-success" role="status">
+          {isJuniper ? 'No typed-model differences found' : 'No structural differences found'} between <strong className="fw-mono">{result.before_name}</strong> and <strong className="fw-mono">{result.after_name}</strong>{isJuniper ? '.' : ' across Policies, NAT, Routes, VPNs, and Interfaces.'}
+        </div>
+      ) : (
       <div className="fw-sim-result" aria-label="Structural config diff summary">
         <div className="fw-sim-verdict-row">
           <div>
@@ -154,8 +171,6 @@ export function ConfigDiffPanel({
                   { key: 'details', label: 'Details', widthPx: 320, cellText: (row) => row.details },
                 ]}
                 rowKey={(row, rowIdx) => `${row.item}-${rowIdx}`}
-                rowHeight={30}
-                wrapRows={false}
                 rowClassName={(row) => diffRowClass(row.change_type)}
                 ariaLabel={`${domain.name} diff`}
                 wrapClassName="report-table-wrap"
@@ -165,15 +180,18 @@ export function ConfigDiffPanel({
           )
         })}
       </div>
-    )
+      )}
+    </>
   ) : undefined
 
   return (
     <ToolRunnerTemplate
-      title="Firewall-Aware Structural Config Diff"
+      title={isJuniper ? 'Typed Junos Configuration Diff' : 'Firewall-Aware Structural Config Diff'}
       description={
         <>
-          Compare active snapshot <strong className="fw-mono">{currentFilename}</strong> against a second {isFortiGate ? 'FortiGate (.conf/.cfg)' : 'PAN-OS (.xml)'} snapshot across Policies, NAT, Routes, VPNs, and Interfaces.
+          {isJuniper
+            ? <>Compare typed configuration state from <strong className="fw-mono">{currentFilename}</strong> with a second Junos (.set/.txt/.conf) source. Unmodeled commands are excluded.</>
+            : <>Compare the current snapshot against a second {isFortiGate ? 'FortiGate' : isCiscoAsa ? 'Cisco ASA' : 'PAN-OS'} configuration across Policies, NAT, Routes, VPNs, and Interfaces.</>}
         </>
       }
       inputPanel={inputPanel}
