@@ -115,6 +115,38 @@ test('UpdateChecker checks releases and automatically installs an available desk
   }
 })
 
+test('UpdateChecker sends only the staged attempt ID through the native bridge', async () => {
+  const { hooks, resetCursor } = createHookHarness()
+  const modExports = loadCjs('../src/components/layout/UpdateChecker.tsx', {
+    react: hooks,
+    'react/jsx-runtime': jsxRuntime,
+  })
+  const originalStorage = globalThis.sessionStorage
+  const originalFetch = globalThis.fetch
+  const originalWindow = globalThis.window
+  const memory = new Map()
+  const bridgeCalls = []
+  globalThis.sessionStorage = { getItem: (key) => memory.get(key) ?? null, setItem: (key, value) => memory.set(key, value) }
+  globalThis.window = { pywebview: { api: { install_update: async (...args) => { bridgeCalls.push(args); return { ok: true } } } } }
+  globalThis.fetch = async (url) => ({
+    ok: true,
+    json: async () => url === '/api/update/check'
+      ? { mode: 'desktop', checked: true, current_version: '0.0.9', latest_version: '1.0.0', update_available: true, can_auto_install: true, install_method: 'installer' }
+      : { ok: true, staged: true, attempt_id: 'a'.repeat(32), message: 'Ready' },
+  })
+  try {
+    resetCursor()
+    const tree = nodes(modExports.UpdateChecker({ collapsed: false }))
+    await tree.find((node) => node.props?.className === 'fw-update-check-link').props.onClick()
+    await new Promise((resolve) => setTimeout(resolve, 10))
+    assert.deepEqual(bridgeCalls, [['a'.repeat(32)]])
+  } finally {
+    globalThis.fetch = originalFetch
+    globalThis.sessionStorage = originalStorage
+    globalThis.window = originalWindow
+  }
+})
+
 test('apiFetch retries 429 and sourceApi sends source_digest with 410 fallback', async () => {
   const { apiFetch } = await vite.load('/src/api/client.ts')
   const { previewSource, fetchSecurityAudit } = await vite.load('/src/features/source/sourceApi.ts')

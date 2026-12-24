@@ -15,10 +15,18 @@ export interface DesktopOpenResult {
   error?: string
 }
 
+export interface DesktopUpdateResult {
+  ok: boolean
+  message?: string
+  error?: string
+}
+
 export interface PyWebViewApi {
   download_file?: (filename: string, contentBase64: string) => Promise<DesktopSaveResult>
   save_file?: (filename: string, contentBase64: string) => Promise<DesktopSaveResult>
   open_file?: (accept?: string) => Promise<DesktopOpenResult>
+  install_update?: (attemptId: string) => Promise<DesktopUpdateResult>
+  app_rendered?: () => Promise<boolean>
 }
 
 declare global {

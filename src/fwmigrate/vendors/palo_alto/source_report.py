@@ -3,9 +3,11 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from time import perf_counter
 from typing import Any
 
 from ...source_reporting.options import ExcelExportProfile
+from ...source_reporting.metrics import SourceReportMetrics
 
 from .native import build_derived_views, validate_panos_config
 from .source_builder import build_panos_config
@@ -33,13 +35,42 @@ class PaloAltoSourceReporter:
     supported_extensions = (".xml",)
 
     def analyze_source(self, source: str, **options: Any) -> PaloAltoSourceResult:
-        config = build_panos_config(source)
-        derived = build_derived_views(config)
-        return PaloAltoSourceResult(
+        metrics = options.get("metrics")
+        if metrics is not None and not isinstance(metrics, SourceReportMetrics):
+            raise TypeError("metrics must be SourceReportMetrics")
+        started_total = perf_counter() if metrics is not None else None
+
+        def timed(stage: str, operation):
+            if metrics is None:
+                return operation()
+            started = perf_counter()
+            try:
+                return operation()
+            finally:
+                metrics.add(stage, (perf_counter() - started) * 1000)
+
+        if metrics is not None:
+            metrics.set_metadata("input_bytes", len(source.encode("utf-8")))
+        config = build_panos_config(source, metrics=metrics)
+        derived = timed("source.derive", lambda: build_derived_views(config))
+        validation = timed("source.validate", lambda: validate_panos_config(config, derived))
+        accounting = timed("source.accounting", lambda: build_source_accounting(config, derived))
+        result = PaloAltoSourceResult(
             config=config,
             derived=derived,
-            validation=validate_panos_config(config, derived),
+            validation=validation,
+            accounting=accounting,
         )
+        if metrics is not None:
+            metrics.set_metadata("typed_object_count", sum(
+                len(value) for name in type(config).model_fields
+                if name not in {"scopes", "source_inventory", "unknown_paths", "extraction_issues"}
+                and isinstance((value := getattr(config, name)), list)
+            ))
+            metrics.set_metadata("source_object_count", len(config.source_inventory))
+            metrics.set_metadata("validation_issue_count", len(validation.issues))
+            metrics.total_duration_ms = (perf_counter() - started_total) * 1000
+        return result
 
     def build_preview(self, analysis: PaloAltoSourceResult, **options: Any) -> dict[str, Any]:
         from .web_report import build_panos_preview

@@ -5,10 +5,9 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from pathlib import Path
 
-try:
-    from . import _tsf_native
-except ImportError:  # pragma: no cover - pure-Python fallback when native extension is absent
-    _tsf_native = None
+from fwmigrate.native_runtime import load_extension
+
+_tsf_native = load_extension("fwmigrate.tsf._tsf_native")
 
 MAX_READ_BYTES = 10 * 1024 * 1024  # Retained constant for backward-compatible imports
 LINES_PER_PAGE = 500

@@ -10,11 +10,9 @@ import threading
 from typing import Iterator
 
 from .file_preview import BINARY_EXTENSIONS
+from fwmigrate.native_runtime import load_extension
 
-try:
-    from . import _tsf_native
-except ImportError:  # pragma: no cover - pure-Python fallback when native extension is absent
-    _tsf_native = None
+_tsf_native = load_extension("fwmigrate.tsf._tsf_native")
 
 TEXT_EXTENSIONS: frozenset[str] = frozenset({
     ".txt",

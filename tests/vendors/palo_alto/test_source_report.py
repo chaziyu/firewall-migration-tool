@@ -4,6 +4,7 @@ from pathlib import Path
 from openpyxl import load_workbook
 
 from fwmigrate.web import create_app
+from fwmigrate.source_reporting.metrics import SourceReportMetrics
 from fwmigrate.vendors.palo_alto.source_report import PaloAltoSourceReporter
 
 
@@ -110,3 +111,18 @@ def test_palo_alto_redacts_typed_inventory_preview_excel_and_validation():
     reporter.export_excel(analysis, output)
     workbook = load_workbook(io.BytesIO(output.getvalue()), read_only=True, data_only=True)
     assert secret not in "\n".join(str(cell.value) for sheet in workbook.worksheets for row in sheet.iter_rows() for cell in row)
+def test_palo_alto_source_metrics_have_safe_stage_counts():
+    metrics = SourceReportMetrics()
+    analysis = PaloAltoSourceReporter().analyze_source(
+        "<config version='10.2'><devices><entry name='localhost.localdomain'></entry></devices></config>",
+        metrics=metrics,
+    )
+
+    assert {stage.stage for stage in metrics.stages} >= {
+        "source.parse", "source.sanitize", "source.extract_inventory",
+        "source.derive", "source.validate", "source.accounting",
+    }
+    assert metrics.metadata["input_bytes"] > 0
+    assert metrics.metadata["source_object_count"] == len(analysis.config.source_inventory)
+    assert metrics.metadata["validation_issue_count"] == len(analysis.validation.issues)
+    assert "<config" not in repr(metrics.as_dict())

@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import argparse
 from concurrent.futures import ThreadPoolExecutor
+import ctypes
 import gc
 import io
 import json
@@ -25,7 +26,7 @@ from pathlib import Path
 import statistics
 import subprocess
 import sys
-from time import perf_counter, sleep
+from time import perf_counter, process_time, sleep
 import tracemalloc
 
 
@@ -37,6 +38,38 @@ FIXTURES = {
     'juniper_srx': None,
     'checkpoint': 'checkpoint/multidomain_full.json',
 }
+
+
+def peak_rss_bytes():
+    try:
+        import resource
+        peak = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
+        return peak if sys.platform == 'darwin' else peak * 1024
+    except ImportError:
+        if os.name != 'nt':
+            return None
+        class ProcessMemoryCounters(ctypes.Structure):
+            _fields_ = [
+                ('cb', ctypes.c_ulong), ('PageFaultCount', ctypes.c_ulong),
+                ('PeakWorkingSetSize', ctypes.c_size_t), ('WorkingSetSize', ctypes.c_size_t),
+                ('QuotaPeakPagedPoolUsage', ctypes.c_size_t), ('QuotaPagedPoolUsage', ctypes.c_size_t),
+                ('QuotaPeakNonPagedPoolUsage', ctypes.c_size_t), ('QuotaNonPagedPoolUsage', ctypes.c_size_t),
+                ('PagefileUsage', ctypes.c_size_t), ('PeakPagefileUsage', ctypes.c_size_t),
+            ]
+        counters = ProcessMemoryCounters()
+        counters.cb = ctypes.sizeof(counters)
+        from ctypes import wintypes
+        kernel32 = ctypes.WinDLL('kernel32', use_last_error=True)
+        psapi = ctypes.WinDLL('psapi', use_last_error=True)
+        kernel32.GetCurrentProcess.restype = wintypes.HANDLE
+        psapi.GetProcessMemoryInfo.argtypes = (
+            wintypes.HANDLE, ctypes.POINTER(ProcessMemoryCounters), wintypes.DWORD,
+        )
+        psapi.GetProcessMemoryInfo.restype = wintypes.BOOL
+        process = kernel32.GetCurrentProcess()
+        if psapi.GetProcessMemoryInfo(process, ctypes.byref(counters), counters.cb):
+            return counters.PeakWorkingSetSize
+        return None
 
 
 def source_for(args):
@@ -75,7 +108,17 @@ def worker(args):
         client_app = create_app({'TESTING': True, 'API_RATE_LIMIT_PER_MINUTE': 100000,
                                 'MAX_CONCURRENT_REQUESTS': max(2, args.concurrency)})
 
+    def clear_analysis_cache():
+        if client_app is None:
+            return
+        for name in ('analysis_cache', 'sealed_source_store'):
+            cache = client_app.extensions.get(name)
+            if cache is not None:
+                cache.clear()
+
     def run_once():
+        if args.http and args.cache_state == 'cold':
+            clear_analysis_cache()
         started = perf_counter()
         if client_app is not None:
             response = client_app.test_client().post('/api/extract/excel', json={
@@ -111,13 +154,17 @@ def worker(args):
                 'export_seconds': exported - export_started, 'bytes': size, 'sheets': sheets, 'status': 200,
                 'analysis_metrics': analysis_metrics.as_dict(), 'export_metrics': export_metrics.as_dict()}
 
+    if args.http and args.cache_state == 'warm':
+        run_once()
     for _ in range(args.warmup):
         run_once()
     samples = []
+    cpu_started = process_time()
     for _ in range(args.repeat):
         gc.collect()
         with ThreadPoolExecutor(max_workers=args.concurrency) as pool:
             samples.extend(pool.map(lambda _: run_once(), range(args.concurrency)))
+    cpu_seconds = process_time() - cpu_started
     peak = export_peak = None
     if args.measure_memory:
         gc.collect()
@@ -134,15 +181,11 @@ def worker(args):
                 _, export_peak = tracemalloc.get_traced_memory()
             tracemalloc.stop()
             del analysis
-    try:
-        import resource
-        peak_rss = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
-        peak_rss *= 1 if sys.platform == 'darwin' else 1024
-    except ImportError:
-        peak_rss = None
+    peak_rss = peak_rss_bytes()
     successes = [sample for sample in samples if sample['status'] == 200]
     result = {'vendor': args.vendor, 'profile': args.profile, 'workload': args.workload, 'scale': args.scale,
               'mode': 'http' if args.http else 'pipeline', 'concurrency': args.concurrency,
+              'cache_state': args.cache_state if args.http else 'cold', 'cpu_seconds': cpu_seconds,
               'openpyxl': openpyxl.__version__, 'lxml': LXML, 'peak_rss_bytes': peak_rss,
               'peak_traced_pipeline_bytes': peak, 'peak_traced_export_bytes': export_peak,
               'statuses': {str(status): sum(sample['status'] == status for sample in samples)
@@ -166,11 +209,16 @@ def main():
     parser.add_argument('--repeat', type=int, default=5)
     parser.add_argument('--warmup', type=int, default=1)
     parser.add_argument('--http', action='store_true')
+    parser.add_argument('--cache-state', choices=['cold', 'warm'])
     parser.add_argument('--concurrency', type=int, default=1)
     parser.add_argument('--read-delay-ms', type=float, default=0)
     parser.add_argument('--measure-memory', action='store_true')
     parser.add_argument('--worker', action='store_true', help=argparse.SUPPRESS)
     args = parser.parse_args()
+    if args.cache_state is None:
+        args.cache_state = 'warm' if args.http else 'cold'
+    elif args.cache_state == 'warm' and not args.http:
+        parser.error('--cache-state warm requires --http')
     if min(args.scale, args.repeat, args.concurrency) < 1 or args.warmup < 0 or not 0 <= args.read_delay_ms <= 1000:
         parser.error('counts must be positive; warmup nonnegative; read delay between 0 and 1000 ms')
     if args.input and args.vendor == 'all':
@@ -185,7 +233,7 @@ def main():
             command = [sys.executable, str(Path(__file__).resolve()), '--worker', '--vendor', vendor,
                        '--profile', profile, '--scale', str(args.scale), '--workload', args.workload,
                        '--repeat', str(args.repeat), '--warmup', str(args.warmup), '--concurrency', str(args.concurrency),
-                       '--read-delay-ms', str(args.read_delay_ms)]
+                       '--read-delay-ms', str(args.read_delay_ms), '--cache-state', args.cache_state]
             if args.input:
                 command.extend(['--input', str(args.input.resolve())])
             if args.http:

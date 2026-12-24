@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 import xml.etree.ElementTree as ET
+from time import perf_counter
 
 from fwmigrate.extraction.sanitize import sanitize_raw_text
+from fwmigrate.source_reporting.metrics import SourceReportMetrics
 
 from .extraction.extractor import extract_typed, registered_typed_collections, registered_typed_domains
 from .model import PANOSConfig
@@ -45,9 +47,15 @@ def _inventory_unsupported_branch(element: ET.Element, path: tuple[str, ...], co
     return record
 
 
-def build_panos_config(content: str) -> PANOSConfig:
+def build_panos_config(content: str, *, metrics: SourceReportMetrics | None = None) -> PANOSConfig:
+    started = perf_counter() if metrics is not None else None
     source = load_pan_source(content)
+    if metrics is not None:
+        metrics.add("source.parse", (perf_counter() - started) * 1000)
+        started = perf_counter()
     sanitize_panos_element(source.root)
+    if metrics is not None:
+        metrics.add("source.sanitize", (perf_counter() - started) * 1000)
     scopes: list[PANScope] = []
     seen_scope_ids: set[str] = set()
     previous_scope: PANScope | None = None
@@ -57,6 +65,7 @@ def build_panos_config(content: str) -> PANOSConfig:
     typed: dict[str, list[object]] = {collection: [] for collection in registered_typed_collections()}
     preserved_branch_paths: set[tuple[str, ...]] = set()
     typed_domains = registered_typed_domains()
+    started = perf_counter() if metrics is not None else None
     for element, path, context in walk_pan_source(source.root):
         scope = context.scope
         if scope is not previous_scope:
@@ -105,4 +114,7 @@ def build_panos_config(content: str) -> PANOSConfig:
         if result is not None:
             collection, model = result
             typed[collection].append(model)
-    return PANOSConfig(hostname=source.hostname, source_version=source.source_version, detail_version=source.detail_version, scopes=scopes, **typed, source_inventory=records, unknown_paths=unknown_paths, extraction_issues=extraction_issues)
+    config = PANOSConfig(hostname=source.hostname, source_version=source.source_version, detail_version=source.detail_version, scopes=scopes, **typed, source_inventory=records, unknown_paths=unknown_paths, extraction_issues=extraction_issues)
+    if metrics is not None:
+        metrics.add("source.extract_inventory", (perf_counter() - started) * 1000)
+    return config

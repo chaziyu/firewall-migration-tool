@@ -4,6 +4,8 @@ import { AppLayout } from './components/layout/AppLayout'
 import { WorkspaceProvider } from './context/WorkspaceContext'
 import { useWorkspace } from './context/useWorkspace'
 import { SourceConfiguration } from './features/source/SourceConfiguration'
+import { useEffect } from 'react'
+import { getDesktopApi } from './utils/desktop'
 
 const landingPage = {
   title: 'Firewall Migration Tool',
@@ -30,6 +32,20 @@ function AppShell() {
     workspaceError,
     workspaceKey,
   } = useWorkspace()
+
+  useEffect(() => {
+    let sent = false
+    const notify = () => {
+      if (sent) return
+      const api = getDesktopApi()
+      if (!api?.app_rendered) return
+      sent = true
+      void api.app_rendered()
+    }
+    notify()
+    window.addEventListener('pywebviewready', notify)
+    return () => window.removeEventListener('pywebviewready', notify)
+  }, [])
 
   return (
     <AppLayout

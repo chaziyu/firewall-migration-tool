@@ -7,6 +7,7 @@ import os
 import signal
 import sys
 import threading
+import time
 from pathlib import Path
 from typing import Any
 
@@ -34,6 +35,18 @@ def _bind_local_server(wsgi_app: Any, port: int) -> _ThreadedWSGIServer:
     server = _ThreadedWSGIServer(("127.0.0.1", port), _QuietWSGIRequestHandler)
     server.set_app(wsgi_app)
     return server
+
+
+def _wait_for_frontend_index(index_path: Path, stop_event: threading.Event, timeout: float = 30.0) -> bool:
+    deadline = time.monotonic() + timeout
+    while not stop_event.is_set() and time.monotonic() < deadline:
+        try:
+            with index_path.open("rb") as index_file:
+                if index_file.read(1):
+                    return True
+        except OSError:
+            stop_event.wait(0.1)
+    return False
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -99,7 +112,12 @@ def main(argv: list[str] | None = None) -> int:
     threading.Thread(target=_boot_flask, name="fwmigrate-flask-boot", daemon=True).start()
 
     url = f"http://127.0.0.1:{server.server_port}/"
-    if args.ready_stdout:
+    if args.ready_stdout and not args.browser_mode:
+        index_path = dist_dir / "index.html"
+        if not _wait_for_frontend_index(index_path, stop_event):
+            print(f"Desktop frontend was not ready: {index_path}", file=sys.stderr, flush=True)
+            stop_event.set()
+    if args.ready_stdout and (args.browser_mode or not stop_event.is_set()):
         print(f"READY {url}", flush=True)
 
     stdin = sys.stdin

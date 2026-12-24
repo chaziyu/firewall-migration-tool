@@ -5,6 +5,7 @@ import pytest
 from fwmigrate.web import create_app, source_reporters
 from fwmigrate.web_support.analysis_cache import AnalysisCache, SealedSourceStore
 from fwmigrate.web_support.request_source import analyze_request_source, cache_source_analysis, compute_source_digest
+from fwmigrate.source_reporting.metrics import SourceReportMetrics
 from fwmigrate.collection.contracts import CollectedSource, CollectionPart, CollectionStatus
 from fwmigrate.collection.snapshot import make_snapshot
 
@@ -101,6 +102,45 @@ def test_analyze_request_source_uses_app_cache_only_when_requested(monkeypatch):
     assert first.analysis is second.analysis
     assert third.analysis is not first.analysis
     assert len(calls) == 2
+
+
+def test_metrics_do_not_bypass_requested_analysis_cache(monkeypatch):
+    app = create_app({"TESTING": True, "WEB_MODE": "local"})
+    reporter = source_reporters.get("fortigate")
+    original = reporter.analyze_source
+    calls = []
+
+    def counting_analyze(source, **options):
+        calls.append(source)
+        return original(source, **options)
+
+    monkeypatch.setattr(reporter, "analyze_source", counting_analyze)
+    sample = "config system global\n    set hostname FG-METRICS-CACHE\nend\n"
+    first_metrics, second_metrics = SourceReportMetrics(), SourceReportMetrics()
+    with app.test_request_context("/api/test", method="POST", data={"file": (io.BytesIO(sample.encode()), "fg.conf")}):
+        analyze_request_source({}, "fortigate", metrics=first_metrics, use_cache=True)
+    with app.test_request_context("/api/test", method="POST", data={"file": (io.BytesIO(sample.encode()), "fg.conf")}):
+        analyze_request_source({}, "fortigate", metrics=second_metrics, use_cache=True)
+
+    assert calls == [sample]
+    assert first_metrics.metadata["cache_hit"] is False
+    assert second_metrics.metadata["cache_hit"] is True
+    assert "source analysis" not in {stage.stage for stage in second_metrics.stages}
+
+
+def test_digest_cache_reports_metrics_hit():
+    app = create_app({"TESTING": True, "WEB_MODE": "local"})
+    text = "config system global\nend\n"
+    digest = compute_source_digest(text, "fortigate")
+    analysis = {"reused": True}
+    app.extensions["analysis_cache"].put("fortigate", digest, analysis)
+    metrics = SourceReportMetrics()
+
+    with app.test_request_context("/api/test", method="POST", json={"source_digest": digest}):
+        entry = analyze_request_source({"source_digest": digest}, "fortigate", metrics=metrics)
+
+    assert entry.analysis is analysis
+    assert metrics.metadata["cache_hit"] is True
 
 
 def test_asa_collection_snapshot_does_not_enter_text_only_digest_cache():

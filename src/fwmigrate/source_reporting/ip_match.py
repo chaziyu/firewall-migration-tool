@@ -7,10 +7,9 @@ import ipaddress
 import re
 from typing import Iterable, Literal
 
-try:
-    from . import _ip_native
-except ImportError:  # pragma: no cover - pure-Python fallback when native extension is absent
-    _ip_native = None
+from fwmigrate.native_runtime import load_extension
+
+_ip_native = load_extension("fwmigrate.source_reporting._ip_native")
 
 QueryMode = Literal["ip", "cidr", "range", "name"]
 

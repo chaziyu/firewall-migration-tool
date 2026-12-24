@@ -6,10 +6,9 @@ from functools import lru_cache
 import re
 from typing import Any, Dict
 
-try:
-    from . import _sanitize_native
-except ImportError:  # pragma: no cover - pure-Python fallback when native extension is absent
-    _sanitize_native = None
+from fwmigrate.native_runtime import load_extension
+
+_sanitize_native = load_extension("fwmigrate.extraction._sanitize_native")
 
 SENSITIVE_KEY_PREFIXES = (
     "password",

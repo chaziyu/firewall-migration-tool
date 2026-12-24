@@ -50,6 +50,7 @@ constexpr UINT WM_APP_BACKEND_FAILED = WM_APP + 2;
 constexpr UINT WM_APP_BRIDGE_CALL = WM_APP + 3;
 constexpr UINT WM_APP_SHOW_WINDOW = WM_APP + 4;
 constexpr UINT WM_APP_TRAY_ICON = WM_APP + 5;
+constexpr UINT WM_APP_UPDATE_ACK = WM_APP + 6;
 
 constexpr UINT kTrayIconId = 1;
 constexpr UINT IDM_TRAY_OPEN = 40001;
@@ -1038,6 +1039,7 @@ struct AppState {
 
     HANDLE job_object = nullptr;
     HANDLE backend_process = nullptr;
+    HANDLE render_ready_event = nullptr;
     HANDLE backend_stdin_write = nullptr;
     HANDLE backend_stdout_read = nullptr;
     std::thread stdout_thread;
@@ -1048,6 +1050,7 @@ struct AppState {
     bool backend_ready = false;
     bool webview_ready = false;
     bool navigated = false;
+    bool update_handoff_pending = false;
 
     fs::path webview_user_data_dir;
     ICoreWebView2Environment* webview_env = nullptr;
@@ -1119,9 +1122,11 @@ bool SpawnBackendProcess(AppState& app, bool browserMode) {
     fs::path exeDir = GetExeDir();
     fs::path serverExe = exeDir / L"backend" / L"fwmigrate-server.exe";
     fs::path frontendDist = exeDir / L"frontend_dist";
+    const bool nativeUpdaterAvailable = !browserMode && fs::is_regular_file(exeDir / L"FirewallMigrationToolUpdater.exe");
 
     SetEnvironmentVariableW(L"FWMIGRATE_WEB_MODE", L"local");
     SetEnvironmentVariableW(L"FWMIGRATE_DESKTOP_TOKEN", Utf8ToWide(app.desktop_token).c_str());
+    SetEnvironmentVariableW(L"FWMIGRATE_NATIVE_UPDATE_STAGING", nativeUpdaterAvailable ? L"1" : nullptr);
     if (fs::is_directory(frontendDist)) {
         SetEnvironmentVariableW(L"FWMIGRATE_FRONTEND_DIST_DIR", frontendDist.c_str());
     }
@@ -1192,6 +1197,7 @@ bool SpawnBackendProcess(AppState& app, bool browserMode) {
     }
 
     SetEnvironmentVariableW(L"FWMIGRATE_DESKTOP_TOKEN", nullptr);
+    SetEnvironmentVariableW(L"FWMIGRATE_NATIVE_UPDATE_STAGING", nullptr);
     CloseHandle(stdoutWrite);
     CloseHandle(stdinRead);
     if (stderrLogHandle != INVALID_HANDLE_VALUE) {
@@ -1675,6 +1681,57 @@ void ProcessBridgeMessage(AppState& app, const std::string& utf8Msg) {
         ResolveJsBridgeCall(app, callId, true, HandleSaveFile(app, params));
     } else if (method == "download_file") {
         ResolveJsBridgeCall(app, callId, true, HandleDownloadFile(params));
+    } else if (method == "install_update") {
+        const std::string attemptId = params.GetString("attempt_id");
+        if (app.update_handoff_pending || attemptId.size() != 32 || !std::all_of(attemptId.begin(), attemptId.end(), [](unsigned char c) { return std::isxdigit(c) != 0; })) {
+            ResolveJsBridgeCall(app, callId, false, JsonValue::MakeString("Invalid or overlapping update handoff"));
+            return;
+        }
+        wchar_t localAppData[MAX_PATH] = {};
+        DWORD n = GetEnvironmentVariableW(L"LOCALAPPDATA", localAppData, MAX_PATH);
+        fs::path updates = n > 0 && n < MAX_PATH
+            ? fs::path(localAppData) / L"FirewallMigrationTool" / L"updates"
+            : fs::path();
+        fs::path attemptDir = updates / Utf8ToWide(attemptId);
+        std::string recordText;
+        JsonValue record;
+        if (updates.empty() || !ReadTextFileUtf8(attemptDir / L"handoff.json", recordText) ||
+            !JsonParser(recordText).Parse(record) || record.GetInt("schema_version", 0) != 1 ||
+            record.GetString("attempt_id") != attemptId) {
+            ResolveJsBridgeCall(app, callId, false, JsonValue::MakeString("Staged update record is invalid"));
+            return;
+        }
+        fs::path stagedHelper = attemptDir / L"FirewallMigrationToolUpdater.exe";
+        if (!CopyFileW((GetExeDir() / L"FirewallMigrationToolUpdater.exe").c_str(), stagedHelper.c_str(), FALSE)) {
+            ResolveJsBridgeCall(app, callId, false, JsonValue::MakeString("Could not stage the native update helper"));
+            return;
+        }
+        std::wstring eventName = L"Local\\FirewallMigrationToolUpdaterReady_" + Utf8ToWide(attemptId);
+        HANDLE readyEvent = CreateEventW(nullptr, TRUE, FALSE, eventName.c_str());
+        if (!readyEvent) {
+            ResolveJsBridgeCall(app, callId, false, JsonValue::MakeString("Could not prepare native update handoff"));
+            return;
+        }
+        std::wstring cmd = L"\"" + stagedHelper.wstring() + L"\" --attempt-id " + Utf8ToWide(attemptId) + L" --ready-event \"" + eventName + L"\" --launcher-pid " + std::to_wstring(GetCurrentProcessId()) + L" --backend-pid " + std::to_wstring(app.backend_process ? GetProcessId(app.backend_process) : 0);
+        std::vector<wchar_t> cmdBuf(cmd.begin(), cmd.end());
+        cmdBuf.push_back(L'\0');
+        STARTUPINFOW si{};
+        si.cb = sizeof(si);
+        PROCESS_INFORMATION pi{};
+        if (!CreateProcessW(stagedHelper.c_str(), cmdBuf.data(), nullptr, nullptr, FALSE, CREATE_NEW_PROCESS_GROUP, nullptr, attemptDir.c_str(), &si, &pi)) {
+            CloseHandle(readyEvent);
+            ResolveJsBridgeCall(app, callId, false, JsonValue::MakeString("Could not start the native updater"));
+            return;
+        }
+        CloseHandle(pi.hThread);
+        CloseHandle(pi.hProcess);
+        app.update_handoff_pending = true;
+        std::thread([&app, readyEvent, callId]() {
+            DWORD wait = WaitForSingleObject(readyEvent, 15000);
+            CloseHandle(readyEvent);
+            auto* result = new std::pair<int64_t, bool>(callId, wait == WAIT_OBJECT_0);
+            if (!app.hwnd || !PostMessageW(app.hwnd, WM_APP_UPDATE_ACK, 0, reinterpret_cast<LPARAM>(result))) delete result;
+        }).detach();
     } else if (method == "notify_complete") {
         if (app.hwnd && (GetForegroundWindow() != app.hwnd || app.is_minimized)) {
             FLASHWINFO fwi{};
@@ -1685,6 +1742,9 @@ void ProcessBridgeMessage(AppState& app, const std::string& utf8Msg) {
             fwi.dwTimeout = 0;
             FlashWindowEx(&fwi);
         }
+        ResolveJsBridgeCall(app, callId, true, JsonValue::MakeBool(true));
+    } else if (method == "app_rendered") {
+        if (app.render_ready_event) SetEvent(app.render_ready_event);
         ResolveJsBridgeCall(app, callId, true, JsonValue::MakeBool(true));
     } else {
         ResolveJsBridgeCall(app, callId, false, JsonValue::MakeString("Unknown desktop API method"));
@@ -1786,8 +1846,14 @@ void InitializeWebView2(AppState& app) {
           content_base64: typeof content_base64 === 'string' ? content_base64 : ''
         });
       },
+      install_update: function(attempt_id) {
+        return invoke('install_update', { attempt_id: typeof attempt_id === 'string' ? attempt_id : '' });
+      },
       notify_complete: function() {
         return invoke('notify_complete', {});
+      },
+      app_rendered: function() {
+        return invoke('app_rendered', {});
       }
     }
   };
@@ -2032,6 +2098,24 @@ LRESULT CALLBACK MainWndProc(HWND hwnd, UINT msg, WPARAM wparam, LPARAM lparam) 
             }
             return 0;
         }
+        case WM_APP_UPDATE_ACK: {
+            auto* result = reinterpret_cast<std::pair<int64_t, bool>*>(lparam);
+            if (result && app) {
+                app->update_handoff_pending = false;
+                if (result->second) {
+                    JsonValue payload = JsonValue::MakeObject();
+                    payload.obj_val["ok"] = JsonValue::MakeBool(true);
+                    payload.obj_val["message"] = JsonValue::MakeString("Closing Firewall Migration Tool…");
+                    ResolveJsBridgeCall(*app, result->first, true, payload);
+                    app->force_quit = true;
+                    PostMessageW(hwnd, WM_CLOSE, 0, 0);
+                } else {
+                    ResolveJsBridgeCall(*app, result->first, false, JsonValue::MakeString("Native updater did not acknowledge startup. The app is still running."));
+                }
+            }
+            delete result;
+            return 0;
+        }
         case WM_APP_SHOW_WINDOW:
             if (app) {
                 ShowAndFocusMainWindow(*app);
@@ -2156,10 +2240,31 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int) {
     int argc = 0;
     wchar_t** argv = CommandLineToArgvW(GetCommandLineW(), &argc);
     bool browserMode = argv ? HasBrowserFlag(argc, argv) : false;
+    std::wstring renderEventName;
+    if (argv) {
+        for (int i = 1; i + 1 < argc; ++i) {
+            if (_wcsicmp(argv[i], L"--render-ready-event") == 0) renderEventName = argv[i + 1];
+        }
+    }
     if (argv) LocalFree(argv);
+
+    HANDLE updateMutex = OpenMutexW(SYNCHRONIZE | MUTEX_MODIFY_STATE, FALSE, L"Local\\FirewallMigrationTool_UpdateInProgress");
+    if (updateMutex && renderEventName.empty()) {
+        const DWORD updateWait = WaitForSingleObject(updateMutex, 5 * 60 * 1000);
+        if (updateWait == WAIT_OBJECT_0 || updateWait == WAIT_ABANDONED) ReleaseMutex(updateMutex);
+        CloseHandle(updateMutex);
+        if (updateWait != WAIT_OBJECT_0 && updateWait != WAIT_ABANDONED) {
+            MessageBoxW(nullptr, L"An update is still running. Try opening Firewall Migration Tool again after it finishes.", kWindowTitle, MB_OK | MB_ICONINFORMATION);
+            CoUninitialize();
+            return 1;
+        }
+    } else if (updateMutex) {
+        CloseHandle(updateMutex);
+    }
 
     AppState app;
     g_app = &app;
+    if (!renderEventName.empty()) app.render_ready_event = OpenEventW(EVENT_MODIFY_STATE, FALSE, renderEventName.c_str());
 
     if (browserMode) {
         if (!SpawnBackendProcess(app, true)) {
@@ -2300,6 +2405,7 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int) {
         fs::remove_all(app.webview_user_data_dir, ec);
     }
     if (app.bg_brush) DeleteObject(app.bg_brush);
+    if (app.render_ready_event) CloseHandle(app.render_ready_event);
     if (singleInstanceMutex) CloseHandle(singleInstanceMutex);
     CoUninitialize();
     return 0;

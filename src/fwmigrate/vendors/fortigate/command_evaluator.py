@@ -7,11 +7,11 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from .nodes import CommandNode, UnknownCommandNode
+from fwmigrate.native_runtime import load_extension
 
-try:
-    from . import _fortigate_native
-except ImportError:  # pragma: no cover - optional native acceleration
-    _fortigate_native = None
+_fortigate_native = load_extension(
+    "fwmigrate.vendors.fortigate._fortigate_native", feature="fortigate_extraction"
+)
 
 _NATIVE_EVALUATE_COMMANDS = getattr(_fortigate_native, "evaluate_commands", None)
 
