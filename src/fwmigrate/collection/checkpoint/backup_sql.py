@@ -461,27 +461,38 @@ def _scan(stream: BinaryIO, *, include_fwset: bool = False, coverage: dict | Non
     return rows, totals, buckets
 
 
-def _revision_state(row, versions, *, inclusive=False, compare_without_editing=False):
-    if row.get("deleted") == "t":
-        return "deleted"
-    if row.get("deleted") != "f":
-        return "invalid"
-    # Some relationship tables store the editing-session sentinel as a
-    # PostgreSQL array, for example {-1}.
-    if row.get("dlesession") not in ("0", "-1") or (
-        not compare_without_editing and row.get("editingsession") not in (None, "0", "-1", "{0}", "{-1}")
-    ):
-        return "unpublished"
+def _revision_flags(row, versions):
+    """Return strict state, inclusive candidate and candidate without editing filter."""
+    deleted = row.get("deleted")
+    if deleted == "t":
+        return "deleted", False, False, "deleted"
+    if deleted != "f":
+        return "invalid", False, False, "invalid"
+    if row.get("dlesession") not in ("0", "-1"):
+        return "unpublished", False, False, "unpublished"
+    editing_ok = row.get("editingsession") in (None, "0", "-1", "{0}", "{-1}")
     try:
         version = versions[row["domainid"]]
         start, end = int(row["fromversion"]), int(row["toversion"])
     except (KeyError, ValueError, TypeError):
-        return "invalid"
+        return ("invalid" if editing_ok else "unpublished"), False, False, "invalid"
     if start > end:
-        return "invalid"
-    if start <= version <= end if inclusive else start <= version < end:
-        return "candidate"
-    return "historical"
+        return ("invalid" if editing_ok else "unpublished"), False, False, "invalid"
+    exclusive = start <= version < end
+    inclusive = start <= version <= end
+    window_state = "candidate" if exclusive else "historical"
+    return (window_state if editing_ok else "unpublished"), editing_ok and inclusive, exclusive, window_state
+
+
+def _revision_state(row, versions, *, inclusive=False, compare_without_editing=False):
+    state, inclusive_candidate, _, window_state = _revision_flags(row, versions)
+    if compare_without_editing:
+        if inclusive:
+            # Preserve the public helper's combined diagnostic mode.
+            copy = dict(row, editingsession=None)
+            return _revision_state(copy, versions, inclusive=True)
+        return window_state
+    return "candidate" if inclusive and inclusive_candidate else state
 
 
 def _revision(row, versions, *, inclusive=False):
@@ -537,23 +548,32 @@ def _select_revisions(rows, totals, buckets):
             continue
         if table in _COUNT_ONLY:
             counts = buckets[table]
-            exclusive = sum(n for values, n in counts.items()
-                            if _revision(dict(zip(_REVISION_BUCKET_FIELDS, values)), versions))
-            inclusive = sum(n for values, n in counts.items()
-                            if _revision(dict(zip(_REVISION_BUCKET_FIELDS, values)), versions, inclusive=True))
-            without_editing = sum(
-                n for values, n in counts.items()
-                if _revision_state(dict(zip(_REVISION_BUCKET_FIELDS, values)), versions,
-                                   compare_without_editing=True) == "candidate"
-            )
+            exclusive = inclusive = without_editing = 0
+            for values, n in counts.items():
+                state, incl, loose, _ = _revision_flags(dict(zip(_REVISION_BUCKET_FIELDS, values)), versions)
+                exclusive += n * (state == "candidate")
+                inclusive += n * incl
+                without_editing += n * loose
         else:
-            states = Counter(_revision_state(row, versions) for row in rows[table])
-            candidates = [row for row in rows[table] if _revision(row, versions)]
-            identities = Counter((row.get("domainid"), row.get("objid"))
-                                 for row in candidates if row.get("objid"))
-            inclusive_rows = [row for row in rows[table] if _revision(row, versions, inclusive=True)]
-            inclusive_ids = Counter((row.get("domainid"), row.get("objid"))
-                                    for row in inclusive_rows if row.get("objid"))
+            states = Counter()
+            candidates = []
+            identities = Counter()
+            inclusive_ids = Counter()
+            inclusive = without_editing = 0
+            for row in rows[table]:
+                state, incl, loose, _ = _revision_flags(row, versions)
+                states[state] += 1
+                uid = row.get("objid")
+                key = (row.get("domainid"), uid)
+                if state == "candidate":
+                    candidates.append(row)
+                    if uid:
+                        identities[key] += 1
+                if incl:
+                    inclusive += 1
+                    if uid:
+                        inclusive_ids[key] += 1
+                without_editing += loose
             # Keep the exclusive-window candidate for partial reporting. Record
             # boundary overlaps separately until the endpoint convention is verified.
             conflicts = {key for key, count in identities.items() if count > 1}
@@ -561,11 +581,6 @@ def _select_revisions(rows, totals, buckets):
             active[table] = [row for row in candidates
                              if (row.get("domainid"), row.get("objid")) not in conflicts]
             exclusive = len(candidates)
-            inclusive = len(inclusive_rows)
-            without_editing = sum(
-                _revision_state(row, versions, compare_without_editing=True) == "candidate"
-                for row in rows[table]
-            )
             if conflicts:
                 summary.extend({
                     "type": "backup-revision-conflict", "name": table,
