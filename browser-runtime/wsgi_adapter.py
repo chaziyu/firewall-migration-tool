@@ -9,27 +9,33 @@ _origin = None
 
 # Browser-only conservative retention budgets, not a process memory limit.
 MIB = 1024 * 1024
-from fwmigrate.collection.source_limits import DEFAULT_CONFIG_MIB
+from fwmigrate.collection.source_limits import DEFAULT_CONFIG_MIB, DEFAULT_TSF_MIB
 
 MAX_SOURCE_BYTES = DEFAULT_CONFIG_MIB * MIB
 MAX_REQUEST_BYTES = 64 * MIB
 MAX_RESPONSE_BYTES = 48 * MIB
 
 
-def initialize(origin):
+def initialize(origin, *, wasm_enabled=False, wasm_modules='[]', export_formats='["text", "excel"]'):
     global _client, _origin
-    os.environ["FWMIGRATE_NATIVE_MODE"] = "off"
+    os.environ["FWMIGRATE_NATIVE_MODE"] = "auto" if wasm_enabled else "off"
+    if wasm_enabled:
+        from fwmigrate.native_runtime import configure_wasm_extensions
+        configure_wasm_extensions(json.loads(wasm_modules))
     from fwmigrate.web import create_app
 
     _origin = origin
     app = create_app({
         "WEB_MODE": "public",
         "BROWSER_RUNTIME": True,
+        "TSF_EXPORT_FORMATS": json.loads(export_formats),
         "ALLOWED_HOSTS": [urlsplit(origin).hostname],
         "API_RATE_LIMIT_PER_MINUTE": 300,
         "MAX_CONCURRENT_REQUESTS": 1,
         "MAX_CONCURRENT_EXPORTS": 1,
-        "TSF_MAX_ZIP_MB": 1,
+        "TSF_MAX_ZIP_MB": DEFAULT_TSF_MIB,
+        "TSF_SESSIONS_DIR": "/tmp/fwmigrate-browser-tsf",
+        "MAX_CONCURRENT_TSF_JOBS": 1,
         "MAX_UPLOAD_MB": MAX_SOURCE_BYTES // MIB,
         "MAX_SOURCE_BYTES": MAX_SOURCE_BYTES,
         "MAX_CONTENT_LENGTH": MAX_REQUEST_BYTES,
@@ -58,6 +64,16 @@ def initialize(origin):
     _client = app.test_client(use_cookies=True)
 
 
+def complete_wasm_package(modules, loaded):
+    from fwmigrate.native_runtime import complete_wasm_package as complete, load_extension
+
+    names = json.loads(modules)
+    complete(names, loaded=loaded)
+    if loaded:
+        for name in names:
+            load_extension(name)
+
+
 def reply(status, payload):
     return status, json.dumps([["Content-Type", "application/json"],
                                ["Cache-Control", "no-store"]]), json.dumps(payload).encode()
@@ -77,6 +93,9 @@ def _reset_workspace_caches():
     backup = app.extensions.get("fmc_backup_workspace")
     if backup is not None:
         backup.clear()
+    tsf_cleanup = app.extensions.get("tsf_cleanup_all")
+    if callable(tsf_cleanup):
+        tsf_cleanup()
     migration_store = app.extensions.get("browser_migration_store")
     if migration_store is not None:
         migration_store.clear()
@@ -88,6 +107,20 @@ def active_archive_path():
     return workspace.active_path() if workspace else None
 
 
+def finish_archive_request():
+    """Trim materialized TSF files after the response, retain immutable input mounts."""
+    paths = []
+    active = active_archive_path()
+    if active:
+        paths.append(str(active))
+    sessions = _client.application.extensions.get('tsf_session_manager')
+    if sessions is not None:
+        for storage in sessions.archive_storages():
+            storage.trim()
+            paths.append(str(storage.source))
+    return json.dumps(paths)
+
+
 def dispatch(metadata, body, mounted=None, progress=None):
     request = json.loads(metadata)
     path = request["path"]
@@ -95,9 +128,9 @@ def dispatch(metadata, body, mounted=None, progress=None):
     if parsed.scheme or parsed.netloc or not parsed.path.startswith("/api/"):
         return reply(404, {"success": False, "error": "Unknown local API"})
     route = parsed.path.rstrip("/")
-    # Only offline operations are supported. TSF ingestion starts OS threads.
+    # Only offline operations are supported; TSF runs inline in the worker.
     # Snapshot import is offline and intentionally retained.
-    if (route.startswith(("/api/chat", "/api/update", "/api/tsf"))
+    if (route.startswith(("/api/chat", "/api/update"))
             or route in {"/api/source/exposure-probe", "/api/collection/test",
                          "/api/collection/discover", "/api/collection/collect"}):
         return reply(403, {"success": False, "ok": False,
@@ -122,7 +155,7 @@ def dispatch(metadata, body, mounted=None, progress=None):
     if mounted is not None and not isinstance(mounted, str):
         return reply(400, {"success": False, "error": "Invalid mounted file path"})
     if mounted:
-        if request["method"] != "POST" or route not in {"/api/fmc-backup/upload", "/api/checkpoint-backup/upload", "/api/preview"}:
+        if request["method"] != "POST" or route not in {"/api/fmc-backup/upload", "/api/checkpoint-backup/upload", "/api/tsf/upload", "/api/preview"}:
             return reply(403, {"success": False, "error": "Unsupported mounted file operation"})
         environ["fwmigrate.browser_mount"] = mounted
         environ["fwmigrate.browser_progress"] = progress
@@ -144,11 +177,6 @@ def dispatch(metadata, body, mounted=None, progress=None):
         outgoing = [(key, value) for key, value in response.headers
                     if key.lower() not in {"set-cookie", "content-length", "content-encoding",
                                            "transfer-encoding", "connection"}]
-        if route == "/api/capabilities" and response.status_code == 200:
-            capabilities = json.loads(payload)
-            capabilities["tsf_enabled"] = False
-            capabilities["live_device_access"] = False
-            payload = json.dumps(capabilities).encode()
         return response.status_code, json.dumps(outgoing), payload
     finally:
         response.close()

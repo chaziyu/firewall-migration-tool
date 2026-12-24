@@ -173,8 +173,9 @@
     const target = new URL(input instanceof Request ? input.url : input, location.href);
     const mountable = target.origin === location.origin && (init?.method || 'GET').toUpperCase() === 'POST';
     let mountedFile = null, form = null;
-    if (mountable && ['/api/fmc-backup/upload', '/api/checkpoint-backup/upload'].includes(target.pathname) && init?.body instanceof File) {
+    if (mountable && ['/api/fmc-backup/upload', '/api/checkpoint-backup/upload', '/api/tsf/upload'].includes(target.pathname) && init?.body instanceof File) {
       mountedFile = init.body;
+      form = {filename: mountedFile.name};
     } else if (mountable && target.pathname === '/api/preview' && init?.body instanceof FormData) {
       const file = init.body.get('file');
       if (file instanceof File) {

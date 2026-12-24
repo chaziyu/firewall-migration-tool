@@ -11,9 +11,10 @@ import threading
 from typing import Iterator
 
 from .file_preview import BINARY_EXTENSIONS, PreviewResult, preview_file
-from fwmigrate.native_runtime import load_extension
+from .archive_storage import ZipArchiveStorage, entry_path
+from fwmigrate.native_runtime import extension_reference
 
-_tsf_native = load_extension("fwmigrate.tsf._tsf_native")
+_tsf_native = extension_reference("fwmigrate.tsf._tsf_native")
 
 TEXT_EXTENSIONS: frozenset[str] = frozenset({
     ".txt",
@@ -68,6 +69,7 @@ class FileEntry:
     is_text: bool
     parent_dir: str
     name: str
+    storage: ZipArchiveStorage | None = field(default=None, repr=False, compare=False)
 
 
 @dataclass
@@ -93,18 +95,24 @@ class IndexState:
     content_error: str = ""
     cancelled: bool = False
     parallel_search: bool = True
+    storage: ZipArchiveStorage | None = field(default=None, repr=False, compare=False)
     _content_lines: dict[str, list[tuple[int, str]]] = field(default_factory=dict)
     _lock: threading.Lock = field(default_factory=threading.Lock)
     _preview_cache: OrderedDict[str, PreviewResult] = field(default_factory=OrderedDict)
 
     def preview(self, entry: FileEntry) -> PreviewResult:
-        # Extracted session files are immutable for the lifetime of the index.
+        # A cached preview may refer to an evicted materialized file.
+        try:
+            path = entry_path(entry)
+        except OSError:
+            return PreviewResult(success=False, error='Indexed TSF file could not be read safely.')
+        # Session files are immutable for the lifetime of the index.
         with self._lock:
             cached = self._preview_cache.get(entry.rel_path)
             if cached is not None:
                 self._preview_cache.move_to_end(entry.rel_path)
                 return cached
-        result = preview_file(entry.abs_path)
+        result = preview_file(path)
         if result.success:
             with self._lock:
                 if not self.cancelled:
@@ -118,20 +126,26 @@ _indexes: dict[str, IndexState] = {}
 _index_lock = threading.Lock()
 
 
-def build_file_index(session_id: str, session_root: Path) -> IndexState:
+def build_file_index(session_id: str, session_root: Path, *, archive_storage=None) -> IndexState:
     """Synchronously walk session_root and build the file + directory index."""
-    state = IndexState(session_id=session_id, session_root=session_root)
+    state = IndexState(session_id=session_id, session_root=session_root, storage=archive_storage)
     root = session_root.resolve()
     count = 0
 
-    for abs_path in _walk(root):
+    def files():
+        if archive_storage is not None:
+            for name, info in archive_storage.members.items():
+                yield root / name, info.file_size
+            return
+        for path in _walk(root):
+            try:
+                yield path, path.stat().st_size
+            except OSError:
+                continue
+
+    for abs_path, size in files():
         if count >= MAX_TOTAL_INDEX_FILES:
             break
-
-        try:
-            stat_res = abs_path.stat()
-        except OSError:
-            continue
 
         rel = str(abs_path.relative_to(root)).replace("\\", "/")
         ext = abs_path.suffix.lower()
@@ -142,10 +156,11 @@ def build_file_index(session_id: str, session_root: Path) -> IndexState:
         entry = FileEntry(
             rel_path=rel,
             abs_path=abs_path,
-            size_bytes=stat_res.st_size,
+            size_bytes=size,
             is_text=_is_text_candidate(abs_path.name, ext),
             parent_dir=parent,
             name=abs_path.name,
+            storage=archive_storage,
         )
         state.file_index[rel] = entry
 
@@ -184,6 +199,8 @@ def drop_index(session_id: str) -> None:
         state = _indexes.pop(session_id, None)
     if state is not None:
         state.cancelled = True
+        if state.storage is not None:
+            state.storage.close()
 
 
 def search_filenames(state: IndexState, query: str) -> list[FileEntry]:
@@ -216,7 +233,7 @@ def search_content(
         return []
 
     q_lower = query.lower()
-    if _tsf_native is not None and q_lower.isascii():
+    if _tsf_native and q_lower.isascii() and state.storage is None:
         raw_hits = _tsf_native.search_files(
             [(e.rel_path, str(e.abs_path)) for e in candidates],
             q_lower,
@@ -227,6 +244,26 @@ def search_content(
             for rel, ln, text in raw_hits
         ]
 
+    if _tsf_native and q_lower.isascii() and state.storage is not None:
+        # Do not materialize all archive files into the worker at once.
+        results = []
+        for entry in candidates:
+            if state.cancelled:
+                break
+            try:
+                path = entry_path(entry)
+                hits = _tsf_native.search_files([(entry.rel_path, str(path))],
+                                                q_lower, max_results - len(results))
+                results.extend(ContentMatch(rel_path=rel, line_number=ln, line_text=text)
+                               for rel, ln, text in hits)
+            except OSError:
+                continue
+            finally:
+                state.storage.trim()
+            if len(results) >= max_results:
+                break
+        return results[:max_results]
+
     q_ascii = q_lower.encode("ascii") if q_lower.isascii() else None
     stop_event = threading.Event()
 
@@ -234,10 +271,26 @@ def search_content(
         if stop_event.is_set() or state.cancelled:
             return []
         try:
-            with entry.abs_path.open("rb") as fh:
+            path = entry_path(entry)
+            with path.open("rb") as fh:
                 head = fh.read(BINARY_DETECT_BYTES)
                 if not head or _is_binary(head):
                     return []
+                if not state.parallel_search:
+                    # Browser fallback scans incrementally rather than allocating a
+                    # second full copy, lowercase copy and split-line list.
+                    fh.seek(0)
+                    matches = []
+                    for line_no, raw_line in enumerate(fh, 1):
+                        if state.cancelled or stop_event.is_set():
+                            break
+                        line = raw_line.decode("utf-8", errors="replace")
+                        if q_lower in line.lower():
+                            matches.append(ContentMatch(rel_path=entry.rel_path, line_number=line_no,
+                                                        line_text=line.strip()))
+                            if len(matches) >= max_results:
+                                break
+                    return matches
                 raw = head + fh.read()
         except OSError:
             return []
@@ -269,6 +322,8 @@ def search_content(
     if not state.parallel_search:
         for entry in candidates:
             results.extend(_scan_file(entry))
+            if state.storage is not None:
+                state.storage.trim()
             if len(results) >= max_results:
                 break
         return results[:max_results]
@@ -341,7 +396,7 @@ def _ensure_dir_ancestors(state: IndexState, rel_dir: str) -> None:
 
 
 def _is_binary(data: bytes) -> bool:
-    if _tsf_native is not None:
+    if _tsf_native:
         return bool(_tsf_native.is_binary(data))
     sample = data[:BINARY_DETECT_BYTES]
     if not sample:

@@ -4,11 +4,15 @@ from __future__ import annotations
 
 import atexit
 import threading
+from pathlib import Path
 
 from flask import jsonify, request, send_file
 
 from fwmigrate.application.errors import AccessDeniedError, NotFoundError, SourceLimitError, ValidationError
 from fwmigrate.application.tsf.ingestion import TsfBusyError
+from fwmigrate.collection.source_limits import (
+    BROWSER_TSF_EXTRACT_BYTES, BROWSER_TSF_FILE_BYTES, BROWSER_TSF_SCAN_BYTES, BROWSER_TSF_MAX_MEMBERS,
+)
 from fwmigrate.application.tsf import (
     TsfIngestionService,
     TsfJobTracker,
@@ -39,6 +43,7 @@ def _error_response(exc: Exception):
 
 def register_tsf_routes(app) -> None:
     """Register /api/tsf/* endpoints and app-owned job state on app."""
+    browser = bool(app.config.get('BROWSER_RUNTIME'))
     shared_lock = threading.Lock()
     job_tracker = TsfJobTracker(lock=shared_lock)
     log_service_holder: list[TsfLogService] = []
@@ -58,6 +63,8 @@ def register_tsf_routes(app) -> None:
         session_owners.clear()
         session_info.clear()
         scan_owners.clear()
+        if browser:
+            job_tracker.jobs.clear()
         if log_service_holder:
             log_service_holder[0].clear()
 
@@ -97,7 +104,16 @@ def register_tsf_routes(app) -> None:
     ingestion = TsfIngestionService(
         sessions,
         job_tracker,
-        max_concurrent_jobs=max(1, int(app.config.get("MAX_CONCURRENT_TSF_JOBS", 1))),
+        max_concurrent_jobs=1 if browser else max(1, int(app.config.get("MAX_CONCURRENT_TSF_JOBS", 1))),
+        threaded=not browser,
+        extraction_limits={
+            "max_extract_bytes": BROWSER_TSF_EXTRACT_BYTES,
+            "max_single_bytes": BROWSER_TSF_FILE_BYTES,
+            "max_scan_bytes": BROWSER_TSF_SCAN_BYTES,
+            "max_members": BROWSER_TSF_MAX_MEMBERS,
+            "strict_total_limit": True,
+            "max_metadata_bytes": 16 * 1024**2,
+        } if browser else None,
     )
 
     app.extensions["tsf_jobs"] = job_tracker.jobs
@@ -110,22 +126,50 @@ def register_tsf_routes(app) -> None:
     atexit.register(sessions.cleanup_all)
     app.extensions["tsf_cleanup_all"] = sessions.cleanup_all
 
+    @app.before_request
+    def browser_tsf_export_guard():
+        if browser and request.path in {"/api/tsf/health/export", "/api/tsf/logs/export", "/api/tsf/tac/export"}:
+            payload = request.get_json(silent=True) or {}
+            if isinstance(payload, dict) and str(payload.get('format') or 'excel').lower() not in app.config.get('TSF_EXPORT_FORMATS', ['text', 'excel']):
+                return jsonify(success=False, error='This export format is not available in this runtime.'), 400
+
     @app.route("/api/tsf/upload", methods=["POST"])
     def tsf_upload():
-        if "file" not in request.files:
+        mounted = request.environ.get("fwmigrate.browser_mount") if browser else None
+        uploaded = request.files.get("file") if not mounted else None
+        if not mounted and uploaded is None:
             return jsonify({"success": False, "error": "A TSF (.zip, .tgz, .tar.gz) file is required."}), 400
-        uploaded = request.files["file"]
         owner = _source_session_id()
         try:
+            extract_budget = None
+            if browser:
+                sessions.prune_missing_sessions()
+                # Preserve the primary archive for configuration comparisons.
+                # Both sessions share one extraction budget in this serial worker.
+                if len(sessions.active_sessions) >= 2:
+                    raise TsfBusyError("Close an existing TSF archive before opening another.")
+                extract_budget = BROWSER_TSF_EXTRACT_BYTES - sessions.retained_bytes()
+                if extract_budget <= 0:
+                    raise SourceLimitError("Browser TSF extraction budget exhausted. Close an archive first.")
             payload = ingestion.start_upload(
-                filename=uploaded.filename or "",
-                stream=uploaded.stream,
+                filename=request.environ.get("fwmigrate.browser_form", {}).get("filename", "") if mounted else uploaded.filename or "",
+                stream=uploaded.stream if uploaded is not None else None,
+                mounted_path=Path(mounted) if mounted else None,
+                progress=request.environ.get("fwmigrate.browser_progress") if browser else None,
+                extract_budget=extract_budget,
                 max_zip_mb=int(app.config.get("TSF_MAX_ZIP_MB", 500)),
                 ttl_hours=float(app.config.get("TSF_SESSION_TTL_HOURS", 6)),
             )
             if owner and payload.get("job_id"):
                 with shared_lock:
                     job_owners[payload["job_id"]] = owner
+            if browser:
+                prog = job_tracker.get_job(payload["job_id"])
+                sid = prog.get("session_id")
+                if sid:
+                    with shared_lock:
+                        session_owners[sid] = owner
+                        session_info[sid] = {"filename": prog.get("filename"), "skipped_count": prog.get("skipped_count", 0)}
             return jsonify(payload), 202
         except TsfBusyError as exc:
             resp = jsonify({"success": False, "error": str(exc), "error_code": "tsf_busy"})

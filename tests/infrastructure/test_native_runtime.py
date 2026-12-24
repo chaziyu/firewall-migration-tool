@@ -73,6 +73,7 @@ def test_native_status_exposes_only_module_metadata(monkeypatch):
         "enabled": True,
         "available": True,
         "api_version": 1,
+        "target": "native",
         "build_info": None,
     }
 
@@ -290,3 +291,36 @@ def test_app_startup_defers_anonymizer_and_asa_address_space_imports():
         "    assert mod not in sys.modules, f'Unexpected eager import: {mod}'",
     ))
     subprocess.run([sys.executable, "-c", code], cwd=_REPO_ROOT, check=True, timeout=60)
+
+
+@pytest.mark.fallback
+def test_deferred_browser_extension_resolves_after_package_install(monkeypatch):
+    import fwmigrate.native_runtime as runtime
+
+    monkeypatch.setenv("FWMIGRATE_NATIVE_MODE", "auto")
+    monkeypatch.setattr(runtime, "_PENDING", set())
+    monkeypatch.setattr(runtime, "_FAILED", set())
+    monkeypatch.setattr(runtime, "_STATUS", {})
+    name = "synthetic.extension"
+    module = ModuleType(name)
+    module.API_VERSION = 1
+    imports = []
+    def load(target):
+        imports.append(target)
+        return module
+    monkeypatch.setattr(runtime.importlib, "import_module", load)
+    runtime.configure_wasm_extensions([name])
+    reference = runtime.extension_reference(name)
+    assert not reference
+    assert getattr(reference, "API_VERSION", None) is None
+    assert not imports
+    runtime.complete_wasm_package([name], loaded=True)
+    assert reference and reference.API_VERSION == 1
+    assert imports == [name]
+    missing = "synthetic.missing"
+    runtime.configure_wasm_extensions([missing])
+    missing_reference = runtime.extension_reference(missing)
+    runtime.complete_wasm_package([missing], loaded=False)
+    assert not missing_reference
+    assert getattr(missing_reference, "API_VERSION", None) is None
+    assert imports == [name]

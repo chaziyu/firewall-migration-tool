@@ -42,6 +42,7 @@ export type SourceIntakeViewProps = {
   maxConfigUploadBytes: number
   liveDeviceAccess: boolean
   offlineBackupEnabled?: boolean
+  tsfEnabled?: boolean
   checkpointBackupMaxBytes?: number
   fmcBackupMaxBytes?: number
   collectVendors: SourceVendorOption[] | null
@@ -74,6 +75,7 @@ export function SourceIntakeView({
   maxConfigUploadBytes,
   liveDeviceAccess,
   offlineBackupEnabled = liveDeviceAccess,
+  tsfEnabled = true,
   checkpointBackupMaxBytes,
   fmcBackupMaxBytes,
   collectVendors,
@@ -111,7 +113,7 @@ export function SourceIntakeView({
     { id: 'cisco_asa', label: 'Cisco ASA', formats: '.cfg · .txt · .conf', accept: '.cfg,.txt,.conf,.json', logo: ciscoAsaLogo },
     { id: 'juniper_srx', label: 'Juniper SRX', formats: '.set · .txt · .conf', accept: '.set,.txt,.conf,.json', logo: juniperLogo },
     ...(fmcEnabled ? [{ id: 'fmc_backup' as const, label: 'Cisco FMC', formats: '.tar (experimental)', accept: '.tar' }] : []),
-    ...(!browserRuntime ? [{ id: 'tsf' as const, label: 'PA TSF', formats: '.zip · .tgz · .tar.gz', accept: '.zip,.tgz,.tar.gz', logo: panOsLogo }] : []),
+    ...(tsfEnabled ? [{ id: 'tsf' as const, label: 'PA TSF', formats: '.zip · .tgz · .tar.gz', accept: '.zip,.tgz,.tar.gz', logo: panOsLogo }] : []),
   ]
   const choice = choices.find(item => item.id === sourceChoice) ?? choices[0]
   const cpNative = choice.id === 'checkpoint' && checkpointEnabled && checkpointBackup
@@ -123,7 +125,7 @@ export function SourceIntakeView({
     : choice.id === 'tsf' ? 'Drop PAN-OS technical support archive here'
     : cpNative ? 'Drop a Check Point native backup here' : 'Drop ' + choice.label + ' configuration here'
   const sourceHelp = choice.id === 'auto'
-    ? `Auto-detects vendor · Configs up to ${maxUploadMb} MiB${browserRuntime ? '' : ` · TSF up to ${tsfMaxZipMb} MiB`}${checkpointEnabled ? ` · Check Point up to ${Math.floor(cpLimit / 1024 ** 2)} MiB` : ''}${fmcEnabled ? ` · FMC TAR up to ${fmcLimit / 1024 ** 3} GiB` : ''}`
+    ? `Auto-detects vendor · Configs up to ${maxUploadMb} MiB${tsfEnabled ? ` · TSF up to ${tsfMaxZipMb} MiB` : ''}${checkpointEnabled ? ` · Check Point up to ${Math.floor(cpLimit / 1024 ** 2)} MiB` : ''}${fmcEnabled ? ` · FMC TAR up to ${fmcLimit / 1024 ** 3} GiB` : ''}`
     : choice.id === 'fmc_backup' ? `.tar · Up to ${fmcLimit / 1024 ** 3} GiB`
     : cpNative ? `.zip · .tgz · .tar.gz · Up to ${Math.floor(selectedLimit / 1024 ** 2)} MiB`
     : `${choice.id === 'checkpoint' ? 'initial · .json · .txt · .cfg' : choice.formats} · Up to ${Math.floor(selectedLimit / 1024 ** 2)} MiB`
@@ -218,9 +220,7 @@ export function SourceIntakeView({
           disabled={fileSelectionDisabled || loading}
           browserPicker
           onBrowse={choice.id === 'fmc_backup' && nativeFmcAvailable ? onOpenNativeBackup : undefined}
-          validateFile={selected => browserRuntime && detectUploadKind(selected.name) === 'tsf' && !checkpointEnabled
-            ? 'Select Check Point native backup or use Local / Desktop for TSF.'
-            : acceptsReadSourceFile(choice.id, selected.name, cpNative) ? null
+          validateFile={selected => acceptsReadSourceFile(choice.id, selected.name, cpNative) ? null
             : 'This file does not match ' + choice.label + '. Select a supported format or use Auto Detect.'}
           maxBytes={selectedLimit}
           maxBytesForFile={choice.id === 'auto' ? selected =>

@@ -57,6 +57,9 @@ function syntheticFmcArchive() {
           url.pathname.startsWith('/api/') || request.method() !== 'GET')) forbidden.push(url.pathname);
     });
     await page.goto('http://127.0.0.1:8765/firewall-migration-tool/');
+    const startupChoices = page.locator('.fw-read-source-options .fw-supported-chips');
+    await startupChoices.locator('input[value="fmc_backup"]').waitFor({state:'attached'});
+    assert.equal(await startupChoices.locator('input[value="tsf"]').count(), 1);
     const result = await page.evaluate(async () => {
       const caps = await fetch('/api/capabilities');
       if (!caps.ok) throw new Error('Capabilities: ' + caps.status + ' ' + (await caps.text()).slice(0, 500));
@@ -133,7 +136,13 @@ function syntheticFmcArchive() {
       return {capabilities, exposure, vendors: sources.length, excel: [...bytes.slice(0, 4)], denied: denied.status, ai};
     });
     assert.equal(result.capabilities.live_device_access, false);
-    assert.equal(result.capabilities.tsf_enabled, false);
+    assert.equal(result.capabilities.tsf_enabled, true);
+    assert.equal(result.capabilities.tsf_max_zip_mb, 500);
+    assert.deepEqual(result.capabilities.tsf_export_formats, ['text', 'excel', 'word', 'pdf']);
+    if (process.env.EXPECT_WASM === '1') {
+      const pending = Object.values(result.capabilities.acceleration).filter(item => item.fallback_reason === 'pending_package');
+      assert.equal(pending.length, 8, 'WASM packages must not load during capability discovery');
+    }
     assert.equal(result.capabilities.max_upload_mb, 500);
     assert.equal(result.capabilities.fmc_backup_enabled, true);
     assert.equal(result.capabilities.checkpoint_backup_enabled, true);
@@ -178,6 +187,45 @@ function syntheticFmcArchive() {
       {name: 'synthetic-fw-2', scope: 'CATALOG_ONLY', hasCounts: false},
     ]);
     assert.deepEqual(fmc.names, ['synthetic-object-2']);
+    const tsfArchive = execFileSync(process.env.PYTHON || 'python', ['-c',
+      'import io, zipfile, sys; b=io.BytesIO(); z=zipfile.ZipFile(b,"w"); z.writestr("show_system_info.txt","hostname: synthetic-tsf\\nmodel: PA-VM\\n"); z.close(); sys.stdout.buffer.write(b.getvalue())'
+    ]).toString('base64');
+    const tsf = await page.evaluate(async encoded => {
+      const file = new File([Uint8Array.from(atob(encoded), c => c.charCodeAt(0))], 'synthetic-tsf.zip');
+      const get = async (path, init) => {
+        const response = await fetch(path, init);
+        if (!response.ok) throw new Error(path + ': ' + response.status + ' ' + await response.text());
+        return response;
+      };
+      const jsonPost = (path, payload) => get(path, {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(payload)});
+      const upload = await (await get('/api/tsf/upload', {method:'POST',
+        headers:{'Content-Type':'application/octet-stream'}, body:file})).json();
+      const job = await (await get('/api/tsf/progress/' + upload.job_id)).json();
+      if (job.status !== 'done') throw new Error('TSF job: ' + JSON.stringify(job));
+      const sid = job.session_id;
+      try {
+        const files = await (await get('/api/tsf/files?session_id=' + sid)).json();
+        const preview = await (await get('/api/tsf/file?session_id=' + sid + '&path=show_system_info.txt')).json();
+        const downloaded = await (await get('/api/tsf/download?session_id=' + sid + '&path=show_system_info.txt')).text();
+        const signatures = {};
+        for (const format of ['excel','word','pdf']) {
+          const out = await jsonPost('/api/tsf/health/export', {session_id:sid, format});
+          signatures[format] = [...new Uint8Array(await out.arrayBuffer()).slice(0,4)];
+        }
+        return {files: files.files, signatures, preview: preview.lines, downloaded};
+      } finally {
+        await get('/api/tsf/session/' + sid, {method:'DELETE'});
+      }
+    }, tsfArchive);
+    assert.ok(tsf.files.includes('show_system_info.txt'));
+    assert.deepEqual(tsf.preview, [[1,'hostname: synthetic-tsf'],[2,'model: PA-VM']]);
+    assert.ok(tsf.downloaded.includes('hostname: synthetic-tsf'));
+    assert.deepEqual(tsf.signatures, {excel:[80,75,3,4],word:[80,75,3,4],pdf:[37,80,68,70]});
+    if (process.env.EXPECT_WASM === '1') {
+      const caps = await page.evaluate(async () => (await fetch('/api/capabilities')).json());
+      const active = Object.values(caps.acceleration).filter(item => item.available && item.target === 'wasm');
+      assert.equal(active.length, 8, 'All eight WASM extensions must import after their first feature request');
+    }
     assert.deepEqual(forbidden, []);
     await page.locator('#root').waitFor({state: 'visible'});
     // Ask AI is a local explanatory dialog, not a provisioning or inference UI.
@@ -224,7 +272,7 @@ function syntheticFmcArchive() {
       }
     }
     assert.equal(await strip.locator('input[value="fmc_backup"]').count(), 1);
-    assert.equal(await strip.locator('input[value="tsf"]').count(), 0);
+    assert.equal(await strip.locator('input[value="tsf"]').count(), 1);
     assert.ok((await page.locator('.dropzone').innerText()).includes('FMC TAR'));
     // Safari's system picker can disable unknown extensions when accept is set.
     // All static configuration choices must leave the picker unrestricted.

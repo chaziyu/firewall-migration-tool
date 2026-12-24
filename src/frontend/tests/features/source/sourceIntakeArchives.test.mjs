@@ -24,11 +24,13 @@ test('archive intake keeps Check Point local and uses runtime-specific limits', 
   assert.ok(html.includes('Select configuration source'))
   assert.ok(html.indexOf('Select configuration source') < html.indexOf('class="dropzone"'))
   assert.match(html, /type="radio"[^>]*checked[^>]*value="auto"|type="radio"[^>]*value="auto"[^>]*checked/)
-  assert.equal(html.includes('Config · Native backup'), !browserRuntime)
+  assert.equal(html.includes('Config · Native backup'), true)
   assert.ok(!html.includes('Open FMC TAR directly'))
   assert.ok(!html.includes('Read Check Point native backup'))
-  assert.ok(html.includes(`FMC TAR up to ${browserRuntime ? '2' : '4'} GiB`))
-  assert.ok(html.includes(`TSF up to ${browserRuntime ? '512' : '200'} MiB`))
+  assert.ok(html.includes('FMC TAR up to 4 GiB'))
+  assert.ok(html.includes('TSF up to 200 MiB'))
+  const starting = render({ backendStartupState: 'starting', offlineBackupEnabled: true, liveDeviceAccess: false })
+  assert.ok(starting.includes('Cisco FMC') && starting.includes('PA TSF') && starting.includes('Config · Native backup'))
   assert.ok(!render({ liveDeviceAccess: false }).includes('Config · Native backup'))
 
   const progress = render({ file: new File(['archive'], 'archive.tgz'), loading: true,

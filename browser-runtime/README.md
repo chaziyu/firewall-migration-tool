@@ -1,6 +1,6 @@
 # Experimental browser runtime
 
-Static Web is a packaging target for the shared React/Vite frontend and Flask modular monolith, alongside Windows Desktop. The [build script](build.py) pins the Pyodide version, packages Python source and JSON resources, and builds Vite at a relative base. Native C++ acceleration is disabled; existing Python fallbacks run in a dedicated worker. The tab-local Werkzeug client dispatches intercepted API requests to Flask without sending them to a remote migration server. Shared parsers, planners, approval checks and vendor semantics remain authoritative.
+Static Web is a packaging target for the shared React/Vite frontend and Flask modular monolith, alongside Windows Desktop. The [build script](build.py) pins the Pyodide version, packages Python source and JSON resources, and builds Vite at a relative base. The browser runs in a dedicated worker using Python fallback by default, with an opt-in build of the shared C++ extensions for the pinned PyEmscripten ABI. The tab-local Werkzeug client dispatches intercepted API requests to Flask without sending them to a remote migration server. Shared parsers, planners, approval checks and vendor semantics remain authoritative.
 
 ## Deployment and local build
 
@@ -22,14 +22,14 @@ Open http://127.0.0.1:8765/ for a local static build. The Pages build separately
 
 `build.py` splits the artifact into independently cached immutable tiers so updating `src/fwmigrate/` never invalidates Pyodide WASM or pure-Python package caches:
 
-- `runtime/pyodide-<version>/`: pinned Pyodide WASM core and essential built wheels (`lxml`, `pillow`, and `charset-normalizer` excluded after import audit).
-- `packages/core-<hash>.zip`: core pure-Python runtime dependencies; a separate immutable Excel package contains `openpyxl` and `et-xmlfile` and loads on first import. `reportlab` and `python-docx` are excluded (TSF-only).
+- `runtime/pyodide-<version>/`: pinned Pyodide WASM core and essential built wheels (document-export dependencies are packaged but not loaded until requested).
+- `packages/core-<hash>.zip`: core pure-Python runtime dependencies; a separate immutable Excel package contains `openpyxl` and `et-xmlfile` and loads on first import. Separate Word and PDF packages are loaded only on the corresponding TSF export request, together with the pinned built dependencies.
 - `engine/<hash>/`: `application.zip`, `bootstrap.js`, `python-worker.mjs`, `wsgi_adapter.py`, `migration_transport.py`, and `manifest.json`.
 - `version.json` and `web.config`: root release metadata and IIS static hosting configuration.
 
 The optional Service Worker caches only exact allowlisted URLs in per-tier buckets (`runtime`, `packages`, `engine`, `assets`). It never caches HTML, `version.json`, API responses, or customer files. Updating `engine/` preserves cached `runtime/` and `packages/` buckets.
 
-The worker initializes with `BROWSER_RUNTIME=True` in `create_app()`, skipping unsupported route registrations (`tsf`, `update`, `chat`) while preserving fail-closed 403 responses in `wsgi_adapter.py`. File selection is available during startup. Calling `Reset Workspace` invokes `fwmigrateResetBrowserWorker()` to terminate the worker (reclaiming WebAssembly linear memory) and start a fresh worker. Request abort signals forward `{type: 'cancel', id}` to skip queued work before Python executes.
+The worker initializes with `BROWSER_RUNTIME=True` in `create_app()`, skipping unsupported route registrations (`update`, `chat`) while preserving fail-closed 403 responses in `wsgi_adapter.py`. File selection is available during startup. Calling `Reset Workspace` invokes `fwmigrateResetBrowserWorker()` to terminate the worker (reclaiming WebAssembly linear memory) and start a fresh worker. Request abort signals forward `{type: 'cancel', id}` to skip queued work before Python executes.
 
 Run `python browser-runtime/build.py --pack-zip` to emit `FirewallMigrationTool-Web.zip` and `SHA256SUMS.txt` for [Windows Server IIS deployment](../docs/deployment/windows_server.md).
 
@@ -40,6 +40,10 @@ Run `python browser-runtime/build.py --pack-zip` to emit `FirewallMigrationTool-
 | Configuration intake | 500 MiB (acceptance limit; not a memory guarantee) |
 | Check Point native backup | 500 MiB effective (512 MiB parser ceiling) |
 | FMC native backup | 4 GiB (large-offset support requires local validation) |
+| PAN-OS TSF archive | 500 MiB acceptance ceiling |
+| TSF extracted contents | 512 MiB aggregate, up to two sessions for comparison |
+| TSF individual extracted file | 64 MiB |
+| TSF gzip scan | 2 GiB / 50,000 entries |
 | Request body | 64 MiB |
 | Individual API response | 48 MiB |
 | Analysis cache | 4 entries / estimated 128 MiB |
@@ -58,7 +62,7 @@ See [migration exports](../docs/architecture/migration.md) for filtered planned/
 
 ## Security and limitations
 
-The site serves static build assets from the same origin and does not provide server authentication. Live collection, active exposure probing, Ask AI (including CTC AI over LAN/VPN), native update operations and TSF indexing are blocked. Static navigation omits Live Collect; supported offline configuration snapshot imports remain available through Read Config. FMC and Check Point offline native backups use the same parsers and report services as Local / Desktop. The worker mounts selected File objects read-only via WORKERFS instead of buffering the archive as an HTTP body. FMC mounts remain available during revision selection; other mounts are released after processing. Cancellation of an active mounted operation terminates the worker. PAN-OS TSF remains unavailable. Browser memory, parser fallbacks and large-file offsets still require laptop acceptance testing; use Local / Desktop if processing exceeds browser capacity. General external network requests remain blocked except credential-free GET requests for the dedicated [CVE API](https://security-cve-api.23120943.workers.dev/manifest.json) manifest and immutable release index (`/releases/{64-character lowercase SHA-256}/index.json`). The separate [CVE Monitor website](https://security-cve-monitor.23120943.workers.dev/) is only a navigation link. If an index disappears during publication, the client re-reads the manifest and retries once before using last-known-good data. Related CVEs are fetched and validated directly in the browser; no customer configuration or firmware information is sent. Ask AI displays local setup guidance only: use the Windows desktop app or Local Mode Web.bat, connect to CTC LAN/VPN, and import the approved provider JSON. Direct browser CTC integration is not included. Lifecycle network refresh is not guaranteed; bundled catalogs are available. Never embed credentials or customer configuration samples in static assets, repository files, caches or diagnostics. Use synthetic inputs; customer use and cross-vendor workloads remain unvalidated. CSV output is not sanitization.
+The site serves static build assets from the same origin and does not provide server authentication. Live collection, active exposure probing, Ask AI (including CTC AI over LAN/VPN), native update operations are blocked. Static navigation omits Live Collect; supported offline configuration snapshot imports remain available through Read Config. FMC and Check Point offline native backups use the same parsers and report services as Local / Desktop. The worker mounts selected File objects read-only via WORKERFS instead of buffering the archive as an HTTP body. FMC mounts remain available during revision selection; other mounts are released after processing. Cancellation of an active mounted operation terminates the worker. PAN-OS TSF uses the shared safe extractor and log/investigation services, with inline execution and sequential search in the worker. Mounted ZIP archives are catalogued without full extraction. Existing analysis readers materialize selected files into the ephemeral filesystem, verify complete members and trim each session cache to 32 MiB after each request. Up to two ZIP sessions can retain their read-only mounts; total catalogued extractable content remains limited to 512 MiB, and a single entry to 64 MiB. Gzip TAR archives retain bounded streaming extraction; random access would require rescanning compressed data. No OPFS or persistent source storage is introduced. Browser memory, parser fallbacks and large-file offsets still require laptop acceptance testing; use Local / Desktop if processing exceeds browser capacity. General external network requests remain blocked except credential-free GET requests for the dedicated [CVE API](https://security-cve-api.23120943.workers.dev/manifest.json) manifest and immutable release index (`/releases/{64-character lowercase SHA-256}/index.json`). The separate [CVE Monitor website](https://security-cve-monitor.23120943.workers.dev/) is only a navigation link. If an index disappears during publication, the client re-reads the manifest and retries once before using last-known-good data. Related CVEs are fetched and validated directly in the browser; no customer configuration or firmware information is sent. Ask AI displays local setup guidance only: use the Windows desktop app or Local Mode Web.bat, connect to CTC LAN/VPN, and import the approved provider JSON. Direct browser CTC integration is not included. Lifecycle network refresh is not guaranteed; bundled catalogs are available. Never embed credentials or customer configuration samples in static assets, repository files, caches or diagnostics. Use synthetic inputs; customer use and cross-vendor workloads remain unvalidated. CSV output is not sanitization.
 
 ## Verification and troubleshooting
 
@@ -70,3 +74,17 @@ The Pages gate runs browser migration transport unit tests, targeted review CSV 
 - HTTP 413: response guards can report a fixed operation class and response size; use a smaller test configuration or native desktop for workloads beyond the browser budget.
 
 The bounded in-memory `fwmigrateBrowserDiagnostics()` function reports operation classes, timings, response sizes and optional WASM linear-memory capacity, not total browser RSS. The recovery sessionStorage marker stores only an operation class. Neither diagnostic mechanism stores or transmits customer payloads or filenames, and it does not persist configurations for recovery. Report only measured results and use synthetic data for shared diagnostics.
+
+## Optional WASM acceleration build
+
+On a Linux build machine with Python 3.14:
+
+```sh
+python -m pip install pyodide-build==0.39.4
+python -m scripts.build.build_wasm_exts --split
+python browser-runtime/build.py --wasm-wheel browser-runtime/.cache/wasm-extensions
+```
+
+The cross-build script uses the native extension manifest and pins the cross-build environment to Pyodide 314.0.8. The generated wheel is ignored by Git. To consume a trusted prebuilt wheel on Windows, set `FWMIGRATE_WASM_WHEEL` to its path before running Run Static Web.bat. Omit it for the Python fallback. The build adds the wheel and its SHA-256 to the local Pyodide lock; the worker installs it before importing the application. The split build creates core, TSF and Excel wheels. The worker installs each group asynchronously on its first relevant API request, before synchronous Python dispatch. Existing module-level extension references resolve when the package becomes available; a failed package uses Python fallback. The combined legacy wheel is also accepted. Do not use wheels from untrusted sources.
+
+For runtime-related pull requests, the existing Build Static Web workflow verifies both fallback and split-WASM artifacts without publishing. It also has a manual opt-in `wasm_acceleration` input for compilation and Chromium smoke verification. It does not deploy Pages. Browser functional tests must pass with and without the wheel before making acceleration the default; compare representative customer-sized configurations locally, without committing them. Current cross-build compatibility, Word/PDF runtime behavior and real large-archive memory performance require acceptance testing.

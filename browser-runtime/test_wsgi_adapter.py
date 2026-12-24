@@ -32,6 +32,11 @@ class MountedTransportTests(unittest.TestCase):
         self.assertEqual(result[0], 403)
         client.open.assert_not_called()
 
+    def test_tsf_mount_uses_shared_offline_transport(self):
+        result, client = self.request("/api/tsf/upload", "POST", "/input-2/source")
+        self.assertEqual(result[0], 200)
+        self.assertEqual(client.open.call_args.kwargs["environ_overrides"]["fwmigrate.browser_mount"], "/input-2/source")
+
     def test_invalid_mount_type_is_rejected(self):
         result, client = self.request("/api/preview", "POST", object())
         self.assertEqual(result[0], 400)

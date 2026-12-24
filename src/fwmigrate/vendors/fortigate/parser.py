@@ -15,9 +15,9 @@ from .tokenizer import (
     Token,
     TokenType,
 )
-from fwmigrate.native_runtime import load_extension
+from fwmigrate.native_runtime import extension_reference
 
-_fortigate_native = load_extension(
+_fortigate_native = extension_reference(
     "fwmigrate.vendors.fortigate._fortigate_native", feature="fortigate_extraction"
 )
 
@@ -350,7 +350,7 @@ def parse_fortigate_config(
     *,
     compact: bool = False,
 ) -> FortiGateConfigTree:
-    if _fortigate_native is not None and "\x0b" not in text and "\x0c" not in text:
+    if _fortigate_native and "\x0b" not in text and "\x0c" not in text:
         if compact and hasattr(_fortigate_native, "parse_fortigate_compact"):
             from .compact_ast import CompactFortiGateTree
 

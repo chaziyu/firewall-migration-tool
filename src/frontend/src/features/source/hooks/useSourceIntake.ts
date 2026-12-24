@@ -14,11 +14,13 @@ import type { SourcePreviewData, SourceVendor, SourceVendorOption } from '../typ
 export function useSourceIntake(params: {
   liveDeviceAccess: boolean
   offlineBackupEnabled?: boolean
+  tsfEnabled?: boolean
+  backendStartupState?: 'starting' | 'ready' | 'failed'
   view: WorkspaceMode
   onViewChange?: (view: WorkspaceMode) => void
   onClearExternal: () => void
 }) {
-  const { liveDeviceAccess, offlineBackupEnabled = liveDeviceAccess, view, onViewChange, onClearExternal } = params
+  const { liveDeviceAccess, offlineBackupEnabled = liveDeviceAccess, tsfEnabled = true, backendStartupState = 'ready', view, onViewChange, onClearExternal } = params
   const [vendor, setVendor] = useState<SourceVendor>('')
   const [file, setFile] = useState<File | null>(null)
   const [nativeArchiveName, setNativeArchiveName] = useState<string | null>(null)
@@ -36,6 +38,7 @@ export function useSourceIntake(params: {
   const checkpointBackupRef = useRef(false)
   const selectedVendorRef = useRef<SourceVendor>('auto')
   const analysisRequest = useRef(0)
+  const pendingFile = useRef<File | null>(null)
   const archiveAbort = useRef<AbortController | null>(null)
   const tsfSessionIdRef = useRef<string | null>(null)
 
@@ -46,6 +49,7 @@ export function useSourceIntake(params: {
       const { stage, fraction } = (event as CustomEvent<{ stage: string; fraction: number | null }>).detail
       const labels: Record<string, string> = { mounting: 'Mounting local archive…', indexing: 'Indexing archive…',
         extracting: 'Extracting selected files…', 'preparing preview': 'Preparing preview…', mapping: 'Mapping configuration…',
+        tsf_extracting: 'Extracting TSF archive…', tsf_indexing: 'Building TSF file index…',
         revision_links: 'Reading archived CLI…', lina_and_cleanup: 'Reading manager metadata…' }
       if (labels[stage]) setTsfProgress(previous => ({ progress: fraction ?? previous?.progress ?? 0,
         message: labels[stage], indeterminate: fraction == null }))
@@ -236,8 +240,8 @@ export function useSourceIntake(params: {
       return
     }
     if (detected === 'tsf') {
-      if (browserArchiveRuntime) {
-        setError('PAN-OS TSF archives require Local / Desktop. For Check Point backups, select Check Point → Native backup explicitly.')
+      if (!tsfEnabled || view !== 'report') {
+        setError('PAN-OS TSF archives are available in a supported Read Config workspace.')
         setLoading(false)
         setTsfProgress(null)
         archiveAbort.current = null
@@ -334,6 +338,7 @@ export function useSourceIntake(params: {
   }, [backupCatalog, onClearExternal])
 
   function clearAnalysis() {
+    pendingFile.current = null
     onClearExternal()
     analysisRequest.current++
     archiveAbort.current?.abort()
@@ -357,6 +362,7 @@ export function useSourceIntake(params: {
   }
 
   function cancelArchive() {
+    pendingFile.current = null
     clearAnalysis()
     setFile(null)
     setError('Archive processing cancelled. Select the archive again to retry.')
@@ -371,8 +377,27 @@ export function useSourceIntake(params: {
       onViewChange?.('migration')
     }
     setError(null)
-    if (nextFile) void analyse(nextFile)
+    pendingFile.current = null
+    if (nextFile && backendStartupState === 'starting') {
+      pendingFile.current = nextFile
+      setLoading(true)
+      setTsfProgress({ progress: 0, message: 'Waiting for local runtime…', indeterminate: true })
+    } else if (nextFile && backendStartupState === 'ready') void analyse(nextFile)
   }
+
+  useEffect(() => {
+    if (!pendingFile.current || backendStartupState === 'starting') return
+    const queued = pendingFile.current
+    pendingFile.current = null
+    if (backendStartupState === 'ready') void analyse(queued)
+    else {
+      setLoading(false)
+      setTsfProgress(null)
+      setError('Local runtime failed to start. Retry the connection and select the file again.')
+    }
+    // Re-run only when readiness or confirmed capability changes; queued file is consumed once.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [backendStartupState, offlineBackupEnabled, tsfEnabled])
 
   function handleCollected(result: CollectionResult) {
     const preview = result.preview
