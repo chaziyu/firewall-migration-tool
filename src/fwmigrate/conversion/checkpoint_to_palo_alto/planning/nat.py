@@ -8,6 +8,7 @@ from ..models import CPPANPlanItem
 from .naming import DeterministicNamingRegistry, item_key
 from .objects import ObjectPlanResult, ref_uid_name
 from .source_scope import ScopedCheckPointConfig
+from ...checkpoint_static_match import resolve_index, special_any
 
 
 def _resolve_single_addr(refs: list[Any] | None, objects: ObjectPlanResult) -> tuple[str | None, list[str], str | None]:
@@ -16,14 +17,22 @@ def _resolve_single_addr(refs: list[Any] | None, objects: ObjectPlanResult) -> t
     if len(refs) != 1:
         return None, [], "NAT_MULTI_ADDRESS_UNSUPPORTED"
     uid, name = ref_uid_name(refs[0])
-    if (name or "").strip().lower() == "any":
+    if special_any(objects, uid, name):
         return "any", [], None
-    item = (objects.by_uid.get(uid) if uid else None) or (
-        objects.by_name.get(name.casefold()) if name else None
-    )
+    item = resolve_index(objects, uid, name)
     if item is None:
         return None, [], "NAT_ADDRESS_UNRESOLVED"
     return item.target_name, [item.key], None
+
+
+def _special_operand(refs, expected):
+    if not refs or len(refs) != 1:
+        return False
+    ref = refs[0]
+    uid, name = ref_uid_name(ref)
+    kind = ref.get("type") if isinstance(ref, dict) else getattr(ref, "object_type", None)
+    return bool(name and name.casefold() == expected and (not uid and kind in {None, expected} or kind == ("CpmiAnyObject" if expected == "any" else "CpmiOriginal")))
+
 
 
 def plan_nat(
@@ -43,6 +52,9 @@ def plan_nat(
             getattr(r, "name", "") or "",
         ),
     )
+
+    active_orders = [getattr(rule, "rule_number", None) for rule in ordered if rule.enabled is not False]
+    order_known = all(type(value) is int and value > 0 for value in active_orders) and len(set(active_orders)) == len(active_orders)
 
     previous_key: str | None = None
     for idx, rule in enumerate(ordered):
@@ -71,9 +83,21 @@ def plan_nat(
         target_name = naming.allocate("nat", uid or f"{idx}:{raw_name}", raw_name, fallback="nat")
         deps: list[str] = [previous_key] if previous_key else []
         blockers: list[str] = []
+        if rule.enabled is not True:
+            blockers.append("NAT_SOURCE_STATE_UNKNOWN")
+        if not order_known:
+            blockers.append("NAT_SOURCE_ORDER_UNKNOWN")
+        if (getattr(rule, "method", None) or "").strip().lower() not in {"hide", "static"}:
+            blockers.append("NAT_METHOD_UNSUPPORTED")
+        if not rule.original_source or not rule.original_destination:
+            blockers.append("NAT_ORIGINAL_MATCH_UNRESOLVED")
+        blockers.extend(scoped.traffic_blockers)
+        if getattr(rule, "translation_metadata", None):
+            blockers.append("NAT_TRANSLATION_METADATA_UNVERIFIED")
         paths: list[tuple[str, ...]] = []
 
-        if getattr(rule, "original_service", None) or getattr(rule, "translated_service", None):
+        if (getattr(rule, "original_service", None) and not _special_operand(rule.original_service, "any")
+                or getattr(rule, "translated_service", None) and not _special_operand(rule.translated_service, "original")):
             blockers.append("NAT_SERVICE_TRANSLATION_UNSUPPORTED")
 
         orig_src, s_deps, err_os = _resolve_single_addr(getattr(rule, "original_source", None), objects)
@@ -88,6 +112,12 @@ def plan_nat(
 
         trans_src_refs = getattr(rule, "translated_source", None)
         trans_dst_refs = getattr(rule, "translated_destination", None)
+        if _special_operand(trans_src_refs, "original"):
+            trans_src_refs = None
+        if _special_operand(trans_dst_refs, "original"):
+            trans_dst_refs = None
+        if _special_operand(trans_src_refs, "any") or _special_operand(trans_dst_refs, "any"):
+            blockers.append("NAT_TRANSLATION_TARGET_INVALID")
         method = (getattr(rule, "method", None) or "").strip().lower()
 
         trans_src, ts_deps, err_ts = (None, [], None)
@@ -108,6 +138,10 @@ def plan_nat(
             blockers.append("NAT_TRANSLATION_MISSING")
         if trans_src and trans_dst:
             blockers.append("COMBINED_SNAT_DNAT_UNSUPPORTED")
+        if trans_dst:
+            blockers.append("DNAT_POLICY_AND_INGRESS_EQUIVALENCE_UNVERIFIED")
+        if trans_src and method == "static":
+            blockers.append("STATIC_SNAT_REQUIRES_HOST_TO_HOST_PROOF")
 
         if not blockers:
             base = ("nat-rule", target_name)

@@ -36,5 +36,5 @@ export const build = (
     ...targetPayload(target),
   }, { targetSource: target?.source })
 
-export const download = (source: SourceEvidence, artifact: ASAFtdArtifact, kind: string) =>
-  postMigrationBlob(`${prefix}/${kind}`, source, { artifact })
+export const download = (source: SourceEvidence, artifact: ASAFtdArtifact, kind: string, asBlob = false) =>
+  postMigrationBlob(`${prefix}/${kind}`, source, { artifact }, { desktopTransfer: !asBlob })

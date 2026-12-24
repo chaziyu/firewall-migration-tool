@@ -31,7 +31,7 @@ def plan_policies(source, derived, selected, options, objects, zones, zone_names
                         key=lambda row: (positions.get(row.rulebase_position, 1), row.source_order or 0))
     for order, rule in enumerate(applicable):
         blockers = []
-        if rule.raw_extra or rule.profile_setting or rule.rule_type != "universal":
+        if rule.raw_extra or rule.target is not None or rule.profile_setting or rule.rule_type != "universal":
             blockers.append("POLICY_HAS_UNSUPPORTED_SOURCE_SEMANTICS")
         if rule.disabled == "yes":
             result.append(SRXPlanItem(

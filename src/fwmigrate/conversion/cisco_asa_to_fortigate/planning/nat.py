@@ -193,8 +193,9 @@ def plan_nat(
             continue
 
         # Legacy ASA NAT 0 ACL exemption or unsupported flags
-        if rule.nat_exemption or rule.dns or rule.net_to_net:
-            why = "Legacy NAT 0 ACL exemption" if rule.nat_exemption else "DNS rewrite (`dns`)" if rule.dns else "`net-to-net` translation"
+        if (rule.nat_exemption or rule.dns or rule.net_to_net or rule.raw_options or rule.pat_pool_options
+                or rule.extraction_status == "PARSE_ERROR"):
+            why = "Legacy NAT 0 ACL exemption" if rule.nat_exemption else "DNS rewrite (`dns`)" if rule.dns else "`net-to-net` translation" if rule.net_to_net else "unparsed or unsupported PAT/translation options"
             reason = f"ASA NAT rule '{rule_name}' uses {why}, which requires manual FortiOS validation."
             blk = PlannedItem(
                 item_id=base_item_id,
@@ -929,7 +930,7 @@ def plan_nat(
             if is_obj_static and not rule.unidirectional and not has_service_constraint and ext_start == ext_end:
                 pool_item_id = stable_id("ippool", ctx, "static", rule_name, ext_start)
                 pool_settings = (("type", ("one-to-one",)), ("startip", (ext_start,)), ("endip", (ext_start,)))
-                if rule.no_proxy_arp:
+                if rule.no_proxy_arp or rule.inactive:
                     pool_settings = (*pool_settings, ("arp-reply", ("disable",)))
                 pool_fp = canonical_semantic_fingerprint("firewall ippool", dict(pool_settings))
                 pool_alloc = naming.allocate(
@@ -974,6 +975,7 @@ def plan_nat(
                             ("dst-addr", ("all",)),
                             ("nat", ("enable",)),
                             ("nat-ippool", (pool_alloc.target_name,)),
+                            *( (("status", ("disable",)),) if rule.inactive else () ),
                         ),
                         planning_status=PlanningStatus.SUPPORTED,
                         target_action=TargetAction.CREATE,

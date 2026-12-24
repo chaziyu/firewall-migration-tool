@@ -36,7 +36,8 @@ def plan_topology(source, selected, options):
         mapping = options.interfaces.get(obj.name)
         if not topology_ok or len(memberships.get(obj.name, ())) != 1:
             blockers.append("INTERFACE_ZONE_OR_OWNERSHIP_UNVERIFIED")
-        if (obj.raw_extra or obj.interface_family != "ethernet" or obj.mode != "layer3"
+        if (obj.raw_extra or obj.ipv6_router_advertisement_enable is not None or obj.lacp is not None
+                or obj.interface_family != "ethernet" or obj.mode != "layer3"
                 or obj.ipv6_addresses or len(obj.ipv4_addresses or ()) != 1
                 or obj.management_profile or obj.link_state or obj.speed or obj.duplex or obj.mtu or obj.vlan
                 or obj.aggregate_group or obj.sdwan_enabled or obj.ipv6_sdwan_enabled

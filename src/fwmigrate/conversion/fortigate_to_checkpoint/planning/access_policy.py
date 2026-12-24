@@ -21,7 +21,8 @@ def _disabled(value):
 
 
 def plan_access_rules(source, derived, vdom, options, address_names, service_names,
-                      normalized_service_names, source_inventory):
+                      normalized_service_names, source_inventory, group_references=None):
+    group_references = group_references or {}
     policies = [(index, row) for index, row in enumerate(source.policies)
                 if (row.vdom or "root") == vdom]
     central_snat = any(
@@ -99,13 +100,16 @@ def plan_access_rules(source, derived, vdom, options, address_names, service_nam
 
             sources, destinations, services = [], [], []
             for source_ref in policy.srcaddr:
-                leaves = address_leaves(source, derived, vdom, source_ref)
+                group = group_references.get(("address_group", source_ref))
+                leaves = [group] if group else address_leaves(source, derived, vdom, source_ref)
                 sources.extend(leaves)
             for destination_ref in policy.dstaddr:
-                leaves = address_leaves(source, derived, vdom, destination_ref)
+                group = group_references.get(("address_group", destination_ref))
+                leaves = [group] if group else address_leaves(source, derived, vdom, destination_ref)
                 destinations.extend(leaves)
             for service_ref in policy.service:
-                services.extend(service_leaves(source, derived, vdom, service_ref, service_names,
+                group = group_references.get(("service_group", service_ref))
+                services.extend([group] if group else service_leaves(source, derived, vdom, service_ref, service_names,
                                                normalized_service_names))
             for _name, dependency in (*sources, *destinations, *services):
                 if dependency:

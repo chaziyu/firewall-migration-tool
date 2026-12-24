@@ -52,6 +52,8 @@ from fwmigrate.web_api.palo_alto_to_cisco_asa import register_palo_alto_to_cisco
 from fwmigrate.web_api.palo_alto_to_checkpoint import register_palo_alto_to_checkpoint_routes
 from fwmigrate.web_api.palo_alto_to_cisco_ftd import register_palo_alto_to_cisco_ftd_routes
 from fwmigrate.web_api.source import register_source_routes
+from fwmigrate.web_api.fmc_backup import register_fmc_backup_routes
+from fwmigrate.web_api.checkpoint_backup import register_checkpoint_backup_routes
 from fwmigrate.web_api.diagnostics import register_diagnostic_routes
 from fwmigrate.web_api.portable_cli import register_portable_cli_routes
 from fwmigrate.web_api.sanitizer import register_sanitizer_routes
@@ -85,6 +87,9 @@ class _MemoryOnlyUploadRequest(FlaskRequest):
 
     @property
     def max_content_length(self):
+        if self.path == '/api/fmc-backup/upload' and current_app.config.get('WEB_MODE') == 'local':
+            from fwmigrate.collection.cisco_ftd.fmc.backup_archive import BackupLimits
+            return BackupLimits().archive_bytes
         if self.path == '/api/tsf/upload':
             tsf_max_mb = int(current_app.config.get('TSF_MAX_ZIP_MB', 500))
             return tsf_max_mb * 1024 * 1024 + 5_000_000
@@ -373,6 +378,8 @@ def create_app(test_config=None):
 
     register_frontend_routes(app)
     register_source_routes(app, collector_registry=app.config.get('SOURCE_COLLECTOR_REGISTRY'))
+    register_fmc_backup_routes(app)
+    register_checkpoint_backup_routes(app)
     register_diagnostic_routes(app)
     register_sanitizer_routes(app)
     register_portable_cli_routes(app)
@@ -418,6 +425,9 @@ def create_app(test_config=None):
             source_sessions = app.extensions.get('source_session_store')
             if source_sessions is not None:
                 source_sessions.clear()
+        backup_workspace = app.extensions.get('fmc_backup_workspace')
+        if backup_workspace is not None:
+            backup_workspace.clear()
         tsf_cleanup = app.extensions.get('tsf_cleanup_all')
         if callable(tsf_cleanup):
             tsf_cleanup()

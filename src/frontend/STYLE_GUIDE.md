@@ -30,7 +30,7 @@ Before adding custom CSS classes, check and reuse:
 
 Ownership hierarchy: `tokens.css` → `themes.css` → `primitives.css` → Component CSS Modules → Feature CSS exceptions.
 
-- **`src/App.css` is retired to `@import './styles/primitives.css';`.** Never add rules to `src/App.css` (`tests/components/designSystem.test.mjs` enforces a `<= 50`-line ratchet).
+- **`src/App.tsx` imports `styles/primitives.css` directly.** Do not recreate the retired `App.css`; `tests/components/designSystem.test.mjs` enforces this boundary.
 - **App-wide base & shell styles**:
   - `src/index.css`: document reset, thin scrollbars, `overscroll-behavior: none`, and `html[data-desktop='true']` native selection/cursor rules.
   - `src/components/layout/AppShell.css`: shared shell, sidebar, workspace header bar, and responsive layout.
@@ -142,3 +142,43 @@ Route Lookup is an inline contextual tool for supported Interfaces & Network inv
 High Availability uses the same bordered horizontal key-value grid as other Overview properties for enabled, explicitly standalone and unreported states. Do not duplicate standalone status in a badge or infer operational HA role from static configuration. Show unknown mode as Not reported.
 
 Diagnostics coverage and source inventory use counted status filters instead of combined legends. Preserve raw backend classifications and export values; display sentence-case labels, neutral successful states, muted absent states and semantic text for review or parse failures. Hide unknown path columns by default in extraction coverage, retaining column selection and details. Empty coverage lists render as a dash.
+
+### Sanitization workspace
+
+Reuse the shared file upload, form, metric, subsection, filter and fixed-height table components. Collapse setup after a successful run; Edit settings clears the old result before another run. Keep desktop result panes bounded with the same flex/min-height chain as report inventory, using natural scrolling for constrained viewports. Use theme-aware code surfaces and wrap long lines. Hide raw removed lines and original diff context in the UI; original redaction mappings and map exports require explicit opt-in. Full anonymization exports use a neutral filename. This is presentation-level confidentiality, not an API authorization or leak-scan guarantee; preserve sanitizer processing and API contracts.
+
+### Portable CLI workspace
+
+Use the same setup/result separation as Sanitize Config. A native preset selector and compact, non-virtualized category table expose selection and portability risks; unknown entry counts remain unavailable until the first generation. Editing settings hides prior output while retaining source discovery metadata; replacing the source clears source-specific VDOM and interface mappings. Use shared primary/secondary tabs, metrics, filter controls and resizable guarded-secret DataTable. Render one active CLI viewer with line navigation, theme-aware editor roles and a bounded scroll region. Preserve exact CLI copy/download, dependency order and warnings; never imply target compatibility is guaranteed.
+
+Align the expanded sidebar logo with the left gutter, center the wordmark independently between equal-width side tracks, and keep the collapse control right-aligned. Preserve the centered vertical stack in collapsed mode and left-aligned navigation.
+
+### Editor-first tool results
+
+Portable CLI and Sanitize Config use a shared tool-result header slot in the workspace PageHeader (with an inline fallback), a compact warning/action toolbar with expandable details, and a textual summary footer in place of large metric grids. Retain shared navigation, merge active category metadata into the search toolbar, and let the active viewer/table fill remaining height. Warnings remain accessible; never treat generation success as target compatibility or guarantee anonymization. Preserve exact copy/export and mapping consent behavior.
+
+### Workspace-wide AI
+
+Ask AI is a shared topbar action, independent of a loaded configuration or Excel export. The same lazy chat panel uses source-scoped evidence for Read Config and bounded, primitive metadata snapshots for other modes. Show the active mode and disclose whether result context is available. Mode changes reset conversation; source/result revision changes invalidate prior history. Never publish full sanitizer results, mapping originals, raw CLI, migration commands, or live collection connection fields. Provider credentials, authentication and deployment policy remain shared and unchanged.
+
+### Compare Config
+
+Keep comparison under Overview with automatic same-vendor upload. Collapse intake after comparison into a compact baseline/comparison header, counts, coverage disclosure and one searchable, resizable virtualized table. Use structured before/after fields when available, retain legacy details for Junos, and disclose partial coverage and truncation. Added/removed/modified/moved are change records rather than unique-object counts; ambiguous identities require review. CSV exports available filtered rows only. Do not present an empty diff as full configuration equivalence.
+
+### AI panel lifecycle
+
+Lazy-mount the AI controller on first open and retain it in memory while its dialog is hidden. Preserve the pending request, elapsed time, current conversation and draft on close/reopen. Show processing/unread status in Ask AI; allow drafting but not concurrent sends. Explicit source/workspace resets and result identity changes invalidate old contexts. Read-only state recovery may retry a busy session without replaying questions. Do not persist message content to browser storage or change provider credential policies.
+
+### SD-WAN workspace
+
+SD-WAN uses one flat navigation row (Overview, Members, Rules, Performance SLA, References). Show one selected scoped configuration at a time; the Overview displays only configured zone/member links and explicitly separates unresolved or omitted membership. Policy/route consumers belong in a searchable shared DataTable with on-demand evidence retrieval. Do not nest generic list/diagram controls or render consumers as cards. Use one bounded scrolling content area on desktop with natural flow in smaller windows; never infer live health or default membership from omitted fields.
+
+Compare Config intake uses an unboxed compact baseline row, one full-width shared FileUpload, and a short scope note. Replace file reopens intake with a return-to-results option; cancellation retains existing results. After upload, use the existing compact comparison header and place CSV alongside search and filters. Show Impact/Security navigation only when real backend evidence is available.
+
+### Convert Config review and results
+
+Use two visible states (review and results), with target selection in the existing sidebar and a fallback outside the shell. Review is an inline candidate summary and compact action rows; open mapping, target evidence, planned items or advanced settings one at a time. No default category chips or stepper. Mark suggestions as unverified, show missing inputs, and retain revalidation and selective-export gates. Results prioritize the generated preview, one native download action, flat shared tabs, secondary exports in a disclosure, and a compact footer. Keep all conversion artifacts and offline-validation warnings accessible; never imply a generated candidate is a deployable replacement. Place the compact secondary CSV button beside existing Review and Review records filters. Export every matching original record, not only rendered or grouped rows; disable the button for empty results, active exports or stale planned review. Reuse the existing toolbar, button and save path; do not add a modal or redesign the layout.
+
+### Supported formats
+
+The shared upload landing uses an adaptive supported-format grid (auto-fit, 170px preferred minimum, bounded by the container width). Available vendors fill desktop rows without reserved slots and wrap at narrower widths. Keep the existing card typography and spacing; do not hardcode the vendor count.

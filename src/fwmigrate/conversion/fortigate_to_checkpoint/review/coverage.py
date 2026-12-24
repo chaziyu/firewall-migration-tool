@@ -2,6 +2,8 @@
 
 from collections import Counter, defaultdict
 
+from ...fortigate_review_coverage import inventory_review_annotation
+
 from ..plan_dependencies import dispositions
 
 
@@ -9,6 +11,8 @@ _SECTION_FAMILIES = {
     "firewall address": ("address",),
     "firewall address6": ("address6",),
     "firewall service custom": ("service",),
+    "firewall addrgrp": ("address_group",),
+    "firewall service group": ("service_group",),
     "firewall policy": ("policy",),
     "router static": ("static_route",),
 }
@@ -74,6 +78,7 @@ def build_coverage(plan, source_inventory, derived, *, approved_items=None):
                 "source_line": record.start_line_number,
                 "plan_item_keys": [item.key for item in matches],
                 "status": status,
+                **(inventory_review_annotation(record.source_path, record.parent_objects) if not matches else {}),
             }
         )
     return {

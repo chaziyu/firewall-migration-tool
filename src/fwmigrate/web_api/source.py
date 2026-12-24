@@ -84,6 +84,7 @@ def register_source_routes(app, collector_registry=None) -> None:
     def capabilities():
         return jsonify({
             "live_device_access": live_device_access_allowed(app),
+            "fmc_backup_enabled": live_device_access_allowed(app),
             "tsf_enabled": True,
             "tsf_max_zip_mb": int(app.config.get("TSF_MAX_ZIP_MB", 500)),
             "max_upload_mb": int(app.config.get("MAX_UPLOAD_MB", 500 if app.config.get("WEB_MODE") == "local" else 50)),
@@ -176,6 +177,22 @@ def register_source_routes(app, collector_registry=None) -> None:
             return jsonify({"error": "Preview section request must be an object"}), 400
         vendor, section = payload.get("source_vendor"), payload.get("section")
         identity_id = payload.get("identity_object_id")
+        relationship_id = payload.get("relationship_object_id")
+        if relationship_id is not None:
+            from fwmigrate.source_reporting.policy_relationships import supported_relationship_section
+            if (identity_id is not None or not supported_relationship_section(vendor, section)
+                    or not isinstance(relationship_id, str) or len(relationship_id) != 64
+                    or any(ch not in "0123456789abcdef" for ch in relationship_id)):
+                return jsonify({"error": "Unsupported relationship request"}), 400
+            if payload.get("prefetch") is True:
+                return jsonify({"error": "Speculative loading is no longer supported"}), 409
+            try:
+                entry = analyze_request_source(payload, vendor, use_cache=True)
+                return jsonify(SourcePreviewService(_deps()).policy_relationships(entry, section, relationship_id))
+            except (SourceSizeError, SourceCacheExpiredError):
+                raise
+            except (ConfigurationDecodeError, ValueError):
+                return jsonify({"error": "Invalid or ambiguous relationship owner"}), 400
         identity_request = (vendor in ("fortigate", "palo_alto") and isinstance(section, str)
                             and isinstance(identity_id, str) and len(identity_id) == 41 and identity_id.startswith("identity-"))
         if (identity_id is not None and not identity_request) or (identity_id is None and not is_supported_preview_section(vendor, section)):
@@ -201,8 +218,8 @@ def register_source_routes(app, collector_registry=None) -> None:
             return jsonify({"error": "Object analysis request must be an object"}), 400
         vendor = payload.get("source_vendor")
         analysis_type = payload.get("analysis_type")
-        if vendor not in ("fortigate", "palo_alto"):
-            return jsonify({"error": "Object analysis supports FortiGate and Palo Alto sources"}), 400
+        if vendor not in ("fortigate", "palo_alto", "checkpoint"):
+            return jsonify({"error": "Object analysis supports FortiGate, Palo Alto and Check Point sources"}), 400
         if analysis_type not in ("duplicates", "overlaps", "usage", "migration_readiness"):
             return jsonify({"error": "Unsupported object analysis"}), 400
         if any(type(payload.get(key, 0)) is not int for key in ("limit", "offset", "reference_offset")):

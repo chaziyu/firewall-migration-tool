@@ -11,5 +11,5 @@ export const approve = (source: SourceEvidence, options: ASAOptions, draft: ASAR
   postMigrationJson<{ approval: Record<string, unknown> }>(`${prefix}/design/approve`, source, { options, draft, selected_items: selected, ...targetPayload(target) }, { targetSource: target?.source })
 export const build = (source: SourceEvidence, options: ASAOptions, approval: Record<string, unknown>, target?: DestinationEvidence | null) =>
   postMigrationJson<{ artifact: ASAArtifact }>(`${prefix}/build`, source, { options, approval, ...targetPayload(target) }, { targetSource: target?.source })
-export const download = (source: SourceEvidence, artifact: ASAArtifact, kind: 'commands' | 'bundle') =>
-  postMigrationBlob(`${prefix}/${kind}`, source, { artifact })
+export const download = (source: SourceEvidence, artifact: ASAArtifact, kind: 'commands' | 'bundle', asBlob = false) =>
+  postMigrationBlob(`${prefix}/${kind}`, source, { artifact }, { desktopTransfer: !asBlob })

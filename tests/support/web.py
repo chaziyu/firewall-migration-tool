@@ -278,3 +278,31 @@ def cp_sample_bundle_text() -> str:
             },
         }
     )
+
+
+def complete_checkpoint_scope(bundle: dict) -> dict:
+    """Give a synthetic single-layer policy explicit installation and collection evidence."""
+    gateway = {"uid": "gw-1", "name": "cp-gw1", "type": "simple-gateway"}
+    responses = bundle["responses"]
+    responses.append({"command": "show-gateways-and-servers", "data": {"objects": [gateway]}})
+    layer = {"uid": "layer-1", "name": "Network", "type": "access-layer", "implicit-cleanup-action": "drop"}
+    responses.append({"command": "show-access-layers", "data": {"objects": [layer]}})
+    for response in responses:
+        data = response["data"]
+        if response["command"] == "show-packages":
+            data["objects"][0]["installation-targets"] = [gateway]
+        if response["command"] == "show-access-rulebase":
+            data.update({"uid": "layer-1", "name": "Network", "implicit-cleanup-action": "drop"})
+        for rule in data.get("rulebase", []):
+            rule["install-on"] = [gateway]
+    present = {response["command"] for response in responses}
+    for command in (
+        "show-address-ranges", "show-groups", "show-groups-with-exclusion",
+        "show-services-udp", "show-services-sctp", "show-services-icmp", "show-services-icmp6",
+        "show-services-other", "show-services-citrix-tcp", "show-services-dce-rpc", "show-services-rpc",
+        "show-services-gtp", "show-services-compound-tcp", "show-service-groups",
+        "show-simple-gateways", "show-simple-clusters",
+    ):
+        if command not in present:
+            responses.append({"command": command, "data": {"objects": []}})
+    return bundle

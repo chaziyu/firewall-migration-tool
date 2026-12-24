@@ -582,3 +582,42 @@
   color: var(--text-muted);
   margin: 2px 6px 4px;
 }
+
+/* Simple two-state conversion workspace. */
+
+.container { gap: var(--space-3); }
+.reviewRows { display:flex; flex-direction:column; min-width:0; border-top:1px solid var(--line-divider); }
+.reviewRow { display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:var(--space-2); padding-block:var(--space-3); border-bottom:1px solid var(--line-divider); }
+.reviewRow > div { flex:1 1 220px; min-width:0; overflow-wrap:anywhere; }
+.reviewRow h4 { margin-bottom:var(--space-1); }
+.readyText { color:var(--fw-allow); font-weight:600; }
+.reviewText { color:var(--fw-warn); font-weight:600; margin:0; }
+.scopePills { column-gap:var(--space-4); font-variant-numeric:tabular-nums; }
+.detailHeader { display:flex; align-items:center; flex-wrap:wrap; gap:var(--space-3); }
+.exportMenu { display:flex; flex-direction:column; align-items:stretch; gap:var(--space-2); }
+.resultWorkspace { gap:var(--space-2); }
+.resultFooter { border-top:1px solid var(--line-divider); padding-top:var(--space-1); color:var(--text-muted); font-size:var(--font-size-small); font-variant-numeric:tabular-nums; }
+.previewToolbar { flex-wrap:wrap; justify-content:flex-start; }
+.previewBox { background:var(--surface); color:var(--text-main); white-space:pre; overflow:auto; }
+.globalGrid { grid-template-columns:repeat(auto-fit,minmax(min(220px,100%),1fr)); }
+.mappingTable tbody td { padding-block:var(--space-1); }
+.resultTable { min-width:0; }
+@media (min-width:761px) and (min-height:600px) {
+  :global(.app-content:has(.fw-convert-result)) { display:flex; flex-direction:column; box-sizing:border-box; height:calc(100dvh / var(--app-zoom,1)); overflow-y:auto; }
+  :global(.app-content:has(.fw-convert-result) > .page-header) { flex:0 0 auto; width:100%; }
+  :global(.feature-content:has(.fw-convert-result)), :global(.workflow-panel:has(.fw-convert-result)), :global(.fw-convert-result), .resultWorkspace, .previewWrap { display:flex; flex-direction:column; flex:1 1 auto; min-height:0; min-width:0; }
+  .resultWorkspace > :not(.previewWrap):not(.resultTable), .previewToolbar { flex:0 0 auto; }
+  .previewBox, .resultTable { flex:1 1 0; min-height:120px; max-height:none; overflow:auto; overscroll-behavior:contain; scrollbar-gutter:stable; }
+  .previewBox { resize:none; }
+  :global(.fw-convert-detail) .tableScroll { max-height:calc(100dvh / var(--app-zoom,1) - 250px); min-height:100px; overscroll-behavior:contain; }
+}
+
+/* Flat conversion review; shared tables own their geometry and scroll behavior. */
+.reviewPanel { display:flex; flex-direction:column; gap:var(--space-4); min-width:0; }
+.reviewPanel > .card + .card { border-top:1px solid var(--line-divider); padding-top:var(--space-3); }
+.targetUpload { max-width:560px; display:flex; flex-direction:column; gap:var(--space-2); }
+.targetUpload :global(.dropzone) { min-height:120px; padding:var(--space-3); }
+.targetNotes { font-size:var(--font-size-small); color:var(--text-muted); }
+.targetNotes > p { margin-block-start:var(--space-2); }
+.editableTable .inputCompact { height:26px; max-width:100%; min-width:0; }
+.planAttributes { white-space:pre-wrap; overflow-wrap:anywhere; font-family:var(--font-mono); font-size:var(--font-size-small); margin:0; }

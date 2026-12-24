@@ -7,13 +7,16 @@ from ipaddress import IPv4Address, IPv4Network
 from fwmigrate.conversion.fortigate_to_palo_alto.models import PANMigrationStatus, PlannedNATRule
 from fwmigrate.vendors.fortigate.fortios.predefined_services import FORTIOS_PREDEFINED_TCP_UDP_SPECS
 from .policies import ipv6_match_warnings, snat_precedence_warnings
-from .services import service_target
+from .services import service_target, verified_native_all_scopes
 from .addresses import address_references, explicit_all_vdoms
-from .vips import vip_policy_consumers, vip_translation, vip_port_translation, vip_service_name
+from .vips import vip_policy_consumers, vip_translation, vip_port_translation, vip_service_name, vip_ports_disjoint
+from .central_snat import explicit_central_mode, plan_central_snat
 
 
-def _service_matches(names, vdom, views):
+def _service_matches(names, vdom, views, *, native_all=False):
     """Expand an explicit union into adjacent single-service NAT rules."""
+    if native_all and list(names or ()) == ['ALL']:
+        return ('ALL',)
     services = {item.name: item for item in getattr(views, 'services', ()) if (item.vdom or 'root') == vdom}
     groups = {item.name: item for item in getattr(views, 'groups', ()) if (item.vdom or 'root') == vdom}
     def visit(name, seen):
@@ -144,7 +147,7 @@ def _packet_disjoint_test(source, derived=None, *, vip_server_zones=None, vip_ex
             if first_vip is None or get_vip_translation(first_vip)[2]:
                 return False
             ports = [get_vip_port_translation(item) for item in (first_vip, second_vip)]
-            if all(ports) and ports[0][:2] != ports[1][:2]:
+            if vip_ports_disjoint(*ports):
                 return True
             return False
         if first.source_kind != 'source_nat':
@@ -186,10 +189,27 @@ def _central_nat_review_scopes(source, source_inventory):
     return scopes
 
 
+def _vip_external_host(rule):
+    """Return the verified literal public host used for grouping VIP precedence."""
+    if len(rule.destination_addresses) != 1:
+        return None
+    try:
+        host = IPv4Address(rule.destination_addresses[0])
+        return str(host) if int(host) else None
+    except (ValueError, TypeError):
+        return None
+
+
 def plan_nat(source: Any, derived: Any, options: Any, *, explicit_all=None, source_inventory=None):
     if explicit_all is None:
         explicit_all = explicit_all_vdoms(source)
     central_review = _central_nat_review_scopes(source, source_inventory)
+    if None in central_review:
+        central_review.update((row.vdom or 'root') for row in (*source.policies, *getattr(source, 'central_snat', ()), *source.vips))
+        central_review.discard(None)
+    central_review = {scope for scope in central_review if not (explicit_central_mode(source_inventory, scope) == 'disable'
+                      and not any((row.vdom or 'root') == scope for row in getattr(source, 'central_snat', ())))}
+    central_enabled = {scope for scope in central_review if explicit_central_mode(source_inventory, scope) == 'enable'}
     central_warning = ('Central NAT configuration requires manual verification of source mode and ordered '
                        'translation semantics before policy NAT or VIP conversion')
     external_zones = getattr(options, 'conversion_settings', {}).get('vip_external_zones', {})
@@ -201,14 +221,20 @@ def plan_nat(source: Any, derived: Any, options: Any, *, explicit_all=None, sour
     service_groups = {(service.vdom, service.name) for service in getattr(service_views, "groups", ())}
     for service in (*getattr(service_views, "services", ()), *getattr(service_views, "groups", ())):
         service_names.setdefault(service.vdom, set()).add(service.name)
+    native_all = verified_native_all_scopes(source, derived, options)
     policies = {(item.vdom or "root", item.policy_id): item for item in getattr(source, "policies", ())}
     zone_names = {(item.vdom or "root", item.name) for item in getattr(source, "zones", ())}
     precedence = snat_precedence_warnings(source, options, derived)
-    result = []
+    result = plan_central_snat(source, options, source_inventory, central_review, explicit_all)
     for item in getattr(derived, "nat", ()):
         vdom = item.vdom or "root"
+        if vdom in central_enabled:
+            # FortiOS ignores policy NAT when central mode is active.
+            continue
         policy = policies.get((vdom, item.policy_id))
-        matches = _service_matches(policy.service, vdom, service_views) if policy else None
+        direct_native_all = bool(policy and policy.service == ['ALL'] and vdom in native_all)
+        policy_service_names = service_names.get(vdom, set()) - ({'ALL'} if direct_native_all else set())
+        matches = _service_matches(policy.service, vdom, service_views, native_all=direct_native_all) if policy else None
         egress_is_zone = len(item.egress_interfaces) == 1 and (vdom, item.egress_interfaces[0]) in zone_names
         egress_mapping = (
             getattr(options, "interfaces", {}).get(vdom, {}).get(item.egress_interfaces[0])
@@ -275,14 +301,14 @@ def plan_nat(source: Any, derived: Any, options: Any, *, explicit_all=None, sour
             to_zones=_policy_zones(policy, item.egress_interfaces, options, zone_names),
             source_addresses=address_references(source, vdom, policy.srcaddr or (), explicit_all=explicit_all) if policy else (),
             destination_addresses=address_references(source, vdom, policy.dstaddr or (), explicit_all=explicit_all) if policy else (),
-            service=(service_target(matches[0], service_names.get(vdom, ()), getattr(options, "service_names", {}).get(vdom, {})) if matches and len(matches) == 1 else
-                     service_target(policy.service[0], service_names.get(vdom, ()), getattr(options, "service_names", {}).get(vdom, {})) if policy and policy.service and len(policy.service) == 1 else None),
+            service=(service_target(matches[0], policy_service_names, getattr(options, "service_names", {}).get(vdom, {})) if matches and len(matches) == 1 else
+                     service_target(policy.service[0], policy_service_names, getattr(options, "service_names", {}).get(vdom, {})) if policy and policy.service and len(policy.service) == 1 else None),
             to_interface=getattr(egress_mapping, "target_interface", None),
         ))
         if matches and len(matches) > 1 and not warnings:
             original = result.pop()
             result.extend(replace(original, target_name=f'{original.target_name}-svc-{number}',
-                service=service_target(name, service_names.get(vdom, ()), getattr(options, 'service_names', {}).get(vdom, {})))
+                service=service_target(name, policy_service_names, getattr(options, 'service_names', {}).get(vdom, {})))
                 for number, name in enumerate(matches, 1))
     vip_consumers = vip_policy_consumers(source, derived)
     vip_server_zones = {}
@@ -303,11 +329,13 @@ def plan_nat(source: Any, derived: Any, options: Any, *, explicit_all=None, sour
         match_contexts = []
         for policy in referencing:
             warnings.extend(ipv6_match_warnings(policy))
-            matches = _service_matches(policy.service, vdom, service_views)
+            direct_native_all = policy.service == ['ALL'] and vdom in native_all
+            policy_service_names = service_names.get(vdom, set()) - ({'ALL'} if direct_native_all else set())
+            matches = _service_matches(policy.service, vdom, service_views, native_all=direct_native_all)
             policy_warnings = _nat_policy_warnings(policy, service_groups)
             warnings.extend(warning for warning in policy_warnings if not matches or warning != 'NAT service-group matching has no verified PAN-OS service mapping')
             if port_translation:
-                if policy.service != ['ALL'] or 'ALL' in service_names.get(vdom, ()):
+                if policy.service != ['ALL'] or 'ALL' in policy_service_names:
                     warnings.append('VIP port translation currently requires an explicit built-in ALL policy service; other post-translation service matches require review')
                 matches = (vip_service_name(vip, derived),)
             if policy.status not in {None, "enable"}:
@@ -316,7 +344,7 @@ def plan_nat(source: Any, derived: Any, options: Any, *, explicit_all=None, sour
                 warnings.append("VIP referencing policy requires explicit addresses and supported service matches")
             else:
                 match_contexts.append((address_references(source, vdom, policy.srcaddr, explicit_all=explicit_all),
-                    tuple(service_target(name, service_names.get(vdom, ()),
+                    tuple(service_target(name, policy_service_names,
                                    getattr(options, "service_names", {}).get(vdom, {})) for name in matches)))
             names = policy.srcintf or ()
             zones = _policy_zones(policy, names, options, zone_names)
@@ -386,9 +414,16 @@ def plan_nat(source: Any, derived: Any, options: Any, *, explicit_all=None, sour
             if second.source_kind == 'vip' and first.target_vsys == second.target_vsys and not independent(first, second):
                 mixed.update((first_index, second_index))
     external_matches = {}
+    unknown_external = {}
+    all_vips = {}
     for rule in result:
         if rule.source_kind == "vip":
-            external_matches.setdefault((rule.target_vsys, rule.destination_addresses), []).append(rule)
+            host = _vip_external_host(rule)
+            all_vips.setdefault(rule.target_vsys, []).append(rule)
+            if host is None:
+                unknown_external.setdefault(rule.target_vsys, []).append(rule)
+            else:
+                external_matches.setdefault((rule.target_vsys, host), []).append(rule)
     for index, rule in enumerate(result):
         warning = None
         if index in mixed:
@@ -396,7 +431,8 @@ def plan_nat(source: Any, derived: Any, options: Any, *, explicit_all=None, sour
         elif rule.source_kind == "vip" and any(
                 (other.source_vdom, other.source_name) != (rule.source_vdom, rule.source_name)
                 and not independent(rule, other)
-                for other in external_matches[(rule.target_vsys, rule.destination_addresses)]):
+                for other in (all_vips[rule.target_vsys] if _vip_external_host(rule) is None else
+                    (*external_matches[(rule.target_vsys, _vip_external_host(rule))], *unknown_external.get(rule.target_vsys, ())))):
             warning = "overlapping VIP external addresses require explicit NAT precedence"
         if warning:
             result[index] = replace(rule, status=PANMigrationStatus.MANUAL_REVIEW, warnings=(*rule.warnings, warning))

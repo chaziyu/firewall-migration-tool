@@ -50,6 +50,14 @@ def detect_pan_nat_conflicts(
             e_item = items_by_id[earlier.item_id]
             if earlier.ingress_zone != later.ingress_zone and "any" not in {earlier.ingress_zone, later.ingress_zone}:
                 continue
+            if earlier.pre_nat_destination_zone != later.pre_nat_destination_zone and "any" not in {earlier.pre_nat_destination_zone, later.pre_nat_destination_zone}:
+                continue
+            if (earlier.original_service_proto is not None and later.original_service_proto is not None
+                    and earlier.original_service_proto != later.original_service_proto):
+                continue
+            if (earlier.original_service_port is not None and later.original_service_port is not None
+                    and not earlier.original_service_port.overlaps(later.original_service_port)):
+                continue
             src_ov = earlier.original_source.overlaps(later.original_source)
             dst_ov = earlier.original_destination.overlaps(later.original_destination)
             if src_ov is TriState.FALSE or dst_ov is TriState.FALSE:

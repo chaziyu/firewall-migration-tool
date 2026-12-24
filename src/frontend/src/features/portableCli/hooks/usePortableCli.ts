@@ -18,7 +18,7 @@ export type OutputTab = 'parts' | 'combined' | 'secrets'
 
 export function riskBadgeProps(risk: PortableCliRisk): { variant: 'allow' | 'warn' | 'info' | 'deny'; text: string } {
   if (risk === 'safe') return { variant: 'allow', text: 'Portable' }
-  if (risk === 'warn') return { variant: 'warn', text: 'Check refs / secrets' }
+  if (risk === 'warn') return { variant: 'warn', text: 'Review references / secrets' }
   if (risk === 'model_dependent') return { variant: 'info', text: 'Model-dependent' }
   return { variant: 'deny', text: 'Hardware / HA risk' }
 }
@@ -52,8 +52,8 @@ async function copyTextToClipboard(text: string): Promise<boolean> {
 
 export function usePortableCli(vendor?: SourceVendor, sourceEvidence?: SourceEvidence | null) {
   const hasLoadedFortiGate = Boolean(sourceEvidence && vendor === 'fortigate')
-  const [sourceChoice, setSourceChoice] = useState<'loaded' | 'upload'>(hasLoadedFortiGate ? 'loaded' : 'upload')
-  const [uploadFile, setUploadFile] = useState<File | null>(null)
+  const [sourceChoice, updateSourceChoice] = useState<'loaded' | 'upload'>(hasLoadedFortiGate ? 'loaded' : 'upload')
+  const [uploadFile, updateUploadFile] = useState<File | null>(null)
   const [selectedCategories, setSelectedCategories] = useState<string[]>(DEFAULT_CATEGORY_IDS)
   const [secretMode, setSecretMode] = useState<PortableCliSecretMode>('comment_todo')
   const [selectedVdom, setSelectedVdom] = useState<string>('')
@@ -64,6 +64,7 @@ export function usePortableCli(vendor?: SourceVendor, sourceEvidence?: SourceEvi
   const [statusMessage, setStatusMessage] = useState('')
   const [result, setResult] = useState<PortableCliResponse | null>(null)
   const [activeTab, setActiveTab] = useState<OutputTab>('parts')
+  const [showResults, setShowResults] = useState(false)
 
   const effectiveSourceChoice = hasLoadedFortiGate ? sourceChoice : 'upload'
 
@@ -74,6 +75,31 @@ export function usePortableCli(vendor?: SourceVendor, sourceEvidence?: SourceEvi
     }
     return map
   }, [result])
+
+  function editSettings() {
+    setShowResults(false)
+    setError(null)
+    setStatusMessage('')
+  }
+
+  function resetSourceMetadata() {
+    editSettings()
+    setResult(null)
+    setSelectedVdom('')
+    setStripVdomWrapper(false)
+    setInterfaceMap({})
+  }
+
+  function setSourceChoice(choice: 'loaded' | 'upload') {
+    if (choice === effectiveSourceChoice) return
+    resetSourceMetadata()
+    updateSourceChoice(choice)
+  }
+
+  function setUploadFile(file: File | null) {
+    resetSourceMetadata()
+    updateUploadFile(file)
+  }
 
   function toggleCategory(id: string) {
     setSelectedCategories((prev) =>
@@ -115,12 +141,15 @@ export function usePortableCli(vendor?: SourceVendor, sourceEvidence?: SourceEvi
       interface_map: interfaceMap,
     }
 
+    setShowResults(false)
     setLoading(true)
     try {
       const res = effectiveSourceChoice === 'loaded' && sourceEvidence
         ? await generateFortiGatePortableCliLoaded(sourceEvidence, options)
         : await generateFortiGatePortableCliUpload(uploadFile!, options)
       setResult(res)
+      setActiveTab('parts')
+      setShowResults(true)
     } catch (err: unknown) {
       setError(err instanceof Error ? err.message : 'Portable CLI generation failed.')
     } finally {
@@ -138,7 +167,7 @@ export function usePortableCli(vendor?: SourceVendor, sourceEvidence?: SourceEvi
   }
 
   async function handleDownloadCli() {
-    if (!result || !result.combined_cli) return
+    if (!showResults || !result || !result.combined_cli) return
     const blob = new Blob([result.combined_cli], { type: 'text/plain;charset=utf-8' })
     const saved = await saveBlobWithFallback(blob, result.output_filename)
     if (saved.status === 'saved') {
@@ -170,6 +199,8 @@ export function usePortableCli(vendor?: SourceVendor, sourceEvidence?: SourceEvi
     statusMessage,
     setStatusMessage,
     result,
+    showResults,
+    editSettings,
     activeTab,
     setActiveTab,
     categoryCountsById,

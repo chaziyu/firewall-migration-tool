@@ -16,8 +16,8 @@ export const build = (source: SourceEvidence, options: AsaOptions, approval: Rec
   postMigrationJson<{ artifact: AsaArtifact }>(`${prefix}/build`, source, { options, approval, ...destinationPayload(destination) }, { targetSource: destination?.source })
 export const commandPreview = (artifact: AsaArtifact) =>
   postJson<{ text: string; command_sha256: string }>(`${prefix}/command-preview`, { artifact })
-export const download = (source: SourceEvidence, artifact: AsaArtifact, kind: 'commands' | 'bundle') =>
-  kind === 'commands' ? postBlob(`${prefix}/${kind}`, { artifact }) : postMigrationBlob(`${prefix}/${kind}`, source, { artifact })
+export const download = (source: SourceEvidence, artifact: AsaArtifact, kind: 'commands' | 'bundle', asBlob = false) =>
+  kind === 'commands' ? postBlob(`${prefix}/${kind}`, { artifact }, { desktopTransfer: !asBlob }) : postMigrationBlob(`${prefix}/${kind}`, source, { artifact }, { desktopTransfer: !asBlob })
 export const exportDecisions = (source: SourceEvidence, options: AsaOptions) =>
   postMigrationJson<{ document: Record<string, unknown> }>(`${prefix}/decisions/export`, source, { options })
 export const importDecisions = (source: SourceEvidence, document: unknown) =>

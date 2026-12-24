@@ -8,6 +8,8 @@ export type ApiSuccessEnvelope<T extends Record<string, unknown> = Record<string
 }
 
 export type PostBlobOptions = {
+  /** Request actual bytes when composing another local artifact. */
+  desktopTransfer?: boolean
   signal?: AbortSignal
   contentTypes?: readonly string[]
   requireNonEmpty?: boolean

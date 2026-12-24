@@ -3,10 +3,10 @@
 from dataclasses import replace
 
 from .design.proposals import propose_target_options
-from .models import CPFGFinding, CPFGMigrationPlan
+from .models import CPFGFinding, CPFGMigrationPlan, CPFGPlanItem
 from .options import CPFGMigrationOptions
 from .plan_dependencies import validate_plan
-from .planning.naming import DeterministicNamingRegistry
+from .planning.naming import DeterministicNamingRegistry, item_key
 from .planning.nat import plan_nat
 from .planning.objects import plan_objects
 from .planning.policies import plan_policies
@@ -14,6 +14,7 @@ from .planning.services import plan_services
 from .planning.source_scope import resolve_source_scope
 from .planning.topology import plan_topology
 from .requirements import build_mapping_requirements
+from ..checkpoint_ordered_layers import flatten_ordered_layers, LayerProofError, bind_ipv4_wildcard
 
 
 class CheckPointToFortiGatePlanner:
@@ -40,9 +41,46 @@ class CheckPointToFortiGatePlanner:
         topology = plan_topology(scoped, naming, parsed)
         objects = plan_objects(scoped, naming, parsed.target_vdom)
         services = plan_services(scoped, naming, parsed.target_vdom)
-        policies = plan_policies(scoped, naming, objects, services, parsed.target_vdom)
+        policy_scope = scoped
+        flattened = False
+        if (len(scoped.access_layers) > 1 or scoped.inline_links) and not scoped.traffic_blockers:
+            try:
+                effective = flatten_ordered_layers(scoped, objects, services)
+                # Any in the proved model is IPv4 only; do not generate an
+                # unrestricted IPv6 allow as a side effect of flattening.
+                uid = "cp-generated-layer-ipv4-wildcard"
+                if uid in objects.by_uid:
+                    raise LayerProofError("LAYER_GENERATED_WILDCARD_IDENTITY_CONFLICT")
+                key = item_key(scoped.scope_label, "generated_layer_address", uid)
+                name = naming.allocate("address", uid, "cp-layer-ipv4-any", fallback="addr")
+                wildcard = CPFGPlanItem(key=key, family="address", section="firewall address",
+                    source_scope=scoped.scope_label, source_name="Generated IPv4 wildcard",
+                    target_name=name, target_vdom=parsed.target_vdom,
+                    settings=(("type", ("ipmask",)), ("subnet", ("0.0.0.0", "0.0.0.0"))),
+                    source_path="ordered-layers/ipv4-domain", source_kind="CPOrderedLayerAddress")
+                bind_ipv4_wildcard(effective, uid)
+                objects.items.append(wildcard)
+                objects.by_uid[uid] = wildcard
+                policy_scope = replace(scoped, access_rules=effective)
+                flattened = True
+            except LayerProofError as exc:
+                scoped = replace(scoped, traffic_blockers=(*scoped.traffic_blockers, str(exc)))
+                policy_scope = scoped
+        policies = plan_policies(policy_scope, naming, objects, services, parsed.target_vdom)
+        if flattened:
+            policies = [replace(row, source_kind="CPOrderedLayerBranch") for row in policies]
         nat_items = plan_nat(scoped, naming, objects, parsed.target_vdom)
 
+        # Do not emit traffic whose behavior depends on a partially translated NAT table.
+        # DNAT remains blocked until the pair proves original/translated policy addresses and ingress.
+        active_nat = [row for row in nat_items if row.family in {"nat", "vip"}]
+        if any(row.blockers for row in active_nat):
+            nat_items = [replace(row, blockers=tuple(dict.fromkeys((*row.blockers, "NAT_RULEBASE_EQUIVALENCE_UNVERIFIED"))))
+                         if row.family in {"nat", "vip", "ip_pool"} else row for row in nat_items]
+        nat_keys = tuple(row.key for row in active_nat)
+        policies = [replace(row, dependencies=tuple(dict.fromkeys((*row.dependencies, *nat_keys))))
+                    if row.family == "policy" else row for row in policies]
+        # Keep omitted source families visible; traffic prerequisites are explicit.
         rows = [*topology.items, *objects.items, *services.items, *nat_items, *policies]
         findings: list[CPFGFinding] = [
             CPFGFinding(
@@ -52,6 +90,23 @@ class CheckPointToFortiGatePlanner:
                 blocking=False,
             )
         ]
+
+        if flattened:
+            findings.append(CPFGFinding("ORDERED_LAYER_FLATTENED", "info",
+                f"{len(scoped.access_layers)} ordered and {len(scoped.inline_links)} inline layers compiled into {len(policies)} flat policy entries. "
+                "Layer match/cleanup behavior is preserved within the restricted model; validate device behavior.",
+                blocking=False))
+        if scoped.traffic_blockers:
+            findings.append(CPFGFinding("EFFECTIVE_TRAFFIC_SCOPE_BLOCKED", "error",
+                "; ".join(scoped.traffic_blockers), blocking=True))
+        if scoped.excluded_rules:
+            findings.append(CPFGFinding("GATEWAY_RULES_EXCLUDED", "info",
+                f"{scoped.excluded_rules} rules verified not applicable to the selected gateway.",
+                blocking=False))
+        for family, count in scoped.unsupported_families:
+            findings.append(CPFGFinding("SOURCE_FAMILY_MANUAL_REVIEW", "warning",
+                f"{family}: {count} source records have no executable conversion coverage in this pair.",
+                source_path=family, blocking=False))
 
         if any(not diag.complete for diag in getattr(derived, "collection_incomplete", ()) or ()):
             rows = [replace(row, blockers=tuple(dict.fromkeys((*row.blockers, "SOURCE_COLLECTION_INCOMPLETE")))) for row in rows]

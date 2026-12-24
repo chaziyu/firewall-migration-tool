@@ -262,7 +262,6 @@ def test_decomposed_module_owners_and_layout_are_preserved():
 
     scripts_root = REPO_ROOT / "scripts"
     expected_scripts = (
-        scripts_root / "desktop_launcher.py",
         scripts_root / "desktop_server.py",
         scripts_root / "desktop_version.py",
         scripts_root / "build" / "build_native_exts.py",
@@ -468,7 +467,7 @@ def test_script_packages_have_markers_and_standardized_imports():
         assert not non_doc_nodes, f"{marker.relative_to(REPO_ROOT)} must stay docstring-only"
 
     # PyInstaller frozen desktop entry points retain direct-bundle fallback imports.
-    for entry_name in ("desktop_launcher.py", "desktop_server.py"):
+    for entry_name in ("desktop_server.py",):
         entry_source = (scripts_root / entry_name).read_text(encoding="utf-8")
         assert "from desktop_runtime import" in entry_source
         assert "from scripts.desktop_runtime import" in entry_source
@@ -476,7 +475,7 @@ def test_script_packages_have_markers_and_standardized_imports():
     # Non-desktop scripts must not use relative or flat sibling fallback imports across script packages.
     for py_path in sorted(scripts_root.rglob("*.py")):
         rel = py_path.relative_to(scripts_root).as_posix()
-        if rel in {"desktop_launcher.py", "desktop_server.py"} or rel.startswith("desktop_runtime/"):
+        if rel == "desktop_server.py" or rel.startswith("desktop_runtime/"):
             continue
         tree = parse_python_ast(py_path)
         for node in ast.walk(tree):

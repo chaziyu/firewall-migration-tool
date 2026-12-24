@@ -7,6 +7,7 @@ from fwmigrate.conversion.fortigate_to_palo_alto.models import PANMigrationStatu
 from fwmigrate.vendors.fortigate.fortios.predefined_services import FORTIOS_PREDEFINED_TCP_UDP_SPECS
 from .vips import vip_port_translation, vip_service_name
 from ..target.name_validation import object_description_issue
+from fwmigrate.vendors.fortigate.transform.effective_values import effective_value
 
 
 PAN_BUILTIN_SERVICES = frozenset({"any", "service-https"})
@@ -27,6 +28,42 @@ def _source_service_warnings(originals):
     return warnings
 
 
+def verified_native_all_scopes(source, derived=None, options=None):
+    """Only an unambiguous, unmodified IP/0 ALL definition is target any.
+
+    Group membership remains a separate concern: PAN service groups cannot
+    contain the native any matcher. Never classify solely from the name.
+    """
+    by_scope = {}
+    for original in getattr(source, 'services', ()):
+        if original.name == 'ALL':
+            by_scope.setdefault(original.vdom or 'root', []).append(original)
+    group_scopes = {group.vdom or 'root' for group in getattr(source, 'service_groups', ()) if group.name == 'ALL'}
+    scopes = set()
+    for scope, originals in by_scope.items():
+        if len(originals) != 1 or scope in group_scopes or _source_service_warnings(originals):
+            continue
+        item = originals[0]
+        number = item.protocol_number if item.protocol_number is not None else effective_value(derived, scope, 'service', 'ALL', 'protocol_number')
+        names = getattr(options, 'service_names', {}).get(scope, {})
+        if (item.protocol == 'IP' and number == 0
+                and not any(getattr(item, field, None) is not None for field in
+                            ('tcp_portrange', 'udp_portrange', 'sctp_portrange', 'icmptype', 'icmpcode'))
+                and 'ALL' not in names and 'any' not in names):
+            scopes.add(scope)
+    return scopes
+
+
+def _service_protocol_review(item):
+    if item.protocol == 'ip':
+        return (f'IP protocol {item.protocol_number!r} requires a verified PAN-OS application match; '
+                'never replace a specific protocol with any service.')
+    if item.protocol in {'icmp', 'icmp6'}:
+        return (f'{item.protocol.upper()} type={item.icmp_type!r}, code={item.icmp_code!r} requires '
+                'application matching with the original IP family and ICMP constraints preserved.')
+    return f'Unsupported service protocol or port: {item.protocol}'
+
+
 def service_target(name, explicit_names, names=None):
     target = name if name in explicit_names else {"ALL": "any", "HTTPS": "service-https"}.get(name, name)
     return (names or {}).get(target, target)
@@ -37,6 +74,7 @@ def plan_services(derived: Any, options: Any = None, source: Any = None):
     if result is None:
         return (), ()
     services = []
+    native_all = verified_native_all_scopes(source, derived, options)
     source_services = {}
     for original in getattr(source, "services", ()):
         source_services.setdefault((original.vdom or "root", original.name), []).append(original)
@@ -45,7 +83,9 @@ def plan_services(derived: Any, options: Any = None, source: Any = None):
         source_groups.setdefault((original.vdom or "root", original.name), []).append(original)
     for item in result.services:
         supported = item.protocol in {"tcp", "udp"} and item.port is not None
-        warnings = () if supported else (f"unsupported service protocol or port: {item.protocol}",)
+        warnings = () if supported else (_service_protocol_review(item),)
+        if item.name == "ALL" and (item.vdom or "root") in native_all:
+            warnings = ("Verified native all-traffic match: direct singleton policy/NAT consumers can use PAN-OS any; no standalone service object is emitted. Service-group consumers require separate review.",)
         source_name = item.source_name or item.name
         extra = _source_service_warnings(source_services.get((item.vdom or "root", source_name), ()))
         warnings += extra

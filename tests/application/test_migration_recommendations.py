@@ -56,9 +56,9 @@ def test_expand_disposition_selection_respects_dependencies_and_groups() -> None
 
 
 def test_resolve_conversion_status() -> None:
-    assert resolve_conversion_status("READY", 3, 0) == ("READY", "Converted successfully")
-    assert resolve_conversion_status("READY", 2, 1) == ("PARTIAL", "Converted (partial — manual items excluded)")
-    assert resolve_conversion_status("READY_NO_CHANGES", 0, 0) == ("NO_CHANGES", "No changes needed")
+    assert resolve_conversion_status("READY", 3, 0) == ("READY", "Candidate generated — device validation pending")
+    assert resolve_conversion_status("READY", 2, 1) == ("PARTIAL", "Partial candidate — review exclusions")
+    assert resolve_conversion_status("READY_NO_CHANGES", 0, 0) == ("NO_CHANGES", "No exportable changes")
 
 
 def test_recommendations_http_endpoints() -> None:
@@ -87,3 +87,12 @@ def test_recommendations_http_endpoints() -> None:
     )
     assert status_resp.status_code == 200
     assert status_resp.get_json()["status"] == "PARTIAL"
+
+def test_ambiguous_scope_is_not_automatically_selected() -> None:
+    fields = [{"key": "source_vdom", "label": "Source VDOM", "value": "", "choices": ["root", "tenant"]}]
+    assert apply_vendor_auto_fill_defaults("fortigate_to_palo_alto", fields)[0]["value"] == ""
+
+
+def test_blocked_empty_plan_is_not_reported_as_no_changes() -> None:
+    assert resolve_conversion_status("BLOCKED", 0, 0)[0] == "PARTIAL"
+    assert resolve_conversion_status("READY_NO_CHANGES", 0, 1)[0] == "PARTIAL"

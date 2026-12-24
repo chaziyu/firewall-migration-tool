@@ -112,6 +112,16 @@ def build_mapping_requirements(config, derived, *, include_configuration=False):
                 if (vdom, egress) not in zone_names:
                     need(vdom, egress, "interface", "source_nat", consumer, "target_interface")
 
+    for nat in getattr(config, "central_snat", ()):
+        if nat.status == "disable":
+            continue
+        vdom = nat.vdom or "root"
+        need_vdom(vdom, "vsys", "virtual_router")
+        for name in (*(nat.srcintf or ()), *(nat.dstintf or ())):
+            kind = "zone" if (vdom, name) in zone_names else "interface"
+            fields = ("target_zone", "target_interface") if kind == "interface" else ("target_zone",)
+            need(vdom, name, kind, "central_snat", ("central_snat", vdom, nat.policy_id), *fields)
+
     vip_consumers = vip_policy_consumers(config, derived)
     for vip in getattr(config, "vips", ()):
         vdom = vip.vdom or "root"

@@ -48,7 +48,7 @@ def plan_access_rules(source, derived, selected, options, objects, traffic_block
         try:
             if rule.from_zones != ["any"] or rule.to_zones != ["any"]:
                 raise ValueError("PAN_ZONE_ENFORCEMENT_AND_GATEWAY_ASSIGNMENT_UNPROVEN")
-            if (rule.disabled != "no" or rule.rule_type != "universal" or rule.raw_extra
+            if (rule.disabled != "no" or rule.rule_type != "universal" or rule.raw_extra or rule.target is not None
                     or rule.action not in {"allow", "drop"} or rule.application != ["any"]
                     or rule.source_user != ["any"] or rule.category != ["any"]
                     or rule.negate_source != "no" or rule.negate_destination != "no"

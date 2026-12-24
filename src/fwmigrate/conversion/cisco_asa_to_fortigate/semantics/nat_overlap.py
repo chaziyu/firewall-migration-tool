@@ -87,7 +87,11 @@ def detect_nat_conflicts(
                 continue
 
             overlap = _nat_domains_overlap(earlier, later)
-            if overlap is TriState.FALSE:
+            same_public_interface = _iface_overlaps(earlier.destination_interface, later.destination_interface)
+            both_static = earlier.nat_kind in {"static_nat", "static_pat"} and later.nat_kind in {"static_nat", "static_pat"}
+            pool_and_static = bool({earlier.nat_kind, later.nat_kind} & {"pool_pat", "dynamic_nat"} and {earlier.nat_kind, later.nat_kind} & {"static_nat", "static_pat"})
+            public_overlap = same_public_interface and (both_static or pool_and_static) and earlier.mapped_source.overlaps(later.mapped_source) is TriState.TRUE
+            if overlap is TriState.FALSE and not public_overlap:
                 continue
 
             # If earlier NAT rule is blocked or unsupported, later overlapping/unknown rule MUST be semantically blocked
@@ -113,7 +117,7 @@ def detect_nat_conflicts(
                 continue
 
             # Public VIP / Pool overlap checks across active rules
-            if earlier.nat_kind in {"static_nat", "static_pat"} and later.nat_kind in {"static_nat", "static_pat"}:
+            if same_public_interface and both_static:
                 pub_ov = earlier.mapped_source.overlaps(later.mapped_source)
                 if pub_ov is TriState.TRUE:
                     # Check protocol/port separation for static PAT
@@ -136,7 +140,7 @@ def detect_nat_conflicts(
                         )
 
             # VIP vs IP Pool public IP conflict
-            if {earlier.nat_kind, later.nat_kind} & {"pool_pat", "dynamic_nat"} and {earlier.nat_kind, later.nat_kind} & {"static_nat", "static_pat"}:
+            if same_public_interface and pool_and_static:
                 vip_d = earlier if earlier.nat_kind in {"static_nat", "static_pat"} else later
                 pool_d = later if vip_d is earlier else earlier
                 if vip_d.mapped_source.overlaps(pool_d.mapped_source) is TriState.TRUE:

@@ -98,7 +98,7 @@ def plan_policies(source, selected, options, objects, interfaces, memberships, r
         if previous:
             deps.append(previous)
         try:
-            if (rule.disabled != "no" or rule.rule_type != "universal" or rule.raw_extra
+            if (rule.disabled != "no" or rule.rule_type != "universal" or rule.raw_extra or rule.target is not None
                     or rule.action not in {"allow", "drop"} or rule.application != ["any"]
                     or rule.source_user != ["any"] or rule.category != ["any"]
                     or rule.negate_source != "no" or rule.negate_destination != "no"

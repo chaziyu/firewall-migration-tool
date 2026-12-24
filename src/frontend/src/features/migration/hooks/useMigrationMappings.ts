@@ -18,7 +18,7 @@ export function useMigrationMappings(
   )
 
   const missingCount = useMemo(
-    () => (prepared?.fields ?? []).filter((field) => !(matchValues[field.key] ?? '').trim()).length,
+    () => (prepared?.fields ?? []).filter((field) => field.required !== false && !(matchValues[field.key] ?? '').trim()).length,
     [prepared?.fields, matchValues],
   )
 

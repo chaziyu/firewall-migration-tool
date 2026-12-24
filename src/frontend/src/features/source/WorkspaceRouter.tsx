@@ -1,10 +1,12 @@
-import { lazy, Suspense, type ReactNode } from 'react'
+import { lazy, Suspense, useCallback, useEffect, type ReactNode } from 'react'
+import type { ToolChatSnapshot } from '../chat/workspaceChatContext'
 import { AlertBox } from '../../components/common/AlertBox'
 import { Button } from '../../components/common/Button'
 import { LoadingState } from '../../components/common/LoadingState'
 import type { WorkspaceMode } from '../../components/layout/Sidebar'
 import type { TsfSessionInfo } from '../tsf/types'
 import type { SourcePreviewData, SourceVendor } from './types'
+import { loadMigrationPairs } from '../migration/pairApi'
 
 const SourceReport = lazy(() =>
   import('../report/SourceReport').then((m) => ({ default: m.SourceReport })),
@@ -27,6 +29,7 @@ const QuickSearchModal = lazy(() =>
 const ConfigChatWidget = lazy(() =>
   import('../chat/ConfigChatWidget').then((m) => ({ default: m.ConfigChatWidget })),
 )
+const BrowserChatNotice = lazy(() => import('../chat/BrowserChatNotice'))
 
 export type WorkspaceRouterProps = {
   view: WorkspaceMode
@@ -41,6 +44,9 @@ export type WorkspaceRouterProps = {
   searchOpen: boolean
   onCloseSearch: () => void
   chatOpen: boolean
+  chatStarted?: boolean
+  onChatStatusChange?: (status: 'idle' | 'processing' | 'unread') => void
+  toolChatSnapshot?: ToolChatSnapshot | null
   onChatOpenChange: (open: boolean) => void
   excelProfile: 'fast' | 'full'
   onExcelProfileChange: (profile: 'fast' | 'full') => void
@@ -67,6 +73,9 @@ export function WorkspaceRouter({
   searchOpen,
   onCloseSearch,
   chatOpen,
+  chatStarted,
+  onChatStatusChange,
+  toolChatSnapshot,
   onChatOpenChange,
   excelProfile,
   onExcelProfileChange,
@@ -79,6 +88,14 @@ export function WorkspaceRouter({
   onOpenSanitized,
   onSidebarSlotChange,
 }: WorkspaceRouterProps) {
+  // The migration workspace publishes sidebar content in an effect. Keep the
+  // navigation callback stable when that effect updates the parent context.
+  const switchToReadConfig = useCallback(() => onViewChange('report'), [onViewChange])
+  useEffect(() => {
+    if (import.meta.env.VITE_BROWSER_RUNTIME === '1' && view === 'migration' && !preview) {
+      void loadMigrationPairs(true).catch(() => {})
+    }
+  }, [view, preview])
   return (
     <>
       {!preview && !tsfSession && view === 'sanitize' && (
@@ -119,7 +136,7 @@ export function WorkspaceRouter({
                 sourceEvidence={preview.source_evidence}
                 sourceKey={preview.source_digest || String(preview.source_evidence.source_name || preview.vendor)}
                 onSidebarSlotChange={onSidebarSlotChange}
-                onSwitchToReadConfig={() => onViewChange('report')}
+                onSwitchToReadConfig={switchToReadConfig}
               />
             </Suspense>
           ) : (
@@ -201,16 +218,23 @@ export function WorkspaceRouter({
         </Suspense>
       )}
 
-      {preview && chatOpen && (
+      {/* Keep the controller mounted while hidden; only context changes remount it. */}
+      {(chatOpen || chatStarted) && (
         <Suspense fallback={null}>
-          <ConfigChatWidget
-            vendor={vendorDisplay}
-            filename={filename}
-            preview={preview}
+          {import.meta.env.VITE_BROWSER_RUNTIME === '1' ? (
+            <BrowserChatNotice open={chatOpen} onOpenChange={onChatOpenChange} />
+          ) : <ConfigChatWidget
+            key={view + ':' + (view === 'report' ? previewId : toolChatSnapshot?.revision ?? 'empty')}
+            vendor={view === 'report' && preview ? vendorDisplay : 'firewall'}
+            filename={view === 'report' && preview ? filename : ''}
+            preview={view === 'report' ? preview ?? undefined : undefined}
+            mode={view === 'report' && !preview ? 'general' : view}
+            snapshot={toolChatSnapshot ?? undefined}
             open={chatOpen}
             onOpenChange={onChatOpenChange}
+            onStatusChange={onChatStatusChange}
             hideFloatingTrigger
-          />
+          />}
         </Suspense>
       )}
     </>

@@ -36,8 +36,9 @@ export const download = (
   options: Record<string, unknown>,
   kind: 'commands' | 'bundle',
   targetSource?: SourceEvidence | null,
+  asBlob = false,
 ) =>
   postMigrationBlob(`${prefix}/${kind}`, source, {
     options,
     ...(targetSource ? { target_source: targetSource } : {}),
-  })
+  }, { desktopTransfer: !asBlob })

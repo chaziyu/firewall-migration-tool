@@ -24,107 +24,162 @@ def _val(v: Any, default: str = "-") -> str:
     return s if s else default
 
 
+def _set_join(values: list[Any] | None, default: str = "-") -> str:
+    """Normalize only explicitly unordered membership fields."""
+    return _join(sorted({str(v) for v in values or []}), default)
+
+
+def _display(value: Any) -> str:
+    if value is None:
+        return "-"
+    if isinstance(value, list):
+        return _join(value)
+    return str(value)
+
+
 def _diff_records(
     before_rows: list[dict[str, Any]],
     after_rows: list[dict[str, Any]],
     key_fn: Callable[[dict[str, Any]], str],
-    compare_fields: list[str],
+    compare_fields: list[str] | None,
     summary_fields: list[str],
+    *,
+    ordered: bool = False,
 ) -> list[dict[str, Any]]:
-    before_map: dict[str, dict[str, Any]] = {}
-    for row in before_rows:
-        key = key_fn(row)
-        if key:
-            before_map[key] = row
+    # Preserve duplicate occurrences instead of silently overwriting them.
+    def index(rows):
+        counts: dict[str, int] = {}
+        indexed = {}
+        for row in rows:
+            key = key_fn(row)
+            if not key:
+                key = "(unnamed)"
+            occurrence = counts.get(key, 0)
+            counts[key] = occurrence + 1
+            indexed[(key, occurrence)] = row
+        return indexed, counts
 
-    after_map: dict[str, dict[str, Any]] = {}
-    for row in after_rows:
-        key = key_fn(row)
-        if key:
-            after_map[key] = row
-
-    all_keys = list(dict.fromkeys([*before_map.keys(), *after_map.keys()]))
+    before_map, before_counts = index(before_rows)
+    after_map, after_counts = index(after_rows)
+    all_keys = list(dict.fromkeys([*before_map, *after_map]))
     diffs: list[dict[str, Any]] = []
+    for identity in all_keys:
+        key, occurrence = identity
+        old, new = before_map.get(identity), after_map.get(identity)
+        ambiguous = max(before_counts.get(key, 0), after_counts.get(key, 0)) > 1
+        row = new if new is not None else old
+        assert row is not None
+        item = f"{key} (occurrence {occurrence + 1})" if ambiguous else key
+        fields = compare_fields if compare_fields is not None else list(dict.fromkeys(
+            k for record in (old or {}, new or {}) for k in record if not k.startswith("_")))
+        if old is None or new is None:
+            change = "added" if old is None else "removed"
+            chosen = fields
+        else:
+            change = "modified"
+            chosen = [f for f in fields if _display(old.get(f)) != _display(new.get(f))]
+            if not chosen and not ambiguous:
+                continue
+            if not chosen:
+                # Surface ambiguous matching even if paired occurrences look equal.
+                diffs.append({"change": "Review", "change_type": "review", "item": item,
+                              "scope": row.get("_scope", ""), "object_type": row.get("_type", ""),
+                              "fields": [], "details": "Duplicate identity; occurrence matching is ambiguous.",
+                              "ambiguous_identity": True})
+                continue
+        values = [{"field": f, "before": _display(old.get(f)) if old is not None else None,
+                   "after": _display(new.get(f)) if new is not None else None} for f in chosen]
+        if change == "modified":
+            details = "; ".join(f"{v['field']}: {v['before']} → {v['after']}" for v in values)
+        else:
+            details = " · ".join(f"{f}: {_display(row.get(f))}" for f in summary_fields
+                                 if _display(row.get(f)) != "-") or f"Entry {change}"
+        if ambiguous:
+            details += " · Duplicate identity; occurrence matching is ambiguous."
+        diffs.append({"change": change.title(), "change_type": change, "item": item,
+                      "scope": row.get("_scope", ""), "object_type": row.get("_type", ""),
+                      "fields": values, "details": details, "ambiguous_identity": ambiguous})
 
-    for key in all_keys:
-        b = before_map.get(key)
-        a = after_map.get(key)
-        if b is None and a is not None:
-            summary = " · ".join(
-                f"{f}: {a.get(f, '-')}"
-                for f in summary_fields
-                if a.get(f, "-") not in ("", "-", None)
-            )
-            diffs.append({
-                "change": "Added",
-                "item": key,
-                "details": summary or "New entry added",
-                "change_type": "added",
-            })
-        elif a is None and b is not None:
-            summary = " · ".join(
-                f"{f}: {b.get(f, '-')}"
-                for f in summary_fields
-                if b.get(f, "-") not in ("", "-", None)
-            )
-            diffs.append({
-                "change": "Removed",
-                "item": key,
-                "details": summary or "Entry removed",
-                "change_type": "removed",
-            })
-        elif b is not None and a is not None:
-            changed: list[str] = []
-            for f in compare_fields:
-                bv = str(b.get(f, "-"))
-                av = str(a.get(f, "-"))
-                if bv != av:
-                    changed.append(f"{f}: {bv} → {av}")
-            if changed:
-                diffs.append({
-                    "change": "Modified",
-                    "item": key,
-                    "details": "; ".join(changed),
-                    "change_type": "modified",
-                })
+    if ordered:
+        # Compare relative order of uniquely matched rules within their own rulebase.
+        # Insertions/deletions alone do not move a surviving rule. O(n) inversion scan.
+        groups: dict[str, list[tuple[str, int]]] = {}
+        positions: dict[tuple[str, int], int] = {}
+        group_counts: dict[str, int] = {}
+        for identity, row in after_map.items():
+            group = row.get("_order_group", "")
+            group_counts[group] = group_counts.get(group, 0) + 1
+            positions[identity] = group_counts[group]
+        old_positions: dict[tuple[str, int], int] = {}
+        group_counts.clear()
+        for identity, row in before_map.items():
+            group = row.get("_order_group", "")
+            group_counts[group] = group_counts.get(group, 0) + 1
+            old_positions[identity] = group_counts[group]
+            if (identity in after_map and before_counts[identity[0]] == after_counts[identity[0]] == 1
+                    and after_map[identity].get("_order_group", "") == group):
+                groups.setdefault(group, []).append(identity)
+        for identities in groups.values():
+            sequence = [positions[key] for key in identities]
+            suffix_min = [float("inf")] * (len(sequence) + 1)
+            for i in range(len(sequence) - 1, -1, -1):
+                suffix_min[i] = min(sequence[i], suffix_min[i + 1])
+            prefix_max = 0
+            for i, (identity, position) in enumerate(zip(identities, sequence)):
+                if position < prefix_max or position > suffix_min[i + 1]:
+                    row = after_map[identity]
+                    diffs.append({"change": "Moved", "change_type": "moved", "item": identity[0],
+                                  "scope": row.get("_scope", ""), "object_type": row.get("_type", ""),
+                                  "details": "Relative rule order changed; review overlapping match conditions.",
+                                  "fields": [{"field": "Rule position", "before": str(old_positions[identity]),
+                                              "after": str(position)}]})
+                prefix_max = max(prefix_max, position)
     return diffs
 
 
-def _finalize_diff(
-    vendor: str,
-    domain_map: dict[str, list[dict[str, Any]]],
-    before_name: str,
-    after_name: str,
-) -> dict[str, Any]:
-    added = modified = removed = 0
-    domains: list[dict[str, Any]] = []
+def _finalize_diff(vendor, domain_map, before_name, after_name):
+    counts = dict.fromkeys(("added", "modified", "removed", "moved", "review"), 0)
+    domains = []
     for name, rows in domain_map.items():
         if not rows:
             continue
-        for r in rows:
-            ct = r["change_type"]
-            if ct == "added":
-                added += 1
-            elif ct == "modified":
-                modified += 1
-            elif ct == "removed":
-                removed += 1
+        for index, row in enumerate(rows):
+            counts[row["change_type"]] += 1
+            row["id"] = f"{name}:{index}"
+            row["category"] = name
         domains.append({"name": name, "count": len(rows), "rows": rows})
+    total = sum(counts.values())
+    return {"vendor": vendor, "before_name": before_name, "after_name": after_name,
+            "has_diff": total > 0, "summary": {**counts, "total": total}, "domains": domains,
+            "mode": "structured_selected_fields",
+            "coverage": list(domain_map),
+            "warning": "Selected typed fields only; credentials, unmodeled fields and runtime state are excluded. Moved rows indicate relative-order changes, not verified traffic impact." +
+                       (" Duplicate identities require manual review." if any(r.get("ambiguous_identity") for d in domains for r in d["rows"]) else "")}
 
-    total = added + modified + removed
-    return {
-        "vendor": vendor,
-        "before_name": before_name,
-        "after_name": after_name,
-        "has_diff": total > 0,
-        "summary": {
-            "added": added,
-            "modified": modified,
-            "removed": removed,
-            "total": total,
-        },
-        "domains": domains,
-    }
+
+def _named_rows(records, kind, fields, *, pan=False, unordered=()):
+    """Explicit allowlist only. Never serialize raw_extra or whole models."""
+    rows = []
+    for record in records:
+        scope = _pa_scope_tag(getattr(record, "scope", None)) if pan else (getattr(record, "vdom", None) or "root")
+        family = getattr(record, "address_family", None)
+        name = getattr(record, "name", None) or "-"
+        key = f"[{scope}] {kind}{' ' + family if family else ''}: {name}"
+        row = {"_key": key, "_scope": scope, "_type": kind}
+        for field in fields:
+            # Dot paths are explicit, e.g. tcp.port. No arbitrary nested dictionaries.
+            value = record
+            for part in field.split("."):
+                value = getattr(value, part, None)
+            row[field] = _set_join(value) if field in unordered else _display(value)
+        rows.append(row)
+    return rows
+
+
+def _named_diff(before, after, kind, fields, *, pan=False, unordered=()):
+    return _diff_records(_named_rows(before, kind, fields, pan=pan, unordered=unordered),
+                         _named_rows(after, kind, fields, pan=pan, unordered=unordered),
+                         lambda row: row["_key"], list(fields), list(fields)[:4])
 
 
 def _fg_policy_rows(cfg: FGConfig) -> list[dict[str, Any]]:
@@ -135,16 +190,20 @@ def _fg_policy_rows(cfg: FGConfig) -> list[dict[str, Any]]:
         pname = p.name or "-"
         key = f"[{vdom}] #{pid}" if p.policy_id is not None else f"[{vdom}] {pname}"
         rows.append({
-            "_key": key,
+            "_key": key, "_scope": vdom, "_type": "Firewall policy", "_order_group": vdom,
             "Name": pname,
-            "Src Interface": _join(p.srcintf, "any"),
-            "Dst Interface": _join(p.dstintf, "any"),
-            "Source": _join(p.srcaddr or p.srcaddr6, "all"),
-            "Destination": _join(p.dstaddr or p.dstaddr6, "all"),
-            "Service": _join(p.service, "ALL"),
+            "Src Interface": _set_join(p.srcintf, "any"),
+            "Dst Interface": _set_join(p.dstintf, "any"),
+            "Source": _set_join(p.srcaddr, "all"),
+            "Destination": _set_join(p.dstaddr, "all"),
+            "Source IPv6": _set_join(p.srcaddr6),
+            "Destination IPv6": _set_join(p.dstaddr6),
+            "Service": _set_join(p.service, "ALL"),
             "Action": _val(p.action, "deny"),
             "NAT": _val(p.nat, "disable"),
             "Status": _val(p.status, "enable"),
+            **{f: _display(getattr(p, f)) for f in ("schedule", "logtraffic", "utm_status", "inspection_mode", "profile_type", "profile_group", "av_profile", "ips_sensor", "application_list", "webfilter_profile", "dnsfilter_profile", "ssl_ssh_profile", "file_filter_profile", "emailfilter_profile", "waf_profile", "srcaddr_negate", "dstaddr_negate", "srcaddr6_negate", "dstaddr6_negate", "service_negate", "ippool", "nat64", "nat46", "fixedport", "port_preserve", "comments")},
+            **{f: _set_join(getattr(p, f)) for f in ("groups", "users", "poolname", "poolname6")},
         })
     return rows
 
@@ -193,7 +252,8 @@ def _fg_route_rows(cfg: FGConfig) -> list[dict[str, Any]]:
         seq = str(r.seq_num) if r.seq_num is not None else "-"
         dst = _val(r.dst or r.dstaddr)
         rows.append({
-            "_key": f"[{vdom}] Seq {seq} ({dst})",
+            "_key": f"[{vdom}] {r.address_family} Seq {seq}" if r.seq_num is not None else f"[{vdom}] {r.address_family} ({dst})",
+            "_scope": vdom, "_type": "Static route",
             "Destination": dst,
             "Gateway": "Blackhole" if (r.blackhole or "").lower() == "enable" else _val(r.gateway),
             "Interface": _val(r.device),
@@ -229,7 +289,7 @@ def _fg_iface_rows(cfg: FGConfig) -> list[dict[str, Any]]:
             "_key": f"[{vdom}] {i.name}",
             "Type": _val(i.type, "physical"),
             "IP/Netmask": _val(i.ip),
-            "Allow Access": _join(i.allowaccess),
+            "Allow Access": _set_join(i.allowaccess),
             "Status": _val(i.status, "up"),
             "Members": _join(i.members),
         })
@@ -241,7 +301,7 @@ def _fg_iface_rows(cfg: FGConfig) -> list[dict[str, Any]]:
             "IP/Netmask": "-",
             "Allow Access": "-",
             "Status": _val(z.intrazone, "deny"),
-            "Members": _join(z.members),
+            "Members": _set_join(z.members),
         })
     return rows
 
@@ -259,7 +319,8 @@ def diff_fortigate_configs(
             _fg_policy_rows(before),
             _fg_policy_rows(after),
             key_fn=lambda r: r["_key"],
-            compare_fields=["Name", "Src Interface", "Dst Interface", "Source", "Destination", "Service", "Action", "NAT", "Status"],
+            compare_fields=None,
+            ordered=True,
             summary_fields=["Src Interface", "Dst Interface", "Source", "Destination", "Service", "Action"],
         ),
         "NAT / VIPs & IP Pools": _diff_records(
@@ -291,13 +352,25 @@ def diff_fortigate_configs(
             summary_fields=["Type", "IP/Netmask", "Status", "Members"],
         ),
     }
+    domain_map["Objects & Groups"] = (
+        _named_diff(before.addresses, after.addresses, "Address", ("type", "subnet", "ip6", "start_ip", "end_ip", "fqdn", "wildcard", "wildcard_fqdn", "associated_interface", "country", "allow_routing", "comment"))
+        + _named_diff(before.address_groups, after.address_groups, "Address group", ("members", "exclude", "exclude_members", "type", "category", "allow_routing", "comment"), unordered=("members", "exclude_members"))
+        + _named_diff(before.services, after.services, "Service", ("protocol", "protocol_number", "tcp_portrange", "udp_portrange", "sctp_portrange", "icmptype", "icmpcode", "proxy", "session_ttl", "comment"))
+        + _named_diff(before.service_groups, after.service_groups, "Service group", ("members", "proxy", "comment"), unordered=("members",))
+    )
+    phase2_fields = ("phase1name", "proposal", "pfs", "dhgrp", "keylifeseconds", "protocol", "src_port", "dst_port", "src_addr_type", "src_subnet", "src_start_ip", "src_end_ip", "dst_addr_type", "dst_subnet", "dst_start_ip", "dst_end_ip")
+    domain_map["IPSec Phase 2"] = (
+        _named_diff(before.ipsec_phase2, after.ipsec_phase2, "Phase 2", phase2_fields)
+        + _named_diff(before.ipsec_policy_phase2, after.ipsec_policy_phase2, "Policy Phase 2", phase2_fields))
+    domain_map["Security Profile Groups"] = _named_diff(before.profile_groups, after.profile_groups, "Profile group",
+        ("application_list", "av_profile", "ips_sensor", "webfilter_profile", "dnsfilter_profile", "ssl_ssh_profile", "dlp_profile", "file_filter_profile", "emailfilter_profile", "waf_profile", "profile_protocol_options"))
     return _finalize_diff("fortigate", domain_map, before_name, after_name)
 
 
 def _pa_scope_tag(scope: PANScope | None) -> str:
     if scope is None:
         return "shared"
-    return scope.vsys or scope.device_group or scope.name or pan_scope_identity(scope)
+    return pan_scope_identity(scope)
 
 
 def _pa_sec_rows(cfg: PANOSConfig) -> list[dict[str, Any]]:
@@ -306,15 +379,19 @@ def _pa_sec_rows(cfg: PANOSConfig) -> list[dict[str, Any]]:
         sc = _pa_scope_tag(r.scope)
         pos = r.rulebase_position or "local"
         rows.append({
-            "_key": f"[{sc}/{pos}] {r.name or '-'}",
-            "Source Zone": _join(r.from_zones, "any"),
-            "Source Addr": _join(r.source, "any"),
-            "Dest Zone": _join(r.to_zones, "any"),
-            "Dest Addr": _join(r.destination, "any"),
-            "Application": _join(r.application, "any"),
-            "Service": _join(r.service, "application-default"),
+            "_key": f"[{sc}/{pos}] {r.name or '-'}", "_scope": sc, "_type": "Rule", "_order_group": f"{sc}/{pos}",
+            "Source Zone": _set_join(r.from_zones, "any"),
+            "Source Addr": _set_join(r.source, "any"),
+            "Dest Zone": _set_join(r.to_zones, "any"),
+            "Dest Addr": _set_join(r.destination, "any"),
+            "Application": _set_join(r.application, "any"),
+            "Service": _set_join(r.service, "application-default"),
             "Action": _val(r.action, "allow"),
             "Disabled": _val(r.disabled, "no"),
+            **{f: _display(getattr(r, f)) for f in ("negate_source", "negate_destination", "schedule", "rule_type", "log_start", "log_end", "log_setting", "description", "disable_inspect", "disable_server_response_inspection")},
+            **{f: _set_join(getattr(r, f)) for f in ("source_user", "category", "source_hip", "destination_hip", "tags")},
+            "Profile groups": _set_join(r.profile_setting.groups if r.profile_setting else None),
+            "Profiles": "; ".join(f"{k}: {_set_join(v)}" for k, v in sorted((r.profile_setting.profiles or {}).items())) if r.profile_setting else "-",
         })
     return rows
 
@@ -343,11 +420,11 @@ def _pa_nat_rows(cfg: PANOSConfig) -> list[dict[str, Any]]:
             ddt = r.dynamic_destination_translation
             dst_t = f"{_join(ddt.translated_addresses)}{f':{ddt.translated_port}' if ddt.translated_port else ''}"
         rows.append({
-            "_key": f"[{sc}/{pos}] {r.name or '-'}",
-            "Source Zone": _join(r.from_zones, "any"),
-            "Dest Zone": _join(r.to_zones, "any"),
-            "Source Addr": _join(r.source, "any"),
-            "Dest Addr": _join(r.destination, "any"),
+            "_key": f"[{sc}/{pos}] {r.name or '-'}", "_scope": sc, "_type": "Rule", "_order_group": f"{sc}/{pos}",
+            "Source Zone": _set_join(r.from_zones, "any"),
+            "Dest Zone": _set_join(r.to_zones, "any"),
+            "Source Addr": _set_join(r.source, "any"),
+            "Dest Addr": _set_join(r.destination, "any"),
             "Service": _val(r.service, "any"),
             "Src Translation": src_t,
             "Dst Translation": dst_t,
@@ -457,7 +534,8 @@ def diff_paloalto_configs(
             _pa_sec_rows(before),
             _pa_sec_rows(after),
             key_fn=lambda r: r["_key"],
-            compare_fields=["Source Zone", "Source Addr", "Dest Zone", "Dest Addr", "Application", "Service", "Action", "Disabled"],
+            compare_fields=None,
+            ordered=True,
             summary_fields=["Source Zone", "Dest Zone", "Source Addr", "Dest Addr", "Action"],
         ),
         "NAT Policies": _diff_records(
@@ -465,6 +543,7 @@ def diff_paloalto_configs(
             _pa_nat_rows(after),
             key_fn=lambda r: r["_key"],
             compare_fields=["Source Zone", "Dest Zone", "Source Addr", "Dest Addr", "Service", "Src Translation", "Dst Translation", "Disabled"],
+            ordered=True,
             summary_fields=["Source Zone", "Dest Zone", "Src Translation", "Dst Translation"],
         ),
         "Static Routes": _diff_records(
@@ -489,6 +568,15 @@ def diff_paloalto_configs(
             summary_fields=["IP Address", "Zone", "Virtual Router"],
         ),
     }
+    domain_map["Objects & Groups"] = (
+        _named_diff(before.addresses, after.addresses, "Address", ("ip_netmask", "ip_range", "ip_wildcard", "fqdn", "description", "tags"), pan=True, unordered=("tags",))
+        + _named_diff(before.address_groups, after.address_groups, "Address group", ("static_members", "dynamic_filter", "description", "tags"), pan=True, unordered=("static_members", "tags"))
+        + _named_diff(before.services, after.services, "Service", ("tcp.port", "tcp.source_port", "udp.port", "udp.source_port", "sctp.port", "sctp.source_port", "description", "tags"), pan=True, unordered=("tags",))
+        + _named_diff(before.service_groups, after.service_groups, "Service group", ("members", "description", "tags", "disable_override"), pan=True, unordered=("members", "tags"))
+    )
+    profile_fields = ("antivirus", "anti_spyware", "vulnerability", "url_filtering", "file_blocking", "wildfire_analysis", "data_filtering", "gtp", "sctp", "ai_security")
+    domain_map["Security Profile Groups"] = _named_diff(before.security_profile_groups, after.security_profile_groups,
+        "Profile group", profile_fields + ("disable_override",), pan=True, unordered=profile_fields)
     return _finalize_diff("palo_alto", domain_map, before_name, after_name)
 
 

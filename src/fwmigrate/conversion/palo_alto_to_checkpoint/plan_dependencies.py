@@ -15,6 +15,7 @@ _MANAGEMENT_PATHS = {
     "/web_api/add-service-tcp",
     "/web_api/add-service-udp",
     "/web_api/add-access-rule",
+    "/web_api/add-nat-rule",
 }
 
 
@@ -49,6 +50,8 @@ def validate_plan(plan):
     if len(keys) != len(set(keys)):
         raise ValueError("Check Point plan contains duplicate item keys")
     ordered = ordered_items(plan)
+    nat_rows = sorted((row for row in plan.items if row.family == "nat"), key=lambda row: row.source_order)
+    previous_nat = {row.key: nat_rows[index - 1] if index else None for index, row in enumerate(nat_rows)}
     bindings = {}
     blocked = set()
     for item in ordered:
@@ -69,6 +72,18 @@ def validate_plan(plan):
                 if (plan.options.get("target_mode") != "new" or item.family != "layer" or len(packages) != 1
                         or body.get("uid") != {"$response_binding": packages[0].key + ".layer_uid"}):
                     raise ValueError("Layer configuration must refer only to this plan's newly created package layer")
+            if operation.get("path") == "/web_api/add-nat-rule":
+                body = operation.get("request_body_template", {})
+                packages = [row for row in plan.items if row.family == "package" and row.key in item.dependencies]
+                previous = previous_nat.get(item.key)
+                expected_position = {"below": {"$response_binding": previous.key + ".uid"}} if previous else 1
+                if (plan.options.get("target_mode") != "new" or item.family != "nat" or len(packages) != 1
+                        or body.get("package") != packages[0].target_name or body.get("name") != item.target_name
+                        or body.get("position") != expected_position
+                        or (previous and (previous.source_order >= item.source_order or previous.key not in item.dependencies))
+                        or body.get("method") != "hide"):
+                    if item.key not in blocked:
+                        raise ValueError("NAT must refer only to the newly created package and ordered Hide NAT subset")
             binding = operation.get("response_binding", {}).get("binding_id")
             if binding:
                 if binding in bindings:

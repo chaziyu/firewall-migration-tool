@@ -11,6 +11,7 @@ export type SRXOptions = {
   interface_zones: Record<string, string>
   routing_table: string
   vlan_interfaces_available: boolean
+  pool_return_routing?: 'confirmed' | 'manual' | null
 }
 export type SRXPlanRow = {
   key: string; family: string; source_scope: string; source_name: string; source_path: string
@@ -19,7 +20,7 @@ export type SRXPlanRow = {
 }
 export type SRXReview = {
   draft: { digest: string; context_digest: string; items: SRXPlanRow[]; [key: string]: unknown }
-  requirements: { source_scopes: string[]; decisions: Array<{ key: string; family: string; source_name: string; value: unknown; mode: string }> }
+  requirements: { source_scopes: string[]; decisions: Array<{ key: string; family: string; source_name: string; value: unknown; mode: string; choices?: string[] }> }
   report: { items: Array<SRXPlanRow & { render_disposition: string; guidance?: string[] }>; coverage?: { manual_records?: number }; verification: string; plan_status: string; findings: string[] }
   options: SRXOptions
 }

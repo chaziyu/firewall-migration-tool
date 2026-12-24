@@ -14,6 +14,8 @@ _FMC_PATH_PATTERNS = {
     re.compile(r"^/api/fmc_config/v1/domain/[^/]+/object/portobjectgroups$"),
     re.compile(r"^/api/fmc_config/v1/domain/[^/]+/object/securityzones$"),
     re.compile(r"^/api/fmc_config/v1/domain/[^/]+/policy/accesspolicies$"),
+    re.compile(r"^/api/fmc_config/v1/domain/[^/]+/policy/ftdnatpolicies$"),
+    re.compile(r"^/api/fmc_config/v1/domain/[^/]+/policy/ftdnatpolicies/[^/]+/manualnatrules$"),
     re.compile(r"^/api/fmc_config/v1/domain/[^/]+/policy/accesspolicies/[^/]+/accessrules$"),
 }
 
@@ -66,6 +68,18 @@ def validate_plan(plan):
             norm_path = re.sub(r"\{\$response_binding:[^}]+\}", "placeholder_uuid", path)
             if not any(pattern.match(norm_path) for pattern in _FMC_PATH_PATTERNS):
                 raise ValueError("Cisco FTD plan contains an unverified FMC API path")
+            if "/policy/ftdnatpolicies" in path:
+                body = operation.get("request_body_template", {})
+                if plan.options.get("target_mode") != "new":
+                    raise ValueError("NAT operations require a newly created target policy")
+                if item.family == "nat":
+                    containers = [row for row in plan.items if row.family == "nat_policy" and row.key in item.dependencies]
+                    if (len(containers) != 1 or path.rsplit("/", 2)[-2] != "{$response_binding: " + containers[0].key + ".id}"
+                            or body.get("type") != "FTDManualNatRule" or body.get("natType") != "DYNAMIC"
+                            or body.get("section") != "BEFORE_AUTO" or body.get("interfaceInTranslatedSource") is not True):
+                        raise ValueError("NAT rule must use the new policy and supported interface PAT shape")
+                elif item.family != "nat_policy" or not path.endswith("/ftdnatpolicies") or body.get("type") != "FTDNatPolicy":
+                    raise ValueError("Unsupported NAT policy operation")
             binding = operation.get("response_binding", {}).get("binding_id")
             if binding:
                 if binding in bindings:
@@ -110,7 +124,7 @@ def dispositions(plan):
     result = {}
     owners = defaultdict(list)
     for item in plan.items:
-        if item.family in {"address", "address_group", "service", "service_group", "zone", "acp"}:
+        if item.family in {"address", "address_group", "service", "service_group", "zone", "acp", "nat_policy"}:
             owners[item.target_name.casefold()].append(item.key)
     ambiguous = {key for keys in owners.values() if len(keys) > 1 for key in keys}
     for item in ordered_items(plan):

@@ -2,8 +2,9 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import ts from 'typescript'
 import * as jsxRuntime from 'react/jsx-runtime'
-import { createServer } from 'vite'
 import * as presentation from '../../src/features/report/reportPresentation.ts'
+import * as reportFormatting from '../../src/features/report/reportFormatting.ts'
+const reportShared = { ...presentation, ...reportFormatting }
 
 const compiledCache = new Map()
 const TESTS_BASE = new URL('../', import.meta.url)
@@ -47,7 +48,7 @@ export function loadCjs(relPath, resolve, { append = '' } = {}) {
 export function nodes(node) {
   if (Array.isArray(node)) return node.flatMap(nodes)
   if (node && typeof node === 'object') {
-    if (typeof node.type === 'function' && (node.type.__reportExpandable || node.type.__tsfExpandable)) {
+    if (typeof node.type === 'function' && (node.type.__reportExpandable || node.type.__tsfExpandable || node.type.name === 'RelationshipBody')) {
       return [node, ...nodes(node.type(node.props))]
     }
     return [node, ...nodes(node.props?.children)]
@@ -128,6 +129,7 @@ export function createSourceReportMocks(hooks, overrides = {}) {
   const { getEvidenceIdentity } = loadCjs('../src/features/source/sourceApi.ts', {
     '../../api/client': {},
     '../migration/pairApi': {},
+    './checkpointBackupApi': {},
   })
   const useVirtualRows = loadCjs('../src/components/common/useVirtualRows.ts', {
     react: hooks,
@@ -149,7 +151,7 @@ export function createSourceReportMocks(hooks, overrides = {}) {
     '../../components/common/KeyValueGrid': { KeyValueGrid },
     './presentation/columns': presentation,
     './presentation/singleton': presentation,
-    './reportFormatting': presentation,
+    './reportFormatting': reportShared,
     './reportPresentation': presentation,
   }).SingletonPropertyGrid
   const FilterToolbar = loadCjs('../src/components/templates/FilterToolbar.tsx', { 'react/jsx-runtime': jsxRuntime }).FilterToolbar
@@ -157,10 +159,11 @@ export function createSourceReportMocks(hooks, overrides = {}) {
   const validationModule = loadCjs('../src/features/report/ValidationFindingsView.tsx', {
     react: hooks,
     'react/jsx-runtime': jsxRuntime,
+    '../../components/common/DataTable': { DataTable },
     '../../components/templates/FilterToolbar': { FilterToolbar },
     '../../components/templates/ToolbarDisclosure': { ToolbarDisclosure: 'details' },
     './presentation/columns': presentation,
-    './reportFormatting': presentation,
+    './reportFormatting': reportShared,
     '../source/sourceApi': overrides['../source/sourceApi'] ?? {},
     './validationTargets': presentation,
     './reportPresentation': presentation,
@@ -171,7 +174,7 @@ export function createSourceReportMocks(hooks, overrides = {}) {
     'react/jsx-runtime': jsxRuntime,
     '../../components/common/DataTable': { DataTable },
     './presentation/columns': presentation,
-    './reportFormatting': presentation,
+    './reportFormatting': reportShared,
     './reportPresentation': presentation,
   }).SourceRowsTable
   const objectTypes = loadCjs('../src/features/report/objects/objectTypes.ts', {})
@@ -220,8 +223,8 @@ export function createSourceReportMocks(hooks, overrides = {}) {
     '../presentation/systemOverview': presentation,
     './presentation/topology': presentation,
     '../presentation/topology': presentation,
-    './reportFormatting': presentation,
-    '../reportFormatting': presentation,
+    './reportFormatting': reportShared,
+    '../reportFormatting': reportShared,
     './reportPresentation': presentation,
     '../reportPresentation': presentation,
     './types': reportTypes,
@@ -255,6 +258,9 @@ export function createSourceReportMocks(hooks, overrides = {}) {
     '../ValidationFindingsView': validationModule,
     './VpnInspectorView': { VpnInspectorView: 'VpnInspectorView' },
     '../VpnInspectorView': { VpnInspectorView: 'VpnInspectorView' },
+    '../relationships/NetworkDiagram': { TopologyDiagram: 'TopologyDiagram' },
+    '../relationships/RelationshipInspector': { RelationshipInspector: 'RelationshipInspector' },
+    '../relationships/systemModel': { isSystemRelationshipSection: (vendor, section) => (vendor === 'fortigate' && section === 'ha_config') || (vendor === 'palo_alto' && ['ha_configs', 'system_settings'].includes(section)) },
     './SecurityAuditPanel': { PublicExposureCard: 'PublicExposureCard', SecurityAuditPanel: 'SecurityAuditPanel' },
     '../SecurityAuditPanel': { PublicExposureCard: 'PublicExposureCard', SecurityAuditPanel: 'SecurityAuditPanel' },
     './PublicExposureCard': { PublicExposureCard: 'PublicExposureCard' },
@@ -310,8 +316,15 @@ export function createSourceReportMocks(hooks, overrides = {}) {
     ...baseMocks,
     './ReportFilters': ReportFiltersMod,
   })
+  const juniperSchemaMod = loadCjs('../src/features/report/schemas/juniper.ts', {
+    '../presentation/columns': presentation,
+    '../reportFormatting': presentation,
+    '../reportPresentation': presentation,
+  })
   return {
     ...baseMocks,
+    '../../components/common/AlertBox': { AlertBox: 'div' },
+    './schemas/juniper': juniperSchemaMod,
     './hooks/useReportFilters': useReportFiltersMod,
     './hooks/useReportSections': useReportSectionsMod,
     './hooks/useReportSelection': useReportSelectionMod,
@@ -340,18 +353,4 @@ export function loadSourceReport(hooks, { overrides = {}, extraExports = [] } = 
   }
 }
 
-export function createSharedVite() {
-  let server
-  return {
-    async beforeHook() {
-      server = await createServer({ server: { middlewareMode: true, hmr: false, ws: false }, appType: 'custom' })
-    },
-    async afterHook() {
-      await server?.close()
-      server = undefined
-    },
-    load(id) {
-      return server.ssrLoadModule(id)
-    },
-  }
-}
+export { createSharedVite } from './viteTestServer.mjs'

@@ -25,8 +25,11 @@ class PaloAltoToCiscoASAPlanner:
             return ASAMigrationPlan(options.source_scope, options.target_context, options.target_version, (), (issue,))
         objects = [*plan_addresses(source, selected), *plan_services(source, selected)]
         topology, interfaces, memberships, routes, complete = plan_topology(source, selected, options)
-        nat, nat_blocked = plan_nat(source, selected)
+        nat, nat_blocked = plan_nat(source, selected, options, objects, interfaces, memberships, routes, complete)
         policies = plan_policies(source, selected, options, objects, interfaces, memberships, routes, complete, nat_blocked, derived)
+        nat_keys = tuple(row.key for row in nat if row.family == "nat")
+        policies = [replace(row, dependencies=tuple(dict.fromkeys((*row.dependencies, *nat_keys))))
+                    if row.family == "policy" else row for row in policies]
         reasons = []
         if not options.new_target_confirmed:
             reasons.append("NEW_EMPTY_ROUTED_SINGLE_TARGET_REQUIRES_EXPLICIT_CONFIRMATION")
@@ -51,7 +54,7 @@ class PaloAltoToCiscoASAPlanner:
         traffic = [*topology, *policies, security]
         for name, interface in interfaces.items():
             nameif = dict(interface.settings).get("nameif")
-            dependencies = tuple(row.key for row in policies if row.family == "policy")
+            dependencies = tuple(dict.fromkeys((*nat_keys, *(row.key for row in policies if row.family == "policy"))))
             default_key = "default:" + interface.key
             traffic.append(ASAPlanItem(default_key, "default_behavior", scope, "default", name, "", f"default-{name}",
                                        (("commands", (f"access-list PAN_{nameif} extended deny ip any4 any4",)),), dependencies,

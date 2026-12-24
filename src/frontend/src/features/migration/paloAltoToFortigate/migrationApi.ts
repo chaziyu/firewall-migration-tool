@@ -9,8 +9,8 @@ export const approve = (source: SourceEvidence, options: FortiGateOptions, targe
   postMigrationJson<{ approval: Record<string, unknown> }>(`${prefix}/design/approve`, source, { options, draft, selected_items: selected }, { targetSource })
 export const build = (source: SourceEvidence, options: FortiGateOptions, targetSource: SourceEvidence | null, approval: Record<string, unknown>) =>
   postMigrationJson<{ artifact: FortiGateArtifact }>(`${prefix}/build`, source, { options, approval }, { targetSource })
-export const download = (source: SourceEvidence, artifact: FortiGateArtifact, kind: 'commands' | 'bundle') =>
-  postMigrationBlob(`${prefix}/${kind}`, source, { artifact })
+export const download = (source: SourceEvidence, artifact: FortiGateArtifact, kind: 'commands' | 'bundle', asBlob = false) =>
+  postMigrationBlob(`${prefix}/${kind}`, source, { artifact }, { desktopTransfer: !asBlob })
 export const exportDecisions = (source: SourceEvidence, options: FortiGateOptions, targetSource?: SourceEvidence | null) =>
   postMigrationJson<{ document: Record<string, unknown> }>(`${prefix}/decisions/export`, source, { options }, { targetSource })
 export const importDecisions = (source: SourceEvidence, document: unknown) =>

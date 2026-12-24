@@ -1,4 +1,4 @@
-"""HTTP endpoint for two-mode Configuration Sanitizer (Secrets Only / Full Anonymization)."""
+"""HTTP endpoint for Secrets, Identity, and Full configuration sanitization."""
 
 from __future__ import annotations
 

@@ -157,7 +157,7 @@ def test_fortigate_config_diff_domains_and_secret_redaction():
 
     diff = diff_fortigate_configs(before, after, before_name="before.conf", after_name="after.conf")
     assert diff["has_diff"] is True
-    assert diff["summary"] == {"added": 1, "modified": 3, "removed": 1, "total": 5}
+    assert diff["summary"] == {"added": 1, "modified": 3, "removed": 1, "moved": 0, "review": 0, "total": 5}
     domains = {d["name"]: d["rows"] for d in diff["domains"]}
     assert set(domains) == {"Firewall Policies", "Static Routes", "IPSec VPN Tunnels", "Interfaces & Zones"}
 
@@ -176,9 +176,46 @@ def test_paloalto_config_diff_domains_and_secret_redaction():
 
     diff = diff_paloalto_configs(before, after, before_name="a.xml", after_name="b.xml")
     assert diff["has_diff"] is True
-    assert diff["summary"] == {"added": 1, "modified": 4, "removed": 0, "total": 5}
+    assert diff["summary"] == {"added": 1, "modified": 4, "removed": 0, "moved": 0, "review": 0, "total": 5}
 
     serialized = str(diff)
     assert "PA_SECRET_1" not in serialized
     assert "PA_SECRET_2" not in serialized
     assert "pre_shared_key" not in serialized.lower()
+
+
+def test_structured_records_normalize_members_and_detect_relative_order_only():
+    from fwmigrate.analysis.configuration.diff import _diff_records, _set_join
+
+    def row(key, members=()):
+        return {"_key": key, "_order_group": "root", "Members": _set_join(list(members))}
+
+    def diff(before, after):
+        return _diff_records(before, after, lambda r: r["_key"], ["Members"], ["Members"], ordered=True)
+
+    assert not diff([row("a", ["x", "y"])], [row("a", ["y", "x"])])
+    assert [r["change_type"] for r in diff([row("a"), row("b")], [row("new"), row("a"), row("b")])] == ["added"]
+    moved = diff([row("a"), row("b")], [row("b"), row("a")])
+    assert {r["item"] for r in moved if r["change_type"] == "moved"} == {"a", "b"}
+    duplicate = diff([row("a"), row("a")], [row("a")])
+    assert len(duplicate) == 2
+    assert all(r["ambiguous_identity"] for r in duplicate)
+
+
+def test_fortigate_object_scope_and_policy_fields():
+    from fwmigrate.vendors.fortigate.model.source import FGConfig
+    from fwmigrate.vendors.fortigate.model.address import FGAddress, FGAddressGroup
+    from fwmigrate.vendors.fortigate.model.policy import FGPolicy
+
+    before = FGConfig(addresses=[FGAddress(name="server", subnet="192.0.2.1/32")],
+                      address_groups=[FGAddressGroup(name="group", members=["a", "b"])],
+                      policies=[FGPolicy(policy_id=1, logtraffic="all")])
+    after = FGConfig(addresses=[FGAddress(name="server", subnet="192.0.2.0/24")],
+                     address_groups=[FGAddressGroup(name="group", members=["b", "a"])],
+                     policies=[FGPolicy(policy_id=1, logtraffic="disable")])
+    result = diff_fortigate_configs(before, after)
+    rows = [row for domain in result["domains"] for row in domain["rows"]]
+    assert result["summary"]["modified"] == 2
+    assert any(field == {"field": "subnet", "before": "192.0.2.1/32", "after": "192.0.2.0/24"}
+               for row in rows for field in row["fields"])
+    assert any(field["field"] == "logtraffic" for row in rows for field in row["fields"])

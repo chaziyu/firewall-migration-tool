@@ -2,6 +2,7 @@ import { useId, useState } from 'react'
 import { postJson } from '../../api/client'
 import { Button } from '../../components/common/Button'
 import { ErrorBanner } from '../../components/common/ErrorBanner'
+import { useToolChatSnapshot } from '../chat/workspaceChatContext'
 import type { CollectionField, SourcePreviewData, SourceVendorOption } from './types'
 
 export type CollectionResult = {
@@ -46,6 +47,15 @@ export function LiveCollection({ vendor, onCollected }: {
   const scopeDomainId = useId()
   const scopeDeviceId = useId()
 
+  const [lastOperation, setLastOperation] = useState('none')
+  useToolChatSnapshot('collect', {
+    vendor: vendor?.vendor_id ?? null,
+    stage: busy ? 'running' : error ? 'failed' : status ? 'done' : 'setup',
+    operation: lastOperation,
+    management_mode: vendor?.vendor_id === 'cisco_ftd' ? managementMode : null,
+    discovered_devices: discovery?.devices?.length ?? null,
+  }, snapshot)
+
   const fields = vendor?.live_collection ? vendor.collection?.connection_fields || [] : []
   if (!fields.length) return null
   const isCiscoFtd = vendor?.vendor_id === 'cisco_ftd'
@@ -73,6 +83,7 @@ export function LiveCollection({ vendor, onCollected }: {
   }
 
   async function request(path: string) {
+    setLastOperation(path.endsWith('/collect') ? 'collect' : path.endsWith('/discover') ? 'discover' : 'test')
     setBusy(true); setError(null)
     try {
       const result = await postJson<CollectionResult | DiscoveryResult | { status: string }>(path, {

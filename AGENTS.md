@@ -5,6 +5,7 @@
 - Firewall configuration analysis, reporting, live collection, diagnostics and directional offline migration.
 - React/Vite frontend, Flask backend, CLI, native Win32/WebView2 desktop launcher, and C++ native extensions with Python fallbacks.
 - Use the configured runtime versions and dependencies; do not duplicate or invent version requirements.
+- The experimental [browser runtime](browser-runtime/README.md) is a feature-branch packaging target. Keep browser-specific transport, limits and asset caching isolated; preserve native deployment defaults and the shared planner/approval contracts.
 - Start with the [documentation index](docs/README.md) and relevant domain guide.
 
 ## Architecture Rules
@@ -33,7 +34,7 @@
 
 ## Frontend Standards
 
-- Follow [frontend architecture](docs/architecture/frontend.md) and [STYLE_GUIDE.md](src/frontend/STYLE_GUIDE.md). Use existing design tokens and shared components; do not add styles to App.css.
+- Follow [frontend architecture](docs/architecture/frontend.md) and [STYLE_GUIDE.md](src/frontend/STYLE_GUIDE.md). Use existing design tokens and shared components; do not recreate the retired App.css; colocate styles with their owning components.
 - For HTML, CSS and client-side behavior, follow the [Modern Web Guidance skill](.agents/skills/modern-web-guidance/SKILL.md) from [GoogleChrome/modern-web-guidance](https://github.com/GoogleChrome/modern-web-guidance).
 - Retrieve relevant guidance before implementation; use generic queries without project/customer data and pass --telemetry=false.
 - Preserve browser and desktop WebView2 compatibility, fallbacks, accessibility and presentation-only boundaries. Follow the shared layout, fixed table geometry and motion policies in STYLE_GUIDE.md; do not add table scroll animation or geometry measurement.
@@ -50,8 +51,9 @@
 - Never expose or persist passwords, hashes, tokens, private keys, PSKs or equivalent secrets. Safe presence metadata (e.g. Password Configured = Yes) is allowed.
 - Preserve sanitization, session authorization and provenance isolation, access controls, artifact integrity and fail-closed behavior.
 - Live collection is restricted to authorized local/desktop access. Do not bypass public-mode restrictions, trust checks or release signing.
-- Local Mode Web.bat binds loopback; LAN Hosting Web.bat is unauthenticated, private-IPv4, OS-assigned-port lab hosting for isolated synthetic data only. Never use it for customer data or internet exposure. Preserve public-mode restrictions, explicit host allowlisting and disabled proxy trust; do not weaken normal public authentication. See the [deployment guide](docs/deployment/README.md).
+- Local Mode Web.bat binds loopback; LAN Hosting CTC Test.bat enables session-only, capability-protected CTC AI automatically; the workspace is unauthenticated, private-IPv4, OS-assigned-port lab hosting for isolated synthetic data only. Never use it for customer data or internet exposure. Preserve public-mode restrictions, explicit host allowlisting and disabled proxy trust; do not weaken normal public authentication. See the [deployment guide](docs/deployment/README.md).
 - Keep customer configurations, credentials and signing material out of repository files, logs and generated audit evidence.
+- For the experimental browser build, keep API processing local, allowlist only immutable static assets for caching, and retain blocked AI, live-device, exposure-probe, TSF and native updater capabilities. Do not persist customer payloads for recovery or weaken approval/integrity checks. CSV is not anonymization.
 
 ## Refactoring Rules
 
@@ -67,6 +69,7 @@
 - Backend: run relevant pytest suites, compileall and Ruff; include architecture checks for structural changes and native/fallback/parity checks when affected.
 - Frontend: run npm test, npm run lint and npm run build for frontend changes.
 - Documentation: run python -m scripts.audits.audit_documentation; for backend structure changes run python -m scripts.audits.audit_backend_structure.
+- Browser runtime: preserve the feature-branch Pages verification gate and use synthetic configurations; inspect build and deployment results separately. Linux WebKit is not physical iOS validation. Do not raise memory guards or remove verification to obtain a deployment pass.
 - Report only checks actually executed, their results, and remaining verification. Do not claim unmeasured performance gains or suppress failures to obtain a pass.
 
 ## Release Rules

@@ -23,8 +23,8 @@ export const preview = (source: SourceEvidence, artifact: CheckPointArtifact) =>
   postMigrationJson<{ files: Record<string, { text: string; sha256: string; byte_count: number }>; report: CheckPointReview['report'] }>(`${prefix}/artifact-preview`, source, { artifact })
 
 export const download = (source: SourceEvidence, artifact: CheckPointArtifact,
-                        kind: 'management-operations' | 'management-commands' | 'gaia-config' | 'bindings' | 'bundle') =>
-  postMigrationBlob(`${prefix}/${kind}`, source, { artifact })
+                        kind: 'management-operations' | 'management-commands' | 'gaia-config' | 'bindings' | 'bundle', asBlob = false) =>
+  postMigrationBlob(`${prefix}/${kind}`, source, { artifact }, { desktopTransfer: !asBlob })
 
 export const exportDecisions = (source: SourceEvidence, options: CheckPointOptions) =>
   postMigrationJson<{ document: Record<string, unknown> }>(`${prefix}/decisions/export`, source, { options })

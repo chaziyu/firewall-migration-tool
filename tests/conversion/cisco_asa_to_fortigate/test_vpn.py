@@ -210,3 +210,16 @@ tunnel-group ANYCONNECT_RA type remote-access
     assert dep == ""
     ra_item = next(i for i in plan.items if "ANYCONNECT_RA" in i.source_references)
     assert ra_item.planning_status is PlanningStatus.MANUAL_REQUIRED
+
+
+def test_crypto_acl_rejects_deny_and_protocol_specific_selectors():
+    from types import SimpleNamespace
+    from fwmigrate.conversion.cisco_asa_to_fortigate.planning.vpn import _crypto_acl_blocker
+
+    permit = SimpleNamespace(action="permit", protocol="ip")
+    inactive = SimpleNamespace(action="deny", protocol="ip", inactive=True)
+    assert _crypto_acl_blocker([permit, inactive]) is None
+    assert _crypto_acl_blocker([inactive])
+    assert _crypto_acl_blocker([SimpleNamespace(action="deny", protocol="ip"), permit])
+    assert _crypto_acl_blocker([SimpleNamespace(action="permit", protocol="tcp")])
+    assert _crypto_acl_blocker([SimpleNamespace(action="permit", protocol="ip", time_range="BusinessHours")])

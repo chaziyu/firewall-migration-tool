@@ -79,8 +79,14 @@ class TrafficMatch:
             checks.append(TriState.TRUE if bool(set(self.protocols) & set(other.protocols)) else TriState.FALSE)
         checks.append(self._ports_overlap(self.source_ports, other.source_ports, self.ports_unknown or other.ports_unknown))
         checks.append(self._ports_overlap(self.destination_ports, other.destination_ports, self.ports_unknown or other.ports_unknown))
-        if self.schedule_unknown or other.schedule_unknown:
+        if (self.schedule_unknown or other.schedule_unknown
+                or self.schedule != other.schedule and self.schedule is not None and other.schedule is not None):
             checks.append(TriState.UNKNOWN)
+        if self.address_family != other.address_family:
+            checks.append(TriState.UNKNOWN if "unknown" in {self.address_family, other.address_family} else TriState.FALSE)
+        for left, right in ((self.icmp_type, other.icmp_type), (self.icmp_code, other.icmp_code)):
+            if left is not None and right is not None and left != right:
+                checks.append(TriState.FALSE)
 
         if any(c is TriState.FALSE for c in checks):
             return TriState.FALSE
@@ -107,10 +113,32 @@ class TrafficMatch:
             return TriState.UNKNOWN
         if other.protocols and (not self.protocols or not set(self.protocols) <= set(other.protocols)):
             return TriState.FALSE
-        if other.destination_ports:
-            if not self.destination_ports:
+        if self.address_family != other.address_family:
+            return TriState.UNKNOWN if "unknown" in {self.address_family, other.address_family} else TriState.FALSE
+        if self.schedule_unknown or other.schedule_unknown:
+            return TriState.UNKNOWN
+        if other.schedule is not None and self.schedule != other.schedule:
+            return TriState.UNKNOWN if self.schedule is not None else TriState.FALSE
+        if self.direction != other.direction:
+            return TriState.UNKNOWN
+        for left, right in ((self.icmp_type, other.icmp_type), (self.icmp_code, other.icmp_code)):
+            if right is not None and left != right:
                 return TriState.FALSE
-            for sp in self.destination_ports:
-                if not any(op.start <= sp.start and sp.end <= op.end for op in other.destination_ports):
+        for ours, theirs in ((self.source_ports, other.source_ports), (self.destination_ports, other.destination_ports)):
+            if theirs:
+                if not ours:
                     return TriState.FALSE
+                # Walk the union rather than requiring each interval to fit a single member.
+                for port in ours:
+                    cursor = port.start
+                    for candidate in sorted(theirs, key=lambda value: value.start):
+                        if candidate.end < cursor:
+                            continue
+                        if candidate.start > cursor:
+                            break
+                        cursor = candidate.end + 1
+                        if cursor > port.end:
+                            break
+                    if cursor <= port.end:
+                        return TriState.FALSE
         return TriState.TRUE

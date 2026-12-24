@@ -1,6 +1,7 @@
 """Site-to-Site IPsec VPN (IKE Gateway + IPsec Tunnel + Proxy IDs) to FortiOS phase1/phase2-interface."""
 
-from ipaddress import IPv4Address, IPv4Network
+from dataclasses import replace
+from ipaddress import IPv4Address, IPv4Interface, IPv4Network
 
 from ..models import FGPlannedItem, digest
 from .context import unsupported_fields
@@ -68,6 +69,21 @@ def _map_proposals(encs, auths, reasons, label):
                     continue
                 mapped.append(f"{fg_enc}-{fg_auth}")
     return tuple(dict.fromkeys(mapped))
+
+
+def _lifetime_seconds(profile, reasons, label):
+    value, unit = profile.lifetime_value, profile.lifetime_unit
+    try:
+        multiplier = {"seconds": 1, "minutes": 60, "hours": 3600, "days": 86400}[unit]
+        if not str(value).isdigit():
+            raise ValueError
+        seconds = int(value) * multiplier
+        if not 120 <= seconds <= 172800:
+            raise ValueError
+    except (ValueError, KeyError, TypeError):
+        reasons.append(f"{label} requires an explicit lifetime representable in FortiOS 7.4.6 (120–172800 seconds).")
+        return None
+    return seconds
 
 
 def _map_dh_groups(groups, reasons, label):
@@ -148,6 +164,10 @@ def plan_vpn(ctx, interfaces):
         p1_deps: list[str] = []
         p1_settings: dict[str, object] = {}
 
+        if getattr(tunnel, "disabled", None) == "yes":
+            reasons.append("Disabled source IPsec tunnel must not be activated.")
+        if getattr(tunnel, "tunnel_monitor", None) not in {None, "no"}:
+            reasons.append("Active or unknown tunnel monitoring requires manual translation.")
         if getattr(tunnel, "manual_key_configured", False) or getattr(tunnel, "key_type", None) == "manual-key":
             reasons.append("Manual-key IPsec tunnels are unsupported; use IKE auto-key.")
         if getattr(tunnel, "globalprotect_satellite", None):
@@ -181,13 +201,30 @@ def plan_vpn(ctx, interfaces):
                 p1_settings["interface"] = local_if.target_name
                 p1_deps.append(local_if.key)
 
+            if gw.local_ip:
+                try:
+                    p1_settings["local-gw"] = str(IPv4Interface(gw.local_ip).ip)
+                except ValueError:
+                    reasons.append("IKE local IP must be a literal IPv4 interface address.")
+            if gw.local_id or gw.peer_id:
+                reasons.append("Explicit IKE local/peer identity requires manual translation.")
+            if gw.passive_mode in {"yes", "no"}:
+                p1_settings["passive-mode"] = "enable" if gw.passive_mode == "yes" else "disable"
+            elif gw.passive_mode is not None:
+                reasons.append("Unknown IKE passive-mode value.")
+            if getattr(gw, "disabled", None) == "yes":
+                reasons.append("Disabled IKE gateway must not be activated.")
             ike_ver = (gw.ike_version or "ikev1").lower()
             if ike_ver == "ikev2":
                 p1_settings["ike-version"] = "2"
-                prof_name = gw.ikev2_crypto_profile or gw.ikev1_crypto_profile
+                prof_name = gw.ikev2_crypto_profile
                 dpd = gw.ikev2_dpd_enabled
-            elif ike_ver in {"ikev1", "ikev2-preferred"}:
+            elif ike_ver == "ikev1":
                 p1_settings["ike-version"] = "1"
+                if gw.ikev1_exchange_mode in {"main", "aggressive"}:
+                    p1_settings["mode"] = gw.ikev1_exchange_mode
+                elif gw.ikev1_exchange_mode is not None:
+                    reasons.append("IKEv1 exchange mode requires manual selection.")
                 prof_name = gw.ikev1_crypto_profile
                 dpd = gw.ikev1_dpd_enabled
             else:
@@ -200,6 +237,11 @@ def plan_vpn(ctx, interfaces):
             else:
                 prof = ike_profiles[prof_name]
                 consumed_sources.add((prof.source_path, prof.name or ""))
+                lifetime = _lifetime_seconds(prof, reasons, "IKE")
+                if lifetime is not None:
+                    p1_settings["keylife"] = lifetime
+                if getattr(prof, "authentication_multiple", None) not in {None, "0"}:
+                    reasons.append("IKEv2 authentication multiple requires manual translation.")
                 proposals = _map_proposals(prof.encryption_algorithms, _ike_prof_auths(prof), reasons, "IKE")
                 if proposals:
                     p1_settings["proposal"] = proposals
@@ -246,6 +288,10 @@ def plan_vpn(ctx, interfaces):
             consumed_sources.add((ip_prof.source_path, ip_prof.name or ""))
             if ip_prof.protocol not in {None, "esp"} or ip_prof.ah_authentication:
                 p2_reasons.append("Only ESP IPsec crypto profiles are supported.")
+            lifetime = _lifetime_seconds(ip_prof, p2_reasons, "IPsec")
+            if lifetime is not None:
+                p2_base["keylife-type"] = "seconds"
+                p2_base["keylifeseconds"] = lifetime
             p2_props = _map_proposals(ip_prof.esp_encryption, ip_prof.esp_authentication, p2_reasons, "IPsec")
             if p2_props:
                 p2_base["proposal"] = p2_props
@@ -281,8 +327,9 @@ def plan_vpn(ctx, interfaces):
                 pid_settings = dict(p2_base)
                 if getattr(pid, "address_family", None) not in {None, "ip", "ipv4"}:
                     pid_reasons.append("Only IPv4 proxy IDs are supported.")
-                if getattr(pid, "protocol", None) not in {None, "any"}:
-                    pid_reasons.append("Protocol-specific IPsec proxy IDs require manual verification.")
+                if (getattr(pid, "protocol", None) not in {None, "any"} or getattr(pid, "protocol_number", None)
+                        or getattr(pid, "local_port", None) or getattr(pid, "remote_port", None) or pid.raw_extra):
+                    pid_reasons.append("Protocol/port-specific or unmodeled IPsec proxy IDs require manual verification.")
                 for src_field, fg_field in (("local", "src-subnet"), ("remote", "dst-subnet")):
                     val = getattr(pid, src_field, None)
                     if val:
@@ -291,6 +338,8 @@ def plan_vpn(ctx, interfaces):
                             pid_settings[fg_field] = (str(net.network_address), str(net.netmask))
                         except ValueError:
                             pid_reasons.append(f"Proxy ID {src_field} must be a valid IPv4 CIDR.")
+                    else:
+                        pid_reasons.append(f"Proxy ID {src_field} is missing; wildcard substitution is unsafe.")
                 pid_key = identity(tunnel, "vpn") + f":p2:{pid_idx}"
                 pid_name = _vpn_name(f"{p1_target}_{pid.name or pid_idx}", pid_key)
                 items.append(
@@ -309,4 +358,11 @@ def plan_vpn(ctx, interfaces):
                     )
                 )
 
+    # A partial selector set is not a complete tunnel.
+    blocked_phase1 = {item.dependencies[0] for item in items
+                      if item.section == "vpn ipsec phase2-interface" and item.reasons and item.dependencies}
+    if blocked_phase1:
+        items = [replace(item, reasons=tuple(dict.fromkeys((*item.reasons, "At least one dependent IPsec phase 2 selector or crypto profile is blocked."))))
+                 if item.key in blocked_phase1 else item for item in items]
+        tunnel_to_phase1 = {name: value for name, value in tunnel_to_phase1.items() if value[0] not in blocked_phase1}
     return items, tunnel_to_phase1, consumed_sources

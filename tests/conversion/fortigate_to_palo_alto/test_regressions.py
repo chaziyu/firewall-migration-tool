@@ -88,7 +88,8 @@ end
     assert not any("Secondary IPv4 activation" in warning for warning in interface.warnings)
     assert any("preserved unsupported source semantics" in warning for warning in interface.warnings)
     vpn = next(item for item in plan.ike_crypto_profiles if item.source_name == "tunnel")
-    assert any("preserved unsupported source semantics" in warning for warning in vpn.warnings)
+    assert vpn.status is PANMigrationStatus.MANUAL_REVIEW
+    assert any("preserved unsupported source settings: transport" in warning for warning in vpn.warnings)
 
 
 # ---------------------------------------------------------------------------
@@ -654,7 +655,7 @@ end
 # ---------------------------------------------------------------------------
 
 
-def test_port_forwarded_vip_security_rule_narrows_all_service_and_warns_when_mixed():
+def test_port_forwarded_vip_security_rule_partitions_disjoint_mixed_destinations():
     conf = """
 config system interface
     edit "port1"
@@ -676,6 +677,7 @@ config firewall address
 end
 config firewall vip
     edit "VIP_WEB"
+        set type static-nat
         set extip 198.51.100.10
         set mappedip 10.0.0.10
         set extintf "port2"
@@ -698,6 +700,8 @@ config firewall policy
     next
     edit 2
         set name "VIP_MIXED"
+        set status enable
+        set nat disable
         set srcintf "port2"
         set dstintf "port1"
         set srcaddr "all"
@@ -721,8 +725,58 @@ end
     by_name = {rule.source_name: rule for rule in plan.security_rules}
     assert by_name["VIP_ONLY"].status is PANMigrationStatus.SUPPORTED
     assert by_name["VIP_ONLY"].services == ("FG-VIP-VIP_WEB-tcp-8443",)
-    assert by_name["VIP_MIXED"].status is PANMigrationStatus.PARTIAL
-    assert any("mixes port-forwarded VIPs" in w for w in by_name["VIP_MIXED"].warnings)
+    fragments = [row for row in plan.security_rules if row.source_name == "VIP_MIXED"]
+    assert len(fragments) == 2
+    assert all(row.status is PANMigrationStatus.SUPPORTED for row in fragments)
+    assert fragments[0].destinations == ("VIP_WEB",)
+    assert fragments[0].services == ("FG-VIP-VIP_WEB-tcp-8443",)
+    assert fragments[1].destinations == ("OTHER_HOST",)
+    assert fragments[1].services == ("any",)
+    assert fragments[0].source_policy_id == fragments[1].source_policy_id == 2
+    from fwmigrate.conversion.fortigate_to_palo_alto.plan_dependencies import build_plan_dependency_index, item_key
+    from types import SimpleNamespace
+    index = build_plan_dependency_index(plan, SimpleNamespace(decisions=()))
+    assert item_key(fragments[0]) in index.dependents_by_item[item_key(fragments[1])]
+    assert item_key(fragments[1]) in index.dependents_by_item[item_key(fragments[0])]
+    # An ordinary destination overlapping a VIP's public address is not a safe partition.
+    src, drv = _analyze_fgt(conf.replace("10.0.0.50 255.255.255.255", "198.51.100.10 255.255.255.255"))
+    blocked = FortiGateToPaloAltoPlanner().plan(src, drv, opts, include_interface_zones=True)
+    mixed = [row for row in blocked.security_rules if row.source_name == "VIP_MIXED"]
+    assert len(mixed) == 1 and mixed[0].status is PANMigrationStatus.PARTIAL
+    assert any("partition is unverified" in warning for warning in mixed[0].warnings)
+
+    # Each external host keeps its own port; no address/service cross product.
+    second_vip = """
+    edit "VIP_API"
+        set type static-nat
+        set extip 198.51.100.11
+        set mappedip 10.0.0.11
+        set extintf "port2"
+        set portforward enable
+        set protocol tcp
+        set extport 9443
+        set mappedport 443
+    next
+"""
+    two_vip_conf = conf.replace('end\nconfig firewall policy', second_vip + 'end\nconfig firewall policy')
+    two_vip_conf = two_vip_conf.replace('set dstaddr "VIP_WEB" "OTHER_HOST"', 'set dstaddr "VIP_WEB" "VIP_API"')
+    src, drv = _analyze_fgt(two_vip_conf)
+    two_vip_plan = FortiGateToPaloAltoPlanner().plan(src, drv, opts, include_interface_zones=True)
+    fragments = [row for row in two_vip_plan.security_rules if row.source_name == "VIP_MIXED"]
+    assert [(row.destinations, row.services) for row in fragments] == [
+        (("VIP_WEB",), ("FG-VIP-VIP_WEB-tcp-8443",)),
+        (("VIP_API",), ("FG-VIP-VIP_API-tcp-9443",)),
+    ]
+    from fwmigrate.conversion.fortigate_to_palo_alto.plan_dependencies import expand_plan_dependents
+    index = build_plan_dependency_index(two_vip_plan, SimpleNamespace(decisions=()))
+    assert item_key(fragments[1]) in expand_plan_dependents(index, [item_key(fragments[0])])
+
+    # The low-level renderer must also reject a partially blocked group.
+    from fwmigrate.conversion.fortigate_to_palo_alto.rendering.renderer import PANSetRenderer
+    from fwmigrate.conversion.fortigate_to_palo_alto.target.plan_validation import PANRenderDisposition
+    rendered = PANSetRenderer().render(two_vip_plan, dispositions={item_key(fragments[0]): PANRenderDisposition.BLOCK})
+    assert all(row["render_disposition"] == "BLOCK" for row in rendered.report["items"]
+               if row["source_object_type"] == "security_rule" and row["source_name"] == "VIP_MIXED")
 
 
 # ---------------------------------------------------------------------------
@@ -785,3 +839,18 @@ end
 
     rendered = PANSetRenderer().render(plan)
     assert "set vsys vsys1 rulebase security rules SILENT_DROP action drop" in rendered.commands
+
+
+def test_crypto_lifetime_exact_minutes_and_aes192_proposal():
+    from fwmigrate.conversion.fortigate_to_palo_alto.planning.vpn import PROPOSALS, crypto_lifetime
+    assert crypto_lifetime(66000) == ("minutes", 1100)
+    assert crypto_lifetime(66001) is None
+    assert PROPOSALS["aes192-sha256"] == ("aes-192-cbc", "sha256")
+
+
+def test_vip_external_host_normalizes_literal_and_preserves_unknown():
+    from types import SimpleNamespace
+    from fwmigrate.conversion.fortigate_to_palo_alto.planning.nat import _vip_external_host
+    assert _vip_external_host(SimpleNamespace(destination_addresses=("198.51.100.1",))) == "198.51.100.1"
+    for addresses in ((), ("0.0.0.0",), ("198.51.100.1-198.51.100.20",), ("unresolved-object",)):
+        assert _vip_external_host(SimpleNamespace(destination_addresses=addresses)) is None

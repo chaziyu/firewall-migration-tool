@@ -127,3 +127,28 @@ def test_sanitizer_api_rejects_bad_mode_and_unsafe_xml():
         content_type="multipart/form-data",
     )
     assert bad_xml.status_code == 400
+
+
+def test_sanitizer_identity_and_full_presets_over_http():
+    app = create_app({"TESTING": True, "WEB_MODE": "local"})
+    client = app.test_client()
+    for mode, shift, remaps in (("identifiers_only", "true", False), ("full_anonymize", "true", True)):
+        response = client.post(
+            "/api/source/sanitize",
+            data={
+                "file": (io.BytesIO(SAMPLE_FG_RAW.encode("utf-8")), "fg.conf"),
+                "mode": mode,
+                "shift_private_ips": shift,
+                "mask_comments": "true",
+                "custom_keywords": "AcmeCorp",
+            },
+            content_type="multipart/form-data",
+        )
+        assert response.status_code == 200
+        data = response.json
+        assert data["mode"] == mode and data["parser_valid"]
+        assert "AcmeCorp" not in data["sanitized_text"]
+        assert "Circuit ID 99123" not in data["sanitized_text"]
+        assert ("203.10.20.1" not in data["sanitized_text"]) == remaps
+        assert ("10.20.30.1" not in data["sanitized_text"]) == remaps
+        assert (data["counts"]["private_ips"] > 0) == remaps

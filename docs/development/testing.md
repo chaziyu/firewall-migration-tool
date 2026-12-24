@@ -29,8 +29,13 @@ Frontend (from src/frontend): `npm test`, `npm run lint`, `npm run build`.
 | [Build Docker](../../.github/workflows/build-docker.yml) | Path-filtered Docker build and smoke/publish workflow. |
 | [Desktop Release](../../.github/workflows/release-desktop.yml) | Manual release checks, Windows build and publication. |
 | [Documentation](../../.github/workflows/documentation.yml) | Lightweight Markdown path/link checks, no backend build. |
+| [Experimental Pages](../../.github/workflows/pages.yml) | Feature-branch-only browser packaging, transport unit tests, review CSV component checks, Chromium/WebKit smoke tests and gated static deployment. |
 
 Workflow YAML is authoritative; historical CI descriptions are not current policy.
+
+### Browser-runtime verification
+
+Follow the [browser runtime guide](../../browser-runtime/README.md) and use synthetic data only. The Pages gate exercises FortiGate preview, Excel export, migration preparation, generation and native PAN-OS download using 12,000 synthetic address objects in Chromium and Linux WebKit. Review CSV checks exercise filtered export and the planned/final download controls; the final browser download is conditional on available review rows. Browser tests verify that chat API routes return 403 and Ask AI displays only desktop/local hosting instructions without credential controls. Validate actual results in workflow logs, not merely a queued run or successful packaging. Linux WebKit is not a physical iOS memory test, and the fixture does not establish complete vendor-pair or production-configuration coverage. Keep frontend regression and documentation checks separate from deployment success.
 
 ## Baselines and benchmarks
 

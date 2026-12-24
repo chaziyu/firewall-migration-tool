@@ -60,10 +60,15 @@ class TrafficMatch:
             checks.append(TriState.TRUE if set(self.protocols) & set(other.protocols) else TriState.FALSE)
         if self.ports_unknown or other.ports_unknown:
             checks.append(TriState.UNKNOWN)
-        elif self.destination_ports and other.destination_ports:
-            checks.append(TriState.TRUE if any(p1.overlaps(p2) for p1 in self.destination_ports for p2 in other.destination_ports) else TriState.FALSE)
-        if self.schedule_unknown or other.schedule_unknown:
+        else:
+            for ours, theirs in ((self.source_ports, other.source_ports), (self.destination_ports, other.destination_ports)):
+                if ours and theirs:
+                    checks.append(TriState.TRUE if any(p1.overlaps(p2) for p1 in ours for p2 in theirs) else TriState.FALSE)
+        if (self.schedule_unknown or other.schedule_unknown
+                or self.schedule != other.schedule and self.schedule is not None and other.schedule is not None):
             checks.append(TriState.UNKNOWN)
+        if self.address_family != other.address_family:
+            checks.append(TriState.UNKNOWN if "unknown" in {self.address_family, other.address_family} else TriState.FALSE)
         if any(c is TriState.FALSE for c in checks):
             return TriState.FALSE
         if any(c is TriState.UNKNOWN for c in checks):

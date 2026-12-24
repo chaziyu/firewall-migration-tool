@@ -111,7 +111,9 @@ def suggest_field_default(
     """Compute an authoritative default value for an unresolved migration match field."""
     choices = field.get("choices")
     if isinstance(choices, list) and choices:
-        return str(choices[0])
+        # Multiple choices may represent distinct domains, contexts or scopes.
+        # Do not select one solely because it appears first.
+        return str(choices[0]) if len(choices) == 1 else ""
 
     key = str(field.get("key") or "")
     label = str(field.get("label") or "")
@@ -141,7 +143,7 @@ def suggest_field_default(
         return "default"
     if key_lower == "vsys" or key_lower.endswith(":vsys") or '"vsys"' in key_lower or "(vsys)" in label_lower:
         return "vsys1"
-    if key_lower in {"vdom", "source_vdom"}:
+    if key_lower == "vdom":
         return "root"
     if key_lower == "routing_table":
         return "inet.0"
@@ -171,6 +173,11 @@ def apply_vendor_auto_fill_defaults(pair_id: str, fields: list[dict[str, Any]]) 
         updated = dict(field)
         updated["value"] = suggested
         updated["autoFilled"] = True
+        updated["suggestionReason"] = (
+            "Only available choice; confirm scope and ownership."
+            if isinstance(field.get("choices"), list) and len(field["choices"]) == 1
+            else "Vendor-conventional suggestion, not verified against target hardware or policy behavior."
+        )
         result.append(updated)
     return result
 
@@ -225,8 +232,8 @@ def resolve_conversion_status(
     excluded_count: int,
 ) -> tuple[str, str]:
     """Resolve authoritative conversion status and display label."""
-    if plan_status == "READY_NO_CHANGES" or (converted_total == 0 and excluded_count == 0):
-        return "NO_CHANGES", "No changes needed"
     if excluded_count > 0 or (plan_status and plan_status not in {"READY", "READY_NO_CHANGES"}):
-        return "PARTIAL", "Converted (partial — manual items excluded)"
-    return "READY", "Converted successfully"
+        return "PARTIAL", "Partial candidate — review exclusions"
+    if plan_status == "READY_NO_CHANGES" or converted_total == 0:
+        return "NO_CHANGES", "No exportable changes"
+    return "READY", "Candidate generated — device validation pending"

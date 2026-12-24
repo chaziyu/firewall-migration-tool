@@ -10,6 +10,14 @@ def build_mapping_requirements(source, derived=None, options=None):
                      "value": options.source_scope, "choices": scopes, "mode": "REQUIRED"}]
     selected = next((scope for scope in source.scopes if scope.kind == "vsys"
                      and pan_scope_identity(scope) == options.source_scope), None)
+    if selected and any(row.disabled != "yes" and row.scope and
+                        (row.scope.kind == "shared" or pan_scope_identity(row.scope) == pan_scope_identity(selected))
+                        and getattr(row.source_translation, "translation_type", None) == "dynamic-ip-and-port"
+                        and getattr(row.source_translation, "translated_addresses", None)
+                        for row in getattr(source, "nat_rules", ())):
+        requirements.append({"key": "pool_return_routing", "family": "design",
+                             "source_name": "Routed NAT pool: upstream return route and exclusive address ownership verified",
+                             "value": options.pool_return_routing, "choices": ["confirmed", "manual"], "mode": "REQUIRED"})
     member_names = {name for zone in source.zones if selected and zone.scope
                     and pan_scope_identity(zone.scope) == pan_scope_identity(selected)
                     for name in (zone.members or ())}

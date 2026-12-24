@@ -179,6 +179,15 @@
   color: var(--text-dim);
 }
 
+.wrapCell.singleLine,
+.identityBtn.wrapCell.singleLine {
+  display: block;
+  white-space: nowrap;
+  overflow-wrap: normal;
+  text-overflow: ellipsis;
+  -webkit-line-clamp: unset;
+}
+
 .mono {
   font-family: var(--font-mono);
   font-size: 12px;

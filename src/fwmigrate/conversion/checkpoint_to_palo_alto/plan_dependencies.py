@@ -62,6 +62,19 @@ def validate_plan(plan):
     return plan
 
 
+def ordered_layer_keys(plan):
+    branches = {item.key for item in plan.items if item.source_kind == "CPOrderedLayerBranch"}
+    if branches:
+        branches.update(item.key for item in plan.items if item.source_kind == "CPAccessLayerCleanup")
+    return branches
+
+
+def require_atomic_layer_selection(plan, selected):
+    group = ordered_layer_keys(plan)
+    if selected is not None and group & selected and not group <= selected:
+        raise ValueError("Ordered Check Point policy layers require complete atomic approval")
+
+
 def dispositions(plan):
     validate_plan(plan)
     result = {}
@@ -77,4 +90,12 @@ def dispositions(plan):
             if item.blockers or blocked_dep or item.key in ambiguous or item.target_disposition == "BLOCK"
             else item.target_disposition or "CREATE"
         )
+    group = ordered_layer_keys(plan)
+    if group and any(result[key] != "CREATE" for key in group):
+        # No partial rulebase, and no reuse of an individual generated branch.
+        for key in group:
+            result[key] = "BLOCK"
+        for item in ordered_items(plan):
+            if any(result[dep] == "BLOCK" for dep in item.dependencies):
+                result[item.key] = "BLOCK"
     return result

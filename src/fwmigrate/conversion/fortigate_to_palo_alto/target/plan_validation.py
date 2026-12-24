@@ -138,6 +138,17 @@ def assess_target_plan(plan: PANMigrationPlan, classifications, target_findings,
         if key in dispositions and dispositions[key] is not PANRenderDisposition.BLOCK:
             dispositions[key] = PANRenderDisposition.BLOCK
             blockers[key].append("DEPENDENCY_BLOCKED")
+    # Explain actual direct blocked prerequisites instead of a generic category.
+    item_by_key = {item_key(item): item for item in items}
+    for parent, children in dependency_index.dependents_by_item.items():
+        if dispositions.get(parent) is not PANRenderDisposition.BLOCK:
+            continue
+        prerequisite = item_by_key.get(parent)
+        if prerequisite is None:
+            continue
+        for child in children:
+            if dispositions.get(child) is PANRenderDisposition.BLOCK and 'DEPENDENCY_BLOCKED' in blockers[child]:
+                blockers[child].append(f"Blocked prerequisite: {prerequisite.source_object_type} {prerequisite.source_name!r} ({prerequisite.source_vdom or 'root'})")
     for finding in target_findings:
         if finding.severity != "error":
             continue

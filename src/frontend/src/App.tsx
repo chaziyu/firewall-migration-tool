@@ -1,4 +1,4 @@
-import './App.css'
+import './styles/primitives.css'
 import { ErrorBanner } from './components/common/ErrorBanner'
 import { AppLayout } from './components/layout/AppLayout'
 import { WorkspaceProvider } from './context/WorkspaceContext'
@@ -10,7 +10,7 @@ import { markStartupMilestone } from './utils/startupTelemetry.js'
 
 const landingPage = {
   title: 'Firewall Migration Tool',
-  description: 'Inspect FortiGate and Palo Alto PAN-OS configurations.',
+  description: 'Inspect and audit firewall configurations and supported archives.',
 }
 
 function AppShell() {
