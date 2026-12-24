@@ -102,6 +102,31 @@ class _RuleUIDScanner:
         self.uid = None
         self.admin_seen = self.ambiguous = False
 
+    def consume_batch(self, lines: list[bytes]):
+        if self.uids is None:
+            return
+        scan = getattr(NATIVE, "scan_rule_lines", None)
+        if scan is None:
+            for line in lines:
+                self.consume(line)
+            return
+        state = (
+            -1 if self.rule_depth is None else self.rule_depth,
+            -1 if self.child_depth is None else self.child_depth,
+            -1 if self.admin_depth is None else self.admin_depth,
+            self.admin_seen, self.uid, self.ambiguous,
+        )
+        state, completed = scan(lines, state, self.budget - len(self.uids))
+        if completed is None:
+            self.uids = None
+            self.finish()
+            return
+        self.uids.extend(completed)
+        rule, child, admin, self.admin_seen, self.uid, self.ambiguous = state
+        self.rule_depth = None if rule < 0 else rule
+        self.child_depth = None if child < 0 else child
+        self.admin_depth = None if admin < 0 else admin
+
     def consume(self, line: bytes):
         if self.uids is None:
             return
@@ -169,11 +194,8 @@ def _read_evidence(stream: BinaryIO, size: int, uid_budget: int,
             for line in lines:
                 consume(line)
             return
-        # Rule ordering remains in the existing state machine. Only field/UID
-        # recognition is delegated to the bounded C++ batch kernel.
         if rule_scan is not None:
-            for line in lines:
-                rule_scan.consume(line)
+            rule_scan.consume_batch(lines)
         counts, identities = NATIVE.scan_fields(lines, uid_complete)
         fields.update(counts)
         if uid_complete:
