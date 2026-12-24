@@ -9,6 +9,7 @@
 #include <vector>
 #include <memory>
 #include <algorithm>
+#include <utility>
 
 namespace {
 bool ws(char c) { return c == ' ' || c == '\t' || c == '\r' || c == '\n'; }
@@ -135,7 +136,7 @@ PyObject* compact_copy_rows(PyObject*, PyObject* args) {
     Py_ssize_t width, budget;
     if (!PyArg_ParseTuple(args, "OOnOnO", &lines, &plan, &width, &meta, &budget, &callback)) return nullptr;
     if (!PyList_Check(lines) || !PyList_Check(plan) || PyList_GET_SIZE(lines) > 128 ||
-        width < 1 || budget < 0 || !PyCallable_Check(callback)) {
+        width < 1 || width > 512 || budget < 0 || !PyCallable_Check(callback)) {
         PyErr_SetString(PyExc_ValueError, "Invalid Check Point COPY batch.");
         return nullptr;
     }
@@ -165,13 +166,18 @@ PyObject* compact_copy_rows(PyObject*, PyObject* args) {
         if (!rows) return nullptr;
         std::vector<std::string_view> cells;
         cells.reserve(static_cast<size_t>(std::min<Py_ssize_t>(width, 512)));
-        Py_ssize_t charged = 0;
+        Py_ssize_t charged = 0, batch_bytes = 0;
         for (Py_ssize_t i = 0; i < PyList_GET_SIZE(lines); ++i) {
             char* data;
             Py_ssize_t n;
             if (PyBytes_AsStringAndSize(PyList_GET_ITEM(lines, i), &data, &n) < 0) return nullptr;
             if (n > 16 * 1024 * 1024) {
                 PyErr_SetString(PyExc_ValueError, "Check Point management dump exceeds parsing limits.");
+                return nullptr;
+            }
+            batch_bytes += n;
+            if (PyList_GET_SIZE(lines) > 1 && batch_bytes > 512 * 1024) {
+                PyErr_SetString(PyExc_ValueError, "Check Point COPY batch exceeds size limit.");
                 return nullptr;
             }
             cells.clear();
