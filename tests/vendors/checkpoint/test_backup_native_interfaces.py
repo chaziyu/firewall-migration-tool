@@ -142,3 +142,48 @@ def test_native_evidence_identical_copies_count_once():
     assert evidence.enrich_interfaces(responses)["matched_interfaces"] == 1
     assert _target(responses)["backup-native-interface-evidence"]["matching_distinct_members"] == 1
     assert evidence.records()[0]["byte_identical_copies"] == 2
+
+
+def test_unclosed_native_section_withholds_candidates():
+    data = _native().split(b" :services", 1)[0].removesuffix(b" )\n")
+    assert _scan(data) is None
+
+
+def test_archive_enrichment_keeps_revision_unverified_and_survives_reporting():
+    import gzip
+    import json
+    import tarfile
+
+    from fwmigrate.collection.checkpoint.backup_archive import read_checkpoint_backup
+    from fwmigrate.vendors.checkpoint.source_report import CheckPointSourceReporter
+
+    revision = f"{DOMAIN}\t0\t1\t10\tf"
+    dump = (
+        f"COPY domainversion (domainid, currentversion) FROM stdin;\n{DOMAIN}\t5\n\\.\n"
+        "COPY accessctrlrule_data (objid, domainid, dlesession, fromversion, toversion, deleted) FROM stdin;\n\\.\n"
+        "COPY dleobjectderef_data (objid, name, cpmitype, cpmitable, fwset, domainid, dlesession, fromversion, toversion, deleted) FROM stdin;\n"
+        f"{DEVICE}\tGateway\tgateway\tnetwork_objects\t:interfaces (: (:name (eth0.10) :ipaddr (192.0.2.1)))\t{revision}\n\\.\n"
+    ).encode()
+    stream = io.BytesIO()
+    with tarfile.open(fileobj=stream, mode="w:gz") as archive:
+        for name, data in (
+            ("var/opt/synthetic/fw1/conf/objects_5_0.C", _native()),
+            ("var/log/mgmt_backup_dump_gaia.gz", gzip.compress(dump)),
+        ):
+            member = tarfile.TarInfo(name)
+            member.size = len(data)
+            archive.addfile(member, io.BytesIO(data))
+    stream.seek(0)
+    source = read_checkpoint_backup(stream)
+    assert "synthetic-private" not in source.source_text
+    bundle = json.loads(source.source_text)
+    records = next(r["data"]["objects"] for r in bundle["responses"]
+                   if r["command"] == "backup/native-evidence")
+    coverage = next(r for r in records if r["type"] == "backup-native-interface-coverage")
+    assert coverage["counts"]["matched_interfaces"] == 1
+    assert not bundle["collection_completeness"]["backup/native-evidence"]["complete"]
+    reporter = CheckPointSourceReporter()
+    analysis = reporter.analyze_source(source.source_text)
+    gateway = analysis.config.gateways[0]
+    assert gateway.interfaces[0].backup_native_interface_evidence["attributes"]["vlan_id"] == 10
+    assert gateway.interfaces[0].backup_mtu is None
