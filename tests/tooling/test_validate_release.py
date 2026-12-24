@@ -66,7 +66,8 @@ def test_validate_release_artifacts_rejects_stale_installers_and_mismatched_meta
             metadata_path=metadata,
         )
 
-    stale = tmp_path / "FirewallMigrationTool-Setup-0.0.1.exe"
+    stale_version = "0.0.2" if version == "0.0.1" else "0.0.1"
+    stale = tmp_path / f"FirewallMigrationTool-Setup-{stale_version}.exe"
     stale.write_bytes(b"MZ-stale")
     with pytest.raises(RuntimeError, match="Stale or unexpected installers"):
         validate_release_artifacts(
