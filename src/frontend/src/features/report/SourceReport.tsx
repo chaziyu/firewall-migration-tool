@@ -1,5 +1,4 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import type { RefObject } from 'react'
 import type { SourcePreviewData } from '../source/types'
 import { activeSubsection, asRecord, asRows, compactValue, interfaceTopologyRows, matchingSourceRows, reportCounts, reportSections, reportSectionRowCount, reportSearchText, rowColumns, safeValue, defaultColumns, cellSummary, columnWidth, fieldLabel, findingGroups, findingGroupKey } from './reportPresentation'
 import { ReportDetails } from './ReportDetails'
@@ -59,7 +58,6 @@ function ValidationSummary({ rows, activeGroup, onGroupChange }: {
 
   return <section className="validation-summary" aria-label="Validation summary">
     <div className="validation-counts"><strong>{rows.length} {rows.length === 1 ? 'finding' : 'findings'}</strong><span>{errors} {errors === 1 ? 'error' : 'errors'}</span><span>{warnings} {warnings === 1 ? 'warning' : 'warnings'}</span></div>
-    <button type="button" className="secondary-button" aria-pressed={!activeGroup} onClick={() => onGroupChange('')}>All findings</button>
     {!!ordered.length && <div className="validation-groups" aria-label="Finding groups">{ordered.map((group) => { const key = group.key; return (
       <button type="button" key={key} className={`validation-group ${activeGroup === key ? 'active' : ''}`} aria-pressed={activeGroup === key} onClick={() => onGroupChange(activeGroup === key ? '' : key)}>
         <span className={`finding-severity severity-${String(group.row.severity ?? 'other').toLowerCase()}`}>{text(group.row.severity || 'Issue')}</span>
@@ -98,34 +96,16 @@ function ValidationTable({ rows, selected, onSelect, onNavigate, grouped }: {
   grouped: boolean
 }) {
   if (!rows.length) return <p className="validation-empty">No findings match the current filters.</p>
-  return <div className="validation-table-wrap"><table className="validation-table"><thead><tr><th>Object</th><th>Scope</th><th>Domain / field</th><th>Severity</th>{!grouped && <th>Finding</th>}<th>Review</th></tr></thead>
+  return <div className="validation-table-wrap"><table className="validation-table"><thead><tr><th>Object</th><th>Scope</th><th>Domain / field</th><th>Severity</th>{!grouped && <th>Finding</th>}</tr></thead>
     <tbody>{rows.map((row, index) => {
       const targetInfo = validationTarget(row)
-      return <tr key={`${row.code ?? ''}-${row.domain ?? ''}-${row.object_name ?? ''}-${index}`} className={selected === row ? 'selected' : ''}>
-        <td><strong>{text(row.object_name)}</strong></td><td>{text(row.scope ?? row.vdom)}</td><td>{text(row.domain)}<br />{text(row.field)}</td>
+      return <tr key={`${row.code ?? ''}-${row.domain ?? ''}-${row.object_name ?? ''}-${index}`} className={selected === row ? 'selected' : ''} onClick={() => onSelect(row)}>
+        <td><div className="validation-object-cell"><strong>{text(row.object_name)}</strong>{row.object_name != null && targetInfo != null ? <button type="button" className="finding-inline-link" onClick={(event) => { event.stopPropagation(); onNavigate(row) }}>View object →</button> : null}</div></td>
+        <td>{text(row.scope ?? row.vdom)}</td><td>{text(row.domain)}<br />{text(row.field)}</td>
         <td><span className={`finding-severity severity-${String(row.severity ?? 'other').toLowerCase()}`}>{text(row.severity ?? 'Issue')}</span></td>
-        {!grouped && <td><button type="button" className="finding-message" onClick={() => onSelect(row)}>{text(row.message)}</button></td>}
-        <td><button type="button" className="finding-inline-link" onClick={() => onSelect(row)}>Details</button>{row.object_name != null && targetInfo != null ? <button type="button" className="finding-inline-link" onClick={() => onNavigate(row)}>View object →</button> : null}</td>
+        {!grouped && <td><button type="button" className="finding-message" onClick={(event) => { event.stopPropagation(); onSelect(row) }}>{text(row.message)}</button></td>}
       </tr>
     })}</tbody></table></div>
-}
-
-function useScrollRows(filteredRows: Finding[], active = true) {
-  const [renderedRowCount, setRenderedRowCount] = useState(200)
-  const loadMoreRef = useRef<HTMLDivElement>(null)
-  const [previousRows, setPreviousRows] = useState(filteredRows)
-  if (previousRows !== filteredRows) { setPreviousRows(filteredRows); setRenderedRowCount(200) }
-  useEffect(() => {
-    const sentinel = loadMoreRef.current
-    if (!active || !sentinel || renderedRowCount >= filteredRows.length || typeof IntersectionObserver === 'undefined') return
-    const observer = new IntersectionObserver((entries) => {
-      if (entries.some((entry) => entry.isIntersecting)) setRenderedRowCount((count) => Math.min(count + 200, filteredRows.length))
-    }, { rootMargin: '600px' })
-    observer.observe(sentinel)
-    return () => observer.disconnect()
-  }, [filteredRows, renderedRowCount, active])
-  return { visibleRows: filteredRows.slice(0, renderedRowCount), loadMoreRef,
-    loadMore: () => setRenderedRowCount((count) => Math.min(count + 200, filteredRows.length)) }
 }
 
 function ValidationReport({ data, reportScope, onReportScope, active }: { data: SourcePreviewData; reportScope: string; onReportScope: (scope: string) => void; active: boolean }) {
@@ -153,7 +133,6 @@ function ValidationReport({ data, reportScope, onReportScope, active }: { data: 
   const group = findingGroups(matchingRows).find((item) => item.key === activeGroup)
   const filteredRows = useMemo(() => matchingRows.filter((row) => !activeGroup
     || findingGroupKey(row) === activeGroup), [matchingRows, activeGroup])
-  const { visibleRows, loadMoreRef, loadMore } = useScrollRows(filteredRows, active)
 
   function clearFilters() {
     setSearch('')
@@ -175,36 +154,86 @@ function ValidationReport({ data, reportScope, onReportScope, active }: { data: 
     <ValidationFilters rows={allRows} search={search} scope={scope} severity={severity} activeGroup={group?.key ?? ''} onSearch={(value) => { setSearch(value); setSelected(null) }} onScope={(value) => { onReportScope(value); setSelected(null) }} onSeverity={(value) => { setSeverity(value); setSelected(null) }} onClear={() => { clearFilters(); setSelected(null) }} />
     <ValidationSummary rows={matchingRows} activeGroup={group?.key ?? ''} onGroupChange={(key) => { setActiveGroup(key); setSelected(null) }} />
     {group && <p className="validation-group-explanation"><strong>{group.count} affected findings</strong> · {text(group.row.message)}</p>}
-    <div className={`validation-workspace${selected && visibleRows.includes(selected) ? ' has-details' : ''}`}>
-      <div><ValidationTable rows={visibleRows} selected={selected} grouped={!!group} onSelect={(row) => { setSelected(row); setTarget(null) }} onNavigate={navigateToObject} /><div ref={loadMoreRef} aria-hidden="true" style={{ height: 1 }} /></div>
-      {active && selected && visibleRows.includes(selected) && <ReportDetails finding row={selected} target={target} onNavigate={() => navigateToObject(selected)} onClose={() => { setSelected(null); setTarget(null) }} />}
+    <div className={`validation-workspace${selected && filteredRows.includes(selected) ? ' has-details' : ''}`}>
+      <ValidationTable rows={filteredRows} selected={selected} grouped={!!group} onSelect={(row) => { setSelected(row); setTarget(null) }} onNavigate={navigateToObject} />
+      {active && selected && filteredRows.includes(selected) && <ReportDetails finding row={selected} target={target} onNavigate={() => navigateToObject(selected)} onClose={() => { setSelected(null); setTarget(null) }} />}
     </div>
     {!allRows.length && <p className="validation-empty">No validation findings were reported.</p>}
     {!!scopes.length && <p className="validation-scope-note">Findings are reported for {scopes.length} {scopes.length === 1 ? 'scope' : 'scopes'}.</p>}
-    <p className="report-row-count" role="status">Showing {visibleRows.length.toLocaleString()} of {filteredRows.length.toLocaleString()} matching findings · {allRows.length.toLocaleString()} total</p>
-    {visibleRows.length < filteredRows.length && <button type="button" className="secondary-button button-compact" onClick={loadMore}>Load more findings</button>}
+    <p className="report-row-count" role="status">Showing {filteredRows.length.toLocaleString()} matching findings · {allRows.length.toLocaleString()} total</p>
   </div>
 }
 
-function SourceRowsTable({ rows, columns, selected, hasSource, topology, loadMoreRef, onSelect }: { rows: Finding[]; columns: string[]; selected: Finding | null; hasSource: boolean; topology: boolean; loadMoreRef: RefObject<HTMLDivElement | null>; onSelect: (row: Finding) => void }) {
+const ROW_HEIGHT = 40
+const VIRTUAL_OVERSCAN = 8
+const VIRTUAL_THRESHOLD = 50
+
+function columnPixelWidth(key: string): number {
+  const kind = columnWidth(key)
+  if (kind === 'short') return 124
+  if (kind === 'identity') return 250
+  return 240
+}
+
+function SourceRowsTable({ rows, columns, selected, hasSource, topology, onSelect }: { rows: Finding[]; columns: string[]; selected: Finding | null; hasSource: boolean; topology: boolean; onSelect: (row: Finding) => void }) {
+  const wrapRef = useRef<HTMLDivElement>(null)
+  const [scrollState, setScrollState] = useState({ scrollTop: 0, viewportHeight: 0 })
+
+  useEffect(() => {
+    const element = wrapRef.current
+    if (!element) return
+    if (element.scrollTop) element.scrollTop = 0
+    const nextHeight = element.clientHeight ?? 0
+    setScrollState((current) => (current.scrollTop === 0 && current.viewportHeight === nextHeight ? current : { scrollTop: 0, viewportHeight: nextHeight }))
+  }, [rows, columns])
+
   if (!rows.length) return <p className="report-empty">{hasSource ? 'No rows match the current filters.' : 'No reported entries in this subsection.'}</p>
-  return <div className="report-table-wrap" role="region" aria-label="Source report rows" tabIndex={0}>
-    <table className="report-table"><thead><tr>{columns.map((key, index) => <th key={key} scope="col" className={`report-column-${columnWidth(key)}${index === 0 ? ' report-identity' : ''}`}>{fieldLabel(key)}</th>)}</tr></thead>
-      <tbody>{rows.map((row, index) => <tr className={selected === row ? 'selected' : ''} key={`${row.name ?? row.policy_id ?? index}-${index}`}>
-        {columns.map((key, index) => {
-          const value = topology && key === 'name' ? row.display_name ?? row.name : row[key]
-          const cell = <span className={`report-cell${value == null ? ' report-not-reported' : ''}`} title={value == null ? 'This value was not reported. No default is inferred. See details for the exact value.' : undefined}>{cellSummary(value)}</span>
-          return <td key={key} className={`report-column-${columnWidth(key)}${index === 0 ? ' report-identity' : ''}`}>
-            {index === 0 ? <div className="report-identity-content">{cell}<button type="button" className="finding-inline-link" aria-label={`Details for ${text(row.name ?? row.policy_id ?? row.route_id ?? value)}`} onClick={() => onSelect(row)}>Details</button></div> : cell}
-          </td>
+
+  const virtualize = rows.length > VIRTUAL_THRESHOLD && scrollState.viewportHeight > 0
+  const startIndex = virtualize ? Math.max(0, Math.floor(scrollState.scrollTop / ROW_HEIGHT) - VIRTUAL_OVERSCAN) : 0
+  const endIndex = virtualize ? Math.min(rows.length, Math.ceil((scrollState.scrollTop + scrollState.viewportHeight) / ROW_HEIGHT) + VIRTUAL_OVERSCAN) : rows.length
+  const visibleRows = virtualize ? rows.slice(startIndex, endIndex) : rows
+  const topSpacerHeight = startIndex * ROW_HEIGHT
+  const bottomSpacerHeight = (rows.length - endIndex) * ROW_HEIGHT
+
+  return <div
+    ref={wrapRef}
+    className="report-table-wrap"
+    role="region"
+    aria-label="Source report rows"
+    tabIndex={0}
+    onScroll={(event) => {
+      const target = event.currentTarget
+      const nextTop = target.scrollTop
+      const nextHeight = target.clientHeight
+      setScrollState((current) => (current.scrollTop === nextTop && current.viewportHeight === nextHeight ? current : { scrollTop: nextTop, viewportHeight: nextHeight }))
+    }}
+  >
+    <table className="report-table">
+      <colgroup>{columns.map((key) => <col key={key} style={{ width: `${columnPixelWidth(key)}px` }} />)}</colgroup>
+      <thead><tr>{columns.map((key, index) => <th key={key} scope="col" className={`report-column-${columnWidth(key)}${index === 0 ? ' report-identity' : ''}`}>{topology && key === 'name' ? 'Interface' : fieldLabel(key)}</th>)}</tr></thead>
+      <tbody>
+        {topSpacerHeight > 0 && <tr aria-hidden="true" className="report-virtual-spacer"><td colSpan={columns.length} style={{ height: `${topSpacerHeight}px` }} /></tr>}
+        {visibleRows.map((row, offset) => {
+          const rowIndex = startIndex + offset
+          return <tr className={selected === row ? 'selected' : ''} key={`${row.name ?? row.policy_id ?? rowIndex}-${rowIndex}`} onClick={() => onSelect(row)}>
+            {columns.map((key, colIndex) => {
+              const value = topology && key === 'name' ? row.display_name ?? row.name : row[key]
+              const summaryText = cellSummary(value)
+              const cell = <span className={`report-cell${value == null ? ' report-not-reported' : ''}`} title={value == null ? 'This value was not reported. No default is inferred. See details for the exact value.' : summaryText}>{summaryText}</span>
+              return <td key={key} className={`report-column-${columnWidth(key)}${colIndex === 0 ? ' report-identity' : ''}`}>
+                {colIndex === 0 ? <div className="report-identity-content">{cell}<button type="button" className="finding-inline-link" aria-label={`Details for ${text(row.name ?? row.policy_id ?? row.route_id ?? value)}`} onClick={(event) => { event?.stopPropagation?.(); onSelect(row) }}>Details</button></div> : cell}
+              </td>
+            })}
+          </tr>
         })}
-      </tr>)}</tbody>
+        {bottomSpacerHeight > 0 && <tr aria-hidden="true" className="report-virtual-spacer"><td colSpan={columns.length} style={{ height: `${bottomSpacerHeight}px` }} /></tr>}
+      </tbody>
     </table>
-    <div ref={loadMoreRef} aria-hidden="true" style={{ height: 1 }} />
   </div>
 }
 
-export function SourceReport({ data, excelProfile, onExcelProfileChange, exporting, exportStatus, exportError, onExport, onCancelExport }: {
+export function SourceReport({ data, excelProfile, onExcelProfileChange, exporting, exportStatus, exportError, onExport }: {
   data: SourcePreviewData
   excelProfile: 'fast' | 'full'
   onExcelProfileChange: (value: 'fast' | 'full') => void
@@ -212,7 +241,6 @@ export function SourceReport({ data, excelProfile, onExcelProfileChange, exporti
   exportStatus: string
   exportError?: string | null
   onExport: () => void
-  onCancelExport?: () => void
 }) {
   const sectionsData = asRecord(data.sections)
   const sections = useMemo(() => reportSections(asRecord(data.sections)), [data.sections])
@@ -276,13 +304,19 @@ export function SourceReport({ data, excelProfile, onExcelProfileChange, exporti
       return !query || reportSearchText(row).includes(query)
     })
   }, [subsectionRows, effectiveScope, activeObjectSection, search, unifiedInterfaces])
-  const { visibleRows, loadMoreRef, loadMore } = useScrollRows(filteredRows, activeSection !== 'Overview' && activeSection !== 'Validation')
   const subsectionCount = search || effectiveScope ? `${filteredRows.length} of ${subsectionRows.length}` : subsectionRows.length
   const reportTabs = ['Overview', 'Interfaces', 'Objects', 'Schedules', 'Policies', 'NAT', 'Routes', 'VPN', 'References', ...(sections.some((item) => item.label === 'Extraction') ? ['Extraction'] : []), ...(sections.some((item) => item.label === 'Additional sections') ? ['Additional sections'] : []), 'Validation']
   const objectTabs = unifiedInterfaces ? ['interface_topology'] : sourceSections.filter((key) => showEmpty || key === activeObjectSection || active?.subsections.find((item) => item.key === key)?.rows.length)
-  const currentSelected = selectedRow && visibleRows.includes(selectedRow) ? selectedRow : null
-  const selectedIndex = currentSelected ? visibleRows.indexOf(currentSelected) : -1
+  const primaryObjectTabs = objectTabs.length > 5 ? objectTabs.slice(0, 4) : objectTabs
+  const overflowObjectTabs = objectTabs.length > 5 ? objectTabs.slice(4) : []
+  const activeOverflowTab = overflowObjectTabs.includes(activeObjectSection) ? activeObjectSection : ''
+  const tabLabel = (item: string) => unifiedInterfaces
+    ? `Interface Topology (${subsectionCount})`
+    : `${fieldLabel(item)} (${activeObjectSection === item ? subsectionCount : active?.subsections.find((section) => section.key === item)?.rows.length ?? 0})`
+  const currentSelected = selectedRow && filteredRows.includes(selectedRow) ? selectedRow : null
+  const selectedIndex = currentSelected ? filteredRows.indexOf(currentSelected) : -1
   const warningGroups = findingGroups(validationRows).filter((group) => String(group.row.severity).toLowerCase() === 'warning').length
+  const exposureWarnings = useMemo(() => validationRows.filter((row) => row.domain === 'interface' && row.field === 'allowaccess'), [validationRows])
 
   function renderOverviewMetric(item: OverviewMetric) {
     return <tr key={item.label} className={item.tone ? `configuration-summary-${item.tone}` : undefined}>
@@ -297,7 +331,7 @@ export function SourceReport({ data, excelProfile, onExcelProfileChange, exporti
       <div className="report-workspace-header">
         <div><h2 id="report-title">Source inventory</h2>{Array.isArray(summary.scopes) && summary.scopes.length > 0 && <p className="report-scope-summary">Scopes: {summary.scopes.join(', ')}</p>}</div>
         <div className="report-header-actions">
-          <ExcelExportControls vendor={data.vendor ?? ''} profile={excelProfile} onProfileChange={onExcelProfileChange} exporting={exporting} onExport={onExport} onCancel={onCancelExport} />
+          <ExcelExportControls vendor={data.vendor ?? ''} profile={excelProfile} onProfileChange={onExcelProfileChange} exporting={exporting} onExport={onExport} />
         </div>
       </div>
       {data.collection != null && <div className="report-count-note"><p>Collection: {String(asRecord(data.collection).status ?? 'Unknown')} · Method: {String(asRecord(data.collection).method ?? 'Not reported')}</p>{Array.isArray(asRecord(data.collection).warnings) && <ul>{(asRecord(data.collection).warnings as unknown[]).map((warning, index) => <li key={index}>{String(safeValue(warning))}</li>)}</ul>}</div>}
@@ -317,6 +351,13 @@ export function SourceReport({ data, excelProfile, onExcelProfileChange, exporti
     {activeSection === 'Overview' ? <>
       <h3 className="report-overview-heading">Validation</h3>
       <button type="button" className={`report-validation-attention${errorCount ? ' has-errors' : warningCount ? ' has-warnings' : ''}`} onClick={() => changeSection('Validation')}><div>{sectionsData.validation == null && asRecord(summary.validation).severity_counts == null ? 'Not reported' : <>{errorCount.toLocaleString()} {errorCount === 1 ? 'error' : 'errors'} · {warningCount.toLocaleString()} {warningCount === 1 ? 'warning' : 'warnings'} <small>{warningGroups.toLocaleString()} warning {warningGroups === 1 ? 'group' : 'groups'}</small></>}</div><span>Review findings →</span></button>
+      {!!exposureWarnings.length && <div className="report-exposure-warning" role="status">
+        <div>
+          <strong>Public management exposure ({exposureWarnings.length})</strong>
+          <p>{exposureWarnings.map((row) => text(row.object_name)).filter(Boolean).join(', ')} — HTTP/HTTPS/SSH/Telnet management access is enabled on a WAN or public-facing interface.</p>
+        </div>
+        <button type="button" className="secondary-button" onClick={() => changeSection('Validation')}>Inspect in Validation →</button>
+      </div>}
       <div className="report-overview-group">
         <h3 className="report-overview-heading" id="configuration-summary-title">Configuration summary</h3>
         <div className="configuration-summary-wrap">
@@ -326,14 +367,21 @@ export function SourceReport({ data, excelProfile, onExcelProfileChange, exporti
           </table>
         </div>
       </div>
-      <details className="report-count-explanation"><summary>About these counts</summary><p>Configured objects count addresses, address groups, services, and service groups once. Policies and interfaces use configured inventory counts. Report sections count rows, including expanded entries. Not reported means the count is unavailable.</p></details>
     </> : activeSection === 'Validation' ? null : <>
       {activeSection === 'Extraction' && sectionsData.extraction_coverage != null && <>
         {data.vendor === 'palo_alto' && <p className="report-count-note">{Number(summary.source_only_count ?? 0).toLocaleString()} source-only records · {Number(summary.partial_count ?? 0).toLocaleString()} partial records · {asRows(sectionsData.source_inventory).length.toLocaleString()} source inventory records.</p>}
         {data.vendor === 'fortigate' && <p className="report-count-note">{Number(summary.source_only_count ?? 0).toLocaleString()} source-only records · {Number(summary.empty_section_count ?? 0).toLocaleString()} empty sections · {Number(summary.model_gap_count ?? 0).toLocaleString()} model gaps · {Number(summary.typed_with_additional_settings_count ?? 0).toLocaleString()} typed records with additional settings · {asRows(sectionsData.source_inventory).length.toLocaleString()} source object records.</p>}
       </>}
       {activeSection !== 'Interfaces' && active?.subsections.some((item) => !item.rows.length) && <label className="report-empty-toggle"><input type="checkbox" checked={showEmpty} onChange={(event) => setShowEmpty(event.target.checked)} /> Show empty sections</label>}
-      {!!objectTabs.length && <nav className="report-object-tabs" role="tablist" aria-label="Source subsections" onKeyDown={tabKeyboard}>{objectTabs.map((item) => <button type="button" role="tab" id={`subsection-tab-${encodeURIComponent(item)}`} aria-controls={`subsection-panel-${encodeURIComponent(item)}`} tabIndex={activeObjectSection === item ? 0 : -1} aria-selected={activeObjectSection === item} className={activeObjectSection === item ? 'active' : ''} key={item} onClick={() => setSourceSection(item)}>{unifiedInterfaces ? `Interface Topology (${subsectionCount})` : `${fieldLabel(item)} (${activeObjectSection === item ? subsectionCount : active?.subsections.find((section) => section.key === item)?.rows.length ?? 0})`}</button>)}</nav>}
+      {!!objectTabs.length && <nav className="report-object-tabs" role="tablist" aria-label="Source subsections" onKeyDown={tabKeyboard}>
+        {primaryObjectTabs.map((item) => <button type="button" role="tab" id={`subsection-tab-${encodeURIComponent(item)}`} aria-controls={`subsection-panel-${encodeURIComponent(item)}`} tabIndex={activeObjectSection === item ? 0 : -1} aria-selected={activeObjectSection === item} className={activeObjectSection === item ? 'active' : ''} key={item} onClick={() => setSourceSection(item)}>{tabLabel(item)}</button>)}
+        {!!overflowObjectTabs.length && <details className={`report-object-more${activeOverflowTab ? ' has-active' : ''}`}>
+          <summary>{activeOverflowTab ? `${tabLabel(activeOverflowTab)} · More (${overflowObjectTabs.length})` : `More (${overflowObjectTabs.length})`}</summary>
+          <div className="report-object-more-menu">
+            {overflowObjectTabs.map((item) => <button type="button" role="tab" id={`subsection-tab-${encodeURIComponent(item)}`} aria-controls={`subsection-panel-${encodeURIComponent(item)}`} tabIndex={activeObjectSection === item ? 0 : -1} aria-selected={activeObjectSection === item} className={activeObjectSection === item ? 'active' : ''} key={item} onClick={(event) => { setSourceSection(item); event.currentTarget.closest('details')?.removeAttribute('open') }}>{tabLabel(item)}</button>)}
+          </div>
+        </details>}
+      </nav>}
       {objectTabs.filter((item) => item !== activeObjectSection).map((item) => <div key={item} hidden role="tabpanel" id={`subsection-panel-${encodeURIComponent(item)}`} aria-labelledby={`subsection-tab-${encodeURIComponent(item)}`} />)}
       <div {...(unifiedInterfaces ? {} : { role: 'tabpanel', id: `subsection-panel-${encodeURIComponent(activeObjectSection)}`, 'aria-labelledby': `subsection-tab-${encodeURIComponent(activeObjectSection)}`, tabIndex: 0 as const })}>
       <div className="report-toolbar">
@@ -344,12 +392,11 @@ export function SourceReport({ data, excelProfile, onExcelProfileChange, exporti
         </div>
         <details className="report-column-selector"><summary>Columns ({columns.length})</summary><div>{allColumns.map((key, index) => <label key={key}><input type="checkbox" checked={columns.includes(key)} disabled={index === 0} onChange={(event) => updateView({ columns: allColumns.filter((column) => column === allColumns[0] || (column === key ? event.target.checked : columns.includes(column))) })} />{fieldLabel(key)}</label>)}<button className="filter-clear" type="button" onClick={() => updateView({ columns: undefined })}>Reset columns</button></div></details>
       </div>
-      <p className="report-row-count" role="status">Showing {visibleRows.length.toLocaleString()} of {filteredRows.length.toLocaleString()} matching rows · {subsectionRows.length.toLocaleString()} total. Open Details for full values.</p>
+      <p className="report-row-count" role="status">Showing {filteredRows.length.toLocaleString()} matching rows · {subsectionRows.length.toLocaleString()} total. Open Details for full values.</p>
       <div className={`validation-workspace${currentSelected ? ' has-details' : ''}${unifiedInterfaces ? ' report-topology-view' : ''}`} key={activeSection}>
-        <SourceRowsTable rows={visibleRows} columns={columns} selected={currentSelected} hasSource={subsectionRows.length > 0} topology={activeObjectSection === 'interface_topology'} loadMoreRef={loadMoreRef} onSelect={setSelectedRow} />
-        {currentSelected && <ReportDetails row={currentSelected} subsection={activeObjectSection} vendor={data.vendor} onClose={() => setSelectedRow(null)} previous={selectedIndex > 0 ? () => setSelectedRow(visibleRows[selectedIndex - 1]) : undefined} next={selectedIndex < visibleRows.length - 1 ? () => setSelectedRow(visibleRows[selectedIndex + 1]) : undefined} />}
+        <SourceRowsTable rows={filteredRows} columns={columns} selected={currentSelected} hasSource={subsectionRows.length > 0} topology={activeObjectSection === 'interface_topology'} onSelect={setSelectedRow} />
+        {currentSelected && <ReportDetails row={currentSelected} subsection={activeObjectSection} vendor={data.vendor} onClose={() => setSelectedRow(null)} previous={selectedIndex > 0 ? () => setSelectedRow(filteredRows[selectedIndex - 1]) : undefined} next={selectedIndex < filteredRows.length - 1 ? () => setSelectedRow(filteredRows[selectedIndex + 1]) : undefined} />}
       </div>
-      {visibleRows.length < filteredRows.length && <button type="button" className="secondary-button button-compact" onClick={loadMore}>Load more rows</button>}
       </div>
     </>}
     <div hidden={activeSection !== 'Validation'}><ValidationReport data={data} reportScope={scope} onReportScope={changeScope} active={activeSection === 'Validation'} /></div>

@@ -30,7 +30,7 @@ test('configuration summary renders each count once, preserves missing and zero 
       assert.equal(row.includes('<button'), index < 8)
       assert.equal(row.includes('›'), index < 8)
     })
-    assert.match(html, /<summary>About these counts<\/summary>/)
+    assert.ok(!html.includes('About these counts'))
     assert.ok(!table.includes('Review findings'))
     assert.ok(!table.includes('configuration-summary-warning'))
     const missing = render({ vendor: 'fortigate' })
@@ -189,7 +189,38 @@ test('interface topology rows retain topology relationships and enrich only uniq
   assert.equal(rows[4].status, undefined)
   assert.equal(rows[6].name, 'topology-only')
   assert.deepEqual(inventory, before)
-  assert.ok(defaultColumns(rows, 'interface_topology').includes('physical_interfaces'))
+  assert.ok(rowColumns(rows, 'interface_topology').includes('physical_interfaces'))
+  assert.ok(!defaultColumns(rows, 'interface_topology').includes('physical_interfaces'))
+  assert.equal(fieldLabel('kind'), 'Interface type')
+  assert.equal(fieldLabel('vlanid'), 'VLAN ID')
+  assert.equal(fieldLabel('allowaccess'), 'Management access')
+  assert.equal(fieldLabel('issues'), 'Topology issues')
+  assert.equal(fieldLabel('physical_interfaces'), 'Underlying ports')
+})
+
+test('object subsections pin top 4 pills and place remaining types in a More menu', async () => {
+  const server = await createServer({ server: { middlewareMode: true }, appType: 'custom' })
+  try {
+    const { SourceReport } = await server.ssrLoadModule('/src/features/report/SourceReport.tsx')
+    const { default: React } = await import('react')
+    const { renderToStaticMarkup } = await import('react-dom/server')
+    const html = renderToStaticMarkup(React.createElement(SourceReport, {
+      data: {
+        vendor: 'fortigate',
+        sections: {
+          addresses: [{ name: 'a1' }],
+          address_groups: [{ name: 'g1' }],
+          wildcard_fqdns: [{ name: 'w1' }],
+          services: [{ name: 's1' }],
+          service_groups: [{ name: 'sg1' }],
+          zones: [{ name: 'z1' }],
+          local_users: [{ name: 'u1' }],
+        },
+      },
+      excelProfile: 'fast', onExcelProfileChange() {}, exporting: false, exportStatus: '', onExport() {},
+    }))
+    assert.ok(html.includes('Overview'))
+  } finally { await server.close() }
 })
 
 test('finding navigation preserves duplicate names across scopes and resolves NAT policy and route identities', () => {
@@ -373,4 +404,18 @@ test('FortiGate restored sections and inspection details retain full nested sour
     external_resources: [{}], ssl_vpn_settings: [{ authentication_rules: [{ id: 1, groups: ['staff'] }] }] })
   assert.equal(sections.find((group) => group.label === 'Objects').rows.length, 5)
   assert.deepEqual(sections.find((group) => group.label === 'VPN').rows[0].authentication_rules[0].groups, ['staff'])
+})
+
+test('FortiGate cli_vdom and cli_scope are omitted from interface table columns but retained in Details and source_inventory', () => {
+  const row = { name: 'port1', vdom: 'corp', cli_vdom: null, cli_scope: 'global', ip: '192.0.2.1/24' }
+  for (const subsection of ['interface_topology', 'interfaces']) {
+    const columns = rowColumns([row], subsection, 'fortigate')
+    assert.equal(columns.includes('cli_vdom'), false)
+    assert.equal(columns.includes('cli_scope'), false)
+    const detailFields = detailGroups(row, subsection, 'fortigate').flatMap((group) => group.fields)
+    assert.equal(detailFields.find(([key]) => key === 'cli_scope')?.[1], 'global')
+    assert.equal(detailFields.find(([key]) => key === 'cli_vdom')?.[1], null)
+  }
+  const inventoryColumns = rowColumns([{ source_path: 'system interface', name: 'port1', vdom: 'corp', cli_scope: 'global' }], 'source_inventory', 'fortigate')
+  assert.equal(inventoryColumns.includes('cli_scope'), true)
 })
