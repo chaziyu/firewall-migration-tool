@@ -67,3 +67,71 @@ def test_native_field_and_order_parity(native, monkeypatch, uid_budget, rule_bud
     monkeypatch.setattr(backup_native_evidence, "NATIVE", native)
     actual = backup_native_evidence._read_evidence(io.BytesIO(data), len(data), uid_budget, rule_budget)
     assert actual == expected
+
+
+@pytest.mark.parametrize("fwset_meta", [None, (0, 1, 2)])
+def test_copy_batch_preserves_compaction_and_retention(native, monkeypatch, fwset_meta):
+    monkeypatch.setattr(backup_sql, "NATIVE", None)
+    fields = ["deleted", "dlesession", "cpmitable", "name", "objid",
+              "type", "comments", "srcs", "fwset"]
+    kinds = [0, 0, 0, 0, 0, 3, 4, 1, 2]
+    plan = [(i, field, kind) for i, (field, kind) in enumerate(zip(fields, kinds))]
+    uid = b"12345678-1234-1234-1234-123456789ABC"
+    rows = [
+        [b"f", b"0", b"network_objects", b"\\N", uid, b"valid_enum",
+         b"some\\tcomment", b'["' + uid + b'"]', b":name (abc)"],
+        [b"t", b"0", b"services", b"", uid, b"invalid enum",
+         b"ordinary", b"[]", b"ignored"],
+        [b"f", b"-1", b"services", "Unicode \u00e9".encode(), uid.lower(), b"\\N",
+         b"\\N", b"not-json", b":port (443)"],
+        [b"f", b"1", b"network_objects", b"\\x00", b"\\N", b"A" * 81,
+         b"A" * 4097, b"\\N", b"ignored"],
+    ]
+    expected = []
+    charge = 0
+    for cells in rows:
+        keep = fwset_meta is not None and cells[0] == b"f" and cells[1] in (b"0", b"-1")
+        charge += sum(len(raw) if kind == 1 or (kind == 2 and keep)
+                      else 0 if kind == 2 else min(len(raw), 4096)
+                      for raw, kind in zip(cells, kinds))
+        expected.append({field: backup_sql._compact(field, raw, retain_fwset=keep)
+                         for field, raw in zip(fields, cells)})
+    lines = [b"\t".join(cells) for cells in rows]
+    assert native.compact_copy_rows(lines, plan, len(fields), fwset_meta, charge,
+                                    backup_sql._compact_delegated) == (expected, charge)
+    with pytest.raises(ValueError, match="memory limits"):
+        native.compact_copy_rows(lines, plan, len(fields), fwset_meta, charge - 1,
+                                 backup_sql._compact_delegated)
+    with pytest.raises(ValueError, match="Malformed"):
+        native.compact_copy_rows([b"too-few-cells"], plan, len(fields), fwset_meta,
+                                 charge, backup_sql._compact_delegated)
+    with pytest.raises(UnicodeDecodeError):
+        native.compact_copy_rows([b"\xff"], [(0, "name", 0)], 1, None, 10,
+                                 backup_sql._compact_delegated)
+
+
+@pytest.mark.parametrize("budget", [0, 1, 2, 20])
+@pytest.mark.parametrize("batch_size", [1, 4, 100])
+def test_rule_order_state_preserves_ambiguity_and_indentation(native, monkeypatch, budget, batch_size):
+    uid = b"12345678-1234-1234-1234-123456789ABC"
+    lines = [
+        b"\t:RuLe (", b"\t\t:ADMININFO (", b"\t\t\t:chkpf_uid ({" + uid + b"})",
+        b"\t\t)", b"\t\t:source (", b"\t\t\t:chkpf_uid (" + uid + b")", b"\t\t)",
+        b"\t:rule_adtr (", b"                :admininfo (",
+        b"                        :chkpf_uid (\"" + uid + b"\")",
+        b"\t\t:admininfo (", b"\t\t\t:chkpf_uid (" + uid + b")",
+        b"\t:rule (", b"\t\t:admininfo (", b"\t\t\t:chkpf_uid (" + uid + b")",
+        b"\t\t\t:chkpf_uid (" + uid + b")",
+        b"\t:rule (", b"\t\t:admininfo (", b"\t\t\t:chkpf_uid (" + uid + b")",
+        b"# comment", b" \t", b"\t\t)", b"\t)", b")",
+    ]
+    python = backup_native_evidence._RuleUIDScanner(budget)
+    for line in lines:
+        python.consume(line)
+    python.finish()
+    monkeypatch.setattr(backup_native_evidence, "NATIVE", native)
+    accelerated = backup_native_evidence._RuleUIDScanner(budget)
+    for i in range(0, len(lines), batch_size):
+        accelerated.consume_batch(lines[i:i + batch_size])
+    accelerated.finish()
+    assert accelerated.uids == python.uids
