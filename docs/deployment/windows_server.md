@@ -19,7 +19,7 @@ The Static Web Edition runs entirely inside the engineer's browser (Edge or Chro
 
 ## Manual hosting (recommended)
 
-Download the static ZIP and checksum from the GitHub Actions artifact or approved GitHub Release. The release checksum is named `SHA256SUMS-Web.txt`; standalone builds use `SHA256SUMS.txt`. Verify the ZIP with `Get-FileHash -Algorithm SHA256`, extract into a dedicated directory, and point an IIS static site or virtual directory at the directory containing `index.html`. Apply company HTTPS and access policies, then test preview and Excel export using synthetic data. For updates, back up the previous site and coordinate a maintenance window; engineers should finish work and reopen the application. Automated updates and custom deployment scripts are not required.
+Build the static ZIP locally from the repository root with `python browser-runtime/build.py --pack-zip --zip-out dist-release/FirewallMigrationTool-Web.zip`. The accompanying checksum is `SHA256SUMS.txt`. Automatic static ZIP publication is disabled during prototype development. Verify the ZIP with `Get-FileHash -Algorithm SHA256`, extract into a dedicated directory, and point an IIS static site or virtual directory at the directory containing `index.html`. Apply company HTTPS and access policies, then test preview and Excel export using synthetic data. For updates, back up the previous site and coordinate a maintenance window; engineers should finish work and reopen the application. Automated updates and custom deployment scripts are not required.
 
 ## Initial Server Setup (optional scripts)
 
