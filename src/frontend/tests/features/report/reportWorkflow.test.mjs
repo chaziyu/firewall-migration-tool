@@ -342,7 +342,7 @@ test('CSV export neutralizes formula prefixes and report helpers keep sensitive 
   assert.equal(csvEscape('=CMD()'), "'=CMD()")
   assert.equal(csvEscape('+1+1'), "'+1+1")
   assert.equal(csvEscape('@SUM(A1)'), "'@SUM(A1)")
-  assert.equal(presentation.cellBadgeVariant('action', 'trust'), 'allow')
+  assert.equal(presentation.inventoryCellTone('action', 'trust', 'policies'), 'allow')
   assert.equal(presentation.reportSearchText({ label: 'safe', password: 'secret-value' }).includes('secret-value'), false)
   const rawSections = [{ name: 'rule-1' }]
   const first = presentation.reportSections({ policies: rawSections })
@@ -624,11 +624,13 @@ test('report table observes its viewport and keeps row details', () => {
     const css = readFileSync(new URL('../../../src/components/common/DataTable.module.css', import.meta.url), 'utf8')
     const tableRule = css.match(/\.wrap\s*\{([^}]*)\}/)?.[1] ?? ''
     assert.match(tableRule, /height:\s*auto/)
-    assert.match(tableRule, /max-height:\s*clamp\(320px,\s*75svh,\s*820px\)/)
-    assert.match(tableRule, /overflow:\s*auto/)
+    assert.doesNotMatch(tableRule, /max-height:.*(?:vh|px)/)
+    assert.match(tableRule, /overflow-x:\s*auto/)
+    assert.equal(tableWrap.props['data-workspace-viewport'], 'fill')
     assert.match(css, /\.table th\s*\{[^}]*position:\s*sticky/)
-    assert.equal(Math.max(320, Math.min(900 * 0.75, 820)), 675, 'Desktop table height follows 75svh')
-    assert.equal(Math.max(320, Math.min(390 * 0.75, 820)), 320, 'Mobile table height respects its minimum')
+    const shell = readFileSync(new URL('../../../src/components/layout/AppShell.css', import.meta.url), 'utf8')
+    assert.match(shell, /data-workspace-active-viewport[^}]*min-block-size: 0/)
+    assert.match(shell, /data-workspace-layout="fit"[^}]*overflow: clip/)
   } finally {
     globalThis.window = originalWindow
     globalThis.ResizeObserver = originalObserver
@@ -709,7 +711,7 @@ test('FortiGate WiFi & Switch hides empty (0) tabs without a Show empty tabs tog
   assert.equal(toggleBtn, undefined)
 })
 
-test('FortiGate Interfaces & Network hides SD-WAN (0) behind toggle and shows SD-WAN when populated', async () => {
+test('FortiGate Interfaces & Network hides empty SD-WAN permanently and shows populated settings', async () => {
   const { hooks, resetCursor, isPending, clearPending } = createHookHarness()
   const exports = loadSourceReport(hooks, { overrides: { './ReportDetails': { ReportDetails: 'ReportDetails' } } })
 
@@ -738,13 +740,8 @@ test('FortiGate Interfaces & Network hides SD-WAN (0) behind toggle and shows SD
 
   let emptyRendered = renderTree(emptyData)
   assert.equal(emptyRendered.find((node) => node.props.id === 'subsection-tab-sdwan'), undefined)
-  const emptyToggle = emptyRendered.find((node) => node.type === 'button' && String(node.props.children ?? '').includes('empty tabs'))
-  assert.equal(String(emptyToggle.props.children), '+ Show empty tabs (1)')
-  emptyToggle.props.onClick()
-  emptyRendered = renderTree(emptyData)
-  const sdwanTabEmpty = emptyRendered.find((node) => node.props.id === 'subsection-tab-sdwan')
-  assert.ok(sdwanTabEmpty, 'SD-WAN (0) appears after toggling empty tabs')
-  assert.equal(String(sdwanTabEmpty.props.children), 'SD-WAN (0)')
+  assert.equal(emptyRendered.find(node => node.type === 'button' && String(node.props.children ?? '').includes('empty tabs')), undefined)
+  assert.ok(emptyRendered.some(node => node.props.id === 'subsection-tab-interfaces'))
 
   const sdwanRows = [{
     vdom: 'root',
@@ -769,6 +766,15 @@ test('FortiGate Interfaces & Network hides SD-WAN (0) behind toggle and shows SD
   const sdwanViewNode = tree.find((node) => node.type === 'SdwanView')
   assert.ok(sdwanViewNode, 'Selecting SD-WAN tab should mount SdwanView')
   assert.equal(sdwanViewNode.props.rows.length, 1)
+  const noRules = renderTree({ ...sdwanData, sections: { ...sdwanData.sections, sdwan: sdwanRows.map(row => ({ ...row, services: [] })) } })
+  assert.equal(String(noRules.find(node => node.props.id === 'subsection-tab-sdwan').props.children), 'SD-WAN')
+  // A remembered tab must not resurrect a now-empty subsection; a deferred count must remain navigable.
+  const fallback = renderTree({ ...emptyData, sections: { ...emptyData.sections, sdwan: [], zones: [], routes: [] }, deferred_sections: { routes: 3 } })
+  assert.equal(fallback.find(node => node.props.id === 'subsection-tab-sdwan'), undefined)
+  assert.equal(fallback.find(node => node.props.id === 'subsection-tab-zones'), undefined)
+  assert.equal(fallback.find(node => node.props.id === 'subsection-tab-interfaces').props['aria-selected'], true)
+  assert.equal(String(fallback.find(node => node.props.id === 'subsection-tab-routes').props.children), 'Routes (3)')
+  assert.ok(!fallback.some(node => node.type === 'button' && String(node.props.children ?? '').includes('empty tabs')))
   const { SdwanView } = await vite.load('/src/features/report/SdwanView.tsx')
   const html = renderToStaticMarkup(createElement(SdwanView, { rows: sdwanRows, scope: '' }))
   assert.ok(html.includes('Configured SD-WAN topology'))
@@ -978,4 +984,87 @@ test('SD-WAN SLA and rule labels resolve member IDs within their owning scope wi
     vdom:'branch', members:[{seq_num:1, interface:'branch-wan'}],
     health_checks:[{members:[1,2]}],
   })[0].members, 'branch-wan (#1), #2 (unresolved)')
+})
+
+test('flow tables render bounded pages without virtual spacer rows', async () => {
+  const { DataTable } = await vite.load('/src/components/common/DataTable.tsx')
+  const rows = Array.from({ length: 500 }, (_, index) => ({ name: 'flow-' + index }))
+  const html = renderToStaticMarkup(createElement(DataTable, {
+    rows, columns: [{ key: 'name', label: 'Name' }], rowKey: row => row.name,
+    layout: 'flow', flowPageSize: 25, ariaLabel: 'Flow results', totalCount: rows.length,
+  }))
+  assert.match(html, /data-table-layout="flow"/)
+  assert.doesNotMatch(html, /data-virtualized="true"|report-virtual-spacer/)
+  assert.equal((html.match(/aria-rowindex="/g) ?? []).length, 26) // 25 data rows plus the header
+  assert.ok(html.includes('flow-24'))
+  assert.ok(!html.includes('flow-25'))
+  assert.ok(html.includes('1–25 of 500 rows'))
+  assert.ok(html.includes('Next'))
+})
+
+
+test('FortiGate subsection navigation uses concise labels while retaining source keys and counts', () => {
+  const examples = [
+    { section: 'VPN', sections: { vpn_inspector: [{ name: 'vpn1' }], vpn_tunnels: [{ name: 'vpn1' }], vpn_phase2: [{ name: 'p2' }] }, labels: { vpn_inspector: 'VPN Inspector (1)', vpn_tunnels: 'Phase 1 (1)', vpn_phase2: 'Phase 2 (1)' } },
+    { section: 'WiFi & Switch', sections: { physical_switches: [{ name: 'sw1' }], switch_8021x_policies: [{ name: 'dot1x' }], switch_lldp_profiles: [{ name: 'lldp' }], switch_qos_policies: [{ name: 'qos' }] }, labels: { physical_switches: 'Switches (1)', switch_8021x_policies: '802.1X Policies (1)', switch_lldp_profiles: 'LLDP Profiles (1)', switch_qos_policies: 'QoS Policies (1)' } },
+    { section: 'System & Logs', sections: { system_global: [{ hostname: 'fw1' }], system_dns: [{ primary: '192.0.2.1' }], system_ntp: [{ server: '192.0.2.2' }] }, labels: { system_global: 'Global', system_dns: 'DNS', system_ntp: 'NTP' } },
+  ]
+  for (const example of examples) {
+    const harness = createHookHarness()
+    const { SourceReport } = loadSourceReport(harness.hooks)
+    const data = { vendor: 'fortigate', sections: example.sections }
+    let tree
+    let attempts = 0
+    do {
+      assert.ok(++attempts < 25, 'Report entered a render loop')
+      harness.clearPending()
+      harness.resetCursor()
+      tree = nodes(SourceReport({ data, activeSection: example.section, exportStatus: '' }))
+    } while (harness.isPending())
+    for (const [key, expected] of Object.entries(example.labels)) {
+      const tab = tree.find(node => node.props.id === 'subsection-tab-' + key)
+      assert.ok(tab, key)
+      assert.equal(String(tab.props.children), expected)
+    }
+  }
+})
+
+
+test('System & Logs category navigation restores the last selected subsection and hides empty categories', () => {
+  const harness = createHookHarness()
+  const { SourceReport } = loadSourceReport(harness.hooks)
+  const data = { vendor: 'fortigate', sections: {
+    system_global: [{ hostname: 'fw1' }], system_dns: [{ primary: '192.0.2.1' }],
+    system_ntp: [], snmp_sysinfo: [{ name: 'fw1' }], snmp_users: [{ name: 'monitor' }],
+    automation_stitches: [{ name: 'stitch1' }], automation_actions: [{ name: 'action1' }],
+  } }
+  function render() {
+    let tree
+    let attempts = 0
+    do {
+      assert.ok(++attempts < 25)
+      harness.clearPending()
+      harness.resetCursor()
+      tree = nodes(SourceReport({ data, activeSection: 'System & Logs', exportStatus: '' }))
+    } while (harness.isPending())
+    return tree
+  }
+  const tab = (tree, id) => tree.find(node => node.props.id === id)
+  let tree = render()
+  assert.ok(tab(tree, 'category-General'))
+  assert.equal(tab(tree, 'category-General').props.children, 'General')
+  assert.equal(tab(tree, 'subsection-tab-system_global').props['aria-selected'], true)
+  assert.equal(tab(tree, 'subsection-tab-system_ntp'), undefined)
+  assert.equal(tab(tree, 'category-Logging'), undefined)
+  tab(tree, 'subsection-tab-system_dns').props.onClick()
+  tree = render()
+  tab(tree, 'category-Monitoring').props.onClick()
+  tree = render()
+  assert.equal(tab(tree, 'subsection-tab-snmp_users').props.children, 'SNMP Users (1)')
+  tab(tree, 'subsection-tab-snmp_users').props.onClick()
+  tree = render()
+  assert.equal(tab(tree, 'subsection-tab-snmp_users').props['aria-selected'], true)
+  tab(tree, 'category-General').props.onClick()
+  tree = render()
+  assert.equal(tab(tree, 'subsection-tab-system_dns').props['aria-selected'], true)
 })

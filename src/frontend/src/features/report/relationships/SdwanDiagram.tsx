@@ -28,7 +28,7 @@ export function SdwanDiagram({ entry, onView, onReferences }: {
       <button type="button" className="text-button" onClick={() => onView('rules')}>{nodes.filter(n => n.kind === 'rule').length} rules</button>
       <button type="button" className="text-button" onClick={() => onView('sla')}>{nodes.filter(n => n.kind === 'sla').length} health checks</button>
     </div>
-    <div className="sdwan-topology-scroll">
+    <div className="sdwan-topology-scroll" data-workspace-viewport="fill">
       {!zones.length && !memberships.length && <p className="sdwan-note">No configured zone or member records reported.</p>}
       <div className="sdwan-zone-grid">
         {zones.map((zone, index) => {
@@ -115,7 +115,7 @@ export function SdwanReferences({ entry, source, navigate, initialFocus = '' }: 
       <button type="button" className="secondary-button button-compact" disabled={!filtered.length} onClick={() => downloadCsvRows(['name','category','field','scope','status','detail'], filtered.map(row => ({ name: row.name, category: row.category, field: row.field, scope: row.scope, status: row.status, detail: row.detail })), 'sdwan_references.csv')}>CSV</button>
     </>} />
     {!id || !source ? <p className="sdwan-note">Cross-section policy and route references unavailable.</p> : loading ? <p className="sdwan-note" role="status">Loading policy and route references…</p> : error ? <div className="sdwan-overview-summary" role="alert"><span>{error}</span><button type="button" className="secondary-button button-compact" onClick={retry}>Retry</button></div> : <p className="sdwan-note">Includes reported policy and static route references for the selected zone.</p>}
-    <DataTable rows={filtered} totalCount={rows.length} columns={REF_COLUMNS} rowKey={row => row.id} selectedRow={selectedRow ?? null} onRowClick={row => setSelectedId(row.id)}
+    <DataTable layout="fill" rows={filtered} totalCount={rows.length} columns={REF_COLUMNS} rowKey={row => row.id} selectedRow={selectedRow ?? null} onRowClick={row => setSelectedId(row.id)}
       resizable resetKey={[selected?.id, category, query].join(':')} ariaLabel="SD-WAN references" emptyMessage={loading ? 'Loading reference evidence…' : 'No matching explicit reference evidence.'} wrapClassName="report-table-wrap" tableClassName="report-table fw-table" />
     {selectedRow && <p className="sdwan-note" role="status">{selectedRow.name} · {selectedRow.detail || selectedRow.status}</p>}
     <p className="sdwan-note">References are configured associations, not observed forwarding or live link health.</p>

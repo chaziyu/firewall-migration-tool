@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react'
 import type { SourceEvidence } from '../../storage/workspaceTypes'
 import { TabBar } from '../../components/templates/TabBar'
 import { SdwanDiagram, SdwanReferences } from './relationships/SdwanDiagram'
-import { asRecord, asRows } from './reportFormatting'
+import { asRecord, asRows, interfaceDisabledCell } from './reportFormatting'
 import { SdwanDataTable } from './components/SdwanDataTable'
 import { buildRuleRows, buildSlaRows, buildZoneMemberRows, RULE_COLUMNS, SLA_COLUMNS, titleStatus, ZONE_COLUMNS } from './presentation/sdwan'
 import './SdwanView.css'
@@ -29,7 +29,7 @@ export function SdwanView({ rows, scope, sourceEvidence, onNavigateObject, scope
   const vdom = String(entry?.vdom ?? entry?.scope ?? 'Not reported')
   const rawStatus = String(entry?.status ?? '').trim()
   const status = titleStatus(rawStatus, 'Not reported')
-  const statusTone = rawStatus.toLowerCase() === 'enable' ? 'allow' : rawStatus.toLowerCase() === 'disable' ? 'deny' : 'muted'
+  const statusTone = !rawStatus || interfaceDisabledCell('status', rawStatus) ? 'inventory-tone-muted' : undefined
   const zoneRows = useMemo(() => entry && view === 'members' ? buildZoneMemberRows(entry) : [], [entry, view])
   const ruleRows = useMemo(() => entry && view === 'rules' ? buildRuleRows(entry) : [], [entry, view])
   const slaRows = useMemo(() => entry && view === 'sla' ? buildSlaRows(entry) : [], [entry, view])
@@ -44,7 +44,7 @@ export function SdwanView({ rows, scope, sourceEvidence, onNavigateObject, scope
       { id: 'references', label: 'References' },
     ]} />
     <div className="sdwan-view-toolbar">
-      {entry && <div className="sdwan-status-left"><span className={'fw-badge fw-badge-' + statusTone}>{status}</span>
+      {entry && <div className="sdwan-status-left"><span className={statusTone}>{status}</span>
         <span className="sdwan-status-meta">Configured status{entry.load_balance_mode ? ' · ' + String(entry.load_balance_mode) : ''}</span></div>}
       {scopes.length > 0 && onScopeChange && <select aria-label="Filter report scope" value={scope ?? ''} onChange={e => {setReferenceFocus(''); onScopeChange(e.target.value)}}><option value="">All scopes</option>{scopes.map(item => <option key={item}>{item}</option>)}</select>}
       {entries.length > 1 && <select aria-label="SD-WAN configuration" value={entryKey(entry, index)} onChange={e => {setEntryChoice(e.target.value); setReferenceFocus('')}}>
@@ -56,7 +56,7 @@ export function SdwanView({ rows, scope, sourceEvidence, onNavigateObject, scope
       <div key={entryKey(entry, index) + ':' + view} className="sdwan-vdom-group">
         {view === 'overview' && <SdwanDiagram entry={entry} onView={changeView} onReferences={id => {setReferenceFocus(id); setView('references')}} />}
         {view === 'members' && <SdwanDataTable title="SD-WAN Zones / Members" columns={ZONE_COLUMNS} rows={zoneRows} emptyText="No SD-WAN zones or members." csvFilename={'fg_sdwan_zones_' + vdom + '.csv'} />}
-        {view === 'rules' && <SdwanDataTable title="SD-WAN Rules" columns={RULE_COLUMNS} rows={ruleRows} emptyText="No SD-WAN rules." csvFilename={'fg_sdwan_rules_' + vdom + '.csv'} highlightDisabled />}
+        {view === 'rules' && <SdwanDataTable title="SD-WAN Rules" columns={RULE_COLUMNS} rows={ruleRows} emptyText="No SD-WAN rules." csvFilename={'fg_sdwan_rules_' + vdom + '.csv'} />}
         {view === 'sla' && <SdwanDataTable title="Performance SLA" columns={SLA_COLUMNS} rows={slaRows} emptyText="No health checks configured." csvFilename={'fg_sdwan_sla_' + vdom + '.csv'} />}
         {view === 'references' && <SdwanReferences entry={entry} source={sourceEvidence} navigate={onNavigateObject} initialFocus={referenceFocus} />}
       </div>}

@@ -18,18 +18,9 @@
   box-shadow: inset 3px 0 0 var(--fw-warn);
 }
 
-.source-report .report-table.fw-pm-checklist-table tbody tr.fw-pm-row-info td:first-child {
-  box-shadow: inset 3px 0 0 var(--fw-info);
-}
-
-.source-report .report-table.fw-pm-checklist-table tbody tr.fw-pm-row-pass td:first-child {
-  box-shadow: inset 3px 0 0 var(--fw-allow);
-}
-
 .source-report .fw-pm-panel .report-table-wrap {
-  height: auto;
-  max-height: none;
-  overflow: auto;
+  min-height: 0;
+  overflow-x: auto;
 }
 
 .fw-pm-count { min-height: 24px; display: flex; align-items: center; color: var(--text-muted); font-size: 11px; }

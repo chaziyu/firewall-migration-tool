@@ -1,18 +1,8 @@
+import { StatusText } from '../../../components/common/StatusText'
+import { inventoryDisplayText } from '../reportFormatting'
 import { healthBadgeVariant } from '../presentation/vpnInspector'
 
 export function VpnHealthCell({ health }: { health: unknown }) {
-  const normalized = String(health ?? 'unknown').trim().toLowerCase()
-  if (normalized === 'healthy') {
-    return (
-      <span className="fw-vpn-health-dot-wrap">
-        <span className="fw-vpn-health-dot" aria-hidden="true" />
-        Healthy
-      </span>
-    )
-  }
-  return (
-    <span className={`fw-badge fw-badge-${healthBadgeVariant(normalized)}`}>
-      {normalized.toUpperCase()}
-    </span>
-  )
+  const normalized = String(health ?? 'unknown').trim().toLowerCase() || 'unknown'
+  return <StatusText tone={healthBadgeVariant(normalized)}>{inventoryDisplayText('health', normalized, 'vpn_inspector')}</StatusText>
 }

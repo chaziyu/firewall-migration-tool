@@ -1,18 +1,13 @@
 import { useEffect, useState } from 'react'
 import type { SourceEvidence } from '../../storage/workspaceTypes'
-import type { SslToIpsecPolicyRow, SslToIpsecResponse } from '../source/types'
+import type { SslToIpsecResponse } from '../source/types'
 import { fetchSslToIpsec } from '../source/sourceApi'
 import { saveBlobWithFallback } from '../../platform/desktop/files'
 import { downloadCsvRows } from './presentation/columns'
+import { interfaceDisabledCell, policyActionTone } from './reportFormatting'
 import { ErrorBanner } from '../../components/common/ErrorBanner'
 import { LoadingState } from '../../components/common/LoadingState'
 import { Toast } from '../../components/common/Toast'
-
-function policyRowClass(row: SslToIpsecPolicyRow): string {
-  if (row.status.trim().toLowerCase() === 'disable') return 'row-danger'
-  if (row.action.trim().toUpperCase() === 'ACCEPT') return 'row-success'
-  return 'row-danger'
-}
 
 export function SslToIpsecPanel({
   vendor,
@@ -194,7 +189,7 @@ export function SslToIpsecPanel({
               </select>
             </label>
           )}
-          <span className={`fw-badge fw-badge-${warnings.length ? 'warn' : 'allow'}`}>
+          <span className={`inventory-tone-${warnings.length ? 'warn' : 'neutral'}`}>
             {warnings.length ? `${warnings.length} Review Item(s)` : 'Ready to Draft'}
           </span>
         </div>
@@ -262,10 +257,6 @@ export function SslToIpsecPanel({
         </div>
         {sslPolicies.length > 0 ? (
           <>
-            <div className="fw-legend" aria-label="Policy status legend">
-              <span className="fw-legend-item fw-legend-success"><span className="fw-legend-swatch" aria-hidden="true" />Enabled Allow Policy (green)</span>
-              <span className="fw-legend-item fw-legend-danger"><span className="fw-legend-swatch" aria-hidden="true" />Deny or Disabled Policy (red)</span>
-            </div>
             <div className="report-table-wrap">
               <table className="report-table fw-table fw-pm-table">
                 <thead>
@@ -285,16 +276,16 @@ export function SslToIpsecPanel({
                 </thead>
                 <tbody>
                   {sslPolicies.map((pol) => (
-                    <tr key={`${pol.id}-${pol.name}`} className={policyRowClass(pol)}>
+                    <tr key={`${pol.id}-${pol.name}`}>
                       <td className="fw-cell-mono">{pol.id}</td>
                       <td><strong>{pol.name}</strong></td>
-                      <td>{pol.status}</td>
+                      <td className={interfaceDisabledCell('status', pol.status) ? 'inventory-tone-muted' : undefined}>{pol.status}</td>
                       <td className="fw-cell-mono">{pol.srcintf}</td>
                       <td className="fw-cell-mono">{pol.dstintf}</td>
                       <td className="fw-cell-mono">{pol.srcaddr}</td>
                       <td className="fw-cell-mono">{pol.dstaddr}</td>
                       <td className="fw-cell-mono">{pol.service}</td>
-                      <td>{pol.action}</td>
+                      <td className={policyActionTone(pol.action) ? `inventory-tone-${policyActionTone(pol.action)}` : undefined}>{pol.action}</td>
                       <td>{pol.groups !== '-' ? pol.groups : pol.users}</td>
                       <td className="fw-cell-mono">{pol.profiles}</td>
                     </tr>

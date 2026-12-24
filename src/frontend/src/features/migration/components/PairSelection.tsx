@@ -1,4 +1,4 @@
-import { Badge } from '../../../components/common/Badge'
+import { StatusText } from '../../../components/common/StatusText'
 import { Button } from '../../../components/common/Button'
 import type { UnifiedPairMeta, UnifiedPreparedState } from '../adapters/contracts'
 import styles from '../UnifiedMigrationWorkflow.module.css'
@@ -69,9 +69,9 @@ export function PairSelection({
 
       {showAction && phase === 'matching' && prepared && (
         <div className={styles.headerActions}>
-          <Badge variant={missingRequired || !reviewCurrent ? 'warn' : 'info'}>
+          <StatusText tone={missingRequired || !reviewCurrent ? 'warn' : 'neutral'}>
             {missingRequired ? `${missingCount} missing fields` : reviewCurrent ? 'Ready for review' : 'Mappings changed'}
-          </Badge>
+          </StatusText>
           <Button
             type="button"
             disabled={reviewCurrent && (missingRequired || selectedCategories?.length === 0)}

@@ -3,6 +3,8 @@ import { shortLabels } from './securityProfiles/categories'
 import { identityNavigation, identityTabLabels } from './identity/categories'
 import { lazy, Suspense, useMemo, useState } from 'react'
 import { fieldLabel, reportCounts, sectionLegend } from './presentation/columns'
+import { singletonTabLabel } from './presentation/singleton'
+import { SYSTEM_LOG_CATEGORIES, isSystemInventorySection, systemTabLabels } from './presentation/sectionGrouping'
 import { RouteLookupPanel } from './RouteLookupPanel'
 import { ObjectAnalysisPanel } from './objects/ObjectAnalysisPanel'
 import { JUNIPER_SECTION_LABELS } from './schemas/juniper'
@@ -17,6 +19,7 @@ import { SectionContent } from './components/SectionContent'
 import { useReportFilters } from './hooks/useReportFilters'
 import { useDeferredSectionLoader, useReportSections } from './hooks/useReportSections'
 import { useActiveSubsectionState, useReportSelection, useWorkspaceReportSync } from './hooks/useReportSelection'
+import { isInterfaceSection } from './reportFormatting'
 import { EMPTY_ROWS, type SourceReportProps } from './types'
 
 const PmLookupPanel = lazy(() =>
@@ -35,9 +38,24 @@ const COMPACT_TAB_LABELS: Record<string, string> = {
   router_ospf: 'OSPF',
   router_ospf6: 'OSPFv3',
   router_rip: 'RIP',
+  vpn_inspector: 'VPN Inspector',
+  vpn_phase2: 'Phase 2',
+  ssl_vpn_settings: 'SSL VPN Settings',
+  ssl_vpn_bookmarks: 'SSL VPN Bookmarks',
+  ssl_vpn_portals: 'SSL VPN Portals',
+  ssl_vpn_host_check_software: 'SSL VPN Host Checks',
+  switch_8021x_policies: '802.1X Policies',
+  switch_local_access_policies: 'Local Access',
+  switch_lldp_profiles: 'LLDP Profiles',
+  switch_qos_policies: 'QoS Policies',
+  physical_switches: 'Switches',
+  system_global: 'Global Settings',
+  system_dns: 'DNS',
+  system_ntp: 'NTP',
+  ha_config: 'HA',
+  ha_configs: 'HA',
+  automation_stitches: 'Stitches',
 }
-
-const NO_EMPTY_TAB_TOGGLE_SECTIONS = new Set(['WiFi & Switch', 'System & Logs', 'Users & Auth'])
 
 export function SourceReport({
   data,
@@ -72,8 +90,6 @@ export function SourceReport({
     setScope,
     subsectionChoices,
     setSubtypeChoices,
-    showEmptyTabs,
-    setShowEmptyTabs,
     selectedRow,
     setSelectedRow,
     pendingUserGroupTarget,
@@ -125,9 +141,6 @@ export function SourceReport({
     validationRows,
   })
   const {
-    active,
-    isFortiGateWifiSwitch,
-    isFortiGateNetwork,
     effectiveSubsections,
     sourceSections,
     subsection,
@@ -247,6 +260,7 @@ export function SourceReport({
     // Do not silently select the first of duplicate record identities.
     if (targets.length > 1) { setPendingObjectTarget(null); return }
     const target = targets[0]
+    if (!target && !((deferred?.[section] ?? 0) > 0)) { setPendingObjectTarget(null); return }
     if (activeSection !== owner.label) changeSection(owner.label)
     filters.resetObjectView(section)
     setSubtypeChoices((current) => ({ ...current, [section]: 'all' }))
@@ -268,25 +282,19 @@ export function SourceReport({
     : filters.subsectionRows.length
 
   const identityMapping = identityNavigation(activeSection, data.vendor)
-  const profileNavigation = (data.vendor === 'fortigate' || data.vendor === 'palo_alto') &&
-    (activeSection === 'Security Profiles' || activeSection === 'System & Logs')
-  const baseObjectTabs = isFortiGateWifiSwitch || identityMapping || profileNavigation
-    ? sourceSections
-    : sourceSections.filter((key) => (
-      key === activeObjectSection
-      || (isFortiGateNetwork && key === 'sdwan')
-      || deferred?.[key]
-      || active?.subsections.find((item) => item.key === key)?.rows.length
-    ))
+  const systemMapping = activeSection === 'System & Logs' ? SYSTEM_LOG_CATEGORIES : undefined
+  const categoryMapping = systemMapping ?? identityMapping
+  const categoryNamespace = systemMapping ? 'system' : 'identity'
+  const profileNavigation = (data.vendor === 'fortigate' || data.vendor === 'palo_alto') && activeSection === 'Security Profiles'
   const objectTabs = [
-    ...baseObjectTabs,
+    ...sourceSections,
     ...(supportsDiagnosticTools && activeSection === 'Policies & NAT' ? ['policy_lookup'] : []),
     ...(supportsSecurityAudit && data.vendor === 'fortigate' && activeSection === 'VPN' ? ['ssl_to_ipsec'] : []),
-    ...(activeSection === 'Diagnostics & Coverage' && (validationRows.length > 0 || activeObjectSection === 'config_warnings') ? ['config_warnings'] : []),
+    ...(activeSection === 'Diagnostics & Coverage' && validationRows.length > 0 ? ['config_warnings'] : []),
   ]
   const subsectionLabel = (key: string) => (
     key === 'vpn_inspector'
-      ? (data.vendor === 'palo_alto' ? 'IPSec Inspector' : 'Site-to-Site Inspector')
+      ? 'VPN Inspector'
       : key === 'policy_lookup'
         ? 'Policy Lookup'
         : key === 'route_lookup'
@@ -298,27 +306,19 @@ export function SourceReport({
               : fieldLabel(key)
   )
   const tabRawCount = (item: string): number | null => {
-    if (deferred?.[item] !== undefined) return deferred[item]
     if (item === 'object_analysis' || item === 'policy_lookup' || item === 'route_lookup' || item === 'ssl_to_ipsec') return null
-    if (item === 'config_warnings') return errorCount + warningCount
+    if (item === 'config_warnings') return validationRows.length
     if (item === 'sdwan') {
       const sdwanRows = effectiveSubsections.find((section) => section.key === 'sdwan')?.rows ?? EMPTY_ROWS
-      return sdwanRows.reduce((sum, entry) => sum + (Array.isArray(entry.services) ? entry.services.length : 0), 0)
+      return sdwanRows.reduce((sum, entry) => sum + (Array.isArray(entry.services) ? entry.services.length : 0), 0) || (sdwanRows.length ? null : 0)
     }
     if (item === 'interface_topology' && activeSection === 'Interfaces & Network') return filters.unifiedRows.length
-    return effectiveSubsections.find((section) => section.key === item)?.rows.length ?? 0
+    return effectiveSubsections.find((section) => section.key === item)?.count ?? 0
   }
-  const explicitChoice = subsectionChoices[activeSection] || (identityMapping ? activeObjectSection : '')
-  const emptyTabCount = activeSection === 'Security Profiles' || NO_EMPTY_TAB_TOGGLE_SECTIONS.has(activeSection)
-    ? 0
-    : objectTabs.filter((item) => tabRawCount(item) === 0 && (profileNavigation || item !== explicitChoice)).length
-  const emptyTabsVisible = Boolean(showEmptyTabs[activeSection])
-  const visibleTabs = objectTabs.filter((item) => emptyTabsVisible || tabRawCount(item) !== 0 || item === explicitChoice)
-  const visibleObjectTabs = activeSection === 'Objects' ? groupObjectTabs(visibleTabs) : visibleTabs
+  const visibleObjectTabs = activeSection === 'Objects' ? groupObjectTabs(objectTabs) : objectTabs
   const isSingletonGrid =
     (activeSection === 'System & Logs' || activeObjectSection === 'ssl_vpn_settings')
-    && activeObjectSection !== 'fctems'
-    && !activeObjectSection.startsWith('automation_')
+    && !isSystemInventorySection(activeObjectSection)
     && activeObjectSection !== 'config_warnings'
     && (activeObjectSection === 'ssl_vpn_settings' || filters.subsectionRows.length === 1)
     && filters.filteredRows.length === 1
@@ -329,11 +329,13 @@ export function SourceReport({
     if (item === 'policy_lookup') return 'Policy Lookup'
     if (item === 'route_lookup') return 'Route Lookup'
     if (item === 'ssl_to_ipsec') return 'SSL-to-IPSec Assistant'
-    if (item === 'config_warnings') return `Config Findings (${(errorCount + warningCount).toLocaleString()})`
-    if (item === 'sdwan') return `SD-WAN (${tabRawCount(item) ?? 0})`
-    const count = activeObjectSection === item && (!deferred?.[item] || sectionResults[item]) ? subsectionCount : (tabRawCount(item) ?? 0)
-    const label = (data.vendor === 'juniper_srx' && JUNIPER_SECTION_LABELS[item]) || (identityMapping && identityTabLabels[item]) || shortLabels[item] || COMPACT_TAB_LABELS[item] || subsectionLabel(item)
-    return `${data.vendor === 'fortigate' && item === 'nat' ? 'Source NAT' : label} (${count})`
+    if (item === 'config_warnings') return `Config Findings (${validationRows.length.toLocaleString()})`
+    if (item === 'sdwan') { const count = tabRawCount(item); return count == null ? 'SD-WAN' : `SD-WAN (${count})` }
+    const count = activeObjectSection === item && (!deferred?.[item] || Array.isArray(sectionResults[item])) ? subsectionCount : (tabRawCount(item) ?? 0)
+    const compactSingletonLabel = (activeSection === 'System & Logs' || item === 'ssl_vpn_settings') ? singletonTabLabel(item, tabRawCount(item) ?? 0) : undefined
+    if (compactSingletonLabel) return systemMapping ? (systemTabLabels[item] ?? compactSingletonLabel) : compactSingletonLabel
+    const label = (systemMapping && systemTabLabels[item]) || (data.vendor === 'juniper_srx' && JUNIPER_SECTION_LABELS[item]) || (identityMapping && identityTabLabels[item]) || COMPACT_TAB_LABELS[item] || shortLabels[item] || subsectionLabel(item)
+    return `${data.vendor === 'fortigate' && item === 'nat' ? 'Source NAT' : data.vendor === 'fortigate' && item === 'vpn_tunnels' ? 'Phase 1' : label} (${count})`
   }
 
   const pendingTargetIndex = pendingUserGroupTarget && activeSection === 'Users & Auth' && activeObjectSection === 'user_groups'
@@ -361,6 +363,9 @@ export function SourceReport({
 
   const exposureWarnings = useMemo(() => validationRows.filter((row) => row.domain === 'interface' && row.field === 'allowaccess'), [validationRows])
   const legendItems = useMemo(() => sectionLegend(activeObjectSection, filters.subsectionRows), [activeObjectSection, filters.subsectionRows])
+  const interfaceLegend = isInterfaceSection(activeObjectSection) && legendItems.length > 0 ? <div className="fw-legend interface-inventory-legend" aria-label="Interface colour legend">
+    {legendItems.map(item => <span key={item.label} className={`fw-legend-item fw-legend-${item.variant}`}><span className="fw-legend-swatch" aria-hidden="true" />{item.label}</span>)}
+  </div> : undefined
   return <section className="source-report" aria-labelledby="report-title">
     <h2 id="report-title" className="visually-hidden">Source inventory</h2>
     {data.source_evidence?.format === 'fmc-backup-session-v1' && (
@@ -438,28 +443,21 @@ export function SourceReport({
         <>
           <div className={`report-inventory-host${analysisOpen ? ' report-analysis-active' : ''}`}>
           <SectionNavigation
-            categoryMapping={identityMapping}
-            categoryChoices={identityMapping
-              ? Object.fromEntries([...Object.keys(identityMapping), 'Other'].map(label => [label, subsectionChoices[`identity:${data.vendor}:${label}`]]))
+            categoryMapping={categoryMapping}
+            hideCategoryCounts={Boolean(systemMapping)}
+            categoryChoices={categoryMapping
+              ? Object.fromEntries([...Object.keys(categoryMapping), 'Other'].map(label => [label, subsectionChoices[`${categoryNamespace}:${data.vendor}:${label}`]]))
               : profileNavigation ? subsectionChoices : undefined}
             visibleObjectTabs={visibleObjectTabs}
             activeObjectSection={activeObjectSection}
-            emptyTabCount={emptyTabCount}
-            emptyTabsVisible={emptyTabsVisible}
-            legendItems={legendItems}
             tabRawCount={tabRawCount}
             tabLabel={tabLabel}
             onSelectSubsection={(item) => { setAnalysisSource(null); setRouteSource(null); setSourceSection(item) }}
-            onToggleEmptyTabs={() => {
-              if ((profileNavigation || identityMapping) && emptyTabsVisible && tabRawCount(activeObjectSection) === 0) {
-                setSourceSection(objectTabs.find(item => tabRawCount(item) !== 0) ?? '')
-              }
-              setShowEmptyTabs(current => ({ ...current, [activeSection]: !emptyTabsVisible }))
-            }}
           />
           {objectTabs.filter((item) => item !== activeObjectSection).map((item) => <div key={item} hidden role="tabpanel" id={`subsection-panel-${encodeURIComponent(item)}`} aria-labelledby={`subsection-tab-${encodeURIComponent(item)}`} />)}
           <div className="report-inventory-body" hidden={analysisOpen || routeOpen}>
           <SectionContent
+            interfaceLegend={interfaceLegend}
             onOpenRouteLookup={routeAvailable ? () => { setSelectedRow(null); setRouteSource(sourceIdentity) } : undefined}
             onOpenObjectAnalysis={analysisAvailable ? () => { setSelectedRow(null); setAnalysisSource(sourceIdentity) } : undefined}
             data={data}

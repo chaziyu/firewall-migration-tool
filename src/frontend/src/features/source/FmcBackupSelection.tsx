@@ -149,7 +149,7 @@ export function FmcBackupSelection({ catalog, selection, onChange, onSelect, loa
           {selected.cli_candidates.map(path => <option key={path} value={path}>{path.split('/').slice(-2).join('/')}</option>)}
         </select></label>
       </div>}
-      <DataTable rows={visible} columns={columns} rowKey={row => row.archive_id} resizable
+      <DataTable layout="fill" rows={visible} columns={columns} rowKey={row => row.archive_id} resizable
         selectedRow={selectedRow} onRowClick={select} onRowDoubleClick={row => { select(row); void read(row) }}
         wrapClassName="fmc-selection-table" ariaLabel="FMC archived firewalls" emptyMessage="No matching firewall candidates." />
       <div className="fmc-selection-footer">

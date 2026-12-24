@@ -13,7 +13,11 @@ from fwmigrate.analysis.objects.semantics import (
 
 # The exact source versions covered by the CLI references in docs/references/semantic/address_semantics.md.
 _DEFAULTS = {
+    ("6.4.10", "ipv4"): ("ipmask", "FG-6.4.10-ADDRESS-TYPE-DEFAULT"),
+    ("7.2.0", "ipv4"): ("ipmask", "FG-7.2.0-ADDRESS-TYPE-DEFAULT"),
+    ("7.4.10", "ipv4"): ("ipmask", "FG-7.4.10-ADDRESS-TYPE-DEFAULT"),
     ("7.6.1", "ipv4"): ("ipmask", "FG-7.6.1-ADDRESS-TYPE-DEFAULT"),
+    ("7.6.6", "ipv4"): ("ipmask", "FG-7.6.6-ADDRESS-TYPE-DEFAULT"),
     ("7.6.6", "ipv6"): ("ipprefix", "FG-7.6.6-ADDRESS6-TYPE-DEFAULT"),
     ("7.4.10", "ipv6"): ("ipprefix", "FG-7.4.10-ADDRESS6-TYPE-DEFAULT"),
 }
@@ -46,7 +50,14 @@ def classify_address(item, *, fortios_version: str | None = None) -> AddressSema
     vendor_type = item.type
     origin = ValueOrigin.EXPLICIT if vendor_type else ValueOrigin.UNKNOWN
     evidence: tuple[str, ...] = ()
-    if vendor_type is None:
+    # A selector that conflicts with a default is evidence, not permission
+    # to synthesize an unrestricted subnet.
+    other_selector = any(value not in (None, "", []) for value in (
+        item.ip6, item.start_ip, item.end_ip, item.fqdn, item.wildcard,
+        item.wildcard_fqdn, item.interface, item.country, item.macaddr,
+        item.sub_type, item.obj_type, item.obj_tag, item.tag_type,
+    )) or any(key not in {"uuid", "color", "comment", "allow-routing", "associated-interface", "fabric-object"} for key in item.raw_extra)
+    if vendor_type is None and not (family == "ipv4" and other_selector):
         default = _DEFAULTS.get((fortios_version or "", family))
         if default:
             vendor_type, evidence_id = default
@@ -67,6 +78,17 @@ def classify_address(item, *, fortios_version: str | None = None) -> AddressSema
     }
     raw_value = selectors.get(vendor_type) if vendor_type else None
     if vendor_type == "ipmask":
+        # Source values stay absent when a documented default supplies the value.
+        if (item.subnet is None and family == "ipv4" and not other_selector
+                and (fortios_version or "", "ipv4") in _DEFAULTS
+                and "subnet" not in item.explicit_fields):
+            return AddressSemantics(
+                AddressKind.IP_SUBNET, vendor_type, "0.0.0.0/0", None, origin,
+                DefinitionStatus.VALID,
+                ResolutionStatus.RUNTIME_DEPENDENT if item.name in {"FABRIC_DEVICE", "FIREWALL_AUTH_PORTAL_ADDRESS"} else ResolutionStatus.NOT_APPLICABLE,
+                evidence_ids=(*evidence, f"FG-{fortios_version}-ADDRESS-SUBNET-DEFAULT"),
+                literal_ip_family="ipv4",
+            )
         network = _network(item.subnet, "ipv4")
         if network is not None and network.version != 4:
             network = None

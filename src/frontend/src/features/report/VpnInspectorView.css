@@ -152,24 +152,6 @@
   overflow-wrap: anywhere;
 }
 
-.fw-vpn-health-dot-wrap {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  color: var(--text-muted);
-  font-size: 12px;
-  font-weight: 500;
-  white-space: nowrap;
-}
-
-.fw-vpn-health-dot {
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  background: var(--fw-allow);
-  flex-shrink: 0;
-}
-
 .report-details.fw-inspector-drawer.fw-vpn-drawer:not(.report-details-mobile) {
   width: min(1000px, 94vw);
   max-width: min(94vw, calc(100vw - 36px));

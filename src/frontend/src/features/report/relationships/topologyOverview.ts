@@ -1,4 +1,5 @@
 import { networkText, type TopologyNode } from './networkModel.ts'
+import { compareInterfaceNames, compareTopologySiblings } from '../presentation/topology.ts'
 
 export type OverviewNode = TopologyNode & { kind: string; scope: string; parentId?: string }
 export type TopologyGroup = { id: string; label: string; scope: string; kind: 'hierarchy' | 'standalone'; nodes: OverviewNode[] }
@@ -47,6 +48,7 @@ export function buildTopologyOverview(nodes: TopologyNode[], scope: string, quer
     const group = children.get(pid) ?? []
     group.push(n); children.set(pid, group)
   }
+  for (const siblings of children.values()) siblings.sort((a, b) => compareTopologySiblings(a.row, b.row))
   const search = query.trim().toLowerCase()
   const matches = scoped.filter(n => (!kind || n.kind === kind) && (!search || [n.label, n.detail, n.scope, n.kind].join(' ').toLowerCase().includes(search)))
   const visible = new Set(matches.map(n => n.id))
@@ -60,6 +62,7 @@ export function buildTopologyOverview(nodes: TopologyNode[], scope: string, quer
     }
   }
   const roots = scoped.filter(n => visible.has(n.id) && (!parent.has(n.id) || !visible.has(parent.get(n.id)!)))
+    .sort((a, b) => compareInterfaceNames(a.row, b.row))
   const hierarchies: TopologyGroup[] = [], standalone = new Map<string, TopologyGroup>()
   let links = 0
   for (const root of roots) {

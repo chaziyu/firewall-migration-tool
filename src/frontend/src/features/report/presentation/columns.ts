@@ -3,12 +3,15 @@ import {
   asRows,
   cellSummary,
   isMonoColumn,
-  rowSemanticClass,
+  hasReportedValue,
+  interfaceRowAccent,
+  isInterfaceSection,
   safeValue,
   sensitiveKey,
   type ReportRow,
 } from '../reportFormatting.ts'
 import { JUNIPER_COLUMNS, JUNIPER_DETAILS } from '../schemas/juniper.ts'
+import { isPolicyDefaultSection, policyColumnOrder, policyDefaultColumns } from '../schemas/policyColumns.ts'
 import { writeCsvRows } from '../reportCsv.ts'
 import { identityDefaultColumns, identityFieldLabels } from '../identity/columns.ts'
 import {
@@ -145,8 +148,15 @@ export function fieldLabel(key: string) {
   return labels[key] ?? key.replace(/_/g, ' ').replace(/\b\w/g, (letter) => letter.toUpperCase())
 }
 
-export function tableColumnLabel(key: string): string {
-  return TABLE_COLUMN_LABELS[key] ?? fieldLabel(key)
+const POLICY_TABLE_LABELS: Record<string, string> = {
+  rule_order: '#', position: '#', collection_order: '#', source_interfaces: 'From', destination_interfaces: 'To',
+  from_zones: 'From Zone', to_zones: 'To Zone', source_zones: 'From Zone', destination_zones: 'To Zone',
+  source_addresses: 'Source', destination_addresses: 'Destination', effective_action: 'Action',
+  effective_status: 'Status', enabled: 'Status', disabled: 'Status', inactive: 'Status', effective_state: 'Status',
+  services: 'Service', applications: 'Application', application: 'Application',
+}
+export function tableColumnLabel(key: string, subsection = ''): string {
+  return (['policies', 'security_policies', 'security_rules', 'access_rules', 'access_control_policies'].includes(subsection) ? POLICY_TABLE_LABELS[key] : undefined) ?? TABLE_COLUMN_LABELS[key] ?? fieldLabel(key)
 }
 
 const ID_WIDTH_KEYS = new Set([
@@ -157,13 +167,13 @@ const ID_WIDTH_KEYS = new Set([
 ])
 
 const BADGE_FLAG_WIDTH_KEYS = new Set([
-  'action', 'status', 'disabled', 'vdom', 'scope', 'pfs', 'nat', 'role', 'kind', 'type',
+  'action', 'effective_action', 'status', 'effective_status', 'effective_state', 'enabled', 'disabled', 'inactive', 'vdom', 'scope', 'pfs', 'nat', 'role', 'kind', 'type',
   'protocol', 'logtraffic', 'schedule', 'admin', 'arp_reply', 'mode', 'address_family',
   'ike_version', 'extraction_status', 'health',
 ])
 
 const INTERFACE_ZONE_WIDTH_KEYS = new Set([
-  'source_interfaces', 'destination_interfaces', 'srcintf', 'dstintf', 'from_zones', 'to_zones',
+  'source_interfaces', 'destination_interfaces', 'srcintf', 'dstintf', 'from_zones', 'to_zones', 'source_zones', 'destination_zones',
   'interface', 'extintf', 'device', 'input_device', 'output_device', 'associated_interface',
   'parent', 'zone', 'zones',
 ])
@@ -198,7 +208,7 @@ function columnWidthBounds(key: string): [number, number] {
 export function estimateColumnWidthPx(
   key: string,
   rows: ReportRow[],
-  options?: { label?: string; getValue?: (row: ReportRow) => unknown },
+  options?: { label?: string; getValue?: (row: ReportRow) => unknown; flatStatus?: boolean },
 ): number {
   const [minPx, maxPx] = columnWidthBounds(key)
   const sampleLimit = Math.min(rows.length, 200)
@@ -218,7 +228,7 @@ export function estimateColumnWidthPx(
   }
 
   const charWidth = isMonoColumn(key) ? 6.6 : 6.2
-  const badgePad = BADGE_POTENTIAL_KEYS.has(key.toLowerCase()) ? 12 : 0
+  const badgePad = !options?.flatStatus && BADGE_POTENTIAL_KEYS.has(key.toLowerCase()) ? 12 : 0
   const contentPx = charLen * charWidth + 14 + badgePad
 
   const label = options?.label ?? tableColumnLabel(key)
@@ -233,34 +243,15 @@ export function estimateColumnWidthPx(
 export function sectionLegend(subsection: string, rows: ReportRow[]): Array<{ label: string; variant: string }> {
   if (!rows.length) return []
   const sub = subsection.toLowerCase()
-  if (sub === 'interfaces' || sub === 'interface_topology') {
-    return [
-      { label: 'Zone', variant: 'muted' },
-      { label: 'Switch / Aggregate', variant: 'info' },
-      { label: 'VLAN / Tunnel / Sub-interface', variant: 'purple' },
-      { label: 'Topology Issue', variant: 'warn' },
-      { label: 'Disabled', variant: 'danger' },
-    ]
+  if (isInterfaceSection(sub)) {
+    const accents = new Set(rows.map(interfaceRowAccent))
+    const items: Array<{ label: string; variant: string }> = []
+    if (accents.has('aggregate')) items.push({ label: 'Aggregate / Switch', variant: 'info' })
+    if (accents.has('vlan')) items.push({ label: 'VLAN / Sub-interface', variant: 'purple' })
+    if (accents.has('issue')) items.push({ label: 'Issue', variant: 'warn' })
+    return items
   }
-  if (sub.includes('polic') || sub.includes('rule')) {
-    return [
-      { label: 'Allow / Accept', variant: 'success' },
-      { label: 'Deny / Drop / Disabled', variant: 'danger' },
-    ]
-  }
-  if (sub === 'source_inventory' || sub === 'extraction_coverage') return []
-  if (sub === 'wireless_vaps') {
-    return [
-      { label: 'Enabled SSID', variant: 'default' },
-      { label: 'Disabled SSID', variant: 'danger' },
-    ]
-  }
-  const hasDanger = rows.some((r) => rowSemanticClass(r, subsection) === 'row-danger')
-  const hasWarn = rows.some((r) => rowSemanticClass(r, subsection) === 'row-warn')
-  const items: Array<{ label: string; variant: string }> = []
-  if (hasWarn) items.push({ label: 'Attention / Partial', variant: 'warn' })
-  if (hasDanger) items.push({ label: 'Disabled / Blocked', variant: 'danger' })
-  return items
+  return []
 }
 
 export function rowColumns(rows: ReportRow[], subsection = '', vendor = '') {
@@ -288,7 +279,9 @@ export function rowColumns(rows: ReportRow[], subsection = '', vendor = '') {
   const keys = [...seen]
   if (!keys.length && rows.length) return ['Source section']
   if (rows[0]?.usage_status && keys.includes('name')) return ['name', ...keys.filter(key => key !== 'name')]
-  const identity = subsection === 'interface_topology'
+  const identity = isPolicyDefaultSection(subsection, vendor)
+    ? policyColumnOrder(vendor)
+    : subsection === 'interface_topology'
     ? ['name', 'display_name', 'alias', 'description', 'vdom', 'domain_id', 'device_name', 'device_id', 'scope', 'kind', 'role', 'ip', 'vlanid', 'tag', 'zone', 'security_zone', 'sdwan_zone', 'vrf', 'status', 'allowaccess', 'issues', 'topology_issues', 'prefix', 'parent', 'members', 'aggregate', 'physical_interfaces', 'path', 'topology_path', 'topology_id', 'topology_parent_id', 'topology_child_count', 'topology_depth']
     : (vendor === 'palo_alto' && PANOS_COLUMNS[subsection])
       || (vendor === 'fortigate' && FORTIGATE_COLUMNS[subsection])
@@ -348,7 +341,26 @@ const profileFields: Record<string, string[]> = {
 }
 
 export function defaultColumns(rows: ReportRow[], subsection = '', vendor = '', precomputedColumns?: string[]) {
-  const columns = precomputedColumns ?? rowColumns(rows, subsection, vendor)
+  const available = (precomputedColumns ?? rowColumns(rows, subsection, vendor)).filter(key => key !== 'schema_version')
+  if (isPolicyDefaultSection(subsection, vendor)) return policyDefaultColumns(rows, available, vendor)
+  // Routing singleton schemas contain optional fields which are often null.
+  // Other named vendor schemas retain intentional evidence columns, including
+  // missing policy selectors and interface status. Generic optional columns
+  // are selected only when reported, but stay available in the column chooser.
+  const routingSingleton = vendor === 'fortigate' && ['router_bgp', 'router_ospf', 'router_ospf6', 'router_rip', 'router_multicast', 'router_settings'].includes(subsection)
+  const columns = routingSingleton
+    ? available.filter(key => rows.some(row => hasReportedValue(row[key])))
+    : available
+  if (routingSingleton) {
+    const preferred = FORTIGATE_COLUMNS[subsection] ?? []
+    const context = ['vdom', 'scope'].filter(key => columns.includes(key) && new Set(rows.map(row => row[key])).size > 1)
+    const business = columns.filter(key => !['vdom', 'scope', 'explicit_fields', 'unset_fields', 'additional_settings', 'source_path', 'cli_scope', 'cli_vdom'].includes(key))
+    const populatedPreferred = business.filter(key => preferred.includes(key))
+    const other = business.filter(key => !populatedPreferred.includes(key))
+    // Nested-only and unset-only evidence remains accessible.
+    const visible = [...context, ...populatedPreferred, ...other].slice(0, 8)
+    return visible.length ? visible : columns.length ? columns.slice(0, 4) : available.slice(0, 1)
+  }
   if (subsection === 'extraction_coverage') return columns.filter(key => !['unknown_paths', 'semantic_unknowns'].includes(key)).slice(0, 8)
   if (vendor === 'juniper_srx' && JUNIPER_COLUMNS[subsection] && !(subsection === 'interface_topology' && columns.includes('security_zone'))) {
     return JUNIPER_COLUMNS[subsection].filter(key => columns.includes(key))
@@ -407,10 +419,6 @@ export function defaultColumns(rows: ReportRow[], subsection = '', vendor = '', 
     return columns.filter((key) => selected.has(key) && INTERFACE_DEFAULT_COLUMNS.has(key))
   }
   if (vendor === 'palo_alto' && PANOS_COLUMNS[subsection]) return filterVdom(columns.filter((key) => PANOS_COLUMNS[subsection].includes(key)))
-  if (vendor === 'fortigate' && subsection === 'policies' && !columns.includes('effective_action') && !columns.includes('effective_status')) {
-    return filterVdom(['policy_id', 'name', 'vdom', 'source_interfaces', 'source_addresses', 'destination_interfaces',
-      'destination_addresses', 'services', 'action', 'status'].filter(key => columns.includes(key)))
-  }
   if (vendor === 'fortigate' && subsection === 'ssl_vpn_portals' && !columns.includes('resolved_ip_pools')) {
     return filterVdom(columns.filter(key => key === 'ip_pools' || FORTIGATE_COLUMNS.ssl_vpn_portals.includes(key)))
   }
@@ -419,7 +427,11 @@ export function defaultColumns(rows: ReportRow[], subsection = '', vendor = '', 
       : vendor === 'checkpoint' ? CHECKPOINT_COLUMNS[subsection]
         : undefined
   const selected = preferred ? columns.filter((key) => preferred.includes(key)) : []
-  return filterVdom(selected.length ? selected : columns.slice(0, 8))
+  if (selected.length) return filterVdom(selected)
+  // Essential decision/identity fields remain visible even when unreported.
+  const required = new Set(['name', 'id', 'policy_id', 'rule_id', 'route_id', 'type', 'kind', 'vdom', 'scope', 'status', 'effective_status', 'action', 'effective_action', 'enabled', 'disabled', 'source_addresses', 'destination_addresses', 'source_interfaces', 'destination_interfaces', 'services', 'resolution_status', 'extraction_status'])
+  const populated = columns.filter(key => required.has(key) || rows.some(row => hasReportedValue(row[key])))
+  return filterVdom(populated.length ? populated.slice(0, 8) : columns.slice(0, 1))
 }
 
 export function restoreColumnSelection(saved: string[] | undefined, available: string[], preferred: string[]): string[] {

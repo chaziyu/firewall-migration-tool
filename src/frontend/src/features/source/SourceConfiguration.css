@@ -621,49 +621,7 @@
   gap: var(--space-1);
 }
 
-.fmc-workspace .fmc-selection-table {
-  max-height: min(60dvh, 600px);
-  overscroll-behavior-y: contain;
-}
 
-@media (min-width: 761px) and (min-height: 480px) {
-  .app-content:has(.fmc-workspace) {
-    display: flex;
-    flex-direction: column;
-    box-sizing: border-box;
-    height: calc(100dvh / var(--app-zoom, 1));
-    overflow: hidden;
-  }
-
-  .app-content:has(.fmc-workspace) > .page-header {
-    flex: 0 0 auto;
-    width: 100%;
-  }
-
-  .feature-content:has(.fmc-workspace),
-  .fmc-workspace,
-  .fmc-selection {
-    display: flex;
-    flex-direction: column;
-    flex: 1 1 0;
-    min-width: 0;
-    min-height: 0;
-  }
-
-  .feature-content:has(.fmc-workspace) {
-    padding-bottom: var(--space-3);
-  }
-
-  .fmc-workspace .fmc-selection-table {
-    flex: 1 1 0;
-    min-height: 0;
-    max-height: none;
-  }
-
-  .fmc-selection > .report-empty {
-    flex: 1 1 0;
-  }
-}
 
 .selected-file-success {
   color: var(--success);

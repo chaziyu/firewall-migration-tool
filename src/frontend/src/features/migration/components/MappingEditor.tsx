@@ -1,4 +1,4 @@
-import { Badge } from '../../../components/common/Badge'
+import { StatusText } from '../../../components/common/StatusText'
 import { Button } from '../../../components/common/Button'
 import { DataTable, type DataTableColumn } from '../../../components/common/DataTable'
 import { FilterToolbar } from '../../../components/templates/FilterToolbar'
@@ -105,7 +105,7 @@ export function MappingEditor({
       const fields = rowFields(row)
       const missing = fields.some(field => !(matchValues[field.key] ?? '').trim())
       const edited = fields.some(field => isFieldEdited(field, matchValues, initialAutoValues))
-      return <Badge variant={missing ? 'warn' : edited ? 'info' : 'muted'}>{missing ? 'Missing' : edited ? 'Edited' : 'Suggested'}</Badge>
+      return <StatusText tone={missing ? 'warn' : edited ? 'neutral' : 'muted'}>{missing ? 'Missing' : edited ? 'Edited' : 'Suggested'}</StatusText>
     } },
   ]
 
@@ -118,7 +118,7 @@ export function MappingEditor({
               <h4 className={styles.cardTitle}>Target settings</h4>
 
             </div>
-            {section === 'settings' ? <Button type="button" variant="secondary" size="compact" disabled={editedCount === 0} onClick={onResetDefaults}>Reset all defaults</Button> : <Badge variant="info">{globalFields.length} settings</Badge>}
+            {section === 'settings' ? <Button type="button" variant="secondary" size="compact" disabled={editedCount === 0} onClick={onResetDefaults}>Reset all defaults</Button> : <StatusText tone="neutral">{globalFields.length} settings</StatusText>}
           </div>
           <div className={styles.globalGrid}>
             {globalFields.map((field) => (
@@ -141,9 +141,9 @@ export function MappingEditor({
               </h4>
               <p className={styles.muted}>Verify mappings against the target. Unmapped dependencies remain excluded from partial exports.</p>
             </div>
-            <Badge variant={rowCounts.missing > 0 ? 'warn' : 'info'}>
+            <StatusText tone={rowCounts.missing > 0 ? 'warn' : 'neutral'}>
               {rowCounts.missing ? `${rowCounts.missing} rows need input` : 'Review suggestions'}
-            </Badge>
+            </StatusText>
           </div>
 
           <FilterToolbar query={searchQuery} onQueryChange={onSearchChange} placeholder="Filter mappings…" resultCount={filteredRows.length} totalCount={mappingRows.length}

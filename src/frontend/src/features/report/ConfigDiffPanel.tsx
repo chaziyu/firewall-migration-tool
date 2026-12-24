@@ -147,7 +147,7 @@ export function ConfigDiffPanel({ vendor, sourceEvidence, currentFilename }: {
             </select>}
           </>} actions={<Button type="button" variant="secondary" size="compact" disabled={!filtered.length} onClick={exportRows}>Export CSV</Button>} />
           <div className="fw-compare-table">
-            <DataTable rows={filtered} columns={columns} rowKey={row => row.rowId} resizable
+            <DataTable layout="fill" rows={filtered} columns={columns} rowKey={row => row.rowId} resizable
               resetKey={[filter, category, scope, deferredQuery].join(':')} ariaLabel="Configuration changes"
               wrapClassName="report-table-wrap fw-compare-table-scroll" tableClassName="report-table fw-table"
               emptyMessage="No matching changes." />

@@ -132,7 +132,7 @@ export function RouteLookupPanel({
                   : 'No matching configured route was found in the modeled source. This does not prove that no operational route exists.'}
               </div>
             </div>
-            <span className="fw-badge fw-badge-warn">Configuration only</span>
+            <span className="inventory-tone-warn">Configuration only</span>
           </div>
           {candidates.length > 0 && (
             <DataTable
@@ -174,7 +174,7 @@ export function RouteLookupPanel({
               : 'No matching connected or static route found in the modeled configuration. Live forwarding is not determined.'}
           </div>
         </div>
-        <span className={`fw-badge fw-badge-${uncertain ? 'warn' : winner ? (winner.type === 'Blackhole' ? 'deny' : 'allow') : 'warn'}`}>
+        <span className={`inventory-tone-${uncertain || !winner ? 'warn' : 'neutral'}`}>
           {uncertain ? 'Unverified path' : winner ? `${winner.type} /${winner.prefix_len}` : 'No configured route'}
         </span>
       </div>

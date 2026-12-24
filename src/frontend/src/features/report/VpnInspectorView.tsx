@@ -51,8 +51,9 @@ export function VpnInspectorView({
     },
     {
       key: 'health',
-      label: 'Health',
-      widthPx: estimateColumnWidthPx('health', tunnelRows, { label: 'Health', getValue: (t) => t.health ?? 'unknown' }),
+      label: 'Config health',
+      headerTitle: 'Configuration checks only; live tunnel state is not verified',
+      widthPx: estimateColumnWidthPx('health', tunnelRows, { label: 'Config health', flatStatus: true, getValue: (t) => t.health ?? 'unknown' }),
       widthKind: 'short',
       cellText: (t) => String(t.health ?? 'unknown'),
       renderCell: (t) => <VpnHealthCell health={t.health} />,
@@ -131,6 +132,7 @@ export function VpnInspectorView({
   return (
     <div className="vpn-inspector">
       <DataTable
+        layout="fill"
         rows={tunnels}
         columns={columns}
         rowKey={tunnelRowKey}

@@ -49,7 +49,7 @@ function CliPreview({ cli, label, onCopy, info }: { cli: string; label: string; 
           </>}
           <Button type="button" variant="secondary" size="compact" onClick={onCopy}>Copy {label}</Button>
         </>} />
-      <div className={styles.codePreview} role="region" aria-label={`${label} CLI preview`} tabIndex={0}>
+      <div className={styles.codePreview} data-workspace-viewport="fill" role="region" aria-label={`${label} CLI preview`} tabIndex={0}>
         <pre className={styles.lineNumbers} aria-hidden="true">{lineNumbers}</pre>
         <pre className={styles.cliText}>{activeLine === undefined ? cli : <>
           {activeLine > 0 && lines.slice(0, activeLine).join('\n') + '\n'}
@@ -110,7 +110,7 @@ export function PortableCliResults({ result, activeTab, onTabChange, onCopy, onD
           <>
             <p className={styles.note}>Fields requiring review or manual configuration. Original secret values are not displayed.</p>
             <FilterToolbar query={secretQuery} onQueryChange={setSecretQuery} placeholder="Search guarded fields…" />
-            <DataTable columns={SECRET_COLUMNS} rows={filteredSecrets} totalCount={result.skipped_secrets.length}
+            <DataTable layout="fill" columns={SECRET_COLUMNS} rows={filteredSecrets} totalCount={result.skipped_secrets.length}
               rowKey={(row, index) => `${row.vdom}:${row.section}:${row.object_name}:${row.key}:${index}`}
               resetKey={secretQuery} resizable wrapClassName={styles.secretTable} ariaLabel="Guarded secret fields" emptyMessage="No matching guarded fields." />
           </>

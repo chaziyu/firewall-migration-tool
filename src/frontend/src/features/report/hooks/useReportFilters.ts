@@ -2,7 +2,7 @@ import { useCallback, useDeferredValue, useMemo, useState } from 'react'
 import type { SourcePreviewData } from '../../source/types'
 import { defaultColumns, restoreColumnSelection, rowColumns } from '../presentation/columns'
 import { rowSubtypeId, subtypeFilterTabs } from '../presentation/sectionGrouping'
-import { interfaceTopologyRows, interfaceTopologyViewRows } from '../presentation/topology'
+import { compareInterfaceNames, interfaceTopologyRows, interfaceTopologyViewRows } from '../presentation/topology'
 import { cellSummary, reportSearchText } from '../reportFormatting'
 import { numericAddressKey } from '../objects/objectTypes'
 import {
@@ -199,6 +199,8 @@ export function useReportFilters({
       })
     } else if (sortCol && columns.includes(sortCol)) {
       rows.sort(compareRows)
+    } else if (activeObjectSection === 'interfaces') {
+      rows.sort(compareInterfaceNames)
     }
     return rows
   }, [subsectionRows, effectiveScope, effectiveContext, contextIdentity, activeObjectSection, activeSection, data.vendor, activeSubtype, activeAddressKinds, isAddressSection, deferredSearch, searchCol, sortCol, sortAsc, columns, unifiedInterfaces, pendingUserGroupTarget, collapsedTopologyIds])

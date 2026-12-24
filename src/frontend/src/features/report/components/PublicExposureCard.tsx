@@ -141,7 +141,7 @@ export function PublicExposureCard({
               {exposure.map((item, idx) => (
                 <tr key={`${item.interface}-${item.ip}-${idx}`}>
                   <td className="fw-cell-nowrap">
-                    <span className={`fw-badge fw-badge-${item.severity === 'critical' ? 'deny' : 'warn'}`}>
+                    <span className={`inventory-tone-${item.severity === 'critical' ? 'deny' : 'warn'}`}>
                       {item.severity === 'critical' ? 'Critical' : 'Warning'}
                     </span>
                   </td>
@@ -174,7 +174,7 @@ export function PublicExposureCard({
                       <td className="fw-cell-nowrap">{row.protocol} ({row.port})</td>
                       <td>{row.config_severity}</td>
                       <td>
-                        <span className={`fw-badge fw-badge-${row.status === 'open' ? 'deny' : row.status === 'refused' ? 'muted' : 'warn'}`}>
+                        <span className={`inventory-tone-${row.status === 'open' ? 'deny' : row.status === 'refused' ? 'muted' : 'warn'}`}>
                           {row.detail}
                         </span>
                       </td>

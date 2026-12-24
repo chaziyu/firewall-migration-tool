@@ -4,7 +4,7 @@ import { useInspectorDialog } from '../../../components/common/useInspectorDialo
 import drawerStyles from '../../../components/common/InspectorDrawer.module.css'
 import { KeyValueGrid } from '../../../components/common/KeyValueGrid'
 import { TabBar } from '../../../components/templates/TabBar'
-import { asRecord, asRows, cellSummary } from '../reportFormatting'
+import { asRecord, asRows, cellSummary, inventoryDisplayText } from '../reportFormatting'
 import {
   findingBadgeVariant,
   formatNatLabel,
@@ -121,8 +121,8 @@ export function VpnTunnelDrawer({
                 const finding = grp.items[0]
                 return (
                   <div key={grp.code} className="vpn-inspector-finding-item">
-                    <span className={`fw-badge fw-badge-${findingBadgeVariant(finding.severity)}`}>
-                      {finding.severity.toUpperCase()}
+                    <span className={`inventory-tone-${findingBadgeVariant(finding.severity) === 'info' ? 'muted' : findingBadgeVariant(finding.severity)}`}>
+                      {inventoryDisplayText('severity', finding.severity, 'vpn_inspector')}
                     </span>
                     <strong title={finding.code}>{finding.code.replaceAll('_', ' ').toLowerCase()}</strong>
                     <span>{finding.message}</span>
@@ -135,8 +135,8 @@ export function VpnTunnelDrawer({
               return (
                 <details key={grp.code} className="fw-vpn-finding-group">
                   <summary className="fw-vpn-finding-group-summary">
-                    <span className={`fw-badge fw-badge-${findingBadgeVariant(grp.severity)}`}>
-                      {grp.severity.toUpperCase()}
+                    <span className={`inventory-tone-${findingBadgeVariant(grp.severity) === 'info' ? 'muted' : findingBadgeVariant(grp.severity)}`}>
+                      {inventoryDisplayText('severity', grp.severity, 'vpn_inspector')}
                     </span>
                     <strong title={grp.code}>{grp.code.replaceAll('_', ' ').toLowerCase()}</strong>
                     <span>{summaryText}</span>

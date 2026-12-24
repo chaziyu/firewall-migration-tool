@@ -1,5 +1,5 @@
 import { COVERAGE_STATUS_LABELS, coverageStatusId, coverageStatusLabel, isCoverageSection } from '../reportFormatting.ts'
-import { asRecord, safeValue, type ReportRow } from '../reportFormatting.ts'
+import { asRecord, hasInventoryContent, hasReportedValue, safeValue, type ReportRow } from '../reportFormatting.ts'
 import { JUNIPER_SECTION_GROUPS } from '../schemas/juniper.ts'
 import { addressKind } from '../objects/objectTypes.ts'
 
@@ -116,8 +116,9 @@ export function normalizeSectionRows(key: string, value: unknown): ReportRow[] {
     let byKey = normalizedSectionCache.get(value)
     const cached = byKey?.get(key)
     if (cached) return cached
-    const rows = value.map((item) => {
+    const rows = value.filter(hasInventoryContent).map((item) => {
       const safe = safeValue(item)
+      if (safe === item && asRecord(item)['Source section'] === key) return item as ReportRow
       return item === null || typeof item !== 'object' || Array.isArray(item)
         ? { value: safe, 'Source section': key }
         : { ...asRecord(safe), 'Source section': key }
@@ -126,8 +127,33 @@ export function normalizeSectionRows(key: string, value: unknown): ReportRow[] {
     byKey.set(key, rows)
     return rows
   }
+  if (!hasInventoryContent(value)) return []
   const safe = safeValue(value)
   return [value === null || typeof value !== 'object' ? { value: safe, 'Source section': key } : { ...asRecord(safe), 'Source section': key }]
+}
+
+// Older FortiGate reports may contain a VDOM-only routing row. Suppress it
+// only with affirmative empty-section evidence; missing evidence is unknown.
+const ROUTING_SINGLETON_PATHS: Readonly<Record<string, string>> = {
+  router_bgp: 'router bgp', router_ospf: 'router ospf', router_ospf6: 'router ospf6',
+  router_rip: 'router rip', router_multicast: 'router multicast', router_settings: 'router setting',
+}
+const ROUTING_SCOPE_METADATA = new Set(['Source section', 'vdom', 'scope', 'cli_vdom', 'cli_scope', 'source_path', 'source_identity', 'source_inventory_order', 'start_line_number', 'end_line_number'])
+
+export function confirmedEmptyRoutingRows(key: string, rows: ReportRow[], sections: ReportRow): ReportRow[] {
+  const path = ROUTING_SINGLETON_PATHS[key]
+  if (!path || !rows.length) return rows
+  // Build scope evidence only for legacy rows without configuration content.
+  const hasConfig = (row: ReportRow) => Object.entries(row).some(([field, value]) => !ROUTING_SCOPE_METADATA.has(field) && hasReportedValue(value))
+  if (rows.every(hasConfig) || !Array.isArray(sections.source_inventory)) return rows
+  const emptyByScope = new Map<unknown, boolean>()
+  for (const item of sections.source_inventory) {
+    const record = asRecord(item)
+    if (record.source_path !== path) continue
+    const scope = record.vdom ?? null
+    emptyByScope.set(scope, emptyByScope.get(scope) !== false && record.extraction_status === 'EMPTY_SECTION')
+  }
+  return rows.filter(row => hasConfig(row) || emptyByScope.get(row.vdom ?? null) !== true)
 }
 
 export type SubtypeFilter = {
@@ -362,7 +388,7 @@ export function reportSections(sections: ReportRow, canonical: Record<string, Re
     delete entries.inspection_policies
   }
   const juniper = vendor === 'juniper_srx' ? JUNIPER_SECTION_GROUPS : undefined
-  const groups: Array<{ label: string; subsections: Array<{ key: string; rows: ReportRow[] }>; totalRows: number; rows: ReportRow[] }> = []
+  const groups: Array<{ label: string; subsections: Array<{ key: string; rows: ReportRow[]; count: number }>; totalRows: number; rows: ReportRow[] }> = []
   for (const [key, value] of Object.entries(entries)) {
     if (key === 'validation') continue
     const normalized = key.toLowerCase().replace(/[ -]/g, '_')
@@ -378,9 +404,13 @@ export function reportSections(sections: ReportRow, canonical: Record<string, Re
       }
       groups.push(group)
     }
-    const rows = Array.isArray(canonical[key]) ? canonical[key] : normalizeSectionRows(key, value)
-    group.subsections.push({ key, rows })
-    group.totalRows += Array.isArray(canonical[key]) ? rows.length : rows.length || deferred[key] || 0
+    const loaded = Array.isArray(canonical[key])
+    const normalizedRows = normalizeSectionRows(key, value)
+    const rows = vendor === 'fortigate' ? confirmedEmptyRoutingRows(key, normalizedRows, entries) : normalizedRows
+    // A completed deferred fetch is authoritative, including an empty result.
+    const count = loaded ? rows.length : rows.length || deferred[key] || 0
+    group.subsections.push({ key, rows, count })
+    group.totalRows += count
   }
   for (const group of groups) {
     const rankByKey = SECTION_ORDER_RANK.get(group.label)
@@ -396,7 +426,7 @@ export function reportSectionRowCount(section: ReturnType<typeof reportSections>
   if (!section) return null
   if (section.label === 'Interfaces & Network') {
     const iface = section.subsections.find((item) => item.key.toLowerCase().replace(/[ -]/g, '_') === 'interfaces')
-    if (iface) return iface.rows.length
+    if (iface) return iface.count
     if (section.subsections.some((item) => item.key.toLowerCase().replace(/[ -]/g, '_') === 'interface_topology')) return null
   }
   return section.totalRows
@@ -404,4 +434,42 @@ export function reportSectionRowCount(section: ReturnType<typeof reportSections>
 
 export function activeSubsection(subsections: Array<{ key: string; rows: ReportRow[] }>, requested: string) {
   return subsections.find((item) => item.key === requested) ?? subsections.find((item) => item.rows.length > 0) ?? subsections[0]
+}
+
+
+/** UI-only functional groups. Keep raw section identifiers and ownership unchanged. */
+export const SYSTEM_LOG_CATEGORIES: Record<string, string[]> = {
+  General: ['system_global', 'system_dns', 'system_ntp', 'system_settings', 'fortiguard', 'device_setup_settings', 'system_storages', 'panorama_scopes', 'fctems', 'affinity_interrupts', 'serial_ports'],
+  'Admin Access': ['ssh_settings', 'system_password_policies'],
+  HA: ['ha_config', 'ha_configs', 'juniper_chassis_cluster', 'juniper_redundancy_groups', 'archived_ha_evidence'],
+  Monitoring: ['snmp_sysinfo', 'snmp_communities', 'snmp_users', 'snmptrap_server_profiles', 'netflow_server_profiles'],
+  Logging: ['log_settings', 'syslog_settings', 'fortianalyzer_settings', 'log_fortiguard_settings', 'log_memory_settings', 'log_disk_settings', 'log_threat_weights', 'log_forwarding_profiles', 'log_setting_categories', 'syslog_server_profiles', 'access_control_logging_settings'],
+  Automation: ['automation_stitches', 'automation_triggers', 'automation_actions'],
+  'Server Profiles': ['email_server_profiles', 'http_server_profiles', 'scp_server_profiles', 'ssh_server_profiles'],
+}
+
+const SYSTEM_INVENTORY_SECTIONS = new Set([
+  'automation_stitches', 'automation_triggers', 'automation_actions', 'fctems',
+  'snmp_communities', 'snmp_users', 'juniper_redundancy_groups', 'archived_ha_evidence',
+  'panorama_scopes', 'system_storages', 'affinity_interrupts', 'serial_ports',
+  'log_forwarding_profiles', 'log_setting_categories', 'syslog_server_profiles', 'snmptrap_server_profiles',
+  'netflow_server_profiles', 'email_server_profiles', 'http_server_profiles', 'scp_server_profiles', 'ssh_server_profiles',
+])
+
+export function isSystemInventorySection(section: string): boolean {
+  return SYSTEM_INVENTORY_SECTIONS.has(section)
+}
+
+export const systemTabLabels: Record<string, string> = {
+  system_global: 'Global', system_dns: 'DNS', system_ntp: 'NTP', system_settings: 'Settings',
+  device_setup_settings: 'Device Setup', system_storages: 'Storage', panorama_scopes: 'Panorama Scopes',
+  ssh_settings: 'SSH', system_password_policies: 'Password Policy', ha_config: 'HA Configuration', ha_configs: 'HA Configuration',
+  juniper_chassis_cluster: 'Chassis Cluster', juniper_redundancy_groups: 'Redundancy Groups', archived_ha_evidence: 'Archived HA Evidence',
+  snmp_sysinfo: 'SNMP System', snmp_communities: 'SNMP Communities', snmp_users: 'SNMP Users',
+  snmptrap_server_profiles: 'SNMP Trap Profiles', netflow_server_profiles: 'NetFlow Profiles',
+  log_settings: 'Settings', syslog_settings: 'Syslog', fortianalyzer_settings: 'FortiAnalyzer',
+  log_fortiguard_settings: 'FortiCloud', log_memory_settings: 'Memory', log_disk_settings: 'Disk',
+  log_threat_weights: 'Threat Weights', log_forwarding_profiles: 'Forwarding Profiles', log_setting_categories: 'Log Categories',
+  syslog_server_profiles: 'Syslog Profiles', access_control_logging_settings: 'Access Control Logging',
+  automation_stitches: 'Stitches', automation_triggers: 'Triggers', automation_actions: 'Actions',
 }

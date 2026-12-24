@@ -14,6 +14,22 @@ export function sensitiveKey(key: string, value?: unknown) {
   return SENSITIVE_KEY.test(key) && !(AUTHENTICATION_METADATA.has(key.replaceAll('-', '_')) && (value == null || typeof value === 'string' || typeof value === 'boolean' || typeof value === 'number'))
 }
 
+/** Structural presence, not truthiness. Zero and false are reported values. */
+export function hasReportedValue(value: unknown): boolean {
+  if (value == null) return false
+  if (typeof value === 'string') return value.trim().length > 0
+  if (Array.isArray(value)) return value.some(hasReportedValue)
+  if (typeof value === 'object') return Object.values(value).some(hasReportedValue)
+  return true
+}
+
+export function hasInventoryContent(value: unknown): boolean {
+  if (value != null && typeof value === 'object' && !Array.isArray(value)) {
+    return Object.entries(value).some(([key, item]) => key !== 'Source section' && hasReportedValue(item))
+  }
+  return hasReportedValue(value)
+}
+
 export function asRecord(value: unknown): ReportRow {
   return value !== null && typeof value === 'object' && !Array.isArray(value) ? value as ReportRow : {}
 }
@@ -148,77 +164,178 @@ export function isCoverageSection(subsection: string): boolean {
   return subsection === 'extraction_coverage' || subsection === 'source_inventory'
 }
 
-export function cellBadgeVariant(key: string, value: unknown, subsection = ''): 'allow' | 'deny' | 'warn' | 'info' | 'purple' | 'muted' | null {
-  if (value == null || typeof value === 'object') return null
+export function isInterfaceSection(subsection: string): boolean {
+  return subsection === 'interfaces' || subsection === 'interface_topology'
+}
+
+export function interfaceReviewLabel(row: ReportRow): string {
+  const hasIssues = (value: unknown) => Array.isArray(value) ? value.length > 0
+    : typeof value === 'string' && !['', '—', 'none', '[]'].includes(value.trim().toLowerCase())
+  if (hasIssues(row.topology_issues) || hasIssues(row.issues)) return 'Topology issue'
+  if (['PARTIAL', 'SOURCE_ONLY'].includes(String(row.extraction_status ?? '').trim().toUpperCase())) return 'Review'
+  return ''
+}
+
+export function interfaceDisabledCell(key: string, value: unknown): boolean {
+  const val = String(value ?? '').trim().toLowerCase()
+  if (key === 'disabled') return ['yes', 'true', '1', 'disable', 'disabled'].includes(val)
+  if (key === 'enabled') return ['no', 'false', '0', 'disable', 'disabled'].includes(val)
+  return ['status', 'effective_status', 'admin', 'admin_status'].includes(key)
+    && ['disable', 'disabled', 'false'].includes(val)
+}
+
+export function interfaceRowAccent(row: ReportRow): 'aggregate' | 'vlan' | 'issue' | null {
+  if (interfaceReviewLabel(row)) return 'issue'
+  const kind = String(row.kind ?? row.interface_family ?? row.type ?? row.object_family ?? '').trim().toLowerCase()
+  const normalized = kind.replace(/[-_\s]/g, '')
+  // Tunnels, VPN definitions, zones and loopbacks are not VLANs, even when
+  // a vendor supplies additional numeric or logical-interface metadata.
+  if (['zone', 'vpn', 'ipsec', 'tunnel', 'loopback'].some(value => normalized.includes(value))) return null
+  if (normalized.includes('switch') || normalized.includes('aggregate') || ['redundant', 'ae', 'bond', 'bonding', 'portchannel', 'lag', 'lacp'].includes(normalized)) return 'aggregate'
+  const hasVlanTag = [row.vlanid, row.vlan_id, row.tag].some(value =>
+    (typeof value === 'number' || typeof value === 'string' && /^\d+$/.test(value.trim()))
+    && Number.isInteger(Number(value)) && Number(value) >= 1 && Number(value) <= 4094)
+  if (normalized.includes('vlan') || normalized.includes('subinterface') || normalized === 'sub' || hasVlanTag) return 'vlan'
+  return null
+}
+
+// Only genuine policy decisions receive action colours.
+const POLICY_ACTION_SECTIONS = new Set([
+  'policies', 'security_policies', 'security_rules', 'default_security_rules',
+  'proxy_policies', 'auth_policies', 'local_in_policies', 'access_control_policies',
+  'access_rules', 'https_inspection_rules', 'implied_rules', 'mobile_access_rules',
+  'fortigate_auth_rules', 'authentication_rules', 'app_override_rules',
+  'dos_policies', 'dos_rules', 'decryption_rules', 'tunnel_inspect_rules',
+  'prefilter_rules', 'archived_acl_evidence', 'juniper_firewall_filters',
+])
+// Inventory presentation is neutral by default, including future vendor sections.
+
+type InventoryTone = 'allow' | 'deny' | 'warn' | 'muted' | null
+
+const normalizedInventoryValue = (value: unknown) => String(value ?? '').trim().toLowerCase().replace(/[ -]+/g, '_')
+const CONFIG_STATE_FIELDS = new Set([
+  'status', 'effective_status', 'account_status', 'mfa_summary', 'admin', 'admin_status', 'enabled', 'disabled',
+  'ap_scan', 'rogue_ap_detection', 'mac_auth_bypass', 'eap_passthru', 'radius_timeout_overwrite',
+])
+const DISPLAY_STATE_LABELS: Readonly<Record<string, string>> = {
+  enable: 'Enabled', enabled: 'Enabled', disable: 'Disabled', disabled: 'Disabled',
+  unverified: 'Unverified', unknown: 'Unknown', not_reported: 'Not reported', not_configured: 'Not configured',
+  'n/a': 'N/A', not_applicable: 'Not applicable', healthy: 'Healthy', warning: 'Warning', warn: 'Warning',
+  critical: 'Critical', failed: 'Failed', error: 'Error', invalid: 'Invalid',
+  expired: 'Expired', expiring_soon: 'Expiring soon', not_yet_valid: 'Not yet valid',
+  within_validity_period: 'Within validity period', valid: 'Valid', review_required: 'Review required',
+  up: 'Up', down: 'Down', online: 'Online', offline: 'Offline', blocked: 'Blocked',
+  high: 'High', medium: 'Medium', low: 'Low', info: 'Info', informational: 'Informational',
+  resolved: 'Resolved', unresolved: 'Unresolved', ambiguous: 'Ambiguous', missing: 'Missing',
+  missing_from_source: 'Missing from source', partial: 'Partial', source_only: 'Source only', review: 'Review',
+  version_unsupported: 'Version unsupported', unsupported: 'Unsupported',
+}
+const POLICY_ACTION_LABELS: Readonly<Record<string, string>> = {
+  accept: 'Allow', allow: 'Allow', permit: 'Allow', pass: 'Pass', exempt: 'Exempt', trust: 'Trust',
+  deny: 'Deny', drop: 'Drop', block: 'Block', reject: 'Reject', discard: 'Discard',
+}
+function isConfigurationStateField(key: string): boolean {
+  return CONFIG_STATE_FIELDS.has(key) || key.endsWith('_status')
+}
+
+function policyStatusLabel(key: string, value: unknown, subsection: string): string | undefined {
+  if (!POLICY_ACTION_SECTIONS.has(subsection) || !['enabled', 'disabled', 'inactive', 'status', 'effective_status', 'effective_state', 'nat'].includes(key)) return undefined
+  const val = normalizedInventoryValue(value)
+  if (key === 'nat') {
+    if (['true', 'yes', '1', 'enable', 'enabled', 'on'].includes(val)) return 'On'
+    if (['false', 'no', '0', 'disable', 'disabled', 'off'].includes(val)) return 'Off'
+    return undefined
+  }
+  // Textual states are already explicit; boolean disabled/inactive fields have inverse polarity.
+  if (['enable', 'enabled', 'active'].includes(val)) return 'Enabled'
+  if (['disable', 'disabled', 'inactive'].includes(val)) return 'Disabled'
+  if (['true', 'yes', '1', 'false', 'no', '0'].includes(val)) {
+    const positive = ['true', 'yes', '1'].includes(val)
+    return (['disabled', 'inactive'].includes(key) ? !positive : positive) ? 'Enabled' : 'Disabled'
+  }
+  return undefined
+}
+
+/** Display-only labels. Never case-fold names, CLI values or arbitrary prose. */
+export function inventoryDisplayText(key: string, value: unknown, subsection = '', fallback = cellSummary(value)): string {
   const col = key.toLowerCase()
-  const val = String(value).trim().toLowerCase()
-  if (!val) return null
-  if (isCoverageSection(subsection) && ['status', 'extraction_status'].includes(col)) return null
-  if (col === 'account_status' || col === 'mfa_summary' || col === 'certificate_status'
-    || (['local_users', 'guest_users', 'administrators'].includes(subsection) && (col === 'status' || col === 'disabled'))) {
+  if (value == null || typeof value === 'object') {
+    if (subsection === 'automation_stitches' && col === 'actions' && Array.isArray(value)) {
+      const names = value.map(item => typeof item === 'string' ? item : asRecord(item).action ?? asRecord(item).name)
+      if (names.length && names.every(name => typeof name === 'string' && name.trim())) return cellSummary(names)
+      return value.length ? `${value.length} ${value.length === 1 ? 'action' : 'actions'}` : '—'
+    }
+    return fallback
+  }
+  const val = normalizedInventoryValue(value)
+  const policyState = policyStatusLabel(col, value, subsection)
+  if (policyState) return policyState
+  if (isCoverageSection(subsection) && ['status', 'extraction_status'].includes(col)) return coverageStatusLabel(value)
+  if (POLICY_ACTION_SECTIONS.has(subsection) && ['action', 'effective_action'].includes(col)) return Object.hasOwn(POLICY_ACTION_LABELS, val) ? POLICY_ACTION_LABELS[val] : fallback
+  if (isConfigurationStateField(col) || ['health', 'severity', 'certificate_status'].includes(col)) return Object.hasOwn(DISPLAY_STATE_LABELS, val) ? DISPLAY_STATE_LABELS[val] : fallback
+  return fallback
+}
+export function referenceReviewTone(value: unknown): InventoryTone {
+  return ['unresolved', 'ambiguous', 'missing', 'missing_from_source', 'unverified', 'review', 'review_required', 'partial', 'source_only', 'version_unsupported'].includes(normalizedInventoryValue(value)) ? 'warn' : null
+}
+
+export function policyActionTone(value: unknown): InventoryTone {
+  const action = normalizedInventoryValue(value)
+  if (['accept', 'allow', 'pass', 'exempt', 'trust', 'permit'].includes(action)) return 'allow'
+  if (['deny', 'drop', 'block', 'reject', 'discard'].includes(action) || action.startsWith('reset')) return 'deny'
+  return null
+}
+
+export function inventoryCellTone(key: string, value: unknown, subsection = ''): InventoryTone {
+  if (value == null || typeof value === 'object' && !Array.isArray(value)) return null
+  const col = key.toLowerCase()
+  const val = normalizedInventoryValue(value)
+  if (POLICY_ACTION_SECTIONS.has(subsection) && ['action', 'effective_action'].includes(col)) return policyActionTone(value)
+  if (['resolution_status', 'reference_status', 'membership_status', 'membership', 'zone_resolution', 'access_profile_status', 'remote_group_status'].includes(col)) return referenceReviewTone(value)
+  if (col === 'certificate_status') {
     if (val === 'expired') return 'deny'
-    if (['expiring soon', 'not yet valid', 'review required'].includes(val)) return 'warn'
-    if (['within validity period', 'enabled', 'enable'].includes(val)) return 'allow'
-    if (['disabled', 'disable', 'unverified', 'n/a'].includes(val) || col === 'disabled' && ['yes', 'true'].includes(val)) return 'muted'
+    if (['expiring_soon', 'not_yet_valid', 'review_required'].includes(val)) return 'warn'
+    return ['unknown', 'unverified', 'not_reported', 'not_configured', 'n/a', 'not_applicable'].includes(val) ? 'muted' : null
+  }
+  if (col === 'health') return val === 'healthy' ? 'allow' : val === 'critical' ? 'deny' : ['warning', 'warn'].includes(val) ? 'warn' : ['unknown', 'unverified', 'not_reported'].includes(val) ? 'muted' : null
+  if (col === 'severity') return ['critical', 'high', 'error'].includes(val) ? 'deny' : ['medium', 'warning', 'warn'].includes(val) ? 'warn' : ['info', 'informational', 'low'].includes(val) ? 'muted' : null
+  if (col === 'extraction_status' || isCoverageSection(subsection) && col === 'status') {
+    if (['parse_error', 'invalid', 'failed', 'error'].includes(val)) return 'deny'
+    if (['not_present', 'empty_section', 'ignored'].includes(val)) return 'muted'
+    return ['partial', 'source_only', 'model_gap', 'unsupported', 'unknown', 'typed_with_raw_extra'].includes(val) ? 'warn' : null
+  }
+  if (policyStatusLabel(col, value, subsection) === 'Disabled') return 'muted'
+  if (interfaceDisabledCell(col, value)) return 'muted'
+  if (isConfigurationStateField(col)) {
+    if (['disable', 'disabled', 'unverified', 'unknown', 'not_reported', 'not_configured', 'n/a', 'not_applicable'].includes(val)) return 'muted'
+    if (['invalid', 'parse_error', 'failed', 'error', 'critical'].includes(val)) return 'deny'
+    if (['warning', 'warn', 'partial', 'review_required'].includes(val)) return 'warn'
+    // Up/down, online/offline and ordinary configuration values are not inferred faults.
     return null
   }
+  if (['unresolved_member_count', 'unresolved_reference_count', 'unresolved_count'].includes(col) && Number(value) > 0) return 'warn'
+  if (['issues', 'topology_issues', 'relationship_issues'].includes(col) && Array.isArray(value) && value.length) return 'warn'
+  return null
+}
 
-  if (col === 'action' || col === 'effective_action') {
-    if (val === 'accept' || val === 'allow' || val === 'pass' || val === 'exempt' || val === 'trust') return 'allow'
-    if (val === 'deny' || val === 'drop' || val === 'block' || val.startsWith('reset') || val === 'reject') return 'deny'
-    if (val === 'alert' || val === 'warning' || val === 'monitor' || val === 'authenticate') return 'warn'
-  }
-  if (col === 'status' || col === 'effective_status' || col === 'extraction_status' || col === 'admin' || col === 'ap_scan') {
-    if (val === 'enable' || val === 'enabled' || val === 'up' || val === 'online' || val === 'true' || val === 'typed' || val === 'complete' || val === 'success') return 'allow'
-    if (val === 'disable' || val === 'disabled' || val === 'down' || val === 'offline' || val === 'false' || val === 'failed') return 'deny'
-    if (val === 'partial' || val === 'source_only' || val === 'warning' || val === 'model_gap') return 'warn'
-  }
-  if (col === 'mac_auth_bypass' || col === 'eap_passthru' || col === 'radius_timeout_overwrite') {
-    if (val === 'enable' || val === 'enabled' || val === 'true') return 'allow'
-    if (val === 'disable' || val === 'disabled' || val === 'false') return 'muted'
-  }
-  if (col === 'disabled') {
-    if (val === 'yes' || val === 'true') return 'deny'
-    if (val === 'no' || val === 'false') return 'allow'
-  }
-  if (col === 'kind' || col === 'type' || col === 'role') {
-    if (val === 'zone') return 'muted'
-    if (val.includes('vlan') || val.includes('sub') || val === 'tunnel' || val === 'loopback') return 'purple'
-    if (val.includes('switch') || val === 'aggregate' || val === 'redundant' || val === 'ae') return 'info'
-  }
+// Preserve visible text evidence when a user hides the underlying issue column.
+export function inventoryReviewLabel(row: ReportRow, visibleColumns: readonly string[] = []): { text: string; tone: 'warn' | 'deny' } | null {
+  const hidden = (keys: string[]) => !keys.some(key => visibleColumns.includes(key))
+  const extraction = normalizedInventoryValue(row.extraction_status)
+  const status = normalizedInventoryValue(row.status)
+  if (['parse_error', 'invalid', 'failed', 'error'].includes(extraction) && hidden(['extraction_status'])
+    || ['parse_error', 'invalid', 'failed', 'error'].includes(status) && hidden(['status'])) return { text: 'Invalid / failed', tone: 'deny' }
+  if (['resolution_status', 'reference_status', 'membership_status', 'zone_resolution'].some(key => hidden([key]) && referenceReviewTone(row[key]) === 'warn')
+    || ['unresolved_member_count', 'unresolved_reference_count', 'unresolved_count'].some(key => hidden([key]) && Number(row[key]) > 0)) return { text: 'Reference review', tone: 'warn' }
+  if (['partial', 'source_only', 'model_gap', 'unsupported', 'unknown', 'typed_with_raw_extra'].includes(extraction) && hidden(['extraction_status'])) return { text: 'Coverage review', tone: 'warn' }
+  if (['issues', 'topology_issues', 'relationship_issues'].some(key => hidden([key]) && Array.isArray(row[key]) && (row[key] as unknown[]).length > 0)) return { text: 'Issue', tone: 'warn' }
   return null
 }
 
 export function rowSemanticClass(row: ReportRow, subsection = ''): string {
-  if (isCoverageSection(subsection) || ['local_users', 'guest_users', 'administrators'].includes(subsection)) return ''
-  const status = String(row.effective_status ?? row.status ?? '').trim().toLowerCase()
-  const admin = String(row.admin ?? '').trim().toLowerCase()
-  const disabled = String(row.disabled ?? '').trim().toLowerCase()
-  const action = String(row.effective_action ?? row.action ?? '').trim().toLowerCase()
-  const kind = String(row.kind ?? row.type ?? '').trim().toLowerCase()
-  const extraction = String(row.extraction_status ?? '').trim().toUpperCase()
-
-  const topologyWarning = subsection === 'interface_topology'
-    && ((Array.isArray(row.topology_issues) && row.topology_issues.length > 0) || (Array.isArray(row.issues) && row.issues.length > 0))
-  if (topologyWarning) return 'row-warn'
-  if (status === 'disable' || status === 'disabled' || admin === 'disable' || admin === 'disabled' || (subsection !== 'interface_topology' && (row.status === false || disabled === 'yes' || row.disabled === true))) {
-    return 'row-danger'
-  }
-  if (action === 'deny' || action === 'drop' || action === 'block' || action.startsWith('reset')) {
-    return 'row-danger'
-  }
-  if ((Array.isArray(row.issues) && row.issues.length > 0) || extraction === 'PARTIAL' || extraction === 'SOURCE_ONLY') {
-    return 'row-warn'
-  }
-  if (subsection === 'interfaces' || subsection === 'interface_topology') {
-    if (kind === 'zone') return 'row-zone'
-    if (kind.includes('switch') || kind === 'aggregate' || kind === 'redundant' || kind === 'ae') return 'row-info'
-    if (kind.includes('vlan') || kind.includes('sub') || kind === 'tunnel' || row.vlanid != null || row.tag != null) return 'row-sub'
-  }
-  if (action === 'accept' || action === 'allow' || action === 'pass' || action === 'exempt') {
-    return 'row-success'
-  }
-  return ''
+  if (!isInterfaceSection(subsection)) return ''
+  const accent = interfaceRowAccent(row)
+  return accent ? `row-interface-${accent}` : ''
 }
 
 export function cellSummary(value: unknown): string {

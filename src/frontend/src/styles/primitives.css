@@ -505,6 +505,13 @@
   border-top: 1px solid var(--line-divider);
 }
 
+/* Semantic text is shared across report, conversion and diagnostic workspaces. */
+.inventory-tone-allow { color: var(--fw-allow); }
+.inventory-tone-deny { color: var(--fw-deny); }
+.inventory-tone-warn { color: var(--fw-warn); }
+.inventory-tone-muted { color: var(--text-muted); }
+.inventory-tone-neutral { color: inherit; }
+
 /* Semantic Pill Badges & Table Legends */
 .fw-badge {
   display: inline-flex;

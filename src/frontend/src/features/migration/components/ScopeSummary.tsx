@@ -35,10 +35,10 @@ export function ScopeSummary({
   return (
     <div className={styles.scopeCard}>
       <div className={styles.cardHeader}>
-        <div className={styles.scopePills} aria-label="Conversion summary">
+        <div className={styles.scopeCounts} aria-label="Conversion summary">
           <span className={styles.readyText}>{counts.ready.toLocaleString()} Ready</span>
-          <span className={styles.reviewText}>{counts.needs.toLocaleString()} Needs input</span>
-          <span>{counts.manual.toLocaleString()} Manual</span>
+          <span className={counts.needs ? styles.reviewText : undefined}>{counts.needs.toLocaleString()} Needs input</span>
+          <span className={counts.manual ? styles.reviewText : undefined}>{counts.manual.toLocaleString()} Manual</span>
           <span className={styles.muted}>{counts.reference.toLocaleString()} Reference only</span>
         </div>
         {!compact && families.length > 0 && <Button type="button" variant="secondary" size="compact" onClick={onToggleBreakdown}>{showBreakdown ? 'Hide category totals' : 'Category totals'}</Button>}

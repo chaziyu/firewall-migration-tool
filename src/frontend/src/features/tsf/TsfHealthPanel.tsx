@@ -19,14 +19,6 @@ function statusBadgeVariant(status: string): 'deny' | 'warn' | 'allow' | 'muted'
   return 'muted'
 }
 
-function rowToneClass(row: TsfHealthRow): string {
-  const low = row.Status.toLowerCase()
-  if (low.startsWith('critical')) return 'row-danger'
-  if (low.startsWith('warning')) return 'row-warn'
-  if (low.startsWith('healthy')) return 'row-success'
-  return ''
-}
-
 export function TsfHealthPanel({
   sessionId,
   onOpenInExplorer,
@@ -73,7 +65,7 @@ export function TsfHealthPanel({
       widthPx: 100,
       cellText: (row) => row.Status || '—',
       renderCell: (row) => (
-        <span className={`fw-badge fw-badge-${statusBadgeVariant(row.Status)}`}>{row.Status}</span>
+        <span className={`inventory-tone-${statusBadgeVariant(row.Status) === 'allow' ? 'neutral' : statusBadgeVariant(row.Status)}`}>{row.Status}</span>
       ),
     },
     {
@@ -249,7 +241,6 @@ export function TsfHealthPanel({
             resizable
             totalCount={rows.length}
             rowKey={(row, idx) => `${row.Metric}:${row.Source}:${idx}`}
-            rowClassName={rowToneClass}
             onRowClick={(row) => {
               if (row.Source) onOpenInExplorer(row.Source, Number(row.Line || 0))
             }}

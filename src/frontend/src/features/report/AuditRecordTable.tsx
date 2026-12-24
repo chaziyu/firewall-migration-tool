@@ -65,7 +65,7 @@ export function AuditRecordTable<T extends object>({ rows, columns, identityKey,
   }), [columns, identityKey])
 
   return <>
-    <DataTable rows={rows} columns={tableColumns}
+    <DataTable layout="fill" rows={rows} columns={tableColumns}
       rowKey={(_row, index) => index}
       resizable ariaLabel={ariaLabel}
       selectedRow={current} onRowClick={setSelected}

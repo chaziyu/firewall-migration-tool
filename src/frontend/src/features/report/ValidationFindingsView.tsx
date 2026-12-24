@@ -1,3 +1,4 @@
+import { auditSeverityTone } from './presentation/securityAudit'
 import { useEffect, useMemo, useState } from 'react'
 import { DataTable, type DataTableColumn } from '../../components/common/DataTable'
 import { fetchPreviewSection } from '../source/sourceApi'
@@ -113,7 +114,7 @@ export function ValidationTable({ rows, selected, onSelect, onNavigate, grouped 
   grouped: boolean
 }) {
   const columns: DataTableColumn<Finding>[] = [
-    { key: 'severity', label: 'Type', widthPx: 100, cellText: row => fieldLabel(String(row.severity ?? 'issue')) },
+    { key: 'severity', label: 'Type', widthPx: 100, cellText: row => fieldLabel(String(row.severity ?? 'issue')), renderCell: (row, _, text) => <span className={`inventory-tone-${auditSeverityTone(row.severity)}`}>{text}</span> },
     { key: 'domain', label: 'Area', widthPx: 145, cellText: row => fieldLabel(String(row.domain ?? '')) },
     { key: 'object_name', label: 'Object', widthPx: 230, cellText: row => text(row.object_name),
       customIdentityCell: true,
@@ -125,7 +126,7 @@ export function ValidationTable({ rows, selected, onSelect, onNavigate, grouped 
     columns.push({ key: 'scope', label: 'Scope', widthPx: 110, cellText: row => text(row.scope ?? row.vdom) })
   }
   if (!grouped) columns.push({ key: 'message', label: 'Finding', widthPx: 550, cellText: row => text(row.message), cellTitle: row => text(row.message) })
-  return <DataTable rows={rows} columns={columns} rowKey={(row, index) => `${row.code ?? ''}-${row.object_name ?? ''}-${index}`}
+  return <DataTable layout="fill" rows={rows} columns={columns} rowKey={(row, index) => `${row.code ?? ''}-${row.object_name ?? ''}-${index}`}
     selectedRow={selected} onRowClick={onSelect} resizable ariaLabel="Configuration findings"
     wrapClassName="report-table-wrap" tableClassName="report-table fw-table"
     emptyMessage="No findings match the current filters." />

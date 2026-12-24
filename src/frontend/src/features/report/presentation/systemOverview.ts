@@ -1,6 +1,7 @@
 import {
   asRecord,
   asRows,
+  interfaceAddressDisplay,
   type ReportRow,
 } from '../reportFormatting.ts'
 
@@ -585,4 +586,28 @@ export function applianceHeroInfo(
   }
 
   return { eyebrow, title: hostname, subtitle, badges }
+}
+
+
+/** Overview presentation only: retain underlying report values and evidence. */
+export function overviewPropertyItems(items: SystemOverviewItem[]): SystemOverviewItem[] {
+  return items.flatMap(item => {
+    if (item.label === 'Primary DNS' && item.detail?.startsWith('Secondary: ')) {
+      return [{ ...item, detail: null }, { label: 'Secondary DNS', value: item.detail.slice('Secondary: '.length) }]
+    }
+    if (item.label === 'WAN IP / Netmask') {
+      const value = item.value
+      const dottedMask = value?.match(/^(\d{1,3}(?:\.\d{1,3}){3})\/(\d{1,3}(?:\.\d{1,3}){3})$/)
+      const converted = dottedMask ? interfaceAddressDisplay(dottedMask[1] + ' ' + dottedMask[2]) : value
+      const prefix = typeof converted === 'string' && /^\d{1,3}(?:\.\d{1,3}){3}\/\d{1,2}$/.test(converted) && Number(converted.split('/')[1]) <= 32
+      const displayed = prefix ? { ...item, label: 'WAN IP / Prefix', value: converted as string } : item
+      return item.detail?.startsWith('Interface: ')
+        ? [{ ...displayed, detail: null }, { label: 'WAN Interface', value: item.detail.slice('Interface: '.length) }]
+        : [displayed]
+    }
+    if (item.label === 'Internet Connectivity') {
+      return [{ ...item, value: item.value === 'Connected (Direct Public IP)' ? 'Direct public IP configured' : item.value }]
+    }
+    return [item]
+  })
 }

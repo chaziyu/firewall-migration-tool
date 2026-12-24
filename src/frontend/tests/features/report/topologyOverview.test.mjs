@@ -95,3 +95,23 @@ test('CIDR formatting accepts only valid contiguous IPv4 masks', () => {
   assert.equal(topologyAddress('2001:db8::1/64'), '2001:db8::1/64')
   assert.equal(topologyAddress(['192.0.2.4 255.255.255.0', '2001:db8::1/64']), '192.0.2.4/24, 2001:db8::1/64')
 })
+
+test('diagram sorts hierarchy roots and standalone nodes naturally and children by tag or unit', () => {
+  const data = [
+    { name: 'port10', kind: 'physical', topology_id: 'p10' },
+    { name: 'Alpha', kind: 'vlan', vlan_id: 20, topology_id: 'v20', topology_parent_id: 'p2' },
+    { name: 'port2', kind: 'physical', topology_id: 'p2' },
+    { name: 'port1', kind: 'physical', topology_id: 'p1' },
+    { name: 'Zulu', kind: 'vlan', tag: '10', topology_id: 'v10', topology_parent_id: 'p2' },
+    { name: 'port10.2', unit: 2, topology_id: 'u2', topology_parent_id: 'p10' },
+    { name: 'port11', kind: 'physical', topology_id: 'p11' },
+    { name: 'port3', kind: 'physical', topology_id: 'p3' },
+    { name: 'port10.0', unit: 0, topology_id: 'u0', topology_parent_id: 'p10' },
+  ]
+  const before = structuredClone(data)
+  const result = overview(data)
+  assert.deepEqual(result.groups.filter(g => g.kind === 'hierarchy').map(g => g.nodes.map(n => n.id)), [['p2', 'v10', 'v20'], ['p10', 'u0', 'u2']])
+  assert.deepEqual(result.groups.filter(g => g.kind === 'standalone').flatMap(g => g.nodes.map(n => n.id)), ['p1', 'p3', 'p11'])
+  assert.equal(result.links, 4)
+  assert.deepEqual(data, before)
+})

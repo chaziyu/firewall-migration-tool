@@ -1069,3 +1069,86 @@ def test_interface_topology_resolves_scoped_switch_aggregate_zone_sdwan_and_pres
 if __name__ == "__main__":
     unittest.main()
 
+
+
+def test_empty_routing_blocks_are_evidence_not_configuration_records():
+    source = """config router bgp
+    config neighbor
+    end
+end
+config router ospf
+end
+config router ospf6
+end
+config router rip
+end
+config router multicast
+    config interface
+    end
+end
+config router setting
+end
+"""
+    reporter = FortiGateSourceReporter()
+    analysis = reporter.analyze_source(source)
+    before = deepcopy(analysis.extracted.config.model_dump())
+    preview = reporter.build_preview(analysis)
+    deferred = reporter.build_preview(analysis, defer_details=True)
+    keys = ("router_bgp", "router_ospf", "router_ospf6", "router_rip", "router_multicast", "router_settings")
+    for key in keys:
+        assert not getattr(analysis.extracted.config, key)
+        assert preview["sections"][key] == deferred["sections"][key] == []
+        assert preview["summary"]["objects"][key] == 0
+    inventory = preview["sections"]["source_inventory"]
+    assert any(row["source_path"] == "router ospf" and row["extraction_status"] == "EMPTY_SECTION" for row in inventory)
+    assert any(row["source_path"] == "router bgp neighbor" and row["extraction_status"] == "EMPTY_SECTION" for row in inventory)
+    assert analysis.extracted.config.model_dump() == before
+
+
+def test_routing_blocks_keep_explicit_values_and_named_nested_records():
+    source = """config router bgp
+    set as 65001
+    config neighbor
+        edit 192.0.2.1
+            set shutdown enable
+        next
+    end
+end
+config router ospf
+    config area
+        edit 0.0.0.0
+        next
+    end
+end
+config router ospf6
+    set bfd disable
+end
+config router rip
+    set default-metric 0
+end
+config router multicast
+    set multicast-routing disable
+end
+config router setting
+    set hostname lab-router
+end
+"""
+    reporter = FortiGateSourceReporter()
+    report = reporter.build_preview(reporter.analyze_source(source))
+    sections = report["sections"]
+    assert sections["router_bgp"][0]["bgp_as"] == 65001
+    assert sections["router_bgp"][0]["neighbors"][0]["ip"] == "192.0.2.1"
+    assert sections["router_ospf"][0]["areas"][0]["id"] == "0.0.0.0"
+    assert sections["router_ospf6"][0]["bfd"] == "disable"
+    for key in ("router_bgp", "router_ospf", "router_ospf6", "router_rip", "router_multicast", "router_settings"):
+        assert len(sections[key]) == report["summary"]["objects"][key] == 1
+
+
+def test_routing_unset_and_unmodeled_commands_are_not_empty_containers():
+    reporter = FortiGateSourceReporter()
+    analysis = reporter.analyze_source("config router bgp\n unset as\nend\nconfig router ospf\n set future-field enabled\nend\n")
+    assert len(analysis.extracted.config.router_bgp) == 1
+    assert len(analysis.extracted.config.router_ospf) == 1
+    preview = reporter.build_preview(analysis)
+    assert "future_field" in preview["sections"]["router_ospf"][0]["additional_settings"]
+    assert any(row["source_path"] == "router bgp" and "as" in row["unset_fields"] for row in preview["sections"]["source_inventory"])

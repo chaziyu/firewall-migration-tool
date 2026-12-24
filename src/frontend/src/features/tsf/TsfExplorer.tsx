@@ -163,7 +163,7 @@ export function TsfExplorer({
     >
       <div className="tsf-pane-header">
         <span>Archive Tree</span>
-        <span className="fw-badge fw-badge-muted">{totalFiles.toLocaleString()}</span>
+        <span className="inventory-tone-muted">{totalFiles.toLocaleString()}</span>
         <div className="tsf-tree-actions"><button type="button" title="Expand loaded folders" aria-label="Expand loaded folders" onClick={expandLoadedTree}>＋</button><button type="button" title="Collapse all folders" aria-label="Collapse all folders" onClick={collapseTree}>−</button></div>
       </div>
       <div className="tsf-tree-filter"><input type="search" aria-label="Filter archive files" placeholder="Filter files…" value={treeQuery} onChange={event => { setTreeQuery(event.target.value); setFilterLimit(100); setFilterError('') }} /></div>
@@ -274,11 +274,11 @@ export function TsfExplorer({
 
             <div className="tsf-status-wrap">
               {session.skippedCount > 0 && (
-                <span className="fw-badge fw-badge-muted" title="Files skipped by security screening">
+                <span className="inventory-tone-muted" title="Files skipped by security screening">
                   {session.skippedCount} skipped
                 </span>
               )}
-              <span className={`fw-badge ${contentReady ? 'fw-badge-muted' : 'fw-badge-info'}`}>
+              <span className="inventory-tone-muted">
                 {contentReady
                   ? `Indexed · ${totalFiles.toLocaleString()} files`
                   : `Indexing content (${contentPct}%) · ${totalFiles.toLocaleString()} files`}
@@ -288,7 +288,7 @@ export function TsfExplorer({
 
           {status?.content_error && <ErrorBanner message={status.content_error} />}
 
-          <div className={onSidebarSlotChange ? 'tsf-viewer-wrap' : 'tsf-split'}>
+          <div className={onSidebarSlotChange ? 'tsf-viewer-wrap' : 'tsf-split'} data-workspace-viewport="split">
             {!onSidebarSlotChange && archiveTreePanel}
 
             <TsfFileViewer

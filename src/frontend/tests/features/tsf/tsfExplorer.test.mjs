@@ -40,7 +40,7 @@ function loadTsfExplorer(hooks, desktopMock, tsfApiMock) {
   })
 }
 
-test('TsfExplorer renders split-pane archive tree, indexing badge, and search controls', async () => {
+test('TsfExplorer renders split-pane archive tree, indexing status, and search controls', async () => {
   const { TsfExplorer } = await vite.load('/src/features/tsf/TsfExplorer.tsx')
   const html = renderToStaticMarkup(createElement(TsfExplorer, {
     session: {
@@ -67,6 +67,7 @@ test('TsfExplorer renders split-pane archive tree, indexing badge, and search co
   assert.ok(html.includes('README.txt'))
   assert.ok(html.includes('128.0 B'))
   assert.ok(html.includes('Indexed · 42 files'))
+  assert.ok(!html.includes('fw-badge'), 'Archive metadata uses plain text')
   assert.ok(html.includes('1 skipped'))
   assert.ok(html.includes('Filename'))
   assert.ok(html.includes('Content'))

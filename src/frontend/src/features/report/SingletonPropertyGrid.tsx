@@ -1,13 +1,20 @@
 import { useMemo, useState } from 'react'
 import { DataTable, type DataTableColumn } from '../../components/common/DataTable'
-import { KeyValueGrid } from '../../components/common/KeyValueGrid'
+import { PropertyTable } from '../../components/common/PropertyTable'
 import { estimateColumnWidthPx, fieldLabel } from './presentation/columns'
-import { singletonPropertyGroups, type SingletonTableGroup } from './presentation/singleton'
-import { isMonoColumn, type ReportRow } from './reportFormatting'
+import { singletonPropertyGroups, singletonDisplayValue, type SingletonPropertyField, type SingletonTableGroup } from './presentation/singleton'
+import { inventoryCellTone, inventoryDisplayText, isMonoColumn, type ReportRow } from './reportFormatting'
 
-const POSITIVE_BOOLEAN_VALUE = /^(yes|true|enable|enabled|on)$/i
+function PropertyList({ fields, subsection, booleanGroup = false }: { fields: SingletonPropertyField[]; subsection: string; booleanGroup?: boolean }) {
+  return <PropertyTable items={fields.map(field => ({
+    key: field.key,
+    ...singletonDisplayValue(field, subsection, booleanGroup),
+    mono: field.mono,
+    wide: field.wide,
+  }))} />
+}
 
-function SingletonSubTable({ table }: { table: SingletonTableGroup }) {
+function SingletonSubTable({ table, subsection }: { table: SingletonTableGroup; subsection: string }) {
   const [sortCol, setSortCol] = useState<string | null>(null)
   const [sortAsc, setSortAsc] = useState(true)
 
@@ -20,12 +27,17 @@ function SingletonSubTable({ table }: { table: SingletonTableGroup }) {
           label,
           mono: isMonoColumn(col),
           sortable: true,
-          widthPx: estimateColumnWidthPx(col, table.rows, { label }),
+          widthPx: estimateColumnWidthPx(col, table.rows, { label, flatStatus: true }),
           cellText: (entry) => entry[col] || '—',
           isMuted: (entry) => !entry[col] || entry[col] === '—',
+          renderCell: (entry, _idx, text) => {
+            const tone = inventoryCellTone(col, entry[col], subsection)
+            const shown = inventoryDisplayText(col, entry[col], subsection, text)
+            return tone ? <span className={`inventory-tone-${tone}`}>{shown}</span> : shown
+          },
         }
       }),
-    [table.columns, table.rows],
+    [table.columns, table.rows, subsection],
   )
 
   const sortedRows = useMemo(() => {
@@ -83,48 +95,10 @@ export function SingletonPropertyGrid({
       {groups.length > 0 && (
         <div className="fw-singleton-cards-grid">
           {groups.map((group) => {
-            const hasWideField = group.fields.some((field) => field.wide)
-            const isWide = Boolean(group.isBooleanGroup) || group.fields.length > 3 || hasWideField
             return (
-              <section
-                key={group.title}
-                className={isWide ? 'fw-singleton-card fw-singleton-card-wide' : 'fw-singleton-card'}
-                aria-label={group.title}
-              >
+              <section key={group.title} className="fw-singleton-card" aria-label={group.title}>
                 <h4 className="fw-singleton-title">{group.title}</h4>
-                {group.isBooleanGroup ? (
-                  <div className="fw-singleton-flag-list">
-                    {group.fields.map((field) => {
-                      const rawIsPositive = POSITIVE_BOOLEAN_VALUE.test(field.value.trim())
-                      const isDisableFlag = /^disable[\s_-]+/i.test(field.key) || /^disable[\s-]+/i.test(field.label)
-                      const displayLabel = isDisableFlag
-                        ? field.label.replace(/^disable[\s-]+/i, '')
-                        : field.label
-                      const isOn = isDisableFlag ? !rawIsPositive : rawIsPositive
-                      const displayValue = isDisableFlag
-                        ? (rawIsPositive ? 'Disabled' : 'Enabled')
-                        : field.value
-                      return (
-                        <span key={field.key} className="fw-singleton-flag-pill">
-                          <span className="fw-singleton-flag-label">{displayLabel}</span>
-                          <span className={isOn ? 'fw-singleton-flag-value-on' : 'fw-singleton-flag-value-off'}>
-                            {displayValue}
-                          </span>
-                        </span>
-                      )
-                    })}
-                  </div>
-                ) : (
-                  <KeyValueGrid bordered
-                    className={isWide ? 'fw-singleton-kv fw-singleton-kv-wide' : 'fw-singleton-kv'}
-                    items={group.fields.map((field) => ({
-                      label: field.label,
-                      value: field.value,
-                      mono: field.mono,
-                      wide: field.wide,
-                    }))}
-                  />
-                )}
+                <PropertyList fields={group.fields} subsection={subsection} booleanGroup={group.isBooleanGroup} />
               </section>
             )
           })}
@@ -132,7 +106,7 @@ export function SingletonPropertyGrid({
       )}
 
       {tables.map((table) => (
-        <SingletonSubTable key={table.key} table={table} />
+        <SingletonSubTable key={table.key} table={table} subsection={subsection} />
       ))}
 
       {metadataFields.length > 0 && (
@@ -140,21 +114,14 @@ export function SingletonPropertyGrid({
           <summary className="ui-collapsible-summary">
             <span className="fw-singleton-empty-heading">
               <span className="fw-singleton-empty-caret" aria-hidden="true">▸</span>
-              Source &amp; scope metadata
+              Technical metadata
             </span>
             <span className="ui-collapsible-meta">
               {metadataFields.length} {metadataFields.length === 1 ? 'field' : 'fields'}
             </span>
           </summary>
           <div className="ui-collapsible-body">
-            <KeyValueGrid bordered
-              className="fw-singleton-kv fw-singleton-kv-wide"
-              items={metadataFields.map((field) => ({
-                label: field.label,
-                value: field.value,
-                mono: field.mono,
-              }))}
-            />
+            <PropertyList fields={metadataFields} subsection={subsection} />
           </div>
         </details>
       )}
@@ -171,7 +138,7 @@ export function SingletonPropertyGrid({
           <div className="ui-collapsible-body">
             <div className="fw-singleton-empty-list">
               {emptyFields.map((key) => (
-                <span key={key} className="fw-badge fw-badge-muted">
+                <span key={key} className="inventory-tone-muted">
                   {fieldLabel(key)}
                 </span>
               ))}

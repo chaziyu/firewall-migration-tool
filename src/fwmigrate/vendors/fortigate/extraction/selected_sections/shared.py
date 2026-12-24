@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from ...nodes import CommandNode
+from ...nodes import CommandNode, ConfigNode
 from ..common import (
     evaluate_config, evaluate_edit_sequence, iter_grouped_section_edits, iter_section_configs, source_model_kwargs,
 )
@@ -35,8 +35,19 @@ def _simple_edits(tree, config, path, destination, model_type, *, numeric_id=Fal
             values[id_field] = source.edit.name
         getattr(config, destination).append(model_type(**values))
 
-def _extract_config_settings(tree, config, path, destination, model_type, *, field_map=None):
+def _has_config_evidence(node: ConfigNode) -> bool:
+    """Distinguish an empty CLI container from explicit configuration evidence.
+
+    Named edits are identities even without set commands. Unset, unknown and
+    malformed commands count as evidence; source capture remains independent.
+    """
+    return bool(node.commands or node.edits or any(_has_config_evidence(child) for child in node.children))
+
+
+def _extract_config_settings(tree, config, path, destination, model_type, *, field_map=None, skip_empty=False):
     for source in iter_section_configs(tree, path):
+        if skip_empty and not _has_config_evidence(source.config):
+            continue
         evaluation = evaluate_config(path, source.config)
         values = source_model_kwargs(
             evaluation, model_type=model_type,
