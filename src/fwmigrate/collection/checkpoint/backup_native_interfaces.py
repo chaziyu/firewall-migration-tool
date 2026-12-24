@@ -201,6 +201,8 @@ class NativeInterfaceScanner:
             if line.startswith(b")", len(self.section)) and _CLOSE.fullmatch(line):
                 if self.buffer is not None:
                     self.invalidate()
+                    self.rows = None
+                    return
                 self.section = self.entry = self.entry_indent = None
                 continue
             if self.entry is None:
@@ -232,7 +234,7 @@ class NativeInterfaceScanner:
                 self.entry = None
 
     def finish(self):
-        if self.buffer is not None:
+        if self.section is not None or self.buffer is not None:
             self.invalidate()
             self.rows = None
 
