@@ -285,6 +285,102 @@ def test_unverified_positions_do_not_reorder_source_rows():
     assert [rule["objid"] for rule in tree] == ["r2", "r1"]
 
 
+def test_candidate_lexical_order_is_scoped_and_conflicts_keep_source_order():
+    placements = [
+        {"objid": "section", "entity": "sec", "entitytype": "SECTION", "position_": ".A"},
+        {"objid": "root-rule", "entity": "r0", "position_": ".z"},
+        {"objid": "p2", "entity": "r2", "parenteli": "section", "position_": ".z"},
+        {"objid": "p1", "entity": "r1", "parenteli": "section", "position_": ".A"},
+    ]
+    rules = {f"r{i}": {"objid": f"r{i}"} for i in range(3)}
+    diagnostics = {}
+    tree = _build_eli_tree(
+        placements, {"sec": {"name": "Section"}}, rules, "access-section",
+        lambda row, placement, order: row, candidate_order=True, diagnostics=diagnostics,
+    )
+    assert [rule["objid"] for rule in tree[0]["rulebase"]] == ["r1", "r2"]
+    assert tree[0]["rulebase"][0]["backup-candidate-order"] == "lexical-position"
+    assert diagnostics["candidate_lexical_sibling_groups"] == 2
+    placements[-1]["position_"] = ".z"
+    tree = _build_eli_tree(
+        placements, {"sec": {"name": "Section"}}, rules, "nat-section",
+        lambda row, placement, order: row, candidate_order=True,
+    )
+    assert [rule["objid"] for rule in tree[0]["rulebase"]] == ["r2", "r1"]
+    assert tree[0]["rulebase"][0]["backup-candidate-order"] == "source-row-fallback"
+
+
+def test_enhanced_fwset_fields_preserve_explicit_flags_and_source_semantics():
+    index = _ObjectIndex([], [], {})
+    base = {"objid": HOST_UID, "domainid": DOMAIN_LOCAL, "cpmitable": "network_objects"}
+    _, dns = _build_api_object({
+        **base, "cpmitype": "domain", "name": ".example.test",
+        "fwset": ":fully_qualified_domain_name (false)",
+    }, index)
+    assert dns["fqdn"] == ".example.test"
+    assert dns["backup-fully-qualified-domain-name"] is False
+    _, host = _build_api_object({
+        **base, "cpmitype": "host",
+        "fwset": ":add_adtr_rule (false) :nat (:netobj_adtr_method (hide))",
+    }, index)
+    assert host["backup-object-nat-enabled"] is False
+    assert "nat-settings" not in host
+    _, host = _build_api_object({
+        **base, "cpmitype": "host",
+        "fwset": ":add_adtr_rule (true) :nat (:netobj_adtr_method (static) :valid_ipaddr (192.0.2.1))",
+    }, index)
+    assert host["nat-settings"] == {"auto-rule": True, "method": "static", "ipv4-address": "192.0.2.1"}
+    _, service = _build_api_object({
+        **base, "cpmitable": "services", "cpmitype": "tcp",
+        "fwset": ":port (443) :include_in_any (false) :sync_on_cluster (true) :aggressive_aging_timeout (60)",
+    }, index)
+    assert service["backup-include-in-any"] is False
+    assert service["backup-sync-on-cluster"] is True
+    assert service["backup-aggressive-aging-timeout"] == 60
+    _, schedule = _build_api_object({
+        **base, "cpmitable": "times", "cpmitype": "time",
+        "fwset": ":days_specification (weekly) :day_of_week ((Monday) (Tuesday)) :start_time (480)",
+    }, index)
+    assert schedule["backup-schedule-recurrence"]["day_of_week"] == ["Monday", "Tuesday"]
+    assert schedule["backup-start-time"] == 480
+
+
+def test_candidate_package_targets_tracking_and_referenced_applications():
+    app_uid = "20000000-0000-0000-0000-000000000001"
+    unused_uid = "20000000-0000-0000-0000-000000000002"
+    track_uid = "20000000-0000-0000-0000-000000000003"
+    active = {
+        "policypackage_data": [{"objid": PKG_UID, "domainid": DOMAIN_LOCAL, "installationtargets": "2"}],
+        "policy_specific_gateways_data": [{"owner_id": PKG_UID, "domainid": DOMAIN_LOCAL, "specificgateways": HOST_UID}],
+        "policy_exclude_gateways_data": [{"owner_id": PKG_UID, "domainid": DOMAIN_LOCAL, "excludegateways": NET_UID}],
+        "dleobjectderef_data": [
+            {"objid": HOST_UID, "domainid": DOMAIN_LOCAL, "cpmitype": "gateway", "cpmitable": "network_objects"},
+            {"objid": app_uid, "domainid": DOMAIN_LOCAL, "name": "Referenced", "cpmitype": "app"},
+            {"objid": unused_uid, "domainid": DOMAIN_LOCAL, "name": "Unused", "cpmitype": "app"},
+        ],
+        "dbindexappfwobject_data": [{"objid": uid, "domainid": DOMAIN_LOCAL} for uid in (app_uid, unused_uid)],
+        "accessctrlrulebase_data": [{"objid": LAYER_UID, "domainid": DOMAIN_LOCAL, "name": "Layer"}],
+        "accessctrlrule_data": [{"objid": RULE_UID, "domainid": DOMAIN_LOCAL, "applications": [app_uid],
+                                 "track": track_uid}],
+        "track_data": [{"objid": track_uid, "domainid": DOMAIN_BUILTIN, "trackingtype": "Log",
+                        "enableaccounting": "t"}],
+        "rulebaseentitylocalinstance_data": [{"objid": ELI_RULE_UID, "domainid": DOMAIN_LOCAL,
+                                              "owner": LAYER_UID, "entity": RULE_UID, "position_": ".1"}],
+    }
+    responses = build_management_responses(active)
+    package = next(r["data"]["objects"][0] for r in responses if r["command"] == "show-packages")
+    assert package["installation-targets"][0]["uid"] == HOST_UID
+    assert package["backup-installation-target-mode"] == "2"
+    assert package["backup-excluded-installation-targets"][0]["uid"] == NET_UID
+    applications = next(r["data"]["objects"] for r in responses if r["command"] == "show-application-sites")
+    assert [app["uid"] for app in applications] == [app_uid]
+    rule = next(r["data"]["rulebase"][0] for r in responses if r["command"] == "show-access-rulebase")
+    assert rule["backup-ordering"] == "unverified"
+    assert rule["backup-track-settings"]["enableaccounting"] == "t"
+    assert rule["services-and-applications"][0]["type"] == "application"
+    assert _compact("installationtargets", b"2") == "2"
+
+
 def test_explicit_reference_domain_and_ipv6_range_reporting():
     from fwmigrate.vendors.checkpoint.model.address import CPAddressRange, CPHost
     from fwmigrate.vendors.checkpoint.model.policy import CPAccessRule
