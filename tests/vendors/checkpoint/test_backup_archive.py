@@ -213,6 +213,8 @@ def test_tgz_upload_endpoint_reads_bounded_request_stream(local_client):
     response = local_client.post("/api/checkpoint-backup/upload", data=archive, content_type="application/octet-stream")
     assert response.status_code == 200
     assert response.get_json()["success"] is True
+    timing = response.headers["Server-Timing"]
+    assert all(f"{stage};dur=" in timing for stage in ("archive", "snapshot", "analysis", "preview", "total"))
 
 
 def test_zip_spool_encrypts_and_authenticates_random_access():

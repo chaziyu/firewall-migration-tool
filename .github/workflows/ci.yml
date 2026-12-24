@@ -33,3 +33,40 @@ jobs:
         run: python scripts/testing/validate_repository.py
       - name: Audit documentation
         run: python -m scripts.audits.audit_documentation
+
+  checkpoint-native:
+    # The ordinary lightweight CI does not compile optional extensions.
+    # Only run this additional validation for relevant pull-request changes.
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 2
+      - name: Detect Check Point kernel and manifest changes
+        id: changes
+        shell: bash
+        run: |
+          if git diff --name-only HEAD^1 HEAD | grep -Eq '^(src/fwmigrate/collection/checkpoint/|src/fwmigrate/native_runtime/|tests/vendors/checkpoint/|scripts/build/(build_native_exts|verify_native_runtime)\.py|\.github/workflows/ci\.yml)'; then
+            echo "native=true" >> "$GITHUB_OUTPUT"
+          fi
+      - uses: actions/setup-python@v7
+        if: steps.changes.outputs.native == 'true'
+        with:
+          python-version: "3.14"
+      - name: Build optional Check Point kernel and run native parity
+        if: steps.changes.outputs.native == 'true'
+        env:
+          FWMIGRATE_NATIVE_MODE: auto
+          FWMIGRATE_NATIVE_CHECKPOINT_BACKUP: "1"
+        run: |
+          python -m pip install -e ".[dev,collection]"
+          python scripts/build/build_native_exts.py --extension _checkpoint_native
+          python -c "from fwmigrate.collection.checkpoint.backup_kernels import NATIVE; assert NATIVE is not None"
+          python -m pytest -q tests/vendors/checkpoint
+      - name: Verify fallback without native kernel
+        if: steps.changes.outputs.native == 'true'
+        env:
+          FWMIGRATE_NATIVE_MODE: off
+        run: python -m pytest -q tests/vendors/checkpoint -m "not parity"

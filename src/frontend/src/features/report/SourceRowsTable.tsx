@@ -147,7 +147,7 @@ export function SourceRowsTable({
         const value = topology && key === 'name' ? row.display_name ?? row.name
           : topology && key === 'alias' && !String(row.alias ?? '').trim() ? row.description : row[key]
         if (isCoverageSection(subsection) && (Array.isArray(value) && !value.length || ['status', 'extraction_status'].includes(key) && ['NOT_PRESENT', 'EMPTY_SECTION', 'IGNORED'].includes(String(value).toUpperCase()))) return true
-        if (value == null) return true
+        if (value == null || value === '') return true
         if (typeof value === 'object' && !Array.isArray(value)) return Object.keys(value).length === 0
         return false
       },
@@ -167,7 +167,7 @@ export function SourceRowsTable({
             {guide && <svg className="topology-connector" aria-hidden="true" focusable="false" viewBox={`0 0 ${guide.width} 100`} preserveAspectRatio="none" style={{ left: `${-depth * 16}px`, width: `${guide.width}px` }}><path d={guide.path} /></svg>}
             {childCount > 0 ? <button type="button" className="topology-expand-toggle" aria-label={`${collapsedTopologyIds?.has(identity) ? 'Expand' : 'Collapse'} ${summaryText}; ${childCount} resolved direct children`} aria-expanded={!collapsedTopologyIds?.has(identity)} onClick={(event) => { event.stopPropagation(); onToggleTopology?.(identity) }}>{collapsedTopologyIds?.has(identity) ? '▸' : '▾'}</button> : <span className="topology-expand-spacer" aria-hidden="true" />}
             <button type="button" className="topology-secondary-cell" aria-label={`Select ${summaryText}`} onClick={(event) => { event.stopPropagation(); onSelect(row) }}>
-              {row.name == null ? summaryText : String(row.name)}
+              {row.name == null || row.name === '' ? summaryText : String(row.name)}
             </button>
             {childCount > 0 && <span className="topology-child-count">{childCount}</span>}
             {issueLabel && <span className="interface-issue-text" title={issueLabel}>{issueLabel === 'Topology issue' ? 'Issue' : issueLabel}<span className="visually-hidden">{issueLabel === 'Topology issue' ? ' (topology)' : ' (extraction coverage)'}</span></span>}

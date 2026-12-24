@@ -1,5 +1,7 @@
 """Local-only native Check Point backup intake."""
 
+from time import perf_counter
+
 from flask import jsonify, request
 from werkzeug.exceptions import HTTPException
 
@@ -26,12 +28,31 @@ def register_checkpoint_backup_routes(app):
         if size is None or not 0 < size <= limit:
             return jsonify(success=False, error="Check Point backup exceeds the upload limit or has no length."), 413
         try:
-            snapshot = make_snapshot(read_checkpoint_backup(request.stream))
+            start = perf_counter()
+            collected = read_checkpoint_backup(request.stream)
+            archive_end = perf_counter()
+            snapshot = make_snapshot(collected)
+            del collected
+            snapshot_end = perf_counter()
             deps = build_app_dependencies()
             entry = SourceIntakeService(deps).analyze(SourceInput(
                 vendor="checkpoint", evidence=snapshot, session_id=_source_session_id(), use_cache=True,
             ))
-            return jsonify(SourcePreviewService(deps).build_preview(entry, defer_details=True))
+            analysis_end = perf_counter()
+            response = jsonify(SourcePreviewService(deps).build_preview(entry, defer_details=True))
+            end = perf_counter()
+            # Standard local DevTools timing, without archive names, paths or payloads.
+            response.headers["Server-Timing"] = ", ".join(
+                f"{name};dur={(finish - begin) * 1000:.2f}"
+                for name, begin, finish in (
+                    ("archive", start, archive_end),
+                    ("snapshot", archive_end, snapshot_end),
+                    ("analysis", snapshot_end, analysis_end),
+                    ("preview", analysis_end, end),
+                    ("total", start, end),
+                )
+            )
+            return response
         except CollectionError as exc:
             return jsonify(success=False, error=str(exc)), 400
         except HTTPException:
