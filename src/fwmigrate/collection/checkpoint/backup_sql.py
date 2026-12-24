@@ -166,39 +166,51 @@ _JSON_TABLES = frozenset(("accessctrlrule_data", "policypackage_data", "impliedr
 _ACTIONS = frozenset(("accept", "drop", "reject", "encrypt", "inspect", "ask", "inform", "bypass"))
 
 
+_COPY_ESCAPES = {98: b"\b", 102: b"\f", 110: b"\n", 114: b"\r", 116: b"\t", 118: b"\v"}
+_CONTROL_CHAR = re.compile(r"[\x00-\x1f]")
+_JSON_FIELDS = _JSON_REFS | _SECURITY_JSON_REFS
+_ENUM_FIELDS = frozenset({"type", "condition", "implied", "impliedposition", "entrancesinparentlayer",
+                          "sourcefieldspath", "sourceobjectclassname"})
+
+
 def _copy_text(raw: bytes) -> str | None:
-    """Decode PostgreSQL text COPY nulls and backslash escapes, not SQL literals."""
+    """Decode COPY escapes, copying contiguous literal bytes in C."""
     if raw == b"\\N":
         return None
-    if b"\\" not in raw:
+    slash = raw.find(b"\\")
+    if slash < 0:
         return raw.decode("utf-8", errors="strict")
     output = bytearray()
-    i = 0
-    escapes = {98: 8, 102: 12, 110: 10, 114: 13, 116: 9, 118: 11}
-    while i < len(raw):
-        value = raw[i]
-        i += 1
-        if value != 92:
-            output.append(value)
-            continue
-        if i == len(raw):
+    start = 0
+    n = len(raw)
+    while slash >= 0:
+        output.extend(raw[start:slash])
+        i = slash + 1
+        if i == n:
             raise CollectionError("Malformed Check Point COPY escape.")
         value = raw[i]
         i += 1
         if 48 <= value <= 55:
-            digits = bytes([value])
-            while len(digits) < 3 and i < len(raw) and 48 <= raw[i] <= 55:
-                digits += bytes([raw[i]])
-                i += 1
-            output.append(int(digits, 8) & 255)
-        elif value == 120 and i < len(raw) and raw[i] in b"0123456789abcdefABCDEF":
-            digits = b""
-            while len(digits) < 2 and i < len(raw) and raw[i] in b"0123456789abcdefABCDEF":
-                digits += bytes([raw[i]])
-                i += 1
-            output.append(int(digits, 16))
+            end = i
+            while end < min(i + 2, n) and 48 <= raw[end] <= 55:
+                end += 1
+            output.append(int(raw[i - 1:end], 8) & 255)
+            i = end
+        elif value == 120 and i < n and raw[i] in b"0123456789abcdefABCDEF":
+            end = i + 1
+            if end < n and raw[end] in b"0123456789abcdefABCDEF":
+                end += 1
+            output.append(int(raw[i:end], 16))
+            i = end
         else:
-            output.append(escapes.get(value, value))
+            replacement = _COPY_ESCAPES.get(value)
+            if replacement is None:
+                output.append(value)
+            else:
+                output.extend(replacement)
+        start = i
+        slash = raw.find(b"\\", start)
+    output.extend(raw[start:])
     return output.decode("utf-8", errors="strict")
 
 
@@ -210,7 +222,7 @@ def _compact(field: str, raw: bytes, *, retain_fwset: bool = False, json_refs: b
     if field == "installationtargets" and raw.isdigit() and len(raw) <= 12:
         # The native package target mode can be an integer, not a reference list.
         return raw.decode("ascii")
-    if json_refs and field in (_JSON_REFS | _SECURITY_JSON_REFS):
+    if json_refs and field in _JSON_FIELDS:
         # Retain only UUID occurrences, not opaque JSON strings or values.
         if len(raw) > 1024**2:
             raise CollectionError("Check Point rule reference field exceeds the size limit.")
@@ -248,14 +260,13 @@ def _compact(field: str, raw: bytes, *, retain_fwset: bool = False, json_refs: b
     value = _copy_text(raw)
     if value is None:
         return None
-    if field in {"type", "condition", "implied", "impliedposition", "entrancesinparentlayer",
-                 "sourcefieldspath", "sourceobjectclassname"}:
+    if field in _ENUM_FIELDS:
         return value if re.fullmatch(r"[A-Za-z0-9_.-]{1,80}", value) else None
     if field == "comments":
         value = sanitize_raw_text(value)
     if _UUID.fullmatch(value):
         return value.lower()
-    return value if len(value) <= 512 and not any(ord(c) < 32 for c in value) else None
+    return value if len(value) <= 512 and not _CONTROL_CHAR.search(value) else None
 
 
 def _schema_coverage_row(name: str, raw_columns: bytes, wanted: set[str]) -> dict | None:
@@ -309,6 +320,8 @@ def _scan(stream: BinaryIO, *, include_fwset: bool = False, coverage: dict | Non
     current_db: str | None = None
     columns = []
     indexes = []
+    json_table = False
+    count_only = False
     deref_meta: tuple[int, int, int] | None = None
     expanded = 0
     retained = 0
@@ -368,19 +381,17 @@ def _scan(stream: BinaryIO, *, include_fwset: bool = False, coverage: dict | Non
                         and cells[i_sess] in (b"0", b"-1")
                         and cells[i_tbl] in _FWSET_TABLES
                     )
-                retained += sum(
-                    len(cells[i]) if ((selected in _JSON_TABLES and field in (_JSON_REFS | _SECURITY_JSON_REFS))
-                                      or (field == "fwset" and retain_fwset))
-                    else (0 if field == "fwset" else min(len(cells[i]), 4096))
-                    for i, field in indexes
-                )
+                # The column plan fixes the retention accounting mode once per COPY block.
+                retained += sum(len(cells[i]) if mode == 1 or (mode == 2 and retain_fwset)
+                                else (0 if mode == 2 else min(len(cells[i]), 4096))
+                                for i, _, mode in indexes)
                 if retained > MAX_RETAINED_BYTES:
                     raise CollectionError("Check Point management evidence exceeds memory limits.")
                 row = {
-                    field: _compact(field, cells[i], retain_fwset=retain_fwset, json_refs=selected in _JSON_TABLES)
-                    for i, field in indexes
+                    field: _compact(field, cells[i], retain_fwset=retain_fwset, json_refs=json_table)
+                    for i, field, _ in indexes
                 }
-                if selected in _COUNT_ONLY:
+                if count_only:
                     buckets[selected][tuple(row.get(field) for field in _REVISION_BUCKET_FIELDS)] += 1
                 else:
                     rows[selected].append(row)
@@ -430,7 +441,10 @@ def _scan(stream: BinaryIO, *, include_fwset: bool = False, coverage: dict | Non
             wanted = _FIELDS.get(name, set()) | required | {"editingsession", "opid"}
             if not include_fwset:
                 wanted = wanted - {"fwset"}
-            indexes = [(i, col) for i, col in enumerate(columns) if col in wanted]
+            json_table = selected in _JSON_TABLES
+            count_only = selected in _COUNT_ONLY
+            indexes = [(i, col, 2 if col == "fwset" else 1 if json_table and col in _JSON_FIELDS else 0)
+                       for i, col in enumerate(columns) if col in wanted]
             if name == "dleobjectderef_data" and include_fwset and "cpmitable" in columns:
                 deref_meta = (
                     columns.index("deleted"),
