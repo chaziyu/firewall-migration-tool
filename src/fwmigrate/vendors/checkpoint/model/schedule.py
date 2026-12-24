@@ -12,6 +12,10 @@ class CPTime(CheckPointSourceObject):
     end: dict | str | None = None
     start_now: bool | None = Field(default=None, alias="start-now")
     end_never: bool | None = Field(default=None, alias="end-never")
+    # Native source values are separate from API schedule semantics.
+    backup_schedule_recurrence: dict | None = None
+    backup_time_periods: list[dict[str, int]] | None = None
+    backup_time_encoding: str | None = None
 
 
 class CPTimeGroup(CheckPointSourceObject):
