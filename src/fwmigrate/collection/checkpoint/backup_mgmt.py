@@ -1799,8 +1799,6 @@ def build_management_responses(
                     else:
                         app_evidence["scoped_reference_occurrences"] += 1
                     if key in emitted_keys:
-                        if not candidate_only and key in emitted_applications:
-                            emitted_applications[key].pop("backup-visibility", None)
                         continue
                     application = {
                         "uid": _source_uid(candidate) or candidate["objid"],
@@ -1822,6 +1820,7 @@ def build_management_responses(
                     app_evidence["emitted_identities"] += 1
     for key, evidence in cross_domain_evidence.items():
         if key in emitted_applications:
+            emitted_applications[key]["backup-visibility"] = "cross-domain-candidate-only"
             emitted_applications[key]["backup-cross-domain-references"] = [
                 {"referencing-domain": owner, "assignment-evidence": status,
                  "reference-occurrences": count, "visibility-verified": False}
