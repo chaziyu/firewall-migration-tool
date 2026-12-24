@@ -292,7 +292,8 @@ def _derived_rows(result: Any, sheet: str):
                  getattr(v.gaia_source, "bond_xmit_hash_policy", None),
                  getattr(v.gaia_source, "bond_mii_interval", None), getattr(v.gaia_source, "bond_up_delay", None),
                  getattr(v.gaia_source, "bond_down_delay", None), getattr(v.gaia_source, "bond_primary", None),
-                 getattr(v.gaia_source, "duplicity", None))
+                 getattr(v.gaia_source, "duplicity", None),
+                 _plain_value(getattr(v.management_source, "backup_native_interface_evidence", None)))
                 for v in result.derived.interface_views.views]
     if sheet == "VPN Views":
         return [(v.community_name, v.community_type, _plain_value(v.member_gateways), _plain_value(v.member_clusters),
