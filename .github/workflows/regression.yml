@@ -130,7 +130,7 @@ jobs:
       - shell: cmd
         env:
           FWMIGRATE_ACCEPTANCE_BUILD: "1"
-        run: call "Build Desktop App.bat" production
+        run: powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts/build/desktop.ps1 -Mode production
       - shell: pwsh
         run: ./scripts/acceptance/check_webview2.ps1
       - shell: pwsh
