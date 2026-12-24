@@ -11,6 +11,10 @@ from ..relationships.interface_topology import build_ftd_interface_topology
 from ..relationships.references import FTDReferenceIssue, FTDReferenceKind
 from ..transform.routes import normalize_ftd_routes
 from .models import FTDDerivedViews
+from .reconciliation import (
+    archived_vpn_rows, reconcile_acl_bindings, reconcile_acl_evidence, reconcile_fqdn_evidence,
+    reconcile_policy_maps,
+)
 from .objects import build_registered_resolver, resolve_identity_and_group_references
 from .policies import (
     build_acp_relationships,
@@ -43,8 +47,21 @@ def build_ftd_derived_views(config: CiscoFTDConfig) -> FTDDerivedViews:
     acp_inheritance = resolve_acp_inheritance(config, device_scope) if config.source_plane == "fmc-rest-bundle" else None
     nat_ordering = resolve_nat_ordering(config, device_scope) if config.source_plane == "fmc-rest-bundle" else None
 
+    reverse = {}
+    if config.source_plane == "fmc-backup":
+        for index, edge in enumerate(resolver.resolved):
+            if edge.get("target_id") and edge.get("source_context"):
+                reverse.setdefault((edge["source_context"], edge["target_id"]), []).append(index)
+
     return FTDDerivedViews(
-        interface_topology=build_ftd_interface_topology([*config.interfaces, *config.source_interfaces]),
+        acl_evidence=reconcile_acl_evidence(config) if config.source_plane == "fmc-backup" else {},
+        acl_bindings=reconcile_acl_bindings(config) if config.source_plane == "fmc-backup" else (),
+        policy_map_evidence=reconcile_policy_maps(config) if config.source_plane == "fmc-backup" else {},
+        fqdn_evidence=reconcile_fqdn_evidence(config) if config.source_plane == "fmc-backup" else {},
+        archived_vpn_rows=archived_vpn_rows(config) if config.source_plane == "fmc-backup" else (),
+        backup_reference_index={key: tuple(indices) for key, indices in reverse.items()},
+        interface_topology=build_ftd_interface_topology(
+            [*config.interfaces, *config.source_interfaces], partial=config.source_plane == "fmc-backup"),
         normalized_routes=normalize_ftd_routes([*config.routes, *config.static_routes], config.network_addresses),
         resolved_references=tuple(resolver.resolved),
         zone_interfaces=zone_interfaces,

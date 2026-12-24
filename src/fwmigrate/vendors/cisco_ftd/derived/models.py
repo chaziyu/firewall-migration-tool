@@ -35,4 +35,10 @@ class FTDDerivedViews:
     object_overrides: ObjectOverrideResolution | None = None
     acp_inheritance: ACPInheritanceResolution | None = None
     nat_ordering: NATOrderingResolution | None = None
+    archived_vpn_rows: tuple[dict[str, Any], ...] = ()
+    acl_evidence: dict[int, dict[str, Any]] = dataclass_field(default_factory=dict)
+    acl_bindings: tuple[dict[str, Any], ...] = ()
+    policy_map_evidence: dict[int, dict[str, Any]] = dataclass_field(default_factory=dict)
+    fqdn_evidence: dict[tuple[str, str], str] = dataclass_field(default_factory=dict)
+    backup_reference_index: dict[tuple[str, str], tuple[int, ...]] = dataclass_field(default_factory=dict)
 

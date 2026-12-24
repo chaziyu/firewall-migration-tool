@@ -4,10 +4,13 @@ SHEET_ORDER = (
     "RA VPN Policies", "RA Connection Profiles", "RA Group Policies", "RA Address Pools",
     "RA Certificates", "RA Certificate Maps", "RA Secure Client", "RA IPsec Settings",
     "RA Address Assignment", "Source Inventory", "Collection Completeness", "Semantic Completeness",
-    "Native Sources", "CLI Source Evidence", "Source Evidence", "Validation",
+    "Native Sources", "CLI Source Evidence", "Source Evidence", "Unresolved References", "Validation",
 )
 
 SHEET_HEADERS = {
+    "Unresolved References": ("Source Kind", "Source Name", "Source Identity", "Source Field", "Reference",
+        "Expected Kinds", "Status", "Resolution", "Reason", "Domain ID", "Device ID", "Scope",
+        "Source Context", "Source Evidence"),
     "Managed Objects": ("Name", "ID", "Type", "Value", "Description", "Address Family", "FQDN Lookup Type", "Overrides", "Source Plane"),
     "Object Groups": ("Name", "Members", "Literal Members", "Description", "Overrides", "Source Plane"),
     "Services": ("Name", "Protocol", "Port", "End Port", "ICMP Type", "ICMP Code", "Description", "Overrides", "Members", "Source Plane"),
@@ -69,4 +72,15 @@ SHEET_HEADERS = {
     "Native Sources": ("Collection", "Name", "ID", "Source Context", "Source Attributes", "Raw Source"),
     "Validation": ("Severity", "Category", "Message", "Source Plane", "Object", "Source ID",
         "Source Context", "Domain", "Device"),
+}
+
+BACKUP_COLUMNS = {
+    "ACP Rules": ("Native Rule ID", "ACL Evidence"),
+    "Managed Objects": ("FQDN Evidence", "LINA Description Evidence"),
+    "Object Groups": ("LINA Description Evidence",),
+    "Interfaces": ("Nameif", "MTU", "Management"),
+    "Services": ("Source Port", "Destination Port"),
+    "Routes": ("Distance",),
+    "ACP Policies": ("Default Settings",),
+    "NAT Rules": ("Observed Order", "Evaluation Order"),
 }

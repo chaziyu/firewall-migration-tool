@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from ..model import CiscoFTDConfig
+from ..model import CiscoFTDConfig, CiscoFTDReference
 from ..relationships.references import FTDReferenceKind, FTDReferenceResolver
 from .objects import ANY_NETWORK_TOKENS, NETWORK_KINDS, SERVICE_KINDS
 
@@ -40,6 +40,70 @@ def resolve_policy_and_inspection(
     resolve = resolver.resolve
     acp_rules = [rule for policy in config.access_control_policies for rule in (policy.rules or [])]
 
+    if config.source_plane == "fmc-backup":
+        selector_kinds = {
+            "source_ports": SERVICE_KINDS,
+            "destination_ports": SERVICE_KINDS,
+            "source_zones": (FTDReferenceKind.SECURITY_ZONE,),
+            "destination_zones": (FTDReferenceKind.SECURITY_ZONE,),
+            "source_networks": NETWORK_KINDS,
+            "destination_networks": NETWORK_KINDS,
+            "vlan_tags": (FTDReferenceKind.VLAN_OBJECT,),
+        }
+        # Attribute each embedded assignment to its own ACP only when the
+        # native parent is unique in this revision and domain.
+        parents = {}
+        for parent in config.access_control_policies:
+            key = (parent.source_context, parent.domain_id, parent.source_id)
+            parents[key] = parent if parent.source_id and key not in parents else None
+            for field, kind in (("ipsPolicy", FTDReferenceKind.INTRUSION_POLICY),
+                                ("snort3IpsPolicy", FTDReferenceKind.INTRUSION_POLICY),
+                                ("varset", FTDReferenceKind.VARIABLE_SET),
+                                ("filePolicy", FTDReferenceKind.FILE_POLICY)):
+                uid = parent.source_attributes.get("default_settings", {}).get(field)
+                if uid:
+                    resolve(parent, "defaultRule." + field, CiscoFTDReference(source_id=uid), (kind,))
+        for assignment in config.security_intelligence_policies:
+            owner = parents.get((assignment.source_context, assignment.domain_id, assignment.policy_id)) or assignment
+            for family in ("networkWhitelist", "networkBlacklist", "urlWhitelist", "urlBlacklist", "fileBlacklist"):
+                group = assignment.raw_extra.get(family, {})
+                for field in ("list", "object"):
+                    kinds = ((FTDReferenceKind.SECURITY_INTELLIGENCE_SOURCE,) if field == "list" else
+                             NETWORK_KINDS if family.startswith("network") else (FTDReferenceKind.URL_OBJECT,))
+                    if family == "fileBlacklist" and field == "object":
+                        continue
+                    for entry in group.get(field, []):
+                        uid = entry.get("uuid") if isinstance(entry, dict) else entry
+                        if uid:
+                            resolve(owner, f"securityIntelligence.{family}.{field}", CiscoFTDReference(source_id=uid), kinds)
+                        if isinstance(entry, dict) and entry.get("zone"):
+                            resolve(owner, f"securityIntelligence.{family}.zone",
+                                    CiscoFTDReference(source_id=entry["zone"]), (FTDReferenceKind.SECURITY_ZONE,))
+        for policy in config.identity_policies:
+            for category in policy.raw_extra.get("categories", []):
+                for rule in category["rules"]:
+                    for field_name, refs in rule["selectors"].items():
+                        for ref in refs:
+                            resolve(policy, "identity_rules." + field_name,
+                                    CiscoFTDReference.model_validate(ref), selector_kinds[field_name])
+        for policy in config.prefilter_policies:
+            for section in policy.raw_extra.get("rule_sets", []):
+                for ident in section["rules"]:
+                    if not ident:
+                        continue
+                    resolve(policy, "rule_sets", CiscoFTDReference(source_id=ident), (FTDReferenceKind.PREFILTER_RULE,))
+        for rule in config.prefilter_rules:
+            for field_name, refs in rule.conditions.items():
+                for ref in refs:
+                    resolve(rule, field_name, CiscoFTDReference.model_validate(ref), selector_kinds[field_name])
+        for resource in config.native_resources:
+            if resource.source_attributes.get("resource_type") != "NetworkDiscovery":
+                continue
+            for rule in resource.raw_extra.get("rules", []):
+                for entry in rule.get("networks", []):
+                    if entry.get("type") == "object" and entry.get("uuid"):
+                        resolve(resource, "rules.networks", CiscoFTDReference(source_id=entry["uuid"]), NETWORK_KINDS)
+
     for rule in acp_rules:
         for field_name, kinds in ACP_KINDS.items():
             for value in getattr(rule, field_name) or []:
@@ -52,11 +116,21 @@ def resolve_policy_and_inspection(
                 )
 
     for policy in config.access_control_policies:
-        for field_name, kind in (("decryption_policy", FTDReferenceKind.DECRYPTION_POLICY), ("dns_policy", FTDReferenceKind.DNS_POLICY)):
+        for field_name, kind in (("decryption_policy", FTDReferenceKind.DECRYPTION_POLICY),
+                                 ("dns_policy", FTDReferenceKind.DNS_POLICY),
+                                 ("prefilter_policy", FTDReferenceKind.PREFILTER_POLICY),
+                                 ("network_analysis_policy", FTDReferenceKind.NETWORK_ANALYSIS_POLICY),
+                                 ("identity_policy", FTDReferenceKind.IDENTITY_POLICY),
+                                 ("base_policy", FTDReferenceKind.ACCESS_CONTROL_POLICY)):
             value = getattr(policy, field_name)
             if value is not None:
                 resolve(policy, field_name, value, (kind,))
     for rule in acp_rules:
+        if config.source_plane == "fmc-backup" and rule.urls:
+            for field, kind in (("objects", FTDReferenceKind.URL_OBJECT),
+                                ("lists", FTDReferenceKind.SECURITY_INTELLIGENCE_SOURCE)):
+                for ident in rule.urls.get(field, []):
+                    resolve(rule, "urls." + field, CiscoFTDReference(source_id=ident), (kind,))
         for field_name, kind in (
             ("realm", FTDReferenceKind.REALM),
             ("time_range", FTDReferenceKind.TIME_RANGE),
