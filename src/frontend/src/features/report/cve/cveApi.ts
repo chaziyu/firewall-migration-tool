@@ -1,3 +1,4 @@
+import { fetchBrowserCves } from './browserCves'
 import { apiFetch } from '../../../api/client'
 
 export interface CveRecord {
@@ -35,6 +36,7 @@ export interface CveReferenceResponse {
 export async function fetchReferenceCves(
   options: { refresh?: boolean; signal?: AbortSignal } = {},
 ): Promise<CveReferenceResponse> {
+  if (import.meta.env.VITE_BROWSER_RUNTIME === '1') return fetchBrowserCves(options)
   const query = options.refresh ? '?refresh=1' : ''
   const response = await apiFetch(`/api/reference/cves${query}`, {
     method: 'GET',

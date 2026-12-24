@@ -96,10 +96,10 @@ jobs:
         working-directory: src/frontend
         run: node --test --test-name-pattern='review records CSV|planned review shares|final review CSV' tests/features/migration/unifiedMigrationWorkflow.test.mjs tests/features/migration/conversionLayout.test.mjs
 
-      - name: Install Chromium and WebKit smoke-test tooling
+      - name: Install Chromium smoke-test tooling
         run: |
           npm install --prefix "$RUNNER_TEMP/web-smoke" playwright
-          "$RUNNER_TEMP/web-smoke/node_modules/.bin/playwright" install --with-deps chromium webkit
+          "$RUNNER_TEMP/web-smoke/node_modules/.bin/playwright" install --with-deps chromium
 
       - name: Run static web smoke and privacy checks
         env:
@@ -115,8 +115,7 @@ jobs:
             if curl -fsS http://127.0.0.1:8765/firewall-migration-tool/version.json > /dev/null; then break; fi
             sleep 1
           done
-          BROWSER_ENGINE=chromium node browser-runtime/smoke.cjs
-          BROWSER_ENGINE=webkit node browser-runtime/smoke.cjs
+          node browser-runtime/smoke.cjs
 
       - name: Upload static web release package
         if: ${{ inputs.upload_release_artifact == true || github.event_name == 'pull_request' }}

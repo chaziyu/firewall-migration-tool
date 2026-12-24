@@ -268,7 +268,7 @@ export function RelatedCvesPanel({ data, activeLifecycle = null }: RelatedCvesPa
             resetKey={[productMode, severity, query].join(':')}
             wrapClassName="report-table-wrap"
             tableClassName="report-table fw-table"
-            emptyMessage={dataset?.status === 'unavailable'
+            emptyMessage={dataset?.status === 'unavailable' || (error && !dataset)
               ? 'CVE advisory data is unavailable.'
               : 'No matching advisories for the current filters.'}
             ariaLabel="Related CVEs"

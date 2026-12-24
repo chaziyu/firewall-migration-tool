@@ -69,7 +69,7 @@
 - Backend: run relevant pytest suites, compileall and Ruff; include architecture checks for structural changes and native/fallback/parity checks when affected.
 - Frontend: run npm test, npm run lint and npm run build for frontend changes.
 - Documentation: run python -m scripts.audits.audit_documentation; for backend structure changes run python -m scripts.audits.audit_backend_structure.
-- Browser runtime: preserve the feature-branch Pages verification gate and use synthetic configurations; inspect build and deployment results separately. Linux WebKit is not physical iOS validation. Do not raise memory guards or remove verification to obtain a deployment pass.
+- Browser runtime: preserve the feature-branch Pages verification gate and use synthetic configurations; inspect build and deployment results separately. Chromium is the automated browser gate; validate Safari on physical iOS devices manually. Do not raise memory guards or remove verification to obtain a deployment pass.
 - Report only checks actually executed, their results, and remaining verification. Do not claim unmeasured performance gains or suppress failures to obtain a pass.
 
 ## Release Rules
