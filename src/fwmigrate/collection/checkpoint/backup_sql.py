@@ -54,7 +54,7 @@ _NAT = {
 }
 _SECURITY_INVENTORY = frozenset({
     "impliedpolicy_data", "impliedrulebase_data", "impliedsection_data", "impliedrule_data",
-    "simplifiedthreatpolicy_data", "threatpreventionprofile_data",
+    "simplifiedthreatpolicy_data", "threatpreventionprofile_data", "threatbladeexception_data",
     "threatrulebase_data", "threatrulebasesection_data", "threatrule_data",
     "threatexceptionrule_data", "threatexceptionsgroup_data", "threatexceptionrulebase_data",
     "tlsinspectionpolicy_data", "tlsinspectionrulebase_data", "tlsrule_data", "tlsrulebasesection_data",
@@ -91,6 +91,24 @@ _FIELDS = {
     "natrulebase_data": {"objid", "name"},
     "natpolicy_data": {"objid", "name", "rulebase"},
     "natsection_data": {"objid", "name"},
+    "natsharedsection_data": {"objid", "name"},
+    "natsharedsectioncontainer_data": {
+        "objid", "natrangestaticsharedsection", "natnetworkstaticsharedsection",
+        "natrangehidesharedsection", "natnetworkhidesharedsection",
+        "natmachinehidesharedsection", "natmachinestaticsharedsection",
+    },
+    "policy_specific_gateways_data": {"owner_id", "specificgateways"},
+    "policy_exclude_gateways_data": {"owner_id", "excludegateways"},
+    "globaldomainassignment_data": {
+        "objid", "assigneddomain", "globaldomain", "globaldomainversionid",
+        "globalobjects", "assignmentstatus",
+    },
+    "track_data": {
+        "objid", "checkpointobjid", "name", "trackingtype", "alerttype", "applicationlevel", "datalevel",
+        "enableaccounting", "enablelogperconnection", "enablelogpersession", "includemode",
+        "overrideglobaltimeout", "supportanycontent", "timeout",
+    },
+    "dbindexappfwobject_data": {"objid", "cpid"},
     "ct_policy_with_layers_layers_data": {"owner_id", "layers", "layer_order"},
     "rulebaseentitylocalinstance_data": {
         "objid", "entity", "entitytype", "owner", "parenteli", "parententity",
@@ -126,6 +144,7 @@ _FIELDS.update({
     "threatexceptionrule_data": {"objid", "checkpointobjid", "name", "action", "track", "num", "srcs_negated",
                                  "dsts_negated", "svcs_negated", "scope_negated", "protection_site_negated",
                                  "hasbladeexceptions"},
+    "threatbladeexception_data": {"objid", "checkpointobjid", "name", "threatbladetype"},
     "threatexceptionsgroup_data": {"objid", "checkpointobjid", "name", "attachedprofile", "attachmentmode",
                                   "globalexceptiongroup"},
     **{f"ct_threat_exception_rule_{name}_data": {"owner_id", field} for name, field in (
@@ -188,6 +207,9 @@ def _compact(field: str, raw: bytes, *, retain_fwset: bool = False, json_refs: b
         if not retain_fwset or raw == b"\\N" or len(raw) > 1024**2:
             return None
         return _copy_text(raw)
+    if field == "installationtargets" and raw.isdigit() and len(raw) <= 12:
+        # The native package target mode can be an integer, not a reference list.
+        return raw.decode("ascii")
     if json_refs and field in (_JSON_REFS | _SECURITY_JSON_REFS):
         # Retain only UUID occurrences, not opaque JSON strings or values.
         if len(raw) > 1024**2:
