@@ -479,3 +479,52 @@ def test_exact_native_copies_reuse_scan_but_preserve_logical_budgets(monkeypatch
     assert records[0]["uid_field_count"] == first["uid_field_count"]
     assert records[1]["uid_field_count"] is None
     assert evidence.diagnostics()["identity-comparison-limit"] == 1
+
+
+@pytest.mark.parametrize("domain_first", [True, False])
+def test_historical_payload_pruning_preserves_selection_and_reference_evidence(domain_first):
+    from fwmigrate.collection.checkpoint import backup_sql as sql
+
+    domain_block = f"COPY domainversion (domainid, currentversion) FROM stdin;\n{DOMAIN}\t5\n\\.\n"
+    rule_block = (
+        "COPY accessctrlrule_data (objid, srcs, domainid, dlesession, fromversion, toversion, deleted) FROM stdin;\n"
+        f'{RULE}\t["{OBJECT}"]\t{REVISION}\n\\.\n'
+    )
+    object_block = (
+        "COPY dleobjectderef_data (objid, checkpointobjid, name, cpmitype, cpmitable, fwset, "
+        "domainid, dlesession, fromversion, toversion, deleted, editingsession) FROM stdin;\n"
+        f"{OBJECT}\t{OBJECT}\tHistorical\thost\tnetwork_objects\t:ipaddr (1.2.3.4)\t{DOMAIN}\t0\t1\t5\tf\t0\n"
+        f"{OBJECT}\t{OBJECT}\tEdited\thost\tnetwork_objects\t:ipaddr (1.2.3.5)\t{REVISION}\t42\n"
+        f"{RULE}\t{RULE}\tSelected\thost\tnetwork_objects\t:ipaddr (1.2.3.6)\t{REVISION}\t0\n\\.\n"
+    )
+    dump = (domain_block + rule_block + object_block if domain_first else rule_block + object_block + domain_block).encode()
+    original, totals, buckets = sql._scan(io.BytesIO(dump), include_fwset=True)
+    compacted, new_totals, new_buckets = sql._scan(
+        io.BytesIO(dump), include_fwset=True, prune_historical=True,
+    )
+    assert (new_totals, new_buckets) == (totals, buckets)
+    old_active, old_summary = sql._select_revisions(original, totals, buckets)
+    new_active, new_summary = sql._select_revisions(compacted, new_totals, new_buckets)
+    assert (old_active, old_summary) == (new_active, new_summary)
+    assert sql._reference_definition_evidence(original, old_active) == sql._reference_definition_evidence(compacted, new_active)
+    assert all("fwset" not in row for row in compacted["dleobjectderef_data"][:2])
+    assert compacted["dleobjectderef_data"][2]["fwset"] == ":ipaddr (1.2.3.6)"
+
+
+def test_prepared_native_snapshot_matches_external_roundtrip():
+    from dataclasses import replace
+
+    from fwmigrate.collection.snapshot import make_snapshot, parse_snapshot, prepare_collected_snapshot
+
+    source = read_checkpoint_backup(_archive([
+        ("config/db/initial", INITIAL),
+        ("var/log/mgmt_backup_dump_gaia.gz", gzip.compress(_dump())),
+    ]))
+    envelope, validated = prepare_collected_snapshot(source)
+    original = parse_snapshot(json.dumps(make_snapshot(source)).encode())
+    assert validated == original
+    assert envelope == make_snapshot(original)
+    assert validated.status == CollectionStatus.PARTIAL
+    assert "synthetic-secret" not in validated.source_text
+    with pytest.raises(ValueError, match="metadata"):
+        prepare_collected_snapshot(replace(source, metadata={"unexpected": "invalid"}))
