@@ -360,6 +360,14 @@ def _build_source(initial, inventory, mgmt_responses, evidence=None) -> Collecte
     if initial is None and inventory is None:
         raise CollectionError("No recognized Gaia configuration or management dump found in this backup.")
     native_records = evidence.records(inventory, mgmt_responses) if evidence else []
+    interface_counts = evidence.enrich_interfaces(mgmt_responses) if evidence else {}
+    if interface_counts:
+        native_records.append({
+            "type": "backup-native-interface-coverage",
+            "name": "Native interface candidate reconciliation",
+            "counts": interface_counts,
+            "semantics": "scoped-native-candidate-revision-unverified",
+        })
     native_diagnostics = evidence.diagnostics() if evidence else {}
 
     responses = []
@@ -400,7 +408,7 @@ def _build_source(initial, inventory, mgmt_responses, evidence=None) -> Collecte
                 else "BACKUP_SEMANTICS_UNVERIFIED"
             ),
             "error_message": (
-                "Native files provide structural counts only. Policy membership and scope are unverified."
+                "Native files provide structural and candidate interface evidence. Revisions and effective policy remain unverified."
                 if command == "backup/native-evidence" else
                 "Reconstructed from native backup CPM database; published/installed semantics are unverified."
                 if command in present_commands
@@ -431,7 +439,7 @@ def _build_source(initial, inventory, mgmt_responses, evidence=None) -> Collecte
             "Gaia configuration belongs to the backed-up appliance, not every managed gateway.",
             *(("Management inventory uses an unverified revision hypothesis; published/installed policy, ordering and object semantics are not established.",)
               if inventory is not None else ()),
-            *(("Native file evidence contains structural counts only. UID overlap does not establish policy membership.",)
+            *(("Native file evidence includes structural counts and scoped interface candidates. UID overlap does not establish policy membership.",)
               if native_records else ()),
         ),
     )
