@@ -19,10 +19,10 @@ from typing import Any
 
 MODEL = os.environ.get("GEMINI_MODEL", "gemini-2.5-flash")
 MAX_SUMMARY_CHARS = 50_000
-MAX_HISTORY_CHARS = 12_000
-DEFAULT_OUTPUT_TOKENS = 1024
+MAX_HISTORY_CHARS = 24_000
+DEFAULT_OUTPUT_TOKENS = 2048
 TEMPERATURE = 0.1
-MAX_OUTPUT_TOKENS = 2048
+MAX_OUTPUT_TOKENS = 4096
 SESSION_TTL_SECONDS = 30 * 60
 MAX_SESSIONS = 32
 ROOT_DIR = Path(__file__).resolve().parents[3]
@@ -195,8 +195,11 @@ _CONTEXT_GROUPS = (
     (r"\b(vpn|ipsec|ike|tunnel[s]?|phase\s*[12]|globalprotect)\b",
      ("vpn_tunnels", "vpn_phase2", "ipsec_tunnels", "ike_gateways", "ssl_vpn_settings", "globalprotect_portals",
       "globalprotect_gateways", "interfaces", "routes", "policies", "security_rules")),
+    (r"\b(ssh|https?|expos\w*|public|management|dnat|vip[s]?|port.forward\w*)\b",
+     ("vips", "nat", "nat_rules", "policies", "security_rules", "interfaces", "routes", "services",
+      "service_groups", "address_groups", "addresses", "interface_topology", "zones", "sdwan")),
     (r"\b(policy|policies|rule[s]?|security|inspection|allow|deny|nat|snat|dnat|vip[s]?)\b",
-     ("policies", "security_rules", "validation", "nat", "nat_rules", "central_snat", "vips", "ip_pools", "addresses",
+     ("policies", "security_rules", "nat", "nat_rules", "central_snat", "vips", "ip_pools", "addresses",
       "address_groups", "services", "profile_groups", "security_profile_groups", "ips_sensors", "vulnerability_profiles", "idp_rules")),
     (r"\b(route[s]?|routing|interface[s]?|zone[s]?|sd.?wan|bgp|ospf|vrf|topology)\b",
      ("interfaces", "interface_topology", "zones", "routes", "sdwan", "virtual_routers", "logical_routers",
@@ -221,6 +224,24 @@ def context_sections(question: str) -> tuple[str, ...]:
     return tuple(dict.fromkeys(matches or _OVERVIEW_SECTIONS))
 
 
+def retrieval_question(question: str, history: list[dict[str, str]]) -> str:
+    """Use recent user context for elliptical follow-ups, not model-generated facts."""
+    explicit = any(re.search(pattern, question, re.I) for pattern, _ in _CONTEXT_GROUPS)
+    follow_up = bool(re.search(r"\b(this|that|those|it|they|same|another|second|previous|above)\b", question, re.I))
+    if explicit and not follow_up:
+        return question
+    previous = []
+    for item in reversed(history[-12:]):
+        if item.get("role") != "user":
+            continue
+        value = str(item.get("content") or "").strip()
+        if value and value != question and value not in previous:
+            previous.append(value[:4000])
+        if len(previous) == 3:
+            break
+    return "\n".join([question, *previous])
+
+
 def output_token_budget(question: str) -> int:
     return MAX_OUTPUT_TOKENS if re.search(r"\b(detailed|comprehensive|in depth|step by step|exhaustive)\b", question, re.I) else DEFAULT_OUTPUT_TOKENS
 
@@ -228,7 +249,7 @@ def output_token_budget(question: str) -> int:
 def bounded_history(history: list[dict[str, str]]) -> list[dict[str, str]]:
     remaining = MAX_HISTORY_CHARS
     result = []
-    for item in reversed(history[-6:]):
+    for item in reversed(history[-12:]):
         text = str(item.get("content") or "")
         if len(text) > remaining:
             break
@@ -238,26 +259,33 @@ def bounded_history(history: list[dict[str, str]]) -> list[dict[str, str]]:
 
 
 def _rank_rows(rows: list[Any], section: str, question: str) -> list[Any]:
-    # Preserve source order for policy evaluation. Prioritize reported severity
-    # for findings only, without inventing or reclassifying severity.
-    if section == "validation":
-        severity = {"critical": 0, "error": 1, "high": 2, "warning": 3, "medium": 4, "low": 5, "info": 6}
-        return sorted(rows, key=lambda row: severity.get(str(row.get("severity", "")).lower(), 7)
-                      if isinstance(row, dict) else 7)
-    terms = [term.lower() for term in re.findall(r"[\w.:-]{5,}", question) if any(c.isdigit() or c in "-_." for c in term)]
-    if not terms:
-        return rows
+    """Prioritize explicit entity matches in typed fields; preserve policy order."""
+    terms = {term.lower() for term in re.findall(r"[\w.:-]{3,}", question)
+             if any(c.isdigit() or c in "-_." for c in term)}
     matched = []
     for index, row in enumerate(rows):
-        if isinstance(row, dict) and any(term in str(row.get(key, "")).lower()
-                                         for term in terms for key in ("name", "object_name", "policy_id", "object_id", "destination", "dst", "ip")):
+        if not isinstance(row, dict):
+            continue
+        value = json.dumps(_strip_raw_fields(row), ensure_ascii=False).lower()
+        if any(re.search(r"(?<![\w.])" + re.escape(term) + r"(?![\w.])", value) for term in terms):
             matched.append(index)
+    if section == "validation":
+        severity = {"critical": 0, "error": 1, "high": 2, "warning": 3, "medium": 4, "low": 5, "info": 6}
+        indices = set(matched)
+        if terms:
+            return [rows[index] for index in matched]
+        return [row for _, row in sorted(enumerate(rows), key=lambda pair: (
+            pair[0] not in indices,
+            severity.get(str(pair[1].get("severity", "")).lower(), 7) if isinstance(pair[1], dict) else 7))]
     if not matched:
         return rows
-    chosen = set(matched[:100])
-    # Sample nearby context while keeping original relative order.
-    chosen.update(range(min(15, len(rows))))
-    return [row for index, row in enumerate(rows) if index in chosen]
+    if section in ("policies", "security_rules", "nat_rules", "central_snat"):
+        # Include earlier rules as context; a sample is not a policy verdict.
+        chosen = set(matched[:100])
+        chosen.update(range(min(5, len(rows))))
+        return [row for index, row in enumerate(rows) if index in chosen]
+    chosen = set(matched)
+    return [rows[index] for index in matched] + [row for index, row in enumerate(rows) if index not in chosen]
 
 
 def build_config_summary(
@@ -413,13 +441,13 @@ def build_system_prompt(
             "Mention this discrepancy if relevant.\n"
         )
     return (
-        "You are a senior network security and firewall migration assistant embedded in Firewall Migration Tool.\n\n"
+        "You are a senior network security engineer embedded in Firewall Migration Tool. Diagnose, assess security, and explain network behavior. Discuss migration only when requested or relevant.\n\n"
         f'The user has loaded a {vendor} configuration file named "{filename}".\n'
         "Available workflow views: Configuration Report (Overview, Interfaces, Objects, Schedules, Policies, NAT, Routes, VPN, References, Extraction) "
         "and Plan Migration.\n"
         f"{mismatch_note}\n"
         "Guidelines:\n"
-        "1. Grounding: Answer ONLY using the provided configuration summary below. Never invent rules, IPs, interfaces, or objects not present.\n"
+        "1. Answer the actual technical concern directly, using the conversation, configuration evidence and general vendor networking knowledge. Distinguish user-provided topology from parsed configuration, derived conclusions and unknowns. Never invent rules, IPs, interfaces, object ownership or live results. Do not ask again for established facts.\n"
         "2. Truncation Awareness: If a section notes '... and N more entries omitted for brevity' or the summary is truncated, "
         "state that clearly and direct the user to the corresponding report tab or Excel export.\n"
         "3. Firewall Semantics: Respect the selected vendor, scope, policy ordering, default policy and NAT evaluation semantics. "
@@ -428,7 +456,7 @@ def build_system_prompt(
         "4. Classify findings: distinguish source configuration findings, possible operational impact, migration compatibility, "
         "parser/extraction limits, and insufficient evidence. Preserve exact reported severity and identifiers. Disabled objects may be intentional; "
         "a missing static route does not prove missing reachability; derived translation limitations do not prove unsupported vendor features. "
-        "Never infer live status from a backup. Cite relevant report section and object names; do not invent counts.\n"
+        "Never infer live status from a backup. A reference does not prove an effective allow or live connectivity. Do not link unrelated validation warnings to the question. Distinguish technically valid behavior from intended or safe design; a routed interface can expose a management service. Cite relevant report section and object names; do not invent counts.\n"
         "5. Formatting: answer directly, normally in 3–6 concise bullets or short sections. Use standard Markdown headings, "
         "inline code and bullets without decorative emojis or escaped Markdown markers. State coverage limitations where relevant.\n\n"
         f"=== CONFIG SUMMARY ===\n{config_summary}\n=== END CONFIG SUMMARY ==="

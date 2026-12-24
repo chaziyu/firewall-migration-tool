@@ -386,7 +386,8 @@ def register_chat_routes(app) -> None:
                 sess.config_digest = identity
                 sess.vendor, sess.filename = vendor, filename
                 sess.vendor_mismatch = None
-                cache_key = sha256(question.encode()).hexdigest()
+                focus = chat_service.retrieval_question(question, sess.chat_history)
+                cache_key = sha256(focus.encode()).hexdigest()
                 summary = sess.context_cache.get(cache_key)
                 if summary is not None:
                     context_hit = True
@@ -398,7 +399,7 @@ def register_chat_routes(app) -> None:
                     deferred = report.get("deferred_sections") or {}
                     report["sections"], report["deferred_sections"] = sections, deferred
                     loaded = 0
-                    for key in chat_service.context_sections(question):
+                    for key in chat_service.context_sections(focus):
                         if loaded >= 4:
                             break
                         if deferred.get(key) and is_supported_preview_section(vendor, key):
@@ -412,7 +413,7 @@ def register_chat_routes(app) -> None:
                                 # Retain deferred coverage indicator on failure.
                                 continue
                     summary = chat_service.build_config_summary(vendor=vendor, filename=filename,
-                                                                preview=report, question=question)
+                                                                preview=report, question=focus)
                     sess.context_cache[cache_key] = summary
                     while len(sess.context_cache) > 4:
                         sess.context_cache.popitem(last=False)
@@ -427,7 +428,7 @@ def register_chat_routes(app) -> None:
                     sess.context_cache.clear()
                 sess.config_digest = digest
                 sess.config_summary = chat_service.build_config_summary(vendor=vendor, filename=filename,
-                                                                        preview=preview, question=question)
+                                                                        preview=preview, question=chat_service.retrieval_question(question, sess.chat_history))
                 sess.vendor, sess.filename = vendor, filename
                 detected = chat_service.detect_vendor_from_content(source_text or "")
                 sess.vendor_mismatch = detected if detected and detected != vendor else None

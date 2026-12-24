@@ -323,10 +323,10 @@ def test_focused_context_prioritizes_findings_and_reports_omissions():
     assert "synthetic-secret" not in summary
     assert "address-2999" not in summary
     assert "policies=2000" in summary
-    assert chat_service.output_token_budget("Summarize routes") == 1024
-    assert chat_service.output_token_budget("Detailed analysis") == 2048
+    assert chat_service.output_token_budget("Summarize routes") == 2048
+    assert chat_service.output_token_budget("Detailed analysis") == 4096
     history = [{"role": "user", "content": "x" * 4000} for _ in range(10)]
-    assert len(chat_service.bounded_history(history)) == 3
+    assert len(chat_service.bounded_history(history)) == 6
 
 
 def test_chat_uses_authorized_source_digest_and_reuses_focused_context(monkeypatch):
@@ -411,3 +411,16 @@ def test_workspace_reset_discards_inflight_chat_without_losing_credentials(monke
         assert state["key_status"]["configured"]
     finally:
         chat_service.chat_store.clear_all()
+
+
+def test_follow_up_retains_vip_context_and_prioritizes_mapped_address():
+    history = [{"role": "user", "content": "VIP maps to 192.0.2.5, can SSH reach the switch?"},
+               {"role": "assistant", "content": "Unverified 192.0.2.99"}]
+    focus = chat_service.retrieval_question("this should not happen is it", history)
+    assert "192.0.2.5" in focus
+    assert "192.0.2.99" not in focus
+    assert "vips" in chat_service.context_sections(focus)
+    rows = [{"name": f"unrelated-{index}", "mappedip": ["198.51.100.1"]} for index in range(150)]
+    rows.append({"name": "target", "mappedip": ["192.0.2.5"]})
+    assert chat_service._rank_rows(rows, "vips", focus)[0]["name"] == "target"
+    assert chat_service.retrieval_question("Summarize routing", history) == "Summarize routing"
