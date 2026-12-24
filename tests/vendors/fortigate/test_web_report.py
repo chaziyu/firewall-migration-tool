@@ -979,6 +979,9 @@ end
 
         summary_text = build_config_summary(vendor="fortigate", filename="fg.conf", preview=report)
         self.assertIn("sdwan=1", summary_text)
+        focused_summary = build_config_summary(vendor="fortigate", filename="fg.conf", preview=report,
+                                               question="Show SD-WAN health checks and routing")
+        self.assertIn("sdwan=1", focused_summary)
 
         buf = io.BytesIO()
         export_excel(

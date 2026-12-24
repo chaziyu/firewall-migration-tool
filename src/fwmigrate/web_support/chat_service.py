@@ -216,7 +216,7 @@ _CONTEXT_GROUPS = (
     (r"\b(migrat\w*|convert|compatib\w*|unsupported)\b",
      ("validation", "unresolved_references", "nat", "nat_rules", "policies", "vpn_phase2")),
 )
-_OVERVIEW_SECTIONS = ("validation", "unresolved_references", "interfaces", "zones", "routes", "policies",
+_OVERVIEW_SECTIONS = ("validation", "unresolved_references", "interfaces", "zones", "routes", "sdwan", "policies",
                       "vpn_tunnels", "ipsec_tunnels", "system_global", "ha_config")
 
 
